@@ -60,7 +60,7 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     const kit = readFileSync(new URL('../../../src/skills/survival/index.ts', import.meta.url), 'utf8');
     expect(kit).toMatch(/entityTracker\.onAdd\(\(e\) => t\.added\(e\)\)/);
     const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
-    expect(home).toMatch(/drop: async \(name, count\) => \{[\s\S]{0,300}throwAway\(/);
+    expect(home).toMatch(/drop: async \(name, count(, slots)?\) => \{[\s\S]{0,300}throwAway\(/);
   });
 });
 

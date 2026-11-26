@@ -68,12 +68,12 @@ export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' }; // Track AN: retry; Track V1 follow-up: spares
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' }; // Track AN: retry; Track V1 follow-up: spares
 export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport };
 
 /** What the processes drive (HomeLogistics satisfies it; unit tests fake it). */
 export interface HomeRunner {
-  unload(cancelled: () => boolean, opts?: { all?: boolean }): Promise<UnloadReport>;
+  unload(cancelled: () => boolean, opts?: { all?: boolean; junk?: boolean }): Promise<UnloadReport>; // Track B12: junk (`!unload junk`)
   scan(cancelled: () => boolean, opts?: { force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] }): Promise<ScanReport>;
   /** The home chests' own full boxes' worth into spares (tidy steps only). */
   tidy?(cancelled: () => boolean): Promise<UnloadReport>;
@@ -84,7 +84,7 @@ export interface HomeRunner {
 }
 
 function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<HomeJobResult> {
-  if (job.kind === 'unload') return r.unload(cancelled, { all: job.all ?? false }).then((report) => ({ kind: 'unload', report }));
+  if (job.kind === 'unload') return r.unload(cancelled, { all: job.all ?? false, ...(job.junk ? { junk: true } : {}) }).then((report) => ({ kind: 'unload', report }));
   if (job.kind === 'tidy') return (r.tidy ? r.tidy(cancelled) : Promise.reject(new Error('no tidy'))).then((report) => ({ kind: 'tidy', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
   return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
@@ -343,7 +343,7 @@ export class HomeChore extends BaseProcess {
         if (r?.kind === 'unload') this.d.onGetUnload?.(r.report);
       }
       const rep = r?.kind === 'unload' ? r.report : undefined;
-      if (!rep || !rep.ok || rep.left.length > 0 || rep.moved.length === 0) this.unloadAfter = t + UNLOAD_BACKOFF_MS;
+      if (!rep || !rep.ok || rep.left.length > 0 || rep.moved.length === 0 || rep.junkWhy !== undefined) this.unloadAfter = t + UNLOAD_BACKOFF_MS; // Track B12: junk it could not drop
     }
     this.d.log?.info(`home chore: ${job.kind} done`);
     this.yieldControl();

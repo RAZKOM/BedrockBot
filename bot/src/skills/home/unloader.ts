@@ -54,6 +54,11 @@
 // Track K4 (ADR 0108, docs/flight.md "An elytra on hand"): an elytra is gear and stays, but a low spare (UnloadSlot.store,
 // skills/supply/elytra.ts elytraToStore: not the one with the most uses, under 100 uses over its worn limit, no Mending)
 // is unloaded like loot, so the elytra the stock rule swaps out do not fill the inventory; the best one never is.
+//
+// Track B12 (ADR 0137, docs/home.md "Junk is never stored"): junk (skills/inventory/junk.ts junkOf: the keeper's junk
+// list, mob gear no better than what the bot has and with no enchantment the kit uses, arrows and phantom membranes over
+// their caps, what the chests hold counted first) is never moved, boxed or kept: it is listed in `junk` and the
+// logistics drops it at the end of the unload.
 import { keepOnDropItems } from '../../chat/commands-survival.ts';
 import { materialsReserve } from '../fly/rockets.ts'; // Track R9
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -64,7 +69,8 @@ import { BOX_SLOTS, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS } from './boxi
 import { maxDurability } from '../survival/tools.ts';
 import { foodInfo } from '../survival/eat.ts'; // Track BJ
 import { SEEDS } from '../farm/crops.ts'; // Track BJ
-import { armourScore, armourSlotOf } from '../survival/armour.ts';
+import { armourSlotOf } from '../survival/armour.ts';
+import { gearClass, gearRank, junkOf, type JunkPick } from '../inventory/junk.ts'; // Track B12
 
 /** One inventory slot as the planner sees it. */
 export interface UnloadSlot {
@@ -83,6 +89,9 @@ export interface UnloadSlot {
   boxItems?: Readonly<Record<string, number>>;
   /** Track K4 (ADR 0108): a worn spare elytra (skills/supply/elytra.ts elytraToStore): unloaded like loot, though gear is kept. */
   store?: boolean;
+  /** Track B12: the uses spent and the enchantments (the junk rule judges mob gear by them). */
+  damage?: number | undefined;
+  enchants?: readonly { id: number; lvl?: number }[] | undefined;
 }
 
 /** A target container as the planner sees it (from the chest memory). */
@@ -143,6 +152,8 @@ export interface UnloadPlan {
   blocked: { item: string; chest: string; why: 'no_spare' | 'boxes_full' }[];
   /** Track AW: kinds to compact 9 -> 1 into blocks (skills/craft/compact.ts) before the moves, when their chest fills up or overflows; `count` = items. */
   compact?: { kind: string; count: number }[];
+  /** Track B12 (ADR 0137): junk (skills/inventory/junk.ts junkOf): never moved into a chest, never kept; the logistics drops it. */
+  junk: JunkPick[];
 }
 
 /** Track AW: fills `UnloadPlan.compact` (installed by skills/craft/compact.ts `installCompactPlanner`); undefined = no compaction step. */
@@ -209,6 +220,12 @@ export interface PlanOptions {
   milkKeep?: number;
   /** Track R9: the rockets kept (`fireworksKeep`, default 64): the paper, gunpowder and sugar cane of one craft round kept (`materialsReserve`). */
   fireworksKeep?: number;
+  /** Track B12: the name junk list (default DEFAULT_JUNK). */
+  junk?: readonly string[];
+  /** Track B12: `keepMobGear`: mob gear is never junk. */
+  keepMobGear?: boolean;
+  /** Track B12: never junk (a running build's bill, a `!get`'s item). */
+  protect?: readonly string[];
 }
 
 /** Track BJ: crops that are food too: kept only within the food reserve (see the file comment). */
@@ -273,26 +290,9 @@ export function cropReserve(slots: readonly { name: string; count: number }[], f
   return out;
 }
 
-/** Gear the bot has no skill for (no ranged attack, no fishing, no riding): unloaded like loot, never kept. */
-export const UNUSED_GEAR: ReadonlySet<string> = new Set(['bow', 'crossbow', 'trident', 'fishing_rod', 'mace', 'carrot_on_a_stick', 'warped_fungus_on_a_stick', 'brush']);
-const TOOL_RANK: Readonly<Record<string, number>> = { wooden: 0, golden: 1, stone: 2, iron: 3, diamond: 4, netherite: 5 };
-const TOOL_CLASSES = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe'];
-
-/** The class one carried piece of gear competes in (an armour slot, a tool kind, or the item itself); undefined: no gear, or gear the bot never uses. */
-function gearClass(n: string): string | undefined {
-  if (UNUSED_GEAR.has(n)) return undefined;
-  const a = armourSlotOf(n);
-  if (a !== undefined) return `armour ${a}`;
-  const us = n.lastIndexOf('_');
-  if (us > 0 && TOOL_RANK[n.slice(0, us)] !== undefined && TOOL_CLASSES.includes(n.slice(us + 1))) return n.slice(us + 1);
-  return maxDurability(n) !== undefined ? n : undefined;
-}
-
-function gearRank(n: string): number {
-  if (armourSlotOf(n) !== undefined) return armourScore(n);
-  const us = n.lastIndexOf('_');
-  return TOOL_RANK[n.slice(0, us)] ?? 0;
-}
+// Track B12: the gear classes and ranks (gearClass, gearRank, UNUSED_GEAR) live with the junk rule (skills/inventory/junk.ts),
+// which judges mob gear by them
+export { UNUSED_GEAR } from '../inventory/junk.ts';
 
 /** Items with durability or armour: kept by `!unload` only when `gearKept` keeps their slot. */
 export function isGear(name: string): boolean {
@@ -414,7 +414,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   const maxOf = opts.maxStack ?? maxStackOf;
   const gear = gearKept(slots, opts.worn);
   const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: c.boxes.empty }));
-  const plan: UnloadPlan = { moves: [], kept: [], overflow: [], fullBoxes: [], boxChest: undefined, emptyNamed: [], steps: [], blocked: [] };
+  const plan: UnloadPlan = { moves: [], kept: [], overflow: [], fullBoxes: [], boxChest: undefined, emptyNamed: [], steps: [], blocked: [], junk: [] };
   const keep = (name: string, count: number, why: KeepReason) => {
     const k = plan.kept.find((x) => x.name === name && x.why === why);
     if (k) k.count += count;
@@ -492,6 +492,22 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (r - hold > 0) keep(kind, r - hold, 'rocket_reserve');
   }
+  // Track B12 (ADR 0137): junk is never stored: planned as drops (plan.junk), held out of every move, box and fill step;
+  // the capped items (arrows, phantom membranes) count what the chests hold first
+  const junkSlots = new Set<number>();
+  if (!opts.spares) {
+    const stored: Record<string, number> = {};
+    for (const c of chests) for (const src of [c.contents, c.inBoxes ?? {}]) for (const [k, v] of Object.entries(src)) stored[k] = (stored[k] ?? 0) + v;
+    plan.junk = junkOf(
+      slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), stored },
+    );
+    for (const j of plan.junk) {
+      const s = slots.find((x) => x.slot === j.slot);
+      movable.set(j.slot, Math.max(0, (movable.get(j.slot) ?? s?.count ?? 0) - j.count));
+      if (j.count >= (s?.count ?? 0)) junkSlots.add(j.slot);
+    }
+  }
 
   // Track AV: a named box carried serves the stash step: no unnamed box is held back for it
   let boxKept = !(opts.keepBox ?? true) || slots.some((s) => s.named && !s.flightKit && s.count > 0);
@@ -520,6 +536,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
       continue;
     }
     if (usedSpares.has(s.slot)) continue; // Track AV: a spare a box or fill step fills
+    if (junkSlots.has(s.slot)) continue; // Track B12: dropped, never stored nor kept
     if (isShulkerBox(s.name)) {
       if ((s.boxUsed ?? 0) > 0) {
         if (opts.all) plan.fullBoxes.push(s.slot);
@@ -566,9 +583,11 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
-export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep'> = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
-  const plan = planUnload(slots, [], { ...opts, keepBox: true, boxing: false });
-  const stacks = new Set(plan.overflow.filter((o) => !isShulkerBox(o.name)).map((o) => o.slot)).size;
+export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'protect'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
+  const { dropsJunk, ...rest } = opts;
+  const plan = planUnload(slots, [], { ...rest, keepBox: true, boxing: false });
+  // Track B12: the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)
+  const stacks = new Set([...plan.overflow.filter((o) => !isShulkerBox(o.name)).map((o) => o.slot), ...(dropsJunk ? plan.junk.map((j) => j.slot) : [])]).size;
   const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit).length; // Track AV: not the fireworks box
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const spares = plan.overflow.filter((o) => isShulkerBox(o.name) && (bySlot.get(o.slot)?.boxUsed ?? 0) === 0).length;

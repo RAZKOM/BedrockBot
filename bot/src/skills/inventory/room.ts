@@ -10,9 +10,9 @@
 //
 //   merge     partial stacks of one item (the same wire NBT) into one: no box, no walk; the main inventory's stack
 //             into the hotbar's
-//   junk      the keeper's junk (rotten flesh, poisonous potatoes, string, spider eyes: the list the keeper drops at 36
-//             of 36 today) dropped before the inventory is full rather than at 36; never at home with chests (the
-//             unload stores it)
+//   junk      the junk (Track B12, skills/inventory/junk.ts junkOf: the keeper's junk list, mob gear no better than what
+//             the bot has, arrows and phantom membranes over their caps) dropped before the inventory is full rather
+//             than at 36; never at home with chests (the unload throws it away there)
 //   rockets   loose rockets beyond ROCKETS_LOOSE (two stacks: no trip burns that many) into the fireworks box, whole
 //             stacks from the main inventory first; the box stays rockets only, so it stays the fireworks box
 //   box       only below the floor (a box is set down and picked up again): what the unload would put away (its plan
@@ -39,6 +39,7 @@ import { isFireworksBox, isRocket, ROCKET } from '../fly/kit.ts';
 import { isKeptBox } from '../home/boxing.ts';
 import { planUnload, type UnloadSlot } from '../home/unloader.ts';
 import { DEFAULT_JUNK, neverDrop } from '../survival/keeper.ts';
+import { dropOrders, junkOf } from './junk.ts'; // Track B12
 
 /** Free inventory slots the bot keeps (see the file comment of tasks/process/room.ts for the reasons). */
 export const ROOM_FLOOR = 4;
@@ -106,11 +107,15 @@ export interface RoomOptions {
   fireworksKeep?: number;
   worn?: readonly string[];
   maxStack?: (name: string) => number;
+  /** Track B12: `keepMobGear`: mob gear is never junk. */
+  keepMobGear?: boolean;
+  /** Track B12: never junk: what a running job wants (a build's bill, a `!get`'s item). */
+  wanted?: ReadonlySet<string>;
 }
 
 export type RoomStep =
   | { kind: 'merge'; from: number; to: number; name: string; count: number }
-  | { kind: 'junk'; name: string; count: number; slots: number }
+  | { kind: 'junk'; name: string; count: number; slots: number; from?: number[] } // Track B12: `from`: only these stacks (a piece of mob gear)
   | { kind: 'rockets'; box: number; moves: { slot: number; count: number }[]; count: number }
   | { kind: 'box'; box: number; moves: { slot: number; count: number; name: string }[] }
   | { kind: 'compact'; item: string; block: string; count: number; frees: number }
@@ -186,20 +191,26 @@ export function planRoom(slots: readonly RoomSlot[], opts: RoomOptions = {}): Ro
     }
   }
 
-  // 2. the keeper's junk, before the inventory is full
+  // 2. the junk (Track B12, skills/inventory/junk.ts: the keeper's junk list, mob gear, arrows and membranes over their
+  // caps), before the inventory is full
   if (need() && !opts.home && !skip.has('junk')) {
-    const kinds = new Map<string, { count: number; slots: number }>();
-    for (const s of inv.values()) {
-      if (!junk.has(s.name) || neverDrop(s.name)) continue;
-      const k = kinds.get(s.name) ?? { count: 0, slots: 0 };
-      k.count += s.count;
-      k.slots++;
-      kinds.set(s.name, k);
-    }
-    for (const [name, k] of [...kinds].sort((a, b) => b[1].slots - a[1].slots || a[0].localeCompare(b[0]))) {
+    const live = slots.filter((s) => inv.has(s.slot) && !isShulkerBox(s.name) && !s.flightKit).map((s) => ({ ...s, name: bare(s.name), count: inv.get(s.slot)!.count }));
+    const picks = junkOf(live, { junk: [...junk], ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.wanted?.size ? { protect: opts.wanted } : {}) });
+    const orders = dropOrders(picks).map((o) => {
+      const of = picks.filter((p) => p.name === o.name && (o.slots ? p.why === 'mob_gear' : p.why !== 'mob_gear'));
+      // the slots the drop empties (a part of a stack frees none)
+      const frees = of.filter((p) => p.count >= (inv.get(p.slot)?.count ?? 0)).map((p) => p.slot);
+      return { ...o, frees };
+    });
+    for (const o of orders.sort((a, b) => b.frees.length - a.frees.length || a.name.localeCompare(b.name))) {
       if (!need()) break;
-      plan.steps.push({ kind: 'junk', name, count: k.count, slots: k.slots });
-      for (const s of [...inv.values()]) if (s.name === name) inv.delete(s.slot);
+      plan.steps.push({ kind: 'junk', name: o.name, count: o.count, slots: o.frees.length, ...(o.slots ? { from: o.slots } : {}) });
+      for (const p of picks.filter((x) => x.name === o.name && (o.slots ? x.why === 'mob_gear' : x.why !== 'mob_gear'))) {
+        const s = inv.get(p.slot);
+        if (!s) continue;
+        if (p.count >= s.count) inv.delete(p.slot);
+        else s.count -= p.count;
+      }
     }
   }
 
@@ -371,7 +382,7 @@ export function countsLine(moves: readonly { name: string; count: number }[]): s
 
 /** The inventory model as `roomSlotsOf` reads it (world/inventory.ts satisfies it). */
 export interface RoomInventory {
-  readonly slots: readonly ({ name: string; count: number; metadata?: number } | null)[];
+  readonly slots: readonly ({ name: string; count: number; metadata?: number; damage?: number; enchants?: readonly { id: number; lvl?: number }[] } | null)[];
   rawItem?(window: number, slot: number): unknown;
 }
 
@@ -394,6 +405,8 @@ export function roomSlotsOf(inv: RoomInventory, opts: { keepName?: string; owed?
       slot: i,
       name: bare(s.name),
       count: s.count,
+      ...(s.damage !== undefined ? { damage: s.damage } : {}), // Track B12: the junk rule judges mob gear by its uses and enchantments
+      ...(s.enchants ? { enchants: s.enchants } : {}),
       ...(key !== undefined ? { key } : {}),
       ...(box ? { boxUsed: used } : {}),
       ...(box && used > 0 ? { boxItems: shulkerContents(raw) } : {}),
