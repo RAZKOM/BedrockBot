@@ -1,8 +1,9 @@
 // Home logistics chat commands (wave 9, Track AG; docs/home.md), owner-only like every command:
 //
-//   !unload [all]                      put what the bot carries into the chests at home (a user process):
+//   !unload [all|junk]                 put what the bot carries into the chests at home (a user process):
 //                                      `unloading 12 stacks into 5 known containers`, then
 //                                      `unloaded: 64 coal -> chest 100 63 -48, 27 cobblestone -> barrel ...; kept ...`
+//                                      `junk` (Track B12): the junk out of the home chests, thrown away (junkCleanLine)
 //   !stock [item]                      from memory: `coal: 128 in chest 100 63 -48 (ores), 64 in barrel ...`
 //   !chests                            the remembered containers around home (counts by kind, labels, then each)
 //   !chests scan                       walk to every container within homeChestRadius of home that was not
@@ -25,7 +26,7 @@ import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
 import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
-import { HomeLogistics, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { probePath } from '../skills/home/reach.ts';
@@ -106,6 +107,51 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const home = (): Vec3 | undefined => d.task.home?.get();
   const chest = () => mob.skills.chest;
   const containers = extra.containers;
+  // what a `!get` of the last hour was getting is never dropped as stone (mining stone gives cobblestone)
+  const getProduce = (): Set<string> => {
+    const job = getControllerOf(d.task)?.job;
+    if (!job || Date.now() - job.startedAt > 60 * 60_000) return new Set();
+    const n = job.item.item;
+    return new Set([n, ...(n === 'stone' ? ['cobblestone'] : n === 'deepslate' ? ['cobbled_deepslate'] : [])]);
+  };
+  // Track B12 (ADR 0137): the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
+  // build's bill, a `!get`'s item: never junk)
+  const junkSettings = (): { junk: readonly string[]; keepMobGear: boolean; protect: string[] } => {
+    return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...buildKeepsOf(d.task), ...getProduce()] };
+  };
+  // Track B12: throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
+  // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
+  const throwJunk = async (orders: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
+    const k = survivalKitOf(d.task);
+    if (!k) return { dropped: [], reason: 'no survival kit' };
+    const dropped: { name: string; count: number }[] = [];
+    let why: string | undefined;
+    const r = await throwAway({
+      position: () => mob.position(),
+      solidAt: (p) => {
+        const b = world.blockAt(p);
+        return b && b.name !== 'unknown' ? b.boxes.length > 0 : undefined;
+      },
+      lookAt: (p) => mob.skills.lookAt(p),
+      waitTicks: (n) => mob.loop.waitTicks(n),
+      drop: async () => {
+        let n = 0;
+        for (const o of orders) {
+          const skip = o.slots ? new Set(Array.from({ length: 36 }, (_, i) => i).filter((i) => !o.slots!.includes(i))) : undefined;
+          const x = await k.drop(o.name, o.count, skip);
+          if (x.dropped > 0) dropped.push({ name: o.name, count: x.dropped });
+          n += x.dropped;
+          if (!x.ok && x.reason !== 'none') why = `${o.name}: ${x.reason ?? 'refused'}`;
+        }
+        return { ok: why === undefined, dropped: n, ...(why ? { reason: why } : {}) };
+      },
+      thrown: () => k.thrown,
+      entities: () => world.entities,
+      goto: (g, o) => mob.skills.goto(g, o),
+    });
+    if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
+    return { dropped, ...(why ? { reason: why } : {}) };
+  };
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -132,8 +178,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     held: () => heldBySave(d.task, 'the deposits into the chests at home'), // Track T3 follow-up
     keep: () => buildKeepsOf(d.task), // Track B6: a running build's items are never unloaded for a take's room
     stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // Track K4: the low spare elytra (elytraSpare off: every elytra stays, as before)
+    junkOptions: () => junkSettings(), // Track B12 (ADR 0137): the junk rule
+    dropJunk: (orders) => throwJunk(orders), // Track B12: junk is thrown away, never stored
     log,
   });
+  // Track B12: the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
+  if (d.task.pve) d.task.pve.junkThrow = (orders) => throwJunk(orders);
   const runner: HomeRunner = {
     unload: (c, o) => logistics.unload(c, o),
     scan: (c, o) => logistics.scan(c, o),
@@ -248,13 +298,6 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         }
     return false;
   };
-  // what a `!get` of the last hour was getting is never dropped as stone (mining stone gives cobblestone)
-  const getProduce = (): Set<string> => {
-    const job = getControllerOf(d.task)?.job;
-    if (!job || Date.now() - job.startedAt > 60 * 60_000) return new Set();
-    const n = job.item.item;
-    return new Set([n, ...(n === 'stone' ? ['cobblestone'] : n === 'deepslate' ? ['cobbled_deepslate'] : [])]);
-  };
   let invChanged = Date.now();
   offs.push(world.inventory.onChange(() => (invChanged = Date.now())));
   const atHomeWithChests = (): boolean => !!home() && logistics.atHome() && d.settings.get('autoUnload') && logistics.records().some((r) => r.readAt > 0);
@@ -281,6 +324,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         ...(milk !== undefined ? { milkKeep: milk } : {}),
         ...(rockets !== undefined ? { fireworksKeep: rockets } : {}),
         worn: (kit()?.armour.worn() ?? []).flatMap((x) => (x ? [x.name] : [])),
+        keepMobGear: d.settings.get('keepMobGear'), // Track B12: the junk rule (skills/inventory/junk.ts)
+        wanted: new Set(junkSettings().protect),
       };
     },
     // the owner's commands and trips first (a user process, held or paused, keeps it off); not while a test series runs
@@ -295,7 +340,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     merge: (from, to, count) => kit()?.merge(from, to, count) ?? Promise.resolve({ ok: false, reason: 'no survival kit' }),
     // Track V1 follow-up 3: thrown towards a free direction and walked away from (skills/inventory/thrown.ts), so the
     // stacks are not handed back when their pickup delay ends (the Realm 2026-11-16: 434 cobblestone dropped 3 times in 12 s)
-    drop: async (name, count) => {
+    drop: async (name, count, slots) => {
       const k = kit();
       if (!k) return { ok: false, dropped: 0, reason: 'no survival kit' };
       const r = await throwAway({
@@ -306,7 +351,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         },
         lookAt: (p) => mob.skills.lookAt(p),
         waitTicks: (n) => mob.loop.waitTicks(n),
-        drop: () => k.drop(name, count),
+        drop: () => k.drop(name, count, slots ? new Set(Array.from({ length: 36 }, (_, i) => i).filter((i) => !slots.includes(i))) : undefined), // Track B12: a piece of mob gear from its own slot
         thrown: () => k.thrown,
         entities: () => world.entities,
         goto: (g, o) => mob.skills.goto(g, o),
@@ -333,10 +378,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   d.chat.register({
     name: 'unload',
     tier: 'front', group: 'home', example: '!unload', auto: 'the autoUnload chore: idle at home with more than 8 stacks to put away, a full shulker box, or under 4 free slots', // Track AM tiers (merge)
-    help: '[all] (put my stuff into the chests at home)',
+    help: '[all|junk] (put my stuff into the chests at home)',
     run: ({ args, reply }) => {
       const a = (args[0] ?? '').toLowerCase();
-      if (args.length > 1 || (a !== '' && a !== 'all')) return reply('usage: !unload [all]');
+      if (args.length > 1 || (a !== '' && a !== 'all' && a !== 'junk')) return reply('usage: !unload [all|junk]');
       if (!home()) return reply('unload: no home set (!home set)');
       const known = logistics.records().filter((r) => r.readAt > 0).length;
       if (known === 0) return reply('unload: I know no chest near home yet (!chests scan)');
@@ -345,6 +390,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       if (held) {
         log.info(`unload: refused: ${held}`);
         return reply(`unload: not now: ${held} (!test inv restore first)`);
+      }
+      if (a === 'junk') {
+        // Track B12 (ADR 0137): the junk out of the home chests and thrown away
+        reply(`unload junk: taking the junk out of ${known} known container${known === 1 ? '' : 's'} and throwing it away${processes.paused ? ' (held: !resume)' : ''}`);
+        const p = start({ kind: 'unload', junk: true });
+        void p.result.then((r) => reply(r?.kind === 'unload' ? junkCleanLine(r.report) : 'unload junk: stopped'));
+        return;
       }
       const load = logistics.load();
       reply(`unloading ${load.stacks} stack${load.stacks === 1 ? '' : 's'}${load.fullBoxes ? ` and ${load.fullBoxes} full shulker box${load.fullBoxes === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${processes.paused ? ' (held: !resume)' : ''}`);

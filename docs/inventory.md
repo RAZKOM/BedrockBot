@@ -13,6 +13,7 @@ same 36 slots with stone and mob drops in an hour of mining.
 
 | File | What |
 |---|---|
+| `bot/src/skills/inventory/junk.ts` | Track B12: the junk rule ("Junk" below): `junkOf`, `mobGearJunk`, `junkPickup` (the collect after a fight), `chestJunk` (`!unload junk`), `isMobGear`, `ARROW_KEEP` 64, `MEMBRANE_KEEP` 8, `VALUED_ENCHANTS`; the gear classes and ranks the unloader shares (`gearClass`, `gearRank`, `UNUSED_GEAR`) |
 | `bot/src/skills/inventory/room.ts` | `planRoom` (pure), `roomSlotsOf`, `stackKey`, `roomAskLine`, `ROOM_FLOOR` 4, `ROOM_TARGET` 6, `ROCKETS_LOOSE` 128, `STONE_LIKE`, `KEEP_LOOSE`, `ROOM_COMPACT` |
 | `bot/src/tasks/process/room.ts` | `RoomChore`: the idle chore that runs the plan one step at a time |
 | `bot/src/tasks/process/unload.ts` | `unloadWanted`: the home chore's trigger, the free slots counted; `HomeChore.unloadDue`; `sparesWanted`, `sparesKeptLine`, the `spares` job |
@@ -80,7 +81,7 @@ runs the first step, reads the inventory again and plans again.
 | Step | Where | What | Never |
 |---|---|---|---|
 | merge | anywhere | split stacks of one item (the same name, metadata and wire NBT: a crafted rocket of another flight or an enchanted book stays apart) into one, the main inventory's stack onto the hotbar's; only when it frees a slot | a shulker box, an item that does not stack, the junk the next step drops |
-| junk | away from the home chests | the keeper's junk list (rotten flesh, poisonous potatoes, string, spider eyes; the setting the keeper drops at 36 of 36), dropped below the floor instead of at 36 | anything the keeper never drops (gear, armour, food, logs, torches, bones, gunpowder, the flight kit) |
+| junk | away from the home chests | the junk ("Junk" below: the keeper's junk list, mob gear no better than what the bot has, arrows and phantom membranes over their caps), dropped below the floor instead of at 36; a piece of mob gear from its own slot | anything the keeper never drops (food, logs, torches, bones, gunpowder, the flight kit), gear that is not mob gear, what a running job wants |
 | rockets | anywhere | loose rockets beyond `ROCKETS_LOOSE` 128 (two stacks; a trip burns about 20 to 40) into the fireworks box, whole stacks, the main inventory's first; the hotbar's stack and the fullest stay loose | a box with no room; with no fireworks box the rockets stay loose |
 | box | away from the home chests, below the floor only, `stashShulker` on | what the unload would put away (its plan with no chest: not the gear, the food and seed reserves, the throwaway reserve, the milk reserve (Track K1), the rocket materials of one craft round (Track R9), the flight kit, the boxes) into a carried box with room: a `bot_loot` box, then a box this chore filled earlier in the session, then an empty unnamed box; things of value before filler | the fireworks box, a box the bot cannot read, a box owed to a chest, a box holding anything else (the owner's box of sand stays a box of sand); torches, buckets, bone meal, the crafting table, ender pearls (`KEEP_LOOSE`: a skill takes them loose) |
 | compact | away from the home chests, a crafting table within reach | redstone, lapis and emeralds into their blocks (9 -> 1) when that frees a slot (`compactRunner`, the crafter's) | anything else (iron and gold are crafted from, coal burns); at home the unload compacts (`compactOnUnload`) |
@@ -233,16 +234,68 @@ fireworks box and fills it (`2 -> 21 slots free`, the fireworks box's 165 rocket
 too: BDS did not reproduce the Realm's false verdict, which the unit test reproduces by another box moving during the
 place.
 
+## Junk (Track B12)
+
+Decision record: [decisions/0137-junk-never-stored.md](decisions/0137-junk-never-stored.md). One rule
+(`skills/inventory/junk.ts`), asked by the room chore's junk step, the unload (docs/home.md "Junk is never stored"), the
+collect after a fight and `!unload junk`. Why: a long build at a site with home chests filled its inventory and then
+the site chests with what the fight reflex's kills dropped and the collect picked up: damaged bows, iron and leather
+armour, iron swords, rotten flesh, arrows, phantom membranes. The unload stored all of it (bows were stored on purpose,
+worse gear too), so the chests filled and the build's crafts found no room.
+
+| Kind | Junk | Kept |
+|---|---|---|
+| name | the keeper's junk list (`junk` setting, default rotten flesh, poisonous potatoes, string, spider eyes) | bones (bone meal) and gunpowder (rockets): the keeper never drops them; anything a running job wants (a build's bill, a `!get`'s item, a farm's produce) |
+| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, golden and iron swords; leather, chainmail, golden and iron armour), damaged or not | a piece with Mending, Unbreaking, Protection or Feather Falling (the enchantments the tool rules and the fall model read; any other enchantment keeps nothing); per class (an armour slot, the sword, the bow, the crossbow) the one plain piece that ranks above every piece worn and every other piece carried of that class (the unloader's rank: the armour score, the tool tier; ties go to the most uses left, then to the piece the bot already has); a bow or crossbow when none is carried or in the home chests |
+| arrows | every arrow when no bow or crossbow is kept; beyond `ARROW_KEEP` (64) when one is | up to 64, counted with what the home chests hold |
+| phantom membranes | beyond `MEMBRANE_KEEP` (8), carried and in the home chests together | 8: two renewals of a fully worn elytra (`!repair` takes 4) |
+
+Diamond and netherite gear, tools (a pickaxe, an axe, a shovel, a hoe), the shield, the trident and the elytra are never
+mob gear. With `keepMobGear` on the mob gear rows keep everything, as before this track.
+
+Where it acts:
+
+- The collect after a fight (the guard and the kill job, `tasks/pve.ts collectAfterFight`) is given a filter: an item on
+  the ground that the rule would drop again (judged against the inventory and the worn armour) is not walked to. A
+  piece that ranks above the bot's own is picked up. The server still hands over every item within reach of the bot,
+  and one kill's loot lies in a heap at the bot's feet: on a test server most of it came in during the fight itself,
+  before the collect started (the collect's own count held none of the junk in 3 of 3 runs). So the inventory is
+  counted by name when each fight starts (`junkSnapshot`), and after the collect (10 ticks for the last pickup's slot
+  update) the junk of every kind that grew since is thrown away (`pve: picked up junk with the drops (...): throwing it
+  away`), once more if the walk out of the throw's reach picked more up (at most 3 rounds).
+- The room chore's junk step (away from the home chests, below the floor) drops it; a piece of mob gear by its slot.
+- The unload (at home) throws it away instead of storing it (docs/home.md).
+- `!unload junk` takes it out of the home chests and throws it away (docs/home.md "Junk out of the chests").
+
+Every drop goes through `throwAway` ("A drop stays dropped"): the bot walks clear of it, and the collector never picks
+up its own throws.
+
+Measured (e2e `home-junk` on a flat, peaceful test server, 2026-11-26, 3 runs in a row of 3 cases each, all green;
+the counts of one run):
+
+| Case | Seen |
+|---|---|
+| a pig killed by `!kill pig 1` beside a mob's loot (a plain iron sword, a leather chestplate, 5 rotten flesh, 6 arrows, coal, bones, gunpowder); a diamond sword carried, no armour worn | the coal, bones, gunpowder, porkchop and the leather chestplate (put on) taken; the junk picked up with them thrown away again (`picked up junk with the drops (1 iron_sword, 5 rotten_flesh, 6 arrow)` in 2 runs, without the arrows in the third); on the ground after: the iron sword, the 5 rotten flesh, the 6 arrows, none carried; the kill done in 9 to 10 s |
+| `!unload` at home with a diamond sword, a plain and a Mending iron sword, 20 rotten flesh, 5 string, 30 arrows (no bow), 12 membranes, coal, bones | the chests gained 16 coal, 6 bones, 8 membranes and the Mending sword only; `threw away 1 iron_sword, 20 rotten_flesh, 5 string, 30 arrow, 4 phantom_membrane (junk)`, all of it on the ground, none carried; 8.8 s |
+| `!unload junk` with 128 rotten flesh, a plain iron sword, 12 string, a leather and a golden chestplate (an iron one worn) and 12 more membranes in 3 chests | `threw away 12 string, 1 leather_chestplate, 1 golden_chestplate, 128 rotten_flesh, 1 iron_sword, 12 phantom_membrane (from 3 chests), 155 in all`; left in the chests: the Mending sword, 8 membranes, the coal and bones; 14.2 s |
+
+Before the throw after the collect, the iron sword and the rotten flesh were carried after the kill; with the throw
+judged by the collect's own count (what it gained) 3 of 3 runs still carried some, because the bot had picked them up
+during the fight: in each passing run the collect's count held none of the junk (in one, nothing at all). The first
+clean-up, with no chestplate worn, took the leather chestplate
+out and the bot put it on (better than none), so it was neither thrown nor counted.
+
 ## Settings
 
 | Key | Default | What |
 |---|---|---|
+| `keepMobGear` | off | Track B12: on, the bows, swords and armour mobs drop are never junk (picked up, kept, stored as before); off, a plain piece no better than what the bot has is junk ("Junk") |
 | `dropStone` | 64 | the stone step: of each stone-like block this many are kept, the rest dropped, idle away from the home chests with fewer than 4 free and nothing cheaper left; never what a `!get` of the last hour got; 0 = never |
 | `stashShulker` | on | (existing) off: no carried box is set down for loot |
 | `autoUnload` | on | (existing) the home chore, now also below 4 free slots |
 
 Not known to the bot, and left: items the owner gave a moment ago. The bot cannot tell a gift from a pickup; the steps
-drop only the keeper's junk and, with `dropStone` above 0, stone beyond that many of a kind.
+drop only the junk ("Junk") and, with `dropStone` above 0, stone beyond that many of a kind.
 
 ## Measured
 
@@ -401,6 +454,8 @@ unload with it. `!test inv status` says when: `restored on my own in 7 min`.
 ```sh
 pnpm --filter bot exec vitest run --project unit inventory-room room-chore fetch-full place-skill home-logistics home-unloader
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e home-room --silent=false   # bds-home; ROOM_RUNS (default 5)
+pnpm --filter bot exec vitest run --project unit inventory-junk                       # Track B12: the junk rule
+BDS_E2E=1 HOME_JUNK=1 pnpm --filter bot exec vitest run --project e2e home-junk --silent=false   # Track B12; HOME_BDS_* picks the server
 pnpm --filter bot exec vitest run --project unit test-inv test-commands
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e test-inv --silent=false    # bds-home; T3_OUT=<file> for the notes
 ```
@@ -408,6 +463,12 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e test-inv --silent=fals
 - `inventory-room`: the plan over made-up slots: the live inventory (36 of 36 with three split stacks; without them,
   33), an early-game inventory, every rule on its own (keys, boxes, junk, stone, compaction, the home case), the lines,
   the home chore's trigger.
+- `inventory-junk` (Track B12): which mob gear is junk and which is kept (worn and carried tiers, the least worn, the
+  valued enchantments, bows with one stored, `keepMobGear`, a job's items), the name junk (never bones or gunpowder),
+  the arrow and membrane caps with the chests counted, the collect's filter and `collectAfterFight` (only this
+  collect's junk thrown), the unload's plan (junk never moved, filled or boxed; the chore trigger), an unload that
+  throws its junk away, the room step's slots, `chestJunk` and `!unload junk` through the home fakes.
+- `home-junk` (e2e, Track B12): the three cases under "Junk", by the server's own counts (truth:items, truth:container).
 - `room-chore`: the chore against fakes: the quiet, one step at a time, the log and chat lines, a pre-emption, the box
   it filled taking the next loot, the backoffs, the ask line.
 - `fetch-full` and `place-skill`: the farm click and the place skill with 36 of 36, before (no exchange) and after.

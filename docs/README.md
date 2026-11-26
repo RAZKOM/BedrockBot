@@ -243,4 +243,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0133](decisions/0133-valley-map-art.md): Valley map art (Track B8)
 - [0134](decisions/0134-fetch-rounds-that-fit.md): Fetch rounds that fit (Track B9)
 - [0135](decisions/0135-never-stranded.md): A build never strands itself (Track B10)
+- [0137](decisions/0137-junk-never-stored.md): Junk is never stored (Track B12)
 <!-- decisions:end -->

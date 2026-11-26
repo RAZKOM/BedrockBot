@@ -22,6 +22,7 @@ there, also as an idle chore ("Full boxes out of the chests").
 |---|---|
 | `bot/src/skills/home/discovery.ts` | `findContainers` (World.find over loaded columns plus the world cache's marks), `chestNeighbours` (double chest halves), `visitOrder` |
 | `bot/src/skills/home/unloader.ts` | `planUnload`: the decision table, pure; `unloadableStacks` (the chore's trigger) |
+| `bot/src/skills/inventory/junk.ts` | Track B12: the junk rule (`junkOf`, `chestJunk`, `junkCandidate`, `dropOrders`); the unloader takes the junk out of its plan, the logistics throw it away (`dropPlannedJunk`, `doCleanJunk`, `junkCleanLine`) |
 | `bot/src/skills/home/categories.ts` | item categories and label matching (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`) |
 | `bot/src/skills/home/memory.ts` | snapshot -> record, records -> unloader targets, the `!chests` / `!stock` lines |
 | `bot/src/skills/home/stock.ts`, `storage.ts`, `search.ts` | decision 0065: the counting `!stock` and the storage index share; the storage index (every container in every dimension plus the carried items, freshness); the ranked search with its groups and aliases ([storage.md](storage.md)) |
@@ -56,6 +57,7 @@ there, also as an idle chore ("Full boxes out of the chests").
 
 | Command | Reply |
 |---|---|
+| `!unload junk` | Track B12: `unload junk: taking the junk out of 5 known containers and throwing it away`, then `unload junk: threw away 128 rotten_flesh, 12 string, 1 iron_sword (from 2 chests), 141 in all` ("Junk out of the chests" below) |
 | `!unload [all]` | `unloading 8 stacks into 5 known containers`, then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread`; with full chests `unloaded: 1904 cobblestone -> shulker box (into chest -3 -60 3); 2 shulker boxes filled and stored; kept ...`; a full box's worth carried: `unloaded: 960 cobbled_deepslate -> chest 2 -60 1; boxed 1 full box of cobbled_deepslate into chest 2 -60 1; kept 4 bot_loot boxes`; a chest's own 27 stacks: `...; boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest -2 -60 2)`; `unload: no home set (!home set)`, `unload: I know no chest near home yet (!chests scan)`; `left 5 dirt (no room)` when nothing had room |
 | `!stock [item]` | `iron_ingot: 128 in chest 100 63 -48 (ores), 64 in barrel 90 63 -48 (192 in all)`; `!stock shulker`: `shulker_box: 3 in chest 1 2 3 (3 empty)`; no item: the totals; `stock: no diamond in the 5 containers I know` |
 | `!chests` | `chests: 6 remembered (3 reachable, 3 unreachable: !chests unreachable): 6 chests \| chest 3 -60 2: 26/27 free, 5 coal (0 min ago) \| ...`; the counts by kind with their labels (`3 chests (ores, wood), 1 barrel, 1 double chest`), then each reachable container, nearest first (chat cuts at 256 characters) |
@@ -177,7 +179,7 @@ before.
 Never unloaded: food (other than the crops above), totems, ender chests, and of the gear (anything with durability or armour) only the
 best of each class (`gearKept`: each armour slot with the worn armour counted, each tool kind by tier,
 shield, shears, elytra ...; spares of that rank stay). Worse pieces and the gear the bot has no skill for
-(`UNUSED_GEAR`: bow, crossbow, trident, fishing rod, mace ...) are unloaded like loot (2026-10-31 Realm: a bot
+(`UNUSED_GEAR`: bow, crossbow, trident, fishing rod, mace ...) are unloaded like loot, unless they are junk ("Junk is never stored" below) (2026-10-31 Realm: a bot
 in full netherite carried leather and gold armour, bows and an iron sword around; before, everything
 `!drop items` keeps stayed), the throwaway reserve (16 blocks of cobblestone, dirt, cobbled deepslate
 and netherrack in all, cobblestone first, held back from the last slots of a kind) and one empty
@@ -187,6 +189,33 @@ there too, or with `all` are emptied, one after the other (the box is placed, it
 inventory but for the slot the box needs back, then it is broken and picked up; what was taken is
 unloaded before the next box, and a box that did not fit at once is emptied again after that). The
 fireworks box is never emptied.
+
+### Junk is never stored (Track B12)
+
+Decision [0137](decisions/0137-junk-never-stored.md), the rule in [inventory.md](inventory.md) "Junk". Before the
+decision table runs, the plan takes out the junk (`UnloadPlan.junk`, `junk.ts junkOf`): the keeper's junk list, mob gear
+no better than what the bot has (the rows above store bows, crossbows and worse gear: a plain iron sword, damaged
+leather armour and a bow from a mob are no longer stored), arrows and phantom membranes over their caps (what the
+chests hold counts first: with 8 membranes in a chest every carried one is junk). Junk is never moved, never kept,
+never overflow, never packed into a box or a fill step, also not into a chest labelled `junk`. The unload throws it
+away last, after its chest trips and the tidy steps (`HomeDeps.dropJunk`: one `throwAway`, the bot walks clear of the
+drop and never picks it up again), and says so: `...; threw away 40 rotten_flesh, 1 iron_sword (junk)`. With no dropper
+wired the junk stays carried and the line ends `junk: kept 40 rotten_flesh: no way to drop it`.
+The chore's trigger (`unloadableStacks`) counts the junk slots only when a dropper is wired, and a run that could
+not throw its junk away backs off like one that moved nothing.
+
+### Junk out of the chests (`!unload junk`, Track B12)
+
+Chests filled before this rule (or by hand) hold junk. `!unload junk` throws the carried junk away first, then visits,
+nearest first, each read home chest whose remembered contents name a possible junk item (`junkCandidate`; a chest of
+stone is not opened). There it judges the chest's stacks (`chestJunk`: by the same rule, against what the bot carries
+and wears and what the other chests hold, so of the bows in the chests one stays when the bot carries none, and 8
+membranes and 64 arrows (with a bow) stay in all), takes the junk stacks out while 2 slots stay free, re-reads the
+chest into the memory, closes it and throws the junk away; a chest it could not empty in one go is opened again.
+Shulker boxes in the chests are not opened. Reply:
+`unload junk: threw away 128 rotten_flesh, 12 string, 1 iron_sword (from 2 chests), 141 in all`; nothing there:
+`unload junk: no junk in the chests at home or carried`; and, when name junk is left in the memory, `the chests still
+hold ...`. It is a user process like `!unload` (`!stop` ends it).
 
 Track AV, before the rules: the plan's `box` steps (and Track AW's `compact` steps) run first; rule 1
 counts the items inside a chest's full boxes too, and the kinds with a home (rule 1) claim their room

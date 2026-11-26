@@ -35,8 +35,12 @@ describe('unloader: the decision table', () => {
     // nothing worn: the best carried piece of each armour slot stays
     expect([...gearKept([s(0, 'leather_chestplate', 1), s(1, 'iron_chestplate', 1), s(2, 'golden_boots', 1)])].sort()).toEqual([1, 2]);
     const p = planUnload(slots, [chest({ key: 'c' })], { worn });
-    expect(p.moves.map((m) => m.name).sort()).toEqual(['bow', 'crossbow', 'golden_boots', 'golden_helmet', 'iron_sword', 'leather_chestplate', 'stone_pickaxe']);
+    // Track B12: the mob gear no better than what the bot has is junk (thrown away), the only bow and crossbow are stored
+    expect(p.moves.map((m) => m.name).sort()).toEqual(['bow', 'crossbow', 'stone_pickaxe']);
+    expect(p.junk.map((j) => j.name).sort()).toEqual(['golden_boots', 'golden_helmet', 'iron_sword', 'leather_chestplate']);
     expect(p.kept.map((k) => `${k.count} ${k.name}`).sort()).toEqual(['1 netherite_sword', '1 shield', '16 cooked_beef', '2 netherite_pickaxe']);
+    // keepMobGear: stored like before
+    expect(planUnload(slots, [chest({ key: 'c' })], { worn, keepMobGear: true }).moves.map((m) => m.name).sort()).toEqual(['bow', 'crossbow', 'golden_boots', 'golden_helmet', 'iron_sword', 'leather_chestplate', 'stone_pickaxe']);
   });
 
   it('rule 1: a chest that already holds the item, the one holding most first', () => {
@@ -99,8 +103,8 @@ describe('unloader: the decision table', () => {
     expect(p.moves).toEqual([
       { slot: 4, name: 'cobblestone', count: 58, to: 'e', rule: 'emptiest' },
       { slot: 6, name: 'dirt', count: 30, to: 'e', rule: 'emptiest' },
-      { slot: 7, name: 'rotten_flesh', count: 3, to: 'e', rule: 'emptiest' },
     ]);
+    expect(p.junk).toEqual([{ slot: 7, name: 'rotten_flesh', count: 3, why: 'junk' }]); // Track B12: never stored
     expect(reserveByKind([s(0, 'dirt', 10), s(1, 'cobblestone', 5)])).toEqual(new Map([['cobblestone', 5], ['dirt', 10]]));
   });
 

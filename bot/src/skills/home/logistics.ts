@@ -34,6 +34,9 @@
 //            bot is in reach of home (homeChestReach): the stacks the take needs only, unloaded by the unloader's
 //            own rules (roomChoice: loot, never the kit, the reserves or a carried box), then the take.
 //   park     Track B9 (a build's fetch): the inventory slots the caller chose, whole, into the nearest chests with room.
+//   junk     Track B12 (ADR 0137, `!unload junk`): the carried junk thrown away, then the junk of the home chests
+//            (skills/inventory/junk.ts chestJunk) taken out a chest at a time and thrown away. An unload also throws
+//            the carried junk away at its end (unloader.ts `junk`: never stored).
 //
 // Every chest trip refreshes that chest's record. All container traffic goes through the task's one
 // Containers (`shared` counts its item_stack_requests while a job ran; `requests` the job's own).
@@ -58,6 +61,7 @@ import { compactRunner, heldBack, planUnload, roomChoice, slotsForTake, spareChe
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
+import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type JunkItem } from '../inventory/junk.ts'; // Track B12
 
 /** A container read within this many ms is not read again by a scan. */
 export const READ_FRESH_MS = 10 * 60_000;
@@ -91,7 +95,7 @@ export interface HomeSkills {
 
 export interface HomeDeps {
   skills: HomeSkills;
-  inventory: { readonly slots: readonly ({ name: string; count: number; metadata?: number } | null)[]; rawItem?(window: number, slot: number): unknown; window?(id: number): { readonly slots: readonly ({ name: string } | null | undefined)[] } | undefined }; // window 120: the armour worn
+  inventory: { readonly slots: readonly ({ name: string; count: number; metadata?: number; damage?: number; enchants?: readonly { id: number; lvl?: number }[] } | null)[]; rawItem?(window: number, slot: number): unknown; window?(id: number): { readonly slots: readonly ({ name: string } | null | undefined)[] } | undefined }; // window 120: the armour worn; Track B12: damage and enchants (the junk rule)
   world: DiscoveryWorld;
   position(): Vec3 | undefined;
   home(): Vec3 | undefined;
@@ -123,6 +127,16 @@ export interface HomeDeps {
    * (roomFor) never unloads them (a build's fetch took out what the step before it had brought).
    */
   keep?(): readonly string[];
+  /**
+   * Track B12 (ADR 0137): the junk rule's settings (skills/inventory/junk.ts: the junk list, `keepMobGear`, what a running
+   * job wants and is never junk).
+   */
+  junkOptions?(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[] };
+  /**
+   * Track B12: throw these away (each `name` and `count`; `slots`: only from these inventory slots) and walk out of reach
+   * of them (skills/inventory/thrown.ts throwAway). Without it the unload keeps its junk and `!unload junk` refuses.
+   */
+  dropJunk?(orders: readonly { name: string; count: number; slots?: readonly number[] }[], cancelled: () => boolean): Promise<{ dropped: { name: string; count: number }[]; reason?: string }>;
   log?: Logger;
   now?: () => number;
 }
@@ -203,6 +217,11 @@ export interface UnloadReport {
   compacted?: string;
   /** Track AV: why items were left (a kind whose chest could not be boxed). */
   blocked?: { item: string; chest: string; why: 'no_spare' | 'boxes_full' }[];
+  /** Track B12: junk thrown away (by item), and why some was not (`junkWhy`). */
+  dropped?: { name: string; count: number }[];
+  junkWhy?: string;
+  /** Track B12: `!unload junk`: the chests the junk came out of, and the junk still in the chests after it. */
+  cleaned?: { chests: number; left: { name: string; count: number }[] };
   chests: number;
   /** The job's own item_stack_requests (deposits and takes). */
   requests: number;
@@ -390,7 +409,7 @@ export class HomeLogistics {
     this.d.inventory.slots.slice(0, 36).forEach((s, i) => {
       if (!s || s.count <= 0 || owed.has(i)) return;
       const raw = this.d.inventory.rawItem?.(0, i);
-      out.push({ slot: i, name: s.name, count: s.count, ...(stored.has(i) ? { store: true } : {}),...(isShulkerBox(s.name) ? { boxUsed: shulkerSlotsUsed(raw) } : {}), ...(isShulkerBox(s.name) && shulkerSlotsUsed(raw) > 0 ? { boxItems: shulkerContents(raw) } : {}), ...(isFireworksBox(s.name, raw) || this.d.flightBoxSlot?.() === i ? { flightKit: true } : {}), ...(isKeptBox(s.name, raw, keep) ? { named: true } : {}), ...(isShulkerBox(s.name) && raw === undefined ? { unknown: true } : {}) }); // Track AU: the fireworks box is kept; Track AV: named boxes
+      out.push({ slot: i, name: s.name, count: s.count, ...(s.damage !== undefined ? { damage: s.damage } : {}), ...(s.enchants ? { enchants: s.enchants } : {}), ...(stored.has(i) ? { store: true } : {}),...(isShulkerBox(s.name) ? { boxUsed: shulkerSlotsUsed(raw) } : {}), ...(isShulkerBox(s.name) && shulkerSlotsUsed(raw) > 0 ? { boxItems: shulkerContents(raw) } : {}), ...(isFireworksBox(s.name, raw) || this.d.flightBoxSlot?.() === i ? { flightKit: true } : {}), ...(isKeptBox(s.name, raw, keep) ? { named: true } : {}), ...(isShulkerBox(s.name) && raw === undefined ? { unknown: true } : {}) }); // Track AU: the fireworks box is kept; Track AV: named boxes
     });
     return out;
   }
@@ -444,7 +463,8 @@ export class HomeLogistics {
   /** What the autoUnload chore looks at: unloadable stacks carried and full boxes; Track V1: the spare empty boxes and the free slots. */
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
     const r = this.reserve();
-    const l = unloadableStacks(this.slots(), { ...(r !== undefined ? { reserve: r } : {}), ...this.crops() });
+    const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
+    const l = unloadableStacks(this.slots(), { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), worn, dropsJunk: !!this.d.dropJunk }); // Track B12: the junk counts when it can be dropped
     // (the free slots of the inventory itself: `slots()` leaves out a box owed to a chest)
     return { ...l, free: this.d.inventory.slots.slice(0, 36).filter((s) => !s || s.count <= 0).length + Math.max(0, 36 - this.d.inventory.slots.length) };
   }
@@ -469,7 +489,14 @@ export class HomeLogistics {
       noSpareFrom: this.unchanged(this.spareRefused),
       worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])),
       ...this.crops(), // Track BJ
+      ...this.junkOpts(), // Track B12
     });
+  }
+
+  /** Track B12: the junk rule's options (HomeDeps.junkOptions). */
+  private junkOpts(): { junk?: readonly string[]; keepMobGear?: boolean; protect?: readonly string[] } {
+    const o = this.d.junkOptions?.() ?? {};
+    return { ...(o.junk ? { junk: o.junk } : {}), ...(o.keepMobGear ? { keepMobGear: true } : {}), ...(o.protect?.length ? { protect: o.protect } : {}) };
   }
 
   /** Tidy steps that failed, by `chestKey|item`: the chest's readAt then (not planned again until the chest is read anew). */
@@ -584,7 +611,8 @@ export class HomeLogistics {
   }
 
   /** Unload at home (see the file comment). */
-  unload(cancelled: () => boolean, opts: { all?: boolean } = {}): Promise<UnloadReport> {
+  unload(cancelled: () => boolean, opts: { all?: boolean; junk?: boolean } = {}): Promise<UnloadReport> {
+    if (opts.junk) return this.heldReport('unload junk') ?? this.serial(() => this.doCleanJunk(cancelled)); // Track B12: `!unload junk`
     return this.heldReport('unload') ?? this.serial(() => this.doUnload(cancelled, opts));
   }
 
@@ -1286,8 +1314,138 @@ export class HomeLogistics {
       // tidy: the home chests' own full boxes' worth, after the bot's items
       const t = await this.tidySteps(rep, cancelled, skip);
       if (t === 'interrupted') return finish('interrupted');
+      // Track B12 (ADR 0137): the junk is thrown away last (never stored), the walk out of its reach ends the job
+      if ((await this.dropPlannedJunk(rep, cancelled)) === 'interrupted') return finish('interrupted');
       return finish();
     }
+  }
+
+  /** Track B12: the plan's junk thrown away (HomeDeps.dropJunk), counted in the report. */
+  private async dropPlannedJunk(rep: UnloadReport, cancelled: () => boolean): Promise<string | undefined> {
+    const junk = this.plan(false, undefined, { on: false }).junk;
+    if (junk.length === 0) return undefined;
+    if (!this.d.dropJunk) {
+      rep.junkWhy = `kept ${junkLine(junk)}: no way to drop it`;
+      return undefined;
+    }
+    const r = await this.d.dropJunk(dropOrders(junk), cancelled);
+    rep.dropped ??= [];
+    for (const d of r.dropped) {
+      const l = rep.dropped.find((x) => x.name === d.name);
+      if (l) l.count += d.count;
+      else rep.dropped.push({ ...d });
+    }
+    if (r.reason) rep.junkWhy = r.reason;
+    this.log.info(`unload: threw away ${junkLine(r.dropped)} (junk)${r.reason ? `: ${r.reason}` : ''}`);
+    return cancelled() ? 'interrupted' : undefined;
+  }
+
+  /** Track B12: the junk rule's view of the inventory (JunkItem per slot 0..35, shulker boxes left out). */
+  private ownItems(): JunkItem[] {
+    const out: JunkItem[] = [];
+    this.d.inventory.slots.slice(0, 36).forEach((s, i) => {
+      if (s && s.count > 0 && !isShulkerBox(s.name)) out.push({ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants });
+    });
+    return out;
+  }
+
+  /** Track B12: what the read home chests hold by name, loose and boxed (one chest left out: `but`). */
+  private storedCounts(but?: string): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const r of this.records()) {
+      if (r.readAt <= 0 || chestKey(r) === but) continue;
+      for (const src of [r.contents, r.inBoxes ?? {}]) for (const [k, v] of Object.entries(src)) out[k] = (out[k] ?? 0) + v;
+    }
+    return out;
+  }
+
+  /** Track B12: the read home chests (no shulker box block) whose loose stacks may hold junk (junk.ts junkCandidate). */
+  private junkChests(skip: ReadonlySet<string>): ChestRecord[] {
+    const o = this.junkOpts();
+    return this.records().filter((r) => r.readAt > 0 && !isShulkerBox(r.kind) && !skip.has(chestKey(r)) && Object.entries(r.contents).some(([k, v]) => v > 0 && junkCandidate(k, o)));
+  }
+
+  /**
+   * Track B12 (ADR 0137, docs/home.md "Junk out of the chests"): `!unload junk`. The carried junk is thrown away first;
+   * then, nearest first, each read home chest that may hold junk is opened, its junk stacks (junk.ts chestJunk: judged
+   * against the inventory and what the other chests hold) are taken out while a slot stays free, the chest is closed and
+   * the junk thrown away; a chest that gave nothing is not opened again in the run. Shulker boxes in the chests are not
+   * opened. The report counts what was thrown away and the name junk still in the chests.
+   */
+  private async doCleanJunk(cancelled: () => boolean): Promise<UnloadReport> {
+    const t0 = this.now();
+    const r0 = this.requests();
+    const rep: UnloadReport = { ok: false, moved: [], kept: [], left: [], boxes: 0, emptied: 0, chests: 0, requests: 0, shared: 0, ms: 0, dropped: [], cleaned: { chests: 0, left: [] } };
+    const from = new Set<string>();
+    const finish = (reason?: string): UnloadReport => {
+      const o = this.junkOpts();
+      const left = new Map<string, number>();
+      for (const r of this.records()) for (const [k, v] of Object.entries(r.contents)) if (v > 0 && !isMobGear(k) && !CAPPED.includes(k) && junkCandidate(k, o)) left.set(k, (left.get(k) ?? 0) + v);
+      rep.cleaned = { chests: from.size, left: [...left].map(([name, count]) => ({ name, count })) };
+      rep.ok = reason === undefined;
+      if (reason) rep.reason = reason;
+      rep.shared = this.requests() - r0;
+      rep.ms = this.now() - t0;
+      this.lastUnload = rep;
+      this.log.info(`unload junk: ${junkCleanLine(rep)} (${rep.requests} requests, ${(rep.ms / 1000).toFixed(1)} s)`);
+      return rep;
+    };
+    if (!this.d.home()) return finish('no_home');
+    if (this.records().filter((r) => r.readAt > 0).length === 0) return finish('no_chests');
+    if (!this.d.dropJunk) return finish('no way to drop junk here');
+    if ((await this.dropPlannedJunk(rep, cancelled)) === 'interrupted') return finish('interrupted');
+    const done = new Set<string>();
+    for (let round = 0; round < 64; round++) {
+      if (cancelled()) return finish('interrupted');
+      const here = this.d.position() ?? centre(this.d.home()!);
+      const list = this.junkChests(done);
+      if (list.length === 0) break;
+      const [next] = visitOrder(list.map((r) => ({ key: chestKey(r), p: { x: r.x, y: r.y, z: r.z } })), here);
+      const key = next!.key;
+      if (this.boxes.freeSlots().length < 2) {
+        if ((await this.dropPlannedJunk(rep, cancelled)) === 'interrupted') return finish('interrupted');
+        if (this.boxes.freeSlots().length < 2) return finish('my inventory is full (2 free slots needed to take junk out)');
+      }
+      const v = await this.visit(next!.p, this.d.memory().get(next!.p)?.kind ?? 'chest', cancelled);
+      if (!v.ok) {
+        if (v.reason === 'interrupted') return finish('interrupted');
+        this.log.info(`unload junk: ${fmtPos(next!.p)}: ${v.reason}`);
+        done.add(key);
+        continue;
+      }
+      rep.chests++;
+      let took = 0;
+      let full = false;
+      try {
+        const chest: JunkItem[] = v.view.slots.flatMap((st, i) => (st && st.count > 0 && !isShulkerBox(st.name) ? [{ slot: i, name: st.name, count: st.count, damage: st.damage, enchants: st.enchants }] : []));
+        const picks = chestJunk(chest, this.ownItems(), { ...this.junkOpts(), worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])), stored: this.storedCounts(key) });
+        for (const p of picks) {
+          if (cancelled()) break;
+          if (this.boxes.freeSlots().length < 2) {
+            full = true;
+            break;
+          }
+          const t = await this.d.skills.take(v.view, p.slot, p.count);
+          if (t.moved > 0) {
+            rep.requests++;
+            took += t.moved;
+          }
+          if (!t.ok) {
+            full = t.reason === 'inventory_full';
+            break;
+          }
+        }
+        this.remember(next!.p, v.record.kind, v.view);
+      } finally {
+        await this.d.skills.closeContainer(v.view);
+      }
+      if (took > 0) from.add(key);
+      if (!full) done.add(key); // a chest emptied of its junk (or holding none the rule calls junk) is done
+      if (cancelled()) return finish('interrupted');
+      if ((await this.dropPlannedJunk(rep, cancelled)) === 'interrupted') return finish('interrupted');
+      if (took === 0) done.add(key);
+    }
+    return finish();
   }
 
   private addMoved(rep: UnloadReport, moved: Record<string, number>, to: string): void {
@@ -1952,6 +2110,26 @@ export class HomeLogistics {
   }
 }
 
+/**
+ * Track B12: the reply of `!unload junk`: `unload junk: threw away 320 rotten_flesh, 12 iron_sword from 3 chests; the chests
+ * still hold 64 string` (or `no junk in the chests at home`).
+ */
+export function junkCleanLine(rep: UnloadReport): string {
+  if (rep.reason === 'no_home') return 'unload junk: no home set (!home set)';
+  if (rep.reason === 'no_chests') return 'unload junk: I know no chest near home yet (!chests scan)';
+  const n = rep.cleaned?.chests ?? 0;
+  const thrown = rep.dropped ?? [];
+  const parts = [thrown.length ? `unload junk: threw away ${junkLine(thrown)}${n ? ` (from ${n} chest${n === 1 ? '' : 's'})` : ' (carried)'}` : 'unload junk: no junk in the chests at home or carried'];
+  const total = thrown.reduce((a, x) => a + x.count, 0);
+  if (thrown.length > 1) parts[0] += `, ${total} in all`;
+  if (rep.cleaned?.left.length) parts.push(`the chests still hold ${junkLine(rep.cleaned.left)}`);
+  if (rep.junkWhy) parts.push(`junk: ${rep.junkWhy}`);
+  if (rep.reason) parts.push(rep.reason === 'interrupted' ? 'interrupted' : rep.reason);
+  let line = parts.join('; ');
+  if (line.length > 256) line = `unload junk: threw away ${total} items of ${thrown.length} kinds${n ? ` from ${n} chests` : ''}${rep.reason ? `; ${rep.reason}` : ''}`;
+  return line;
+}
+
 /** `unloaded: 64 coal -> chest 100 63 -48, ...; 1 shulker box filled; kept 16 cobblestone, 1 bread; left 5 dirt (no room)` */
 export function unloadLine(rep: UnloadReport): string {
   if (rep.reason === 'no_home') return 'unload: no home set (!home set)';
@@ -1993,6 +2171,8 @@ export function unloadLine(rep: UnloadReport): string {
     parts.push(`left ${rep.left.map((l) => `${l.count} ${l.name} (${why(l.name)})`).join(', ')}`);
   }
   if (rep.notes?.length) parts.push(...rep.notes); // Track BJ: owed boxes not back yet
+  if (rep.dropped?.length) parts.push(`threw away ${junkLine(rep.dropped)} (junk)`); // Track B12
+  if (rep.junkWhy) parts.push(`junk: ${rep.junkWhy}`);
   if (rep.reason && rep.reason !== 'no_home' && rep.reason !== 'no_chests') parts.push(rep.reason === 'interrupted' ? 'interrupted' : rep.reason);
   // Track AV: a line past 256 characters (chat cuts there) says `unloaded: 14 stacks into 3 containers` instead of the list
   const line = parts.join('; ');

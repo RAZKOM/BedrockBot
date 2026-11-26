@@ -56,7 +56,8 @@ import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type Arche
 import { Hotbar } from '../world/hotbar.ts';
 import type { Inventory } from '../world/inventory.ts';
 import { armourScore, WINDOW_ARMOR } from '../skills/survival/armour.ts';
-import type { EntityInfo, PacketSource, Vec3 } from '../world/types.ts';
+import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
+import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/inventory/junk.ts'; // Track B12
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts'; // Track W
@@ -97,7 +98,7 @@ export type PveLoop = CombatLoop & FollowLoop & { waitTicks?(n: number): Promise
 
 /** BotSkills as PvE uses it (`BotSkills` satisfies it). */
 export interface PveSkills extends CombatMover {
-  collect(radius: number, timeoutTicks: number): Promise<unknown>;
+  collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean }): Promise<unknown>; // Track B12: the filter (the junk stays on the ground)
   /** Track M1: the seal-in floor places and digs (BotSkills has both). */
   place?(p: Vec3, opts?: { item?: string | string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }): Promise<{ ok: boolean; reason?: string }>;
   dig?(p: Vec3): Promise<{ ok: boolean; reason?: string }>;
@@ -135,6 +136,10 @@ export const DEFAULT_GUARD_RADIUS = 16;
 const CHASE_EXTRA = 16;
 const KILL_SEARCH = 32;
 const FLEE_SCAN = 16;
+/** Track B12: the rounds of throwing away the junk a collect after a fight picked up, and the ticks the inventory settles first. */
+const JUNK_ROUNDS = 3;
+const JUNK_SETTLE_TICKS = 10;
+const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 // ---- flee v2 (Track W) ----
 /** First leg: at least this far from every threat. */
 export const FLEE_AWAY = 12;
@@ -1349,6 +1354,67 @@ export class PveController {
       }
     }
     return best;
+  }
+
+  /**
+   * Track B12 (ADR 0137, docs/inventory.md "Junk"): the collect after a fight leaves on the ground what it would only throw
+   * away again (skills/inventory/junk.ts junkPickup: rotten flesh, mob gear no better than what the bot has, arrows over
+   * the cap), judged against the inventory and the armour worn when the collect starts.
+   */
+  pickupFilter(): { filter: (item: ItemStack) => boolean } {
+    const { items, worn, keepMobGear } = this.junkView();
+    return { filter: (item) => !junkPickup(item, items, { worn, keepMobGear }) };
+  }
+
+  /** Track B12: the inventory (shulker boxes left out), the worn armour and keepMobGear, as the junk rule reads them. */
+  private junkView(): { items: JunkItem[]; worn: string[]; keepMobGear: boolean } {
+    const inv = this.d.world.inventory;
+    const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
+    const worn = (inv.window(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
+    return { items, worn, keepMobGear: this.settings.get('keepMobGear') };
+  }
+
+  /**
+   * Track B12: throws junk away (commands-home wires the survival kit's drop through throwAway: the bot walks clear and
+   * never picks its own throw up again). Unset, the collect after a fight only leaves the junk where it lies.
+   */
+  junkThrow: ((orders: { name: string; count: number; slots?: number[] }[]) => Promise<unknown>) | undefined;
+
+  /** Track B12: what the inventory holds by name (slots 0..35), taken before a fight for collectAfterFight. */
+  junkSnapshot(): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const s of this.d.world.inventory.slots.slice(0, 36)) if (s && s.count > 0) m.set(bare(s.name), (m.get(bare(s.name)) ?? 0) + s.count);
+    return m;
+  }
+
+  /**
+   * Track B12: the collect after a fight. The filter keeps the walk off the junk, but the server hands over every drop
+   * within reach of the bot (the loot of one kill lies in a heap, measured: a plain iron sword and rotten flesh came
+   * with the coal beside them), also during the fight itself (the bot stands on the kill) and on the walk out of reach
+   * of a throw. So the junk of every kind the inventory gained since `before` (the snapshot taken when the fight
+   * started; without one, the collect's start) is thrown away, after the inventory settled (the last pickup's slot
+   * update comes a few ticks after the walk), and once more while a throw's walk picked up more (at most 3 rounds).
+   */
+  async collectAfterFight(before?: ReadonlyMap<string, number>): Promise<void> {
+    const start = before ?? this.junkSnapshot();
+    await this.mover.collect(this.collectRadius, 200, this.pickupFilter());
+    if (!this.junkThrow) return;
+    for (let round = 0; round < JUNK_ROUNDS; round++) {
+      await this.settle(JUNK_SETTLE_TICKS);
+      const now = this.junkSnapshot();
+      const gained = new Set([...now].filter(([n, c]) => c > (start.get(n) ?? 0)).map(([n]) => n));
+      if (gained.size === 0) return;
+      const { items, worn, keepMobGear } = this.junkView();
+      const picks = junkOf(items, { worn, keepMobGear }).filter((p) => gained.has(bare(p.name)));
+      if (picks.length === 0) return;
+      this.log.info(`pve: picked up junk with the drops (${picks.map((p) => `${p.count} ${p.name}`).join(', ')}): throwing it away`);
+      await this.junkThrow(dropOrders(picks));
+    }
+  }
+
+  private settle(n: number): Promise<void> {
+    const loop = this.d.loop;
+    return loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50));
   }
 
   /** Track M1 round 2: a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
@@ -3245,6 +3311,7 @@ class GuardProcess extends BaseProcess {
     const d = dist(entityFeet(e), c.position());
     c.log.info(`guard: ${bareType(e.type)} #${e.runtimeId} ${work ? `${d.toFixed(1)} off ${bareType(e.type) === 'witch' ? 'near the work' : 'shooting at the work'} (workGuard)` : inPlace ? 'within reach (defending in place)' : `within ${c.guardRadius} blocks`}, fighting${archerAtHome ? ` (the archer at home, health ${c.health().toFixed(1)}: not standing in its line)` : ''}${rush ? ' (a rush: before her next throw)' : ''}`);
     const opts: FightOptions = inPlace ? { approach: false, maxRange: 5, outOfRangeTicks: 20, timeoutTicks: 600 } : { maxRange: c.guardRadius + CHASE_EXTRA, ...(rush ? { rush: true } : {}) };
+    const held = c.junkSnapshot(); // Track B12: what the fight and its collect pick up is judged against this
     void c.combat.fight(e.runtimeId, opts).then(async (r) => {
       if (t !== this.token) return;
       c.countFight(r);
@@ -3255,7 +3322,7 @@ class GuardProcess extends BaseProcess {
       // and a spider at 2 with no fight, a live-kit mixed-8 death with the reflex off)
       if (r.ok && !inPlace && !c.otherThreatWithin(c.position(), 16, e.runtimeId)) {
         ep.phase = 'collect';
-        await c.mover.collect(c.collectRadius, 200);
+        await c.collectAfterFight(held); // Track B12: not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;
       }
       this.ep = undefined;
@@ -3606,13 +3673,14 @@ class KillProcess extends BaseProcess {
         reason = 'none_left';
         break;
       }
+      const held = c.junkSnapshot(); // Track B12: what the fight and its collect pick up is judged against this
       const r = await c.combat.fight(target.runtimeId);
       if (t !== this.token) return;
       this.fights.push(r);
       c.countFight(r);
       if (r.ok) {
         this.killed++;
-        await c.mover.collect(c.collectRadius, 200);
+        await c.collectAfterFight(held); // Track B12: not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;
       } else if (r.reason === 'interrupted') {
         return;
