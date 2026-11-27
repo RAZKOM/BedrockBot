@@ -9,7 +9,9 @@ hand-written JSON layer format, and since Track B2 the Java files people share: 
 (Java files, the bill of materials, a fetch that crafts and smelts), [decisions/0128-builder-at-full-size.md](decisions/0128-builder-at-full-size.md)
 (large builds in sections, tall builds, resume, speed: "Large builds (Track B3)"), [decisions/0129-builds-from-shulker-boxes.md](decisions/0129-builds-from-shulker-boxes.md)
 (a large build fed from shulker boxes: "Shulker boxes (Track B4)"), [decisions/0132-map-art-builds.md](decisions/0132-map-art-builds.md)
-(map art on the map grid, sparse files, tiled sections: "Map art (Track B7)"). Placing and digging themselves are
+(map art on the map grid, sparse files, tiled sections: "Map art (Track B7)"), [decisions/0136-upper-floor-with-a-real-kit.md](decisions/0136-upper-floor-with-a-real-kit.md)
+(one load rule for the carried boxes, cells that wait, a stand on a carpet, blocks nothing holds refused: "The upper floor
+with a real kit (Track B11)"). Placing and digging themselves are
 the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](digging.md)).
 
 ## Files
@@ -19,10 +21,10 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/types.ts` | `BuildBlock`, `BuildSpec`, block name helpers, `MAX_BUILD_CELLS` (262 144 since Track B3), `SECTION_CELLS` (4096) |
 | `bot/src/skills/build/states.ts` | Track B1: block states (`placementOf`: the click each block needs, what is verified, the refusals; `chooseClick`; `doorHinge`; `rotateStates`; `resolveBlocks`; `unsupportedBlock`, `itemFor`) |
 | `bot/src/skills/build/spec.ts` | `!build` arguments -> `BuildSpec` (`~` coordinates, Bresenham walls), `buildStepText` (the NL step) |
-| `bot/src/skills/build/sim.ts` | the world plus the build's changes (`SimWorld`), stand / reach / support rules, reachability (`reachableStands`); Track B9: a way out of a stand (`wayOut`); Track B10: the cheapest way out of a pocket, digging (`digWayOut`) |
+| `bot/src/skills/build/sim.ts` | the world plus the build's changes (`SimWorld`), stand / reach / support rules, reachability (`reachableStands`); Track B9: a way out of a stand (`wayOut`); Track B10: the cheapest way out of a pocket, digging (`digWayOut`); Track B11: a proof that no walk gets to a stand (`walkReach`), a body on a carpet (`feetFree`), stands in cells filled later (`SimWorld.standOver`) |
 | `bot/src/skills/build/plan.ts` | the planner: order, stands, support scaffolds, scaffold columns, dig lists (`planBuild`, `planBuildAsync`) |
 | `bot/src/skills/build/materials.ts` | materials against the inventory, the throwaway reserve (`usable`, `materialsOf`, `materialsLine`) |
-| `bot/src/skills/build/runner.ts` | `BuildRunner`: executes the steps on the bot (walk, place, dig, pillar, descend, verify, retry, skip); Track B3: bursts of clicks, the time by kind, the restock end, the scaffold blocks out; Track B10: dug out of a pocket, the cells dug placed again |
+| `bot/src/skills/build/runner.ts` | `BuildRunner`: executes the steps on the bot (walk, place, dig, pillar, descend, verify, retry, skip); Track B3: bursts of clicks, the time by kind, the restock end, the scaffold blocks out; Track B10: dug out of a pocket, the cells dug placed again; Track B11: the one load rule for the carried boxes (`restock`, `stretch`, `evict`), cells that wait, a column climbed again |
 | `bot/src/skills/build/job.ts` | Track B3: `BuildJob`, a build in sections (`placeSections`, `boxSections`), each planned when the one before is done; the restock rounds, the sweep, the resume survey, the scaffold a restart left |
 | `bot/src/skills/build/worker.ts` | Track B3: the planner worker (a section's area as a snapshot, `BuildPlannerClient`, `runBuildPlanWorker`; started through `startWorker`) |
 | `bot/src/skills/build/progress.ts` | Track B3: the progress file (`BuildProgress`: the command, the file's hash, a bitset of the cells done, the scaffold blocks out, the state) |
@@ -35,6 +37,7 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/formats/java-cells.ts` | Track B2: a Java file's cells through the mapping, the unknown blocks counted |
 | `bot/src/skills/build/bill.ts` | Track B2: the bill of materials (have, make, get, cannot) and the fetch's next command |
 | `bot/src/skills/build/mapart.ts` | Track B7: the map grid (`mapCorner`), a map art's layout with its noob line (`mapLayout`), the y over the ground (`mapArtY`, `groundTop`), the kinds whose Bedrock map colour differs (`MAP_COLOUR_DIFFERS`) |
+| `bot/src/skills/build/hang.ts` | Track B11: the blocks of a structure file that nothing holds (`unheld`, `withoutUnheld`, `neverClicked`): refused before planning |
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
@@ -51,6 +54,7 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/supply/supply.ts`, `boxes.ts` | Track B4: the boxes as the build's source and store (`contents`, `boxRoom`, `takeMany`, `stowMany`, `outstanding`, `watch`, `adopt`; `BoxState.onChange`) |
 | `bot/test/unit/skills/build-b4.test.ts`, `build-supply.test.ts`, `build-bill.test.ts`, `supply.test.ts`, `bot/test/unit/build-commands.test.ts` ("carried shulker boxes") | Track B4: the boxes in the progress file, the job's cells no box goes on, the boxes picked up before a resume builds, the box process; the runner's loads; the bill's pool and box steps; the multi-kind take and stow; the controller's pickup, box steps, stop and resume |
 | `bot/test/unit/build-replies.test.ts` | Track B5: the guard: every `!build` reply for a 125-kind fixture with every bill section full within 3 lines of 250 bytes, `!build more` holding all of it, the log and `GET /api/build`, and 8 commands at once through the real chat sender with no line dropped (`B5_PRINT=<file>` writes every reply with its bytes) |
+| `bot/test/unit/skills/build-b11.test.ts`, `bot/test/unit/build-commands.test.ts` ("Track B11") | Track B11: the reach proof, the waits, a column climbed again for what did not fit, the load rule, cut off and planned again, a scaffold block left in a target cell, the shelf, the dig-out's cost, the round's rules, the job's rounds of skips, the planner's last tries, a stand on a carpet, the blocks nothing holds, a Java button's face, the ore rule, a step that brought nothing twice |
 | `bot/test/e2e/build-boxes.test.ts` | Track B4: a 2 348-block fort fed only from 9 shulker boxes (raw materials crafted and smelted), stopped with a box out and resumed (`BUILD_BOXES=1`) |
 | `docker/compose.build.yml` | `bds-build`, udp/19200, flat, peaceful |
 
@@ -104,7 +108,8 @@ running when the bot went away goes on by itself when it is back (`buildResume`)
   with no stand when its turn comes (its stands are blocks of the layer still to place: a room's floor inside its
   walls) waits for the rest of the layer and is tried again, round after round while each round places something,
   and only then skipped as `out of reach`.
-- **Stands**: the bot works from a stand: feet and head cells free (no collision box, no liquid),
+- **Stands**: the bot works from a stand: feet and head cells free (no collision box, no liquid; Track B11:
+  a carpet or a layer of snow in the feet cell is no obstacle, the body stands on it),
   neither of them a cell the build fills later, a full block top under the feet, no lava, fire,
   cactus, magma ... next to the body. The cell must be within 4.5 blocks of the eye (eye = feet +
   1.62, to the cell's centre), not in the body, and for placing a clickable neighbour (solid, not a
@@ -159,7 +164,7 @@ from the same pool).
   cell beside the top of a 3-high post, nothing under it) needs exactly one.
 - **Scaffold column**: a target out of reach from every reachable stand (e.g. the 7th block of a
   pillar: from the ground the eye reaches cell centres up to 5 blocks above the feet) gets a column
-  within 2 blocks of it: the bot walks to the column's base, pillars up (the PlaceSkill's
+  within 2 blocks of it (Track B11: up to 4 when no base within 2 serves): the bot walks to the column's base, pillars up (the PlaceSkill's
   jump-and-place, docs/interaction.md "Pillar-up") until the target is in reach (the fewest blocks,
   then the top closest to the target), places from the top everything of that layer it reaches, then
   digs the column under its feet top-down, landing on each block, and picks up the drops. A column
@@ -931,6 +936,181 @@ it, a pocket it was pushed or fell into, a pocket the world had) it gets itself 
   changed nothing`. When the furnace or a craft needs a table, none is carried and none is crafted, the bill takes one
   out of a box (`unbox`, before anything else) or brings it from home.
 
+## The upper floor with a real kit (Track B11, decision [0136](decisions/0136-upper-floor-with-a-real-kit.md))
+
+A bot that carries its own kit has few free slots, and a furnished house has floors covered in carpet, lamps on posts
+and shelves on walls. With both, the house's upper floor stalled: cells skipped for want of room on a column took the
+floor from the cells over them, each of those was tried three times with a walk search of half a minute, and nearly
+every shortage was a fetch round. The rules below hold for any build.
+
+- **One load rule: the inventory is the boxes' cache.** Everything the runner takes out of the carried boxes on the
+  ground goes through one rule (`BuildRunner.restock`):
+  - the **stretch** is the steps ahead, in order, as far as their kinds fit in the slots the build may fill: the free
+    slots less 4 (`LOAD_MARGIN`) and the stacks of loose build items a box would take;
+  - each kind of the stretch comes **as the stretch places it**, no more: at the stretch's end the build's slots are
+    free again, and the next load needs no room made;
+  - when the take needs more free slots than there are, loose build items the stretch does not place go into a box
+    first: the kinds the plan places last first (those it places no more before any), whole kinds, only as many as it
+    takes (`evict`). The items of the build's other sections count (the job tells the runner the whole build's items).
+    A kind the stretch places is never put away, so no load undoes the one before it;
+  - what still does not fit is left for the next load, the kinds used first first.
+  Out of one block after that (its box came after a full inventory), that kind alone comes, one stack, with room made
+  the same way. Before, three rules worked against each other: a refill took everything the plan had left of one kind
+  (300 planks), the next load put all but its stretch's share back (297), a take stopped part-way at a full inventory
+  (5 green wool of a stretch's 30), and each such shortage with a full inventory ended in a fetch round whose one step
+  was a stow that the next load undid. Whole stacks (a stack takes its slot whatever it holds) were tried and are
+  worse: the house built offline by the real job and runner on a fake bot (15 free slots) took 89 loads and 63 stows
+  with them, 94 loads and no stow without; with 9 free slots 376 and 277 against 387 and 3. What a stack brings too
+  much of has to be put away when the next kinds need its slot.
+- **A round that only stows is no round.** A fetch round's stow (`nextFetchStep`, below 8 free slots) runs only when
+  the round still has something to bring, get, make or take out that needs the room. 57 of the house's 60 rounds
+  before the restart were that one stow, each undone by the load after it.
+- **A block no box takes comes when its cell is next.** A shulker box does not go into a shulker box: the 6 boxes the
+  house places near the end of a section were brought by the section's first round and held 6 of 15 free slots through
+  it. A round leaves such blocks out until the runner is out of one at its cell (`roundNeed`), then brings all the
+  section places of that kind in one trip; a section's start does not ask a round for them.
+- **A column never starts with a load it cannot carry.** Before a pillar the same load rule runs from the pillar's
+  step: the column's own places are the head of the stretch, room is made for them, and what still does not fit is
+  not taken. On the top a cell whose block is not carried **waits** (`wait:`) when a box holds it or a round can get
+  it: it is not tried three times and not skipped. After the descend the runner loads again on the ground and climbs
+  the same column for what waited (`columnAgain`, at most 4 climbs a column, `COLUMN_CLIMBS`; a fetch round first when
+  nothing of it is carried or boxed). Steps done on the first climb are passed over; the column's blocks are counted
+  out and in again.
+- **Cells that wait.** The runner keeps the cells it should have filled and left open (`missing`). A later cell that
+  has only such a cell to click, or whose planned stand has such a cell for its floor and no other stand reaches it,
+  waits untried. So does a cell with no stand in reach while cells are missing, a cell whose walk the proof below
+  rules out, and one whose walk the goto found no way for from where the bot stands. At the run's end what still
+  waits is skipped with why it waited (`waited: ...`), and the job plans it again.
+- **Planned again, bottom up, while a round places something.** The cells a section skipped as it ran are planned
+  once more right after it (Track B9). Such an `[again]` section, and the sweep at the end, now try their own skips
+  again as long as the one before placed something, at most 3 deep (`AGAIN_ROUNDS`), their plans' own skips with them:
+  a floor cell placed in one round is the stand or the support of the cells over it in the next. Such a section (and
+  the last blocks, and a scaffold block a restart left) is planned over the whole build's area, not one cut close
+  round its few cells (`insideArea`, up to 2 M cells, `WHOLE_AREA_MAX`; a sparse build keeps its tiles): the planner
+  takes every stand on its area's side faces as reachable from outside, and the faces of an area round 71 cells of a
+  roof were on the roof, so the plan stood there and every walk was `unreachable`.
+- **A walk no goto can make is not planned.** Before a walk to a stand the runner floods the cells a body could get
+  to from its feet (`sim.ts walkReach`): steps of up to 1.25 with head room, drops of any depth, jumps over gaps of up
+  to 4, ladders, vines, scaffolding and water climbed, doors, trapdoors and gates passed, carpets and other low blocks
+  stood in, and, once the flood leaves the build's box, every cell of the box's faces. It allows more than the goto
+  does, so when it reaches none of the stands no walk does, and the cell waits. A body the proof finds shut in where
+  it stands digs itself out first, as after a failed walk (Track B10), and the proof runs again. The set is kept until
+  a step or a dig-out changes the world. Before, each such walk searched about 125 000 nodes for 28 s before
+  `unreachable`, three times a cell.
+- **A build's walks never dig.** The navigator's dig way (`digWay`, on by default) digs up to 12 `natural` blocks when
+  a walk has no way on foot, whatever `allowBreak` says, and a build's own stone, dirt, ore and leaves are natural
+  blocks to it. After the house's restart a walk to a scaffold block left inside it searched 29 s, dug a block of the
+  stone floor's second layer and went through; the cell was planned again and a fetch round smelted a stone for it
+  (`fetch round 1 (out of stone): 1 stone`, in every run). A goto can now say `digWay: false` (`GotoOptions`), and the
+  runner's walks, the dig-out's own walks and the build's short trips do: no way on foot is `unreachable`, the proof
+  above says so without a search, and a body shut in digs out by the builder's own rule, which knows its cells.
+- **A body stands on a carpet.** A stand's feet cell may hold a low block lying on the floor (a carpet, a layer of
+  snow: every box of it at most 0.13 high, `LOW_TOP`; `feetFree`), for the plan's stands, the runner's, the way-out
+  walks and the dig-out's search (which took a carpet for a block in the way and dug 3 of the house `to get out` of a
+  room it could walk out of). A column still never starts on one (its first block goes into the feet cell), nor in a
+  cell that holds a button, a torch, a plate or a rail: those have no collision box, a body stands in their cell, but
+  no block goes there (`pillar: occupied`: a column planned on a floor button, and the 31 cells of its top skipped). Before, a carpeted room had no
+  stand once its carpet was down: what goes over the carpet was reached from columns through the floor below or not
+  at all. Planned offline, the house's upper floor skips 0 cells instead of 58 and uses 143 scaffold blocks instead
+  of 375.
+- **A column's base up to 4 away.** A scaffold column's base is looked for within 2 of the cell first (`COLUMN_NEAR`),
+  then up to 4 (`COLUMN_FAR`) while a top still reaches the cell: furniture took every free cell under the high walls
+  of a room two floors high.
+- **A stand in cells the build fills later.** As its last try for a cell out of reach, the planner looks for a stand
+  whose cells the build fills in a later layer (they are air until then; `SimWorld.standOver`); the step is marked
+  `over` and the runner stands there for it too. A floor's second layer under a furnished room: every stand over it
+  within reach was a cell of the furniture, and 5 plain cells of the house stayed open under it for good.
+- **A block with states waits for its layer like a plain one.** A plain cell with no stand at its turn waits for the
+  rest of its layer and is tried again while a round places something (Track B3). A block with states was skipped at
+  once and left to the sweep at the build's end, shut in by then. Which cells that hit depended on where the bot stood
+  when the section was planned: planned offline from eight starts, the house's second section skipped 4 double slabs
+  from one, 4 stairs, a double slab and a block facing the player from another, a trapdoor from two. Now it waits the
+  same way (unless a support chain or a door's hinge blocks were already set for it), then gets the last try above:
+  from all eight starts every cell of the house is planned.
+- **Blocks nothing holds are refused up front** (`skills/build/hang.ts`). A file made with creative tools holds
+  blocks no placement gives: a sign on a cauldron, a carpet on a crafter, an end rod on a tripwire hook, two end rods
+  end to end, a rod over nothing. For a block that one face holds (a wall sign, a button, a torch, a lantern, an end
+  rod; a carpet, a plate, a rail or a pot on its floor), with its holder the cell behind that face:
+  - a holder that is a block of the file the builder never clicks (a click opens or uses it, or it has no face):
+    `on cauldron, which the builder never clicks`;
+  - a block that falls without its holder, when the file has nothing there inside its own box, or only a refused
+    block: `it hangs on nothing in the file`, `it hangs on <block>, which is refused`;
+  - two such blocks that hold each other: `it hangs on end_rod, which hangs on it`.
+  They are listed with the builder's other refusals in the plan line and are not in the bill. A holder outside the
+  file's box is the world's: the planner looks. A block that only needs a face to click and has none still gets a
+  scaffold block. Before, they were planned section after section and ended the build as skipped cells (18 of the
+  house).
+- **A Java button on a floor or under a ceiling.** Java keeps a button's side in `face` (floor, wall, ceiling) and its
+  turn in `facing`; only `facing` was mapped, so a floor button came out as a wall button with nothing behind it (5 of
+  the house). `face` now decides first (floor: up, ceiling: down). A lever's `face` is still not mapped (see "Limits").
+- **A get must bring the item itself.** `!get copper_ore` mines the ore, which drops raw copper: a round of a build
+  that places copper ore ran it 30 times and ended `37 commands in 3600 s and still short`. A block whose drop is
+  something else (an ore, stone, deepslate) is `cannot get` up front, with the reason (`!get brings raw_copper: the
+  block itself needs a Silk Touch tool`), unless a digging tool with Silk Touch is carried; an ingot stays a get (`!get`
+  mines and smelts it). And whatever a step is for, one that left the bot with no more of its item twice is not run a
+  third time: the fetch stops with `!get copper_ore 2 brought no copper_ore 2 times` (the inventory changed each time,
+  so the same-command check never saw it).
+- **A dig-out picks up what it dug.** The pickup after a dig-out reaches the farthest block dug (2 more for a drop's
+  bounce, 4 to 16 blocks; before: 4 round the end of the way), so a block of the build dug at the start of an 8-cell
+  way is carried again when it is placed back.
+- **Cut off: planned again from where the bot stands.** A plan holds from the place it was made at: the planner joins
+  its stands to the bot's feet (and to its area's edge), not to wherever the bot is later. Back from a fetch round on
+  the ground beside a house whose floor lies 2 over it (the walk out had dropped off the floor), no walk got to any
+  stand of the upper floor's plan: every cell cost a walk search of 120 000 nodes and 28 s and then waited (8 cells in
+  4 minutes, 3 218 to go; a stall of that shape was seen on a real world too: nothing placed for 15 minutes while the
+  skips rose by 4). Three rules, for a trip, a fall or a death alike:
+  - *After a round* the bot walks back to the cell it stood in when the round began (`BuildRunner.backTo`). When no
+    walk gets there (the reach proof says so in milliseconds, else the walk's own search), the section is planned again
+    at once from where the bot stands (`BuildJob.planAgain`), over the whole build's area: the planner takes every
+    stand on its area's side faces as reachable from outside, and a section's own area (its cells and 6 round them)
+    can end over the floor below. The upper floor of the house is narrower than the house: planned again over its own
+    area from a nook on the ground, its first stands were still on the floor 2 up; over the whole build's area the
+    plan starts with a scaffold step outside (133 scaffold blocks instead of 132).
+  - *While building*, two walks in a row that find no way, with nothing done between (`CUT_WALKS`; a walk the reach
+    proof rules out counts and costs nothing), end the section's runner with `again`, and the job plans the section
+    again from there. What the runner did stays counted (`JobSection.before`), its skips and its plan's are the new
+    plan's to try, and the scaffold blocks it left out are dug first by sections of their own, as after a restart. A
+    section is planned again once, and once more only after something was placed since (a plan that did not help is
+    not made twice).
+  - *Nobody plans again* (a single runner, or the plan made again did not help): after 4 such walks (`CUT_PROBE`) the
+    runner walks to up to 2 stands of later steps at least 8 blocks from every stand it failed for (`CUT_PROBES`,
+    `PROBE_FAR`). One reached: it was a pocket, the cells behind it wait and the rest goes on. None: the bot is cut
+    off, and every cell that needs a walk waits at once while it stands there (`cut off: no walk from x y z gets to
+    the build's stands`), before anything is taken out of a box for it, so the section ends in seconds, not after a
+    search a cell.
+- **The reach proof looks over the whole build.** Its box was the running plan's cells and stands (and 3 round them).
+  Round an upper floor's cells that box's side faces lie over the floor below, and the proof takes whatever is on its
+  faces as reached from outside: a bot on the ground beside the house was never proved cut off. A job now gives the
+  whole build's box (`RunnerDeps.buildBox`; not for a sparse build such as a map art): on flat ground the two walks
+  above are proved impossible in milliseconds.
+- **A scaffold block of an earlier plan in a target cell.** After a plan made again, a target cell that still holds a
+  scaffold block the progress has out is skipped with its reason (`a scaffold block left out stands in it`,
+  `PlanOptions.ours`), not counted `occupied` and left for good; the blocks the sections dug first did not reach are
+  dug once more before the sweep (`addLeftOut`), which then places those cells.
+- **A dig-out of a bot that is not shut in takes nothing the build cannot place again.** Track B10 digs out after two
+  failed walks from one cell too (`strict`), and counted a block of the build that drops nothing (leaves, glass, a
+  pane) at 30. Stuck beside furniture, not shut in, the bot dug its way through 2 smooth quartz and 1 azalea leaves of
+  a hedge: the leaves were gone, `placed again later` took one from the stock, and the next round stopped the build
+  3 200 blocks before its end (`cannot get 1 azalea_leaves`). After two failed walks such a block now has no cost: it
+  is not dug (`digCost`); shut in for real it stays the last resort. The cells behind a walk that keeps failing wait
+  and are planned again (see "Cut off").
+- **A shelf is never clicked.** A click on a shelf's front puts the stack in the hand into the shelf. The builder
+  clicked one to place the smooth quartz in front of it: `2 of 16 smooth_quartz ..., 14 not: rejected`, three more
+  tries `rejected`, and the 14 blocks left of the stack were in the shelf, where no bill and no count looks (`cannot
+  get 13 smooth_quartz` 600 blocks before the end). A click on its top placed a block as on any other. Shelves
+  (`*_shelf`) are now among the blocks whose click does something else (`isInteractive`, with chests, pots and the
+  chiseled bookshelf): never the support of a placement, for the builder and every other skill; a cell with a shelf
+  alone to click gets a scaffold block, and a block that hangs on one is refused up front.
+- **One stream of stack requests at a time.** A craft and a pass of the survival kit (the keeper stocking the hotbar,
+  armour, a bite) each send item stack requests and predict their slots. Run in the same ticks, one's rollback wiped
+  the other's prediction: 2 of 6 starts of the house ended in their first round, one with the craft's planks on the
+  server and not in the model (`8 items in unknown slot`, then `take out of my boxes: 2 jungle_log: nothing moved`),
+  one with every later move refused (`moving white_shulker_box 10 -> 7 failed: error`, `my shulker boxes hold 1798
+  stone, but nothing came out of them`). The inventory model now says when a job owns its slots (`Inventory.own`,
+  `owned`): the kit starts no pass of its own while a craft runs (`handsBusy`), a craft waits for a pass under way to
+  end (at most 40 ticks, `OWN_WAIT_TICKS`), and a craft whose output slot is empty in the model when the answer comes
+  takes the server's word for it (`keepOut`).
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
@@ -1191,6 +1371,7 @@ block).
 | a hanging sign on a chain (`attached_bit`), a bell or grindstone between two blocks, more than one turtle egg, a mushroom block side | not measured, or chosen by its neighbours in the wild |
 | a hopper facing up, a head facing down | no click gives it |
 | the second cell of a two-cell block without its first | the file is cut |
+| Track B11: a block one face holds (a wall sign, a button, a torch, a lantern, an end rod; a carpet, a plate, a rail or a pot on its floor) whose holder in the file is a block the builder never clicks, or, for a block that falls without it, nothing or a refused block inside the file's box; two such blocks that hold each other | `on <holder>, which the builder never clicks`, `it hangs on nothing in the file`, `it hangs on <holder>, which is refused`, `it hangs on <holder>, which hangs on it` ("The upper floor with a real kit") |
 | TNT in a build with a power source | it would be lit (ordered redstone) |
 | a door, bed or tall plant typed by name (`!build fill ... oak_door`) | two-cell blocks need a structure file (their states) |
 
@@ -1368,6 +1549,44 @@ Still missing: the column's load with a kit of 27 slots (the cells it leaves tak
 it); a few smooth quartz lost before the restart (cause not found: not dug, not parked, not lying); rounds of the
 house now take about 2.5 times as many as before (each smaller).
 
+### Measured (Track B11, e2e build-house, 2026-11-27, BDS 1.26.60.6, flat, peaceful)
+
+The house of Tracks B9 and B10 (9 573 blocks, 125 kinds, 46 x 18 x 51; 9 388 to place, 185 refused, 18 of them the
+blocks nothing holds), the same kit (27 slots with the 9 boxes handed over, 9 free), the same stop, resume and bot
+restart; before the restart's count the build is held, so no block is placed between the reads.
+
+| | Track B10 | Track B11 |
+|---|---|---|
+| the end | not reached: 7 818 / 9 268 placed, 1 136 skipped, given up 6 h after the restart | `done`, 0 skipped, blocksdiff 0 of 42 228 (states too; grass on dirt counts), 6 566 s from the command: 5 151 blocks an hour |
+| the stop and the resume | 2 354 placed in 938 s | 2 348 placed in 853 s, resumed at 866 s |
+| the restart | at 3 866 s, 5 649 placed, 60 rounds | at 2 947 s, 5 633 placed, 3 rounds; back at 3 019 s with 11 of 11 boxes |
+| fetch rounds | 60 before the upper floor | 4 in all, 35 commands (13 takes, 4 stows, 2 parks, 12 crafts, 4 brings), 7 to 44 s each |
+| the upper floor (3 218 cells) | planned with 115 skipped and 269 scaffolds in 16 s (this track's first run, on the base); stalled | planned with 0 skipped in 3.4 s; made again in 4.1 s when the bot came back from its round cut off (133 scaffolds); built in 2 480 s: 4 670 blocks an hour |
+| smooth quartz (2 297) | 2 291 at the restart | 2 297 at the restart and at the end |
+| scaffold blocks | | 171 placed and removed after the restart, none left |
+| boxes | 11 of 11 back | 11 carried at the end, the build's own 6 standing, none lying; no death |
+
+The runner's own box work: 103 loads (`... for the next N blocks`), 8 times a kind put back to make room, 27 cells
+that waited (16 for their item on a column, 11 for the cell they click), 2 columns climbed a second time, no cell
+skipped as it ran. Time by kind over the three parts (853 s, 2 081 s, 3 393 s): walk 372 + 397 + 1 563 s, place 237 +
+856 + 758 s, refill 83 + 640 + 698 s, wait 45 + 114 + 109 s, pillar 151 s, pickup 31 s, dig 21 s. The ground floor's
+first section went at 11 600 blocks an hour as before.
+
+What still cost time on that run: two dig-outs (4 and 2 blocks of the build, placed again) from one cell of a
+furnished room where a walk would not begin (see "Limits"), and the walks after the restart (46 % of that part).
+
+Runs before the last, each ended by one of the causes above and fixed in general: a craft and the keeper in the same
+ticks (2 starts ended in their first round); cut off after the upper floor's first round (two runs); 14 smooth quartz
+in a shelf (`cannot get 13 smooth_quartz` at 8 779 placed); 1 azalea leaves dug to get out (`cannot get 1
+azalea_leaves` at 6 168 placed).
+
+Planned offline (the registry's shapes, a flat world, every step done as planned): the four sections 0 + 2 + 0 + 0
+skipped (the 2: end rods whose holder comes in the next section, placed by the sweep), 143 scaffold blocks for the
+upper floor from inside the house and 133 over the whole build's area from the ground; before this track 48 cells
+were left however the build ran. Run offline by the real job and runner on a fake bot (no walks, a store of slots
+for the boxes): with 9 free slots 387 loads, 2 stows, 694 waits and 21 second climbs, with 15 free slots 94 loads, no
+stow, 24 waits and 2 climbs, with 21 free slots 46 loads and no wait; every cell placed each time.
+
 ## Limits
 
 - No liquids, no entities (paintings, armour stands; item frames are blocks on Bedrock and are
@@ -1393,8 +1612,25 @@ house now take about 2.5 times as many as before (each smaller).
   in, and a column needs a free base within 2 of the cell (`out of reach`). Hollow builds (walls, rooms, towers) and
   floors are not affected (a floor's middle is reached by standing on its edge). The same as before Track B3.
 - Scaffold columns are at most `buildColumnMax` high (default 6); a tall build needs it set first. A column needs a
-  free base within 2 of the cell and its own headroom; a roof is built from columns beside it, not from its slopes,
-  and nothing bridges across a roof or a courtyard (a cell beyond 2 of every free base is `out of reach`).
+  free base within 4 of the cell (Track B11; 2 before) and its own headroom; a roof is built from columns beside it,
+  not from its slopes, and nothing bridges across a roof or a courtyard (a cell beyond 4 of every free base is `out of
+  reach`).
+- Track B11: a block that hangs on nothing in its file, or on a block the builder never clicks (a cauldron, a crafter,
+  a trapdoor, a flower pot, a tripwire hook), is refused, not placed: no scaffold block stands in for a holder, and the
+  builder never sneaks to click a block that opens. A Java lever's `face` (floor, wall, ceiling) is not mapped (its
+  `lever_direction` is left out of the block's states and the lever takes what the click gives); a button's is. The carried boxes' cache is the free slots less
+  4: with a kit that leaves fewer free slots than a wall has kinds, kinds go back into the boxes and come out again as
+  the wall goes up.
+- Track B11, still open: a walk that cannot begin from one cell of a furnished room (`no progress for 40 ticks ...
+  (node 7/7)`, cause not found; the same cell on two runs of the house) ends as a dig-out through blocks of the build
+  that are placed again (4, then 2, on the measured run), a detour of about a minute each. A section's first plan
+  still uses the section's own area: a bot that starts it from outside is cut off for two proofs before the plan is
+  made again over the whole build's. A walk search the proof cannot rule out (terrain as high as the build next to
+  it) costs its 28 s twice before the plan is made again. The pickup skill's own walks may still dig natural blocks
+  (it is not the builder's walk). A block dug to get out by a bot that is shut in, when it drops nothing and none is
+  left, stops the build at its next round (`cannot get`). A scaffold block of an earlier plan that the sections made
+  to dig it do not reach stays where it is until the end of the build, when it is dug before the sweep. A build's count can end over its total (`9393 / 9391 placed`)
+  when cells dug to get out were placed twice.
 - Clear and replace use columns too (Track B3), but deep holes are not dug (one-block steps only); a cell below a
   drop the bot could not climb back is skipped.
 - A section is planned on the world as it is when it starts; a block someone places in its way while it runs is a

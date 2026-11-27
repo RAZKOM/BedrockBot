@@ -63,6 +63,8 @@ export const TABLE_DROP_RADIUS = 6;
 export const TABLE_DROP_TICKS = 200;
 /** Ticks a late item_stack_response is waited for after a request timed out, before the grid counts as unknown. */
 export const LATE_RESPONSE_TICKS = 100;
+/** Track B11: a craft waits this many ticks at most for a pass of the survival kit to end (Inventory.owned). */
+export const OWN_WAIT_TICKS = 40;
 const TABLE = 'crafting_table';
 
 export interface StackResponseLike {
@@ -163,6 +165,9 @@ export interface CrafterInventory {
   window(id: number): { slots: readonly (ItemStack | null)[] } | undefined;
   setItem(window: number, slot: number, item: ItemStack | null, raw?: ItemV4): void;
   rawItem?(window: number, slot: number): ItemV4 | undefined;
+  /** Track B11 (world/inventory.ts): one stream of stack requests at a time; absent in some test doubles. */
+  readonly owned?: boolean;
+  own?(): () => void;
 }
 
 export interface CrafterWorld {
@@ -349,6 +354,11 @@ export class Crafter {
     if (first.crafts <= 0) return done('missing');
     const outer = !this.running;
     this.running = true;
+    // Track B11 (decision 0136): one stream of stack requests at a time: a pass of the survival kit under way (the keeper
+    // stocking the hotbar) ends first, and none starts while this craft runs (Inventory.owned)
+    const slotsOf = this.d.world.inventory;
+    for (let i = 0; i < OWN_WAIT_TICKS && outer && slotsOf.owned; i++) await this.d.loop.waitTicks(1);
+    const release = outer ? slotsOf.own?.() : undefined;
     try {
       // a table left standing by an earlier run: pick it up first when it is near
       if (outer && !this.holdTables) await this.pickUpPending(); // Track E4: a held table is the next craft's
@@ -404,6 +414,7 @@ export class Crafter {
         }
       }
     } finally {
+      release?.();
       if (outer) this.running = false;
       this.log.info(`craft ${item} x${n}: ${craftLine(res)} (${res.batches} batches, ${res.requests} requests)`);
     }
@@ -556,6 +567,7 @@ export class Crafter {
     const r = await this.req.send(actions, 60, (late) => {
       if (isOk(late)) {
         this.applyResponse(late, window, gridItems);
+        this.keepOut(late, dst, predictedOut, outRaw);
         this.noteHotbar(dst);
       } else {
         inv.setItem(0, dst, dstBefore, dstRaw);
@@ -587,6 +599,7 @@ export class Crafter {
       return { ok: false, reason: 'request_failed', status: r.status };
     } else {
       this.applyResponse(r, window, gridItems);
+      this.keepOut(r, dst, predictedOut, outRaw);
       this.noteHotbar(dst);
     }
     const used: Record<string, number> = {};
@@ -642,6 +655,28 @@ export class Crafter {
           }
         }
       }
+    }
+  }
+
+  /**
+   * Track B11 (decision 0136): the craft's output as the server's answer says it, when the slot it was predicted into is
+   * empty in the model by then. Another request's rollback can empty it between the craft's request and its answer (the
+   * keeper stocking the hotbar in the same ticks: `item_stack_response ...: 8 items in unknown slot 0:9`, `expected +8
+   * in slot 9, model shows +0`): the planks were on the server and not in the model, a build's fetch asked its box for
+   * the logs again and stopped (`take out of my boxes: 2 jungle_log: nothing moved`, 2 of 6 starts of a house).
+   */
+  private keepOut(r: StackResponseLike, dst: number, predicted: ItemStack, raw: ItemV4 | undefined): void {
+    const inv = this.d.world.inventory;
+    if (inv.slots[dst]) return;
+    for (const c of r.containers ?? []) {
+      const id = c.slot_type.container_id;
+      if (!(id === 'hotbar' || id === 'inventory' || id === 28 || id === 29)) continue;
+      const s = c.slots.find((x) => x.slot === dst);
+      if (!s || s.count <= 0) continue;
+      const next: ItemStack = { ...predicted, count: s.count, ...(s.item_stack_id !== undefined ? { stackId: s.item_stack_id } : {}) };
+      inv.setItem(0, dst, next, raw);
+      this.log.info(`craft: the output slot ${dst} was empty in my inventory model when the answer came (another request rolled back): ${s.count} ${predicted.name} as the server says`);
+      return;
     }
   }
 

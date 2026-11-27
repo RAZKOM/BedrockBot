@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { Crafter, CRAFT_RECIPE_WIRE_TYPE, craftLine, destinationSlot, TABLE_REACH, type CrafterDeps } from '../../../src/skills/craft/crafter.ts';
 import { gridSlots, RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import { isPlainRocketRecipe, recipeFlight } from '../../../src/skills/fly/rockets.ts';
+import { handsBusy } from '../../../src/skills/survival/index.ts';
+import { Inventory } from '../../../src/world/inventory.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
@@ -383,7 +385,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
   };
   const cancelled = () => (o.cancelAfterBatches !== undefined ? requests().filter((r) => r.actions.some((a) => a.type_id === 'craft_recipe')).length >= o.cancelAfterBatches : false);
   const kinds = () => requests().map((q) => q.actions.map((a) => `${a.type_id}${a.source?.slot_type.container_id === 'crafting_input' && a.type_id === 'place' ? '<' : ''}`).join(','));
-  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws };
+  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws, slots };
 }
 
 /** The invariants every run must keep: nothing destroyed at close, the model equal to the server, no window left. */
@@ -582,6 +584,79 @@ describe('Crafter on a fake server', () => {
     expect(h.server.destroyed.map((d) => `${d.count} ${d.name}`)).toEqual(['8 oak_log']);
     expect(h.modelCounts()).toEqual(h.server.counts());
     expect(h.windows.size).toBe(0);
+  });
+
+  it('Track B11: the output slot emptied in the model before the answer (another request rolled back): the model takes the server\u2019s word', async () => {
+    const h = harness([item('oak_log', 2, 1)]);
+    const origHandle = h.server.handle.bind(h.server);
+    let n = 0;
+    h.server.handle = (req) => {
+      const r = origHandle(req);
+      // the craft's answer is on its way: meanwhile the predicted planks vanish from the model (a rollback of the
+      // keeper's hotbar move, made on a snapshot from before the craft)
+      if (++n === 2) for (let i = 0; i < h.slots.length; i++) if (h.slots[i]?.name === 'oak_planks') h.slots[i] = null;
+      return r;
+    };
+    const r = await h.crafter.craft('oak_planks', 8);
+    expect(r).toMatchObject({ ok: true, crafted: 8 });
+    // before: the server held 8 planks the model did not know (`expected +8 in slot 9, model shows +0`)
+    expect(h.modelCounts()).toEqual({ oak_planks: 8 });
+    clean(h);
+  });
+
+  it('Track B11: one stream of stack requests: a craft waits for a pass of the survival kit to end, owns the slots until its own end, and the kit starts no pass meanwhile', async () => {
+    const h = harness([item('oak_log', 2, 1)]);
+    const real = new Inventory(() => null, () => 7n);
+    const inv = (h.crafter as unknown as { d: { world: { inventory: { owned?: boolean; own?: () => () => void } } } }).d.world.inventory;
+    Object.defineProperty(inv, 'owned', { get: () => real.owned });
+    inv.own = () => real.own();
+    // the kit's pass (the keeper stocking the hotbar) is under way and ends 5 ticks later
+    const pass = real.own();
+    expect(handsBusy({}, real)).toBe(true);
+    const tick = h.loop.waitTicks;
+    let ticks = 0;
+    let sentAtEnd = -1;
+    h.loop.waitTicks = async () => {
+      if (++ticks === 5) {
+        sentAtEnd = h.sent.length;
+        pass();
+        pass(); // given back once only
+      }
+      await tick();
+    };
+    const during: boolean[] = [];
+    const handle = h.server.handle.bind(h.server);
+    h.server.handle = (req) => {
+      during.push(handsBusy({}, real));
+      return handle(req);
+    };
+    const r = await h.crafter.craft('oak_planks', 8);
+    expect(r).toMatchObject({ ok: true, crafted: 8 });
+    expect(sentAtEnd).toBe(0); // nothing sent while the kit's pass ran
+    expect(during).toEqual([true, true]); // the fill and the craft: the kit starts no pass
+    expect(real.owned).toBe(false);
+    expect(handsBusy({}, real)).toBe(false);
+    expect(handsBusy({ digger: { busy: true } }, real)).toBe(true);
+    expect(handsBusy({ placer: { busy: true } }, {})).toBe(true);
+    clean(h);
+    // a craft that ends early gives the slots back too
+    expect((await h.crafter.craft('iron_block', 1)).ok).toBe(false);
+    expect(real.owned).toBe(false);
+    // a pass that never ends: the craft goes on after OWN_WAIT_TICKS
+    const stuck = real.own();
+    const h2 = harness([item('oak_log', 2, 1)]);
+    const inv2 = (h2.crafter as unknown as { d: { world: { inventory: { owned?: boolean; own?: () => () => void } } } }).d.world.inventory;
+    Object.defineProperty(inv2, 'owned', { get: () => real.owned });
+    inv2.own = () => real.own();
+    expect((await h2.crafter.craft('oak_planks', 8)).ok).toBe(true);
+    stuck();
+    expect(real.owned).toBe(false);
+  });
+
+  it('Track B11: the kit\u2019s own operations own the slots (the source of the rule)', () => {
+    const kit = readFileSync(new URL('../../../src/skills/survival/index.ts', import.meta.url), 'utf8');
+    expect(kit).toMatch(/private exclusive<[\s\S]{0,400}const release = this\.d\.world\.inventory\.own\?\.\(\);[\s\S]{0,200}release\?\.\(\);/);
+    expect(kit).toMatch(/const busy = handsBusy\(sk, this\.d\.world\.inventory\);/);
   });
 
   it('a craft with no answer: the grid is given back, the model agrees with the server', async () => {

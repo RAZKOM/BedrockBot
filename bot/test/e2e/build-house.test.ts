@@ -15,6 +15,7 @@
 //   BUILD_HOUSE_RESTART the share placed at the restart (default 0.6; 0: none)
 //   BUILD_HOUSE_OUT     a file the run's lines are appended to as it goes (the progress every few minutes, the result)
 //   BUILD_HOUSE_COLUMN  buildColumnMax (default 16)
+//   BUILD_HOUSE_LEDGER_EVERY  ms between accounts of BUILD_HOUSE_LEDGER's kinds (smooth_quartz) while it builds (default 0: none)
 //
 // The kit, as a builder hands it over: the boxes made by the commands and dropped beside the bot (`!build ... fetch` picks
 // them up), the bot carrying the Realm's kit (Track B10: 4 netherite tools, a bow and arrows, an elytra, bread, rockets,
@@ -33,6 +34,7 @@ import { smeltControlOf } from '../../src/chat/commands-smelt.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { readStructure, STRUCTURE_EXTENSIONS } from '../../src/skills/build/formats/index.ts';
 import type { StructureFormat } from '../../src/skills/build/formats/mcstructure.ts';
+import { unheld } from '../../src/skills/build/hang.ts';
 import { resolveBlocks, stateText } from '../../src/skills/build/states.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
 import { supplyOf } from '../../src/skills/supply/supply.ts';
@@ -66,6 +68,12 @@ const BACK = process.env.BUILD_HOUSE_BACK ?? 'server';
 const ACCOUNT = process.env.BUILD_HOUSE_ACCOUNT ?? 'smooth_quartz,pale_oak_shelf,moss_block,green_wool,light_blue_glazed_terracotta,dead_fire_coral_block,iron_block';
 /** A wait of the test is a loop of polls; it says where the build is at least this often (ms). */
 const SAY_EVERY = 5 * 60_000;
+/**
+ * Track B11: the kinds accounted for while the build runs, and how often (ms; 0, the default: never). While the bot
+ * places, the sum is a range (the account reads what is carried before and after its scan of the placed blocks).
+ */
+const LEDGER_KINDS = (process.env.BUILD_HOUSE_LEDGER ?? 'smooth_quartz').split(',').filter(Boolean);
+const LEDGER_EVERY = Number(process.env.BUILD_HOUSE_LEDGER_EVERY ?? 0);
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const FORMATS: Record<string, StructureFormat> = Object.fromEntries(STRUCTURE_EXTENSIONS);
 
@@ -189,6 +197,10 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
    */
   const account = async (b: BuildBot, kinds: readonly string[], start: ReadonlyMap<string, number>): Promise<string> => {
     const strip = (k: string) => k.replace(/^minecraft:/, '');
+    // Track B11: what is carried is read before and after the scan of the placed blocks: while the bot builds (2 blocks
+    // a second) a block placed between two reads is in neither count, and the sum came out short (6 smooth_quartz
+    // `missing` at a restart). The two reads bracket it; with the bot idle (the end) they are the same.
+    const carriedBefore = totalsOf(await serverInv(b));
     const placed = new Map<string, number>();
     for (let y = X.y; y < X.y + size.y; y++) {
       for (let z = X.z; z < X.z + size.z; z += 26) {
@@ -202,6 +214,13 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       const r = await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [p.x, p.y, p.z]);
       for (const [k, v] of Object.entries(r.counts ?? {})) chests.set(strip(k), (chests.get(strip(k)) ?? 0) + v);
     }
+    // Track B11: what the build's own blocks hold: a block that takes the item a click on it holds (a shelf, a pot, a
+    // barrel) keeps it where no other count sees it
+    const held = new Map<string, number>();
+    for (const p of holders) {
+      const r = await b.truth.ok<{ counts?: Record<string, number> }>('container', [X.x + p.x, X.y + p.y, X.z + p.z]).catch(() => undefined);
+      for (const [k, v] of Object.entries(r?.counts ?? {})) held.set(strip(k), (held.get(strip(k)) ?? 0) + v);
+    }
     const lying = new Map<string, number>();
     const li = await b.truth.ok<{ items: { typeId: string; amount: number; contents?: { counts?: Record<string, number> } }[] }>('boxitems', [c.x + 0.5, F, c.z + 0.5, 100]);
     for (const it of li.items) {
@@ -210,8 +229,9 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     }
     return kinds
       .map((k) => {
-        const now = (placed.get(k) ?? 0) + (carried.get(k) ?? 0) + (chests.get(k) ?? 0) + (lying.get(k) ?? 0);
-        return `${k}: start ${start.get(k) ?? 0}, now ${now} (placed ${placed.get(k) ?? 0}, carried ${carried.get(k) ?? 0}, chests ${chests.get(k) ?? 0}, lying ${lying.get(k) ?? 0})`;
+        const now = (placed.get(k) ?? 0) + (carried.get(k) ?? 0) + (chests.get(k) ?? 0) + (lying.get(k) ?? 0) + (held.get(k) ?? 0);
+        const hi = now - (carried.get(k) ?? 0) + (carriedBefore.get(k) ?? 0);
+        return `${k}: start ${start.get(k) ?? 0}, now ${hi === now ? now : `${now} to ${hi} (the bot was placing)`} (placed ${placed.get(k) ?? 0}, carried ${carried.get(k) ?? 0}, chests ${chests.get(k) ?? 0}, lying ${lying.get(k) ?? 0}, in the build's blocks ${held.get(k) ?? 0})`;
       })
       .join('; ');
   };
@@ -243,6 +263,11 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       await sleep(500);
     }
   }
+  /** Track B11: the cells of the file (relative) whose block may hold items (a shelf, a pot, a barrel, a bookshelf, a chest). */
+  let holders: Vec3[] = [];
+  /** Track B11: the account of LEDGER_KINDS said every LEDGER_EVERY while waiting (where an item goes missing). */
+  let ledger: ((b: BuildBot) => Promise<string>) | undefined;
+  let ledgerAt = 0;
   /** Wait for `fn`, saying where the build is every SAY_EVERY (no wait of more than that without a line). */
   async function waitFor<T>(b: () => BuildBot, fn: () => T | undefined, maxMs: number, what: string): Promise<T> {
     const t0 = Date.now();
@@ -251,6 +276,10 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       if (v !== undefined) return v;
       const bb = b();
       say(`  waiting for ${what} (${((Date.now() - t0) / 60_000).toFixed(0)} min): ${bb.build.status()} | ${bb.processes.userProcesses().map((p) => p.name).join(',')} | ${inventory(bb).used} slots used`);
+      if (ledger && Date.now() - ledgerAt >= LEDGER_EVERY) {
+        ledgerAt = Date.now();
+        say(`  ledger: ${await ledger(bb).catch((e: unknown) => `failed: ${String(e)}`)}; model ${LEDGER_KINDS.map((k) => `${k} ${totalsOf(inventory(bb)).get(k) ?? 0}`).join(', ')}`);
+      }
       if (Date.now() - t0 > maxMs) throw new Error(`timed out after ${maxMs} ms waiting for ${what}`);
     }
   }
@@ -288,10 +317,12 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     let b = bot!;
     const s = readStructure(readFileSync(join(builds, `${name}${ext}`)), FORMATS[ext] ?? 'litematic', name);
     const resolved = resolveBlocks(s.blocks);
-    const refusedAt = new Set(resolved.refused.map((r) => `${r.block.pos.x},${r.block.pos.y},${r.block.pos.z}`));
-    const toPlace = s.blocks.length - resolved.refused.length;
+    // Track B11: with the blocks the file hangs on nothing the builder clicks (hang.ts: refused before anything is planned)
+    const hung = unheld(s.blocks, resolved);
+    const refusedAt = new Set([...resolved.refused, ...hung].map((r) => `${r.block.pos.x},${r.block.pos.y},${r.block.pos.z}`));
+    const toPlace = s.blocks.length - resolved.refused.length - hung.length;
     const boxes = boxesOf(readFileSync(BOXES!, 'utf8'));
-    say(`structure ${name}: ${s.blocks.length} blocks in ${size.x}x${size.y}x${size.z}, ${resolved.refused.length} refused, ${toPlace} to place; ${boxes.length} boxes of ${boxes.reduce((a, x) => a + x.slots.length, 0)} stacks`);
+    say(`structure ${name}: ${s.blocks.length} blocks in ${size.x}x${size.y}x${size.z}, ${resolved.refused.length} refused, ${hung.length} that nothing holds, ${toPlace} to place; ${boxes.length} boxes of ${boxes.reduce((a, x) => a + x.slots.length, 0)} stacks`);
 
     // the ground, the two empty home chests, read by the bot
     await clearArea(b.truth, c, radius(), size.y + 6);
@@ -341,6 +372,8 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     for (const bx of boxes) for (const [k, n] of bx.slots) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
     for (const [k, n] of [...kit.map(([item, n]): [string, number] => [item, n]), ...homeItems]) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
     const accountKinds = ACCOUNT.split(',').filter(Boolean);
+    holders = s.blocks.filter((blk) => /shelf|_pot$|barrel|chest|hopper|dropper|dispenser|crafter|jukebox|lectern|brewing_stand|furnace|smoker/.test(blk.name)).map((blk) => ({ ...blk.pos }));
+    if (LEDGER_EVERY > 0 && LEDGER_KINDS.length) ledger = (bb) => account(bb, LEDGER_KINDS, startTotals);
 
     const at = `${X.x} ${X.y} ${X.z}`;
     const label = `file ${name} at ${at}`;
@@ -390,10 +423,21 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         await waitFor(() => b, () => (placedNow() >= toPlace * RESTART_AT || ended(b) ? true : undefined), 4 * 3_600_000, `${Math.round(RESTART_AT * 100)} % placed`);
         expect(ended(b)).toBeUndefined();
         // (not while a box stands or lies about for a take: the server would keep it in the world; a fetch step is fine)
-        await waitFor(() => b, () => {
+        // Track B11: and with the build held (`!pause`'s hold) while what the bot carries is read: read while it built,
+        // the blocks it placed between the read and the stop were given back as carried too (15 smooth_quartz more than
+        // were handed over after one restart), and the account of that moment was 4 to 6 short
+        const settled = (): boolean => {
           const o = supplyOf(b.task)?.outstanding();
-          return o && o.standing.length + o.left.length === 0 && b.built.mobility!.loop.state.onGround && !b.build.perched() ? true : undefined;
-        }, 1_800_000, 'no box out');
+          return !!o && o.standing.length + o.left.length === 0 && b.built.mobility!.loop.state.onGround && !b.build.perched();
+        };
+        for (let tries = 0; ; tries++) {
+          await waitFor(() => b, () => (settled() ? true : undefined), 1_800_000, 'no box out');
+          b.processes.hold();
+          await sleep(2000);
+          if (settled() || tries >= 30) break;
+          b.processes.unhold();
+          await sleep(3000);
+        }
         const goneAt = since();
         const goneFeet = b.task.position();
         const before = b.build.status();

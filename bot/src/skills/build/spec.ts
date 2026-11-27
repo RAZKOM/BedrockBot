@@ -15,6 +15,7 @@
 // (chat/commands-build.ts, skills/build/bill.ts). Track B2: a file with blocks that have no Bedrock block (a Java file's
 // mod blocks) is refused with them named; a trailing `skip unknown` builds it without them. Track B6: `fetch skip missing`
 // builds without what the bill cannot get (skills/build/skip.ts), the rest fetched and built.
+import { withoutUnheld } from './hang.ts';
 import type { Structure, UnknownBlock } from './formats/mcstructure.ts';
 import { parseRotation, placeStructure, type Rotation } from './formats/index.ts';
 import { TILE_SIDE } from './job.ts';
@@ -254,7 +255,8 @@ export function parseSpec(argsIn: readonly string[], ctx: SpecContext = {}): Spe
         const places = placeStructure(s, at, rot);
         const skipped = unknown.reduce((a, u) => a + u.count, 0);
         const label = `file ${s.name} at ${at.x} ${at.y} ${at.z}${rot ? ` (${rot})` : ''}${skipped && skipUnknown ? `, ${skipped} unknown skipped` : ''}`;
-        return { ok: true, ...(skipMissing ? { skipMissing } : {}), fetch, spec: { kind, label, places }, ...(unknown.length ? { unknown } : {}) };
+        // Track B11 (decision 0136): what the file hangs on nothing the builder can click is refused up front (hang.ts)
+        return { ok: true, ...(skipMissing ? { skipMissing } : {}), fetch, spec: withoutUnheld({ kind, label, places }), ...(unknown.length ? { unknown } : {}) };
       }
     }
   } catch (e) {

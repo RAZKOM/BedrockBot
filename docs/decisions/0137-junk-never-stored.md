@@ -40,5 +40,5 @@ chests filled, and the build's crafts found no room for their output.
 - The arrow and membrane caps are chosen numbers, not measured needs.
 - A bot with an armour slot empty that takes a junk piece for it out of a chest puts it on (better than none); it is
   then worn, not thrown, and not counted.
-- A build's own collect after a fight (`skills/build/runner.ts`) does not pass the filter yet; its picks are dropped
-  by the room chore or the unload later.
+- A build's own pickups (`skills/build/runner.ts`) pass the same filter (`buildPickupFilter`, the build's items
+  protected), added after this track.

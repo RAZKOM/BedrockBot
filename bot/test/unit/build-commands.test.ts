@@ -91,6 +91,31 @@ describe('!build', () => {
     expect(r[1]).toBe('build: fetch for wall 10x4 cobblestone stopped after 1 command: !get cobblestone 40 changed nothing');
   });
 
+  it('Track B11: a fetch step that brought none of its item twice is not run a third time', async () => {
+    // the get brings something else each time (an ore mined without Silk Touch drops its raw metal): the inventory
+    // changes, so the same-command check never stopped it (`!get copper_ore 2` ran 30 times in one round)
+    const { h, dispatched, bot } = host({ dirt: 16 });
+    const slotsOf = (b: FakeBot) => () => [...b.inv.items.entries()].filter(([, n]) => n > 0).map(([name, count]) => ({ name, count, networkId: 0, metadata: 0 }));
+    h.slots = slotsOf(bot);
+    h.dispatch = (_line, c) => {
+      dispatched.push(c);
+      bot.inv.add('gravel', 1);
+    };
+    const c = new BuildController(h);
+    const r = await cmd(c, `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
+    expect(dispatched).toEqual(['get cobblestone 40', 'get cobblestone 40']);
+    expect(r[1]).toBe('build: fetch for wall 10x4 cobblestone stopped after 2 commands: !get cobblestone 40 brought no cobblestone 2 times');
+    // a get that brings its item goes on as before
+    const ok = host({ dirt: 16 });
+    ok.h.slots = slotsOf(ok.bot);
+    ok.h.dispatch = (_line, x) => {
+      ok.dispatched.push(x);
+      ok.bot.inv.add('cobblestone', 14);
+    };
+    await cmd(new BuildController(ok.h), `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
+    expect(ok.dispatched).toEqual(['get cobblestone 40', 'get cobblestone 26', 'get cobblestone 12']);
+  });
+
   it('Track B3: a fetch step that changed nothing away from home is tried once more at home', async () => {
     const { h, dispatched } = host({ dirt: 16 });
     const approached: unknown[] = [];

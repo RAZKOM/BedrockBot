@@ -263,6 +263,9 @@ Where it acts:
   counted by name when each fight starts (`junkSnapshot`), and after the collect (10 ticks for the last pickup's slot
   update) the junk of every kind that grew since is thrown away (`pve: picked up junk with the drops (...): throwing it
   away`), once more if the walk out of the throw's reach picked more up (at most 3 rounds).
+- The builder's own pickups (the drops of a dug column, a scaffold or a wrong block: `chat/commands-build.ts
+  buildPickupFilter`) pass the same filter, with the running build's items protected, so mob loot lying among the
+  drops stays where it is.
 - The room chore's junk step (away from the home chests, below the floor) drops it; a piece of mob gear by its slot.
 - The unload (at home) throws it away instead of storing it (docs/home.md).
 - `!unload junk` takes it out of the home chests and throws it away (docs/home.md "Junk out of the chests").

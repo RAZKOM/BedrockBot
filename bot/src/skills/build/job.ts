@@ -30,6 +30,11 @@ export const SECTION_ABOVE = 4;
 export const BACK_FAR = 16;
 /** Track B10: [again] sections a job makes for cells dug to get out (one after each section that dug some), at most. */
 export const UNDONE_ROUNDS = 4;
+/**
+ * Track B11 (decision 0136): an [again] (or sweep) section that placed something plans its own skips once more, this many
+ * deep at most: a floor cell placed in one lets the cells that stand on it go in the next (bottom up).
+ */
+export const AGAIN_ROUNDS = 3;
 
 export interface JobSection {
   spec: BuildSpec;
@@ -43,6 +48,10 @@ export interface JobSection {
   sweep?: boolean;
   /** Track B9: the cells the section before skipped as it ran, tried once more before the next section is planned. */
   again?: boolean;
+  /** Track B11: [again] sections before this one in a chain (an [again] that placed something tries its skips again). */
+  depth?: number;
+  /** Track B11: what runners of this section did before it was planned again from where the bot stood (cut off). */
+  before?: number;
   /** Scaffold blocks a stopped run left (a restart): dug first, not the build's work. */
   cleanup?: boolean;
   /** Once planned: its work steps; run: its runner's end. */
@@ -106,7 +115,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -127,9 +136,30 @@ const boxOf = (cells: Iterable<Cell>): { min: Cell; max: Cell } | undefined => {
 
 const hd = (a: Cell, b: Cell) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** Track B11: an item no carried box takes (a shulker box does not go into a shulker box). */
+const unboxable = (item: string): boolean => item.endsWith('shulker_box');
+
 /** The area a section's stands are looked for in: its columns and SECTION_SIDE round them, from the build's floor up. */
 function sectionArea(box: { min: Cell; max: Cell }, floorY: number): Area {
   return { min: { x: box.min.x - SECTION_SIDE, y: Math.min(floorY, box.min.y) - SECTION_BELOW, z: box.min.z - SECTION_SIDE }, max: { x: box.max.x + SECTION_SIDE, y: box.max.y + SECTION_ABOVE, z: box.max.z + SECTION_SIDE } };
+}
+
+/**
+ * Track B11 (decision 0136): the area of a section whose cells lie inside the build (the cells a section skipped, the
+ * sweep, the last blocks, a scaffold block left): the whole build's, when that is not too many cells. The planner takes
+ * every stand on its area's side faces as reachable from outside (docs/build.md "Reachability"); with an area cut close
+ * round a few cells on a roof those faces were on the roof itself, the plan stood there, and every walk was
+ * `unreachable` (71 cells of a house's roof, half a minute each).
+ */
+export const WHOLE_AREA_MAX = 2_000_000;
+
+function insideArea(cells: { min: Cell; max: Cell }, whole: { min: Cell; max: Cell } | undefined, floorY: number): Area {
+  const own = sectionArea(cells, floorY);
+  if (!whole) return own;
+  const a = sectionArea(whole, Math.min(floorY, whole.min.y));
+  const vol = (a.max.x - a.min.x + 1) * (a.max.y - a.min.y + 1) * (a.max.z - a.min.z + 1);
+  if (vol > WHOLE_AREA_MAX) return own;
+  return { min: { x: Math.min(a.min.x, own.min.x), y: Math.min(a.min.y, own.min.y), z: Math.min(a.min.z, own.min.z) }, max: { x: Math.max(a.max.x, own.max.x), y: Math.max(a.max.y, own.max.y), z: Math.max(a.max.z, own.max.z) } };
 }
 
 function itemsOf(cells: readonly { placement: Placement }[]): Map<string, number> {
@@ -267,7 +297,7 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
     if (!cs.length) return;
     const n = sections.length + 1;
     const b = boxOf(cs.map((c) => c.block.pos))!;
-    sections.push({ spec: { kind: spec.kind, label: `${spec.label} [${n}]`, places: blocksOf(cs) }, area: sectionArea(b, floorY), cells: cs.length, items: itemsOf(cs), ...(isLate ? { late: true } : {}) });
+    sections.push({ spec: { kind: spec.kind, label: `${spec.label} [${n}]`, places: blocksOf(cs) }, area: isLate ? insideArea(b, box, floorY) : sectionArea(b, floorY), cells: cs.length, items: itemsOf(cs), ...(isLate ? { late: true } : {}) });
   };
   // Track B7: a sparse build in tiles of whole columns (sparseBuild)
   if (sparseBuild(resolved.cells.length, box)) {
@@ -378,7 +408,7 @@ export function buildCells(spec: BuildSpec): number {
 }
 
 /** Scaffold blocks out in the world as sections that dig them: a clear of each run of them in a column. */
-function cleanupSections(cells: readonly Cell[], label: string, floorY: number): JobSection[] {
+function cleanupSections(cells: readonly Cell[], label: string, floorY: number, whole?: { min: Cell; max: Cell }): JobSection[] {
   const cols = new Map<string, Cell[]>();
   for (const c of cells) {
     const k = `${c.x},${c.z}`;
@@ -393,7 +423,7 @@ function cleanupSections(cells: readonly Cell[], label: string, floorY: number):
       let j = i;
       while (j + 1 < l.length && l[j + 1]!.y === l[j]!.y + 1) j++;
       const box = { min: { ...l[i]! }, max: { ...l[j]! } };
-      out.push({ spec: { kind: 'clear', label: `${label} [scaffold left]`, places: [], box }, area: sectionArea(box, Math.min(box.min.y, floorY)), cells: j - i + 1, items: new Map(), cleanup: true });
+      out.push({ spec: { kind: 'clear', label: `${label} [scaffold left]`, places: [], box }, area: insideArea(box, whole, Math.min(box.min.y, floorY)), cells: j - i + 1, items: new Map(), cleanup: true });
       i = j + 1;
     }
   }
@@ -444,8 +474,9 @@ export class BuildJob implements BuildWork {
     this.log = d.log ?? silentLogger;
     const s = sectionsOf(spec, start, o.max);
     this.sections = s.sections;
+    this.allItems = Object.keys(s.materials); // Track B11: every item of the build, the ones placed before a resume too
     // scaffold blocks a stopped run left: their columns dug first (each a clear of its own), the one under the feet by run()
-    const cleanup = cleanupSections(o.leftovers ?? [], spec.label, s.box.min.y);
+    const cleanup = cleanupSections(o.leftovers ?? [], spec.label, s.box.min.y, sparseBuild(s.cells, s.box) ? undefined : s.box);
     this.leftovers = cleanup;
     this.sections.unshift(...cleanup);
     this.box = s.box;
@@ -606,7 +637,16 @@ export class BuildJob implements BuildWork {
     const seq = now?.seq ?? [...(this.sections[this.index]?.items ?? new Map<string, number>())].map(([item, n]) => ({ item, n }));
     let got = false;
     let short: string | undefined;
+    // Track B11 (decision 0136): a block no box takes (a shulker box the build places) holds an inventory slot from the
+    // round that brings it until it is placed: it comes with the round the runner asks when its cell is next (then all
+    // the section places of that kind: one trip), not with the section's first round (6 boxes a house places near its
+    // section's end held 6 of 15 free slots through it)
+    let first = true;
+    const lead = new Set<string>();
     for (const e of seq) {
+      if (!unboxable(e.item)) first = false;
+      else if (first) lead.add(e.item);
+      else if (!lead.has(e.item)) continue;
       const a = add(e.item, e.n);
       if (a > 0 && (out[e.item] ?? 0) > Math.max(0, this.d.have?.(e.item) ?? 0)) got = true;
       if (a < e.n) {
@@ -626,8 +666,9 @@ export class BuildJob implements BuildWork {
   /** Items of the running section not had now (a fetch round before it starts). */
   private shortAtStart(plan: Plan): string[] {
     if (!this.d.have) return [];
+    // (Track B11: not the blocks no box takes: they come when their cell is next, roundNeed)
     const short = Object.entries(plan.materials)
-      .filter(([it]) => this.d.have!(it) <= 0)
+      .filter(([it]) => this.d.have!(it) <= 0 && !unboxable(it))
       .map(([it]) => it);
     if (plan.scaffoldPeak > 0 && (this.d.scaffoldHave?.() ?? Infinity) < plan.scaffoldPeak) short.push('cobblestone');
     return short;
@@ -652,7 +693,7 @@ export class BuildJob implements BuildWork {
       for (;;) {
         if (epoch !== this.epoch) return { state: 'paused' };
         if (!this.runner) {
-          if (this.index >= this.sections.length && !this.addSweep() && !this.addCleanup()) break;
+          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addSweep() && !this.addCleanup()) break;
           const s = this.sections[this.index]!;
           await this.nearSection(s);
           if (epoch !== this.epoch) return { state: 'paused' };
@@ -683,25 +724,58 @@ export class BuildJob implements BuildWork {
             },
             scaffoldAt: (c, up) => p?.scaffold(c, up),
             avoid: (c) => this.isBuildCell(c), // Track B4: no box on any cell of the build
+            buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
+            planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
+            buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
           });
           if (epoch !== this.epoch) return { state: 'paused' };
         }
         if (this.prechecked !== this.index) {
           this.prechecked = this.index;
           const short = this.shortAtStart(this.runner.plan);
-          if (short.length && this.d.canFetch?.(short)) return { state: 'restock', items: short };
+          if (short.length && this.d.canFetch?.(short)) {
+            this.leftAt = this.feetCell(); // Track B11: the plan holds from here
+            return { state: 'restock', items: short };
+          }
         }
         if (this.back) {
           this.back = false;
           await this.walkBack();
-          this.runner.reload(); // Track B4: what the round made or left in the boxes comes out for the stretch ahead
           if (epoch !== this.epoch) return { state: 'paused' };
+          // Track B11 (decision 0136): back on the stand the bot left for the round; when no walk gets there (it came
+          // down off a raised floor on its way out) the plan does not hold from here: the section is planned again
+          const left = this.leftAt;
+          this.leftAt = undefined;
+          if (left && !(await this.runner.backTo(left))) {
+            if (epoch !== this.epoch) return { state: 'paused' };
+            if (this.mayPlanAgain()) {
+              this.log.info(`build: no walk back to ${left.x} ${left.y} ${left.z}, where the bot stood before the round: planned again from here`);
+              this.planAgain();
+              continue;
+            }
+          }
+          if (epoch !== this.epoch) return { state: 'paused' };
+          this.runner.reload(); // Track B4: what the round made or left in the boxes comes out for the stretch ahead
         }
         const end = await this.runner.run();
         if (end.state === 'paused') return end;
-        if (end.state === 'restock') return end;
+        if (end.state === 'restock') {
+          this.leftAt = this.feetCell();
+          return end;
+        }
+        if (end.state === 'again') {
+          this.planAgain();
+          continue;
+        }
         const ran = this.sections[this.index];
-        const skippedNow = ran && !ran.sweep && !ran.cleanup && !ran.again ? [...this.runner.stats.skipped] : [];
+        // Track B11 (decision 0136): an [again] or sweep section that placed something tries its own skips once more too
+        // (a floor cell placed in it lets the cells over it go in the next), at most AGAIN_ROUNDS deep
+        const retried = ran?.sweep === true || ran?.again === true;
+        const again = !!ran && !ran.cleanup && (!retried || ((ran.depth ?? 0) < AGAIN_ROUNDS && this.runner.stats.placed > 0));
+        // (and the cells such a section's plan gave up on: a cell placed in it is the support or the stand they lacked;
+        // a first section's own plan skips wait for the sweep as before)
+        const skippedNow = again ? [...this.runner.stats.skipped, ...(retried ? this.runner.plan.skipped : [])] : [];
+        const depth = retried ? (ran.depth ?? 0) + 1 : 0;
         this.close();
         if (end.state === 'stopped') {
           this.d.progress?.flush();
@@ -712,8 +786,8 @@ export class BuildJob implements BuildWork {
         const undone = this.undoneRounds < UNDONE_ROUNDS ? [...this.undone.values()].filter((c) => !this.d.progress?.has(c) && !skippedNow.some((k) => key(k.pos) === key(c))) : [];
         this.undone.clear();
         if (undone.length) this.undoneRounds++;
-        const again = [...skippedNow, ...undone.map((pos) => ({ pos, reason: 'dug to get out' }))];
-        if (again.length) this.tryAgain(again);
+        const retry = [...skippedNow, ...undone.map((pos) => ({ pos, reason: 'dug to get out' }))];
+        if (retry.length) this.tryAgain(retry, depth);
         this.d.progress?.flush();
       }
       this.recheck();
@@ -735,6 +809,83 @@ export class BuildJob implements BuildWork {
   }
 
   private cellKeys: Set<string> | undefined;
+
+  /** Track B11: where the bot stood when a fetch round began (the walk back ends there), and the work done at the last plan-again. */
+  private leftAt: Cell | undefined;
+  private againAt = -1;
+
+  private feetCell(): Cell | undefined {
+    const p = this.d.position();
+    return p ? { x: Math.floor(p.x), y: Math.floor(p.y + 1e-3), z: Math.floor(p.z) } : undefined;
+  }
+
+  private doneOf(s: RunnerStats): number {
+    const k = this.plan.spec.kind;
+    return k === 'clear' ? s.dug : k === 'replace' ? s.replaced : s.placed;
+  }
+
+  /**
+   * Track B11 (decision 0136): the running section may be planned again from where the bot stands: once, and again
+   * only after something was done since (a plan that did not help is not made twice).
+   */
+  private mayPlanAgain(): boolean {
+    const done = this.doneOf(this.agg) + (this.runner ? this.doneOf(this.runner.stats) : 0);
+    if (this.againAt === done) return false;
+    this.againAt = done;
+    return true;
+  }
+
+  /**
+   * Track B11 (decision 0136): the bot is cut off from the running section's stands (back from a round on the ground
+   * outside a house whose floor lies 2 over it; after a fall or a death): its runner ends here, what it did is kept,
+   * the scaffold blocks it left out are dug first by sections of their own (as after a restart), and the section is
+   * planned again from where the bot stands. The planner then joins its stands to that place (a scaffold step or a
+   * column where a walk needs one).
+   */
+  private planAgain(): void {
+    const r = this.runner;
+    const s = this.sections[this.index];
+    if (!r || !s) return;
+    const out = r.scaffoldCells().filter((c) => {
+      const b = this.d.world.blockAt(c);
+      return b !== undefined && THROWAWAY_BLOCKS.includes(blockId(b.name));
+    });
+    // what the runner did counts; its skips and its plan's are the next plan's to try
+    addStats(this.agg, s.cleanup ? { ...r.stats, dug: 0, processed: 0, skipped: [] } : { ...r.stats, skipped: [] });
+    if (!s.cleanup) {
+      const gone = new Set(r.plan.skipped.map((k) => key(k.pos)));
+      if (gone.size) this.agg.skipped = this.agg.skipped.filter((k) => !gone.has(key(k.pos)));
+      s.before = (s.before ?? 0) + this.doneOf(r.stats);
+    }
+    this.steps += r.stats.processed;
+    this.runner = undefined;
+    this.agains++;
+    // planned over the whole build's area from here on: the planner takes every stand on its area's side faces as
+    // reachable from outside, and a section's own area (its cells and 6 round them) can end over the floor below (an
+    // upper floor narrower than the house: planned again from a nook on the ground, its first stands were on the floor
+    // 2 up, `reachable` through such a face, and no walk got there)
+    const b = s.cleanup ? undefined : (s.spec.box ?? boxOf(s.spec.places.map((p) => p.pos)));
+    if (b) s.area = insideArea(b, this.wholeBox(), this.box.min.y);
+    if (out.length) {
+      this.log.info(`build: ${out.length} scaffold block${out.length === 1 ? '' : 's'} of the plan before left out: dug first`);
+      this.sections.splice(this.index, 0, ...cleanupSections(out, this.plan.spec.label, this.box.min.y, this.wholeBox()));
+    }
+  }
+
+  /** Track B11: times a section was planned again from where the bot stood (cut off). */
+  agains = 0;
+
+  /** Track B11: the whole build's box for a retried section's area (insideArea); not a sparse build's (a map art: tiles). */
+  private wholeBox(): { min: Cell; max: Cell } | undefined {
+    return sparseBuild(this.plan.work, this.box) ? undefined : this.box;
+  }
+
+  /** Track B11: the items the whole build places. */
+  private readonly allItems: string[];
+
+  private itemsAll(): readonly string[] {
+    return this.allItems;
+  }
 
   /** Track B4: no box here: a cell of the build, or a scaffold or a planned stand of the running section. */
   noBox(c: Cell): boolean {
@@ -832,15 +983,20 @@ export class BuildJob implements BuildWork {
       // and its columns as high as the art needs (over buildColumnMax when that is lower)
       const col = this.plan.spec.column;
       const column = col && col > (this.d.options.maxColumn ?? 6) ? { maxColumn: col } : {};
-      const plan = await this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }, area: s.area, ...(skip ? { skip } : {}) });
+      // Track B11: after a plan made again (cut off), the scaffold blocks of the plans before still out
+      const left = this.agains > 0 && !s.cleanup ? (this.d.progress?.scaffoldCells() ?? []) : [];
+      const ours = left.length ? { ours: new Set(left.map(key)) } : {};
+      const plan = await this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours });
       this.planMs += performance.now() - t0;
-      s.work = plan.work;
+      // (Track B11: a section planned again: what its runner before did is its work too, not `already`)
+      const before = s.before ?? 0;
+      s.work = plan.work + before;
       if (s.cleanup) {
         this.log.info(`build: scaffold left by the run before at ${s.spec.box!.min.x} ${s.spec.box!.min.y} ${s.spec.box!.min.z} (${s.cells} high): ${plan.work} to dig, ${plan.skipped.length} out of reach`);
         return plan;
       }
-      this.plan.already += plan.already;
-      this.plan.occupied += plan.occupied;
+      this.plan.already += before ? 0 : plan.already;
+      this.plan.occupied += before ? 0 : plan.occupied;
       this.plan.left = (this.plan.left ?? 0) + (plan.left ?? 0);
       if (plan.skipped.length) this.agg.skipped.push(...plan.skipped);
       if (plan.unmade?.length) (this.plan.unmade ??= []).push(...plan.unmade);
@@ -864,7 +1020,7 @@ export class BuildJob implements BuildWork {
    * (`no stand in reach`, the scaffold for them unreachable) left a hole beside the stairs' top, and the section over
    * that ceiling planned 413 of its 3 222 cells skipped instead of 122.
    */
-  private tryAgain(skipped: readonly { pos: Cell; reason: string }[]): void {
+  private tryAgain(skipped: readonly { pos: Cell; reason: string }[], depth = 0): void {
     const spec = this.plan.spec;
     if (spec.kind === 'clear' || spec.kind === 'replace') return;
     const keys = new Set(skipped.map((s) => key(s.pos)));
@@ -874,7 +1030,7 @@ export class BuildJob implements BuildWork {
     const done = new Set(blocks.map((p) => key(p.pos)));
     this.agg.skipped = this.agg.skipped.filter((s) => !done.has(key(s.pos)));
     this.log.info(`build: one more try for the ${blocks.length} cell${blocks.length === 1 ? '' : 's'} section ${this.index} skipped, before the next`);
-    this.sections.splice(this.index, 0, { spec: { kind: spec.kind, label: `${spec.label} [again]`, places: blocks }, area: sectionArea(b, this.box.min.y), cells: blocks.length, items: new Map(), again: true });
+    this.sections.splice(this.index, 0, { spec: { kind: spec.kind, label: `${spec.label} [again]`, places: blocks }, area: insideArea(b, this.wholeBox(), this.box.min.y), cells: blocks.length, items: new Map(), again: true, ...(depth ? { depth } : {}) });
   }
 
   /** One more try for the cells the sections skipped (once): sections of their own. False when there is nothing to try. */
@@ -899,7 +1055,7 @@ export class BuildJob implements BuildWork {
       // Track B7: a sparse build's sweep in tiles too (one section over the whole footprint plans for minutes)
       const parts = sparseBuild(this.plan.work, this.box) ? tiles(blocks, this.box, this.d.position() ?? b.min, SECTION_CELLS) : Array.from({ length: Math.ceil(blocks.length / SECTION_CELLS) }, (_, i) => blocks.slice(i * SECTION_CELLS, (i + 1) * SECTION_CELLS));
       for (const part of parts) {
-        added.push({ spec: { kind: spec.kind, label: `${spec.label} [sweep]`, places: part }, area: sectionArea(boxOf(part.map((p) => p.pos))!, this.box.min.y), cells: part.length, items: new Map(), sweep: true });
+        added.push({ spec: { kind: spec.kind, label: `${spec.label} [sweep]`, places: part }, area: insideArea(boxOf(part.map((p) => p.pos))!, this.wholeBox(), this.box.min.y), cells: part.length, items: new Map(), sweep: true });
       }
     }
     if (!added.length) return false;
@@ -914,6 +1070,26 @@ export class BuildJob implements BuildWork {
    * Track B8 (decision 0133): at the end of a free (map art) build, the scaffold blocks the progress still has out in the
    * world (a section left them out of reach) are dug by sections of their own, once: none stays to show on the map.
    */
+  /**
+   * Track B11 (decision 0136): after a section was planned again (cut off), the scaffold blocks of the plans before
+   * that the sections dug `first` did not reach are dug before the sweep, once: by then the bot is back in the build,
+   * and the sweep places the target cells they stood in (the plan skipped those: PlanOptions.ours).
+   */
+  private addLeftOut(): boolean {
+    if (this.agains === 0 || this.leftOut || !this.d.progress) return false;
+    this.leftOut = true;
+    const out = this.d.progress.scaffoldCells().filter((c) => {
+      const b = this.d.world.blockAt(c);
+      return b !== undefined && THROWAWAY_BLOCKS.includes(blockId(b.name)) && !this.d.progress!.has(c);
+    });
+    if (!out.length) return false;
+    this.log.info(`build: ${out.length} scaffold block${out.length === 1 ? '' : 's'} of a plan made again still out: dug before the last tries`);
+    this.sections.push(...cleanupSections(out, this.plan.spec.label, this.box.min.y, this.wholeBox()));
+    return true;
+  }
+
+  private leftOut = false;
+
   private addCleanup(): boolean {
     if (!this.plan.spec.free || this.cleaned || !this.d.progress) return false;
     this.cleaned = true;

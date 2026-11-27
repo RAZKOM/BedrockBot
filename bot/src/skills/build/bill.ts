@@ -46,15 +46,36 @@ const GET_ALIASES: Readonly<Record<string, GetHow>> = {
   clay_ball: { item: 'clay', per: 4 },
 };
 
-/** `!get` can get `item` (a gather, mine or hunt in the catalog; farming never ends by itself and is not used). */
-export function getHow(item: string): GetHow | undefined {
+/** Track B11: the Silk Touch enchantment's id (a block dug with it drops itself). */
+export const ENCH_SILK_TOUCH = 16;
+
+/** Track B11: a digging tool with Silk Touch is among `slots` (the inventory). */
+export function carriesSilkTouch(slots: readonly (Pick<ItemStack, 'name' | 'count' | 'enchants'> | null | undefined)[]): boolean {
+  return slots.some((s) => !!s && s.count > 0 && /_(pickaxe|shovel|axe|hoe)$/.test(s.name) && (s.enchants ?? []).some((e) => e.id === ENCH_SILK_TOUCH && e.lvl > 0));
+}
+
+/**
+ * `!get` can get `item` (a gather, mine or hunt in the catalog; farming never ends by itself and is not used).
+ * Track B11 (decision 0136): only when the get brings the item itself. A mined block whose drop is something else (an
+ * ore drops its raw metal or gem, stone cobblestone, deepslate cobbled deepslate) is not got unless a Silk Touch tool is
+ * carried (`silk`): `!get copper_ore 2` mined raw copper 30 times in one round of a build that places copper ore. An
+ * ingot stays (`!get` mines and smelts it itself).
+ */
+export function getHow(item: string, o: { silk?: boolean } = {}): GetHow | undefined {
   const a = GET_ALIASES[item];
   if (a) return a;
   const l = lookup(item);
   // Track B9 (decision 0134): a gather chops natural logs; `!get stripped_pale_oak_log` (a word the catalog takes for
   // the logs) brought none of the stripped ones the bill asked for and the build stopped at its third section
   if (l.strategy === 'gather' && l.item !== item) return undefined;
+  if (l.strategy === 'mine' && l.item !== item && !PLANNED_SMELTS[item] && !o.silk) return undefined;
   return l.strategy === 'gather' || l.strategy === 'mine' || l.strategy === 'hunt' ? { item, per: 1 } : undefined;
+}
+
+/** Track B11: why `!get` does not get a mined block whose drop is something else (getHow), or undefined. */
+export function otherDrop(item: string): string | undefined {
+  const l = lookup(item);
+  return l.strategy === 'mine' && l.item !== item && !PLANNED_SMELTS[item] ? `!get brings ${l.item}: the block itself needs a Silk Touch tool` : undefined;
 }
 
 /** The items a block needs (a double slab is two slabs; Track B2). */
@@ -145,6 +166,8 @@ export interface BillInput {
   furnaceNear?: boolean;
   /** How `!get` gets a raw material (default getHow). */
   get?: (item: string) => GetHow | undefined;
+  /** Track B11: a Silk Touch tool is carried (getHow: a block whose drop is not itself is got only with one). */
+  silk?: boolean;
   /**
    * The throwaway reserve: the kinds and how many the inventory lacks of it now (`throwawayMin` less every throwaway block
    * carried). A throwaway kind brought from home brings that many more, or the reserve would keep what was brought.
@@ -230,7 +253,7 @@ export function planksOf(log: string): string | undefined {
 
 /** The bill of materials (see the header). */
 export function billOf(input: BillInput): Bill {
-  const getOf = input.get ?? getHow;
+  const getOf = input.get ?? ((item: string) => getHow(item, { silk: input.silk ?? false }));
   const pass = (withFurnace: boolean) => planBill(input, getOf, withFurnace);
   const first = pass(false);
   if (first.smeltCount > 0 && !input.furnaceNear) return pass(true).bill;
@@ -330,7 +353,7 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
       add(gets, item, n);
       return;
     }
-    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: input.recipes ? 'no recipe and !get does not know it' : 'no recipes yet' });
+    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet' });
   };
   const addSmelt = (i: string, o: string, n: number, depth: number): void => {
     const k = `${i}>${o}`;
@@ -591,6 +614,22 @@ export function inventoryFullWhy(command: string, boxes: boolean): string {
  */
 export type FetchStep = { kind: 'run'; command: string } | { kind: 'unbox'; want: Record<string, number> } | { kind: 'stow'; keep: Record<string, number> } | { kind: 'park'; items: string[] } | { kind: 'done' } | { kind: 'stuck'; why: string };
 
+/**
+ * Track B11 (decision 0136): the item a fetch command is run for (what a bring, a get, a craft or a smelt must leave the
+ * bot with more of), or undefined (the furnace). The fetch counts it before and after: a step that brought none of it
+ * twice is not run a third time (FETCH_NOTHING_MAX).
+ */
+export function stepTarget(b: Bill, command: string): string | undefined {
+  const w = command.split(' ');
+  if (w[0] === 'bring' || w[0] === 'craft') return w[1];
+  if (w[0] === 'get') return b.get.find((g) => g.command === w[1])?.item ?? w[1];
+  if (w[0] === 'smelt') return b.smelts.find((x) => x.input === w[1])?.output;
+  return undefined;
+}
+
+/** Track B11: a fetch command that brought none of its item this many times stops the fetch when it comes up again. */
+export const FETCH_NOTHING_MAX = 2;
+
 /** Track B4: inventory slots a fetch step leaves free (a craft's table, the box's own slot and its pickup, a drop). */
 export const FETCH_FREE_MIN = 3;
 /** Track B4: below this many free slots the fetch puts what it finished into the carried boxes first. */
@@ -747,8 +786,11 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     const items = parkKinds(b, now);
     if (items.length) return { kind: 'park', items };
   }
-  // Track B4: the inventory filling up: what is finished goes into the boxes (no build item the making still uses)
-  if (boxes && free < STOW_FREE && (now.boxRoom ?? 0) > 0 && !now.noStow) {
+  // Track B4: the inventory filling up: what is finished goes into the boxes (no build item the making still uses).
+  // Track B11 (decision 0136): only for a step that needs the room: with nothing left to bring, get, make or take out, a
+  // stow is undone by the build's next load (57 rounds of the house were that one stow)
+  const more = b.bring.length > 0 || b.get.length > 0 || crafts.length > 0 || b.smelts.length > 0 || !!b.furnace || b.fuel.some((f) => !!f.from) || b.unbox.length > 0;
+  if (boxes && more && free < STOW_FREE && (now.boxRoom ?? 0) > 0 && !now.noStow) {
     const used = new Set<string>([...inputs, ...b.unbox.map((u) => u.item), ...b.smelts.map((s) => s.input), ...b.fuel.flatMap((f) => [f.item, ...(f.from ? [f.from.item] : [])])]);
     if (b.furnace) used.add('cobblestone');
     for (const k of now.never ?? []) used.add(k);

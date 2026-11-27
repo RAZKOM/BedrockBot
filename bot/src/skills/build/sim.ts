@@ -94,9 +94,23 @@ export function canCross(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
   return true;
 }
 
+/** Track B11: the highest top of a block a body stands on inside its own feet cell (a carpet 1/16, a snow layer 1/8). */
+export const LOW_TOP = 0.13;
+
+/**
+ * Track B11 (decision 0136): a feet cell is free for a body: air-like, or a low block lying on the floor (a carpet, a
+ * layer of snow: every box of it at most LOW_TOP high, nothing that hurts). A body walks and stands on a carpet; taken
+ * as a block in the way, a carpeted room had no stand at all once its carpet was down, and what goes over the carpet
+ * (lamps on posts, shelves on the walls) was out of reach for good.
+ */
+export function feetFree(b: BlockLike | undefined): boolean {
+  if (passable(b)) return true;
+  return !!b && b.name !== 'unknown' && b.boxes.length > 0 && !HAZARD.test(b.name) && !isLiquid(b) && b.boxes.every((bx) => (bx[4] ?? 1) <= LOW_TOP);
+}
+
 /** Track B9: the height the feet are at in feet cell `f` (on a full top f.y, on a half top half a block lower). */
 function feetHeight(w: BlockReader, f: Cell): number | undefined {
-  if (!passable(w.blockAt(f)) || !passable(w.blockAt(add(f, 0, 1, 0)))) return undefined;
+  if (!feetFree(w.blockAt(f)) || !passable(w.blockAt(add(f, 0, 1, 0)))) return undefined;
   const under = w.blockAt(add(f, 0, -1, 0));
   return standTop(under) ? f.y : halfTop(under) ? f.y - 0.5 : undefined;
 }
@@ -290,7 +304,8 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
         let ok = true;
         for (const p of clear) {
           const b = w.blockAt(p);
-          if (passable(b)) continue;
+          // (Track B11: a carpet in the feet cell is no block in the way: 3 carpets of a house were dug `to get out`)
+          if (passable(b) || (p === n && feetFree(b))) continue;
           if (!b || isLiquid(b)) {
             ok = false;
             break;
@@ -313,6 +328,196 @@ export function digWayOut(w: BlockReader, f: Cell, foot: Footprint | undefined, 
     }
   }
   return undefined;
+}
+
+/** Track B11: the cells the reach proof (walkReach) looks at most; past that a goal counts as reachable. */
+export const REACH_NODES = 80_000;
+/** Track B11: the natural blocks a goto digs on its way at most (its own escalation: navigator `dig up to 12`). */
+export const REACH_DIGS = 12;
+/** Track B11: the longest jump over a gap the proof allows (cells from take-off to landing). */
+export const REACH_JUMP = 4;
+/** Track B11: how far over the reach box's top the proof looks for ground a walk could come down from. */
+export const HIGH_SCAN = 64;
+/** Blocks a body climbs or swims up through. */
+const CLIMB = /ladder|vine|scaffolding|(^|_)water$|bubble_column|kelp|seagrass|cave_vines|weeping|twisting/;
+/** Blocks a walk opens or passes (doors, trapdoors, gates). */
+const OPENS = /door|fence_gate/;
+
+/**
+ * Track B11 (decision 0136): a walk from feet cell `f` may get to one of `goals` (feet cells): an over-estimate of what
+ * the goto can do, so a set back (the cells the flood reached, none of them a goal) proves that no walk gets there, and
+ * the runner plans none (on the house a walk to the upper floor's stands, cut off by skipped floor cells, searched
+ * 125 000 nodes for 28 s before `unreachable`, three times a cell). Inside `box` every move the goto has is allowed and
+ * more: steps of up to STEP_RISE (plus a little) with head room, drops of any depth, jumps over gaps of up to REACH_JUMP, ladders, vines, scaffolding and water climbed,
+ * doors, trapdoors and gates passed, carpets, slabs and other low blocks stood in, and up to REACH_DIGS natural blocks
+ * (`natural`) dug. Outside the box anything may happen: once the flood leaves it, every cell of the box's faces and the
+ * top of every column is reached too (a walk out may come back in anywhere). `true` when a goal is reached or the flood
+ * passes REACH_NODES cells. Reachability is transitive: a cell in the set reaches nothing outside it.
+ */
+export function walkReach(w: BlockReader, f: Cell, goals: readonly Cell[], box: Area, o: { natural?: (name: string) => boolean; nodes?: number } = {}): true | Set<string> {
+  const want = new Set(goals.map(key));
+  if (want.has(key(f))) return true;
+  const cap = o.nodes ?? REACH_NODES;
+  const nat = o.natural;
+  const inBox = (p: Cell) => inArea(box, p);
+  // (a cell not loaded is taken as open: the proof says no only from what it knows)
+  const kind = (p: Cell): 'open' | 'dig' | 'low' | 'shut' => {
+    const b = w.blockAt(p);
+    if (!b || b.name === 'unknown') return 'open';
+    if (b.boxes.length === 0 || CLIMB.test(b.name) || OPENS.test(b.name)) return 'open';
+    if (nat?.(b.name)) return 'dig';
+    const top = Math.max(...b.boxes.map((x) => x[4] ?? 0));
+    return top <= 0.6 ? 'low' : 'shut';
+  };
+  const fullCube = (b: BlockLike | undefined): boolean => !!b && b.boxes.length === 1 && (b.boxes[0]![0] ?? 0) <= 0 && (b.boxes[0]![1] ?? 0) <= 0 && (b.boxes[0]![2] ?? 0) <= 0 && (b.boxes[0]![3] ?? 1) >= 1 && (b.boxes[0]![4] ?? 1) >= 1 && (b.boxes[0]![5] ?? 1) >= 1;
+  // the cost of the body in feet cell p (its feet cell may hold a low block, its head cell must be open), or undefined
+  const body = (p: Cell): number | undefined => {
+    const a = kind(p);
+    const h = kind(add(p, 0, 1, 0));
+    if (a === 'shut' || h === 'shut' || h === 'low') return undefined;
+    return (a === 'dig' ? 1 : 0) + (h === 'dig' ? 1 : 0);
+  };
+  // the body stands (or climbs, or swims) at p: something under the feet or in the feet cell
+  const held = (p: Cell): boolean => {
+    const at = w.blockAt(p);
+    if (at && at.boxes.length > 0) return true;
+    if (at && CLIMB.test(at.name)) return true;
+    const under = w.blockAt(add(p, 0, -1, 0));
+    return !under || under.boxes.length > 0 || CLIMB.test(under.name) || isLiquid(under);
+  };
+  // the feet's height in cell p (a low block in it: on its top; a natural block in it: dug, on the one under)
+  const level = (p: Cell): number => {
+    const at = w.blockAt(p);
+    if (at && at.boxes.length > 0 && kind(p) === 'low') return p.y + Math.max(...at.boxes.map((x) => x[4] ?? 0));
+    const under = w.blockAt(add(p, 0, -1, 0));
+    if (under && under.boxes.length > 0) return p.y - 1 + Math.max(...under.boxes.map((x) => x[4] ?? 0));
+    return p.y;
+  };
+  const dist = new Map<string, number>();
+  const deque: Cell[] = [];
+  let head = 0;
+  let found = false;
+  let escaped = false;
+  let count = 0;
+  const reach = (p: Cell, d: number): void => {
+    if (d > REACH_DIGS) return;
+    const k = key(p);
+    if ((dist.get(k) ?? Infinity) <= d) return;
+    dist.set(k, d);
+    if (want.has(k)) found = true;
+    deque.push(p);
+  };
+  // a body moved into column (x, z) at height y falls to the first cell it is held in
+  const fall = (p: Cell, d: number): void => {
+    for (let c = p, n = 0; n < 512; n++, c = add(c, 0, -1, 0)) {
+      if (!inBox(c)) {
+        escaped = true;
+        return;
+      }
+      const b = body(c);
+      if (b === undefined) return;
+      if (held(c)) return reach(c, d + b);
+    }
+  };
+  // a walk comes down onto the box's top only from something outside it as high (a cliff, a tree) within a jump of its
+  // sides: anything at or over the top's height there (or not loaded) lets it in from above
+  const high = (): boolean => {
+    const r = REACH_JUMP + 2;
+    for (let x = box.min.x - r; x <= box.max.x + r; x++) {
+      for (let z = box.min.z - r; z <= box.max.z + r; z++) {
+        if (x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z) continue;
+        for (let y = box.max.y - 1; y <= box.max.y + HIGH_SCAN; y++) {
+          const b = w.blockAt({ x, y, z });
+          if (!b || b.name === 'unknown' || b.boxes.length > 0 || CLIMB.test(b.name)) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const seedFaces = (): void => {
+    const top = high();
+    for (let x = box.min.x; x <= box.max.x; x++) {
+      for (let z = box.min.z; z <= box.max.z; z++) {
+        const edge = x === box.min.x || x === box.max.x || z === box.min.z || z === box.max.z;
+        if (edge) for (let y = box.min.y; y <= box.max.y; y++) fall({ x, y, z }, 0);
+        else if (top) fall({ x, y: box.max.y, z }, 0);
+      }
+    }
+  };
+  reach(f, 0);
+  for (;;) {
+    while (head < deque.length && !found) {
+      const c = deque[head++]!;
+      const d = dist.get(key(c)) ?? 0;
+      if (++count > cap) return true;
+      const lv = level(c);
+      const climb = CLIMB.test(w.blockAt(c)?.name ?? '');
+      // up a ladder, a vine, water
+      if (climb) {
+        const up = add(c, 0, 1, 0);
+        const b = body(up);
+        if (b !== undefined) reach(up, d + b);
+      }
+      const roof = kind(add(c, 0, 2, 0));
+      for (const s of SIDES) {
+        // a step up (a jump needs the cell over the head free; stairs and slabs are climbed in half steps, no jump)
+        const upN = add(c, s.x, 1, s.z);
+        const bu = body(upN);
+        const riser = w.blockAt(add(c, s.x, 0, s.z));
+        const jump = fullCube(riser) || (riser?.boxes.length ?? 0) === 0;
+        const headOk = !jump || roof === 'open' || roof === 'dig';
+        if (bu !== undefined && headOk && level(upN) - lv <= STEP_RISE + 0.1 && (held(upN) || climb)) reach(upN, d + bu + (jump && roof === 'dig' ? 1 : 0));
+        // a step on the level or off an edge: the body moves into the column at its feet's height, then falls
+        const n = add(c, s.x, 0, s.z);
+        if (!inBox(n)) {
+          escaped = true;
+          continue;
+        }
+        const bn = body(n);
+        if (bn !== undefined) {
+          if (held(n)) {
+            if (level(n) - lv <= STEP_RISE + 0.1) reach(n, d + bn);
+          } else fall(n, d + bn);
+        }
+        // a jump over a gap: the cells on the way free to the head and over it, landing up to REACH_JUMP away
+        if (bn === 0 && roof === 'open' && kind(add(n, 0, 2, 0)) === 'open') {
+          for (let j = 2; j <= REACH_JUMP; j++) {
+            const l = add(c, s.x * j, 0, s.z * j);
+            if (!inBox(l)) {
+              escaped = true;
+              break;
+            }
+            const bl = body(l);
+            if (bl === undefined) {
+              const upL = add(l, 0, 1, 0);
+              if (j === 2 && body(upL) === 0 && held(upL)) reach(upL, d);
+              break;
+            }
+            if (held(l)) {
+              reach(l, d + bl);
+              break;
+            }
+            fall(l, d + bl);
+            if (kind(add(l, 0, 2, 0)) !== 'open') break;
+          }
+        }
+      }
+      // down a ladder or into water: the cell under the feet
+      const down = add(c, 0, -1, 0);
+      const bd = body(down);
+      if (bd !== undefined && (climb || CLIMB.test(w.blockAt(down)?.name ?? ''))) reach(down, d + bd);
+      // digging down through a natural block under the feet
+      if (kind(down) === 'dig') fall(down, d + 1);
+    }
+    if (found) return true;
+    if (!escaped) return new Set(dist.keys());
+    // out of the box: back in anywhere on its faces or on a column's top
+    escaped = false;
+    const before = deque.length;
+    seedFaces();
+    if (found) return true;
+    if (deque.length === before) return new Set(dist.keys());
+  }
 }
 
 /** A block a placement may click (solid, not interactive). */
@@ -379,7 +584,21 @@ export class SimWorld implements BlockReader {
   }
 
   isBlocked(p: Cell): boolean {
-    return this.blocked.has(key(p));
+    return this.blocked.has(key(p)) && !(this.overY !== undefined && p.y > this.overY);
+  }
+
+  /** Track B11: while set, the cells the build fills later in the layers over this y are not blocked (stoodOver). */
+  private overY: number | undefined;
+
+  /**
+   * Track B11 (decision 0136): `y` set: a cell the build fills later counts as free when it lies over layer `y` (the
+   * layer being placed): those cells are air until their own layers come, and a body in them is gone by then (each cell
+   * is placed from a stand outside it). Undefined: every cell filled later is blocked again.
+   */
+  standOver(y: number | undefined): void {
+    if (this.overY === y) return;
+    this.overY = y;
+    this.version++;
   }
 }
 
@@ -392,7 +611,7 @@ export interface StandRules {
 export function canStand(w: BlockReader, f: Cell, r: StandRules = {}): boolean {
   const head = add(f, 0, 1, 0);
   if (r.isBlocked?.(f) || r.isBlocked?.(head)) return false;
-  if (!passable(w.blockAt(f)) || !passable(w.blockAt(head))) return false;
+  if (!feetFree(w.blockAt(f)) || !passable(w.blockAt(head))) return false; // Track B11: on a carpet too
   if (!standTop(w.blockAt(add(f, 0, -1, 0)))) return false;
   for (const s of SIDES) {
     for (const dy of [0, 1]) {

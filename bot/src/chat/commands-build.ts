@@ -33,10 +33,10 @@
 // build places) and says so when nothing makes room; `fetch skip missing` builds without what cannot be got.
 import type { ChatLine } from './text.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { BoxWorkProcess, BuildHoldProcess, BuildProcess, setBuildBoxes, setBuildKeeps, type BuildEnd } from '../tasks/process/build.ts';
+import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, type BuildEnd } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
-import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, freeSlotsOf, inventoryFullWhy, nextFetchStep, packLines, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, inventoryFullWhy, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { BuildJob, buildCells, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
@@ -61,6 +61,9 @@ import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the scaffold tool
 import { usableSlots } from '../skills/items/wear.ts';
 import { survivalKitOf } from './commands-survival.ts';
+import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
+import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
+import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { ItemStack } from '../world/types.ts';
 import type { Logger } from '../log.ts';
 import { craftControlOf } from './commands-craft.ts';
@@ -746,6 +749,7 @@ export class BuildController {
       ...(ctx?.chain ? { chain: ctx.chain } : {}),
       furnaceNear: ctx?.furnaceNear() ?? false,
       reserve: { kinds: THROWAWAY_BLOCKS, short: Math.max(0, r.throwawayMin - carriedThrowaway) },
+      silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
     });
   }
 
@@ -984,6 +988,8 @@ export class BuildController {
     if (end.state === 'done') line = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${skipped}${wrong}${refused}`;
     else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}`;
     else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${end.items.join(', ')}${scaff}`;
+    // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
+    else if (end.state === 'again') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: cut off from the build's stands${scaff}`;
     else line = `build ${r.plan.spec.label}: ${end.reason} at ${progressLine(r)}`;
     this.ends.push(line);
     this.h.log.info(line);
@@ -1137,6 +1143,13 @@ export class BuildController {
     let noStowAt: number | undefined;
     /** Track B9: the free slots at which a park moved nothing. */
     let noParkAt: number | undefined;
+    /**
+     * Track B11 (decision 0136): commands that left the bot with no more of their item (`get copper_ore`: the ore drops
+     * raw copper), by what they are for. The inventory differs after each (the raw copper), so the same-command check
+     * above never saw it: 30 runs in one round on the Realm.
+     */
+    const nothing = new Map<string, number>();
+    const hadOf = (item: string): number => this.h.inventory.count(item) + (this.h.boxes?.()?.contents().get(item) ?? 0);
     for (;;) {
       if (f.cancelled || this.fetching !== f) return 'cancelled';
       this.keepBill(bill); // Track B6: what this bill brings and makes from is not unloaded for a take's room
@@ -1185,6 +1198,14 @@ export class BuildController {
         break;
       }
       tries.set(sig, 1);
+      // Track B11: a step that brought nothing twice never runs a third time (the inventory changed each time, or the
+      // check above had stopped it)
+      const target = next.kind === 'run' ? stepTarget(bill, next.command) : undefined;
+      const forWhat = target ? `${command.split(' ')[0]} ${target}` : undefined;
+      if (forWhat && (nothing.get(forWhat) ?? 0) >= FETCH_NOTHING_MAX) {
+        stopped = `!${command} brought no ${target} ${FETCH_NOTHING_MAX} times`;
+        break;
+      }
       // Track B6 (decision 0131): a step done at home (a take from its chests, the furnace, a smelt) from farther than
       // flyMin: the trip there first, flown when it can be
       if (next.kind === 'run' && /^(bring .* home|furnace|smelt )/.test(next.command)) await this.toHomeFor(`!${command}`);
@@ -1197,6 +1218,7 @@ export class BuildController {
       f.stepAt = this.now();
       const stowed0 = f.stowed ?? 0;
       const parked0 = f.parked ?? 0;
+      const had0 = target ? hadOf(target) : 0;
       if (next.kind === 'run') await this.runStep(line, next.command, f);
       else if (next.kind === 'park') await this.parkStep(next, f);
       else await this.boxStep(next, f);
@@ -1204,6 +1226,7 @@ export class BuildController {
       // Track B6: a stow that moved nothing is not asked again at this fill (the fetch goes on with the next step)
       if (next.kind === 'stow' && (f.stowed ?? 0) === stowed0) noStowAt = freeSlotsOf(this.fetchNow().slots);
       if (next.kind === 'park' && (f.parked ?? 0) === parked0) noParkAt = freeSlotsOf(this.fetchNow().slots); // Track B9
+      if (forWhat && target && hadOf(target) <= had0) nothing.set(forWhat, (nothing.get(forWhat) ?? 0) + 1); // Track B11
       bill = billNow();
     }
     this.fetching = undefined;
@@ -1913,6 +1936,17 @@ export function kitItem(name: string): boolean {
   return (maxStackOf(name) === 1 && !isShulkerBox(name)) || name in FOODS || name === 'firework_rocket' || /^(spectral_)?arrow$/.test(name);
 }
 
+/**
+ * Track B12 follow-up (decision 0137): the builder's own pickups (the drops of a dug column or a wrong block) take
+ * whatever lies within their radius, mob loot of the fight reflex too; this filter leaves the junk where it lies, by
+ * the same rule as the collect after a fight. `protect` keeps the running build's own items (its bill) whatever they are.
+ */
+export function buildPickupFilter(inventory: { slots: readonly (ItemStack | null | undefined)[]; window?(id: number): { slots: readonly (ItemStack | null | undefined)[] } | undefined }, opts: Pick<JunkOptions, 'junk' | 'keepMobGear' | 'protect'>): (item: ItemStack) => boolean {
+  const items: JunkItem[] = inventory.slots.slice(0, 36).flatMap((x, i) => (x && x.count > 0 && !isShulkerBox(x.name) ? [{ slot: i, name: x.name, count: x.count, damage: x.damage, enchants: x.enchants }] : []));
+  const worn = (inventory.window?.(WINDOW_ARMOR)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
+  return (item) => !junkPickup(item, items, { ...opts, worn });
+}
+
 /** Track B2: what the home chests hold by item (loose and in shulker boxes), from the chest memory. */
 export function homeCounts(task: object): Map<string, number> {
   const out = new Map<string, number>();
@@ -1945,7 +1979,8 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     goto: (g, o) => mover.goto(g, o),
     place: (p, o) => skills.place(p, o),
     dig: (p) => skills.dig(p),
-    collect: (r, t) => skills.collect(r, t),
+    // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
+    collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
     waitTicks: (n) => mob.loop.waitTicks(n),
     inventory: world.inventory,
     reserve: () => ({ throwawayMin: d.settings.get('throwawayMin') }),
@@ -2065,7 +2100,8 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${flew ? 'flew' : 'walked (no flight: the fly log says why: no elytra or rockets at hand, a trip the elytra does not cover, a closed sky)'} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
         }
       }
-      return (await mover.goto({ type: 'near', p, r: o.r ?? 4 }, { timeoutTicks: 6000, allowBreak: false, allowPlace: false })).ok;
+      // (Track B11: never by the navigator's dig way: the build's own stone, dirt and leaves are terrain to it)
+      return (await mover.goto({ type: 'near', p, r: o.r ?? 4 }, { timeoutTicks: 6000, allowBreak: false, allowPlace: false, digWay: false })).ok;
     },
     flyMin: () => d.settings.get('flyMin'), // Track B6
     // Track B6: the home chests read again (forced), only when they are in reach

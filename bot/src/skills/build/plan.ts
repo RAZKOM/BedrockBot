@@ -33,6 +33,9 @@ export const COLUMN_EXTRA = 4;
 export const LATER_ROUNDS = 8;
 /** Track B7: blocks that fall when nothing is under them (placed only on a block that stays). */
 export const GRAVITY_RE = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|[a-z_]+_concrete_powder|anvil|chipped_anvil|damaged_anvil|dragon_egg)$/;
+/** Track B11: a column's base is looked for this far from its cell sideways first, then up to COLUMN_FAR. */
+export const COLUMN_NEAR = 2;
+export const COLUMN_FAR = 4;
 /** Track B3: a column's block costs this many cells of cover (a pillar jump and a dig for nothing reached). */
 export const COLUMN_BLOCK_COST = 0.75;
 /**
@@ -55,9 +58,10 @@ const SUPPORT_NODES = 4000;
 export type Step =
   /**
    * Place a target block; `top`: from the scaffold column top the bot stands on (no walking). Track B1: `pl` = how
-   * (the click its states need, the states to verify, merges, taps, the cells it fills besides its own).
+   * (the click its states need, the states to verify, merges, taps, the cells it fills besides its own). Track B11:
+   * `over`: its stand is in cells the build fills in a later layer (the runner stands there too for this step).
    */
-  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement }
+  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean }
   /** Place a support scaffold (a throwaway block). */
   | { op: 'scaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /**
@@ -156,6 +160,12 @@ export interface PlanOptions {
   safeEdge?: number | undefined;
   /** Track B3: clear / replace: cells to leave as they are (a resumed build's cells someone changed since). */
   skip?: ((c: Cell) => boolean) | undefined;
+  /**
+   * Track B11 (decision 0136): cells (keys) where a scaffold block of an earlier plan still stands (a job that planned a
+   * section again while cut off from them). A target cell among them is skipped with that reason, not counted as
+   * `occupied` and left for good: the job digs the block and its sweep places the cell.
+   */
+  ours?: ReadonlySet<string> | undefined;
   /**
    * Track B8 (decision 0133): a map art (one block a column and its supports): from a stand on the ground or on the art
    * the bot places every ready cell it reaches at any height, not only the layers just above (a staircase's blocks hang
@@ -264,7 +274,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -429,10 +439,16 @@ class Planner {
    * into (plus the head room for the last jump), from whose top `t` can be placed.
    */
   column(t: Cell, can: (top: Cell) => boolean = (top) => canPlaceFrom(this.sim, top, t, this.o.reach), cover?: (top: Cell) => number): Column | undefined {
+    // Track B11 (decision 0136): with no base within COLUMN_NEAR of the cell (furniture on every free cell under a high
+    // wall of a room two floors high), the bases farther off, as far as a top still reaches it
+    return this.columnWithin(t, can, cover, 0, COLUMN_NEAR) ?? this.columnWithin(t, can, cover, COLUMN_NEAR, COLUMN_FAR);
+  }
+
+  private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number): Column | undefined {
     const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
     const set = this.reachable(true);
     const offsets: [number, number][] = [];
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) if (dx !== 0 || dz !== 0) offsets.push([dx, dz]);
+    for (let dx = -within; dx <= within; dx++) for (let dz = -within; dz <= within; dz++) if ((dx !== 0 || dz !== 0) && Math.max(Math.abs(dx), Math.abs(dz)) > over) offsets.push([dx, dz]);
     offsets.sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - (Math.abs(b[0]) + Math.abs(b[1])));
     // Track B3 (decision 0128): the bases first (a reachable stand in each offset's column, from 1 over the target down
     // to the tallest column's reach), then only the heights whose top can reach the target: a 32-high column is
@@ -451,13 +467,18 @@ class Planner {
         if (lo > hi || (!cover && best && lo > best.height)) continue;
         // the free run above the base (the column's cells, the feet and the head on the top, and the jump's room)
         let run = 0;
+        // Track B11: and the cells its blocks go into hold nothing a block cannot replace: a button, a torch, a plate or a
+        // rail has no collision box (a body stands in its cell) but a pillar block does not go there (`pillar:
+        // occupied`: a column planned on a floor button, its 31 cells skipped)
+        let fill = 0;
         while (run < hi + 3) {
           const c = add(base, 0, run, 0);
           if (this.sim.isBlocked(c) || !passable(this.sim.blockAt(c))) break;
+          if (fill === run && replaceable(this.sim.blockAt(c))) fill++;
           run++;
         }
         let first: number | undefined;
-        for (let h = lo; h <= Math.min(hi, run - 3); h++) {
+        for (let h = lo; h <= Math.min(hi, run - 3, fill); h++) {
           if (!cover && best && h > best.height) break;
           if (first !== undefined && h > first + COLUMN_EXTRA) break;
           const top = add(base, 0, h, 0);
@@ -491,7 +512,7 @@ class Planner {
       let free = true;
       for (let k = c.height; k < h + 3 && free; k++) {
         const cell = add(c.base, 0, k, 0);
-        free = !this.sim.isBlocked(cell) && passable(this.sim.blockAt(cell));
+        free = !this.sim.isBlocked(cell) && passable(this.sim.blockAt(cell)) && (k >= h || replaceable(this.sim.blockAt(cell))); // Track B11
       }
       if (!free) return undefined;
       const top = add(c.base, 0, h, 0);
@@ -783,7 +804,8 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       continue;
     }
     if (!replaceable(w)) {
-      plan.occupied++;
+      if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
+      else plan.occupied++;
       continue;
     }
     if (!cellsOf(b.pos, pl).every((c) => replaceable(world.blockAt(c)))) {
@@ -1070,10 +1092,10 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         }
         if (!later?.length) break;
         if (plan.work === retried || ++rounds > LATER_ROUNDS) {
-          for (const it of later) {
-            taken(it);
-            plan.skipped.push({ pos: it.b.pos, reason: 'out of reach' });
-          }
+          // (Track B11: each once more without waiting: placeOne's last try, else skipped `out of reach`)
+          const rest = later;
+          later = undefined;
+          for (const it of rest) placeOne(it);
           break;
         }
         retried = plan.work;
@@ -1214,6 +1236,18 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         if (t.y === layerY) layerCols.set(`${t.x},${t.z}`, it);
         return;
       }
+      // Track B11 (decision 0136): the last try: from a stand in cells the build fills in a later layer (they are air
+      // until then). A floor's second layer under a furnished room: every stand over it within reach was a cell of the
+      // furniture, and the cell stayed open under it for good (5 cells of a house's ground floor).
+      p.sim.standOver(t.y);
+      const so = p.placeStand(t);
+      p.sim.standOver(undefined);
+      if (so) {
+        p.steps.push({ op: 'place', pos: t, name, item, stand: so, over: true, ...stepPl });
+        p.cur = so;
+        done();
+        return;
+      }
       plan.skipped.push({ pos: t, reason: 'out of reach' });
       return;
     }
@@ -1273,7 +1307,8 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
     const isScaffold = (c: Cell) => p.sim.isScaffold(c);
     const can = (f: Cell, q: Placement) => canPlaceWith(p.sim, f, t, q, p.o.reach, isScaffold);
     let use = pl;
-    const done = (how: { stand?: Cell; top?: Cell }) => {
+    let chained = false;
+    const done = (how: { stand?: Cell; top?: Cell; over?: boolean }) => {
       const c = can(how.stand ?? how.top!, use);
       if (c && !c.natural) plan.turned = (plan.turned ?? 0) + 1;
       plan.stateful = (plan.stateful ?? 0) + 1;
@@ -1307,6 +1342,7 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       if (!p.o.scaffold) return void skip('no support (buildScaffold off)');
       const chain = p.supportChain(t, allowedSupports(it));
       if (!chain) return void skip('no support');
+      chained = true;
       chain.cells.forEach((c, i) => {
         p.steps.push({ op: 'scaffold', pos: c, stand: chain.stands[i]! });
         p.addScaffold(c);
@@ -1343,8 +1379,27 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
     } else if (!p.o.scaffold) skip('no stand that gives its states (buildScaffold off)');
     else {
       const col = p.column(t, (top) => !!can(top, use), p.o.cluster && pl.hinge === undefined ? coverTop : undefined);
-      if (!col) skip('no stand that gives its states');
-      else {
+      if (!col) {
+        // Track B11 (decision 0136): as a plain cell does, it waits for the rest of its layer first (its stand may be a
+        // block of the layer still to place) and is tried again while a round places something. Skipped at once, it was
+        // left to the sweep at the build's end, shut in by then: which cells that hit depended on where the bot stood
+        // when the section was planned (4 double slabs of a house's floor from one start, 4 stairs from another)
+        if (later && !chained && !temps) {
+          later.push(it);
+          waiting.add(it);
+          remaining.set(key(t), it);
+          if (t.y === layerY) layerCols.set(`${t.x},${t.z}`, it);
+          return;
+        }
+        // the last try, as for a plain block: from a stand in cells the build fills in a later layer
+        p.sim.standOver(t.y);
+        const so = p.standFor(t, (f) => !!can(f, use), false, (f) => (can(f, use)?.natural === false ? TURN_PENALTY : 0));
+        p.sim.standOver(undefined);
+        if (so) {
+          p.cur = so;
+          done({ stand: so, over: true });
+        } else skip('no stand that gives its states');
+      } else {
         p.steps.push({ op: 'pillar', base: col.base, height: col.height });
         for (let k = 0; k < col.height; k++) p.addScaffold(add(col.base, 0, k, 0));
         column = col;
@@ -1411,6 +1466,9 @@ export function refusedLine(refused: readonly { name: string; reason: string }[]
   const rest = by.size - max;
   return `${refused.length} refused (${parts.join('; ')}${rest > 0 ? `; +${rest} more reason${rest === 1 ? '' : 's'}` : ''})`;
 }
+
+/** Track B11: the skip reason of a target cell a scaffold block of an earlier plan stands in (PlanOptions.ours). */
+export const OURS_IN_IT = 'a scaffold block left out stands in it';
 
 /** One line: `fill 5x3x5 cobblestone: 75 to place, 0 there already, 0 occupied, 0 skipped, 1 scaffold`. */
 export function planLine(plan: Plan): string {

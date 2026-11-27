@@ -186,7 +186,11 @@ export function javaToBedrock(b: JavaBlock, version: string = DEFAULT_VERSION): 
   const def = schema.get(name);
   if (!def) return { ok: false, java, reason: 'not a Bedrock block' };
   const states: BedrockStates = {};
-  for (const [prop, value] of Object.entries(b.props)) {
+  // Track B11: `face` (floor, wall, ceiling) before `facing`: a button on a floor or under a ceiling faces up or down on
+  // Bedrock whatever its Java `facing` says (it was mapped by `facing` alone: a floor button came out as a wall button
+  // with nothing behind it)
+  const props = Object.entries(b.props).sort(([x], [y]) => Number(y === 'face') - Number(x === 'face'));
+  for (const [prop, value] of props) {
     if (used.has(prop)) continue;
     for (const r of RULES) {
       const m = r.map?.[prop];

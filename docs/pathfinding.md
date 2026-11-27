@@ -694,7 +694,11 @@ dig-out stair of W2 (`F_CUT`) does not count against the budget (it has its own,
 
 **Settings.** `Navigator.digWay` (`NavigatorOptions.digWay`, default off in the library) is read at every plan; the
 session wires it to the setting `digWay` (walking group, default on: tasks/registry.ts). With it off a goto goes
-from level 0 to level 2: the long falls of decision 0057 as before, but only when no harmless way exists.
+from level 0 to level 2: the long falls of decision 0057 as before, but only when no harmless way exists. One goto
+can turn it off for itself, whatever the setting says (`GotoOptions.digWay: false`, Track B11, decision
+[0136](decisions/0136-upper-floor-with-a-real-kit.md)): neither the dig way nor the dig-out of a body shut in. The
+builder's walks do: the blocks of its own build may be stone, dirt, ore or leaves, which the dig way takes for terrain
+(docs/build.md "A build's walks never dig").
 
 Measured on the owner's cave: see the decision's "W3" addendum (the replica's coordinates stay out of the repo).
 The water course has four W3 stations (`W3_STATIONS`, the bot starts on dry ground, the inventory empty, the dig way
