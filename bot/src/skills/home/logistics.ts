@@ -56,7 +56,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld } from './discovery.ts';
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, unreadRecord } from './memory.ts';
 import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
-import { bringMatches, countOf, extractChoice, halfBox, planBring, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts
+import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
 import { compactRunner, heldBack, planUnload, roomChoice, slotsForTake, spareChestState, unloadableStacks, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
@@ -230,6 +230,25 @@ export interface UnloadReport {
   ms: number;
 }
 
+/**
+ * Track B13 (decision 0138): what a take of several kinds' loose stacks did: the items taken by name, the containers that
+ * gave something, the chests opened, and why it stopped short (`inventory_full`: a stack found no slot beside the ones
+ * kept free; `interrupted`; `no_home`).
+ */
+export interface TakeLooseReport {
+  taken: Record<string, number>;
+  from: string[];
+  chests: number;
+  requests: number;
+  notes?: string[];
+  reason?: string;
+}
+
+/** Track B13: how long a job of the home logistics waits for the one before it (they run one after the other). */
+export const LOCK_MAX_MS = 10 * 60_000;
+/** Track B13: chests one take of several kinds opens at most. */
+export const MAX_TAKE_CHESTS = 32;
+
 /** Track AS: what one `!bring` withdrawal did. */
 /** Track B9: what a park moved (by item and chest), the chests opened, the stacks left. */
 export interface ParkReport {
@@ -317,6 +336,8 @@ export function roomLine(w: Pick<WithdrawReport, 'room'>): string | undefined {
 }
 
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+/** Track B13: an item name without its namespace. */
+const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 const hdist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class HomeLogistics {
@@ -369,7 +390,12 @@ export class HomeLogistics {
     });
     this.running++;
     try {
-      await prev;
+      // Track B13 (decision 0138): a job before that never ends must not hold every job after it (a box step that hung
+      // kept the pickup after a `!build stop` waiting until a restart): after LOCK_MAX_MS the next one goes on
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = await Promise.race([prev.then(() => false), new Promise<boolean>((r) => (timer = setTimeout(() => r(true), LOCK_MAX_MS)))]);
+      clearTimeout(timer);
+      if (late) this.log.warn(`home: a job before this one has not ended in ${LOCK_MAX_MS / 60_000} min: going on without it`);
       return await fn();
     } finally {
       this.running--;
@@ -733,6 +759,98 @@ export class HomeLogistics {
     if (rep.left && !rep.reason) rep.reason = `${rep.left} stack${rep.left === 1 ? '' : 's'} did not go in`;
     this.log.info(`park: ${rep.moved.map((m) => `${m.count} ${m.name} -> ${m.to}`).join(', ') || 'nothing moved'}${rep.reason ? ` (${rep.reason})` : ''}`);
     return rep;
+  }
+
+  /**
+   * Track B13 (decision 0138, docs/build.md "Rounds for a furnished part"): the loose stacks of several kinds out of
+   * the chests at home in one job. `want`: how many more of each item (not what is carried in all). Each read chest the
+   * memory says holds any of them loose is opened once, the nearest first, and every wanted stack in it is taken while
+   * more than `keepFree` inventory slots stay free (a stack that tops up a carried one needs none). Nothing comes out of
+   * a shulker box in a chest (`!bring` does that, a kind at a time), and no room is made: the caller (a build's fetch
+   * round) asks for what fits. A dozen kinds of a few blocks each were a dozen `!bring` commands, each its own walk to
+   * the chest and back to the home point.
+   */
+  takeLoose(cancelled: () => boolean, want: Readonly<Record<string, number>>, opts: { keepFree?: number } = {}): Promise<TakeLooseReport> {
+    return this.serial(() => this.doTakeLoose(cancelled, want, Math.max(0, opts.keepFree ?? 1)));
+  }
+
+  /** Track B13: what the read chests at home hold loose, by item (not what is inside their shulker boxes). */
+  looseCounts(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const r of sourceRecords(this.records())) for (const [k, v] of Object.entries(r.contents)) if (v > 0 && !isShulkerBox(k)) out.set(bare(k), (out.get(bare(k)) ?? 0) + v);
+    return out;
+  }
+
+  private async doTakeLoose(cancelled: () => boolean, want: Readonly<Record<string, number>>, keepFree: number): Promise<TakeLooseReport> {
+    const t0 = this.now();
+    const rep: TakeLooseReport = { taken: {}, from: [], chests: 0, requests: 0 };
+    const finish = (reason?: string): TakeLooseReport => {
+      if (reason) rep.reason = reason;
+      const took = Object.entries(rep.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing';
+      this.log.info(`take: ${reason ? `ended (${reason})` : 'done'}: took ${took} from ${rep.from.length} containers in ${rep.chests} trips (${((this.now() - t0) / 1000).toFixed(1)} s)`);
+      return rep;
+    };
+    if (!this.d.home()) return finish('no_home');
+    // an earlier extract's box (or one left standing / on the ground) goes back first, as for a withdrawal
+    if (this.debts.length > 0 || this.boxes.pending) {
+      if ((await this.settleDebts(rep, cancelled)) === 'interrupted') return finish('interrupted');
+    }
+    const kinds = Object.keys(want).map(bare);
+    const wanted = new Map(Object.entries(want).map(([k, n]) => [bare(k), n] as const));
+    const left = (k: string): number => Math.max(0, (wanted.get(k) ?? 0) - (rep.taken[k] ?? 0));
+    const holds = (r: ChestRecord): boolean => Object.entries(r.contents).some(([k, v]) => v > 0 && left(bare(k)) > 0);
+    const tried = new Set<string>();
+    let full = false;
+    for (let round = 0; round < MAX_TAKE_CHESTS && !full; round++) {
+      if (cancelled()) return finish('interrupted');
+      if (!kinds.some((k) => left(k) > 0)) break;
+      const here = this.d.position();
+      const list = sourceRecords(this.records()).filter((r) => !tried.has(chestKey(r)) && !isShulkerBox(r.kind) && holds(r));
+      if (here) list.sort((a, b) => Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z));
+      const next = list[0];
+      if (!next) break;
+      tried.add(chestKey(next));
+      const pos = { x: next.x, y: next.y, z: next.z };
+      const v = await this.visit(pos, next.kind, cancelled);
+      if (!v.ok) {
+        if (v.reason === 'interrupted') return finish('interrupted');
+        this.log.info(`take: ${next.kind} at ${fmtPos(pos)}: ${v.reason}`);
+        continue;
+      }
+      rep.chests++;
+      let got = 0;
+      try {
+        for (let i = 0; i < v.view.slots.length; i++) {
+          if (cancelled()) break;
+          const st = v.view.slots[i];
+          if (!st || st.count <= 0 || isShulkerBox(st.name)) continue;
+          const k = bare(st.name);
+          const n = Math.min(left(k), st.count);
+          if (n <= 0) continue;
+          // (a stack that fits on the carried ones of its kind needs no slot: it is taken with the inventory full too)
+          if (this.boxes.freeSlots().length - slotsForTake(this.d.inventory.slots, [k], n) < keepFree) {
+            full = true;
+            continue;
+          }
+          const t = await this.d.skills.take(v.view, i, n);
+          if (t.moved > 0) {
+            rep.requests++;
+            rep.taken[k] = (rep.taken[k] ?? 0) + t.moved;
+            got += t.moved;
+          }
+          if (!t.ok) {
+            full ||= t.reason === 'inventory_full';
+            break;
+          }
+        }
+        const after = this.remember(pos, v.record.kind, v.view);
+        if (got > 0 && !rep.from.includes(chestName(after))) rep.from.push(chestName(after));
+      } finally {
+        await this.d.skills.closeContainer(v.view);
+      }
+    }
+    if (cancelled()) return finish('interrupted');
+    return finish(full && kinds.some((k) => left(k) > 0) ? 'inventory_full' : undefined);
   }
 
   /** Track K2/K3: the chests at home are in reach (home/reach.ts homeChestReach, or `atHome`); `why` says why not. */

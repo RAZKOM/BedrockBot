@@ -55,6 +55,7 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/test/unit/skills/build-b4.test.ts`, `build-supply.test.ts`, `build-bill.test.ts`, `supply.test.ts`, `bot/test/unit/build-commands.test.ts` ("carried shulker boxes") | Track B4: the boxes in the progress file, the job's cells no box goes on, the boxes picked up before a resume builds, the box process; the runner's loads; the bill's pool and box steps; the multi-kind take and stow; the controller's pickup, box steps, stop and resume |
 | `bot/test/unit/build-replies.test.ts` | Track B5: the guard: every `!build` reply for a 125-kind fixture with every bill section full within 3 lines of 250 bytes, `!build more` holding all of it, the log and `GET /api/build`, and 8 commands at once through the real chat sender with no line dropped (`B5_PRINT=<file>` writes every reply with its bytes) |
 | `bot/test/unit/skills/build-b11.test.ts`, `bot/test/unit/build-commands.test.ts` ("Track B11") | Track B11: the reach proof, the waits, a column climbed again for what did not fit, the load rule, cut off and planned again, a scaffold block left in a target cell, the shelf, the dig-out's cost, the round's rules, the job's rounds of skips, the planner's last tries, a stand on a carpet, the blocks nothing holds, a Java button's face, the ore rule, a step that brought nothing twice |
+| `bot/test/unit/skills/build-b13.test.ts`, `bot/test/unit/build-commands.test.ts` ("Track B13"), `bot/test/unit/skills/home-bring.test.ts` ("take") | Track B13: a round's slots, the take of many kinds and its stows, the dead weight, a `!get` that waits, the reach proof after a trip, a plan again from another cell, a bot taken away, the bill over cells in place, a done build resumed, a scaffold block dug at the end; the logistics' `takeLoose` |
 | `bot/test/e2e/build-boxes.test.ts` | Track B4: a 2 348-block fort fed only from 9 shulker boxes (raw materials crafted and smelted), stopped with a box out and resumed (`BUILD_BOXES=1`) |
 | `docker/compose.build.yml` | `bds-build`, udp/19200, flat, peaceful |
 
@@ -78,7 +79,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
 | `!build status` | `build: 212 / 640 placed, 3 skipped, eta 4 min` (`(paused)` while pre-empted), `build: idle (last: ...)`; Track B3: a large build adds its section (`, section 2 of 3`), a fetch round its step (`build: fetching materials for ... (round 4): step 2, !bring ...; 1710 / 5801 placed, ...`) |
 | `!build stop` | `stopped build fill 5x3x5 cobblestone: 40 / 75 placed, 0 skipped`; `build: nothing to stop`; Track B3: with scaffold blocks out (the bot on a column) `...; taking 9 scaffold blocks down`: they come down in a process of their own; Track B4: with a shulker box set down `...; picking up 1 shulker box` (also after the scaffold) |
-| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again), 1 another block (left): x y z stone`), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume)`, `build: cannot resume ...: castle.schem changed since it started` |
+| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again), 1 another block (left): x y z stone`), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume)` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again), `build: cannot resume ...: castle.schem changed since it started` |
 
 A build that needs more blocks than the inventory holds is refused with the materials line and `(add
 fetch to get, craft and smelt them first)`, then the bill. With `fetch` the bot works through the bill
@@ -324,6 +325,11 @@ Track B4: with carried shulker boxes the boxes handed over are picked up first, 
 before each craft, the furnace, the fuel and each smelt whose materials are in them, a stow into them when the
 inventory runs short of room ("Shulker boxes").
 
+Track B13: with the home chests' loose stacks known, step 2 is one step for every kind that fits (`take from home: 24
+oak_log`, then `take from home: 3 sand, 30 cobblestone, 4 clay_ball`), not a `!bring` a kind; a round of a large build
+gets (step 3) only after its takes and crafts and only while the build lacks what it asked for; a round that reaches
+its 40 commands with that in hand ends and the build goes on ("Rounds for a furnished part").
+
 The fetch is a **user process** (named `build`, like the build it starts): each command's own process
 pre-empts it and it gets control back in between, so the home chore (which runs only without a user process)
 does not unload what one step brought before the next uses it. `!build status` says the step (`build: fetching
@@ -413,6 +419,9 @@ are done, within 1 s of a scaffold block going up, and at once when the state ch
   is checked against the world first: air again is placed again, another block is left and reported (never dug:
   someone changed it), so the reply says what it found (`resuming build ...: 1474 of 5801 done; 2 changed since, 1 air
   again (placed again), 1 another block (left): 36970 -59 38510 stone`).
+- **A build that ended with cells left** (Track B13): `done` with fewer cells done than it has (skipped: out of
+  reach, a block in the way) resumes too and tries them again; with every cell done the reply is `build: ... is done
+  (nothing to resume)`.
 - **A restart.** A build `running` when the bot went away goes on by itself once it is back (`buildResume`, default
   on): 5 s after it spawns, alive, and when no command of its own runs (a `!goto`, a `!chests scan` the owner typed
   goes first), and only within 128 blocks of the build's box sideways (`AUTO_RESUME_NEAR`): back farther away (a
@@ -1111,6 +1120,133 @@ every shortage was a fetch round. The rules below hold for any build.
   end (at most 40 ticks, `OWN_WAIT_TICKS`), and a craft whose output slot is empty in the model when the answer comes
   takes the server's word for it (`keepOut`).
 
+## Rounds for a furnished part (Track B13, decision [0138](decisions/0138-rounds-for-a-furnished-part.md))
+
+A furnished room is many kinds of a few blocks each: pots, buttons, shelves, lamps, carpets. When those lie loose in the
+home chests (a build that stopped a few times leaves them there: the chores put loose blocks away), each one the
+build runs out of is a fetch round. Seen on a real world: a round every 30 to 70 blocks, 10 to 15 commands and 2 to 3
+minutes each, about 500 blocks an hour; twice a round ran into its limit of 40 commands and stopped the build. The
+rules below hold for any build.
+
+- **A slot a kind, one more for the round.** A round names the cells ahead in build order until its room runs out
+  (`roundNeed`: the free inventory slots less 4, the slots a park frees, the free slots in the carried boxes). A kind
+  not had cost its stacks and one slot more, "the stack a craft or a take passes through": a dozen kinds of 1 to 20
+  blocks filled 24 slots. The kinds pass through the same free slots one take after the other and end in the boxes, a
+  slot each: the round now counts one such slot in all. What is had of a kind tops up its stack: 20 held and 30 asked
+  cost no slot (one before).
+- **A take from home names every kind that fits.** With the home chests' loose stacks known (the chest memory), the
+  kinds a bill brings come out several at a time: the step `take from home: 3 flower_pot, 2 jungle_button, 14 lantern,
+  ...` is one job of the home logistics (`takeLoose`), which opens each chest that holds any of them once, the nearest
+  first, and takes every wanted stack in it. It leaves 1 inventory slot free (`HOME_TAKE_FREE`): a take of loose
+  stacks needs no slot beside its stacks and the stow after it none either (the box set down frees its own); the 3
+  kept free before are what a shulker box taken out of a chest needs. What the crafts use (logs for planks) comes
+  first and alone, with the 3 slots kept as before; then the crafts; then the finished blocks. A kind that lies in a
+  shulker box inside a chest is still a `!bring` of its own, and so is every kind when the loose stacks are not known.
+- **A stow carries every kind brought since the last.** The stow into the carried boxes runs when the next take does
+  not fit (below 8 free slots with more to bring, or no slot for the next kind) and takes all the bill's loose kinds
+  in one box job. The last takes of a round stay loose when they fit as the inventory is: the build places them next.
+  Before, with 4 or 5 free slots and 3 kept free, every `!bring` was one kind and every second step a stow of that
+  kind.
+- **The kit's dead weight is parked first.** A round that goes to the home chests anyway (its bill brings something)
+  starts with one park, whatever the free slots: the loose kinds neither its bill nor the build uses, the empty boxes
+  the build places (no box takes them; the round of their cell brings them back), and the carried empty shulker boxes
+  neither the round nor the rest of the build needs as room. The stacks the build's cells still to place would add to
+  what is carried and boxed (`BuildJob.stacksAhead`; the round's own bill when that is more) and 27 slots more
+  (`SPARE_BOX_ROOM`) stay in the boxes that hold something and the empty ones kept; the rest go into the chests (`park
+  at home: oak_log, red_shulker_box, 5 empty shulker boxes`). Counted by the round's bill alone, a first round of ten
+  kinds parked 5 of 6 empty boxes and left the next round, of 75 kinds, 41 box slots of 176. A block of the build is never dead weight (a box takes it: parked, a later round brought it
+  back), nor the kit. A round parks once: what the bot picks up while it runs (mob loot) is no park step of its own
+  (`park at home: gunpowder` before), unless a take finds no room any other way. Each slot freed is a kind more a take:
+  a kit of 30 slots left 6 free, 18 with the parking.
+- **A round at its limit goes on.** A round that reaches 40 commands (or an hour) with the kind the build ran out of
+  in hand is done: the build goes on and the next round brings the rest. It stopped the build before (`fetch round 3:
+  40 commands in 646 s and still short`). With nothing of it in hand it stops as before.
+- **No tree cut while the stock lets the build go on.** A round's `!get` (trees cut, ore mined) comes after its takes
+  and after the crafts the stock gives, and not at all while the build has what it asked for: a craft short of logs
+  makes the part the logs in reach give (`craft oak_planks 80` of 100), and with the planks in hand the round is done.
+  The next round, when that stock is used up and nothing of the kind is left in the chests or the boxes, gets the
+  rest. Before, a round short 16 logs of about 200 went to cut trees first. A fetch that is no round (a small build's)
+  gets first, as before. A round's bill is the round's own: the logs it brings are those of the planks its cells
+  place (`bring oak_log 10` for 40 planks of a section that places 800).
+
+### Back into the build
+
+A plan holds from the place it was made at ("Cut off", Track B11). These rules get the bot back onto it after a trip,
+a flee or a fall without walks that find no way, each a search of up to half a minute.
+
+- **Back from a round: the proof first.** After the walk back (to the cell the bot left, when one is known), the
+  runner asks the reach proof for the stands of the next 12 steps (`cutNow`, `CUT_AHEAD`): all proved out of reach
+  from the feet, and the next cell not within reach, the section is planned again at once (`build: back from the round
+  at x y z, no walk from here gets to the stands ahead: planned again from here`). A round asked from the ground (the
+  bot had come down off a raised floor for a box before it ran out) came back to the ground: the walk back was done,
+  and the next two walks searched for a way up.
+- **No walk back: the bot climbs back.** The way out of a building is often a drop, which no walk climbs. When no
+  walk gets back to the cell the bot left (the proof, or the goto's own search), it climbs there with scaffold blocks
+  (the climb below) before anything is planned from outside: the plan it has still holds from that cell. A plan made
+  outside a house whose walls are closed reaches no cell inside: the last 3 blocks of the house e2e, brought by a
+  round of their own, were planned `0 to do, 3 skipped` from the ground beside it and the build ended `done, 3
+  skipped`. A bot taken away while a section ran goes back to the cell it stood in when it was paused the same way.
+- **Back from a trip: one walk, not two.** Where the proof says nothing (it over-estimates the goto), the first walk
+  that finds no way after a trip asks for the plan (`CUT_WALKS_BACK` 1; 2 while building, where one failed walk may
+  be a pocket).
+- **A walk back that ended elsewhere is no walk back.** `backTo` took any end but `no way` for back (a timeout, stuck
+  on the way); now only an arrival, or an end within 2 cells of the cell it left.
+- **Planned again from another cell.** A section was planned again once, and once more only after something was
+  placed since. Cut off a second time with nothing placed (back from the next round at another spot, pushed, fallen),
+  the runner got no plan, probed, and every cell that needs a walk waited and was skipped (116 cells in a few minutes
+  on a real world). Now a plan is made again once a feet cell, at most 3 cells with nothing placed between
+  (`AGAIN_CELLS`), and the runner asks once more before it lets every cell wait. From the same cell a plan that did
+  not help is still not made twice.
+- **No plan to be had: the bot climbs.** Seen on a real world with the roof left to place: after every trip the bot
+  came back into a ground-floor room, every roof cell and every column logged `waits: cut off: no walk from x y z
+  gets to the build's stands`, the job asked the next small round, came back to the same room, and placed nothing in
+  20 minutes over 6 rounds; put onto the upper floor it placed at once. A plan made from the cell the bot stands in
+  is not made again from it (`planFrom`: it did not help), and when no plan is to be had (refused, or nobody plans)
+  the runner gets itself up before any cell waits: one walk to the nearest of the stands it needs and of the stands
+  and column bases of the 12 steps ahead (at most 24 goals) that may pillar up with scaffold blocks (`climb`: the
+  navigator's pillar moves, `allowPlace`; nothing is dug; `CLIMB_TICKS` 2 400), once a feet cell. The blocks it
+  leaves on the way are found by looking through the box of the start and those stands before and after, and are
+  the build's scaffold blocks out: the progress has them, a later plan skips a target cell one stands in, and they
+  are dug at the end. Up there the walks work again, and when they do not the section is planned again from the new
+  cell. With no scaffold block carried, or no way found, the cells wait as before. A runner made by a plan on the way
+  back from a trip asks after its first walk that finds no way, like one that came back itself.
+- **Taken away from the build.** When the bot is farther than 16 blocks (`BACK_FAR`) from the build's box as its
+  process gets control back (a flee that ran 200 blocks, a death), it walks back first, as after a round. From there
+  the chunks of the build are not loaded: every cell had `no stand in reach`, was skipped in seconds, and the sweep
+  was planned `0 to do, 1101 skipped` and the job ended `done`. No section is planned or run from farther than 48
+  blocks (`AWAY_MAX`): when the walk back does not get there the job stops with `I am 203 blocks from the build and
+  the walk back did not get there (!build resume goes on)`, its cells not skipped.
+- **A build that ended with cells left is resumed.** `!build resume` answered `is done (nothing to resume)` for any
+  build whose state is `done`. A build `done` with fewer cells done than it has (skipped: out of reach, a block in the
+  way) now resumes like a stopped one and tries them again; with every cell done it says `is done` as before.
+- **The bill does not count what stands there already.** A resume marks the cells that hold their block already; a
+  build begun again with the same file and corner did not, and its bill before any section asked for the whole file
+  (`cannot get 2040 smooth_quartz, ...` over a house mostly built). The job's materials now leave out every cell that
+  holds its block with the states a placement gives (`BuildJob.inPlace`), marked or not.
+- **A scaffold block left out is dug at the end.** The scaffold blocks the progress still has out when the sections
+  are done are dug by sections of their own, once, for any build (a map art's before, and a build planned again); a
+  house ended `41 placed / 39 removed`.
+
+### Every box step ends
+
+Seen on a real world: a round's stow set a box down, opened it (`opened red_shulker_box at ...: window 34, 6 stacks`),
+and then nothing for 29 minutes: no stack moved, no close, no timeout. `!build stop` ended the round, and the pickup
+of the box after it hung the same way until the bot was started again.
+
+- **A cause found in the code: waits counted in ticks of a clock that starts again** (whether the connection had
+  spawned again just then was not read from that world's log). The open, the close and the pickup of a
+  container step wait in ticks of the input loop (`waitTicks`), and the loop takes its ticks from the connection,
+  whose clock starts at 1 again with every spawn (a reconnect). A wait begun before it was due at a tick of the old
+  clock (tick 1 728 000 after a day) and did not end. The step in flight then held the home logistics' lock (its jobs
+  and the supply's box jobs run one after the other), and every box job after it waited for that lock: no walk, no
+  dig. A wait now keeps the ticks it had left when the clock starts again (`InputLoop.onTick`).
+- **Bounded by the clock too.** At a placed box the open (20 s), each take or deposit call (120 s) and the close (10 s)
+  end by the clock whatever their ticks do (`BoxOps`, `bounded`); a step that ran out is said (`... the close did not
+  end in 10 s: given up`), counts as failed (`timeout`), and the box is broken and picked up as after any failed open,
+  so it is carried again or kept as standing for the next recovery.
+- **The lock is not held for good.** A job of the home logistics waits for the one before it at most 10 minutes
+  (`LOCK_MAX_MS`), then goes on with a warning.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
@@ -1586,6 +1722,33 @@ upper floor from inside the house and 133 over the whole build's area from the g
 were left however the build ran. Run offline by the real job and runner on a fake bot (no walks, a store of slots
 for the boxes): with 9 free slots 387 loads, 2 stows, 694 waits and 21 second climbs, with 15 free slots 94 loads, no
 stow, 24 waits and 2 climbs, with 21 free slots 46 loads and no wait; every cell placed each time.
+
+### Measured (Track B13, e2e build-house, 2026-11-27, BDS 1.26.60.6, flat, peaceful)
+
+The house of Tracks B9 to B11 (9 573 blocks, 125 kinds, 9 388 to place) in the state of a site whose build stopped a
+few times: every kind the boxes held at most 64 of and every log lie loose in 8 home chests beside the site (107 stacks
+of 91 kinds, 1 428 items; `BUILD_HOUSE_HOME_MAX=64 BUILD_HOUSE_HOME_KINDS=_log$ BUILD_HOUSE_CHESTS=8`), 5 boxes keep the
+other 121 stacks, and the kit carries its dead weight (6 empty boxes, the 6 boxes the house places, 23 logs it does not
+use, a second bow, food): 31 of 36 slots. The same stop, resume and bot restart as before, and at 93 % the bot is held
+on the upper floor, put into a ground-floor room and let go (`BUILD_HOUSE_ROOM_AT`).
+
+| | the code before (same state) | Track B13 |
+|---|---|---|
+| the end | stopped at 2 126 of 9 386 after 856 s: `fetch round 2: 40 commands in 102 s and still short` | `done`, 0 skipped, blocksdiff 0 of 42 228, 6 902 s from the command: 4 899 blocks an hour |
+| the second section's round (75 kinds) | 26 `!bring` of one kind each, 8 stows of at most 5 kinds, then the limit | 21 commands in 78 s: 8 takes of 643 items, 7 stows, the crafts |
+| the upper floor (3 218 cells) | not reached | 2 425 s with its round, the climb back and the room step: 4 777 blocks an hour; one round of 16 commands in 58 s (4 takes of 755 items) |
+| rounds | 1 before the stop | 6 in all, 47 commands: at each section's start (4, 21 and 16 commands), one for the 6 boxes the house places (3), one each for the last 3 blocks and 2 end rods of the sweep (2 and 1) |
+| the dead weight | carried | the first round parks the 6 boxes the house places, the 23 logs and 1 of the 6 empty boxes (the rest are the room the build still needs); later rounds park 1, 3 and 2 more boxes as the build needs less (and once the crafting table) |
+| back from the upper floor's round | | no walk back; climbed to a planned stand in 13 s and went on with the plan it had (no plan made again) |
+| the room step | | held at 8 741 placed, put into the ground floor, let go: 35 more blocks 22 s later (in this world the walk up from that room exists) |
+| boxes, scaffold | | 9 of 9 boxes back at the restart; 4 carried and 7 in the chests at the end, the house's 6 standing, none lying; 226 scaffold blocks placed and removed |
+
+All in the boxes (Track B11's state) the same house took 6 566 s with 4 rounds of 35 commands, its upper floor 2 480 s
+(4 670 blocks an hour). On the real world the faults were seen on, that stretch had gone at about 500 blocks an hour.
+
+A run on the tree before the climb back ended `done, 9 385 / 9 385 placed, 3 skipped` (exit 1) after 6 568 s: the last
+3 blocks came by a round of their own, the bot came back on the ground outside the closed walls, and the plan made
+there skipped all 3 (`0 to do, 3 skipped`); see "No walk back: the bot climbs back".
 
 ## Limits
 

@@ -3,12 +3,12 @@
 // a box that cannot be placed comes whole); a box whose break was interrupted stays `standing` until `recover` breaks
 // it; a cancel never leaves a box on the ground; ensure needs free slots, stops on any failure of a round and runs
 // under the logistics' serial lock; the unload's box and fill steps hold the crop and seed reserve back.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isShulkerBox, shulkerContents } from '../../../src/skills/container/chest.ts';
 import { resolveBringItem } from '../../../src/skills/home/bring.ts';
 import { unloadLine } from '../../../src/skills/home/logistics.ts';
 import { heldBack } from '../../../src/skills/home/unloader.ts';
-import { BoxOps, MAX_FETCH_TRIES } from '../../../src/skills/supply/boxes.ts';
+import { bounded, BOX_CLOSE_MS, BoxOps, MAX_FETCH_TRIES } from '../../../src/skills/supply/boxes.ts';
 import { Supply } from '../../../src/skills/supply/supply.ts';
 import { fakeHome, item, namedBox, nbt } from './home-fakes.ts';
 
@@ -316,5 +316,44 @@ describe('second review (75220ea): owed boxes, retries, far boxes, short clean-u
     expect(shulkerContents(h.invRaws[box])).toEqual({ dirt: 128, coal: 20 });
     expect(carriedBoxes(h)).toBe(1);
     expect(ops.standing.size).toBe(0);
+  });
+});
+
+// Track B13 (ADR 0138): every step at a placed box ends
+describe('a step at a placed box that never answers (Track B13)', () => {
+  it('bounded: the value in time, else the fallback after the bound, said once', async () => {
+    vi.useFakeTimers();
+    try {
+      let late = 0;
+      expect(await bounded(Promise.resolve(7), 50, 0, () => late++)).toBe(7);
+      const p = bounded(new Promise<number>(() => {}), 50, -1, () => late++);
+      await vi.advanceTimersByTimeAsync(60);
+      expect(await p).toBe(-1);
+      expect(late).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a close that never ends: the take ends after its bound, the box is broken and carried again, none standing', async () => {
+    const h = fakeHome({ containers: {}, inv: [item('undyed_shulker_box', 1)], invRaws: [nbt(stacks('cobblestone', 3))] });
+    const skills = h.logistics.skillsForBoxes();
+    const warned: string[] = [];
+    const log = { debug: () => {}, info: () => {}, warn: (m: string) => void warned.push(m), error: () => {} };
+    const ops = new BoxOps({ state: h.logistics.boxes.state, skills: { ...skills, closeContainer: () => new Promise<boolean>(() => {}) }, inventory: h.inventory, blockAt: h.blockAt, position: h.position, keepName: () => 'bot_loot', selectHotbar: h.select, log });
+    vi.useFakeTimers();
+    try {
+      const p = ops.takeOut(0, { requests: 0 }, never);
+      // before: no bound but the close's own ticks; a wait in ticks that never came due held the box open for good
+      await vi.advanceTimersByTimeAsync(BOX_CLOSE_MS + 10);
+      expect(await p).toBe('emptied');
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(warned.filter((m) => m.endsWith('the close did not end in 10 s: given up'))).toHaveLength(1);
+    expect(h.inv.filter((x) => x && isShulkerBox(x.name))).toHaveLength(1);
+    expect(h.inv.filter((x) => x?.name === 'cobblestone').reduce((a, x) => a + x!.count, 0)).toBe(192);
+    expect(ops.standing.size).toBe(0);
+    expect(ops.pending).toBe(false);
   });
 });

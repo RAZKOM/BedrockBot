@@ -318,6 +318,22 @@ const REACH_MARGIN = 3;
  * every step that needs a walk waits at once while the bot stands there.
  */
 export const CUT_WALKS = 2;
+/**
+ * Track B13 (decision 0138): just back from a trip (a fetch round) the first walk that finds no way asks the caller to
+ * plan again: the bot left the plan's stands and came back somewhere else, so one failed walk says what two said while
+ * building. Each such walk searched up to half a minute.
+ */
+export const CUT_WALKS_BACK = 1;
+/** Track B13: the stands of so many steps ahead the reach proof looks at after a trip (cutNow). */
+export const CUT_AHEAD = 12;
+/**
+ * Track B13 (decision 0138): cut off with no plan to be had from where the bot stands, it climbs: one walk to the
+ * nearest stands that may pillar up with scaffold blocks (the navigator's pillar moves; nothing is dug). The blocks
+ * it leaves are the build's scaffold (dug at the end). CLIMB_TICKS: the walk's limit; CLIMB_SCAN_MAX: the cells looked
+ * through for what it placed (the box of the start and the stands, 3 round it).
+ */
+export const CLIMB_TICKS = 2400;
+export const CLIMB_SCAN_MAX = 400_000;
 export const CUT_PROBE = 4;
 export const CUT_PROBES = 2;
 export const PROBE_FAR = 8;
@@ -448,6 +464,10 @@ export class BuildRunner implements BuildWork {
   /** Track B11: the feet cell the bot is cut off at (every walk from it waits), and whether the caller was asked. */
   private cut: string | undefined;
   private cutAsked = false;
+  /** Track B13: back from a trip, until a step is done or a walk made (CUT_WALKS_BACK). */
+  private tripBack = false;
+  /** Track B13: the feet cells a climb was tried from (once a cell). */
+  private readonly climbedFrom = new Set<string>();
 
   /** Track B4: a cell no shulker box is set down on (the plan's cells, scaffolds and stands; the job's whole build). */
   private noBox = (p: Cell): boolean => this.footprint.has(key(p)) || (this.d.avoid?.(p) ?? false);
@@ -1373,6 +1393,7 @@ export class BuildRunner implements BuildWork {
         // (cut off, as after a walk that found no way: CUT_WALKS)
         const c = await this.cutOff(g ?? f, list, epoch);
         if (epoch !== this.epoch) return 'interrupted';
+        if (c === 'climbed') return this.feet() && ok(this.feet()!) ? true : 'walk: climbed to the build, not in reach yet';
         return c === 'again' ? 'again:' : 'wait:no walk gets to a stand in reach';
       }
     }
@@ -1384,6 +1405,7 @@ export class BuildRunner implements BuildWork {
       if (!(NO_WAY.test(r.reason ?? '') && this.feet() && f && key(this.feet()!) === key(f))) return `walk: ${r.reason}`;
       const c = await this.cutOff(f, list, epoch);
       if (epoch !== this.epoch) return 'interrupted';
+      if (c === 'climbed') return this.feet() && ok(this.feet()!) ? true : 'walk: climbed to the build, not in reach yet';
       return c === 'again' ? 'again:' : `wait:walk: ${r.reason}`;
     }
     this.joined();
@@ -1412,6 +1434,41 @@ export class BuildRunner implements BuildWork {
     this.cutGoals.length = 0;
     this.cut = undefined;
     this.cutAsked = false;
+    this.tripBack = false;
+  }
+
+  /** Track B13 (decision 0138): the bot is back from a trip: the next walk that finds no way asks for a plan at once. */
+  afterTrip(): void {
+    this.tripBack = true;
+  }
+
+  /**
+   * Track B13 (decision 0138): the reach proof says no walk from the feet gets to the stand of any of the next
+   * CUT_AHEAD steps that have one (a column's base, a planned stand), and the next step's cell is out of reach from
+   * here. Then the plan does not hold from where the bot stands, and the caller plans again before any walk is tried.
+   * False when nothing is proved (the proof over-estimates the goto), on a column, or with no such step.
+   */
+  cutNow(): boolean {
+    const f = this.feet();
+    if (!f || !this.d.onGround() || this.inColumnPhase()) return false;
+    // (the next cell within reach of the feet: nothing to walk)
+    const next = this.plan.steps.find((s, j) => j >= this.index && !this.finished.has(j) && s.op !== 'descend');
+    if (next && next.op !== 'pillar' && next.op !== 'descend' && Math.hypot(next.pos.x - f.x, next.pos.y - f.y - 1, next.pos.z - f.z) <= BUILD_REACH - 1) return false;
+    const goals = this.standsAhead();
+    if (goals.length === 0) return false;
+    return this.unreachable(f, goals);
+  }
+
+  /** Track B13: the planned stands and column bases of the next CUT_AHEAD steps that have one. */
+  private standsAhead(): Cell[] {
+    const goals: Cell[] = [];
+    for (let j = this.index; j < this.plan.steps.length && goals.length < CUT_AHEAD; j++) {
+      const s = this.plan.steps[j]!;
+      if (this.finished.has(j) || s.op === 'descend') continue;
+      const c = s.op === 'pillar' ? s.base : s.top ? undefined : s.stand;
+      if (c) goals.push(c);
+    }
+    return goals;
   }
 
   /**
@@ -1419,15 +1476,22 @@ export class BuildRunner implements BuildWork {
    * rest again from here; else the cell waits, and after CUT_PROBE such walks in a row the probes say whether it is a
    * pocket or the bot that is cut off.
    */
-  private async cutOff(f: Cell, goals: readonly Cell[], epoch: number): Promise<'again' | undefined> {
+  private async cutOff(f: Cell, goals: readonly Cell[], epoch: number): Promise<'again' | 'climbed' | undefined> {
     this.cutWalks++;
     this.cutGoals.push(...goals);
-    if (this.cutWalks >= CUT_WALKS && !this.cutAsked && !this.inColumnPhase()) {
+    if (this.cutWalks >= (this.tripBack ? CUT_WALKS_BACK : CUT_WALKS) && !this.cutAsked && !this.inColumnPhase()) {
       this.cutAsked = true;
       if (this.d.planAgain?.(f)) {
-        this.log.info(`build: cut off at ${f.x} ${f.y} ${f.z} (${this.cutWalks} walks in a row found no way to a stand): planned again from here`);
+        this.log.info(`build: cut off at ${f.x} ${f.y} ${f.z} (${this.cutWalks} walk${this.cutWalks === 1 ? '' : 's'} in a row found no way to a stand): planned again from here`);
         return 'again';
       }
+    }
+    // Track B13 (decision 0138): no plan to be had from here (refused: one was made from this cell, or nobody plans):
+    // the bot gets itself up, once a cell, before any cell waits. Back in a ground-floor room after every trip, with the
+    // roof left to place, a build placed nothing in 20 minutes over 6 rounds: every cell `waits: cut off`
+    if (this.cutWalks >= (this.tripBack ? CUT_WALKS_BACK : CUT_WALKS) && !this.inColumnPhase() && !this.climbedFrom.has(key(f))) {
+      if (await this.climb(f, goals, epoch)) return 'climbed';
+      if (epoch !== this.epoch) return undefined;
     }
     if (this.cutWalks < CUT_PROBE) return undefined;
     const apart = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) >= PROBE_FAR;
@@ -1452,9 +1516,65 @@ export class BuildRunner implements BuildWork {
       }
     }
     const g = this.feet() ?? f;
+    // Track B13 (decision 0138): before every cell waits the caller is asked once more: it plans again from a cell it has
+    // not planned from (the first ask came where a plan had just been made; the probes or a push moved the bot since),
+    // and the planner joins its stands to the feet by a scaffold step or column where no walk does
+    if (!this.inColumnPhase() && this.d.planAgain?.(g)) {
+      this.log.info(`build: cut off at ${g.x} ${g.y} ${g.z} (${this.cutWalks} walks in a row found no way to a stand${probes.length ? `, nor to ${probes.length} farther on` : ''}): planned again from here`);
+      return 'again';
+    }
     this.cut = key(g);
     this.log.info(`build: cut off at ${g.x} ${g.y} ${g.z}: ${this.cutWalks} walks in a row found no way to a stand${probes.length ? `, nor to ${probes.length} farther on` : ''}; every cell that needs a walk waits`);
     return undefined;
+  }
+
+  /**
+   * Track B13 (decision 0138): from `f`, where no walk gets to `goals`, one walk to the nearest of them that may
+   * pillar up with scaffold blocks (never dig). What it placed on the way is found by looking through the box of the
+   * start and the stands before and after, and kept as scaffold blocks out (the progress has them; dug at the end).
+   * True when the bot got to a stand.
+   */
+  private async climb(f: Cell, goals: readonly Cell[], epoch: number): Promise<boolean> {
+    this.climbedFrom.add(key(f));
+    const carried = this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0);
+    if (goals.length === 0 || carried <= 0) return false;
+    const d2 = (c: Cell) => (c.x - f.x) ** 2 + (c.y - f.y) ** 2 + (c.z - f.z) ** 2;
+    // (the stands asked for, and those of the steps ahead: a column's base on the floor below a roof is a way in too)
+    const seen = new Set<string>();
+    const near = [...goals, ...this.standsAhead()].filter((c) => !seen.has(key(c)) && !!seen.add(key(c))).sort((a, b) => d2(a) - d2(b)).slice(0, 2 * MAX_STANDS);
+    const all = [f, ...near];
+    const lo = { x: Math.min(...all.map((c) => c.x)) - 3, y: Math.min(...all.map((c) => c.y)) - 1, z: Math.min(...all.map((c) => c.z)) - 3 };
+    const hi = { x: Math.max(...all.map((c) => c.x)) + 3, y: Math.max(...all.map((c) => c.y)) + 2, z: Math.max(...all.map((c) => c.z)) + 3 };
+    const scan = (hi.x - lo.x + 1) * (hi.y - lo.y + 1) * (hi.z - lo.z + 1) <= CLIMB_SCAN_MAX;
+    const throwaway = (): Cell[] => {
+      const out: Cell[] = [];
+      if (!scan) return out;
+      for (let y = lo.y; y <= hi.y; y++) {
+        for (let x = lo.x; x <= hi.x; x++) {
+          for (let z = lo.z; z <= hi.z; z++) {
+            const b = this.d.blockAt({ x, y, z });
+            if (b && THROWAWAY_BLOCKS.includes(blockId(b.name))) out.push({ x, y, z });
+          }
+        }
+      }
+      return out;
+    };
+    const before = new Set(throwaway().map(key));
+    this.log.info(`build: no walk from ${fmtCell(f)} gets to the build's stands and no plan from here: climbing to one with scaffold blocks (${carried} carried)`);
+    this.stats.walks++;
+    const r = await this.d.goto(near.length === 1 ? { type: 'block', p: near[0]! } : { type: 'any', goals: near.map((p) => ({ type: 'block' as const, p })) }, { timeoutTicks: CLIMB_TICKS, allowBreak: false, allowPlace: true, digWay: false });
+    let left = 0;
+    for (const c of throwaway()) {
+      if (before.has(key(c))) continue;
+      this.out(c, true);
+      left++;
+    }
+    this.version++;
+    const at = this.feet();
+    this.log.info(`build: climb ${r.ok ? `done, at ${at ? fmtCell(at) : '?'}` : `ended: ${r.reason ?? 'failed'}`}; ${left} scaffold block${left === 1 ? '' : 's'} left on the way (dug at the end)`);
+    if (epoch !== this.epoch || !r.ok) return false;
+    this.joined();
+    return true;
   }
 
   /** Track B11: scaffold blocks of this runner still out in the world (a job that plans again digs them first). */
@@ -1473,10 +1593,20 @@ export class BuildRunner implements BuildWork {
     // says nothing of a cell outside its box: taken for a proof, a build begun 60 blocks from its site was planned twice)
     const box = this.reachBox(f);
     if (c.x < box.min.x || c.x > box.max.x || c.y < box.min.y || c.y > box.max.y || c.z < box.min.z || c.z > box.max.z) return true;
-    if (this.d.onGround() && this.unreachable(f, [c])) return false; // proved: no walk searched
+    // Track B13 (decision 0138): no walk back (the way out was a drop, which no walk climbs): the bot climbs back with
+    // scaffold blocks before the caller plans from outside. A plan made outside a house whose walls are closed reaches
+    // none of the cells inside: the last 3 blocks of a house were planned `0 to do, 3 skipped` after their round, and
+    // the roof of another waited `cut off` after every trip
+    const epoch = this.epoch;
+    if (this.d.onGround() && this.unreachable(f, [c])) return this.climb(f, [c], epoch); // proved: no walk searched
     const r = await this.d.goto({ type: 'block', p: c }, { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false });
     if (r.ok) this.joined();
-    return r.ok || !NO_WAY.test(r.reason ?? '');
+    if (!r.ok && NO_WAY.test(r.reason ?? '') && epoch === this.epoch) return this.climb(this.feet() ?? f, [c], epoch);
+    // Track B13: a walk that ended for another reason (a timeout, stuck on the way) left the bot somewhere between: back
+    // only when it is within reach of the cell it left (before, anything but `no way` counted as back, and the runner's
+    // next two walks found no way)
+    const g = this.feet();
+    return r.ok || (!NO_WAY.test(r.reason ?? '') && !!g && Math.abs(g.x - c.x) + Math.abs(g.y - c.y) + Math.abs(g.z - c.z) <= 2);
   }
 
   // ---- Track B10 (decision 0135): never stranded
@@ -2143,8 +2273,10 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return 'interrupted';
         if (!r.ok) {
           // Track B11: cut off from the column's base too (CUT_WALKS)
-          if (NO_WAY.test(r.reason ?? '') && f && this.feet() && key(this.feet()!) === key(f) && (await this.cutOff(f, [base], epoch)) === 'again') return 'again:';
+          const c = NO_WAY.test(r.reason ?? '') && f && this.feet() && key(this.feet()!) === key(f) ? await this.cutOff(f, [base], epoch) : undefined;
+          if (c === 'again') return 'again:';
           if (epoch !== this.epoch) return 'interrupted';
+          if (c === 'climbed') return 'walk to the column: climbed to the build'; // (tried again from up there)
           return `walk to the column: ${r.reason}`;
         }
         this.joined();

@@ -4,11 +4,11 @@
 // (logistics.ts `withdraw`) on a fake home: nearest chest first, what is carried counts first, the
 // memory counts down at once, a stale memory sends the bot on, whole shulker boxes only as the last
 // source, cancellation.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { isShulkerBox, snapshotOf } from '../../../src/skills/container/chest.ts';
 import { boxesOf, defaultCount, extractChoice, halfBox, itemsText, parseBringArgs, planBring, resolveBringItem, stockOf } from '../../../src/skills/home/bring.ts';
-import { HomeLogistics, type HomeSkills } from '../../../src/skills/home/logistics.ts';
+import { HomeLogistics, LOCK_MAX_MS, type HomeSkills } from '../../../src/skills/home/logistics.ts';
 import { stockLine } from '../../../src/skills/home/memory.ts';
 import { ChestMemory, chestKey, type ChestRecord } from '../../../src/world/cache/chests.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -333,5 +333,78 @@ describe('bring: the withdrawal (logistics.withdraw)', () => {
     });
     const r = await h.logistics.withdraw(() => stop, { item: resolveBringItem('torch', ['torch']), want: 10 });
     expect(r).toMatchObject({ ok: false, reason: 'interrupted', taken: {} });
+  });
+});
+
+// Track B13 (ADR 0138, docs/build.md "Rounds for a furnished part"): several kinds' loose stacks in one job
+describe('take: several kinds out of the home chests in one visit a chest (logistics.takeLoose, Track B13)', () => {
+  it('a dozen kinds in two chests: two chests opened, every kind taken, the memory counts down', async () => {
+    const kinds = ['flower_pot', 'jungle_button', 'lantern', 'candle', 'ladder', 'rail', 'lever', 'torch', 'loom', 'bell', 'anvil', 'barrel'];
+    const h = fakeHome({ '3,0,0': { items: kinds.slice(0, 6).map((k, i) => item(k, i + 2)) }, '-8,0,0': { items: [...kinds.slice(6).map((k, i) => item(k, i + 2)), item('coal', 64)] } });
+    await h.logistics.scan(never);
+    expect([...h.logistics.looseCounts()].length).toBe(13);
+    const opens0 = h.calls.filter((c) => c.startsWith('open')).length;
+    const r = await h.logistics.takeLoose(never, Object.fromEntries(kinds.map((k) => [k, 1])));
+    expect(Object.keys(r.taken).sort()).toEqual([...kinds].sort());
+    expect(Object.values(r.taken).every((n) => n === 1)).toBe(true);
+    expect(r).toMatchObject({ chests: 2, requests: 12 });
+    expect(r.reason).toBeUndefined();
+    expect(h.calls.filter((c) => c.startsWith('open')).length - opens0).toBe(2);
+    // what was not asked for stays; the memory follows at once
+    expect(h.memory.get({ x: -8, y: 0, z: 0 })!.contents.coal).toBe(64);
+    expect(h.memory.get({ x: 3, y: 0, z: 0 })!.contents.flower_pot).toBe(1);
+    expect(h.logistics.looseCounts().get('flower_pot')).toBe(1);
+  });
+
+  it('keeps the slots asked free: what finds no slot is left, a stack that tops up a carried one still comes', async () => {
+    // 33 slots taken (3 free), 5 torches among them
+    const inv = [item('torch', 5), ...Array.from({ length: 32 }, (_, i) => item(`kit_${i}`, 1))];
+    const h = fakeHome({ '3,0,0': { items: [item('lantern', 4), item('rail', 8), item('ladder', 3), item('torch', 20)] } }, inv);
+    await h.logistics.scan(never);
+    const r = await h.logistics.takeLoose(never, { lantern: 4, rail: 8, ladder: 3, torch: 20 }, { keepFree: 1 });
+    expect(r.taken).toEqual({ lantern: 4, rail: 8, torch: 20 });
+    expect(r.reason).toBe('inventory_full');
+    expect(h.inv.filter((s) => !s).length).toBe(1);
+    expect(h.memory.get({ x: 3, y: 0, z: 0 })!.contents).toEqual({ ladder: 3 });
+  });
+
+  it('nothing comes out of a shulker box in a chest, and a chest that holds none of it is not opened', async () => {
+    const h = fakeHome({ '3,0,0': { items: [item('undyed_shulker_box', 1), item('rail', 2)], raws: [nbt([{ name: 'lantern', count: 9 }])] }, '-8,0,0': { items: [item('coal', 64)] } });
+    await h.logistics.scan(never);
+    expect(h.logistics.looseCounts().get('lantern')).toBeUndefined();
+    const opens0 = h.calls.filter((c) => c.startsWith('open')).length;
+    const r = await h.logistics.takeLoose(never, { lantern: 4, rail: 2 });
+    expect(r.taken).toEqual({ rail: 2 });
+    expect(h.calls.filter((c) => c.startsWith('open')).length - opens0).toBe(1);
+    expect(h.inv.some((s) => s?.name === 'undyed_shulker_box')).toBe(false);
+  });
+
+  it('cancelled during the walk: interrupted, nothing taken', async () => {
+    const h = fakeHome({ '3,0,0': { items: [item('torch', 40)] } });
+    await h.logistics.scan(never);
+    let stop = false;
+    h.onGoto(() => {
+      stop = true;
+    });
+    expect(await h.logistics.takeLoose(() => stop, { torch: 10 })).toMatchObject({ reason: 'interrupted', taken: {} });
+  });
+});
+
+describe('a job of the home logistics that never ends does not hold the next for good (Track B13)', () => {
+  it('after LOCK_MAX_MS the job behind it runs', async () => {
+    const h = fakeHome({ '3,0,0': { items: [item('torch', 40)] } });
+    await h.logistics.scan(never);
+    vi.useFakeTimers();
+    try {
+      void h.logistics.exclusive(() => new Promise<void>(() => {}));
+      let ended = false;
+      const p = h.logistics.takeLoose(never, { torch: 10 }).then((r) => ((ended = true), r));
+      await vi.advanceTimersByTimeAsync(LOCK_MAX_MS - 1000);
+      expect(ended).toBe(false); // (jobs run one after the other while the one before may still end)
+      await vi.advanceTimersByTimeAsync(2000);
+      expect((await p).taken).toEqual({ torch: 10 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

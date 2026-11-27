@@ -534,6 +534,24 @@ without them the box comes whole. The memory follows every take at once: counts 
 box taken out leaves the box counts and `inBoxes`; `!stock` shows it right away and the next scan
 refreshes it anyway.
 
+### Several kinds in one take (`HomeLogistics.takeLoose`, Track B13)
+
+A build's fetch round names a dozen kinds of a few blocks each ([build.md](build.md) "Rounds for a furnished part").
+`takeLoose(want)` takes the loose stacks of all of them in one job: `want` is how many more of each item (not what is
+carried in all); each read chest the memory says holds any of them loose is opened once, the nearest first, and every
+wanted stack in it is taken while more than `keepFree` inventory slots (default 1) stay free. A stack that tops up a
+carried one needs no slot and still comes. Nothing comes out of a shulker box in a chest (`!bring` does that, a kind
+at a time), no room is made (the caller asks for what fits), and the memory follows each chest at once. It ends
+`inventory_full` when a wanted stack found no slot, `interrupted` when cancelled. `looseCounts()` is what the read
+chests hold loose, by item. No chat command uses it: `!bring` stays one item with its delivery walk.
+
+### One job at a time, but never for good (Track B13)
+
+The logistics' jobs (scan, unload, withdraw, park, take) and the supply's box jobs run one after the other
+(`HomeLogistics.serial`). A job waits for the one before it at most 10 minutes (`LOCK_MAX_MS`), then goes on with a
+warning in the log: a box step that never ended (its waits were due at ticks of a clock that had started again, see
+[build.md](build.md) "Every box step ends") held every later job until the bot was restarted.
+
 ### Room for a take (Track K3)
 
 Decision [0096](decisions/0096-milk-on-hand.md) point 12. A take with no free slot for what it wants used to end

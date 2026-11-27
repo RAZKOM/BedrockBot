@@ -403,10 +403,15 @@ describe('Track B8: no scaffold stays out at the end of a free build', () => {
       });
       return job.run();
     };
-    // not free (any other build): left as it was
+    // not free (any other build): dug too, since Track B13 (before: left as it was, and a house ended with a scaffold
+    // block out, `41 placed / 39 removed`)
     expect(await run(false)).toEqual({ state: 'done' });
-    expect(w.name({ x: 6, y: F + 1, z: 6 })).toBe('dirt');
+    for (const y of [F, F + 1]) expect(w.name({ x: 6, y, z: 6 })).toBe('air');
     for (const p of places) w.set(p.pos, 'air');
+    for (const y of [F, F + 1]) {
+      w.set({ x: 6, y, z: 6 }, 'dirt');
+      progress.scaffold({ x: 6, y, z: 6 }, true);
+    }
     expect(await run(true)).toEqual({ state: 'done' });
     for (const y of [F, F + 1]) expect(w.name({ x: 6, y, z: 6 })).toBe('air');
     for (const p of places) expect(w.name(p.pos)).toBe('stone');

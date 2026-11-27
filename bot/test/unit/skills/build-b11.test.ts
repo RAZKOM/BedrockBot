@@ -877,7 +877,7 @@ describe('cut off from the plan’s stands: planned again from where the bot sta
     const said: boolean[] = [];
     const r = new BuildRunner(placePlan(cells), { ...bot.deps(), planAgain: () => (said.push(false), false) });
     expect(await r.run()).toEqual({ state: 'done' });
-    expect(said).toEqual([false]); // asked once
+    expect(said).toEqual([false, false]); // asked at the second walk, and once more before every cell waits (Track B13)
     expect(r.stats.placed).toBe(0);
     expect(r.stats.skipped).toHaveLength(10);
     // 4 cells walked for, 2 probes; the other 6 cells cost no walk (before: a search each)

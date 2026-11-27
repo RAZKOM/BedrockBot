@@ -123,14 +123,51 @@ export interface BoxTally {
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const cellKey = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
 
+/** Track B13: the clock's bounds on a step at a placed box: the open, one take or deposit call, the close. */
+export const BOX_OPEN_MS = 20_000;
+export const BOX_MOVE_MS = 120_000;
+export const BOX_CLOSE_MS = 10_000;
+
+/** Track B13: `p`, or `value` when it has not ended after `ms` (then `onLate` is called once). */
+export function bounded<T>(p: Promise<T>, ms: number, value: T, onLate?: () => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onLate?.();
+      resolve(value);
+    }, ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
+
 export class BoxOps {
   private readonly d: BoxOpsDeps;
   private readonly log: Logger;
   readonly state: BoxState;
 
   constructor(d: BoxOpsDeps) {
-    this.d = d;
     this.log = d.log ?? silentLogger;
+    // Track B13 (decision 0138): every step at a placed box ends: the open, each take and deposit and the close are
+    // bounded by the clock as well as by their own ticks (a wait in ticks that never came due left a box open and
+    // standing for 29 minutes). A step that ran out is said as `timeout`; the box is then broken and picked up as after
+    // any failed open.
+    const s = d.skills;
+    const late = <T>(what: string, p: Promise<T>, ms: number, value: T): Promise<T> => bounded(p, ms, value, () => this.log.warn(`${this.label}: ${what} did not end in ${ms / 1000} s: given up`));
+    const skills: BoxSkills = Object.assign(Object.create(s) as BoxSkills, {
+      open: (p: Vec3) => late('the open', s.open(p), BOX_OPEN_MS, { ok: false, reason: 'timeout' }),
+      closeContainer: (v: ContainerView | number) => late('the close', s.closeContainer(v), BOX_CLOSE_MS, false),
+      take: (v: ContainerView, slot: number, count?: number, prefer?: readonly number[]) => late('a take', s.take(v, slot, count, prefer), BOX_MOVE_MS, { ok: false, reason: 'timeout', moved: 0 }),
+      depositSlots: (v: ContainerView, m: readonly { slot: number; count: number; name?: string }[]) => late('a deposit', s.depositSlots(v, m), BOX_MOVE_MS, { ok: false, reason: 'timeout', moved: {}, total: 0, requests: 0, errors: 0 }),
+    });
+    this.d = { ...d, skills };
     this.state = d.state ?? { leftBoxes: [], standing: new Set(), left: new Map() };
   }
 

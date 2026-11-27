@@ -28,6 +28,10 @@ export const SECTION_BELOW = 4;
 export const SECTION_ABOVE = 4;
 /** After a fetch round the bot walks back near the next stand when it is farther than this. */
 export const BACK_FAR = 16;
+/** Track B13: farther than this from the build's box (sideways) nothing is planned or run: the bot comes back first, or the job stops. */
+export const AWAY_MAX = 48;
+/** Track B13: plans made again from different cells with no work done between, at most (BuildJob.mayPlanAgain). */
+export const AGAIN_CELLS = 3;
 /** Track B10: [again] sections a job makes for cells dug to get out (one after each section that dug some), at most. */
 export const UNDONE_ROUNDS = 4;
 /**
@@ -506,14 +510,18 @@ export class BuildJob implements BuildWork {
       }
       s.cells = all + this.base;
       if (spec.replace) s.materials = all ? { [spec.replace.to]: all } : {};
-    } else if (d.progress) {
+    } else {
       const placed: BuildBlock[] = [];
-      for (const sec of this.sections) {
+      for (const sec of d.progress ? this.sections : []) {
         if (sec.cleanup) continue;
         const mine = sec.spec.places.filter((p) => done(p.pos));
         sec.cells -= mine.length;
         placed.push(...mine);
       }
+      // Track B13 (decision 0138): nor what stands in its cell already with nothing marking it (a build begun again over
+      // a house mostly built: its sections count those cells `already`, but the bill before them asked for the whole
+      // file and refused: `cannot get 2040 smooth_quartz`)
+      placed.push(...BuildJob.inPlace(spec.places.filter((p) => !done(p.pos)), d.world));
       // Track B7 (decision 0132): what was placed before is not in the bill again (a resume of a map art fed with its
       // exact bill was refused: `cannot get 47 black_wool`, the 56 blocks placed counted as still needed)
       if (placed.length) {
@@ -608,19 +616,24 @@ export class BuildJob implements BuildWork {
   roundNeed(slots: number, stack: (item: string) => number): Pick<Plan, 'materials' | 'scaffoldPeak'> {
     const out: Record<string, number> = {};
     let used = 0;
-    // Track B10 (decision 0135): a kind not had keeps one slot more (the stack a craft or a take passes through)
-    const kept = new Set<string>();
+    // Track B10 (decision 0135): a kind not had kept one slot more (the stack a craft or a take passes through).
+    // Track B13 (decision 0138): one such slot a round, not one a kind: the kinds pass through the same free slots one
+    // take after the other and end in the boxes, a slot each. A slot a kind halved the kinds a furnished stretch's round
+    // could name (a dozen kinds of 1 to 20 blocks filled 24 slots), and the build asked the next round 30 to 70 blocks on.
+    // What is had of a kind tops up: a kind costs the stacks it has more than before (20 held and 30 asked: none).
+    let transit = false;
     const add = (it: string, n: number, force = false): number => {
       const st = Math.max(1, stack(it));
       const held = Math.max(0, this.d.have?.(it) ?? 0);
-      const cost = (m: number) => Math.ceil(Math.max(0, m - held) / st);
+      const cost = (m: number) => Math.max(0, Math.ceil(m / st) - Math.ceil(held / st));
       const cur = out[it] ?? 0;
-      const keep = !kept.has(it) && cur + n > held ? 1 : 0;
-      const room = force ? st + held - cur : (slots - used - keep + cost(cur)) * st + held - cur;
+      const keep = !transit && cur + n > held ? 1 : 0;
+      // (the most of it the slots left hold: the stacks it has, the ones it may add, less what is asked already)
+      const room = force ? st + held - cur : (Math.ceil(Math.max(held, cur) / st) + Math.max(0, slots - used - keep)) * st - cur;
       const a = Math.min(n, Math.max(0, room));
       if (a <= 0) return 0;
       used += cost(cur + a) - cost(cur) + (cur + a > held ? keep : 0);
-      if (cur + a > held) kept.add(it);
+      if (cur + a > held) transit = true;
       out[it] = cur + a;
       return a;
     };
@@ -663,6 +676,33 @@ export class BuildJob implements BuildWork {
     return { materials: out, scaffoldPeak: scaffolds };
   }
 
+  /**
+   * Track B13 (decision 0138): the stacks the cells still to place (the running section's steps left and the sections
+   * after it) would add to what is had, by kind (`stack` = an item's stack size; a block no box takes left out): the
+   * room the carried boxes should keep for the rounds to come.
+   */
+  stacksAhead(stack: (item: string) => number): number {
+    const need = new Map<string, number>();
+    const add = (m: ReadonlyMap<string, number> | undefined): void => {
+      for (const [k, n] of m ?? []) need.set(k, (need.get(k) ?? 0) + n);
+    };
+    add(this.runner?.remainingNeed().items);
+    for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length; i++) if (!this.sections[i]!.cleanup) add(this.sections[i]!.items);
+    let stacks = 0;
+    for (const [k, n] of need) {
+      if (unboxable(k)) continue;
+      const st = Math.max(1, stack(k));
+      const held = Math.max(0, this.d.have?.(k) ?? 0);
+      stacks += Math.max(0, Math.ceil((held + Math.max(0, n - held)) / st) - Math.ceil(held / st));
+    }
+    return stacks;
+  }
+
+  /** Track B13: the kind the running section's next cell places (undefined between sections). */
+  nextItem(): string | undefined {
+    return this.runner?.remainingNeed().seq[0]?.item;
+  }
+
   /** Items of the running section not had now (a fetch round before it starts). */
   private shortAtStart(plan: Plan): string[] {
     if (!this.d.have) return [];
@@ -690,6 +730,15 @@ export class BuildJob implements BuildWork {
         await this.d.boxesFirst(() => epoch !== this.epoch);
         if (epoch !== this.epoch) return { state: 'paused' };
       }
+      // Track B13 (decision 0138): the bot comes back first when something took it away from the build while a section
+      // ran (a flee, a fall, a death): from 200 blocks away every cell had `no stand in reach` (the chunks are not
+      // loaded there) and was skipped in seconds
+      if (this.runner && !this.back && this.awayBy() > BACK_FAR) {
+        this.log.info(`build: ${Math.round(this.awayBy())} blocks from the build: back to it first`);
+        this.back = true;
+        this.leftAt ??= this.pausedAt; // (back to where it stood when it was taken away, climbing when no walk gets there)
+      }
+      this.pausedAt = undefined;
       for (;;) {
         if (epoch !== this.epoch) return { state: 'paused' };
         if (!this.runner) {
@@ -697,6 +746,10 @@ export class BuildJob implements BuildWork {
           const s = this.sections[this.index]!;
           await this.nearSection(s);
           if (epoch !== this.epoch) return { state: 'paused' };
+          // (a section is never planned from far away: its plan would skip every cell and the job end `done`)
+          const far = await this.comeBack();
+          if (epoch !== this.epoch) return { state: 'paused' };
+          if (far > AWAY_MAX) return this.away(far);
           const plan = await this.planSection(s);
           if (!plan) {
             this.index++;
@@ -728,6 +781,9 @@ export class BuildJob implements BuildWork {
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
             buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
           });
+          // Track B13: planned again on the way back from a trip: its first walk that finds no way asks at once too
+          if (this.tripNext) this.runner.afterTrip();
+          this.tripNext = false;
           if (epoch !== this.epoch) return { state: 'paused' };
         }
         if (this.prechecked !== this.index) {
@@ -742,6 +798,10 @@ export class BuildJob implements BuildWork {
           this.back = false;
           await this.walkBack();
           if (epoch !== this.epoch) return { state: 'paused' };
+          // Track B13: no way back: stopped where it stands (a resume goes on), never run from there
+          const far = await this.comeBack();
+          if (epoch !== this.epoch) return { state: 'paused' };
+          if (far > AWAY_MAX) return this.away(far);
           // Track B11 (decision 0136): back on the stand the bot left for the round; when no walk gets there (it came
           // down off a raised floor on its way out) the plan does not hold from here: the section is planned again
           const left = this.leftAt;
@@ -750,15 +810,30 @@ export class BuildJob implements BuildWork {
             if (epoch !== this.epoch) return { state: 'paused' };
             if (this.mayPlanAgain()) {
               this.log.info(`build: no walk back to ${left.x} ${left.y} ${left.z}, where the bot stood before the round: planned again from here`);
+              this.tripNext = true;
               this.planAgain();
               continue;
             }
           }
           if (epoch !== this.epoch) return { state: 'paused' };
+          // Track B13 (decision 0138): back, but the stands ahead are proved out of reach from here (the round began
+          // where the bot had already left the plan's stands: on the ground, for a box): planned again at once, not
+          // after two walks that find no way
+          if (this.runner.cutNow() && this.mayPlanAgain()) {
+            const at = this.feetCell();
+            this.log.info(`build: back from the round at ${at ? `${at.x} ${at.y} ${at.z}` : '?'}, no walk from here gets to the stands ahead: planned again from here`);
+            this.tripNext = true;
+            this.planAgain();
+            continue;
+          }
+          this.runner.afterTrip(); // (and the first walk that finds no way asks for a plan: CUT_WALKS_BACK)
           this.runner.reload(); // Track B4: what the round made or left in the boxes comes out for the stretch ahead
         }
         const end = await this.runner.run();
-        if (end.state === 'paused') return end;
+        if (end.state === 'paused') {
+          this.pausedAt = this.feetCell(); // Track B13
+          return end;
+        }
         if (end.state === 'restock') {
           this.leftAt = this.feetCell();
           return end;
@@ -810,9 +885,43 @@ export class BuildJob implements BuildWork {
 
   private cellKeys: Set<string> | undefined;
 
+  /** Track B13: how far the bot is from the build's box, sideways (0 inside it or with no position). */
+  private awayBy(): number {
+    const p = this.d.position();
+    if (!p) return 0;
+    const b = this.box;
+    return Math.hypot(Math.max(0, b.min.x - p.x, p.x - b.max.x), Math.max(0, b.min.z - p.z, p.z - b.max.z));
+  }
+
+  /**
+   * Track B13: still farther than AWAY_MAX from the build's box after the walk there: one more walk, to the box's
+   * nearest point on its floor. How far the bot is then (0 without a way to walk: a host with no `approach`).
+   */
+  private async comeBack(): Promise<number> {
+    if (!this.d.approach || this.awayBy() <= AWAY_MAX) return 0;
+    const p = this.d.position()!;
+    const b = this.box;
+    await this.d.approach({ x: Math.max(b.min.x, Math.min(b.max.x, Math.floor(p.x))), y: b.min.y, z: Math.max(b.min.z, Math.min(b.max.z, Math.floor(p.z))) });
+    return this.awayBy() > AWAY_MAX ? this.awayBy() : 0;
+  }
+
+  /** Track B13: the walk back did not get near the build: the job stops (its cells are not skipped), a resume goes on. */
+  private away(far: number): RunnerEnd {
+    this.d.progress?.flush();
+    return { state: 'stopped', reason: `I am ${Math.round(far)} blocks from the build and the walk back did not get there (!build resume goes on)` };
+  }
+
   /** Track B11: where the bot stood when a fetch round began (the walk back ends there), and the work done at the last plan-again. */
   private leftAt: Cell | undefined;
   private againAt = -1;
+  /** Track B13: the feet cells a plan was made again from since the last work done. */
+  private readonly againCells = new Set<string>();
+  /** Track B13: the feet cell the running section's plan was made from, and the work done then. */
+  private planFrom: { cell: string; done: number } | undefined;
+  /** Track B13: the next runner is made on the way back from a trip (BuildRunner.afterTrip). */
+  private tripNext = false;
+  /** Track B13: where the bot stood when the running section was last paused (pre-empted: a flee, a fight). */
+  private pausedAt: Cell | undefined;
 
   private feetCell(): Cell | undefined {
     const p = this.d.position();
@@ -830,8 +939,15 @@ export class BuildJob implements BuildWork {
    */
   private mayPlanAgain(): boolean {
     const done = this.doneOf(this.agg) + (this.runner ? this.doneOf(this.runner.stats) : 0);
-    if (this.againAt === done) return false;
+    if (this.againAt !== done) this.againCells.clear();
     this.againAt = done;
+    // Track B13 (decision 0138): with nothing done since, once more from another cell (at most AGAIN_CELLS in all): a
+    // plan holds from the cell it was made at, and the bot cut off a second time stands somewhere else (back from a
+    // round, pushed, fallen). Refused, every cell that needs a walk waited and was skipped (116 cells in a few minutes)
+    const f = this.feetCell();
+    const k = f ? key(f) : '';
+    if ((this.planFrom?.cell === k && this.planFrom.done === done) || this.againCells.has(k) || this.againCells.size >= AGAIN_CELLS) return false;
+    this.againCells.add(k);
     return true;
   }
 
@@ -984,7 +1100,10 @@ export class BuildJob implements BuildWork {
       const col = this.plan.spec.column;
       const column = col && col > (this.d.options.maxColumn ?? 6) ? { maxColumn: col } : {};
       // Track B11: after a plan made again (cut off), the scaffold blocks of the plans before still out
-      const left = this.agains > 0 && !s.cleanup ? (this.d.progress?.scaffoldCells() ?? []) : [];
+      // (Track B13: or a climb's: any scaffold block the progress still has out)
+      const left = !s.cleanup ? (this.d.progress?.scaffoldCells() ?? []) : [];
+      // Track B13: a plan is made from this cell: cut off at it, the same plan is not made again (mayPlanAgain)
+      if (!s.cleanup) this.planFrom = { cell: key({ x: Math.floor(start.x), y: Math.floor(start.y + 1e-3), z: Math.floor(start.z) }), done: this.doneOf(this.agg) };
       const ours = left.length ? { ours: new Set(left.map(key)) } : {};
       const plan = await this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours });
       this.planMs += performance.now() - t0;
@@ -1076,7 +1195,9 @@ export class BuildJob implements BuildWork {
    * and the sweep places the target cells they stood in (the plan skipped those: PlanOptions.ours).
    */
   private addLeftOut(): boolean {
-    if (this.agains === 0 || this.leftOut || !this.d.progress) return false;
+    // Track B13: after any run (not only one planned again): a scaffold block a section left out of reach is tried
+    // once more at the end, from where the bot stands then
+    if (this.leftOut || !this.d.progress) return false;
     this.leftOut = true;
     const out = this.d.progress.scaffoldCells().filter((c) => {
       const b = this.d.world.blockAt(c);
@@ -1204,18 +1325,26 @@ export class BuildJob implements BuildWork {
     // Track B9 (decision 0134): a cell not marked that already holds its block is done: a stop interrupts a placement
     // the server still makes (the item is gone, the cell never marked), and the bill then counted the block again
     // (`cannot get 1 cactus`: the dye for 1 green_wool, on the resume of a house the boxes held exactly)
-    const rest = resolveBlocks(spec.places.filter((p) => !done.has(key(p.pos))));
-    for (const r of rest.cells) {
+    for (const b of BuildJob.inPlace(spec.places.filter((p) => !done.has(key(p.pos))), world)) {
+      progress.mark(b.pos);
+      out.done++;
+      out.found++;
+    }
+    return { survey: out, left, leftovers };
+  }
+
+  /** The blocks of `blocks` whose cell holds them already, with the states a placement gives and every cell they fill. */
+  static inPlace(blocks: readonly BuildBlock[], world: BlockReader): BuildBlock[] {
+    const out: BuildBlock[] = [];
+    for (const r of resolveBlocks(blocks).cells) {
       const b = world.blockAt(r.block.pos);
       if (!b || !sameBlock(r.placement.name, b.name) || !statesMatch(r.placement.final, b.states)) continue;
       if (r.placement.extra.some((e) => {
         const eb = world.blockAt({ x: r.block.pos.x + e.offset.x, y: r.block.pos.y + e.offset.y, z: r.block.pos.z + e.offset.z });
         return !eb || !sameBlock(e.name, eb.name) || !statesMatch(e.check, eb.states);
       })) continue;
-      progress.mark(r.block.pos);
-      out.done++;
-      out.found++;
+      out.push(r.block);
     }
-    return { survey: out, left, leftovers };
+    return out;
   }
 }

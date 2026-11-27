@@ -174,7 +174,10 @@ describe.skipIf(!E2E)('@bds build: a Java house from raw materials (Track B2)', 
       expect(end).toMatch(/: done, 65 \/ 65 placed, 0 skipped/);
       expect(diff.diffs).toBe(0);
       // every crafted and smelted kind came from the raw materials: the chest held nothing else, the inventory was empty
-      for (const k of ['bring oak_log', 'craft oak_stairs', 'craft oak_slab', 'smelt cobblestone', 'smelt sand', 'smelt clay_ball', 'smelt stone', 'craft stone_bricks', 'craft brick_block']) expect(b.build.fetched.some((x) => x.startsWith(k))).toBe(true);
+      // (Track B13: the logs come by a take of several kinds from the home chests, `take from home: 24 oak_log`; a `!bring`
+      // of their own before)
+      expect(b.build.fetched.some((x) => /^(bring oak_log|take from home: (.*, )?\d+ oak_log)/.test(x))).toBe(true);
+      for (const k of ['craft oak_stairs', 'craft oak_slab', 'smelt cobblestone', 'smelt sand', 'smelt clay_ball', 'smelt stone', 'craft stone_bricks', 'craft brick_block']) expect(b.build.fetched.some((x) => x.startsWith(k))).toBe(true);
     } finally {
       clearInterval(poll);
     }
