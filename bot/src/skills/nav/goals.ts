@@ -61,6 +61,8 @@ export interface RunAwayGoal {
   type: 'runAway';
   from: Threat | (() => Threat | undefined);
   r: number;
+  /** Track K8 (`healHome`): the goal's cells also lie within `r` (level) of this point (home: the flight keeps near it). */
+  tether?: { x: number; z: number; r: number };
 }
 
 /** Sky above the head, and the feet no more than a step (0.5625) below the local ground (the 25th percentile of the 7 x 7 column tops around): out of caves and pits. */
@@ -231,6 +233,15 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
         for (const t of threats) d = Math.min(d, Math.hypot(x + 0.5 - t.x, z + 0.5 - t.z));
         return d;
       };
+      const tt = goal.tether;
+      if (tt) {
+        // Track K8: away from the threats and within the tether of home
+        const over = (x: number, z: number): number => Math.max(0, Math.hypot(x + 0.5 - tt.x, z + 0.5 - tt.z) - tt.r);
+        return {
+          done: (x, _y, z) => minDist(x, z) >= r && over(x, z) === 0,
+          h: (x, _y, z) => Math.max(0, r - minDist(x, z)) + over(x, z),
+        };
+      }
       return {
         done: (x, _y, z) => minDist(x, z) >= r,
         h: (x, _y, z) => Math.max(0, r - minDist(x, z)),

@@ -51,6 +51,9 @@ import { chooseFood } from '../skills/survival/eat.ts'; // Track M1: the eat flo
 import { EAT_BEFORE_SPRINT_LOST } from '../skills/survival/index.ts'; // Track M2
 import { BladeProcess, type BladeSmith } from './process/blade.ts'; // Track M9
 import { RiseProcess, type RiseView } from './creeper-rise.ts'; // Track E12 (`creeperRise`)
+import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // Track K8 (`healHome`)
+/** Track K8 (`healHome`): a far leg of the flight on foot keeps within this of home (or of the flight's start if farther). */
+export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // Track E12: the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // Track E13 (`workArchers`)
 import { Hotbar } from '../world/hotbar.ts';
@@ -455,8 +458,15 @@ export interface PveRules {
    * alive and took its one blast at 15.4 (the flight starts in the pocket the mine dug: 2 blocks in 3 s).
    */
   creeperReach: boolean;
+  /**
+   * Track K8 (docs/pve.md "After a flee: home to heal", ADR 0139): after a flee (on foot or by elytra), while the health is
+   * under fleeHealth + FLEE_RECOVER, the body goes to the nearer of the shelter and home within HEAL_FAR (400) when
+   * backHomeBlock is clear and holds there to heal (tasks/heal-home.ts); jobs and chores wait, a command after the flee
+   * disarms it. The flee also eats under that mark with food under 18 (a bite's clearance holding).
+   */
+  healHome: boolean;
 }
-export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false };
+export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true };
 /** Track M10 (`followHome`): home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
 export const FOLLOW_HOME_LEAD = 4;
 /** Track M10 (`backHome`): a flight on foot that starts within this of home (blocks, level) arms the way back. */
@@ -738,6 +748,8 @@ export class PveController {
   readonly riseProcess: RiseProcess;
   /** Track E13 (`workArchers`): two archers or more shooting at a job at work (tasks/work-archers.ts). */
   readonly archersProcess: ArchersProcess;
+  /** Track K8 (`healHome`): home or the shelter to heal after a flee (tasks/heal-home.ts). */
+  readonly healProcess: HealHomeProcess;
   /** Track M3: an elytra flee was asked for and has not answered yet. */
   flyAsked = false;
   /**
@@ -860,6 +872,21 @@ export class PveController {
           if (this.combat.busy) this.combat.cancel();
         },
         stand: () => this.d.loop.setCommand({ forward: 0, strafe: 0, sprint: false, jump: false, sneak: false }),
+        log: this.log,
+      }),
+    );
+    // Track K8 (`healHome`): home or the shelter to heal after a flee, just over the user commands
+    this.healProcess = this.processes.add(
+      new HealHomeProcess({
+        on: () => this.rules.healHome,
+        view: () => (deps.inactive() || !loop.state.ready || this.health() <= 0 ? undefined : { me: this.position(), health: this.health(), mark: Math.min(20, this.fleeHealth + FLEE_RECOVER), shelter: this.d.shelter(), home: this.d.home() }),
+        blocked: (me, to) => this.homeWayBlock(me, to),
+        fleeing: () => this.flyHandover() || this.processes.active === this.fleeProcess,
+        userIds: () => this.processes.userProcesses(),
+        goto: (p, timeoutTicks) => this.mover.goto({ type: 'block', p }, { timeoutTicks }),
+        cancel: () => {
+          if (this.mover.nav.busy) this.mover.cancel();
+        },
         log: this.log,
       }),
     );
@@ -1005,6 +1032,7 @@ export class PveController {
     this.processes.stop(this.guardProcess);
     this.processes.stop(this.riseProcess);
     this.processes.stop(this.archersProcess);
+    this.processes.stop(this.healProcess); // Track K8
     if (this.ownManager) this.processes.dispose();
     for (const u of this.unsubs.splice(0)) u();
     this.reflex.dispose();
@@ -1533,6 +1561,20 @@ export class PveController {
     }
   }
 
+  /** Track M10 (`backHome`), Track K8 (`healHome`): why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or undefined. */
+  homeWayBlock(me: Vec3, to: Vec3): string | undefined {
+    let melee = 0;
+    let shooter = false;
+    for (const e of this.d.world.entities.values()) {
+      if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
+      const t = bareType(e.type);
+      const d = dist(entityFeet(e), me);
+      if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN;
+      else if (d <= FLEE_SCAN + 8) melee++;
+    }
+    return backHomeBlock({ melee, shooter, homeShot: this.shooterNear(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY) });
+  }
+
   /** Track M10 (`backHome`): armed by a flight on foot from near home (when the last one started), undefined when not. */
   backHomeArmed: { at: number } | undefined;
   private backHomeTick = 0;
@@ -1578,16 +1620,7 @@ export class PveController {
       this.backHomeSaid = wait;
       return;
     }
-    let melee = 0;
-    let shooter = false;
-    for (const e of this.d.world.entities.values()) {
-      if (!this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
-      const t = bareType(e.type);
-      const d = dist(entityFeet(e), me);
-      if (DUEL_ARCHERS.has(t) || t === 'witch') shooter ||= d <= FLEE_SCAN;
-      else if (d <= FLEE_SCAN + 8) melee++;
-    }
-    const why = backHomeBlock({ melee, shooter, homeShot: this.shooterNear(home, SHOOTER_HOME), wayShot: this.shooterOnWay(me, home, SHOOTER_WAY) });
+    const why = this.homeWayBlock(me, home);
     if (why) {
       if (why !== this.backHomeSaid) this.log.info(`flee: not home yet: ${why}`);
       this.backHomeSaid = why;
@@ -2526,7 +2559,7 @@ class FleeProcess extends BaseProcess {
   readonly name = 'flee';
   readonly kind = 'auto' as const;
   protected override persistent = true;
-  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
+  private ep: { why: 'low' | 'creeper'; from: string; start: Vec3; startAt: number; phase: 'away' | 'home' | 'far' | 'seal' | 'sealed' | 'dodge'; dest: { to: Vec3; kind: string } | undefined; safeSince: number | undefined; planAt: number; goalKey: string; bites: number; stallUntil: number; cornered: boolean; planNearest: number; panics: number; caughtSince: number | undefined; legAt?: number; untethered?: boolean; homeOkAt?: number; homeShotSaid?: boolean; wayShotSaid?: boolean; biteHeldSaid?: boolean; runShort?: boolean; longSaid?: boolean; followSaid?: boolean; aheadSaid?: boolean; sealedAt?: number; dugIn?: boolean; seal?: { placed: number; open: number; reason?: string; tries: number; openCells?: Vec3[] }; dodge?: { dir: 1 | -1; sinceFlip: number; seen: Set<bigint>; lastShot: number; t: number; clearSince: number | undefined } } | undefined;
   private plan: { why: 'low' | 'creeper'; threat: EntityInfo; foot?: true } | undefined;
   private cooldownUntil = 0;
   /** The last flight ended cornered (no way away): the cooldown then holds even for a hard trigger. */
@@ -2610,6 +2643,7 @@ class FleeProcess extends BaseProcess {
         c.lastFleeFlight = r;
         c.d.metrics?.inc(r.flew ? (r.ok ? 'pve.fleefly.landed' : 'pve.fleefly.ended') : 'pve.fleefly.refused');
         c.log.warn(`floor: ${r.line}`);
+        if (r.flew) c.healProcess.arm(); // Track K8 (`healHome`): down somewhere else, at low health
         if (r.flew) {
           // down somewhere else: the flight on foot's recovery rule holds from here (no fight below fleeHealth + 6)
           this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
@@ -2687,6 +2721,7 @@ class FleeProcess extends BaseProcess {
       c.stats.flees++;
       c.d.metrics?.inc('pve.flees');
       c.noteFlightStart(me); // Track M10 (`backHome`)
+      c.healProcess.arm(); // Track K8 (`healHome`)
       c.floorUsed(mode === 'seal' ? 'seal' : 'backoff'); // Track M1
       events.emit('combat.flee', { why: plan.why, from: bareType(plan.threat.type), health: Math.round(c.health() * 10) / 10 }); // decision 0059
       this.cornered = false;
@@ -2973,10 +3008,14 @@ class FleeProcess extends BaseProcess {
     ep.goalKey = key;
     ep.planAt = now;
     ep.planNearest = nearest;
+    // Track K8 (`healHome`): a far leg keeps within FLEE_TETHER of home, or of where the flight began if that was farther
+    // (sideways or nearer, never farther out); a tethered leg that finds no way drops the tether for the episode
+    const home = c.d.home();
+    const tether = phase === 'far' && c.rules.healHome && home && !ep.untethered && Math.hypot(home.x + 0.5 - ep.start.x, home.z + 0.5 - ep.start.z) <= HEAL_FAR ? { x: home.x + 0.5, z: home.z + 0.5, r: Math.max(FLEE_TETHER, Math.hypot(home.x + 0.5 - ep.start.x, home.z + 0.5 - ep.start.z)) } : undefined;
     const goal: NavGoal =
       phase === 'home' && dest
         ? { type: 'block', p: dest.to }
-        : { type: 'runAway', from: () => c.threatsNear(c.position(), FLEE_SCAN + 8), r: longLeg ? followRunRadius(nearest) : fleeRadius(phase === 'far' ? 'far' : 'away', nearest, c.rules.fleeLong) };
+        : { type: 'runAway', from: () => c.threatsNear(c.position(), FLEE_SCAN + 8), r: longLeg ? followRunRadius(nearest) : fleeRadius(phase === 'far' ? 'far' : 'away', nearest, c.rules.fleeLong), ...(tether ? { tether } : {}) };
 
     if (longLeg && !ep.longSaid) {
       ep.longSaid = true; // Track M9, said once an episode
@@ -3001,7 +3040,10 @@ class FleeProcess extends BaseProcess {
         e.stallUntil = performance.now() + 1000;
         // Track M9: a long leg not found: the usual legs for the rest of the flight
 
-        if (e.phase === 'far' && r.reason === 'unreachable' && longLeg) e.runShort = true;
+        if (e.phase === 'far' && r.reason === 'unreachable' && tether) {
+          e.untethered = true; // Track K8: no way within the tether: the leg as before
+          c.log.info(`flee: no far leg within ${Math.round(tether.r)} of home: untethered for this flight`);
+        } else if (e.phase === 'far' && r.reason === 'unreachable' && longLeg) e.runShort = true;
         else if (e.phase === 'far' && r.reason === 'unreachable') e.cornered = true; // no farther place: home around the threat next
         if (e.phase !== 'home' && c.threatsNear(c.position(), 8).length > 0) {
           if (++e.panics > 3 && c.threatsNear(c.position(), 4).length > 0) {
@@ -3105,7 +3147,9 @@ class FleeProcess extends BaseProcess {
     const kit = c.kit?.();
     const ep = this.ep;
     // below 10; or while recovering with food under 18 (no natural regeneration without it: the bot stayed at 12 health for minutes)
-    const hungry = c.health() < FLEE_EAT_BELOW || (this.recovering() && c.food() < 18) || c.food() <= FOOD_SPRINT_EAT; // Track M2: before the food stops the sprint
+    // Track K8 (`healHome`): under the recovery mark with food under 18 too (no regeneration at food 17 or less)
+    const healBite = c.rules.healHome && c.health() < Math.min(20, c.fleeHealth + FLEE_RECOVER) && c.food() < 18;
+    const hungry = c.health() < FLEE_EAT_BELOW || (this.recovering() && c.food() < 18) || healBite || c.food() <= FOOD_SPRINT_EAT; // Track M2: before the food stops the sprint
     if (!kit || !ep || !hungry || nearest < FLEE_EAT_CLEAR || c.food() >= 20) return;
     if ((kit as { busy?: boolean }).busy) return;
     if (c.biteHeld(c.position())) {

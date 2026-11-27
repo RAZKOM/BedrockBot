@@ -636,8 +636,12 @@ describe('food chore (auto trigger)', () => {
     expect(r.pm.active?.name).toBe('food');
   });
 
-  it('a user command pre-empts the chore, which goes on afterwards; night pauses it', async () => {
+  it('a user command pre-empts the chore, which goes on afterwards; the end of the day stops it and sends the bot home (Track K8)', async () => {
     const r = choreRig({ targets: 6 });
+    let homeAsked = 0;
+    r.deps.afterJob = () => {
+      homeAsked++;
+    };
     r.pm.tick();
     const chore = r.pm.active as FoodChore;
     expect(chore.name).toBe('food');
@@ -649,12 +653,47 @@ describe('food chore (auto trigger)', () => {
     r.setDay(false);
     r.pm.tick();
     expect(r.pm.active).toBeUndefined();
-    expect(chore.running).toBe(true);
+    // it used to pause in the field until dawn; now the hunt ends and the bot is sent home
+    expect(chore.running).toBe(false);
+    expect(chore.last?.reason).toBe('dusk');
+    await flush();
+    expect(homeAsked).toBe(1);
     r.setDay(true);
     r.pm.tick();
+    expect(r.pm.active).toBeUndefined(); // the retry wait
+  });
+
+  it('Track K8: a cook under way at the end of the day goes on (the raw food is in the furnace); only the hunt stops', () => {
+    const r = choreRig({ targets: 6 });
+    r.pm.tick();
+    const chore = r.pm.active as FoodChore;
+    expect(chore.name).toBe('food');
+    (chore as unknown as { job: FoodJob }).job.phase = 'cook';
+    r.setDay(false);
+    r.pm.tick();
     expect(r.pm.active).toBe(chore);
-    for (let i = 0; i < 10; i++) await flush();
+    expect(chore.running).toBe(true);
+  });
+
+  it('Track K8: starts only by day with time to come back and within HUNT_HOME_START of home', () => {
+    const late = choreRig({ targets: 4 });
+    const pm = new ProcessManager();
+    let time = 10500;
+    let home = { x: 0, y: -60, z: 0 };
+    const chore = pm.add(new FoodChore({ ...late.food.d, processes: pm, settings: (() => { const s = new RuntimeSettings(); s.set('foodLeave', 0); return s; })(), timeOfDay: () => time, home: () => home }));
+    pm.tick();
     expect(chore.running).toBe(false);
+    expect(chore.lastWhy).toMatch(/no hunt at time of day 10500/);
+    time = 2000;
+    home = { x: 200, y: -60, z: 0 };
+    late.advance(2000);
+    pm.tick();
+    expect(chore.running).toBe(false);
+    expect(chore.lastWhy).toMatch(/200 blocks from home/);
+    home = { x: 10, y: -60, z: 0 };
+    late.advance(2000);
+    pm.tick();
+    expect(chore.running).toBe(true);
   });
 
   it('!food replaces a running chore and reports', async () => {

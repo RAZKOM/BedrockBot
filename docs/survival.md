@@ -105,7 +105,9 @@ an elytra). `!inv` marks a pinned piece `(by hand)`; the kit's status has `armou
 2. **Eat** when food < 18 (natural regeneration needs 18), or health < 10 and food < 20. Best food:
    saturation + 1.5 x the nutrition that is not wasted, raw chicken ranked down, golden apples only
    below health 6, rotten flesh / spider eye / pufferfish / poisonous potato only when nothing else is
-   there and food < 6; chorus fruit, suspicious stew and enchanted golden apples never. A stack in the
+   there and food < 6; chorus fruit, suspicious stew and enchanted golden apples never. Since Track K8
+   the food in these rules is the bar less what a Hunger effect on the bot will still take ("Rotten
+   flesh and the Hunger effect" below). A stack in the
    main inventory is moved into an empty hotbar slot first (else swapped with junk or the last
    non-tool slot, `pickHotbarVictim` in keeper.ts: not the selected slot, and the rockets, elytra and
    shulker boxes, the fireworks box among them, only when nothing else is left; the stash step swaps
@@ -907,6 +909,44 @@ The hand walk through fire on a server (none of these scenes needed it); the cli
 only; 1 deep ran in 1 of the final lava runs); water and powder snow as ways out on a server; soul fire; a ghast's fire
 in a real Nether stay (the ledge is the scene N2 died in, rebuilt with set fire, not fireballs); lava over the head;
 the iron kit (all runs wore netherite); the Realm.
+
+## Rotten flesh and the Hunger effect (Track K8, ADR 0139)
+
+`skills/survival/eat.ts`. Rotten flesh gives 4 points and the Hunger effect (effect 17, 30 s at level I on
+Bedrock). The rules:
+
+- **A last resort.** With any other food carried it is never chosen; with nothing else it is eaten only while
+  the food, counted as below, is under 6 (`BAD_FOOD_BELOW`): to stay alive, not to heal. Natural regeneration
+  needs 18, so food that holds at 5 to 9 heals nothing: the cure is real food, which the food stock keeps
+  carried during a long job (docs/food.md "A job's food stock").
+- **The Hunger counted.** `HungerWatch` follows `mob_effect` for the bot's own runtime id (effect 17: add,
+  modify, remove; a respawn clears it). The food the eating rules read is the bar less what the effect will
+  still take (`effectiveFood`: the ticks left x 0.005 exhaustion a tick x the level, 4 exhaustion a point;
+  saturation not counted), so food 9 under a fresh Hunger reads 8.25 and the eater does not count on it.
+  Measured on a test server (BDS 1.26.60.6, food 20, no saturation, Hunger I for 20 s): 0.0049 exhaustion a
+  tick, the Java figure. A 30 s Hunger I takes 0.75 points: the effect is a small part of a bar that falls;
+  the walking, the fights and the healing are the rest.
+
+## Phantoms (Track K8, ADR 0139)
+
+Phantoms spawn over a player who has not slept for 3 nights (the server's time since rest; a sleep and a
+death reset it). What the bot does about it:
+
+- **Sleep.** The night process sleeps in a bed it finds within 8 of the shelter or of home, or at the `bed`
+  waypoint (loaded chunks only), with `autoSleep` on (default on) or after `!sleep`. That is the only reset it
+  makes on purpose.
+- **Where it fails.** With home moved to a far build site and no bed there, no bed is found and the bot never
+  sleeps: phantoms come from the fourth night on, every night, whatever the job. A roof keeps phantoms from
+  diving only while the bot stands under it; the bot has no rule to stand under one at night, and a build job
+  works on through the night.
+- **What it says now.** The night process counts the nights that ended without sleep (`nightsAwake`, reset by
+  a sleep) and, from the second on, logs once at the start of each night's sleep window why there was no sleep
+  (`night: 2 nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home, none at the
+  bed waypoint`). `!sleep status` ends with the count.
+- **Not built.** Setting a bed down by itself: `!bed` can place a carried bed (skills/survival/bed-place.ts),
+  but an automatic one needs a free cell off any build's footprint near home, a carried bed (or the wool and
+  planks to craft one) and a rule for when the owner wants no bed moved; it would ship off by default. Until
+  then the owner sets the `bed` waypoint or puts a bed within 8 of home.
 
 ## Open points
 

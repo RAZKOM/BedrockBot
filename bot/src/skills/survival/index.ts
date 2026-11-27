@@ -20,7 +20,7 @@ import { wireItemOf } from '../place/place.ts';
 import { exchangeFor, setExchange } from '../container/exchange.ts'; // Track V1
 import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts'; // Track V1 follow-up 3
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
-import { chooseFood, EatController, wantsToEat, type EatResult } from './eat.ts';
+import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
 import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
 import { inventorySlot, StackRequests, sureInventory, type ScreenContainers } from './screen.ts';
 import { RESYNC_WAIT_MS } from '../../world/resync.ts'; // Track P1
@@ -187,6 +187,8 @@ export class SurvivalKit {
   private pauseEatUntil = 0;
   /** Track V1 follow-up 3: the item actors the bot threw (undefined without an entity tracker). */
   thrown: ThrownItems | undefined;
+  /** Track K8: the Hunger effect on the bot (rotten flesh): what it will still take is counted by the eating rules. */
+  readonly hunger: HungerWatch;
   readonly stats = { passes: 0 };
 
   constructor(deps: SurvivalDeps) {
@@ -198,6 +200,7 @@ export class SurvivalKit {
       () => this.settings().mendAt,
     );
     this.requests = new StackRequests({ source, containers, loop, runtimeId: () => world.self.runtimeId, ...sureInventory(world.inventory) }); // Track P1
+    this.hunger = new HungerWatch(source, () => world.self.runtimeId); // Track K8
     this.eater = new EatController({
       loop,
       inventory: world.inventory,
@@ -218,6 +221,7 @@ export class SurvivalKit {
         const st = loop.state as { onGround?: boolean; inWater?: boolean };
         return st.onGround !== false && st.inWater !== true && !deps.combat?.busy;
       },
+      hunger: () => this.hunger.loss(), // Track K8
       logger: this.log,
     });
     this.armour = new ArmourController({ inventory: world.inventory, requests: this.requests, toolOk: this.toolOk, logger: this.log });
@@ -277,6 +281,7 @@ export class SurvivalKit {
     if (exchangeFor(this.d.world.inventory) === this.exchange) setExchange(this.d.world.inventory, undefined);
     if (this.thrown && thrownFor(this.d.world.inventory) === this.thrown) setThrown(this.d.world.inventory, undefined);
     for (const u of this.unsubs.splice(0)) u();
+    this.hunger.dispose(); // Track K8
     this.eater.cancel();
     this.requests.dispose();
     this.spawners.dispose();
@@ -292,6 +297,17 @@ export class SurvivalKit {
 
   get busy(): boolean {
     return this.op !== undefined;
+  }
+
+  /** Track K8: the food bar and the health as the eating rules read them, the Hunger effect counted. */
+  eatState(): EatState {
+    const self = this.d.world.self;
+    return { food: self.food, health: self.health, hunger: this.hunger.loss() };
+  }
+
+  /** Track K8: the food bar less what the Hunger effect on the bot will still take. */
+  foodLeft(): number {
+    return effectiveFood(this.eatState());
   }
 
   /** `!eat`: eat now (best food), even above the automatic threshold (the server refuses at food 20). */
@@ -531,7 +547,7 @@ export class SurvivalKit {
     const s = this.settings();
     const sk = this.d.skills;
     const busy = handsBusy(sk, this.d.world.inventory);
-    const self = this.d.world.self;
+    const self = this.eatState(); // Track K8: the Hunger effect counted
     if (s.autoArmour && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;
       if (this.armour.plan().length > 0) {
@@ -542,7 +558,7 @@ export class SurvivalKit {
     if (s.autoEat && wantsToEat(self) && this.n >= this.pauseEatUntil) {
       // Track M2: from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
       // food 6 was caught by zombies in the bare idle nights of Track M1)
-      const urgent = eatWhileWalking(self.food, self.health);
+      const urgent = eatWhileWalking(effectiveFood(self), self.health);
       const blocked = (this.fighting() && self.health >= 6) || busy || (sk.nav.busy && !urgent);
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
         void this.exclusive(() => this.eater.eat(), undefined);
