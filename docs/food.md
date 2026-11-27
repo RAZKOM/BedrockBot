@@ -64,6 +64,7 @@ Without walking both answer `<cmd> needs a task that can walk (...)`.
 | `autoFood` | on | on/off | the food chore may run by itself |
 | `foodMin` | 10 | 0..200 hunger points | the chore runs when the food carried totals fewer points (cooked beef 8, raw beef 3, bread 5, ...; rotten flesh, spider eyes, pufferfish, poisonous potatoes do not count) |
 | `foodLeave` | 0 | 0..16 mobs | wild adults of a kind left alive within the 48-block radius (`!food` and the chore); 0: every wild adult may be hunted. Animals in pens are never hunted unless asked (`!food n pen`, `chorePen`), and then down to 2 (see "Pens"). Was 2 until the owner asked for only the pens to be kept; raise it near a farm the pen detector misses. Track E3: with no bed where the night rule looks and none carried, sheep are left as for `foodLeave` up to 3 less the wool carried (a bed's wool; docs/early-game.md "A bed") |
+| `foodStock` | 40 | 0..400 hunger points | Track K8: a job that has run a minute or more keeps this much food carried (loose and boxed); below it the job waits while the bot refills from the home chests, a cook or a hunt by day near home ("A job's food stock"); 0: off |
 | `autoBreed` | off | on/off | Track AF: the breeding chore may run (needs `chorePen`) |
 | `chorePen` | none | `x y z` or `none` | Track AF: a block inside the owner's pen: the hunt may take its animals down to 2 adults of a kind, and `autoBreed` breeds it. `!set chorePen 120 64 -30` |
 
@@ -180,9 +181,65 @@ return 20). It wants control when `autoFood` is on, **no user process exists**, 
 23000 to 11500; an unknown clock counts as day), the food carried totals fewer than `foodMin` points,
 and the hunter sees a target; it hunts `max(4, ceil((2 x foodMin - points) / 3))` items (7 from
 nothing), then cooks if it can. A user command pre-empts it (it resumes after); a `!food` / `!cook`
-replaces it; from 11500 it pauses until dawn. When an attempt found nothing (no target at the check,
+replaces it. Since Track K8 it starts only in the hunt window and near home (below, "When a hunt may
+start"), and a hunt still under way at 11500 ends there (the food gathered is kept) and the bot walks
+home; it used to pause where it stood until dawn. A cook under way then goes on to its end (the raw food
+is in the furnace: cut off, it stayed there and the food carried did not count it). When an attempt found nothing (no target at the check,
 or 0 items gained) the next look is **10 minutes** later; after an attempt that gained food, 30 s.
 After any job the home-return process walks home (when a home is set and no command is queued).
+
+### When a hunt may start (Track K8, ADR 0139)
+
+`skills/food/stock.ts`. The chore and the food stock (next section) hunt only:
+
+- **by day with time to come back**: a hunt started at time of day *t* must fit a minute at the herd
+  (`HUNT_TICKS` 1200) and the walk out and back (4.3 blocks a second both ways) before `HUNT_BACK_BY`
+  (11000), dusk at 12000 being when hostiles spawn on open ground. Dawn (23000 on) counts as the start of
+  the day; an unknown clock still counts as day.
+- **near home**: with a home, the hunt starts only within `HUNT_HOME_START` (64) of it, the hunt's
+  centre is home, and a walk to a remembered herd is made only to herds within `HUNT_HOME_RADIUS` (128)
+  of home and back in time (`FoodJob` opts.trip; the herd memory's next mark is asked again, up to 8
+  times, when one is refused).
+
+`!food status` says why the chore did not start (`no hunt at time of day 11400 ...`, `no hunt 200 blocks
+from home ...`). The owner's own `!food` is not held to these rules.
+
+### A job's food stock (Track K8, ADR 0139)
+
+A long job holds the chores: the food chore runs only with no user process at all, so a build that ran for
+hours ate the food it carried and the chore ran only once the build ended, at dusk. The food stock is the
+job's own refill, `tasks/process/food-stock.ts`, an auto process at `PRIORITY.user + 2` (42): when it wants
+the body, the job is paused like any pre-emption and goes on afterwards. It wants it when
+
+- `autoFood` is on and `foodStock` (default 40 hunger points, 0: off) is over 0;
+- user processes have run for a minute without a break (`LONG_JOB_MS`: a short command is never held up)
+  and the one in control is no flight, follow, come or portal trip;
+- the food carried, loose and in the carried shulker boxes (the same count as the chore's; the bad foods do
+  not count) is under `foodStock`;
+- the body stands on dry ground, not gliding, not in a fight;
+- one of its steps can give something now.
+
+The steps, the cheapest first:
+
+1. **the chests at home**, with home within 64: the food the chest memory holds there, the most nutritious
+   kinds first (never golden apples, rotten flesh, spider eyes and the like), up to twice the stock (two
+   nights' worth: fewer trips), at most 4 kinds, through the home withdrawal (`!bring`'s, which walks
+   there). The carried boxes are not a step: they already count, and the eater takes food out of them.
+2. **a cook**: raw food carried and a furnace or smoker within 16 of the bot (no furnace is set down for it).
+3. **a hunt**, still under the stock, in the hunt window and near home as above, from home, then a cook;
+   when the hunt ends away from the furnace (its own cook looks only near the bot) the bot walks home and
+   cooks there (on a test server the raw beef was otherwise eaten raw through the night, 3 points a piece
+   instead of 8).
+
+A refill that leaves the stock short (nothing at home, the window closed, nothing to hunt) is not tried
+again for 10 minutes; the job goes on and the eater eats what is carried. The refill ends with the job it
+serves. Why 40: healing costs 6 exhaustion a health point, 1.5 hunger points, so from 1 to 20 health is
+28.5 points, and the bar back from `foodMin` (10) to 20 is 10 more: a night's worth. 40 is 5 cooked beef or
+8 bread. `!food status` ends with the stock's line (`foodStock 40, 15 food points carried (...)`, the last
+refill and its steps).
+
+A build's fetch round does not carry food as a kit line (the build module is another track's); the stock
+covers the same need from outside the build.
 
 ## Herd memory (Track AF)
 

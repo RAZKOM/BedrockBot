@@ -139,7 +139,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
         status: () => {
           const s = night.sleepStatus();
           const bed = night.beds()[0];
-          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}`;
+          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (phantoms after 3)`; // Track K8
         },
         onEvent: (fn) => night.onBedEvent(fn),
       };

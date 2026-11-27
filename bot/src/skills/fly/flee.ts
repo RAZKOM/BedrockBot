@@ -110,3 +110,51 @@ export function fleeHeadings(yaw: number, spread: number): number[] {
   for (let o = 30; o <= spread; o += 30) out.push(norm(yaw + o), norm(yaw - o));
   return out;
 }
+
+/**
+ * Track K8 (docs/pve.md "The elytra flee keeps near home", ADR 0139): with a home, the flee's landing keeps a chain of
+ * flees near it. On the Realm one night's flees each landed 96 blocks off in another direction and the bot ended about
+ * 200 from home. Of the bearings away from the hostiles (fleeBearings), in order:
+ *   1. the first whose landing FLEE_FLY.far off is nearer home than the body now (when the body is more than homeMin
+ *      from home) and within FLEE_LEASH of home;
+ *   2. else the first whose landing is within FLEE_LEASH of home;
+ *   3. else the first on which a shorter flight (FLEE_SHORT at the least) lands within FLEE_LEASH;
+ *   4. else (the hostiles stand between the body and home) a FLEE_SHORT flight on the bearing whose landing is nearest
+ *      home (still away from the hostiles): the least drift.
+ * `ok(x, z)`: the landing cell may be flown to (no water, no hazard under it). Without a home: undefined (the old rule).
+ */
+export const FLEE_LEASH = 160;
+/** The shortest flee flight a leash shortens to (blocks): less is no flee from a zombie. */
+export const FLEE_SHORT = 48;
+
+export function fleeToward(from: { x: number; z: number }, away: number, home: { x: number; z: number } | undefined, ok: (x: number, z: number) => boolean): { x: number; z: number; yaw: number; far: number; why: string } | undefined {
+  if (!home) return undefined;
+  const hx = home.x + 0.5;
+  const hz = home.z + 0.5;
+  const fromHome = Math.hypot(from.x - hx, from.z - hz);
+  const at = (yaw: number, far: number): { x: number; z: number; d: number } => {
+    const x = Math.floor(from.x - Math.sin((yaw * Math.PI) / 180) * far);
+    const z = Math.floor(from.z + Math.cos((yaw * Math.PI) / 180) * far);
+    return { x, z, d: Math.hypot(x + 0.5 - hx, z + 0.5 - hz) };
+  };
+  const bearings = fleeBearings(away);
+  const cands = bearings.map((yaw) => ({ yaw, ...at(yaw, FLEE_FLY.far) })).filter((c) => ok(c.x, c.z));
+  if (fromHome > FLEE_FLY.homeMin) {
+    const nearer = cands.find((c) => c.d < fromHome && c.d <= FLEE_LEASH);
+    if (nearer) return { x: nearer.x, z: nearer.z, yaw: nearer.yaw, far: FLEE_FLY.far, why: `nearer home (${Math.round(nearer.d)} from it, was ${Math.round(fromHome)})` };
+  }
+  const leashed = cands.find((c) => c.d <= FLEE_LEASH);
+  if (leashed) return { x: leashed.x, z: leashed.z, yaw: leashed.yaw, far: FLEE_FLY.far, why: `within ${FLEE_LEASH} of home (${Math.round(leashed.d)})` };
+  for (const yaw of bearings) {
+    for (let far = FLEE_FLY.far - 16; far >= FLEE_SHORT; far -= 16) {
+      const c = at(yaw, far);
+      if (c.d <= FLEE_LEASH && ok(c.x, c.z)) return { x: c.x, z: c.z, yaw, far, why: `${far} blocks to stay within ${FLEE_LEASH} of home (${Math.round(c.d)})` };
+    }
+  }
+  // the hostiles stand between the body and home: the shortest flee on the bearing nearest home (the least drift)
+  const best = bearings
+    .map((yaw) => ({ yaw, ...at(yaw, FLEE_SHORT) }))
+    .filter((c) => ok(c.x, c.z))
+    .sort((a, b) => a.d - b.d)[0];
+  return best ? { x: best.x, z: best.z, yaw: best.yaw, far: FLEE_SHORT, why: `the landing nearest home (${Math.round(best.d)}; the hostiles are on its side)` } : undefined;
+}

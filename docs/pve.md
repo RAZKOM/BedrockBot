@@ -2693,6 +2693,51 @@ To see `backHome`, the blades (swords and axes) go into a chest first, nothing e
 with the switch on, a home with walls and a gate, and a pillager met outside with home ahead of the bot: `flee: home
 ahead of every archer (health H): home, closing the doors behind`. Watch whether the gate is closed after it.
 
+## After a flee: home to heal (Track K8, `healHome`, ADR 0139)
+
+`tasks/heal-home.ts`, a PvE rule (`PveController.rules.healHome`, on). A night of flees took a bot from 13.5 to
+1.0 health: each flight, on foot or by elytra, ended on "safe ground" in another direction, and between them a job
+or a chore took the body on from wherever it stood. Track M10's `backHome` walks home only after a flight that began
+within 48 of home with no blade, and only with nothing else running. The rule:
+
+- **Armed** by every flee start (the flight on foot's episode, an elytra flee that took off).
+- **While the health is under the flee's recovery mark** (`fleeHealth` + 6, 14 by default), the body goes to the
+  nearer of the shelter and home within 400 (`HEAL_FAR`) and holds there until the health is back over the mark or
+  3 minutes have passed (`HEAL_HOLD_MS`). Arriving at the other of the two (the flee's own walk often ends at the
+  shelter) counts.
+- **Its rank**: an auto process at `PRIORITY.user + 1` (41): a job or a chore waits (the build resumes after), a
+  flee or a guard fight pre-empts it, the food stock (42) may refill from the home chests while it holds.
+- **The walk** starts only when `backHomeBlock` is clear (no melee hostile within 24, no archer or witch within 16,
+  none near the place or the way); until then the body stands where the flee left it. It never flies.
+- **The owner first**: a command given after the flee disarms it, and so does a follow, a come, a flight or a portal
+  trip that runs; 10 minutes after the flee it is disarmed anyway (`HEAL_ARM_MS`).
+- **Bites**: the flight on foot also eats under the recovery mark with the food under 18 (when a bite's clearance
+  holds), not only under health 10: without 18 food there is no regeneration.
+- **The flight on foot's far legs keep near home**: with a home within 400 of where the flight began, a far leg's
+  `runAway` goal also asks for a cell within `FLEE_TETHER` (64) of home, or within the flight's start distance when
+  that was farther (sideways or nearer home, never farther out). A tethered leg that finds no way drops the tether
+  for the rest of that flight (`flee: no far leg within ... of home: untethered`): the tether never takes the last
+  way out. The first leg away (12 from every threat) is never tethered. On a test server a night of archers took the
+  flights 161 blocks from home before this (six flights, each giving up after 60 s and ending farther out).
+
+## The elytra flee keeps near home (Track K8, ADR 0139)
+
+`skills/fly/flee.ts` `fleeToward`, used by the elytra flee's goal (chat/commands-fly.ts) when home is not itself the
+goal (home between 48 and 400 off, clear, nothing hostile near it). Of the bearings away from the hostiles (straight
+away, then 30, 60 and 90 degrees either side), in order:
+
+1. the first whose landing, 96 off, is nearer home than the body now (when the body is more than 48 from home) and
+   within `FLEE_LEASH` (160) of home;
+2. else the first whose landing is within 160 of home;
+3. else the first on which a shorter flight (down to `FLEE_SHORT`, 48) lands within 160;
+4. else (the hostiles stand between the body and home) a 48-block flight on the bearing whose landing is nearest
+   home.
+
+A landing over water or a hazard is never taken. Without a home, or with `healHome` off, the old rule: the first
+bearing whose landing is not water or a hazard. On fakes (unit tests): with the hostiles behind, each landing of a
+chain is nearer home than the last; with them always between the bot and home, 8 flees stay within about 200 of
+home (straight away, 8 x 96).
+
 ## Packets (BDS 1.26.60.6, verified)
 
 - **Locator bar** (Track W, `tasks/process/locator.ts`): for every other player the server sends

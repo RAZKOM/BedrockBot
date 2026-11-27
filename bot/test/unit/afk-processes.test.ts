@@ -198,8 +198,9 @@ describe('afk processes', () => {
     await tick();
     s.loop.pos = { x: -11.5, y: -60, z: 0.5 };
     s.loop.step(1);
-    // the zombie is 13 blocks away: out of reach, no fight while the health is low
-    expect(s.pve.behaviour()).toBe('guarding r=16');
+    // the zombie is 13 blocks away: out of reach, no fight while the health is low; Track K8 (`healHome`): the body holds
+    // at the shelter to heal (guard's fight in place still pre-empts it)
+    expect(s.pve.behaviour()).toBe('heal: holding at shelter');
     s.ents.get(7n)!.pos = { x: -10.5, y: -60, z: 0.5 };
     s.loop.step(1);
     expect(s.pve.behaviour()).toBe('fighting zombie (in place)');

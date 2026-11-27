@@ -184,7 +184,7 @@ export function plainGoal(goal: NavGoal): NavGoal | undefined {
       return { type: 'any', goals };
     }
     case 'runAway':
-      return typeof goal.from === 'function' ? { type: 'runAway', from: threatsOf(goal), r: goal.r } : goal;
+      return typeof goal.from === 'function' ? { type: 'runAway', from: threatsOf(goal), r: goal.r, ...(goal.tether ? { tether: goal.tether } : {}) } : goal;
     default:
       return goal;
   }

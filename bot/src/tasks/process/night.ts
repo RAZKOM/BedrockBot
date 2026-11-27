@@ -15,6 +15,13 @@
 // night yet: again in 20 s; any other failure counts, and after 3 the beds are given up for the night
 // (the shelter rule takes over). `!sleep` asks for it once tonight even with auto-sleep off.
 // A user command marked urgent (`!come now`) makes the process yield (`yieldWhile`).
+//
+// Track K8 (docs/survival.md "Phantoms", ADR 0139): phantoms spawn over a player who has not slept for 3 nights. The bot
+// sleeps only in a bed this rule finds (within 8 of the shelter or home, or at the bed waypoint, in loaded chunks):
+// with home moved to a far build site and no bed there it never sleeps, and phantoms come from the fourth night on.
+// The process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep; a death resets the server's
+// count, not this one) and, from PHANTOM_WARN_NIGHTS on, says once a night at the start of the
+// sleep window that no bed is found where the rule looks (`!sleep status` shows the count).
 import type { NightSafety } from '../night.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 import { etaFor, navRemaining, type ProcessMover } from './goto.ts';
@@ -31,6 +38,8 @@ export const BED_MAX_FAILS = 3;
 export const BED_SEARCH_RADIUS = 8;
 /** Walk to within this distance of the bed (the server refuses beyond about 3). */
 export const BED_STAND_RADIUS = 1.8;
+/** Track K8: phantoms come after 3 nights without sleep; the warning starts after this many. */
+export const PHANTOM_WARN_NIGHTS = 2;
 
 /** What the night process needs for sleeping (wired by chat/commands-pve.ts). */
 export interface NightBed {
@@ -82,6 +91,11 @@ export class NightProcess extends BaseProcess {
   private offSleeper: (() => void) | undefined;
   private readonly listeners = new Set<(e: NightBedEvent) => void>();
   readonly sleepStats = { attempts: 0, slept: 0, refusals: 0, mornings: 0 };
+  /** Track K8: nights in a row that ended without sleep (phantoms after 3). */
+  nightsAwake = 0;
+  private sleptTonight = false;
+  /** Track K8: the warning was said this night. */
+  private warnedTonight = false;
 
   constructor(night: NightSafety, opts: { mover?: ProcessMover; position?: () => Vec3 | undefined } = {}) {
     super();
@@ -199,13 +213,27 @@ export class NightProcess extends BaseProcess {
       this.wasWindow = false;
       return false;
     }
+    if (!this.wasWindow) this.nightStarts();
     this.wasWindow = true;
     if (!(this.autoSleep || this.requested) || this.gaveUp) return false;
     return this.bedMode || this.beds().length > 0;
   }
 
+  /** Track K8: the sleep window began: the phantom warning, once a night. */
+  private nightStarts(): void {
+    if (this.warnedTonight || this.nightsAwake < PHANTOM_WARN_NIGHTS) return;
+    this.warnedTonight = true;
+    const beds = this.beds().length;
+    const why = beds === 0 ? 'no bed within 8 of the shelter or home, none at the bed waypoint' : !this.autoSleep ? 'autoSleep is off' : 'the beds were refused';
+    (this.bedDeps?.log ?? silentLogger).warn(`night: ${this.nightsAwake} nights without sleep (phantoms come after 3): ${why}`);
+  }
+
   /** Reset the per-night bed state (the window ended). */
   private newNight(): void {
+    // Track K8: a night that ended without sleep
+    this.nightsAwake = this.sleptTonight ? 0 : this.nightsAwake + 1;
+    this.sleptTonight = false;
+    this.warnedTonight = false;
     this.requested = false;
     this.gaveUp = false;
     this.fails = 0;
@@ -360,6 +388,8 @@ export class NightProcess extends BaseProcess {
       if (t !== this.token) return;
       if (res.ok) {
         this.sleepStats.slept++;
+        this.sleptTonight = true; // Track K8
+        this.nightsAwake = 0;
         this.fails = 0;
         this.lastReason = undefined;
         this.emit({ kind: 'asleep', bed });
@@ -442,6 +472,7 @@ export class NightProcess extends BaseProcess {
       fails: this.fails,
       gaveUp: this.gaveUp,
       lastReason: this.lastReason ?? null,
+      nightsAwake: this.nightsAwake, // Track K8
       ...this.sleepStats,
     };
   }

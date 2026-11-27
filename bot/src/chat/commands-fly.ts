@@ -68,7 +68,7 @@ import { proveShortcutInWorker } from '../skills/fly/cave/proof.ts'; // Track F5
 import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/fly/cave/style.ts'; // Track F5b
 import { takeoffWet } from '../skills/fly/takeoff-water.ts'; // Track F5a
 import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts'; // Track M3
-import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, type FleeFlight } from '../skills/fly/flee.ts'; // Track M3
+import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // Track M3 (Track K8: fleeToward)
 
 export const FLY_COMMANDS = ['fly', 'land'] as const;
 
@@ -1988,6 +1988,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (h) {
       const dHome = hdist(from, h);
       if (dHome >= FLEE_FLY.homeMin && dHome <= FLEE_FLY.homeMax && fleeHomeClear(from, h, mobs) && landMobsNear(world.entities.values(), pve.mobs, h, FLEE_FLY.safe).length === 0) return { goal: { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) }, label: 'home', yaw: away };
+    }
+    // Track K8 (`healHome`): with a home, the landing keeps the chain of flees near it (flee.ts fleeToward)
+    const landOk = (x: number, z: number): boolean => {
+      const top = skyTop(x, z);
+      return !(top !== undefined && (wetAbove(x, z, top) || isHazardName(world.blockAt({ x, y: top, z })?.name ?? '')));
+    };
+    const toward = h && ((pve as { rules?: { healHome?: boolean } }).rules?.healHome ?? true) ? fleeToward(from, away, h, landOk) : undefined;
+    if (toward) {
+      const top = skyTop(toward.x, toward.z);
+      log.info(`fly: elytra flee lands ${toward.far} blocks off at heading ${Math.round(toward.yaw)}: ${toward.why}`);
+      return { goal: { x: toward.x, y: top !== undefined ? top + 1 : Math.floor(from.y), z: toward.z }, label: 'safe ground', yaw: away };
     }
     for (const yaw of fleeBearings(away)) {
       const x = Math.floor(from.x - Math.sin((yaw * Math.PI) / 180) * FLEE_FLY.far);

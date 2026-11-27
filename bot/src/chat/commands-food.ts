@@ -25,7 +25,8 @@ import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skil
 import { entityFeet } from '../skills/combat/hostiles.ts'; // Track AF
 import { Cooker, type CookContainers, type CookResult } from '../skills/food/cook.ts';
 import { Hunter } from '../skills/food/hunter.ts';
-import { FOODS } from '../skills/survival/eat.ts';
+import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts';
+import { FoodStockProcess, setFoodStock } from '../tasks/process/food-stock.ts'; // Track K8
 import { supplyOf } from '../skills/supply/supply.ts';
 import { saveGuardOf } from '../skills/test/guard.ts'; // Track T3 follow-up
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -192,8 +193,45 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
       const night = processes.find('night').find((x): x is NightProcess => x instanceof NightProcess);
       return night?.bedAttached ? sheepForBed(world.inventory.slots, night.beds().length) : 0;
     },
+    timeOfDay: () => extra.clock?.time, // Track K8: the hunt window
+    home, // Track K8: the hunts start near home
   });
   controllers.set(d.task, food);
+  // Track K8 (docs/food.md "A job's food stock"): a long job keeps foodStock points carried
+  const stock = processes.add(
+    new FoodStockProcess({
+      food: food.d,
+      points: () => food.chore.check().points,
+      homeFood: () => {
+        const s = supplyOf(d.task);
+        const out = new Map<string, number>();
+        if (!s) return out;
+        for (const name of BOX_FOODS) {
+          const n = s.available(name).home;
+          if (n > 0) out.set(name, n);
+        }
+        return out;
+      },
+      fromHome: async (name, n, cancelled) => {
+        const s = supplyOf(d.task);
+        if (!s) return { got: 0, reason: 'no home logistics' };
+        const before = s.loose(name);
+        const r = await s.ensure(name, before + n, { home: true, boxes: false, cancelled });
+        return { got: Math.max(0, s.loose(name) - before), ...(r.reason ? { reason: r.reason } : {}) };
+      },
+      bodyBusy: () => {
+        const st = mobility.loop.state as { ready: boolean; onGround?: boolean; inWater?: boolean; gliding?: boolean };
+        if (!st.ready) return 'not spawned';
+        if (st.gliding) return 'in the air (gliding)';
+        if (st.inWater) return 'in water';
+        if (st.onGround === false) return 'not on the ground';
+        if (pve.combat.busy) return 'in a fight';
+        return undefined;
+      },
+      log,
+    }),
+  );
+  setFoodStock(d.task, stock);
   extras.set(food, { herds, pens, breeder, babies });
   // Track AF: the herd memory looks at the entity tracker once a second
   const observer = setInterval(() => {
@@ -207,6 +245,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     clearInterval(observer);
+    processes.stop(stock); // Track K8
     food.dispose();
     cooker.dispose();
     babies.dispose();
@@ -247,6 +286,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
           `food: ${c.points} points carried (foodMin ${c.min}), auto ${c.auto ? 'on' : 'off'}, ${c.day ? 'day' : 'night'}` +
             `${food.chore.running ? ', chore running' : c.waitS > 0 ? `, next try in ${c.waitS} s` : ''}; ${herdLine()} within ${FOOD_RADIUS}` +
             `${last ? `; last chore: ${last.gained} items (${last.reason})` : ''}` +
+            `${food.chore.lastWhy ? ` (${food.chore.lastWhy})` : ''}; ${stock.statusLine()}` + // Track K8
             `; ${herds.near(mobility.loop.state.pos, HERD_RANGE).length} herd(s) remembered within ${HERD_RANGE}` + // Track AF
             `; autoBreed ${d.settings.get('autoBreed') ? 'on' : 'off'}, chorePen ${d.settings.get('chorePen')}${food.breedChore?.lastWhy ? ` (${food.breedChore.lastWhy})` : ''}`,
         );

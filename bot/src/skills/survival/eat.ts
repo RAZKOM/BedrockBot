@@ -17,6 +17,11 @@
 // When: food < 18 (natural regeneration needs 18), or health < 10 and food < 20. Never starts during a
 // fight unless health < 6; stops when hit hard (one drop of `hardHit` or more). Best food: see
 // `chooseFood` (the bad foods only when nothing else is there and food < 6).
+//
+// Track K8 (docs/survival.md "Rotten flesh", ADR 0139): the bad foods are a last resort, eaten only to stay alive (no
+// other food at all, and the food under BAD_FOOD_BELOW), and the Hunger effect a bite of rotten flesh gives is counted
+// (`EatState.hunger`, HungerWatch): food 9 with the effect still running is food 9 less what the effect will take, so
+// the rules do not take it for a bar that will hold.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
@@ -86,17 +91,84 @@ export function foodInfo(name: string): FoodInfo | undefined {
 export interface EatState {
   food: number;
   health: number;
+  /** Track K8: hunger points the Hunger effect on the bot will still take (HungerWatch.loss); 0 or absent: none. */
+  hunger?: number;
 }
 
-/** The rule: eat when food < 18, or health < 10 and food < 20. */
+/** Track K8: the food bar once the Hunger effect on the bot has run out (the bar itself without one). */
+export function effectiveFood(s: EatState): number {
+  return s.food - Math.max(0, s.hunger ?? 0);
+}
+
+/** Track K8: the bad foods (rotten flesh, ...) only below this food, the Hunger effect counted: at 6 or less the body cannot sprint, at 0 it starves. */
+export const BAD_FOOD_BELOW = 6;
+
+/** The rule: eat when food < 18, or health < 10 and food < 20 (Track K8: the food less what the Hunger effect will take). */
 export function wantsToEat(s: EatState): boolean {
-  return s.food < 18 || (s.health < 10 && s.food < 20);
+  return effectiveFood(s) < 18 || (s.health < 10 && s.food < 20);
+}
+
+/** Track K8: Bedrock's effect id of Hunger (mob_effect effect_id; rotten flesh gives it). */
+export const HUNGER_EFFECT = 17;
+/** Track K8: food exhaustion the Hunger effect adds a tick at level I (amplifier 0); 4 exhaustion take one hunger point. */
+export const HUNGER_EXHAUSTION_PER_TICK = 0.005;
+
+/** Track K8: the Hunger effect on the bot (mob_effect for its own runtime id): its level and when it ends (now() ms). */
+export interface SelfHunger {
+  amplifier: number;
+  until: number;
+}
+
+/** Track K8: the hunger points the Hunger effect will still take (its exhaustion to its end, 4 a point; saturation not counted). */
+export function hungerLoss(h: SelfHunger | undefined, now: number): number {
+  if (!h || now >= h.until) return 0;
+  const ticks = (h.until - now) / 50;
+  return (ticks * HUNGER_EXHAUSTION_PER_TICK * (Math.max(0, h.amplifier) + 1)) / 4;
+}
+
+/** Track K8: follows the Hunger effect on the bot from the server's mob_effect packets (add, modify, remove; a respawn clears it). */
+export class HungerWatch {
+  current: SelfHunger | undefined;
+  private readonly unsubs: (() => void)[] = [];
+  private readonly now: () => number;
+
+  constructor(source: { on(name: string, fn: (p: Record<string, unknown>) => void): unknown }, selfId: () => bigint, now: () => number = () => performance.now()) {
+    this.now = now;
+    const id = (v: unknown): bigint | undefined => {
+      try {
+        return typeof v === 'bigint' ? v : typeof v === 'number' || typeof v === 'string' ? BigInt(v) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const offs = [
+      source.on('mob_effect', (p) => {
+        if (id(p.runtime_entity_id) !== selfId() || p.effect_id !== HUNGER_EFFECT) return;
+        if (p.event_id === 'remove' || p.event_id === 3) this.current = undefined;
+        else this.current = { amplifier: typeof p.amplifier === 'number' ? p.amplifier : 0, until: this.now() + (typeof p.duration === 'number' ? p.duration : 0) * 50 };
+      }),
+      source.on('respawn', (p) => {
+        if (p.state === 1) this.current = undefined;
+      }),
+    ];
+    for (const off of offs) if (typeof off === 'function') this.unsubs.push(off as () => void);
+  }
+
+  /** Hunger points the effect will still take (0 with none). */
+  loss(): number {
+    return hungerLoss(this.current, this.now());
+  }
+
+  dispose(): void {
+    for (const u of this.unsubs.splice(0)) u();
+  }
 }
 
 /**
  * The best food among inventory slots 0..35: highest saturation plus the nutrition that is not wasted
  * (20 - food), raw chicken ranked down; golden apples only below health 6; the bad foods only when
- * nothing else is there and food < 6. Ties: hotbar first, then the lower slot. undefined = nothing edible.
+ * nothing else is there and the food, less what the Hunger effect will take (Track K8), is under BAD_FOOD_BELOW.
+ * Ties: hotbar first, then the lower slot. undefined = nothing edible.
  */
 export function chooseFood(slots: readonly (ItemStack | null | undefined)[], s: EatState): { slot: number; name: string; info: FoodInfo } | undefined {
   const missing = Math.max(0, 20 - s.food);
@@ -117,7 +189,7 @@ export function chooseFood(slots: readonly (ItemStack | null | undefined)[], s: 
       best = cand;
     }
   }
-  const pick = best ?? (s.food < 6 ? worst : undefined);
+  const pick = best ?? (effectiveFood(s) < BAD_FOOD_BELOW ? worst : undefined);
   return pick && { slot: pick.slot, name: pick.name, info: pick.info };
 }
 
@@ -198,6 +270,8 @@ export interface EatDeps {
   fromBoxes?: (names: readonly string[], n: number) => Promise<boolean>;
   /** The body may stop to place a box now (standing, dry, not in a fight). */
   canStop?: () => boolean;
+  /** Track K8: hunger points the Hunger effect on the bot will still take (HungerWatch.loss). */
+  hunger?: () => number;
   logger?: Logger;
 }
 
@@ -254,7 +328,7 @@ export class EatController {
   async eat(opts: EatOptions = {}): Promise<EatResult> {
     if (this.running) return { ok: false, reason: 'busy' };
     if (!this.d.loop.state.ready) return { ok: false, reason: 'not_ready' };
-    const s = { food: this.d.self.food, health: this.d.self.health };
+    const s: EatState = { food: this.d.self.food, health: this.d.self.health, hunger: this.d.hunger?.() ?? 0 };
     if (s.food >= 20 || (!opts.force && !wantsToEat(s))) return { ok: false, reason: 'not_hungry', foodBefore: s.food };
     let pick = chooseFood(this.d.inventory.slots, s);
     // only bad food loose (or none) while the boxes hold real food: take some out first (the owner: the bot knew what
