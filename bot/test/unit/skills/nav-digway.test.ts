@@ -14,7 +14,7 @@ import { findPath, handBreakTicks, type PathNode, type PathOptions, type PathRes
 import { DIG_WAY_HP_COST, DIG_WAY_MAX_BLOCKS, DIG_WAY_MAX_TICKS, DIG_WAY_PENALTY, digWayBreakTicks, fallsHurt, harmlessFalls, lastResortFalls } from '../../../src/skills/nav/digway.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
-import type { SkillResult } from '../../../src/skills/types.ts';
+import type { GotoOptions, SkillResult } from '../../../src/skills/types.ts';
 import { classify } from '../../../src/skills/terrain/classify.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
 import { fakeWorld, harness } from './fakes.ts';
@@ -160,7 +160,7 @@ function fakeActions(gen: GenWorld, log: string[], loop: { waitTicks(n: number):
   };
 }
 
-async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, opts: { digWay?: boolean; health?: number; maxTicks?: number } = {}): Promise<Drive> {
+async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, opts: { digWay?: boolean; health?: number; maxTicks?: number; goto?: GotoOptions } = {}): Promise<Drive> {
   const { conn, loop } = harness(start);
   const log: string[] = [];
   const info: string[] = [];
@@ -169,7 +169,7 @@ async function drive(gen: GenWorld, start: Vec3, goal: NavGoal, opts: { digWay?:
   const skills = new BotSkills({ loop, world, actions: fakeActions(gen, log, loop), logger, mainMs: 1000, ...(opts.digWay !== undefined ? { digWay: opts.digWay } : {}) });
   conn.tick(5);
   let result: SkillResult | undefined;
-  const p = skills.goto(goal).then((r) => (result = r));
+  const p = skills.goto(goal, opts.goto).then((r) => (result = r));
   let t = 0;
   let top = loop.state.pos.y;
   let maxFall = 0;
@@ -207,6 +207,14 @@ describe('Track W3 navigator: the levels, closed loop', () => {
     const run = await drive(gen, st.start, goalOf(st), { digWay: false });
     expect(run.result).toEqual({ ok: false, reason: 'unreachable' });
     expect(run.log).toEqual([]);
+  });
+
+  it('Track B11: step2 with the dig way on and a goto that says `digWay: false` (a walk of the builder): unreachable, nothing dug', async () => {
+    const { gen, st } = stationWorld('step2');
+    const run = await drive(gen, st.start, goalOf(st), { digWay: true, goto: { digWay: false } });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(run.log).toEqual([]);
+    expect(run.info.some((l) => l.includes('natural blocks'))).toBe(false);
   });
 
   it('step3: a 3-high step of dirt: three blocks dug, on top', async () => {

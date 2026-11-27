@@ -78,7 +78,10 @@ export function isInteractive(name: string): boolean {
     name.endsWith('_button') ||
     name.endsWith('shulker_box') ||
     name.endsWith('_bed') ||
-    name.endsWith('chest')
+    name.endsWith('chest') ||
+    // Track B11 (decision 0136): a shelf takes the stack in the hand when it is clicked (three clicks on one with smooth
+    // quartz in the hand: `place: rejected`, and the 14 blocks of the stack were in the shelf, where no bill looks)
+    name.endsWith('_shelf')
   );
 }
 

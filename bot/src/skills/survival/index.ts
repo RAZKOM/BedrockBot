@@ -80,6 +80,9 @@ export interface SurvivalWorld extends SpawnerWorld {
     readonly contentGeneration?: number;
     requestResync?(reason: string): void;
     whenSure?(timeoutMs: number): Promise<boolean>;
+    /** Track B11 (world/inventory.ts): one stream of stack requests at a time; absent in some test doubles. */
+    readonly owned?: boolean;
+    own?(): () => void;
   };
   readonly self: { readonly food: number; readonly health: number; readonly runtimeId: bigint };
   readonly entities: ReadonlyMap<bigint, EntityInfo>;
@@ -126,6 +129,16 @@ export interface SurvivalDeps {
   /** The carried-box supply (skills/supply/supply.ts; registered later by the home logistics): food out of a box. */
   supply?: () => { carried(names: readonly string[]): number; ensure(names: readonly string[], n: number): Promise<{ ok: boolean }> } | undefined;
   logger?: Logger;
+}
+
+/**
+ * The kit starts no pass of its own (armour, a bite, the keeper) while the hands are busy: a dig or a placement under
+ * way, or (Track B11, decision 0136) another job that sends stack requests of its own and predicts their slots
+ * (`Inventory.owned`: a craft). The keeper stocked the hotbar in the ticks of a craft: the craft's output was lost to
+ * the model, or the model disagreed with the server about a slot from then on (every later move `error`).
+ */
+export function handsBusy(sk: { digger?: { busy: boolean } | undefined; placer?: { busy: boolean } | undefined }, inventory: { readonly owned?: boolean }): boolean {
+  return (sk.digger?.busy ?? false) || (sk.placer?.busy ?? false) || (inventory.owned ?? false);
 }
 
 /** Track M2: the automatic bite counts as urgent (it goes in during a walk) from this food down; a body below 7 cannot sprint. */
@@ -501,7 +514,10 @@ export class SurvivalKit {
 
   private exclusive<T, B = T>(fn: () => Promise<T>, busy: B): Promise<T | B> {
     if (this.op) return Promise.resolve(busy);
+    // Track B11: the kit's own stack requests own the inventory's slots meanwhile (Inventory.owned: a craft waits)
+    const release = this.d.world.inventory.own?.();
     const p: Promise<T> = fn().finally(() => {
+      release?.();
       if (this.op === p) this.op = undefined;
     });
     this.op = p;
@@ -514,9 +530,9 @@ export class SurvivalKit {
     this.stats.passes++;
     const s = this.settings();
     const sk = this.d.skills;
-    const handsBusy = (sk.digger?.busy ?? false) || (sk.placer?.busy ?? false);
+    const busy = handsBusy(sk, this.d.world.inventory);
     const self = this.d.world.self;
-    if (s.autoArmour && this.armourDirty && !this.fighting() && !handsBusy) {
+    if (s.autoArmour && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;
       if (this.armour.plan().length > 0) {
         void this.exclusive(() => this.armour.equip(), undefined);
@@ -527,13 +543,13 @@ export class SurvivalKit {
       // Track M2: from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
       // food 6 was caught by zombies in the bare idle nights of Track M1)
       const urgent = eatWhileWalking(self.food, self.health);
-      const blocked = (this.fighting() && self.health >= 6) || handsBusy || (sk.nav.busy && !urgent);
+      const blocked = (this.fighting() && self.health >= 6) || busy || (sk.nav.busy && !urgent);
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
         void this.exclusive(() => this.eater.eat(), undefined);
         return;
       }
     }
-    if (s.autoKeep && !this.fighting() && !handsBusy && (this.keeperDirty || this.n - this.lastKeeper >= KEEPER_EVERY)) {
+    if (s.autoKeep && !this.fighting() && !busy && (this.keeperDirty || this.n - this.lastKeeper >= KEEPER_EVERY)) {
       this.keeperDirty = false;
       this.lastKeeper = this.n;
       if (this.keeper.plan().length > 0) void this.exclusive(() => this.keeper.pass(), undefined);

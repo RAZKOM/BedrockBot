@@ -51,6 +51,31 @@ export class Inventory {
     this.windows.set(WINDOW_INVENTORY, new Array<ItemStack | null>(INVENTORY_SIZE).fill(null));
   }
 
+  // ---- Track B11 (decision 0136): one stream of stack requests at a time -----------------------------------------
+  private owners = 0;
+
+  /**
+   * A job that sends stack requests of its own and predicts their slots (a craft, a pass of the survival kit) is under
+   * way. Two such streams at once predict on the same slots: the keeper stocked the hotbar in the ticks of a craft, one
+   * request's rollback wiped the other's prediction, and the model lost the craft's output or disagreed with the server
+   * about a slot from then on (every later move `error`). While this is true the kit starts no background pass, and a
+   * craft waits for a pass to end before it starts.
+   */
+  get owned(): boolean {
+    return this.owners > 0;
+  }
+
+  /** Take the slots for a job (see `owned`); the function returned gives them back (once). */
+  own(): () => void {
+    this.owners++;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.owners--;
+    };
+  }
+
   // ---- Track P1: an unreadable packet leaves the model unsure until the server's full inventory comes back ----------
   private _unsure: string | undefined;
   private readonly sureFns = new Set<() => void>();

@@ -41,7 +41,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFrom, canPlaceWith, canStand, clickFor, digWayOut, edgeDrop, replaceable, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type BlockLike, type BlockReader, type Footprint } from './sim.ts';
+import { canDigFrom, canPlaceFrom, canPlaceWith, canStand, clickable, clickFor, digWayOut, edgeDrop, parseKey, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -101,6 +101,24 @@ export interface RunnerDeps {
    * few uses left is kept, not used) harvests `block`. Without it: any carried pickaxe or shovel that harvests it.
    */
   harvests?: ((block: string) => boolean) | undefined;
+  /**
+   * Track B11 (decision 0136): the items the whole build places (a job: every section's). Loose ones the running plan
+   * does not place go into a carried box when the plan's own blocks need their slots (BuildRunner.evict).
+   */
+  buildItems?: (() => readonly string[]) | undefined;
+  /**
+   * Track B11 (decision 0136): the bot is cut off from the plan's stands at `at` (CUT_WALKS walks in a row found no
+   * way). True when the caller plans the rest again from where the bot stands (a job: the section, with the scaffold
+   * blocks it needs to get in); the run then ends `again`. Without it, or on false, the cells wait.
+   */
+  planAgain?: ((at: Cell) => boolean) | undefined;
+  /**
+   * Track B11 (decision 0136): the whole build's box (a job: every section's cells). The reach proof looks over it, not
+   * over the running plan's cells alone: with a box cut round an upper floor's cells its side faces lay over the floor
+   * below, where the proof takes anything as reached from outside, and a bot on the ground beside a raised house was
+   * never proved cut off.
+   */
+  buildBox?: (() => { min: Cell; max: Cell } | undefined) | undefined;
   log?: Logger;
 }
 
@@ -138,6 +156,14 @@ export interface RunnerStats {
   /** Track B10: pockets the bot dug itself out of, and the cells of the build it dug for that (placed again). */
   escapes?: number;
   undone?: number;
+  /**
+   * Track B11 (decision 0136): steps that waited (for an item on a column top, for a cell under or beside them, for a
+   * walk proved impossible) instead of being tried three times, columns climbed again for their waiting cells, and walks
+   * the reach proof (sim.ts walkReach) found impossible without planning them.
+   */
+  waited?: number;
+  climbs?: number;
+  proved?: number;
   /** Active (not paused) ms so far. */
   activeMs: number;
   retries: number;
@@ -174,10 +200,10 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'avoid'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
-export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[] };
+export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[] } | { state: 'again' };
 
 /**
  * Track B3: what a build process drives: one runner, or a large build's job (job.ts) of one runner a section.
@@ -248,6 +274,12 @@ export const SCAFFOLD_PICK = 'stone_pickaxe';
 const SCAFFOLD_PICKS = 2;
 /** Track B3: out of throwaway blocks on the ground: the pickup of the drops lying round first (radius, ticks). */
 const DROPS_RADIUS = 6;
+/** Track B11: the pickup after a dig-out reaches the farthest block dug (2 more for a drop's bounce), 4 to 16. */
+export function outRadius(f: Cell | undefined, digs: readonly Cell[]): number {
+  let far = 0;
+  if (f) for (const p of digs) far = Math.max(far, Math.hypot(p.x + 0.5 - (f.x + 0.5), p.y - f.y, p.z + 0.5 - (f.z + 0.5)));
+  return Math.min(16, Math.max(4, Math.ceil(far) + 2));
+}
 const DROPS_TICKS = 60;
 /** A goto to a stand gives up after (ticks). */
 const GOTO_TICKS = 1200;
@@ -268,6 +300,28 @@ export const OUT_TRIES = 6;
 // (world 4: on the test server a world cost of 2 dug a trench of 3 under a ring of the build, left in the ground, over
 // 2 of the ring that are placed again)
 export const DIG_COST = { scaffold: 1, world: 4, build: 6, lost: 30 } as const;
+/**
+ * Track B11 (decision 0136): how often a column is climbed again for the cells of its top that waited for their item (the
+ * load that fits the inventory is placed first, the rest after a refill on the ground), at most.
+ */
+export const COLUMN_CLIMBS = 4;
+/** Track B11: how far round the plan's cells the reach proof looks (sideways, and up and down). */
+const REACH_MARGIN = 3;
+/**
+ * Track B11 (decision 0136): cut off. A plan holds from where the bot stood when it was made: its stands are joined to
+ * that place, not to wherever a trip, a fall or a death leaves the bot (back from a fetch round on the ground outside
+ * a house whose floor lies 2 over it, every walk to a stand was `unreachable` after a search of 120 000 nodes and
+ * 28 s: 8 cells in 4 minutes, 3 218 to go). After CUT_WALKS walks in a row that found no way, with nothing done
+ * between, the caller is asked to plan again from here (RunnerDeps.planAgain). When it does not, after CUT_PROBE such
+ * walks the runner walks to up to CUT_PROBES stands of later steps at least PROBE_FAR from every stand it failed for:
+ * one reached means a pocket (the cells behind it wait, the rest goes on); none means the bot itself is cut off, and
+ * every step that needs a walk waits at once while the bot stands there.
+ */
+export const CUT_WALKS = 2;
+export const CUT_PROBE = 4;
+export const CUT_PROBES = 2;
+export const PROBE_FAR = 8;
+const NO_WAY = /unreachable|no progress possible|no path/;
 /** Track B10: blocks that drop nothing (or something else) when dug by hand or a pickaxe: dug last to get out. */
 const NO_DROP = /glass|pane|leaves|^ice$|packed_ice|blue_ice|glowstone|sea_lantern|bookshelf|^beehive$|bee_nest|^budding|_coral(_block|_fan)?$|^(.*_)?froglight$|^turtle_egg$|^cake$|_ore$|^stone$|^deepslate$|grass_block|mycelium|podzol|dirt_path|grass_path|^clay$|^snow$|^bush$|_bush$|azalea$/;
 /** Track B10: blocks never dug to get out (unbreakable, or what they hold would spill). */
@@ -373,6 +427,27 @@ export class BuildRunner implements BuildWork {
   private failedAt: string | undefined;
   /** Track B10: why the last box job failed (a refill's reason: the stop says it instead of `out of`). */
   private lastBoxWhy: string | undefined;
+  /**
+   * Track B11 (decision 0136): cells this run should have filled and left open (skipped or waiting, still air): a later
+   * cell that stands on one or has only it to click waits with it.
+   */
+  private readonly missing = new Set<string>();
+  /** Track B11: steps waiting (never tried three times): step index -> why. Skipped at the end, the job tries them again. */
+  private readonly waiting = new Map<number, string>();
+  /** Track B11: times each column (its first pillar's base) was climbed again for its waiting cells. */
+  private readonly climbs = new Map<string, number>();
+  /** Track B11: bumped by every step done (the reach proof's set holds while it is unchanged). */
+  private version = 0;
+  /** Track B11: the last reach proof: the cells a walk from the feet could get to, at `version`. */
+  private reached: { v: number; seen: Set<string> } | undefined;
+  /** Track B11: the box the reach proof looks in (the plan's cells and stands, grown by REACH_MARGIN). */
+  private reachArea: Area | undefined;
+  /** Track B11: walks in a row that found no way (nothing done between), and the stands they were for. */
+  private cutWalks = 0;
+  private readonly cutGoals: Cell[] = [];
+  /** Track B11: the feet cell the bot is cut off at (every walk from it waits), and whether the caller was asked. */
+  private cut: string | undefined;
+  private cutAsked = false;
 
   /** Track B4: a cell no shulker box is set down on (the plan's cells, scaffolds and stands; the job's whole build). */
   private noBox = (p: Cell): boolean => this.footprint.has(key(p)) || (this.d.avoid?.(p) ?? false);
@@ -475,16 +550,22 @@ export class BuildRunner implements BuildWork {
       // Track B4: the stretch ahead out of the boxes in one go (at the start, after a fetch round), on the ground only
       if ((this.index === 0 || this.reloadAsked) && !this.inColumnPhase() && this.d.onGround()) {
         this.reloadAsked = false;
-        await this.load(epoch);
+        await this.restock(epoch);
         if (epoch !== this.epoch) return { state: 'paused' };
       }
       if (this.index === 0 && this.plan.scaffoldPeak > 0) await this.topUpScaffold(this.plan.scaffoldPeak, epoch); // Track BJ
       while (this.index < this.plan.steps.length) {
         if (epoch !== this.epoch) return { state: 'paused' };
         const step = this.plan.steps[this.index]!;
+        // Track B11: a column climbed again for its waiting cells passes what it did the first time
+        if (this.finished.has(this.index) && this.doneBefore(step)) {
+          this.index++;
+          continue;
+        }
         let last = 'failed';
         let ok = false;
-        for (let attempt = 0; attempt < STEP_ATTEMPTS; attempt++) {
+        let wait = this.waitsFor(step) ?? this.cutWait(step);
+        for (let attempt = 0; attempt < STEP_ATTEMPTS && !wait; attempt++) {
           if (attempt > 0) {
             this.stats.retries++;
             await this.d.waitTicks(5);
@@ -495,17 +576,39 @@ export class BuildRunner implements BuildWork {
           if (epoch !== this.epoch) return { state: 'paused' };
           if (r === true) {
             ok = true;
+            this.version++;
+            this.joined();
             break;
           }
           if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
           // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
           if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
+          // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
+          if (r === 'again:') return { state: 'again' };
+          // Track B11: a cell that cannot be done now waits (no second try): its item on a column top, a walk proved impossible
+          if (r.startsWith('wait:')) {
+            wait = r.slice(5);
+            break;
+          }
           last = r;
           if ((step.op === 'place' || step.op === 'dig' || step.op === 'replace') && step.top && !this.atTop(step.top)) break; // no walking back up: skip
         }
+        if (wait) {
+          this.wait(step, wait);
+          this.index++;
+          continue;
+        }
         this.finishStep(step, ok, last);
+        if (step.op === 'descend' && ok) {
+          // Track B11 (decision 0136): the column's waiting cells: refilled on the ground and climbed again
+          const again = this.columnAgain();
+          if (Array.isArray(again)) return { state: 'restock', items: again };
+          if (again) continue;
+        }
         this.index++;
       }
+      // Track B11: what still waits is skipped (a job plans it once more right after the section, bottom up)
+      this.endWaiting();
       // Track B10: the cells dug to get out, placed again
       if (this.undone.size) {
         await this.placeUndone(epoch);
@@ -641,71 +744,142 @@ export class BuildRunner implements BuildWork {
   }
 
   /**
-   * Track B4 (decision 0129): what the next stretch of steps places, out of the carried boxes in one go. The stretch is
-   * the steps from here on as far as their items (and the throwaway reserve's share of a throwaway kind) fit in the
-   * slots the build may fill (the free slots and the stacks its loose items hold, less LOAD_MARGIN); what of it is not
-   * loose comes out of the boxes (Supply.takeMany: each box holding any of it set down once, off the build's cells). When
-   * the take needs more free slots than there are, the loose build items the stretch does not use go into a box first.
+   * Track B11 (decision 0136): the stretch ahead: the place steps from `from` on, in order, as far as their items (and
+   * the throwaway reserve's share of a throwaway kind) fit in `cap` stacks (the first step's item always). `need`: what
+   * the stretch places by item, in the order of first use; `rest`: what the steps from `from` to the plan's end place;
+   * `next`: each item's first step.
    */
-  private async load(epoch: number): Promise<void> {
+  private stretch(from: number, cap: number): { need: Map<string, number>; rest: Map<string, number>; next: Map<string, number> } {
+    const need = new Map<string, number>();
+    const rest = new Map<string, number>();
+    const next = new Map<string, number>();
+    const stack = (k: string) => Math.max(1, maxStackOf(k));
+    const reserve = new Map<string, number>();
+    const res = (k: string): number => {
+      let v = reserve.get(k);
+      if (v === undefined) reserve.set(k, (v = this.reserveFor(k)));
+      return v;
+    };
+    let stacks = 0;
+    let open = true;
+    for (let j = from; j < this.plan.steps.length; j++) {
+      const st = this.plan.steps[j]!;
+      if ((st.op !== 'place' && st.op !== 'replace') || this.finished.has(j)) continue;
+      const n = 1 + (st.op === 'place' ? (st.pl?.merges ?? 0) : 0);
+      rest.set(st.item, (rest.get(st.item) ?? 0) + n);
+      if (!next.has(st.item)) next.set(st.item, j);
+      if (!open) continue;
+      const cur = need.get(st.item);
+      const more = Math.ceil(((cur ?? 0) + n + res(st.item)) / stack(st.item)) - (cur === undefined ? 0 : Math.ceil((cur + res(st.item)) / stack(st.item)));
+      if (stacks + more > cap && need.size > 0) open = false;
+      else {
+        need.set(st.item, (cur ?? 0) + n);
+        stacks += more;
+      }
+    }
+    return { need, rest, next };
+  }
+
+  /**
+   * Track B11: the loose kinds a carried box takes when the build needs their slots: the build's own items (this plan's,
+   * and a job's whole build: RunnerDeps.buildItems), never a throwaway kind (the scaffold) or a shulker box.
+   */
+  private stowable(): string[] {
+    const throwaway = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
+    const kinds = new Set<string>([...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]);
+    for (const st of this.plan.steps) if (st.op === 'replace' || st.op === 'place') kinds.add(st.item);
+    return [...kinds].filter((k) => !throwaway.includes(k) && !k.endsWith('shulker_box') && this.d.inventory.count(k) > 0);
+  }
+
+  /**
+   * Track B4 (decision 0129), Track B11 (decision 0136): what the next stretch of steps places, out of the carried boxes
+   * in one go (Supply.takeMany: each box holding any of it set down once, off the build's cells). The inventory is the
+   * boxes' cache and this is its one rule:
+   *   - the stretch is the steps from here on as far as their kinds fit in the slots the build may fill: the free slots
+   *     less LOAD_MARGIN and the stacks of loose build items a box would take (stretch);
+   *   - each kind of it comes as the stretch places it, no more: at the stretch's end the build's slots are free again
+   *     and the next load needs no room made. (Whole stacks, a stack taking its slot whatever it holds, were measured
+   *     on a house of 9 388 blocks built offline with 15 free slots: 89 takes and 63 stows against 94 takes and none;
+   *     with 9 free slots 376 and 277 against 387 and 3: the kinds a stack brought too much of had to be put away.)
+   *   - when that needs more free slots than there are, loose build items the stretch does not place go into a box
+   *     first: the kinds placed last first, whole kinds, only as many as it takes (evict). A kind the stretch places is
+   *     never put away, so no load undoes the one before it;
+   *   - what still does not fit is left for the next load, the kinds used first first.
+   * Before, a refill took everything left of one kind (300 planks) and the next load put all but its stretch's share
+   * back (297), a take stopped part-way at a full inventory (5 green wool of a stretch's 30), and each such shortage
+   * was a fetch round of one stow: 57 of a house's 60 rounds.
+   */
+  private async restock(epoch: number): Promise<void> {
     const s = this.d.supply;
     if (!s?.takeMany || !s.contents || !s.freeSlots) return;
     const boxed = s.contents();
     if (boxed.size === 0) return;
     const count = (k: string) => this.d.inventory.count(k);
     const stack = (k: string) => Math.max(1, maxStackOf(k));
-    const kinds = new Set<string>();
-    for (let j = this.index; j < this.plan.steps.length; j++) {
-      const st = this.plan.steps[j]!;
-      if ((st.op === 'place' || st.op === 'replace') && !this.finished.has(j)) kinds.add(st.item);
-    }
-    if (![...kinds].some((k) => (boxed.get(k) ?? 0) > 0)) return;
-    const held = [...kinds].reduce((a, k) => a + Math.ceil(count(k) / stack(k)), 0);
+    const held = this.stowable().reduce((a, k) => a + Math.ceil(count(k) / stack(k)), 0);
     const cap = s.freeSlots() - LOAD_MARGIN + held;
-    // the stretch: steps in order while their items fit in `cap` stacks
-    const need = new Map<string, number>();
-    const stacks = (m: ReadonlyMap<string, number>) => [...m].reduce((a, [k, n]) => a + Math.ceil((n + this.reserveFor(k)) / stack(k)), 0);
-    for (let j = this.index; j < this.plan.steps.length; j++) {
-      const st = this.plan.steps[j]!;
-      if ((st.op !== 'place' && st.op !== 'replace') || this.finished.has(j)) continue;
-      const n = 1 + (st.op === 'place' ? (st.pl?.merges ?? 0) : 0);
-      const next = new Map(need).set(st.item, (need.get(st.item) ?? 0) + n);
-      if (stacks(next) > cap && need.size > 0) break;
-      need.set(st.item, next.get(st.item)!);
-    }
-    const want: Record<string, number> = {};
+    const { need, next } = this.stretch(this.index, cap);
+    const want = new Map<string, number>();
     for (const [k, n] of need) {
       const w = Math.min(boxed.get(k) ?? 0, n + this.reserveFor(k) - count(k));
-      if (w > 0) want[k] = w;
+      if (w > 0) want.set(k, w);
     }
-    if (Object.keys(want).length === 0) return;
+    if (want.size === 0) return;
     const cancelled = () => epoch !== this.epoch;
-    // room: the stretch's new stacks against the free slots; the build items it does not use go into a box first
-    const after = new Map([...need].map(([k, n]) => [k, Math.max(n + this.reserveFor(k), count(k))] as const));
-    const newStacks = stacks(after) - [...need.keys()].reduce((a, k) => a + Math.ceil(count(k) / stack(k)), 0);
-    if (s.stowMany && newStacks > s.freeSlots() - LOAD_MARGIN) {
-      const throwaway = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
-      const keep: Record<string, number> = {};
-      // (Track B6: a box the build places never goes into another box, nor is an empty one of them stow room)
-      for (const k of kinds) if (!throwaway.includes(k) && !k.endsWith('shulker_box') && count(k) > (need.get(k) ?? 0)) keep[k] = need.get(k) ?? 0;
-      if (Object.keys(keep).length) {
-        const own = new Set(kinds);
-        const r = await this.boxWork((avoid) => s.stowMany!(keep, { cancelled, avoid, notInto: (n) => own.has(n) }), epoch);
-        if (cancelled()) return;
-        const n = Object.values(r.stowed).reduce((a, b) => a + b, 0);
-        this.stats.stowed = (this.stats.stowed ?? 0) + n;
-        for (const [k, v] of Object.entries(r.stowed)) this.refilled.set(k, Math.max(0, (this.refilled.get(k) ?? 0) - v));
-        this.log.info(`build: ${Object.entries(r.stowed).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} into my shulker boxes to make room${r.reason ? ` (${r.reason})` : ''}`);
-      }
+    const newStacks = [...want].reduce((a, [k, w]) => a + Math.ceil((count(k) + w) / stack(k)) - Math.ceil(count(k) / stack(k)), 0);
+    if (newStacks > s.freeSlots() - LOAD_MARGIN) {
+      await this.evict(newStacks - (s.freeSlots() - LOAD_MARGIN), new Set(need.keys()), next, epoch);
+      if (cancelled()) return;
     }
-    const r = await this.boxWork((avoid) => s.takeMany!(want, { cancelled, avoid }), epoch);
+    let left = Math.max(0, s.freeSlots() - LOAD_MARGIN);
+    const take: Record<string, number> = {};
+    for (const [k, w] of want) {
+      const part = count(k) % stack(k) === 0 ? 0 : stack(k) - (count(k) % stack(k));
+      const n = Math.min(w, part + left * stack(k));
+      if (n <= 0) continue;
+      take[k] = n;
+      left -= Math.ceil(Math.max(0, n - part) / stack(k));
+    }
+    const blocks = [...need.values()].reduce((a, b) => a + b, 0);
+    if (Object.keys(take).length === 0) {
+      this.log.info(`build: nothing out of my shulker boxes for the next ${blocks} blocks (no room in my inventory: ${s.freeSlots()} free slots)`);
+      return;
+    }
+    const r = await this.boxWork((avoid) => s.takeMany!(take, { cancelled, avoid }), epoch);
     const got = Object.values(r.taken).reduce((a, b) => a + b, 0);
     if (got > 0) {
       this.stats.refills = (this.stats.refills ?? 0) + 1;
       this.stats.refilled = (this.stats.refilled ?? 0) + got;
       for (const [k, v] of Object.entries(r.taken)) this.refilled.set(k, (this.refilled.get(k) ?? 0) + v);
     }
-    this.log.info(`build: ${Object.entries(r.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} out of ${r.boxes} shulker box${r.boxes === 1 ? '' : 'es'} for the next ${[...need.values()].reduce((a, b) => a + b, 0)} blocks${r.reason ? ` (${r.reason})` : ''}`);
+    this.log.info(`build: ${Object.entries(r.taken).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} out of ${r.boxes} shulker box${r.boxes === 1 ? '' : 'es'} for the next ${blocks} blocks (${need.size} kinds in ${Math.max(0, cap)} slots)${r.reason ? ` (${r.reason})` : ''}`);
+  }
+
+  /**
+   * Track B11 (decision 0136): `short` stacks of room made: loose build items (stowable) other than `keep` into the
+   * carried boxes, the kinds the plan places last first (those it places no more before any), whole kinds, only as many
+   * as it takes. The items put away.
+   */
+  private async evict(short: number, keep: ReadonlySet<string>, next: ReadonlyMap<string, number>, epoch: number, why = ''): Promise<number> {
+    const s = this.d.supply;
+    if (!s?.stowMany || short <= 0) return 0;
+    const stack = (k: string) => Math.max(1, maxStackOf(k));
+    const far = (k: string) => next.get(k) ?? Number.MAX_SAFE_INTEGER;
+    const out: Record<string, number> = {};
+    let freed = 0;
+    for (const k of this.stowable().filter((x) => !keep.has(x)).sort((a, b) => far(b) - far(a) || a.localeCompare(b))) {
+      if (freed >= short) break;
+      out[k] = 0;
+      freed += Math.ceil(this.d.inventory.count(k) / stack(k));
+    }
+    if (Object.keys(out).length === 0) return 0;
+    const own = new Set<string>([...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]);
+    const r = await this.boxWork((avoid) => s.stowMany!(out, { cancelled: () => epoch !== this.epoch, avoid, notInto: (n) => own.has(n) }), epoch);
+    const n = Object.values(r.stowed).reduce((a, b) => a + b, 0);
+    this.stats.stowed = (this.stats.stowed ?? 0) + n;
+    for (const [k, v] of Object.entries(r.stowed)) this.refilled.set(k, Math.max(0, (this.refilled.get(k) ?? 0) - v));
+    this.log.info(`build: ${Object.entries(r.stowed).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} into my shulker boxes to make room${why}${r.reason ? ` (${r.reason})` : ''}`);
+    return n;
   }
 
   /**
@@ -797,29 +971,6 @@ export class BuildRunner implements BuildWork {
   /** Track B9: the steps whose item a room-making stow ran for (once a step). */
   private readonly roomMade = new Set<number>();
 
-  /**
-   * Track B9 (decision 0134): out of `it` with the inventory full and the boxes holding it: the loose items the steps
-   * after this one place (not `it`, not the throwaway kinds, not a box the build places) into the carried boxes.
-   */
-  private async makeRoomFor(it: string, epoch: number): Promise<void> {
-    const s = this.d.supply;
-    if (!s?.stowMany) return;
-    const throwaway = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
-    const kinds = new Set<string>();
-    for (let j = this.index; j < this.plan.steps.length; j++) {
-      const st = this.plan.steps[j]!;
-      if ((st.op === 'place' || st.op === 'replace') && !this.finished.has(j)) kinds.add(st.item);
-    }
-    const keep: Record<string, number> = {};
-    for (const k of kinds) if (k !== it && !throwaway.includes(k) && !k.endsWith('shulker_box') && this.d.inventory.count(k) > 0) keep[k] = 0;
-    if (Object.keys(keep).length === 0) return;
-    const r = await this.boxWork((avoid) => s.stowMany!(keep, { cancelled: () => epoch !== this.epoch, avoid, notInto: (n) => kinds.has(n) }), epoch);
-    const n = Object.values(r.stowed).reduce((a, b) => a + b, 0);
-    this.stats.stowed = (this.stats.stowed ?? 0) + n;
-    for (const [k, v] of Object.entries(r.stowed)) this.refilled.set(k, Math.max(0, (this.refilled.get(k) ?? 0) - v));
-    this.log.info(`build: out of ${it} with a full inventory: ${Object.entries(r.stowed).map(([k, v]) => `${v} ${k}`).join(', ') || 'nothing'} into my shulker boxes to make room${r.reason ? ` (${r.reason})` : ''}`);
-  }
-
   /** Scaffold blocks for `n` scaffolds, the reserve on top, out of the carried boxes when short. */
   private async topUpScaffold(n: number, epoch: number): Promise<void> {
     const kinds = this.scaffoldItems(true); // a kind the build does not need first
@@ -835,13 +986,22 @@ export class BuildRunner implements BuildWork {
     const items = new Set<string>();
     for (let j = this.index + 1; j < end; j++) {
       const s = this.plan.steps[j]!;
-      if (s.op === 'place') items.add(s.item);
+      if (s.op === 'place' && !this.finished.has(j)) items.add(s.item);
     }
-    // Track B4: the stretch ahead (this column's places first) in one go, then each kind still short as before
-    if ([...items].some((it) => usable(this.d.inventory, it, this.reserve()) < this.needOf(it, this.index + 1, end))) await this.load(epoch);
-    for (const it of items) {
-      const need = this.needOf(it, this.index + 1, end);
-      if (usable(this.d.inventory, it, this.reserve()) < need) await this.refill([it], this.reserveFor(it) + need, epoch);
+    if ([...items].some((it) => usable(this.d.inventory, it, this.reserve()) < this.needOf(it, this.index + 1, end))) {
+      if (this.d.supply?.takeMany) {
+        // Track B11 (decision 0136): the stretch ahead starts with the column's own places: out of the boxes as far as
+        // it fits (restock: room made by the kinds placed last). A column never starts with a load it cannot carry: what
+        // does not fit waits on the top for the next climb, after a refill on the ground (columnAgain). On the house a
+        // column that needed more kinds than the free slots went up with none of some: 64 cells `out of ... on the
+        // column`, then 862 over the floor they left open.
+        await this.restock(epoch);
+      } else {
+        for (const it of items) {
+          const need = this.needOf(it, this.index + 1, end);
+          if (usable(this.d.inventory, it, this.reserve()) < need) await this.refill([it], this.reserveFor(it) + need, epoch);
+        }
+      }
     }
     // the scaffold blocks on top of the column's own places of a throwaway kind (the pillar may take that kind)
     const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
@@ -861,7 +1021,8 @@ export class BuildRunner implements BuildWork {
       else if (s.op === 'scaffold') scaffolds++;
       else if (s.op === 'pillar') scaffolds = Math.max(scaffolds, s.height);
     }
-    const out = [...need].filter(([it, n]) => usable(this.d.inventory, it, this.reserve()) < n).map(([it]) => it);
+    // (Track B11: what the boxes hold is no restock: what did not fit waits on the top for the next climb)
+    const out = [...need].filter(([it, n]) => usable(this.d.inventory, it, this.reserve()) + (this.d.supply?.carried(it) ?? 0) < n).map(([it]) => it);
     const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
     if (kinds.reduce((a, k) => a + this.d.inventory.count(k), 0) < scaffolds) out.push(kinds[0]!);
     return out;
@@ -883,15 +1044,27 @@ export class BuildRunner implements BuildWork {
     this.refilled.clear();
   }
 
-  private finishStep(step: Step, ok: boolean, why: string): void {
+  private finishStep(step: Step, ok: boolean, why: string, at = this.index, waited = false): void {
     if (step.op === 'place') for (const c of cellsOf(step)) this.pending.delete(key(c));
-    if (this.finished.has(this.index)) return; // a step run again after a column rebuild counts once
-    this.finished.add(this.index);
+    if (this.finished.has(at)) {
+      // a step run again after a column rebuild counts once; Track B11: a scaffold put up again is out again
+      if (ok && step.op === 'scaffold' && !this.outstanding.has(key(step.pos)) && (this.d.blockAt(step.pos)?.boxes.length ?? 0) > 0) {
+        this.stats.scaffoldsPlaced++;
+        this.lent++;
+        this.out(step.pos, true);
+      } else if (ok && step.op === 'unscaffold' && this.out(step.pos, false)) {
+        this.stats.scaffoldsRemoved++;
+        this.lent = Math.max(0, this.lent - 1);
+      }
+      return;
+    }
+    this.finished.add(at);
     if (WORK.has(step.op)) this.stats.processed++;
     if (ok) {
+      if ('pos' in step) this.missing.delete(key(step.pos));
       if (step.op === 'place') {
         this.stats.placed++;
-        this.placedOk.add(this.index);
+        this.placedOk.add(at);
       }
       else if (step.op === 'dig') this.stats.dug++;
       else if (step.op === 'replace') this.stats.replaced++;
@@ -912,7 +1085,9 @@ export class BuildRunner implements BuildWork {
     }
     const pos = 'pos' in step ? step.pos : step.base;
     this.stats.skipped.push({ pos, reason: `${step.op}: ${why}` });
-    this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped after ${STEP_ATTEMPTS} attempts: ${why}`);
+    this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped${waited ? '' : ` after ${STEP_ATTEMPTS} attempts`}: ${why}`);
+    // Track B11: a cell left open that later cells may stand on or click
+    if ((step.op === 'place' || step.op === 'scaffold') && replaceable(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
     if (step.op === 'pillar') {
       // without the column the places from its top cannot be reached: skip them, the descend digs what was built
       let j = this.index + 1;
@@ -923,11 +1098,143 @@ export class BuildRunner implements BuildWork {
           if (s.op === 'place') for (const c of cellsOf(s)) this.pending.delete(key(c));
           this.stats.processed++;
           this.stats.skipped.push({ pos: s.pos, reason: `${s.op}: the scaffold column failed` });
+          if (s.op === 'place' && replaceable(this.d.blockAt(s.pos))) this.missing.add(key(s.pos)); // Track B11
+          this.waiting.delete(j);
         }
         j++;
       }
       this.index = j - 1;
     }
+  }
+
+  // ---- Track B11 (decision 0136): cells that wait
+
+  /** A finished step a column climbed again passes (a place, dig or replace done or skipped, a scaffold dug already). */
+  private doneBefore(step: Step): boolean {
+    if (step.op === 'place' || step.op === 'dig' || step.op === 'replace') return true;
+    return step.op === 'unscaffold' && !this.outstanding.has(key(step.pos));
+  }
+
+  /**
+   * A place step waits, untried, for a cell this run left open: the floor of its planned stand (none other reaches it now),
+   * or its only possible support (no clickable neighbour now). Undefined: try it.
+   */
+  private waitsFor(step: Step): string | undefined {
+    if (step.op !== 'place' || this.missing.size === 0) return undefined;
+    const t = step.pos;
+    if (!SIDES6.some((d) => clickable(this.d.blockAt(add(t, d.x, d.y, d.z))))) {
+      const m = SIDES6.map((d) => add(t, d.x, d.y, d.z)).find((c) => this.missing.has(key(c)));
+      if (m) return `waits for ${fmtCell(m)} (nothing else to click)`;
+    }
+    if (step.stand && !step.top) {
+      const floor = add(step.stand, 0, -1, 0);
+      if (this.missing.has(key(floor)) && this.stands(t, (f) => canPlaceFrom(this.d, f, t)).length === 0) return `waits for ${fmtCell(floor)} (the floor of its stand)`;
+    }
+    return undefined;
+  }
+
+  /** The step at `index` waits (`why`): counted, its cell left open for the later ones. */
+  private wait(step: Step, why: string, at = this.index): void {
+    this.waiting.set(at, why);
+    this.stats.waited = (this.stats.waited ?? 0) + 1;
+    // (its cells stay pending: the build fills them later, no stand is planned in them)
+    if (step.op === 'place' && replaceable(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
+    this.log.info(`build: ${step.op} ${fmtCell('pos' in step ? step.pos : step.base)} waits: ${why}`);
+  }
+
+  /** The end of the run: each step still waiting is skipped with why it waited (the job plans it once more). */
+  private endWaiting(): void {
+    for (const [j, why] of [...this.waiting].sort((a, b) => a[0] - b[0])) {
+      const s = this.plan.steps[j];
+      this.waiting.delete(j);
+      if (s && !this.finished.has(j)) this.finishStep(s, false, `waited: ${why}`, j, true);
+    }
+  }
+
+  /**
+   * After a column's descend: the cells of its top that waited for their item. With some of it carried or boxed now, a
+   * refill on the ground and the column climbed again (true: `index` set to its first pillar); with none, a fetch round
+   * for it first (its items: the job runs the column again after the round); after COLUMN_CLIMBS climbs, or with nothing
+   * to fetch, they are skipped as before. Undefined: nothing waited.
+   */
+  private columnAgain(): true | string[] | undefined {
+    let p0 = -1;
+    for (let j = this.index - 1; j >= 0; j--) {
+      const s = this.plan.steps[j]!;
+      if (s.op === 'descend') break;
+      if (s.op === 'pillar') p0 = j;
+    }
+    if (p0 < 0) return undefined;
+    const waits = [...this.waiting.keys()].filter((j) => j > p0 && j < this.index && this.plan.steps[j]!.op === 'place');
+    if (!waits.length) return undefined;
+    const pillar = this.plan.steps[p0]! as Extract<Step, { op: 'pillar' }>;
+    const kb = key(pillar.base);
+    const n = this.climbs.get(kb) ?? 0;
+    const items = [...new Set(waits.map((j) => (this.plan.steps[j] as Extract<Step, { op: 'place' }>).item))];
+    const have = items.filter((it) => usable(this.d.inventory, it, this.reserve()) + (this.d.supply?.carried(it) ?? 0) > 0);
+    const fetch = !have.length && n < COLUMN_CLIMBS && (this.d.fetchMore?.(items) ?? false);
+    if (n >= COLUMN_CLIMBS || (!have.length && !fetch)) {
+      for (const j of waits) {
+        const why = this.waiting.get(j)!;
+        this.waiting.delete(j);
+        this.finishStep(this.plan.steps[j]!, false, `waited: ${why}`, j, true);
+      }
+      return undefined;
+    }
+    this.climbs.set(kb, n + 1);
+    this.stats.climbs = (this.stats.climbs ?? 0) + 1;
+    for (const j of waits) {
+      this.waiting.delete(j);
+      for (const c of cellsOf(this.plan.steps[j] as Extract<Step, { op: 'place' }>)) this.missing.delete(key(c));
+    }
+    this.restocked.delete(p0);
+    this.index = p0;
+    this.log.info(`build: the column at ${fmtCell(pillar.base)} again (climb ${n + 2}) for ${waits.length} cell${waits.length === 1 ? '' : 's'} that waited for ${items.join(', ')}${fetch ? ': a fetch round first' : ''}`);
+    return fetch ? items : true;
+  }
+
+  /** The box the reach proof looks in: the plan's cells, stands and columns, grown by REACH_MARGIN, and the feet. */
+  private reachBox(f: Cell): Area {
+    if (!this.reachArea) {
+      const min = { x: Infinity, y: Infinity, z: Infinity };
+      const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+      const grow = (c: Cell, up = 0) => {
+        min.x = Math.min(min.x, c.x);
+        min.y = Math.min(min.y, c.y);
+        min.z = Math.min(min.z, c.z);
+        max.x = Math.max(max.x, c.x);
+        max.y = Math.max(max.y, c.y + up);
+        max.z = Math.max(max.z, c.z);
+      };
+      for (const s of this.plan.steps) {
+        if ('pos' in s) grow(s.pos);
+        else grow(s.base, s.height + 1);
+        if ('stand' in s && s.stand) grow(s.stand, 1);
+      }
+      for (const b of this.plan.spec.places) grow(b.pos);
+      const whole = this.d.buildBox?.();
+      if (whole) {
+        grow(whole.min);
+        grow(whole.max);
+      }
+      const m = REACH_MARGIN;
+      this.reachArea = { min: { x: min.x - m, y: min.y - m, z: min.z - m }, max: { x: max.x + m, y: max.y + m, z: max.z + m } };
+    }
+    const a = this.reachArea;
+    return { min: { x: Math.min(a.min.x, f.x - 1), y: Math.min(a.min.y, f.y - 1), z: Math.min(a.min.z, f.z - 1) }, max: { x: Math.max(a.max.x, f.x + 1), y: Math.max(a.max.y, f.y + 2), z: Math.max(a.max.z, f.z + 1) } };
+  }
+
+  /**
+   * True when no walk from the feet gets to any of `goals` (sim.ts walkReach, an over-estimate of the goto: its `no` is a
+   * proof); the cells it reached are kept while no step changes the world (a cell among them reaches no more).
+   */
+  private unreachable(f: Cell, goals: readonly Cell[]): boolean {
+    const r = this.reached;
+    if (r?.v === this.version && r.seen.has(key(f))) return !goals.some((g) => r.seen.has(key(g)));
+    const seen = walkReach(this.d, f, goals, this.reachBox(f)); // (no block dug: the runner's walks never dig, `digWay: false`)
+    if (seen === true) return false;
+    this.reached = { v: this.version, seen };
+    return true;
   }
 
   // ---- the bot's place
@@ -1013,11 +1320,15 @@ export class BuildRunner implements BuildWork {
     return { isBlocked: (p: Cell) => this.pending.has(key(p)) };
   }
 
+  /** Track B11: the stand rules of a step: `over` (plan.ts): the cells filled in the layers over `t` are free to stand in. */
+  private rulesFor(t: Cell, over: boolean): StandRules {
+    return over ? { isBlocked: (p: Cell) => p.y <= t.y && this.pending.has(key(p)) } : this.rules();
+  }
+
   /** Stands within reach of `t` where `ok` holds, nearest to the bot first. */
-  stands(t: Cell, ok: (f: Cell) => boolean, prefer?: Cell): Cell[] {
+  stands(t: Cell, ok: (f: Cell) => boolean, prefer?: Cell, rules: StandRules = this.rules()): Cell[] {
     const out: { f: Cell; d: number }[] = [];
     const me = this.d.position();
-    const rules = this.rules();
     const r = Math.ceil(BUILD_REACH);
     const lim = this.plan.safeEdge; // Track B3: no stand beside a drop that costs health
     for (let dy = -r - 1; dy <= r; dy++) {
@@ -1035,23 +1346,137 @@ export class BuildRunner implements BuildWork {
   }
 
   /** Be on a stand where `ok` holds: stay, or walk to the nearest. Returns an error or true. */
-  private async standFor(t: Cell, ok: (f: Cell) => boolean, prefer: Cell | undefined, epoch: number, out?: (f: Cell) => boolean): Promise<true | string> {
+  private async standFor(t: Cell, ok: (f: Cell) => boolean, prefer: Cell | undefined, epoch: number, out?: (f: Cell) => boolean, rules: StandRules = this.rules()): Promise<true | string> {
     const f = this.feet();
-    if (f && this.d.onGround() && canStand(this.d, f, this.rules()) && ok(f) && (!out || out(f))) return true;
+    if (f && this.d.onGround() && canStand(this.d, f, rules) && ok(f) && (!out || out(f))) return true;
     // Track B9: `out` (a way out once the block is in: a walk search each) only for the nearest, until MAX_STANDS pass
     const list: Cell[] = [];
-    for (const s of this.stands(t, ok, prefer)) {
+    for (const s of this.stands(t, ok, prefer, rules)) {
       if (list.length >= MAX_STANDS) break;
       if (!out || out(s)) list.push(s);
     }
-    if (list.length === 0) return 'no stand in reach';
+    // Track B11 (decision 0136): no stand now waits (a try more finds none either); so does a walk the reach proof
+    // finds impossible (never planned: on the house each such walk searched for 28 s, three times a cell)
+    if (list.length === 0) return this.missing.size ? 'wait:no stand in reach' : 'no stand in reach';
+    if (this.cut !== undefined) {
+      if (f && key(f) === this.cut) return `wait:cut off: no walk from ${f.x} ${f.y} ${f.z} gets to the build's stands`;
+      this.joined(); // (moved by something: the walks are tried again)
+    }
+    if (f && this.d.onGround() && this.unreachable(f, list)) {
+      this.stats.proved = (this.stats.proved ?? 0) + 1;
+      // a body shut in where it stands gets itself out first, as after a walk that failed (Track B10's unstick): the
+      // proof must not keep it there (every cell after it would wait)
+      const out = await this.unstick('unreachable', epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      const g = this.feet();
+      if (!out || !g || this.unreachable(g, list)) {
+        // (cut off, as after a walk that found no way: CUT_WALKS)
+        const c = await this.cutOff(g ?? f, list, epoch);
+        if (epoch !== this.epoch) return 'interrupted';
+        return c === 'again' ? 'again:' : 'wait:no walk gets to a stand in reach';
+      }
+    }
     this.stats.walks++;
     const r = await this.walk(list.length === 1 ? { type: 'block', p: list[0]! } : { type: 'any', goals: list.map((p) => ({ type: 'block' as const, p })) }, epoch);
     if (epoch !== this.epoch) return 'interrupted';
-    if (!r.ok) return `walk: ${r.reason}`;
+    // (a walk the goto found no way for is not tried twice more from the same cell)
+    if (!r.ok) {
+      if (!(NO_WAY.test(r.reason ?? '') && this.feet() && f && key(this.feet()!) === key(f))) return `walk: ${r.reason}`;
+      const c = await this.cutOff(f, list, epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      return c === 'again' ? 'again:' : `wait:walk: ${r.reason}`;
+    }
+    this.joined();
     const g = this.feet();
     if (!g || !ok(g)) return 'walk ended out of reach';
     return true;
+  }
+
+  /**
+   * Track B11: cut off where the bot stands (CUT_PROBE): a step whose cell is out of reach from here waits at once,
+   * before anything is taken out of a box for it (the box work walked the bot a cell on, and the walks began again).
+   */
+  private cutWait(step: Step): string | undefined {
+    if (this.cut === undefined) return undefined;
+    const f = this.feet();
+    if (!f || key(f) !== this.cut) return undefined;
+    if (!(step.op === 'place' || step.op === 'dig' || step.op === 'replace') || step.top) return undefined;
+    const t = step.pos;
+    if (Math.hypot(t.x - f.x, t.y - f.y - 1, t.z - f.z) <= BUILD_REACH + 1) return undefined;
+    return `cut off: no walk from ${f.x} ${f.y} ${f.z} gets to the build's stands`;
+  }
+
+  /** Track B11: a step done or a walk made: the bot is not cut off. */
+  private joined(): void {
+    this.cutWalks = 0;
+    this.cutGoals.length = 0;
+    this.cut = undefined;
+    this.cutAsked = false;
+  }
+
+  /**
+   * Track B11 (decision 0136, CUT_WALKS): a walk from `f` to `goals` found no way. `again` when the caller plans the
+   * rest again from here; else the cell waits, and after CUT_PROBE such walks in a row the probes say whether it is a
+   * pocket or the bot that is cut off.
+   */
+  private async cutOff(f: Cell, goals: readonly Cell[], epoch: number): Promise<'again' | undefined> {
+    this.cutWalks++;
+    this.cutGoals.push(...goals);
+    if (this.cutWalks >= CUT_WALKS && !this.cutAsked && !this.inColumnPhase()) {
+      this.cutAsked = true;
+      if (this.d.planAgain?.(f)) {
+        this.log.info(`build: cut off at ${f.x} ${f.y} ${f.z} (${this.cutWalks} walks in a row found no way to a stand): planned again from here`);
+        return 'again';
+      }
+    }
+    if (this.cutWalks < CUT_PROBE) return undefined;
+    const apart = (a: Cell, b: Cell) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) >= PROBE_FAR;
+    const probes: Cell[] = [];
+    for (let j = this.index + 1; j < this.plan.steps.length && probes.length < CUT_PROBES; j++) {
+      const s = this.plan.steps[j]!;
+      if (this.finished.has(j)) continue;
+      const c = s.op === 'pillar' || s.op === 'descend' ? (s.op === 'pillar' ? s.base : undefined) : s.top ? undefined : s.stand;
+      if (!c || !this.cutGoals.every((g) => apart(g, c)) || !probes.every((p) => apart(p, c)) || !canStand(this.d, c, this.rules())) continue;
+      probes.push(c);
+    }
+    for (const p of probes) {
+      const at = this.feet();
+      if (at && this.d.onGround() && this.unreachable(at, [p])) continue; // proved: no walk
+      this.stats.walks++;
+      const r = await this.d.goto({ type: 'block', p }, { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false });
+      if (epoch !== this.epoch) return undefined;
+      if (r.ok) {
+        this.log.info(`build: ${this.cutWalks} walks in a row found no way to a stand, a stand farther on (${p.x} ${p.y} ${p.z}) is reached: the cells behind wait`);
+        this.joined();
+        return undefined;
+      }
+    }
+    const g = this.feet() ?? f;
+    this.cut = key(g);
+    this.log.info(`build: cut off at ${g.x} ${g.y} ${g.z}: ${this.cutWalks} walks in a row found no way to a stand${probes.length ? `, nor to ${probes.length} farther on` : ''}; every cell that needs a walk waits`);
+    return undefined;
+  }
+
+  /** Track B11: scaffold blocks of this runner still out in the world (a job that plans again digs them first). */
+  scaffoldCells(): Cell[] {
+    return [...this.outstanding].map(parseKey);
+  }
+
+  /**
+   * Track B11 (decision 0136): after a trip (a fetch round), back to the stand the bot left. False when no walk gets
+   * there: the plan does not hold from where the bot is now (the caller plans again).
+   */
+  async backTo(c: Cell): Promise<boolean> {
+    const f = this.feet();
+    if (!f || key(f) === key(c) || this.inColumnPhase()) return true;
+    // (a cell away from the build: the bot came to the build from there, the plan never stood on it; and the reach proof
+    // says nothing of a cell outside its box: taken for a proof, a build begun 60 blocks from its site was planned twice)
+    const box = this.reachBox(f);
+    if (c.x < box.min.x || c.x > box.max.x || c.y < box.min.y || c.y > box.max.y || c.z < box.min.z || c.z > box.max.z) return true;
+    if (this.d.onGround() && this.unreachable(f, [c])) return false; // proved: no walk searched
+    const r = await this.d.goto({ type: 'block', p: c }, { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false });
+    if (r.ok) this.joined();
+    return r.ok || !NO_WAY.test(r.reason ?? '');
   }
 
   // ---- Track B10 (decision 0135): never stranded
@@ -1061,7 +1486,11 @@ export class BuildRunner implements BuildWork {
    * blocks round it, or a pocket it was pushed or fell into), it digs itself out (getOut) and walks once more.
    */
   private async walk(goal: NavGoal, epoch: number): Promise<SkillResult> {
-    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false };
+    // Track B11 (decision 0136): nor by the navigator's dig way: it digs `natural` blocks when it finds no way on foot,
+    // and a build's own stone, dirt, ore and leaves are that to it (a walk of a house's restart dug a block of its stone
+    // floor's second layer; the fetch round after it smelted a stone to put it back). Shut in, the runner digs out by
+    // its own rule, which knows the build's cells (getOut).
+    const opts = { timeoutTicks: GOTO_TICKS, allowBreak: false, allowPlace: false, digWay: false };
     const r = await this.d.goto(goal, opts);
     if (r.ok) {
       this.failedAt = undefined;
@@ -1090,7 +1519,7 @@ export class BuildRunner implements BuildWork {
   }
 
   /** What digging the block `b` at `p` costs a way out (sim.ts digWayOut), or undefined when it is never dug. */
-  private digCost(p: Cell, b: BlockLike): number | undefined {
+  private digCost(p: Cell, b: BlockLike, strict = false): number | undefined {
     if (b.name === 'unknown' || NEVER_DIG.test(blockId(b.name)) || (b.hardness !== undefined && b.hardness < 0)) return undefined;
     if (isInteractiveBlock(blockId(b.name))) return undefined;
     // nothing falls into the hole, no liquid runs into it
@@ -1103,7 +1532,12 @@ export class BuildRunner implements BuildWork {
     const slow = b.hardness !== undefined && b.hardness > 3 ? Math.min(20, b.hardness / 3) : 0;
     if (this.outstanding.has(key(p))) return DIG_COST.scaffold + slow;
     if (!this.isBuildCell(p)) return DIG_COST.world + slow;
-    return (NO_DROP.test(blockId(b.name)) ? DIG_COST.lost : DIG_COST.build) + slow;
+    // Track B11 (decision 0136): a block of the build that drops nothing is dug only by a bot that is shut in. After two
+    // failed walks from one cell (`strict`: the bot is not shut in, it was stuck beside furniture) the way out went
+    // through a hedge of the build: 1 azalea leaves gone, and with none left to place it again the build stopped 3 200
+    // blocks before its end (`cannot get 1 azalea_leaves`)
+    if (NO_DROP.test(blockId(b.name))) return strict ? undefined : DIG_COST.lost + slow;
+    return DIG_COST.build + slow;
   }
 
   /**
@@ -1143,13 +1577,14 @@ export class BuildRunner implements BuildWork {
       this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): dug out ${OUT_TRIES} times already, not again`);
       return false;
     }
-    const way = digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b), { strict });
+    const way = digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b, strict), { strict });
     if (!way) {
       this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): no way out digging at most ${DIG_MAX} blocks`);
       return false;
     }
     if (way.digs.length === 0) return false; // a walk gets out: not the blocks round it
     this.outTries++;
+    this.reached = undefined; // (Track B11: the reach proof's set is of the world before these digs)
     const mine = way.digs.filter((p) => this.isBuildCell(p)).length;
     this.log.info(`build: shut in at ${fmtCell(f)} (${why}): digging ${way.digs.length} block${way.digs.length === 1 ? '' : 's'} to get out (${way.digs.map((p) => `${fmtCell(p)} ${this.d.blockAt(p)?.name ?? '?'}`).join(', ')})${mine ? `, ${mine} of the build's (placed again later)` : ''}`);
     let dug = 0;
@@ -1162,7 +1597,7 @@ export class BuildRunner implements BuildWork {
         const me = this.feet();
         if (!me || !canDigFrom(me, p)) {
           // the dig is from the cell before it on the way
-          const r = await this.d.goto({ type: 'block', p: from }, { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false });
+          const r = await this.d.goto({ type: 'block', p: from }, { timeoutTicks: GOTO_TICKS / 4, allowBreak: false, allowPlace: false, digWay: false });
           if (epoch !== this.epoch || !r.ok) return dug > 0;
         }
         const build = this.isBuildCell(p);
@@ -1186,7 +1621,9 @@ export class BuildRunner implements BuildWork {
       from = st.to;
     }
     this.stats.escapes = (this.stats.escapes ?? 0) + 1;
-    await this.collectNow(4, 60);
+    // Track B11: the drops along the whole way (a pickup of 4 round the end left the first digs' blocks lying, and a
+    // build block dug that is not picked up is gone: the house's smooth_quartz short at the end)
+    await this.collectNow(outRadius(this.feet(), way.digs), 160);
     return dug > 0;
   }
 
@@ -1260,8 +1697,8 @@ export class BuildRunner implements BuildWork {
     }
     switch (step.op) {
       case 'place':
-        if (step.pl && !plainPlacement(step.pl)) return this.placeStateful(step.pos, step.pl, step.stand, step.top, epoch);
-        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false);
+        if (step.pl && !plainPlacement(step.pl)) return this.placeStateful(step.pos, step.pl, step.stand, step.top, epoch, step.over);
+        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false, step.over);
       case 'scaffold':
         return this.placeStep(step.pos, undefined, undefined, step.stand, step.top, epoch, true);
       case 'pillar':
@@ -1316,7 +1753,7 @@ export class BuildRunner implements BuildWork {
     return !m || canHarvest(m, null) || SCAFFOLD_TOOLS.some((t) => this.d.inventory.count(t) > 0 && canHarvest(m, toolOf(t)));
   }
 
-  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean): Promise<true | string> {
+  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean, over = false): Promise<true | string> {
     const here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     if (name && blockId(here.name) === name) return true;
@@ -1353,7 +1790,9 @@ export class BuildRunner implements BuildWork {
       if (!this.baseOut(t, top)) return 'it would shut in the foot of the column';
     } else {
       // Track B9: never from a stand the block shuts in (sim.ts wayOut)
-      const s = await this.standFor(t, (f) => canPlaceFrom(this.d, f, t), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()));
+      // Track B11 (decision 0136): a step planned from a stand in cells the build fills in a later layer (plan.ts `over`:
+      // they are air until then) stands there too
+      const s = await this.standFor(t, (f) => canPlaceFrom(this.d, f, t), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
       if (s !== true) return s;
     }
     if (!scaffold && name && this.attempt === 0) {
@@ -1455,14 +1894,24 @@ export class BuildRunner implements BuildWork {
   /** One of `it` usable (out of a carried box on the ground when short), or why not (`fatal:` stops the build). */
   private async haveItem(it: string, top: Cell | undefined, epoch: number): Promise<true | string> {
     const r = this.reserve();
-    // Track BJ: out of it on the ground: the rest of the build's need out of a carried box (Track B4: the stretch ahead
-    // of every kind in one go first, room made for it)
-    if (usable(this.d.inventory, it, r) < 1 && !top && this.d.supply?.takeMany) {
-      await this.load(epoch);
+    // Track BJ: out of it on the ground: out of a carried box. Track B4, B11: the stretch ahead of every kind in one go
+    // first (restock), room made for it
+    const sup = this.d.supply;
+    if (usable(this.d.inventory, it, r) < 1 && !top && sup?.takeMany) {
+      await this.restock(epoch);
       if (epoch !== this.epoch) return 'interrupted';
     }
     if (usable(this.d.inventory, it, r) < 1 && !top) {
-      await this.refill([it], this.reserveFor(it) + this.needOf(it), epoch);
+      // Track B11 (decision 0136): with the box layer the load brought none of it (its box came after a full inventory):
+      // this kind alone, a stack of it (not all that is left to place: the next load put that back)
+      const target = this.reserveFor(it) + (sup?.takeMany ? Math.min(this.needOf(it), Math.max(1, maxStackOf(it))) : this.needOf(it));
+      // Track B9 (decision 0134), B11: no room for it and the boxes hold it: room made first, by the kinds placed last
+      if (sup?.stowMany && sup.carried(it) > 0 && (sup.room?.([it]) ?? 1) <= 0 && !this.roomMade.has(this.index)) {
+        this.roomMade.add(this.index);
+        await this.evict(Math.max(1, 1 + LOAD_MARGIN - (sup.freeSlots?.() ?? 0)), new Set([it]), this.stretch(this.index, 0).next, epoch, ` for ${it}`);
+        if (epoch !== this.epoch) return 'interrupted';
+      }
+      await this.refill([it], target, epoch);
       if (epoch !== this.epoch) return 'interrupted';
     }
     if (usable(this.d.inventory, it, r) < 1 && !top && this.wrongDug > 0) {
@@ -1472,24 +1921,16 @@ export class BuildRunner implements BuildWork {
       if (epoch !== this.epoch) return 'interrupted';
     }
     if (usable(this.d.inventory, it, r) < 1) {
-      // Track B3: a large build fetches more and comes back; on a column top the cell is left for its sweep
+      const boxed = this.d.supply?.carried(it) ?? 0;
+      // Track B11 (decision 0136): on a column top the cell waits for the column's next climb (a refill on the ground
+      // first), never skipped for want of room; without a box holding it or a fetch, as before
+      if (top && (boxed > 0 || (this.d.fetchMore?.([it]) ?? false))) return `wait:out of ${it} on the column`;
+      // Track B3: a large build fetches more and comes back
       if (!top) {
         const rs = this.askRestock([it]);
         if (rs) return rs;
       } else if (this.d.fetchMore) return `out of ${it} on the column (placed later)`;
       const kept = (r.throwaway ?? THROWAWAY_BLOCKS).includes(it) && this.d.inventory.count(it) > 0 ? ` (${this.d.inventory.count(it)} kept as the throwaway reserve)` : '';
-      // Track BJ: the boxes still hold it, but nothing more fits loose
-      let boxed = this.d.supply?.carried(it) ?? 0;
-      // Track B9: the build's other loose kinds into the boxes once (what the next steps place comes out again), then it
-      if (boxed > 0 && !top && this.d.supply?.stowMany && (this.d.supply.room?.([it]) ?? 1) <= 0 && !this.roomMade.has(this.index)) {
-        this.roomMade.add(this.index);
-        await this.makeRoomFor(it, epoch);
-        if (epoch !== this.epoch) return 'interrupted';
-        if (usable(this.d.inventory, it, r) < 1) await this.refill([it], this.reserveFor(it) + this.needOf(it), epoch);
-        if (epoch !== this.epoch) return 'interrupted';
-        if (usable(this.d.inventory, it, r) >= 1) return true;
-        boxed = this.d.supply.carried(it);
-      }
       if (boxed > 0 && this.d.supply?.room && this.d.supply.room([it]) <= 0) return `fatal:my inventory is full (my shulker boxes still hold ${boxed} ${it})`;
       // Track B10 (decision 0135): the boxes hold it and only a cell for the box was missing: not `out of`
       if (boxed > 0 && this.lastBoxWhy?.includes('no free cell for the box')) {
@@ -1539,7 +1980,7 @@ export class BuildRunner implements BuildWork {
    * must be, the click chosen at the real eye (the face, the point, the view), the states checked at once (a wrong
    * one dug and placed again, kept on the last attempt), then the merges and taps, the end states checked.
    */
-  private async placeStateful(t: Cell, pl: Placement, prefer: Cell | undefined, top: Cell | undefined, epoch: number): Promise<true | string> {
+  private async placeStateful(t: Cell, pl: Placement, prefer: Cell | undefined, top: Cell | undefined, epoch: number, over = false): Promise<true | string> {
     const last = this.attempt >= STEP_ATTEMPTS - 1;
     let here = this.d.blockAt(t);
     if (!here) return 'unloaded';
@@ -1567,7 +2008,7 @@ export class BuildRunner implements BuildWork {
         if (!this.atTop(top)) return 'not on the scaffold column';
         if (!this.baseOut(t, top)) return 'it would shut in the foot of the column'; // Track B10
       } else {
-        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, BUILD_REACH, this.isScaffold), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()));
+        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, BUILD_REACH, this.isScaffold), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
         if (s !== true) return s;
       }
       const eye = this.eye();
@@ -1692,13 +2133,21 @@ export class BuildRunner implements BuildWork {
     const top = add(base, 0, height, 0);
     if (this.atTop(top)) return true;
     const f = this.feet();
-    const onColumn = f?.x === base.x && f.z === base.z && f.y >= base.y && f.y < top.y && this.d.onGround();
+    // (Track B11: on its base cell the bot stands on the ground: a column climbed again is loaded there first)
+    const onColumn = f?.x === base.x && f.z === base.z && f.y > base.y && f.y < top.y && this.d.onGround();
     if (!onColumn) {
       if (!f || key(f) !== key(base) || !this.d.onGround()) {
         this.stats.walks++;
+        if (this.cut !== undefined && f && key(f) === this.cut) return 'walk to the column: cut off';
         const r = await this.walk({ type: 'block', p: base }, epoch); // Track B10
         if (epoch !== this.epoch) return 'interrupted';
-        if (!r.ok) return `walk to the column: ${r.reason}`;
+        if (!r.ok) {
+          // Track B11: cut off from the column's base too (CUT_WALKS)
+          if (NO_WAY.test(r.reason ?? '') && f && this.feet() && key(this.feet()!) === key(f) && (await this.cutOff(f, [base], epoch)) === 'again') return 'again:';
+          if (epoch !== this.epoch) return 'interrupted';
+          return `walk to the column: ${r.reason}`;
+        }
+        this.joined();
       }
       await this.prepareColumn(height, epoch); // Track BJ: on the ground at the base
       if (epoch !== this.epoch) return 'interrupted';

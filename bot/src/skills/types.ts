@@ -35,6 +35,12 @@ export interface GotoOptions {
   /** Plan pillar-up moves (needs the `place` action and throwaway blocks). Default false. */
   allowPlace?: boolean;
   /**
+   * Track B11 (decision 0136): `false`: this goto never digs a way, whatever the navigator's `digWay` says (neither the
+   * dig way's natural blocks nor the dig-out of a body shut in). For a builder's walks: the blocks of its own build may
+   * be stone, dirt or leaves, which the dig way takes for terrain. Default: the navigator's rule.
+   */
+  digWay?: boolean;
+  /**
    * Track EF1 (decision 0127, docs/pathfinding.md "A near walk has a bound"): the walk is worth at most this many blocks
    * of flat walking (its way's cost; a climb, a dig or a detour counts at its price). The search is bounded to it, so a
    * goal it does not reach within it ends `unreachable` in a few ticks instead of searches of the whole loaded world

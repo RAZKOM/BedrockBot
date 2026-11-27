@@ -448,7 +448,7 @@ interface Active {
   lastMain: PathResult['status'] | undefined;
   /** Track R1: the goto's partial plans led back and forth (no way on in the loaded world, as an exhaustive `none`). */
   looped: boolean;
-  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay'>> & Pick<GotoOptions, 'maxWay'>;
+  opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'>;
   pathOpts: PathOptions;
   path: PathNode[];
   status: PathResult['status'] | undefined;
@@ -1098,7 +1098,7 @@ export class Navigator {
       if (k !== undefined && this.blacklist.has(k)) skipped.push(k);
     }
     const nothingLeft = members ? members.length === 0 : skipped.length > 0;
-    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay'>> & Pick<GotoOptions, 'maxWay'> = {
+    const opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'> = {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
@@ -1111,6 +1111,7 @@ export class Navigator {
       explain: options.explain ?? false, // Track R1
       beside: options.beside ?? false, // Track R7
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}), // Track EF1
+      ...(options.digWay === false ? { digWay: false } : {}), // Track B11: this goto never digs a way
     };
     return new Promise((resolve) => {
       const report: GotoReport = {
@@ -2367,6 +2368,7 @@ export class Navigator {
    * (Track R2) it digs anyway at a price above DIG_WAY_PRICE (digway.ts).
    */
   private digWayOn(a: Active): boolean {
+    if (a.opts.digWay === false) return false; // Track B11: this goto never digs (a builder's walk)
     if (!this.digWay() || this.actions.dig === undefined) return false;
     if (a.opts.allowBreak) return (this.digPenalty?.() ?? 0) > DIG_WAY_PRICE;
     return a.dug < this.digBudget(a);
@@ -2387,7 +2389,7 @@ export class Navigator {
    * water, with its own steps: `res.digOut`). Returns true when it plans again.
    */
   private digOutShutIn(a: Active, res: PathResult, search: Search): boolean {
-    if (a.shutIn || a.opts.allowBreak || search.wp !== undefined) return false;
+    if (a.shutIn || a.opts.allowBreak || a.opts.digWay === false || search.wp !== undefined) return false;
     if (!this.digWay() || this.actions.dig === undefined || res.status !== 'none' || res.unknown || res.limited || res.digOut) return false;
     if (a.dug >= DIG_OUT_MAX_BLOCKS) return false;
     a.shutIn = true;

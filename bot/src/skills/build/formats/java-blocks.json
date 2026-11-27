@@ -146,6 +146,7 @@
     { "match": "torch$", "map": { "facing": ["torch_facing_direction", { "north": "south", "south": "north", "east": "west", "west": "east" }] }, "set": { "torch_facing_direction": "top" } },
     { "match": "^vine$", "bits": ["vine_direction_bits", { "south": 1, "west": 2, "north": 4, "east": 8 }] },
     { "match": "^tall_seagrass$", "map": { "half": ["sea_grass_type", { "lower": "double_bot", "upper": "double_top" }] } },
+    { "match": "_button$", "map": { "face": ["facing_direction", { "floor": 1, "ceiling": 0 }] } },
     { "match": "_skull$|_head$", "set": { "facing_direction": 1 } },
     { "match": "_wall_hanging_sign$", "set": { "hanging": 0 } },
     { "match": "^nether_portal$", "map": { "axis": ["portal_axis", "same"] } },
