@@ -16,6 +16,15 @@
 //   BUILD_HOUSE_OUT     a file the run's lines are appended to as it goes (the progress every few minutes, the result)
 //   BUILD_HOUSE_COLUMN  buildColumnMax (default 16)
 //   BUILD_HOUSE_LEDGER_EVERY  ms between accounts of BUILD_HOUSE_LEDGER's kinds (smooth_quartz) while it builds (default 0: none)
+//   BUILD_HOUSE_HOME_MAX     Track B13: a kind the boxes hold at most this many of in all lies loose in the home chests
+//                       instead of in a box (default 0: none): the state of a site whose build stopped a few times, the
+//                       chores having put the loose decoration blocks away; the furnished parts then come by fetch rounds
+//   BUILD_HOUSE_HOME_KINDS   Track B13: kinds (a regular expression) that lie in the home chests whatever their count (`_log$`)
+//   BUILD_HOUSE_CHESTS  Track B13: home chests beside the site (default 2)
+//   BUILD_HOUSE_ROOM_AT Track B13: the share placed at which the build is held, the bot put into a ground-floor room of
+//                       the house (inside the footprint, under the upper floor) and let go (default 0: none): where
+//                       a trip to chests outside the walls ended on a real world once the roof was all that was left;
+//                       the bot has to get itself up from there, with the plan it had
 //
 // The kit, as a builder hands it over: the boxes made by the commands and dropped beside the bot (`!build ... fetch` picks
 // them up), the bot carrying the Realm's kit (Track B10: 4 netherite tools, a bow and arrows, an elytra, bread, rockets,
@@ -74,6 +83,13 @@ const SAY_EVERY = 5 * 60_000;
  */
 const LEDGER_KINDS = (process.env.BUILD_HOUSE_LEDGER ?? 'smooth_quartz').split(',').filter(Boolean);
 const LEDGER_EVERY = Number(process.env.BUILD_HOUSE_LEDGER_EVERY ?? 0);
+/** Track B13: kinds of at most this many in the boxes, and kinds matching HOME_KINDS, lie loose in the home chests. */
+const HOME_MAX = Number(process.env.BUILD_HOUSE_HOME_MAX ?? 0);
+const HOME_KINDS = process.env.BUILD_HOUSE_HOME_KINDS ? new RegExp(process.env.BUILD_HOUSE_HOME_KINDS) : undefined;
+/** Track B13: the share placed at which the bot is put into a ground-floor room and the build resumed (0: never). */
+const ROOM_AT = Number(process.env.BUILD_HOUSE_ROOM_AT ?? 0);
+/** Track B13: home chests beside the site (rows of four south of the home point). */
+const CHESTS = Math.max(1, Number(process.env.BUILD_HOUSE_CHESTS ?? 2));
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const FORMATS: Record<string, StructureFormat> = Object.fromEntries(STRUCTURE_EXTENSIONS);
 
@@ -110,7 +126,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
   let cache: WorldCache | undefined;
   const extra: BuildBotExtra = {
     values: { buildProgress: progressFile },
-    settings: { buildColumnMax: COLUMN, autoUnload: false, autoMend: false, homeChestRadius: 6 },
+    settings: { buildColumnMax: COLUMN, autoUnload: false, autoMend: false, homeChestRadius: 6 + 2 * Math.max(0, Math.ceil(CHESTS / 4) - 2) },
     attach: (built) => {
       cache = openWorldCache(built.mobility!.world, { root: cacheRoot, server: 'b9-house' });
     },
@@ -292,7 +308,10 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     X = { x: c.x - Math.floor(size.x / 2), y: F, z: c.z - Math.floor(size.z / 2) };
     const south = X.z + size.z + 5;
     L.home = { x: c.x, y: F, z: south + 2 };
-    L.chests = [{ x: c.x - 2, y: F, z: south + 4 }, { x: c.x + 2, y: F, z: south + 4 }];
+    // (rows of four, two apart: single chests, each with a stand beside it, all within homeChestRadius of the home point;
+    // the boxes are dropped outside it: a box standing inside it is a home container to the chore's scan, which walked
+    // to one and picked up boxes lying there, 3 of 5 left)
+    L.chests = Array.from({ length: CHESTS }, (_, i) => ({ x: c.x + [-2, 2, -4, 4][i % 4]!, y: F, z: south + 4 + 2 * Math.floor(i / 4) }));
     L.start = { x: c.x + 6, y: F, z: south + 2 };
     L.drop = { x: c.x + 10, y: F, z: south + 1 };
     await prepareServer();
@@ -322,6 +341,20 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     const refusedAt = new Set([...resolved.refused, ...hung].map((r) => `${r.block.pos.x},${r.block.pos.y},${r.block.pos.z}`));
     const toPlace = s.blocks.length - resolved.refused.length - hung.length;
     const boxes = boxesOf(readFileSync(BOXES!, 'utf8'));
+    // Track B13: the kinds that lie loose in the home chests instead (the boxes keep their other stacks; one emptied is
+    // carried empty with the kit: empty boxes dropped side by side did not all lie there, 6 of 9 counted)
+    const atHome: [string, number][] = [];
+    const emptied: string[] = [];
+    if (HOME_MAX > 0 || HOME_KINDS) {
+      const totals = new Map<string, number>();
+      for (const bx of boxes) for (const [k, n] of bx.slots) totals.set(k, (totals.get(k) ?? 0) + n);
+      const goes = (k: string): boolean => (totals.get(k) ?? 0) <= HOME_MAX || (HOME_KINDS?.test(k) ?? false);
+      for (const bx of boxes) {
+        atHome.push(...bx.slots.filter(([k]) => goes(k)));
+        bx.slots = bx.slots.filter(([k]) => !goes(k));
+      }
+      for (let i = boxes.length - 1; i >= 0; i--) if (boxes[i]!.slots.length === 0) emptied.push(boxes.splice(i, 1)[0]!.colour);
+    }
     say(`structure ${name}: ${s.blocks.length} blocks in ${size.x}x${size.y}x${size.z}, ${resolved.refused.length} refused, ${hung.length} that nothing holds, ${toPlace} to place; ${boxes.length} boxes of ${boxes.reduce((a, x) => a + x.slots.length, 0)} stacks`);
 
     // the ground, the two empty home chests, read by the bot
@@ -332,7 +365,12 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       await truthLoaded(b.truth, 'container', [p.x, p.y, p.z, 'clear']);
     }
     const homeItems = HOME.split(',').filter(Boolean).map((x): [string, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1)]);
-    for (const [item, n] of homeItems) await truthLoaded(b.truth, 'chestput', [L.chests[0]!.x, L.chests[0]!.y, L.chests[0]!.z, item, n, 1]);
+    // (a chest takes 27 stacks: the first ones filled first, the last left with room)
+    for (const [i, [item, n]] of [...homeItems, ...atHome].entries()) {
+      const p = L.chests[Math.min(L.chests.length - 1, Math.floor(i / 24))]!;
+      await truthLoaded(b.truth, 'chestput', [p.x, p.y, p.z, item, n, 1]);
+    }
+    if (atHome.length) say(`home: ${atHome.length} stacks of ${new Set(atHome.map(([k]) => k)).size} kinds loose in the chests instead of the boxes (${atHome.reduce((a, [, n]) => a + n, 0)} items); ${boxes.length} boxes keep ${boxes.reduce((a, x) => a + x.slots.length, 0)} stacks, ${emptied.length} more are carried empty`);
     await teleport(b, centre(L.home));
     const scan = await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
     say(`scan: ${scan.found} found, ${scan.read.length} read; home holds ${JSON.stringify(Object.fromEntries(homeCounts(b.task)))}`);
@@ -354,6 +392,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       ['firework_rocket', 64, 64],
       ['cobblestone', 26, 64],
       ['white_shulker_box', EMPTY_WHITE, 1],
+      ...emptied.map((colour): [string, number, number] => [`${colour}_shulker_box`, 1, 1]), // Track B13
       ['red_shulker_box', 6, 1],
       ...GIVE.split(',').filter(Boolean).map((x): [string, number, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1), 64]),
     ];
@@ -366,11 +405,11 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     }, 20_000, 'the boxes lying by the bot').catch(async () => boxItems(b));
     say(`kit: ${inventory(b).used} of 36 slots used before the pickup (${JSON.stringify(inventory(b).loose)}); ${lying} boxes lying by the bot`);
     expect(lying).toBe(boxes.length);
-    const boxesIn = boxes.length + EMPTY_WHITE + 6;
+    const boxesIn = boxes.length + EMPTY_WHITE + emptied.length + 6;
     // Track B10: what was handed over, by item (the boxes, the loose kit, the home chest), for the account
     const startTotals = new Map<string, number>();
     for (const bx of boxes) for (const [k, n] of bx.slots) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
-    for (const [k, n] of [...kit.map(([item, n]): [string, number] => [item, n]), ...homeItems]) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
+    for (const [k, n] of [...kit.map(([item, n]): [string, number] => [item, n]), ...homeItems, ...atHome]) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
     const accountKinds = ACCOUNT.split(',').filter(Boolean);
     holders = s.blocks.filter((blk) => /shelf|_pot$|barrel|chest|hopper|dropper|dispenser|crafter|jukebox|lectern|brewing_stand|furnace|smoker/.test(blk.name)).map((blk) => ({ ...blk.pos }));
     if (LEDGER_EVERY > 0 && LEDGER_KINDS.length) ledger = (bb) => account(bb, LEDGER_KINDS, startTotals);
@@ -517,6 +556,56 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         const auto = await b.reply((x) => x.startsWith('resuming build ') || x.startsWith('build: '), from, 180_000);
         say(`after the restart (${since()}): ${auto}`);
         expect(auto).toMatch(/^resuming build file .*: \d+ of \d+ done/);
+      }
+
+      // Track B13: back in a ground-floor room with the roof left to place (where a trip to the chests ended on a real
+      // world, and the build placed nothing more): held, the bot put there, let go
+      if (ROOM_AT > 0) {
+        await waitFor(() => b, () => (placedNow() >= toPlace * ROOM_AT || ended(b) ? true : undefined), 6 * 3_600_000, `${Math.round(ROOM_AT * 100)} % placed`);
+        expect(ended(b)).toBeUndefined();
+        const roomPlaced = placedNow();
+        // (held while it stands on the ground with no box out, as before the restart: the plan stays the one made up
+        // there, as when the bot comes back from a trip; nothing is stopped or resumed)
+        const settled = (): boolean => {
+          const o = supplyOf(b.task)?.outstanding();
+          return !!o && o.standing.length + o.left.length === 0 && b.built.mobility!.loop.state.onGround && !b.build.perched();
+        };
+        for (let tries = 0; ; tries++) {
+          await waitFor(() => b, () => (settled() ? true : undefined), 1_800_000, 'no box out');
+          b.processes.hold();
+          await sleep(2000);
+          if (settled() || tries >= 30) break;
+          b.processes.unhold();
+          await sleep(3000);
+        }
+        // a cell of the ground floor well inside the footprint: a full block under it, two free cells, a ceiling within 8
+        const w = b.built.mobility!.world;
+        const air = (p: Vec3) => w.blockAt(p)?.name.includes('air') === true;
+        const solid = (p: Vec3) => (w.blockAt(p)?.boxes ?? []).length > 0;
+        let room: Vec3 | undefined;
+        for (let r = 0; r < 12 && !room; r++) {
+          for (let dx = -r; dx <= r && !room; dx++) {
+            for (let dz = -r; dz <= r && !room; dz++) {
+              if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+              for (const y of [F + 2, F + 1, F + 3]) {
+                const p = { x: c.x + dx, y, z: c.z + dz };
+                const roof = Array.from({ length: 6 }, (_, i) => ({ ...p, y: y + 2 + i })).some(solid);
+                if (air(p) && air({ ...p, y: y + 1 }) && solid({ ...p, y: y - 1 }) && roof) {
+                  room = p;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        expect(room).toBeDefined();
+        const upAt = b.task.position();
+        await teleport(b, centre(room!));
+        say(`room at ${since()} (${roomPlaced} placed): held at ${upAt ? `${Math.floor(upAt.x) - X.x} ${Math.floor(upAt.y) - X.y} ${Math.floor(upAt.z) - X.z}` : '?'} of the file, the bot put into the ground floor at ${room!.x - X.x} ${room!.y - X.y} ${room!.z - X.z}, and let go`);
+        b.processes.unhold();
+        // it has to place again from there (on a real world: nothing in 20 minutes)
+        await waitFor(() => b, () => (placedNow() >= roomPlaced + 20 || ended(b) ? true : undefined), 1_800_000, '20 more blocks placed after the room');
+        say(`room: ${placedNow() - roomPlaced} more placed by ${since()}`);
       }
 
       const end = await waitFor(() => b, () => ended(b) ?? b.said.find((x) => / fetch round \d+: /.test(x) && x.startsWith(`build ${label}`)), 6 * 3_600_000, 'the end line');

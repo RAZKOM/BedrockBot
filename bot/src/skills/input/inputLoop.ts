@@ -399,6 +399,14 @@ export class InputLoop {
   }
 
   private onTick(tick: bigint): void {
+    // Track B13 (decision 0138): the connection's tick clock starts at 1 again with every spawn (a reconnect). A wait
+    // begun before it was due at a tick of the old clock, hundreds of thousands on after a day, and never ended: a
+    // container step in flight at a reconnect (its close waits in ticks) hung with the box standing and the home
+    // logistics' lock held, and every box job after it hung too, until a restart. The waits keep the ticks they had left.
+    if (tick <= this.lastTick) {
+      for (const w of this.tickWaiters) w.until = tick - 1n + (w.until > this.lastTick ? w.until - this.lastTick : 0n);
+      this.lastTick = tick - 1n;
+    }
     if (!this.ready) return;
     this.glideUnconfirmed();
     if (this.beforeStep.size) {

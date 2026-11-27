@@ -160,6 +160,23 @@ describe('InputLoop', () => {
     expect(conn.last.input_data).toEqual(['vertical_collision']);
   });
 
+  it('Track B13: a wait begun before a reconnect ends: the tick clock starts again, the wait keeps the ticks it had left', async () => {
+    const { conn, loop } = setup();
+    conn.tick(1000);
+    const done = loop.waitTicks(5).then(() => 'done');
+    conn.tick(2);
+    // the connection spawns again: its ticks start at 1 (before: the wait was due at tick 1005 of the old clock)
+    conn.spawn();
+    conn.tick(2);
+    expect(await Promise.race([done, new Promise((r) => setTimeout(() => r('waiting'), 20))])).toBe('waiting');
+    conn.tick(1);
+    expect(await Promise.race([done, new Promise((r) => setTimeout(() => r('waiting'), 20))])).toBe('done');
+    // and a wait begun after it counts from the new clock
+    const next = loop.waitTicks(2).then(() => 'done');
+    conn.tick(2);
+    expect(await Promise.race([next, new Promise((r) => setTimeout(() => r('waiting'), 20))])).toBe('done');
+  });
+
   it('sends idle inputs without simulating when the world is unknown', () => {
     const conn = new FakeConnection();
     const loop = new InputLoop(conn, { world: { solidAt: () => undefined } });

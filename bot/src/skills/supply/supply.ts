@@ -345,6 +345,17 @@ export class Supply {
   }
 
   /**
+   * Track B13 (decision 0138): the inventory slots of the usable carried boxes that hold nothing, a bot_loot box and one
+   * `notInto` names (a block of the build) left out: the stow's spare room, of which a build's fetch round parks what
+   * it does not need.
+   */
+  emptyBoxes(notInto?: (name: string) => boolean): number[] {
+    return this.boxes()
+      .filter((b) => b.used === 0 && !b.named && !notInto?.(b.name))
+      .map((b) => b.slot);
+  }
+
+  /**
    * Take `want` (item -> count) out of the carried boxes, a box at a time (the one holding most of what is still wanted
    * first), each placed on a cell `avoid` allows, opened, the items taken (BoxOps.takeBack: two inventory slots stay
    * free), broken and picked up again; at most one round a box. What was taken, how many boxes were set down, and why it

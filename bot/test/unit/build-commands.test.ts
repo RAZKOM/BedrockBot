@@ -1,6 +1,6 @@
 // Track AL (docs/build.md "Commands"): `!build` on fakes: parsing, materials replies, refusing and
 // fetching missing blocks, the build as a user process (status, stop, done line), the NL step text.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -509,6 +509,32 @@ describe('large builds (Track B3)', () => {
     expect(await cmd(c, 'resume')).toEqual(['build: floor 5x5 stone is done (nothing to resume)']);
   });
 
+  it('Track B13: a build that ended done with a cell left (another block stood in it) is resumed: the cell is tried again', async () => {
+    const file = join(tmp, 'left.json');
+    const t = host({ stone: 100, dirt: 16 });
+    t.h.progressFile = () => file;
+    const c = new BuildController(t.h);
+    const cell = { x: 4, y: F, z: 4 };
+    t.bot.world.set(cell, 'oak_planks');
+    await cmd(c, `floor 2 ${F} 2 6 6 stone`);
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, 24 \/ 24 placed/);
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { state: string; count: number; total: number };
+    expect(saved).toMatchObject({ state: 'done', count: 24, total: 24 });
+    // (a small build's total leaves a cell with another block in it out; a large build's counts every cell, and so do
+    // the cells a section skipped out of reach: the file as such a build leaves it)
+    writeFileSync(file, JSON.stringify({ ...saved, total: 25 }));
+    // the block in the way is gone; before: `build: floor 5x5 stone is done (nothing to resume)`
+    t.bot.world.set(cell, 'air');
+    t.said.length = 0;
+    const r = await cmd(c, 'resume');
+    expect(r[0]).toMatch(/^resuming build floor 5x5 stone: 24 of 25 done/);
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.bot.world.name(cell)).toBe('stone');
+    expect((JSON.parse(readFileSync(file, 'utf8')) as { count: number }).count).toBe(25);
+    expect(await cmd(c, 'resume')).toEqual(['build: floor 5x5 stone is done (nothing to resume)']);
+  });
+
   it('!build stop on a column: the scaffold comes down in a process of its own; the progress forgets it', async () => {
     const file = join(tmp, 'column.json');
     const t = host({ stone: 40, cobblestone: 32, dirt: 16 });
@@ -835,10 +861,11 @@ describe('carried shulker boxes (Track B4)', () => {
       await longer(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
       const asks = lines.filter((l) => /^build: fetch round \d+ for .* \(out of /.test(l));
       expect(asks.length).toBeGreaterThanOrEqual(2);
-      // the first round: the free slots (36 - 25 kit slots - 4 kept) and the boxes' 10, one slot each kind it names
+      // the first round: the free slots (36 - 25 kit slots - 4 kept) and the boxes' 10: a slot each kind it names, and one
+      // more for the round (Track B13: a slot more a kind before, half as many kinds a round)
       const first = asks[0]!.replace(/^.*\(out of [^)]*\): /, '').replace(/, scaffolds .*$/, '');
       const asked = first.split(', ').map((x) => x.split(' ')).filter(([, k]) => k !== 'cobblestone');
-      const slots = asked.reduce((a, [n]) => a + Math.ceil(Number(n) / 64) + 1, 0);
+      const slots = asked.reduce((a, [n]) => a + Math.ceil(Number(n) / 64), 1);
       expect(slots).toBeLessThanOrEqual(7 + 10);
       expect(asked.length).toBeLessThan(kinds.length);
       // in build order (the plan starts at the far rows here): kinds that follow each other in the rows
@@ -847,6 +874,98 @@ describe('carried shulker boxes (Track B4)', () => {
       const end = t.said.join(' | ');
       expect(end).not.toMatch(/changed nothing|out of /);
       expect(end).toMatch(/^build file many at 0 -60 10: done, 2500 \/ 2500 placed/);
+    });
+  });
+
+  // ---- Track B13 (decision 0138): rounds for a furnished part
+  describe('Track B13', () => {
+    const longer = async (fn: () => boolean) => {
+      for (let i = 0; i < 3000 && !fn(); i++) await new Promise((r) => setTimeout(r, 10));
+    };
+    const SMALL = ['flower_pot', 'lantern', 'candle', 'ladder', 'rail', 'lever', 'torch', 'loom', 'bell', 'anvil', 'barrel', 'cauldron', 'grindstone', 'lectern', 'composter', 'smoker', 'jukebox', 'note_block', 'target', 'dropper', 'observer', 'piston', 'hopper', 'beacon', 'conduit', 'lodestone', 'bookshelf', 'glowstone', 'sea_lantern', 'shroomlight'];
+    /** A furnished room: `kinds` kinds of 4 blocks each, a kind a row; the kit and 13 boxes with `room` free slots; the kinds loose at home. */
+    function furnished(kinds: readonly string[], room: number, o: { perTake?: number } = {}) {
+      const colours = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown'];
+      const kit: Record<string, number> = { netherite_pickaxe: 1, netherite_axe: 1, netherite_shovel: 1, netherite_sword: 1, bow: 1, elytra: 1, firework_rocket: 64, bread: 32, cobblestone: 26 };
+      for (const c of colours) kit[`${c}_shulker_box`] = 1;
+      const blocks = kinds.flatMap((name, k) => Array.from({ length: 4 }, (_, i) => ({ pos: { x: i, y: 0, z: k }, name })));
+      const S: Structure = { name: 'room', size: { x: 4, y: 1, z: kinds.length }, blocks };
+      const t = boxHost(kit, { netherite_scrap: 64 * (27 * 13 - room) }, S, { carried: 13 });
+      t.homeLeft.clear();
+      for (const k of kinds) t.homeLeft.set(k, 4);
+      const items = t.bot.inv;
+      const stacks = (): ItemStack[] => [...items.items.entries()].filter(([, c]) => c > 0).flatMap(([name, count]) => Array.from({ length: Math.ceil(count / 64) }, (_, i) => ({ name, count: Math.min(64, count - i * 64), networkId: 0, metadata: 0 })));
+      t.h.slots = stacks;
+      const takes: Record<string, number>[] = [];
+      t.h.homeLoose = () => new Map(t.homeLeft);
+      t.h.takeHome = (want) => {
+        const taken: Record<string, number> = {};
+        for (const [k, n] of Object.entries(want).slice(0, o.perTake ?? Infinity)) {
+          const m = Math.min(n, t.homeLeft.get(k) ?? 0);
+          if (m <= 0) continue;
+          if (items.count(k) === 0 && stacks().length >= 36) throw new Error('a take into a full inventory');
+          t.homeLeft.set(k, (t.homeLeft.get(k) ?? 0) - m);
+          items.add(k, m);
+          taken[k] = m;
+        }
+        takes.push(taken);
+        return Promise.resolve({ taken, chests: 1 });
+      };
+      const names = (n: string | readonly string[]) => (typeof n === 'string' ? [n] : [...n]);
+      const supply: RunnerSupply = {
+        carried: (n) => names(n).reduce((a, k) => a + (t.inBoxes.get(k) ?? 0), 0),
+        room: () => Math.max(0, 36 - stacks().length - 1) * 64,
+        ensure: (n, want) => {
+          let loose = 0;
+          let fromBoxes = 0;
+          for (const k of names(n)) {
+            const m = Math.min(Math.max(0, want - loose), t.inBoxes.get(k) ?? 0, Math.max(0, 36 - stacks().length - 1) * 64);
+            t.inBoxes.set(k, (t.inBoxes.get(k) ?? 0) - m);
+            items.add(k, m);
+            fromBoxes += m;
+            loose += items.count(k);
+          }
+          return Promise.resolve({ ok: loose > 0, loose, fromBoxes });
+        },
+        stow: () => Promise.resolve({ stowed: 0 }),
+      };
+      t.h.runner = (plan, hooks) => new BuildRunner(plan, { ...t.bot.deps(), ...hooks, supply });
+      const lines: string[] = [];
+      t.h.log = { ...silentLogger, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
+      return { ...t, takes, lines };
+    }
+
+    it('a furnished room from the home chests: one round, a few takes of many kinds, no `!bring` a kind', async () => {
+      // 13 free slots (9 kit slots, 13 boxes, the logs none), 60 free slots in the boxes: the round names all 30 kinds
+      const t = furnished(SMALL, 60);
+      const c = new BuildController(t.h);
+      await cmd(c, 'file room 0 -60 10 fetch');
+      await longer(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+      expect(t.said.join(' | ')).toMatch(/^build file room at 0 -60 10: done, 120 \/ 120 placed/);
+      expect(t.dispatched.filter((d) => d.startsWith('bring '))).toEqual([]);
+      const rounds = t.lines.filter((l) => /^build: fetch round \d+ for .* done in /.test(l));
+      // a round a section (the room is two): the first names its 29 kinds
+      expect(rounds).toHaveLength(2);
+      // before: 29 brings and a stow every few of them, past the limit of 40 commands (the build stopped)
+      expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 104 put in\) \(3 taking 116 from home\)$/);
+      expect(rounds[1]).toMatch(/done in 1 commands, .*\(1 taking 4 from home\)$/);
+      expect(t.takes.map((x) => Object.keys(x).length)).toEqual([13, 13, 3, 1]);
+      expect(c.fetched.filter((x) => x.startsWith('take from home: ')).length).toBe(4);
+      expect(c.fetched.filter((x) => x.startsWith('stow into my boxes: ')).map((x) => x.split(', ').length)).toEqual([13, 13]);
+    });
+
+    it('a round at its limit of commands with what the build ran out of in hand: the build goes on, the next round brings the rest', async () => {
+      // (a take that brings one kind a time: 30 kinds are more than a round's commands)
+      const t = furnished([...SMALL, 'granite', 'diorite', 'andesite', 'calcite', 'tuff', 'obsidian', 'netherrack', 'end_stone', 'prismarine', 'mud', 'clay', 'sandstone', 'basalt', 'blackstone', 'deepslate'], 60, { perTake: 1 });
+      const c = new BuildController(t.h);
+      await cmd(c, 'file room 0 -60 10 fetch');
+      await longer(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+      const end = t.said.join(' | ');
+      // before: `fetch round 1: 40 commands in ... s and still short`, the build stopped
+      expect(end).not.toMatch(/still short/);
+      expect(end).toMatch(/^build file room at 0 -60 10: done, 180 \/ 180 placed/);
+      expect(t.lines.filter((l) => /40 commands in \d+ s: enough for the build to go on, the rest with the next round$/.test(l)).length).toBeGreaterThanOrEqual(1);
+      expect(t.lines.filter((l) => /^build: fetch round \d+ for .* done in /.test(l)).length).toBeGreaterThanOrEqual(2);
     });
   });
 

@@ -245,5 +245,6 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0135](decisions/0135-never-stranded.md): A build never strands itself (Track B10)
 - [0136](decisions/0136-upper-floor-with-a-real-kit.md): The upper floor of a large build with a real kit (Track B11)
 - [0137](decisions/0137-junk-never-stored.md): Junk is never stored (Track B12)
+- [0138](decisions/0138-rounds-for-a-furnished-part.md): Fetch rounds for a furnished part, and a bot that gets back into the build (Track B13)
 - [0139](decisions/0139-food-through-a-long-job.md): Food through a long job, and a flee that ends at home (Track K8)
 <!-- decisions:end -->
