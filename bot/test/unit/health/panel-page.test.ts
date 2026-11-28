@@ -7,7 +7,7 @@
 // buttons, log filter and palette. The stream transport: panel-transport.test.ts; budgets: panel-budgets.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { CONFIRM_MS, HIDDEN_POLL_MS, MAP_PREFS_KEY, POLL_MS, QUICK_KEY, VIEW_KEY } from '../../../src/health/panel/shared.ts';
+import { CONFIRM_MS, HIDDEN_POLL_MS, MAP_PREFS_KEY, MAP_TILES_KEEP, POLL_MS, QUICK_KEY, VIEW_KEY } from '../../../src/health/panel/shared.ts';
 import { clientModules } from '../../../src/health/panel/assets.ts';
 import { answer, flush, runPage, type FakeEl, type Harness } from './panel-dom.ts';
 import { GLYPHS } from '../../../src/health/panel/glyphs.ts';
@@ -681,5 +681,113 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.fetched[0]).toMatch(/&live=1$/);
     const blocked = runPage(renderPanelPage(fullState()), { storageThrows: true });
     expect(blocked.doc.documentElement.dataset.view).toBe('map');
+  });
+
+  // ---- Track P6 (decision 0141): the overview past the tiles' window, and the kept tiles ----------------
+  // the bot's square (region) is 35 33: blocks 17920..18431 x 16896..17407; in it every chunk but the
+  // first was seen an hour ago, all grass at y -61
+  const square = (lvl: 4 | 16) => {
+    const w = 512 / lvl;
+    const t = Buffer.alloc(2048);
+    for (let k = 0; k < 1024; k++) t.writeUInt16LE(k === 0 ? 65535 : 60, 2 * k);
+    return { rx: 35, rz: 33, lvl, ver: 7, w, p: [0], n: b64(Buffer.alloc(w * w, 0)), yb: -61, y8: b64(Buffer.alloc(w * w, 0)), c: b64(Buffer.alloc((w * w) / 4, 0b01010101)), t: b64(t) };
+  };
+  /** Answers by URL: the tiles of any window (none new), the marks, the overview's index and squares. */
+  const routed = (h: Harness): string[] => {
+    const asked: string[] = [];
+    h.route = (url) => {
+      const p = new URL(url, 'http://x').searchParams;
+      if (url.startsWith('/api/map/tiles')) {
+        const [cx, cz, r] = ['cx', 'cz', 'r'].map((k) => Number(p.get(k)));
+        return answer(tilesAnswer({ rev: 6, window: { cx0: cx! - r!, cz0: cz! - r!, cx1: cx! + r!, cz1: cz! + r! }, tiles: [] }));
+      }
+      if (url.startsWith('/api/marks')) return answer(marks());
+      if (!url.startsWith('/api/map/overview')) return undefined;
+      asked.push(url);
+      const lvl = Number(p.get('lvl')) as 4 | 16;
+      const base = { ts: Date.now(), dim: 0, lvl, squares: [], pending: [], palFrom: Number(p.get('pal')), palette: [] };
+      if (p.get('rect')) return answer({ ...base, index: [[35, 33, -1]] });
+      return answer({ ...base, squares: [square(lvl)] });
+    };
+    return asked;
+  };
+  const zoomOut = async (h: Harness, n: number): Promise<void> => {
+    for (let i = 0; i < n; i++) h.els.get('map-zout')!.fire('click');
+    await flush();
+    await h.timers.filter((t) => t.ms === 150).at(-1)!.fn();
+    for (let i = 0; i < 4; i++) await flush();
+  };
+
+  it('zoomed out past the tiles window: the overview index of the view, then its squares; drawn under the tiles; a tap there reads the overview', async () => {
+    const h = open();
+    await flush();
+    const asked = routed(h);
+    await zoomOut(h, 3); // 3 -> 0.89 px a block: the view is 405 x 720 blocks, more than 33 chunks: the fine level
+    expect(asked[0]).toMatch(/^\/api\/map\/overview\?lvl=4&rect=35%2C32%2C36%2C33&pal=1$/);
+    expect(asked[1]).toMatch(/^\/api\/map\/overview\?lvl=4&sq=35%2C33%2C-1&pal=1$/);
+    expect(status(h)).toBe('1 chunks, overview 1:4 (1)');
+    const draws = h.els.get('mapcv')!.draws;
+    expect(draws.some((d) => (d[0] as { width?: number }).width === 128)).toBe(true);
+    tap(h, 20, 400); // 18131 17117: no tile there, the overview's pixel
+    expect(h.els.get('sheet-title')!.textContent).toBe('18131 17117: grass_block, y -61 (overview)');
+    expect(h.els.get('sheet-body')!.children[0]!.textContent).toBe('remembered, seen 1 h 0 min ago');
+    expect(actsOf(h).map((b) => b.dataset.act)).not.toContain('dig'); // a pixel is a mean: no single block to dig
+    // further out the coarse level: a pixel a chunk, and no tiles fetched for it
+    const tilesBefore = h.fetched.filter((u) => u.startsWith('/api/map/tiles')).length;
+    await zoomOut(h, 2); // 0.40 px a block
+    expect(asked.at(-2)).toMatch(/lvl=16&rect=/);
+    expect(asked.at(-1)).toMatch(/lvl=16&sq=35%2C33%2C-1/);
+    expect(h.fetched.filter((u) => u.startsWith('/api/map/tiles')).length).toBe(tilesBefore);
+    expect(status(h)).toBe('1 chunks, overview 1:16 (2)');
+    // the cards: nothing more is asked
+    const n = asked.length;
+    h.els.get('view-cards')!.fire('click');
+    for (const t of h.timers.filter((x) => x.ms === 150 || x.ms === 30_000)) await t.fn();
+    await flush();
+    expect(asked.length).toBe(n);
+  });
+
+  it('without the stream the overview works the same (it never uses a topic)', async () => {
+    const h = open({ stream: false });
+    await flush();
+    const asked = routed(h);
+    await zoomOut(h, 3);
+    expect(asked).toHaveLength(2);
+    expect(status(h)).toBe('1 chunks, overview 1:4 (1), polling');
+  });
+
+  it('tiles are kept outside the window (an LRU): after a pan away and back the old tile is still drawn, shown as remembered from when it left', async () => {
+    const h = open();
+    await flush();
+    routed(h);
+    const cv = h.els.get('mapcv')!;
+    const drag = async (dx: number): Promise<void> => {
+      cv.fireWith('pointerdown', { pointerId: 1, clientX: 180, clientY: 320, button: 0 });
+      cv.fireWith('pointermove', { pointerId: 1, clientX: 180 + dx, clientY: 320, button: 0 });
+      cv.fireWith('pointerup', { pointerId: 1, clientX: 180 + dx, clientY: 320, button: 0 });
+      for (let i = 0; i < 3; i++) await flush();
+    };
+    for (let i = 0; i < 3; i++) await drag(-300); // 300 blocks east: the bot's chunk is out of the window
+    expect(status(h)).toBe('1 chunks');
+    // a change of a tile we never had, outside the window, is ignored; one of the kept tile is taken
+    const es = h.streams[0]!;
+    es.emit('map', { from: 6, rev: 7, dim: 0, tiles: [tile({ cx: 1300, rev: 7 })] }, 'b.1');
+    expect(status(h)).toBe('1 chunks');
+    for (let i = 0; i < 3; i++) await drag(300);
+    tap(h, 186, 329);
+    expect(h.els.get('sheet-title')!.textContent).toBe('18313 17030: grass_block, y -61');
+    expect(h.els.get('sheet-body')!.children[0]!.textContent).toMatch(/^remembered, seen \d+ s ago$/);
+    es.emit('map', { from: 7, rev: 8, dim: 0, tiles: [tile({ rev: 8 })] }, 'b.2');
+    tap(h, 186, 329);
+    expect(h.els.get('sheet-body')!.children[0]!.textContent).toBe('loaded now');
+  });
+
+  it(`the kept tiles stop at MAP_TILES_KEEP (${MAP_TILES_KEEP}): the oldest outside the window go first, the window's stay`, async () => {
+    const many = Array.from({ length: MAP_TILES_KEEP + 300 }, (_, i) => tile({ cx: 2000 + (i % 60), cz: 2000 + Math.floor(i / 60) }));
+    const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { [VIEW_KEY]: 'map' }, answers: [answer(tilesAnswer({ tiles: [tile(), ...many] })), answer(marks())] });
+    await flush();
+    expect(status(h)).toBe(`${MAP_TILES_KEEP} chunks`);
+    tap(h, 186, 329);
+    expect(h.els.get('sheet-body')!.children[0]!.textContent).toBe('loaded now'); // the window's tile was kept, and is current
   });
 });

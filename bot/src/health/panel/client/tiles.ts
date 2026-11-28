@@ -6,7 +6,7 @@
 // server's global one, sent once (each answer or message carries only the entries we lack). Without the
 // stream (old browser, proxy) the store polls the same route every MAP_POLL_MS. Y-slices are fetched per
 // height and window (GET /api/map/slice). Painting is paint.ts, the same code as the debug page.
-import { MAP_POLL_MS, MAP_SLICE_PATH, MAP_TILES_PATH, MAP_TOPIC, WINDOW_TOUCH_MS, type CompactTileJson, type SliceTileJson } from '../shared.ts';
+import { MAP_POLL_MS, MAP_SLICE_PATH, MAP_TILES_KEEP, MAP_TILES_PATH, MAP_TOPIC, WINDOW_TOUCH_MS, type CompactTileJson, type SliceTileJson } from '../shared.ts';
 import type { El } from './dom.ts';
 import { mapDecodeSlice, mapDecodeTile, mapPixels, mapSlicePixels, type DecodedSlice, type DecodedTile, type LayerPref, type PaintMode, type PaintPaletteEntry } from './paint.ts';
 import type { Page } from './page.ts';
@@ -26,6 +26,8 @@ export interface StoredTile {
   names: Set<string>;
   /** The textured canvas of the closest zooms (mapview.ts), dropped when the tile changes. */
   tex?: El | null;
+  /** Track P6: kept outside the window, so the `map` topic may not reach it (a loaded one is shown as remembered). */
+  stale?: boolean;
 }
 
 export interface StoredSlice {
@@ -124,6 +126,7 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
     const names = new Set<string>();
     if (dec.top) for (const n of dec.top.names) if (n) names.add(n);
     const t: StoredTile = { raw, dec, img, names };
+    tiles.delete(k); // Track P6: the newest last (the LRU)
     tiles.set(k, t);
     return t;
   }
@@ -151,8 +154,29 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
     return n;
   };
 
-  function drop(w: ChunkWindow): void {
-    for (const [k, t] of tiles) if (t.dec.cx < w.cx0 - 2 || t.dec.cx > w.cx1 + 2 || t.dec.cz < w.cz0 - 2 || t.dec.cz > w.cz1 + 2) tiles.delete(k);
+  const inWin = (w: ChunkWindow | null, cx: number, cz: number): boolean => !!w && cx >= w.cx0 - 2 && cx <= w.cx1 + 2 && cz >= w.cz0 - 2 && cz <= w.cz1 + 2;
+
+  /**
+   * Track P6: tiles outside the window are kept (up to MAP_TILES_KEEP, the least recently fetched dropped
+   * first), so a zoom back in or a pan back shows them at once. The `map` topic covers only registered
+   * windows, so a kept tile may miss changes: one that was loaded is shown as remembered from the moment
+   * it left the window (the freshness fade from then on), until a fetch or a message brings it again.
+   */
+  function keep(w: ChunkWindow): void {
+    const t0 = now();
+    for (const t of tiles.values()) {
+      if (inWin(w, t.dec.cx, t.dec.cz) || t.stale) continue;
+      t.stale = true;
+      if (t.dec.live) {
+        t.dec.live = false;
+        t.dec.updatedAt = t0;
+        paint(t);
+      }
+    }
+    for (const [k, t] of tiles) {
+      if (tiles.size <= MAP_TILES_KEEP) break;
+      if (t.stale) tiles.delete(k);
+    }
   }
 
   async function fetchTiles(full: boolean): Promise<void> {
@@ -186,7 +210,7 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
       S.rev = Math.max(S.rev, a.rev);
       S.touchedAt = now();
       S.live = a.live;
-      drop(a.window);
+      keep(a.window);
       changed();
     } catch (e) {
       env.console.debug(`panel: map tiles: ${e instanceof Error ? e.message : String(e)}`);
@@ -220,7 +244,8 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
     }
     if (m.rev <= S.rev && !m.tiles?.length) return;
     const w = S.win;
-    const fresh = (m.tiles ?? []).filter((t) => !w || (t.cx >= w.cx0 - 2 && t.cx <= w.cx1 + 2 && t.cz >= w.cz0 - 2 && t.cz <= w.cz1 + 2)).map(add);
+    // in our window, or a kept tile (another page's window brought its change: it is current again)
+    const fresh = (m.tiles ?? []).filter((t) => !w || inWin(w, t.cx, t.cz) || tiles.has(key(t.cx, t.cz))).map(add);
     S.rev = Math.max(S.rev, m.rev);
     if (fresh.length) {
       paintNew(fresh);

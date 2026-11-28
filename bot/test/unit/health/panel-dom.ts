@@ -62,9 +62,18 @@ export class FakeEl {
     return e === this || this.children.some((c) => c.contains(e));
   }
   clientWidth = 0;
-  /** A canvas context that accepts every call (the map draws into it). */
+  /** Track P6: what was drawn into this canvas (drawImage calls: the source element and the rest of the arguments). */
+  draws: unknown[][] = [];
+  /** A canvas context that accepts every call (the map draws into it); image data sized as asked. */
   getContext(): unknown {
-    return new Proxy({}, { get: (_t, k) => (k === 'createImageData' ? () => ({ data: new Uint8ClampedArray(1024) }) : () => undefined), set: () => true });
+    const draws = this.draws;
+    return new Proxy(
+      {},
+      {
+        get: (_t, k) => (k === 'createImageData' ? (w = 16, h = 16) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'drawImage' ? (...a: unknown[]) => void draws.push(a) : () => undefined),
+        set: () => true,
+      },
+    );
   }
   getBoundingClientRect(): { left: number; top: number; width: number; height: number; bottom: number } {
     return { left: 0, top: 0, width: 400, height: 380, bottom: 380 };
@@ -150,6 +159,8 @@ export interface Harness {
   timers: { fn: () => unknown; ms: number }[];
   doc: { hidden: boolean; body: FakeEl; documentElement: FakeEl; listeners: Map<string, (() => unknown)[]> };
   fetchQueue: (() => Promise<unknown>)[];
+  /** Track P6: answers by URL, asked before the queue (undefined = the queue's next). */
+  route?: (url: string) => (() => Promise<unknown>) | undefined;
   fetched: string[];
   debug: string[];
   storage: Map<string, string>;
@@ -307,6 +318,8 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   const fetch = (url: string, init?: { method?: string; body?: string }) => {
     h.fetched.push(url);
     if (init?.method === 'POST') h.posted.push((JSON.parse(init.body!) as { text: string }).text);
+    const routed = h.route?.(url);
+    if (routed) return routed();
     const next = h.fetchQueue.shift();
     return next ? next() : Promise.reject(new Error('no answer queued'));
   };

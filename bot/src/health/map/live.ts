@@ -13,8 +13,10 @@
 // A client registers its window by fetching it (the `cid` of the fetch), so a pan or a follow step is
 // one incremental fetch (only the tiles new to the window), and the topic then carries the changes.
 // Windows expire WINDOW_TTL_MS after their last fetch (the page fetches every WINDOW_TOUCH_MS).
+//   GET /api/map/overview?lvl=&rect=&sq=&pal=               Track P6 (decision 0141): the overview's index of a
+//                                                            rect and the coarse squares asked for (overview.ts)
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { gzipSync } from 'node:zlib';
+import { gzip, gzipSync } from 'node:zlib';
 import type { Logger } from '../../log.ts';
 import { silentLogger } from '../../log.ts';
 import type { WorldCache } from '../../world/cache/cache.ts';
@@ -23,8 +25,9 @@ import type { StreamHub, Topic } from '../panel/stream.ts';
 import { GlobalPalette, packClasses, parseMapQuery, type ChunkWindow, type MapBuilder, type MapColourSource, type MapLiveJson, type MapSource } from './data.ts';
 import type { HealthRoute } from './routes.ts';
 import { GZIP_MIN } from './routes.ts';
-import type { CompactTileJson, MapPaletteEntry, SliceTileJson } from './schema.ts';
-import { MAP_LIVE_TOPIC, MAP_TILES_PATH, MAP_SLICE_PATH, MAP_TOPIC, MAP_TILES_MAX_R, MAP_SLICE_MAX_R, WINDOW_TTL_MS } from '../panel/shared.ts';
+import type { CompactTileJson, MapPaletteEntry, OverviewSquareJson, SliceTileJson } from './schema.ts';
+import { MAP_LIVE_TOPIC, MAP_TILES_PATH, MAP_SLICE_PATH, MAP_TOPIC, MAP_TILES_MAX_R, MAP_SLICE_MAX_R, WINDOW_TTL_MS, MAP_OVERVIEW_PATH, OVERVIEW_FINE, OVERVIEW_COARSE } from '../panel/shared.ts';
+import { MapOverview } from './overview.ts';
 import { PANEL_BUDGETS } from '../panel/budgets.ts';
 
 /** A message of the `map` topic. */
@@ -67,6 +70,26 @@ export interface MapSliceAnswer {
   palette: MapPaletteEntry[];
 }
 
+/** Track P6: the answer of GET /api/map/overview. */
+export interface MapOverviewAnswer {
+  ts: number;
+  dim: number;
+  lvl: number;
+  /** With `rect`: every square of it that holds a chunk, [rx, rz, ver] (ver -1 = not built yet). */
+  index?: [number, number, number][];
+  /** With `sq`: the squares asked for (packed, or `same`). */
+  squares: OverviewSquareJson[];
+  /** Asked for but past the batch or still building: ask again. */
+  pending: [number, number][];
+  palFrom: number;
+  palette: MapPaletteEntry[];
+  /** With `rect`: the builds so far (diagnostics: what the builds cost the bot's thread). */
+  stats?: { builds: number; chunks: number; buildMs: number; maxSliceMs: number; squares: number };
+}
+
+/** Track P6: largest side of an overview index rect, in squares (160 x 512 = 81 920 blocks). */
+const OVERVIEW_RECT_MAX = 160;
+
 export interface MapLiveOptions {
   hub: StreamHub;
   builder: MapBuilder;
@@ -82,6 +105,8 @@ const MAX_WINDOWS = 8;
 
 export class MapLive {
   readonly palette: GlobalPalette;
+  /** Track P6: the overview of every chunk the cache holds. */
+  readonly overview: MapOverview;
   readonly topic: Topic;
   readonly liveTopic: Topic;
   private readonly o: MapLiveOptions;
@@ -97,6 +122,7 @@ export class MapLive {
     this.o = o;
     this.log = o.log ?? silentLogger;
     this.palette = new GlobalPalette(o.colours);
+    this.overview = new MapOverview({ cache: () => this.cache, palette: this.palette });
     this.lastDim = this.dim();
     this.topic = o.hub.topic(MAP_TOPIC, { kind: 'event', budget: PANEL_BUDGETS.mapMessage });
     this.liveTopic = o.hub.topic(MAP_LIVE_TOPIC, { kind: 'state', read: () => o.builder.live(), sampleMs: 1000, budget: PANEL_BUDGETS.mapLive, deltaBudget: PANEL_BUDGETS.mapLiveDelta });
@@ -248,15 +274,62 @@ export class MapLive {
     return { ts: now, dim: this.dim(), y, window, tiles, palFrom: palKnown, palette: this.palette.entriesFrom(palKnown) };
   }
 
+  /**
+   * Track P6: GET /api/map/overview?lvl=4|16[&rect=rx0,rz0,rx1,rz1][&sq=rx,rz,ver;...][&pal=n]. `rect` asks
+   * for the index (the squares there that hold chunks, with their ver); `sq` for squares (ver = what the page
+   * has, -1 none). Squares are regions of 32 x 32 chunks (docs/map.md "Overview").
+   */
+  async overviewAnswer(search: URLSearchParams, now = Date.now()): Promise<MapOverviewAnswer> {
+    const lvl = Number(search.get('lvl'));
+    if (lvl !== OVERVIEW_FINE && lvl !== OVERVIEW_COARSE) throw new Error(`lvl must be ${OVERVIEW_FINE} or ${OVERVIEW_COARSE}`);
+    const dim = this.dim();
+    const palKnown = Math.max(0, Math.min(this.palette.size, Math.floor(Number(search.get('pal') ?? 0)) || 0));
+    const a: MapOverviewAnswer = { ts: now, dim, lvl, squares: [], pending: [], palFrom: palKnown, palette: [] };
+    const rect = search.get('rect')?.split(',').map(Number);
+    if (rect) {
+      if (rect.length !== 4 || !rect.every(Number.isInteger)) throw new Error('rect must be rx0,rz0,rx1,rz1');
+      const [x0, z0, x1, z1] = rect as [number, number, number, number];
+      if (x1 < x0 || z1 < z0 || x1 - x0 >= OVERVIEW_RECT_MAX || z1 - z0 >= OVERVIEW_RECT_MAX) throw new Error(`rect must be at most ${OVERVIEW_RECT_MAX} squares a side`);
+      a.index = this.overview.index(dim, { x0, z0, x1, z1 }, now);
+      const s = this.overview.stats;
+      a.stats = { builds: s.builds, chunks: s.chunks, buildMs: Math.round(s.buildMs), maxSliceMs: Math.round(s.maxSliceMs * 10) / 10, squares: this.overview.info().squares };
+    }
+    const want: { rx: number; rz: number; ver: number }[] = [];
+    for (const part of (search.get('sq') ?? '').split(';')) {
+      if (!part) continue;
+      const v = part.split(',').map(Number);
+      if (v.length !== 3 || !v.every(Number.isInteger)) throw new Error('sq must be rx,rz,ver;...');
+      want.push({ rx: v[0]!, rz: v[1]!, ver: v[2]! });
+    }
+    if (want.length) Object.assign(a, await this.overview.answer(dim, lvl, want, now));
+    await this.palette.ready(palKnown);
+    a.palette = this.palette.entriesFrom(palKnown);
+    return a;
+  }
+
   /** The routes (behind the panel's token: panel.use). */
   route(): HealthRoute {
     return (path: string, req: IncomingMessage, res: ServerResponse): boolean => {
-      if (path !== MAP_TILES_PATH && path !== MAP_SLICE_PATH) return false;
+      if (path !== MAP_TILES_PATH && path !== MAP_SLICE_PATH && path !== MAP_OVERVIEW_PATH) return false;
       const method = req.method ?? 'GET';
       const json = (status: number, body: unknown): void => {
         const text = JSON.stringify(body);
         const gz = text.length >= GZIP_MIN && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}) });
+        const head = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}) };
+        if (gz && path === MAP_OVERVIEW_PATH) {
+          // Track P6: an overview answer can be a few hundred KB; gzip it on the thread pool, not the bot's thread
+          gzip(text, { level: 6 }, (err, body) => {
+            if (err) {
+              res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ error: err.message }));
+              return;
+            }
+            res.writeHead(status, head);
+            res.end(method === 'HEAD' ? undefined : body);
+          });
+          return;
+        }
+        res.writeHead(status, head);
         res.end(method === 'HEAD' ? undefined : gz ? gzipSync(text, { level: 6 }) : text);
       };
       if (method !== 'GET' && method !== 'HEAD') {
@@ -264,10 +337,10 @@ export class MapLive {
         return true;
       }
       const search = new URL(req.url ?? '/', 'http://localhost').searchParams;
-      const p = path === MAP_TILES_PATH ? this.tilesAnswer(search) : this.sliceAnswer(search);
+      const p = path === MAP_TILES_PATH ? this.tilesAnswer(search) : path === MAP_SLICE_PATH ? this.sliceAnswer(search) : this.overviewAnswer(search);
       p.then(
         (a) => json(200, a),
-        (e: unknown) => json(path === MAP_SLICE_PATH ? 400 : 500, { error: e instanceof Error ? e.message : String(e) }),
+        (e: unknown) => json(path === MAP_TILES_PATH ? 500 : 400, { error: e instanceof Error ? e.message : String(e) }),
       );
       return true;
     };

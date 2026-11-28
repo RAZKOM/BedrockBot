@@ -19,6 +19,8 @@ import { setupTextures, TEX_ZOOM } from './maptex.ts';
 import { mapDescribe, mapDescribeSlice, mapSurfaceAt } from './paint.ts';
 import type { Lite, Page } from './page.ts';
 import { setupTiles, type StoredTile } from './tiles.ts';
+import { setupOverview } from './overview.ts';
+import { OVERVIEW_COARSE } from '../shared.ts';
 
 
 /** 2: ore markers off by default (an `ores` switch stored by version 1 is dropped once). */
@@ -80,6 +82,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     y: 64,
   };
   const tiles = setupTiles(page, () => drawSoon());
+  const ov = setupOverview(page, tiles.palette, () => drawSoon()); // Track P6: every seen chunk past the tiles' window
   const sheet = setupSheet(page, () => {
     V.sel = null;
     if (!V.boxMode) V.box = null;
@@ -91,6 +94,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     const map = v === 'map';
     V.shown = map;
     tiles.pause(!map);
+    ov.pause(!map);
     if (map) {
       listen();
       layout();
@@ -159,7 +163,9 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   const H = (): number => cv.height;
   const toScreen = (x: number, z: number): [number, number] => [(x - V.x) * V.scale + W() / 2, (z - V.z) * V.scale + H() / 2];
   const toWorld = (sx: number, sy: number): [number, number] => [(sx - W() / 2) / V.scale + V.x, (sy - H() / 2) / V.scale + V.z];
-  const windowR = (): number => Math.max(1, Math.min(16, Math.ceil(Math.max(W(), H()) / 2 / V.scale / 16) + 1));
+  const viewR = (): number => Math.ceil(Math.max(W(), H()) / 2 / V.scale / 16) + 1;
+  const windowR = (): number => Math.max(1, Math.min(16, viewR()));
+  const ovLevel = (): number => (prefs.layer === 'slice' ? 0 : ov.level(V.scale, viewR()));
   function layout(): void {
     const view = ui.need('mapscreen');
     const r = dpr();
@@ -169,7 +175,11 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       cv.width = w;
       cv.height = h;
     }
-    tiles.want(Math.floor(V.x / 16), Math.floor(V.z / 16), windowR());
+    const lv = ovLevel();
+    const [x0, z0] = toWorld(0, 0);
+    const [x1, z1] = toWorld(w, h);
+    ov.want(lv, x0, z0, x1, z1);
+    if (lv !== OVERVIEW_COARSE) tiles.want(Math.floor(V.x / 16), Math.floor(V.z / 16), windowR()); // at the coarse level a tile is a few pixels: the overview alone
     refreshMarks();
     drawSoon();
   }
@@ -197,8 +207,10 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     const slice = prefs.layer === 'slice';
     const s = 16 * V.scale;
     const useTex = !slice && prefs.tex && prefs.layer === 'surface' && V.scale / r >= TEX_ZOOM;
-    const src = slice ? tiles.slices : tiles.tiles;
+    const lv = ovLevel();
+    const src = slice ? tiles.slices : lv === OVERVIEW_COARSE ? new Map<string, StoredTile>() : tiles.tiles;
     if (useTex) tex.frame();
+    ov.draw(g, toScreen, V.scale, w, h);
     for (const t of src.values()) {
       const p = toScreen(t.dec.cx * 16, t.dec.cz * 16);
       if (p[0] > w || p[1] > h || p[0] + s < 0 || p[1] + s < 0) continue;
@@ -240,7 +252,8 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       g.strokeRect(q[0] - (k - V.scale) / 2, q[1] - (k - V.scale) / 2, k, k);
     }
     const i = tiles.info();
-    ui.text('map-status', `${i.tiles} chunks${slice ? `, slice y ${tiles.sliceY() ?? '-'} (${i.slices})` : ''}${page.streaming() ? '' : ', polling'}`);
+    const o = ov.info();
+    ui.text('map-status', `${i.tiles} chunks${o.level ? `, overview 1:${o.level} (${o.squares})` : ''}${slice ? `, slice y ${tiles.sliceY() ?? '-'} (${i.slices})` : ''}${page.streaming() ? '' : ', polling'}`);
   }
 
   // ---- what a tap finds
@@ -265,7 +278,13 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       y = top?.y ?? (t.dec.ys[i] === -32768 ? null : t.dec.ys[i]!);
       block = top?.name ?? null;
     }
-    if (t) lines.push(t.dec.live ? 'loaded now' : `remembered, seen ${dur((Date.now() - t.dec.updatedAt) / 1000)} ago`);
+    const o = !slice && !t ? ov.at(bx, bz) : null; // Track P6: no tile here, the overview's pixel
+    if (o) {
+      title = `${bx} ${bz}: ${o.name ?? 'unknown'}${o.y !== null ? `, y ${o.y}` : ''} (overview)`;
+      y = o.y; // a mean over the pixel's columns: Go here walks there, Dig is not offered
+    }
+    const seen = t ? t.dec : o ? { live: o.live, updatedAt: o.at } : null;
+    if (seen) lines.push(seen.live ? 'loaded now' : `remembered, seen ${dur((Date.now() - seen.updatedAt) / 1000)} ago`);
     for (const m of nearMarkers(markers(V.live, V.marks, on), bx, bz)) {
       lines.push(`${m.label}${m.y !== null && m.overlay !== 'ores' ? ` (y ${Math.round(m.y)})` : ''}`);
       for (const l of m.more ?? []) lines.push(`  ${l}`);
@@ -347,6 +366,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   const yv = ui.need('map-y');
   function applyLayer(): void {
     tiles.setPaint(prefs.layer === 'class' ? 'class' : 'block', 'auto');
+    ov.setMode(prefs.layer === 'class' ? 'class' : 'block');
     tiles.setSlice(prefs.layer === 'slice' ? V.y : null);
     ui.need('map-slice').hidden = prefs.layer !== 'slice';
     ui.text('map-yv', `y ${V.y}`);
