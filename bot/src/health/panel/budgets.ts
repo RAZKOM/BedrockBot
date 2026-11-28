@@ -60,8 +60,10 @@ export const PANEL_BUDGETS = {
    * took it from 195 255 to 214 277 (70 598 gzip): raised to 216 000.
    * Track D3: the Away view's Discord lines (client/away.ts 13 948 -> 16 272 raw) and their type and timer in shared.ts
    * (7 420 -> 7 930) took it from 214 611 to 217 445 (70 759 -> 71 430 gzip): raised to 218 500.
+   * Track P6: the map's overview (client/overview.ts, client/squares.ts) and the kept tiles took it to 236 169 (77 878 gzip):
+   * raised to 240 000.
    */
-  modules: 218_500,
+  modules: 240_000,
   /** A state snapshot on the stream (= the lite poll; worst case 19.5 KB). */
   snapshot: 24_000,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
@@ -80,6 +82,8 @@ export const PANEL_BUDGETS = {
   mapLiveDelta: 4_000,
   /** Decision 0062: GET /api/map/tiles for a radius 8 window (289 tiles), gzipped: the map screen's first load (39 KB on generated terrain; random worst-case art does not compress and is only measured). */
   mapFetch: 120_000,
+  /** Track P6: one GET /api/map/overview answer, gzipped (a batch of squares on natural terrain; random worst-case art does not compress and is only measured). */
+  mapOverview: 256_000,
   /** Decision 0065: a `storage` topic snapshot (counts, 7 categories with their top 4, the 5 fullest containers, 8 recent changes; 2.8 KB worst case). */
   storage: 8_000,
   /** Decision 0065: a `storage` delta after a deposit (a few totals, a category's top, one recent change; 1.8 KB worst case). */

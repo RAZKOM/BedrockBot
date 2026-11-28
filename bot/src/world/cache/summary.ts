@@ -525,3 +525,60 @@ export function decodeSeenMarks(data: Uint8Array): Map<number, string> {
     throw new SummaryFormatError(`bad record: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
+
+/** Track P6: what the map's overview reads of a chunk (decision 0141): per column the surface y and class, and the surface layer. */
+export interface MapColumns {
+  cx: number;
+  cz: number;
+  updatedAt: number;
+  /** Per column max(top, roof) (Y_NONE = nothing), as `ChunkSummary.surface()`. */
+  y: Int16Array;
+  /** The class at that y. */
+  cls: Uint8Array;
+  surf: SurfaceData | undefined;
+}
+
+/**
+ * Track P6: the map columns of a deflated record without building the summary: inflate, the column
+ * arrays, the class at each column's top from the cells, then skip the marks to the surface trailer.
+ * The overview reads every stored chunk this way (health/map/overview.ts). Throws SummaryFormatError.
+ */
+export function decodeMapColumns(data: Uint8Array): MapColumns {
+  try {
+    const buf = inflateRawSync(data);
+    const version = buf.readUInt8(0);
+    if (version !== SUMMARY_VERSION) throw new SummaryFormatError(`summary version ${version}, expected ${SUMMARY_VERSION}`);
+    const cx = buf.readInt32LE(1);
+    const cz = buf.readInt32LE(5);
+    const updatedAt = buf.readDoubleLE(9);
+    const y0 = buf.readInt16LE(17);
+    const rows = buf.readUInt16LE(19);
+    const cellsAt = 21 + 1024;
+    if (rows % 16 !== 0 || rows > 4096 || cellsAt + rows * 64 > buf.length) throw new SummaryFormatError(`bad row count ${rows}`);
+    const y = new Int16Array(256);
+    const cls = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) {
+      const v = Math.max(buf.readInt16LE(21 + 2 * i), buf.readInt16LE(21 + 512 + 2 * i));
+      y[i] = v;
+      const r = v - y0;
+      if (v === Y_NONE || r < 0 || r >= rows) continue;
+      const k = r * 256 + i;
+      cls[i] = (buf[cellsAt + (k >> 2)]! >> ((k & 3) * 2)) & 3;
+    }
+    let o = cellsAt + rows * 64;
+    const nameCount = buf.readUInt16LE(o);
+    o += 2;
+    for (let i = 0; i < nameCount; i++) o += 1 + buf.readUInt8(o);
+    o += 4 + buf.readUInt32LE(o) * 6;
+    let surf: SurfaceData | undefined;
+    try {
+      surf = readTrailer(buf, o, y);
+    } catch {
+      surf = undefined; // a damaged trailer: the class colours, as decodeSummary
+    }
+    return { cx, cz, updatedAt, y, cls, surf };
+  } catch (e) {
+    if (e instanceof SummaryFormatError) throw e;
+    throw new SummaryFormatError(`bad record: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}

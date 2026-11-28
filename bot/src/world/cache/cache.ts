@@ -13,7 +13,7 @@
 //             (sync). Regions are read lazily on the first lookup of one of their chunks.
 // See docs/world-cache.md and docs/decisions/0015-world-cache.md.
 import { join } from 'node:path';
-import { renameSync } from 'node:fs';
+import { readdirSync, renameSync } from 'node:fs';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ChunkStore, Column } from '../chunks.ts';
 import type { BlockRegistry } from '../registry.ts';
@@ -162,6 +162,8 @@ export class WorldCache implements CachedTerrain {
   private readonly tiles = new Map<number, MapTile>();
   /** Per unloaded column, the cells (and roofs) the planner read as stand-ins since it was last loaded. */
   private readonly touched = new Map<number, { cells: Set<number>; roofCols: Set<number> }>();
+  /** Track P6: a change counter per region (rkey), bumped when any of its chunks changes (the map's overview rebuilds on it). */
+  private readonly regionVer = new Map<number, number>();
   private memoKey = Number.NaN;
   private memo: ChunkSummary | undefined;
   private timer: NodeJS.Timeout | undefined;
@@ -287,6 +289,7 @@ export class WorldCache implements CachedTerrain {
     this.carrySeen(dim, cx, cz, k, summary, oldSummary); // Track Z: remembered seen ores stay seen
     this.live.set(k, summary);
     this.dirtyLive.add(k);
+    this.bumpRegion(dim, cx, cz); // Track P6
     this.decodedLru.delete(k);
     this.touched.delete(k);
     if (this.memoKey === k) this.memoKey = Number.NaN;
@@ -310,6 +313,7 @@ export class WorldCache implements CachedTerrain {
     this.stats.summarized++;
     this.stats.summarizeMs += performance.now() - t0;
     this.dirtyLive.add(k);
+    this.bumpRegion(h.chunks.dimension, col.cx, col.cz); // Track P6
   }
 
   private onBlockSet(col: Column, rel: number, i: number, after: number): void {
@@ -344,6 +348,7 @@ export class WorldCache implements CachedTerrain {
     }
     s.touch();
     this.dirtyLive.add(k);
+    this.bumpRegion(h.chunks.dimension, col.cx, col.cz); // Track P6
   }
 
   private onUnloaded(cx: number, cz: number): void {
@@ -388,6 +393,7 @@ export class WorldCache implements CachedTerrain {
     const slot = slotOf(s.cx, s.cz);
     r.chunks.set(slot, data);
     r.changed.add(slot);
+    this.bumpRegion(dim, s.cx, s.cz); // Track P6
     this.setTile(ckey(dim, s.cx, s.cz), s, false);
   }
 
@@ -458,6 +464,7 @@ export class WorldCache implements CachedTerrain {
         const cx = r.rx * 32 + (slot & 31);
         const cz = r.rz * 32 + (slot >> 5);
         const k = ckey(r.dim, cx, cz);
+        this.bumpRegion(r.dim, cx, cz); // Track P6
         this.decodedLru.delete(k);
         this.tiles.delete(k);
         if (this.memoKey === k) this.memoKey = Number.NaN;
@@ -787,6 +794,55 @@ export class WorldCache implements CachedTerrain {
   /** Loads (reads) a region into memory without decoding its chunks (tools). */
   loadRegion(rx: number, rz: number, dim = this.dimension): number {
     return this.region(dim, rx, rz).chunks.size;
+  }
+
+  // ---- Track P6: the map's overview (health/map/overview.ts, decision 0141) ---------------------------
+
+  private bumpRegion(dim: number, cx: number, cz: number): void {
+    const k = rkey(dim, regionOf(cx), regionOf(cz));
+    this.regionVer.set(k, (this.regionVer.get(k) ?? 0) + 1);
+  }
+
+  /** A counter that moves whenever a chunk of region (rx, rz) changes in this process (0 = nothing since the start). */
+  regionVersion(dim: number, rx: number, rz: number): number {
+    return this.regionVer.get(rkey(dim, rx, rz)) ?? 0;
+  }
+
+  /** Every region of dimension `dim` that holds a chunk: the files on disk, the regions in memory, the live chunks'. */
+  mapRegions(dim = this.dimension): { rx: number; rz: number }[] {
+    const out = new Map<string, { rx: number; rz: number }>();
+    const add = (rx: number, rz: number): void => void out.set(`${rx},${rz}`, { rx, rz });
+    try {
+      for (const f of readdirSync(this.dimDir(dim))) {
+        const m = /^r\.(-?\d+)\.(-?\d+)\.bin$/.exec(f);
+        if (m) add(Number(m[1]), Number(m[2]));
+      }
+    } catch {
+      // no directory yet: nothing written
+    }
+    for (const r of this.regions.values()) if (r.dim === dim && r.chunks.size > 0) add(r.rx, r.rz);
+    if (dim === this.dimension) for (const s of this.live.values()) add(regionOf(s.cx), regionOf(s.cz));
+    return [...out.values()];
+  }
+
+  /**
+   * The chunks of region (rx, rz) as the overview reads them: the stored records (the region in memory
+   * when it is loaded, else its file read without entering the region LRU, so the planner's regions stay)
+   * and the live summaries (current dimension only; slot = lz * 32 + lx).
+   */
+  mapRegion(dim: number, rx: number, rz: number): { records: ReadonlyMap<number, Uint8Array>; live: Map<number, ChunkSummary> } {
+    const mem = this.regions.get(rkey(dim, rx, rz));
+    let records: ReadonlyMap<number, Uint8Array> = mem?.chunks ?? new Map();
+    if (!mem) {
+      try {
+        records = readRegion(this.dimDir(dim), rx, rz).chunks;
+      } catch {
+        // a corrupt file: the cache renames it on its own first read; nothing to show meanwhile
+      }
+    }
+    const live = new Map<number, ChunkSummary>();
+    if (dim === this.dimension) for (const s of this.live.values()) if (regionOf(s.cx) === rx && regionOf(s.cz) === rz) live.set(slotOf(s.cx, s.cz), s);
+    return { records, live };
   }
 }
 

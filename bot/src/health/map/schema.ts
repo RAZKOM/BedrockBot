@@ -63,6 +63,44 @@ export const SliceTileSchema = z.object({
   p: z.array(int.nonnegative()).max(255).optional(),
 });
 
+const b64any = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/);
+const b64len = (s: string | undefined, bytes: number): boolean => s === undefined || s.length === Math.ceil(bytes / 3) * 4;
+
+/**
+ * Track P6 (decision 0141, docs/map.md "Overview"): one square of the map's overview (GET /api/map/overview):
+ * a region (32 x 32 chunks) at `lvl` blocks per pixel (4: 128 x 128 pixels, 16: 32 x 32), pixel index
+ * pz * w + px. Per pixel the most common surface name of its columns (`n`, u8 into `p`, which indexes the
+ * global palette; 255 = no name: the class colour), the mean surface y (`yb` + `y8` u8 offsets, 255 =
+ * nothing, else `y` int16), the class (`c`, 2 bits) and, when the square has a liquid, the mean depth
+ * (`d`, u8). Per chunk (lz * 32 + lx) `t`: u16 minutes before the answer's `ts` the cache last saw it
+ * change (0 = loaded now, 65535 = never seen). `same` (no pixels): the client's `ver` is current.
+ */
+export const OverviewSquareSchema = z
+  .object({
+    rx: int,
+    rz: int,
+    lvl: z.union([z.literal(4), z.literal(16)]),
+    ver: int.nonnegative(),
+    same: z.literal(true).optional(),
+    w: z.union([z.literal(128), z.literal(32)]).optional(),
+    p: z.array(int.nonnegative()).max(255).optional(),
+    n: b64any.optional(),
+    yb: int.optional(),
+    y8: b64any.optional(),
+    y: b64any.optional(),
+    c: b64any.optional(),
+    d: b64any.optional(),
+    t: b64any.optional(),
+  })
+  .strict()
+  .refine((s) => s.same === true || (s.w === 512 / s.lvl && s.n !== undefined && s.c !== undefined && s.t !== undefined && (s.y8 !== undefined) !== (s.y !== undefined)), 'a square has its pixels or says same')
+  .refine((s) => {
+    const px = (s.w ?? 0) ** 2;
+    return b64len(s.n, px) && b64len(s.y8, px) && b64len(s.y, 2 * px) && b64len(s.c, Math.ceil(px / 4)) && b64len(s.d, px) && b64len(s.t, 2048);
+  }, 'field lengths match w');
+
+export type OverviewSquareJson = z.infer<typeof OverviewSquareSchema>;
+
 /** Track PC: a block name of the response and its map colour (`#rrggbb`), null when there is no art for it (draw the class colour). */
 export const MapPaletteEntrySchema = z.object({ name: z.string().min(1).max(64), rgb: z.string().regex(/^#[0-9a-f]{6}$/).nullable() });
 

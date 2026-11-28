@@ -32,6 +32,19 @@ export const TEX_PREFIX = '/tex/';
 /** localStorage keys: the view (map / cards), the map's overlays and layer. */
 export const VIEW_KEY = 'bbpanel-view';
 export const MAP_PREFS_KEY = 'bbpanel-map';
+// ---- Track P6: the map's overview and the kept tiles (docs/map.md "Overview", ADR 0141) ---------------
+/** GET ?lvl=&rect=rx0,rz0,rx1,rz1[&sq=rx,rz,ver;...][&pal=]: coarse squares (regions of 32 x 32 chunks) of every chunk the cache holds. */
+export const MAP_OVERVIEW_PATH = '/api/map/overview';
+/** Overview levels in blocks per pixel: 4 (a square is 128 x 128 pixels) and 16 (one pixel a chunk: 32 x 32). */
+export const OVERVIEW_FINE = 4;
+export const OVERVIEW_COARSE = 16;
+/** Squares one overview answer carries at most, per level (the rest come in the next ask). */
+export const OVERVIEW_BATCH_FINE = 6;
+export const OVERVIEW_BATCH_COARSE = 64;
+/** While the overview shows, the page asks for its index this often; the server rebuilds a changed square at most this often. */
+export const OVERVIEW_REFRESH_MS = 30_000;
+/** Tiles the map screen keeps (an LRU): about 2 windows of radius 16, or 25 of radius 4; about 15 KB each in a browser. */
+export const MAP_TILES_KEEP = 2048;
 // ---- decision 0065: storage as a database (docs/storage.md) ------------------------------------------
 
 /** The storage topic (state: the summary, deltas on chest memory / inventory changes) and its routes. */

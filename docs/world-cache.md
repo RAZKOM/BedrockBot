@@ -313,6 +313,13 @@ sets grass under each trunk).
 
 ## Debug map
 
+The panel's map overview (Track P6, [map.md](map.md) "Overview", decision 0141) reads the cache
+through three calls. `mapRegions(dim)` lists the regions on disk and in memory. `mapRegion(dim, rx, rz)`
+returns a region's records, from memory or read from its file without entering the region LRU, with
+the live summaries in it. `regionVersion(dim, rx, rz)` is a counter that moves on any load, change,
+store or merge in the region. `summary.ts` `decodeMapColumns` reads a record's column arrays and
+surface trailer only.
+
 `GET /map` and `GET /map.json` on the health server (`--health-port`, runbook "Operations"). The page
 polls `/map.json` every second with `since` (the last `rev`) and `win` (the last window), so only
 changed tiles travel; it draws:
