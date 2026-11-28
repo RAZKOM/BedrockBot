@@ -1144,7 +1144,7 @@ export class BuildController {
     const all = this.jobRun?.job.plan.materials;
     // (Track B14: and the items the build carries loose only, a banner by its colour, a full bucket: never dead weight)
     const looseOnly = new Set(this.looseOnly());
-    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)) } : {};
+    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)), ...(looseOnly.size ? { carryOnly: looseOnly } : {}) } : {};
     const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed
     return { slots, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
