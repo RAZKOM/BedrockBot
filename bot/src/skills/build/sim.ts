@@ -12,7 +12,7 @@
 //   reachable   stands joined by 4-neighbour steps of at most one block up or down (both ways walkable,
 //               so the bot never ends in a hole it cannot leave), seeded from the bot and from every
 //               stand on the edge of the work area (assumed reachable from outside)
-import { closestDistance, cornerDistance, DEFAULT_CLICK_REACH, isInteractive, REPLACEABLE, SERVER_CLICK_REACH } from '../place/place.ts';
+import { closestDistance, cornerDistance, DEFAULT_CLICK_REACH, REPLACEABLE, SERVER_CLICK_REACH, sneakClickable } from '../place/place.ts';
 import { EYE_HEIGHT } from '../dig/look.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { chooseClick, type ClickChoice, type Placement } from './states.ts';
@@ -522,7 +522,9 @@ export function walkReach(w: BlockReader, f: Cell, goals: readonly Cell[], box: 
 
 /** A block a placement may click (solid, not interactive). */
 export function clickable(b: BlockLike | undefined): boolean {
-  return !!b && b.name !== 'unknown' && b.boxes.length > 0 && !REPLACEABLE.has(b.name) && !isInteractive(b.name);
+  // Track B14 (decision 0140): the blocks a plain click opens or uses too: the runner clicks them with the sneak key held
+  // (place.ts sneakClickable, measured); and a tripwire hook or string, which have no box
+  return sneakClickable(b);
 }
 
 /** A cell a block can be placed into. */
@@ -667,6 +669,22 @@ export function canPlaceFrom(w: BlockReader, f: Cell, t: Cell, reach = BUILD_REA
   if (inBody(f, t) || centreDistance(f, t) > reach) return false;
   const eye = eyeOf(f);
   return supportsOf(w, t).some((s) => closestDistance(eye, s) <= DEFAULT_CLICK_REACH && cornerDistance(eye, s) <= SERVER_CLICK_REACH);
+}
+
+/**
+ * Track B14 (decision 0140): the reach of a cell's last try. BUILD_REACH (4.5 from the eye to the cell's centre) is the
+ * builder's own margin, not a rule of the game: the server measures the block clicked, not the cell the new block goes
+ * into. A cell nothing else reaches is placed from up to LAST_REACH away when the block it is clicked on is within the
+ * click reach less FAR_MARGIN (the body stands a little off its cell's centre).
+ */
+export const LAST_REACH = 5.5;
+export const FAR_MARGIN = 0.4;
+
+/** Track B14: canPlaceFrom for a last try (LAST_REACH to the cell, the clicked block FAR_MARGIN inside the click reach). */
+export function canPlaceFar(w: BlockReader, f: Cell, t: Cell): boolean {
+  if (inBody(f, t) || centreDistance(f, t) > LAST_REACH) return false;
+  const eye = eyeOf(f);
+  return supportsOf(w, t).some((s) => closestDistance(eye, s) <= DEFAULT_CLICK_REACH - FAR_MARGIN && cornerDistance(eye, s) <= SERVER_CLICK_REACH - FAR_MARGIN);
 }
 
 /**

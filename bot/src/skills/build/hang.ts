@@ -8,14 +8,18 @@
 // The rule, for a block that one face holds (states.ts ClickNeed.faces of length one: a wall sign, a button, a torch,
 // an end rod, a lantern; and what lies on a floor: a carpet, a pressure plate, a rail, a flower pot), with its holder
 // the cell behind that face:
-//   - the holder is a block of the file the builder never clicks (place.ts isInteractive: a click opens or uses it;
-//     BOXLESS: it has no face to click): refused, whatever the block is;
+//   - the holder is a block of the file the builder never clicks (BOXLESS: it has no face to click): refused, whatever
+//     the block is. Track B14 (decision 0140): a block whose click opens or uses it is no longer one of them: clicked
+//     with the sneak key held it takes the placement (measured on 51 kinds, place.ts PlaceOptions.sneak), and so do a
+//     tripwire hook and string, box or not;
+//   - Track B14: what lies on a floor (a carpet, a pot, a plate, a rail) on a trapdoor that is open or in the lower half
+//     of its cell: refused (measured: a pot goes on a closed trapdoor in the upper half only);
 //   - the block falls without its holder (ClickNeed.realSupport) and the file has nothing there, inside its own box, or
 //     only a block that is itself refused: refused. A holder outside the file's box is the world's: the planner looks;
 //   - two such blocks that hold each other: both refused.
 // A block that only needs a face to click (no realSupport) and has no holder is not refused: the planner gives it a
 // scaffold block to click.
-import { isInteractive } from '../place/place.ts';
+import { boxlessClicked } from '../place/place.ts';
 import { DIR_VEC, resolveBlocks, type Placement, type Resolved } from './states.ts';
 import { blockId, key, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 
@@ -25,12 +29,65 @@ const BOXLESS = /(^|_)(tripwire_hook|torch|redstone_wire|rail|pressure_plate|wal
 /** The builder never clicks `name` to place against it. */
 export function neverClicked(name: string): boolean {
   const n = blockId(name);
-  return isInteractive(n) || BOXLESS.test(n);
+  return BOXLESS.test(n) && !boxlessClicked(n);
+}
+
+/** Track B14: a trapdoor that gives what lies on it no floor (open, or in the lower half of its cell). */
+function noFloor(b: BuildBlock): boolean {
+  if (!blockId(b.name).endsWith('trapdoor')) return false;
+  const on = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
+  return on(b.states?.open_bit) || !on(b.states?.upside_down_bit);
 }
 
 export interface Unheld {
   block: BuildBlock;
   reason: string;
+}
+
+/**
+ * Track B14 (decision 0140): the vines of a build that hang under a vine with no block of their own to hold them. A
+ * vine stays under a vine on the same side (measured: placed on a block that is then removed, it was there 10 s later;
+ * alone it goes), and no click on a vine places one under or beside it (measured, with the sneak key too). So such a
+ * vine is placed after the vine over it, on a block set into its holder's cell for the click and dug at once, and a
+ * block of the build in that cell (another vine) is placed after it.
+ */
+export interface Hung {
+  /** A hanging vine's cell (key) -> its holder's cell, where the block for the click goes. */
+  temp: Map<string, Cell>;
+  /** A hanging vine's cell (key) -> the cell over it, whose vine must be there first. */
+  under: Map<string, Cell>;
+  /** A cell of the build (key) that is a hanging vine's holder cell -> those vines' cells: placed before it. */
+  after: Map<string, Cell[]>;
+}
+
+type Seen = { name: string; states?: Readonly<Record<string, unknown>> | undefined } | undefined;
+
+/**
+ * The hanging vines of `blocks` (Hung). `world`: the block at a cell `blocks` does not name (a section of a build: the
+ * cells of the sections before it stand in the world); without it only the blocks themselves are looked at.
+ */
+export function hung(blocks: readonly BuildBlock[], resolved: Resolved = resolveBlocks(blocks), world?: (c: Cell) => Seen): Hung {
+  const out: Hung = { temp: new Map(), under: new Map(), after: new Map() };
+  const vines = resolved.cells.filter((c) => c.placement.family === 'vine');
+  if (vines.length === 0) return out;
+  const at = new Map<string, BuildBlock>();
+  for (const b of blocks) at.set(key(b.pos), b);
+  const seen = (c: Cell): Seen => at.get(key(c)) ?? world?.(c);
+  const isVine = (b: Seen, bits: unknown): boolean => !!b && blockId(b.name) === 'vine' && String(b.states?.vine_direction_bits) === String(bits);
+  for (const v of vines) {
+    const h = holderOf(v.block.pos, v.placement);
+    if (!h) continue;
+    const hb = seen(h);
+    // a block with a face to click holds it (the planner looks at its shape)
+    if (hb && !/^(air|cave_air|void_air)$/.test(blockId(hb.name)) && !BOXLESS.test(blockId(hb.name))) continue;
+    const up = { x: v.block.pos.x, y: v.block.pos.y + 1, z: v.block.pos.z };
+    if (!isVine(seen(up), v.block.states?.vine_direction_bits)) continue;
+    const k = key(v.block.pos);
+    out.temp.set(k, h);
+    out.under.set(k, up);
+    if (at.has(key(h))) out.after.set(key(h), [...(out.after.get(key(h)) ?? []), v.block.pos]);
+  }
+  return out;
 }
 
 /** The cell behind the one face a placement is clicked on, or undefined when several faces do. */
@@ -66,12 +123,15 @@ export function unheld(blocks: readonly BuildBlock[], resolved: Resolved = resol
   const refuse = (c: (typeof resolved.cells)[number], reason: string): void => {
     out.set(key(c.block.pos), { block: c.block, reason });
   };
+  // Track B14: a vine under a vine is held (hung): its holder's cell may be empty or hold another vine
+  const hang = hung(blocks, resolved).temp;
   // to a fixed point: a block refused here holds nothing either
   for (let changed = true; changed; ) {
     changed = false;
     for (const c of resolved.cells) {
       const k = key(c.block.pos);
       if (out.has(k)) continue;
+      if (hang.has(k) && !out.has(key({ x: c.block.pos.x, y: c.block.pos.y + 1, z: c.block.pos.z }))) continue;
       const h = holderOf(c.block.pos, c.placement);
       if (!h) continue;
       const hk = key(h);
@@ -79,6 +139,7 @@ export function unheld(blocks: readonly BuildBlock[], resolved: Resolved = resol
       const before = out.size;
       if (hb && !gone.has(hk) && !out.has(hk)) {
         if (neverClicked(hb.name)) refuse(c, `on ${blockId(hb.name)}, which the builder never clicks`);
+        else if (c.placement.need.faces[0] === 'up' && noFloor(hb)) refuse(c, `on ${blockId(hb.name)}, which is open or in the lower half (no floor for it)`);
         else if (c.placement.need.realSupport) {
           // two blocks that hold each other
           const other = cellAt.get(hk);

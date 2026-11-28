@@ -36,19 +36,20 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, type BuildEnd } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
+import { fillAtWorldWater } from '../skills/build/bucket.ts';
 import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { BuildJob, buildCells, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
-import { materialsLine, materialsOf, usable, type Materials } from '../skills/build/materials.ts';
+import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } from '../skills/build/materials.ts';
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
-import { cannotLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll } from '../skills/build/reply.ts'; // Track B5
+import { cannotLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
 import { BuildRunner, etaText, progressLine, SCAFFOLD_PICK, timeLine, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
 import { clickable, type BlockReader } from '../skills/build/sim.ts';
 import { BUILD_USAGE, parseSpec, type SpecContext } from '../skills/build/spec.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
-import { MAX_BUILD_CELLS, SECTION_CELLS, type BuildSpec, type Cell } from '../skills/build/types.ts';
+import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildSpec, type Cell } from '../skills/build/types.ts';
 import { resolveBlocks } from '../skills/build/states.ts';
 import { isShulkerBox, maxStackOf, shulkerSlotsUsed } from '../skills/container/chest.ts';
 import { FOODS } from '../skills/survival/eat.ts'; // Track B9: the kit is never parked
@@ -67,6 +68,7 @@ import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { ItemStack } from '../world/types.ts';
 import type { Logger } from '../log.ts';
 import { craftControlOf } from './commands-craft.ts';
+import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
 import { smeltControlOf } from './commands-smelt.ts';
 import { groundTop, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8
@@ -589,7 +591,18 @@ export class BuildController {
    * large build's round of planks unloads the glass left from the last one, as before).
    */
   keeps(): readonly string[] {
-    return this.holds === 0 ? [] : [...this.keepNow];
+    return this.holds === 0 ? [] : [...this.keepNow, ...this.looseOnly()];
+  }
+
+  /**
+   * Track B14 (decision 0140): the build's items that only count while they are carried loose, kept through every
+   * round: a banner (its colour is the item's metadata, which no chest or box count keeps: the materials name it
+   * `banner/15`) and the buckets of a build with water (a full one is another item). On a first run a round parked
+   * the build's 11 banners in a home chest with the dead weight, and the bill could not count them by colour again.
+   */
+  private looseOnly(): string[] {
+    const m = this.jobRun?.job.plan.materials ?? (this.proc && !this.proc.done ? this.proc.runner.plan.materials : undefined);
+    return m ? looseOnlyItems(m) : [];
   }
 
   /** Track B9: the shulker box kinds the build places, running or stopped (the room chore never fills one). */
@@ -997,10 +1010,18 @@ export class BuildController {
     const wrongs = (s.wrong ?? []).map((w) => `${w.name} ${w.pos.x} ${w.pos.y} ${w.pos.z} (${w.diff.slice(0, 2).join(', ')})`);
     const wrong = wrongs.length ? `; ${wrongs.length} with other states: ${wrongs.slice(0, 3).join(', ')}${wrongs.length > 3 ? `, +${wrongs.length - 3} more` : ''}` : '';
     const refused = r.plan.refused?.length ? `; ${refusedLine(r.plan.refused)}` : '';
+    // Track B14 (decision 0140): what is missing by kind and count (the skipped cells and the refused ones together),
+    // and the banners that came without their pattern
+    const nameAt = new Map(r.plan.spec.places.map((b) => [`${b.pos.x},${b.pos.y},${b.pos.z}`, blockId(b.name)] as const));
+    const out = new Set([...s.skipped, ...(r.plan.refused ?? [])].map((x) => `${x.pos.x},${x.pos.y},${x.pos.z}`));
+    const kinds = missingKinds([...s.skipped.map((x) => nameAt.get(`${x.pos.x},${x.pos.y},${x.pos.z}`) ?? 'block'), ...(r.plan.refused ?? []).map((x) => x.name)]);
+    const missing = kinds.length ? `; missing: ${kinds.slice(0, MISSING_KINDS).join(', ')}${kinds.length > MISSING_KINDS ? `, +${kinds.length - MISSING_KINDS} more kinds` : ''}` : '';
+    const banners = r.plan.spec.places.filter((b) => /^(standing|wall)_banner$/.test(blockId(b.name)) && !out.has(`${b.pos.x},${b.pos.y},${b.pos.z}`)).length;
+    const plain = banners ? `; ${banners} banner${banners === 1 ? '' : 's'} plain (a pattern is not placed)` : '';
     // Track B3: a large build's sections and fetch rounds
     const job = r instanceof BuildJob ? ` (${r.sections.length} section${r.sections.length === 1 ? '' : 's'}${r.rounds ? `, ${r.rounds} fetch round${r.rounds === 1 ? '' : 's'}` : ''})` : '';
     let line: string;
-    if (end.state === 'done') line = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${skipped}${wrong}${refused}`;
+    if (end.state === 'done') line = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${missing}${plain}${skipped}${wrong}${refused}`;
     else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}`;
     else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${end.items.join(', ')}${scaff}`;
     // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
@@ -1011,8 +1032,8 @@ export class BuildController {
     this.h.log.info(`build: time ${timeLine(s.time) || 'under a second each'} (${s.walks} walks, ${s.retries} retries)`); // Track B3
     // Track B5: the lists in full for `!build more` when the line names only some
     const said = fitLines([line]);
-    if (said.cut || skips.length > 3 || wrongs.length > 3 || (r.plan.refused?.length ?? 0) > 3) {
-      this.keep('end', `build ${r.plan.spec.label}: the end`, [line, ...(skips.length ? [`skipped: ${skips.join(', ')}`] : []), ...(wrongs.length ? [`with other states: ${wrongs.join(', ')}`] : []), ...(r.plan.refused?.length ? [refusedLine(r.plan.refused, Infinity, Infinity)] : [])]);
+    if (said.cut || skips.length > 3 || wrongs.length > 3 || (r.plan.refused?.length ?? 0) > 3 || kinds.length > MISSING_KINDS) {
+      this.keep('end', `build ${r.plan.spec.label}: the end`, [line, ...(kinds.length ? [`missing by kind: ${kinds.join(', ')}`] : []), ...(skips.length ? [`skipped: ${skips.join(', ')}`] : []), ...(wrongs.length ? [`with other states: ${wrongs.join(', ')}`] : []), ...(r.plan.refused?.length ? [refusedLine(r.plan.refused, Infinity, Infinity)] : [])]);
     }
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
     if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l);
@@ -1095,7 +1116,9 @@ export class BuildController {
     // Track B13 (decision 0138): the home chests' loose stacks, for takes of several kinds; the whole build's items
     const loose = this.h.takeHome && this.h.homeLoose ? { homeLoose: this.h.homeLoose() } : {};
     const all = this.jobRun?.job.plan.materials;
-    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0, roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)) } : {};
+    // (Track B14: and the items the build carries loose only, a banner by its colour, a full bucket: never dead weight)
+    const looseOnly = new Set(this.looseOnly());
+    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)) } : {};
     return { slots, ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
 
@@ -2066,6 +2089,24 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       return supplyOf(d.task); // Track BJ: registered by commands-home (Track B4: with takeMany, stowMany, contents, freeSlots)
     },
     tap: (p, view) => skills.tapBlock(p, view), // Track B1
+    // Track B14 (decision 0140): the empty bucket on a water source (the farm's clicker), and a trip to the nearest
+    // still water of the world while no source of the build comes back
+    useOn: (p, item) => farmerOf(d.chat)?.clicker.useOn(p, item) ?? Promise.resolve({ ok: false, reason: 'no clicker' }),
+    fetchWater: (cancelled, skip) =>
+      fillAtWorldWater(
+        {
+          blockAt: (p) => world.blockAt(p),
+          find: (pred, o) => world.find(pred, o),
+          position: () => mob.position(),
+          goto: (g, o) => mover.goto(g, o),
+          useOn: (p, item) => farmerOf(d.chat)?.clicker.useOn(p, item) ?? Promise.resolve({ ok: false, reason: 'no clicker' }),
+          count: (item) => world.inventory.count(item),
+          waitTicks: (n) => mob.loop.waitTicks(n),
+          log,
+        },
+        cancelled,
+        skip,
+      ),
     placeMany: (cells, o) => skills.placeMany(cells, o), // Track B3
     burst: () => d.settings.get('buildBurst'),
     // Track B3: a tool the kit keeps from wearing out (a few uses left) does not count, as for the digger

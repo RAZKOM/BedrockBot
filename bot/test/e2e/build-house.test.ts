@@ -7,7 +7,8 @@
 //   BUILD_HOUSE_BOXES   the console commands that filled the boxes: `/setblock x y z <colour>_shulker_box`, then
 //                       `/replaceitem block x y z slot.container <slot> <item> <count>` lines (the coordinates are
 //                       moved to beside the bot here; `/setblock ... air destroy` and other lines are ignored)
-//   BUILD_HOUSE_GIVE    more items given loose, `item:count,item:count` (default: the raw materials an owner hands over
+//   BUILD_HOUSE_POND    Track B14: blocks between the build's box and the 3 x 3 pond its first buckets are filled at (10)
+//   BUILD_HOUSE_GIVE    more items given loose, `item:count,item:count`, `item/N:count` for metadata N (a banner's colour) (default: the raw materials an owner hands over
 //                       besides the boxes, and what the bill cannot make)
 //   BUILD_HOUSE_HOME    items put in the first home chest at the start, `item:count,...` (default: the stripped logs the
 //                       house's stripped wood needs, which the bot can neither get nor make and the slots have no room for)
@@ -77,6 +78,8 @@ const BACK = process.env.BUILD_HOUSE_BACK ?? 'server';
 const ACCOUNT = process.env.BUILD_HOUSE_ACCOUNT ?? 'smooth_quartz,pale_oak_shelf,moss_block,green_wool,light_blue_glazed_terracotta,dead_fire_coral_block,iron_block';
 /** A wait of the test is a loop of polls; it says where the build is at least this often (ms). */
 const SAY_EVERY = 5 * 60_000;
+/** Track B14: the still water for the build's first buckets lies this far west of the build's box (BUILD_HOUSE_POND). */
+const POND = Number(process.env.BUILD_HOUSE_POND ?? 10);
 /**
  * Track B11: the kinds accounted for while the build runs, and how often (ms; 0, the default: never). While the bot
  * places, the sum is a range (the account reads what is carried before and after its scan of the placed blocks).
@@ -396,7 +399,18 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       ['red_shulker_box', 6, 1],
       ...GIVE.split(',').filter(Boolean).map((x): [string, number, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1), 64]),
     ];
-    for (const [item, n, per] of kit) for (let left = n; left > 0; left -= per) await b.truth.ok('give', [b.name, item, Math.min(per, left)]);
+    // (Track B14: `item/N:count` gives the item with metadata N, through the console: a banner of one colour, `banner/15`)
+    for (const [item, n, per] of kit) {
+      const [name, meta] = item.split('/');
+      if (meta !== undefined) await buildCmd('give', b.name, name!, String(n), meta);
+      else for (let left = n; left > 0; left -= per) await b.truth.ok('give', [b.name, item, Math.min(per, left)]);
+    }
+    // Track B14: still water outside the site for the build's first buckets (a pond of 3 x 3, POND blocks off its box)
+    if (resolved.cells.some((r) => r.placement.water)) {
+      const pond = { x: X.x - POND, z: X.z + Math.floor(size.z / 2) };
+      await truthLoaded(b.truth, 'fill', [pond.x - 1, F - 1, pond.z - 1, pond.x + 1, F - 1, pond.z + 1, 'water']);
+      say(`pond: 3 x 3 of water at ${pond.x} ${F - 1} ${pond.z}, ${POND} blocks off the build's box`);
+    }
     await sleep(1500);
     for (const [i, bx] of boxes.entries()) await dropBox(b, { x: L.drop.x + (i % 4), y: F, z: L.drop.z + Math.floor(i / 4) }, bx.colour, bx.slots);
     const lying = await until(async () => {
@@ -639,6 +653,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       await sleep(2000);
       const furnaceAt = new Set((smeltControlOf(b.task)?.furnaces() ?? []).map((p) => `${p.x - X.x},${p.y - X.y},${p.z - X.z}`));
       const want = new Map<string, (typeof s.blocks)[number]>(s.blocks.map((blk) => [`${blk.pos.x},${blk.pos.y},${blk.pos.z}`, blk] as const));
+      const vines = s.blocks.filter((blk) => blk.name === 'vine');
       const keysAt = new Map<string, string[]>();
       for (const r of resolved.cells) {
         const p = r.placement;
@@ -649,7 +664,8 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         const k = `${x},${y},${z}`;
         if (refusedAt.has(k) || furnaceAt.has(k)) return '*';
         const w = want.get(k);
-        if (!w) return 'air';
+        // Track B14: a vine grows on its own in the hours the build takes: an empty cell beside or under one may hold a vine
+        if (!w) return vines.some((v) => Math.abs(v.pos.x - x) <= 1 && Math.abs(v.pos.z - z) <= 1 && y <= v.pos.y + 1 && y >= v.pos.y - 4) ? '*' : 'air';
         const st = (keysAt.get(k) ?? []).filter((n) => w.states?.[n] !== undefined).map((n) => `${n}=${stateText(w.states![n])}`);
         return st.length ? `${w.name}[${st.join(';')}]` : w.name;
       };

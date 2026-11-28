@@ -11,7 +11,9 @@ hand-written JSON layer format, and since Track B2 the Java files people share: 
 (a large build fed from shulker boxes: "Shulker boxes (Track B4)"), [decisions/0132-map-art-builds.md](decisions/0132-map-art-builds.md)
 (map art on the map grid, sparse files, tiled sections: "Map art (Track B7)"), [decisions/0136-upper-floor-with-a-real-kit.md](decisions/0136-upper-floor-with-a-real-kit.md)
 (one load rule for the carried boxes, cells that wait, a stand on a carpet, blocks nothing holds refused: "The upper floor
-with a real kit (Track B11)"). Placing and digging themselves are
+with a real kit (Track B11)"), [decisions/0140-every-block-of-a-file.md](decisions/0140-every-block-of-a-file.md)
+(the sneak key, water from buckets, vines, coral fans, banners, the cells no column reaches: "Every block of a file
+(Track B14)"). Placing and digging themselves are
 the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](digging.md)).
 
 ## Files
@@ -37,7 +39,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/formats/java-cells.ts` | Track B2: a Java file's cells through the mapping, the unknown blocks counted |
 | `bot/src/skills/build/bill.ts` | Track B2: the bill of materials (have, make, get, cannot) and the fetch's next command |
 | `bot/src/skills/build/mapart.ts` | Track B7: the map grid (`mapCorner`), a map art's layout with its noob line (`mapLayout`), the y over the ground (`mapArtY`, `groundTop`), the kinds whose Bedrock map colour differs (`MAP_COLOUR_DIFFERS`) |
-| `bot/src/skills/build/hang.ts` | Track B11: the blocks of a structure file that nothing holds (`unheld`, `withoutUnheld`, `neverClicked`): refused before planning |
+| `bot/src/skills/build/hang.ts` | Track B11: the blocks of a structure file that nothing holds (`unheld`, `withoutUnheld`, `neverClicked`): refused before planning; Track B14: the vines that hang under a vine (`hung`) |
+| `bot/src/skills/build/water.ts`, `bucket.ts` | Track B14: a file's water (`isSource`, `bucketsFor`, `fillsBySelf`, `comesBack`), the empty buckets filled at the world's water (`fillAtWorldWater`) |
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
@@ -57,6 +60,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/test/unit/skills/build-b11.test.ts`, `bot/test/unit/build-commands.test.ts` ("Track B11") | Track B11: the reach proof, the waits, a column climbed again for what did not fit, the load rule, cut off and planned again, a scaffold block left in a target cell, the shelf, the dig-out's cost, the round's rules, the job's rounds of skips, the planner's last tries, a stand on a carpet, the blocks nothing holds, a Java button's face, the ore rule, a step that brought nothing twice |
 | `bot/test/unit/skills/build-b13.test.ts`, `bot/test/unit/build-commands.test.ts` ("Track B13"), `bot/test/unit/skills/home-bring.test.ts` ("take") | Track B13: a round's slots, the take of many kinds and its stows, the dead weight, a `!get` that waits, the reach proof after a trip, a plan again from another cell, a bot taken away, the bill over cells in place, a done build resumed, a scaffold block dug at the end; the logistics' `takeLoose` |
 | `bot/test/e2e/build-boxes.test.ts` | Track B4: a 2 348-block fort fed only from 9 shulker boxes (raw materials crafted and smelted), stopped with a box out and resumed (`BUILD_BOXES=1`) |
+| `bot/test/unit/skills/build-b14.test.ts`, `place-skill.test.ts` ("Track B14"), `bot/test/unit/build-commands.test.ts` ("Track B14") | Track B14: the new placements, what hangs on a block a click uses, hanging vines, the water rules and a pool built on fakes, the buckets, the last tries (a roof no column of 6 reaches, the longer reach), the water's sections, the end line; the sneak key and an item by its metadata in the PlaceSkill |
+| `bot/test/e2e/build-every.test.ts`, `build-measure-b14.test.ts` | Track B14: a file with every kind the builder used to refuse or skip, built with nothing refused or skipped (`BUILD_EVERY=1`); the measurements behind it (`BUILD_MEASURE_B14=1`, raw clicks with the sneak key, buckets, vines, fans, banners) |
 | `docker/compose.build.yml` | `bds-build`, udp/19200, flat, peaceful |
 
 ## Commands (owner only, afk task with walking)
@@ -170,13 +175,14 @@ from the same pool).
   then the top closest to the target), places from the top everything of that layer it reaches, then
   digs the column under its feet top-down, landing on each block, and picks up the drops. A column
   is at most `buildColumnMax` high (default 6; Track B3: kept, grown and chosen by what its top reaches, see
-  "Height"). When the bot is pushed off a column (a pre-emption, a flight), the resumed build digs the column
+  "Height"; Track B14: a cell nothing else reaches gets one of up to 16, see "Cells nothing reaches: the last tries"). When the bot is pushed off a column (a pre-emption, a flight), the resumed build digs the column
   from the ground and pillars again.
 - **Step** (Track B9): a target with no reachable stand and no column (the middle of a floor's second layer, its top
   two over the ground) gets one scaffold block on the ground beside a reachable stand, from whose top the floor is one
   step up; dug at the end of its layer like a support ("What a fetch round gathers").
 - `!set buildScaffold off`: such cells are skipped (`no support (buildScaffold off)`, `out of reach
-  (buildScaffold off)`).
+  (buildScaffold off)`). Track B14: a cell whose neighbour is in the click reach is still placed from up to 5.5 away
+  (the 7th block of a pillar, clicked on the 6th; the 8th is skipped).
 
 ## Materials
 
@@ -1247,6 +1253,218 @@ of the box after it hung the same way until the bot was started again.
 - **The lock is not held for good.** A job of the home logistics waits for the one before it at most 10 minutes
   (`LOCK_MAX_MS`), then goes on with a warning.
 
+## Every block of a file (Track B14, decision [0140](decisions/0140-every-block-of-a-file.md))
+
+A file made with creative tools holds blocks a builder that only knows plain clicks cannot place: a sign on a cauldron,
+a pool, vines, two end rods that point at each other. Until this track they were refused before anything was planned
+or skipped at the end. Each kind below was measured on a server (e2e `build-measure-b14`: raw clicks with a chosen
+face, the sneak key up or down, the server's blocks read back) and is now placed the way the measurement allows, or
+refused with what was measured.
+
+### A click on a block that uses it: the sneak key
+
+A block whose click opens or uses it (a chest, a crafter, a trapdoor, a button: `place.ts isInteractive`) takes a
+placement when the sneak key is held. Measured with a plain block on the top face of 51 kinds, the key down and up:
+
+| | With the key | Without |
+|---|---|---|
+| containers, tables, furnaces, a hopper, an anvil, a loom, a beacon, a brewing stand, a grindstone (26 kinds) | placed | a window opened, nothing placed |
+| trapdoors, a fence gate, buttons, a lever, a repeater, a comparator, a daylight detector | placed | the block was used (opened, pressed, switched), nothing placed |
+| a cake, a bed, a flower pot, a note block | placed | nothing placed (a bite taken from the cake) |
+| a decorated pot | placed | nothing placed, one block of the stack gone into the pot |
+| a shelf, a chiseled bookshelf (every face) | placed | the front face took the whole stack; the other faces placed |
+| an iron trapdoor, a bell, a lectern, a composter, a jukebox, a tripwire hook | placed | placed |
+
+With the key down every kind took the block and none was opened, used or fed. The file's own pairs, each with the key:
+a sign on the side of a cauldron (empty or full), a carpet on a crafter, a smithing table and a chest, an end rod on
+a button and on a tripwire hook, a flower pot on a trapdoor closed in the upper half of its cell. A pot on a trapdoor
+in the lower half was not placed with the key or without: what lies on a floor (a carpet, a pot, a plate, a rail) on
+a trapdoor that is open or in the lower half is refused (`on <trapdoor>, which is open or in the lower half`).
+
+The rule: the builder's `clickable` is `sneakClickable` (place.ts): any block with a box that is not replaceable, and
+a tripwire hook, string, a button and a lever, which have none. The runner passes `sneak` with every placement; the
+PlaceSkill takes a face that needs no key first, and for a block a plain click would use it holds the key
+`SNEAK_TICKS` (6) before the click and releases it after the answer. A merge (a candle on a cake, a second slab) is
+never clicked with the key. Track B11's rule that a shelf is never clicked ended here: it had measured the plain
+click.
+
+Still never clicked (no box and not measured): torches, redstone dust, rails, pressure plates, signs, banners,
+saplings, ladders, vines, small plants. A block one face holds whose holder is one of them is refused (`on <holder>,
+which the builder never clicks`).
+
+### A block for the click
+
+An end rod stays when the block it was clicked on goes (measured on all six faces, and a second rod clicked on the
+first). So it needs a face, not a holder: with nothing there the planner gives it a scaffold block like any block that
+only needs a face. Where the only cell for that block is one the build fills later (two rods end to end: each one's
+face is the other's cell), the block goes into that cell for the click and is dug right after, then the second rod is
+clicked on the first (`plan.ts clickTemp`). With nothing beside that cell either (the pair in the air), a chain of
+support blocks comes first and is dug with the layer's.
+
+String (`trip_wire`, the item `string`) goes on any face, on the top of another string too, and stays when the block it
+was clicked on goes. It has no box; the step is verified by the block's name.
+
+### Vines
+
+`vine_direction_bits` names the side the holder is on (south 1, west 2, north 4, east 8); the face clicked is the
+holder's side face towards the vine. Measured: cobblestone, glass and leaves hold a vine, a slab does not; a second
+click into the cell adds no face; a click under a block places none; no click on a vine places one under or beside it
+(the bottom, a side, with the key or without).
+
+- **One face:** placed on its holder's side face. More than one face, or none (held from above only), is refused.
+- **Under a vine.** A vine stays under a vine on the same side with nothing behind it (placed on a block that was then
+  removed, it was there 10 s later; alone it was gone). Such a vine (`hang.ts hung`: its holder's cell is empty or
+  holds a block without a face, the cell over it holds a vine with the same bits) is placed after the vine over it,
+  on a block set into its holder's cell and dug at once. A block of the build in that cell (another vine) is placed
+  after it. These cells are planned with the last blocks.
+
+### Coral fans, candle cakes, grindstones
+
+- A **dead coral fan** lies on the top of a full block (measured: cobblestone and glass; not leaves, a slab or a
+  stair) or hangs on a side, the block then `dead_<kind>_coral_wall_fan` with `coral_direction` west 0, east 1, north
+  2, south 3 by the face clicked. It goes when its block goes, so never on a scaffold block. A living fan placed out
+  of water is the dead block at once (measured): refused, `a living coral fan dies out of water`. Fans are planned
+  with the last blocks: a rug of them covers a floor and has no box, so no scaffold column stands on one.
+- A **candle cake** has no item: a cake on the floor, then one click on its top with the candle (`candle_cake`,
+  `white_candle_cake`, ...). Measured hungry and fed: the candle went on, no bite was taken; with the sneak key
+  nothing happened. The materials count the cake and the candle.
+- A **grindstone** on a side takes its `direction` from the face (south 0, west 1, north 2, east 3), standing or
+  hanging from the view. It goes with its block in all three (standing too: never on a scaffold block). A Java
+  file's `face` (floor, wall, ceiling) is the Bedrock `attachment` (standing, side, hanging); it was dropped before,
+  which refused every Java grindstone.
+
+### Banners
+
+A banner's colour and pattern are block entity data. A Java file names the colour in the block (`white_wall_banner`):
+the mapping keeps it as a `colour` state, which is no Bedrock state and is never compared. The item is `banner` with
+the colour as its metadata (measured: 15 places white, 7 light gray, 0 black; `white_banner` is no item), written
+`banner/15` in the materials and counted that way by the inventory (`world/inventory.ts itemSpec`). On a wall the
+banner faces the way of the face clicked, on a floor it turns with the view like a standing sign; it goes with its
+block. The pattern is never placed: the end line says `N banners plain (a pattern is not placed)`. A Bedrock structure
+file gives no colour: refused.
+
+Banners are carried loose: no shulker box or chest counts a banner by colour. A fetch round keeps a build's banners
+and buckets out of its dead weight and out of the room it makes (`materials.ts looseOnlyItems`).
+
+### Water
+
+`skills/build/water.ts` (the rules, pure) and `bucket.ts` (the trip to the world's water). Measured:
+
+| | |
+|---|---|
+| a water bucket on a face of a full block | a source (`water`, `liquid_depth` 0) in the cell at that face, into flowing water too; the bucket is empty |
+| the empty bucket on a source | the bucket is full; the cell flows or is empty |
+| a cell with two sources beside it, over a block | a source by itself within 2 s, and again after its water is taken |
+| a source with one source beside it | does not come back |
+| a source over soul sand, over magma | `bubble_column` within 4 ticks (`drag_down` false, true); the bucket takes it like a source |
+
+**In a file** a source is `water` with `liquid_depth` 0 (a Java file's `water[level=0]`; a file that names no depth
+means a source). Any other depth (1 to 7 flowing, 8 and over falling) and Bedrock's `flowing_water` is water on its
+way: no cell of the build, not counted, not refused. A bubble column is a source the file wants over soul sand or
+magma. Lava is refused. A block typed by name stays refused (`!build fill ... water`: `no liquids`).
+
+**Last.** Water is planned after every other block of its plan, and in a large build it lies in sections of its own
+after every other section, so it never flows into a cell that is not built yet.
+
+**The fewest pours.** A stand outside a pool reaches about two cells in from its rim, and the pool's own cells are
+never stood in. So the planner does not pour every cell: each pour is the cell in reach that makes the most cells fill
+by the game's rule (`fillsBySelf`), a cell of a pool before a single one, the nearest on a tie; the cells that fill
+follow as steps that only wait (`self`: up to 10 s, then poured after all). A pool 12 by 8 takes 11 pours for its 96
+cells. A source over soul sand or magma, poured or filled by itself, is a bubble column within 3 s and counts as a
+source for the cells beside it (measured); the step waits 8 s for it, then keeps the water and says so with the other
+states. With the world's random ticks off (`randomtickspeed 0`) no bubble column forms over soul sand that is already
+there (measured: the same pours, plain water after 10 s).
+
+**The click** goes on a face of a full block that takes no water itself and uses no click (`ClickNeed.dry`: a slab, a
+stair, a fence or leaves would take the water inside, `skills/fall/waterlog.ts`). The source is looked for in the
+world for 3 s after it: a pour into flowing water is the same block name to the click's own answer.
+
+**The bucket.** The bill asks for `bucket`: two when a source of the file comes back (a cell with two of the file's
+water cells beside it), else one a cell up to four; a full bucket counts as one. Empty, it is filled from a source of
+the build that comes back (`comesBack`), waited for until it is a source again; while there is none, at the nearest
+still water of the world (the farm's search, `skills/farm/water.ts`: within 256 blocks, never the build's own water)
+and back. With two buckets that is one trip. With no bucket the build asks a fetch round or stops `out of bucket`;
+with no water to fill it, `no water for the bucket (...)`.
+
+Not done: a waterlogged block of a Java file is placed dry and a filled cauldron empty (the mapping drops both).
+
+### Cells nothing reaches: the last tries
+
+`buildColumnMax` (6) is the limit of the scaffold columns the plan chooses freely. A cell that would be skipped as
+out of reach now gets, in this order:
+
+1. a stand in cells the build fills later (Track B11);
+2. a stand up to `LAST_REACH` (5.5) from the cell's centre, when the block it is clicked on is within the click reach
+   less `FAR_MARGIN` (0.4). The server measures the block clicked, not the cell the new block goes into: 4.5 to the
+   cell is the builder's own margin. The step says `far` and the runner looks for its stand with that reach;
+3. a column of `buildColumnMax` or less from whose top that longer reach holds;
+4. a column higher than `buildColumnMax`, up to `COLUMN_LAST` (16), then such a column with the longer reach.
+
+A cell with no face to click beside a cell that still waits (the outer ring of a roof whose inner ring was out of
+reach when its turn came) waits with it and goes in after it; it was skipped at once as `no support`.
+
+What this was for: a roof 15 over the ground and 7 over the floor under it. With a column limit of 16 a test build
+placed every cell; with 6, built offline, the same file skipped the 35 cells of the roof's outer edge that the real
+build had skipped. With the last tries the offline build places all of them with a limit of 6.
+
+Still out of reach: a cell more than `COLUMN_LAST` over every stand; a cell whose only stands are on a floor that takes
+no column (carpets) more than 5.5 from it.
+
+### The end line
+
+`build file ...: done, N / M placed, K skipped in T s ...; missing: 98 water, 35 dark_oak_planks, 29
+dead_brain_coral_fan, ..., +4 more kinds; 11 banners plain (a pattern is not placed); skipped: ...; N refused (...)`.
+`missing` counts the skipped and the refused cells together by kind, the most first, 6 kinds on the line and all of
+them in `!build more`.
+
+### Measured (Track B14, e2e build-every and build-house, 2026-11-28, BDS 1.26.60.6, flat, peaceful)
+
+**build-every** (a layers file of 423 cells: every kind of this section, a pool of 28 cells with 2 bubble columns, a
+single source, a roof 14 over the ground; two empty buckets, a pond 12 blocks off its box; `buildColumnMax` 6):
+`done, 423 / 423 placed, 0 skipped in 255 s (99 blocks/min), 65 scaffolds placed / 65 removed; 2 banners plain (a
+pattern is not placed)`, nothing refused, truth:blocksdiff 0 of 3 825 with the states, one trip to the pond (25 blocks
+walked), both buckets back. Two or three scaffold blocks of 64 did not come back in each run (their drops fell into the
+pool, and the pickup that went after one stood in the water for a moment). The same
+build with `randomtickspeed 0`: the two cells over soul sand stayed plain water (`2 with other states`), the rest the
+same.
+
+**build-house** (a house of 9 573 blocks in 46 x 18 x 51, a Java file; the site state of Track B13's run: the kinds of at
+most 64 and the logs loose in 8 home chests, a stop and a resume at a quarter, the bot put into a ground-floor room at
+93 %; `buildColumnMax` 6, where the runs before used 16; the 11 banners by colour and two empty buckets carried loose,
+the cake, the coral fans, the vines and two signs in the home chests; no restart of the bot: the harness gives an
+inventory back by item name, which loses a banner's colour):
+
+| | Before (Track B13, column limit 16) | Track B14 (column limit 6) |
+|---|---|---|
+| refused before planning | 185 cells (98 water, 30 coral fans, 13 vines, 11 banners, 12 end rods, 7 string, 6 bubble columns, 3 signs, 2 carpets, a pot, a candle cake, a grindstone) | 0 |
+| placed, skipped | 9 388 of 9 388, 0 | 9 573 of 9 573, 0 |
+| the end line | `done, 9388 / 9388 placed, 0 skipped` | `done, 9574 / 9572 placed, 0 skipped in 6500 s (66 blocks/min) (7 sections, 6 fetch rounds), 252 scaffolds placed / 252 removed; 11 banners plain (a pattern is not placed)` |
+| from the command | 6 902 s | 7 912 s (4 356 blocks an hour) |
+| truth:blocksdiff with the states | 0 (the refused cells any block) | 0 of 42 228 (41 dirt cells grass by the game; an empty cell beside a vine any block; a banner by its block and facing) |
+
+(`9574 / 9572`: a cell skipped by a section's plan and placed by the sweep is counted placed but not in the total, as
+before this track.) The water: 104 cells (a pool of 12 by 8, 2 single sources side by side, 6 bubble columns over soul
+sand), poured last in a section of its own: 15 pours, one trip to a pond 20 blocks off for the first two, the bucket
+filled from the pool after that, 89 cells filled by themselves and none of them had to be poured after all, the 6
+bubble columns formed, both buckets back. The fetch: 55 commands in 8 rounds (6 takes from home, 14 stows, 5 parks, 11
+crafts, 1 bring). Time by kind: walk 2 714 s, place 1 698 s, refill 1 489 s, wait 253 s, pillar 239 s, collect 43 s,
+dig 23 s (1 251 walks, 22 retries). A first run parked the build's 11 banners in a home chest with the round's dead
+weight (a chest counts `banner`, not its colour): a build's banners and buckets are now kept through every round
+(`materials.ts looseOnlyItems`).
+
+**The same house built offline** (the real planner, job and runner on a fake bot; a column limit of 6): before this
+track 9 353 of 9 388 placed, 35 skipped (8 `no support`, 27 `out of reach`): the cells of the roof's outer edge, the
+same count the real build had skipped; with the last tries 9 573 of 9 573. With the longer reach alone 5 of the 35
+stayed out of reach, with a reach of 6 two; the taller column places all of them.
+
+### Still missing
+
+- Waterlogged blocks and filled cauldrons (above).
+- A vine on more than one face, glow lichen, sculk veins, resin clumps: one face a click, the others not measured.
+- A banner's pattern, a sign's text, a container's contents: block entity data.
+- Buckets and banners in a carried shulker box are not counted.
+- A wall coral fan and a vine on leaves were measured on one kind of leaves.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
@@ -1416,7 +1634,13 @@ when a stand gives one at little cost.
 | torches (every kind) | `torch_facing_direction` | `top`: the top face; a side: the face of the block it hangs on (`west` = its support is to the west) | at once |
 | lanterns (every kind) | `hanging` | the bottom face of the block above, else the top face below | at once |
 | ladders, buttons, wall signs, frames, heads on a wall | `facing_direction` | the face clicked (a floor head's rotation is block entity data: not verified) | at once |
-| end rods, lightning rods | `facing_direction` | the face clicked; an end rod on a side points back (`facing_direction` the opposite side) | at once |
+| end rods, lightning rods | `facing_direction` | the face clicked; an end rod on a side points back (`facing_direction` the opposite side); Track B14: an end rod stays without its holder, so a scaffold block serves | at once |
+| Track B14: water, bubble columns | `liquid_depth` 0 | a water bucket on a face of a full block that takes no water; placed last ("Every block of a file") | the source in the world, a bubble column by its name |
+| Track B14: string | none | `trip_wire` from `string`, any face | its name |
+| Track B14: vines | `vine_direction_bits` (one side) | the side face of the block on that side | at once |
+| Track B14: dead coral fans | `coral_direction` on a wall | the top of a full block; on a wall the face (west 0, east 1, north 2, south 3) | at once |
+| Track B14: candle cakes | the name | a cake, then one click on it with the candle of its colour | the name |
+| Track B14: banners | `facing_direction` on a wall, `ground_sign_direction` on a floor | as a wall sign and a standing sign; the item `banner` with the colour as metadata | at once (the colour and the pattern are block entity data) |
 | amethyst buds and clusters | `minecraft:block_face` | the face clicked | at once |
 | levers | `lever_direction`, `open_bit` | a side: the face clicked; a floor or a ceiling: the face and the view's axis (`up_north_south` looking north or south); on: a tap | at once, on after the tap |
 | tripwire hooks | `direction` | the side face | at once |
@@ -1497,17 +1721,18 @@ block).
 
 | Block | Why |
 |---|---|
-| water, lava (any) | no liquids |
-| fire, portals, bedrock, barriers, command and structure blocks, spawners, vaults, farmland, paths, scaffolding, piston heads, moving blocks, kelp, seagrass, bamboo, vines that hang (cave, weeping, twisting), dripleaves, pointed dripstone, pale moss carpet, cocoa, powder snow, budding amethyst, frosted ice, chorus plants, end portal frames, reinforced deepslate, tripwire | not placeable by the builder (no item, or it grows, or it needs more than a click) |
+| lava (any); water typed by name (`!build fill ... water`) | no liquids (Track B14: a structure file's water sources are poured, "Every block of a file") |
+| fire, portals, bedrock, barriers, command and structure blocks, spawners, vaults, farmland, paths, scaffolding, piston heads, moving blocks, kelp, seagrass, bamboo, vines that hang (cave, weeping, twisting), dripleaves, pointed dripstone, pale moss carpet, cocoa, powder snow, budding amethyst, frosted ice, chorus plants, end portal frames, reinforced deepslate | not placeable by the builder (no item, or it grows, or it needs more than a click) |
 | wheat, carrots, potatoes, beetroot, stems, nether wart, torchflower and pitcher crops, sweet berries, sugar cane | crops grow from seeds (`!farm`) |
-| vines, glow lichen, sculk veins, resin clumps | one face per click (not measured) |
-| coral fans | not measured |
-| candle cakes (any colour) | no item: a candle placed on a cake (not measured) |
-| banners | a banner's colour and pattern are block entity data |
+| glow lichen, sculk veins, resin clumps | one face per click (not measured) |
+| a vine on more than one face, or with none (held from above only) | a click gives one face (measured, Track B14) |
+| a living coral fan | it dies out of water: placed, it is the dead block at once (measured, Track B14) |
+| a banner in a file that does not name its colour (a Bedrock structure file) | a banner's colour is block entity data |
+| Track B14: what lies on a floor (a carpet, a pot, a plate, a rail) on a trapdoor that is open or in the lower half | `on <trapdoor>, which is open or in the lower half (no floor for it)` (measured with a flower pot) |
 | a hanging sign on a chain (`attached_bit`), a bell or grindstone between two blocks, more than one turtle egg, a mushroom block side | not measured, or chosen by its neighbours in the wild |
 | a hopper facing up, a head facing down | no click gives it |
 | the second cell of a two-cell block without its first | the file is cut |
-| Track B11: a block one face holds (a wall sign, a button, a torch, a lantern, an end rod; a carpet, a plate, a rail or a pot on its floor) whose holder in the file is a block the builder never clicks, or, for a block that falls without it, nothing or a refused block inside the file's box; two such blocks that hold each other | `on <holder>, which the builder never clicks`, `it hangs on nothing in the file`, `it hangs on <holder>, which is refused`, `it hangs on <holder>, which hangs on it` ("The upper floor with a real kit") |
+| Track B11: a block one face holds (a wall sign, a button, a torch, a lantern; a carpet, a plate, a rail or a pot on its floor) whose holder in the file is a block the builder never clicks (Track B14: one without a box, a torch, a sign, a rail; a block whose click uses it is clicked with the sneak key), or, for a block that falls without it, nothing or a refused block inside the file's box; two such blocks that hold each other | `on <holder>, which the builder never clicks`, `it hangs on nothing in the file`, `it hangs on <holder>, which is refused`, `it hangs on <holder>, which hangs on it` ("The upper floor with a real kit") |
 | TNT in a build with a power source | it would be lit (ordered redstone) |
 | a door, bed or tall plant typed by name (`!build fill ... oak_door`) | two-cell blocks need a structure file (their states) |
 
@@ -1752,10 +1977,13 @@ there skipped all 3 (`0 to do, 3 skipped`); see "No walk back: the bot climbs ba
 
 ## Limits
 
-- No liquids, no entities (paintings, armour stands; item frames are blocks on Bedrock and are
-  placed), no block entity data (contents, sign text, a bed's colour, banners, a floor head's
+- No lava, no entities (paintings, armour stands; item frames are blocks on Bedrock and are
+  placed), no block entity data (contents, sign text, a bed's colour, a banner's pattern, a floor head's
   rotation). The blocks in "Block states" / "Refusals" are refused, each with its reason
-  (`water: no liquids`); a structure file builds the rest and lists them.
+  (`lava: no liquids`); a structure file builds the rest and lists them. Track B14: a structure file's water
+  sources are poured from buckets, last; a waterlogged block is placed dry and a filled cauldron empty.
+- Track B14: `buildColumnMax` limits the columns the plan chooses freely; a cell nothing else reaches gets a column
+  of up to 16 (`COLUMN_LAST`) and a reach of up to 5.5 to its centre ("Cells nothing reaches").
 - States follow "Block states": what a click chooses is placed and verified, what follows the
   neighbours is verified at the end, the rest (power, age, contents) is neither. A block typed by
   name (`fill`, `wall`, ...) has no states: it gets what the click gives, and doors, beds and tall
@@ -1867,6 +2095,15 @@ structure folder; the area is cleared and drops removed at the end.
 - `build-stuck` (Track B10): a file build of a ring of oak planks 5 x 5, 3 high, standing already, and 2 stone 8
   blocks off it, the bot inside the ring: it digs 2 planks of one side to get out (`build: shut in at ...`), places
   the stone, puts the 2 planks back from outside; the done line, truth:blocksdiff 0 over the file, the bot outside.
+- `build-every` (Track B14, `BUILD_EVERY=1`; `BUILD_EVERY_OUT=<file>` appends the result line): a layers file of 423
+  cells with every kind of "Every block of a file" (what stands on a cauldron, a crafter, a smithing table, a
+  trapdoor, a button and a tripwire hook; end rods in the air; string; vines on a block, under a vine and beside one;
+  coral fans; candle cakes; grindstones; two banners; a pool of 26 sources and 2 bubble columns, a single source; a
+  roof 14 over the ground on four posts), built with the default `buildColumnMax` from two empty buckets and a pond 12
+  blocks off: the done line with every cell placed and none skipped or refused, `2 banners plain`, truth:blocksdiff 0
+  with the states (an empty cell beside a vine may hold one: vines grow), both buckets back.
+- `build-measure-b14` (Track B14, `BUILD_MEASURE_B14=1`; `BUILD_MEASURE_ONLY=<regexp>` the groups, `BUILD_MEASURE_LOG=
+  <file>` each row as it comes): the measurements, nothing asserted; the table goes to `.work/b14/`.
 - `build-far` (Track B6, `BUILD_FAR=1`; `BUILD_FAR_ONLY=far|full` one case, `BUILD_FAR_OUT=<file>` appends each
   case's line and the notes): the two cases of "Measured (Track B6 ...)": a far site with a box in the home chest
   (every trip farther than `flyMin` flew or says why not, no chore, the box's stone bricks fetched, `done`,

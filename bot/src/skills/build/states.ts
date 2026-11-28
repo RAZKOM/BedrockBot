@@ -9,7 +9,8 @@
 //   chooseClick(...)        the click that gives a placement its states from one eye position, a natural look first
 //   rotateStates(...)       a structure's states turned with it (placeStructure)
 //   statesMatch(...)        the verification (true / 1 and false / 0 alike)
-import { closestDistance, cornerDistance, DEFAULT_CLICK_REACH, SERVER_CLICK_REACH } from '../place/place.ts';
+import { isWaterloggable } from '../fall/waterlog.ts';
+import { closestDistance, cornerDistance, DEFAULT_CLICK_REACH, isInteractive, SERVER_CLICK_REACH } from '../place/place.ts';
 import { faceVisibleFrom, type BlockFace } from '../place/face.ts';
 import { lookAngles } from '../dig/look.ts';
 import type { Vec3 } from '../../world/types.ts';
@@ -131,6 +132,16 @@ export interface ClickNeed {
   soil?: boolean;
   /** Never a scaffold block as the support (the block hangs on it and falls when it goes). */
   realSupport?: boolean;
+  /**
+   * Track B14 (decision 0140): the support is a block with a full cube's box (a vine, a coral fan: measured on cobblestone,
+   * glass and leaves; a slab or a stair took none).
+   */
+  full?: boolean | 'firm';
+  /**
+   * Track B14: the support takes no water into its own cell and uses no click (a water bucket: clicked on a slab, a
+   * stair, a fence or leaves the water goes into that block, skills/fall/waterlog.ts).
+   */
+  dry?: boolean;
 }
 
 /** A cell the placement fills besides its own (a door's upper half, a bed's head, a tall plant's top). */
@@ -169,9 +180,37 @@ export interface Placement {
   hinge?: boolean;
   /** States in the build that the builder neither chooses nor verifies (power, age, contents): their names. */
   ignored: string[];
+  /** Track B14 (decision 0140): the merges are clicked with this item, not `item` (a candle on a cake). */
+  mergeItem?: string;
+  /** Track B14: the block has no collision box and its states choose nothing (string): verified by its name. */
+  boxless?: boolean;
+  /**
+   * Track B14: a water source, poured from a bucket the bot keeps and fills again (`item` is the empty bucket): placed
+   * after every other block of the build, and not counted a cell in the materials (bucketsFor).
+   */
+  water?: boolean;
 }
 
-export type PlacementResult = Placement | { refuse: string } | { companion: Cell };
+/**
+ * Track B14: `flow`: a cell the build neither places nor needs anything for (flowing water: it comes from the sources).
+ */
+export type PlacementResult = Placement | { refuse: string; flow?: true } | { companion: Cell };
+
+/** Track B14: the items a placement uses up: its own for the first click and each merge, or `mergeItem` for the merges; none for water (the bucket stays). */
+export function itemsUsed(pl: Placement): [string, number][] {
+  if (pl.water) return [];
+  if (pl.mergeItem && pl.merges > 0) return [[pl.item, 1], [pl.mergeItem, pl.merges]];
+  return [[pl.item, 1 + pl.merges]];
+}
+
+/** Track B14: a banner item's metadata by colour (measured: `banner` with 15 places white, 7 light gray, 0 black; the game's order). */
+export const BANNER_META: Readonly<Record<string, number>> = {
+  black: 0, red: 1, green: 2, brown: 3, blue: 4, purple: 5, cyan: 6, light_gray: 7, gray: 8, pink: 9, lime: 10, yellow: 11, light_blue: 12, magenta: 13, orange: 14, white: 15,
+};
+/** Track B14: a wall coral fan's `coral_direction` by the face clicked (measured on all four sides). */
+const CORAL_FACE: readonly Cardinal[] = ['west', 'east', 'north', 'south'];
+/** Track B14: a vine's `vine_direction_bits`: the side its holder is on (measured: the east face of a block gives 2, west). */
+const VINE_BIT: Readonly<Record<number, Cardinal>> = { 1: 'south', 2: 'west', 4: 'north', 8: 'east' };
 
 // ---- families
 
@@ -179,8 +218,8 @@ const LIQUID = /(^|_)(water|lava)$/;
 const NOT_PLACEABLE = new Set([
   'fire', 'soul_fire', 'portal', 'end_portal', 'end_gateway', 'bedrock', 'barrier', 'structure_block', 'structure_void', 'command_block', 'chain_command_block', 'repeating_command_block',
   'jigsaw', 'piston_arm_collision', 'sticky_piston_arm_collision', 'moving_block', 'light_block', 'end_portal_frame', 'mob_spawner', 'trial_spawner', 'vault', 'reinforced_deepslate',
-  'budding_amethyst', 'bubble_column', 'frosted_ice', 'chorus_plant', 'farmland', 'grass_path', 'dirt_path', 'border_block', 'allow', 'deny', 'unknown', 'info_update', 'info_update2',
-  'invisible_bedrock', 'netherreactor', 'camera', 'trip_wire', 'cocoa', 'fire_coral', 'powder_snow', 'kelp', 'seagrass', 'tall_seagrass', 'bamboo', 'cave_vines', 'cave_vines_body_with_berries',
+  'budding_amethyst', 'frosted_ice', 'chorus_plant', 'farmland', 'grass_path', 'dirt_path', 'border_block', 'allow', 'deny', 'unknown', 'info_update', 'info_update2',
+  'invisible_bedrock', 'netherreactor', 'camera', 'cocoa', 'fire_coral', 'powder_snow', 'kelp', 'seagrass', 'tall_seagrass', 'bamboo', 'cave_vines', 'cave_vines_body_with_berries',
   'cave_vines_head_with_berries', 'weeping_vines', 'twisting_vines', 'big_dripleaf', 'small_dripleaf_block', 'pitcher_crop', 'pale_moss_carpet', 'pointed_dripstone', 'scaffolding',
 ]);
 const CROPS = /^(wheat|carrots|potatoes|beetroot|melon_stem|pumpkin_stem|nether_wart|torchflower_crop|sweet_berry_bush|reeds)$/;
@@ -233,6 +272,8 @@ export function itemOf(block: string): string {
   // Track B2: a wood's sign block (`spruce_standing_sign`, `darkoak_wall_sign`) is placed from its sign item
   const sign = /^(.+?)_(standing|wall)_sign$/.exec(n);
   if (sign) return `${sign[1] === 'darkoak' ? 'dark_oak' : sign[1]}_sign`;
+  // Track B14: a coral fan on a wall is placed from the fan item
+  if (n.endsWith('_coral_wall_fan')) return n.replace(/_wall_fan$/, '_fan');
   const slab = singleSlab(n);
   if (slab) return slab;
   return n;
@@ -247,6 +288,8 @@ export const itemFor = itemOf;
  */
 export function unsupportedBlock(name: string): string | undefined {
   const p = placementOf({ name });
+  // Track B14: water is poured for a structure file's sources only (placed last, from buckets)
+  if ('flow' in p || ('water' in p && p.water)) return 'no liquids';
   return 'refuse' in p ? p.refuse : undefined;
 }
 
@@ -291,14 +334,64 @@ function halfNeed(top: boolean): Pick<ClickNeed, 'faces' | 'half'>[] {
 export function placementOf(b: Pick<BuildBlock, 'name' | 'states'>): PlacementResult {
   const name = blockId(b.name);
   const st: States = (b.states ?? {}) as States;
+  // Track B14 (decision 0140): water. A source (`liquid_depth` 0, a Java file's `level=0`) is poured from a bucket after
+  // every other block; flowing water (any other depth, `flowing_water`) comes from the sources and is no cell of the
+  // build. A bubble column is a source over soul sand or magma: the game makes it (measured: within 4 ticks).
+  if (name === 'water' || name === 'flowing_water' || name === 'bubble_column') {
+    if (name !== 'bubble_column' && (name === 'flowing_water' || (num(st.liquid_depth) ?? 0) !== 0)) return { refuse: 'flowing water (it comes from the sources)', flow: true };
+    const check: States = name === 'water' ? { liquid_depth: 0 } : {};
+    return { ...mk('water', name, { faces: ALL_FACES, dry: true }, {}, []), item: 'bucket', check, final: check, water: true, ignored: Object.keys(st).filter((k) => k !== 'liquid_depth') };
+  }
   if (LIQUID.test(name) || name.includes('flowing_')) return { refuse: 'no liquids' };
   if (NOT_PLACEABLE.has(name)) return { refuse: 'not placeable by the builder' };
   if (CROPS.test(name)) return { refuse: 'crops grow from seeds (!farm)' };
-  if (/^(glow_lichen|sculk_vein|resin_clump|vine)$/.test(name)) return { refuse: 'one face per click (not measured)' };
-  if (/coral_(wall_)?fan$/.test(name)) return { refuse: 'coral fans (not measured)' };
-  // no candle_cake item exists: the block is a candle placed on a cake (two items, not measured)
-  if (/(^|_)candle_cake$/.test(name)) return { refuse: 'a candle on a cake (not measured)' };
-  if (/^(standing|wall)_banner$/.test(name)) return { refuse: "a banner's colour and pattern are block entity data" };
+  if (/^(glow_lichen|sculk_vein|resin_clump)$/.test(name)) return { refuse: 'one face per click (not measured)' };
+  // Track B14: a vine on one face: the side face of the block that holds it (measured: a second click into the cell
+  // adds no face, a click under a block places none; it stays on a full block, glass and leaves, not on a slab)
+  if (name === 'vine') {
+    const bits = num(st.vine_direction_bits) ?? 0;
+    const side = VINE_BIT[bits];
+    if (bits === 0) return { refuse: 'a vine held from above only (no click gives it)' };
+    if (!side) return { refuse: 'a vine on more than one face (a click gives one)' };
+    return mk('vine', name, { faces: [OPPOSITE[side]], realSupport: true, full: true }, st, ['vine_direction_bits']);
+  }
+  // Track B14: coral fans. A dead one lies on the top of a full block (measured: not on a slab, a stair or leaves) or
+  // hangs on a side (`coral_direction`: west 0, east 1, north 2, south 3 by the face clicked); it goes when its block
+  // goes. A living one placed out of water is the dead block at once (measured), so it is refused.
+  const fan = /^(dead_)?([a-z]+)_coral_(wall_)?fan$/.exec(name);
+  if (fan) {
+    if (!fan[1]) return { refuse: 'a living coral fan dies out of water (it is placed dead)' };
+    if (!fan[3]) return mk('coral fan', name, { faces: ['up'], realSupport: true, full: 'firm' }, st, []);
+    const f = CORAL_FACE[num(st.coral_direction) ?? -1];
+    if (!f) return { refuse: 'a coral fan on a wall without a direction' };
+    return mk('coral fan', name, { faces: [f], realSupport: true, full: 'firm' }, st, ['coral_direction']);
+  }
+  // Track B14: no candle_cake item exists: a cake, then the candle on its top (measured: without the sneak key, hungry
+  // or not; with it nothing happens). The colour is in the name (`white_candle_cake`, `candle_cake` for the plain one).
+  const cc = /^(?:([a-z_]+)_)?candle_cake$/.exec(name);
+  if (cc) {
+    const p = mk('candle cake', name, { faces: ['up'], realSupport: true }, {}, []);
+    return { ...p, placed: 'cake', item: 'cake', merges: 1, mergeItem: cc[1] ? `${cc[1]}_candle` : 'candle', ignored: Object.keys(st) };
+  }
+  // Track B14: banners, plain. The colour is block entity data: a Java file gives it in the block's name (kept as the
+  // `colour` state by the mapping, formats/java.ts), a Bedrock structure file does not (refused). The item is `banner`
+  // with the colour as its metadata (measured); the pattern is never placed.
+  if (/^(standing|wall)_banner$/.test(name)) {
+    const meta = BANNER_META[String(st.colour ?? '')];
+    if (meta === undefined) return { refuse: "a banner's colour is block entity data (this file does not give it)" };
+    let p: PlacementResult;
+    if (name === 'wall_banner') p = faceAttached('banner', name, st, 'facing_direction', (f) => FACING[f], SIDES);
+    else {
+      const g = num(st.ground_sign_direction);
+      if (g === undefined || g < 0 || g > 15) return { refuse: 'a banner without a direction' };
+      p = mk('banner', name, { faces: ['up'], yaw: g * 22.5 - 180, realSupport: true }, st, ['ground_sign_direction']);
+    }
+    if ('refuse' in p || 'companion' in p) return p;
+    return { ...p, item: `banner/${meta}`, ignored: p.ignored.filter((k) => k !== 'colour') };
+  }
+  // Track B14: string is a block without a box that nothing has to hold (measured: on any face, on another string, and
+  // it stays when the block it was clicked on goes)
+  if (name === 'trip_wire') return { ...mk('string', name, { faces: ALL_FACES }, st, []), boxless: true };
   if (name === 'tnt' || name === 'underwater_tnt') return mk('plain', name, { faces: ALL_FACES }, st, []);
 
   // second cells of two-cell blocks
@@ -437,7 +530,8 @@ export function placementOf(b: Pick<BuildBlock, 'name' | 'states'>): PlacementRe
     const d = DIRECTION_OF.get(num(st.direction) ?? -1);
     const a = st.attachment;
     if (!d) return { refuse: `a ${name} without a direction` };
-    if (a === 'standing') return mk(name, name, { faces: ['up'], cardinal: opp(d) }, st, ['attachment', 'direction']);
+    // (Track B14: a standing grindstone goes with the block under it, measured: never on a scaffold block)
+    if (a === 'standing') return mk(name, name, { faces: ['up'], cardinal: opp(d), ...(name === 'grindstone' ? { realSupport: true } : {}) }, st, ['attachment', 'direction']);
     if (a === 'hanging') return mk(name, name, { faces: ['down'], cardinal: opp(d), realSupport: true }, st, ['attachment', 'direction']);
     if (a === 'side') return mk(name, name, { faces: [d], realSupport: true }, st, ['attachment', 'direction']);
     return { refuse: `a ${name} between two blocks (not measured)` };
@@ -481,7 +575,12 @@ export function placementOf(b: Pick<BuildBlock, 'name' | 'states'>): PlacementRe
     if (!f || f === 'up') return { refuse: 'a hopper facing up' };
     return mk('hopper', name, { faces: f === 'down' ? ['up', 'down'] : [OPPOSITE[f]] }, st, ['facing_direction']);
   }
-  if (name === 'end_rod') return faceAttached('end rod', name, st, 'facing_direction', (f) => (f === 'up' || f === 'down' ? FACING[f] : FACING[OPPOSITE[f]]), ALL_FACES);
+  if (name === 'end_rod') {
+    // Track B14 (decision 0140): nothing has to hold an end rod (measured on all six faces: it stays when the block it
+    // was clicked on goes, and a second rod goes on the first): a scaffold block gives it its face
+    const p = faceAttached('end rod', name, st, 'facing_direction', (f) => (f === 'up' || f === 'down' ? FACING[f] : FACING[OPPOSITE[f]]), ALL_FACES);
+    return 'need' in p ? { ...p, need: { faces: p.need.faces } } : p;
+  }
   if (name.endsWith("lightning_rod")) return faceAttached('lightning rod', name, st, 'facing_direction', (f) => FACING[f], ALL_FACES);
   if ('minecraft:block_face' in st) {
     const f = st['minecraft:block_face'];
@@ -643,6 +742,21 @@ const FACE_POINT: Readonly<Record<BlockFace, Vec3>> = {
   east: { x: 1, y: 0.5, z: 0.5 },
 };
 
+const fullCube = (b: { boxes: readonly (readonly number[])[] }): boolean =>
+  b.boxes.some((x) => (x[0] ?? 1) <= 0.001 && (x[1] ?? 1) <= 0.001 && (x[2] ?? 1) <= 0.001 && (x[3] ?? 0) >= 0.999 && (x[4] ?? 0) >= 0.999 && (x[5] ?? 0) >= 0.999);
+
+/**
+ * Track B14 (decision 0140): block `b` is a support `need` takes: a full cube for `full` (a coral fan on a floor not
+ * on leaves, measured; a vine on them); for `dry` a full cube that takes no water into its own cell and uses no click.
+ */
+export function supportFits(b: { name: string; boxes: readonly (readonly number[])[] } | undefined, need: Pick<ClickNeed, 'full' | 'dry' | 'faces'>): boolean {
+  if (!b || !fullCube(b)) return false;
+  const n = blockId(b.name);
+  if (need.dry && (isWaterloggable(n) || isInteractive(n))) return false;
+  if (need.full === 'firm' && n.includes('leaves')) return false;
+  return true;
+}
+
 /**
  * The best click from `eye` that places `need` into `t` (undefined: none in reach): a support of an allowed face
  * within the click reach, the point on its face, and the view. A natural view first (the look at the click point
@@ -656,6 +770,7 @@ export function chooseClick(w: ClickReader, eye: Vec3, t: Cell, need: ClickNeed,
     if (!o.clickable(s)) continue;
     if (need.realSupport && o.isScaffold?.(s)) continue;
     if (need.soil && !SOIL.test(blockId(w.blockAt(s)?.name ?? ''))) continue;
+    if ((need.full || need.dry) && !supportFits(w.blockAt(s), need)) continue; // Track B14
     if (closestDistance(eye, s) > DEFAULT_CLICK_REACH || cornerDistance(eye, s) > SERVER_CLICK_REACH) continue;
     const at = { ...FACE_POINT[face] };
     if (need.half && face !== 'up' && face !== 'down') at.y = need.half === 'high' ? 0.75 : 0.25;
@@ -840,6 +955,8 @@ export interface Resolved {
   /** Main cells with their placement (the companions' cells are in `extra`). */
   cells: { block: BuildBlock; placement: Placement }[];
   refused: { block: BuildBlock; reason: string }[];
+  /** Track B14: cells of flowing water (no cell of the build: it comes from the sources). */
+  flows: number;
 }
 
 /**
@@ -848,14 +965,15 @@ export interface Resolved {
  * anyway). TNT is refused in a build that has a power source.
  */
 export function resolveBlocks(blocks: readonly BuildBlock[]): Resolved {
-  const out: Resolved = { cells: [], refused: [] };
+  const out: Resolved = { cells: [], refused: [], flows: 0 };
   const at = new Map<string, BuildBlock>();
   for (const b of blocks) at.set(`${b.pos.x},${b.pos.y},${b.pos.z}`, b);
   const covered = new Set<string>();
   const pending: { block: BuildBlock; companion: Cell }[] = [];
   for (const b of blocks) {
     const p = placementOf(b);
-    if ('refuse' in p) out.refused.push({ block: b, reason: p.refuse });
+    if ('flow' in p && p.flow) out.flows++;
+    else if ('refuse' in p) out.refused.push({ block: b, reason: p.refuse });
     else if ('companion' in p) pending.push({ block: b, companion: p.companion });
     else {
       out.cells.push({ block: b, placement: p });

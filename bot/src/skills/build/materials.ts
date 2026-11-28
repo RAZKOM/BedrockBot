@@ -39,10 +39,26 @@ export interface ReserveOptions {
 /** Of `item`, how many the build may use (the throwaway reserve kept). */
 export function usable(inv: InventoryCounts, item: string, r: ReserveOptions): number {
   const kinds = r.throwaway ?? THROWAWAY_BLOCKS;
-  const have = inv.count(item);
+  // (Track B14: a full bucket is an empty one the build has filled: both pour its water)
+  const have = inv.count(item) + (item === 'bucket' ? inv.count('water_bucket') : 0);
   if (!kinds.includes(item)) return have;
   const others = kinds.filter((k) => k !== item).reduce((n, k) => n + inv.count(k), 0);
   return Math.max(0, have - Math.max(0, r.throwawayMin - others));
+}
+
+/**
+ * Track B14 (decision 0140): the item names of `materials` that count only while they are carried loose: an item named
+ * with its metadata (`banner/15`: the banner item, whose colour no chest or box count keeps) and the buckets of a
+ * build with water (a full one is another item). A fetch round never parks them or makes room of them.
+ */
+export function looseOnlyItems(materials: Readonly<Record<string, number>>): string[] {
+  const out = new Set<string>();
+  for (const [k, n] of Object.entries(materials)) {
+    const at = k.lastIndexOf('/');
+    if (n > 0 && at > 0) out.add(k.slice(0, at));
+  }
+  if ((materials.bucket ?? 0) > 0) for (const b of ['bucket', 'water_bucket']) out.add(b);
+  return [...out];
 }
 
 export function materialsOf(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, inv: InventoryCounts, r: ReserveOptions, boxed?: (item: string) => number): Materials {

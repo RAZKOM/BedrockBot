@@ -200,19 +200,60 @@ describe('!build', () => {
       size: { x: 3, y: 1, z: 1 },
       blocks: [
         { pos: { x: 0, y: 0, z: 0 }, name: 'oak_stairs', states: { weirdo_direction: 0, upside_down_bit: false } },
-        { pos: { x: 1, y: 0, z: 0 }, name: 'water', states: { liquid_depth: 0 } },
+        { pos: { x: 1, y: 0, z: 0 }, name: 'lava', states: { liquid_depth: 0 } },
         { pos: { x: 2, y: 0, z: 0 }, name: 'oak_stairs', states: { weirdo_direction: 0, upside_down_bit: false } },
       ],
     });
     const c = new BuildController(h);
-    expect(await cmd(c, `materials file hut 2 ${F} 2`)).toEqual(['materials for file hut at 2 -60 2: 2 oak_stairs; have everything; 1 refused (water: no liquids)']);
+    expect(await cmd(c, `materials file hut 2 ${F} 2`)).toEqual(['materials for file hut at 2 -60 2: 2 oak_stairs; have everything; 1 refused (lava: no liquids)']);
     const r = await cmd(c, `file hut 2 ${F} 2`);
-    expect(r[0]).toMatch(/^building file hut at 2 -60 2: 2 to place, 1 refused \(water: no liquids\)/);
+    expect(r[0]).toMatch(/^building file hut at 2 -60 2: 2 to place, 1 refused \(lava: no liquids\)/);
     await until(() => said.length > 0);
     // Track B5: an end line over the line budget goes on in a second line (at most REPLY_LINES)
     await until(() => said.join(' ').includes('refused'));
     expect(said.length).toBeLessThanOrEqual(3);
-    expect(said.join(' ')).toMatch(/^build file hut at 2 -60 2: done, 2 \/ 2 placed, 0 skipped in \d+ s.*;\s?1 refused \(water: no liquids\)$/);
+    expect(said.join(' ')).toMatch(/^build file hut at 2 -60 2: done, 2 \/ 2 placed, 0 skipped in \d+ s.*;\s?1 refused \(lava: no liquids\)$/);
+    // Track B14: what is missing, by kind and count
+    expect(said.join(' ')).toMatch(/; missing: 1 lava; /);
+  });
+
+  it('Track B14: the end line says what is missing by kind and count, and how many banners came plain', async () => {
+    const { h, said, bot } = host({ stone: 4, 'banner/15': 2, dirt: 16 });
+    // (the fake server names a placed block after its item: a banner item placed is the banner on the wall)
+    h.runner = (plan, hooks) => {
+      const d = bot.deps();
+      return new BuildRunner(plan, {
+        ...d,
+        ...hooks,
+        place: async (p, o) => {
+          const r = await d.place(p, o);
+          if (r.ok && (Array.isArray(o.item) ? o.item[0] : o.item) === 'banner/15') bot.world.set(p, 'wall_banner', { facing_direction: 3 });
+          return r;
+        },
+      });
+    };
+    h.load = (name) => ({
+      name,
+      file: `${name}.mcstructure`,
+      size: { x: 4, y: 2, z: 2 },
+      blocks: [
+        ...[0, 1, 2, 3].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'stone' })),
+        { pos: { x: 0, y: 0, z: 1 }, name: 'wall_banner', states: { facing_direction: 3, colour: 'white' } },
+        { pos: { x: 1, y: 0, z: 1 }, name: 'wall_banner', states: { facing_direction: 3, colour: 'white' } },
+        // a banner whose colour the file does not give, lava, two living coral fans: refused
+        { pos: { x: 2, y: 0, z: 1 }, name: 'wall_banner', states: { facing_direction: 3 } },
+        { pos: { x: 3, y: 0, z: 1 }, name: 'lava' },
+        { pos: { x: 2, y: 1, z: 0 }, name: 'brain_coral_fan' },
+        { pos: { x: 3, y: 1, z: 0 }, name: 'brain_coral_fan' },
+      ],
+    });
+    const c = new BuildController(h);
+    const r = await cmd(c, `file hut 2 ${F} 2`);
+    expect(r[0]).toMatch(/^building file hut at 2 -60 2: 6 to place, 4 refused/);
+    await until(() => said.join(' ').includes('refused'));
+    const end = said.join(' ');
+    expect(end).toMatch(/^build file hut at 2 -60 2: done, 6 \/ 6 placed, 0 skipped in \d+ s/);
+    expect(end).toContain('; missing: 2 brain_coral_fan, 1 lava, 1 wall_banner; 2 banners plain (a pattern is not placed)');
   });
 
   it('usage and errors', async () => {
@@ -381,7 +422,7 @@ describe('fetch through the bill (Track B2)', () => {
   });
 
   it('both tracks in one file: the refused Bedrock blocks (Track B1) on the materials line, the bill, then the unknown Java blocks (Track B2)', async () => {
-    const u: Structure = { ...S, blocks: [...blocks(['oak_planks', 'stone_bricks']), { pos: { x: 0, y: 1, z: 0 }, name: 'water' }], unknown: [{ java: 'create:gearbox[axis=x]', count: 4, reason: 'not a Bedrock block' }] };
+    const u: Structure = { ...S, blocks: [...blocks(['oak_planks', 'stone_bricks']), { pos: { x: 0, y: 1, z: 0 }, name: 'lava' }], unknown: [{ java: 'create:gearbox[axis=x]', count: 4, reason: 'not a Bedrock block' }] };
     const t = fetchHost({ oak_planks: 1, dirt: 16 }, {}, u);
     const c = new BuildController(t.h);
     // Track B5: four lines in full (the materials line, the bill's two, the unknown block): a summary, the rest with !build more
@@ -392,7 +433,7 @@ describe('fetch through the bill (Track B2)', () => {
       'bill: !get 12 cobblestone, 2 oak_log; craft first 1 crafting_table; a furnace (8 cobblestone); smelt 4 cobblestone -> stone; fuel 4 oak_planks (from 1 oak_log); 1 refused (1 reason); 4 unknown (1 kind) (all: !build more)',
     ]);
     const all = [...(await cmd(c, 'more')), ...(await cmd(c, 'more 2'))];
-    expect(all[1]).toBe('build: 1 refused (water: no liquids)');
+    expect(all[1]).toBe('build: 1 refused (lava: no liquids)');
     expect(all[2]).toMatch(/^bill for file hut at 2 -60 5: oak_planks 1: have 1 carried \| stone_bricks 1: have none; craft 1 from 4 stone/);
     expect(all.at(-1)).toMatch(/^unknown \(not a Bedrock block\): create:gearbox\[axis=x\] x 4 \(page 2 of 2\)$/);
     // a materials line too long for the chat with the refusals: they go on a line of their own

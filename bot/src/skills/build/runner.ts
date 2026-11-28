@@ -41,12 +41,13 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFrom, canPlaceWith, canStand, clickable, clickFor, digWayOut, edgeDrop, parseKey, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
 export const FOOT_MAX = 64;
-import { cardinalYaw, itemFor, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
+import { cardinalYaw, itemFor, itemsUsed, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
+import { comesBack, isSource, isWaterBlock } from './water.ts';
 import { MISSING_REASON } from './skip.ts'; // Track B6
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
@@ -119,6 +120,16 @@ export interface RunnerDeps {
    * never proved cut off.
    */
   buildBox?: (() => { min: Cell; max: Cell } | undefined) | undefined;
+  /**
+   * Track B14 (decision 0140): use `item` on the block at `p` (the empty bucket on a water source: skills/farm/click.ts
+   * ItemClicker.useOn). Without it a build's water is poured from the full buckets carried only.
+   */
+  useOn?: ((p: Cell, item: string) => Promise<SkillResult>) | undefined;
+  /**
+   * Track B14: the empty buckets filled at the nearest still water of the world, and the bot back where it stood: true,
+   * or why not (no water seen, not reached). Asked when no source of the build comes back yet (water.ts comesBack).
+   */
+  fetchWater?: ((cancelled: () => boolean, skip: (p: Cell) => boolean) => Promise<true | string>) | undefined;
   log?: Logger;
 }
 
@@ -176,6 +187,10 @@ export interface RunnerStats {
   /** Track B1: blocks placed with states the runner verified, blocks dug and placed again for a wrong state. */
   verified?: number;
   redone?: number;
+  /** Track B14: water sources poured, buckets filled from a source of the build, trips to the world's water. */
+  poured?: number;
+  bucketFills?: number;
+  waterTrips?: number;
   /** Track B1: blocks left with states other than the build's (after the retries, or at the end): what differs. */
   wrong?: { pos: Cell; name: string; diff: string[] }[];
   /** Track B3: where the time went, ms (TIME_KINDS). */
@@ -346,6 +361,24 @@ const NEVER_DIG = /^(bedrock|barrier|command_block|chain_command_block|repeating
 const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|[a-z_]+_concrete_powder|anvil|chipped_anvil|damaged_anvil|dragon_egg|pointed_dripstone)$/;
 
 const WORK = new Set<Step['op']>(['place', 'dig', 'replace']);
+
+/**
+ * Track B14 (decision 0140): the items a place or replace step uses up (states.ts itemsUsed: a cake and the candle that
+ * goes on it; nothing for water, whose bucket stays).
+ */
+function usedBy(s: Step): [string, number][] {
+  if (s.op === 'replace') return [[s.item, 1]];
+  if (s.op !== 'place') return [];
+  return s.pl ? itemsUsed(s.pl) : [[s.item, 1]];
+}
+
+/** Track B14: ticks a water cell that fills by itself is waited for, and a pour's source or a bubble column for. */
+export const WATER_SELF_TICKS = 200;
+export const WATER_POUR_TICKS = 60;
+/** Track B14: ticks a source over soul sand or magma is given to become a bubble column (measured: under 60). */
+export const WATER_BUBBLE_TICKS = 160;
+/** Track B14: ticks for a source the bucket took to come back before the next take. */
+export const WATER_BACK_TICKS = 80;
 
 export class BuildRunner implements BuildWork {
   readonly plan: Plan;
@@ -710,9 +743,16 @@ export class BuildRunner implements BuildWork {
       const s = this.plan.steps[j]!;
       if (this.finished.has(j)) continue;
       if (s.op === 'place' || s.op === 'replace') {
-        const n = 1 + (s.op === 'place' ? (s.pl?.merges ?? 0) : 0);
-        items.set(s.item, (items.get(s.item) ?? 0) + n);
-        seq.push({ item: s.item, n });
+        for (const [item, n] of usedBy(s)) {
+          items.set(item, (items.get(item) ?? 0) + n);
+          seq.push({ item, n });
+        }
+        // Track B14: the buckets the water left to pour asks for, once (they are kept, not used up)
+        if (s.op === 'place' && s.pl?.water && !items.has('bucket')) {
+          const n = this.needOf('bucket', j);
+          items.set('bucket', n);
+          seq.push({ item: 'bucket', n });
+        }
       } else if (s.op === 'scaffold') {
         out++;
         digs++;
@@ -748,10 +788,15 @@ export class BuildRunner implements BuildWork {
   /** Items of `item` the steps from `from` on place (until `until`, exclusive). */
   private needOf(item: string, from = this.index, until = this.plan.steps.length): number {
     let n = 0;
+    let water = 0;
     for (let j = from; j < until; j++) {
       const s = this.plan.steps[j]!;
-      if ((s.op === 'place' || s.op === 'replace') && s.item === item && !this.finished.has(j)) n++;
+      if ((s.op !== 'place' && s.op !== 'replace') || this.finished.has(j)) continue;
+      for (const [it, k] of usedBy(s)) if (it === item) n += k;
+      if (s.op === 'place' && s.pl?.water && !s.self) water++;
     }
+    // Track B14: the buckets the pours left ask for (the plan's count, never more than the pours)
+    if (item === 'bucket') return n + Math.min(water, this.plan.materials.bucket ?? 1);
     return n;
   }
 
@@ -785,16 +830,18 @@ export class BuildRunner implements BuildWork {
     for (let j = from; j < this.plan.steps.length; j++) {
       const st = this.plan.steps[j]!;
       if ((st.op !== 'place' && st.op !== 'replace') || this.finished.has(j)) continue;
-      const n = 1 + (st.op === 'place' ? (st.pl?.merges ?? 0) : 0);
-      rest.set(st.item, (rest.get(st.item) ?? 0) + n);
-      if (!next.has(st.item)) next.set(st.item, j);
-      if (!open) continue;
-      const cur = need.get(st.item);
-      const more = Math.ceil(((cur ?? 0) + n + res(st.item)) / stack(st.item)) - (cur === undefined ? 0 : Math.ceil((cur + res(st.item)) / stack(st.item)));
-      if (stacks + more > cap && need.size > 0) open = false;
-      else {
-        need.set(st.item, (cur ?? 0) + n);
-        stacks += more;
+      // (Track B14: by the items the step uses up: a cake and a candle; water uses none)
+      for (const [item, n] of usedBy(st)) {
+        rest.set(item, (rest.get(item) ?? 0) + n);
+        if (!next.has(item)) next.set(item, j);
+        if (!open) continue;
+        const cur = need.get(item);
+        const more = Math.ceil(((cur ?? 0) + n + res(item)) / stack(item)) - (cur === undefined ? 0 : Math.ceil((cur + res(item)) / stack(item)));
+        if (stacks + more > cap && need.size > 0) open = false;
+        else {
+          need.set(item, (cur ?? 0) + n);
+          stacks += more;
+        }
       }
     }
     return { need, rest, next };
@@ -807,8 +854,9 @@ export class BuildRunner implements BuildWork {
   private stowable(): string[] {
     const throwaway = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
     const kinds = new Set<string>([...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]);
-    for (const st of this.plan.steps) if (st.op === 'replace' || st.op === 'place') kinds.add(st.item);
-    return [...kinds].filter((k) => !throwaway.includes(k) && !k.endsWith('shulker_box') && this.d.inventory.count(k) > 0);
+    for (const st of this.plan.steps) if (st.op === 'replace' || st.op === 'place') for (const [item] of usedBy(st)) kinds.add(item);
+    // (Track B14: never a bucket: a full one is another item, which no box counts)
+    return [...kinds].filter((k) => !throwaway.includes(k) && !k.endsWith('shulker_box') && k !== 'bucket' && !k.includes('/') && this.d.inventory.count(k) > 0);
   }
 
   /**
@@ -1006,7 +1054,7 @@ export class BuildRunner implements BuildWork {
     const items = new Set<string>();
     for (let j = this.index + 1; j < end; j++) {
       const s = this.plan.steps[j]!;
-      if (s.op === 'place' && !this.finished.has(j)) items.add(s.item);
+      if (s.op === 'place' && !this.finished.has(j)) for (const [item] of usedBy(s)) items.add(item);
     }
     if ([...items].some((it) => usable(this.d.inventory, it, this.reserve()) < this.needOf(it, this.index + 1, end))) {
       if (this.d.supply?.takeMany) {
@@ -1037,7 +1085,7 @@ export class BuildRunner implements BuildWork {
     let scaffolds = height;
     for (let j = this.index + 1; j < end; j++) {
       const s = this.plan.steps[j]!;
-      if ((s.op === 'place' || s.op === 'replace') && !this.finished.has(j)) need.set(s.item, (need.get(s.item) ?? 0) + 1);
+      if ((s.op === 'place' || s.op === 'replace') && !this.finished.has(j)) for (const [item, n] of usedBy(s)) need.set(item, (need.get(item) ?? 0) + n);
       else if (s.op === 'scaffold') scaffolds++;
       else if (s.op === 'pillar') scaffolds = Math.max(scaffolds, s.height);
     }
@@ -1827,8 +1875,9 @@ export class BuildRunner implements BuildWork {
     }
     switch (step.op) {
       case 'place':
-        if (step.pl && !plainPlacement(step.pl)) return this.placeStateful(step.pos, step.pl, step.stand, step.top, epoch, step.over);
-        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false, step.over);
+        if (step.pl?.water) return this.waterStep(step.pos, step.pl, step.stand, step.top, epoch, step.self === true); // Track B14
+        if (step.pl && !plainPlacement(step.pl)) return this.placeStateful(step.pos, step.pl, step.stand, step.top, epoch, step.over, step.far === true);
+        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false, step.over, step.far === true);
       case 'scaffold':
         return this.placeStep(step.pos, undefined, undefined, step.stand, step.top, epoch, true);
       case 'pillar':
@@ -1869,7 +1918,7 @@ export class BuildRunner implements BuildWork {
     const used = new Set<string>();
     for (let j = this.index; j < this.plan.steps.length; j++) {
       const s = this.plan.steps[j]!;
-      if (s.op === 'place' || s.op === 'replace') used.add(s.item);
+      if (s.op === 'place' || s.op === 'replace') for (const [item] of usedBy(s)) used.add(item);
     }
     const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
     const rank = (k: string): number => (this.harvested(k) ? 0 : 2) + Number(used.has(k));
@@ -1883,7 +1932,7 @@ export class BuildRunner implements BuildWork {
     return !m || canHarvest(m, null) || SCAFFOLD_TOOLS.some((t) => this.d.inventory.count(t) > 0 && canHarvest(m, toolOf(t)));
   }
 
-  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean, over = false): Promise<true | string> {
+  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean, over = false, far = false): Promise<true | string> {
     const here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     if (name && blockId(here.name) === name) return true;
@@ -1922,16 +1971,17 @@ export class BuildRunner implements BuildWork {
       // Track B9: never from a stand the block shuts in (sim.ts wayOut)
       // Track B11 (decision 0136): a step planned from a stand in cells the build fills in a later layer (plan.ts `over`:
       // they are air until then) stands there too
-      const s = await this.standFor(t, (f) => canPlaceFrom(this.d, f, t), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+      const s = await this.standFor(t, (f) => (far ? canPlaceFar(this.d, f, t) : canPlaceFrom(this.d, f, t)), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
       if (s !== true) return s;
     }
-    if (!scaffold && name && this.attempt === 0) {
+    if (!scaffold && name && this.attempt === 0 && !far) {
       // Track B3: this block and the next ones the stand reaches, clicked without waiting between them
       const placed = await this.burstFrom(t, name, items[0]!, top, epoch);
       if (epoch !== this.epoch) return 'interrupted';
       if (placed) return true;
     }
-    const r = await this.d.place(t, { item: items });
+    // (Track B14: a block a plain click would open or use is clicked with the sneak key held, when no other face is there)
+    const r = await this.d.place(t, { item: items, sneak: true });
     if (epoch !== this.epoch) return 'interrupted';
     if (!r.ok) return `place: ${r.reason}`;
     await this.d.waitTicks(1);
@@ -2072,6 +2122,116 @@ export class BuildRunner implements BuildWork {
     return true;
   }
 
+  // ---- Track B14 (decision 0140): water (water.ts)
+
+  /** The cell holds what the water step wants: a source, or the bubble column the game makes of one. */
+  private waterDone(t: Cell, pl: Placement): boolean {
+    const b = this.d.blockAt(t);
+    return pl.name === 'bubble_column' ? b?.name === 'bubble_column' : isSource(b);
+  }
+
+  /** Wait up to `ticks` for `ok`, looking every 5 ticks; false when the run was interrupted or it never held. */
+  private async waitFor(ok: () => boolean, ticks: number, epoch: number): Promise<boolean> {
+    for (let i = 0; i < ticks && !ok(); i += 5) {
+      await this.d.waitTicks(5);
+      if (epoch !== this.epoch) return false;
+    }
+    return ok();
+  }
+
+  /**
+   * A water source into `t`. `self`: the cell fills by itself once the steps before it are done (two sources beside
+   * it): waited for, and poured after all when it does not come. Else a full bucket (the empty one filled first:
+   * fillBucket), a stand outside the water with a face of a full, dry block in reach, the click, and the source
+   * looked for in the world (a pour into flowing water is the same block name to the click's answer: the farm's pour
+   * read `rejected` over water that had gone in). A bubble column is waited for after its source; when the game makes
+   * none (nothing under it that bubbles) the water is kept and said with the other states.
+   */
+  private async waterStep(t: Cell, pl: Placement, prefer: Cell | undefined, top: Cell | undefined, epoch: number, self: boolean): Promise<true | string> {
+    if (!this.d.blockAt(t)) return 'unloaded';
+    if (this.waterDone(t, pl)) return true;
+    if (self) {
+      if (await this.waitFor(() => this.waterDone(t, pl), WATER_SELF_TICKS, epoch)) return true;
+      if (epoch !== this.epoch) return 'interrupted';
+      this.log.info(`build: water at ${fmtCell(t)} did not come by itself: poured`);
+    }
+    const here = this.d.blockAt(t);
+    if (!here) return 'unloaded';
+    if (!isSource(here)) {
+      if (!replaceable(here) && !isWaterBlock(here)) return `occupied (${here.name})`;
+      const has = await this.haveItem('bucket', top, epoch);
+      if (has !== true) return has;
+      if (this.d.inventory.count('water_bucket') === 0) {
+        const f = await this.fillBucket(epoch);
+        if (f !== true) return f;
+      }
+      if (top) {
+        if (!this.atTop(top)) return 'not on the scaffold column';
+      } else {
+        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, BUILD_REACH, this.isScaffold), prefer, epoch, undefined, this.rules());
+        if (s !== true) return s;
+      }
+      const eye = this.eye();
+      if (!eye) return 'no position';
+      const c = clickFor(this.d, eye, t, pl, { isScaffold: this.isScaffold });
+      if (!c) return 'no face of a full dry block in reach to pour on';
+      const r = await this.d.place(t, { item: ['water_bucket'], face: c.face, jump: false });
+      if (epoch !== this.epoch) return 'interrupted';
+      if (!(await this.waitFor(() => isSource(this.d.blockAt(t)), WATER_POUR_TICKS, epoch))) {
+        if (epoch !== this.epoch) return 'interrupted';
+        return `water not poured (${r.ok ? (this.d.blockAt(t)?.name ?? '?') : r.reason})`;
+      }
+      this.stats.poured = (this.stats.poured ?? 0) + 1;
+    }
+    // (measured: a source over soul sand, poured or filled by itself, is a bubble column within 3 s; with the world's
+    // random ticks off, `randomtickspeed 0`, it never is)
+    if (pl.name === 'bubble_column' && !(await this.waitFor(() => this.waterDone(t, pl), WATER_BUBBLE_TICKS, epoch))) {
+      if (epoch !== this.epoch) return 'interrupted';
+      return this.keepWrong(t, pl, ['water, no bubble column (nothing under it that makes one, or random ticks are off)']);
+    }
+    return true;
+  }
+
+  /**
+   * An empty bucket filled: from a source of the build that comes back (two sources beside it, water.ts comesBack),
+   * the nearest one a stand reaches, waited for until it is a source again; else at the nearest water of the world
+   * (RunnerDeps.fetchWater: there and back). Why not otherwise (`fatal:` when nothing can fill it).
+   */
+  private async fillBucket(epoch: number): Promise<true | string> {
+    const use = this.d.useOn;
+    if (!use) return 'fatal:no full water bucket (and nothing to fill one with)';
+    const feet = this.feet();
+    const at = (c: Cell) => this.d.blockAt(c);
+    const mine: Cell[] = [];
+    for (const s of this.plan.steps) if (s.op === 'place' && s.pl?.water && comesBack(at, s.pos)) mine.push(s.pos);
+    if (feet) mine.sort((a, b) => Math.hypot(a.x - feet.x, a.y - feet.y, a.z - feet.z) - Math.hypot(b.x - feet.x, b.y - feet.y, b.z - feet.z));
+    for (const c of mine.slice(0, 4)) {
+      const s = await this.standFor(c, (f) => canDigFrom(f, c), undefined, epoch, undefined, this.rules());
+      if (epoch !== this.epoch) return 'interrupted';
+      if (s !== true) continue;
+      await use(c, 'bucket');
+      if (epoch !== this.epoch) return 'interrupted';
+      await this.waitFor(() => this.d.inventory.count('water_bucket') > 0, 20, epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (this.d.inventory.count('water_bucket') === 0) continue;
+      // the source comes back before the next take (and before a pour beside it counts on it)
+      await this.waitFor(() => isSource(this.d.blockAt(c)), WATER_BACK_TICKS, epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      this.stats.bucketFills = (this.stats.bucketFills ?? 0) + 1;
+      return true;
+    }
+    if (!this.d.fetchWater) return 'fatal:no water to fill the bucket with (no source of the build comes back yet)';
+    this.log.info('build: no source of the build comes back yet: to the nearest water with the bucket');
+    const r = await this.d.fetchWater(
+      () => epoch !== this.epoch,
+      (c) => this.targets.has(key(c)) || (this.d.avoid?.(c) ?? false),
+    );
+    if (epoch !== this.epoch) return 'interrupted';
+    if (r !== true) return `fatal:no water for the bucket (${r})`;
+    this.stats.waterTrips = (this.stats.waterTrips ?? 0) + 1;
+    return this.d.inventory.count('water_bucket') > 0 ? true : 'fatal:no water for the bucket (the bucket came back empty)';
+  }
+
   // ---- Track B1 (decision 0124): blocks whose states the click gives
 
   private eye(): Vec3 | undefined {
@@ -2110,7 +2270,7 @@ export class BuildRunner implements BuildWork {
    * must be, the click chosen at the real eye (the face, the point, the view), the states checked at once (a wrong
    * one dug and placed again, kept on the last attempt), then the merges and taps, the end states checked.
    */
-  private async placeStateful(t: Cell, pl: Placement, prefer: Cell | undefined, top: Cell | undefined, epoch: number, over = false): Promise<true | string> {
+  private async placeStateful(t: Cell, pl: Placement, prefer: Cell | undefined, top: Cell | undefined, epoch: number, over = false, far = false): Promise<true | string> {
     const last = this.attempt >= STEP_ATTEMPTS - 1;
     let here = this.d.blockAt(t);
     if (!here) return 'unloaded';
@@ -2138,14 +2298,14 @@ export class BuildRunner implements BuildWork {
         if (!this.atTop(top)) return 'not on the scaffold column';
         if (!this.baseOut(t, top)) return 'it would shut in the foot of the column'; // Track B10
       } else {
-        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, BUILD_REACH, this.isScaffold), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+        const s = await this.standFor(t, (f) => !!canPlaceWith(this.d, f, t, pl, far ? LAST_REACH : BUILD_REACH, this.isScaffold), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
         if (s !== true) return s;
       }
       const eye = this.eye();
       if (!eye) return 'no position';
       const c = clickFor(this.d, eye, t, pl, { isScaffold: this.isScaffold, margin: 0.05 }) ?? clickFor(this.d, eye, t, pl, { isScaffold: this.isScaffold, margin: 0 });
       if (!c) return 'no click from here gives its states';
-      const r = await this.d.place(t, { item: [pl.item], face: c.face, jump: false, ...(c.click ? { click: c.click } : {}), ...(c.view ? { view: c.view } : {}) });
+      const r = await this.d.place(t, { item: [pl.item], face: c.face, jump: false, sneak: true, ...(c.click ? { click: c.click } : {}), ...(c.view ? { view: c.view } : {}) });
       if (epoch !== this.epoch) return 'interrupted';
       if (!r.ok) return `place: ${r.reason}`;
       await this.d.waitTicks(1);
@@ -2160,10 +2320,12 @@ export class BuildRunner implements BuildWork {
     here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     const left = remaining(pl, here);
+    // (Track B14: a candle on a cake is another item; clicked without the sneak key, as every merge)
+    const more = pl.mergeItem ?? pl.item;
     for (let k = 0; k < left.merges; k++) {
-      const has2 = await this.haveItem(pl.item, top, epoch);
+      const has2 = await this.haveItem(more, top, epoch);
       if (has2 !== true) return has2;
-      const r = await this.d.place(t, { item: [pl.item], merge: true, face: 'up', jump: false, ...(pl.family === 'double slab' ? { click: { x: 0.5, y: 0.5, z: 0.5 } } : {}) });
+      const r = await this.d.place(t, { item: [more], merge: true, face: 'up', jump: false, ...(pl.family === 'double slab' ? { click: { x: 0.5, y: 0.5, z: 0.5 } } : {}) });
       if (epoch !== this.epoch) return 'interrupted';
       if (!r.ok) return `add to it: ${r.reason}`;
       await this.d.waitTicks(1);

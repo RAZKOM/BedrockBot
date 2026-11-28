@@ -60,7 +60,8 @@ function kinds125(total: number, scale = 1): [string, number][] {
 }
 
 /** Blocks the builder refuses, one reason each (Track B1's table), and Java blocks with no Bedrock block (Track B2). */
-const REFUSED = ['water', 'lava', 'fire', 'bedrock', 'wheat', 'standing_banner', 'kelp', 'farmland', 'barrier', 'vine'];
+// (Track B14: a water source is poured, so the liquid refused here is lava, still and flowing)
+const REFUSED = ['flowing_lava', 'lava', 'fire', 'bedrock', 'wheat', 'standing_banner', 'kelp', 'farmland', 'barrier', 'vine'];
 const UNKNOWN = Array.from({ length: 12 }, (_, i) => ({ java: `create:mechanical_part_${i}[facing=north]`, count: 3 + i, reason: 'not a Bedrock block' }));
 
 function structure(name: string, counts: readonly [string, number][], refused = REFUSED, unknown = UNKNOWN): Structure {
@@ -267,7 +268,7 @@ describe('build replies fit the chat (Track B5)', () => {
     const c = new BuildController(t.h);
     const r = await cmd(c, 'file hut 2 -60 5');
     fits(r);
-    expect(r[0]).toMatch(/^building file hut at 2 -60 5: 3 to place, 10 refused \(water lava: no liquids; fire bedrock kelp \+\d+ more: not placeable by the builder; .*; \+\d+ more reasons\)/);
+    expect(r[0]).toMatch(/^building file hut at 2 -60 5: 3 to place, 10 refused \(flowing_lava lava: no liquids; fire bedrock kelp \+\d+ more: not placeable by the builder; .*; \+\d+ more reasons\)/);
     await until(() => t.said.length > 0);
     fits(t.said);
     expect(t.said[0]).toMatch(/^build file hut at 2 -60 5: done, 3 \/ 3 placed/);

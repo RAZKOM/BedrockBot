@@ -18,9 +18,9 @@ import {
   oppositeFace,
   supportOf,
 } from '../../../src/skills/place/face.ts';
-import { cellInBody, cornerDistance, isInteractive, PlaceSkill, predictBlock, wireItemOf, type PlaceDeps } from '../../../src/skills/place/place.ts';
+import { boxlessClicked, cellInBody, cornerDistance, isInteractive, PlaceSkill, predictBlock, SNEAK_TICKS, sneakClickable, wireItemOf, type PlaceDeps } from '../../../src/skills/place/place.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
-import { Inventory } from '../../../src/world/inventory.ts';
+import { Inventory, itemSpec } from '../../../src/world/inventory.ts';
 import { setExchange } from '../../../src/skills/container/exchange.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
@@ -470,5 +470,77 @@ describe('PlaceSkill', () => {
     expect(wireItemOf(toItem(raw), raw)).toBe(raw);
     expect(wireItemOf({ ...toItem(raw)!, count: 9 }, raw)).toMatchObject({ network_id: 4, count: 9, stack_id: 1, has_stack_id: true, block_runtime_id: 77 });
     expect(wireItemOf(null, undefined)).toMatchObject({ network_id: 0, count: 0 });
+  });
+});
+
+describe('PlaceSkill: the sneak key and items by metadata (Track B14)', () => {
+  it('with `sneak` a block whose click would open it is clicked with the sneak key held, and released after', async () => {
+    const e = setup();
+    e.blocks.set('2,1,1', blockInfoOf('chest'));
+    const cmds: Record<string, unknown>[] = [];
+    const set = e.loop.setCommand.bind(e.loop);
+    e.loop.setCommand = (c) => {
+      cmds.push({ ...c, tick: Number(e.loop.state.tick) });
+      set(c);
+    };
+    const r = await e.skill.place({ x: 2, y: 1, z: 0 }, { sneak: true });
+    expect(r).toMatchObject({ ok: true, face: 'north', support: { x: 2, y: 1, z: 1 } });
+    const down = cmds.find((c) => c.sneak === true)!;
+    const up = cmds.find((c) => c.sneak === false)!;
+    expect(down).toBeDefined();
+    expect(up).toBeDefined();
+    // the key is down SNEAK_TICKS before the click goes out
+    const click = clicks(e)[0]!;
+    expect(data(click).block_position).toEqual({ x: 2, y: 1, z: 1 });
+    expect(cmds.indexOf(down)).toBeLessThan(cmds.indexOf(up));
+    expect(Number(up.tick) - Number(down.tick)).toBeGreaterThanOrEqual(SNEAK_TICKS);
+  });
+
+  it('a face that needs no key is taken first, and no key goes down for it; without `sneak` the chest is never clicked', async () => {
+    const e = setup();
+    e.blocks.set('2,0,0', STONE);
+    e.blocks.set('2,1,1', blockInfoOf('chest'));
+    const cmds: Record<string, unknown>[] = [];
+    const set = e.loop.setCommand.bind(e.loop);
+    e.loop.setCommand = (c) => {
+      cmds.push(c);
+      set(c);
+    };
+    const r = await e.skill.place({ x: 2, y: 1, z: 0 }, { sneak: true });
+    expect(r).toMatchObject({ ok: true, face: 'up', support: { x: 2, y: 0, z: 0 } });
+    expect(cmds.some((c) => 'sneak' in c)).toBe(false);
+    // a chosen face on the chest: refused without the option, clicked with it
+    const f = setup();
+    f.blocks.set('2,1,1', blockInfoOf('chest'));
+    expect(await f.skill.place({ x: 2, y: 1, z: 0 }, { face: 'north' })).toMatchObject({ ok: false, reason: 'no_face' });
+    expect(await f.skill.place({ x: 2, y: 1, z: 0 }, { face: 'north', sneak: true })).toMatchObject({ ok: true, face: 'north' });
+  });
+
+  it('what the sneak key places against: blocks a click uses, a hook, string, a button and a lever without a box; never air or a plant', () => {
+    const box = [[0, 0, 0, 1, 1, 1]];
+    for (const n of ['chest', 'crafter', 'cauldron', 'smithing_table', 'pale_oak_trapdoor', 'oak_shelf', 'decorated_pot', 'cobblestone']) expect(sneakClickable({ name: n, boxes: box }), n).toBe(true);
+    for (const n of ['tripwire_hook', 'trip_wire', 'lever', 'cherry_button']) expect(sneakClickable({ name: n, boxes: [] }), n).toBe(true);
+    for (const n of ['torch', 'air', 'short_grass', 'redstone_wire']) expect(sneakClickable({ name: n, boxes: [] }), n).toBe(false);
+    expect(sneakClickable({ name: 'water', boxes: [] })).toBe(false);
+    expect(sneakClickable({ name: 'unknown', boxes: box })).toBe(false);
+    expect(boxlessClicked('stone_button')).toBe(true);
+    expect(boxlessClicked('torch')).toBe(false);
+  });
+
+  it('`name/N` is the item with metadata N (a banner of one colour: `banner/15`): one of two stacks of a name; the inventory counts it the same way', async () => {
+    const black: ItemV4 = { ...v4(3, 2, 5), metadata: 0 };
+    const white: ItemV4 = { ...v4(3, 3, 6), metadata: 15 };
+    const e = setup([v4(4, 10, 1), black, white]);
+    expect(e.inv.count('dirt')).toBe(5);
+    expect(e.inv.count('dirt/15')).toBe(3);
+    expect(e.inv.count('dirt/0')).toBe(2);
+    expect(e.inv.count('dirt/7')).toBe(0);
+    expect(itemSpec('minecraft:banner/15')).toEqual({ name: 'banner', meta: 15 });
+    expect(itemSpec('oak_log')).toEqual({ name: 'oak_log' });
+    const r = await e.skill.place({ x: 2, y: 0, z: 0 }, { item: ['dirt/15'] });
+    expect(r).toMatchObject({ ok: true, slot: 2, item: 'dirt' });
+    expect((data(clicks(e)[0]!).held_item as ItemV4).metadata).toBe(15);
+    const none = await e.skill.place({ x: 3, y: 0, z: 0 }, { item: ['dirt/7'] });
+    expect(none).toMatchObject({ ok: false, reason: 'no_item' });
   });
 });

@@ -247,5 +247,6 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0137](decisions/0137-junk-never-stored.md): Junk is never stored (Track B12)
 - [0138](decisions/0138-rounds-for-a-furnished-part.md): Fetch rounds for a furnished part, and a bot that gets back into the build (Track B13)
 - [0139](decisions/0139-food-through-a-long-job.md): Food through a long job, and a flee that ends at home (Track K8)
+- [0140](decisions/0140-every-block-of-a-file.md): Every block of a file gets placed (Track B14)
 - [0141](decisions/0141-map-overview.md): The map shows every chunk the bot has seen, at any zoom (Track P6)
 <!-- decisions:end -->

@@ -20,7 +20,7 @@
 // then waits for the landing. Called while already rising over p (a navigator's own jump), it waits
 // for the clearance the same way. Any other overlap with the body is refused ('in_body').
 import { silentLogger, type Logger } from '../../log.ts';
-import type { Inventory } from '../../world/inventory.ts';
+import { itemSpec, type Inventory } from '../../world/inventory.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
 import { clickBlockTransaction } from '../container/chest.ts';
@@ -37,6 +37,8 @@ export const SERVER_CLICK_REACH = 7.19;
 export const DEFAULT_CLICK_REACH = 5;
 /** Feet must be this far above the target cell before a pillar block is clicked. */
 export const PILLAR_CLEARANCE = 0.05;
+/** Track B14: ticks the sneak key is held before a click on a block that a plain click would use (measured with 6). */
+export const SNEAK_TICKS = 6;
 const BODY_WIDTH = 0.6;
 const BODY_HEIGHT = 1.8;
 
@@ -88,6 +90,25 @@ export function isInteractive(name: string): boolean {
 /** A block a new block can be placed against: solid, not replaceable, nothing its click opens or presses instead. */
 export function clickableBlock(b: BlockInfo | undefined): boolean {
   return !!b && clickableName(b.name, b.boxes.length > 0);
+}
+
+/**
+ * Track B14 (decision 0140): a block without a collision box that a click still places against (measured on BDS: a
+ * tripwire hook with the sneak key or without it; string, a second one on its top; a button and a lever on a floor with
+ * the key held).
+ */
+export function boxlessClicked(name: string): boolean {
+  return name === 'tripwire_hook' || name === 'trip_wire' || name === 'lever' || name.endsWith('_button');
+}
+
+/**
+ * Track B14 (decision 0140): a block a placement clicks while the sneak key is held (PlaceOptions.sneak): what
+ * clickableBlock takes, and the blocks a plain click opens or uses. Measured on BDS 1.26 (e2e build-measure-b14, 51
+ * kinds: containers, tables, furnaces, doors' kin, buttons, levers, repeaters, a cake, a bed, a flower pot, a decorated
+ * pot, a shelf on every face): with the key held every one took the block and none was used, opened or fed the stack.
+ */
+export function sneakClickable(b: { name: string; boxes: readonly unknown[] } | undefined): boolean {
+  return !!b && b.name !== 'unknown' && (b.boxes.length > 0 || boxlessClicked(b.name)) && !REPLACEABLE.has(b.name);
 }
 
 /** clickableBlock by the block's name and whether it has a collision box (Track E10: the seal's faces). */
@@ -187,6 +208,12 @@ export interface PlaceOptions {
    * becomes the double, one more candle, pickle or snow layer. Ok when its name or states change.
    */
   merge?: boolean;
+  /**
+   * Track B14 (decision 0140): the support may be a block whose click opens or uses it (sneakClickable): it is clicked
+   * with the sneak key held, which places against it instead. A support that needs no key is taken first. Never with
+   * `merge` (a candle goes on a cake without the key only, measured).
+   */
+  sneak?: boolean;
 }
 
 export type PlaceResult = (SkillResult & { reason?: PlaceReason | (string & {}) }) & {
@@ -339,6 +366,8 @@ interface Candidate {
   visible: boolean;
   distance: number;
   serverDistance: number;
+  /** Track B14: the support is clicked with the sneak key held (a plain click would open or use it). */
+  sneak?: boolean;
 }
 
 /** Track B3 (decision 0128): placeMany's options. */
@@ -398,13 +427,16 @@ export class PlaceSkill {
     return clickableBlock(b);
   }
 
-  /** Faces of `p`'s neighbours that can be clicked to place into `p`, best first. */
-  candidates(p: Vec3, eye: Vec3 = this.eye()): Candidate[] {
+  /** Faces of `p`'s neighbours that can be clicked to place into `p`, best first (Track B14: `sneak`: the blocks the sneak key places against too, last). */
+  candidates(p: Vec3, eye: Vec3 = this.eye(), sneak = false): Candidate[] {
     const out: Candidate[] = [];
     for (const face of BLOCK_FACES) {
       const support = supportOf(p, face);
-      if (!this.clickable(this.d.world.blockAt(support))) continue;
+      const b = this.d.world.blockAt(support);
+      const plain = this.clickable(b);
+      if (!plain && !(sneak && sneakClickable(b))) continue;
       out.push({
+        ...(plain ? {} : { sneak: true }),
         face,
         support,
         visible: faceVisibleFrom(eye, support, face),
@@ -417,7 +449,7 @@ export class PlaceSkill {
       const f = facePoint(c.support, c.face);
       return Math.hypot(f.x - eye.x, f.y - eye.y, f.z - eye.z);
     };
-    return out.sort((a, b) => Number(b.visible) - Number(a.visible) || click(a) - click(b));
+    return out.sort((a, b) => Number(a.sneak ?? false) - Number(b.sneak ?? false) || Number(b.visible) - Number(a.visible) || click(a) - click(b));
   }
 
   /**
@@ -609,11 +641,13 @@ export class PlaceSkill {
       cand = { face: 'up', support, visible: true, distance: closestDistance(eye, support), serverDistance: cornerDistance(eye, support) };
     } else if (opts.face !== undefined) {
       const support = supportOf(p, opts.face);
-      if (!this.clickable(world.blockAt(support))) return { ok: false, reason: 'no_face', block: here.name };
+      const sb = world.blockAt(support);
+      const plain = this.clickable(sb);
+      if (!plain && !(opts.sneak && sneakClickable(sb))) return { ok: false, reason: 'no_face', block: here.name };
       const eye = this.eye();
-      cand = { face: opts.face, support, visible: faceVisibleFrom(eye, support, opts.face), distance: closestDistance(eye, support), serverDistance: cornerDistance(eye, support) };
+      cand = { face: opts.face, support, visible: faceVisibleFrom(eye, support, opts.face), distance: closestDistance(eye, support), serverDistance: cornerDistance(eye, support), ...(plain ? {} : { sneak: true }) };
     } else {
-      const all = this.candidates(p);
+      const all = this.candidates(p, this.eye(), opts.sneak === true);
       if (all.length === 0) return { ok: false, reason: 'no_face', block: here.name };
       cand = all.find((c) => c.distance <= reach && c.serverDistance <= SERVER_CLICK_REACH);
       if (!cand) {
@@ -684,7 +718,20 @@ export class PlaceSkill {
       if (this.cancelled) return { ...result, ok: false, reason: 'interrupted' };
     }
 
-    const verdict = await this.clickAndWait(p, here.name, cand, clickSlot, opts.timeoutTicks ?? 20, at, opts.merge ? here.stateId : undefined);
+    // Track B14 (decision 0140): a support whose click would open or use it: the sneak key down first (the server has
+    // to have seen an input with it: SNEAK_TICKS, as measured), up again after the answer
+    const sneaking = cand.sneak === true && !opts.merge && mode === 'normal';
+    let verdict: { ok: true; block: string; at: bigint; ms: number; clickTicks: number } | { ok: false; reason: PlaceReason; block?: string };
+    try {
+      if (sneaking) {
+        loop.setCommand({ sneak: true, forward: 0, strafe: 0 });
+        await loop.waitTicks(SNEAK_TICKS);
+        if (this.cancelled) return { ...result, ok: false, reason: 'interrupted' };
+      }
+      verdict = await this.clickAndWait(p, here.name, cand, clickSlot, opts.timeoutTicks ?? 20, at, opts.merge ? here.stateId : undefined);
+    } finally {
+      if (sneaking) loop.setCommand({ sneak: false });
+    }
     const out: PlaceResult = verdict.ok
       ? { ...result, ok: true, block: verdict.block, ticks: Number(verdict.at - t0), clickTicks: verdict.clickTicks, ms: verdict.ms - ms0 }
       : { ...result, ok: false, reason: verdict.reason, block: here.name, ticks: Number(loop.state.tick - t0) };
@@ -702,8 +749,10 @@ export class PlaceSkill {
   /** Select (and if needed fetch into the hotbar, making room in a full one) the item to place. */
   private async selectItem(want: string | string[] | undefined): Promise<{ ok: true; slot: number; item: string } | { ok: false; reason: PlaceReason }> {
     const inv = this.d.world.inventory;
-    const names = want === undefined ? undefined : (Array.isArray(want) ? want : [want]).map((n) => (n.startsWith('minecraft:') ? n.slice(10) : n));
-    const fits = (i: ItemStack | null | undefined): i is ItemStack => !!i && i.count > 0 && (names ? names.includes(i.name) : isBlockItem(i));
+    // (Track B14: `name/N` is the item with metadata N: a banner of one colour, world/inventory.ts itemSpec)
+    const names = want === undefined ? undefined : (Array.isArray(want) ? want : [want]).map(itemSpec);
+    const is = (i: ItemStack, n: { name: string; meta?: number }): boolean => i.name === n.name && (n.meta === undefined || i.metadata === n.meta);
+    const fits = (i: ItemStack | null | undefined): i is ItemStack => !!i && i.count > 0 && (names ? names.some((n) => is(i, n)) : isBlockItem(i));
     let slot = -1;
     if (fits(inv.held)) slot = inv.selected;
     else {
@@ -712,7 +761,7 @@ export class PlaceSkill {
       outer: for (const n of order) {
         for (let s = 0; s < 9; s++) {
           const i = inv.slots[s];
-          if (fits(i) && (n === undefined || i.name === n)) {
+          if (fits(i) && (n === undefined || is(i, n))) {
             slot = s;
             break outer;
           }
