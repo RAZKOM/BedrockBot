@@ -123,6 +123,14 @@ describe('reach and trampling rules', () => {
     expect(farmlandDrop(route(SOIL + 0.9375 + 1, 2), at)).toBeCloseTo(1, 6);
     expect(farmlandDrop(route(SOIL + 0.9375 + 0.5, 2), at)).toBe(0);
     expect(farmlandDrop(route(SOIL + 0.9375 + 2, 1), at)).toBe(0); // onto grass
+    // Track E14: a jump landing on farmland counts as a fall of 1 (parkour over a water line, a jump out of the water)
+    const hop = (move: string, x: number) => [{ x: 0, y: SOIL, z: 0, feet: SOIL + 0.9375, move: 'start' }, { x, y: SOIL, z: 0, feet: SOIL + 0.9375, move }];
+    expect(farmlandDrop(hop('parkour', 2), at)).toBe(1);
+    expect(farmlandDrop(hop('swimOut', 2), at)).toBe(1);
+    expect(farmlandDrop(hop('jump', 2), at)).toBe(1);
+    expect(farmlandDrop(hop('walk', 2), at)).toBe(0); // walking never tramples
+    expect(farmlandDrop(hop('parkour', 1), at)).toBe(0); // onto grass
+    expect(routeTramples(hop('parkour', 2), at)).toBe(true);
   });
 
   it('hotbarRoom: an empty hotbar slot, else parks the least useful item (not a tool, not the selected one)', () => {

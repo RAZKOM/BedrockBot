@@ -82,6 +82,8 @@ export interface CollectOptions {
   hardTicks?: number;
   /** Such walks per collect call at most. Default 2. Their ticks in all stay within max(timeoutTicks, one walk). */
   hardWalks?: number;
+  /** Track E14: the walks plan round falls and jumps onto farmland (GotoOptions.avoidFarmlandDrops; the farmer). */
+  avoidFarmlandDrops?: boolean;
 }
 
 /** Drops never worth a walk that digs or places: saplings, sticks, apples, seeds. */
@@ -195,7 +197,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2 }] };
     // Track EF1 (decision 0127): a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
-    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos) });
+    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}) });
     if (!g.ok && g.reason === 'interrupted') return result({ ok: false, reason: 'interrupted' });
     const perWalk = Math.min(opts.hardTicks ?? 300, Math.max(120, timeoutTicks)); // a pillar of 4 takes about 60 ticks plus the walk
     const hardOk =

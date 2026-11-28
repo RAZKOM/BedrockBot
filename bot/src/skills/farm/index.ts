@@ -12,7 +12,8 @@ import { breakBlocker } from '../nav/actions.ts';
 import { MineTask } from '../mine/miner.ts';
 import { OreMemory } from '../mine/seen.ts';
 import { ItemClicker } from './click.ts';
-import { FarmTask } from './farmer.ts';
+import { FarmTask, type FarmDeps } from './farmer.ts';
+import { TICKS } from '../nav/costs.ts';
 
 export interface FarmParts {
   skills: BotSkills;
@@ -23,6 +24,8 @@ export interface FarmParts {
   containers?: Containers;
   /** The bot can act (spawned, loop ready, alive). Default: loop ready and health > 0. */
   ready?: () => boolean;
+  /** Track E14: seeds out of the home chests (FarmDeps.takeHome; the home logistics' takeLoose). */
+  takeHome?: FarmDeps['takeHome'];
   log?: Logger;
 }
 
@@ -44,7 +47,14 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
   });
   const farm = new FarmTask({
     skills,
-    plan: (goal) => skills.nav.plan(goal, undefined, { avoidFarmlandDrops: true }),
+    // Track E14: a bound on the search (maxWay) and the way's cost in blocks; nothing dug (digWay false)
+    plan: (goal, o = {}) => {
+      const r = skills.nav.plan(goal, o.from, { avoidFarmlandDrops: true, digWay: false, ...(o.maxWay !== undefined ? { maxWay: o.maxWay } : {}) });
+      return r && { status: r.status, path: r.path, blocks: r.cost / TICKS.sprint };
+    },
+    take: (v, slot, n) => skills.chest?.take(v, slot, n) ?? Promise.resolve({ ok: false, moved: 0, reason: 'no containers' }),
+    ...(p.takeHome ? { takeHome: p.takeHome } : {}),
+    surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z),
     stand: (x, y, z) => skills.nav.grid.stand(x, y, z),
     world,
     click: (q, item) => clicker.useOn(q, item),

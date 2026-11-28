@@ -36,7 +36,8 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
-import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
+import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
+import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -69,6 +70,22 @@ export interface FarmOptions {
   follow?: boolean;
   /** Following: no scan centre farther than this from `center`. Default FARM_FOLLOW_RANGE (64). */
   maxRange?: number;
+  /**
+   * Track E14 (decision 0142): tell the owner what the farm does (chat): what it found, a deposit before the work, a
+   * move to another field, a seed taken back, a walk refused. Default none (the farm chore and `!farm new` stay quiet).
+   */
+  say?: (msg: string) => void;
+  /**
+   * Track E14: out of a seed with empty farmland left, take that seed back from the farm's chest, else from the home
+   * chests (FarmDeps.takeHome), as much as the empty cells want and the room allows. `!farm` sets it. Default false.
+   */
+  refill?: boolean;
+  /**
+   * Track E14: with `follow`, find the whole field first (floodField: everything joined to the farmland within the
+   * radius) and work it along one planned route (planRoute: stands in a serpentine sweep) instead of the greedy best
+   * stand each round. `!farm` sets it (setting farmRoute). Default false (the farm chore, `!farm new`, `wait`).
+   */
+  route?: boolean;
 }
 
 /** Following the field: scan centres at most this far from the start, and at most this many of them. */
@@ -110,6 +127,19 @@ export interface FarmStats {
   settleTicks: number;
   /** Track Z: times the loop was paused (pre-empted) and resumed. */
   pauses: number;
+  /** Track E14: stands refused because no walk reached them within their bound without digging (plan or goto). */
+  walksRefused: number;
+  /** Track E14: stands below the farmland they serve (a hole in the field) taken (no other stand reached the cells). */
+  sunkStands: number;
+  /** Track E14: walks to another field (a farmland not joined to the one worked before). */
+  fieldMoves: number;
+  /** Track E14: the route: passes planned, stands planned in all, the planned walk (blocks of the ways walked to stands). */
+  routePasses: number;
+  routeStands: number;
+  walked: number;
+  /** Track E14: seeds taken back by name (the farm's chest and the home chests) and the trips for it. */
+  taken: Record<string, number>;
+  takeTrips: number;
 }
 
 /** The skills the farmer uses (BotSkills satisfies it). */
@@ -128,12 +158,34 @@ export interface FarmSkills {
 export interface FarmPlan {
   status: 'found' | 'partial' | 'none';
   path: readonly { x: number; y: number; z: number; feet: number; move: string }[];
+  /** Track E14: the way's cost in blocks of flat sprinting (its ticks over TICKS.sprint); unknown: the straight distance counts. */
+  blocks?: number;
+}
+
+/** Track E14: what a plan is asked for: from another cell than the body's (the way out of a stand), within a bound. */
+export interface FarmPlanOptions {
+  /** Feet position to plan from (default the body). */
+  from?: Vec3;
+  /** The walk is worth at most this many blocks (GotoOptions.maxWay): no search past it. */
+  maxWay?: number;
 }
 
 export interface FarmDeps {
   skills: FarmSkills;
-  /** Plan only, from the body to the goal (Navigator.plan); enables the trampling check. */
-  plan?: (goal: Goal) => FarmPlan | undefined;
+  /**
+   * Plan only (Navigator.plan, farmland drops avoided, nothing dug); enables the trampling check and (Track E14) the
+   * walk's cost in the stand choice. Only `found` counts: a partial plan (cut by its bound, or by unloaded world) is no way.
+   */
+  plan?: (goal: Goal, o?: FarmPlanOptions) => FarmPlan | undefined;
+  /** Track E14: move `count` of window slot `slot` of an open container into the inventory (ChestSkill.take). */
+  take?: (view: ContainerView, slot: number, count: number) => Promise<{ ok: boolean; moved: number; reason?: string }>;
+  /**
+   * Track E14: take these items out of the home chests (HomeLogistics.takeLoose), leaving `keepFree` slots free; what
+   * came and why not more. Undefined: no home logistics.
+   */
+  takeHome?: (want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number) => Promise<{ taken: Record<string, number>; reason?: string }>;
+  /** Track E14: the surface block of column (x, z) as the world cache remembers it (a column not loaded), for the field's fill. */
+  surfaceAt?: (x: number, z: number) => { name: string; y: number } | undefined;
   /** Feet height when the body can stand in cell (x, y, z), NaN when not, undefined when unknown (NavGrid.stand). */
   stand: (x: number, y: number, z: number) => number | undefined;
   world: {
@@ -181,8 +233,12 @@ interface StandCell {
   z: number;
   feet: number;
   onFarmland: boolean;
+  /** Track E14: the feet are below the top of the lowest farmland it reaches (a hole in the field). */
+  sunk: boolean;
   work: Work[];
   score: number;
+  /** Straight distance from the body (the walk's lower bound). */
+  dist: number;
 }
 
 
@@ -236,11 +292,22 @@ export function routeTramples(path: FarmPlan['path'], blockAt: (p: Vec3) => Bloc
 /** Moves that go down without a fall (a ladder or vine, out of water). */
 const CONTROLLED: ReadonlySet<string> = new Set(['climb', 'climbOut', 'swim', 'swimOut']);
 
-/** The deepest fall of a planned route onto farmland (0 = none; drops, parkour and the like). */
+/**
+ * Track E14: moves that land with a jump. A jump's landing on farmland is counted as a fall of JUMP_FALL whatever
+ * the height it went up: jumping in place on farmland trampled 4 of 6 ("Trampling (measured)"), and on a field with a
+ * water line the e2e farm-route measured 2 cells trampled by walks across the line (a parkour or a jump out of the
+ * water onto the row beyond). JUMP_FALL is over SAFE_FALL (refused) and under TERRACE_FALL (the terrace fallback may
+ * still take it when nothing else reaches the work).
+ */
+const JUMPS: ReadonlySet<string> = new Set(['jump', 'parkour', 'swimOut']);
+export const JUMP_FALL = 1;
+
+/** The deepest fall of a planned route onto farmland (0 = none; drops, parkour and the like; a jump's landing JUMP_FALL). */
 export function farmlandDrop(path: FarmPlan['path'], blockAt: (p: Vec3) => BlockInfo | undefined): number {
   let worst = 0;
   for (let i = 1; i < path.length; i++) {
     const n = path[i]!;
+    if (JUMPS.has(n.move) && worst < JUMP_FALL && blockAt(floorOf(n.x, n.y, n.z, n.feet))?.name === FARMLAND) worst = JUMP_FALL;
     const fall = path[i - 1]!.feet - n.feet;
     if (fall <= SAFE_FALL || fall <= worst || CONTROLLED.has(n.move)) continue;
     if (blockAt(floorOf(n.x, n.y, n.z, n.feet))?.name === FARMLAND) worst = fall;
@@ -264,6 +331,134 @@ export function addArea(areas: Vec3[], p: Vec3, start: Vec3, radius: number, ran
   return true;
 }
 
+// ---- Track E14 (decision 0142): stands a walk reaches cheaply, a deposit that keeps the seeds, what it says ----------
+
+/** Score per block of walk to a stand (a planting is worth 2): the walk is part of the stand's cost. */
+export const WALK_WEIGHT = 0.3;
+/** A stand's walk may cost at most FARM_WAY_FACTOR x its straight distance + FARM_WAY_SLACK blocks (the cheap pass). */
+export const FARM_WAY_FACTOR = 2;
+export const FARM_WAY_SLACK = 16;
+/** With no stand in the cheap bound, the best FARM_LONG_TRIES are planned with FARM_WAY_LONG blocks more (a gate round a fence, a terrace step). */
+export const FARM_WAY_LONG = 64;
+export const FARM_LONG_TRIES = 6;
+/** Farther than this from the nearest work, the bot walks to the field first (no stand is planned from afar). */
+export const FARM_FAR = 24;
+/** A stand whose feet are more than this below the top of the lowest farmland it reaches stands in a hole of the field. */
+export const SUNK_DEPTH = 0.5;
+/** Farmland's top over its block. */
+export const FARMLAND_TOP = 0.9375;
+/** Farmland cells with at most this many columns of other ground between them (x and z, 1 in y) are one field (route.ts FIELD_GAP). */
+export const FIELD_GAP = 2;
+/** A deposit of what the field does not want frees this many slots more than minFreeSlots (room for the drops). */
+export const DEPOSIT_SPARE = 2;
+/** Chat notes of a refused walk, at most this many a run (the log has every one). */
+export const WALK_NOTES = 3;
+/** The route's progress in chat at most this often. */
+export const PROGRESS_MS = 60_000;
+
+/** Bound in blocks for the walk to a stand `dist` away: the cheap pass, or (`long`) the second pass. */
+export function wayBound(dist: number, long = false): number {
+  return Math.ceil(FARM_WAY_FACTOR * dist + FARM_WAY_SLACK + (long ? FARM_WAY_LONG : 0));
+}
+
+/** True when feet at `feet` stand below the top of the lowest soil (farmland block y) by more than SUNK_DEPTH. */
+export function isSunk(feet: number, lowestSoilY: number): boolean {
+  return feet < lowestSoilY + FARMLAND_TOP - SUNK_DEPTH;
+}
+
+/** `1 408` (a space between thousands). */
+export function countText(n: number): string {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/**
+ * What a deposit stores (Track E14): produce that is no seed (wheat, beetroot, poisonous potatoes) all of it; of each
+ * seed item the stacks beyond what the known empty farmland wants (`wants` by seed item; the largest stack always stays,
+ * for the replanting of harvests), smallest first, until minFree + DEPOSIT_SPARE slots are free; then, only while fewer
+ * than `minFree` are free, the smallest of the wanted stacks (never a seed's last one). Nothing else (tools, blocks).
+ * The old rule kept one stack of each seed and stored every other: on the Realm 1 152 carrots went into the chest and
+ * about 1 100 cells stayed empty.
+ */
+export function depositPlan(slots: readonly (ItemStack | null)[], wants: ReadonlyMap<string, number>, minFree: number): ItemStack[] {
+  const inv = slots.slice(0, 36);
+  let free = inv.filter((s) => !s).length;
+  const out: ItemStack[] = [];
+  for (const s of inv) {
+    if (s && FARM_ITEMS.has(s.name) && !SEEDS.has(s.name)) {
+      out.push(s);
+      free++;
+    }
+  }
+  const surplus: ItemStack[] = [];
+  const wanted: ItemStack[] = [];
+  for (const seed of SEEDS) {
+    const stacks = inv.filter((s): s is ItemStack => s?.name === seed).sort((a, b) => b.count - a.count);
+    const want = wants.get(seed) ?? 0;
+    let kept = 0;
+    stacks.forEach((s, i) => {
+      if (i === 0 || kept < want) {
+        kept += s.count;
+        if (i > 0) wanted.push(s);
+      } else surplus.push(s);
+    });
+  }
+  for (const s of surplus.sort((a, b) => a.count - b.count)) {
+    if (free >= minFree + DEPOSIT_SPARE) break;
+    out.push(s);
+    free++;
+  }
+  for (const s of wanted.sort((a, b) => a.count - b.count)) {
+    if (free >= minFree) break;
+    out.push(s);
+    free++;
+  }
+  return out;
+}
+
+/** The farmland keys of the field `start` lies in: cells with at most FIELD_GAP columns between them on x and z, and 1 on y, are joined. */
+export function fieldOf(cells: readonly FieldCell[], start: Vec3): Set<string> {
+  const at = new Map<string, Vec3>();
+  for (const c of cells) at.set(posKey(c.soil), c.soil);
+  const out = new Set<string>();
+  if (!at.has(posKey(start))) return out;
+  const todo: Vec3[] = [start];
+  out.add(posKey(start));
+  while (todo.length) {
+    const p = todo.pop()!;
+    for (let dx = -FIELD_GAP - 1; dx <= FIELD_GAP + 1; dx++)
+      for (let dz = -FIELD_GAP - 1; dz <= FIELD_GAP + 1; dz++)
+        for (let dy = -1; dy <= 1; dy++) {
+          const k = posKey({ x: p.x + dx, y: p.y + dy, z: p.z + dz });
+          const q = at.get(k);
+          if (q && !out.has(k)) {
+            out.add(k);
+            todo.push(q);
+          }
+        }
+  }
+  return out;
+}
+
+/**
+ * The farm's first line (Track E14): what it found and what it will do, or why there is nothing to do.
+ * `farm: 57 empty farmland, 0 ripe, 0 growing; planting carrot`.
+ */
+export function foundLine(scan: FieldScan, work: readonly { kind: WorkKind; cell: FieldCell }[], where: string): string {
+  if (scan.cells.length === 0) return `farm: no farmland within ${where}; nothing to do`;
+  const head = `farm: ${countText(scan.cells.length)} farmland: ${countText(scan.empty.length)} empty, ${countText(scan.mature.length)} ripe, ${countText(scan.growing.length)} growing`;
+  const did: string[] = [];
+  const n = (k: WorkKind) => work.filter((w) => w.kind === k);
+  if (n('harvest').length) did.push(`harvesting ${countText(n('harvest').length)}`);
+  const seeds = [...new Set(n('plant').map((w) => w.cell.kind?.seed).filter((s): s is string => !!s))];
+  if (n('plant').length) did.push(`planting ${countText(n('plant').length)} with ${seeds.join(', ')}`);
+  if (n('bonemeal').length) did.push(`bone meal on ${countText(n('bonemeal').length)}`);
+  if (n('till').length) did.push(`tilling ${countText(n('till').length)} trampled`);
+  const unplanted = scan.empty.length - n('plant').length;
+  if (unplanted > 0) did.push(`no seed carried for ${countText(unplanted)} empty`);
+  if (did.length === 0) did.push('nothing ripe and nothing to plant');
+  return `${head}; ${did.join(', ')}`;
+}
+
 export class FarmTask {
   readonly name = 'farm';
   state: FarmState = 'idle';
@@ -280,6 +475,17 @@ export class FarmTask {
   private readonly standFails = new Map<string, number>();
   private readonly doneFns = new Set<(s: FarmState) => void>();
   private chest: Vec3 | undefined;
+  /** Track E14: seed item -> empty farmland of the last scan that wants it (the deposit keeps that many). */
+  private wants = new Map<string, number>();
+  /** Track E14: seed items a take-back found none of this run, with why (`none in the chest, none at home`). */
+  private readonly noSeed = new Map<string, string>();
+  /** Track E14: the farmland keys of the field worked last (a stand in another one is a move, said in chat). */
+  private lastField: Set<string> | undefined;
+  private walkNotes = 0;
+  /** Track E14: how the run ended, in words (the done line). */
+  private outcome: string | undefined;
+  /** Track E14: seeds planted this run by item (the seed of empty cells nothing is known for). */
+  private readonly plantedSeeds = new Map<string, number>();
   private paused = false;
   private beforePause: FarmState = 'scan';
 
@@ -305,6 +511,16 @@ export class FarmTask {
     this.standFails.clear();
     this.lastError = undefined;
     this.chest = opts.chest;
+    this.wants = new Map();
+    this.noSeed.clear();
+    this.lastField = undefined;
+    this.walkNotes = 0;
+    this.outcome = undefined;
+    this.plantedSeeds.clear();
+    // what was said is said again on the next command
+    this.foundSaid = false;
+    this.fullSaid = false;
+    this.planSaid = false;
     this.state = 'scan';
     this.log.info(`farm: radius ${opts.radius ?? 8} around ${fmt(opts.center)}, chest ${opts.chest ? fmt(opts.chest) : 'nearest'}`);
     const gen = this.gen;
@@ -376,6 +592,20 @@ export class FarmTask {
     return `farm: ${this.state}, ${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} trips, ${s.rounds} rounds`;
   }
 
+  /**
+   * Track E14: the line for the end of a run (chat): what is left empty and why, then the counts.
+   * `farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; ...` or
+   * `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home); ...`.
+   */
+  endLine(): string {
+    const s = this.stats;
+    const took = Object.entries(s.taken).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    const tail = `${s.harvested} harvested, ${s.planted} planted, ${s.boneMealUsed} bone meal, ${s.trips} deposit trip${s.trips === 1 ? '' : 's'}${took ? `, took ${took} in ${s.takeTrips} trip${s.takeTrips === 1 ? '' : 's'}` : ''}`;
+    if (this.state === 'failed') return `farm: failed (${this.lastError ?? 'unknown'}); ${tail}`;
+    if (this.state === 'stopped') return `farm: stopped; ${tail}`;
+    return `farm: ${this.outcome ?? `${this.state}`}; ${tail}`;
+  }
+
   // ---- the loop ----------------------------------------------------------------------------------
 
   private alive(gen: number): boolean {
@@ -398,6 +628,7 @@ export class FarmTask {
 
   private async run(gen: number): Promise<FarmState> {
     const o = this.opts!;
+    if (o.route && o.follow) return this.runRoute(gen); // Track E14
     const radius = o.radius ?? 8;
     const minFree = o.minFreeSlots ?? 2;
     let depositFails = 0;
@@ -417,15 +648,23 @@ export class FarmTask {
         continue;
       }
       const inv = this.d.world.inventory;
+      if (inv.freeSlots().length < minFree) {
+        // Track E14: the deposit keeps the seeds the empty farmland in view wants, so look first (and say what is there)
+        const known = this.scanNow(areas, radius);
+        if (!this.foundSaid) this.sayFound(known, radius);
+      }
       if (inv.freeSlots().length < minFree && this.depositables().length > 0) {
         const chest = this.findChest();
         if (!chest) {
           this.state = 'full';
           this.lastError = 'inventory full and no chest';
           this.log.warn(`farm: ${this.lastError}; waiting`);
+          if (!this.fullSaid) this.say(`farm: inventory full and no chest within ${radius + 16} to store the harvest in; waiting`);
+          this.fullSaid = true;
           await this.sleep(gen, o.waitTicks ?? 1200);
           continue;
         }
+        this.say(this.depositLine(chest));
         const ok = await this.depositTrip(gen, chest);
         if (!this.alive(gen)) break;
         if (this.paused) continue; // pre-empted on the way: not a failed trip
@@ -441,9 +680,10 @@ export class FarmTask {
 
       this.state = 'scan';
       this.stats.rounds++;
-      const scan = o.follow ? this.scanFollow(areas, radius, o.maxRange ?? FARM_FOLLOW_RANGE) : this.scan(o.center, radius);
+      const scan = this.scanNow(areas, radius);
       // farmland seen this run that is dirt now (trampled): re-tilled and replanted when a hoe is carried
       const work = [...this.workOf(scan), ...(this.hoe() ? this.trampled().map((cell) => ({ kind: 'till' as const, cell })) : [])];
+      if (!this.foundSaid) this.sayFound(scan, radius, work);
       if (work.length === 0) {
         // anything left on the ground in the field? (following: around the bot, which is where it last worked)
         const dropsAt = o.follow ? (this.d.position() ?? o.center) : o.center;
@@ -452,26 +692,36 @@ export class FarmTask {
           this.stats.collectRounds++;
           // dropsNear looks in a square; the collect radius is a circle: cover the square's corners (Track Z: a
           // drop in a corner of a 9 x 9 field was 6.4 blocks from the centre and stayed there)
-          const c = await this.d.skills.collect(Math.ceil((radius + 2) * Math.SQRT2), 300, { origin: dropsAt, filter: (i) => FARM_ITEMS.has(i.name) });
+          const c = await this.d.skills.collect(Math.ceil((radius + 2) * Math.SQRT2), 300, { origin: dropsAt, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
           this.addCollected(c);
           if (!this.alive(gen)) break;
           if (c.pickedUp > 0) continue;
         }
+        // Track E14: out of a seed with empty farmland left: take it back (the farm's chest, then the home chests)
+        if (o.refill && (await this.refill(gen, minFree))) continue;
+        if (!this.alive(gen)) break;
+        if (this.paused) continue;
+        this.outcome = this.leftLine(scan);
         if (o.follow) {
           const lost = this.trampled().length;
           if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
-          this.log.info(`farm: nothing left to harvest or plant (${scan.cells.length} farmland in ${areas.length} area${areas.length === 1 ? '' : 's'}, ${scan.growing.length} growing)`);
+          this.log.info(`farm: ${this.outcome} (${scan.cells.length} farmland in ${areas.length} area${areas.length === 1 ? '' : 's'}, ${scan.growing.length} growing)`);
           return this.end(gen, 'done');
         }
         this.state = 'waiting';
         this.stats.waits++;
         this.cellFails.clear();
         this.standFails.clear();
+        this.noSeed.clear(); // Track E14: a chest may hold the seed by the next scan
         this.log.info(`farm: nothing to do (${scan.cells.length} farmland, ${scan.growing.length} growing); next scan in ${o.waitTicks ?? 1200} ticks`);
         await this.sleep(gen, o.waitTicks ?? 1200);
         continue;
       }
 
+      // Track E14: far from the field (back from a take at home, after a flee) the bot walks there first: no stand is
+      // planned from afar (each plan would search the way the whole distance)
+      if (await this.walkToField(gen, work)) continue;
+      if (!this.alive(gen)) break;
       const stand = this.chooseStand(work, o.reachMargin ?? 0.35);
       if (!stand) {
         this.stats.failures++;
@@ -482,8 +732,10 @@ export class FarmTask {
         await this.d.waitTicks(20);
         continue;
       }
+      this.noteFieldMove(scan, stand, o);
       this.state = 'walk';
-      const g = await this.d.skills.goto({ type: 'block', p: { x: stand.x, y: stand.y, z: stand.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true });
+      // Track E14: a farm never digs a way to its own field (digWay false), and the walk keeps to the bound its plan had
+      const g = await this.d.skills.goto({ type: 'block', p: { x: stand.x, y: stand.y, z: stand.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true, digWay: false, ...(this.standWay !== undefined ? { maxWay: this.standWay } : {}) });
       if (!this.alive(gen)) break;
       if (!g.ok) {
         if (g.reason === 'interrupted') {
@@ -492,10 +744,16 @@ export class FarmTask {
         }
         this.stats.standFailures++;
         const k = `${stand.x},${stand.y},${stand.z}`;
-        this.standFails.set(k, (this.standFails.get(k) ?? 0) + 1);
-        this.log.warn(`farm: goto ${k}: ${g.reason}`);
+        if (g.reason === 'unreachable') {
+          // no walk without digging: this stand is left for the run (until a wait), the next round picks another
+          this.standFails.set(k, 2);
+          this.stats.walksRefused++;
+          this.walkNote(`farm: no walk to the stand at ${stand.x} ${stand.y} ${stand.z} without digging; trying the next one`);
+        } else this.standFails.set(k, (this.standFails.get(k) ?? 0) + 1);
+        this.log.warn(`farm: goto ${k}: ${g.reason}${g.note ? ` (${g.note})` : ''}`);
         continue;
       }
+      if (stand.sunk) this.stats.sunkStands++;
       this.stats.stands++;
       const did = (): number => this.stats.harvested + this.stats.planted + this.stats.tilled + this.stats.boneMealUsed;
       const before = did();
@@ -512,6 +770,444 @@ export class FarmTask {
       if (o.follow && at) addArea(areas, at, o.center, radius, o.maxRange ?? FARM_FOLLOW_RANGE);
     }
     return this.state;
+  }
+
+  // ---- Track E14 (decision 0142): the whole field, planned once, worked along its route ------------------------------
+
+  /** The field this run works (grows as more of it loads). */
+  field: Field = emptyField();
+  /** The route being walked and the stand it is at (status, tests). */
+  route: RoutePlan | undefined;
+  routeAt = 0;
+  private planSaid = false;
+  private lastProgress = 0;
+
+  /** A column next to one at height `y`, for floodField: loaded blocks first-hand, else the cache's remembered surface. */
+  classifyColumn(x: number, z: number, y: number): ColumnKind {
+    const at = (yy: number) => this.d.world.blockAt({ x, y: yy, z });
+    const here = at(y);
+    if (here === undefined) {
+      const s = this.d.surfaceAt?.(x, z);
+      if (!s) return { kind: 'unknown' };
+      const soil = s.name === FARMLAND ? s.y : cropOf(s.name) ? s.y - 1 : undefined;
+      if (soil !== undefined && Math.abs(soil - y) <= 1) return { kind: 'field', y: soil };
+      return s.y > y ? { kind: 'stop' } : { kind: 'gap', y };
+    }
+    for (const yy of [y, y + 1, y - 1]) if (at(yy)?.name === FARMLAND) return { kind: 'field', y: yy };
+    const over = at(y + 1);
+    if (over === undefined) return { kind: 'unknown' };
+    // a block over the field's level (a fence, a wall, a hedge, a bank) ends the field; a path, water, grass or a hole does not
+    if (over.boxes.length > 0) return { kind: 'stop' };
+    return { kind: 'gap', y };
+  }
+
+  /** Fill the field from the farmland within the radius of the start (the field grows into `this.field`). */
+  private fillField(radius: number, range: number): Field {
+    const o = this.opts!;
+    const starts = this.scan(o.center, radius).cells.map((c) => c.soil);
+    return floodField(starts, { classify: (x, z, y) => this.classifyColumn(x, z, y), origin: o.center, maxRange: range }, this.field);
+  }
+
+  /** Every cell of the field as it is now (memory and the deposit's wants kept as by a scan). */
+  private scanWhole(field: Field): FieldScan {
+    const w = this.d.world;
+    const cells: FieldCell[] = [];
+    for (const [k, soil] of field.cells) {
+      const c = fieldCell((p) => w.blockAt(p), soil, this.memory.get(k));
+      if (c.kind && c.state !== 'empty') this.memory.set(k, c.kind);
+      this.soils.set(k, soil);
+      cells.push(c);
+    }
+    // empty cells with no crop known take the field's commonest crop, else (as following) the seed carried most
+    const counts = new Map<CropDef, number>();
+    for (const c of cells) if (c.kind && c.state !== 'empty') counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
+    const common = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const carried = this.carriedCrop();
+    for (const c of cells) {
+      if (c.state !== 'empty') continue;
+      c.kind ??= common;
+      if (!c.kind || this.d.world.inventory.count(c.kind.seed) === 0) c.kind = carried ?? c.kind;
+    }
+    const scan = { cells, mature: cells.filter((c) => c.state === 'mature'), growing: cells.filter((c) => c.state === 'growing'), empty: cells.filter((c) => c.state === 'empty') };
+    const wants = new Map<string, number>();
+    for (const c of scan.empty) {
+      if ((this.cellFails.get(posKey(c.soil)) ?? 0) >= (this.opts?.cellAttempts ?? 3)) continue;
+      const seed = this.seedFor(c);
+      if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
+    }
+    this.wants = wants;
+    return scan;
+  }
+
+  /** Standing cells round the work cells and the cells each reaches (plant and harvest reach, with the margin). */
+  standOptions(cells: ReadonlyMap<string, Vec3>, margin: number): StandOption[] {
+    const blockAt = (p: Vec3) => this.d.world.blockAt(p);
+    const byCol = new Map<string, Vec3[]>();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const c of cells.values()) {
+      (byCol.get(`${c.x},${c.z}`) ?? byCol.set(`${c.x},${c.z}`, []).get(`${c.x},${c.z}`)!).push(c);
+      x0 = Math.min(x0, c.x);
+      x1 = Math.max(x1, c.x);
+      z0 = Math.min(z0, c.z);
+      z1 = Math.max(z1, c.z);
+      y0 = Math.min(y0, c.y);
+      y1 = Math.max(y1, c.y);
+    }
+    const out: StandOption[] = [];
+    for (let x = x0 - 4; x <= x1 + 4; x++) {
+      for (let z = z0 - 4; z <= z1 + 4; z++) {
+        // only columns with a cell within 5
+        let near = false;
+        for (let dx = -5; dx <= 5 && !near; dx++) for (let dz = -5; dz <= 5 && !near; dz++) if (byCol.has(`${x + dx},${z + dz}`)) near = true;
+        if (!near) continue;
+        for (let y = y0 - 1; y <= y1 + 2; y++) {
+          if ((this.standFails.get(`${x},${y},${z}`) ?? 0) >= 2) continue;
+          const feet = this.d.stand(x, y, z);
+          if (feet === undefined || !Number.isFinite(feet)) continue;
+          const eye = eyeAt(x, feet, z);
+          const reach: string[] = [];
+          let low = Infinity;
+          for (let dx = -5; dx <= 5; dx++)
+            for (let dz = -5; dz <= 5; dz++) {
+              if (!dx && !dz) continue; // never the cell the body stands in
+              for (const soil of byCol.get(`${x + dx},${z + dz}`) ?? []) {
+                const cell: FieldCell = { soil, crop: { x: soil.x, y: soil.y + 1, z: soil.z }, state: 'empty', kind: undefined, growth: undefined };
+                if (!workInReach(eye, 'plant', cell, margin) || !workInReach(eye, 'harvest', cell, margin)) continue;
+                reach.push(posKey(soil));
+                low = Math.min(low, soil.y);
+              }
+            }
+          if (reach.length === 0) continue;
+          out.push({ x, y, z, feet, onFarmland: blockAt(floorOf(x, y, z, feet))?.name === FARMLAND, sunk: isSunk(feet, low), reach });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** The cells of `scan` with work now (harvest, plant with a seed carried, bone meal), and trampled ones to till. */
+  private routeWork(scan: FieldScan): Work[] {
+    return [...this.workOf(scan), ...(this.hoe() ? this.trampled().map((cell) => ({ kind: 'till' as const, cell })) : [])];
+  }
+
+  /** `field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; needs 1 128 carrot, carrying 346`. */
+  private fieldLine(field: Field, scan: FieldScan, plan?: RoutePlan, cells?: number, routeOnly = false): string {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const c of field.cells.values()) {
+      minX = Math.min(minX, c.x);
+      maxX = Math.max(maxX, c.x);
+      minZ = Math.min(minZ, c.z);
+      maxZ = Math.max(maxZ, c.z);
+    }
+    const inv = this.d.world.inventory;
+    const unloaded = scan.cells.length - scan.empty.length - scan.mature.length - scan.growing.length;
+    const need = [...this.wants].map(([seed, n]) => `${countText(n)} ${seed}, carrying ${countText(inv.count(seed))}`);
+    const head = `farm: field of ${countText(field.cells.size)} farmland (${maxX - minX + 1} x ${maxZ - minZ + 1}): ${countText(scan.empty.length)} to plant, ${countText(scan.mature.length)} to harvest, ${countText(scan.growing.length)} growing${unloaded ? `, ${countText(unloaded)} not in view` : ''}${field.frontier.size ? '; it goes on out of view' : ''}`;
+    const route = plan ? `; route of ${plan.stands.length} stand${plan.stands.length === 1 ? '' : 's'}, ${aboutText(routeSeconds(plan, cells ?? 0))}` : '';
+    // the field said already (before a deposit): only the route and the need
+    if (routeOnly && plan) return `farm: ${route.slice(2)}${need.length ? `; needs ${need.join('; ')}` : ''}`;
+    return `${head}${route}${need.length ? `; needs ${need.join('; ')}` : ''}`;
+  }
+
+  /** Work the field along planned routes (see FarmOptions.route): a pass plans the cells with work, then walks its stands. */
+  private async runRoute(gen: number): Promise<FarmState> {
+    const o = this.opts!;
+    const radius = o.radius ?? 8;
+    const minFree = o.minFreeSlots ?? 2;
+    const range = o.maxRange ?? FIELD_RANGE;
+    const margin = o.reachMargin ?? 0.35;
+    this.areas = [{ ...o.center }];
+    this.field = emptyField();
+    this.route = undefined;
+    this.routeAt = 0;
+    this.planSaid = false;
+    this.lastProgress = this.now();
+    let depositFails = 0;
+    let idle = 0;
+    const did = (): number => this.stats.harvested + this.stats.planted + this.stats.tilled + this.stats.boneMealUsed;
+    while (this.alive(gen)) {
+      if (o.maxRounds !== undefined && this.stats.rounds >= o.maxRounds) return this.end(gen, 'idle');
+      if (this.paused) {
+        this.state = 'paused';
+        await this.d.waitTicks(5);
+        continue;
+      }
+      if (!this.d.ready()) {
+        this.state = 'waiting';
+        await this.d.waitTicks(20);
+        continue;
+      }
+      this.state = 'scan';
+      const field = this.fillField(radius, range);
+      const scan = this.scanWhole(field);
+      const inv = this.d.world.inventory;
+      if (inv.freeSlots().length < minFree && this.depositables().length > 0) {
+        if (!this.foundSaid) {
+          this.foundSaid = true;
+          this.say(this.fieldLine(field, scan));
+        }
+        const r = await this.depositRound(gen, radius);
+        if (!this.alive(gen)) break;
+        if (r === 'failed' && ++depositFails >= 3) {
+          this.lastError = 'deposit failed 3 times in a row';
+          return this.end(gen, 'failed');
+        }
+        if (r === 'ok') depositFails = 0;
+        continue;
+      }
+      const work = this.routeWork(scan);
+      if (work.length === 0 || idle >= 3) {
+        if (!this.foundSaid) {
+          this.foundSaid = true;
+          this.say(field.cells.size ? this.fieldLine(field, scan) : foundLine(scan, [], `${radius} of ${Math.floor(o.center.x)} ${Math.floor(o.center.y)} ${Math.floor(o.center.z)}`));
+        }
+        // drops left in the field, then the seed taken back for empty cells, then the end
+        const here = this.d.position();
+        if (here && this.dropsNear(here, radius + 2) && inv.freeSlots().length > 0) {
+          this.state = 'collect';
+          this.stats.collectRounds++;
+          const c = await this.d.skills.collect(Math.ceil((radius + 2) * Math.SQRT2), 300, { origin: here, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
+          this.addCollected(c);
+          if (!this.alive(gen)) break;
+          if (c.pickedUp > 0) continue;
+        }
+        if (o.refill && (await this.refill(gen, minFree))) {
+          idle = 0;
+          continue;
+        }
+        if (!this.alive(gen)) break;
+        if (this.paused) continue;
+        this.outcome = this.leftLine(scan);
+        if (field.capped) this.outcome += `; the field goes on past what one run takes (${range} from the start, ${countText(FIELD_MAX)} cells)`;
+        const lost = this.trampled().length;
+        if (lost) this.log.warn(`farm: ${lost} trampled farmland left as dirt (no hoe carried)`);
+        this.log.info(`farm: ${this.outcome} (field of ${field.cells.size} farmland, ${scan.growing.length} growing, ${this.stats.routePasses} route passes)`);
+        return this.end(gen, 'done');
+      }
+      // the seed need up front: out of a seed the empty cells want, take it back before the walk
+      if (o.refill && [...this.wants].some(([seed]) => inv.count(seed) === 0 && !this.noSeed.has(seed)) && (await this.refill(gen, minFree))) continue;
+      if (!this.alive(gen)) break;
+      const cells = new Map<string, Vec3>(work.map((w) => [posKey(w.cell.soil), w.cell.soil]));
+      const plan = planRoute(cells, this.standOptions(cells, margin), this.d.position());
+      this.stats.routePasses++;
+      this.stats.routeStands += plan.stands.length;
+      this.route = plan;
+      this.routeAt = 0;
+      if (!this.planSaid) {
+        this.planSaid = true;
+        this.say(this.fieldLine(field, scan, plan, cells.size, this.foundSaid));
+        this.foundSaid = true;
+      } else this.log.info(`farm: route pass ${this.stats.routePasses}: ${cells.size} cells with work, ${plan.stands.length} stands, ${plan.uncovered.length} out of reach of any stand`);
+      for (const k of plan.uncovered) this.failCellKey(k);
+      const before = did();
+      await this.followRoute(gen, plan, field, margin, radius, range);
+      if (!this.alive(gen)) break;
+      // a pass that did nothing: its cells count a failure each, so three such passes end the run (never for ever)
+      if (!this.paused && did() === before) {
+        idle++;
+        for (const w of work) this.failCell(w.cell);
+      } else idle = 0;
+    }
+    return this.state;
+  }
+
+  private failCellKey(k: string): void {
+    this.cellFails.set(k, (this.cellFails.get(k) ?? 0) + 1);
+  }
+
+  /** The inventory is full: say it and store what the field does not want (depositPlan). */
+  private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'none'> {
+    const chest = this.findChest();
+    if (!chest) {
+      this.state = 'full';
+      this.lastError = 'inventory full and no chest';
+      this.log.warn(`farm: ${this.lastError}; waiting`);
+      if (!this.fullSaid) this.say(`farm: inventory full and no chest within ${radius + 16} to store the harvest in; waiting`);
+      this.fullSaid = true;
+      await this.sleep(gen, this.opts?.waitTicks ?? 1200);
+      return 'none';
+    }
+    this.say(this.depositLine(chest));
+    const ok = await this.depositTrip(gen, chest);
+    if (!this.alive(gen) || this.paused) return 'none';
+    if (!ok) {
+      await this.d.waitTicks(40);
+      return 'failed';
+    }
+    return 'ok';
+  }
+
+  /** Walk the route's stands in order; at each, everything in reach. Grows the route when more of the field loads. */
+  private async followRoute(gen: number, plan: RoutePlan, field: Field, margin: number, radius: number, range: number): Promise<void> {
+    const o = this.opts!;
+    const minFree = o.minFreeSlots ?? 2;
+    const w = this.d.world;
+    const planned = new Set<string>();
+    for (const s of plan.stands) for (const k of s.reach) planned.add(k);
+    let unloaded = [...field.cells].filter(([, p]) => w.blockAt(p) === undefined).map(([k]) => k);
+    for (let i = 0; i < plan.stands.length; i++) {
+      this.routeAt = i;
+      if (!this.alive(gen)) return;
+      while (this.paused && this.alive(gen)) {
+        this.state = 'paused';
+        await this.d.waitTicks(5);
+      }
+      if (!this.alive(gen)) return;
+      if (!this.d.ready()) {
+        await this.d.waitTicks(20);
+        i--;
+        continue;
+      }
+      if (o.maxRounds !== undefined && this.stats.rounds >= o.maxRounds) return;
+      const st = plan.stands[i]!;
+      // the cells of this stand as they are now
+      const near = new Map<string, Vec3>();
+      for (const [k, p] of field.cells) if (Math.abs(p.x - st.x) <= 6 && Math.abs(p.z - st.z) <= 6) near.set(k, p);
+      const scan = this.scanOf(near);
+      const mine = new Set(st.reach);
+      const work = this.routeWork(scan).filter((x) => mine.has(posKey(x.cell.soil)));
+      if (work.length === 0) continue;
+      this.stats.rounds++;
+      if (w.inventory.freeSlots().length < minFree && this.depositables().length > 0) {
+        const r = await this.depositRound(gen, radius);
+        if (r === 'failed' || !this.alive(gen)) return; // the pass ends; the next one plans from where the bot is
+        i--;
+        continue;
+      }
+      // out of a seed this stand's empty cells want: take it back first (the route goes on from here)
+      if (o.refill && scan.empty.some((c) => mine.has(posKey(c.soil)) && this.seedFor(c) && w.inventory.count(this.seedFor(c)!) === 0 && !this.noSeed.has(this.seedFor(c)!))) {
+        if (await this.refill(gen, minFree)) {
+          i--;
+          continue;
+        }
+        if (!this.alive(gen)) return;
+      }
+      this.noteFieldMove(scan, { ...st, sunk: st.sunk, work, score: 0, dist: 0, onFarmland: st.onFarmland }, o, field.cells);
+      this.state = 'walk';
+      if (!(await this.walkToStand(gen, st))) {
+        if (this.paused) i--; // pre-empted on the way: the same stand after the resume
+        continue;
+      }
+      await this.workHere(gen, scan, work.filter((x) => x.kind === 'till').map((x) => x.cell));
+      if (this.paused) {
+        i--;
+        continue;
+      }
+      this.progressNote(plan, i);
+      // more of the field in view: fill again and append stands for the new cells with work
+      const grown = unloaded.filter((k) => w.blockAt(field.cells.get(k)!) !== undefined);
+      if (grown.length || [...field.frontier.values()].some((f) => w.blockAt({ x: f.x, y: f.y, z: f.z }) !== undefined || this.d.surfaceAt?.(f.x, f.z))) {
+        const size = field.cells.size;
+        this.fillField(radius, range);
+        unloaded = [...field.cells].filter(([, p]) => w.blockAt(p) === undefined).map(([k]) => k);
+        const more = new Map<string, Vec3>();
+        const fresh = this.scanOf(field.cells);
+        for (const x of this.routeWork(fresh)) {
+          const k = posKey(x.cell.soil);
+          if (!planned.has(k)) more.set(k, x.cell.soil);
+        }
+        if (more.size) {
+          const ext = planRoute(more, this.standOptions(more, margin), this.d.position());
+          for (const s of ext.stands) for (const k of s.reach) planned.add(k);
+          plan.stands.push(...ext.stands);
+          plan.walk += ext.walk;
+          this.stats.routeStands += ext.stands.length;
+          this.log.info(`farm: the field grew from ${size} to ${field.cells.size} farmland: ${more.size} more cells with work, ${ext.stands.length} stands appended`);
+        }
+      }
+    }
+    this.routeAt = plan.stands.length;
+  }
+
+  /** A FieldScan of these cells as they are now (the memory's crops for empty ones; no wants changed). */
+  private scanOf(cells: ReadonlyMap<string, Vec3>): FieldScan {
+    const w = this.d.world;
+    const carried = this.carriedCrop();
+    const out: FieldCell[] = [];
+    for (const [k, soil] of cells) {
+      const c = fieldCell((p) => w.blockAt(p), soil, this.memory.get(k));
+      if (c.kind && c.state !== 'empty') this.memory.set(k, c.kind);
+      if (c.state === 'empty' && (!c.kind || w.inventory.count(c.kind.seed) === 0)) c.kind = carried ?? c.kind;
+      out.push(c);
+    }
+    return { cells: out, mature: out.filter((c) => c.state === 'mature'), growing: out.filter((c) => c.state === 'growing'), empty: out.filter((c) => c.state === 'empty') };
+  }
+
+  /**
+   * The walk to a route's stand: planned first within its bound (the cheap one, then the long one), never digging, no
+   * fall onto farmland (a terrace step when the long bound is needed), a stand in a hole only with a way out. False when
+   * no walk gets there (the stand is left; its cells go to the next pass).
+   */
+  private async walkToStand(gen: number, st: StandOption): Promise<boolean> {
+    const pos = this.d.position();
+    const dist = pos ? Math.hypot(st.x + 0.5 - pos.x, st.feet - pos.y, st.z + 0.5 - pos.z) : 0;
+    const k = `${st.x},${st.y},${st.z}`;
+    const blockAt = (p: Vec3) => this.d.world.blockAt(p);
+    let bound = wayBound(dist, true);
+    let blocks = dist;
+    if (this.d.plan) {
+      let ok = false;
+      for (const long of [false, true]) {
+        bound = wayBound(dist, long);
+        const p = this.d.plan({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { maxWay: bound });
+        if (p?.status !== 'found') continue;
+        const fall = farmlandDrop(p.path, blockAt);
+        if (fall > SAFE_FALL) {
+          this.stats.trampleRoutesRefused++;
+          if (!long || fall > (this.hoe() ? HOE_FALL : TERRACE_FALL)) continue;
+          this.stats.terraceSteps++;
+        }
+        if (st.sunk && pos) {
+          const out = this.d.plan({ type: 'near', p: pos, r: 2 }, { from: { x: st.x + 0.5, y: st.feet, z: st.z + 0.5 }, maxWay: bound });
+          if (out?.status !== 'found' || farmlandDrop(out.path, blockAt) > SAFE_FALL) continue;
+        }
+        blocks = p.blocks ?? dist;
+        ok = true;
+        break;
+      }
+      if (!ok) {
+        this.stats.walksRefused++;
+        this.standFails.set(k, 2);
+        this.log.info(`farm: no walk to the stand at ${st.x} ${st.y} ${st.z} within ${bound} blocks without digging or a fall onto farmland`);
+        return false;
+      }
+    }
+    const g = await this.d.skills.goto({ type: 'block', p: { x: st.x, y: st.y, z: st.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true, digWay: false, maxWay: bound });
+    if (!this.alive(gen)) return false;
+    if (!g.ok) {
+      if (g.reason === 'interrupted') return false;
+      this.stats.standFailures++;
+      if (g.reason === 'unreachable') {
+        this.standFails.set(k, 2);
+        this.stats.walksRefused++;
+        this.walkNote(`farm: no walk to the stand at ${st.x} ${st.y} ${st.z} without digging; going on with the next one`);
+      } else this.standFails.set(k, (this.standFails.get(k) ?? 0) + 1);
+      this.log.warn(`farm: goto ${k}: ${g.reason}${g.note ? ` (${g.note})` : ''}`);
+      return false;
+    }
+    this.stats.stands++;
+    this.stats.walked += blocks;
+    if (st.sunk) this.stats.sunkStands++;
+    return true;
+  }
+
+  /** Every PROGRESS_MS: `farm: 412 of 1 128 planted, stand 12 of 41, about 2 min left`. */
+  private progressNote(plan: RoutePlan, i: number): void {
+    const now = this.now();
+    if (now - this.lastProgress < PROGRESS_MS) return;
+    this.lastProgress = now;
+    const s = this.stats;
+    const left = plan.stands.length - i - 1;
+    const per = s.stands > 0 && s.startedAt !== undefined ? (now - s.startedAt) / 1000 / s.stands : 3;
+    this.say(`farm: ${countText(s.planted)} planted, ${countText(s.harvested)} harvested; stand ${i + 1} of ${plan.stands.length}, ${aboutText(left * per)} left`);
   }
 
   /** Following: the scan centres of the current run (status, tests). */
@@ -535,8 +1231,9 @@ export class FarmTask {
     const cells = [...seen.values()];
     const carried = this.carriedCrop();
     // empty farmland: the crop remembered for it (or the field's most common one) when its seed is carried, else the
-    // seed carried most (an empty field, or the field's own seed ran out: the owner wants every empty cell planted)
-    for (const c of cells) if (c.state === 'empty' && (!c.kind || this.d.world.inventory.count(c.kind.seed) === 0)) c.kind = carried;
+    // seed carried most (an empty field, or the field's own seed ran out: the owner wants every empty cell planted);
+    // Track E14: with no seed carried at all it keeps the crop it wants (the take-back asks for that seed)
+    for (const c of cells) if (c.state === 'empty' && (!c.kind || this.d.world.inventory.count(c.kind.seed) === 0)) c.kind = carried ?? c.kind;
     return { cells, mature: cells.filter((c) => c.state === 'mature'), growing: cells.filter((c) => c.state === 'growing'), empty: cells.filter((c) => c.state === 'empty') };
   }
 
@@ -548,6 +1245,213 @@ export class FarmTask {
       if (n > 0 && (!best || n > best.n)) best = { c, n };
     }
     return best?.c;
+  }
+
+  // ---- Track E14: what it says, the seeds it keeps and takes back, the walk to the field ----------------------------
+
+  private foundSaid = false;
+  private fullSaid = false;
+  /** The bound (blocks) of the walk chooseStand found to the stand it returned; the goto keeps to it. */
+  private standWay: number | undefined;
+
+  private say(msg: string): void {
+    this.log.info(`farm: say: ${msg}`);
+    this.opts?.say?.(msg);
+  }
+
+  /** A refused walk in chat, at most WALK_NOTES a run (the log has each one). */
+  private walkNote(msg: string): void {
+    if (this.walkNotes++ < WALK_NOTES) this.say(msg);
+    else this.log.info(msg);
+  }
+
+  /** The scan of this round (following or not); the empty cells' seeds are kept as the deposit's wants. */
+  private scanNow(areas: Vec3[], radius: number): FieldScan {
+    const o = this.opts!;
+    const scan = o.follow ? this.scanFollow(areas, radius, o.maxRange ?? FARM_FOLLOW_RANGE) : this.scan(o.center, radius);
+    const wants = new Map<string, number>();
+    for (const c of scan.empty) {
+      if ((this.cellFails.get(posKey(c.soil)) ?? 0) >= (o.cellAttempts ?? 3)) continue;
+      const seed = this.seedFor(c);
+      if (seed) wants.set(seed, (wants.get(seed) ?? 0) + 1);
+    }
+    this.wants = wants;
+    return scan;
+  }
+
+  /** The seed an empty cell wants: its crop's, else the seed planted most this run, else the one carried most. */
+  private seedFor(c: FieldCell): string | undefined {
+    if (c.kind) return c.kind.seed;
+    const planted = [...this.plantedSeeds].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return planted ?? this.carriedCrop()?.seed;
+  }
+
+  private sayFound(scan: FieldScan, radius: number, work?: Work[]): void {
+    this.foundSaid = true;
+    const c = this.opts!.center;
+    this.say(foundLine(scan, work ?? this.workOf(scan), `${radius} of ${Math.floor(c.x)} ${Math.floor(c.y)} ${Math.floor(c.z)}`));
+  }
+
+  /** `farm: inventory full, storing 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`. */
+  private depositLine(chest: Vec3): string {
+    const inv = this.d.world.inventory;
+    const stored = new Map<string, number>();
+    for (const s of this.depositables()) stored.set(s.name, (stored.get(s.name) ?? 0) + s.count);
+    const what = [...stored].map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    const kept = [...SEEDS].filter((s) => inv.count(s) - (stored.get(s) ?? 0) > 0 && (stored.has(s) || (this.wants.get(s) ?? 0) > 0)).map((s) => `${countText(inv.count(s) - (stored.get(s) ?? 0))} ${s}`);
+    const first = this.stats.planted + this.stats.harvested === 0 ? ' first' : '';
+    return `farm: inventory full, storing ${what} in the chest at ${fmt(chest)}${first}${kept.length ? ` (keeping ${kept.join(', ')} to plant)` : ''}`;
+  }
+
+  /**
+   * Out of a seed with empty farmland left (only seeds none of is carried): take it back from the farm's chest, else
+   * from the home chests, as much as those cells want and the room leaves minFree slots free. True when anything came.
+   * A seed none was found of is not asked again this run (a wait clears it).
+   */
+  private async refill(gen: number, minFree: number): Promise<boolean> {
+    const inv = this.d.world.inventory;
+    const short = new Map<string, number>();
+    for (const [seed, n] of this.wants) if (inv.count(seed) === 0 && !this.noSeed.has(seed)) short.set(seed, n);
+    if (short.size === 0) return false;
+    for (const [seed, n] of [...short].sort((a, b) => b[1] - a[1])) {
+      // the room leaves minFree slots free; one stack always fits a free slot (the deposit never stores a seed's last stack)
+      const free = inv.freeSlots().length;
+      const room = free === 0 ? 0 : Math.max(1, free - minFree) * 64;
+      if (room <= 0) {
+        this.noSeed.set(seed, 'no free slot');
+        continue;
+      }
+      const want = Math.min(n, room);
+      const why: string[] = [];
+      let got = 0;
+      const chest = this.findChest();
+      if (!chest) why.push('no chest near');
+      else {
+        this.say(`farm: out of ${seed} with ${countText(n)} empty farmland left: taking up to ${countText(want)} from the chest at ${fmt(chest)}`);
+        const r = await this.takeFromChest(gen, chest, seed, want);
+        if (!this.go(gen)) return false;
+        got += r.got;
+        if (r.got === 0) why.push(r.why ?? 'none in the chest');
+      }
+      if (got === 0 && this.d.takeHome) {
+        this.say(why.length ? `farm: ${why.join(', ')}; taking up to ${countText(want)} ${seed} from the home chests` : `farm: out of ${seed} with ${countText(n)} empty farmland left: taking up to ${countText(want)} from the home chests`);
+        this.state = 'to_chest';
+        this.stats.takeTrips++;
+        const r = await this.d.takeHome({ [seed]: want }, () => !this.go(gen), minFree);
+        if (!this.go(gen)) return false;
+        const t = r.taken[seed] ?? 0;
+        got += t;
+        if (t > 0) this.stats.taken[seed] = (this.stats.taken[seed] ?? 0) + t;
+        else why.push(r.reason && r.reason !== 'no_home' ? `none at home (${r.reason})` : r.reason === 'no_home' ? 'no home set' : 'none at home');
+      } else if (got === 0) why.push('no home chests');
+      this.log.info(`farm: take ${seed}: ${got} of ${want}${why.length ? ` (${why.join(', ')})` : ''}`);
+      if (got > 0) {
+        this.say(`farm: took ${countText(got)} ${seed}; planting on`);
+        return true;
+      }
+      this.noSeed.set(seed, why.join(', '));
+    }
+    return false;
+  }
+
+  /** Walk to the chest, take up to `want` of `item` out of it, close it. */
+  private async takeFromChest(gen: number, chest: Vec3, item: string, want: number): Promise<{ got: number; why?: string }> {
+    if (!this.d.take) return { got: 0, why: 'cannot take from a chest' };
+    this.state = 'to_chest';
+    this.stats.takeTrips++;
+    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false });
+    if (!this.go(gen)) return { got: 0, why: 'interrupted' };
+    if (!g.ok) return { got: 0, why: `the chest not reached (${g.reason})` };
+    const o = await this.d.skills.open(chest);
+    if (!this.go(gen)) {
+      if (o.ok) await this.d.skills.closeContainer(o.view);
+      return { got: 0, why: 'interrupted' };
+    }
+    if (!o.ok) return { got: 0, why: `the chest did not open (${o.reason})` };
+    let got = 0;
+    try {
+      for (let i = 0; i < o.view.slots.length && got < want && this.go(gen); i++) {
+        const s = o.view.slots[i];
+        if (s?.name !== item) continue;
+        const r = await this.d.take(o.view, i, Math.min(s.count, want - got));
+        got += r.moved;
+        if (!r.ok && r.moved === 0) break; // no room left, or the window went away
+      }
+    } finally {
+      await this.d.skills.closeContainer(o.view);
+    }
+    if (got > 0) this.stats.taken[item] = (this.stats.taken[item] ?? 0) + got;
+    return got > 0 ? { got } : { got: 0, why: 'none in the chest' };
+  }
+
+  /**
+   * How the run ends, in words: `done, nothing left to harvest or plant: 81 farmland, none empty`, or what stays empty and
+   * why (`out of carrot: 1 128 empty farmland left (none in the chest, none at home)`, cells that failed 3 times).
+   */
+  private leftLine(scan: FieldScan): string {
+    const inv = this.d.world.inventory;
+    const attempts = this.opts?.cellAttempts ?? 3;
+    const failed = scan.empty.filter((c) => (this.cellFails.get(posKey(c.soil)) ?? 0) >= attempts).length;
+    const bySeed = new Map<string, number>();
+    let unknown = 0;
+    for (const c of scan.empty) {
+      if ((this.cellFails.get(posKey(c.soil)) ?? 0) >= attempts) continue;
+      const seed = this.seedFor(c);
+      if (!seed) unknown++;
+      else if (inv.count(seed) === 0) bySeed.set(seed, (bySeed.get(seed) ?? 0) + 1);
+    }
+    const parts: string[] = [];
+    for (const [seed, n] of bySeed) parts.push(`out of ${seed}: ${countText(n)} empty farmland left${this.noSeed.has(seed) ? ` (${this.noSeed.get(seed)})` : this.opts?.refill ? '' : ' (no take-back in this mode)'}`);
+    if (unknown) parts.push(`no seed carried: ${countText(unknown)} empty farmland left (no crop known for it)`);
+    if (failed) parts.push(`${countText(failed)} empty farmland not planted after ${attempts} tries`);
+    if (parts.length === 0) return `done, nothing left to harvest or plant: ${countText(scan.cells.length)} farmland, none empty`;
+    return parts.join('; ');
+  }
+
+  /** Far from every work cell (more than FARM_FAR): walk to the nearest one first. True when a walk was made. */
+  private async walkToField(gen: number, work: Work[]): Promise<boolean> {
+    const pos = this.d.position();
+    if (!pos || work.length === 0) return false;
+    let best: Work | undefined;
+    let bd = Infinity;
+    for (const w of work) {
+      const d = Math.hypot(w.cell.crop.x + 0.5 - pos.x, w.cell.crop.z + 0.5 - pos.z);
+      if (d < bd) {
+        bd = d;
+        best = w;
+      }
+    }
+    if (!best || bd <= FARM_FAR) return false;
+    this.state = 'walk';
+    this.log.info(`farm: ${bd.toFixed(0)} blocks from the field: walking to ${fmt(best.cell.crop)} first`);
+    const g = await this.d.skills.goto({ type: 'near', p: { x: best.cell.crop.x + 0.5, y: best.cell.crop.y, z: best.cell.crop.z + 0.5 }, r: 4 }, { timeoutTicks: 6000, avoidFarmlandDrops: true, digWay: false });
+    if (!this.alive(gen)) return true;
+    if (!g.ok && g.reason !== 'interrupted') {
+      this.walkNote(`farm: no walk back to the field (${g.reason}) from ${Math.floor(pos.x)} ${Math.floor(pos.y)} ${Math.floor(pos.z)}, ${bd.toFixed(0)} blocks off`);
+      return false;
+    }
+    const at = this.d.position();
+    // moved nearer: plan the stands from there; else go on to the stand choice (one walk a round at most)
+    return !!at && Math.hypot(at.x - pos.x, at.z - pos.z) > 2;
+  }
+
+  /** Following on: a stand in another field than the one worked last is said in chat, with how far and the range rule. */
+  private noteFieldMove(scan: FieldScan, stand: StandCell, o: FarmOptions, known?: ReadonlyMap<string, Vec3>): void {
+    const cell = stand.work[0]?.cell.soil;
+    if (!cell) return;
+    if (this.lastField?.has(posKey(cell))) return;
+    // the route knows the whole field (a stand's own reading covers only its reach); the greedy loop its scan
+    const field = fieldOf(known ? [...known.values()].map((soil) => ({ soil }) as FieldCell) : scan.cells, cell);
+    const before = this.lastField;
+    this.lastField = field;
+    if (!before) return;
+    // the same field, grown (more of it loaded or read since): not a move
+    for (const k of before) if (field.has(k)) return;
+    this.stats.fieldMoves++;
+    const pos = this.d.position();
+    const far = pos ? Math.hypot(stand.x + 0.5 - pos.x, stand.z + 0.5 - pos.z) : 0;
+    const rule = o.follow ? `following: farmland found at the edge of a scan, within ${o.maxRange ?? FARM_FOLLOW_RANGE} of the start` : `within ${o.radius ?? 8} of the start`;
+    this.say(`farm: moving on to another field: ${countText(field.size)} farmland, ${far.toFixed(0)} blocks away at ${stand.x} ${stand.y} ${stand.z} (${rule})`);
   }
 
   private async sleep(gen: number, ticks: number): Promise<void> {
@@ -586,10 +1490,19 @@ export class FarmTask {
     this.cellFails.set(k, (this.cellFails.get(k) ?? 0) + 1);
   }
 
-  /** Standing cells around the work, best first; the first whose route does not trample wins. */
+  /**
+   * Standing cells around the work, best first (Track E14, decision 0142): the most work in reach (harvests 3,
+   * plantings 2), off the farmland (+4 on it), and the walk there (WALK_WEIGHT a block, the planned way's cost, the
+   * straight distance until planned). Only a `found` plan within the walk's bound counts (a partial one is no way: on the
+   * Realm a partial plan over unloaded world was taken, and the walk then dug round a hill for 93 s). A stand below the
+   * farmland it serves (a hole in the field) gets only the cells no other stand reaches, and only with a way out that
+   * does not trample. The cheap pass plans up to STAND_TRIES stands within wayBound(d); with none, FARM_LONG_TRIES more
+   * within the long bound; then the one-terrace step.
+   */
   private chooseStand(work: Work[], margin: number): StandCell | undefined {
     const blockAt = (p: Vec3) => this.d.world.blockAt(p);
     const pos = this.d.position();
+    this.standWay = undefined;
     let x0 = Infinity;
     let x1 = -Infinity;
     let z0 = Infinity;
@@ -604,7 +1517,8 @@ export class FarmTask {
       y0 = Math.min(y0, w.cell.soil.y);
       y1 = Math.max(y1, w.cell.soil.y);
     }
-    const cands: StandCell[] = [];
+    const value = (ws: Work[]) => ws.reduce((a, w) => a + (w.kind === 'harvest' ? 3 : 2), 0); // tills count like plantings
+    let cands: StandCell[] = [];
     for (let x = x0 - 4; x <= x1 + 4; x++) {
       for (let z = z0 - 4; z <= z1 + 4; z++) {
         for (let y = y0 - 1; y <= y1 + 2; y++) {
@@ -615,37 +1529,87 @@ export class FarmTask {
           const eye = eyeAt(x, feet, z);
           const reach = work.filter((w) => !(w.cell.crop.x === x && w.cell.crop.z === z) && workInReach(eye, w.kind, w.cell, margin));
           if (reach.length === 0) continue;
-          const d = pos ? Math.hypot(x + 0.5 - pos.x, feet - pos.y, z + 0.5 - pos.z) : 0;
+          const dist = pos ? Math.hypot(x + 0.5 - pos.x, feet - pos.y, z + 0.5 - pos.z) : 0;
+          let low = Infinity;
+          for (const w of reach) low = Math.min(low, w.cell.soil.y);
+          const sunk = isSunk(feet, low);
           // most work in reach, harvests weigh more (they free cells to plant); off the farmland; near the bot
-          const value = reach.reduce((a, w) => a + (w.kind === 'harvest' ? 3 : 2), 0); // tills count like plantings
-          cands.push({ x, y, z, feet, onFarmland, work: reach, score: -value + (onFarmland ? 4 : 0) + 0.3 * d });
+          cands.push({ x, y, z, feet, onFarmland, sunk, work: reach, score: -value(reach) + (onFarmland ? 4 : 0) + WALK_WEIGHT * dist, dist });
         }
       }
     }
+    // a stand in a hole of the field only for the cells no stand at the field's height reaches
+    const level = new Set<Work>();
+    for (const c of cands) if (!c.sunk) for (const w of c.work) level.add(w);
+    cands = cands.filter((c) => {
+      if (!c.sunk) return true;
+      c.work = c.work.filter((w) => !level.has(w));
+      c.score = -value(c.work) + (c.onFarmland ? 4 : 0) + WALK_WEIGHT * c.dist;
+      return c.work.length > 0;
+    });
     cands.sort((a, b) => a.score - b.score);
     this.refusedWork = [];
+    if (!this.d.plan) return cands[0];
+    const plan = this.d.plan;
     let terrace: StandCell | undefined;
     const tried = new Set<Work>();
-    for (const c of cands.slice(0, STAND_TRIES)) {
-      if (!this.d.plan) return c;
+    let walksRefused = 0;
+    /** Plan the walk to `c` within `bound`; its score with the walk, or undefined (no way, or a refused one). */
+    const walk = (c: StandCell, bound: number): number | undefined => {
       for (const w of c.work) tried.add(w);
-      const p = this.d.plan({ type: 'block', p: { x: c.x, y: c.y, z: c.z } });
-      if (!p || p.status === 'none') continue;
+      const p = plan({ type: 'block', p: { x: c.x, y: c.y, z: c.z } }, { maxWay: bound });
+      if (p?.status !== 'found') {
+        walksRefused++;
+        return undefined;
+      }
       const fall = farmlandDrop(p.path, blockAt);
       if (fall > SAFE_FALL) {
         this.stats.trampleRoutesRefused++;
         // a hoe repairs a trampled cell (re-till + replant): then any fall without damage is fine
         if (!terrace && fall <= (this.hoe() ? HOE_FALL : TERRACE_FALL)) terrace = c;
-        continue;
+        return undefined;
       }
-      return c;
+      if (c.sunk && pos) {
+        // the way out of the hole, back to where the body is now, must exist and not trample
+        const out = plan({ type: 'near', p: pos, r: 2 }, { from: { x: c.x + 0.5, y: c.feet, z: c.z + 0.5 }, maxWay: bound });
+        if (out?.status !== 'found' || farmlandDrop(out.path, blockAt) > SAFE_FALL) {
+          walksRefused++;
+          return undefined;
+        }
+      }
+      return c.score + WALK_WEIGHT * ((p.blocks ?? c.dist) - c.dist);
+    };
+    let best: { c: StandCell; score: number; bound: number } | undefined;
+    for (const c of cands.slice(0, STAND_TRIES)) {
+      // the walk is never shorter than the straight line: a stand scoring worse before its walk cannot win
+      if (best && c.score >= best.score) break;
+      const bound = wayBound(c.dist);
+      const s = walk(c, bound);
+      if (s !== undefined && (!best || s < best.score)) best = { c, score: s, bound };
+    }
+    if (!best) {
+      for (const c of cands.slice(0, FARM_LONG_TRIES)) {
+        const bound = wayBound(c.dist, true);
+        const s = walk(c, bound);
+        if (s !== undefined && (!best || s < best.score)) best = { c, score: s, bound };
+      }
+    }
+    if (walksRefused) {
+      this.stats.walksRefused += walksRefused;
+      this.log.info(`farm: ${walksRefused} stand${walksRefused === 1 ? '' : 's'} with no walk within the bound without digging`);
+    }
+    if (best) {
+      this.standWay = best.bound;
+      return best.c;
     }
     if (terrace) {
       this.stats.terraceSteps++;
       this.log.info(`farm: every route steps down onto farmland; taking the one-terrace step to ${terrace.x} ${terrace.y} ${terrace.z}`);
+      this.standWay = wayBound(terrace.dist, true);
       return terrace;
     }
-    if (this.stats.trampleRoutesRefused) this.log.info(`farm: ${Math.min(cands.length, STAND_TRIES)} standing cells refused (routes drop onto farmland or none found)`);
+    if (this.stats.trampleRoutesRefused || walksRefused) this.log.info(`farm: ${Math.min(cands.length, STAND_TRIES)} standing cells refused (routes drop onto farmland or no walk within the bound)`);
+    if (walksRefused && cands.length) this.walkNote(`farm: no walk without digging to stands for ${countText(tried.size)} of the cells; leaving them for now`);
     this.refusedWork = [...tried];
     return undefined;
   }
@@ -764,7 +1728,7 @@ export class FarmTask {
     if (here && this.dropsNear(here, 6)) {
       this.state = 'collect';
       this.stats.collectRounds++;
-      const r = await this.d.skills.collect(6, 200, { origin: here, filter: (i) => FARM_ITEMS.has(i.name) });
+      const r = await this.d.skills.collect(6, 200, { origin: here, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
       this.addCollected(r);
       if (!this.go(gen)) return;
     }
@@ -852,6 +1816,7 @@ export class FarmTask {
       return false;
     }
     this.stats.planted++;
+    this.plantedSeeds.set(kind.seed, (this.plantedSeeds.get(kind.seed) ?? 0) + 1);
     if (r.ticks !== undefined) this.stats.plantTicks.push(r.ticks);
     return true;
   }
@@ -886,24 +1851,18 @@ export class FarmTask {
   }
 
   /**
-   * Stacks to deposit: produce (wheat, beetroot, poisonous potatoes) and surplus seeds. Of each seed
-   * item (wheat_seeds, carrot, potato, beetroot_seeds) the largest stack stays for replanting.
+   * Stacks to deposit (Track E14, depositPlan): produce that is no seed, then of each seed item the stacks the known
+   * empty farmland does not want, only as many as free minFreeSlots + DEPOSIT_SPARE; wanted seeds only while fewer than
+   * minFreeSlots are free. The largest stack of each seed always stays.
    */
   depositables(): ItemStack[] {
-    const slots = this.d.world.inventory.slots.slice(0, 36);
-    const keep = new Set<ItemStack>();
-    for (const seed of SEEDS) {
-      let best: ItemStack | undefined;
-      for (const s of slots) if (s?.name === seed && (!best || s.count > best.count)) best = s;
-      if (best) keep.add(best);
-    }
-    return slots.filter((s): s is ItemStack => !!s && FARM_ITEMS.has(s.name) && !keep.has(s));
+    return depositPlan(this.d.world.inventory.slots, this.wants, this.opts?.minFreeSlots ?? 2);
   }
 
   private async depositTrip(gen: number, chest: Vec3): Promise<boolean> {
     this.state = 'to_chest';
     this.stats.trips++;
-    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true }); // within reach from any height
+    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false }); // within reach from any height; Track E14: nothing dug
     if (!this.alive(gen)) return false;
     if (!g.ok) {
       this.lastError = `goto chest: ${g.reason}`;
@@ -955,6 +1914,14 @@ function newStats(): FarmStats {
     plantRejected: 0,
     settleTicks: 0,
     pauses: 0,
+    walksRefused: 0,
+    routePasses: 0,
+    routeStands: 0,
+    walked: 0,
+    sunkStands: 0,
+    fieldMoves: 0,
+    taken: {},
+    takeTrips: 0,
   };
 }
 

@@ -139,10 +139,11 @@ function capture(scope: string, into: string[]) {
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts), settings in memory. */
-export async function startCraftBot(prefix: string, options: Partial<CommonTaskOptions> = {}): Promise<CraftBot> {
+export async function startCraftBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { viewDistance?: number } = {}): Promise<CraftBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
-  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
+  // Track E14: a smaller chunk radius leaves part of a large field out of view at the start (farm-route e2e)
+  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false, ...(extra.viewDistance ? { viewDistance: extra.viewDistance } : {}) });
   const metrics = new Metrics();
   metrics.attach(conn);
   const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });
@@ -185,7 +186,7 @@ export async function startCraftBot(prefix: string, options: Partial<CommonTaskO
   chat.start();
   await conn.connect(CRAFT_TARGET);
   const mob = built.mobility!;
-  await mob.world.waitForChunks(4, { timeoutMs: 30_000 });
+  await mob.world.waitForChunks(extra.viewDistance ? Math.max(1, Math.min(4, Math.floor((extra.viewDistance - 1) / Math.SQRT2))) : 4, { timeoutMs: 30_000 }); // a circle of that radius holds the square
   await mob.loop.waitTicks(10);
   await until(() => (craft.recipes.size > 0 ? true : undefined), 20_000, 'the crafting_data packet');
   return {

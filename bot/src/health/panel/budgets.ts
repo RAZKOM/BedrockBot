@@ -46,8 +46,9 @@ export const PANEL_BUDGETS = {
    * Track B3's `buildColumnMax`, `buildBurst` and `buildResume` rows (1 923 bytes) took it from 166 472 to 168 395: raised
    * to 169 000.
    * Track K8's `foodStock` row took it to 169 768 on its base: raised to 170 000.
+   * Track E14's `farmRoute` row took it to 170 471 on its base: raised to 171 000.
    */
-  html: 170_000,
+  html: 171_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
