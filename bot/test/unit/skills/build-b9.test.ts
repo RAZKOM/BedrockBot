@@ -53,6 +53,16 @@ describe('the park step (Track B9)', () => {
   const full = [...kit, ...boxes, ...handed, st('coal', 32), st('cobbled_deepslate', 32)].slice(0, 36);
   const now = (slots: ItemStack[], o: Partial<FetchNow> = {}): FetchNow => ({ slots, boxed: new Map([['oak_log', 92]]), boxRoom: 96, never: THROWAWAY_BLOCKS, park: true, kit: kitItem, ownBox: (n) => n === 'red_shulker_box', ...o });
 
+  it('items carried loose only (a banner by colour, the buckets of a water build) are never parked, whatever the room', () => {
+    const slots = [...full.slice(0, 33), st('banner', 6), st('bucket', 2), st('copper_ore', 16)];
+    const carryOnly = new Set(['banner', 'bucket', 'water_bucket']);
+    const k = parkKinds(bill(), now(slots, { carryOnly }));
+    expect(k).toContain('copper_ore');
+    for (const n of ['banner', 'bucket']) expect(k).not.toContain(n);
+    // before: the free-slot park and the take's park moved them (a Realm round: `park at home: banner, bucket`)
+    expect(parkKinds(bill(), now(slots))).toEqual(expect.arrayContaining(['banner', 'bucket']));
+  });
+
   it('the kit: tools, armour, food and rockets; never a shulker box', () => {
     for (const n of ['iron_pickaxe', 'diamond_axe', 'elytra', 'iron_chestplate', 'bread', 'cooked_beef', 'firework_rocket']) expect(kitItem(n)).toBe(true);
     for (const n of ['white_shulker_box', 'red_shulker_box', 'tuff', 'oak_log', 'candle']) expect(kitItem(n)).toBe(false);

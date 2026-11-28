@@ -619,6 +619,12 @@ export interface FetchNow {
    * they still take their slots.
    */
   kept?: ReadonlySet<number>;
+  /**
+   * Track B14 (decision 0140): the items the build counts only while they are carried loose (materials.ts
+   * looseOnlyItems: a banner by its colour, the buckets of a build with water): never parked, by any park step (a
+   * Realm round parked 11 banners and 2 buckets when short of room, and the resume could not count them at home).
+   */
+  carryOnly?: ReadonlySet<string>;
 }
 
 /**
@@ -745,7 +751,7 @@ export function parkKinds(b: Bill, now: FetchNow): string[] {
   for (let i = 0; i < Math.min(now.slots.length, 36); i++) {
     const s = now.slots[i];
     if (!s || s.count <= 0 || used.has(s.name) || out.has(s.name) || now.kept?.has(i)) continue;
-    if ((now.never ?? []).includes(s.name) || now.kit?.(s.name)) continue;
+    if ((now.never ?? []).includes(s.name) || now.kit?.(s.name) || now.carryOnly?.has(s.name)) continue;
     if (s.name.endsWith('shulker_box') && !now.ownBox?.(s.name)) continue;
     out.add(s.name);
   }
