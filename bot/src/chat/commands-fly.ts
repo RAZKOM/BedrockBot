@@ -11,11 +11,11 @@
 import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
 import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts'; // Track BH, F9a
-import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketsForFlight, rocketsForWindow, SupplyWatch } from '../skills/fly/kit.ts';
+import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch } from '../skills/fly/kit.ts';
 import { burnSaid, kitBurnOf, openBurnOf, type BurnRange } from '../skills/fly/burn.ts'; // Track F9e round 2, Track F10
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
-import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, flightSeconds, hdist, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
+import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
 import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // Track F20; Track F21: cruiseOver
 import { perched, standsOn } from '../skills/fly/ground.ts'; // Track F11
 import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // Track AU2: the walk from a landing cell to the goal
@@ -138,6 +138,8 @@ export const HOP_STOP_HEADROOM = 3;
 export const HOP_WALK = { stand: true, scout: true, late: true, again: true, watch: true };
 /** Track F9e: a hop is asked for a goal farther than this (blocks, straight: a hop's least line, learn/hop.ts HOP_MIN): nearer, the walk is there before a proof is. */
 export const HOP_ASK_MIN = 48;
+/** Track F23: a trip's `walking to ..., not flying: why` line is not said again for the same goal and reason within this many ms (one trip's calls in a row). */
+export const WALK_SAY_MS = 60_000;
 
 export interface FlyExtra {
   containers?: Containers | undefined;
@@ -687,6 +689,64 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return why ? refillEndLine({ ok: false, taken: 0, pickedUp: false, reason: why }, 0) : undefined;
   };
   /**
+   * Track F23 (docs/flight.md "Rockets by need (Track F23)"): the rockets an automatic flight of `distance` blocks wants at
+   * hand: kit.ts rocketNeed of the energy model's estimate, with the climb the trip readiness counts (commands-rockets.ts).
+   */
+  const flightEstimate = (distance: number): number => estimateRockets(distance, Math.min(d.settings.get('flyMaxClimb'), distance / 10 + 12));
+  const flightNeed = (distance: number): number => rocketNeed(flightEstimate(distance));
+  /** Track F23: kitWhy's first half: kit.ts kitReady (an elytra that may fly, a rocket at all). */
+  const elytraWhy = (k: ReturnType<typeof readKit>, boxed: number): string | undefined => {
+    const ready = kitReady(k, d.settings.get('toolWearLimit'), boxed);
+    return ready.ok ? undefined : ready.line.replace(/^fly: /, '');
+  };
+  /** Track F23: kitWhy's second half: the rockets at hand against flightNeed (asked after the elytra's cover: what it says first). */
+  const rocketsWhy = (k: ReturnType<typeof readKit>, boxed: number, distance: number): string | undefined => {
+    const have = rocketsAtHand(k, boxed);
+    const need = flightNeed(distance);
+    return have < need ? rocketsShortLine(have, need, distance) : undefined;
+  };
+  /**
+   * Track F23: may the kit fly an automatic flight of `distance` blocks? Undefined when it may (an elytra that may fly, and
+   * rockets at hand, loose, in the fireworks box and in the other carried boxes, that cover flightNeed), else why not.
+   * `fireworksMin` is no part of it (its help: the hotbar's refill threshold, and when the owner is asked for more).
+   */
+  const kitWhy = (k: ReturnType<typeof readKit>, boxed: number, distance: number): string | undefined => elytraWhy(k, boxed) ?? rocketsWhy(k, boxed, distance);
+  /**
+   * Track F23 (docs/flight.md "No silent walk (Track F23)"): why the last automatic flight farther than flyMin was not
+   * flown (autoFlyFrom's refusal), for the trip's one line (sayWalk). Logged here unless `quiet` (a walk's re-checks).
+   */
+  let declined: string | undefined;
+  const decline = (label: string, why: string, quiet = false): undefined => {
+    declined = why;
+    if (!quiet) log.info(`fly: no automatic flight to ${label}: ${why}`);
+    return undefined;
+  };
+  let walkSaid: { key: string; at: number } | undefined;
+  /**
+   * Track F23: a trip (`!goto`, `!come`, the trip home, a build's trip) whose automatic flight was refused says why, in the
+   * log and once in chat: `walking to home (612 blocks), not flying: no elytra (...)`. The same line for the same goal is
+   * not said again within WALK_SAY_MS (the calls one trip makes in a row); nothing when no refusal was recorded.
+   */
+  const sayWalk = (label: string, goal: Vec3): void => {
+    const why = declined;
+    declined = undefined;
+    const from = position();
+    if (!why || !from) return;
+    const line = `walking to ${label} (${Math.round(hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }))} blocks), not flying: ${why}`;
+    log.info(`fly: ${line}`);
+    const key = `${label}|${why}`;
+    if (walkSaid?.key === key && Date.now() - walkSaid.at < WALK_SAY_MS) return;
+    walkSaid = { key, at: Date.now() };
+    d.chat.say(line);
+  };
+  /** Track F23: a trip's automatic flight: the refusal recorded afresh, and said (sayWalk) when the trip walks. */
+  const tripFly = async (goalBlock: Vec3, label: string, half: number, o: { site?: boolean; quiet?: boolean; auto?: boolean } = {}): Promise<AutoFly | undefined> => {
+    declined = undefined;
+    const f = await autoFly(goalBlock, label, half, o);
+    if (!f) sayWalk(label, goalBlock);
+    return f;
+  };
+  /**
    * Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"): does the elytra cover a flight of `distance`
    * blocks (wear.ts tripCover: the trip's uses against what is left over the worn limit)? `hold`: the goal's ground is not
    * loaded yet. The count is the inventory model's; the trip itself asks again once the elytra is on the back (FlyProcess.prepare).
@@ -710,6 +770,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return line;
   };
+  /** Track F23: noCover's line as a trip's reason (sayWalk): without `fly: ` and its own `: not flying` (the trip's line says it). */
+  const coverWhy = (line: string): string => line.replace(/^fly: /, '').replace(/: not flying(?=;|$)/, '');
   /**
    * Track K4 (docs/flight.md "An elytra on hand"): before a trip is refused for its elytra, a better one to hand is put on
    * (tasks/process/elytra.ts forTrip); what the refusal adds when none covers it. `walking`: a walk runs, only looked at.
@@ -1229,10 +1291,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const dist = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
       return dist > d.settings.get('flyMin') || (hopOn() && dist > HOP_ASK_MIN);
     };
-    const kitted = (): boolean => {
-      const k = readKit(inv, memory());
-      return (k.elytraSlot >= 0 || k.elytraWorn) && (k.rockets >= d.settings.get('fireworksMin') || k.boxRockets > 0 || (supplyOf(d.task)?.carried(ROCKET) ?? 0) > 0);
-    };
+    // (Track F23: the rockets by the flight's need, not by fireworksMin)
+    const kitted = (): boolean => kitWhy(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) === undefined;
     if (roofed && far() && kitted()) return standing(`the flight to ${label}`, o.auto === true, (at) => autoFlyFrom(at, goalBlock, label, half, o), provenFrom);
     return autoFlyFrom(from, goalBlock, label, half, o);
   };
@@ -1245,18 +1305,23 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // may be 500 blocks of passage from each other. It is asked from HOP_ASK_MIN blocks on; every other flight from flyMin)
     const hopping = hopOn() && distance > HOP_ASK_MIN && dim() === OVERWORLD;
     if (distance <= d.settings.get('flyMin') && !hopping) return undefined;
+    // Track F23: a refusal of a trip farther than flyMin is recorded with why (decline: the trip says it once, sayWalk)
+    const over = distance > d.settings.get('flyMin');
+    const refuse = (why: string): undefined => (over ? decline(label, why, o.quiet) : undefined);
     const spare = await spareFor(distance, o.walking === true); // Track K4: a better elytra to hand first (nothing moves while a walk runs)
     let k = readKit(inv, memory());
     const boxed = supplyOf(d.task)?.carried(ROCKET) ?? 0; // rockets in the other carried boxes come out before the takeoff
-    if (!kitReady(k, d.settings.get('toolWearLimit'), boxed).ok) return undefined;
-    if (k.rockets < d.settings.get('fireworksMin') && k.boxRockets === 0 && boxed === 0) return undefined;
-    if (dim() !== OVERWORLD && !(dim() === NETHER && ceilingClear(from, goalTarget))) return undefined;
+    // (Track F23: the rockets at hand against the flight's need; fireworksMin only refills the hotbar and asks the owner)
+    // (the elytra first: a trip it does not cover says so before the rockets are counted)
+    const noKit = elytraWhy(k, boxed);
+    if (noKit) return refuse(noKit);
+    if (dim() !== OVERWORLD && !(dim() === NETHER && ceilingClear(from, goalTarget))) return refuse(dim() === NETHER ? 'the Nether ceiling is too low along the way' : 'no flight in this dimension');
     // Track F20: a trip the elytra does not cover is walked, and the owner is told why (a far goal: no elytra covers it)
+    // (Track F23: logged here, said once by the trip: sayWalk)
     const cover = coverOf(k, distance);
-    if (!cover.ok) {
-      noCover(cover, distance, label, `${spare}; walking`, o.quiet);
-      return undefined;
-    }
+    if (!cover.ok) return refuse(coverWhy(noCover(cover, distance, label, spare, true)));
+    const fewRockets = rocketsWhy(k, boxed, distance);
+    if (fewRockets) return refuse(fewRockets);
     // Track F9e: from under a roof to a goal under a roof, the hop first: a line drawn through the cave and proven from
     // standing to standing (the owner: underground to underground is tried before getting out). None proven: as before
     // (Track F9e round 2: under a roof the live model round the body is waited for first: a body that has just arrived has none)
@@ -1297,10 +1362,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     // Track F13: nothing loose and the box's refill cannot be made here: no flight (the walk, as for a kit that is not ready)
     const noRefill = refillRefusal(k);
-    if (noRefill) {
-      if (!o.quiet) log.info(`fly: no automatic flight to ${label}: ${noRefill.replace(/^fly: /, '')}`);
-      return undefined;
-    }
+    if (noRefill) return refuse(noRefill.replace(/^fly: /, ''));
     // Track BF: the landing (a cell of the live model with a confirmed walk, or the goal held high until its ground loads)
     const f = await planFlight(from, goalBlock, label, half, false);
     // Track F15 (docs/flight.md "A landing where the body stands is not flown"): the landing found is where the body already
@@ -1310,7 +1372,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (landingHere(from, f.target)) {
       refusedTakeoffs.push({ x: from.x, z: from.z, at: Date.now() });
       log.info(`fly: no flight to ${label}: its landing ${fmt(f.target)} is ${hdist(from, f.target).toFixed(1)} blocks from the body by the plane and ${(f.target.top - from.y).toFixed(0)} by height (within ${LAND_HERE_H} and ${LAND_HERE_DY}): walking`);
-      return undefined;
+      return refuse(`the landing found is where I stand (${fmt(f.target)})`);
     }
     // Track F20: asked again with the landing known (a goal whose ground is not loaded yet is held over: counted)
     // Track F21: and with the cruise the flight will plan (FlyProcess plannedCruise): the same question as its preparation, so a
@@ -1325,10 +1387,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       k = readKit(inv, memory());
       held = coverOf(k, hdist(from, f.target), f.target.hold === true, cruise);
     }
-    if (!held.ok) {
-      noCover(held, hdist(from, f.target), label, `${heldSpare}; walking`, o.quiet);
-      return undefined;
-    }
+    if (!held.ok) return refuse(coverWhy(noCover(held, hdist(from, f.target), label, heldSpare, true)));
+    // Track F23: under fireworksMin with no box to refill from, the flight still goes (its rockets cover it); the owner is
+    // asked for more once (SupplyWatch: once a count)
+    if (!o.quiet && k.boxRockets === 0 && k.rockets < d.settings.get('fireworksMin')) for (const line of supply.check(k, d.settings.get('fireworksMin'), d.settings.get('toolWearLimit'))) d.chat.say(line);
     Object.assign(f.target, tk);
     return { kind: 'fly', ...f };
   };
@@ -1458,7 +1520,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.info(`fly: leg ${leg + 1} to ${exit !== undefined && legGoal.type === 'block' ? `the nearest open sky by walking ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z} (${exit} blocks)` : legGoal.type === 'block' ? `the open-sky cell ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z}` : legGoal.type === 'xz' ? `${legGoal.x} ${legGoal.z} (no ${tried.length ? 'reachable ' : ''}open-sky cell known ahead)` : 'the goal'}${tried.length ? ` (no path to ${tried.join(', ')})` : ''}`);
       const r = await legWalk(legGoal);
       if (!r.ok) return r.reason === 'interrupted' ? r : walk();
-      const again = await autoFly(goalBlock, label, half, { site: false });
+      // (Track F23: a refusal out here says why, once: tripFly)
+      const again = await tripFly(goalBlock, label, half, { site: false });
       if (again?.kind === 'fly') {
         sayFlight(again);
         return afterFlight(await start(again.target).result, walk);
@@ -1673,7 +1736,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (!p || !g || processes.active !== proc || controller.active || pve.combat.target) return;
       if (hdist(p, goalAt(g)) <= least()) return;
       const k = readKit(inv, memory());
-      const kit = kitReady(k, d.settings.get('toolWearLimit')).ok && (k.rockets >= d.settings.get('fireworksMin') || k.boxRockets > 0);
+      // (Track F23: the rockets at hand against the rest of the way's need, not fireworksMin)
+      const kit = kitWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(p, goalAt(g))) === undefined;
       const due = state.due(p, kit, openAbove(Math.floor(p.x), Math.floor(p.z), Math.floor(p.y)), every, Date.now());
       if (!due) return;
       busy = true;
@@ -1754,8 +1818,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (busy === 'flee' || busy === 'guard' || busy === 'fire' || busy === 'surface' || pve.combat.target) return r;
     const k = readKit(inv, memory());
     const boxed = supplyOf(d.task)?.carried(ROCKET) ?? 0;
-    if (!kitReady(k, d.settings.get('toolWearLimit'), boxed).ok) return r;
-    if (k.rockets < d.settings.get('fireworksMin') && k.boxRockets === 0 && boxed === 0) return r;
+    // (Track F23: the rockets at hand against the flight's need, not fireworksMin)
+    const noKit = kitWhy(k, boxed, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 }));
+    if (noKit) {
+      log.info(`fly: the walk to ${label} found no way; no floor search for a takeoff: ${noKit}`);
+      return r;
+    }
     const now = Date.now();
     const tried = floorTried.find((p) => now - p.at < FLOOR_ONCE_MS && hdist(from, p) <= FLOOR_ONCE_R);
     if (tried) {
@@ -1941,7 +2009,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const legWalk = (leg: Goal) => walk0(leg, opts, `walking to ${name} (to open sky)`);
     const air = await takeOver(goal.p, name, 1, false);
     if (air) return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
-    const f = await autoFly(goal.p, name, 1);
+    const f = await tripFly(goal.p, name, 1); // Track F23: a refusal says why (sayWalk)
     // Track BL: a walk that does not fly looks for a takeoff again on the way
     if (!f) return watchWalk(() => goal.p, name, 1, plain, plain, legWalk).then((r) => glideFallback(r, goal.p, name, 1, plain));
     const r = await runAuto(f, () => goal.p, name, 1, f.kind === 'walk_out' ? walkOrGlide : plain, legWalk);
@@ -2086,7 +2154,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const busy = (): boolean => !!opts.ifIdle && processes.userProcesses().length > 0;
     if (busy()) return { ok: false, reason: 'busy' };
     const goal = { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) };
-    const f = await autoFly(goal, 'home', 1, { site: false, quiet: true, auto: true });
+    const f = await tripFly(goal, 'home', 1, { site: false, quiet: true, auto: true }); // Track F23: a refusal says why (sayWalk)
+    // (Track F23: and a closed sky, which the trip home does not walk out of: said too)
+    if (f?.kind === 'walk_out') {
+      declined = f.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '');
+      sayWalk('home', goal);
+    }
     if (f?.kind !== 'fly' || controller.active) return returnHome0(why, opts);
     if (busy()) return { ok: false, reason: 'busy' }; // a command came while the landing was looked for
     for (const p of processes.find('home')) processes.stop(p, 'replaced');
@@ -2105,7 +2178,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!block) return plain();
     const air = await takeOver(block, name, 2, false);
     if (air) return afterTakeOver(air, () => pve.come(name, o), plain);
-    const f = await autoFly(block, name, 2);
+    const f = await tripFly(block, name, 2); // Track F23: a refusal says why (sayWalk)
     const legWalk = (leg: Goal) => walk0(leg, {}, `walking to ${name} (to open sky)`);
     if (!f) return watchWalk(playerBlock, name, 2, plain, plain, legWalk).then((r) => glideFallback(r, block, name, 2, plain));
     return runAuto(f, playerBlock, name, 2, plain, legWalk);
@@ -2355,6 +2428,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const flight = c.active ? `; flying to ${current?.target.label ?? '?'}: ${c.phase}, ${c.distance !== undefined ? `${Math.round(c.distance)} blocks to go, ` : ''}${c.rockets} rockets used, ${c.goArounds} go-arounds` : current ? `; ${current.status().line}` : '';
         const worn = k.elytraLeft !== undefined && k.elytraLeft <= elytraWornLimit(d.settings.get('toolWearLimit'), k) ? (k.elytraMending ? ' (set aside to be mended: no flights)' : ' (worn: no flights)') : '';
         reply(`fly: ${kitLine(k)}${worn}${memory().namedBoxSlot !== undefined ? `, box named: slot ${memory().namedBoxSlot}` : ''}${flight}`);
+        // Track F23: no fireworks box is said, and what the next flights would take against the rockets at hand
+        reply(rocketsStatusLine(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, d.settings.get('flyMin'), d.settings.get('fireworksMin'), flightEstimate));
         return;
       }
       if (sub === 'box') {

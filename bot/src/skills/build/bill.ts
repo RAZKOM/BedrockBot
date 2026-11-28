@@ -109,6 +109,8 @@ export interface BillItem {
   from?: string;
   /** Still short after everything: cannot get. */
   short: number;
+  /** Track F23: carried of this item but kept (the kit, a box that holds items): `1 more is the fireworks box, kept`. */
+  kept?: string;
 }
 
 export interface BillSmelt {
@@ -485,7 +487,7 @@ const stockText = (it: BillItem): string => {
 
 /** One entry a build item: `oak_stairs 8: have none; craft 8 from 12 oak_planks`. */
 export function billItemText(it: BillItem): string {
-  const parts = [`have ${stockText(it)}`];
+  const parts = [`have ${stockText(it)}${it.kept ? ` (${it.kept})` : ''}`];
   if (it.make > 0) parts.push(it.how === 'smelt' ? `smelt ${it.make} from ${it.from ?? '?'}` : it.how === 'craft' ? `craft ${it.make}${it.from ? ` from ${it.from}` : ''}` : `get ${it.make} with !get`);
   if (it.short > 0) parts.push(`cannot get ${it.short}`);
   return `${it.item} ${it.need}: ${parts.join('; ')}`;
@@ -611,6 +613,12 @@ export interface FetchNow {
   parked?: boolean;
   /** Track B13: what the round was asked for (the kinds the build ran out of): had, the round gets nothing by `!get`. */
   asked?: readonly string[];
+  /**
+   * Track F23 (decision 0143): the inventory slots that are no material (skills/build/kept.ts: the fireworks box, a named
+   * box, a box that holds items, the flight kit and the tools): never counted as carried, planned on, parked or stowed;
+   * they still take their slots.
+   */
+  kept?: ReadonlySet<number>;
 }
 
 /**
@@ -676,11 +684,15 @@ export const SPARE_BOX_ROOM = 27;
 /** Track B4: below this many free slots the fetch puts what it finished into the carried boxes first. */
 export const STOW_FREE = 8;
 
-const carriedOf = (slots: readonly (ItemStack | null | undefined)[], name: string): number => {
+const carriedOf = (slots: readonly (ItemStack | null | undefined)[], name: string, kept?: ReadonlySet<number>): number => {
   let n = 0;
-  for (let i = 0; i < Math.min(slots.length, 36); i++) if (slots[i]?.name === name) n += slots[i]!.count;
+  for (let i = 0; i < Math.min(slots.length, 36); i++) if (slots[i]?.name === name && !kept?.has(i)) n += slots[i]!.count;
   return n;
 };
+/** Track F23: what the build counts as carried of `name`: the slots less the kept ones (skills/build/kept.ts). */
+const held = (now: Pick<FetchNow, 'slots' | 'kept'>, name: string): number => carriedOf(now.slots, name, now.kept);
+/** Track F23: the slots the craft chain plans on: the kept ones left out (the kit is no craft input). */
+const chainSlots = (now: Pick<FetchNow, 'slots' | 'kept'>): readonly (ItemStack | null | undefined)[] => (now.kept?.size ? now.slots.map((s, i) => (now.kept!.has(i) ? null : s)) : now.slots);
 
 /** Free inventory slots (0..35). */
 export function freeSlotsOf(slots: readonly (ItemStack | null | undefined)[]): number {
@@ -723,16 +735,16 @@ export function parkKinds(b: Bill, now: FetchNow): string[] {
   // what the bill's crafts use of what is carried (a craft's own inputs are no bill item when they are carried: the
   // logs for planks; parked, the next bill brought them back and the park ran again: e2e build-far)
   if (now.recipes && b.crafts.length) {
-    const p = planChain(now.recipes, b.crafts.map((c) => ({ item: c.item, n: carriedOf(now.slots, c.item) + c.n })), now.slots, now.chain ?? {});
+    const p = planChain(now.recipes, b.crafts.map((c) => ({ item: c.item, n: held(now, c.item) + c.n })), chainSlots(now), now.chain ?? {});
     for (let i = 0; i < Math.min(now.slots.length, 36); i++) {
       const s = now.slots[i];
-      if (s && s.count > 0 && (p.left?.get(s.name) ?? Infinity) < carriedOf(now.slots, s.name)) used.add(s.name);
+      if (s && s.count > 0 && !now.kept?.has(i) && (p.left?.get(s.name) ?? Infinity) < held(now, s.name)) used.add(s.name);
     }
   }
   const out = new Set<string>();
   for (let i = 0; i < Math.min(now.slots.length, 36); i++) {
     const s = now.slots[i];
-    if (!s || s.count <= 0 || used.has(s.name) || out.has(s.name)) continue;
+    if (!s || s.count <= 0 || used.has(s.name) || out.has(s.name) || now.kept?.has(i)) continue;
     if ((now.never ?? []).includes(s.name) || now.kit?.(s.name)) continue;
     if (s.name.endsWith('shulker_box') && !now.ownBox?.(s.name)) continue;
     out.add(s.name);
@@ -765,7 +777,7 @@ export function deadWeight(b: Bill, now: FetchNow): { items: string[]; boxes: nu
 /** `!craft item n` would craft now from what is carried (the craft chain finds nothing missing). */
 export function canCraftNow(now: FetchNow, item: string, n: number): boolean {
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return false;
-  const p = planChain(now.recipes, [{ item, n: carriedOf(now.slots, item) + n }], now.slots, now.chain ?? {});
+  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
   return p.missing.length === 0;
 }
 
@@ -776,7 +788,7 @@ export function canCraftNow(now: FetchNow, item: string, n: number): boolean {
  */
 function chunkOf(now: FetchNow, item: string, n: number): { unbox: Record<string, number>; slots: number } | undefined {
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return undefined;
-  const p = planChain(now.recipes, [{ item, n: carriedOf(now.slots, item) + n }], now.slots, now.chain ?? {});
+  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
   const unbox: Record<string, number> = {};
   let slots = 0;
   for (const m of p.missing) {
@@ -868,7 +880,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   // (the last takes of a round stay loose: the build places them next)
   const newSlots = (item: string, n: number): number => {
     const stx = stackOf(now, item);
-    const had = carriedOf(now.slots, item);
+    const had = held(now, item);
     return Math.ceil(Math.max(0, n - (had % stx === 0 ? 0 : stx - (had % stx))) / stx);
   };
   const onlyTakes = !!now.homeLoose && b.get.length === 0 && crafts.length === 0 && b.smelts.length === 0 && !b.furnace && !b.fuel.some((f) => !!f.from) && b.unbox.length === 0 && b.bring.every((x) => (now.homeLoose!.get(x.item) ?? 0) >= x.n);
@@ -879,7 +891,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     for (const k of now.never ?? []) used.add(k);
     const keep: Record<string, number> = {};
     // a shulker box never goes into another one (the game refuses it): a build's own boxes stay loose
-    for (const i of b.items) if (!used.has(i.item) && !i.item.endsWith('shulker_box') && i.make === 0 && carriedOf(now.slots, i.item) > 0) keep[i.item] = 0;
+    for (const i of b.items) if (!used.has(i.item) && !i.item.endsWith('shulker_box') && i.make === 0 && held(now, i.item) > 0) keep[i.item] = 0;
     if (Object.keys(keep).length) return { kind: 'stow', keep };
   }
   // Track B6 (decision 0131): the stow that makes room for a take or a craft: every loose item of the bill, finished or
@@ -889,7 +901,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     const kinds = billKinds(b);
     for (const k of inputs) kinds.add(k);
     const keep: Record<string, number> = {};
-    for (const k of kinds) if (k !== except && !k.endsWith('shulker_box') && !(now.never ?? []).includes(k) && carriedOf(now.slots, k) > 0) keep[k] = 0;
+    for (const k of kinds) if (k !== except && !k.endsWith('shulker_box') && !(now.never ?? []).includes(k) && held(now, k) > 0) keep[k] = 0;
     return Object.keys(keep).length ? { kind: 'stow', keep } : undefined;
   };
   const order = [...crafts].sort((x, y) => Number(inputs.has(x.item)) - Number(inputs.has(y.item)));
@@ -899,7 +911,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   // finished blocks come (they filled the inventory before `!craft jungle_planks 64`: `cannot craft ... yet; my
   // inventory is full`)
   // Track B10: the table out of a box before the crafts and the furnace that need it
-  if (boxes && room > 0 && b.unbox.some((u) => u.item === 'crafting_table') && carriedOf(now.slots, 'crafting_table') <= 0) return { kind: 'unbox', want: { crafting_table: 1 } };
+  if (boxes && room > 0 && b.unbox.some((u) => u.item === 'crafting_table') && held(now, 'crafting_table') <= 0) return { kind: 'unbox', want: { crafting_table: 1 } };
   const bring = b.bring.find((x) => inputs.has(x.item)) ?? b.bring[0];
   if (bring) {
     const forCraft = inputs.has(bring.item);
@@ -926,7 +938,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
         const loose = Math.min(x.n, now.homeLoose.get(x.item) ?? 0);
         if (loose <= 0) continue;
         const stx = stackOf(now, x.item);
-        const had = carriedOf(now.slots, x.item);
+        const had = held(now, x.item);
         const top = had % stx === 0 ? 0 : stx - (had % stx);
         const n = Math.min(loose, top + left * stx);
         if (n <= 0) continue;
@@ -936,7 +948,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
       if (Object.keys(want).length) return { kind: 'home', want };
     }
     const st = stackOf(now, bring.item);
-    const carried = carriedOf(now.slots, bring.item);
+    const carried = held(now, bring.item);
     const part = carried % st === 0 ? 0 : st - (carried % st);
     const slots = Math.ceil(Math.max(0, bring.n - part) / st);
     const takeRoom = Math.max(0, free - FETCH_FREE_MIN - making);
@@ -989,7 +1001,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   if (now.round && b.get.length) {
     const hadOf = (it: string): number => {
       const row = b.items.find((i) => i.item === it);
-      return row ? row.loose + row.boxed : carriedOf(now.slots, it) + (now.boxed?.get(it) ?? 0);
+      return row ? row.loose + row.boxed : held(now, it) + (now.boxed?.get(it) ?? 0);
     };
     const asked = now.asked ?? [];
     if (asked.length ? asked.every((it) => hadOf(it) > 0) : b.items.some((i) => i.loose + i.boxed > 0)) return { kind: 'done' };
@@ -1004,7 +1016,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   if (b.furnace) {
     // Track B4: `!furnace` crafts it from carried cobblestone (the reserve's share comes out with it: the bill's unbox)
     const cob = b.unbox.find((u) => u.item === 'cobblestone');
-    if (boxes && cob && carriedOf(now.slots, 'cobblestone') < 8) {
+    if (boxes && cob && held(now, 'cobblestone') < 8) {
       const s = fromBoxes('cobblestone', cob.n);
       if (s) return s;
     }
@@ -1014,13 +1026,13 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   if (boxes && b.smelts.length) {
     for (const f of b.fuel) {
       if (f.from) continue;
-      const short = f.n - carriedOf(now.slots, f.item);
+      const short = f.n - held(now, f.item);
       const s = short > 0 ? fromBoxes(f.item, short) : undefined;
       if (s) return s;
     }
   }
   for (const s of b.smelts) {
-    const have = carriedOf(now.slots, s.input);
+    const have = held(now, s.input);
     if (have > 0) return { kind: 'run', command: `smelt ${s.input} ${Math.min(s.n, have, 64)}` };
     const u = boxes ? fromBoxes(s.input, Math.min(s.n, 64)) : undefined;
     if (u) return u;

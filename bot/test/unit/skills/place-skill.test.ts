@@ -544,3 +544,31 @@ describe('PlaceSkill: the sneak key and items by metadata (Track B14)', () => {
     expect(none).toMatchObject({ ok: false, reason: 'no_item' });
   });
 });
+
+describe('PlaceSkill: slots never placed from (Track F23)', () => {
+  it('`skipSlot`: the held slot is passed over for another stack of the item; all skipped: no_item', async () => {
+    // two stacks of dirt (slot 0 held, slot 1), and cobblestone in slot 2
+    const e = setup([v4(3, 2, 1), v4(3, 5, 2), v4(4, 10, 3)]);
+    const r = await e.skill.place({ x: 2, y: 0, z: 0 }, { item: 'dirt', skipSlot: (s) => s === 0 });
+    expect(r).toMatchObject({ ok: true, slot: 1, item: 'dirt' });
+    const none = await e.skill.place({ x: 3, y: 0, z: 0 }, { item: 'dirt', skipSlot: (s) => s <= 1 });
+    expect(none).toMatchObject({ ok: false, reason: 'no_item' });
+  });
+
+  it('a main-inventory stack is fetched into the hotbar only from a slot not skipped', async () => {
+    const f = setup([v4(4, 10, 1), ...Array.from({ length: 8 }, () => undefined), v4(3, 2, 2), v4(3, 4, 3)]);
+    const m = await f.skill.place({ x: 2, y: 0, z: 0 }, { item: 'dirt', skipSlot: (s) => s === 9 });
+    expect(m.ok).toBe(true);
+    const moved = f.sent.find((s) => s.name === 'move');
+    expect((moved?.params as { src: { slot: number } }).src.slot).toBe(10);
+  });
+
+  it('placeMany honours `skipSlot` too', async () => {
+    const e = setup([v4(3, 2, 1), v4(3, 5, 2)]);
+    const none = await e.skill.placeMany([{ x: 2, y: 0, z: 0 }], { item: 'dirt', skipSlot: () => true });
+    expect(none).toMatchObject({ ok: false, reason: 'no_item' });
+    const r = await e.skill.placeMany([{ x: 2, y: 0, z: 0 }], { item: 'dirt', skipSlot: (s) => s === 0 });
+    expect(r.placed).toHaveLength(1);
+    expect(e.selected.at(-1)).toBe(1);
+  });
+});

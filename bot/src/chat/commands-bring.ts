@@ -35,7 +35,8 @@ import type { ProcessManager } from '../tasks/process/manager.ts';
 import type { Sender } from './chat.ts';
 import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
-import { carriedBoxes, keepBoxNameOf } from '../skills/home/boxing.ts'; // Track AV
+import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts'; // Track AV; Track F23
+import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
 
 export interface BringExtra {
   logger?: Logger | undefined;
@@ -254,8 +255,9 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
     processes,
     records: () => logistics.records(),
     inventory: () => {
-      // Track AV: the bot_loot boxes and the fireworks box are no "already carried" boxes
-      const kept = new Set(carriedBoxes(mob.world.inventory, keepBoxNameOf(d.task)).filter((b) => b.named || b.flightKit).map((b) => b.slot));
+      // Track AV: the bot_loot boxes and the fireworks box are no "already carried" boxes (Track F23: nor a box that
+      // holds items; the slot `!fly box` named counts as the fireworks box)
+      const kept = notCarriedBoxSlots(mob.world.inventory, keepBoxNameOf(d.task), flightKitMemoryOf(d.task).namedBoxSlot);
       return mob.world.inventory.slots.slice(0, 36).flatMap((s, i) => (!!s && s.count > 0 && !kept.has(i) ? [{ name: s.name, count: s.count }] : []));
     },
     home: homePoint,
