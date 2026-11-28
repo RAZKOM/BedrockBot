@@ -214,6 +214,11 @@ export interface PlaceOptions {
    * `merge` (a candle goes on a cake without the key only, measured).
    */
   sneak?: boolean;
+  /**
+   * Track F23 (decision 0143): inventory slots never placed from (a build's kept slots, skills/build/kept.ts: the fireworks
+   * box, a shulker box that holds items). Another slot of the item is taken, or `no_item`.
+   */
+  skipSlot?: (slot: number) => boolean;
 }
 
 export type PlaceResult = (SkillResult & { reason?: PlaceReason | (string & {}) }) & {
@@ -380,6 +385,8 @@ export interface ManyOptions {
   timeoutTicks?: number;
   /** Own reach (eye to the support's closest point). Default 5. */
   reach?: number;
+  /** Track F23: inventory slots never placed from (PlaceOptions.skipSlot). */
+  skipSlot?: (slot: number) => boolean;
 }
 
 export interface ManyResult {
@@ -512,7 +519,7 @@ export class PlaceSkill {
     const t0 = loop.state.tick;
     const fail = (reason: string): ManyResult => ({ ok: false, reason, placed: [], failed: cells.map((pos) => ({ pos, reason })), ticks: 0 });
     if (!loop.state.ready) return fail('not_ready');
-    const sel = await this.selectItem(opts.item);
+    const sel = await this.selectItem(opts.item, opts.skipSlot);
     if (!sel.ok) return fail(sel.reason);
     const { slot, item } = sel;
     await loop.waitTicks(1); // the slot change goes out before the clicks
@@ -661,7 +668,7 @@ export class PlaceSkill {
     }
 
     // ---- the item
-    const sel = await this.selectItem(opts.item);
+    const sel = await this.selectItem(opts.item, opts.skipSlot);
     if (!sel.ok) return { ok: false, reason: sel.reason, block: here.name };
     const { slot, item } = sel;
     if (this.cancelled) return { ok: false, reason: 'interrupted' };
@@ -710,7 +717,7 @@ export class PlaceSkill {
     let clickSlot = slot;
     const inv = world.inventory;
     if (inv.slots[slot]?.name !== item || (inv.slots[slot]?.count ?? 0) <= 0 || inv.selected !== slot) {
-      const again = await this.selectItem(opts.item);
+      const again = await this.selectItem(opts.item, opts.skipSlot);
       if (!again.ok) return { ...result, ok: false, reason: again.reason };
       clickSlot = again.slot;
       result.slot = clickSlot;
@@ -747,21 +754,23 @@ export class PlaceSkill {
   }
 
   /** Select (and if needed fetch into the hotbar, making room in a full one) the item to place. */
-  private async selectItem(want: string | string[] | undefined): Promise<{ ok: true; slot: number; item: string } | { ok: false; reason: PlaceReason }> {
+  private async selectItem(want: string | string[] | undefined, skipSlot?: (slot: number) => boolean): Promise<{ ok: true; slot: number; item: string } | { ok: false; reason: PlaceReason }> {
     const inv = this.d.world.inventory;
     // (Track B14: `name/N` is the item with metadata N: a banner of one colour, world/inventory.ts itemSpec)
     const names = want === undefined ? undefined : (Array.isArray(want) ? want : [want]).map(itemSpec);
     const is = (i: ItemStack, n: { name: string; meta?: number }): boolean => i.name === n.name && (n.meta === undefined || i.metadata === n.meta);
-    const fits = (i: ItemStack | null | undefined): i is ItemStack => !!i && i.count > 0 && (names ? names.some((n) => is(i, n)) : isBlockItem(i));
+    const fits0 = (i: ItemStack | null | undefined): i is ItemStack => !!i && i.count > 0 && (names ? names.some((n) => is(i, n)) : isBlockItem(i));
+    // (Track F23: a skipped slot never fits: a build's kept slots, the fireworks box among them)
+    const fitsAt = (s: number): boolean => fits0(inv.slots[s]) && !skipSlot?.(s);
     let slot = -1;
-    if (fits(inv.held)) slot = inv.selected;
+    if (fits0(inv.held) && !skipSlot?.(inv.selected)) slot = inv.selected;
     else {
       // in the order of `names` (preference), else the lowest slot
       const order = names ?? [undefined];
       outer: for (const n of order) {
         for (let s = 0; s < 9; s++) {
           const i = inv.slots[s];
-          if (fits(i) && (n === undefined || is(i, n))) {
+          if (fitsAt(s) && (n === undefined || is(i!, n))) {
             slot = s;
             break outer;
           }
@@ -771,7 +780,7 @@ export class PlaceSkill {
     if (slot < 0) {
       // main inventory -> a hotbar slot (an empty one, else the selected one if it holds no wanted item)
       let src = -1;
-      for (let s = 9; s < 36 && src < 0; s++) if (fits(inv.slots[s])) src = s;
+      for (let s = 9; s < 36 && src < 0; s++) if (fitsAt(s)) src = s;
       if (src < 0) return { ok: false, reason: 'no_item' };
       const mover = this.d.containers;
       if (!mover) return { ok: false, reason: 'no_item' };
@@ -779,7 +788,7 @@ export class PlaceSkill {
       // picked up landed in the main inventory behind a full hotbar and every planting failed); Track V1: with
       // no free main slot either, the two exchange places (the survival kit's exchange), as the puller does
       const swap = exchangeFor(inv);
-      const room = hotbarRoom(inv.slots, inv.selected, src, (i) => fits(i), swap !== undefined);
+      const room = hotbarRoom(inv.slots, inv.selected, src, (i) => fits0(i), swap !== undefined);
       const stack = inv.slots[src]!;
       if (!room) {
         if (this.fetchLog.ok(`room|${stack.name}`)) this.log.warn(`place: no hotbar slot for ${stack.name} (slot ${src}): ${noRoomText(inv.slots, swap !== undefined)}`);

@@ -73,6 +73,9 @@ import { homeControlOf } from './commands-home.ts';
 import { smeltControlOf } from './commands-smelt.ts';
 import { groundTop, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8
 import { worldSource } from '../skills/terrain/query.ts'; // Track B7
+import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skills/build/kept.ts'; // Track F23
+import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
+import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot's own named boxes
 
 export const BUILD_HELP = 'fill|clear|replace|wall|floor|pillar|file ... [fetch [skip missing]]; materials, files, status, stop, resume, more [page] (builds walls, floors, boxes, saved structures)';
 /** Track B3: after the bot is back, this long before a build that was running goes on (the chunks come in). */
@@ -184,6 +187,11 @@ export interface BuildHost {
   homeChests?(): number;
   /** Track B9: a kind of the bot's own kit (tools, armour, food, rockets): never parked. */
   kit?(name: string): boolean;
+  /**
+   * Track F23 (decision 0143): the inventory slots that are no material (skills/build/kept.ts: the fireworks box, a named
+   * box, a box that holds items, the flight kit, the tools). `inventory` counts without them; the bill says them.
+   */
+  kept?(): readonly KeptSlot[];
 }
 
 /** Track B4 (decision 0129): what a build does with the carried shulker boxes (skills/supply/supply.ts). */
@@ -690,7 +698,11 @@ export class BuildController {
     const mine = new Set(items);
     for (const k of THROWAWAY_BLOCKS) mine.add(k);
     let other = 0;
-    for (const s of this.h.slots?.().slice(0, 36) ?? []) if (s && s.count > 0 && !mine.has(s.name)) other++;
+    // (Track F23: a kept slot is another item's, whatever its name: the fireworks box of a kind the build places)
+    const kept = this.keptNow();
+    (this.h.slots?.().slice(0, 36) ?? []).forEach((s, i) => {
+      if (s && s.count > 0 && (!mine.has(s.name) || kept.has(i))) other++;
+    });
     return Math.max(1, 36 - other - SLOT_MARGIN);
   }
 
@@ -768,7 +780,7 @@ export class BuildController {
     }
     const ctx = this.h.bill?.();
     const carriedThrowaway = THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k), 0);
-    return billOf({
+    const bill = billOf({
       need,
       loose,
       boxed,
@@ -779,6 +791,20 @@ export class BuildController {
       reserve: { kinds: THROWAWAY_BLOCKS, short: Math.max(0, r.throwawayMin - carriedThrowaway) },
       silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
     });
+    // Track F23: what is carried of a build item but kept (the fireworks box, a box that holds items) is said with it
+    const kept = this.h.kept?.() ?? [];
+    if (kept.length) {
+      for (const it of bill.items) {
+        const note = keptNote(kept, it.item);
+        if (note) it.kept = note;
+      }
+    }
+    return bill;
+  }
+
+  /** Track F23: the kept inventory slots now (none without the host's `kept`). */
+  private keptNow(): Set<number> {
+    return keptSet(this.h.kept?.() ?? []);
   }
 
   // ---- Track B5 (ADR 0130): replies that fit the chat, the full text kept
@@ -1119,7 +1145,8 @@ export class BuildController {
     // (Track B14: and the items the build carries loose only, a banner by its colour, a full bucket: never dead weight)
     const looseOnly = new Set(this.looseOnly());
     const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)) } : {};
-    return { slots, ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
+    const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed
+    return { slots, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
 
   /** A signature of the inventory (the no-progress check). */
@@ -2072,17 +2099,32 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   const world = mob.world;
   const mover = settingsMover(skills, d.settings);
   const dirs = buildDirs(extra.values ?? {});
+  // Track F23 (decision 0143): the kit is never a material: the kept slots (skills/build/kept.ts), read again when the
+  // inventory changes or the named fireworks box slot does
+  let keptCache: { key: string; list: KeptSlot[]; set: Set<number> } | undefined;
+  const offKept = typeof world.inventory.onChange === 'function' ? world.inventory.onChange(() => (keptCache = undefined)) : undefined;
+  const keptNow = (): { list: KeptSlot[]; set: Set<number> } => {
+    const o = { keepName: keepBoxNameOf(d.task), flightBoxSlot: flightKitMemoryOf(d.task).namedBoxSlot };
+    const key = `${o.keepName ?? ''}|${o.flightBoxSlot ?? ''}`;
+    if (keptCache?.key !== key) {
+      const list = keptSlots(world.inventory, o);
+      keptCache = { key, list, set: keptSet(list) };
+    }
+    return keptCache;
+  };
+  const buildInventory = keptCounts(world.inventory, () => keptNow().set);
+  const skipKept = (slot: number): boolean => keptNow().set.has(slot);
   const runnerDeps: RunnerDeps = {
     blockAt: (p) => world.blockAt(p),
     position: () => mob.position(),
     onGround: () => mob.loop.state.onGround,
     goto: (g, o) => mover.goto(g, o),
-    place: (p, o) => skills.place(p, o),
+    place: (p, o) => skills.place(p, { ...o, skipSlot: skipKept }), // Track F23: never from a kept slot
     dig: (p) => skills.dig(p),
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
     waitTicks: (n) => mob.loop.waitTicks(n),
-    inventory: world.inventory,
+    inventory: buildInventory, // Track F23: the kept slots never count
     reserve: () => ({ throwawayMin: d.settings.get('throwawayMin') }),
     cancel: () => skills.cancel(),
     get supply() {
@@ -2107,7 +2149,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         cancelled,
         skip,
       ),
-    placeMany: (cells, o) => skills.placeMany(cells, o), // Track B3
+    placeMany: (cells, o) => skills.placeMany(cells, { ...o, skipSlot: skipKept }), // Track B3; Track F23: never from a kept slot
     burst: () => d.settings.get('buildBurst'),
     // Track B3: a tool the kit keeps from wearing out (a few uses left) does not count, as for the digger
     harvests: (block) => canHarvestWith(usableSlots(world.inventory.slots, survivalKitOf(d.task)?.toolOk ?? (() => true)), block),
@@ -2164,7 +2206,8 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   const c = new BuildController({
     world: { blockAt: (p) => world.blockAt(p) },
     position: () => mob.position(),
-    inventory: world.inventory,
+    inventory: buildInventory, // Track F23: the kept slots never count
+    kept: () => keptNow().list, // Track F23
     slots: () => world.inventory.slots, // Track B2
     boxed: (name) => supplyOf(d.task)?.carried(name) ?? 0, // Track BJ
     // Track B2: the crafter, the smelter and the home logistics register after !build (tasks/registry.ts): looked up per call
@@ -2317,6 +2360,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   d.task.stop = () => {
     clearInterval(resumeTimer);
     offSpawn();
+    offKept?.();
     c.dispose();
     void planner?.stop();
     stop();

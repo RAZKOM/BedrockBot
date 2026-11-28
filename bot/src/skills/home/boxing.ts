@@ -84,6 +84,15 @@ export function carriedBoxes(inv: BoxInventory, keepName?: string, flightBoxSlot
   return out;
 }
 
+/**
+ * Track F23 (decision 0143): the box slots that are no "carried box" of their kind for `!bring` and a build's count: the
+ * named (bot_loot) boxes, the fireworks box, and any box that holds something (skills/build/kept.ts: the kit is never a
+ * material; a `!bring red_shulker_box 6` with a full red box carried brings 6 empty ones).
+ */
+export function notCarriedBoxSlots(inv: BoxInventory, keepName?: string, flightBoxSlot?: number): Set<number> {
+  return new Set(carriedBoxes(inv, keepName, flightBoxSlot).filter((b) => b.named || b.flightKit || b.used > 0).map((b) => b.slot));
+}
+
 /** Inventory slots holding a box named `keepName` (never dropped by `!drop all` / `!drop items`). */
 export function keptBoxSlots(inv: BoxInventory, keepName?: string): Set<number> {
   return new Set(carriedBoxes(inv, keepName).filter((b) => b.named).map((b) => b.slot));

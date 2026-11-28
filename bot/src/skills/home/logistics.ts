@@ -58,7 +58,7 @@ import { chestName, fmtPos, partnerKeys, planChests, recordFrom, unreadRecord } 
 import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
 import { compactRunner, heldBack, planUnload, roomChoice, slotsForTake, spareChestState, unloadableStacks, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
-import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, placesExactly } from './boxing.ts'; // Track AV
+import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
 import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type JunkItem } from '../inventory/junk.ts'; // Track B12
@@ -914,8 +914,8 @@ export class HomeLogistics {
   /** Track AS: matching items in the inventory (slots 0..35). */
   carried(item: BringItem): number {
     let n = 0;
-    // Track AV: the bot_loot boxes and the fireworks box do not count as carried boxes
-    const kept = new Set(carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.()).filter((b) => b.named || b.flightKit).map((b) => b.slot));
+    // Track AV: the bot_loot boxes and the fireworks box do not count as carried boxes (Track F23: nor a box that holds items)
+    const kept = notCarriedBoxSlots(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.());
     this.d.inventory.slots.slice(0, 36).forEach((s, i) => {
       if (s && s.count > 0 && !kept.has(i) && bringMatches(item, s.name)) n += s.count;
     });

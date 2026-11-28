@@ -354,6 +354,62 @@ Measured on bds-home (`test/e2e/home-rockets.test.ts`, 3 runs, 3 of 3 each):
 The flight on crafted rockets again on the final code (`fly-open` flat400, `FLY_ROCKETS=crafted`, bds-fly3): 3 of 3
 landed 0.02 to 0.07 off their cell, no damage, 1, 2 and 1 rockets, 385 to 634 ticks, no `fired nothing`.
 
+## Rockets by need (Track F23)
+
+Decision record: [decisions/0143-the-kit-is-never-a-material.md](decisions/0143-the-kit-is-never-a-material.md). Code:
+`skills/fly/kit.ts` (`rocketNeed`, `rocketsAtHand`, `rocketsShortLine`, `rocketsStatusLine`), `chat/commands-fly.ts`
+(`flightNeed`, `kitWhy`).
+
+Before, an automatic flight (`!goto`, `!come`, the trip home, a build's trip, the walk's re-check, the floor search) was
+refused when the loose rockets were under `fireworksMin` and no box held any, without a word. On the Realm a `!goto`
+600 blocks off walked the whole way with 30 rockets loose and `fireworksMin` at 32; a flight of 1 490 blocks fires 9 to
+10. Set back to 16, the same goto flew in 20 s on 1 rocket. `fireworksMin`'s help says what it is: the hotbar's refill
+threshold from the box, and when the owner is asked for more. It is no flight threshold any more.
+
+- **The need.** An automatic flight of D blocks goes when the rockets at hand, loose, in the fireworks box and in the
+  other carried boxes, are at least `ROCKET_NEED_MARGIN` (2) times the energy model's rockets for D (plan.ts
+  `estimateRockets`, with the climb the trip readiness counts: `min(flyMaxClimb, D / 10 + 12)`). The margin is the trip
+  readiness's (twice the estimate): crafted rockets burn shorter, a go-around or the climb out of a valley costs more,
+  and the Realm's 1 490 blocks fired 9 to 10 where the model says 8. With `flyMaxClimb` 120: 300 blocks want 6, 600 want
+  8, 1 000 want 14, 1 490 want 16.
+- **Under `fireworksMin` with no box**, the flight still goes when the rockets cover it, and the owner is asked for more
+  once a count (`fireworks low: 20 rockets left and the box is empty; give me more ...`, the SupplyWatch line, also after
+  the landing as before). The refill rules are unchanged: under `fireworksMin` in the hotbar and rockets in the box, the
+  box refills the hotbar before the takeoff and after the landing.
+- **Too few for the way**: the trip walks and says so (`walking to home (612 blocks), not flying: 3 rockets at hand
+  (loose, in the boxes) and the flight of 612 blocks needs about 10`; "No silent walk"). The elytra is asked first (an
+  elytra at all, worn, then the trip's cover, Track F20): a 99 km trip with 64 rockets and an elytra of 58 uses says the
+  elytra, not the 646 rockets.
+- `!fly <goal>` itself is unchanged: it flies with any rocket at hand (the owner's command).
+- **`!fly status`** has a second line: the rockets at hand, the fireworks box or that there is none (nothing refills the
+  hotbar then), and what a flight of `flyMin` blocks and one of 1 000 burn and want at hand: `fly: rockets: 30 at hand;
+  no fireworks box (nothing refills the hotbar under fireworksMin 16); a 50-block flight burns about 1 (wants 2 at
+  hand), a 1000-block one about 7 (wants 14 at hand)`.
+
+Measured (e2e fly-need, `KIT_KEPT=1`, bds-fly2, 4 runs): 20 rockets loose, no box, `fireworksMin` 32, `!goto` 300
+blocks off: `flying (300 blocks; walking would be ~1 min)`, landed 0.15 to 0.29 from the cell with 1 or 2 rockets, there
+in 21 to 24 s; `fireworks low: 20 rockets left ...` at the takeoff and once more with the new count after the landing.
+Before, the rule `rockets < fireworksMin and no box` refused this flight in silence.
+
+## No silent walk (Track F23)
+
+A trip farther than `flyMin` whose automatic flight is refused says why, in the log and once in chat:
+`walking to <goal> (<blocks> blocks), not flying: <why>`. The reasons are the refusal's own words: no elytra, the elytra
+worn or set aside to be mended, no rockets, too few rockets for the way, a trip the elytra does not cover (Track F20's
+line, with the spare's note), the Nether ceiling, no refill where the body stands (nothing loose and the box cannot be
+set down), and a landing that is where the body stands. A closed sky and a refused takeoff were said before and still
+are (`fly: no open sky here ...; walking towards ... and taking off outside`, the takeoff site's line). The trips that
+say it: `!goto` and every walk through the flying walk (a build's trips, Track B6, go that way), `!come`, the trips home
+the bot makes by itself (they say a closed sky too: they do not walk out of one), and each takeoff try of the walk out.
+The same line for the same goal is not said again within `WALK_SAY_MS` (60 s: the calls one trip makes in a row); the
+walk's own re-checks every `flyRecheckBlocks` say nothing. `autoFly` off, a trip under `flyMin` and a flight already in
+the air say nothing, as before. `noCover`'s own chat line in the decision is now the trip's line (it was said, then the
+walk said nothing more; on the trip home it was not said at all).
+
+Measured (e2e fly-need, 3 runs): 64 rockets and no elytra, `!goto` 303 blocks off: `walking to <goal> (303 blocks), not
+flying: no elytra (I need one in the inventory or on my back)` once in 10 s of the walk, in the log as well, no glide,
+74 to 76 blocks walked. fly-wear's 99 km trip with an elytra of 58 uses and 64 rockets says the elytra's line.
+
 ## An elytra on hand (Track K4)
 
 A flight wears its elytra about one use a second ("A flight never outlasts its elytra (Track F20)"), and a trip the
@@ -1576,6 +1632,9 @@ Rules (all named `// Track AU` in the shared files):
   by `keepOnDropItems`), kept by `!drop items` **and** `!drop all` (`kept the flight kit (elytra, 23
   rockets, the fireworks box); !drop flightkit drops it`); `!drop flightkit` drops it, the worn
   elytra included;
+- Track F23: never a build's material: a build never counts, places, parks or stows into the fireworks box, the
+  elytra or the rockets, even when it places shulker boxes of the box's colour (docs/build.md "The kit is never a
+  material"); `!bring` never counts the fireworks box as a carried box of its kind;
 - the armour pass leaves a worn elytra alone (the flight swaps the chestplate back itself); `!fly`
   never starts without the elytra in the chest slot (`ArmourController.wear`, confirmed by the
   server's `inventory_slot`); an elytra or chestplate worn by hand (`!equip slot <n>`, the panel's
@@ -1606,7 +1665,7 @@ Rules (all named `// Track AU` in the shared files):
 | `flyClearance` | 12 | the cruise clears every known column by this |
 | `flyCruise` | 25 | no longer used since Track AU2 (the cruise height is what the glide down needs, capped by `flyMaxClimb`); kept so older settings files load |
 | `flyGoArounds` | 4 | approaches flown again after a miss |
-| `fireworksMin` | 16 | the refill and the low-supply line |
+| `fireworksMin` | 16 | the refill and the low-supply line (Track F23: never a flight threshold; an automatic flight goes when its rockets cover the way: "Rockets by need (Track F23)") |
 | `flyTakeoffRun` | 12 | Track AU2: the sky over the start and over this many blocks along the takeoff heading must be free up to the cruise height (an unknown cell counts as a roof), else `!fly` refuses and goto / come walk to open sky first |
 | `flyRetryBlocks` | 32 | Track AU2: goto / come that walk because the sky is closed try the takeoff again every this many blocks |
 | `flyMaxClimb` | 120 | Track AU2: the climb never goes higher than this above the start; a longer glide is topped up on the way (31 blocks of height, 310 of glide, a rocket) |

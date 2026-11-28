@@ -207,6 +207,44 @@ export function rocketsForFlight(kit: Pick<FlightKit, 'rockets' | 'rocketsHotbar
 }
 
 /**
+ * Track F23 (docs/flight.md "Rockets by need (Track F23)", decision 0143): an automatic flight's rockets against its need.
+ * The need is ROCKET_NEED_MARGIN times the energy model's rockets for the way (plan.ts estimateRockets, the climb as the
+ * trip readiness counts it: rockets.ts tripRocketNeed doubles it the same way): the Realm's flight of 1 490 blocks fired
+ * 9 to 10 where the model says 8, crafted rockets burn shorter, a go-around or a valley's climb costs more. `fireworksMin`
+ * is no part of it: it is the hotbar's refill threshold (the box) and when the owner is asked for more.
+ */
+export const ROCKET_NEED_MARGIN = 2;
+
+/** Track F23: the rockets an automatic flight wants at hand before it starts, from the energy model's `estimate`. */
+export function rocketNeed(estimate: number): number {
+  return Math.max(1, Math.ceil(ROCKET_NEED_MARGIN * Math.max(0, estimate)));
+}
+
+/** Track F23: every rocket at hand for a flight: loose, in the fireworks box and in the other carried boxes (`otherRockets`). */
+export function rocketsAtHand(kit: Pick<FlightKit, 'rockets' | 'boxRockets'>, otherRockets = 0): number {
+  return kit.rockets + kit.boxRockets + Math.max(0, otherRockets);
+}
+
+/** Track F23: `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16` (a walk's reason). */
+export function rocketsShortLine(have: number, need: number, distance: number): string {
+  return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${Math.round(distance)} blocks needs about ${need}`;
+}
+
+/**
+ * Track F23: `!fly status`'s rocket line: the rockets at hand, the fireworks box (or that there is none: nothing refills
+ * the hotbar then), and what a flight of `flyMin` blocks and one of 1 000 burn (the energy model, `estimate`) and want at
+ * hand (rocketNeed). `fly: rockets: 30 at hand; no fireworks box (...); a 50-block flight burns about 1 (wants 2 at
+ * hand), a 1000-block one about 6 (wants 12)`.
+ */
+export function rocketsStatusLine(kit: Pick<FlightKit, 'rockets' | 'boxRockets' | 'boxSlot'>, otherRockets: number, flyMin: number, fireworksMin: number, estimate: (distance: number) => number): string {
+  const have = rocketsAtHand(kit, otherRockets);
+  const box = kit.boxSlot >= 0 ? `the fireworks box holds ${kit.boxRockets}` : `no fireworks box (nothing refills the hotbar under fireworksMin ${fireworksMin})`;
+  const short = Math.max(1, Math.round(flyMin));
+  const of = (dist: number): string => `${estimate(dist)} (wants ${rocketNeed(estimate(dist))} at hand)`;
+  return `fly: rockets: ${have} at hand${otherRockets > 0 ? ` (${otherRockets} in my other boxes)` : ''}; ${box}; a ${short}-block flight burns about ${of(short)}, a 1000-block one about ${of(1000)}`;
+}
+
+/**
  * Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): a corridor window under a roof
  * with this many loose rockets or more is proven and flown on them, as before the track (no refill is looked at): twice
  * the most seen. The Realm's cave logs: proofs planned 1 to 4 rockets (n 11), windows fired 2 to 4 (n 8); the corridor

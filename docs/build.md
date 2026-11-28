@@ -38,6 +38,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/formats/java.ts`, `java-blocks.json` | Track B2: Java block ids and states to Bedrock (one module, one data file), checked against the game's block palette |
 | `bot/src/skills/build/formats/java-cells.ts` | Track B2: a Java file's cells through the mapping, the unknown blocks counted |
 | `bot/src/skills/build/bill.ts` | Track B2: the bill of materials (have, make, get, cannot) and the fetch's next command |
+| `bot/src/skills/build/kept.ts` | Track F23: the inventory slots that are no material (`keptSlots`: the fireworks box, a named box, a box that holds items, the flight kit, the tools), the build's count without them (`keptCounts`), the bill's note (`keptNote`) |
+| `bot/test/unit/skills/kit-kept.test.ts`, `place-skill.test.ts` ("Track F23"), `bot/test/e2e/build-kit.test.ts` | Track F23: the kept slots, the count, the bill's note and the fetch's `!bring` total, `!bring`'s carried boxes, the placer's skipped slots; e2e: a build of 2 red boxes with a red fireworks box carried (`KIT_KEPT=1`) |
 | `bot/src/skills/build/mapart.ts` | Track B7: the map grid (`mapCorner`), a map art's layout with its noob line (`mapLayout`), the y over the ground (`mapArtY`, `groundTop`), the kinds whose Bedrock map colour differs (`MAP_COLOUR_DIFFERS`) |
 | `bot/src/skills/build/hang.ts` | Track B11: the blocks of a structure file that nothing holds (`unheld`, `withoutUnheld`, `neverClicked`): refused before planning; Track B14: the vines that hang under a vine (`hung`) |
 | `bot/src/skills/build/water.ts`, `bucket.ts` | Track B14: a file's water (`isSource`, `bucketsFor`, `fillsBySelf`, `comesBack`), the empty buckets filled at the world's water (`fillAtWorldWater`) |
@@ -1464,6 +1466,56 @@ stayed out of reach, with a reach of 6 two; the taller column places all of them
 - A banner's pattern, a sign's text, a container's contents: block entity data.
 - Buckets and banners in a carried shulker box are not counted.
 - A wall coral fan and a vine on leaves were measured on one kind of leaves.
+
+## The kit is never a material (Track F23, decision [0143](decisions/0143-the-kit-is-never-a-material.md))
+
+On the Realm a house placed 6 red shulker boxes, and the bot's fireworks box was a red shulker box of 499 rockets. The
+fetch round brought 5 from the home chest and then counted 6 (`red_shulker_box 6: have 6 carried`): the kit's box was
+one of the build's 6 and would have been placed in the house with the rockets inside. The count was the inventory's by
+name, and the placer took the first slot of the name. Track B13 saw the same rule from the other side: a box of a kind
+the build places that held items was still counted as one of its blocks.
+
+`skills/build/kept.ts` names the inventory slots that are no material (`keptSlots`), each with why:
+
+| Kept | What |
+|---|---|
+| `fireworks` | the fireworks box: a shulker box of rockets only, or the slot named with `!fly box` |
+| `named` | a box named with the keep name (`bot_loot`, docs/home.md) |
+| `full` | any other shulker box that holds something: placed, its contents would be built into the world |
+| `kit` | the elytra, the rockets, anything with durability (tools, weapons, armour) |
+
+A box whose wire item is unknown is counted as before: it cannot be told (the Supply never uses one as room either).
+
+- **Never counted.** The build's count of an item (`keptCounts`: the materials, the bill's loose pool, the runner, the
+  job's rounds) leaves the kept slots out. A build that places shulker boxes counts the empty ones only: a box the
+  owner hands over empty or a box a fetch brought from home is one; the fireworks box and a box that holds items never
+  are. The fetch's own counts (`FetchNow.kept`: the `!bring <item> <n> home` totals, the crafts' chain, the slots a
+  take adds) leave them out too, and a kept slot still takes its slot (the room a round counts).
+- **Said in the bill.** `red_shulker_box 6: have 5 carried (1 more is the fireworks box, kept)`; `2 more hold items,
+  kept`; `1 more is my own named box, kept`; several reasons joined with `; `.
+- **Never placed.** The runner's placements name the kept slots to the PlaceSkill (`skipSlot`), which takes another
+  slot of the item or says `no_item`; a burst of clicks the same (`placeMany`).
+- **Never parked or stowed into as the build's.** A fetch never parks a kept slot as dead weight (`parkKinds`), and the
+  Supply never uses the fireworks box as a source or a store (as before; an empty box of a kind the build places is
+  never stow room: Track B6).
+- **`!bring` counts the same way** (`notCarriedBoxSlots`): the named boxes, the fireworks box (also the slot `!fly box`
+  named) and a box that holds items are no carried box of their kind, so `!bring red_shulker_box 6 home` with the
+  fireworks box carried brings 6, and the bill's command and the bring agree.
+
+### Measured (Track F23)
+
+e2e build-kit (`KIT_KEPT=1`, bds-build): a build of 12 stone bricks and 2 red boxes on them, the fireworks box a red
+box of 128 rockets in hotbar slot 0 (the slot the placer took first), 16 rockets loose and an elytra, the home chest 2
+empty red boxes and 16 stone bricks. The bill: `red_shulker_box 2: have 2 at home (1 more is the fireworks box, kept)`;
+the fetch `take from home: 12 stone_bricks | bring red_shulker_box 2 home`; done, 14 of 14 placed, 0 skipped,
+blocksdiff 0 of 24, both placed boxes empty, the fireworks box still in slot 0 with its 128 rockets (3 runs; the bill's line checked in the last 2).
+
+### Still missing
+
+- A box in a home chest that holds items is counted by the chest memory as a box of its kind (the memory keeps the
+  boxes' contents, not their colour by contents): a fetch could take one for a build block; the build would then count
+  it as kept and ask again.
+- Food, torches, logs and planks are never dropped by the keeper but are materials: a build may use them.
 
 ## Formats
 
