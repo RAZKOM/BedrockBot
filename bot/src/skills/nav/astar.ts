@@ -329,6 +329,8 @@ const M_DIVE = 13; // Track W1
 /** Track W1: a dive goal's way up to air is looked for this many cells over its feet. */
 const RISE_SCAN = 48;
 const MOVE_CODES: readonly MoveKind[] = ['start', 'walk', 'diag', 'jump', 'drop', 'pillar', 'swim', 'swimOut', 'climb', 'climbOut', 'parkour', 'downward', 'sneak', 'dive'];
+/** Track E14: moves that land with a jump; with farmlandDropCost, a jump's landing on farmland costs it too (it tramples). */
+const FARMLAND_JUMPS: ReadonlySet<number> = new Set((['jump', 'parkour', 'swimOut'] as const).map((m) => MOVE_CODES.indexOf(m)));
 /** Node flag: the node stands in a doorway (only cardinal walks leave it). */
 const F_PASSAGE = 1;
 /** Track AJ: node flags: swimming on the surface; climbing (feet in a climber cell, no floor). */
@@ -892,7 +894,7 @@ export class PathSearch {
     let cost = ticks + extra + trap;
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) cost += this.costs.underground;
     if (this.opts.cellCost) cost += this.opts.cellCost(x, y, z); // Track S: avoidance
-    if (this.opts.farmlandDropCost && nodes.feet[from]! - feet > FARMLAND_SAFE_FALL && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') cost += this.opts.farmlandDropCost;
+    if (this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') cost += this.opts.farmlandDropCost;
     // Track W1: the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
     let wet = 0;

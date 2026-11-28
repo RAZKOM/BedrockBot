@@ -11,7 +11,8 @@
 // stop the PvE foreground behaviour (follow, come, kill) first.
 import type { Logger } from '../log.ts';
 import { createFarmer } from '../skills/farm/index.ts';
-import type { FarmTask } from '../skills/farm/farmer.ts';
+import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
+import { homeControlOf } from './commands-home.ts';
 import { kindNames, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
 import type { OreMemory } from '../skills/mine/seen.ts';
 import { createMinerFor } from '../skills/mine/wire.ts';
@@ -49,7 +50,8 @@ export function farmerOf(chat: Chat): { farm: FarmTask; clicker: ItemClicker } |
 export interface FarmController {
   /** Start farming; the reply. */
   /** Start farming; `wait`: the old wait-and-rescan mode; `onEnd` gets the line when a following run is done. */
-  farm(radius: number, o?: { wait?: boolean; onEnd?: (msg: string) => void }): string;
+  /** Track E14: `onNote` gets what the farm says while it runs (what it found, a deposit, the route, a move, a take-back). */
+  farm(radius: number, o?: { wait?: boolean; onEnd?: (msg: string) => void; onNote?: (msg: string) => void }): string;
   farmStop(): string;
   farmStatus(): string;
   /** Start mining; `onEnd` gets the final line. The immediate reply. Track AQ: `kinds` = several kinds with quotas (block / n: the first and the sum). */
@@ -124,7 +126,13 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const rest = words.filter((x) => x !== 'wait');
       const r = rest.length === 0 ? DEFAULT_FARM_RADIUS : Number(rest[0]);
       if (rest.length > 1 || !Number.isInteger(r) || r < 1 || r > MAX_FARM_RADIUS) return reply(`usage: !farm [radius 1..${MAX_FARM_RADIUS}] [wait] | stop | status`);
-      reply(c.farm(r, { wait, onEnd: (m) => reply(m) }));
+      // Track E14: what the farm says while it starts comes after the start line
+      const early: string[] = [];
+      let started = false;
+      const note = (m: string) => (started ? reply(m) : early.push(m));
+      reply(c.farm(r, { wait, onEnd: (m) => reply(m), onNote: note }));
+      started = true;
+      for (const m of early.splice(0)) reply(m);
     },
   });
   chat.register({
@@ -201,6 +209,10 @@ export interface FarmCommandDeps {
   logger?: (scope: string) => Logger;
   /** Settings (Track Q's registry can drive them): bone meal on/off, mining tunnel cap. */
   useBoneMeal?: () => boolean;
+  /** Track E14: setting `farmRoute` (default true: `!farm` plans the whole field and walks one route). */
+  farmRoute?: () => boolean;
+  /** Track E14: the task (its home logistics give the farm's take-back of seeds from the home chests). */
+  task?: object;
   mineTunnelLen?: () => number;
   /** Track Z: setting `mineSeenOnly` (default false: any known ore). */
   mineSeenOnly?: () => boolean;
@@ -223,6 +235,31 @@ export interface FarmCommandDeps {
   oreScanTicks?: number;
   /** Track Z: the afk task's gather task (`!gather`): given the remembered forests (tasks/gatherWood.ts useCachedForests). */
   gather?: GatherWoodTask;
+}
+
+/**
+ * Track E14 (decision 0142): the options of one `!farm`: following, or `wait`; the route (setting farmRoute) and the
+ * take-back of seeds when following; what it says goes to the owner (`onNote`).
+ */
+export function farmOptions(at: { x: number; y: number; z: number }, radius: number, o: { wait?: boolean; onNote?: (msg: string) => void }, deps: Pick<FarmCommandDeps, 'farmRoute'>): FarmOptions {
+  return {
+    center: { x: at.x + 0.5, y: at.y, z: at.z + 0.5 },
+    radius,
+    follow: !o.wait,
+    refill: true,
+    ...(!o.wait && (deps.farmRoute?.() ?? true) ? { route: true } : {}),
+    ...(o.onNote ? { say: o.onNote } : {}),
+  };
+}
+
+/** Track E14: the farm's take-back from the home chests through the task's home logistics (none: says why). */
+export function farmTakeHome(task: object): NonNullable<FarmDeps['takeHome']> {
+  return async (want, cancelled, keepFree) => {
+    const hc = homeControlOf(task);
+    if (!hc) return { taken: {}, reason: 'no home logistics' };
+    const r = await hc.logistics.takeLoose(cancelled, want, { keepFree });
+    return { taken: r.taken, ...(r.reason ? { reason: r.reason } : {}) };
+  };
 }
 
 /** Track Z: passive ore scan radius (blocks around the bot). */
@@ -268,7 +305,8 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
     ready: () => mob.loop.state.ready && mob.world.self.health > 0 && (deps.alive?.() ?? true),
     ...(log ? { log } : {}),
   };
-  const { farm, clicker } = createFarmer(parts, deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {});
+  const task = deps.task;
+  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}) }, deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {});
   farmers.set(deps.chat, { farm, clicker }); // Track E6
   const { mine, memory } = createMinerFor(parts, {
     ...(deps.mineTunnelLen ? { tunnelLen: deps.mineTunnelLen } : {}),
@@ -302,10 +340,10 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
         if (!at) return 'farm: not ready yet';
         const m = live(mp);
         if (m) pm.stop(m, 'stopped'); // farming and mining exclude each other
-        const p = new FarmProcess(farm, { center: { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }, radius, follow: !o.wait });
+        const p = new FarmProcess(farm, farmOptions(at, radius, o, deps));
         fp = pm.add(p);
         void p.result.then((s) => {
-          if (s === 'done') o.onEnd?.(`farm: done, nothing left to harvest or plant; ${farm.summary()}`);
+          if (s === 'done' || s === 'failed') o.onEnd?.(farm.endLine()); // Track E14: what is left empty and why
         });
         return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.wait ? ', waiting for crops' : ', following the field'}${pm.paused ? ' (held: !resume)' : ''}`;
       },
@@ -345,8 +383,8 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
       if (!at) return 'farm: not ready yet';
       mine.stop();
       deps.stopOthers?.();
-      void farm.start({ center: { x: at.x + 0.5, y: at.y, z: at.z + 0.5 }, radius, follow: !o.wait }).then((s) => {
-        if (s === 'done') o.onEnd?.(`farm: done, nothing left to harvest or plant; ${farm.summary()}`);
+      void farm.start(farmOptions(at, radius, o, deps)).then((s) => {
+        if (s === 'done' || s === 'failed') o.onEnd?.(farm.endLine());
       });
       return `farming r=${radius} around ${at.x} ${at.y} ${at.z}${o.wait ? ', waiting for crops' : ', following the field'}`;
     },

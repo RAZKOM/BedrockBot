@@ -211,4 +211,24 @@ describe('farmlandDropCost (the farmer on a terraced field)', () => {
     expect(careful.status).toBe('found');
     expect(farmlandDrop(careful.path, at)).toBe(0); // down onto the grass beside the ledge, then across the rows
   });
+
+  it('Track E14: crosses a water line in a field round its end or over a bridge, not by a jump out of the water onto the farmland', async () => {
+    const { farmlandDrop } = await import('../../../src/skills/farm/farmer.ts');
+    const w = flatGen();
+    w.fill({ x: -6, y: -61, z: 0 }, { x: 10, y: -61, z: 6 }, 'farmland');
+    w.fill({ x: -6, y: -61, z: 3 }, { x: 10, y: -61, z: 3 }, 'water'); // the water line
+    w.fill({ x: 8, y: -61, z: 3 }, { x: 8, y: -61, z: 3 }, 'grass_block'); // a bridge 8 off
+    const at = (p: { x: number; y: number; z: number }) => w.blockAt(p.x, p.y, p.z);
+    const from = { x: 0, y: -61, z: 1 };
+    const goal = { type: 'block' as const, p: { x: 0, y: -61, z: 5 } };
+    const plain = findPath(new NavGrid(w), from, goal);
+    expect(plain.status).toBe('found');
+    const careful = findPath(new NavGrid(w), from, goal, { farmlandDropCost: 200 });
+    expect(careful.status).toBe('found');
+    expect(farmlandDrop(careful.path, at)).toBe(0);
+    expect(careful.path.some((n) => n.move === 'swim' || n.move === 'swimOut' || n.move === 'parkour')).toBe(false); // round an end of the line (7 off) or over the bridge
+    // the plain way swims across and jumps out onto the farmland
+    expect(plain.path.some((n) => n.move === 'swimOut')).toBe(true);
+    expect(farmlandDrop(plain.path, at)).toBe(1);
+  });
 });

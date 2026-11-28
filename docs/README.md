@@ -249,4 +249,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0139](decisions/0139-food-through-a-long-job.md): Food through a long job, and a flee that ends at home (Track K8)
 - [0140](decisions/0140-every-block-of-a-file.md): Every block of a file gets placed (Track B14)
 - [0141](decisions/0141-map-overview.md): The map shows every chunk the bot has seen, at any zoom (Track P6)
+- [0142](decisions/0142-farm-field-and-route.md): The farm finds its field, plans one route, keeps its seeds and says what it does (Track E14)
 <!-- decisions:end -->

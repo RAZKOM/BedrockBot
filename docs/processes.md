@@ -164,6 +164,7 @@ its plan yet; `navRemaining` reads its `active` record read-only (an open issue 
 | `autoMend` | on | on/off | Track K6: the mend chore (above) |
 | `throwawayMin` | 16 | 0..2304 blocks | placeholder (Track S) |
 | `useBoneMeal` | on | on/off | placeholder (Track U) |
+| `farmRoute` | on | on/off | Track E14 (docs/farming.md "The field and its route", ADR 0142): `!farm` finds the whole field and works it along one planned route; off: the best stand each round |
 | `mineTunnelLen` | 32 | 1..256 blocks | placeholder (mining) |
 | `mineSeenOnly` | false | boolean | mining: only ore the bot has seen an open face of; off (the owner's choice for their own Realm) lets `!mine` tunnel to any known ore (docs/mining.md) |
 | `protectRadius` | 48 | number | the base: nothing is dug or broken by a walk, a `!mine` approach or a sight-line dig within this distance of home (0 = off). Built blocks (planks, bricks, stairs, slabs, glass, doors, wool, concrete, bookshelves, tables, ...: `isBuiltBlock` in terrain/classify.ts) are never dug anywhere. 2026-10-30: `!mine` dug through the owner's house |
