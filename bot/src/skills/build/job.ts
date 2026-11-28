@@ -16,7 +16,9 @@ import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { PlanError, type Plan, type PlanOptions } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import type { Area, BlockReader } from './sim.ts';
-import { resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { hung } from './hang.ts';
+import { itemsUsed, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { bucketsFor } from './water.ts';
 import type { BuildProgress } from './progress.ts';
 import { blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 
@@ -119,7 +121,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -166,9 +168,18 @@ function insideArea(cells: { min: Cell; max: Cell }, whole: { min: Cell; max: Ce
   return { min: { x: Math.min(a.min.x, own.min.x), y: Math.min(a.min.y, own.min.y), z: Math.min(a.min.z, own.min.z) }, max: { x: Math.max(a.max.x, own.max.x), y: Math.max(a.max.y, own.max.y), z: Math.max(a.max.z, own.max.z) } };
 }
 
-function itemsOf(cells: readonly { placement: Placement }[]): Map<string, number> {
+/**
+ * The items cells use up (Track B14, decision 0140: states.ts itemsUsed: a cake and its candle), and for their water
+ * the buckets it asks for (water.ts bucketsFor: kept, so not one a cell).
+ */
+function itemsOf(cells: readonly { block?: BuildBlock; placement: Placement }[]): Map<string, number> {
   const m = new Map<string, number>();
-  for (const { placement: pl } of cells) m.set(pl.item, (m.get(pl.item) ?? 0) + 1 + pl.merges);
+  const water: Cell[] = [];
+  for (const c of cells) {
+    for (const [item, n] of itemsUsed(c.placement)) m.set(item, (m.get(item) ?? 0) + n);
+    if (c.placement.water && c.block) water.push(c.block.pos);
+  }
+  if (water.length) m.set('bucket', (m.get('bucket') ?? 0) + bucketsFor(water));
   return m;
 }
 
@@ -253,6 +264,8 @@ export interface Sectioned {
   cells: number;
   /** Items in all. */
   materials: Record<string, number>;
+  /** Track B14: the cells of water sources (the buckets they ask for depend on which are left: bucketsFor). */
+  water?: Cell[];
 }
 
 /**
@@ -284,7 +297,18 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
   type R = (typeof resolved.cells)[number];
   const late: R[] = [];
   const normal: R[] = [];
-  for (const c of resolved.cells) (c.placement.source || c.placement.extra.length > 0 || c.placement.hinge !== undefined ? late : normal).push(c);
+  // Track B14 (decision 0140): the water in sections of its own after every other one (it is poured last), and the
+  // vines that hang under a vine with the cells that wait for them among the late blocks (hang.ts hung)
+  const water: R[] = [];
+  const hg = hung(unique, resolved);
+  // (and the coral fans: a rug of them covers a floor like a carpet but has no box, so no scaffold column stands on one:
+  // a platform on a roof over such a room had no base under it. Placed after the walls and the roof, the floor is free.)
+  const hangs = (c: R): boolean => hg.temp.has(key(c.block.pos)) || hg.after.has(key(c.block.pos)) || c.placement.family === 'coral fan';
+  for (const c of resolved.cells) (c.placement.water ? water : c.placement.source || c.placement.extra.length > 0 || c.placement.hinge !== undefined || hangs(c) ? late : normal).push(c);
+  const waterCells = water.map((c) => c.block.pos);
+  const pushWater = (): void => {
+    for (let i = 0; i < water.length; i += max) push(water.slice(i, i + max), true);
+  };
   // a section's blocks: its main cells and their second cells (resolved again in its plan)
   const blocksOf = (cs: readonly R[]): BuildBlock[] => {
     const out: BuildBlock[] = [];
@@ -317,7 +341,8 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
       );
     const lateSorted = [...late].sort((a, b) => a.block.pos.y - b.block.pos.y);
     for (let i = 0; i < lateSorted.length; i += max) push(lateSorted.slice(i, i + max), true);
-    return { sections, refused, box, cells: resolved.cells.length, materials };
+    pushWater();
+    return { sections, refused, box, cells: resolved.cells.length, materials, water: waterCells };
   }
   // bands of whole layers, bottom up
   const layers = new Map<number, R[]>();
@@ -351,7 +376,8 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
   // the last blocks, bottom up in sections of their own (a door and its upper half stay together)
   const lateSorted = [...late].sort((a, b) => a.block.pos.y - b.block.pos.y);
   for (let i = 0; i < lateSorted.length; i += max) push(lateSorted.slice(i, i + max), true);
-  return { sections, refused, box, cells: resolved.cells.length, materials };
+  pushWater();
+  return { sections, refused, box, cells: resolved.cells.length, materials, water: waterCells };
 }
 
 /** A clear or replace box in slabs of whole layers from the top (a layer larger than a section in tiles). */
@@ -527,8 +553,16 @@ export class BuildJob implements BuildWork {
       if (placed.length) {
         const m = { ...s.materials };
         for (const [k, v] of itemsOf(resolveBlocks(placed).cells)) {
+          if (k === 'bucket') continue; // (Track B14: by the water left, below)
           m[k] = (m[k] ?? 0) - v;
           if (m[k] <= 0) delete m[k];
+        }
+        // Track B14: the buckets for the water still to pour (two as long as a source of it comes back, none without any)
+        if (s.water?.length) {
+          const gone = new Set(placed.map((b) => key(b.pos)));
+          const left = s.water.filter((c) => !gone.has(key(c)));
+          if (left.length) m.bucket = bucketsFor(left);
+          else delete m.bucket;
         }
         s.materials = m;
       }

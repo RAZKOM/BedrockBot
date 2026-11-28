@@ -152,16 +152,17 @@ describe('placementOf: the click each family needs (measured)', () => {
   });
 
   it('refusals keep a reason per block; names typed by hand', () => {
-    expect(placementOf({ name: 'water', states: { liquid_depth: 0 } })).toEqual({ refuse: 'no liquids' });
+    // (Track B14: water sources, vines on one face, candle cakes and banners of a known colour are placed: build-b14.test.ts)
+    expect(placementOf({ name: 'lava', states: { liquid_depth: 0 } })).toEqual({ refuse: 'no liquids' });
     const why = (b: Parameters<typeof placementOf>[0]): string => {
       const p = placementOf(b);
       return 'refuse' in p ? p.refuse : '';
     };
     expect(why({ name: 'wheat', states: { growth: 7 } })).toMatch(/seeds/);
     expect(why({ name: 'standing_banner', states: { ground_sign_direction: 0 } })).toMatch(/block entity/);
-    expect(why({ name: 'vine', states: { vine_direction_bits: 1 } })).toMatch(/not measured/);
-    expect(why({ name: 'candle_cake', states: { lit: false } })).toMatch(/candle on a cake/);
-    expect(why({ name: 'red_candle_cake', states: {} })).toMatch(/candle on a cake/);
+    expect(why({ name: 'glow_lichen', states: { multi_face_direction_bits: 1 } })).toMatch(/not measured/);
+    expect(why({ name: 'vine', states: { vine_direction_bits: 3 } })).toMatch(/more than one face/);
+    expect(unsupportedBlock('water')).toBe('no liquids');
     expect(unsupportedBlock('cake')).toBeUndefined();
     expect(unsupportedBlock('candle')).toBeUndefined();
     expect(unsupportedBlock('oak_door')).toMatch(/two-cell/);
@@ -429,13 +430,13 @@ describe('planner and runner: blocks with states', () => {
     const w = new FlatWorld();
     const blocks: BuildBlock[] = [
       { pos: { x: 2, y: F, z: 2 }, name: 'cobblestone' },
-      { pos: { x: 3, y: F, z: 2 }, name: 'water', states: { liquid_depth: 0 } },
+      { pos: { x: 3, y: F, z: 2 }, name: 'lava', states: { liquid_depth: 0 } },
     ];
     const plan = planBuild(w, { kind: 'file', label: 'f', places: blocks }, { start: START });
-    expect(plan.refused).toEqual([{ pos: { x: 3, y: F, z: 2 }, name: 'water', reason: 'no liquids' }]);
+    expect(plan.refused).toEqual([{ pos: { x: 3, y: F, z: 2 }, name: 'lava', reason: 'no liquids' }]);
     expect(plan.work).toBe(1);
-    expect(planLine(plan)).toBe('f: 1 to place, 1 refused (water: no liquids)');
-    expect(() => planBuild(w, { kind: 'fill', label: 'x', places: blocks }, { start: START })).toThrow(/water: no liquids/);
+    expect(planLine(plan)).toBe('f: 1 to place, 1 refused (lava: no liquids)');
+    expect(() => planBuild(w, { kind: 'fill', label: 'x', places: blocks }, { start: START })).toThrow(/lava: no liquids/);
   });
 
   it('a block already there with the build states counts as there; with other states it is occupied', () => {

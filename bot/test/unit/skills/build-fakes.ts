@@ -5,11 +5,17 @@ import type { RunnerDeps } from '../../../src/skills/build/runner.ts';
 import type { BlockLike } from '../../../src/skills/build/sim.ts';
 import { key, type Cell } from '../../../src/skills/build/types.ts';
 import { supportsOf } from '../../../src/skills/build/sim.ts';
+import { sneakClickable } from '../../../src/skills/place/place.ts';
+import { comesBack, fillsBySelf, isSource, SIDES4 } from '../../../src/skills/build/water.ts';
 
 export const FLOOR_Y = -61; // grass top at -61, feet at -60
 const FULL: readonly (readonly number[])[] = [[0, 0, 0, 1, 1, 1]];
 
+/** Track B14: blocks without a collision box (water, string, vines). */
+const SOFT = /^(water|flowing_water|bubble_column|trip_wire|vine)$/;
+
 export function block(name: string, states?: Readonly<Record<string, unknown>>): BlockLike {
+  if (SOFT.test(name)) return { name, boxes: [], hardness: 0, ...(states ? { states } : {}) };
   return name === 'air' ? { name, boxes: [] } : { name, boxes: FULL, hardness: name === 'bedrock' ? -1 : 1, ...(states ? { states } : {}) };
 }
 
@@ -66,6 +72,14 @@ export interface FakeBotOptions {
   tap?: (p: Cell, here: BlockLike, view: { yaw: number; pitch: number } | undefined) => Record<string, unknown> | undefined;
   /** Track B1: drops lie about after a dig; only a pickup of radius 8 or more brings them in. */
   lateDrops?: boolean;
+  /**
+   * Track B14: the cells water may fill by the game's rule (a cell with two sources beside it over a floor becomes a
+   * source, water.ts fillsBySelf): applied after every pour and every take. A source over soul sand or magma is a
+   * bubble column.
+   */
+  pool?: readonly Cell[];
+  /** Track B14: the world's water: a trip fills every empty bucket (counted in `waterTrips`); without it there is none. */
+  lake?: boolean;
 }
 
 /** A bot over a FlatWorld for BuildRunner (RunnerDeps). */
@@ -103,6 +117,33 @@ export class FakeBot {
     return { x: Math.floor(this.feet.x), y: Math.floor(this.feet.y + 1e-3), z: Math.floor(this.feet.z) };
   }
 
+  /** Track B14: pours, takes with the empty bucket, trips to the world's water. */
+  pours = 0;
+  takes = 0;
+  waterTrips = 0;
+
+  /** Track B14: the pool's cells that have two sources beside them over a floor become sources. */
+  private settle(): void {
+    const pool = this.o.pool;
+    if (!pool?.length) return;
+    const cells = new Map(pool.map((c) => [key(c), c] as const));
+    const src = new Set<string>();
+    for (const c of pool) {
+      if (isSource(this.world.blockAt(c))) src.add(key(c));
+      for (const d of SIDES4) {
+        const n = { x: c.x + d.x, y: c.y, z: c.z + d.z };
+        if (isSource(this.world.blockAt(n))) src.add(key(n));
+      }
+    }
+    const floor = (c: Cell): boolean => {
+      const u = this.world.blockAt({ x: c.x, y: c.y - 1, z: c.z })!;
+      return isSource(u) || u.boxes.length > 0;
+    };
+    for (const c of fillsBySelf(cells, src, floor)) {
+      this.world.set(c, /^(soul_sand|magma)$/.test(this.world.name({ x: c.x, y: c.y - 1, z: c.z })) ? 'bubble_column' : 'water', { liquid_depth: 0 });
+    }
+  }
+
   private fall(): void {
     const c = this.cell();
     let y = c.y;
@@ -135,6 +176,18 @@ export class FakeBot {
         const items = Array.isArray(o.item) ? o.item : o.item ? [o.item] : [];
         const item = items.find((i) => this.inv.count(i) > 0);
         if (!item) return Promise.resolve({ ok: false, reason: 'no_item' });
+        if (item === 'water_bucket') {
+          // Track B14: a source into the cell, the bucket empty; the cells it makes fill follow
+          const here = this.world.blockAt(p)!;
+          if (here.boxes.length > 0) return Promise.resolve({ ok: false, reason: 'occupied' });
+          this.world.set(p, /^(soul_sand|magma)$/.test(this.world.name({ x: p.x, y: p.y - 1, z: p.z })) ? 'bubble_column' : 'water', { liquid_depth: 0 });
+          this.inv.add('water_bucket', -1);
+          this.inv.add('bucket', 1);
+          this.pours++;
+          this.settle();
+          this.log.push(`pour ${key(p)}${o.face ? ` ${o.face}` : ''}`);
+          return Promise.resolve({ ok: true });
+        }
         const c = this.cell();
         const pillar = p.x === c.x && p.y === c.y && p.z === c.z;
         if (o.merge || this.o.click) {
@@ -144,7 +197,8 @@ export class FakeBot {
           if (!o.merge && o.face) {
             const d = { up: [0, -1, 0], down: [0, 1, 0], north: [0, 0, 1], south: [0, 0, -1], west: [1, 0, 0], east: [-1, 0, 0] }[o.face];
             const s = this.world.blockAt({ x: p.x + d[0]!, y: p.y + d[1]!, z: p.z + d[2]! });
-            if (!s || s.boxes.length === 0) return Promise.resolve({ ok: false, reason: 'no_face' });
+            // (Track B14: a block without a box that a click still places against: string, a button)
+            if (!s || !sneakClickable(s)) return Promise.resolve({ ok: false, reason: 'no_face' });
           }
           const eye = { x: this.feet.x, y: this.feet.y + 1.62, z: this.feet.z };
           const r = this.o.click?.(p, o, eye, item, here);
@@ -214,6 +268,32 @@ export class FakeBot {
         return Promise.resolve({ ok: failed.length === 0, placed, failed, ticks: Math.ceil(cells.length / (o.perTick ?? 4)) });
       },
       burst: () => this.burst,
+      // Track B14: the empty bucket on a source: taken (it comes back when two sources are beside it)
+      useOn: (p, item) => {
+        if (item !== 'bucket' || this.inv.count('bucket') <= 0 || !isSource(this.world.blockAt(p))) return Promise.resolve({ ok: false, reason: 'rejected' });
+        const back = comesBack((c) => this.world.blockAt(c), p);
+        this.inv.add('bucket', -1);
+        this.inv.add('water_bucket', 1);
+        this.takes++;
+        if (!back) {
+          this.world.set(p, 'air');
+          this.settle();
+        }
+        this.log.push(`take ${key(p)}${back ? '' : ' (gone)'}`);
+        return Promise.resolve({ ok: true });
+      },
+      ...(this.o.lake
+        ? {
+            fetchWater: () => {
+              this.waterTrips++;
+              const n = this.inv.count('bucket');
+              this.inv.add('bucket', -n);
+              this.inv.add('water_bucket', n);
+              this.log.push(`water trip (${n})`);
+              return Promise.resolve(n > 0 ? (true as const) : 'no empty bucket');
+            },
+          }
+        : {}),
       waitTicks: () => Promise.resolve(),
       inventory: this.inv,
       reserve: () => ({ throwawayMin: this.throwawayMin }),

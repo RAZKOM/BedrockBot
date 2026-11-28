@@ -28,6 +28,17 @@ export const WINDOW_ARMOR = 120;
 /** Player inventory size: 9 hotbar slots (0..8) + 27 main slots. */
 export const INVENTORY_SIZE = 36;
 
+/**
+ * Track B14 (decision 0140): an item named with its metadata, `name/N` (`banner/15`: the white banner; the banner item
+ * is one name for sixteen colours), or by its name alone. No item name holds a slash.
+ */
+export function itemSpec(name: string): { name: string; meta?: number } {
+  const short = name.startsWith('minecraft:') ? name.slice(10) : name;
+  const at = short.lastIndexOf('/');
+  if (at <= 0 || !/^\d+$/.test(short.slice(at + 1))) return { name: short };
+  return { name: short.slice(0, at), meta: Number(short.slice(at + 1)) };
+}
+
 export function windowId(w: WindowIdField): number {
   if (typeof w === 'number') return w;
   const n = WINDOW_IDS[w];
@@ -235,11 +246,14 @@ export class Inventory {
     return n;
   }
 
-  /** Total count of an item (name without namespace) in the player inventory. */
+  /**
+   * Total count of an item (name without namespace) in the player inventory. Track B14 (decision 0140): `name/N` counts
+   * the stacks with metadata N only (a banner of one colour: `banner/15` is the white one).
+   */
   count(name: string): number {
-    const short = name.startsWith('minecraft:') ? name.slice(10) : name;
+    const { name: want, meta } = itemSpec(name);
     let n = 0;
-    for (const s of this.slots) if (s?.name === short) n += s.count;
+    for (const s of this.slots) if (s?.name === want && (meta === undefined || s.metadata === meta)) n += s.count;
     return n;
   }
 

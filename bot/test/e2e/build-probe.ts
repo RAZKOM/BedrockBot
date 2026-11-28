@@ -36,6 +36,8 @@ export interface ProbeBot {
   loop: InputLoop;
   hotbar: Hotbar;
   skills: BotSkills;
+  /** Track B14: the windows a click opens (build-measure-b14 closes them). */
+  containers: Containers;
   truth: DigTruth;
   teleport(feet: Vec3, yaw?: number): Promise<void>;
   /** Empty inventory, then the items in order (the first nine land in the hotbar). */
@@ -151,5 +153,5 @@ export async function connectProbeBot(prefix = 'Rule'): Promise<ProbeBot> {
     await conn.disconnectAndFlush('test done');
   };
 
-  return { name, conn, world, loop, hotbar, skills, truth, teleport, loadout, block, click, close };
+  return { name, conn, world, loop, hotbar, skills, containers, truth, teleport, loadout, block, click, close };
 }

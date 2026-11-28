@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { MessageChannel, type Worker } from 'node:worker_threads';
 import { afterAll, describe, expect, it } from 'vitest';
 import { BuildJob, boxSections, placeSections, type JobDeps } from '../../../src/skills/build/job.ts';
-import { planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
+import { COLUMN_LAST, planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
 import { BuildProgress, buildProgressFile, loadProgress } from '../../../src/skills/build/progress.ts';
 import { BuildRunner, type RunnerEnd } from '../../../src/skills/build/runner.ts';
 import { edgeDrop } from '../../../src/skills/build/sim.ts';
@@ -229,10 +229,15 @@ describe('columns for tall builds (Track B3)', () => {
     expect(bot.feet.y).toBe(F);
   });
 
-  it('with the default column (6) the top of a 14-high pillar is out of reach', () => {
+  it('with the default column (6) the top of a 14-high pillar gets a column of last resort (Track B14); a 40-high one stays out of reach', () => {
     const p = planBuild(new FlatWorld(), spec(`pillar 0 ${F} 6 14 stone`), { start: START });
-    expect(p.skipped.length).toBeGreaterThan(0);
-    expect(p.skipped.some((x) => x.reason === 'out of reach')).toBe(true);
+    expect(p.skipped).toEqual([]);
+    const heights = p.steps.filter((s) => s.op === 'pillar').map((s) => (s.op === 'pillar' ? s.height : 0));
+    expect(Math.max(...heights)).toBeGreaterThan(6);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(COLUMN_LAST);
+    // (a pillar's spec is at most 64 high: one of 40 is past a column of 16 and its reach)
+    const tall = planBuild(new FlatWorld(), spec(`pillar 0 ${F} 6 40 stone`), { start: START });
+    expect(tall.skipped.some((x) => x.reason === 'out of reach')).toBe(true);
     expect(planBuild(new FlatWorld(), spec(`pillar 0 ${F} 6 14 stone`), { start: START, maxColumn: 12 }).skipped).toEqual([]);
   });
 

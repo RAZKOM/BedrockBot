@@ -12,6 +12,7 @@ import { BuildProgress } from '../../../src/skills/build/progress.ts';
 import { BuildRunner, DIG_COST, outRadius, type RunnerDeps, type RunnerSupply } from '../../../src/skills/build/runner.ts';
 import { canStand, digWayOut, feetFree, supportsOf, walkReach, wayOut, type Area } from '../../../src/skills/build/sim.ts';
 import { neverClicked, unheld, withoutUnheld } from '../../../src/skills/build/hang.ts';
+import { isInteractive, sneakClickable } from '../../../src/skills/place/place.ts';
 import { mapJavaState } from '../../../src/skills/build/formats/java.ts';
 import { isNaturalTerrain } from '../../../src/skills/place/scaffold.ts';
 import { add, key, type BuildSpec, type Cell } from '../../../src/skills/build/types.ts';
@@ -701,44 +702,50 @@ describe('blocks nothing holds are refused up front (Track B11, hang.ts)', () =>
       at(1, 2, 4, 'end_rod', { facing_direction: 1 }),
       at(4, 1, 4, 'torch', { torch_facing_direction: 'top' }),
     ];
-    expect(why(blocks)).toEqual([
-      '0,2,3 end_rod: on cherry_button, which the builder never clicks',
-      '2,1,1 oak_wall_sign: on cauldron, which the builder never clicks',
-      '2,2,0 end_rod: it hangs on end_rod, which hangs on it',
-      '2,2,1 end_rod: it hangs on end_rod, which hangs on it',
-      '3,2,3 gray_carpet: on crafter, which the builder never clicks',
-      '4,2,2 stone_button: it hangs on nothing in the file',
+    // Track B14 (decision 0140): the sign on the cauldron, the carpet on the crafter and the rod on the button are
+    // clicked with the sneak key, and the two rods need no holder: only the button on nothing is left
+    expect(why(blocks)).toEqual(['4,2,2 stone_button: it hangs on nothing in the file']);
+    // two blocks that do fall without their holder and hold each other are still refused
+    expect(why([at(0, 0, 0, 'stone'), at(2, 2, 0, 'lever', { lever_direction: 'north' }), at(2, 2, 1, 'lever', { lever_direction: 'south' }), at(4, 3, 4, 'stone')])).toEqual([
+      '2,2,0 lever: it hangs on lever, which hangs on it',
+      '2,2,1 lever: it hangs on lever, which hangs on it',
     ]);
   });
 
   it('what hangs on a refused block is refused too; a holder outside the file’s box is the world’s; a block that only needs a face is left to a scaffold', () => {
     // a torch on the floor under the file (outside its box): the planner looks at the world
     expect(why([at(0, 0, 0, 'torch', { torch_facing_direction: 'top' }), at(1, 0, 0, 'stone')])).toEqual([]);
-    // a lantern on a sign on a cauldron: the sign is refused, so is the lantern on it
+    // a lantern on a sign on a wall: a sign has no face to click, so the lantern on it is refused; a lantern on a sign
+    // that hangs on nothing is refused with it
     const chain = [at(0, 0, 0, 'cauldron'), at(1, 0, 0, 'oak_wall_sign', { facing_direction: 5 }), at(1, 1, 0, 'lantern', { hanging: 0 }), at(2, 2, 0, 'stone')];
-    expect(why(chain)).toEqual(['1,0,0 oak_wall_sign: on cauldron, which the builder never clicks', '1,1,0 lantern: it hangs on oak_wall_sign, which is refused']);
+    expect(why(chain)).toEqual(['1,1,0 lantern: on oak_wall_sign, which the builder never clicks']);
+    const loose = [at(0, 0, 0, 'stone'), at(1, 1, 0, 'stone_button', { facing_direction: 5 }), at(2, 1, 0, 'stone_button', { facing_direction: 5 }), at(3, 2, 0, 'stone')];
+    expect(why(loose)).toEqual(['1,1,0 stone_button: it hangs on nothing in the file', '2,1,0 stone_button: it hangs on stone_button, which is refused']);
     // a carpet over air inside the box: no realSupport, the planner scaffolds
     expect(why([at(0, 0, 0, 'stone'), at(2, 1, 0, 'gray_carpet'), at(2, 2, 0, 'stone')])).toEqual([]);
-    expect(neverClicked('minecraft:chest')).toBe(true);
-    expect(neverClicked('tripwire_hook')).toBe(true);
+    // Track B14: a block whose click opens or uses it is clicked with the sneak key; a tripwire hook, string, a button
+    // and a lever take a click without a box (measured)
+    expect(neverClicked('minecraft:chest')).toBe(false);
+    for (const n of ['tripwire_hook', 'trip_wire', 'lever', 'stone_button']) expect(neverClicked(n), n).toBe(false);
     // every name the list calls boxless has no collision box in the block registry, and the usual thin holders have one
-    for (const n of ['tripwire_hook', 'torch', 'redstone_torch', 'redstone_wire', 'rail', 'golden_rail', 'stone_pressure_plate', 'wall_sign', 'spruce_standing_sign', 'standing_banner', 'oak_sapling', 'vine', 'trip_wire', 'ladder', 'short_grass', 'poppy']) expect(neverClicked(n), n).toBe(true);
+    for (const n of ['torch', 'redstone_torch', 'redstone_wire', 'rail', 'golden_rail', 'stone_pressure_plate', 'wall_sign', 'spruce_standing_sign', 'standing_banner', 'oak_sapling', 'vine', 'ladder', 'short_grass', 'poppy']) expect(neverClicked(n), n).toBe(true);
     for (const n of ['oak_hanging_sign', 'end_rod', 'glass_pane', 'iron_bars', 'lantern', 'oak_fence', 'cobblestone_wall', 'white_carpet', 'candle']) expect(neverClicked(n), n).toBe(false);
     expect(neverClicked('smooth_quartz')).toBe(false);
   });
 
   it('withoutUnheld: the blocks leave the spec and are listed with its refusals; a file build’s spec has them out', () => {
-    const blocks = [at(0, 0, 0, 'stone'), at(1, 0, 0, 'cauldron'), at(2, 0, 0, 'oak_wall_sign', { facing_direction: 5 }), at(2, 1, 0, 'stone')];
+    // (Track B14: a sign on a cauldron is placed; one on a torch has no face to click)
+    const blocks = [at(0, 0, 0, 'stone'), at(1, 0, 0, 'torch', { torch_facing_direction: 'west' }), at(2, 0, 0, 'oak_wall_sign', { facing_direction: 5 }), at(2, 1, 0, 'stone')];
     const spec = withoutUnheld({ kind: 'file', label: 'f', places: blocks });
-    expect(spec.places.map((b) => b.name)).toEqual(['stone', 'cauldron', 'stone']);
-    expect(spec.refused).toEqual([{ pos: { x: 2, y: 0, z: 0 }, name: 'oak_wall_sign', reason: 'on cauldron, which the builder never clicks' }]);
+    expect(spec.places.map((b) => b.name)).toEqual(['stone', 'torch', 'stone']);
+    expect(spec.refused).toEqual([{ pos: { x: 2, y: 0, z: 0 }, name: 'oak_wall_sign', reason: 'on torch, which the builder never clicks' }]);
     // nothing unheld: the same spec
     const plain: BuildSpec = { kind: 'file', label: 'f', places: [at(0, 0, 0, 'stone')] };
     expect(withoutUnheld(plain)).toBe(plain);
     // the plan line says it with the builder's other refusals
     const w = new FlatWorld();
     const plan = planBuild(w, { ...spec, places: spec.places.map((b) => ({ ...b, pos: { ...b.pos, y: F } })) }, { start: START, scaffold: true });
-    expect(plan.refused?.map((r) => `${r.name}: ${r.reason}`)).toEqual(['oak_wall_sign: on cauldron, which the builder never clicks']);
+    expect(plan.refused?.map((r) => `${r.name}: ${r.reason}`)).toEqual(['oak_wall_sign: on torch, which the builder never clicks']);
   });
 });
 
@@ -1073,33 +1080,46 @@ describe('a scaffold block of an earlier plan in a target cell (Track B11)', () 
   });
 });
 
-describe('a shelf takes the stack in the hand: never clicked (Track B11)', () => {
-  it('a shelf is no support of a placement; a bookshelf is, a chiseled one is not', () => {
-    for (const n of ['pale_oak_shelf', 'jungle_shelf', 'dark_oak_shelf', 'minecraft:oak_shelf', 'chiseled_bookshelf']) expect(neverClicked(n), n).toBe(true);
-    expect(neverClicked('bookshelf')).toBe(false);
+describe('a shelf takes the stack in the hand: clicked with the sneak key only (Track B11, Track B14)', () => {
+  it('a shelf is a block a plain click uses (place.ts isInteractive) and the sneak key places against (sneakClickable)', () => {
+    // Track B11 measured a plain click: the 14 blocks of the stack went into the shelf. Track B14 measured the sneak key
+    // on every face of a shelf, a chiseled bookshelf and a decorated pot: the block was placed and nothing was taken.
+    for (const n of ['pale_oak_shelf', 'jungle_shelf', 'dark_oak_shelf', 'oak_shelf', 'chiseled_bookshelf']) {
+      expect(isInteractive(n), n).toBe(true);
+      expect(sneakClickable({ name: n, boxes: [[0, 0, 0, 1, 1, 1]] }), n).toBe(true);
+      expect(neverClicked(n), n).toBe(false);
+    }
+    expect(isInteractive('bookshelf')).toBe(false);
   });
 
-  it('a block beside a shelf is clicked against the floor, not against the shelf; with the shelf alone to click, a scaffold block comes first', async () => {
+  it('with the shelf alone to click, the runner asks for the sneak key; no scaffold block is needed', async () => {
     const w = new FlatWorld();
     const shelf = { x: 4, y: F, z: 0 };
     w.set(shelf, 'pale_oak_shelf');
-    // on the ground beside the shelf: the ground is clicked
     const beside = { x: 5, y: F, z: 0 };
-    // over the shelf: nothing else to click (measured on a server: three clicks on a shelf with smooth quartz in the
-    // hand were `rejected`, and the 14 blocks of the stack were in the shelf)
+    // over the shelf: nothing else to click
     const over = { x: 4, y: F + 1, z: 0 };
     const plan = planBuild(w, { kind: 'file', label: 'by a shelf', places: [beside, over].map((pos) => ({ pos, name: 'smooth_quartz' })) }, { start: START, scaffold: true, maxColumn: 6 });
     expect(plan.skipped).toEqual([]);
-    expect(plan.scaffolds).toBeGreaterThan(0);
+    expect(plan.scaffolds).toBe(0);
     const bot = new FakeBot(w, new FakeInventory({ smooth_quartz: 14, dirt: 16 }), { x: 0.5, y: F, z: 0.5 });
-    // (the blocks a click could go against: never the shelf)
-    expect(supportsOf(w, over)).toEqual([]);
-    expect(supportsOf(w, beside).map((c) => w.name(c))).not.toContain('pale_oak_shelf');
-    const r = new BuildRunner(plan, bot.deps());
+    expect(supportsOf(w, over).map((c) => w.name(c))).toEqual(['pale_oak_shelf']);
+    const deps = bot.deps();
+    const sneaks: boolean[] = [];
+    const r = new BuildRunner(plan, {
+      ...deps,
+      place: (p, o) => {
+        sneaks.push(o.sneak === true);
+        return deps.place(p, o);
+      },
+    });
     expect(await r.run()).toEqual({ state: 'done' });
     expect(w.name(beside)).toBe('smooth_quartz');
     expect(w.name(over)).toBe('smooth_quartz');
     expect(bot.inv.count('smooth_quartz')).toBe(12);
+    // every placement of the build may sneak (the PlaceSkill takes a face that needs no key first)
+    expect(sneaks.length).toBeGreaterThan(0);
+    expect(sneaks.every(Boolean)).toBe(true);
   });
 });
 

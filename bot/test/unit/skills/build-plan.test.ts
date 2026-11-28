@@ -138,9 +138,14 @@ describe('planner', () => {
 
   it('buildScaffold off skips what needs one', () => {
     const w = new FlatWorld();
-    const p = planBuild(w, spec(`pillar 3 ${F} 0 7 cobblestone`), { start: START, scaffold: false });
-    expect(p.work).toBe(6);
-    expect(p.skipped).toEqual([{ pos: { x: 3, y: F + 6, z: 0 }, reason: 'out of reach (buildScaffold off)' }]);
+    // (Track B14: the 7th block is clicked on the 6th, which is in reach: placed from farther off, sim.ts LAST_REACH)
+    const far = planBuild(w, spec(`pillar 3 ${F} 0 7 cobblestone`), { start: START, scaffold: false });
+    expect(far.work).toBe(7);
+    expect(far.skipped).toEqual([]);
+    expect(far.steps.filter((s) => s.op === 'place' && s.far).map((s) => (s.op === 'place' ? s.pos.y : 0))).toEqual([F + 6]);
+    const p = planBuild(w, spec(`pillar 3 ${F} 0 8 cobblestone`), { start: START, scaffold: false });
+    expect(p.work).toBe(7);
+    expect(p.skipped).toEqual([{ pos: { x: 3, y: F + 7, z: 0 }, reason: 'out of reach (buildScaffold off)' }]);
   });
 
   it('a 10x10 floor reaches the middle by standing on what is placed already', () => {

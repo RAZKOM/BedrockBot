@@ -277,3 +277,16 @@ export function cannotLine(head: string, cannot: readonly { item: string; n: num
   if (cannot.length === 1) return fitEntries(`${head}cannot get `, [`${entries[0]!} (${main})`], tail)[0]!;
   return fitEntries(`${head}cannot get${what}: `, entries, tail)[0]!;
 }
+
+/** Track B14 (decision 0140): the kinds an end line names of what a build ended without (the rest as `+N more kinds`; `!build more` has all). */
+export const MISSING_KINDS = 6;
+
+/**
+ * Track B14: the cells a build ended without (skipped or refused), by kind with their counts, the most first:
+ * `98 water`, `35 dark_oak_planks`, ... (`names`: one block name a cell).
+ */
+export function missingKinds(names: readonly string[]): string[] {
+  const by = new Map<string, number>();
+  for (const n of names) by.set(n, (by.get(n) ?? 0) + 1);
+  return [...by.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${n} ${k}`);
+}

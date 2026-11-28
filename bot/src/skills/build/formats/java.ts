@@ -214,6 +214,12 @@ export function javaToBedrock(b: JavaBlock, version: string = DEFAULT_VERSION): 
     }
     for (const [key, v] of Object.entries(r.set ?? {})) if (def.has(key) && !(key in states) && allowed(def.get(key), v)) states[key] = v;
   }
+  // Track B14 (decision 0140): a banner's colour is in its Java id and in no Bedrock state (block entity data there):
+  // kept as `colour`, which is no Bedrock state, so the builder can place a plain banner of that colour (states.ts)
+  if (name === 'wall_banner' || name === 'standing_banner') {
+    const colour = /^([a-z_]+?)_(?:wall_)?banner$/.exec(b.id)?.[1];
+    if (colour) states.colour = colour;
+  }
   return { ok: true, name, states };
 }
 

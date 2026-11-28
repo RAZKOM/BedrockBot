@@ -17,9 +17,11 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFrom, canPlaceWith, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
-import { doorHinge, hingeCells, hingeSolid, itemFor, resolveBlocks, sameBlock, statesMatch, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
+import { hung } from './hang.ts';
+import { doorHinge, hingeCells, hingeSolid, itemFor, itemsUsed, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
+import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 
 /** Track B3 (decision 0128): a scaffold column is kept for the next cells while it reaches them, grown by at most this much. */
 export const COLUMN_GROW = 3;
@@ -36,6 +38,13 @@ export const GRAVITY_RE = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gra
 /** Track B11: a column's base is looked for this far from its cell sideways first, then up to COLUMN_FAR. */
 export const COLUMN_NEAR = 2;
 export const COLUMN_FAR = 4;
+/**
+ * Track B14 (decision 0140): a cell that would be skipped as out of reach gets a column of up to this height when
+ * `buildColumnMax` is lower: the limit keeps the columns the plan chooses freely low, and a hole in the build is worse
+ * than one tall column (16: what the house e2e has built with since Track B9). The edge of a roof 15 over the ground and
+ * 7 over the floor under it: no column of 6 reached its 35 outer cells, from inside or from outside.
+ */
+export const COLUMN_LAST = 16;
 /** Track B3: a column's block costs this many cells of cover (a pillar jump and a dig for nothing reached). */
 export const COLUMN_BLOCK_COST = 0.75;
 /**
@@ -61,7 +70,7 @@ export type Step =
    * (the click its states need, the states to verify, merges, taps, the cells it fills besides its own). Track B11:
    * `over`: its stand is in cells the build fills in a later layer (the runner stands there too for this step).
    */
-  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean }
+  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean; /** Track B14: a water cell that fills by itself once the steps before it are done: the runner waits for it. */ self?: boolean; /** Track B14: a last try from farther off (sim.ts LAST_REACH): the runner looks for its stand with that reach. */ far?: boolean }
   /** Place a support scaffold (a throwaway block). */
   | { op: 'scaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /**
@@ -135,7 +144,10 @@ export function plainPlacement(pl: Placement | undefined): boolean {
     pl.extra.length === 0 &&
     Object.keys(pl.check).length === 0 &&
     Object.keys(pl.final).length === 0 &&
-    pl.placed === pl.name
+    pl.placed === pl.name &&
+    // Track B14: string has no box (the plain path checks for one), water is poured
+    !pl.boxless &&
+    !pl.water
   );
 }
 
@@ -438,13 +450,21 @@ class Planner {
    * A scaffold column next to `t`: a reachable stand `base`, `height` free cells above it to pillar
    * into (plus the head room for the last jump), from whose top `t` can be placed.
    */
-  column(t: Cell, can: (top: Cell) => boolean = (top) => canPlaceFrom(this.sim, top, t, this.o.reach), cover?: (top: Cell) => number): Column | undefined {
+  column(t: Cell, can: (top: Cell) => boolean = (top) => canPlaceFrom(this.sim, top, t, this.o.reach), cover?: (top: Cell) => number, maxH = this.o.maxColumn): Column | undefined {
     // Track B11 (decision 0136): with no base within COLUMN_NEAR of the cell (furniture on every free cell under a high
     // wall of a room two floors high), the bases farther off, as far as a top still reaches it
-    return this.columnWithin(t, can, cover, 0, COLUMN_NEAR) ?? this.columnWithin(t, can, cover, COLUMN_NEAR, COLUMN_FAR);
+    return this.columnWithin(t, can, cover, 0, COLUMN_NEAR, maxH) ?? this.columnWithin(t, can, cover, COLUMN_NEAR, COLUMN_FAR, maxH);
   }
 
-  private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number): Column | undefined {
+  /**
+   * Track B14 (decision 0140): the column of last resort for a cell nothing else reaches, up to COLUMN_LAST high
+   * (undefined when `buildColumnMax` allows that height already: the usual search has looked).
+   */
+  lastColumn(t: Cell, can?: (top: Cell) => boolean): Column | undefined {
+    return this.o.scaffold && this.o.maxColumn < COLUMN_LAST ? this.column(t, can, undefined, COLUMN_LAST) : undefined;
+  }
+
+  private columnWithin(t: Cell, can: (top: Cell) => boolean, cover: ((top: Cell) => number) | undefined, over: number, within: number, maxH: number): Column | undefined {
     const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
     const set = this.reachable(true);
     const offsets: [number, number][] = [];
@@ -455,7 +475,6 @@ class Planner {
     // searched in about the time a 6-high one took. The lowest height wins, then the top closest to the target; with
     // `cover` (the planner's cluster option) the heights up to COLUMN_EXTRA over the least are tried too and the top
     // that reaches the most cells still to place wins, less COLUMN_BLOCK_COST a block of height.
-    const maxH = this.o.maxColumn;
     let best: (Column & { d: number; score: number }) | undefined;
     for (const [dx, dz] of offsets) {
       // the top from 6 under the target to 1 over it (as before)
@@ -803,7 +822,8 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       plan.already++;
       continue;
     }
-    if (!replaceable(w)) {
+    // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
+    if (!replaceable(w) && !(pl.water && isWaterBlock(w))) {
       if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
       else plan.occupied++;
       continue;
@@ -819,15 +839,34 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
   // Track B1: the supports a placement's states allow; ready = one of them is there (a bed: and a floor under its head)
   const allowedSupports = (it: Item): Cell[] => it.pl.need.faces.map((f) => add(it.b.pos, -DIR_VEC[f].x, -DIR_VEC[f].y, -DIR_VEC[f].z));
   const headFloor = (it: Item): Cell | undefined => (it.pl.family === 'bed' && it.pl.extra[0] ? add(cellsOf(it.b.pos, it.pl)[0]!, 0, -1, 0) : undefined);
+  // (Track B14: a support that fits the block: a full cube for a vine or a coral fan, one that takes no water for a bucket)
+  const fits = (it: Item, s: Cell): boolean => (it.pl.need.full === undefined && it.pl.need.dry === undefined) || supportFits(p.sim.blockAt(s), it.pl.need);
   const hasSupport = (it: Item): boolean =>
-    plainPlacement(it.pl) ? supportsOf(p.sim, it.b.pos).length > 0 : allowedSupports(it).some((s) => clickable(p.sim.blockAt(s)) && !(it.pl.need.realSupport && p.sim.isScaffold(s)));
+    plainPlacement(it.pl) ? supportsOf(p.sim, it.b.pos).length > 0 : allowedSupports(it).some((s) => clickable(p.sim.blockAt(s)) && !(it.pl.need.realSupport && p.sim.isScaffold(s)) && fits(it, s));
+  // Track B14 (decision 0140): the vines that hang under a vine (hang.ts hung): placed after the vine over them, on a
+  // block set into their holder's cell for the click; a cell of the build that is such a holder's cell after them
+  const hg = hung(unique, resolved, (c) => world.blockAt(c));
+  const pending = (c: Cell): boolean => p.sim.isBlocked(c);
+  /** A hanging vine's turn: the vine over it is in, its holder's cell is free and has a face to click. */
+  const hangReady = (it: Item): boolean => {
+    const k = key(it.b.pos);
+    const up = hg.under.get(k)!;
+    const h = hg.temp.get(k)!;
+    const over = p.sim.blockAt(up);
+    return !pending(up) && !!over && blockId(over.name) === 'vine' && replaceable(p.sim.blockAt(h)) && supportsOf(p.sim, h).length > 0;
+  };
+  const heldBack = (it: Item): boolean => (hg.after.get(key(it.b.pos)) ?? []).some(pending);
   const ready = (it: Item): boolean => {
+    if (heldBack(it)) return false;
+    if (hg.temp.has(key(it.b.pos))) return hangReady(it);
     if (!hasSupport(it)) return false;
     const hf = headFloor(it);
     return !hf || standTop(p.sim.blockAt(hf));
   };
   /** Not ready, but a support (or a bed's floor) is a cell the build fills later: wait for it. */
   const mayWait = (it: Item): boolean => {
+    if (heldBack(it)) return true;
+    if (hg.temp.has(key(it.b.pos))) return pending(hg.under.get(key(it.b.pos))!) || !replaceable(p.sim.blockAt(hg.temp.get(key(it.b.pos))!));
     if (plainPlacement(it.pl)) return false;
     const hf = headFloor(it);
     return allowedSupports(it).some((s) => p.sim.isBlocked(s)) || (!!hf && p.sim.isBlocked(hf));
@@ -1036,7 +1075,9 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
   const waiting = new Set<Item>();
   // doors after the rest (their hinge follows the neighbours at the click, which are all there then), power sources last
   const isDoor = (it: Item) => it.pl.hinge !== undefined;
-  for (const phase of [todo.filter((it) => !it.pl.source && !isDoor(it)), todo.filter((it) => !it.pl.source && isDoor(it)), todo.filter((it) => it.pl.source)]) {
+  // Track B14 (decision 0140): water after every other block (planWater): it never flows into a cell not built yet
+  const dry = todo.filter((it) => !it.pl.water);
+  for (const phase of [dry.filter((it) => !it.pl.source && !isDoor(it)), dry.filter((it) => !it.pl.source && isDoor(it)), dry.filter((it) => it.pl.source)]) {
     const order = bottomUpItems(phase, start);
     const layers: Item[][] = [];
     for (const it of order) {
@@ -1093,9 +1134,13 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         if (!later?.length) break;
         if (plan.work === retried || ++rounds > LATER_ROUNDS) {
           // (Track B11: each once more without waiting: placeOne's last try, else skipped `out of reach`)
+          // (Track B14: the cells with a support first, so one placed here holds the next: an outer ring after its inner one)
           const rest = later;
           later = undefined;
-          for (const it of rest) placeOne(it);
+          while (rest.length) {
+            const i = rest.findIndex(ready);
+            placeOne(rest.splice(i >= 0 ? i : 0, 1)[0]!);
+          }
           break;
         }
         retried = plan.work;
@@ -1122,6 +1167,93 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
     }
   }
   endLayer(true);
+  planWater(todo.filter((it) => it.pl.water));
+  endLayer(true);
+
+  /**
+   * Track B14 (decision 0140): the build's water, last. A source is poured from a stand outside the water (its own
+   * cells are never stood in), on a face of a full block that takes no water itself. Not every cell is poured: a cell
+   * with two sources beside it over a floor becomes one by itself (water.ts fillsBySelf, measured), so each pour is
+   * the cell in reach that makes the most cells fill, the nearest on a tie, and the cells that fill come after it as
+   * steps of their own that only wait (`self`): a pool of 12 by 8 takes 11 pours for its 96 cells, and its middle, out
+   * of reach from the rim, is never clicked. What no stand reaches and nothing fills is skipped.
+   */
+  function planWater(items: Item[]): void {
+    if (!items.length) return;
+    const want = new Map(items.map((it) => [key(it.b.pos), it] as const));
+    const cells = new Map(items.map((it) => [key(it.b.pos), it.b.pos] as const));
+    const src = new Set<string>();
+    const floor = (c: Cell): boolean => {
+      const under = add(c, 0, -1, 0);
+      const b = p.sim.blockAt(under);
+      return src.has(key(under)) || isSource(b) || (!!b && b.boxes.length > 0);
+    };
+    // the sources the world has beside the build's cells count from the start
+    for (const it of items) {
+      for (const d of NEIGHBOURS6) {
+        if (d.y !== 0) continue;
+        const n = add(it.b.pos, d.x, 0, d.z);
+        if (!want.has(key(n)) && isSource(p.sim.blockAt(n))) src.add(key(n));
+      }
+    }
+    const left = new Map(want);
+    const failed = new Set<string>();
+    const poured = (it: Item): void => {
+      const k = key(it.b.pos);
+      src.add(k);
+      left.delete(k);
+    };
+    const selfSteps = (): void => {
+      for (const c of fillsBySelf(cells, src, floor)) {
+        const it = want.get(key(c))!;
+        if (!left.has(key(c))) continue;
+        p.steps.push({ op: 'place', pos: c, name: it.pl.name, item: it.pl.item, pl: it.pl, self: true });
+        p.sim.unblock(c);
+        p.sim.setSolid(c, it.pl.name, []);
+        plan.work++;
+        poured(it);
+      }
+    };
+    selfSteps();
+    const canPour = (it: Item, f: Cell): boolean => !!canPlaceWith(p.sim, f, it.b.pos, it.pl, p.o.reach);
+    let n2 = 0;
+    while (left.size > 0) {
+      // the cells by what they make fill, then by the walk
+      const scored = [...left.values()]
+        .filter((it) => !failed.has(key(it.b.pos)))
+        .map((it) => {
+          const k = key(it.b.pos);
+          src.add(k);
+          const gain = floor(it.b.pos) ? fillsBySelf(cells, src, floor).filter((c) => left.has(key(c))).length : 0;
+          src.delete(k);
+          // (on a tie the cells of a pool first, a cell with two of the build's water cells beside it: its first two
+          // pours make a source that comes back, and a single cell elsewhere is poured from that, not from a trip)
+          const beside = NEIGHBOURS6.filter((d) => d.y === 0 && want.has(key(add(it.b.pos, d.x, 0, d.z)))).length;
+          return { it, gain, pool: beside >= 2 ? 1 : 0, d: dist(it.b.pos, p.cur) };
+        })
+        .sort((a, b) => b.gain - a.gain || b.pool - a.pool || a.d - b.d);
+      if (scored.length === 0) break;
+      const pick = scored.find((s) => p.standFor(s.it.b.pos, (f) => canPour(s.it, f)) !== undefined) ?? scored[0]!;
+      const before = plan.skipped.length;
+      placeStateful(pick.it);
+      if (plan.skipped.length > before) {
+        failed.add(key(pick.it.b.pos));
+        left.delete(key(pick.it.b.pos));
+        continue;
+      }
+      poured(pick.it);
+      selfSteps();
+      if (++n2 > 4 * items.length) break;
+    }
+    // the buckets: the bot keeps them, so the cells are not counted (water.ts bucketsFor)
+    if (p.steps.some((s) => s.op === 'place' && s.pl?.water)) {
+      plan.materials.bucket = Math.max(
+        plan.materials.bucket ?? 0,
+        bucketsFor(items.map((it) => it.b.pos)),
+      );
+    }
+  }
+
   function placeOne(it: Item): void {
     const { b, pl } = it;
     taken(it);
@@ -1189,6 +1321,16 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
           placeOnSupport(t, s2, col.top, () => p.steps.push({ op: 'place', pos: t, name, item, top: col.top, ...stepPl }), done);
           return;
         }
+        // Track B14 (decision 0140): a cell beside one still to place waits for it (tried again at the layer's end, as
+        // a cell out of reach is). The outer ring of a roof whose inner ring was out of reach when its turn came was
+        // skipped at once as `no support`, and stayed skipped when the inner ring went in a round later.
+        if (later && waitsBeside(t)) {
+          later.push(it);
+          waiting.add(it);
+          remaining.set(key(t), it);
+          if (t.y === layerY) layerCols.set(`${t.x},${t.z}`, it);
+          return;
+        }
         plan.skipped.push({ pos: t, reason: 'no support' });
         return;
       }
@@ -1207,6 +1349,14 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       return;
     }
     if (!p.o.scaffold) {
+      // (Track B14: without scaffolding the last try's longer reach is all that is left: sim.ts LAST_REACH)
+      const sf = p.standFor(t, (f) => canPlaceFar(p.sim, f, t));
+      if (sf) {
+        p.steps.push({ op: 'place', pos: t, name, item, stand: sf, far: true, ...stepPl });
+        p.cur = sf;
+        done();
+        return;
+      }
       plan.skipped.push({ pos: t, reason: 'out of reach (buildScaffold off)' });
       return;
     }
@@ -1248,6 +1398,29 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         done();
         return;
       }
+      // Track B14 (decision 0140): then what the plan keeps for a cell nothing else reaches, the least risky first: a
+      // stand a little farther off (sim.ts LAST_REACH: the clicked block is still in reach), a column from whose top
+      // that holds, a column higher than `buildColumnMax` (COLUMN_LAST), and such a column with the longer reach. A
+      // platform on a roof over a room whose floor is all carpets and coral fans had no cell for a column under it,
+      // and the columns outside were 4 blocks off.
+      const far = (f: Cell): boolean => canPlaceFar(p.sim, f, t);
+      const sf = p.standFor(t, far);
+      if (sf) {
+        p.steps.push({ op: 'place', pos: t, name, item, stand: sf, far: true, ...stepPl });
+        p.cur = sf;
+        done();
+        return;
+      }
+      const tall = p.column(t, far) ?? p.lastColumn(t) ?? p.lastColumn(t, far);
+      if (tall) {
+        p.steps.push({ op: 'pillar', base: tall.base, height: tall.height });
+        for (let k = 0; k < tall.height; k++) p.addScaffold(add(tall.base, 0, k, 0));
+        column = tall;
+        p.cur = tall.top;
+        p.steps.push({ op: 'place', pos: t, name, item, top: tall.top, ...(canPlaceFrom(p.sim, tall.top, t, p.o.reach) ? {} : { far: true as const }), ...stepPl });
+        done();
+        return;
+      }
       plan.skipped.push({ pos: t, reason: 'out of reach' });
       return;
     }
@@ -1257,6 +1430,15 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
     p.cur = col.top;
     p.steps.push({ op: 'place', pos: t, name, item, top: col.top, ...stepPl });
     done();
+  }
+
+  /** Track B14: a cell next to `t` (its own layer or under it) is still to place: `t` may get its support from it. */
+  function waitsBeside(t: Cell): boolean {
+    for (const d of NEIGHBOURS6) {
+      if (d.y > 0) continue;
+      if (remaining.has(key(add(t, d.x, d.y, d.z)))) return true;
+    }
+    return false;
   }
 
   /**
@@ -1308,19 +1490,21 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
     const can = (f: Cell, q: Placement) => canPlaceWith(p.sim, f, t, q, p.o.reach, isScaffold);
     let use = pl;
     let chained = false;
-    const done = (how: { stand?: Cell; top?: Cell; over?: boolean }) => {
+    const done = (how: { stand?: Cell; top?: Cell; over?: boolean; far?: boolean }) => {
       const c = can(how.stand ?? how.top!, use);
       if (c && !c.natural) plan.turned = (plan.turned ?? 0) + 1;
       plan.stateful = (plan.stateful ?? 0) + 1;
       p.steps.push({ op: 'place', pos: t, name: pl.name, item: pl.item, ...how, pl: use });
       p.sim.unblock(t);
-      p.sim.setSolid(t, pl.name, p.o.shapeOf?.(pl.name, b.states), b.states);
+      // (Track B14: water and string have no box, whatever shapes the caller knows)
+      p.sim.setSolid(t, pl.name, pl.water || pl.boxless ? [] : p.o.shapeOf?.(pl.name, b.states), b.states);
       extras.forEach((c2, i) => {
         const e = byKey.get(key(c2));
         p.sim.unblock(c2);
         p.sim.setSolid(c2, pl.extra[i]!.name, p.o.shapeOf?.(pl.extra[i]!.name, e?.states), e?.states);
       });
-      for (let k = 0; k <= pl.merges; k++) count(pl.item);
+      // Track B14: a second item for the merges (a candle on a cake)
+      for (const [item, n] of itemsUsed(pl)) for (let k = 0; k < n; k++) count(item);
       plan.work++;
     };
     if (!extras.every((c) => replaceable(p.sim.blockAt(c)))) return void skip('its second cell is taken');
@@ -1337,33 +1521,50 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       descend();
     }
     // support: one of the allowed faces' blocks (a scaffold chain ending there, never for a block that hangs on it)
-    if (!hasSupport(it)) {
+    let temps: { cells: Cell[]; stands: Cell[] } | undefined;
+    const hangAt = hg.temp.get(key(t));
+    if (hangAt) {
+      // Track B14 (decision 0140): a vine under a vine: a block into its holder's cell for the click, dug right after
+      // (the vine over it holds it)
+      if (!hangReady(it)) return void skip('nothing to hang it on');
+      const s = p.o.scaffold ? p.placeStand(hangAt) : undefined;
+      if (!s) return void skip(p.o.scaffold ? 'no stand for the block it is clicked on' : 'nothing to hang it on (buildScaffold off)');
+      p.sim.setSolid(hangAt);
+      temps = { cells: [hangAt], stands: [s] };
+      use = { ...pl, need: { ...pl.need, realSupport: false } };
+    } else if (!hasSupport(it)) {
       if (pl.need.realSupport) return void skip('nothing to hang it on');
       if (!p.o.scaffold) return void skip('no support (buildScaffold off)');
       const chain = p.supportChain(t, allowedSupports(it));
-      if (!chain) return void skip('no support');
-      chained = true;
-      chain.cells.forEach((c, i) => {
-        p.steps.push({ op: 'scaffold', pos: c, stand: chain.stands[i]! });
-        p.addScaffold(c);
-        p.cur = chain.stands[i]!;
-        supports.push(c);
-      });
+      if (chain) {
+        chained = true;
+        chain.cells.forEach((c, i) => {
+          p.steps.push({ op: 'scaffold', pos: c, stand: chain.stands[i]! });
+          p.addScaffold(c);
+          p.cur = chain.stands[i]!;
+          supports.push(c);
+        });
+      } else {
+        // Track B14 (decision 0140): its face is a cell the build fills later, which waits for this one in turn (two
+        // end rods that point at each other): a block there for the click, dug right after, then the other one
+        temps = clickTemp(it);
+        if (!temps) return void skip('no support');
+      }
     }
+    const mine = temps !== undefined;
     // a door's hinge: the neighbours at the click decide (measured); scaffold blocks beside it when they give the other side
-    let temps: { cells: Cell[]; stands: Cell[] } | undefined;
     if (pl.hinge !== undefined && pl.need.cardinal && doorHinge(p.sim, t, pl.need.cardinal) !== pl.hinge) {
       temps = hingeFix(t, pl.need.cardinal, pl.hinge);
       if (!temps) use = withoutHinge(pl);
     }
     let stand = p.standFor(t, (f) => !!can(f, use), false, (f) => (can(f, use)?.natural === false ? TURN_PENALTY : 0), p.o.cluster && pl.hinge === undefined ? cover : undefined);
-    if (!stand && temps) {
+    if (!stand && temps && !mine) {
       for (const c of temps.cells) p.sim.setAir(c);
       temps = undefined;
       use = withoutHinge(pl);
       stand = p.standFor(t, (f) => !!can(f, use), false, (f) => (can(f, use)?.natural === false ? TURN_PENALTY : 0));
     }
-    if (use !== pl) (plan.unmade ??= []).push({ pos: t, reason: 'door hinge: its neighbours give the other side' });
+    if (pl.hinge !== undefined && use !== pl) (plan.unmade ??= []).push({ pos: t, reason: 'door hinge: its neighbours give the other side' });
     if (temps) {
       // the scaffold blocks are in the sim already (hingeFix); placed first, dug right after the door
       const stands = temps.stands;
@@ -1395,9 +1596,23 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         p.sim.standOver(t.y);
         const so = p.standFor(t, (f) => !!can(f, use), false, (f) => (can(f, use)?.natural === false ? TURN_PENALTY : 0));
         p.sim.standOver(undefined);
+        // Track B14 (decision 0140): then, as for a plain cell, a stand a little farther off (LAST_REACH), and a column
+        // higher than `buildColumnMax`, up to COLUMN_LAST
+        const canFar = (f: Cell): boolean => !!canPlaceWith(p.sim, f, t, use, LAST_REACH, isScaffold);
+        const sf = so ? undefined : p.standFor(t, canFar, false, (f) => (canPlaceWith(p.sim, f, t, use, LAST_REACH, isScaffold)?.natural === false ? TURN_PENALTY : 0));
+        const tall = so || sf ? undefined : (p.lastColumn(t, (top) => !!can(top, use)) ?? p.lastColumn(t, canFar));
         if (so) {
           p.cur = so;
           done({ stand: so, over: true });
+        } else if (sf) {
+          p.cur = sf;
+          done({ stand: sf, far: true });
+        } else if (tall) {
+          p.steps.push({ op: 'pillar', base: tall.base, height: tall.height });
+          for (let k = 0; k < tall.height; k++) p.addScaffold(add(tall.base, 0, k, 0));
+          column = tall;
+          p.cur = tall.top;
+          done({ top: tall.top, ...(can(tall.top, use) ? {} : { far: true }) });
         } else skip('no stand that gives its states');
       } else {
         p.steps.push({ op: 'pillar', base: col.base, height: col.height });
@@ -1417,6 +1632,33 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       p.removeScaffold(c);
       p.cur = s;
     }
+  }
+
+  /**
+   * Track B14: a block for the click in a support cell of `it` that the build fills later (free now, with a face of its
+   * own to click and a stand): left solid in the sim, as hingeFix leaves its cells.
+   */
+  function clickTemp(it: Item): { cells: Cell[]; stands: Cell[] } | undefined {
+    for (const s of allowedSupports(it)) {
+      if (!p.sim.isBlocked(s) || !replaceable(p.sim.blockAt(s))) continue;
+      // with nothing beside that cell either (two rods in the air): a chain of support blocks up to it first, dug with
+      // the layer's
+      const chain = supportsOf(p.sim, s).length === 0 ? p.supportChain(s) : { cells: [], stands: [] };
+      if (!chain) continue;
+      chain.cells.forEach((c) => p.sim.setSolid(c));
+      const st = p.placeStand(s);
+      chain.cells.forEach((c) => p.sim.setAir(c));
+      if (!st) continue;
+      chain.cells.forEach((c, i) => {
+        p.steps.push({ op: 'scaffold', pos: c, stand: chain.stands[i]! });
+        p.addScaffold(c);
+        p.cur = chain.stands[i]!;
+        supports.push(c);
+      });
+      p.sim.setSolid(s);
+      return { cells: [s], stands: [st] };
+    }
+    return undefined;
   }
 
   /** Scaffold cells beside a door at `t` that make its neighbours give hinge `want` (left in the sim), or undefined. */
