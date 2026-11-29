@@ -218,7 +218,10 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
-export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[] } | { state: 'again' };
+// (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
+// no inventory slot takes it out and no carried box takes anything in; the round parks at home what the stretch does
+// not place)
+export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[]; room?: boolean } | { state: 'again' };
 
 /**
  * Track B3: what a build process drives: one runner, or a large build's job (job.ts) of one runner a section.
@@ -301,7 +304,13 @@ const GOTO_TICKS = 1200;
 /** Collect drops after this many digs. */
 const COLLECT_EVERY = 16;
 /** Track B4: inventory slots a load from the boxes leaves free (Supply's ROOM_MARGIN: the box, its pickup, drops). */
-const LOAD_MARGIN = 4;
+export const LOAD_MARGIN = 4;
+/**
+ * Track B15 (decision 0144): with fewer than LOAD_MARGIN + 1 free slots but this many (Supply.takeMany's least: the box
+ * set down keeps two free), a load still takes one stack, of the next cells' kind first. On the Realm `nothing out of my
+ * shulker boxes for the next 76 blocks (no room in my inventory: 3 free slots)` stopped the build.
+ */
+export const UNBOX_MIN = 3;
 /** Track B4: no box cell next to the bot: stands this far off are looked at for one. */
 const BOX_STAND_RADIUS = 6;
 /** Track B9: with no stand within BOX_STAND_RADIUS, the nearest within this many blocks sideways (and BOX_STAND_FAR_DOWN below the feet). */
@@ -418,6 +427,20 @@ export class BuildRunner implements BuildWork {
   private clickKind: TimeKind = 'place';
   /** Track B3: steps that asked for a restock once (a second shortage there stops as before). */
   private readonly restocked = new Set<number>();
+  /**
+   * Track B15 (decision 0144): the kinds each such step asked for: a step of two items (a candle cake: the cake, then the
+   * candle) asks once for each (on the Realm kit the house stopped `out of candle` at home right after the cake's round).
+   */
+  private readonly restockedFor = new Map<number, Set<string>>();
+  /** Track B15 (decision 0144): steps that asked for a room round once (a second time there stops as before). */
+  private readonly roomAsked = new Set<number>();
+  /** Track B15: kinds a round went on without (job.ts roundShort): their cells wait rather than stop the build. */
+  private readonly short = new Set<string>();
+
+  /** Track B15: a round went on without these kinds: their cells wait (skipped at the end, tried again by the job). */
+  shortOf(items: readonly string[]): void {
+    for (const it of items) this.short.add(it);
+  }
   /** Track B3: a round was asked for SCAFFOLD_PICK and none harvests the scaffold kind yet (asked once until one does). */
   private toolAsked = false;
 
@@ -635,6 +658,8 @@ export class BuildRunner implements BuildWork {
           }
           if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
           // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
+          // (Track B15: `restock:room:<item>`: a round for room, the item in a carried box)
+          if (r.startsWith('restock:room:')) return { state: 'restock', items: r.slice(13).split(','), room: true };
           if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
           // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
           if (r === 'again:') return { state: 'again' };
@@ -885,7 +910,8 @@ export class BuildRunner implements BuildWork {
     const count = (k: string) => this.d.inventory.count(k);
     const stack = (k: string) => Math.max(1, maxStackOf(k));
     const held = this.stowable().reduce((a, k) => a + Math.ceil(count(k) / stack(k)), 0);
-    const cap = s.freeSlots() - LOAD_MARGIN + held;
+    // (Track B15: a stack's worth at least while UNBOX_MIN slots are free)
+    const cap = Math.max(s.freeSlots() - LOAD_MARGIN + held, s.freeSlots() >= UNBOX_MIN ? 1 : 0);
     const { need, next } = this.stretch(this.index, cap);
     const want = new Map<string, number>();
     for (const [k, n] of need) {
@@ -900,6 +926,7 @@ export class BuildRunner implements BuildWork {
       if (cancelled()) return;
     }
     let left = Math.max(0, s.freeSlots() - LOAD_MARGIN);
+    if (left <= 0 && s.freeSlots() >= UNBOX_MIN) left = 1; // Track B15: one stack, the next cells' kind first (want's order)
     const take: Record<string, number> = {};
     for (const [k, w] of want) {
       const part = count(k) % stack(k) === 0 ? 0 : stack(k) - (count(k) % stack(k));
@@ -1256,6 +1283,8 @@ export class BuildRunner implements BuildWork {
       for (const c of cellsOf(this.plan.steps[j] as Extract<Step, { op: 'place' }>)) this.missing.delete(key(c));
     }
     this.restocked.delete(p0);
+    this.restockedFor.delete(p0); // Track B15
+    this.roomAsked.delete(p0); // Track B15
     this.index = p0;
     this.log.info(`build: the column at ${fmtCell(pillar.base)} again (climb ${n + 2}) for ${waits.length} cell${waits.length === 1 ? '' : 's'} that waited for ${items.join(', ')}${fetch ? ': a fetch round first' : ''}`);
     return fetch ? items : true;
@@ -2066,8 +2095,13 @@ export class BuildRunner implements BuildWork {
 
   /** Track B3: `restock:<items>` once a step when the job can fetch them (else undefined: the caller stops as before). */
   private askRestock(items: readonly string[]): string | undefined {
-    if (!this.d.fetchMore || items.length === 0 || this.restocked.has(this.index) || !this.d.fetchMore(items)) return undefined;
+    const asked = this.restockedFor.get(this.index);
+    const again = this.restocked.has(this.index) && (!asked || items.every((it) => asked.has(it)));
+    if (!this.d.fetchMore || items.length === 0 || again || !this.d.fetchMore(items)) return undefined;
     this.restocked.add(this.index);
+    const set = asked ?? new Set<string>();
+    for (const it of items) set.add(it);
+    this.restockedFor.set(this.index, set);
     return `restock:${items.join(',')}`;
   }
 
@@ -2106,7 +2140,18 @@ export class BuildRunner implements BuildWork {
       // first), never skipped for want of room; without a box holding it or a fetch, as before
       if (top && (boxed > 0 || (this.d.fetchMore?.([it]) ?? false))) return `wait:out of ${it} on the column`;
       // Track B3: a large build fetches more and comes back
+      // Track B15 (decision 0144): a kind a round went on without waits for the rest of this section (the job's next
+      // section for its skips asks a round for it first), never a stop and no round a cell
+      if (!top && boxed <= 0 && this.short.has(it)) return `wait:out of ${it} (a later round brings it)`;
       if (!top) {
+        // Track B15 (decision 0144): the boxes hold it and the inventory has no room for it (no slot, no box with room to
+        // put anything into): a round for room, once a step (it parks at home what the stretch ahead does not place).
+        // On the Realm the build stopped here with the home chests 12 blocks away and room in them.
+        if (boxed > 0 && this.d.supply?.room && this.d.supply.room([it]) <= 0 && this.d.fetchMore && !this.roomAsked.has(this.index) && this.d.fetchMore([it])) {
+          this.roomAsked.add(this.index);
+          this.log.info(`build: no room in my inventory to take ${it} out of my shulker boxes (${this.d.supply.freeSlots?.() ?? '?'} free slots, no carried box with room): a fetch round for room`);
+          return `restock:room:${it}`;
+        }
         const rs = this.askRestock([it]);
         if (rs) return rs;
       } else if (this.d.fetchMore) return `out of ${it} on the column (placed later)`;

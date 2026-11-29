@@ -105,6 +105,11 @@ export interface Survey {
   leftovers: number;
   /** Track B9: cells not marked done that hold their block already (a placement a stop interrupted): marked, in `done`. */
   found: number;
+  /**
+   * Track B15 (decision 0144): cells marked done whose block is not known (their chunk or section not received yet):
+   * kept done, in `done`, never read as air (a resume right after a restart placed 256 cells of one chunk again).
+   */
+  unknown?: number;
 }
 
 const emptyStats = (): RunnerStats => ({ placed: 0, dug: 0, replaced: 0, scaffoldsPlaced: 0, scaffoldsRemoved: 0, skipped: [], processed: 0, activeMs: 0, retries: 0, walks: 0, time: Object.fromEntries(TIME_KINDS.map((k) => [k, 0])) as RunnerStats['time'] });
@@ -716,12 +721,7 @@ export class BuildJob implements BuildWork {
    * room the carried boxes should keep for the rounds to come.
    */
   stacksAhead(stack: (item: string) => number): number {
-    const need = new Map<string, number>();
-    const add = (m: ReadonlyMap<string, number> | undefined): void => {
-      for (const [k, n] of m ?? []) need.set(k, (need.get(k) ?? 0) + n);
-    };
-    add(this.runner?.remainingNeed().items);
-    for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length; i++) if (!this.sections[i]!.cleanup) add(this.sections[i]!.items);
+    const need = this.needAhead();
     let stacks = 0;
     for (const [k, n] of need) {
       if (unboxable(k)) continue;
@@ -730,6 +730,21 @@ export class BuildJob implements BuildWork {
       stacks += Math.max(0, Math.ceil((held + Math.max(0, n - held)) / st) - Math.ceil(held / st));
     }
     return stacks;
+  }
+
+  /**
+   * Track B13: what the cells still to place (the running section's steps left and the sections after it) use, by item.
+   * Track B15 (decision 0144): also what a craft leaves alone when a recipe takes any planks (skills/craft/recipes.ts
+   * PlanOptions.needed).
+   */
+  needAhead(): Map<string, number> {
+    const need = new Map<string, number>();
+    const add = (m: ReadonlyMap<string, number> | undefined): void => {
+      for (const [k, n] of m ?? []) need.set(k, (need.get(k) ?? 0) + n);
+    };
+    add(this.runner?.remainingNeed().items);
+    for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length; i++) if (!this.sections[i]!.cleanup) add(this.sections[i]!.items);
+    return need;
   }
 
   /** Track B13: the kind the running section's next cell places (undefined between sections). */
@@ -1048,6 +1063,14 @@ export class BuildJob implements BuildWork {
     this.back = true;
   }
 
+  /**
+   * Track B15 (decision 0144): a round went on without these kinds (it brought others the coming cells place): the
+   * running section's cells of them wait (BuildRunner.shortOf) instead of stopping the build; a later round brings them.
+   */
+  roundShort(items: readonly string[]): void {
+    this.runner?.shortOf(items);
+  }
+
   /** The round failed: the running section's scaffold blocks down, as a stop would (paused when pre-empted). */
   async cleanup(reason: string): Promise<RunnerEnd> {
     const r = this.runner;
@@ -1343,6 +1366,7 @@ export class BuildJob implements BuildWork {
       const pl = want.get(key(c));
       if (!b || !pl) {
         out.done++;
+        if (!b) out.unknown = (out.unknown ?? 0) + 1; // Track B15: not known, not air
         continue;
       }
       if (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states)) out.done++;

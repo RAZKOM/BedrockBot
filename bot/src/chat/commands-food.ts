@@ -34,6 +34,7 @@ import { BREED_PERIOD_MS, BREED_RADIUS, BREED_TARGET, COOK_NEAR, DEFAULT_FOOD_IT
 import { settingsMover } from '../tasks/process/goto.ts';
 import { isNight } from '../tasks/night.ts';
 import { NightProcess } from '../tasks/process/night.ts'; // Track E3
+import { buildNeedOf } from '../tasks/process/build.ts'; // Track B15
 import { sheepForBed } from '../skills/survival/bed-place.ts'; // Track E3
 
 export interface FoodCommandExtra {
@@ -150,6 +151,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     hotbar: pve.hotbar,
     mover: settingsMover(skills, d.settings),
     home,
+    needed: (name) => buildNeedOf(d.task, name), // Track B15
     log,
   });
   const food = new FoodController({

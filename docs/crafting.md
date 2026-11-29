@@ -177,7 +177,8 @@ output's name (item names from the registry's `item_registry`); furnace, smoker,
 smithing and brewing recipes are not crafting (docs/food.md owns the furnace). `planCraft(item, n,
 inventory)` builds one plan per recipe of the item against the **usable pool** (every carried item
 minus the kept ones and the `craftReserve` counts), assigns each cell a concrete item (a tag takes
-the most plentiful match), and picks the recipe with the most crafts possible now, then the one that
+the most plentiful match; Track B15: while a build job runs, the match with the most over what its cells still
+to place use first, docs/build.md "Room near home"), and picks the recipe with the most crafts possible now, then the one that
 fits the inventory grid, then the lower priority number, then fewer inputs. The plan says `crafts`
 (capped at the crafts wanted: `ceil(n / output count)`), `batchMax`, the `perCraft` consumption and
 the `shortfall` (the limiting ingredient: have, need). `canCraft` wraps it: `no_recipe`, `missing`

@@ -168,6 +168,11 @@ export interface FlyControl {
    * `cancelFlee`: a flee on the ground is dropped, one in the air lands on the nearest safe ground; true when there was one.
    */
   fleeReady(): string | undefined;
+  /**
+   * Track B15 (decision 0144): why the last trip whose automatic flight was refused walked (sayWalk's reason, or the
+   * closed sky of a walk out), when that was at or after `since` (ms, Date.now()); undefined when none was.
+   */
+  walkWhy?(since: number): string | undefined;
   flee(why: string): Promise<FleeFlight>;
   cancelFlee(): boolean;
   fleeing(): boolean;
@@ -722,6 +727,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return undefined;
   };
   let walkSaid: { key: string; at: number } | undefined;
+  /** Track B15: the last refusal a trip walked for (sayWalk, walkOut), for FlyControl.walkWhy. */
+  let lastWalk: { why: string; at: number } | undefined;
   /**
    * Track F23: a trip (`!goto`, `!come`, the trip home, a build's trip) whose automatic flight was refused says why, in the
    * log and once in chat: `walking to home (612 blocks), not flying: no elytra (...)`. The same line for the same goal is
@@ -730,6 +737,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   const sayWalk = (label: string, goal: Vec3): void => {
     const why = declined;
     declined = undefined;
+    if (why) lastWalk = { why, at: Date.now() }; // Track B15: a build's trip line says it
     const from = position();
     if (!why || !from) return;
     const line = `walking to ${label} (${Math.round(hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }))} blocks), not flying: ${why}`;
@@ -856,6 +864,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       return provider ? runCorridorTrip(corridorWiring(), provider, goal, label, tripStyle()) : undefined; // Track F5b: the cave style with flyCave on
     },
     fleeReady: () => fleeReady(),
+    walkWhy: (since) => (lastWalk && lastWalk.at >= since ? lastWalk.why : undefined),
     flee: (why) => flee(why),
     cancelFlee: () => cancelFlee(),
     fleeing: () => fleeTrip !== undefined,
@@ -1509,6 +1518,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string }, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
     d.chat.say(`${first.roof.replace(/; walk outside first$/, '')}; walking towards ${label} and taking off outside`);
+    lastWalk = { why: first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, ''), at: Date.now() }; // Track B15
     log.info(`fly: ${first.roof} -> walking out towards ${label}, a takeoff try every ${d.settings.get('flyRetryBlocks')} blocks`);
     for (let leg = 0; leg < 64; leg++) {
       const from = position();

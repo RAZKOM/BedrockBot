@@ -587,6 +587,20 @@ home (from 1 chest; made room: unloaded 1 stack (64 andesite))`), `!milk` and `!
 stacks (64 tuff, 64 calcite)`). `Supply.ensure` says a full inventory in words: `my inventory is full (no room made:
 ...)`.
 
+### A build's boxes and cells (Track B15)
+
+Decision [0144](decisions/0144-room-near-home.md). While a build exists (running, paused, stopped or resumable; after a
+restart the progress file gives its kinds and box), `HomeDeps.build` (tasks/process/build.ts `buildKindsOf`) names what
+it places. The home logistics then:
+
+- take no shulker box of a kind the build places for a spare: not a carried one (`carriedSpare`), not one parked in a
+  chest (`takeSpare`), and not one counted as an empty box in a chest for a fill or a stash (`PlanOptions.buildBoxes`);
+- box none of the build's items (the unload's and the tidy's `skip`): they stay loose, where the build's rounds take them;
+- read no container inside the build's box as a home container. `records()` and the scan leave it out, so the boxes a
+  stopped build placed at its site inside the home radius are neither filled by an unload nor counted as home stock.
+
+A finished build's boxes are home containers again.
+
 ### The delivery
 
 `!come`'s walk: the tracked player (the follower's `come`, within 2 blocks), else the locator bar's

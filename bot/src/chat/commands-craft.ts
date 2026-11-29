@@ -18,6 +18,7 @@ import { carried, chainText, planChain, type ChainOptions, type ChainPlan, type 
 import { itemAlias, nextAction } from '../skills/items/obtain.ts';
 import { Crafter, craftLine, type CraftResult } from '../skills/craft/crafter.ts';
 import { BLADE_ITEMS } from '../tasks/process/blade.ts'; // Track M9
+import { buildNeedOf } from '../tasks/process/build.ts'; // Track B15
 import { RecipeIndex, usedText } from '../skills/craft/recipes.ts';
 import { isFlightKitItem } from '../skills/fly/kit.ts';
 import { setCompactPlanner, setCompactRunner } from '../skills/home/unloader.ts';
@@ -269,6 +270,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
     skills: { place: (p, o) => skills.place(p, o), dig: (p, o) => skills.dig(p, o), collect: (r, t, o) => skills.collect(r, t, o), goto: (g, o) => skills.goto(g, o) },
     keep: neverConsume,
     reserve,
+    needed: (name) => buildNeedOf(d.task, name), // Track B15
     log,
   });
   const runner: CraftRunner = {
@@ -305,7 +307,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
   const control: CraftControl = {
     crafter,
     recipes,
-    chainOptions: () => ({ ...planOpts(), tableNear: crafter.tablesAround().length > 0 }),
+    chainOptions: () => ({ ...planOpts(), needed: (name: string) => buildNeedOf(d.task, name), tableNear: crafter.tablesAround().length > 0 }),
     status: () => `craft: ${crafter.phase}; ${recipes.size} recipes; ${crafter.stats.items} items in ${crafter.stats.crafts} crafts, ${crafter.stats.tablesPlaced} tables placed${crafter.pendingTables.length ? `, ${crafter.pendingTables.length} left standing` : ''}`,
   };
   controls.set(d.task, control);

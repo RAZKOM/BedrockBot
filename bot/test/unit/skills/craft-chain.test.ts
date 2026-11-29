@@ -18,6 +18,16 @@ const inv = (...items: ItemStack[]): (ItemStack | null)[] => [...items, ...Array
 const keep = { keep: keepOnDropItems };
 
 describe('craft chains (Track E1)', () => {
+  it('Track B15: a tag ingredient takes the carried planks with the most over what a build still places', () => {
+    const slots = inv(item('spruce_planks', 8), item('oak_planks', 6));
+    const plain = planChain(index(), [{ item: 'stick', n: 4 }], slots, keep);
+    expect(plain.left?.get('spruce_planks')).toBe(6);
+    const p = planChain(index(), [{ item: 'stick', n: 4 }], slots, { ...keep, needed: (n) => (n === 'spruce_planks' ? 8 : 0) });
+    expect(p.missing).toEqual([]);
+    expect(p.left?.get('spruce_planks')).toBe(8);
+    expect(p.left?.get('oak_planks')).toBe(4);
+  });
+
   it('a wooden pickaxe from logs: planks, then a table and sticks, then the pickaxe', () => {
     const p = planChain(index(), [{ item: 'wooden_pickaxe', n: 1 }], inv(item('oak_log', 6)), keep);
     expect(p.missing).toEqual([]);

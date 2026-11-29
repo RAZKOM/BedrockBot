@@ -368,6 +368,16 @@ describe('take: several kinds out of the home chests in one visit a chest (logis
     expect(h.memory.get({ x: 3, y: 0, z: 0 })!.contents).toEqual({ ladder: 3 });
   });
 
+  it('Track B15: a stack that tops up a carried one comes with fewer free slots than keepFree (0 free)', async () => {
+    const inv = [item('jungle_log', 16), ...Array.from({ length: 35 }, (_, i) => item(`kit_${i}`, 1))];
+    const h = fakeHome({ '3,0,0': { items: [item('jungle_log', 20), item('rail', 8)] } }, inv);
+    await h.logistics.scan(never);
+    const r = await h.logistics.takeLoose(never, { jungle_log: 1, rail: 8 }, { keepFree: 1 });
+    expect(r.taken).toEqual({ jungle_log: 1 });
+    expect(r.reason).toBe('inventory_full');
+    expect(h.inv.find((s) => s?.name === 'jungle_log')?.count).toBe(17);
+  });
+
   it('nothing comes out of a shulker box in a chest, and a chest that holds none of it is not opened', async () => {
     const h = fakeHome({ '3,0,0': { items: [item('undyed_shulker_box', 1), item('rail', 2)], raws: [nbt([{ name: 'lantern', count: 9 }])] }, '-8,0,0': { items: [item('coal', 64)] } });
     await h.logistics.scan(never);

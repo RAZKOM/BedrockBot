@@ -111,6 +111,18 @@ describe('planning', () => {
     expect(t.table).toBe(false);
   });
 
+  it('Track B15: a tag cell takes the planks with the most over what a build still places, the most plentiful without it', () => {
+    const idx = index();
+    const slots = inv(item('spruce_planks', 8), item('jungle_planks', 6));
+    // without `needed`: the most plentiful (the build's last spruce planks)
+    expect(planCraft(idx, 'stick', 4, slots)!.cells.map((c) => c.item)).toEqual(['spruce_planks', 'spruce_planks']);
+    // the build places all 8 spruce planks and 2 of the jungle ones: the jungle planks
+    const needed = (n: string) => ({ spruce_planks: 8, jungle_planks: 2 })[n] ?? 0;
+    expect(planCraft(idx, 'stick', 4, slots, { needed })!.cells.map((c) => c.item)).toEqual(['jungle_planks', 'jungle_planks']);
+    // none to spare of either: the most plentiful, as before
+    expect(planCraft(idx, 'stick', 4, slots, { needed: () => 64 })!.cells.map((c) => c.item)).toEqual(['spruce_planks', 'spruce_planks']);
+  });
+
   it('the keep rules and the reserve shrink the pool: a diamond pickaxe is never an ingredient, reserved ingots stay', () => {
     const idx = index();
     const keep = (n: string) => n.endsWith('_pickaxe');

@@ -34,7 +34,7 @@ import { stashFor } from '../skills/container/stash.ts'; // Track AV
 import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts'; // Track AV
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
-import { buildBoxesOf, buildKeepsOf } from '../tasks/process/build.ts'; // Track B6, B9
+import { buildBoxesOf, buildKeepsOf, buildKindsOf } from '../tasks/process/build.ts'; // Track B6, B9, B15
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts'; // Track T1: no home chore while a test series runs
 import { heldBySave } from '../skills/test/guard.ts'; // Track T3 follow-up: no unload while a !test inv save waits
@@ -177,6 +177,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     notify: (line) => d.chat.say(line), // Track BJ: where a box was left
     held: () => heldBySave(d.task, 'the deposits into the chests at home'), // Track T3 follow-up
     keep: () => buildKeepsOf(d.task), // Track B6: a running build's items are never unloaded for a take's room
+    build: () => buildKindsOf(d.task), // Track B15: a build's boxes are no spares, its items never boxed
     stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // Track K4: the low spare elytra (elytraSpare off: every elytra stays, as before)
     junkOptions: () => junkSettings(), // Track B12 (ADR 0137): the junk rule
     dropJunk: (orders) => throwJunk(orders), // Track B12: junk is thrown away, never stored

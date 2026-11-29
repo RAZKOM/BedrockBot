@@ -33,11 +33,11 @@
 // build places) and says so when nothing makes room; `fetch skip missing` builds without what cannot be got.
 import type { ChatLine } from './text.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, type BuildEnd } from '../tasks/process/build.ts';
+import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, setBuildKinds, setBuildNeed, type BuildEnd, type BuildKinds } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
-import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { BuildJob, buildCells, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
@@ -45,7 +45,7 @@ import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } fr
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
-import { BuildRunner, etaText, progressLine, SCAFFOLD_PICK, timeLine, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
+import { BuildRunner, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
 import { clickable, type BlockReader } from '../skills/build/sim.ts';
 import { BUILD_USAGE, parseSpec, type SpecContext } from '../skills/build/spec.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
@@ -70,6 +70,8 @@ import type { Logger } from '../log.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
+import { flyControlOf } from './commands-fly.ts';
+import { cellKey } from '../skills/nav/grid.ts'; // Track B15: a build's placed cells as the navigator's keys // Track B15: a trip's walk says the flight's recorded refusal
 import { smeltControlOf } from './commands-smelt.ts';
 import { groundTop, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8
 import { worldSource } from '../skills/terrain/query.ts'; // Track B7
@@ -88,6 +90,10 @@ const FETCH_TIMEOUT_MS = 60 * 60_000;
 const FETCH_STEP_MS = 20 * 60_000;
 /** Commands one fetch runs at most. */
 const MAX_FETCH_STEPS = 40;
+/** Track B15 (decision 0144): the take and stow pairs a round's share of the boxes' room is sized to (well within MAX_FETCH_STEPS). */
+const ROUND_PAIRS = 12;
+/** Track B15: what a job keeps carried for its own steps: the table its crafts use, the fuel its smelts burn. */
+const JOB_CARRIED = ['crafting_table', 'coal', 'charcoal'];
 const FETCH_POLL_MS = 1000;
 /** How long a dispatched command has to show its process. */
 const FETCH_START_MS = 3000;
@@ -251,6 +257,21 @@ function stepWords_(f: Pick<Fetching, 'command' | 'boxCommand'>): string {
 }
 
 /** Track B4: a fetch step as words (the log, the no-progress check, `fetched`). */
+/**
+ * Track B15 (decision 0144): a build trip's `walked (...)` words: the reason the automatic flight was refused (Track F23's
+ * recorded refusal, FlyControl.walkWhy), else that none was recorded (no flight was asked: the trip was within flyMin by
+ * the flight's own measure, or a flight was running). It said a list of every possible reason before.
+ */
+export function tripWalkWhy(why: string | undefined): string {
+  return why ? `not flying: ${why}` : 'no flight refusal recorded: the flight was not asked for this trip';
+}
+
+/** Track B15 (decision 0144): a build's shulker box kinds and its other items, from its materials. */
+export function kindsOf(materials: Readonly<Record<string, number>>): { boxes: string[]; items: string[] } {
+  const all = Object.keys(materials).filter((k) => (materials[k] ?? 0) > 0);
+  return { boxes: all.filter((k) => isShulkerBox(k)), items: all.filter((k) => !isShulkerBox(k)).map((k) => k.replace(/\/\d+$/, '')) };
+}
+
 export function stepCommand(s: FetchStep): string {
   if (s.kind === 'run') return s.command;
   if (s.kind === 'unbox') return `take out of my boxes: ${itemsText(s.want)}`;
@@ -286,6 +307,10 @@ interface Fetching {
   homeTakes?: number;
   homeTaken?: number;
   asked?: readonly string[];
+  /** Track B15 (decision 0144): a round the runner asked for room (RunnerEnd `room`): it parks the build's own items too. */
+  room?: boolean;
+  /** Track B15: what the round's first bill had of each item, carried or boxed (what it brought is counted against it). */
+  had0?: Map<string, number>;
 }
 
 /** Track B3: no stand of a build beside a drop deeper than this (a fall of more than 3 blocks costs health). */
@@ -616,7 +641,83 @@ export class BuildController {
   /** Track B9: the shulker box kinds the build places, running or stopped (the room chore never fills one). */
   boxKinds(): string[] {
     const p = this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : this.last);
-    return Object.keys(p?.materials ?? {}).filter((n) => isShulkerBox(n) && (p?.materials[n] ?? 0) > 0);
+    const own = Object.keys(p?.materials ?? {}).filter((n) => isShulkerBox(n) && (p?.materials[n] ?? 0) > 0);
+    // (Track B15: and a resumable build's from its progress file, after a restart)
+    return [...new Set([...own, ...this.buildKinds().boxes])];
+  }
+
+  /** Track B15: the placed cells (cellKey) of the build that exists, by its progress and the count they were made at. */
+  private keptCache: { p: BuildProgress; count: number; set: Set<number> } | undefined;
+  /** Track B15: the progress file read after a restart (no build in memory yet), once a file. */
+  private fileProgress: { file: string; p: BuildProgress | undefined } | undefined;
+
+  /**
+   * Track B15 (decision 0144): the cells a build that exists (running, paused, stopped or resumable: the progress in
+   * memory, else its file after a restart) has placed, as nav cell keys: the navigator never breaks them (a goto's
+   * noBreak, the direct digs' rules: Navigator.setBuildKept). On the Realm a build's own `!get cobblestone` mined 17
+   * placed cells of the house's ground floor, outside the base sphere. Undefined without such a build.
+   */
+  keptCells(): ReadonlySet<number> | undefined {
+    let p = this.progress;
+    if (!p) {
+      const file = this.h.progressFile?.();
+      if (!file) return undefined;
+      if (this.fileProgress?.file !== file) {
+        const d = loadProgress(file, () => undefined);
+        let fp: BuildProgress | undefined;
+        try {
+          fp = d && (d.state !== 'done' || d.count < d.total) ? new BuildProgress(undefined, d) : undefined;
+        } catch {
+          fp = undefined;
+        }
+        this.fileProgress = { file, p: fp };
+      }
+      p = this.fileProgress.p;
+    }
+    if (!p?.resumable()) return undefined;
+    if (this.keptCache?.p === p && this.keptCache.count === p.data.count) return this.keptCache.set;
+    const set = new Set<number>();
+    for (const c of p.cells()) set.add(cellKey(c.x, c.y, c.z));
+    this.keptCache = { p, count: p.data.count, set };
+    return set;
+  }
+
+  /** Track B15: the progress file's kinds read after a restart (read once a file). */
+  private fileKinds: { file: string; kinds: BuildKinds | undefined } | undefined;
+
+  /**
+   * Track B15 (decision 0144): the build that exists now: running or paused (its plan), else the last build while it is
+   * resumable (stopped, or running when the bot stopped: the progress in memory, else its file after a restart). Its box
+   * kinds and its items, for the home chores (tasks/process/build.ts buildKindsOf); none without such a build.
+   */
+  buildKinds(): BuildKinds {
+    // (with the build's box: no container in it is a home container while the build exists)
+    const withBox = (k: { boxes: string[]; items: string[] }, box: { min: Cell; max: Cell } | undefined): BuildKinds => (box ? { ...k, box } : k);
+    const live = this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : undefined);
+    if (live) return withBox(kindsOf(live.materials), this.progress?.data.box);
+    const p = this.progress;
+    if (p) return p.resumable() ? withBox(p.data.kinds ?? (this.last ? kindsOf(this.last.materials) : { boxes: [], items: [] }), p.data.box) : { boxes: [], items: [] };
+    const file = this.h.progressFile?.();
+    if (!file) return { boxes: [], items: [] };
+    if (this.fileKinds?.file !== file) {
+      const d = loadProgress(file, () => undefined);
+      this.fileKinds = { file, kinds: d && (d.state !== 'done' || d.count < d.total) ? withBox(d.kinds ?? { boxes: [], items: [] }, d.box) : undefined };
+    }
+    return this.fileKinds.kinds ?? { boxes: [], items: [] };
+  }
+
+  private needCache: { job: object; at: number; need: Map<string, number> } | undefined;
+
+  /**
+   * Track B15 (decision 0144): what the running job's cells still to place use, by item (none without a job), at most
+   * a second old: a craft's tag cell (any planks) takes another match first (tasks/process/build.ts buildNeedOf).
+   */
+  needAhead(): ReadonlyMap<string, number> | undefined {
+    const job = this.jobRun?.job;
+    if (!job) return undefined;
+    const now = this.now();
+    if (this.needCache?.job !== job || now - this.needCache.at > 1000) this.needCache = { job, at: now, need: job.needAhead() };
+    return this.needCache.need;
   }
 
   /** Track B6: a shulker box kind the build places (an empty one is a build block, never stow room). */
@@ -669,6 +770,10 @@ export class BuildController {
       if (!this.fits(plan)) return this.startJob(ctx, parsed.spec, reply);
       return this.fetchThenBuild(line, plan, m, reply, ctx);
     }
+    // Track B15 (decision 0144): all of it had but not all of it fits the free slots (the boxes hold it): a job, whose
+    // rounds make room at home; a plain run stopped at its first block with 0 free slots (`my inventory is full (my
+    // shulker boxes still hold 64 stone)`) beside home chests with room
+    if (parsed.fetch && !this.fits(plan)) return this.startJob(ctx, parsed.spec, reply);
     this.start(plan, reply, ctx);
   }
 
@@ -966,6 +1071,7 @@ export class BuildController {
   }
 
   /** Track B3: a new progress record for a build (the file, or memory only). */
+  // (Track B15: its kinds are set by the caller once the plan is known: BuildProgress.setKinds)
   private newProgress(ctx: StartCtx, spec: BuildSpec, box: { min: Cell; max: Cell }, total: number): BuildProgress {
     const file = this.h.progressFile?.();
     const p = new BuildProgress(
@@ -1008,6 +1114,7 @@ export class BuildController {
     const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up) } : undefined));
     this.proc = p;
     say(`building ${planLine(plan)}`);
+    if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
     progress?.setState('running');
     if (progress) this.watchBoxes(progress); // Track B4
     this.acquire(); // Track B6: until the boxes after it are back
@@ -1144,7 +1251,12 @@ export class BuildController {
     const all = this.jobRun?.job.plan.materials;
     // (Track B14: and the items the build carries loose only, a banner by its colour, a full bucket: never dead weight)
     const looseOnly = new Set(this.looseOnly());
-    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)), ...(looseOnly.size ? { carryOnly: looseOnly } : {}) } : {};
+    // (Track B15, decision 0144: and a carried crafting table and coal while the job lasts: parked, the next round's craft
+    // made another table of the build's own planks, and a smelt burned them; on the Realm kit the coal was parked in the
+    // first round, a smelt of 3 cobblestone burned 2 spruce planks no box held more of, and the house stopped
+    // `!get spruce_log 1 changed nothing` at 8 266 of 9 573)
+    const carryOnly = new Set([...looseOnly, ...JOB_CARRIED]);
+    const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)), carryOnly } : {};
     const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed
     return { slots, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
@@ -1204,6 +1316,7 @@ export class BuildController {
    */
   private async fetchLoop(line: ChatLine, f: Fetching, billNow: () => Bill): Promise<string | undefined> {
     let bill = billNow();
+    if (f.round && !f.had0) f.had0 = new Map(bill.items.map((i) => [i.item, i.loose + i.boxed])); // Track B15
     const tries = new Map<string, number>();
     let stopped: string | undefined;
     let wentHome = false;
@@ -1224,7 +1337,7 @@ export class BuildController {
       this.keepBill(bill); // Track B6: what this bill brings and makes from is not unloaded for a take's room
       const now = this.fetchNow();
       const free = freeSlotsOf(now.slots);
-      const next = nextFetchStep(bill, { ...now, ...(noStowAt === free ? { noStow: true } : {}), ...(noParkAt === free ? { noPark: true } : {}), ...(f.round ? { round: true } : {}), ...(f.parks ? { parked: true } : {}), ...(f.asked ? { asked: f.asked } : {}) });
+      const next = nextFetchStep(bill, { ...now, ...(noStowAt === free ? { noStow: true } : {}), ...(noParkAt === free ? { noPark: true } : {}), ...(f.round ? { round: true } : {}), ...(f.parks ? { parked: true } : {}), ...(f.asked ? { asked: f.asked } : {}), ...(f.room ? { room: true } : {}) });
       if (next.kind === 'done') break;
       if (next.kind === 'stuck') {
         // Track B6: what cannot be got may be in a home chest the memory read before it changed: read them again once
@@ -1237,6 +1350,12 @@ export class BuildController {
             bill = billNow();
             continue;
           }
+        }
+        // Track B15 (decision 0144): a round that brought what the coming cells place goes on with it, stuck or not
+        // (only when this round brought something: one that brought nothing stops, as before)
+        if (f.round && this.roundGoesOn(bill, f, true)) {
+          this.h.log.info(`build: fetch for ${f.label}: ${next.why}: enough for the build to go on, the rest with the next round`);
+          break;
         }
         stopped = next.why;
         break;
@@ -1267,9 +1386,21 @@ export class BuildController {
         if (!wentHome && next.kind === 'run' && !full && (await this.toHome(`!${command}`))) {
           wentHome = true;
           tries.delete(sig);
+          // Track B15: the try at home is a try of its own: the count of tries that brought nothing starts again (on
+          // the Realm kit a craft with no cell for its table, tried twice inside the house, stopped at home before it
+          // ran there: `!craft jungle_stairs 4 brought no jungle_stairs 2 times`)
+          const t = stepTarget(bill, next.command);
+          if (t) nothing.delete(`${command.split(' ')[0]} ${t}`);
           continue;
         }
         stopped = full ? inventoryFullWhy(command, !!this.h.boxes?.()) : next.kind === 'run' ? `!${command} changed nothing` : `${command}: nothing moved`;
+        // Track B15 (decision 0144): a round that brought what the coming cells place goes on with it (the step that
+        // moved nothing is the next round's); on the Realm kit `take from home: 1 jungle_log: nothing moved` stopped the
+        // house at 4 168 of 9 571 after its round had brought 5 kinds
+        if (f.round && this.roundGoesOn(bill, f, true)) {
+          this.h.log.info(`build: fetch for ${f.label}: ${stopped}: enough for the build to go on, the rest with the next round`);
+          stopped = undefined;
+        }
         break;
       }
       tries.set(sig, 1);
@@ -1323,13 +1454,17 @@ export class BuildController {
    * Track B13 (decision 0138): a round at its command limit: the build goes on when every kind it asked the round for
    * is carried or boxed now (with nothing asked by name: when some of the bill is).
    */
-  private roundGoesOn(bill: Bill, f: Fetching): boolean {
+  private roundGoesOn(bill: Bill, f: Fetching, broughtOnly = false): boolean {
     const had = (it: string): number => {
       const row = bill.items.find((i) => i.item === it);
       return row ? row.loose + row.boxed : this.h.inventory.count(it) + (this.h.boxed?.(it) ?? 0);
     };
     const asked = f.asked ?? [];
-    return asked.length ? asked.every((it) => had(it) > 0) : bill.items.some((i) => i.loose + i.boxed > 0);
+    if (!broughtOnly && (asked.length ? asked.every((it) => had(it) > 0) : bill.items.some((i) => i.loose + i.boxed > 0))) return true;
+    // Track B15 (decision 0144): or it brought anything the coming cells place (the cells of a kind it did not bring wait
+    // for a later round: BuildJob.roundShort); a stop only when it brought nothing usable. On the Realm a round of 40
+    // commands that had brought dozens of kinds stopped the build for want of the one it was asked for.
+    return bill.items.some((i) => i.loose + i.boxed > (f.had0?.get(i.item) ?? 0));
   }
 
   /**
@@ -1349,7 +1484,7 @@ export class BuildController {
         const rest: Record<string, number> = {};
         for (const [k, n] of Object.entries(step.want)) if (n - (done[k] ?? 0) > 0) rest[k] = n - (done[k] ?? 0);
         if (Object.keys(rest).length === 0) return 'nothing left to take';
-        const r = await this.h.takeHome!(rest, cancelled, HOME_TAKE_FREE);
+        const r = await this.h.takeHome!(rest, cancelled, step.keep ?? HOME_TAKE_FREE); // Track B15: what the build needs after it
         for (const [k, n] of Object.entries(r.taken)) done[k] = (done[k] ?? 0) + n;
         f.homeTaken = (f.homeTaken ?? 0) + Object.values(r.taken).reduce((a, b) => a + b, 0);
         return `took ${itemsText(r.taken) || 'nothing'} out of ${r.chests} chest${r.chests === 1 ? '' : 's'} at home${r.reason ? ` (${r.reason})` : ''}`;
@@ -1877,6 +2012,7 @@ export class BuildController {
   }
 
   private async runJobHeld(run: JobRun, job: BuildJob, progress: BuildProgress): Promise<void> {
+    progress.setKinds(kindsOf(job.plan.materials)); // Track B15: the home chores know them after a restart too
     progress.setState('running');
     this.watchBoxes(progress); // Track B4
     let end: BuildEnd;
@@ -1900,14 +2036,27 @@ export class BuildController {
         // of, or at a section's start (every kind it lacks is named) the kind its next cell places
         const next = job.nextItem();
         f.asked = end.items.length > 1 && next !== undefined ? end.items.filter((it) => it === next) : end.items;
+        if (end.room) f.room = true; // Track B15: a round for room
         // Track B4: what a round brings fits in the free slots and the carried boxes' room (what it made goes there);
         // Track B10: the build items carried hold their slots (what is had costs no slot in roundNeed)
         const boxRoom = this.h.boxes?.()?.room((n) => this.ownBox(n)) ?? 0;
-        const need = job.roundNeed(this.freeSlots([]) + this.parkable(Object.keys(job.plan.materials)) + boxRoom, (it) => this.stackOf(it));
-        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${end.items.join(', ')}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}`);
+        // (Track B15, decision 0144: with no room in the carried boxes the build's own loose items are parked when short of
+        // room too, so their slots are the round's; a round for room counts only what is no build item: it frees slots)
+        const free0 = freeSlotsOf(this.h.slots?.() ?? []);
+        // (Track B15: of the boxes' room the round leaves the runner's evict and loads their UNBOX_FREE slots, and it fills
+        // no more than ROUND_PAIRS take and stow pairs carry: on the Realm a round with 8 spare boxes, 216 slots of room,
+        // named the whole section and ran out of its 40 commands before the build placed a block)
+        const boxShare = Math.max(0, Math.min(boxRoom - UNBOX_FREE, ROUND_PAIRS * Math.max(1, free0 - HOME_TAKE_FREE)));
+        // (Track B15: the build's own carried items are no parkable room: roundNeed counts what is had of a kind as taking
+        // no slot already, so counted here too the round named twice the kinds it had room for; on the Realm kit with no
+        // spare box the rounds ended at 1 free slot and the house stopped at 5 955 of 9 573. The ones the round does not
+        // name are parked by deadWeight and give their slots to the next round.)
+        const need = job.roundNeed(this.freeSlots([]) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare, (it) => this.stackOf(it));
+        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${end.items.join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots`);
         let stopped = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
-        if (!stopped && f.step === 0 && !run.cancelled) stopped = await this.boxedRestock(end.items, need.materials, f);
+        // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
+        if (!stopped && f.step === 0 && !run.cancelled && !(end.room && freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN)) stopped = await this.boxedRestock(end.items, need.materials, f);
         if (stopped === 'cancelled' || run.cancelled) {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
@@ -1921,6 +2070,10 @@ export class BuildController {
           job.roundDone();
           continue;
         }
+        // Track B15 (decision 0144): a round for room that left no room to take the next block out of a box stops here with
+        // why (the runner would stop on `my inventory is full` right after it)
+        const free1 = freeSlotsOf(this.h.slots?.() ?? []);
+        if (!stopped && end.room && free1 < UNBOX_MIN) stopped = this.noRoomWhy(end.items, free1);
         if (stopped) {
           const why = `fetch round ${n}: ${stopped}`;
           for (const l of this.fit('fetch', `build ${job.plan.spec.label}: fetch round ${n}`, [`build ${job.plan.spec.label}: ${why}`])) this.h.say(l);
@@ -1932,8 +2085,14 @@ export class BuildController {
           await clean.result;
           break;
         }
+        // Track B15: a round that went on without some kind it was asked for: those cells wait for a later round
+        const short = (f.asked ?? []).filter((it) => this.h.inventory.count(it) + (this.h.boxed?.(it) ?? 0) <= 0);
+        if (short.length) {
+          job.roundShort(short);
+          this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} went on without ${short.join(', ')}: those cells wait for a later round`);
+        }
         const boxed = (f.boxSteps ? ` (${f.boxSteps} with my boxes: ${f.taken ?? 0} taken out, ${f.stowed ?? 0} put in)` : '') + (f.parks ? ` (${f.parks} parking ${f.parked ?? 0} at home)` : '') + (f.homeTakes ? ` (${f.homeTakes} taking ${f.homeTaken ?? 0} from home)` : ''); // Track B9, B13
-        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} done in ${f.step} commands, ${Math.round((this.now() - f.t0) / 1000)} s${boxed}`);
+        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} done in ${f.step} commands, ${Math.round((this.now() - f.t0) / 1000)} s${boxed}; ${free1} free slots after it`);
         job.roundDone();
       }
     } finally {
@@ -1946,6 +2105,16 @@ export class BuildController {
     progress.setState(end.state === 'done' ? 'done' : this.disposed || run.reason === 'dispose' || (end.state === 'cancelled' && end.reason === 'dispose') ? 'running' : 'stopped');
     if (p) this.ended(p, end);
     await after; // Track B6: the hold stays until the boxes are back
+  }
+
+  /**
+   * Track B15 (decision 0144): why a round for room left too little (UNBOX_MIN free slots take one stack out of a box):
+   * the home chests full, else nothing more to park (what is carried is the kit and the stretch ahead).
+   */
+  private noRoomWhy(items: readonly string[], free: number): string {
+    const boxed = items.map((it) => `${this.h.boxed?.(it) ?? 0} ${it}`).join(', ');
+    const home = this.h.park && (this.h.parkRoom?.() ?? 0) <= 0 && (this.h.homeChests?.() ?? 0) > 0 ? 'the home chests are full' : 'nothing more to park at home (the kit and the blocks placed next)';
+    return `my inventory is full (${free} free slot${free === 1 ? '' : 's'}, my shulker boxes full, they hold ${boxed}) and ${home}: ${UNBOX_MIN} free slots take a stack out of a box (give me an empty shulker box, or room in a chest at home)`;
   }
 
   /** Track B3: the progress kept in memory (no file: --no-config), the last build's. */
@@ -1996,7 +2165,9 @@ export class BuildController {
     const what = changed ? `; ${changed} changed since${survey.air ? `, ${survey.air} air again (${parsed.spec.kind === 'clear' ? 'left' : `${verb} again`})` : ''}${survey.other ? `, ${survey.other} another block (left)` : ''}: ${ex}` : '';
     const scaff = survey.leftovers ? `; ${survey.leftovers} scaffold block${survey.leftovers === 1 ? '' : 's'} left from before (dug first)` : '';
     const boxes = bx && nBoxes ? `; ${nBoxes} shulker box${nBoxes === 1 ? '' : 'es'} left out (picked up first)` : '';
-    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${d.total} done${what}${scaff}${boxes}`])) reply(l);
+    // (Track B15: cells whose chunk is not loaded yet are kept done, not read as air)
+    const unseen = survey.unknown ? `; ${survey.unknown} not loaded yet (kept done)` : '';
+    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${d.total} done${what}${scaff}${boxes}${unseen}`])) reply(l);
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it
@@ -2258,7 +2429,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           }
           const at = mob.position();
           const left = at ? Math.round(Math.hypot(p.x + 0.5 - at.x, p.z + 0.5 - at.z)) : -1;
-          log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${flew ? 'flew' : 'walked (no flight: the fly log says why: no elytra or rockets at hand, a trip the elytra does not cover, a closed sky)'} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
+          log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${flew ? 'flew' : `walked (${tripWalkWhy(flyControlOf(d.task)?.walkWhy?.(t0))})`} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
         }
       }
       // (Track B11: never by the navigator's dig way: the build's own stone, dirt and leaves are terrain to it)
@@ -2337,6 +2508,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   controllers.set(d.task, c);
   setBuildKeeps(d.task, () => c.keeps()); // Track B6: never unloaded for a take's room while the build runs
   setBuildBoxes(d.task, () => c.boxKinds()); // Track B9: the room chore never fills a box the build places
+  setBuildKinds(d.task, () => c.buildKinds()); // Track B15: nor the home logistics, and a build's items stay loose
+  setBuildNeed(d.task, () => c.needAhead()); // Track B15: a craft's planks are no planks the build still places
+  skills.nav.setBuildKept(() => c.keptCells()); // Track B15: no walk, mine, farm or dig-out breaks a placed cell of the build
   skills.perch = () => c.perched(); // Track B3: on a build's column the guard strikes without a step (decision 0051's rule)
   // Track B3: a build that was running when the bot went away goes on once it is back (buildResume), once a session:
   // RESUME_DELAY_MS after the spawn, alive, and with no command of its own running (a `!chests scan`, a `!goto`: after it);

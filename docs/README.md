@@ -251,4 +251,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0141](decisions/0141-map-overview.md): The map shows every chunk the bot has seen, at any zoom (Track P6)
 - [0142](decisions/0142-farm-field-and-route.md): The farm finds its field, plans one route, keeps its seeds and says what it does (Track E14)
 - [0143](decisions/0143-the-kit-is-never-a-material.md): The flight kit is never a build material, and an automatic flight is never refused in silence (Track F23)
+- [0144](decisions/0144-room-near-home.md): No stop for room near home; a build's boxes and cells stay the build's (Track B15)
 <!-- decisions:end -->

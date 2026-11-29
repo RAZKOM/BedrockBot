@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { kitItem } from '../../../src/chat/commands-build.ts';
-import { billOf, deadWeight, HOME_TAKE_FREE, nextFetchStep, type Bill, type FetchNow, type FetchStep } from '../../../src/skills/build/bill.ts';
+import { billOf, deadWeight, nextFetchStep, type Bill, type FetchNow, type FetchStep } from '../../../src/skills/build/bill.ts';
 import { AGAIN_CELLS, AWAY_MAX, BuildJob, type JobDeps } from '../../../src/skills/build/job.ts';
 import { planBuild, type Plan, type PlanOptions, type Step } from '../../../src/skills/build/plan.ts';
 import { BuildProgress } from '../../../src/skills/build/progress.ts';
@@ -123,25 +123,26 @@ describe('a take from the home chests names every kind that fits (Track B13)', (
     expect(r.steps[0]).toEqual({ kind: 'home', want: small(12) });
   });
 
-  it('4 free slots: takes of 3 kinds, each stow carries every kind brought since the last, the last take stays loose', () => {
+  it('4 free slots: takes of 4 kinds (Track B15: a take a stow follows fills every slot), each stow carries every kind brought since the last, the last take stays loose', () => {
     const fill = Array.from({ length: 11 }, (_, i) => st(`netherite_sword_${i}`, 1)); // (does not stack: the kit's)
     const r = round({ need: small(12), home: small(12), slots: [...KIT, ...whites(11), ...fill], now: { kit: (n) => kitItem(n) || n.startsWith('netherite_sword_') } });
     expect(36 - (KIT.length + 11 + 11)).toBe(4);
     // before: bring a kind, stow that kind, 12 times over (24 steps)
-    expect(r.kinds).toEqual(['home', 'stow', 'home', 'stow', 'home', 'stow', 'home', 'done']);
+    // (Track B15: 3 kinds a take before, 4 pairs)
+    expect(r.kinds).toEqual(['home', 'stow', 'home', 'stow', 'home', 'done']);
     const takes = r.steps.filter((s) => s.kind === 'home');
     const stows = r.steps.filter((s) => s.kind === 'stow');
-    for (const t of takes) expect(Object.keys(t.want)).toHaveLength(4 - HOME_TAKE_FREE);
+    for (const t of takes) expect(Object.keys(t.want)).toHaveLength(4);
     r.steps.forEach((s, i) => {
       if (s.kind !== 'stow') return;
       const before = r.steps[i - 1]!;
       expect(before.kind).toBe('home');
       expect(Object.keys(s.keep).sort()).toEqual(Object.keys((before as Extract<FetchStep, { kind: 'home' }>).want).sort());
     });
-    expect(stows).toHaveLength(3);
+    expect(stows).toHaveLength(2);
     // what the last take brought is loose for the build to place
-    expect(Object.keys(takes.at(-1)!.want).map((k) => r.count(k))).toEqual([3, 3, 3]);
-    expect(Object.keys(takes[0]!.want).map((k) => r.count(k))).toEqual([0, 0, 0]);
+    expect(Object.keys(takes.at(-1)!.want).map((k) => r.count(k))).toEqual([3, 3, 3, 3]);
+    expect(Object.keys(takes[0]!.want).map((k) => r.count(k))).toEqual([0, 0, 0, 0]);
   });
 
   it('a kind inside a shulker box in a chest is a `!bring` of its own; without the chests\' loose counts every kind is, as before', () => {

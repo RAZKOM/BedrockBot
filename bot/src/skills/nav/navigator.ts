@@ -1017,6 +1017,14 @@ export class Navigator {
     return { slots: v.slots.map((s) => (s && !ok(s) ? null : s)), selected: v.selected };
   }
 
+  /** Track B15 (decision 0144): the cells (cellKey) a build that exists has placed: no goto and no direct dig breaks them. */
+  private buildKept: (() => ReadonlySet<number> | undefined) | undefined;
+
+  /** Track B15: set (or clear) the build's placed cells getter (chat/commands-build.ts). */
+  setBuildKept(fn: (() => ReadonlySet<number> | undefined) | undefined): void {
+    this.buildKept = fn;
+  }
+
   /** Replace the protected-area getter (the base around home; registry wiring). */
   setProtect(fn: NavigatorOptions['protect']): void {
     this.protect = fn;
@@ -1062,7 +1070,9 @@ export class Navigator {
   /** The break rules every direct dig must respect too (the miner's sight line, the farmer): the protected area. */
   breakRules(): BreakRules {
     const area = this.protect?.();
-    return area ? { protectedArea: area } : {};
+    // (Track B15: and a build's placed cells)
+    const kept = this.buildKept?.();
+    return { ...(area ? { protectedArea: area } : {}), ...(kept?.size ? { kept: (x: number, y: number, z: number) => kept.has(cellKey(x, y, z)) } : {}) };
   }
 
   /** Plan only (no movement, one search to the end): from the body's current node to the goal. */
@@ -1144,6 +1154,7 @@ export class Navigator {
       };
       this.lastReport = report;
       const noBreak = new Set<number>(this.keptCells); // Track BK: the kept cells
+      for (const k of this.buildKept?.() ?? []) noBreak.add(k); // Track B15: a build's placed cells
       // Track R1: never the goal's own floor (a stair dug up a tower took the block the goal stands on: the goal was gone)
       if (goal.type === 'block') noBreak.add(cellKey(Math.floor(goal.p.x), Math.floor(goal.p.y) - 1, Math.floor(goal.p.z)));
       const a: Active = {

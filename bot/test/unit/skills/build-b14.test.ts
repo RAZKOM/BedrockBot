@@ -308,6 +308,32 @@ describe('the planner and the runner: the new kinds built (Track B14)', () => {
   });
 });
 
+describe('a step of two items asks a round for each (Track B15)', () => {
+  it('a candle cake with neither carried: `restock` for the cake, then for the candle at the same step; then done', async () => {
+    const w = new FlatWorld();
+    const cake = at(2, F, 0, 'candle_cake');
+    const click: NonNullable<ConstructorParameters<typeof FakeBot>[3]>['click'] = (_p, o, _eye, item, here) => {
+      if (o.merge) return here.name === 'cake' && item === 'candle' ? { name: 'candle_cake' } : undefined;
+      return { name: item };
+    };
+    const plan = planBuild(w, withoutUnheld(file([cake])), opts());
+    const bot = new FakeBot(w, new FakeInventory({ dirt: 32 }), { x: START.x + 0.5, y: F, z: START.z + 0.5 }, { click });
+    const r = new BuildRunner(plan, { ...bot.deps(), fetchMore: () => true });
+    expect(await r.run()).toEqual({ state: 'restock', items: ['cake'] });
+    bot.inv.add('cake', 1);
+    r.reload();
+    // (it used to stop here: `out of candle`, the step had asked its one round)
+    expect(await r.run()).toEqual({ state: 'restock', items: ['candle'] });
+    // the same kind a second time at the same step: the stop as before
+    r.reload();
+    expect((await r.run()).state).toBe('stopped');
+    bot.inv.add('candle', 1);
+    r.reload();
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(w.name(cake.pos)).toBe('candle_cake');
+  });
+});
+
 describe('water (water.ts, Track B14)', () => {
   const cells = (x0: number, x1: number, z0: number, z1: number, y = F): Cell[] => {
     const out: Cell[] = [];

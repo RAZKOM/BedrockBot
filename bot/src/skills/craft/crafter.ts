@@ -205,6 +205,8 @@ export interface CrafterDeps {
   keep?: (name: string) => boolean;
   /** Keep at least this many of an item (`craftReserve`). */
   reserve?: (name: string) => number;
+  /** Track B15: how many of an item a running build still places (a tag cell takes another match first). */
+  needed?: (name: string) => number;
   log?: Logger;
   now?: () => number;
 }
@@ -320,6 +322,7 @@ export class Crafter {
     const o: PlanOptions = { maxStack: maxStackOf };
     if (this.d.keep) o.keep = this.d.keep;
     if (this.d.reserve) o.reserve = this.d.reserve;
+    if (this.d.needed) o.needed = this.d.needed; // Track B15
     if (pick?.recipe) o.recipe = pick.recipe;
     return o;
   }

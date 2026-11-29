@@ -1517,6 +1517,104 @@ blocksdiff 0 of 24, both placed boxes empty, the fireworks box still in slot 0 w
   it as kept and ask again.
 - Food, torches, logs and planks are never dropped by the keeper but are materials: a build may use them.
 
+## Room near home (Track B15, decision [0144](decisions/0144-room-near-home.md))
+
+On the Realm a from-scratch rebuild of a house stopped at about 2 100 of 9 600 placed, 12 blocks from home chests that
+had room: `my inventory is full (my shulker boxes still hold 45 stone)`. The kit left 3 or 4 free slots, and no empty
+box was carried. Later runs stopped on a round's limit of 40 commands. One round spent them on take and stow pairs while
+the stone it was asked for needed a `!get` and a smelt. Another, with 8 spare boxes, sized itself to 216 slots of box
+room. The build's own `!get cobblestone` dug 17 placed cells of the house's floor. After a stop, the idle home chore
+boxed the build's smooth quartz into one of the house's own red boxes. Fixed in general, each with a unit test:
+
+- **Room is made, not given up.** The runner takes a block out of a carried box with `LOAD_MARGIN + 1` (5) free slots,
+  and also with `UNBOX_MIN` (3) to 4: then it takes one stack, of the next cell's kind first. With fewer, and a fetch, it
+  asks a round for room (`restock` with `room`), once a step. That round parks at home everything the stretch ahead
+  does not place, the build's own items included. A small fetch build whose blocks are all had but do not fit the free
+  slots runs as a job, so it has rounds; a plain run stopped at its first block. A stop for room comes only when the
+  round left fewer than 3 free slots. It says so: `my inventory is full (2 free slots, my shulker boxes full, they hold
+  64 stone) and the home chests are full` (or `nothing more to park at home (the kit and the blocks placed next)`).
+- **A round leaves the runner its room.** While the bill has boxed items it needs and the boxes have no room for the
+  runner's evict, a round's takes leave `UNBOX_FREE` (5) free slots (`takeFree`; one otherwise). Without room in the
+  carried boxes (no spare box), the build's own loose items that the next stretch does not place are parked when the
+  round is short of room. A round's share of the boxes' room is the room less those 5 slots, and at most what
+  `ROUND_PAIRS` (12) take and stow pairs carry.
+- **What it ran out of comes first.** A round gathers the kind the runner ran out of before anything else. If home
+  holds it loose, it is first in the take of its class and the other kinds ride along. Otherwise its `!bring`, `!get`,
+  furnace, fuel, smelt or craft comes first, following the chain down to what is missing.
+- **A round at its limit goes on.** A round that ends at its 40 commands, or short, goes on whenever it brought
+  anything the coming cells place, and not only the asked kind. The cells of a kind it went without wait for a later
+  round (`wait:out of stone (a later round brings it)`). It stops only when it brought nothing usable.
+  A step that moved nothing (a take into a full inventory) ends the round the same way: the round goes on with what it
+  brought, the step is the next round's. A step that brought nothing twice away from home still gets its one try at
+  home (a craft with no free cell for its table inside the house).
+- **A round names what fits.** With no room in the carried boxes, the build's own carried stacks are not counted as
+  room to park: what is had of a kind already takes no slot in the round's list, and counting it twice let a round name
+  twice the kinds its free slots hold. The carried kinds the round does not name are parked and give their slots to the
+  next round.
+- **A step of two items asks once for each.** A candle cake is a cake, then a candle: the step asks a round for the
+  cake, then one for the candle. The same kind asked twice at one step stops as before.
+- **A job keeps its crafting table and its coal.** A carried crafting table, coal and charcoal are never parked while
+  a job lasts. Parked, the next round's craft made another table of the planks it carried, the build's own, and a smelt
+  burned them.
+- **Crafts and furnaces spare the build's planks.** While a job runs, a recipe cell that takes any planks (sticks, a
+  table) takes the planks with the most over what the cells still to place use, the most plentiful only when none has
+  any to spare (the bill's chain picks the same way). A furnace burns a fuel kind the build does not place first, then
+  one carried beyond its need, a build's block only when nothing else burns. A smelt of 3 cobblestone burned 2 of the house's spruce planks (planks are fuel, its coal had been
+  parked), no box held more of them, and the house stopped `!get spruce_log 1 changed nothing` at 8 266 of 9 573.
+- **A top-up needs no free slot.** A take from a home chest that only fills a carried stack of its kind is made with
+  fewer free slots than the take keeps (0 too); a take of 1 log onto a carried 16 ended `inventory_full` before.
+- **Fewer take and stow pairs.** A take that a stow follows fills every free slot, not all but one: the stow sets its
+  box down in the slot the box held. The furnished room of the unit test now moves 14 kinds a take, where it moved 13.
+- **A build's boxes and cells stay the build's.** While a build exists (running, paused, stopped or resumable, also
+  after a restart: the progress file keeps its kinds), the home logistics:
+  - take no box of a kind it places for a spare, carried or in a chest;
+  - box none of its items: they stay loose for its rounds;
+  - read no container inside its box as a home container (docs/home.md).
+  No walk, mine, `!get`, farm, tunnel or dig-out breaks a cell it has placed: `noBreak` for every goto, and the
+  `kept` break rule for direct digs (`avoidBreaking` says `protected`). That holds outside the base's protected sphere
+  too.
+- **A chunk not received is unknown, not air.** A subchunk the server answers with an error is asked again (3 tries)
+  and then stays unknown. It used to be stored as all air: the first resume after a restart read `256 changed since, 256
+  air again` in one chunk at one height. The resume keeps such cells done and says `N not loaded yet (kept done)`.
+- **The trip line says why it walked.** A build's trip log gives the automatic flight's recorded refusal (Track F23),
+  or that no flight was asked for this trip, instead of a list of possible reasons.
+
+### Measured (Track B15)
+
+On bds-build (flat, peaceful), each case on the final code:
+
+- **The house with the Realm-like kit** (e2e build-house: the 9 573-block house, buildColumnMax 6, no spare box, the 6
+  red boxes the house places, 11 banners and 2 buckets loose, about 30 slots of kit and junk, the bill loose in 12
+  home chests, a stop at 25 % and a resume): done, 0 refused, 0 skipped, blocksdiff 0 of 42 228, 9 109 s from the
+  command, 91 rounds, 18 parks, 52 crafts, 2 smelts (on coal: 30 of 32 left), the 11 banners placed plain, both
+  buckets carried at the end. The runs before the last fixes stopped at 4 168 (`take from home: 1 jungle_log: nothing
+  moved`), 5 556 (`!craft jungle_stairs 4 brought no jungle_stairs 2 times`), 5 955 (`out of candle`, the rounds down
+  to 1 free slot) and 8 266 (`!get spruce_log 1 changed nothing`, the spruce planks burned).
+- **The same house with 4 spare white boxes**: done, 0 skipped, blocksdiff 0 of 42 228, 7 232 s from the command
+  (4 767 blocks an hour), 16 rounds (the largest 31 commands, none short), 115 commands in all: 37 stows, 3 takes,
+  3 parks, 18 crafts, 1 smelt (coal 31 of 32 left), the 11 banners placed plain, both buckets carried.
+- **The first 35 % of the house**: with no spare box, 3 351 placed in 1 418 s (8 505 an hour), 16 rounds, 4 parks, 23
+  home takes, 0 stows; with 4 spare white boxes, 3 352 in 1 395 s (8 652 an hour), 2 rounds, 12 stows, 17 takes.
+- **0 free slots** (e2e build-room, `room`): a kit with no free slot, the build's stone in a full carried box, the
+  home chest beside it: the round parked `smooth_quartz, compass`, done 30 of 30, blocksdiff 0, 37 s. Before: `my
+  inventory is full (my shulker boxes still hold 64 stone)` at 0 of 30.
+- **A stopped build and the chore** (`chore`): a build of 18 with 2 white boxes it places, stopped at 14, 2 empty
+  white boxes in the home chest; the unload put the loose stone, quartz and dirt into the chest and no box; the
+  resume ended done, blocksdiff 0 of 32, both placed boxes empty. Before: the unload filled the build's placed boxes.
+- **A build's `!get` near its cells** (`mine`): a floor of 96 stone on a stone patch, stopped at 41 with the protect
+  radius at 3: `get cobblestone 87 | smelt cobblestone 55`, done 96 of 96, blocksdiff 0 of 144; 87 of the 98 patch
+  cells mined, 41 skips logged for the build's own cells.
+
+### Still missing
+
+- With 2 free slots or fewer and no room in the boxes, the runner asks a round for room. It does not swap a loose stack
+  into the box it takes from.
+- With no spare box, a furnished stretch has small rounds: the house's second section took about 60 rounds of a few
+  kinds each (the house ran at 3 784 blocks an hour in all, against 8 505 in its first 35 %).
+- The build's need that spares planks and fuel counts the whole job, not what a round carries: with every carried
+  planks kind needed later and no other fuel, a furnace still burns a build's planks.
+- None of this has run on the Realm.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the

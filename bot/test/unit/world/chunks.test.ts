@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../../src/log.ts';
 import { World, type WorldOptions } from '../../../src/world/index.ts';
+import { SUBCHUNK_ERROR_TRIES } from '../../../src/world/chunks.ts';
 import { encodeSubChunk, fillSection, recordedLogin, ReplaySource } from './helpers.ts';
 
 const AIR = -604749536;
@@ -138,6 +139,37 @@ describe('ChunkStore', () => {
     expect(h.world.chunks.column(5, 5)).toBeUndefined();
     expect(h.world.isLoaded(5, 5)).toBe(false);
     expect(h.world.chunks.pendingCount).toBe(0);
+  });
+
+  it('Track B15: an error answer is no all-air section: asked again, then left unknown (never air)', () => {
+    const h = setup({ requestTimeoutMs: 5000 });
+    h.src.emit('level_chunk', levelChunk(0, 0, 2));
+    h.runDeferred();
+    const answer = (dy: number, result: string) => {
+      const r = h.requests().at(-1)!;
+      h.src.emit('subchunk', { cache_enabled: false, dimension: 0, origin: r.origin, entries: [{ dx: 0, dy, dz: 0, result, payload: result === 'success' ? encodeSubChunk([FLAT], { y: -4 + dy }) : undefined }] });
+    };
+    answer(0, 'success');
+    answer(1, 'undefined');
+    // not loaded, the cell unknown (before: loaded with the section as air)
+    expect(h.world.isLoaded(0, 0)).toBe(false);
+    expect(h.world.blockAt({ x: 3, y: -45, z: 3 })).toBeUndefined();
+    h.src.step(); // the next pump asks again for the missing section only
+    expect(h.requests()).toHaveLength(2);
+    expect(h.requests()[1]!.requests.map((q) => q.y)).toEqual([1]);
+    answer(1, 'success_all_air');
+    expect(h.world.isLoaded(0, 0)).toBe(true);
+    expect(h.world.blockAt({ x: 3, y: -45, z: 3 })?.name).toBe('air');
+    // an answer that stays an error: loaded after SUBCHUNK_ERROR_TRIES with that section unknown
+    h.src.emit('level_chunk', levelChunk(1, 0, 2));
+    h.runDeferred();
+    const r0 = h.requests().at(-1)!;
+    const bad = () => h.src.emit('subchunk', { cache_enabled: false, dimension: 0, origin: r0.origin, entries: [{ dx: 0, dy: 1, dz: 0, result: 'player_not_found' }] });
+    h.src.emit('subchunk', { cache_enabled: false, dimension: 0, origin: r0.origin, entries: [{ dx: 0, dy: 0, dz: 0, result: 'success', payload: encodeSubChunk([FLAT], { y: -4 }) }] });
+    for (let i = 0; i < SUBCHUNK_ERROR_TRIES; i++) bad();
+    expect(h.world.isLoaded(1, 0)).toBe(true);
+    expect(h.world.blockAt({ x: 19, y: -45, z: 3 })).toBeUndefined();
+    expect(h.world.blockAt({ x: 19, y: -61, z: 3 })?.name).toBe('grass_block');
   });
 
   it('re-requests a column whose answer timed out', () => {
