@@ -68,7 +68,7 @@ export interface ProgressData {
    * Track B15 (decision 0144): the shulker box kinds the build places and the items it uses: after a restart the home
    * chores still know a stopped build's boxes and items (no box of them a spare, none of them boxed).
    */
-  kinds?: { boxes: string[]; items: string[] };
+  kinds?: { boxes: string[]; items: string[]; loose?: string[] };
   /** ISO time of the save. */
   at: string;
 }
@@ -279,8 +279,8 @@ export class BuildProgress {
   }
 
   /** Track B15: the build's box kinds and items, kept in the file (written with the next save). */
-  setKinds(kinds: { boxes: string[]; items: string[] }): void {
-    this.data.kinds = { boxes: [...kinds.boxes], items: [...kinds.items] };
+  setKinds(kinds: { boxes: string[]; items: string[]; loose?: string[] }): void {
+    this.data.kinds = { boxes: [...kinds.boxes], items: [...kinds.items], ...(kinds.loose?.length ? { loose: [...kinds.loose] } : {}) }; // (Track B16: the loose-only items)
     this.dirty = true;
   }
 

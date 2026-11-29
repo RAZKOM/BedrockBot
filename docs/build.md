@@ -1615,6 +1615,106 @@ On bds-build (flat, peaceful), each case on the final code:
   planks kind needed later and no other fuel, a furnace still burns a build's planks.
 - None of this has run on the Realm.
 
+## A start that loses the connection (Track B16, decision [0145](decisions/0145-a-start-that-loses-the-connection.md))
+
+On the Realm a hands-off rebuild of a house was set up at home: the bill loose in home chests, the build's empty boxes
+in another chest, the bot carrying its kit, banners and buckets. The start straddled a network drop and then counted
+most of the house as `cannot get`. Refused, the build stopped protecting its kinds, and the idle home chore stored the
+bot's 8 empty white boxes and its banners. A chore's box was left standing when a `!build` interrupted it. Another
+start ignored a fresh chest record because the bot stood 33 path blocks from it. A later run with the same kit placed
+about 4 700 blocks an hour. Fixed in general, each with a unit test:
+
+- **No count from a half-read world.** The controller keeps the connection's session (a counter of closes). A start
+  that lost the connection after the command, or while the home chests were read again, waits until the bot is back
+  in the world before it counts. Back means spawned and alive, the inventory sent again after the close and still for
+  a second, the chunks round the bot loaded, and 5 s since the spawn (`READY_SETTLE_MS`). It waits up to 60 s
+  (`READY_MS`), 3 times if the connection drops again. Then it reads the home chests again and makes the bill from that
+  read. Not back in time, it says so and counts nothing: `build <label>: the connection was lost while reading the home
+  chests for the bill, and I was not back in time to count again; the same command starts it again` (`!build resume
+  goes on` for a resume). Measured: kicked 0.7 s after the command, the first inventory after the spawn was empty, and
+  the first contents came 215 ms later.
+- **A scan across a drop marks nothing.** The home scan ends `connection lost` when the session changes. The visit in
+  flight is not remembered, and no container is marked unreachable for it.
+- **A fetch step across a drop counts for nothing.** The step is not counted as tried. Once the bot is back, the bill is
+  made again and the same step runs again.
+- **A refused build stays the build.** A fetch build refused after its plan (`nothing fetched`, `cannot get`, a fetch
+  stopped short) keeps its boxes, items and loose-only items for the home chores. That lasts until another build
+  command, `!build stop` (`build: nothing to stop (<label>, refused before, is no longer kept for the chores)`) or an
+  hour (`REFUSED_KEEP_MS`).
+- **A box left out is picked up before the count.** A box a chore or an earlier session left standing or on the ground
+  is picked up before the bill. What it holds is counted, and a refused build no longer leaves it out (the job's
+  `boxesFirst` came only after the bill).
+- **Home chests counted from home.** The scan's probe from the bot's spot failing while the bot stands off home is
+  probed again from home (docs/home.md "Walking distance"). `unreachable` stays only for containers no path from home
+  reaches.
+- **The kit leaves room for the build.** The round's park moves the kit's spare food. That is every food kind but the
+  one with the most nutrition carried, once that kind alone holds 50 hunger points (`KIT_FOOD_KEEP`). Tools, weapons
+  and anything with durability stay (decision 0143).
+- **Scaffold blocks past the reserve go into a box.** A throwaway kind (dirt, cobblestone and the other scaffold blocks)
+  that the build also places was never stowed. Carried past the reserve (`throwawayMin`) by a stack or more, a round's
+  stow and the runner's room-making evict put all but the reserve into a box. The runner also keeps what the stretch
+  ahead places. On the Realm kit, a round took 355 dirt for the house: 6 slots, never stowed.
+
+### Why the Realm kit ran at 4 700 an hour
+
+The kit had 36 slots and 27 used: 8 empty white boxes, a fireworks box, 3 tools, an elytra, a sword, 2 rocket stacks,
+banners and buckets, 5 kinds of food, dirt and gunpowder. The house places dirt.
+
+- **The B15 take rule held as written.** The carried boxes had room for every boxed stack of the round (about 190 free
+  box slots against 26 stacks). So `takeFree` left one free slot, on the rule that the runner makes its own room.
+- **The runner could not make room.** It stows only loose build items, and a throwaway kind was never one. The 355
+  dirt held 6 slots, the food 5 and the gunpowder 1. The round's park moved the gunpowder only, since food was the kit.
+  The round ended with 2 free slots.
+- **So the runner took out 1 to 3 blocks at a time.** With 3 to 5 free slots the runner takes one stack (`UNBOX_MIN`),
+  and the stretch of one slot ends at the next kind not carried: a cell or two in a mixed wall. A box went down and up
+  every 1 or 2 blocks: 82 takes in 10 minutes, a median of 2 blocks each.
+
+With the two fixes, the round's last take still leaves 1 free slot. The runner's first evict then puts 221 dirt and 5
+other kinds into the boxes, and its loads come 10 slots at a time (`320 stone ... for the next 468 blocks`).
+
+A look-ahead (a take with room for 2 stacks or fewer bringing what the next 64 steps place) was tried and dropped. With
+3 kinds in turn it put away and took out again every 2 cells (40 box operations against 20).
+
+### Measured (Track B16)
+
+On bds-build (flat, peaceful). The e2e build-house ran with the Realm kit to 30 % (`BUILD_HOUSE_KIT`: the kit above,
+with the fireworks box dropped beside the bot; the bill in 9 home chests; the house's 6 empty red boxes in a tenth,
+`BUILD_HOUSE_BOX_CHEST`; autoUnload on after the start, `BUILD_HOUSE_UNLOAD`):
+
+- **Before:** 914 placed in the first 10 minutes (about 5 500 an hour). 82 takes out of a box, a median of 2 blocks
+  each. The first round ended with 2 free slots.
+- **With the fixes:** 2 875 placed in 1 051 s (9 849 an hour), 2 118 in the first 10 minutes, no skip. 2 rounds: the
+  first parked 37 items (5 kinds of food and the gunpowder) and ended with 1 free slot. Then 3 evicts (the first put
+  221 dirt and 5 other kinds away) and 10 takes of 4 to 10 kinds each (`320 stone ... for the next 468 blocks`). The 11
+  banners and 2 buckets stayed carried. A run with the stow-after rule relaxed instead gave 9 546 an hour. The kit
+  without its white boxes, for comparison, ran at 12 705 an hour to 14 %.
+
+The e2e build-start (gated `BUILD_START`, `BUILD_START_ONLY` picks cases), each case on the final code:
+
+- **kick:** a fetch build whose home memory is stale, the bot kicked 0.7 s after the command, during the start's scan.
+  The scan ended `connection lost`. Back 2.4 s later, the first inventory after the spawn held 0 stacks and the next
+  one 200 ms later held 1. The bill after the wait read `cannot none`, and the build ran done, 26 of 26.
+- **refused:** a fetch build refused for a kind nothing makes (`nothing fetched: cannot get 2 sea_lantern`), then
+  the idle chore with autoUnload on. It unloaded 768 loose stone and kept the 3 white boxes (one holding 256 stone),
+  the 2 banners and the 2 buckets.
+- **boxing:** the chore's box set down at the chests, and a `!build` right after. The interrupted step broke its box
+  and picked it up 2 to 5 s later, under the build's hold, and none was left standing.
+- **row:** 8 chests in a row up to 28 blocks east of home with `homeChestWalk` 32, and the bot 7 west of home. Its scan
+  read 8 and marked 0 unreachable, and the build ran done, 6 of 6. Without the re-probe from home: 7 read, 1
+  unreachable (`path 35 blocks`).
+
+### Still missing
+
+- A start that loses the connection while its fetch round is at a chest waits for the bot to be back; a drop during a
+  craft or a smelt is not tested on a live server.
+- The refused build's hold is in memory only: after a restart a refused build is no longer kept.
+- A spare weapon (an iron sword beside a netherite axe) stays the kit and keeps its slot.
+- With 8 empty boxes carried (216 free box slots) none is parked as spare. The whole job's room ahead keeps them all,
+  and they hold 8 of the 36 slots.
+- The home e2e suites (bds-home) were not rerun for the unload change. The build-room `chore` case and the build-start
+  `refused` case cover it on bds-build.
+- None of this has run on the Realm.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the

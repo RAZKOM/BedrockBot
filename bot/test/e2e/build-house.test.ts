@@ -104,6 +104,15 @@ const EMPTIED_CARRY = process.env.BUILD_HOUSE_EMPTIED_CARRY !== '0';
 const JUNK = Number(process.env.BUILD_HOUSE_JUNK ?? 0);
 const LOOSE_BANNERS = process.env.BUILD_HOUSE_BANNERS === '1';
 const UNTIL = Number(process.env.BUILD_HOUSE_UNTIL ?? 1);
+/**
+ * Track B16 (decision 0145): the kit as it stood on the Realm, `item:count,...` (`item/N:count` for metadata N, a banner's
+ * colour; `fireworks_box:N` a red shulker box of N rockets, dropped beside the bot and picked up by the start) in place of
+ * the default kit; BUILD_HOUSE_BOX_CHEST `item:count` put into a chest of its own after the bill's chests (the house's 6
+ * empty red boxes); the bill's chests take 27 stacks each; BUILD_HOUSE_UNLOAD=1 turns autoUnload on.
+ */
+const KIT = process.env.BUILD_HOUSE_KIT;
+const BOX_CHEST = process.env.BUILD_HOUSE_BOX_CHEST;
+const UNLOAD = process.env.BUILD_HOUSE_UNLOAD === '1';
 const JUNK_TOOLS = ['wooden_sword', 'stone_sword', 'iron_sword', 'golden_sword', 'diamond_sword', 'wooden_axe', 'stone_axe', 'iron_axe', 'golden_axe', 'diamond_axe', 'wooden_hoe', 'stone_hoe', 'iron_hoe', 'golden_hoe', 'diamond_hoe', 'wooden_shovel', 'stone_shovel', 'iron_shovel', 'golden_shovel', 'diamond_shovel', 'shears', 'fishing_rod', 'flint_and_steel', 'compass', 'clock', 'lead', 'name_tag', 'saddle', 'carrot_on_a_stick', 'brush'];
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const FORMATS: Record<string, StructureFormat> = Object.fromEntries(STRUCTURE_EXTENSIONS);
@@ -148,7 +157,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
   let cache: WorldCache | undefined;
   const extra: BuildBotExtra = {
     values: { buildProgress: progressFile },
-    settings: { buildColumnMax: COLUMN, autoUnload: false, autoMend: false, homeChestRadius: 6 + 2 * Math.max(0, Math.ceil(CHESTS / 4) - 2) },
+    settings: { buildColumnMax: COLUMN, autoUnload: false, autoMend: false, homeChestRadius: 6 + 2 * Math.max(0, Math.ceil((CHESTS + (BOX_CHEST ? 1 : 0)) / 4) - 2) },
     attach: (built) => {
       cache = openWorldCache(built.mobility!.world, { root: cacheRoot, server: 'b9-house' });
     },
@@ -333,7 +342,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     // (rows of four, two apart: single chests, each with a stand beside it, all within homeChestRadius of the home point;
     // the boxes are dropped outside it: a box standing inside it is a home container to the chore's scan, which walked
     // to one and picked up boxes lying there, 3 of 5 left)
-    L.chests = Array.from({ length: CHESTS }, (_, i) => ({ x: c.x + [-2, 2, -4, 4][i % 4]!, y: F, z: south + 4 + 2 * Math.floor(i / 4) }));
+    L.chests = Array.from({ length: CHESTS + (BOX_CHEST ? 1 : 0) }, (_, i) => ({ x: c.x + [-2, 2, -4, 4][i % 4]!, y: F, z: south + 4 + 2 * Math.floor(i / 4) }));
     L.start = { x: c.x + 6, y: F, z: south + 2 };
     L.drop = { x: c.x + 10, y: F, z: south + 1 };
     await prepareServer();
@@ -389,8 +398,13 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     const homeItems = HOME.split(',').filter(Boolean).map((x): [string, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1)]);
     // (a chest takes 27 stacks: the first ones filled first, the last left with room)
     for (const [i, [item, n]] of [...homeItems, ...atHome].entries()) {
-      const p = L.chests[Math.min(L.chests.length - 1, Math.floor(i / 24))]!;
+      const p = L.chests[Math.min(CHESTS - 1, Math.floor(i / (KIT ? 27 : 24)))]!;
       await truthLoaded(b.truth, 'chestput', [p.x, p.y, p.z, item, n, 1]);
+    }
+    // (Track B16: the house's empty boxes in a chest of their own)
+    if (BOX_CHEST) {
+      const p = L.chests[CHESTS]!;
+      await truthLoaded(b.truth, 'chestput', [p.x, p.y, p.z, BOX_CHEST.split(':')[0]!, 1, Number(BOX_CHEST.split(':')[1] ?? 1)]);
     }
     if (atHome.length) say(`home: ${atHome.length} stacks of ${new Set(atHome.map(([k]) => k)).size} kinds loose in the chests instead of the boxes (${atHome.reduce((a, [, n]) => a + n, 0)} items); ${boxes.length} boxes keep ${boxes.reduce((a, x) => a + x.slots.length, 0)} stacks, ${emptied.length} more ${EMPTIED_CARRY ? 'are carried empty' : 'emptied, not handed over (no spare box)'}`);
     await teleport(b, centre(L.home));
@@ -402,7 +416,11 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     await b.truth.ok('clear', [b.name]);
     // Track B10: the kit the bot carries on the Realm (4 tools, a bow and arrows, an elytra, food, rockets, a throwaway
     // stack, empty white boxes to 11 with the handed-over ones, the 6 red boxes the house places)
-    const kit: [string, number, number][] = [
+    // (Track B16: BUILD_HOUSE_KIT, the kit as it stood on the Realm; a fireworks box is dropped with the handed-over boxes)
+    const realmKit = KIT ? KIT.split(',').filter(Boolean).map((x): [string, number, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1), x.includes('shulker_box') ? 1 : 64]) : undefined; // (a box a give at a time)
+    const fireworks = realmKit?.find(([k]) => k === 'fireworks_box');
+    if (fireworks) boxes.push({ colour: 'red', slots: Array.from({ length: Math.ceil(fireworks[1] / 64) }, (_, i): [string, number] => ['firework_rocket', Math.min(64, fireworks[1] - 64 * i)]) });
+    const kit: [string, number, number][] = realmKit ? realmKit.filter(([k]) => k !== 'fireworks_box') : [
       ['netherite_pickaxe', 1, 1],
       ['netherite_axe', 1, 1],
       ['netherite_shovel', 1, 1],
@@ -472,6 +490,8 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       const start = await b.reply((x) => x.startsWith(`building ${label}`) || (x.startsWith('build: ') && !x.startsWith('build: picked')), from, 600_000);
       say(`start (${since()}): ${b.said.slice(from).join(' || ')}`);
       expect(start).toMatch(/^building file .*: \d+ to place in \d+ sections?/);
+      // (Track B16: autoUnload on from the start of the build: on before it, the spares job had put the kit's empty boxes away)
+      if (UNLOAD) b.settings.set('autoUnload', true);
       // the end line, or a fetch that refused (a resume's `build: nothing fetched: ...`: the build never starts again)
       const ended = (bb: BuildBot): string | undefined => bb.said.find((x) => (x.startsWith(`build ${label}:`) && !x.startsWith(`build ${label}: fetching`)) || x.startsWith('build: nothing fetched'));
 

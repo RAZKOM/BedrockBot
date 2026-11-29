@@ -272,7 +272,7 @@ describe('a build\'s own boxes stay the build\'s (Track B15)', () => {
   });
 
   it('kindsOf: the boxes and the items (a banner by its colour as the item)', () => {
-    expect(kindsOf({ red_shulker_box: 6, stone: 40, 'banner/15': 3, glass: 0 })).toEqual({ boxes: ['red_shulker_box'], items: ['stone', 'banner'] });
+    expect(kindsOf({ red_shulker_box: 6, stone: 40, 'banner/15': 3, glass: 0 })).toEqual({ boxes: ['red_shulker_box'], items: ['stone', 'banner'], loose: ['banner'] });
   });
 
   it('the build\'s kinds are kept in the progress file and read back after a restart; a done build has none', () => {

@@ -107,6 +107,10 @@ chests instead of a radius, or a toggle between the two. Now:
   walking distance. A container is **unreachable** when the probe finds no path (`no path`, `no path
   within 4000 nodes`, `no path in the loaded world`) or a path longer than `homeChestWalk` (`path 38
   blocks`; default 64 (a multi-floor house: the owner's upper-floor chests are 40 to 45 path blocks from a basement home), `0` = no probes: radius only, as before Track AN).
+- **From home after all** (Track B16): a probe from the bot's spot that finds no path, while the bot stands off home's
+  block, is made again from home. Its result is the container's: `unreachable` is only for a container no path from
+  home reaches (a row of chests 33 path blocks from where a chore had left the bot was marked
+  unreachable, and the next bill ignored a fresh record).
 - **Unreachable memory**: the record keeps `unreachable` (the reason) and `unreachableAt` in
   `chests.json`; scans skip it for an hour, `!chests scan` probes it again at once, a read clears it,
   `!chests clear` forgets it with the rest. A walk that fails during a scan (`goto: ...`) marks it too.
@@ -600,6 +604,32 @@ it places. The home logistics then:
   stopped build placed at its site inside the home radius are neither filled by an unload nor counted as home stock.
 
 A finished build's boxes are home containers again.
+
+### What a build carries (Track B16)
+
+Decision [0145](decisions/0145-a-start-that-loses-the-connection.md). `HomeDeps.build` also names the build's loose-only
+items (`loose`: banners by colour, a water build's buckets; materials.ts `looseOnlyItems`). While a build exists, the
+unload (`planUnload`'s `build` option) keeps:
+
+- the build's carried boxes: every unnamed box of a known kind that is not the flight kit and is empty or holds the
+  build's items (`buildCarried`, kept as `build_box`). They are the build's stow room: not spares, not boxed, not
+  counted as full boxes for the chore;
+- its loose-only items (`build_loose`): never stored, never boxed (a banner's colour is lost in a chest's count).
+
+A fetch build refused after its plan counts as existing for an hour, or until another build command or `!build stop`
+(docs/build.md "A start that loses the connection"). Before, the idle unload after a refusal stored the bot's 8 empty
+white boxes and 3 banner stacks.
+
+### Boxes a chore left out (Track B16)
+
+An interrupted box step marks its box standing in the shared box state (the logistics' and the Supply's). The next home
+job picks it up first (`settleDebts`), and so does a build: before its bill, so the box's contents are counted
+(docs/build.md).
+
+### A scan across a drop (Track B16)
+
+`HomeDeps.session` counts the connection's closes. A scan that sees it change ends with `connection lost`. It marks
+nothing unreachable and remembers no container read after the close: the visit in flight is closed and dropped.
 
 ### The delivery
 

@@ -192,7 +192,8 @@ describe.skipIf(!RUN)('@bds build: a large structure fed from shulker boxes, cra
         await sleep(1000);
         dg = await mob.skills.dig(L.make);
       }
-      if (!dg.ok) throw new Error(`breaking the chest's box: ${dg.reason}`);
+      // (Track B16: the bot's place and the dig's own log line with it: the cause of a failure seen once was not in its output)
+      if (!dg.ok) throw new Error(`breaking the chest's box: ${dg.reason}; the bot at ${JSON.stringify(mob.position())}, the box at ${JSON.stringify(L.make)}; ${b.logs.filter((l) => /dig .*out of reach/.test(l)).slice(-2).join(' | ')}`);
       const slot = (): number | undefined => mob.world.inventory.slots.findIndex((x, k) => k < 36 && !!x && isShulkerBox(x.name) && (shulkerContents(mob.world.inventory.rawItem(0, k)).sand ?? 0) > 0);
       for (let i = 0; i < 3 && (slot() ?? -1) < 0; i++) {
         await mob.skills.collect(5 + 3 * i, 100, { origin: centre(L.make), filter: (it) => isShulkerBox(it.name) });

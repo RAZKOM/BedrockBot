@@ -94,6 +94,22 @@ const MAX_FETCH_STEPS = 40;
 const ROUND_PAIRS = 12;
 /** Track B15: what a job keeps carried for its own steps: the table its crafts use, the fuel its smelts burn. */
 const JOB_CARRIED = ['crafting_table', 'coal', 'charcoal'];
+/**
+ * Track B16 (decision 0145): how long a fetch build refused after its plan stays the owner's build for the home chores
+ * (buildKinds): an hour, the time to bring or make what was missing and run the command again; after it the chores
+ * use the boxes and items again, so a build given up in chat does not hold them for good.
+ */
+export const REFUSED_KEEP_MS = 60 * 60_000;
+/**
+ * Track B16 (decision 0145): after a drop, how long a start or a fetch round waits for the bot to be back in the world
+ * (BuildHost.ready) before it ends with the line that `!build resume` or the same command goes on: the reconnect's
+ * first five tries come within 31 s (connection/backoff.ts: 1, 2, 4, 8, 16 s) and a spawn takes a few seconds more.
+ */
+export const READY_MS = 60_000;
+/** Track B16: the wait after a spawn before the world counts as read again (chunks, the inventory, the boxes' contents). */
+export const READY_SETTLE_MS = 5000;
+/** Track B16: drops in a row while the home chests are read again before the start or round gives up. */
+const BACK_TRIES = 3;
 const FETCH_POLL_MS = 1000;
 /** How long a dispatched command has to show its process. */
 const FETCH_START_MS = 3000;
@@ -160,6 +176,16 @@ export interface BuildHost {
    * cannot be got may be in a chest the memory read before it changed. The scan's line, or undefined (not in reach).
    */
   rescan?(): Promise<string | undefined>;
+  /**
+   * Track B16 (decision 0145): the connection's session, a count of its closes: a start or a fetch round whose session
+   * changed across an await read part of what it counts from the world before the drop and part after.
+   */
+  session?(): number;
+  /**
+   * Track B16: back in the world after a drop, within `ms`: spawned, alive, the inventory received again after the
+   * close and still for a second, the chunks round the bot loaded, READY_SETTLE_MS after the spawn. False: not in time.
+   */
+  ready?(ms: number): Promise<boolean>;
   /** Track B3: the progress file (undefined: kept in memory only). */
   progressFile?(): string | undefined;
   /** Track B3: an item's stack size (default maxStackOf). */
@@ -267,9 +293,18 @@ export function tripWalkWhy(why: string | undefined): string {
 }
 
 /** Track B15 (decision 0144): a build's shulker box kinds and its other items, from its materials. */
-export function kindsOf(materials: Readonly<Record<string, number>>): { boxes: string[]; items: string[] } {
+export function kindsOf(materials: Readonly<Record<string, number>>): { boxes: string[]; items: string[]; loose: string[] } {
   const all = Object.keys(materials).filter((k) => (materials[k] ?? 0) > 0);
-  return { boxes: all.filter((k) => isShulkerBox(k)), items: all.filter((k) => !isShulkerBox(k)).map((k) => k.replace(/\/\d+$/, '')) };
+  // (Track B16: and the items that count only while carried loose: the unload never stores them)
+  return { boxes: all.filter((k) => isShulkerBox(k)), items: all.filter((k) => !isShulkerBox(k)).map((k) => k.replace(/\/\d+$/, '')), loose: looseOnlyItems(materials) };
+}
+
+/**
+ * Track B16 (decision 0145): a start or a fetch round that lost the connection and was not back in the world in time:
+ * what it was doing, and how it goes on (`!build resume` for a build with a progress record, else the same command).
+ */
+export function lostLine(label: string, doing: string, resumable: boolean): string {
+  return `build ${label}: the connection was lost while ${doing}, and I was not back in time to count again; ${resumable ? '!build resume goes on' : 'the same command starts it again'}`;
 }
 
 export function stepCommand(s: FetchStep): string {
@@ -332,6 +367,8 @@ interface StartCtx {
   file?: { name: string; sha256: string };
   /** Track B6: `skip missing`: what the bill cannot get is left out (refused) and the rest built. */
   skipMissing?: boolean;
+  /** Track B16: the connection's session when the command came (BuildHost.session). */
+  session?: number;
 }
 
 /** Track B6: a trip back to the build aims this many blocks outside its box (the flight lands off the build). */
@@ -585,6 +622,7 @@ export class BuildController {
     if (this.jobRun) return reply(`build: ${this.jobRun.job.plan.spec.label} is running (!build stop ends it)`);
     if (this.boxProc && !this.boxProc.done) return reply(`build: ${this.boxProc.behaviour()} (!build stop ends it)`);
     // Track B6: no home chore from here until the build is over (the planning, the fetch's gaps, the boxes after it)
+    this.refusedBuild = undefined; // Track B16: another build: the one refused before is no longer kept
     this.acquire();
     try {
       await this.runBuild(line, args, reply, say);
@@ -691,6 +729,27 @@ export class BuildController {
    * kinds and its items, for the home chores (tasks/process/build.ts buildKindsOf); none without such a build.
    */
   buildKinds(): BuildKinds {
+    const k = this.storedKinds();
+    // Track B16 (decision 0145): a fetch build refused after its plan (`nothing fetched`, a fetch that stopped) is still
+    // the owner's build until another build command or `!build stop`, or REFUSED_KEEP_MS (the owner brings what was
+    // missing and runs it again): its boxes are no spares, its items never boxed, its loose-only items never stored
+    const r = this.refusedBuild;
+    if (!r || this.now() - r.at >= REFUSED_KEEP_MS) return k;
+    const join = (x: readonly string[] | undefined, y: readonly string[] | undefined): string[] => [...new Set([...(x ?? []), ...(y ?? [])])];
+    return { ...k, boxes: join(k.boxes, r.kinds.boxes), items: join(k.items, r.kinds.items), loose: join(k.loose, r.kinds.loose) };
+  }
+
+  /** Track B16: a fetch build refused after its plan: its kinds and when (buildKinds). */
+  private refusedBuild: { kinds: BuildKinds; at: number; label: string } | undefined;
+
+  /** Track B16: a fetch build was refused after its plan: its kinds stay protected (buildKinds). */
+  private refusedAfterPlan(plan: Pick<Plan, 'spec' | 'materials'>): void {
+    this.refusedBuild = { kinds: kindsOf(plan.materials), at: this.now(), label: plan.spec.label };
+    this.h.log.info(`build: ${plan.spec.label} refused after its plan: its boxes, items and loose-only items stay the build's for the home chores until another build, \`!build stop\` or ${Math.round(REFUSED_KEEP_MS / 60_000)} min`);
+  }
+
+  /** The build kept in memory or in its progress file (running, paused, stopped, resumable; Track B15). */
+  private storedKinds(): BuildKinds {
     // (with the build's box: no container in it is a home container while the build exists)
     const withBox = (k: { boxes: string[]; items: string[] }, box: { min: Cell; max: Cell } | undefined): BuildKinds => (box ? { ...k, box } : k);
     const live = this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : undefined);
@@ -743,6 +802,7 @@ export class BuildController {
   }
 
   private async runBuild(line: ChatLine, args: readonly string[], reply: (m: string) => void, say: (lines: readonly string[]) => void): Promise<void> {
+    const session = this.h.session?.(); // Track B16: a drop from here on is seen by the bill
     const feet = this.h.position();
     let loaded: (Structure & { file?: string }) | undefined;
     const parsed = parseSpec(args, {
@@ -756,7 +816,7 @@ export class BuildController {
     });
     if (!parsed.ok) return reply(`build: ${parsed.error}${parsed.error.startsWith('unknown build') ? ` (usage: !build ${BUILD_HELP})` : ''}`);
     this.lastUnknown = parsed.unknown ?? [];
-    const ctx: StartCtx = { line, args: [...(parsed.args ?? args)], feet: feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) } : { x: 0, y: 0, z: 0 }, fetch: parsed.fetch, ...(loaded ? { file: { name: loaded.name, sha256: structureHash(loaded) } } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
+    const ctx: StartCtx = { line, args: [...(parsed.args ?? args)], feet: feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) } : { x: 0, y: 0, z: 0 }, fetch: parsed.fetch, ...(loaded ? { file: { name: loaded.name, sha256: structureHash(loaded) } } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}), ...(session !== undefined ? { session } : {}) };
     // Track B4: the shulker boxes handed over (dropped near the bot) first, so the bill counts what they hold
     if (parsed.fetch && !(await this.pickUpHanded(reply))) return;
     // Track B3: over one section: a job, planned a section at a time
@@ -1173,6 +1233,9 @@ export class BuildController {
   }
 
   stop(): string {
+    // Track B16: a refused build's kinds are released by `!build stop` (said when nothing else stops)
+    const refused = this.refusedBuild;
+    this.refusedBuild = undefined;
     const run = this.jobRun;
     if (run) run.cancelled = true; // Track B3: a large build ends (between rounds too)
     // Track B4: the box work outside a build (the pickup at the start, a recovery) ends too
@@ -1194,7 +1257,8 @@ export class BuildController {
     const p = this.proc;
     if (!p || p.done) {
       if (bp && !bp.done) return `build: ${bp.behaviour()} stopped`;
-      return run ? `stopped build ${run.job.plan.spec.label}: ${progressLine(run.job)}` : 'build: nothing to stop';
+      if (run) return `stopped build ${run.job.plan.spec.label}: ${progressLine(run.job)}`;
+      return refused ? `build: nothing to stop (${refused.label}, refused before, is no longer kept for the chores)` : 'build: nothing to stop';
     }
     const line = `stopped build ${p.runner.plan.spec.label}: ${progressLine(p.runner)}`;
     this.h.processes.stop(p, 'stopped');
@@ -1240,10 +1304,10 @@ export class BuildController {
     const slots = this.h.slots?.() ?? [];
     // Track B4: the carried boxes (the making's materials come out of them, what it made goes into them)
     const bx = this.h.boxes?.();
-    const boxes = bx ? { boxed: bx.contents(), boxRoom: bx.room((n) => this.ownBox(n)), never: THROWAWAY_BLOCKS, ...(bx.empty ? { emptyBoxes: bx.empty((n) => this.ownBox(n)) } : {}) } : {};
+    const boxes = bx ? { boxed: bx.contents(), boxRoom: bx.room((n) => this.ownBox(n)), never: THROWAWAY_BLOCKS, neverKeep: this.h.throwawayMin(), ...(bx.empty ? { emptyBoxes: bx.empty((n) => this.ownBox(n)) } : {}) } : {};
     // Track B9 (decision 0134): with room in the home chests, what the bill does not use is parked there when short of room
     const parkRoom = this.h.parkRoom?.();
-    const park = this.h.park && (parkRoom ?? 0) > 0 ? { park: true, never: THROWAWAY_BLOCKS, kit: (n: string) => this.h.kit?.(n) ?? false, ownBox: (n: string) => this.ownBox(n) } : {};
+    const park = this.h.park && (parkRoom ?? 0) > 0 ? { park: true, never: THROWAWAY_BLOCKS, kit: (n: string) => this.h.kit?.(n) ?? false, kitSpare: kitSpare(slots), ownBox: (n: string) => this.ownBox(n) } : {}; // (Track B16: kitSpare)
     // Track B10 (decision 0135): read home chests with no free slot are said, not `changed nothing`
     const homeFull = this.h.park && parkRoom === 0 && (this.h.homeChests?.() ?? 0) > 0 ? { homeFull: true } : {};
     // Track B13 (decision 0138): the home chests' loose stacks, for takes of several kinds; the whole build's items
@@ -1332,6 +1396,16 @@ export class BuildController {
      */
     const nothing = new Map<string, number>();
     const hadOf = (item: string): number => this.h.inventory.count(item) + (this.h.boxes?.()?.contents().get(item) ?? 0);
+    // Track B16 (decision 0145): a drop during a step: back in the world and the home chests read again before the next
+    // bill (`back`), or the round stops (`lost`); never a bill from what was read across the drop
+    let s0 = this.h.session?.();
+    const dropped = async (): Promise<'back' | 'lost' | undefined> => {
+      if (!this.lostSince(s0)) return undefined;
+      const ok = await this.backInWorld(`in the fetch for ${f.label}${f.round ? ` (round ${f.round})` : ''}`);
+      s0 = this.h.session?.();
+      return ok ? 'back' : 'lost';
+    };
+    const lostWhy = (at: string): string => `the connection was lost ${at}, and I was not back in time to count again`;
     for (;;) {
       if (f.cancelled || this.fetching !== f) return 'cancelled';
       this.keepBill(bill); // Track B6: what this bill brings and makes from is not unloaded for a take's room
@@ -1345,6 +1419,16 @@ export class BuildController {
           rescanned = true;
           const r = await this.h.rescan();
           if (f.cancelled || this.fetching !== f) return 'cancelled';
+          const drop = await dropped(); // Track B16
+          if (f.cancelled || this.fetching !== f) return 'cancelled';
+          if (drop === 'lost') {
+            stopped = lostWhy('while the home chests were read again');
+            break;
+          }
+          if (drop === 'back') {
+            bill = billNow();
+            continue;
+          }
           if (r !== undefined) {
             this.h.log.info(`build: fetch for ${f.label}: ${cannotText(bill.cannot)}: the home chests read again (${r})`);
             bill = billNow();
@@ -1430,6 +1514,18 @@ export class BuildController {
       else if (next.kind === 'home') await this.homeStep(next, f); // Track B13
       else await this.boxStep(next, f);
       if (f.cancelled || this.fetching !== f) return 'cancelled';
+      // Track B16: dropped during the step: it counts for nothing (no try, nothing brought), the bill made again once back
+      const drop = await dropped();
+      if (f.cancelled || this.fetching !== f) return 'cancelled';
+      if (drop === 'lost') {
+        stopped = lostWhy(`at step ${f.step} (${command})`);
+        break;
+      }
+      if (drop === 'back') {
+        tries.delete(sig);
+        bill = billNow();
+        continue;
+      }
       // Track B6: a stow that moved nothing is not asked again at this fill (the fetch goes on with the next step)
       if (next.kind === 'stow' && (f.stowed ?? 0) === stowed0) noStowAt = freeSlotsOf(this.fetchNow().slots);
       if (next.kind === 'park' && (f.parked ?? 0) === parked0) noParkAt = freeSlotsOf(this.fetchNow().slots); // Track B9
@@ -1763,7 +1859,10 @@ export class BuildController {
   private async fetchThenBuild(line: ChatLine, planIn: Plan, mIn: Materials, reply: (msg: string) => void, ctx?: StartCtx): Promise<void> {
     let plan0 = planIn;
     let m0 = mIn;
-    let bill = await this.billChecked(plan0, m0);
+    const b0 = await this.billChecked(plan0, m0, ctx?.session);
+    if (b0 === 'lost') return reply(lostLine(plan0.spec.label, 'reading the home chests for the bill', false)); // Track B16
+    let bill = b0;
+    m0 = this.materialsFor(plan0); // (Track B16: as the bill counted it, after a drop too)
     // Track B6: `skip missing`: what cannot be got is left out (refused), the rest fetched and built
     if (bill.cannot.length && ctx?.skipMissing) {
       const skip = this.missingSkips(plan0);
@@ -1784,6 +1883,7 @@ export class BuildController {
     };
     if (bill.cannot.length) {
       // nothing is fetched: what nothing makes, then the materials line
+      this.refusedAfterPlan(plan0); // Track B16
       for (const l of this.cannotFor(plan0, m0, bill)) reply(l);
       return;
     }
@@ -1800,6 +1900,7 @@ export class BuildController {
     if (stopped === 'cancelled') return;
     f.proc!.end();
     if (stopped) {
+      this.refusedAfterPlan(plan0); // Track B16
       say('fetch', `build: fetch for ${spec.label} stopped after ${f.step} command${f.step === 1 ? '' : 's'}: ${stopped}`);
       return;
     }
@@ -1814,7 +1915,10 @@ export class BuildController {
     const plan = await this.plan(spec, reply);
     if (!plan) return;
     const again = this.materialsFor(plan);
-    if (!again.ok) return say('fetch', `build: still short after fetching: ${materialsLine(spec.label, again, plan.scaffolds)}`);
+    if (!again.ok) {
+      this.refusedAfterPlan(plan); // Track B16
+      return say('fetch', `build: still short after fetching: ${materialsLine(spec.label, again, plan.scaffolds)}`);
+    }
     this.h.log.info(`build: fetch for ${spec.label} done in ${f.step} commands, ${Math.round((this.now() - f.t0) / 1000)} s: ${this.fetched.slice(-f.step).join(' | ')}`);
     this.start(plan, reply, ctx);
   }
@@ -1825,16 +1929,57 @@ export class BuildController {
    * Track B6: the bill, and when it says something cannot be got, the home chests read again once (when in reach) and
    * the bill made again: the memory may be older than what a chest holds now.
    */
-  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials): Promise<Bill> {
+  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials, session?: number): Promise<Bill | 'lost'> {
+    // Track B16 (decision 0145): the connection dropped since the command (the box pickup, the plan): back in the world
+    // and the chests read again first, else no bill from a half-read world
+    if (this.lostSince(session)) return (await this.backInWorld('before the bill')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
+    // Track B16: a box a chore or an earlier session left out (standing or on the ground) is picked up before the count:
+    // what it holds is counted and it stays out no longer (a refused build never reached the job's boxesFirst)
+    const out = this.h.boxes?.()?.outstanding();
+    if (out && out.standing.length + out.left.length > 0) {
+      await this.boxesFirst(() => false);
+      m = this.materialsFor(plan);
+    }
+    const s0 = this.h.session?.();
     const bill = this.billFor(plan, m);
     if (!bill.cannot.length || !this.h.rescan) return bill;
     const r = await this.h.rescan();
+    // Track B16: dropped while the chests were read again: what the scan read after the close is no count
+    if (this.lostSince(s0)) return (await this.backInWorld('while the home chests were read again')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
     if (r === undefined) {
       this.h.log.info(`build: ${cannotText(bill.cannot)}: the home chests are not in reach to read again (!chests scan at home reads them)`);
       return bill;
     }
     this.h.log.info(`build: ${cannotText(bill.cannot)}: the home chests read again (${r})`);
     return this.billFor(plan, this.materialsFor(plan));
+  }
+
+  /** Track B16: the connection closed since `session` (undefined, or no session hook: no). */
+  private lostSince(session: number | undefined): boolean {
+    return session !== undefined && this.h.session !== undefined && this.h.session() !== session;
+  }
+
+  /**
+   * Track B16 (decision 0145): after a drop, wait until the bot is back in the world (BuildHost.ready, READY_MS), then
+   * read the home chests again (forced, when in reach): true when it is back, false when not in time.
+   */
+  private async backInWorld(when: string): Promise<boolean> {
+    const t0 = this.now();
+    // (a drop again while the chests are read: once more, BACK_TRIES in all)
+    for (let i = 0; i < BACK_TRIES; i++) {
+      const ok = (await this.h.ready?.(READY_MS)) ?? true;
+      if (!ok) {
+        this.h.log.info(`build: the connection was lost ${when}; not back in the world in ${Math.round(READY_MS / 1000)} s`);
+        return false;
+      }
+      const s = this.h.session?.();
+      const r = this.h.rescan ? await this.h.rescan() : undefined;
+      if (this.lostSince(s)) continue;
+      this.h.log.info(`build: the connection was lost ${when}; back in the world in ${Math.round((this.now() - t0) / 1000)} s, the home chests ${r === undefined ? 'not in reach to read again' : `read again (${r})`}`);
+      return true;
+    }
+    this.h.log.info(`build: the connection was lost ${when}, and again ${BACK_TRIES} times while the home chests were read`);
+    return false;
   }
 
   /**
@@ -1957,7 +2102,10 @@ export class BuildController {
         for (const l of this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes')) reply(l);
         return;
       }
-      let bill = await this.billChecked(whole, m); // Track B6: the home chests read again before a cannot
+      const b0 = await this.billChecked(whole, m, ctx.session); // Track B6: the home chests read again before a cannot
+      if (b0 === 'lost') return reply(lostLine(label, 'reading the home chests for the bill', !!resumed)); // Track B16
+      let bill = b0;
+      m = this.materialsFor(whole); // (Track B16: as the bill counted it, after a drop too)
       // Track B6: `skip missing`: what cannot be got is left out (refused), the rest fetched in rounds and built
       if (bill.cannot.length && ctx.skipMissing) {
         const cut = withoutMissing(spec, this.missingSkips(whole));
@@ -1977,6 +2125,7 @@ export class BuildController {
         }
       }
       if (bill.cannot.length) {
+        this.refusedAfterPlan(job.plan); // Track B16
         for (const l of this.cannotFor(job.plan, m, bill)) reply(l);
         return;
       }
@@ -2234,6 +2383,28 @@ export function kitItem(name: string): boolean {
   return (maxStackOf(name) === 1 && !isShulkerBox(name)) || name in FOODS || name === 'firework_rocket' || /^(spectral_)?arrow$/.test(name);
 }
 
+/** Track B16: the food a kit keeps of its best kind before the other kinds are spare (two and a half bars of hunger). */
+export const KIT_FOOD_KEEP = 50;
+
+/**
+ * Track B16 (decision 0145): kit kinds a build's round may park when it parks (bill.ts FetchNow.kitSpare): the food of
+ * every kind but the one with the most nutrition carried, once that one alone holds KIT_FOOD_KEEP. On the Realm kit 5
+ * food kinds held 5 slots, and the round for room parked the gunpowder only. (Tools and weapons stay: an item with
+ * durability is the kit for good, decision 0143.)
+ */
+export function kitSpare(slots: readonly (ItemStack | null | undefined)[]): Set<string> {
+  const out = new Set<string>();
+  const items = slots.slice(0, 36).filter((s): s is ItemStack => !!s && s.count > 0);
+  const food = new Map<string, number>();
+  for (const s of items) {
+    const f = FOODS[s.name];
+    if (f) food.set(s.name, (food.get(s.name) ?? 0) + s.count * f.nutrition);
+  }
+  const best = [...food].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  if (best && best[1] >= KIT_FOOD_KEEP) for (const k of food.keys()) if (k !== best[0]) out.add(k);
+  return out;
+}
+
 /**
  * Track B12 follow-up (decision 0137): the builder's own pickups (the drops of a dug column or a wrong block) take
  * whatever lies within their radius, mob loot of the fight reflex too; this filter leaves the junk where it lies, by
@@ -2274,6 +2445,17 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   // inventory changes or the named fireworks box slot does
   let keptCache: { key: string; list: KeptSlot[]; set: Set<number> } | undefined;
   const offKept = typeof world.inventory.onChange === 'function' ? world.inventory.onChange(() => (keptCache = undefined)) : undefined;
+  // Track B16 (decision 0145): the connection's closes (a build's session), the inventory's generation at the last one
+  // (the stacks after it are the server's again once it grows), the last spawn
+  const conn = { closes: 0, genAtClose: -1, spawnAt: 0 };
+  const offClose = typeof d.conn.onClose === 'function'
+    ? d.conn.onClose(() => {
+        conn.closes++;
+        conn.genAtClose = world.inventory.contentGeneration;
+        conn.spawnAt = 0;
+      })
+    : undefined;
+  const offSpawnB16 = typeof d.conn.onSpawn === 'function' ? d.conn.onSpawn(() => (conn.spawnAt = Date.now())) : undefined;
   const keptNow = (): { list: KeptSlot[]; set: Set<number> } => {
     const o = { keepName: keepBoxNameOf(d.task), flightBoxSlot: flightKitMemoryOf(d.task).namedBoxSlot };
     const key = `${o.keepName ?? ''}|${o.flightBoxSlot ?? ''}`;
@@ -2443,6 +2625,30 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       const r = await hc.start({ kind: 'scan', force: true, retry: true }).result;
       return r?.kind === 'scan' ? `${r.report.read.length} read, ${r.report.failed.length} failed` : 'the scan stopped';
     },
+    // Track B16 (decision 0145): the session (closes so far) and back in the world after a drop
+    session: () => conn.closes,
+    ready: async (ms) => {
+      const t0 = Date.now();
+      let sig = '';
+      let still = 0;
+      while (Date.now() - t0 < ms) {
+        const me = mob.position();
+        const inWorld = d.conn.state === 'spawned' && mob.loop.state.ready && d.task.alive?.() !== false && !!me;
+        const inv = world.inventory.contentGeneration > conn.genAtClose;
+        const settled = conn.spawnAt > 0 && Date.now() - conn.spawnAt >= READY_SETTLE_MS;
+        const near = !!me && [-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => world.isLoaded((Math.floor(me.x) >> 4) + dx, (Math.floor(me.z) >> 4) + dz)));
+        if (inWorld && inv && settled && near) {
+          // the inventory still for a second (the contents of the boxes come with the stacks)
+          const now = world.inventory.slots.map((s) => (s ? `${s.name}:${s.count}` : '')).join(',');
+          if (now !== sig) {
+            sig = now;
+            still = Date.now();
+          } else if (Date.now() - still >= 1000) return true;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return false;
+    },
     progressFile: () => progressFile,
     home: () => {
       const h = d.task.home?.get();
@@ -2535,6 +2741,8 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     clearInterval(resumeTimer);
     offSpawn();
     offKept?.();
+    offClose?.(); // Track B16
+    offSpawnB16?.();
     c.dispose();
     void planner?.stop();
     stop();

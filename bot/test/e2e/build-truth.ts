@@ -164,13 +164,15 @@ export interface BuildBotExtra {
    * server's offline players come back at the world spawn).
    */
   at?: Vec3;
+  /** Track B16: reconnect after a kick or a drop (a short backoff); off by default, as before. */
+  reconnect?: boolean;
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts). */
 export async function startBuildBot(prefix: string, builds: string, options: Partial<CommonTaskOptions> = {}, extra: BuildBotExtra = {}): Promise<BuildBot> {
   const name = extra.name ?? uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
-  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
+  const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: extra.reconnect ? { baseMs: 1000, capMs: 4000, jitter: 0.2 } : false });
   const metrics = new Metrics();
   metrics.attach(conn);
   const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });

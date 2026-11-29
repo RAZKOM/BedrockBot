@@ -125,6 +125,11 @@ const buildKinds = new WeakMap<object, () => BuildKinds>();
 export interface BuildKinds {
   boxes: string[];
   items: string[];
+  /**
+   * Track B16 (decision 0145): the items it uses that count only while carried loose (skills/build/materials.ts
+   * looseOnlyItems: a banner by colour, a water build's buckets): the unload never stores them while the build exists.
+   */
+  loose?: string[];
   box?: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 }
 

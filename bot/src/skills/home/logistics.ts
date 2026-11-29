@@ -135,7 +135,14 @@ export interface HomeDeps {
    * the house's own red boxes, parked in a chest. With `box`: no container in it is a home container (records, scan):
    * an e2e's unload filled the boxes the stopped build had placed at its site, inside the home radius.
    */
-  build?(): { boxes: readonly string[]; items: readonly string[]; box?: { min: Vec3; max: Vec3 } };
+  build?(): { boxes: readonly string[]; items: readonly string[]; loose?: readonly string[]; box?: { min: Vec3; max: Vec3 } }; // (Track B16: loose, its loose-only items)
+  /**
+   * Track B16 (decision 0145): the connection's session (a count of its closes). A scan whose session changes ends
+   * (`connection lost`) and marks nothing unreachable or failed from it: a probe on the cleared world or a visit cut by
+   * the drop says nothing about the chest. On a test server a kick during a start's scan let the scan go on across the
+   * drop: the visit in flight ended `open: unreachable` and the chest's stale record stayed in the bill.
+   */
+  session?(): number;
   /**
    * Track B12 (ADR 0137): the junk rule's settings (skills/inventory/junk.ts: the junk list, `keepMobGear`, what a running
    * job wants and is never junk).
@@ -508,7 +515,7 @@ export class HomeLogistics {
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
     const r = this.reserve();
     const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
-    const l = unloadableStacks(this.slots(), { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), worn, dropsJunk: !!this.d.dropJunk }); // Track B12: the junk counts when it can be dropped
+    const l = unloadableStacks(this.slots(), { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk }); // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
     // (the free slots of the inventory itself: `slots()` leaves out a box owed to a chest)
     return { ...l, free: this.d.inventory.slots.slice(0, 36).filter((s) => !s || s.count <= 0).length + Math.max(0, 36 - this.d.inventory.slots.length) };
   }
@@ -526,6 +533,7 @@ export class HomeLogistics {
     const skipFill = merge(box.skipFill);
     return planUnload(this.slots(), chests, {
       ...(b?.boxes.length ? { buildBoxes: new Set(b.boxes) } : {}),
+      ...this.buildOpt(b), // Track B16: its carried boxes and loose-only items stay
       all,
       ...(p ? { origin: p } : {}),
       ...(r !== undefined ? { reserve: r } : {}),
@@ -542,6 +550,15 @@ export class HomeLogistics {
       ...this.crops(), // Track BJ
       ...this.junkOpts(), // Track B12
     });
+  }
+
+  /**
+   * Track B16 (decision 0145): while a build exists, the unload's `build` option: the carried boxes that are its stow room
+   * or hold its items, and its loose-only items (a banner by colour, a water build's buckets), stay with the bot.
+   */
+  private buildOpt(b = this.d.build?.()): { build?: { items: ReadonlySet<string>; loose: ReadonlySet<string> } } {
+    if (!b || (b.boxes.length === 0 && b.items.length === 0)) return {};
+    return { build: { items: new Set(b.items), loose: new Set(b.loose ?? []) } };
   }
 
   /** Track B12: the junk rule's options (HomeDeps.junkOptions). */
@@ -1196,6 +1213,9 @@ export class HomeLogistics {
     const home = this.d.home();
     if (!home) return finish('no_home');
     if (cancelled()) return finish('interrupted');
+    // Track B16 (decision 0145): a drop ends the scan; nothing it probed or visited across it counts
+    const s0 = this.d.session?.();
+    const lost = (): boolean => s0 !== undefined && this.d.session!() !== s0;
     const radius = rep.radius!;
     const mem = this.d.memory();
     const inBuild = this.inBuild();
@@ -1234,7 +1254,11 @@ export class HomeLogistics {
     let reach: { f: (typeof todo)[number]; blocks: number }[] = todo.map((f) => ({ f, blocks: 0 }));
     if (walk > 0 && this.d.probe && todo.length > 0) {
       const pos = this.d.position();
-      const from = pos && this.atHome() ? pos : { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
+      const homeFrom = { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
+      const fromBot = !!pos && this.atHome();
+      // (Track B16: a probe from home again only when the bot stands off home's block)
+      const offHome = fromBot && (Math.floor(pos.x) !== Math.floor(home.x) || Math.floor(pos.z) !== Math.floor(home.z) || Math.abs(pos.y - home.y) > 1);
+      const from = fromBot ? pos : homeFrom;
       const p0 = this.now();
       const out: typeof reach = [];
       let probes = 0;
@@ -1242,6 +1266,7 @@ export class HomeLogistics {
       for (const f of todo) {
         if (cancelled()) return finish('interrupted');
         const r = await this.d.probe(chestGoal(f.p), from);
+        if (lost()) return finish('connection lost'); // Track B16
         const st0 = standOf(r);
         if (st0) this.stands.set(chestKey(f.p), st0);
         if (!r) {
@@ -1249,7 +1274,21 @@ export class HomeLogistics {
           break;
         }
         probes++;
-        const v = verdict(r, walk);
+        let v = verdict(r, walk);
+        // Track B16 (decision 0145): the walk limit is a home's (homeChestWalk from home): a container past it from where
+        // the bot stands now (beside home, at the far end of a row of chests) is probed again from home, and only a
+        // container no path from home reaches within it is unreachable. On the Realm a start's scan from where the chore had
+        // left the bot marked the chest of the build's red boxes `unreachable: path 33 blocks` (homeChestWalk 32), its
+        // fresh record left out of the bill (`cannot get 6 red_shulker_box`); from beside the chests it started at once.
+        if (!v.ok && offHome) {
+          const r2 = await this.d.probe(chestGoal(f.p), homeFrom);
+          if (lost()) return finish('connection lost');
+          probes++;
+          const v2 = r2 ? verdict(r2, walk) : undefined;
+          if (v2) v = v2; // (unreachable says the path from home)
+          const st2 = v2?.ok ? standOf(r2) : undefined;
+          if (st2 && !st0) this.stands.set(chestKey(f.p), st2);
+        }
         if (!v.ok) {
           this.markUnreachable(f.p, f.kind, v.reason, rep);
           continue;
@@ -1302,6 +1341,11 @@ export class HomeLogistics {
       remaining.splice(remaining.indexOf(f), 1);
       const v = await this.visit(f.p, f.kind, cancelled);
       here = this.d.position() ?? centre(f.p);
+      // Track B16: a visit across a drop is neither a read nor a failure (its chest keeps the record it had)
+      if (lost()) {
+        if (v.ok) await this.d.skills.closeContainer(v.view).catch(() => undefined);
+        return finish('connection lost');
+      }
       if (!v.ok) {
         if (v.reason === 'interrupted') return finish('interrupted');
         this.log.info(`chests: ${f.kind} at ${fmtPos(f.p)}: ${v.reason}`);
