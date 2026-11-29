@@ -767,6 +767,34 @@ describe('MineTask in mode baritone: one composite goal, the reached ore mined',
     expect(t.stats.blacklisted).toContainEqual({ x: 0, y: 0, z: 3 });
     expect(collects).toBeLessThan(20);
   });
+
+  it('Track B18: a mine beside a protected home: the skips of a scan are one line by reason, the ore outside is mined', async () => {
+    // ore under the whole floor round the bot (y -1), all of it inside the home's protected sphere (r 12) but the far end
+    const w = new World();
+    w.fill({ x: -30, y: -1, z: -30 }, { x: 30, y: -1, z: 30 }, 'iron_ore');
+    const h = harness(w);
+    const lines: string[] = [];
+    const rule = h.deps.breakRule;
+    const inBase = (p: Vec3) => Math.hypot(p.x + 0.5, p.y + 0.5, p.z + 0.5) <= 12;
+    const tw = h.deps.tunnelWorld!;
+    const t = new MineTask({
+      ...h.deps,
+      log: { debug() {}, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m), error: (m: string) => lines.push(m) },
+      breakRule: (p) => (inBase(p) ? 'protected_area' : rule(p)),
+      tunnelWorld: { ...tw, breakRule: (p) => (inBase(p) ? 'protected_area' : tw.breakRule(p)) },
+    });
+    expect(await t.start({ block: 'iron_ore', count: 1 })).toBe('done');
+    const at = t.stats.minedAt[0]!;
+    expect(Math.hypot(at.x + 0.5, at.y + 0.5, at.z + 0.5)).toBeGreaterThan(12);
+    // hundreds skipped: before, a line each (`mine: skipping iron_ore at x y z: protected_area`)
+    expect(t.stats.unsafe.length).toBeGreaterThan(300);
+    expect(lines.filter((l) => /skipping .* at -?\d+ -?\d+ -?\d+: /.test(l))).toEqual([]);
+    const sums = lines.filter((l) => l.startsWith('mine: skipped '));
+    expect(sums.length).toBeGreaterThan(0);
+    expect(sums.length).toBeLessThan(10);
+    expect(sums[0]).toMatch(/^mine: skipped \d+ blocks: protected_area \d+.* \(iron_ore at -?\d+ -?\d+ -?\d+: protected_area; /);
+    expect(lines.length).toBeLessThan(50);
+  });
 });
 
 // ---- mine until n: nothing known -> explore -> ore known -> mined -> done ------------------------------------

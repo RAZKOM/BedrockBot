@@ -56,6 +56,11 @@ export interface ChainPlan {
   missing: ChainLeaf[];
   /** Track E2: the usable pool the crafts leave (the fuel the smelts may burn). */
   left?: Map<string, number>;
+  /**
+   * Track B18 (decision 0147): what each step uses up, by the step's item (a step merged from two needs: both), so a
+   * caller can follow the inventory through the chain (bill.ts chunkOf: the slots a craft takes at its fullest).
+   */
+  uses?: Map<string, Map<string, number>>;
 }
 
 export interface ChainOptions extends PlanOptions {
@@ -77,9 +82,11 @@ interface State {
   steps: ChainStep[];
   missing: Map<string, number>;
   table: boolean;
+  /** Track B18: what each step uses up (ChainPlan.uses). */
+  uses: Map<string, Map<string, number>>;
 }
 
-const clone = (s: State): State => ({ pool: new Map(s.pool), steps: s.steps.map((x) => ({ ...x })), missing: new Map(s.missing), table: s.table });
+const clone = (s: State): State => ({ pool: new Map(s.pool), steps: s.steps.map((x) => ({ ...x })), missing: new Map(s.missing), table: s.table, uses: new Map([...s.uses].map(([k, v]) => [k, new Map(v)])) });
 const missingTotal = (s: State): number => [...s.missing.values()].reduce((a, b) => a + b, 0);
 const prefScore = (names: readonly string[]): number => names.reduce((a, n) => a + (PREFERRED.includes(n) ? 1 : 0), 0);
 /** Materials missing in `t` that were not missing in `s` and that the caller cannot get. */
@@ -166,6 +173,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
     const t = clone(s);
     const crafts = Math.ceil(short / out.count);
     const used: string[] = [];
+    const uses = new Map<string, number>(); // Track B18
     if (needsTable(r) && !t.table) {
       need(index, t, 'crafting_table', 1, depth + 1, next, o);
       t.pool.set('crafting_table', (t.pool.get('crafting_table') ?? 0) + 1); // not consumed: placed and picked up again
@@ -175,6 +183,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       const want = c.per * crafts;
       if (c.name !== undefined) {
         used.push(c.name);
+        uses.set(c.name, (uses.get(c.name) ?? 0) + want);
         need(index, t, c.name, want, depth + 1, next, o);
         continue;
       }
@@ -204,8 +213,12 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       }
       Object.assign(t, chosen);
       used.push(chosenName!);
+      uses.set(chosenName!, (uses.get(chosenName!) ?? 0) + want);
     }
     addStep(t, { item, n: crafts * out.count, table: needsTable(r) });
+    const u = t.uses.get(item) ?? new Map<string, number>();
+    for (const [k, v] of uses) u.set(k, (u.get(k) ?? 0) + v);
+    t.uses.set(item, u);
     t.pool.set(item, (t.pool.get(item) ?? 0) + crafts * out.count - short);
     const key: [number, number, number, number] = [badMissing(t, s, o), missingTotal(t), r.priority, -prefScore(used)];
     if (!bestKey || less(key, bestKey)) {
@@ -236,7 +249,7 @@ export function carried(slots: readonly (ItemStack | null | undefined)[], name: 
  * materials missing. A target already carried in full adds nothing; carried targets are never ingredients.
  */
 export function planChain(index: Index, targets: readonly { item: string; n: number }[], slots: readonly (ItemStack | null | undefined)[], o: ChainOptions = {}): ChainPlan {
-  const s: State = { pool: usablePool(slots, o), steps: [], missing: new Map(), table: o.tableNear === true || carried(slots, 'crafting_table') > 0 };
+  const s: State = { pool: usablePool(slots, o), steps: [], missing: new Map(), table: o.tableNear === true || carried(slots, 'crafting_table') > 0, uses: new Map() };
   for (const t of targets) {
     const short = t.n - carried(slots, t.item);
     if (short <= 0) continue;
@@ -244,7 +257,7 @@ export function planChain(index: Index, targets: readonly { item: string; n: num
     s.pool.set(t.item, 0);
     need(index, s, t.item, short, 0, new Set(), o);
   }
-  return { steps: s.steps, missing: [...s.missing.entries()].map(([item, n]) => ({ item, n })), left: s.pool };
+  return { steps: s.steps, missing: [...s.missing.entries()].map(([item, n]) => ({ item, n })), left: s.pool, uses: s.uses };
 }
 
 /** `8 oak_planks, 4 stick, 1 crafting_table` */

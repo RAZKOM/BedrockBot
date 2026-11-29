@@ -358,7 +358,11 @@ half of `shaftRule`, shared).
 2. Scan, then **prune** the memory's candidates (`OreMemory.targets` under the current `mineSeenOnly`)
    and the job's dropped items: dedupe; a loaded position that is not an asked block any more is
    dropped; `plausibleToBreak` (rule table) refuses with the reason (reported once in `stats.unsafe`,
-   blacklisted; a rule the digging lifts, such as sand on top, only waits: see step 2 of v3 above); the Y limits; the blacklists (the run's, the session's unreachable set, Track R's
+   blacklisted; a rule the digging lifts, such as sand on top, only waits: see step 2 of v3 above; Track B18, ADR 0147:
+   the refusals are counted, not logged a block at a time, and each prune or probe pass that refused some logs one line,
+   `mine: skipped 578 blocks: protected_area 578 (stone at x y z: protected_area; ...)`, the count by rule, `(waits)` on a
+   rule that only waits, and 3 examples (`SKIP_EXAMPLES`); a mine beside a protected home of stone logged 590 lines
+   before, 13 after); the Y limits; the blacklists (the run's, the session's unreachable set, Track R's
    navigator blacklist); nearest first by our estimate (octile distance of the columns + the height
    difference); at most 64 (`mineMaxOreLocationsCount`). An ore no hotbar tool harvests (`canHarvest`,
    the Digger's rule: diamond with a stone pickaxe) is no candidate; when only such ores are left the job
@@ -371,7 +375,8 @@ half of `shaftRule`, shared).
    no block is placed inside `protectRadius` of home, in the thread and the worker alike), planned
    in the planner worker when one is attached. Every 40 ticks on the way (`MINE_GOAL_UPDATE_TICKS`;
    Baritone 5) the memory is scanned and pruned again; the member the body heads for gone (mined,
-   blacklisted, something else) cancels the walk and the loop builds a new composite.
+   blacklisted, something else; a drop picked up or gone says `the drop is gone`, and the composite line names a drop
+   `nearest cobblestone drop at ...`) cancels the walk and the loop builds a new composite.
 4. On arrival: the reached member (`GotoReport.reached`) is mined as in v3 (`takeOre`: line-of-sight
    digs, `requireHarvest`, the vein from it, the collect and the hole walk); an ore the walk dug itself
    (the feet in its cell) counts as mined, and so does any other ore of the composite the path dug on

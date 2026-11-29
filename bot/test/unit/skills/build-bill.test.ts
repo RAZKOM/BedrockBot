@@ -215,10 +215,13 @@ describe('Track B4 (decision 0129): the carried boxes in the bill and the fetch'
     expect(nextFetchStep(b, { slots: slots({ oak_log: 4 }), recipes })).toEqual({ kind: 'run', command: 'craft oak_stairs 8' });
   });
 
-  it('a craft is cut to what the inventory holds: one stairs craft needs 4 slots, 2 are spare: the planks come first', () => {
+  it('a craft is cut to what the inventory holds: the slots it takes at its fullest (Track B18), the planks come first', () => {
     const b = bill({ need: { oak_planks: 12, oak_stairs: 8 }, boxed: map({ oak_log: 64 }) });
-    // 36 - 31 = 5 free, 3 kept free: 2 slots for the logs and what is made of them
-    expect(nextFetchStep(b, now(full({}), { oak_log: 64 }, 0))).toEqual({ kind: 'unbox', want: { oak_log: 3 } });
+    // 36 - 31 = 5 free, 3 kept free: 2 slots for the logs and what is made of them. Track B18 (decision 0147): followed
+    // through the chain (the logs used up by the planks, the planks by the table and the stairs) the 8 stairs take 2 at
+    // their fullest (the table and the planks, then the table and the stairs): all 4 logs. Each output counted as a slot
+    // with nothing used up, 3 logs came (fewer stairs).
+    expect(nextFetchStep(b, now(full({}), { oak_log: 64 }, 0))).toEqual({ kind: 'unbox', want: { oak_log: 4 } });
     // a fuller inventory still: nothing fits, said in the stuck line
     const s = nextFetchStep(b, now(full({}, 33), { oak_log: 64 }, 0));
     expect(s.kind).toBe('stuck');

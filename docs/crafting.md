@@ -56,6 +56,13 @@ made no furnace (no_table)`; after, it crafts the planks and the table first). S
 `!smelt` (docs/early-game.md) makes them, and the obtain job plans it. `planChain` also returns `left`, the pool the
 crafts leave (the fuel the smelt may burn).
 
+Track B18 (docs/build.md "A round never undoes itself", ADR 0147): `planChain` also returns `uses`, what each step
+consumes (`campfire` uses 6 stick, 2 coal and 6 spruce logs; a tag cell counts the kind it chose). A build's fetch
+round follows the inventory through the chain with it: the slots at the fullest point, each step's output on and its
+inputs off, decide whether the craft fits. A craft of what is carried keeps 1 slot free (`CRAFT_FREE_MIN`), one whose
+materials come out of a box 3 (`FETCH_FREE_MIN`). Before, each output counted a slot and no input was used up: 2
+campfires from logs, coal and planks asked for 8 free slots, where 3 do.
+
 ### Settings (`!set`)
 
 | Setting | Default | Meaning |

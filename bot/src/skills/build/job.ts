@@ -755,7 +755,10 @@ export class BuildJob implements BuildWork {
       out[tool.item] = tool.n;
       used += tool.n;
     }
-    let scaffolds = Math.max(now?.scaffolds ?? 0, 16);
+    // Track B18 (decision 0147): a running section whose steps left place no scaffold asks none (16 at least while it
+    // places some). On the Realm a round for 2 campfires in a section of peak 0 asked 16 and ran `!get cobblestone 20`
+    // near home before its craft (the scaffold short and the throwaway reserve's)
+    let scaffolds = now && now.scaffolds <= 0 ? 0 : Math.max(now?.scaffolds ?? 0, 16);
     // Track B10 (decision 0135): the cells in build order until the room runs out (on the Realm a round sized to the
     // whole section asked about 25 kinds, thousands of blocks, of a kit leaving about 15 slots, and stuck on a bring)
     const seq = now?.seq ?? [...(this.sections[this.index]?.items ?? new Map<string, number>())].map(([item, n]) => ({ item, n }));

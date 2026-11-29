@@ -656,6 +656,21 @@ export interface FetchNow {
    * room at home, it stops and says so.
    */
   room?: boolean;
+  /**
+   * Track B18 (decision 0147): the kinds this round took out of the carried boxes. No stow or park of the round puts them
+   * back: on the Realm a round for 2 campfires took their logs out, stowed them again, took them out again and stopped
+   * the build on the same stow (`stow into my boxes: coal, oak_log: nothing moved`) without crafting.
+   */
+  unboxed?: ReadonlySet<string>;
+}
+
+/**
+ * Track B18 (decision 0147): a stow that would put back what the round took out of the boxes (`unboxed`): the kinds it
+ * would undo, none when it undoes nothing. The fetch checks every stow before it runs (commands-build.ts fetchLoop).
+ */
+export function stowUndoes(step: FetchStep, unboxed: ReadonlySet<string> | undefined): string[] {
+  if (step.kind !== 'stow' || !unboxed?.size) return [];
+  return Object.keys(step.keep).filter((k) => unboxed.has(k));
 }
 
 /**
@@ -741,6 +756,11 @@ export const FETCH_FREE_MIN = 3;
 export const HOME_TAKE_FREE = 1;
 /** Track B13: slots in the carried boxes a round keeps beyond what its own bill may stow, when it parks the spare empty boxes. */
 export const SPARE_BOX_ROOM = 27;
+/**
+ * Track B18 (decision 0147): free slots a craft of what is carried leaves beyond the slots its chain takes at its fullest
+ * (a pickup while the table stands); a chunk taken out of a box first leaves FETCH_FREE_MIN.
+ */
+export const CRAFT_FREE_MIN = 1;
 /** Track B4: below this many free slots the fetch puts what it finished into the carried boxes first. */
 export const STOW_FREE = 8;
 
@@ -786,6 +806,7 @@ export function billKinds(b: Bill): Set<string> {
 export function parkKinds(b: Bill, now: FetchNow): string[] {
   const used = billKinds(b);
   for (const g of b.get) used.add(g.item);
+  for (const k of now.unboxed ?? []) used.add(k); // Track B18: never parked in the round that took it out
   if (b.furnace) used.add('cobblestone');
   // the table a craft needs, the furnace a smelt needs (made by the chain, they are no bill item: e2e build-far parked
   // the table its iron bars were crafted on, and the stairs after them could not be crafted)
@@ -859,14 +880,56 @@ function chunkOf(now: FetchNow, item: string, n: number): { unbox: Record<string
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return undefined;
   const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
   const unbox: Record<string, number> = {};
-  let slots = 0;
   for (const m of p.missing) {
     if ((now.boxed?.get(m.item) ?? 0) < m.n) return undefined;
     unbox[m.item] = m.n;
-    slots += Math.ceil(m.n / stackOf(now, m.item));
   }
-  for (const s of p.steps) slots += Math.ceil(s.n / stackOf(now, s.item));
-  return { unbox, slots };
+  return { unbox, slots: chainSlotsPeak(now, p, unbox) };
+}
+
+/**
+ * Track B18 (decision 0147): the slots a craft chain takes beyond what is carried at its fullest: the materials taken out
+ * of the boxes first, then each step's output added and what it uses up taken off (a kind used up frees its slots). Each
+ * output used to count as a slot of its own with nothing used up, so 2 campfires (sticks, a table, logs and coal) asked
+ * for 5 free slots beyond the 3 kept free where 3 do, and a round with 6 free slots never crafted them.
+ */
+function chainSlotsPeak(now: FetchNow, p: { steps: readonly { item: string; n: number }[]; uses?: ReadonlyMap<string, ReadonlyMap<string, number>> }, unbox: Readonly<Record<string, number>>): number {
+  const inv = new Map<string, number>();
+  const touch = (k: string) => {
+    if (!inv.has(k)) inv.set(k, held(now, k));
+  };
+  for (const k of Object.keys(unbox)) touch(k);
+  for (const s of p.steps) {
+    touch(s.item);
+    for (const k of p.uses?.get(s.item)?.keys() ?? []) touch(k);
+  }
+  const slotsNow = (): number => [...inv].reduce((a, [k, c]) => a + Math.ceil(Math.max(0, c) / stackOf(now, k)), 0);
+  const base = slotsNow();
+  for (const [k, c] of Object.entries(unbox)) inv.set(k, (inv.get(k) ?? 0) + c);
+  let peak = slotsNow() - base;
+  for (const s of p.steps) {
+    // without the step's uses (a chain from elsewhere) nothing is taken off: the old count
+    for (const [k, c] of p.uses?.get(s.item) ?? []) inv.set(k, Math.max(0, (inv.get(k) ?? 0) - c));
+    inv.set(s.item, (inv.get(s.item) ?? 0) + s.n);
+    peak = Math.max(peak, slotsNow() - base);
+  }
+  return Math.max(0, peak);
+}
+
+/**
+ * Track B18 (decision 0147): why `n` of `item` cannot be crafted from what is carried and boxed now, or undefined when it
+ * can: what the chain misses that no carried box holds, or the free slots it needs (FETCH_FREE_MIN kept free) and has.
+ */
+export function craftWhy(now: FetchNow, item: string, n: number): string | undefined {
+  if (!now.recipes || now.recipes.byOutput(item).length === 0) return `no recipe for ${item}`;
+  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
+  const lack = p.missing.filter((m) => (now.boxed?.get(m.item) ?? 0) < m.n);
+  if (lack.length) return `it needs ${lack.map((m) => `${m.n - (now.boxed?.get(m.item) ?? 0)} more ${m.item}`).join(', ')}`;
+  const unbox: Record<string, number> = {};
+  for (const m of p.missing) unbox[m.item] = m.n;
+  const need = chainSlotsPeak(now, p, unbox) + (Object.keys(unbox).length ? FETCH_FREE_MIN : CRAFT_FREE_MIN);
+  const free = freeSlotsOf(now.slots);
+  return need > free ? `it needs ${need} free slots and I have ${free}` : undefined;
 }
 
 /**
@@ -879,7 +942,10 @@ function fitCraft(now: FetchNow, item: string, n: number, room: number): { n: nu
   // Track B13 (decision 0138): a round short of what the whole craft uses makes the part the stock gives (its `!get`
   // waits: nextFetchStep); a fetch that is no round has got it by now
   if (!full && !now.round) return undefined;
-  if (full && full.slots <= room) return { n, unbox: full.unbox };
+  // Track B18 (decision 0147): a craft of what is carried (nothing taken out of a box) leaves CRAFT_FREE_MIN free, not
+  // FETCH_FREE_MIN (its table is counted in its slots; no box is set down)
+  const fits = (c: { unbox: Record<string, number>; slots: number }): boolean => c.slots <= (Object.keys(c.unbox).length ? room : Math.max(room, freeSlotsOf(now.slots) - CRAFT_FREE_MIN));
+  if (full && fits(full)) return { n, unbox: full.unbox };
   // the largest chunk that fits (fewer is never more slots)
   let lo = 0;
   let hi = n;
@@ -887,7 +953,7 @@ function fitCraft(now: FetchNow, item: string, n: number, room: number): { n: nu
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     const c = chunkOf(now, item, mid);
-    if (c && c.slots <= room) {
+    if (c && fits(c)) {
       best = { n: mid, unbox: c.unbox };
       lo = mid;
     } else hi = mid - 1;
@@ -964,6 +1030,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     const used = new Set<string>([...inputs, ...b.unbox.map((u) => u.item), ...b.smelts.map((s) => s.input), ...b.fuel.flatMap((f) => [f.item, ...(f.from ? [f.from.item] : [])])]);
     if (b.furnace) used.add('cobblestone');
     for (const k of now.never ?? []) if (!neverSurplus(k)) used.add(k); // (Track B16: past the reserve, a box takes it)
+    for (const k of now.unboxed ?? []) used.add(k); // Track B18: what this round took out stays out
     const keep: Record<string, number> = {};
     // a shulker box never goes into another one (the game refuses it): a build's own boxes stay loose
     for (const i of b.items) if (!used.has(i.item) && !i.item.endsWith('shulker_box') && i.make === 0 && held(now, i.item) > 0) keep[i.item] = neverSurplus(i.item) ? (now.neverKeep ?? 0) : 0;
@@ -971,12 +1038,18 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   }
   // Track B6 (decision 0131): the stow that makes room for a take or a craft: every loose item of the bill, finished or
   // an input (each later step takes what it needs out of the boxes just in time: chunkOf, fromBoxes), but `except`
-  const roomStow = (except?: string): FetchStep | undefined => {
+  const roomStow = (except?: string, uses?: ReadonlyMap<string, number>): FetchStep | undefined => {
     if (!boxes || (now.boxRoom ?? 0) <= 0 || now.noStow) return undefined;
     const kinds = billKinds(b);
     for (const k of inputs) kinds.add(k);
+    for (const k of now.unboxed ?? []) kinds.delete(k); // Track B18: what this round took out stays out
     const keep: Record<string, number> = {};
-    for (const k of kinds) if (k !== except && !k.endsWith('shulker_box') && (!(now.never ?? []).includes(k) || neverSurplus(k)) && held(now, k) > 0) keep[k] = neverSurplus(k) ? (now.neverKeep ?? 0) : 0;
+    for (const k of kinds) {
+      if (k === except || k.endsWith('shulker_box') || ((now.never ?? []).includes(k) && !neverSurplus(k)) || held(now, k) <= 0) continue;
+      // Track B18 (decision 0147): what the crafts waiting use stays loose (`uses`): only what is beyond it goes in
+      const n = Math.max(neverSurplus(k) ? (now.neverKeep ?? 0) : 0, uses?.get(k) ?? 0);
+      if (held(now, k) > n || !uses) keep[k] = n;
+    }
     return Object.keys(keep).length ? { kind: 'stow', keep } : undefined;
   };
   const order = [...crafts].sort((x, y) => Number(inputs.has(x.item)) - Number(inputs.has(y.item)));
@@ -1206,7 +1279,16 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   // Track B6: nothing fits a full inventory: what is loose goes into the boxes, and the crafts take their inputs out of
   // them a chunk at a time
   if (room < STOW_FREE) {
-    const s = roomStow();
+    // Track B18 (decision 0147): never what the crafts that wait for the room craft with (a stow of a campfire's coal and
+    // logs was undone by the take of them right after it, and the round stopped)
+    const uses = new Map<string, number>();
+    if (now.recipes) {
+      for (const c of order) {
+        const p = planChain(now.recipes, [{ item: c.item, n: held(now, c.item) + c.make }], chainSlots(now), now.chain ?? {});
+        for (const u of p.uses?.values() ?? []) for (const [k, n] of u) uses.set(k, (uses.get(k) ?? 0) + n);
+      }
+    }
+    const s = roomStow(undefined, uses);
     if (s) return s;
     // Track B15 (decision 0144): no box takes it: the park at home makes the room, what this bill does not use first
     // (the build's own items too). On the Realm kit a section's first round ended `nothing to do from what I carry
@@ -1217,7 +1299,10 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     }
   }
   const left = billSteps(b);
+  // Track B18 (decision 0147): the first waiting craft says why (the slots it needs, what it lacks)
+  const why0 = order.length ? craftWhy(now, order[0]!.item, order[0]!.make) : undefined;
   const waiting = order.map((i) => `${i.make} ${i.item}`);
+  const slotsWhy = why0?.includes('free slots') ? `: ${order[0]!.make} ${order[0]!.item} ${why0.replace(/^it /, '')}` : '';
   const full = boxes && room <= 0 ? `; my inventory is full${(now.boxRoom ?? 0) <= 0 ? ', my shulker boxes too' : ''}${now.homeFull ? ' and the home chests are full' : ''}` : '';
-  return { kind: 'stuck', why: `nothing to do from what I carry${waiting.length ? ` (cannot craft ${waiting.join(', ')} yet)` : ''}${full}${left.length ? `; left: ${left.join('; ')}` : ''}` };
+  return { kind: 'stuck', why: `nothing to do from what I carry${waiting.length ? ` (cannot craft ${waiting.join(', ')} yet${slotsWhy})` : ''}${full}${left.length ? `; left: ${left.join('; ')}` : ''}` };
 }
