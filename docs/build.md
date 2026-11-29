@@ -1793,6 +1793,71 @@ build-start (results in the track's gates).
   nothing) before `!craft snow_layer 8`: the bill planned a table for the 3 x 3 layer recipe.
 - `!get snowball` with no shovel carried is refused by the bill; the bot does not craft or fetch a shovel for it.
 
+## A round never undoes itself (Track B18, decision [0147](decisions/0147-a-round-never-undoes-itself.md))
+
+On the Realm a rebuild of a house stopped in a round for 2 campfires (each 3 sticks, 1 coal and 3 logs) with 3 free
+slots and the rest of the inventory a kit. The round parked 3 kinds, took the logs and planks out of a box, ran
+`!get cobblestone 20` beside home, stowed the coal and the logs, took them out again and stopped on the same stow
+(`stow into my boxes: coal, oak_log: nothing moved`). Nothing was crafted. Fixed in general, each with a unit test:
+
+- **What a fetch took out stays out.** The fetch keeps the kinds it took out of the carried boxes (`FetchNow.unboxed`).
+  No stow and no park of that fetch puts them back, and each stow is checked before it runs (`stowUndoes`): one that
+  would put back what was taken out is logged `not run, it would put back <kinds> taken out in this fetch` and planned
+  away at that fill.
+- **A stow planned twice is planned away once.** A stow planned again with the same inventory is skipped at that free
+  count, as a park already was. The round goes on with the next step or stops with the real reason.
+- **A craft's room is its fullest point.** The craft chain says what each step uses up (`ChainPlan.uses`, docs/crafting.md
+  "The recipe index and the plan"). A chunk's slots are the peak of the inventory followed through the chain: the
+  materials taken out first, then each step's output on and its inputs off. Before, every output was a slot of its own
+  and nothing was used up: 2 campfires asked for 5 slots beyond the 3 kept free, where 3 in all do. A craft of what is
+  carried keeps 1 slot free (`CRAFT_FREE_MIN`); a craft whose materials come out of a box keeps 3 (`FETCH_FREE_MIN`).
+- **The crafts that wait keep their inputs.** The last-resort stow (nothing else fits) leaves loose what the waiting
+  crafts use and puts only the rest into a box. Before, it stowed the craft's own coal and logs.
+- **The stop names the craft.** `nothing to do from what I carry (cannot craft 2 campfire yet: 2 campfire needs 2 free
+  slots and I have 1) ...`, never `nothing moved` for a step that was never going to help.
+- **No scaffold blocks for a section that places none.** A round asked for 16 scaffold blocks at least (24 at a
+  section's start) whatever the section placed. The bill's scaffold short and the throwaway reserve's shortfall then
+  made `!get cobblestone 20` (16 and the reserve, less what was carried), and the get mined beside home. A round now asks
+  none when the steps left in the running section place no scaffold. The get line of a throwaway kind says what it is
+  for: `step <n>: !get cobblestone <n> (throwaway blocks: <n> carried; <n> short for <n> scaffold blocks, <n> short of
+  the reserve <n>)`.
+
+The mine's own lines are counted too (docs/mining.md "The loop in mode `baritone`"): one line a scan for the blocks its
+rules refused, in place of one a block (80 253 lines in 10 s on the Realm).
+
+The skipped cells of the house's floor of stripped logs (`pillar: no stand that gives its states`, 3 cells with
+`pillar_axis` x and z) were planned offline from the file: the whole house placed but the floor, then the floor alone,
+with the real block shapes and from a stand on the floor and outside it. All 104 cells planned, none skipped, so the
+cause is not found. It may depend on what the world held at the plan (a cell beside it placed or not, an entity).
+
+### Measured (Track B18)
+
+On bds-home (flat, peaceful, BDS 1.26.60.6). The e2e build-craft (gated `BUILD_CRAFT`, `BUILD_CRAFT_ONLY` picks cases):
+
+- **campfire:** a fetch build of 2 campfires. The logs (16), coal (8) and planks (16) only in a carried white box; a
+  red box of 128 rockets; 3 empty boxes; diamond tools, an elytra, 64 rockets, 3 kinds of food, 3 kinds the build does
+  not use and 23 more tools; 3 free slots. Base code: the round asked `scaffolds 16`, ran `!get cobblestone 32` (no
+  stone in reach) and stopped at 0 of 2: `fetch round 1: !get cobblestone 32 changed nothing`. With the fixes: one
+  round of 3 commands in 8 s (`park at home` 5 kinds, `take out of my boxes: 6 oak_log, 2 coal, 8 dark_oak_planks`,
+  `!craft campfire 2`), `scaffolds 0`, no stow, done, both campfires placed.
+- **get:** `!get cobblestone 20` with home's ground 2 layers of stone in a square of 17 (578 blocks, all inside
+  `protectRadius` 12) and a patch of 98 stone 24 blocks east. Base code: 590 mine lines (578 of them `skipping`). With
+  the fixes: 13 mine lines, 1 of them the skip summary (`mine: skipped 578 blocks: protected_area 578 (...)`). Both: 20
+  cobblestone in 33 s, 0 of the 578 home blocks dug, 20 of the patch dug.
+
+On the same server: build-room 4 of 4 (its `mine` case logged 1 skip line, where Track B15 logged 41), build-box 3 of
+3, build-java, build-kit, build-start 4 of 4 and mine-baritone 13 of 13 (v3 7.9 and baritone 7.3 s an ore). build-boxes
+ended done, 2 348 of 2 348, with no scaffold or box left and the 9 boxes back, but its truth:blocksdiff said 277 of
+18 942. That is exactly the fort's cells with states (20 logs, 238 stairs, 19 slabs): the truth pack on that server is
+older than the state-aware blocksdiff (Track B1) and compares type ids only.
+
+### Still missing
+
+- The cause of the floor's skipped cells (above).
+- The craft's peak counts whole stacks of each kind; a crafter that fills a part stack it does not count could need a
+  slot more than the plan said. The crafter's own check still refuses then, and the round stops with why.
+- None of this has run on the Realm.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
@@ -2430,6 +2495,11 @@ structure folder; the area is cleared and drops removed at the end.
   roof 14 over the ground on four posts), built with the default `buildColumnMax` from two empty buckets and a pond 12
   blocks off: the done line with every cell placed and none skipped or refused, `2 banners plain`, truth:blocksdiff 0
   with the states (an empty cell beside a vine may hold one: vines grow), both buckets back.
+- `build-craft` (Track B18, `BUILD_CRAFT=1`; `BUILD_CRAFT_ONLY=campfire|get` one case, `BUILD_CRAFT_OUT=<file>`
+  appends the lines): `campfire`, 2 campfires whose logs, coal and planks are in a carried box only, 3 free slots and
+  a kit: done, both placed, no stow of what the fetch took out, no get; `get`, `!get cobblestone 20` beside a home of
+  protected stone: under 50 mine lines, the protected stone untouched, the stone dug from outside
+  ("A round never undoes itself").
 - `build-measure-b14` (Track B14, `BUILD_MEASURE_B14=1`; `BUILD_MEASURE_ONLY=<regexp>` the groups, `BUILD_MEASURE_LOG=
   <file>` each row as it comes): the measurements, nothing asserted; the table goes to `.work/b14/`.
 - `build-far` (Track B6, `BUILD_FAR=1`; `BUILD_FAR_ONLY=far|full` one case, `BUILD_FAR_OUT=<file>` appends each

@@ -37,7 +37,7 @@ import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildB
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
-import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { BuildJob, buildCells, layersNote, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
@@ -343,6 +343,8 @@ interface Fetching {
   boxSteps?: number;
   taken?: number;
   stowed?: number;
+  /** Track B18 (decision 0147): the kinds this fetch took out of the carried boxes (no stow or park of it puts them back). */
+  unboxed?: Set<string>;
   /** Track B9: park steps run, items parked at home. */
   parks?: number;
   parked?: number;
@@ -591,6 +593,8 @@ export class BuildController {
   proc: BuildProcess | undefined;
   /** A `fetch` in progress. */
   private fetching: Fetching | undefined;
+  /** Track B18 (decision 0147): the last bill's throwaway count (what a get of cobblestone is for), said with a get step. */
+  private throwawayWhy: string | undefined;
   /** Track B3: a large build running (between its processes and rounds too). */
   private jobRun: JobRun | undefined;
   /** Every build's end line, newest last (tests, status). */
@@ -957,6 +961,9 @@ export class BuildController {
     const carriedThrowaway = THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k), 0);
     // Track B17 (decision 0146): snowballs are got only with a shovel and snow known near (never the build's own)
     const noSnow = [...need.keys()].some((k) => SNOW_ITEMS.has(k)) ? this.snowWhy(ctx) : undefined;
+    // Track B18: what a get of a throwaway kind is for, said with the step
+    const reserveShort = Math.max(0, r.throwawayMin - carriedThrowaway);
+    this.throwawayWhy = m.scaffoldShort > 0 || reserveShort > 0 ? `throwaway blocks: ${carriedThrowaway} carried; ${m.scaffoldShort} short for ${plan.scaffoldPeak} scaffold blocks, ${reserveShort} short of the reserve ${r.throwawayMin}` : undefined;
     const bill = billOf({
       need,
       loose,
@@ -965,7 +972,7 @@ export class BuildController {
       ...(ctx?.recipes ? { recipes: ctx.recipes } : {}),
       ...(ctx?.chain ? { chain: ctx.chain } : {}),
       furnaceNear: ctx?.furnaceNear() ?? false,
-      reserve: { kinds: THROWAWAY_BLOCKS, short: Math.max(0, r.throwawayMin - carriedThrowaway) },
+      reserve: { kinds: THROWAWAY_BLOCKS, short: reserveShort },
       silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
       ...(noSnow ? { noSnow } : {}), // Track B17
     });
@@ -1362,7 +1369,9 @@ export class BuildController {
   private async runStep(line: ChatLine, command: string, f: Fetching): Promise<void> {
     const before = new Set(this.h.processes.userProcesses());
     this.fetched.push(command);
-    this.h.log.info(`build: fetch for ${f.label}: step ${f.step}: !${command}`);
+    // Track B18 (decision 0147): a get of a throwaway kind says what it is for (the scaffold short, the reserve's)
+    const why = command.startsWith('get ') && this.throwawayWhy ? ` (${this.throwawayWhy})` : '';
+    this.h.log.info(`build: fetch for ${f.label}: step ${f.step}: !${command}${why}`);
     this.h.dispatch(line, command);
     const t0 = this.now();
     let started = this.h.processes.userProcesses().filter((p) => !before.has(p) && FETCH_PROCESSES.has(p.name));
@@ -1437,8 +1446,16 @@ export class BuildController {
       this.keepBill(bill); // Track B6: what this bill brings and makes from is not unloaded for a take's room
       const now = this.fetchNow();
       const free = freeSlotsOf(now.slots);
-      const next = nextFetchStep(bill, { ...now, ...(noStowAt === free ? { noStow: true } : {}), ...(noParkAt === free ? { noPark: true } : {}), ...(f.round ? { round: true } : {}), ...(f.parks ? { parked: true } : {}), ...(f.asked ? { asked: f.asked } : {}), ...(f.room ? { room: true } : {}) });
+      const next = nextFetchStep(bill, { ...now, ...(noStowAt === free ? { noStow: true } : {}), ...(noParkAt === free ? { noPark: true } : {}), ...(f.round ? { round: true } : {}), ...(f.parks ? { parked: true } : {}), ...(f.asked ? { asked: f.asked } : {}), ...(f.room ? { room: true } : {}), ...(f.unboxed?.size ? { unboxed: f.unboxed } : {}) });
       if (next.kind === 'done') break;
+      // Track B18 (decision 0147): a stow never puts back what this fetch took out of the boxes (checked before it runs:
+      // the planner leaves those kinds out; this is the last check). One that would: no stow at this fill, planned again.
+      const undo = stowUndoes(next, f.unboxed);
+      if (undo.length) {
+        this.h.log.info(`build: fetch for ${f.label}: ${stepCommand(next)}: not run, it would put back ${undo.join(', ')} taken out in this fetch`);
+        noStowAt = free;
+        continue;
+      }
       if (next.kind === 'stuck') {
         // Track B6: what cannot be got may be in a home chest the memory read before it changed: read them again once
         if (bill.cannot.length && !rescanned && this.h.rescan) {
@@ -1486,6 +1503,13 @@ export class BuildController {
         // Track B9: a park asked again with the same inventory (parked, brought back) is skipped, never a stop
         if (next.kind === 'park') {
           noParkAt = free;
+          continue;
+        }
+        // Track B18 (decision 0147): so is a stow (its items came back out: a take undid it), once at this fill; the next
+        // plan is made without a stow and says why when nothing else goes (on the Realm: `stow into my boxes: coal,
+        // oak_log: nothing moved` stopped the build, the stow had moved them and a take had brought them back)
+        if (next.kind === 'stow' && noStowAt !== free) {
+          noStowAt = free;
           continue;
         }
         // Track B6: a take into a full inventory is no reason to go home: it says so
@@ -1674,6 +1698,7 @@ export class BuildController {
         const r = await bx.take(rest, { cancelled, ...(avoid ? { avoid } : {}) });
         for (const [k, n] of Object.entries(r.taken)) done[k] = (done[k] ?? 0) + n;
         f.taken = (f.taken ?? 0) + Object.values(r.taken).reduce((a, b) => a + b, 0);
+        for (const [k, n] of Object.entries(r.taken)) if (n > 0) (f.unboxed ??= new Set()).add(k); // Track B18
         return `took ${itemsText(r.taken) || 'nothing'} out of ${r.boxes} box${r.boxes === 1 ? '' : 'es'}${r.reason ? ` (${r.reason})` : ''}`;
       }
       const r = await bx.stow(step.keep, { cancelled, ...(avoid ? { avoid } : {}), notInto: (n) => this.ownBox(n) });

@@ -176,6 +176,8 @@ export function noProgress(plan: MinePlan | undefined): boolean {
 
 /** Track Z: candidates probed with a cheap bounded plan before one is chosen. */
 export const PROBE_CANDIDATES = 3;
+/** Track B18 (decision 0147): examples a scan's skip line names (flushSkips). */
+export const SKIP_EXAMPLES = 3;
 
 export interface MineSkills {
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
@@ -649,6 +651,7 @@ export class MineTask {
         cands.push(t);
         if (cands.length >= PROBE_CANDIDATES) break;
       }
+      this.flushSkips(); // Track B18
       if (cands.length === 0) {
         // Track AI: no known target: branch mining (skills/mine/branch.ts); Track BD: round after round until n
         const r = await this.nothingKnown(gen);
@@ -984,7 +987,25 @@ export class MineTask {
       if (this.black.has(key(s.p))) continue;
       this.skipRule(s.p, this.d.blockAt(s.p)?.name ?? '?', s.why);
     }
+    this.flushSkips();
     return r;
+  }
+
+  /**
+   * Track B18 (decision 0147): the skips of one scan, by reason (`skipRule`), said in one line with a few examples. A
+   * mine beside home said one `skipping stone at x y z: protected_area` line a block: 80 253 lines in 10 s.
+   */
+  private skipTally = new Map<string, { n: number; waits: boolean; ex: string[] }>();
+
+  /** Track B18: the scan's skips in one line (`mine: skipped 3120 blocks: protected_area 3000, gravity_above 120 (...)`). */
+  private flushSkips(): void {
+    if (this.skipTally.size === 0) return;
+    const rows = [...this.skipTally].sort((a, b) => b[1].n - a[1].n);
+    this.skipTally.clear();
+    const total = rows.reduce((a, [, t]) => a + t.n, 0);
+    const parts = rows.map(([why, t]) => `${why}${t.waits ? ' (waits)' : ''} ${t.n}`);
+    const ex = rows.flatMap(([why, t]) => t.ex.map((e) => `${e}: ${why}`)).slice(0, SKIP_EXAMPLES);
+    this.log.info(`mine: skipped ${total} block${total === 1 ? '' : 's'}: ${parts.join(', ')} (${ex.join('; ')}${total > ex.length ? '; ...' : ''})`);
   }
 
   /**
@@ -993,17 +1014,24 @@ export class MineTask {
    */
   private skipRule(p: Vec3, name: string, why: string): void {
     const k = key(p);
+    const tally = (waits: boolean) => {
+      // Track B18 (decision 0147): counted, said once a scan (flushSkips)
+      const t = this.skipTally.get(why) ?? { n: 0, waits, ex: [] };
+      t.n++;
+      if (t.ex.length < SKIP_EXAMPLES) t.ex.push(`${name} at ${fmt(p)}`);
+      this.skipTally.set(why, t);
+    };
     if (!waitingSkip(why)) {
       this.waiting.delete(k);
       this.stats.unsafe.push({ p: { ...p }, why });
-      this.log.info(`mine: skipping ${name} at ${fmt(p)}: ${why}`);
+      tally(false);
       this.blacklist(p);
       return;
     }
     if (this.waiting.get(k) === why) return;
     this.waiting.set(k, why);
     this.stats.unsafe.push({ p: { ...p }, why });
-    this.log.info(`mine: ${name} at ${fmt(p)} waits: ${why}`);
+    tally(true);
   }
 
   /**
@@ -1029,7 +1057,7 @@ export class MineTask {
     this.stats.composites++;
     this.stats.compositeMembers += cands.length;
     if (head) this.stats.targeted.push({ ...head.p });
-    this.log.info(`mine: composite of ${cands.length}${head ? ` (nearest ${head.name} at ${fmt(head.p)}, ${estimate(feet, head.p).toFixed(0)} blocks; ${this.d.memory.size} seen, ${this.d.memory.recalled} remembered)` : ''}`);
+    this.log.info(`mine: composite of ${cands.length}${head ? ` (nearest ${head.name}${head.kind === 'drop' ? ' drop' : ''} at ${fmt(head.p)}, ${estimate(feet, head.p).toFixed(0)} blocks; ${this.d.memory.size} seen, ${this.d.memory.recalled} remembered)` : ''}`);
     this.state = 'walk';
     // the ores of the composite as they are before the walk: a path into the column of one ore may dig
     // another on the way (e2e mine-baritone, the cave: 3 raw iron, 1 counted); those count as mined
@@ -1181,10 +1209,11 @@ export class MineTask {
     if (this.d.blacklist?.blocked(c.p)) return 'on the navigator blacklist';
     const s = pr.skipped.find((x) => key(x.p) === k);
     if (s) return s.why;
+    // Track B18: a drop is an item lying in a cell (air): its block says nothing (`air there now` on the Realm)
+    if (c.kind === 'drop') return 'the drop is gone';
     const b = this.d.blockAt(c.p);
     if (!b) return 'unloaded';
     if (!this.active.has(b.name)) return `${b.name} there now`;
-    if (c.kind === 'drop') return 'the drop is gone';
     if (!this.d.memory.targets(new Set([c.name]), c.p, { seenOnly: this.d.seenOnly?.() ?? false }).some((t) => key(t.p) === k)) return 'not in the memory';
     return `not among the ${pr.candidates.length} nearest`;
   }

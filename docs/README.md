@@ -254,4 +254,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0144](decisions/0144-room-near-home.md): No stop for room near home; a build's boxes and cells stay the build's (Track B15)
 - [0145](decisions/0145-a-start-that-loses-the-connection.md): A start that loses the connection, a refused build kept, room for a full kit (Track B16)
 - [0146](decisions/0146-layered-blocks.md): Layered blocks counted by layer, topped up, got and kept (Track B17)
+- [0147](decisions/0147-a-round-never-undoes-itself.md): A round never undoes itself; a craft's room; a mine near home stays quiet (Track B18)
 <!-- decisions:end -->
