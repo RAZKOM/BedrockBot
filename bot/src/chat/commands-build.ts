@@ -37,10 +37,11 @@ import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildB
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
-import { BILL_LINE_MAX, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
-import { BuildJob, buildCells, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
+import { BuildJob, buildCells, layersNote, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
+import { melts } from '../skills/build/melt.ts'; // Track B17
 import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } from '../skills/build/materials.ts';
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll } from '../skills/build/reply.ts'; // Track B5
@@ -84,6 +85,8 @@ export const BUILD_HELP = 'fill|clear|replace|wall|floor|pillar|file ... [fetch 
 const RESUME_DELAY_MS = 5000;
 /** Track B3: a build that was running goes on by itself only while the bot is within this many blocks of its box (sideways). */
 export const AUTO_RESUME_NEAR = 128;
+/** Track B17 (decision 0146): snow this near the bot counts as known for `!get snowball` (the mine's scan radius). */
+export const SNOW_NEAR = 32;
 /** How long `fetch` works in all (ms). */
 const FETCH_TIMEOUT_MS = 60 * 60_000;
 /** How long one fetch command may run (a furnace smelts 64 items in 640 s). */
@@ -128,6 +131,11 @@ export interface BillContext {
   furnaceNear(): boolean;
   /** Items in the home chests (the chest memory). */
   home(): Map<string, number>;
+  /**
+   * Track B17 (decision 0146): a snow block or snow layer the bot knows near it that `!mine snow` may dig (the world
+   * model, outside the base's protectRadius), not a cell `skip` names (the build's own).
+   */
+  snowNear?(skip: (c: Cell) => boolean): boolean;
 }
 
 /** What the controller needs from the bot (faked in the unit tests). */
@@ -821,6 +829,8 @@ export class BuildController {
     if (parsed.fetch && !(await this.pickUpHanded(reply))) return;
     // Track B3: over one section: a job, planned a section at a time
     if (buildCells(parsed.spec) > SECTION_CELLS) return this.startJob(ctx, parsed.spec, reply);
+    // Track B17 (decision 0146): snow layers melt: a job, which reads them again before `done` (a plain run does not)
+    if (parsed.spec.places.some((p) => melts(p.name))) return this.startJob(ctx, parsed.spec, reply);
     const plan = await this.plan(parsed.spec, reply);
     if (!plan) return;
     const m = this.materialsFor(plan);
@@ -945,6 +955,8 @@ export class BuildController {
     }
     const ctx = this.h.bill?.();
     const carriedThrowaway = THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k), 0);
+    // Track B17 (decision 0146): snowballs are got only with a shovel and snow known near (never the build's own)
+    const noSnow = [...need.keys()].some((k) => SNOW_ITEMS.has(k)) ? this.snowWhy(ctx) : undefined;
     const bill = billOf({
       need,
       loose,
@@ -955,6 +967,7 @@ export class BuildController {
       furnaceNear: ctx?.furnaceNear() ?? false,
       reserve: { kinds: THROWAWAY_BLOCKS, short: Math.max(0, r.throwawayMin - carriedThrowaway) },
       silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
+      ...(noSnow ? { noSnow } : {}), // Track B17
     });
     // Track F23: what is carried of a build item but kept (the fireworks box, a box that holds items) is said with it
     const kept = this.h.kept?.() ?? [];
@@ -965,6 +978,18 @@ export class BuildController {
       }
     }
     return bill;
+  }
+
+  /**
+   * Track B17 (decision 0146): why `!get snowball` would get none now, or undefined: no shovel carried (snow drops
+   * snowballs to a shovel only), no snow known near the bot that is not a cell of the running build.
+   */
+  private snowWhy(ctx: BillContext | undefined): string | undefined {
+    const slots = this.h.slots?.().slice(0, 36);
+    if (slots && !slots.some((x) => !!x && x.count > 0 && x.name.endsWith('_shovel'))) return 'no shovel carried: snow drops snowballs to a shovel only';
+    const run = this.jobRun;
+    const near = ctx?.snowNear?.((c) => run?.job.isBuildCell(c) ?? false);
+    return near === false ? `no snow known within ${SNOW_NEAR} blocks of me outside the base` : undefined;
   }
 
   /** Track F23: the kept inventory slots now (none without the host's `kept`). */
@@ -1214,7 +1239,8 @@ export class BuildController {
     // Track B3: a large build's sections and fetch rounds
     const job = r instanceof BuildJob ? ` (${r.sections.length} section${r.sections.length === 1 ? '' : 's'}${r.rounds ? `, ${r.rounds} fetch round${r.rounds === 1 ? '' : 's'}` : ''})` : '';
     let line: string;
-    if (end.state === 'done') line = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${missing}${plain}${skipped}${wrong}${refused}`;
+    const layers = layersNote(r); // Track B17
+    if (end.state === 'done') line = `build ${r.plan.spec.label}: done, ${progressLine(r)} in ${secs.toFixed(0)} s${rate ? ` (${rate.toFixed(0)} blocks/min)` : ''}${job}${scaff}${missing}${plain}${skipped}${wrong}${layers}${refused}`;
     else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}`;
     else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${end.items.join(', ')}${scaff}`;
     // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
@@ -2308,10 +2334,10 @@ export class BuildController {
     if (bx && nBoxes) bx.adopt(boxCells);
     this.watchBoxes(progress);
     const { survey, left, leftovers } = BuildJob.survey(parsed.spec, this.h.world, progress);
-    const changed = survey.air + survey.other;
+    const changed = survey.air + survey.other + (survey.low ?? 0);
     const ex = survey.examples.map((e) => `${e.pos.x} ${e.pos.y} ${e.pos.z} ${e.name}`).join(', ');
     const verb = parsed.spec.kind === 'clear' ? 'dug' : parsed.spec.kind === 'replace' ? 'replaced' : 'placed';
-    const what = changed ? `; ${changed} changed since${survey.air ? `, ${survey.air} air again (${parsed.spec.kind === 'clear' ? 'left' : `${verb} again`})` : ''}${survey.other ? `, ${survey.other} another block (left)` : ''}: ${ex}` : '';
+    const what = changed ? `; ${changed} changed since${survey.air ? `, ${survey.air} air again (${parsed.spec.kind === 'clear' ? 'left' : `${verb} again`})` : ''}${survey.low ? `, ${survey.low} with fewer layers (topped up)` : ''}${survey.other ? `, ${survey.other} another block (left)` : ''}: ${ex}` : '';
     const scaff = survey.leftovers ? `; ${survey.leftovers} scaffold block${survey.leftovers === 1 ? '' : 's'} left from before (dug first)` : '';
     const boxes = bx && nBoxes ? `; ${nBoxes} shulker box${nBoxes === 1 ? '' : 'es'} left out (picked up first)` : '';
     // (Track B15: cells whose chunk is not loaded yet are kept done, not read as air)
@@ -2570,6 +2596,13 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         ...(craft ? { recipes: craft.recipes, chain: craft.chainOptions() } : {}),
         furnaceNear: () => (smeltControlOf(d.task)?.furnaces().length ?? 0) > 0 || furnacesCarried(world.inventory.slots) > 0,
         home: () => homeCounts(d.task),
+        // Track B17: what `!mine snow` would dig (its scan radius round the bot; never in the base, protectRadius)
+        snowNear: (skip: (c: Cell) => boolean) => {
+          const me = mob.position();
+          const area = skills.nav.breakRules().protectedArea;
+          const inBase = (p: Cell): boolean => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
+          return !!me && world.find((b, p) => (b.name === 'snow' || b.name === 'snow_layer') && !skip(p) && !inBase(p), { origin: me, radius: SNOW_NEAR, max: 1 }).length > 0;
+        },
       };
     },
     files: () => listStructures(dirs),

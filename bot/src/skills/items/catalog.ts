@@ -64,6 +64,10 @@ const BLOCKS: Record<string, { item: string; block: string; note?: string }> = {
   calcite: { item: 'calcite', block: 'calcite' },
   netherrack: { item: 'netherrack', block: 'netherrack' },
   obsidian: { item: 'obsidian', block: 'obsidian' },
+  // Track B17 (decision 0146): snow blocks and snow layers dug with a shovel (the mine counts blocks: a snow block drops
+  // 4 snowballs, a layer fewer); snow blocks and layers themselves are crafted from the snowballs (the server's recipes)
+  snowball: { item: 'snowball', block: 'snow', note: 'snow blocks and layers dug with a shovel: counting blocks dug (a snow block drops 4)' },
+  snow: { item: 'snowball', block: 'snow', note: 'snow blocks and layers dug with a shovel: counting blocks dug (a snow block drops 4)' },
 };
 
 const CROPS: Record<string, { item: string; crop: string }> = {
@@ -216,7 +220,7 @@ export function lookup(name: string, count?: number): Lookup {
 
 /** The categories for the unknown reply. */
 export function categories(): string {
-  return 'wood, ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald, `ores`), stone, dirt, sand, gravel, clay, flint, food (beef, pork, mutton), string, crops (wheat, carrots, potatoes, beetroot)'; // fits a 256-character chat reply with the unknown prefix (248)
+  return 'wood, ores (coal, iron, gold, copper, diamond, redstone, lapis, emerald, `ores`), stone, dirt, sand, gravel, clay, flint, snow, food (beef, pork, mutton), string, crops (wheat, carrots, potatoes, beetroot)'; // fits a 256-character chat reply with the unknown prefix (253)
 }
 
 export function unknownReply(name: string): string {

@@ -184,6 +184,11 @@ fits the inventory grid, then the lower priority number, then fewer inputs. The 
 the `shortfall` (the limiting ingredient: have, need). `canCraft` wraps it: `no_recipe`, `missing`
 (with the shortfall), or ok.
 
+Snow (Track B17, docs/build.md "Layered blocks") needs no recipe of the bot's own: the server sends both. In the BDS
+1.26.60 recipe list, `minecraft:snow` (the snow block's item) is 4 snowballs in a 2 x 2 grid for 1 snow block, so the
+hand's grid makes it, and `minecraft:snow_layer` is 3 snow blocks in a row for 6 layers, at a table. A build's 8
+layers are 2 crafts of 6, so 6 snow blocks and 24 snowballs; the snowballs are got with `!get snowball` (docs/get.md).
+
 ## The crafter
 
 1. Plan; nothing possible -> `missing` with the shortfall, no packet. A recipe whose ingredient the

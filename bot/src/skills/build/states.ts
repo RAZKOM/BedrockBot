@@ -226,7 +226,7 @@ const CROPS = /^(wheat|carrots|potatoes|beetroot|melon_stem|pumpkin_stem|nether_
 /** Power sources (decision 0124): placed after the rest of the build. */
 const SOURCES = /^(redstone_torch|unlit_redstone_torch|redstone_block|daylight_detector|daylight_detector_inverted|observer|sculk_sensor|calibrated_sculk_sensor)$/;
 /** Blocks whose stack of copies is chosen by more clicks on the same cell: the count state. */
-const COUNTED: Readonly<Record<string, { state: string; max: number }>> = {
+export const COUNTED: Readonly<Record<string, { state: string; max: number }>> = {
   sea_pickle: { state: 'cluster_count', max: 3 },
   snow_layer: { state: 'height', max: 7 },
 };
@@ -948,6 +948,55 @@ export function remaining(pl: Placement, have: { name: string; states?: Readonly
     else taps = statesMatch(pl.final, have.states) ? 0 : 1;
   }
   return { merges, taps };
+}
+
+/**
+ * Track B17 (decision 0146): a placement whose cell takes more of its own item, one more each click on it (snow layers:
+ * `height`, sea pickles: `cluster_count`, candles: `candles`): the count state and the count the file wants (0-based,
+ * as the game keeps it: `height` 3 is 4 layers). Undefined for every other placement (a candle on a cake is another item).
+ */
+export function layeredOf(pl: Pick<Placement, 'family' | 'name' | 'final' | 'mergeItem'>): { state: string; want: number } | undefined {
+  if (pl.mergeItem) return undefined;
+  const state = pl.family === 'candles' ? 'candles' : COUNTED[blockId(pl.name)]?.state;
+  if (!state) return undefined;
+  return { state, want: num(pl.final[state]) ?? 0 };
+}
+
+/** Track B17: how a layered cell stands against the file: fewer (`low`: topped up), as many (`done`), more (`high`: another block). */
+export interface LayerFill {
+  fill: 'low' | 'done' | 'high';
+  state: string;
+  /** The count in the cell and the file's (0-based). */
+  have: number;
+  want: number;
+}
+
+/**
+ * Track B17: a layered placement's cell holding its block with some count (`have` is the block there): how it stands
+ * against the file. Undefined when the placement is not layered or the cell holds another block (or nothing).
+ */
+export function layerFill(pl: Pick<Placement, 'family' | 'name' | 'final' | 'mergeItem'>, have: { name: string; states?: Readonly<Record<string, unknown>> | undefined } | undefined): LayerFill | undefined {
+  const l = layeredOf(pl);
+  if (!l || !have || !sameBlock(pl.name, have.name)) return undefined;
+  const h = num(have.states?.[l.state]) ?? 0;
+  return { fill: h < l.want ? 'low' : h > l.want ? 'high' : 'done', state: l.state, have: h, want: l.want };
+}
+
+/** Track B17: `height=5 not 3` for a layered cell with more than the file (the reply's `another block`). */
+export function layerText(l: LayerFill): string {
+  return `${l.state}=${l.have} not ${l.want}`;
+}
+
+/**
+ * Track B17 (decision 0146): the items a placement still uses on the block `have` in its cell now: a layered cell with
+ * fewer than the file (a part-melted snow cell, a pickle placed by hand) needs one item for each one it lacks, a full
+ * or higher one none; every other cell all of itemsUsed (states.ts). The bill, a round's want and the runner's takes
+ * count this (a snow cell of 4 layers melted to 2 asked 4 again: 16 for 4 cells that lacked 8).
+ */
+export function itemsLeft(pl: Placement, have: { name: string; states?: Readonly<Record<string, unknown>> | undefined } | undefined): [string, number][] {
+  const l = layerFill(pl, have);
+  if (!l) return itemsUsed(pl);
+  return l.fill === 'low' ? [[pl.item, l.want - l.have]] : [];
 }
 
 /** Every refusal and placement for a build's blocks, with the companion cells resolved. */

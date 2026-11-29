@@ -126,6 +126,7 @@ Counts above the command's own maximum are cut to it (2304 logs, 9216 blocks, 64
 | quartz, nether_quartz_ore | mine | `!mine quartz_ore n` | quartz |
 | stone, cobble, cobblestone | mine | `!mine stone n` | cobblestone |
 | dirt, sand, red_sand, gravel, clay, andesite, diorite, granite, tuff, calcite, netherrack, obsidian, deepslate | mine | `!mine <block> n` | the block (clay: clay_ball, deepslate: cobbled_deepslate) |
+| snowball(s), snow (Track B17) | mine | `!mine snow n` | snow blocks and snow layers (the miner takes both), dug with a shovel: counting blocks dug, a snow block drops 4 snowballs (a layer fewer); snow blocks and layers are crafted from them, never got |
 | flint | mine | `!mine gravel n` | flint drops from about 1 in 10 gravel: counting gravel dug |
 | food, meat, beef, steak, pork(chop), mutton, chicken, rabbit | hunt | `!food n` | any food mob counts (`!food` has no kind filter) |
 | string, cobweb | hunt | `!kill spider n` | counting spiders killed |
