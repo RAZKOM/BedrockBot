@@ -44,7 +44,15 @@ export interface GetHow {
 /** Raw materials `!get` gets under another name. */
 const GET_ALIASES: Readonly<Record<string, GetHow>> = {
   clay_ball: { item: 'clay', per: 4 },
+  // Track B17 (decision 0146): `!get snowball n` digs n snow blocks or layers (a snow block drops 4 snowballs)
+  snowball: { item: 'snowball', per: 4 },
 };
+
+/**
+ * Track B17 (decision 0146): the items made from snowballs (a snow block: 4 snowballs; 6 snow layers: 3 snow blocks,
+ * the server's recipes): what `noSnow` explains when the bill cannot get them.
+ */
+export const SNOW_ITEMS: ReadonlySet<string> = new Set(['snowball', 'snow', 'snow_layer']);
 
 /** Track B11: the Silk Touch enchantment's id (a block dug with it drops itself). */
 export const ENCH_SILK_TOUCH = 16;
@@ -175,6 +183,11 @@ export interface BillInput {
    * carried). A throwaway kind brought from home brings that many more, or the reserve would keep what was brought.
    */
   reserve?: { kinds: readonly string[]; short: number };
+  /**
+   * Track B17 (decision 0146): why `!get snowball` gets none now (`no snow known`, `no shovel carried`): snowballs are
+   * then no raw material and a short snow item says this. Undefined: snow can be got.
+   */
+  noSnow?: string;
 }
 
 const add = (m: Map<string, number>, k: string, n: number): void => {
@@ -255,7 +268,8 @@ export function planksOf(log: string): string | undefined {
 
 /** The bill of materials (see the header). */
 export function billOf(input: BillInput): Bill {
-  const getOf = input.get ?? ((item: string) => getHow(item, { silk: input.silk ?? false }));
+  const base = input.get ?? ((item: string) => getHow(item, { silk: input.silk ?? false }));
+  const getOf = (item: string): GetHow | undefined => (item === 'snowball' && input.noSnow ? undefined : base(item)); // Track B17
   const pass = (withFurnace: boolean) => planBill(input, getOf, withFurnace);
   const first = pass(false);
   if (first.smeltCount > 0 && !input.furnaceNear) return pass(true).bill;
@@ -355,7 +369,9 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
       add(gets, item, n);
       return;
     }
-    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet' });
+    // (Track B17: snow, snow layers and snowballs say why no snowball can be got)
+    const snow = SNOW_ITEMS.has(item) && input.noSnow ? input.noSnow : undefined;
+    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: snow ?? (input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet') });
   };
   const addSmelt = (i: string, o: string, n: number, depth: number): void => {
     const k = `${i}>${o}`;

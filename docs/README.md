@@ -253,4 +253,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0143](decisions/0143-the-kit-is-never-a-material.md): The flight kit is never a build material, and an automatic flight is never refused in silence (Track F23)
 - [0144](decisions/0144-room-near-home.md): No stop for room near home; a build's boxes and cells stay the build's (Track B15)
 - [0145](decisions/0145-a-start-that-loses-the-connection.md): A start that loses the connection, a refused build kept, room for a full kit (Track B16)
+- [0146](decisions/0146-layered-blocks.md): Layered blocks counted by layer, topped up, got and kept (Track B17)
 <!-- decisions:end -->

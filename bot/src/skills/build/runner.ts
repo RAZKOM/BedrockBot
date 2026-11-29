@@ -46,7 +46,7 @@ import { isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
 export const FOOT_MAX = 64;
-import { cardinalYaw, itemFor, itemsUsed, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
+import { cardinalYaw, itemFor, itemsLeft, itemsUsed, layerFill, layeredOf, layerText, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
 import { comesBack, isSource, isWaterBlock } from './water.ts';
 import { MISSING_REASON } from './skip.ts'; // Track B6
 
@@ -187,6 +187,8 @@ export interface RunnerStats {
   /** Track B1: blocks placed with states the runner verified, blocks dug and placed again for a wrong state. */
   verified?: number;
   redone?: number;
+  /** Track B17 (decision 0146): layered cells found with fewer than the file and topped up (no first click). */
+  toppedUp?: number;
   /** Track B14: water sources poured, buckets filled from a source of the build, trips to the world's water. */
   poured?: number;
   bucketFills?: number;
@@ -375,9 +377,11 @@ const WORK = new Set<Step['op']>(['place', 'dig', 'replace']);
  * Track B14 (decision 0140): the items a place or replace step uses up (states.ts itemsUsed: a cake and the candle that
  * goes on it; nothing for water, whose bucket stays).
  */
-function usedBy(s: Step): [string, number][] {
+function usedBy(s: Step, blockAt?: (p: Cell) => BlockLike | undefined): [string, number][] {
   if (s.op === 'replace') return [[s.item, 1]];
   if (s.op !== 'place') return [];
+  // Track B17 (decision 0146): a layered cell (snow layers, pickles, candles) what it still lacks on the block there now
+  if (s.pl && blockAt && layeredOf(s.pl)) return itemsLeft(s.pl, blockAt(s.pos));
   return s.pl ? itemsUsed(s.pl) : [[s.item, 1]];
 }
 
@@ -398,6 +402,8 @@ export class BuildRunner implements BuildWork {
   readonly stats: RunnerStats = { placed: 0, dug: 0, replaced: 0, scaffoldsPlaced: 0, scaffoldsRemoved: 0, skipped: [], processed: 0, activeMs: 0, retries: 0, walks: 0, time: Object.fromEntries(TIME_KINDS.map((k) => [k, 0])) as Record<TimeKind, number> };
   /** Work steps in the plan. */
   readonly total: number;
+  /** Track B17: the world's block at a cell (a layered step's items left are read on it). */
+  private readonly at = (p: Cell): BlockLike | undefined => this.d.blockAt(p);
   private epoch = 0;
   private running = false;
   private since: number | undefined;
@@ -768,7 +774,7 @@ export class BuildRunner implements BuildWork {
       const s = this.plan.steps[j]!;
       if (this.finished.has(j)) continue;
       if (s.op === 'place' || s.op === 'replace') {
-        for (const [item, n] of usedBy(s)) {
+        for (const [item, n] of usedBy(s, this.at)) {
           items.set(item, (items.get(item) ?? 0) + n);
           seq.push({ item, n });
         }
@@ -817,7 +823,7 @@ export class BuildRunner implements BuildWork {
     for (let j = from; j < until; j++) {
       const s = this.plan.steps[j]!;
       if ((s.op !== 'place' && s.op !== 'replace') || this.finished.has(j)) continue;
-      for (const [it, k] of usedBy(s)) if (it === item) n += k;
+      for (const [it, k] of usedBy(s, this.at)) if (it === item) n += k;
       if (s.op === 'place' && s.pl?.water && !s.self) water++;
     }
     // Track B14: the buckets the pours left ask for (the plan's count, never more than the pours)
@@ -856,7 +862,7 @@ export class BuildRunner implements BuildWork {
       const st = this.plan.steps[j]!;
       if ((st.op !== 'place' && st.op !== 'replace') || this.finished.has(j)) continue;
       // (Track B14: by the items the step uses up: a cake and a candle; water uses none)
-      for (const [item, n] of usedBy(st)) {
+      for (const [item, n] of usedBy(st, this.at)) {
         rest.set(item, (rest.get(item) ?? 0) + n);
         if (!next.has(item)) next.set(item, j);
         if (!open) continue;
@@ -1137,7 +1143,7 @@ export class BuildRunner implements BuildWork {
     let scaffolds = height;
     for (let j = this.index + 1; j < end; j++) {
       const s = this.plan.steps[j]!;
-      if ((s.op === 'place' || s.op === 'replace') && !this.finished.has(j)) for (const [item, n] of usedBy(s)) need.set(item, (need.get(item) ?? 0) + n);
+      if ((s.op === 'place' || s.op === 'replace') && !this.finished.has(j)) for (const [item, n] of usedBy(s, this.at)) need.set(item, (need.get(item) ?? 0) + n);
       else if (s.op === 'scaffold') scaffolds++;
       else if (s.op === 'pillar') scaffolds = Math.max(scaffolds, s.height);
     }
@@ -2345,6 +2351,10 @@ export class BuildRunner implements BuildWork {
     let here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     if (this.finished_(t, pl)) return true;
+    // Track B17 (decision 0146): a layered cell with more than the file is another block (left, said); with fewer it is
+    // topped up below (the merges left), from a stand that reaches the cell
+    const lf = layerFill(pl, here);
+    if (lf?.fill === 'high') return `another block: ${here.name} ${layerText(lf)}`;
     const ours = sameBlock(pl.placed, here.name) || sameBlock(pl.name, here.name);
     if (ours && this.placedDiff(t, pl, true).length > 0) {
       // an earlier attempt's block with a wrong state: dig it and place again (what the last attempt places is kept)
@@ -2357,7 +2367,20 @@ export class BuildRunner implements BuildWork {
       here = this.d.blockAt(t);
       if (!here) return 'unloaded';
     } else if (!ours && !replaceable(here)) return `occupied (${here.name})`;
-    if (!sameBlock(pl.placed, here.name) && !sameBlock(pl.name, here.name)) {
+    if (lf?.fill === 'low' && remaining(pl, here).merges > 0) {
+      // Track B17: no first click (the block is there): the clicks go on the block itself, from where it is in reach
+      if (top) {
+        if (!this.atTop(top)) return 'not on the scaffold column';
+      } else {
+        const me = this.d.position();
+        const at = me ? { x: Math.floor(me.x), y: Math.floor(me.y + 1e-3), z: Math.floor(me.z) } : undefined;
+        if (!at || !canDigFrom(at, t)) {
+          const s = await this.standFor(t, (f) => canDigFrom(f, t), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+          if (s !== true) return s;
+        }
+      }
+      this.stats.toppedUp = (this.stats.toppedUp ?? 0) + 1;
+    } else if (!sameBlock(pl.placed, here.name) && !sameBlock(pl.name, here.name)) {
       const has = await this.haveItem(pl.item, top, epoch);
       if (has !== true) return has;
       for (const e of pl.extra) {

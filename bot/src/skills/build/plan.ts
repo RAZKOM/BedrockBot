@@ -19,7 +19,7 @@
 // loop between chunks so a big plan does not stall the bot's ticks.
 import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
-import { doorHinge, hingeCells, hingeSolid, itemFor, itemsUsed, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
+import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 
@@ -101,6 +101,8 @@ export interface Plan {
   already: number;
   /** Cells holding another block (place kinds: left as they are). */
   occupied: number;
+  /** Track B17: of `occupied`, layered cells holding more of their block than the file (more snow layers). */
+  higher?: number;
   /** Cells the planner gave up on, with the reason (they are not in `steps`). */
   skipped: Skip[];
   /** Scaffold blocks placed in all (support blocks + column blocks) and the most at one time. */
@@ -267,6 +269,8 @@ export function bottomUp(blocks: readonly BuildBlock[], ref: Cell): BuildBlock[]
 interface Item {
   b: BuildBlock;
   pl: Placement;
+  /** Track B17: the items a layered cell still lacks (states.ts itemsLeft); undefined: all of the placement's. */
+  left?: [string, number][];
 }
 
 function bottomUpItems(items: readonly Item[], ref: Cell): Item[] {
@@ -818,12 +822,20 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       plan.skipped.push({ pos: b.pos, reason: 'unloaded' });
       continue;
     }
-    if (sameBlock(pl.name, w.name) && statesMatch(pl.final, w.states)) {
+    // Track B17 (decision 0146): a layered cell (snow layers, sea pickles, candles) of its own block counts by layer: as
+    // many as the file is there already, more is another block (left, said), fewer is placed onto (topped up)
+    const lf = layerFill(pl, w);
+    if (lf?.fill === 'done' || (!lf && sameBlock(pl.name, w.name) && statesMatch(pl.final, w.states))) {
       plan.already++;
       continue;
     }
+    if (lf?.fill === 'high') {
+      plan.occupied++;
+      plan.higher = (plan.higher ?? 0) + 1;
+      continue;
+    }
     // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
-    if (!replaceable(w) && !(pl.water && isWaterBlock(w))) {
+    if (lf?.fill !== 'low' && !replaceable(w) && !(pl.water && isWaterBlock(w))) {
       if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
       else plan.occupied++;
       continue;
@@ -832,7 +844,7 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       plan.skipped.push({ pos: b.pos, reason: `${pl.family}: its second cell is taken` });
       continue;
     }
-    todo.push({ b, pl });
+    todo.push({ b, pl, ...(lf ? { left: itemsLeft(pl, w) } : {}) });
     p.sim.block(b.pos);
     for (const c of cellsOf(b.pos, pl)) p.sim.block(c);
   }
@@ -1504,7 +1516,8 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         p.sim.setSolid(c2, pl.extra[i]!.name, p.o.shapeOf?.(pl.extra[i]!.name, e?.states), e?.states);
       });
       // Track B14: a second item for the merges (a candle on a cake)
-      for (const [item, n] of itemsUsed(pl)) for (let k = 0; k < n; k++) count(item);
+      // (Track B17: a layered cell what it still lacks)
+      for (const [item, n] of it.left ?? itemsLeft(pl, undefined)) for (let k = 0; k < n; k++) count(item);
       plan.work++;
     };
     if (!extras.every((c) => replaceable(p.sim.blockAt(c)))) return void skip('its second cell is taken');
@@ -1717,7 +1730,7 @@ export function planLine(plan: Plan): string {
   const verb = plan.spec.kind === 'clear' ? 'to dig' : plan.spec.kind === 'replace' ? 'to replace' : 'to place';
   const parts = [`${plan.work} ${verb}`];
   if (plan.already) parts.push(`${plan.already} ${plan.spec.kind === 'clear' ? 'empty' : 'there'} already`);
-  if (plan.occupied) parts.push(`${plan.occupied} occupied (left)`);
+  if (plan.occupied) parts.push(`${plan.occupied} occupied (left${plan.higher ? `; ${plan.higher} with more layers than the file` : ''})`);
   if (plan.skipped.length) parts.push(`${plan.skipped.length} skipped (${[...new Set(plan.skipped.map((s) => s.reason))].join(', ')})`);
   if (plan.refused?.length) parts.push(refusedLine(plan.refused));
   if (plan.scaffolds) parts.push(`${plan.scaffolds} scaffold${plan.scaffolds === 1 ? '' : 's'}`);

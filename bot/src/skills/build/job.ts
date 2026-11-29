@@ -17,7 +17,8 @@ import { PlanError, type Plan, type PlanOptions } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
 import type { Area, BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
-import { itemsUsed, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { itemsLeft, itemsUsed, layerFill, layerText, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
+import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
 import { bucketsFor } from './water.ts';
 import type { BuildProgress } from './progress.ts';
 import { blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
@@ -106,6 +107,11 @@ export interface Survey {
   /** Track B9: cells not marked done that hold their block already (a placement a stop interrupted): marked, in `done`. */
   found: number;
   /**
+   * Track B17 (decision 0146): layered cells marked done that hold their block with fewer than the file now (snow that
+   * melted part way): topped up (unmarked), never `another block`. A higher count stays `other` (its example says so).
+   */
+  low?: number;
+  /**
    * Track B15 (decision 0144): cells marked done whose block is not known (their chunk or section not received yet):
    * kept done, in `done`, never read as air (a resume right after a restart placed 256 cells of one chunk again).
    */
@@ -126,7 +132,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -309,7 +315,8 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
   // (and the coral fans: a rug of them covers a floor like a carpet but has no box, so no scaffold column stands on one:
   // a platform on a roof over such a room had no base under it. Placed after the walls and the roof, the floor is free.)
   const hangs = (c: R): boolean => hg.temp.has(key(c.block.pos)) || hg.after.has(key(c.block.pos)) || c.placement.family === 'coral fan';
-  for (const c of resolved.cells) (c.placement.water ? water : c.placement.source || c.placement.extra.length > 0 || c.placement.hinge !== undefined || hangs(c) ? late : normal).push(c);
+  // (Track B17, decision 0146: and snow layers, which melt by a light: placed in the last stretch, checked before `done`)
+  for (const c of resolved.cells) (c.placement.water ? water : c.placement.source || c.placement.extra.length > 0 || c.placement.hinge !== undefined || hangs(c) || melts(c.placement) ? late : normal).push(c);
   const waterCells = water.map((c) => c.block.pos);
   const pushWater = (): void => {
     for (let i = 0; i < water.length; i += max) push(water.slice(i, i + max), true);
@@ -465,6 +472,27 @@ function cleanupSections(cells: readonly Cell[], label: string, floorY: number, 
   return out;
 }
 
+/**
+ * Track B17 (decision 0146): the end line's note on layered cells: those with more than the file (left), those topped
+ * up, and the snow that melted: topped up again, left melted when the rounds ran out, and the cells by a block light
+ * over 11 (`; 2 with more layers than the file (left); 3 topped up; snow: 4 melted and topped up, 2 by a light over 11
+ * (they melt again)`). Empty when there is nothing to say.
+ */
+export function layersNote(r: BuildWork): string {
+  const parts: string[] = [];
+  if (r.plan.higher) parts.push(`${r.plan.higher} with more layers than the file (left)`);
+  if (r.stats.toppedUp) parts.push(`${r.stats.toppedUp} topped up`);
+  const m = r instanceof BuildJob ? r.melted : undefined;
+  if (m && (m.again || m.left || m.lit)) {
+    const snow: string[] = [];
+    if (m.again) snow.push(`${m.again} melted and topped up`);
+    if (m.left) snow.push(`${m.left} melted again (left after ${MELT_ROUNDS} rounds)`);
+    if (m.lit) snow.push(`${m.lit} by a block light over ${MELT_LIGHT} (they melt again)`);
+    parts.push(`snow: ${snow.join(', ')}`);
+  }
+  return parts.map((p) => `; ${p}`).join('');
+}
+
 export class BuildJob implements BuildWork {
   /** The whole build: its spec, materials, refusals (no steps: each section's plan has them). */
   readonly plan: Plan;
@@ -553,6 +581,22 @@ export class BuildJob implements BuildWork {
       // a house mostly built: its sections count those cells `already`, but the bill before them asked for the whole
       // file and refused: `cannot get 2040 smooth_quartz`)
       placed.push(...BuildJob.inPlace(spec.places.filter((p) => !done(p.pos)), d.world));
+      // Track B17 (decision 0146): nor in the sections' items (a round before a section is planned asks its items: on a
+      // resume it asked again for the cells done before)
+      if (placed.length) {
+        const there = new Set(placed.map((b) => key(b.pos)));
+        for (const sec of this.sections) {
+          if (sec.cleanup) continue;
+          const mine = sec.spec.places.filter((p) => there.has(key(p.pos)));
+          if (!mine.length) continue;
+          for (const [k, v] of itemsOf(resolveBlocks(mine).cells)) {
+            if (k === 'bucket') continue;
+            const n = (sec.items.get(k) ?? 0) - v;
+            if (n > 0) sec.items.set(k, n);
+            else sec.items.delete(k);
+          }
+        }
+      }
       // Track B7 (decision 0132): what was placed before is not in the bill again (a resume of a map art fed with its
       // exact bill was refused: `cannot get 47 black_wool`, the 56 blocks placed counted as still needed)
       if (placed.length) {
@@ -570,6 +614,34 @@ export class BuildJob implements BuildWork {
           else delete m.bucket;
         }
         s.materials = m;
+      }
+      // Track B17 (decision 0146): nor what a layered cell not done holds already (a snow cell of 4 layers melted to 2
+      // lacks 2: the Realm's round asked 4 for each such cell)
+      const gone = new Set(placed.map((b) => key(b.pos)));
+      const part = BuildJob.partial(spec.places.filter((p) => !done(p.pos) && !gone.has(key(p.pos))), d.world);
+      if (part.size) {
+        const m = { ...s.materials };
+        const less = (into: Record<string, number> | Map<string, number>, items: readonly [string, number][]): void => {
+          for (const [k, v] of items) {
+            if (into instanceof Map) {
+              const n = (into.get(k) ?? 0) - v;
+              if (n > 0) into.set(k, n);
+              else into.delete(k);
+            } else {
+              into[k] = (into[k] ?? 0) - v;
+              if (into[k] <= 0) delete into[k];
+            }
+          }
+        };
+        for (const items of part.values()) less(m, items);
+        s.materials = m;
+        for (const sec of this.sections) {
+          if (sec.cleanup) continue;
+          for (const p of sec.spec.places) {
+            const items = part.get(key(p.pos));
+            if (items) less(sec.items, items);
+          }
+        }
       }
     }
     this.plan = { spec, steps: [], work: s.cells, already: 0, occupied: 0, skipped: [], scaffolds: 0, scaffoldPeak: 0, materials: s.materials, ms: 0, ...(s.refused.length ? { refused: s.refused } : {}), ...(d.options.safeEdge !== undefined ? { safeEdge: d.options.safeEdge } : {}) };
@@ -791,7 +863,7 @@ export class BuildJob implements BuildWork {
       for (;;) {
         if (epoch !== this.epoch) return { state: 'paused' };
         if (!this.runner) {
-          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addSweep() && !this.addCleanup()) break;
+          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addSweep() && !this.addCleanup() && !this.addMelted()) break;
           const s = this.sections[this.index]!;
           await this.nearSection(s);
           if (epoch !== this.epoch) return { state: 'paused' };
@@ -1173,6 +1245,7 @@ export class BuildJob implements BuildWork {
       }
       this.plan.already += before ? 0 : plan.already;
       this.plan.occupied += before ? 0 : plan.occupied;
+      if (plan.higher && !before) this.plan.higher = (this.plan.higher ?? 0) + plan.higher; // Track B17
       this.plan.left = (this.plan.left ?? 0) + (plan.left ?? 0);
       if (plan.skipped.length) this.agg.skipped.push(...plan.skipped);
       if (plan.unmade?.length) (this.plan.unmade ??= []).push(...plan.unmade);
@@ -1369,7 +1442,17 @@ export class BuildJob implements BuildWork {
         if (!b) out.unknown = (out.unknown ?? 0) + 1; // Track B15: not known, not air
         continue;
       }
-      if (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states)) out.done++;
+      // Track B17 (decision 0146): a layered cell by its count: fewer than the file is topped up, more is another block
+      const lf = layerFill(pl, b);
+      if (lf?.fill === 'low') {
+        out.low = (out.low ?? 0) + 1;
+        progress.unmark(c);
+        note(c, `${blockId(b.name)} ${layerText(lf)} (topped up)`);
+      } else if (lf?.fill === 'high') {
+        out.other++;
+        left.push(c);
+        note(c, `${blockId(b.name)} ${layerText(lf)} (more than the file)`);
+      } else if (lf?.fill === 'done' || (sameBlock(pl.name, b.name) && statesMatch(pl.final, b.states))) out.done++;
       else if (isAirName(b.name) || b.boxes.length === 0) {
         out.air++;
         progress.unmark(c);
@@ -1389,6 +1472,67 @@ export class BuildJob implements BuildWork {
       out.found++;
     }
     return { survey: out, left, leftovers };
+  }
+
+  /**
+   * Track B17 (decision 0146): the layered cells of `blocks` holding their block with fewer than the file: by cell key,
+   * the items they hold already (what the bill and the sections' items do not ask again).
+   */
+  static partial(blocks: readonly BuildBlock[], world: BlockReader): Map<string, [string, number][]> {
+    const out = new Map<string, [string, number][]>();
+    for (const r of resolveBlocks(blocks).cells) {
+      const b = world.blockAt(r.block.pos);
+      if (layerFill(r.placement, b)?.fill !== 'low') continue;
+      const left = new Map(itemsLeft(r.placement, b));
+      const held: [string, number][] = itemsUsed(r.placement).map(([k, n]) => [k, n - (left.get(k) ?? 0)] as [string, number]).filter(([, n]) => n > 0);
+      if (held.length) out.set(key(r.block.pos), held);
+    }
+    return out;
+  }
+
+  /** Track B17: melt rounds made (addMelted) and what the last check found. */
+  private meltRounds = 0;
+  private meltDone = false;
+  /** Track B17: snow cells topped up or placed again after melting, and the ones left melted when the rounds ran out. */
+  melted = { again: 0, left: 0, lit: 0 };
+
+  /**
+   * Track B17 (decision 0146): the build's snow layer cells read once more before `done`: one that melted (fewer layers
+   * than the file, or air) is topped up or placed again by a section of its own, at most MELT_ROUNDS times (a cell by a
+   * strong light melts again within minutes: the build never loops on it). The cells by a block light over MELT_LIGHT
+   * are counted for the end (they will melt again). False when nothing is to do.
+   */
+  private addMelted(): boolean {
+    const spec = this.plan.spec;
+    if (this.meltDone || spec.kind === 'clear' || spec.kind === 'replace') return false;
+    const snow = spec.places.filter((p) => melts(p.name));
+    if (!snow.length) return false;
+    const low: BuildBlock[] = [];
+    for (const b of snow) {
+      const pl = placementOf(b);
+      if (!('family' in pl)) continue;
+      const w = this.d.world.blockAt(b.pos);
+      if (!w) continue;
+      const lf = layerFill(pl, w);
+      if (lf?.fill === 'low' || (!lf && (isAirName(w.name) || w.boxes.length === 0) && this.d.progress?.has(b.pos) !== false)) low.push(b);
+    }
+    if (!low.length || this.meltRounds >= MELT_ROUNDS) {
+      this.meltDone = true;
+      this.melted.left = low.length;
+      this.melted.lit = snow.filter((b) => meltsAt((c) => this.d.world.blockAt(c), b.pos)).length;
+      if (low.length) this.log.info(`build: ${low.length} snow cell${low.length === 1 ? '' : 's'} melted again after ${this.meltRounds} round${this.meltRounds === 1 ? '' : 's'}: left (the bound)`);
+      return false;
+    }
+    this.meltRounds++;
+    this.melted.again += low.length;
+    for (const b of low) this.d.progress?.unmark(b.pos);
+    const box = boxOf(low.map((b) => b.pos))!;
+    this.log.info(`build: ${low.length} snow cell${low.length === 1 ? '' : 's'} melted since placed: topped up (round ${this.meltRounds} of ${MELT_ROUNDS})`);
+    // (its items: what each cell lacks now, states.ts itemsLeft)
+    const items = new Map<string, number>();
+    for (const r of resolveBlocks(low).cells) for (const [k, n] of itemsLeft(r.placement, this.d.world.blockAt(r.block.pos))) items.set(k, (items.get(k) ?? 0) + n);
+    this.sections.push({ spec: { kind: spec.kind, label: `${spec.label} [snow again]`, places: low }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: low.length, items, late: true });
+    return true;
   }
 
   /** The blocks of `blocks` whose cell holds them already, with the states a placement gives and every cell they fill. */

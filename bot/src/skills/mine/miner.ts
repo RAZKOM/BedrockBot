@@ -262,6 +262,7 @@ export function resolveTargets(input: string): Set<string> {
   const out = new Set([n]);
   if (n.endsWith('_ore') && known(`deepslate_${n}`)) out.add(`deepslate_${n}`);
   if (n === 'redstone_ore') out.add('lit_redstone_ore').add('lit_deepslate_redstone_ore');
+  if (n === 'snow') out.add('snow_layer'); // Track B17: snowballs come from snow layers too
   return out;
 }
 

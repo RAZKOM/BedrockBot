@@ -1715,6 +1715,84 @@ The e2e build-start (gated `BUILD_START`, `BUILD_START_ONLY` picks cases), each 
   `refused` case cover it on bds-build.
 - None of this has run on the Realm.
 
+## Layered blocks (Track B17, decision [0146](decisions/0146-layered-blocks.md))
+
+A layered block is one cell that takes several items, one click each: snow layers (`height` 0 to 7, 1 to 8 layers),
+sea pickles (`cluster_count` 0 to 3, 1 to 4 pickles) and candles (`candles` 0 to 3, 1 to 4). The count states are
+0-based: a snow cell of `height` 3 is 4 layers. On the Realm a house had snow layer cells of 4 layers next to
+froglights, end rods and campfires, and some of them melted. The bill then asked 4 layers a cell again, nothing could
+get snow, and a resume left the part-melted cells as `another block`. Fixed in general, each with a unit test:
+
+- **Counted by layer.** A cell whose file count is H and whose block in the world is the same block with h needs
+  H - h items, and none when h is H or more (`states.ts` `layerFill`, `itemsLeft`). The plan, the job's materials and
+  its sections' items, a round's want and the runner's takes count this way. 7 cells of 4 layers melted to 4, 3, 4, 4,
+  3, 2 layers and one bare cell ask 8, not 16.
+- **Topped up, never left.** A lower cell is placed onto: the plan puts it in the work, the resume's survey unmarks it
+  (`snow_layer height=2 not 3 (topped up)`, `N with fewer layers (topped up)` in the reply) and the runner clicks
+  only the merges left. A higher cell is `another block` and is left as it is (`snow_layer height=6 not 3 (more than
+  the file)`); the end line says `N with more layers than the file (left)`. A cell of another kind is dug or refused
+  as before.
+- **A top-up walks first.** The walk to a stand that reaches a cell is part of the first click. A cell that already
+  holds some of its block has no first click, so before the fix the merges were clicked from wherever the bot stood:
+  on the Realm `place <cell> skipped after 3 attempts: add to it: out_of_reach`. The runner now walks to a stand from
+  which the cell is in reach (`canDigFrom`, the build reach) before it tops up.
+- **Snow can be got.** The server's recipes make it: 4 snowballs give 1 snow block in the hand's grid, and 3 snow
+  blocks give 6 snow layers at a table (docs/crafting.md). `!get snowball` mines snow (`!mine snow`), which takes snow
+  blocks and snow layers dug with a shovel and never a cell the build placed. The bill gets snowballs as 4 a snow
+  block dug. Without a shovel carried it says `no shovel carried: snow drops snowballs to a shovel only`; with no snow
+  block or layer within 32 blocks of the bot that the mine may dig (`SNOW_NEAR`; the world model; never the build's
+  own cells or the base inside `protectRadius`) it says `no snow known within 32 blocks of me outside the base`. Snow
+  carried or at home is used first, whatever the world holds.
+- **Melting.** A snow layer melts on a random tick where the block light is over 11. The bot never changes the world's
+  rules, so the build lives with it: a build with snow layer cells runs as a job whatever its size (a plain run has
+  no second look), snow layer cells go in the build's last stretch (late sections), and before
+  `done` the job reads its snow cells again and tops up the ones that melted (a lower cell, or a bare cell the build
+  had marked), at most `MELT_ROUNDS` (2) rounds. The end line says `snow: N melted and topped up, N melted again (left
+  after 2 rounds), N by a block light over 11 (they melt again)`.
+- **The light estimate.** The server sends no light, so the block light at a cell is estimated from the block data
+  (`melt.ts`): each source's `emitLight` (a froglight or a campfire 15, an end rod or a torch 14) falls by at least 1 a
+  block and by each block's `filterLight` (an opaque block stops it). Sky light is not counted (it does not melt
+  snow), nor a source's state (an unlit campfire counts as lit, so the estimate errs towards `it melts`).
+
+Not covered: pink petals (one item a cell, `growth` ignored), turtle eggs of more than one egg (refused), a double slab
+or a candle cake as a partial fill, ice and snow blocks melting, powder snow, getting a shovel, and `!get snow` giving
+snow blocks (it gives snowballs). The snowball count is blocks dug times 4, and a snow layer drops fewer, so a round
+that digs layers can come short; the next bill then asks again. Measured with an iron shovel on BDS 1.26.60: a snow
+block drops 4 snowballs, a layer of 1 drops 1, of 4 drops 2, of 8 drops 4.
+
+### Measured (Track B17)
+
+On bds-build (flat, peaceful; BDS 1.26.60.6). The e2e build-layers (gated `BUILD_LAYERS`, `BUILD_LAYERS_ONLY` picks
+cases), each case on the final code:
+
+- **layers:** a file of snow cells of 2, 4, 6 and 3 layers and sea pickles of 1, 2, 3 and 4, with the 4-layer cell set
+  to 2 layers, the 3-layer cell to 6, the 3-pickle cell to 1 and the 4-pickle cell to 2 before the build. The plan said
+  `8 to place in 2 sections` (the pickles first, the snow last); the end `done, 7 / 7 placed, 0 skipped in 6 s;
+  1 with more layers than the file (left); 3 topped up`. It used 10 snow layers (the bare row takes 15: 2 were there,
+  the higher cell took none) and 7 pickles (of 10), every cell at the file's count, the higher one at 6 layers.
+- **melt:** 3 snow cells of 4 layers round a froglight and one 8 blocks off, `randomTickSpeed` 60 (restored to 1
+  after). `done ... in 20 s (4 sections); 1 topped up; snow: 3 melted and topped up, 2 melted again (left after 2
+  rounds), 3 by a block light over 11 (they melt again)`. The far cell stayed at 4 layers; the cells by the light went
+  on melting after the end (one bare a second later). At this tick speed a cell melts between the clicks of its own
+  placement too.
+- **get:** a fetch build of 2 snow cells of 4 layers (8 layers), nothing in any chest, an iron shovel and 8 snow blocks
+  12 to 15 blocks off home, past its base. The round ran `!get snowball 6` (6 blocks dug, 24 snowballs and more picked
+  up), then `!craft snow_layer 8` (6 snow blocks from 24 snowballs, then 12 layers at the table), and the build ended
+  `done, 2 / 2 placed` in 42 s, both cells at 4 layers, 4 layers carried after. Before the base was left out of the
+  search, the same round dug none: every snow block was inside `protectRadius` (`protected_area`).
+
+The other build suites, once each on the final code: build-room, build-box, build-boxes, build-java, build-kit and
+build-start (results in the track's gates).
+
+### Still missing
+
+- None of this has run on the Realm.
+- A snow cell by a strong light melts again after the build ends; the bot does not come back to it.
+- A melt round's cells count again in the end line's placed total (`7 / 8 placed` for 4 cells and 3 topped up).
+- The get case's round ran a `!get oak_log 1` it did not need (a crafting table stood by home; no tree, so it changed
+  nothing) before `!craft snow_layer 8`: the bill planned a table for the 3 x 3 layer recipe.
+- `!get snowball` with no shovel carried is refused by the bill; the bot does not craft or fetch a shovel for it.
+
 ## Formats
 
 Folders, first hit wins: `values.builds` (tests), env `BEDROCKBOT_BUILDS`, **`builds/` next to the
