@@ -121,7 +121,7 @@ export interface UnloadMove {
   rule: Rule;
 }
 
-export type KeepReason = 'kept' | 'reserve' | 'stash_box' | 'flight_kit' | 'named_box' | 'unknown_box' | 'food_reserve' | 'milk_reserve' | 'rocket_reserve'; // Track AU: flight_kit; Track AV: named_box; Track BJ: food_reserve; Track K1: milk_reserve; Track R9: rocket_reserve
+export type KeepReason = 'kept' | 'reserve' | 'stash_box' | 'flight_kit' | 'named_box' | 'unknown_box' | 'food_reserve' | 'milk_reserve' | 'rocket_reserve' | 'build_box' | 'build_loose'; // Track AU: flight_kit; Track AV: named_box; Track BJ: food_reserve; Track K1: milk_reserve; Track R9: rocket_reserve; Track B16: build_box, build_loose
 
 /**
  * Track AV: a step that makes room before the deposits.
@@ -216,6 +216,14 @@ export interface PlanOptions {
    * for the stash step. A box of them is the build's: nothing is put into it.
    */
   buildBoxes?: ReadonlySet<string>;
+  /**
+   * Track B16 (decision 0145): a build exists (running, stopped, resumable, refused after its plan): the items it uses and
+   * those that count only while carried loose (materials.ts looseOnlyItems). Its loose-only items are never stored
+   * (`build_loose`: a banner's colour is lost in a chest), and every carried unnamed box that is empty (its stow room) or
+   * holds any of its items stays (`build_box`), never filled, boxed into or stored. On the Realm the idle chore after a
+   * stopped build stored all 8 of its white boxes, full of build items, and its 3 banner stacks.
+   */
+  build?: { items: ReadonlySet<string>; loose: ReadonlySet<string> };
   /** The armour worn (names): carried pieces no better than it are unloaded (`gearKept`). */
   worn?: readonly string[];
   /** Track BJ: food items kept in all, the crops filling what the other food leaves (default DEFAULT_FOOD_RESERVE). */
@@ -415,8 +423,21 @@ function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3
   return undefined;
 }
 
+/**
+ * Track B16 (decision 0145): a carried box that is a build's while the build exists: unnamed, known, not the fireworks
+ * box, and empty (the build's stow room) or holding any of its items.
+ */
+export function buildCarried(s: Pick<UnloadSlot, 'name' | 'count' | 'named' | 'flightKit' | 'unknown' | 'boxUsed' | 'boxItems'>, build: PlanOptions['build']): boolean {
+  if (!build || s.count <= 0 || !isShulkerBox(s.name) || s.named || s.flightKit || s.unknown) return false;
+  if ((s.boxUsed ?? 0) === 0) return true;
+  return Object.keys(s.boxItems ?? {}).some((k) => build.items.has(bareName(k)) || build.loose.has(bareName(k)));
+}
+
 /** The plan for one unload (see the file comment). */
-export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanChest[], opts: PlanOptions = {}): UnloadPlan {
+export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanChest[], opts0: PlanOptions = {}): UnloadPlan {
+  // (Track B16: a build's loose-only items are never filled into a box or boxed either)
+  const loose = opts0.build?.loose;
+  const opts: PlanOptions = loose?.size ? { ...opts0, noBox: new Set([...(opts0.noBox ?? []), ...loose]), noFill: new Set([...(opts0.noFill ?? []), ...loose]) } : opts0;
   const maxOf = opts.maxStack ?? maxStackOf;
   const gear = gearKept(slots, opts.worn);
   // (Track B15: a chest's boxes of a kind the build places are none of its spares: every one of them is taken off the empties)
@@ -520,7 +541,9 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   // Track AV: a named box carried serves the stash step: no unnamed box is held back for it
   let boxKept = !(opts.keepBox ?? true) || slots.some((s) => s.named && !s.flightKit && s.count > 0);
   const buildBox = (name: string): boolean => opts.buildBoxes?.has(name.replace(/^minecraft:/, '')) ?? false; // Track B15
-  const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildBox(s.name)).sort((a, b) => a.slot - b.slot);
+  // Track B16: while a build exists, the carried boxes that are its stow room or hold its items are its own
+  const ofBuild = (s: UnloadSlot): boolean => buildCarried(s, opts.build);
+  const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildBox(s.name) && !ofBuild(s)).sort((a, b) => a.slot - b.slot);
   const carriedSpares = (boxKept ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
   const usedSpares = new Set<number>();
   if (opts.spares) return planSpares(slots, sims, spareSlots, boxKept, plan, keep, move, opts.origin);
@@ -546,6 +569,15 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (usedSpares.has(s.slot)) continue; // Track AV: a spare a box or fill step fills
     if (junkSlots.has(s.slot)) continue; // Track B12: dropped, never stored nor kept
+    // Track B16 (decision 0145): a build's boxes (its stow room, its items) and its loose-only items stay with the bot
+    if (ofBuild(s)) {
+      keep(s.name, 1, 'build_box');
+      continue;
+    }
+    if (opts.build?.loose.has(bareName(s.name))) {
+      keep(s.name, movable.get(s.slot) ?? s.count, 'build_loose'); // (the milk reserve's share counted there)
+      continue;
+    }
     if (isShulkerBox(s.name)) {
       if ((s.boxUsed ?? 0) > 0) {
         if (opts.all) plan.fullBoxes.push(s.slot);
@@ -592,12 +624,12 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
-export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'protect'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
+export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'protect' | 'build'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
   const { dropsJunk, ...rest } = opts;
   const plan = planUnload(slots, [], { ...rest, keepBox: true, boxing: false });
   // Track B12: the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)
   const stacks = new Set([...plan.overflow.filter((o) => !isShulkerBox(o.name)).map((o) => o.slot), ...(dropsJunk ? plan.junk.map((j) => j.slot) : [])]).size;
-  const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit).length; // Track AV: not the fireworks box
+  const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit && !buildCarried(s, opts.build)).length; // Track AV: not the fireworks box; Track B16: nor a build's
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const spares = plan.overflow.filter((o) => isShulkerBox(o.name) && (bySlot.get(o.slot)?.boxUsed ?? 0) === 0).length;
   const free = 36 - new Set(slots.filter((s) => s.count > 0 && s.slot >= 0 && s.slot < 36).map((s) => s.slot)).size;

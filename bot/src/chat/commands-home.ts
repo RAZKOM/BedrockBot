@@ -152,6 +152,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     return { dropped, ...(why ? { reason: why } : {}) };
   };
+  let closes = 0; // Track B16 (decision 0145): the connection's closes so far (a scan's session)
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -178,6 +179,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     held: () => heldBySave(d.task, 'the deposits into the chests at home'), // Track T3 follow-up
     keep: () => buildKeepsOf(d.task), // Track B6: a running build's items are never unloaded for a take's room
     build: () => buildKindsOf(d.task), // Track B15: a build's boxes are no spares, its items never boxed
+    session: () => closes, // Track B16: a drop ends a scan, nothing across it counts
     stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // Track K4: the low spare elytra (elytraSpare off: every elytra stays, as before)
     junkOptions: () => junkSettings(), // Track B12 (ADR 0137): the junk rule
     dropJunk: (orders) => throwJunk(orders), // Track B12: junk is thrown away, never stored
@@ -235,11 +237,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     else if (memory().delete(p)) log.info(`chests: ${before?.name ?? 'container'} at ${fmtPos(p)} is gone, forgotten`);
   });
   const offSpawn = d.conn.onSpawn(() => chore.newSession());
+  const offClose = typeof d.conn.onClose === 'function' ? d.conn.onClose(() => closes++) : undefined; // Track B16
   const offs: (() => void)[] = []; // Track V1: the room chore's inventory hook
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     offBlocks();
     offSpawn();
+    offClose?.();
     for (const off of offs.splice(0)) off();
     stop();
   };

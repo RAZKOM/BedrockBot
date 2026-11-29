@@ -276,6 +276,26 @@ describe('a column never starts with a load it cannot carry (Track B11)', () => 
     expect(w.name({ x: 12, y: F, z: 2 })).toBe('oak_planks');
   });
 
+  it('Track B16: a throwaway kind the build places, carried past the reserve, goes into a box all but the reserve', async () => {
+    const { plan, cells, kinds } = columnPlan();
+    // a later step places dirt far off: the bot carries 208 dirt (4 slots), the reserve is 16 of them
+    plan.steps.push({ op: 'place', pos: { x: 12, y: F, z: 0 }, name: 'dirt', item: 'dirt' });
+    plan.spec.places.push({ pos: { x: 12, y: F, z: 0 }, name: 'dirt' });
+    plan.materials.dirt = 1;
+    const w = new FlatWorld();
+    posts(w, cells);
+    const bot = new FakeBot(w, new FakeInventory({ dirt: 208 }), { x: 0.5, y: F, z: 0.5 });
+    const sup = new SlotSupply(bot, Object.fromEntries(kinds.map((k) => [k, 64])));
+    sup.slots = 10; // 4 of dirt: 6 free, 2 for the column, 4 wanted
+    const r = new BuildRunner(plan, { ...bot.deps(), supply: sup });
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(r.stats.skipped).toEqual([]);
+    // before: dirt was never stowable (a throwaway kind), the column climbed twice
+    expect(sup.calls[0]).toBe('stowMany 191 dirt'); // (the reserve's 16 and the 1 the stretch places stay)
+    expect(sup.calls[1]).toBe('take 1 smooth_quartz, 1 brown_carpet, 1 spruce_slab, 1 green_wool');
+    expect(r.stats.climbs ?? 0).toBe(0);
+  });
+
   it('makeRoomFor: the kinds placed last go first, only as many as the block needs', async () => {
     // out of the coral on the ground with a full inventory: the room for it comes from the kind placed last
     const w = new FlatWorld();

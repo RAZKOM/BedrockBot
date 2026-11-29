@@ -881,7 +881,24 @@ export class BuildRunner implements BuildWork {
     const kinds = new Set<string>([...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]);
     for (const st of this.plan.steps) if (st.op === 'replace' || st.op === 'place') for (const [item] of usedBy(st)) kinds.add(item);
     // (Track B14: never a bucket: a full one is another item, which no box counts)
-    return [...kinds].filter((k) => !throwaway.includes(k) && !k.endsWith('shulker_box') && k !== 'bucket' && !k.includes('/') && this.d.inventory.count(k) > 0);
+    // (Track B16: a throwaway kind the build places, past the reserve's share of it: stowKeep keeps that share loose)
+    return [...kinds].filter((k) => (!throwaway.includes(k) || this.d.inventory.count(k) > this.reserveFor(k)) && !k.endsWith('shulker_box') && k !== 'bucket' && !k.includes('/') && this.d.inventory.count(k) > 0);
+  }
+
+  /**
+   * Track B16 (decision 0145): what a stow of a stowable kind keeps loose: the throwaway reserve's share of a throwaway
+   * kind (the scaffold blocks), none of any other. On the Realm kit a round took 355 dirt for a house that places dirt,
+   * all of it loose in 6 slots (a throwaway kind was never stowed), and the runner was left 2 free slots.
+   */
+  private stowKeep(k: string): number {
+    return (this.d.reserve().throwaway ?? THROWAWAY_BLOCKS).includes(k) ? this.reserveFor(k) : 0;
+  }
+
+  /** Track B16: the slots a stowable kind would free in a box (its loose stacks past stowKeep). */
+  private stowSlots(k: string): number {
+    const stack = Math.max(1, maxStackOf(k));
+    const n = this.d.inventory.count(k);
+    return Math.ceil(n / stack) - Math.ceil(Math.min(n, this.stowKeep(k)) / stack);
   }
 
   /**
@@ -909,7 +926,7 @@ export class BuildRunner implements BuildWork {
     if (boxed.size === 0) return;
     const count = (k: string) => this.d.inventory.count(k);
     const stack = (k: string) => Math.max(1, maxStackOf(k));
-    const held = this.stowable().reduce((a, k) => a + Math.ceil(count(k) / stack(k)), 0);
+    const held = this.stowable().reduce((a, k) => a + this.stowSlots(k), 0); // (Track B16: past the reserve's share)
     // (Track B15: a stack's worth at least while UNBOX_MIN slots are free)
     const cap = Math.max(s.freeSlots() - LOAD_MARGIN + held, s.freeSlots() >= UNBOX_MIN ? 1 : 0);
     const { need, next } = this.stretch(this.index, cap);
@@ -922,7 +939,7 @@ export class BuildRunner implements BuildWork {
     const cancelled = () => epoch !== this.epoch;
     const newStacks = [...want].reduce((a, [k, w]) => a + Math.ceil((count(k) + w) / stack(k)) - Math.ceil(count(k) / stack(k)), 0);
     if (newStacks > s.freeSlots() - LOAD_MARGIN) {
-      await this.evict(newStacks - (s.freeSlots() - LOAD_MARGIN), new Set(need.keys()), next, epoch);
+      await this.evict(newStacks - (s.freeSlots() - LOAD_MARGIN), new Set(need.keys()), next, epoch, '', need);
       if (cancelled()) return;
     }
     let left = Math.max(0, s.freeSlots() - LOAD_MARGIN);
@@ -955,17 +972,25 @@ export class BuildRunner implements BuildWork {
    * carried boxes, the kinds the plan places last first (those it places no more before any), whole kinds, only as many
    * as it takes. The items put away.
    */
-  private async evict(short: number, keep: ReadonlySet<string>, next: ReadonlyMap<string, number>, epoch: number, why = ''): Promise<number> {
+  private async evict(short: number, keep: ReadonlySet<string>, next: ReadonlyMap<string, number>, epoch: number, why = '', needOf?: ReadonlyMap<string, number>): Promise<number> {
     const s = this.d.supply;
     if (!s?.stowMany || short <= 0) return 0;
-    const stack = (k: string) => Math.max(1, maxStackOf(k));
     const far = (k: string) => next.get(k) ?? Number.MAX_SAFE_INTEGER;
+    // Track B16 (decision 0145): a throwaway kind the stretch places too gives its surplus past what the stretch places
+    // and the reserve (`needOf`: the stretch's need): the Realm house's dirt cells came every few blocks
+    const throwaway = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
+    const keepOf = (k: string): number => this.stowKeep(k) + (keep.has(k) ? (needOf?.get(k) ?? 0) : 0);
+    const slotsOf = (k: string): number => {
+      const stack = Math.max(1, maxStackOf(k));
+      const n = this.d.inventory.count(k);
+      return Math.ceil(n / stack) - Math.ceil(Math.min(n, keepOf(k)) / stack);
+    };
     const out: Record<string, number> = {};
     let freed = 0;
-    for (const k of this.stowable().filter((x) => !keep.has(x)).sort((a, b) => far(b) - far(a) || a.localeCompare(b))) {
+    for (const k of this.stowable().filter((x) => !keep.has(x) || (needOf !== undefined && throwaway.includes(x) && slotsOf(x) > 0)).sort((a, b) => far(b) - far(a) || a.localeCompare(b))) {
       if (freed >= short) break;
-      out[k] = 0;
-      freed += Math.ceil(this.d.inventory.count(k) / stack(k));
+      out[k] = keepOf(k); // (Track B16: a throwaway kind keeps the reserve's share loose)
+      freed += slotsOf(k);
     }
     if (Object.keys(out).length === 0) return 0;
     const own = new Set<string>([...Object.keys(this.plan.materials), ...(this.d.buildItems?.() ?? [])]);

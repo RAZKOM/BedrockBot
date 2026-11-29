@@ -570,6 +570,11 @@ export interface FetchNow {
   stack?: (item: string) => number;
   /** Kinds never put into a box by `stow` (the throwaway reserve's blocks). */
   never?: readonly string[];
+  /**
+   * Track B16 (decision 0145): the throwaway reserve (`throwawayMin`): a `never` kind the build places that is carried
+   * past it by a stack or more goes into a box all but this many (undefined: never kinds are never stowed, as before).
+   */
+  neverKeep?: number;
   /** Track B6 (decision 0131): a stow this fetch tried moved nothing at this free-slot count: no stow again until it changes. */
   noStow?: boolean;
   /**
@@ -581,6 +586,8 @@ export interface FetchNow {
   noPark?: boolean;
   /** Track B9: kinds never parked: the bot's own kit (tools, armour, food, rockets). */
   kit?: (name: string) => boolean;
+  /** Track B16 (decision 0145): kit kinds a park may move all the same (commands-build.ts kitSpare: the spare food kinds). */
+  kitSpare?: ReadonlySet<string>;
   /** Track B9: a shulker box kind the build places (an empty one of them is parked when this bill does not place it; other boxes are room). */
   ownBox?: (name: string) => boolean;
   /**
@@ -782,7 +789,7 @@ export function parkKinds(b: Bill, now: FetchNow): string[] {
   for (let i = 0; i < Math.min(now.slots.length, 36); i++) {
     const s = now.slots[i];
     if (!s || s.count <= 0 || used.has(s.name) || out.has(s.name) || now.kept?.has(i)) continue;
-    if ((now.never ?? []).includes(s.name) || now.kit?.(s.name) || now.carryOnly?.has(s.name)) continue;
+    if ((now.never ?? []).includes(s.name) || (now.kit?.(s.name) && !now.kitSpare?.has(s.name)) || now.carryOnly?.has(s.name)) continue; // (Track B16: but a spare of the kit)
     if (s.name.endsWith('shulker_box') && !now.ownBox?.(s.name)) continue;
     out.add(s.name);
   }
@@ -931,16 +938,19 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     return Math.ceil(Math.max(0, n - (had % stx === 0 ? 0 : stx - (had % stx))) / stx);
   };
   const onlyTakes = !!now.homeLoose && b.get.length === 0 && crafts.length === 0 && b.smelts.length === 0 && !b.furnace && !b.fuel.some((f) => !!f.from) && b.unbox.length === 0 && b.bring.every((x) => (now.homeLoose!.get(x.item) ?? 0) >= x.n);
+  // Track B16 (decision 0145): a throwaway kind (`never`) the build places, carried past the reserve by a stack or more:
+  // a stow takes all but the reserve's share (`neverKeep`). On the Realm kit a round's 355 dirt stayed loose in 6 slots.
+  const neverSurplus = (k: string): boolean => now.neverKeep !== undefined && (now.never ?? []).includes(k) && b.items.some((i) => i.item === k) && held(now, k) - now.neverKeep >= stackOf(now, k);
   // (Track B15: the takes leave what the runner needs right after the round: takeFree)
   const keepFree = takeFree(b, now, HOME_TAKE_FREE);
   const takesFit = onlyTakes && b.bring.reduce((a, x) => a + newSlots(x.item, x.n), 0) <= free - keepFree;
   if (boxes && more && !takesFit && free < STOW_FREE && (now.boxRoom ?? 0) > 0 && !now.noStow) {
     const used = new Set<string>([...inputs, ...b.unbox.map((u) => u.item), ...b.smelts.map((s) => s.input), ...b.fuel.flatMap((f) => [f.item, ...(f.from ? [f.from.item] : [])])]);
     if (b.furnace) used.add('cobblestone');
-    for (const k of now.never ?? []) used.add(k);
+    for (const k of now.never ?? []) if (!neverSurplus(k)) used.add(k); // (Track B16: past the reserve, a box takes it)
     const keep: Record<string, number> = {};
     // a shulker box never goes into another one (the game refuses it): a build's own boxes stay loose
-    for (const i of b.items) if (!used.has(i.item) && !i.item.endsWith('shulker_box') && i.make === 0 && held(now, i.item) > 0) keep[i.item] = 0;
+    for (const i of b.items) if (!used.has(i.item) && !i.item.endsWith('shulker_box') && i.make === 0 && held(now, i.item) > 0) keep[i.item] = neverSurplus(i.item) ? (now.neverKeep ?? 0) : 0;
     if (Object.keys(keep).length) return { kind: 'stow', keep };
   }
   // Track B6 (decision 0131): the stow that makes room for a take or a craft: every loose item of the bill, finished or
@@ -950,7 +960,7 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     const kinds = billKinds(b);
     for (const k of inputs) kinds.add(k);
     const keep: Record<string, number> = {};
-    for (const k of kinds) if (k !== except && !k.endsWith('shulker_box') && !(now.never ?? []).includes(k) && held(now, k) > 0) keep[k] = 0;
+    for (const k of kinds) if (k !== except && !k.endsWith('shulker_box') && (!(now.never ?? []).includes(k) || neverSurplus(k)) && held(now, k) > 0) keep[k] = neverSurplus(k) ? (now.neverKeep ?? 0) : 0;
     return Object.keys(keep).length ? { kind: 'stow', keep } : undefined;
   };
   const order = [...crafts].sort((x, y) => Number(inputs.has(x.item)) - Number(inputs.has(y.item)));

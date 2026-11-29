@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { BuildController, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
+import { BuildController, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, REFUSED_KEEP_MS, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
 import { billOf, inventoryFullWhy, nextFetchStep, type Bill } from '../../src/skills/build/bill.ts';
 import { withoutMissing } from '../../src/skills/build/skip.ts';
 import { resolveBringItem } from '../../src/skills/home/bring.ts';
@@ -744,6 +744,16 @@ describe('carried shulker boxes (Track B4)', () => {
   }
 
   const hut: Structure = { name: 'hut', size: { x: 4, y: 1, z: 1 }, blocks: ['oak_planks', 'oak_planks', 'oak_stairs', 'oak_stairs'].map((name, i) => ({ pos: { x: i, y: 0, z: 0 }, name })) };
+
+  it('Track B16: a box a chore left standing is picked up before the bill, also when the build is then refused', async () => {
+    const lamps: Structure = { name: 'lamps', size: { x: 2, y: 1, z: 1 }, blocks: [0, 1].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'sea_lantern' })), format: 'schem' };
+    const t = boxHost({ dirt: 16 }, {}, lamps);
+    t.boxOut({ x: -3, y: F, z: 0 }); // the home chore's box, interrupted by the command
+    const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
+    expect(r.join(' | ')).toMatch(/nothing fetched|cannot get/);
+    expect(t.calls).toContain('recover 1');
+    expect(t.h.boxes!()!.outstanding()).toEqual({ standing: [], left: [] });
+  });
 
   it('handed-over boxes picked up first; logs in the boxes come out off the build, are crafted, the build runs', async () => {
     const t = boxHost({ dirt: 16 }, { oak_log: 10 }, hut, { lying: 3 });
@@ -1517,5 +1527,103 @@ describe('spec', () => {
     expect(buildStepText({ shape: 'pillar', height: 7, block: 'stone' })).toBe('build pillar ~ ~ ~ 7 stone');
     expect(buildStepText({ shape: 'file', name: 'hut' })).toBe('build file hut');
     expect(buildStepText({ shape: 'fill', x: 1, y: 2, z: 3, block: 'stone' })).toBe('build fill 1 2 3 ? ? ? stone');
+  });
+});
+
+// Track B16 (decision 0145): a start or a fetch round across a drop; a fetch build refused after its plan
+describe('Track B16: the connection lost during a start or a round; a refused build kept', () => {
+  const lanterns: Structure = { name: 'lamps', size: { x: 3, y: 1, z: 1 }, blocks: [0, 1, 2].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'sea_lantern' })), format: 'schem' };
+
+  it('a drop while the chests are read again: back in the world, read again, the bill from that read (never a cannot from the half-read one)', async () => {
+    // the home memory is stale (no sea_lantern); the chests hold 3; the first read again is cut by a drop and reads nothing
+    const t = fetchHost({ dirt: 16 }, {}, lanterns);
+    let closes = 0;
+    const scans: string[] = [];
+    let ready = 0;
+    t.h.session = () => closes;
+    t.h.ready = () => {
+      ready++;
+      return Promise.resolve(true);
+    };
+    t.h.rescan = () => {
+      if (scans.length === 0) {
+        closes++; // the drop, mid-scan
+        scans.push('cut');
+        return Promise.resolve('0 read, 1 failed');
+      }
+      scans.push('read');
+      t.homeLeft.set('sea_lantern', 3);
+      return Promise.resolve('1 read, 0 failed');
+    };
+    const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
+    expect(scans).toEqual(['cut', 'read']);
+    expect(ready).toBe(1);
+    expect(r.join(' | ')).not.toMatch(/cannot get/);
+    expect(t.dispatched[0]).toBe('bring sea_lantern 3 home');
+    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place');
+  });
+
+  it('a drop before the bill and not back in time: the start ends with the line, nothing counted, nothing fetched', async () => {
+    const t = fetchHost({ dirt: 16 }, { sea_lantern: 3 }, lanterns);
+    let closes = 0;
+    t.h.session = () => closes;
+    t.h.ready = () => Promise.resolve(false);
+    // the drop comes while the structure loads (after the command, before the bill)
+    const load = t.h.load.bind(t.h);
+    t.h.load = (n) => {
+      closes++;
+      return load(n);
+    };
+    const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
+    expect(r).toEqual(['build file lamps at 2 -60 5: the connection was lost while reading the home chests for the bill, and I was not back in time to count again; the same command starts it again']);
+    expect(t.dispatched).toEqual([]);
+  });
+
+  it('a drop during a fetch step: the step counts for nothing, the bill is made again once back, the same take runs again', async () => {
+    const t = fetchHost({ dirt: 16 }, { sea_lantern: 3 }, lanterns);
+    let closes = 0;
+    let ready = 0;
+    t.h.session = () => closes;
+    t.h.ready = () => {
+      ready++;
+      return Promise.resolve(true);
+    };
+    const dispatch = t.h.dispatch.bind(t.h);
+    let first = true;
+    t.h.dispatch = (l, c) => {
+      if (first && c.startsWith('bring ')) {
+        // the drop in the middle of the take: nothing came, the inventory as before
+        first = false;
+        closes++;
+        t.dispatched.push(c);
+        return;
+      }
+      dispatch(l, c);
+    };
+    const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
+    expect(ready).toBe(1);
+    expect(t.dispatched).toEqual(['bring sea_lantern 3 home', 'bring sea_lantern 3 home']);
+    expect(r[r.length - 1]).toBe('building file lamps at 2 -60 5: 3 to place');
+  });
+
+  it('a fetch build refused after its plan stays the build for the chores until another build, !build stop or an hour', async () => {
+    const t = fetchHost({ dirt: 16 }, {}, lanterns);
+    const c = new BuildController(t.h);
+    const r = await cmd(c, 'file lamps 2 -60 5 fetch');
+    expect(r[0]).toMatch(/^build: nothing fetched: cannot get 3 sea_lantern/);
+    expect(c.buildKinds()).toMatchObject({ boxes: [], items: ['sea_lantern'], loose: [] });
+    // !build stop releases it
+    expect(await cmd(c, 'stop')).toEqual(['build: nothing to stop (file lamps at 2 -60 5, refused before, is no longer kept for the chores)']);
+    expect(c.buildKinds().items).toEqual([]);
+    // refused again, then the hour passes
+    await cmd(c, 'file lamps 2 -60 5 fetch');
+    expect(c.buildKinds().items).toEqual(['sea_lantern']);
+    await t.h.sleep!(REFUSED_KEEP_MS);
+    expect(c.buildKinds().items).toEqual([]);
+    // refused again, then another build (a wall of the dirt it carries) replaces it
+    await cmd(c, 'file lamps 2 -60 5 fetch');
+    expect(c.buildKinds().items).toEqual(['sea_lantern']);
+    await cmd(c, `wall 0 ${F} 9 1 ${F} 9 1 dirt`);
+    expect(c.buildKinds().items).not.toContain('sea_lantern');
   });
 });
