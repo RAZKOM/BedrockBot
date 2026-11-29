@@ -117,6 +117,46 @@ export function buildBoxesOf(task: object): readonly string[] {
   return boxKinds.get(task)?.() ?? [];
 }
 
+/** Track B15: per task, the build that exists (running, stopped, resumable): its box kinds and its items. */
+const buildKinds = new WeakMap<object, () => BuildKinds>();
+
+/** Track B15: register the build's kinds (chat/commands-build.ts). */
+/** Track B15 (decision 0144): what a build that exists places (box kinds, items) and, with a box, the cells it covers. */
+export interface BuildKinds {
+  boxes: string[];
+  items: string[];
+  box?: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+}
+
+export function setBuildKinds(task: object, fn: () => BuildKinds): void {
+  buildKinds.set(task, fn);
+}
+
+/**
+ * Track B15 (decision 0144): the shulker box kinds a build that exists places and the items it uses (none without one):
+ * the home logistics never takes such a box for a spare and never boxes those items (skills/home/logistics.ts
+ * HomeDeps.build), also after a restart (the progress file keeps them).
+ */
+export function buildKindsOf(task: object): BuildKinds {
+  return buildKinds.get(task)?.() ?? { boxes: [], items: [] };
+}
+
+/** Track B15: per task, what the running build's cells still to place use, by item. */
+const buildNeeds = new WeakMap<object, () => ReadonlyMap<string, number> | undefined>();
+
+/** Track B15: register the running build's need (chat/commands-build.ts). */
+export function setBuildNeed(task: object, fn: () => ReadonlyMap<string, number> | undefined): void {
+  buildNeeds.set(task, fn);
+}
+
+/**
+ * Track B15 (decision 0144): how many of `name` the running build's cells still to place use (0 without one): a craft's
+ * tag cell (any planks) takes another match first (skills/craft/recipes.ts PlanOptions.needed).
+ */
+export function buildNeedOf(task: object, name: string): number {
+  return buildNeeds.get(task)?.()?.get(name) ?? 0;
+}
+
 /**
  * Track B6 (decision 0131): a user process that does nothing, there from a `!build` (or a resume) until the build, its
  * fetch and the boxes after it are over. The chores (home unload, mend, rockets, food, the room chore, ...) start only

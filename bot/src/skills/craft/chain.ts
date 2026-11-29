@@ -101,10 +101,15 @@ const less = (a: readonly number[], b: readonly number[]): boolean => {
  * kinds of the server's twelve and never spruce, so the kit asked for logs again (`!gather 4 got nothing (gather done:
  * 6/4 logs)`).
  */
-function tagCandidates(tag: string, s: State, index: Index): string[] {
+function tagCandidates(tag: string, s: State, index: Index, o: ChainOptions = {}): string[] {
   const pred = TAGS[tag];
   if (!pred) return [];
-  const carried = [...s.pool.entries()].filter(([n, c]) => c > 0 && pred(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  // (Track B15, decision 0144: with `needed`, the carried ones with the most over what is needed elsewhere first)
+  const over = (n: string, c: number): number => (o.needed ? Math.max(0, c - o.needed(n)) : 0);
+  const carried = [...s.pool.entries()]
+    .filter(([n, c]) => c > 0 && pred(n))
+    .sort((a, b) => over(b[0], b[1]) - over(a[0], a[1]) || b[1] - a[1])
+    .map(([n]) => n);
   const out = [...carried];
   const def = TAG_DEFAULT[tag];
   const known = [...new Set([...(def ? [def] : []), ...(index.outputs2?.() ?? [])])].filter((n) => pred(n) && !out.includes(n));
@@ -177,7 +182,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
       let chosen: State | undefined;
       let chosenName: string | undefined;
       let chosenBad = Infinity;
-      for (const cand of tagCandidates(c.tag!, t, index)) {
+      for (const cand of tagCandidates(c.tag!, t, index, o)) {
         if (next.has(cand)) continue;
         const tt = clone(t);
         need(index, tt, cand, want, depth + 1, next, o);

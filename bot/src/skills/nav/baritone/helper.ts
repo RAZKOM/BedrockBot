@@ -297,6 +297,12 @@ export interface BreakRuleOptions {
   /** Nothing is broken within `r` blocks (3D, block centres) of this point: the base around home (`protectRadius`). */
   protectedArea?: { x: number; y: number; z: number; r: number };
   /**
+   * Track B15 (decision 0144): cells never broken (`protected`): the cells a build that exists has placed
+   * (Navigator.setBuildKept). The direct digs' rules only (the miner, the farmer, a tunnel, a dig-out); a goto's plan
+   * gets the same cells as its noBreak.
+   */
+  kept?: (x: number, y: number, z: number) => boolean;
+  /**
    * Baritone's way with a gravity block above the cell: allowed, the stacked falling blocks are broken too
    * and `getMiningDurationTicks(..., includeFalling)` counts their break times. Default false: the owner's
    * rule, nothing with a gravity block above it is dug (the planner walks around).
@@ -353,6 +359,7 @@ export function avoidBreaking(r: CellReader, x: number, y: number, z: number, ru
   if (prot && (Array.isArray(prot) ? (prot as readonly string[]).includes(c.name) : (prot as ReadonlySet<string>).has(c.name))) return 'protected';
   const area = rules.protectedArea;
   if (area && Math.hypot(x + 0.5 - area.x, y + 0.5 - area.y, z + 0.5 - area.z) <= area.r) return 'protected_area';
+  if (rules.kept?.(x, y, z)) return 'protected'; // Track B15: a build's placed block
   for (const f of feetFloors) if (f.x === x && f.y === y && f.z === z) return 'under_feet';
   if (isIce(c)) return 'ice';
   if (isInfested(c)) return 'infested';

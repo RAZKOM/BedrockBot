@@ -128,6 +128,15 @@ export interface HomeDeps {
    */
   keep?(): readonly string[];
   /**
+   * Track B15 (decision 0144): a build that exists (running, stopped, resumable: tasks/process/build.ts buildKindsOf):
+   * the shulker box kinds it places and the items it uses. No box of those kinds is a spare (carried or in a chest, for a
+   * box, fill or tidy step), and none of those items is boxed by the unload or the tidy: they stay loose, where the
+   * build's rounds take them. On the Realm the idle chore boxed 27 stacks of a stopped build's smooth quartz into one of
+   * the house's own red boxes, parked in a chest. With `box`: no container in it is a home container (records, scan):
+   * an e2e's unload filled the boxes the stopped build had placed at its site, inside the home radius.
+   */
+  build?(): { boxes: readonly string[]; items: readonly string[]; box?: { min: Vec3; max: Vec3 } };
+  /**
    * Track B12 (ADR 0137): the junk rule's settings (skills/inventory/junk.ts: the junk list, `keepMobGear`, what a running
    * job wants and is never junk).
    */
@@ -423,7 +432,16 @@ export class HomeLogistics {
   records(): ChestRecord[] {
     const at = this.d.home() ?? this.d.position();
     if (!at) return [];
-    return this.d.memory().near(centre(at), this.radius() + 1);
+    const inBuild = this.inBuild();
+    const near = this.d.memory().near(centre(at), this.radius() + 1);
+    return inBuild ? near.filter((r) => !inBuild(r)) : near;
+  }
+
+  /** Track B15 (decision 0144): a cell of the box of a build that exists (its placed containers are no home's). */
+  private inBuild(): ((p: Vec3) => boolean) | undefined {
+    const box = this.d.build?.().box;
+    if (!box) return undefined;
+    return (p) => p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y && p.z >= box.min.z && p.z <= box.max.z;
   }
 
   /** The inventory as the unloader sees it (with shulker box contents from the raw items). */
@@ -500,7 +518,14 @@ export class HomeLogistics {
     const p = this.d.position();
     const chests = planChests(this.records()).map((c) => (c.key === reserve ? { ...c, free: Math.max(0, c.free - 1) } : c));
     const r = this.reserve();
+    // Track B15 (decision 0144): a build's boxes are no spares, its items never boxed (loose for its rounds)
+    const b = this.d.build?.();
+    const items = b?.items.length ? new Set(b.items) : undefined;
+    const merge = (x: ReadonlySet<string> | undefined): ReadonlySet<string> | undefined => (items ? new Set([...(x ?? []), ...items]) : x);
+    const skip = merge(box.skip);
+    const skipFill = merge(box.skipFill);
     return planUnload(this.slots(), chests, {
+      ...(b?.boxes.length ? { buildBoxes: new Set(b.boxes) } : {}),
       all,
       ...(p ? { origin: p } : {}),
       ...(r !== undefined ? { reserve: r } : {}),
@@ -508,8 +533,8 @@ export class HomeLogistics {
       filling: box.fill ?? box.on ?? true,
       ...(box.tidy ? { tidy: true } : {}),
       ...(box.spares ? { spares: true } : {}), // Track V1 follow-up: the spares job
-      ...(box.skip ? { noBox: box.skip } : {}),
-      ...(box.skipFill ? { noFill: box.skipFill } : {}),
+      ...(skip ? { noBox: skip } : {}),
+      ...(skipFill ? { noFill: skipFill } : {}),
       ...(box.hold?.size ? { hold: box.hold } : {}),
       noTidy: this.unchanged(this.tidyFailed),
       noSpareFrom: this.unchanged(this.spareRefused),
@@ -828,7 +853,10 @@ export class HomeLogistics {
           const n = Math.min(left(k), st.count);
           if (n <= 0) continue;
           // (a stack that fits on the carried ones of its kind needs no slot: it is taken with the inventory full too)
-          if (this.boxes.freeSlots().length - slotsForTake(this.d.inventory.slots, [k], n) < keepFree) {
+          // (Track B15: a top-up of a carried stack takes no slot and keeps every free one: taken under keepFree too; on
+          // the Realm kit a take of 1 jungle_log onto a carried 16 ended `inventory_full` twice and stopped the build)
+          const slots = slotsForTake(this.d.inventory.slots, [k], n);
+          if (slots > 0 && this.boxes.freeSlots().length - slots < keepFree) {
             full = true;
             continue;
           }
@@ -1170,7 +1198,8 @@ export class HomeLogistics {
     if (cancelled()) return finish('interrupted');
     const radius = rep.radius!;
     const mem = this.d.memory();
-    const found = findContainers(this.d.world, home, radius);
+    const inBuild = this.inBuild();
+    const found = findContainers(this.d.world, home, radius).filter((f) => !inBuild?.(f.p)); // Track B15: not a build's
     rep.found = found.length;
     const at = new Set(found.map((f) => chestKey(f.p)));
     // forget remembered containers whose (loaded) block is no container any more
@@ -1792,7 +1821,8 @@ export class HomeLogistics {
   /** A carried spare: unnamed, empty, not the flight kit's, not the one kept for the stash step (no named box carried: the lowest slot). */
   private carriedSpare(): number | undefined {
     const boxes = carriedBoxes(this.d.inventory, this.keepName(), this.d.flightBoxSlot?.());
-    const spares = carriedSpares(boxes).sort((a, b) => a.slot - b.slot);
+    const own = new Set(this.d.build?.().boxes ?? []); // Track B15: a build's box is no spare
+    const spares = carriedSpares(boxes).filter((b) => !own.has(b.name.replace(/^minecraft:/, ''))).sort((a, b) => a.slot - b.slot);
     const usable = boxes.some((b) => b.named && !b.flightKit) ? spares : spares.slice(1);
     return usable.at(-1)?.slot;
   }
@@ -1806,7 +1836,8 @@ export class HomeLogistics {
     try {
       const keep = this.keepName();
       const raw = (i: number) => this.d.inventory.rawItem?.(v.view.id, i);
-      const slot = v.view.slots.findIndex((s, i) => !!s && isShulkerBox(s.name) && raw(i) !== undefined && shulkerSlotsUsed(raw(i)) === 0 && !isKeptBox(s.name, raw(i), keep)); // a box without its wire item is no spare
+      const own = new Set(this.d.build?.().boxes ?? []); // Track B15: a box of a kind a build places is the build's, no spare
+      const slot = v.view.slots.findIndex((s, i) => !!s && isShulkerBox(s.name) && raw(i) !== undefined && shulkerSlotsUsed(raw(i)) === 0 && !isKeptBox(s.name, raw(i), keep) && !own.has(s.name.replace(/^minecraft:/, ''))); // a box without its wire item is no spare
       if (slot < 0) {
         const rec = this.remember(from.pos, v.record.kind, v.view);
         if (rec.boxes.empty > 0) this.spareRefused.set(chestKey(from.pos), rec.readAt); // counted, but none usable

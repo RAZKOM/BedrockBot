@@ -64,6 +64,11 @@ export interface ProgressData {
    */
   boxes?: { standing: string[]; left: string[] };
   owner?: ProgressOwner;
+  /**
+   * Track B15 (decision 0144): the shulker box kinds the build places and the items it uses: after a restart the home
+   * chores still know a stopped build's boxes and items (no box of them a spare, none of them boxed).
+   */
+  kinds?: { boxes: string[]; items: string[] };
   /** ISO time of the save. */
   at: string;
 }
@@ -271,6 +276,17 @@ export class BuildProgress {
       delete this.data.scaffolds;
       delete this.data.boxes;
     }
+  }
+
+  /** Track B15: the build's box kinds and items, kept in the file (written with the next save). */
+  setKinds(kinds: { boxes: string[]; items: string[] }): void {
+    this.data.kinds = { boxes: [...kinds.boxes], items: [...kinds.items] };
+    this.dirty = true;
+  }
+
+  /** Track B15: the build still to do: not `done`, or done with cells left (a resume goes on). */
+  resumable(): boolean {
+    return this.data.state !== 'done' || this.data.count < this.data.total;
   }
 
   /** Write what is not written yet. */

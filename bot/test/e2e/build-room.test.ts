@@ -1,0 +1,321 @@
+// e2e (tag @bds), Track B15 (docs/build.md "Room near home", decision 0144). On the Realm a from-scratch rebuild of a
+// house with a kit that left 3 or 4 free slots and no spare empty storage box stopped at 2 126 of 9 571: a fetch round's
+// take filled the last free slots, and back at the build the runner could neither take its next block out of a box nor
+// put anything into one (`my inventory is full (my shulker boxes still hold 45 stone)`), with the home chests 12 blocks
+// away and room in them. After the stop the home chore boxed 27 smooth quartz into one of the build's own red boxes,
+// parked in a chest. On a flat, peaceful server with the truth pack (bds-build by default).
+//   probe   what a take of loose stacks out of a chest does with stacks that top up carried ones, after the bot's own
+//           placements (the measure behind the round that ended at 0 free slots)
+//   room    a build whose next block is in a carried box while the inventory has 0 free slots and the boxes no room:
+//           the build parks at home what the next stretch does not place and goes on; done, every cell matches
+//   chore   a build stopped with its own empty boxes carried and parked in a home chest, its blocks and other items
+//           loose: the home chore's unload leaves the build's boxes empty and its blocks out of every box
+//   mine    a build stopped after its stone floor, the stone it carried gone, resumed: its round's `!get cobblestone`
+//           mines a stone patch off the site, never the build's own floor
+//   BUILD_ROOM=1        run it (with BDS_E2E=1)
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|chore|mine)
+//   BUILD_ROOM_OUT      a file the summary lines are appended to
+// Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { homeCounts } from '../../src/chat/commands-build.ts';
+import { homeControlOf } from '../../src/chat/commands-home.ts';
+import type { Vec3 } from '../../src/connection/types.ts';
+import { writeSchem, type JavaCell } from '../../src/skills/build/formats/schem.ts';
+import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
+import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
+
+const F = FEET_Y;
+const RUN = E2E && process.env.BUILD_ROOM === '1';
+const ONLY = process.env.BUILD_ROOM_ONLY ? new RegExp(process.env.BUILD_ROOM_ONLY) : undefined;
+const want = (c: string): boolean => !ONLY || ONLY.test(c);
+const OUT = process.env.BUILD_ROOM_OUT;
+const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
+
+describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () => {
+  const area = privateArea();
+  const notes: string[] = [];
+  const builds = RUN ? mkdtempSync(join(tmpdir(), 'bedrockbot-builds-')) : '';
+  let bot: BuildBot | undefined;
+  const c = area;
+  const L = { home: { x: c.x, y: F, z: c.z }, chest: { x: c.x - 3, y: F, z: c.z + 2 } };
+  const say = (l: string): void => {
+    notes.push(l);
+    if (OUT) appendFileSync(OUT, `${new Date().toISOString()} ${l}\n`);
+  };
+  const slotsLine = (b: BuildBot): string => {
+    const inv = b.built.mobility!.world.inventory;
+    return inv.slots
+      .slice(0, 36)
+      .map((s, i) => (s ? `${i}:${s.name}x${s.count}${inv.rawItem(0, i) === undefined ? '(raw?)' : ''}` : undefined))
+      .filter(Boolean)
+      .join(' ');
+  };
+  const free = (b: BuildBot): number => b.built.mobility!.world.inventory.slots.slice(0, 36).filter((s) => !s || s.count <= 0).length + Math.max(0, 36 - b.built.mobility!.world.inventory.slots.length);
+
+  beforeAll(async () => {
+    await prepareServer();
+    bot = await startBuildBot('Room', builds, { home: L.home }, { values: { buildProgress: join(builds, 'progress.json') }, settings: { autoUnload: false, autoMend: false, autoFly: false } });
+    await teleport(bot, centre(L.home));
+  }, 180_000);
+
+  afterAll(async () => {
+    if (bot) {
+      await truthLoaded(bot.truth, 'container', [L.chest.x, L.chest.y, L.chest.z, 'clear']).catch(() => undefined);
+      await clearArea(bot.truth, L.home, 14, 6).catch(() => undefined);
+      await bot.truth.ok('clear', [bot.name]).catch(() => undefined);
+      await bot.stop().catch(() => undefined);
+    }
+    rmSync(builds, { recursive: true, force: true });
+    console.log(`[build-room e2e] area cell ${area.cell} (${area.x}, ${area.z})\n  ${notes.join('\n  ')}`);
+  }, 300_000);
+
+  it.skipIf(!want('probe'))('probe: a take of loose stacks that top up carried ones, after the bot placed some of them', async () => {
+    const b = bot!;
+    const mob = b.built.mobility!;
+    await clearArea(b.truth, L.home, 14, 6);
+    await truthLoaded(b.truth, 'set', [L.chest.x, L.chest.y, L.chest.z, 'chest']);
+    await truthLoaded(b.truth, 'container', [L.chest.x, L.chest.y, L.chest.z, 'clear']);
+    for (const [k, n] of [['stone', 20], ['oak_planks', 20], ['dirt', 10], ['glass', 10], ['sand', 10]] as const) await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, k, n, 1]);
+    await b.truth.ok('clear', [b.name]);
+    // 30 slots of tools (no stack), then stone, planks and glass a partial stack each: 3 free slots
+    const tools = ['wooden_sword', 'stone_sword', 'iron_sword', 'golden_sword', 'diamond_sword', 'wooden_axe', 'stone_axe', 'iron_axe', 'golden_axe', 'diamond_axe', 'wooden_hoe', 'stone_hoe', 'iron_hoe', 'golden_hoe', 'diamond_hoe', 'wooden_shovel', 'stone_shovel', 'iron_shovel', 'golden_shovel', 'diamond_shovel', 'wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'golden_pickaxe', 'diamond_pickaxe', 'shears', 'bow', 'fishing_rod', 'flint_and_steel', 'compass'];
+    for (const t of tools) await b.truth.ok('give', [b.name, t, 1]);
+    await b.truth.ok('give', [b.name, 'stone', 30]);
+    await b.truth.ok('give', [b.name, 'oak_planks', 30]);
+    await b.truth.ok('give', [b.name, 'glass', 30]);
+    await until(() => (free(b) === 3 ? true : undefined), 10_000, '3 free slots');
+    say(`probe: given: ${free(b)} free | ${slotsLine(b)}`);
+    // the bot places 2 stone and 2 planks itself (stack requests of its own)
+    const at = (dx: number): Vec3 => ({ x: L.home.x + dx, y: F, z: L.home.z - 2 });
+    for (const [i, item] of (['stone', 'stone', 'oak_planks', 'oak_planks'] as const).entries()) {
+      const r = await mob.skills.place(at(i - 1), { item });
+      say(`probe: place ${item} at ${at(i - 1).x - L.home.x}: ${r.ok ? 'ok' : r.reason}`);
+    }
+    await mob.loop.waitTicks(20);
+    say(`probe: after the placements: ${free(b)} free | ${slotsLine(b)}`);
+    const logistics = homeControlOf(b.task)!.logistics;
+    const scan = await logistics.scan(() => false, { force: true, retry: true });
+    say(`probe: scan ${scan.read.length} read`);
+    const before = free(b);
+    const r = await logistics.takeLoose(() => false, { stone: 20, oak_planks: 20, glass: 10, dirt: 10, sand: 10 }, { keepFree: 1 });
+    await mob.loop.waitTicks(20);
+    say(`probe: take: ${JSON.stringify(r.taken)}${r.reason ? ` (${r.reason})` : ''}: ${before} -> ${free(b)} free | ${slotsLine(b)}`);
+    expect(free(b)).toBeGreaterThanOrEqual(1);
+  }, 300_000);
+
+  /** 30 tools that stack to 1 each: slots filled with no item a build or a chore wants. */
+  const TOOLS = ['wooden_sword', 'stone_sword', 'iron_sword', 'golden_sword', 'diamond_sword', 'wooden_axe', 'stone_axe', 'iron_axe', 'golden_axe', 'diamond_axe', 'wooden_hoe', 'stone_hoe', 'iron_hoe', 'golden_hoe', 'diamond_hoe', 'wooden_shovel', 'stone_shovel', 'iron_shovel', 'golden_shovel', 'diamond_shovel', 'wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'golden_pickaxe', 'diamond_pickaxe', 'shears', 'bow', 'fishing_rod', 'flint_and_steel', 'compass'];
+  /** The carried shulker boxes with their contents (the inventory model's wire items). */
+  const boxes = (b: BuildBot): { slot: number; name: string; contents: Record<string, number> }[] => {
+    const inv = b.built.mobility!.world.inventory;
+    return inv.slots.slice(0, 36).flatMap((s, i) => (s && isShulkerBox(s.name) ? [{ slot: i, name: s.name, contents: shulkerContents(inv.rawItem(0, i)) }] : []));
+  };
+  /** A box of `colour` holding `slots`, made at `at`, broken by the console and picked up. */
+  async function carryBox(b: BuildBot, at: Vec3, colour: string, slots: [string, number][]): Promise<void> {
+    const n0 = boxes(b).length;
+    await teleport(b, centre({ x: at.x, y: F, z: at.z - 2 }));
+    await truthLoaded(b.truth, 'set', [at.x, at.y, at.z, `${colour}_shulker_box`]);
+    for (const [item, n] of slots) await truthLoaded(b.truth, 'chestput', [at.x, at.y, at.z, item, n, 1]);
+    const total = slots.reduce((a, [, n]) => a + n, 0);
+    await until(async () => {
+      const r = await b.truth.ok<{ counts?: Record<string, number> }>('container', [at.x, at.y, at.z]);
+      return Object.values(r.counts ?? {}).reduce((a, v) => a + v, 0) === total ? true : undefined;
+    }, 10_000, `the ${colour} box holds ${total}`);
+    await buildCmd('setblock', String(at.x), String(at.y), String(at.z), 'air', '[]', 'destroy');
+    for (let i = 0; i < 4 && boxes(b).length <= n0; i++) {
+      await b.built.mobility!.skills.collect(5 + 3 * i, 100, { origin: centre(at), filter: (it) => isShulkerBox(it.name) });
+      await until(() => (boxes(b).length > n0 ? true : undefined), 4_000, 'the box picked up').catch(() => undefined);
+    }
+    if (boxes(b).length <= n0) throw new Error(`the ${colour} box was not picked up`);
+  }
+  /** Every cell of `cells` at `at` against the world (names only); the rest of the box air. */
+  async function compare(b: BuildBot, size: Vec3, cells: JavaCell[], at: Vec3): Promise<{ diffs: number; compared: number; first: unknown[] }> {
+    const cellAt = new Map(cells.map((x) => [`${x.pos.x},${x.pos.y},${x.pos.z}`, x.java.replace(/\[.*$/, '')] as const));
+    let diffs = 0;
+    let compared = 0;
+    const first: unknown[] = [];
+    for (let y = 0; y < size.y; y++) {
+      const d = await b.truth.blocksDiff({ x: at.x, y: at.y + y, z: at.z }, { x: at.x + size.x - 1, y: at.y + y, z: at.z + size.z - 1 }, (p) => cellAt.get(`${p.x - at.x},${p.y - at.y},${p.z - at.z}`) ?? 'air');
+      diffs += d.diffs;
+      compared += d.count;
+      first.push(...d.first.slice(0, 10));
+    }
+    return { diffs, compared, first };
+  }
+  const chestAt = async (b: BuildBot, p: Vec3): Promise<Record<string, number>> => (await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [p.x, p.y, p.z])).counts ?? {};
+  const placedOf = (s: string): number => Number(/(\d+) \/ \d+ placed/.exec(s)?.[1] ?? 0);
+  /** The end line of the build `label`, or a refusal of its fetch. */
+  const ended = (b: BuildBot, label: string, from: number): string | undefined => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !x.includes(': fetching')) || /^build: (nothing fetched|fetch for .* stopped)/.test(x));
+  async function freshSite(b: BuildBot): Promise<void> {
+    await teleport(b, centre(L.home));
+    await clearArea(b.truth, L.home, 14, 6);
+    await b.truth.ok('clearmobs', [c.x + 0.5, F, c.z + 0.5, 60]);
+    await truthLoaded(b.truth, 'set', [L.chest.x, L.chest.y, L.chest.z, 'chest']);
+    await truthLoaded(b.truth, 'container', [L.chest.x, L.chest.y, L.chest.z, 'clear']);
+    await b.truth.ok('clear', [b.name]);
+  }
+  const idle = (b: BuildBot, what: string): Promise<true> => until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 120_000, what, 500);
+
+  it.skipIf(!want('room'))('room: 0 free slots, the next block in a full box: the build parks at home and goes on to done', async () => {
+    const b = bot!;
+    await freshSite(b);
+    // the build: a row each of 10 glass, 10 oak planks and 10 stone
+    const cells: JavaCell[] = [];
+    for (const [z, java] of ['glass', 'oak_planks', 'stone'].entries()) for (let x = 0; x < 10; x++) cells.push({ pos: { x, y: 0, z }, java });
+    const size = { x: 10, y: 1, z: 3 };
+    writeFileSync(join(builds, 'roomrow.schem'), writeSchem(size, cells, 3));
+    // the kit: a white box full (the stone and 26 stacks of dirt: no room), 3 stacks of smooth quartz the build does not
+    // place, the glass and the planks loose, 30 tools: 0 free slots
+    await carryBox(b, { x: L.home.x + 4, y: F, z: L.home.z - 4 }, 'white', [['stone', 64], ...Array.from({ length: 26 }, (): [string, number] => ['dirt', 64])]);
+    for (let i = 0; i < 3; i++) await b.truth.ok('give', [b.name, 'smooth_quartz', 64]);
+    await b.truth.ok('give', [b.name, 'glass', 10]);
+    await b.truth.ok('give', [b.name, 'oak_planks', 10]);
+    for (const t of TOOLS) await b.truth.ok('give', [b.name, t, 1]);
+    await until(() => (free(b) === 0 ? true : undefined), 10_000, '0 free slots');
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    say(`room: kit ${free(b)} free | ${slotsLine(b)}`);
+    const site = { x: L.home.x + 3, y: F, z: L.home.z + 4 };
+    const label = `file roomrow at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const fetchFrom = b.build.fetched.length;
+    const t0 = Date.now();
+    await b.command(`!build file roomrow ${site.x} ${site.y} ${site.z} fetch`);
+    const end = await until(() => ended(b, label, from), 600_000, 'the end line', 1000);
+    await idle(b, 'the build over');
+    const s = (Date.now() - t0) / 1000;
+    const cmp = await compare(b, size, cells, site);
+    const fetched = b.build.fetched.slice(fetchFrom);
+    const logs = b.logs.slice(logFrom).filter((l) => / build: (fetch round|no room|.*free slots|park)/.test(l));
+    const chest = await chestAt(b, L.chest);
+    say(`room: ${end} (${s.toFixed(0)} s); fetch steps ${fetched.join(' | ')}; blocksdiff ${cmp.diffs} of ${cmp.compared} ${JSON.stringify(cmp.first)}; chest ${JSON.stringify(chest)}; ${free(b)} free at the end | logs ${logs.join(' || ')}`);
+    say(`room: replies ${b.said.slice(from).join(' || ')}`);
+    expect(end).toMatch(/: done, /);
+    expect(placedOf(end)).toBe(30);
+    expect(cmp.diffs).toBe(0);
+    expect(fetched.some((x) => x.startsWith('park at home'))).toBe(true);
+  }, 900_000);
+
+  it.skipIf(!want('chore'))("chore: a stopped build, the home unload: the build's boxes stay empty, its blocks out of every box", async () => {
+    const b = bot!;
+    await freshSite(b);
+    // the build: a floor of 4 x 4 stone and 2 white boxes on it
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < 4; x++) for (let z = 0; z < 4; z++) cells.push({ pos: { x, y: 0, z }, java: 'stone' });
+    cells.push({ pos: { x: 1, y: 1, z: 1 }, java: 'white_shulker_box' }, { pos: { x: 2, y: 1, z: 2 }, java: 'white_shulker_box' });
+    const size = { x: 4, y: 2, z: 4 };
+    writeFileSync(join(builds, 'chorebox.schem'), writeSchem(size, cells, 3));
+    // home: 2 empty white boxes parked in the chest; carried: 2 empty white boxes, an empty orange box (a spare), the
+    // stone; after the stop 3 stacks of smooth quartz and 3 of dirt (the chore's to put away)
+    await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'white_shulker_box', 1, 2]);
+    await b.truth.ok('give', [b.name, 'white_shulker_box', 1]);
+    await b.truth.ok('give', [b.name, 'white_shulker_box', 1]);
+    await b.truth.ok('give', [b.name, 'orange_shulker_box', 1]);
+    await b.truth.ok('give', [b.name, 'stone', 20]);
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    const site = { x: L.home.x + 3, y: F, z: L.home.z + 4 };
+    const label = `file chorebox at ${site.x} ${site.y} ${site.z}`;
+    let from = b.said.length;
+    await b.command(`!build file chorebox ${site.x} ${site.y} ${site.z} fetch`);
+    // (this build's count: an idle status names the last build's, done before it)
+    await until(() => ((!b.build.status().startsWith('build: idle') && placedOf(b.build.status()) >= 4) || ended(b, label, from) ? true : undefined), 300_000, '4 placed', 500);
+    expect(ended(b, label, from)).toBeUndefined();
+    from = b.said.length;
+    await b.command('!build stop');
+    await b.reply((x) => x.startsWith('stopped build ') || x.startsWith('build: '), from, 60_000);
+    await idle(b, 'the stop over');
+    for (let i = 0; i < 3; i++) await b.truth.ok('give', [b.name, 'smooth_quartz', 64]);
+    for (let i = 0; i < 3; i++) await b.truth.ok('give', [b.name, 'dirt', 64]);
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    say(`chore: stopped at ${b.build.status()} | ${slotsLine(b)} | home ${JSON.stringify(Object.fromEntries(homeCounts(b.task)))}`);
+    const logFrom = b.logs.length;
+    const r = await homeControlOf(b.task)!.start({ kind: 'unload', all: true }).result;
+    await idle(b, 'the unload over');
+    const carried = boxes(b);
+    const chest = await chestAt(b, L.chest);
+    say(`chore: ${JSON.stringify(r)} | carried boxes ${JSON.stringify(carried)} | chest ${JSON.stringify(chest)} | memory ${JSON.stringify(Object.fromEntries(homeCounts(b.task)))}`);
+    const unloadLogs = b.logs.slice(logFrom).filter((l) => /unload|stash|fill|tidy|box/.test(l)).slice(-30);
+    say(`chore: logs ${unloadLogs.join(' || ')}`);
+    for (const bx of carried.filter((x) => x.name === 'white_shulker_box')) expect(bx.contents).toEqual({});
+    for (const bx of carried) expect(bx.contents.stone ?? 0).toBe(0);
+    // the build resumes and ends done (its boxes placed empty)
+    from = b.said.length;
+    await b.command('!build resume');
+    const end = await until(() => ended(b, label, from), 600_000, 'the end line', 1000);
+    await idle(b, 'the build over');
+    const cmp = await compare(b, size, cells, site);
+    const placedBoxes = [];
+    for (const [x, z] of [[1, 1], [2, 2]] as const) placedBoxes.push(await b.truth.ok<{ total?: number }>('container', [site.x + x, site.y + 1, site.z + z]).catch((e: unknown) => ({ error: String(e) })));
+    say(`chore: resumed ${end}; blocksdiff ${cmp.diffs} of ${cmp.compared}; placed boxes ${JSON.stringify(placedBoxes)}`);
+    expect(end).toMatch(/: done, /);
+    expect(cmp.diffs).toBe(0);
+    for (const pb of placedBoxes) expect(pb).toMatchObject({ total: 0 });
+  }, 900_000);
+
+  it.skipIf(!want('mine'))('mine: a resumed build short of stone gets it off the site, never from its own floor', async () => {
+    const b = bot!;
+    await freshSite(b);
+    // the build: a floor of 6 x 6 stone and 3 rings of 20 stone on it (96)
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) cells.push({ pos: { x, y: 0, z }, java: 'stone' });
+    for (let y = 1; y <= 3; y++) for (let x = 0; x < 6; x++) for (let z = 0; z < 6; z++) if (x === 0 || z === 0 || x === 5 || z === 5) cells.push({ pos: { x, y, z }, java: 'stone' });
+    const size = { x: 6, y: 4, z: 6 };
+    writeFileSync(join(builds, 'minefloor.schem'), writeSchem(size, cells, 3));
+    const site = { x: L.home.x + 3, y: F, z: L.home.z + 3 };
+    // the base's protection (protectRadius) a sphere of 3 round the home point: the build outside it (on the Realm the
+    // dug cells of the house's floor lay outside the sphere)
+    const radius0 = b.settings.get('protectRadius');
+    b.settings.set('protectRadius', 3);
+    // a stone patch off the site (7 x 7, 2 deep: 98, more than the build lacks; in the ground 10 blocks west of the home point)
+    const patch = { x: L.home.x - 10, z: L.home.z };
+    await truthLoaded(b.truth, 'fill', [patch.x - 3, F - 2, patch.z - 3, patch.x + 3, F - 1, patch.z + 3, 'stone']);
+    await b.truth.ok('give', [b.name, 'stone', 64]);
+    await b.truth.ok('give', [b.name, 'stone', 32]);
+    await b.truth.ok('give', [b.name, 'diamond_pickaxe', 1]);
+    await b.truth.ok('give', [b.name, 'furnace', 1]);
+    await b.truth.ok('give', [b.name, 'coal', 16]);
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    const label = `file minefloor at ${site.x} ${site.y} ${site.z}`;
+    let from = b.said.length;
+    await b.command(`!build file minefloor ${site.x} ${site.y} ${site.z} fetch`);
+    // (this build's count: an idle status names the last build's, done before it)
+    await until(() => ((!b.build.status().startsWith('build: idle') && placedOf(b.build.status()) >= 40) || ended(b, label, from) ? true : undefined), 300_000, '40 placed', 200);
+    expect(ended(b, label, from)).toBeUndefined();
+    from = b.said.length;
+    await b.command('!build stop');
+    await b.reply((x) => x.startsWith('stopped build ') || x.startsWith('build: '), from, 60_000);
+    await idle(b, 'the stop over');
+    const floor = await compare(b, { x: 6, y: 1, z: 6 }, cells.filter((x) => x.pos.y === 0), site);
+    say(`mine: stopped at ${b.build.status()}; the floor ${floor.diffs} of ${floor.compared} differ`);
+    // the stone it carries gone: the resume has to get more (the floor is the nearest stone)
+    await buildCmd('clear', b.name, 'stone');
+    await until(() => (b.built.mobility!.world.inventory.count('stone') === 0 ? true : undefined), 10_000, 'no stone carried');
+    from = b.said.length;
+    const logFrom = b.logs.length;
+    const fetchFrom = b.build.fetched.length;
+    await b.command('!build resume');
+    const end = await until(() => ended(b, label, from), 900_000, 'the end line', 1000);
+    await idle(b, 'the build over');
+    const cmp = await compare(b, size, cells, site);
+    const patchLeft = await b.truth.blocksDiff({ x: patch.x - 3, y: F - 2, z: patch.z - 3 }, { x: patch.x + 3, y: F - 1, z: patch.z + 3 }, () => 'stone');
+    const fetched = b.build.fetched.slice(fetchFrom);
+    const skips = b.logs.slice(logFrom).filter((l) => /protected|skipping stone/.test(l)).length;
+    say(`mine: ${end}; fetch steps ${fetched.join(' | ')}; blocksdiff ${cmp.diffs} of ${cmp.compared} ${JSON.stringify(cmp.first)}; the patch: ${patchLeft.diffs} of ${patchLeft.count} mined; ${skips} protected skips logged`);
+    say(`mine: replies ${b.said.slice(from).join(' || ')}`);
+    b.settings.set('protectRadius', radius0);
+    expect(end).toMatch(/: done, /);
+    expect(fetched.some((x) => x.startsWith('get '))).toBe(true);
+    expect(cmp.diffs).toBe(0);
+    expect(patchLeft.diffs).toBeGreaterThan(0);
+  }, 1_200_000);
+});

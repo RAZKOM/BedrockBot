@@ -62,7 +62,7 @@ export interface FuelPlan {
  * ended `no fuel` at 4 of 6 with the logs carried; the rest goes in once the slot is empty: the cooker's
  * second fuelling). Undefined when nothing is needed or nothing fits.
  */
-export function planFuel(items: number, slots: readonly (ItemStack | null | undefined)[], inSlot: ItemStack | null | undefined): FuelPlan | undefined {
+export function planFuel(items: number, slots: readonly (ItemStack | null | undefined)[], inSlot: ItemStack | null | undefined, needed?: (name: string) => number): FuelPlan | undefined {
   const have = inSlot ? inSlot.count * fuelValue(inSlot.name) : 0;
   if (have >= items) return undefined;
   const byName = new Map<string, { slot: number; count: number }[]>();
@@ -76,7 +76,16 @@ export function planFuel(items: number, slots: readonly (ItemStack | null | unde
   }
   const roomOf = (n: string): number => maxStackOf(n) - (inSlot?.count ?? 0);
   const covers = (n: string): number => have + Math.min(roomOf(n), byName.get(n)!.reduce((a, s) => a + s.count, 0)) * fuelValue(n);
-  const ranked = [...byName.keys()].sort((a, b) => fuelRank(a) - fuelRank(b) || fuelValue(b) - fuelValue(a));
+  // Track B15 (decision 0144): with `needed` (a running build's cells still to place), a kind the build does not place
+  // burns first, then one carried beyond that need, a build's block only when nothing else burns: on a test server a
+  // smelt of 3 cobblestone burned the house's last spruce planks (planks are fuel, the coal was parked) and the build
+  // stopped `!get spruce_log 1 changed nothing`
+  const carried = (n: string): number => byName.get(n)!.reduce((a, s) => a + s.count, 0);
+  const all = [...byName.keys()];
+  const free = needed ? all.filter((n) => needed(n) <= 0) : all;
+  const over = needed ? all.filter((n) => carried(n) > needed(n)) : all;
+  const kinds = free.length ? free : over.length ? over : all;
+  const ranked = kinds.sort((a, b) => fuelRank(a) - fuelRank(b) || fuelValue(b) - fuelValue(a));
   const name = ranked.find((n) => covers(n) >= items) ?? [...ranked].sort((a, b) => covers(b) - covers(a))[0];
   if (!name) return undefined;
   const value = fuelValue(name);
@@ -201,6 +210,8 @@ export interface CookerDeps {
    * inventory comes into the hotbar), `take` around each output take, `after` once the furnace is closed.
    */
   mend?: CookMend | undefined;
+  /** Track B15: how many of an item a running build still places (fuel of other kinds burns first). */
+  needed?: (name: string) => number;
   log?: Logger;
 }
 
@@ -509,7 +520,7 @@ export class Cooker {
   private async addFuel(w: { id: number; block: string; pos: Vec3 }, items: number, res: CookResult, cancelled: () => boolean): Promise<'ok' | 'none' | 'failed' | 'interrupted'> {
     const inv = this.d.world.inventory;
     const fuelSlot = () => inv.window(w.id)?.slots[FURNACE_FUEL] ?? null;
-    let fuel = planFuel(items, inv.slots, fuelSlot());
+    let fuel = planFuel(items, inv.slots, fuelSlot(), this.d.needed);
     if (!fuel) return 'none';
     for (let attempt = 0; fuel; attempt++) {
       let ok = true;
@@ -524,7 +535,7 @@ export class Cooker {
       if (attempt >= 1) return 'failed';
       await this.d.loop.waitTicks(10);
       if (cancelled()) return 'interrupted';
-      fuel = planFuel(items, inv.slots, fuelSlot());
+      fuel = planFuel(items, inv.slots, fuelSlot(), this.d.needed);
     }
     return 'ok';
   }

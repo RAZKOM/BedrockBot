@@ -138,7 +138,9 @@ counts one kind, not the sum of the kinds carried.
   logs were still carried. On the flat test server, `!cook` with that load ended this way 3 of 3 before the change.
 - **`planFuel`.** It takes the best-ranked kind that covers the batch alone, counting what lies in the fuel slot and
   at most one stack. When no kind covers it, it takes the kind that covers the most. For 6 items: 3 planks and
-  8 logs give 4 logs; 1 coal and 10 planks for 9 items give 6 planks; 2 planks and 1 coal give the coal.
+  8 logs give 4 logs; 1 coal and 10 planks for 9 items give 6 planks; 2 planks and 1 coal give the coal. Track B15:
+  while a build job runs, a kind the build does not place is chosen first, then one carried beyond what its cells
+  still to place use, a build's block only when nothing else burns (docs/build.md "Room near home").
 - **The second fuelling.** A batch whose fuel slot runs empty with input left gets fuel again from what is carried,
   up to `COOK_REFUELS` (3) times, and the line says it (`cook: the fuel ran out with 2 beef left: fuelled again`).
   The cook ends `no_fuel` only when the slot is empty, nothing burns and nothing has cooked for two items' time.

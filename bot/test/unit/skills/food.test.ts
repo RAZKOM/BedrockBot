@@ -67,6 +67,15 @@ describe('food values and fuel', () => {
     // a different fuel in the slot: only the same item can go on top
     expect(planFuel(20, slots, item('oak_planks', 2))).toMatchObject({ name: 'oak_planks', count: 10 });
     expect(planFuel(4, [item('dirt', 3)], null)).toBeUndefined();
+    // Track B15: a running build's planks (all 8 spruce placed later) burn only when nothing else carried burns
+    const needed = (n: string) => (n === 'spruce_planks' ? 8 : 0);
+    expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 4)], null, needed)).toMatchObject({ name: 'dark_oak_planks', count: 2 });
+    expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 4)], null)).toMatchObject({ name: 'spruce_planks' });
+    expect(planFuel(3, [item('spruce_planks', 8)], null, needed)).toMatchObject({ name: 'spruce_planks', count: 2 });
+    // a kind the build does not place first, though fewer and ranked the same (a build's planks burn last)
+    const house = (n: string) => ({ spruce_planks: 8, dark_oak_planks: 200 })[n] ?? 0;
+    expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 10), item('birch_planks', 2)], null, house)).toMatchObject({ name: 'birch_planks', count: 2 });
+    expect(planFuel(3, [item('spruce_planks', 8), item('coal', 1)], null, house)).toMatchObject({ name: 'coal', count: 1 });
     // Track E10: the kind that covers the batch alone goes first; with none, the one that covers most
     const table: [string, (ItemStack | null)[], number, string, number][] = [
       ['3 planks, 2 logs, 6 items: planks (4.5) over logs (3)', [item('oak_planks', 3), item('oak_log', 2)], 6, 'oak_planks', 3],

@@ -268,6 +268,13 @@ export interface PlanOptions {
   maxStack?: (name: string) => number;
   /** Track R9: only recipes this accepts (the rocket stock's paper + one gunpowder: skills/fly/rockets.ts). */
   recipe?: (r: Recipe) => boolean;
+  /**
+   * Track B15 (decision 0144): how many of an item something else still needs (a build's cells still to place): a tag
+   * cell (any planks) takes the match with the most to spare first, the most plentiful only when none has any. On a
+   * test server the sticks of a sign took the build's last spruce planks, which no box held more of, and the house
+   * stopped `!get spruce_log 1 changed nothing`.
+   */
+  needed?: (name: string) => number;
 }
 
 export interface CraftCell {
@@ -337,12 +344,16 @@ export function planRecipe(r: Recipe, n: number, pool: ReadonlyMap<string, numbe
       if (!tag) return undefined;
       let best: string | undefined;
       let bestLeft = -Infinity;
+      // (Track B15: with `needed`, the match with the most left over what is needed elsewhere first)
+      let bestSpare = -Infinity;
       for (const [name, have] of pool) {
         if (!tag(name)) continue;
         const left = have - (perCraft[name] ?? 0);
-        if (left > bestLeft) {
+        const over = opts.needed ? Math.max(0, left - opts.needed(name)) : 0;
+        if (over > bestSpare || (over === bestSpare && left > bestLeft)) {
           best = name;
           bestLeft = left;
+          bestSpare = over;
         }
       }
       item = best ?? (ing.tag === 'minecraft:planks' ? 'oak_planks' : ing.tag.replace('minecraft:', ''));

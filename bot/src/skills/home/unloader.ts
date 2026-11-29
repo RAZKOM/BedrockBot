@@ -210,6 +210,12 @@ export interface PlanOptions {
   noSpareFrom?: ReadonlySet<string>;
   /** Item kinds not to fill a box with (a fill step for them failed in this run). */
   noFill?: ReadonlySet<string>;
+  /**
+   * Track B15 (decision 0144): shulker box kinds a build that exists places (running, stopped, resumable): no box of them
+   * is a spare (carried or in a chest, where the chest's empty boxes of them are not counted as spares) and none is kept
+   * for the stash step. A box of them is the build's: nothing is put into it.
+   */
+  buildBoxes?: ReadonlySet<string>;
   /** The armour worn (names): carried pieces no better than it are unloaded (`gearKept`). */
   worn?: readonly string[];
   /** Track BJ: food items kept in all, the crops filling what the other food leaves (default DEFAULT_FOOD_RESERVE). */
@@ -413,7 +419,9 @@ function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3
 export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanChest[], opts: PlanOptions = {}): UnloadPlan {
   const maxOf = opts.maxStack ?? maxStackOf;
   const gear = gearKept(slots, opts.worn);
-  const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: c.boxes.empty }));
+  // (Track B15: a chest's boxes of a kind the build places are none of its spares: every one of them is taken off the empties)
+  const buildBoxes = (c: PlanChest): number => [...(opts.buildBoxes ?? [])].reduce((a, k) => a + (c.contents[k] ?? 0), 0);
+  const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: Math.max(0, c.boxes.empty - buildBoxes(c)) }));
   const plan: UnloadPlan = { moves: [], kept: [], overflow: [], fullBoxes: [], boxChest: undefined, emptyNamed: [], steps: [], blocked: [], junk: [] };
   const keep = (name: string, count: number, why: KeepReason) => {
     const k = plan.kept.find((x) => x.name === name && x.why === why);
@@ -511,7 +519,8 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
 
   // Track AV: a named box carried serves the stash step: no unnamed box is held back for it
   let boxKept = !(opts.keepBox ?? true) || slots.some((s) => s.named && !s.flightKit && s.count > 0);
-  const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0).sort((a, b) => a.slot - b.slot);
+  const buildBox = (name: string): boolean => opts.buildBoxes?.has(name.replace(/^minecraft:/, '')) ?? false; // Track B15
+  const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildBox(s.name)).sort((a, b) => a.slot - b.slot);
   const carriedSpares = (boxKept ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
   const usedSpares = new Set<number>();
   if (opts.spares) return planSpares(slots, sims, spareSlots, boxKept, plan, keep, move, opts.origin);
@@ -543,7 +552,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
         else toBoxChest(s.slot, s.name, s.boxItems);
         continue;
       }
-      if (!boxKept) {
+      if (!boxKept && !buildBox(s.name)) {
         boxKept = true;
         keep(s.name, 1, 'stash_box');
         continue;

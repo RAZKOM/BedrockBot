@@ -116,6 +116,27 @@ describe('!build', () => {
     expect(ok.dispatched).toEqual(['get cobblestone 40', 'get cobblestone 26', 'get cobblestone 12']);
   });
 
+  it('Track B15: a step that brought nothing twice away from home still gets its try at home', async () => {
+    // the first try changes the inventory (a crafting table made, then no cell to set it down), the second changes
+    // nothing: the walk home, then the try there (it used to stop at home before it ran: `brought no ... 2 times`)
+    const { h, dispatched, bot } = host({ dirt: 16 });
+    h.slots = () => [...bot.inv.items.entries()].filter(([, n]) => n > 0).map(([name, count]) => ({ name, count, networkId: 0, metadata: 0 }));
+    h.dispatch = (_line, c) => {
+      dispatched.push(c);
+      if (dispatched.length === 1) bot.inv.add('gravel', 1);
+    };
+    const approached: unknown[] = [];
+    h.home = () => ({ x: 40, y: F, z: 40 });
+    h.approach = (p) => {
+      approached.push(p);
+      return Promise.resolve(true);
+    };
+    const r = await cmd(new BuildController(h), `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
+    expect(approached).toEqual([{ x: 40, y: F, z: 40 }]);
+    expect(dispatched).toEqual(['get cobblestone 40', 'get cobblestone 40', 'get cobblestone 40']);
+    expect(r[1]).toBe('build: fetch for wall 10x4 cobblestone stopped after 3 commands: !get cobblestone 40 changed nothing');
+  });
+
   it('Track B3: a fetch step that changed nothing away from home is tried once more at home', async () => {
     const { h, dispatched } = host({ dirt: 16 });
     const approached: unknown[] = [];
@@ -988,11 +1009,41 @@ describe('carried shulker boxes (Track B4)', () => {
       // a round a section (the room is two): the first names its 29 kinds
       expect(rounds).toHaveLength(2);
       // before: 29 brings and a stow every few of them, past the limit of 40 commands (the build stopped)
-      expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 104 put in\) \(3 taking 116 from home\)$/);
-      expect(rounds[1]).toMatch(/done in 1 commands, .*\(1 taking 4 from home\)$/);
-      expect(t.takes.map((x) => Object.keys(x).length)).toEqual([13, 13, 3, 1]);
+      // (Track B15: a take a stow follows fills every free slot: 112 put in, 104 before; the free slots after it said)
+      expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 112 put in\) \(3 taking 116 from home\); \d+ free slots after it$/);
+      expect(rounds[1]).toMatch(/done in 1 commands, .*\(1 taking 4 from home\); \d+ free slots after it$/);
+      expect(t.takes.map((x) => Object.keys(x).length)).toEqual([14, 14, 1, 1]);
       expect(c.fetched.filter((x) => x.startsWith('take from home: ')).length).toBe(4);
-      expect(c.fetched.filter((x) => x.startsWith('stow into my boxes: ')).map((x) => x.split(', ').length)).toEqual([13, 13]);
+      expect(c.fetched.filter((x) => x.startsWith('stow into my boxes: ')).map((x) => x.split(', ').length)).toEqual([14, 14]);
+    });
+
+    it('Track B15: with no room in the boxes, the build items carried are no room for a round: it names what the free slots hold', async () => {
+      // 4 free slots: the kit's 22 and the last 10 kinds carried (placed last); before, those 10 slots counted as room
+      // to park as well as taking no slot as had, the round named 14 kinds for 4 slots and the inventory filled
+      const t = furnished(SMALL, 0);
+      for (const k of SMALL.slice(-10)) t.bot.inv.add(k, 4);
+      t.h.park = (items) => {
+        const parked: Record<string, number> = {};
+        for (const k of items) {
+          const n = t.bot.inv.count(k);
+          if (n <= 0 || kitItem(k)) continue;
+          t.bot.inv.add(k, -n);
+          t.homeLeft.set(k, (t.homeLeft.get(k) ?? 0) + n);
+          parked[k] = n;
+        }
+        return Promise.resolve({ parked });
+      };
+      t.h.parkRoom = () => 54;
+      t.h.kit = kitItem;
+      const c = new BuildController(t.h);
+      await cmd(c, 'file room 0 -60 10 fetch');
+      await longer(() => t.lines.some((l) => /^build: fetch round 1 for .* \(out of /.test(l)));
+      const first = t.lines.find((l) => /^build: fetch round 1 for .* \(out of /.test(l))!;
+      const named = first.replace(/^.*\(out of [^)]*\): /, '').replace(/, scaffolds .*$/, '').split(', ').map((x) => x.split(' ')[1]!);
+      const fresh = named.filter((k) => !SMALL.slice(-10).includes(k) && k !== 'cobblestone');
+      expect(fresh.length).toBeGreaterThan(0);
+      expect(fresh.length).toBeLessThanOrEqual(4);
+      c.stop();
     });
 
     it('a round at its limit of commands with what the build ran out of in hand: the build goes on, the next round brings the rest', async () => {
@@ -1008,6 +1059,33 @@ describe('carried shulker boxes (Track B4)', () => {
       expect(t.lines.filter((l) => /40 commands in \d+ s: enough for the build to go on, the rest with the next round$/.test(l)).length).toBeGreaterThanOrEqual(1);
       expect(t.lines.filter((l) => /^build: fetch round \d+ for .* done in /.test(l)).length).toBeGreaterThanOrEqual(2);
     });
+  });
+
+  it('Track B15: a fetch build had in full whose boxed blocks do not fit the free slots goes as a job (rounds make room)', async () => {
+    const S: Structure = { name: 'row', size: { x: 3, y: 1, z: 1 }, blocks: [0, 1, 2].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'stone' })) };
+    // 35 slots of scrap loose (no build item), the stone in a carried box
+    const t = boxHost({ netherite_scrap: 64 * 35 }, { stone: 64 }, S, { carried: 1 });
+    const items = t.bot.inv;
+    t.h.slots = () => [...items.items.entries()].filter(([, c]) => c > 0).flatMap(([name, count]) => Array.from({ length: Math.ceil(count / 64) }, (_, i) => ({ name, count: Math.min(64, count - i * 64), networkId: 0, metadata: 0 })));
+    const c = new BuildController(t.h);
+    const out = await cmd(c, 'file row 0 -60 10 fetch');
+    for (let i = 0; i < 300 && !t.said.some((l) => l.startsWith('building ')) && !out.some((l) => l.startsWith('building ')); i++) await new Promise((r) => setTimeout(r, 10));
+    const said = [...out, ...t.said].find((l) => l.startsWith('building '));
+    expect(said).toMatch(/ in 1 section/);
+    c.stop();
+  });
+
+  it('Track B15: a round at its limit goes on with what it brought the coming cells place, never with nothing', () => {
+    const t = boxHost({}, {}, { name: 'r', size: { x: 1, y: 1, z: 1 }, blocks: [] });
+    const c = new BuildController(t.h) as unknown as { roundGoesOn(b: Bill, f: { asked?: string[]; had0?: Map<string, number> }): boolean };
+    const bill = (loose: Record<string, number>): Bill => billOf({ need: new Map([['stone', 64], ['glass', 20]]), loose: new Map(Object.entries(loose)), boxed: new Map(), home: new Map(), recipes });
+    const had0 = new Map([['stone', 0], ['glass', 0]]);
+    // the stone it was asked for is not in, the glass it brought is: it goes on (the stone cells wait)
+    expect(c.roundGoesOn(bill({ glass: 20 }), { asked: ['stone'], had0 })).toBe(true);
+    // it brought nothing: the stop
+    expect(c.roundGoesOn(bill({}), { asked: ['stone'], had0 })).toBe(false);
+    // the glass was there before the round: nothing brought
+    expect(c.roundGoesOn(bill({ glass: 20 }), { asked: ['stone'], had0: new Map([['glass', 20]]) })).toBe(false);
   });
 
   it('the handed-over boxes: another pickup pass while one brings a box in', async () => {
@@ -1339,6 +1417,38 @@ describe('carried shulker boxes (Track B4)', () => {
       await until(() => t2.said.length > 0);
       expect(t2.parks).toEqual([]);
       expect(t2.said[0]).toMatch(/my inventory is full/);
+    });
+
+    it('Track B15: a job keeps its carried crafting table and coal: never parked, so no craft or smelt uses the build’s planks', async () => {
+      const S5: Structure = { name: 'row', size: { x: 5, y: 1, z: 1 }, blocks: [0, 1, 2, 3, 4].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'stone' })) };
+      const inv = kitted();
+      delete inv.handed_0;
+      inv.crafting_table = 1;
+      delete inv.handed_1;
+      inv.coal = 16;
+      const t = boxHost(inv, { stone: 10 }, S5);
+      const parks: string[][] = [];
+      t.h.park = (items) => {
+        parks.push([...items]);
+        const parked: Record<string, number> = {};
+        for (const k of items) {
+          const n = t.bot.inv.count(k);
+          if (n <= 0 || kitItem(k)) continue;
+          t.bot.inv.add(k, -n);
+          parked[k] = n;
+        }
+        return Promise.resolve({ parked });
+      };
+      t.h.parkRoom = () => 54;
+      t.h.kit = kitItem;
+      const c = new BuildController(t.h);
+      await cmd(c, 'file row 2 -60 5 fetch');
+      await until(() => t.said.length > 0);
+      expect(parks.length).toBeGreaterThan(0);
+      for (const p of parks) expect(p).not.toContain('crafting_table');
+      for (const p of parks) expect(p).not.toContain('coal'); // (the fuel its smelts burn, never the build's planks)
+      expect(t.bot.inv.count('crafting_table')).toBe(1);
+      expect(t.bot.inv.count('coal')).toBe(16);
     });
 
     it('a box step with no cell for its box (deep inside a wide build) goes off the build and tries once more', async () => {

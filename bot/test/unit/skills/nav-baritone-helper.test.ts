@@ -212,6 +212,22 @@ describe('Baritone MovementHelper: avoidBreaking (the break rules)', () => {
     expect(avoidBreaking(stoneAt().set(1, -1, 0, '?'), ...P)).toBe('unknown');
   });
 
+  it("Track B15: the navigator gives a build's placed cells to every direct dig (breakRules().kept)", async () => {
+    const { Navigator } = await import('../../../src/skills/nav/navigator.ts');
+    const { cellKey } = await import('../../../src/skills/nav/grid.ts');
+    const self = { protect: () => undefined, buildKept: () => new Set([cellKey(0, -1, 0)]) };
+    const rules = Navigator.prototype.breakRules.call(self);
+    expect(rules.kept?.(0, -1, 0)).toBe(true);
+    expect(avoidBreaking(stoneAt(), ...P, rules)).toBe('protected');
+    const none = (Navigator.prototype.breakRules as (this: unknown) => { kept?: unknown }).call({ protect: () => undefined, buildKept: () => undefined });
+    expect(none.kept).toBeUndefined();
+  });
+
+  it('Track B15: a cell a build placed (`kept`) is never broken, whatever the protected area', () => {
+    expect(avoidBreaking(stoneAt(), ...P, { kept: (x, y, z) => x === 0 && y === -1 && z === 0 })).toBe('protected');
+    expect(avoidBreaking(stoneAt(), 1, -1, 0, { kept: (x, y, z) => x === 0 && y === -1 && z === 0 })).toBeUndefined();
+  });
+
   it('water or lava in any of the 6 neighbours (ours: also below and flowing water; Baritone: above and source sides)', () => {
     for (const [dx, dy, dz] of [
       [1, 0, 0],
