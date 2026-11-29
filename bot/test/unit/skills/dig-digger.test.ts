@@ -231,6 +231,25 @@ describe('Digger', () => {
     expect(await b).toMatchObject({ ok: true });
   });
 
+  it('a break in an earlier session (the tick restarted at a rejoin) holds back no dig', async () => {
+    const { loop, world, digger } = setup();
+    loop.state.tick = 6000n;
+    world.blocks.set('2,-60,0', 'short_grass');
+    const a = digger.dig(P);
+    loop.ticks(2);
+    world.set(P, 'air');
+    expect(await a).toMatchObject({ ok: true });
+    // the rejoin: the loop's tick starts again near 0
+    loop.state.tick = 10n;
+    loop.sent = [];
+    world.blocks.set('2,-60,1', 'short_grass');
+    const b = digger.dig({ x: 2, y: -60, z: 1 });
+    loop.ticks(2);
+    expect(loop.trace()).toEqual(['11:abort_break', '12:start_break+predict_break+stop_break']);
+    world.set({ x: 2, y: -60, z: 1 }, 'air');
+    expect(await b).toMatchObject({ ok: true });
+  });
+
   it('refuses unreachable, missing, unbreakable, bad-slot and busy requests without sending anything', async () => {
     const { loop, world, digger } = setup();
     world.blocks.set('9,-60,0', 'dirt');

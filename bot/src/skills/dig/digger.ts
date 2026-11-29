@@ -222,6 +222,9 @@ export class Digger {
     // One input carries the new look (and follows the mob_equipment) before start_break; the
     // survival cooldown since the previous break must also have passed.
     let aimUntil = now + 2n;
+    // a break tick past the loop's tick is from an earlier session: the tick restarts at a rejoin (on the Realm a dig after
+    // a drop waited until the new count passed the old one, 5 minutes)
+    if (this.lastBreakTick !== undefined && this.lastBreakTick > now) this.lastBreakTick = undefined;
     if (this.lastBreakTick !== undefined) {
       const ready = this.lastBreakTick + BigInt(BREAK_COOLDOWN_TICKS);
       if (ready > aimUntil) aimUntil = ready;
