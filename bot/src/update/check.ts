@@ -1,4 +1,4 @@
-// Update notifier (PLAN.md task 5.3, section 7 "Detecting a breaking update"): compares the pinned
+// Update notifier: compares the pinned
 // stack with what upstream publishes and reports anything newer. It only reads public JSON over
 // HTTPS (no game server, no sign-in) and never changes a pin; the version-bump playbook
 // (tools/bump-version/playbook.md) is the human/agent follow-up.

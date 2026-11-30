@@ -1,4 +1,4 @@
-// Connection-layer types (PLAN.md section 4.1). Packet shapes follow minecraft-data bedrock 1.26.51
+// Connection-layer types. Packet shapes follow minecraft-data bedrock 1.26.51
 // as decoded by bedrock-protocol 3.60.1. Only the fields the bot uses are typed; everything else is
 // still present at runtime. Any packet name can be used through the untyped overloads.
 
@@ -24,7 +24,7 @@ export interface BdsTarget {
 }
 
 /**
- * A Realm (PLAN.md task 1.6). Realms are NetherNet-only with services signalling. Sign-in is done by
+ * A Realm. Realms are NetherNet-only with services signalling. Sign-in is done by
  * the human through the device-code flow, never by code; the token cache lives in profilesFolder,
  * which must be outside the repository. Exactly one of realmName, realmInvite, realmId.
  */

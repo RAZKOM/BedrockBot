@@ -1,4 +1,4 @@
-// e2e (tag @bds) for the input loop (PLAN.md task 3.1) against the movement BDS: container bds-move on
+// e2e (tag @bds) for the input loop against the movement BDS: container bds-move on
 // udp/19146 (flat world, truth pack deployed, docker/compose.move.yml; see docs/movement.md). The
 // physics spike's bds-phys (udp/19144) works too. Runs only with BDS_E2E=1:
 //   BDS_E2E=1 pnpm --filter bot test:e2e
@@ -102,7 +102,7 @@ describe.skipIf(!E2E)(`@bds input loop against ${CONTAINER}`, () => {
     await truthMatches('idle 60');
   });
 
-  it('spike C: a 6-tick walk is accepted without corrections', async () => {
+  it('a 6-tick walk is accepted without corrections', async () => {
     await teleport({ x: 4.5, y: FEET_Y, z: 0.5 });
     const got = await measure('walk 6', async () => {
       loop.setCommand({ forward: 1 });

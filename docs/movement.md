@@ -1,10 +1,17 @@
 # Movement: input loop and physics (`bot/src/skills/input`)
 
-PLAN.md section 4.3 and Phase 3, tasks 3.1 (input loop) and 3.2 (physics spike, decision in
-[decisions/0003-physics.md](decisions/0003-physics.md)). BDS 1.26.51 moves players
+The input loop and the movement model; the physics engine choice is
+[decisions/0003-physics.md](decisions/0003-physics.md). BDS 1.26.51 moves players
 server-authoritatively with rewind: the client sends one `player_auth_input` per tick with its input
 flags and predicted position, the server simulates the same inputs, and when the results differ it
 sends `correct_player_move_prediction`. The input loop is the bot's half of that contract.
+
+Since 1.21.70 that is the only mode (the `server-authoritative-movement` key is gone). A predicted position within
+`player-position-acceptance-threshold` (0.5 blocks by default) of the server's is accepted. A position the input
+flags do not explain is corrected, not kicked: a 3-block jump in one tick with no flags got one correction back to
+the last valid position. A fixed 0.2 blocks a tick passes for 6 ticks (the drift stays under 0.5) but is corrected
+twice over 20 (server 4.539 against the client's 4.3), so even flat walking needs the acceleration model below; with
+it 20 ticks get 0 corrections. A client that keeps sending a stale position is corrected at most every 5 ticks.
 
 ```ts
 import { InputLoop, flatWorld } from './skills/input/index.ts';

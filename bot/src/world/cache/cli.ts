@@ -1,4 +1,4 @@
-// Inspect a world cache directory (PLAN.md task 7.12; docs/world-cache.md). Read-only.
+// Inspect a world cache directory (docs/world-cache.md). Read-only.
 //   node src/world/cache/cli.ts info <dir>                 regions, chunks, bytes, marks by name
 //   node src/world/cache/cli.ts checksum <dir> [--chunks]   aggregate checksum over every chunk's summary
 //                                                            (FNV-1a over sorted "cx,cz:checksum" lines)

@@ -1,4 +1,4 @@
-// Tool selection (PLAN.md 4.2) and aiming / reach helpers.
+// Tool selection and aiming / reach helpers.
 import { describe, expect, it } from 'vitest';
 import { viewDirection } from '../../../src/skills/input/flags.ts';
 import {

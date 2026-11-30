@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 3.6: a wall placed mid-path with truth:fill while the bot walks; the
+// e2e (tag @bds): a wall placed mid-path with truth:fill while the bot walks; the
 // navigator sees the block updates, re-plans and walks around it. Also: a goal sealed off by walls is
 // given up as 'unreachable'. On bds-move, "wall" layout (nav-worlds.ts).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

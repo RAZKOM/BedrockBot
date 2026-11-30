@@ -1,4 +1,4 @@
-# BDS for the PvE / follow e2e tests (PLAN.md tasks 7.4, 7.5, 7.6; docs/pve.md). Same settings as
+# BDS for the PvE / follow e2e tests (docs/pve.md). Same settings as
 # compose.hard.yml but on difficulty NORMAL (the Realm's), own project name, container bds-pve on
 # udp/19144, data in docker/data/pve. The tests switch natural spawning off (`gamerule
 # domobspawning false`) and summon mobs explicitly, except the opt-in "survive a night" run.

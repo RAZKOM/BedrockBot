@@ -1,4 +1,4 @@
-// Entity tracking (PLAN.md task 2.4): players, mobs and item drops by runtime id.
+// Entity tracking: players, mobs and item drops by runtime id.
 import type {
   AddEntity,
   AddItemEntity,

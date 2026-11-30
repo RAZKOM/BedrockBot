@@ -1,4 +1,4 @@
-// InputLoop (PLAN.md task 3.1): every tick of the Connection's 20 Hz driver, steps the movement
+// InputLoop: every tick of the Connection's 20 Hz driver, steps the movement
 // model with the current MoveCommand and queues one `player_auth_input`. Handles the server's
 // `correct_player_move_prediction` (rewind + replay) and `move_player` teleports of the local player
 // (adopt, `handled_teleport` on the next input).

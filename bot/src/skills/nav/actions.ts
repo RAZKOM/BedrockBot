@@ -1,5 +1,5 @@
-// Injected world-changing actions for the planner's dig-through, pillar-up and door moves (PLAN.md
-// tasks 7.1 / 7.2), and Baritone's safety rules for breaking blocks. The navigator only plans a move
+// Injected world-changing actions for the planner's dig-through, pillar-up and door moves,
+// and Baritone's safety rules for breaking blocks. The navigator only plans a move
 // that needs an action when the action is provided and the goto allows it (`allowBreak`,
 // `allowPlace`; doors whenever `useBlock` is there). See docs/pathfinding.md.
 //

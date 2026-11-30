@@ -1,4 +1,4 @@
-// PLAN.md task 7.7, docs/pathfinding.md "Movement variety": swimming, ladders and vines,
+// docs/pathfinding.md "Movement variety": swimming, ladders and vines,
 // parkour gaps and edge sneaking. Planner checks on generated worlds, then closed loops (FakeConnection
 // -> InputLoop with the own physics <- BotSkills / Navigator): the "server" is the same physics, so
 // these test planning and following; the e2e suites (nav-swim, nav-ladder, nav-parkour) test the model

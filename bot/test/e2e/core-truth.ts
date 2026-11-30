@@ -1,5 +1,5 @@
-// Helpers for the process manager / runtime settings e2e tests (PLAN.md 7.8 and 7.9;
-// docs/processes.md) against bds-core (udp/19180, flat world, DIFFICULTY normal, truth pack;
+// Helpers for the process manager / runtime settings e2e tests
+// (docs/processes.md) against bds-core (udp/19180, flat world, DIFFICULTY normal, truth pack;
 // docker/compose.core.yml). Each test file runs the real afk task (tasks/registry.ts, wired by
 // tasks/context.ts like the CLI, with the CLI's !status / !pos / !help) on its own connection with a
 // unique name, in its own random area, and summons its mobs with a per-run tag removed at the end.

@@ -1,4 +1,4 @@
-// Entity knowledge for PvE (PLAN.md task 7.4, docs/pve.md): classify `entity_type` into hostile /
+// Entity knowledge for PvE (docs/pve.md): classify `entity_type` into hostile /
 // neutral / passive / player / item, and track per-mob state the world model does not keep: health
 // (`add_entity.attributes`, `update_attributes`), the creeper fuse (`set_entity_data` flag `ignited`),
 // the mob's target (`set_entity_data` `target_eid` = the target's UNIQUE id), hurt and death

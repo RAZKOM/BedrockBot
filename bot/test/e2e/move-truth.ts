@@ -1,4 +1,4 @@
-// Shared helpers for the movement / pathfinding e2e tests (PLAN.md tasks 3.3 to 3.6) against the
+// Shared helpers for the movement / pathfinding e2e tests against the
 // server bds-move (udp/19146, flat world, truth pack; docker/compose.move.yml). Each test
 // file connects one bot with a unique name and drives it through the real stack:
 // Connection -> World (chunks, block updates) -> InputLoop (physics on real block shapes) -> BotSkills.

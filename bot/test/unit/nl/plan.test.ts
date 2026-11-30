@@ -1,4 +1,4 @@
-// PLAN.md 7.18: the plan schema accepts the existing commands only, with bounded arguments.
+// The plan schema accepts the existing commands only, with bounded arguments.
 import { describe, expect, it } from 'vitest';
 import { COMMAND_SPECS, parsePlan, planJsonSchema, planLine, PlanSchema, STEP_KINDS, stepCommand, type Plan } from '../../../src/nl/plan.ts';
 import { buildSystemPrompt, buildUserMessage, EXAMPLES, helpByCommand } from '../../../src/nl/prompt.ts';

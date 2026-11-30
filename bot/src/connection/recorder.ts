@@ -56,7 +56,7 @@ export function parseRecording(text: string): RecordLine[] {
     .map((l) => JSON.parse(l) as RecordLine);
 }
 
-/** Packet capture for replay (PLAN.md section 6): one jsonl line per packet. */
+/** Packet capture for replay: one jsonl line per packet. */
 export class PacketRecorder {
   readonly includeRaw: boolean;
   private readonly redact: ReadonlySet<string>;

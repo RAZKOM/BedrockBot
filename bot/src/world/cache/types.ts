@@ -1,4 +1,4 @@
-// Persistent world cache (PLAN.md task 7.12): the shapes other modules read. See docs/world-cache.md.
+// Persistent world cache: the shapes other modules read. See docs/world-cache.md.
 import type { BlockInfo, Vec3 } from '../types.ts';
 import type { HerdMarkStore } from './herds.ts';
 import type { ChestMemoryStore } from './chests.ts';

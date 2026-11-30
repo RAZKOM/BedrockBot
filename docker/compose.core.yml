@@ -1,4 +1,4 @@
-# BDS for the process manager and runtime settings e2e tests (PLAN.md tasks 7.8 and 7.9, Track Q;
+# BDS for the process manager and runtime settings e2e tests (Track Q;
 # docs/processes.md). Same settings as compose.pve.yml (flat, difficulty NORMAL, TICK_DISTANCE 10)
 # with its own project name, container bds-core on udp/19180, data in docker/data/core. The core-*
 # suites (and the hard-* / pve-* regression runs pointed at it with CORE_BDS_*-style env) use it.

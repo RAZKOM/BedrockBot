@@ -1,4 +1,4 @@
-// Test terrain for the wood e2e tests (PLAN.md tasks 4.3 to 4.6) on the bds-wood flat world (grass
+// Test terrain for the wood e2e tests on the bds-wood flat world (grass
 // top y = -61, feet -60), built with truth:fill / truth:tree / truth:set inside a private run area,
 // so every run starts from identical blocks and concurrent runs never share terrain.
 //

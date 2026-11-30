@@ -1,4 +1,4 @@
-# BDS for the world-model e2e tests (PLAN.md Phase 2, world-*.test.ts): container bds-world on
+# BDS for the world-model e2e tests (world-*.test.ts): container bds-world on
 # udp/19142, flat world `world`, data in docker/data/world. Same settings as the `docker run` it
 # replaced on 2026-10-28 (docs/world-model.md); no DIFFICULTY, so the image default (easy) applies.
 #   docker compose -f docker/compose.world.yml up -d

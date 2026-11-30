@@ -1,4 +1,4 @@
-// Mob and spawner avoidance as planner cost (PLAN.md task 7.11, docs/survival.md). A cell
+// Mob and spawner avoidance as planner cost (docs/survival.md). A cell
 // near a hostile mob or a spawner stays passable but costs extra ticks, so A* bends the path around
 // it when a detour exists and still goes through when it is the only way (a wall would make goals
 // next to a mob unreachable).

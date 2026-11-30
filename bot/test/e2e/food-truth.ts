@@ -1,4 +1,4 @@
-// Helpers for the food-gathering e2e tests (PLAN.md 7.16; docs/food.md) against bds-food
+// Helpers for the food-gathering e2e tests (docs/food.md) against bds-food
 // (udp/19190, flat world, DIFFICULTY easy, truth pack; docker/compose.food.yml). Each test file runs
 // the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI, with the CLI's
 // !status / !goto / !home) on its own connection with a unique name, in its own random area, and

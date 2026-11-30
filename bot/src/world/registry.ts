@@ -1,4 +1,4 @@
-// Registry shim (PLAN.md task 2.1): builds the prismarine registry from `start_game` plus
+// Registry shim: builds the prismarine registry from `start_game` plus
 // `item_registry` (either order), resolves hashed block runtime ids to state ids, and counts runtime
 // ids it cannot resolve.
 //

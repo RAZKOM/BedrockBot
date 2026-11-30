@@ -1,4 +1,4 @@
-// Farming and legit-mining chat commands (PLAN.md tasks 7.13 and 7.14; docs/farming.md,
+// Farming and legit-mining chat commands (docs/farming.md,
 // docs/mining.md), owner-only like every command:
 //   !farm [radius]          farm the farmland within radius (default 8, 1..32) of where the bot stands:
 //                           harvest, replant, bone meal, deposit into the nearest chest; until !farm stop

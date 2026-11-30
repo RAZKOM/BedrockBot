@@ -1,4 +1,4 @@
-// Food-gathering commands (PLAN.md Phase 7 task 7.16, docs/food.md): read and fill a furnace
+// Food-gathering commands (docs/food.md): read and fill a furnace
 // or smoker, list the passive food mobs around a point with their baby flag, and build a fenced pen
 // with a gate. Stable @minecraft/server 2.10.0 only. Registered by main.ts through `foodHandlers(deps)`.
 //

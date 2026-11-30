@@ -1,4 +1,4 @@
-// Container windows and item stack requests (PLAN.md task 4.5). Tracks `container_open` /
+// Container windows and item stack requests. Tracks `container_open` /
 // `container_close` and the bot's own `item_stack_request`s with their `item_stack_response`s, on
 // top of the Inventory model (window contents come from inventory_content / inventory_slot for the
 // window id, which Inventory already stores).

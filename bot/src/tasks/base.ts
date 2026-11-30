@@ -1,4 +1,4 @@
-// Task plumbing shared by every task the CLI can run (PLAN.md section 4.4). A task is registered as a
+// Task plumbing shared by every task the CLI can run. A task is registered as a
 // `TaskDefinition` (tasks/registry.ts) and created once per process with a `TaskContext` that gives it
 // the connection, metrics, chat, a logger, its options, and two lazily created shared helpers:
 //   ctx.respawn()   death/respawn handling (tasks/respawn.ts): counts deaths, presses respawn,
@@ -17,7 +17,7 @@ import type { Mobility } from './mobility.ts';
 import type { WorldClock } from './night.ts';
 import type { RespawnController } from './respawn.ts';
 
-/** PLAN.md 4.4, as the CLI runs it. */
+/** A task as the CLI runs it. */
 export interface Task {
   readonly name: string;
   start(): void | Promise<void>;

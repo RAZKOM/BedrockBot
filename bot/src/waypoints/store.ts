@@ -1,4 +1,4 @@
-// Waypoints (PLAN.md task 7.10): named positions per server, persisted in the config directory so
+// Waypoints: named positions per server, persisted in the config directory so
 // they survive a restart. See docs/waypoints.md.
 //
 //   file      <config dir>/waypoints/<server id>.json; the config dir is the directory of the config

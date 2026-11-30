@@ -3,6 +3,9 @@
 Date: 2026-10-29. Status: accepted (PLAN.md tasks 6.1 to 6.3). Server: BDS 1.26.60.6 (`bds-rl`, flat
 world, truth pack). Details and numbers: [../rl.md](../rl.md).
 
+Removed on 2026-11-30: the bridge, the RL task, the Python environment, the `rl:*` truth commands, their servers,
+tests and guide were deleted; this record is history.
+
 ## Decisions
 
 1. **Reset builds the arena with fillBlocks / setType from a seeded plan, not a `.mcstructure`.**

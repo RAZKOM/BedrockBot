@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md tasks 4.3 (tree model and felling) and 4.4 (collect): on the bds-wood
+// e2e (tag @bds) for the tree model, felling and collect: on the bds-wood
 // container (BDS_E2E=1; docker/compose.wood.yml, truth pack deployed):
 //   4.3  `fell-forest` (5 oak trees, 4..6 logs, two with touching canopies): every tree is detected
 //        from one of its logs, felled bottom up, and no log is left below base + 6 (truth:find)

@@ -1,4 +1,4 @@
-// GatherWood state machine (PLAN.md task 4.6) against fake skills, plus the !gather chat command.
+// GatherWood state machine against fake skills, plus the !gather chat command.
 import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';
 import { registerGatherCommands } from '../../../src/chat/commands.ts';

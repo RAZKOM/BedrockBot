@@ -1,6 +1,6 @@
 # Wood gathering: trees, collect, chests, GatherWood (`bot/src/skills/{tree,collect,container}`, `bot/src/tasks/gatherWood.ts`)
 
-PLAN.md Phase 4 tasks 4.3 to 4.6 (Track H). Everything below was measured on **BDS 1.26.60.6**
+Track H. Everything below was measured on **BDS 1.26.60.6**
 (container `bds-wood`, udp/19150, RakNet, offline, flat world, peaceful, survival,
 `server-authoritative-block-breaking` on, pick-range scalar 1.5, TICK_DISTANCE 10) with
 bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 + the 1.26.60 patch on 2026-10-29. Digging

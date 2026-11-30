@@ -1,4 +1,4 @@
-// Echo task (PLAN.md task 0.3): print every chat line and the bot's own position.
+// Echo task: print every chat line and the bot's own position.
 import { formatChatLine, parseText, type ChatLine } from '../chat/text.ts';
 import { EYE_HEIGHT, type Connection } from '../connection/connection.ts';
 import type { Vec3 } from '../connection/types.ts';

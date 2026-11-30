@@ -1,4 +1,4 @@
-// Session metrics (PLAN.md task 1.3 / 1.7: "metrics file complete"): uptime, reconnects, kicks by
+// Session metrics: uptime, reconnects, kicks by
 // reason, plus free-form counters (nudges, chat commands, corrections). Shown by `!status` and
 // written to a JSON file every minute.
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ export interface MetricsSnapshot {
   kicks: { total: number; byReason: Record<string, number> };
   lastDisconnect: { ts: string; reason: string; kind: string } | null;
   counters: Record<string, number>;
-  /** Event rates from the counters' recent history (PLAN.md task 5.4). */
+  /** Event rates from the counters' recent history. */
   rates: MetricsRates;
   [extra: string]: unknown;
 }

@@ -1,4 +1,4 @@
-// Tree model (PLAN.md task 4.3): from any log, the connected logs of the same kind (trunk and
+// Tree model: from any log, the connected logs of the same kind (trunk and
 // branches, 26-connected) plus the leaves around them, and the felling order (bottom up).
 // Pure functions over a block lookup, so the same code runs on the world model and in unit tests.
 import type { BlockInfo, Vec3 } from '../../world/types.ts';

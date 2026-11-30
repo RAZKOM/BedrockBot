@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.1: a 200-block cross-country goto on bds-move (nav-worlds.ts
+// e2e (tag @bds): a 200-block cross-country goto on bds-move (nav-worlds.ts
 // crossLayout: slab ramp and a 2-block drop, seeded mounds, a wall with a gap, a water ditch with a
 // bridge, a cave hill with its tunnel on the line, a 3-deep pit on the line, trees, steps). Target:
 // 0 corrections, no tick over 100 ms in the navigator, never in the tunnel, the pit or the water.

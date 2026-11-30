@@ -1,4 +1,4 @@
-// PLAN.md task 2.1: registry shim. Hash values below were read from the recorded capture
+// Registry shim. Hash values below were read from the recorded capture
 // fixtures/1.26.51/world-chunks.jsonl.gz (subchunk palettes and update_block runtime ids); the test
 // also checks that they really occur in the capture under test (fixtures/<FIXTURE_VERSION>/, default
 // 1.26.60: identical hashes).

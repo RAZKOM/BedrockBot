@@ -1,4 +1,4 @@
-// e2e (tag @bds) (PLAN.md 7.12 + 7.6; docs/world-cache.md "Remembered forests") on bds-cache
+// e2e (tag @bds) (docs/world-cache.md "Remembered forests") on bds-cache
 // (generated DEFAULT world, seed 7, peaceful, fall damage off):
 //   run 1   an in-process bot with a world cache (the CLI's layout <root>/<server id>) finds a start
 //           S and land F 100 blocks away, or closer (at least 52, beyond the gather's 48-block search) when natural logs are nearer

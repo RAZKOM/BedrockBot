@@ -1,4 +1,4 @@
-// Skills facade (PLAN.md section 4.3): lookAt / goto / dig / collect / openContainer / deposit /
+// Skills facade: lookAt / goto / dig / collect / openContainer / deposit /
 // fellTree / cancel on top of the InputLoop and the world model.
 //
 //   const world = new World(conn);

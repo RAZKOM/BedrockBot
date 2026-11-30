@@ -1,4 +1,4 @@
-// Food gathering (PLAN.md 7.16, docs/food.md) on fakes: food values and fuel, baby flags,
+// Food gathering (docs/food.md) on fakes: food values and fuel, baby flags,
 // target choice with the leave rule, the hunter loop, the cooker's packet sequence against a fake
 // furnace, the food process and the automatic chore's trigger (settings, day, user processes, backoff).
 import { describe, expect, it } from 'vitest';

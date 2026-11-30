@@ -1,5 +1,5 @@
-# Local dev BDS over NetherNet (WebRTC): the BDS default since 26.50 and the only Realm transport
-# (PLAN.md task 1.4). Runs beside bds-dev as its own container `bds-nn`.
+# Local dev BDS over NetherNet (WebRTC): the BDS default since 26.50 and the only Realm transport.
+# Runs beside bds-dev as its own container `bds-nn`.
 #   node scripts/bds.mjs up --profile nn             (or: docker compose -f docker/compose.dev-nethernet.yml up -d)
 #   node scripts/bds.mjs pack --profile nn           (deploy the truth pack and restart)
 #   pnpm e2e:nn                                      (e2e suite with BDS_TRANSPORT=nethernet against bds-nn)

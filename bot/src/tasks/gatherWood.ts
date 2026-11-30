@@ -1,4 +1,4 @@
-// GatherWood task (PLAN.md section 4.4 and task 4.6): a state machine
+// GatherWood task: a state machine
 //
 //   find-tree -> fell (goto + dig, bottom up) -> collect drops -> (target reached or inventory
 //   full) -> goto chest -> open -> deposit logs -> close -> repeat until N logs are in the chest
@@ -8,7 +8,7 @@
 // `allowDig` says otherwise. Started from the CLI (`--task gather --target-logs 64 --chest x,y,z`)
 // or by chat (`!gather 64 [x y z]`, `!gather stop`); `!status` shows the state.
 //
-// Death (PLAN.md 5.1, minimum here): tasks/respawn.ts presses respawn; on its death event the task
+// Death (minimum here): tasks/respawn.ts presses respawn; on its death event the task
 // pauses (skills cancelled), after the respawn it resumes from find-tree. Items lost at the death
 // are not fetched back.
 //

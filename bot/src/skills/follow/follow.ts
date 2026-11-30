@@ -1,4 +1,4 @@
-// Follow and come (PLAN.md task 7.5, docs/pve.md).
+// Follow and come (docs/pve.md).
 //
 //   const follow = new FollowController({ loop, mover: skills, entities: () => world.entities });
 //   void follow.follow({ playerName: 'Steve' });   // runs until stop(); resolves { ok: true, reason: 'stopped' }

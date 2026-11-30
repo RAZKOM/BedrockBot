@@ -1,4 +1,4 @@
-// Survival kit units (PLAN.md task 7.11, docs/survival.md): tool wear and the Digger /
+// Survival kit units (docs/survival.md): tool wear and the Digger /
 // CombatController hooks, food choice and the eat controller (packets serialised with the real
 // 1.26.60 serializer), armour ranking and equip requests, the inventory keeper (stocking, junk, drop
 // requests), the chat commands without walking, and avoidance (cost numbers, sources, the planner

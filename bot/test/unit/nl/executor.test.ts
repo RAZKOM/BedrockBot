@@ -1,4 +1,4 @@
-// PLAN.md 7.18: confirmation, step-by-step execution, dropping, failures, addressed chat.
+// Confirmation, step-by-step execution, dropping, failures, addressed chat.
 import { describe, expect, it } from 'vitest';
 import { addressedText, checkPlan, numbersIn } from '../../../src/nl/executor.ts';
 import { consoleLine, FakeChat, makeFrontEnd, standardCommands, until } from './helpers.ts';

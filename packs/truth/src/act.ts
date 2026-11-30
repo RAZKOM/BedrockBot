@@ -1,4 +1,4 @@
-// Interaction commands and events (PLAN.md Phase 7 task 7.3, placing and using blocks).
+// Interaction commands and events (placing and using blocks).
 // Stable @minecraft/server 2.10.0 only. Registered by main.ts through `actHandlers(deps)` and
 // `actEvents(emit)`; see ../README.md ("Interaction commands").
 //

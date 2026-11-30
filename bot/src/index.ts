@@ -1,7 +1,7 @@
 // CLI: bot --task echo|afk|... [options]   (see USAGE below and docs/runbook.md)
-// Targets: a local BDS in offline mode (default), or a Realm (PLAN.md task 1.6; the human signs in
+// Targets: a local BDS in offline mode (default), or a Realm (the human signs in
 // through the device-code flow on the first run, see docs/runbook.md "Realm join").
-// Settings come from CLI flags > the config file (PLAN.md task 5.5, config/config.ts) > defaults.
+// Settings come from CLI flags > the config file (config/config.ts) > defaults.
 // Tasks live in tasks/registry.ts (TaskDefinition, tasks/base.ts); add new ones in the
 // "task registrations" block below or in the registry.
 import { dirname, join } from 'node:path';
@@ -38,15 +38,13 @@ import { tokenSource, tokenText } from './health/notify/discord-access.ts';
 import { waypointStoreOf } from './chat/commands-nav.ts'; // /goto's autocomplete
 import { events, eventsRoot, openEventStore, wireEvents } from './events/index.ts'; // decision 0059: the bot's history (docs/events.md)
 import { gatherTask } from './tasks/gatherWood.ts';
-import { rlTaskDefinition } from './tasks/rlAgent.ts';
 import { registerTask } from './tasks/registry.ts';
 
 // ---- task registrations -------------------------------------------------------------------------
 // Built-ins (echo, afk) register themselves in tasks/registry.ts. Other tasks:
 //   import { registerTask } from './tasks/registry.ts';
 //   registerTask(myTaskDefinition);
-registerTask(gatherTask); // --task gather (PLAN.md 4.6, tasks/gatherWood.ts)
-registerTask(rlTaskDefinition); // --task rl --bridge-port <port> (PLAN.md 6.2, tasks/rlAgent.ts)
+registerTask(gatherTask); // --task gather (tasks/gatherWood.ts)
 // --------------------------------------------------------------------------------------------------
 
 const BOT_DIR = fileURLToPath(new URL('..', import.meta.url));

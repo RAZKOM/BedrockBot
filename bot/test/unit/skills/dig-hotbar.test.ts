@@ -1,4 +1,4 @@
-// Hotbar slot selection (world/hotbar.ts, PLAN.md 4.2): mob_equipment carries the raw wire item of
+// Hotbar slot selection (world/hotbar.ts): mob_equipment carries the raw wire item of
 // the slot, as seen in inventory_content / inventory_slot / clientbound inventory_transaction.
 import { describe, expect, it } from 'vitest';
 import { Hotbar, Inventory } from '../../../src/world/index.ts';

@@ -1,5 +1,5 @@
-// Merge CLI flags, the config file and defaults into the settings the CLI runs with (PLAN.md task
-// 5.5). Pure apart from the Realm guard's filesystem checks; unit-tested in test/unit/config.test.ts.
+// Merge CLI flags, the config file and defaults into the settings the CLI runs with.
+// Pure apart from the Realm guard's filesystem checks; unit-tested in test/unit/config.test.ts.
 // Precedence: CLI flag > config file > default. Relative CLI paths are resolved against the
 // directory the command was started from (INIT_CWD under pnpm), config-file paths against the file.
 import { isAbsolute, join, resolve } from 'node:path';
@@ -181,7 +181,7 @@ export function resolveSettings(cli: CliValues, cfg: BotConfig, env: ResolveEnv)
   let target: ConnectTarget;
   let server: string;
   if (targetKind === 'realm') {
-    // Guard rails (PLAN.md section 2 checklist): a Realm is joined online through services signalling
+    // Guard rails (docs/runbook.md "Realm join", "Prerequisites"): a Realm is joined online through services signalling
     // only; refuse the offline/LAN options of a bds target instead of ignoring them. (Config-file host,
     // port and username belong to the bds target and are simply not used here.)
     const bad = [

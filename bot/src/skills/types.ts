@@ -1,4 +1,4 @@
-// Skills interface (PLAN.md section 4.3).
+// Skills interface.
 import type { ContainerView, ItemStack, Vec3 } from '../world/types.ts';
 import type { DigOptions, DigResult } from './dig/digger.ts';
 import type { Goal } from './nav/goals.ts';

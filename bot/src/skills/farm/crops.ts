@@ -1,4 +1,4 @@
-// Crops and fields (PLAN.md task 7.13): which blocks are crops, their growth stage from the block
+// Crops and fields: which blocks are crops, their growth stage from the block
 // states, the seed that replants them, and a scan of the farmland around a centre. Pure functions over
 // a block lookup, so the unit tests need no server. Measured on BDS 1.26.60.6 (docs/farming.md):
 //

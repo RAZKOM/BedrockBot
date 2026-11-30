@@ -90,7 +90,7 @@ export const drop3 = course({
   maxTicks: 300,
 });
 
-// ---- extra courses that discriminate between the engines (beyond PLAN.md 3.2) ----------------------
+// ---- extra courses that discriminate between the engines (beyond flat-100, stairs-10 and drop-3) ----------------------
 
 /** Holds `cmd` for `ticks` ticks, then 20 ticks with all keys released. */
 function forTicks(cmd: Partial<MoveCommand>, ticks: number): () => Controller {

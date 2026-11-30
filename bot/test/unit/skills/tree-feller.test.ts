@@ -1,4 +1,4 @@
-// Felling in a closed loop without a server (PLAN.md task 4.3): FakeConnection -> InputLoop ->
+// Felling in a closed loop without a server: FakeConnection -> InputLoop ->
 // BotSkills (goto + Digger) on a generated world, with a stand-in "server" that removes a block a
 // few ticks after the bot's start_break. Checks the order (bottom up), re-pathing when the next
 // log is out of reach, refusing non-logs, skipping unreachable logs, and cancel.

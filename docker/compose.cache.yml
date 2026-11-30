@@ -1,4 +1,4 @@
-# BDS for the persistent world cache and debug map e2e tests (PLAN.md tasks 7.12 and 7.15, Track T;
+# BDS for the persistent world cache and debug map e2e tests (Track T;
 # docs/world-cache.md). NOT flat: a generated DEFAULT world with a fixed seed (LEVEL_SEED 7), so the
 # cache sees natural terrain (hills, caves, ores, trees, water) and every server built from this file
 # has the same terrain. Peaceful, operator, own project name, container bds-cache on udp/19184, data in

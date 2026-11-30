@@ -135,12 +135,12 @@ describe('findPath moves', () => {
   });
 });
 
-// the work side of PLAN.md 3.5 (1000 random paths under 50 ms each). The wall-clock bounds are in the perf
+// the work side of the bound "1000 random paths under 50 ms each". The wall-clock bounds are in the perf
 // project (test/perf/astar.perf.test.ts, `pnpm test:perf`, its bounds as they were): under load they measured the
 // machine (p99 161 ms and a cold p95 86 ms beside a CPU load). Here the same paths are held to their work: 50 ms is
 // about 32 000 expansions at this PC's idle rate (0.1 ms per 64), and the unit run's work clock (test/unit/setup.ts)
 // makes every search end at the same node on any machine.
-describe('findPath work (PLAN.md 3.5: 1000 random paths; the time bounds are in test/perf)', () => {
+describe('findPath work (1000 random paths; the time bounds are in test/perf)', () => {
   /** 50 ms at the idle rate the perf bound was set on (0.1 ms per 64 expansions). */
   const BUDGET_NODES = 32_000;
 

@@ -1,4 +1,4 @@
-# Natural language (PLAN.md 7.18)
+# Natural language
 
 Owners can talk to the bot in plain words. A model (the Claude API with your own key, or a local Ollama)
 turns the request into a **plan of existing chat commands**; the bot shows the plan, waits for `!yes`, then runs the commands one by one

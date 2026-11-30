@@ -1,6 +1,6 @@
 # Truth pack
 
-Behavior pack that gives tests and the RL bridge ground truth and world control on a local BDS.
+Behavior pack that gives tests ground truth and world control on a local BDS.
 It uses only the stable `@minecraft/server` **2.10.0** module (what BDS 1.26.51.1 loads): no Beta
 APIs, no experiments, no `server-gametest`. It loads on any BDS world as is.
 
@@ -142,7 +142,7 @@ online, else `player_ambiguous`.
 | `save` | `structureName x1 y1 z1 x2 y2 z2 [world|memory]` | `{structure, from, to, size, saveMode}` |
 | `structures` | | `{pack:[ids], world:[ids]}` |
 
-### Wood commands (src/wood.ts, PLAN.md Phase 4)
+### Wood commands (src/wood.ts)
 
 | Command | Args | `data` on success |
 |---|---|---|
@@ -150,13 +150,13 @@ online, else `player_ambiguous`.
 | `tree` | `x y z height [kind=oak] [persistent=0]` | `{kind, base, height, logs:[[x,y,z]...], leaves, persistent}`: a log column from (x, y, z) up and a leaf canopy (`src/woodShapes.ts` `treeShape`: radius 2 without corners at top - 1 and top, a plus shape at top + 1 and top + 2). Leaves only replace air. Kinds: oak, birch, spruce, jungle, acacia, dark_oak, cherry, mangrove, pale_oak |
 | `find` | `x1 y1 z1 x2 y2 z2 pattern [max=4096]` (max volume 1 048 576, a job) | `{from, to, pattern, count, byType, positions:[[x,y,z]...], truncated}`: blocks whose typeId contains `pattern` (e.g. `_log`) |
 
-### Interaction commands (src/act.ts, PLAN.md task 7.3)
+### Interaction commands (src/act.ts)
 
 | Command | Args | `data` on success |
 |---|---|---|
 | `setblock` | `x y z typeId [state=value ...]` | `{x, y, z, typeId, states}`: one block with block states (`BlockPermutation.resolve`); values `true`/`false` are booleans, integers numbers, the rest strings, e.g. `setblock 5 -60 5 fence_gate minecraft:cardinal_direction=north`. `bad_states` if the states do not resolve |
 | `door` | `x y z typeId direction [hinge 0/1] [open 0/1]` | `{lower:{x, y, z, typeId, states}, upper:{...}}`: both halves of a door (upper first); `direction` = `minecraft:cardinal_direction` |
-### PvE commands (src/pve.ts, PLAN.md tasks 7.4 and 7.5)
+### PvE commands (src/pve.ts)
 
 Entity ids are the Script API `Entity.id`, which equals the `unique_id` of `add_entity` / `add_player`
 (BDS 1.26.60.6). A mob is `{entityId, typeId, name, location, health, tags}`.
@@ -266,7 +266,7 @@ World layer should instead send `/scriptevent` as an operator command and reuse 
 - `pos.isOnGround` is `false` for a client that has not sent `player_auth_input` yet.
 - `place` checks that the target box is loaded (otherwise the engine would queue the placement).
 
-### Farming commands (src/farm.ts, PLAN.md task 7.13)
+### Farming commands (src/farm.ts)
 
 | Command | Args | `data` on success |
 |---|---|---|
@@ -282,7 +282,7 @@ Details and exact arguments: docs/farming.md.
 | `combatlog` | `[sinceTick] [player\|*]` | `{ now, events: [{ tick, kind: hit\|trigger\|explosion\|projectile, player, entityId, typeId, item, selectedSlot, eventId, distance, location, players }] }`: melee hits by players with the held item, creeper behaviour triggers with the nearest player's distance, explosions with the players within 16 blocks, projectiles hitting a player |
 | `held` | `player` | the player's selected slot and item |
 
-### Food commands (src/food.ts, PLAN.md task 7.16)
+### Food commands (src/food.ts)
 
 | Command | Args | `data` on success |
 |---|---|---|

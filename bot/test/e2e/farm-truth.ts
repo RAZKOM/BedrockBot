@@ -1,4 +1,4 @@
-// Shared setup for the farming and mining e2e tests (PLAN.md tasks 7.13 and 7.14): the full
+// Shared setup for the farming and mining e2e tests: the full
 // bot stack (Connection -> World -> InputLoop -> Hotbar / Containers -> BotSkills) on the bds-farm
 // container (udp/19186, flat world, peaceful, truth pack with truth:field / truth:crops;
 // docker/compose.farm.yml).

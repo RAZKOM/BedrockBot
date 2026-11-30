@@ -1,4 +1,4 @@
-// Debug map routes for the health server (PLAN.md task 7.15): GET /map (the page) and GET /map.json
+// Debug map routes for the health server: GET /map (the page) and GET /map.json
 // (the data, schema.ts). Mounted with HealthServerOptions.routes (connection/health.ts).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';

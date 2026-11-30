@@ -1,4 +1,4 @@
-// Navigation grid (PLAN.md tasks 3.5 / 7.1): where can the body stand, is a column of cells free for
+// Navigation grid: where can the body stand, is a column of cells free for
 // it, can it cross a door or gate cell, and is a cell under the open sky? A node is the integer cell
 // (x, y, z) that contains the feet: feet height in [y, y + 1). The floor is either a partial block
 // inside that cell (slab, carpet, snow layer, soul sand ...) or a block with a top of exactly 1 in the

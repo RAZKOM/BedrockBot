@@ -1,4 +1,4 @@
-// Cooking in a furnace or smoker (PLAN.md task 7.16, docs/food.md "Furnace packets").
+// Cooking in a furnace or smoker (docs/food.md "Furnace packets").
 // Verified on BDS 1.26.60.6 (bds-food, probe and e2e):
 //
 //   open    look at the block, inventory_transaction item_use / click_block on it (the chest click of

@@ -1,4 +1,4 @@
-// PLAN.md task 7.4 "a full night at home survived with guard on", on bds-pve: difficulty normal,
+// A full night at home survived with guard on, on bds-pve: difficulty normal,
 // natural mob spawning ON, daylight cycle on from time 13000 (night), the bot stands at home with
 // an iron sword and guard mode (radius 16) for 6000 ticks (5 minutes). Pass: 0 deaths. Prints kills,
 // damage taken by cause and attacker type (truth:hurtlog), and the bot's behaviours over time.

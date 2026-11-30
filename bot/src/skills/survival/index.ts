@@ -1,4 +1,4 @@
-// Survival kit (PLAN.md task 7.11, docs/survival.md): eating, armour, tool wear, inventory
+// Survival kit (docs/survival.md): eating, armour, tool wear, inventory
 // keeping, and mob / spawner avoidance in the planner, as one controller on top of the movement stack.
 //
 //   const kit = new SurvivalKit({ skills, world, loop, hotbar, containers, source, combat: pve.combat, logger });

@@ -1,4 +1,4 @@
-// World-model types (PLAN.md section 4.2). Pure types, no runtime code.
+// World-model types. Pure types, no runtime code.
 
 export interface Vec3 {
   x: number;
@@ -115,7 +115,7 @@ export interface FindOptions {
   class?: BlockClass;
 }
 
-/** Block classes with a per-section position index (PLAN.md task 2.6). */
+/** Block classes with a per-section position index. */
 export type BlockClass = 'log' | 'leaves' | 'chest';
 
 /**

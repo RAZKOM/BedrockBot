@@ -1,6 +1,6 @@
 # Waypoints, `!goto <waypoint>` and `!top` (`bot/src/waypoints`, `bot/src/chat/commands-nav.ts`)
 
-PLAN.md task 7.10 (Track R). Decision record:
+Track R. Decision record:
 [decisions/0013-goals-blacklist-waypoints.md](decisions/0013-goals-blacklist-waypoints.md). The goal
 types and the failure blacklist behind `!top` and the gather are in [pathfinding.md](pathfinding.md)
 ("Goals", "Blacklist").

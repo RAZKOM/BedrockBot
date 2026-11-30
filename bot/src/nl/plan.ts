@@ -1,4 +1,4 @@
-// The plan schema (PLAN.md 7.18; docs/natural-language.md "The plan schema"): what a model
+// The plan schema (docs/natural-language.md "The plan schema"): what a model
 // may answer. A plan is 1..8 steps; each step is one existing chat command with typed, bounded
 // arguments, or a `question` when the request is ambiguous. Nothing else validates (strict objects,
 // a closed list of commands). The same zod schema is the JSON schema the model is constrained to

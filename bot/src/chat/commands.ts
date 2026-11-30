@@ -1,4 +1,4 @@
-// Built-in chat commands (PLAN.md task 1.2 and 4.4): !status !pos !quit !help.
+// Built-in chat commands: !status !pos !quit !help.
 import type { Connection } from '../connection/connection.ts';
 import { formatDuration, type Metrics } from '../connection/metrics.ts';
 import type { Vec3 } from '../connection/types.ts';
@@ -157,7 +157,7 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
   });
 }
 
-// ---- Phase 5 hardening commands (PLAN.md tasks 5.1, 5.2, 5.4): !health !shelter !home ----------
+// ---- Phase 5 hardening commands: !health !shelter !home ----------
 
 export interface HardeningDeps {
   /** Health, food, deaths, last death cause, etc. for !health. */
@@ -324,7 +324,7 @@ export function whisperOwners(conn: Pick<Connection, 'state' | 'queue'>, names: 
   return [...names];
 }
 
-// ---- !gather (PLAN.md task 4.6; tasks/gatherWood.ts) ----------------------------------
+// ---- !gather (tasks/gatherWood.ts) ----------------------------------
 
 export interface GatherCommandDeps {
   /** Start (or restart) gathering `n` logs; `chest` overrides the configured chest. Returns the reply. */
@@ -370,7 +370,7 @@ export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): voi
   });
 }
 
-// ---- process manager and runtime settings (PLAN.md 7.8 / 7.9; docs/processes.md) --------
+// ---- process manager and runtime settings (docs/processes.md) --------
 //   !pause      hold the owner's commands (goto, follow, come, kill, gather); guard, flee and night keep running
 //   !resume     release them (the newest continues where it was)
 //   !set                       list every setting with its value

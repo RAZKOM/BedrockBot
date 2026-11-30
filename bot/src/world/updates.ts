@@ -1,4 +1,4 @@
-// Block updates (PLAN.md task 2.3): `update_block`, `update_subchunk_blocks` and `block_entity_data`
+// Block updates: `update_block`, `update_subchunk_blocks` and `block_entity_data`
 // applied to the chunk store, with `onBlockUpdate` callbacks for layer 0.
 import type { ChunkStore } from './chunks.ts';
 import type { BlockEntityData, BlockUpdateEntry, UpdateBlock, UpdateSubchunkBlocks } from './packets.ts';

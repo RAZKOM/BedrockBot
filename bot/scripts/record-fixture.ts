@@ -1,4 +1,4 @@
-// Record a packet fixture (PLAN.md task 0.5): login + N seconds idle against a local BDS.
+// Record a packet fixture: login + N seconds idle against a local BDS.
 //   pnpm --filter bot record:fixture [--idle 10 --out ../fixtures/1.26.60/login-idle.jsonl.gz]   (bds-dev, BDS 1.26.65.1)
 //   node scripts/record-fixture.ts --version 1.26.51 --port 19134 --bds 1.26.51.1   (rollback server bds-dev51)
 // --out defaults to ../fixtures/<version>/login-idle.jsonl.gz.

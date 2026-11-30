@@ -1,4 +1,4 @@
-// PLAN.md 7.18: the Ollama provider against recorded request / response shapes (no network).
+// The Ollama provider against recorded request / response shapes (no network).
 // The shapes follow the Ollama API documentation (POST /api/chat, stream false, format = JSON schema);
 // unverified against a live server.
 import { describe, expect, it } from 'vitest';

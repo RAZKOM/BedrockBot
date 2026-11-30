@@ -1,4 +1,4 @@
-// Tool wear (PLAN.md task 7.11, docs/survival.md): `toolOk(item)` is false for a tool, weapon or
+// Tool wear (docs/survival.md): `toolOk(item)` is false for a tool, weapon or
 // armour piece whose durability left is at most `toolWearLimit` (setting, default 10), so the Digger's
 // tool choice and the CombatController's weapon choice skip it while something else exists (both take
 // the predicate through their `toolOk` hook; a skipped slot counts as an empty hand). The durability

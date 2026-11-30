@@ -1,4 +1,4 @@
-// Legit mining (PLAN.md task 7.14, docs/mining.md): `!mine <block> [n]`.
+// Legit mining (docs/mining.md): `!mine <block> [n]`.
 //
 //   targets   only blocks in the OreMemory (skills/mine/seen.ts): a face exposed to an open cell in
 //             a loaded chunk, or next to a cell the bot dug. Buried blocks are never targets.

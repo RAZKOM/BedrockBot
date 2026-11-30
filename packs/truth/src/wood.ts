@@ -1,4 +1,4 @@
-// Wood-gathering commands (PLAN.md Phase 4 tasks 4.3 to 4.6): container contents, tree
+// Wood-gathering commands: container contents, tree
 // placement and block search. Stable @minecraft/server 2.10.0 only. Registered by main.ts through
 // `woodHandlers(deps)`; see ../README.md ("Wood commands").
 import { BlockComponentTypes, BlockPermutation, system, type Block, type BlockInventoryComponent, type Dimension } from '@minecraft/server';

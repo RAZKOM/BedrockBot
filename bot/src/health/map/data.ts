@@ -1,4 +1,4 @@
-// The data behind the debug map (PLAN.md task 7.15): GET /map.json. Reads the world cache (chunk
+// The data behind the debug map: GET /map.json. Reads the world cache (chunk
 // tiles), the world model (bot, entities), the skills status (the last goto: goal, path when the
 // navigator report has one) and the task status (home, shelter, waypoints when present). Everything
 // is optional, so the page works for any task. See docs/world-cache.md ("Debug map").

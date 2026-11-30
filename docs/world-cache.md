@@ -1,6 +1,6 @@
 # Persistent world cache and debug map (`bot/src/world/cache`, `bot/src/health/map`)
 
-PLAN.md Phase 7, tasks 7.12 (persistent world cache) and 7.15 (debug map). Decision record:
+The persistent world cache and the debug map. Decision record:
 [decisions/0015-world-cache.md](decisions/0015-world-cache.md); the surface layer and the block colours
 of the 2D map: [decisions/0060-surface-layer.md](decisions/0060-surface-layer.md). The world model it extends is in
 [world-model.md](world-model.md), the planner that reads it in [pathfinding.md](pathfinding.md).

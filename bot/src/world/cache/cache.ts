@@ -1,4 +1,4 @@
-// Persistent world cache (PLAN.md task 7.12): remembers a compact summary of every chunk column the
+// Persistent world cache: remembers a compact summary of every chunk column the
 // bot has seen, per server, in region files under `<config dir>/cache/<server id>/`, and serves it to
 // the planner (terrain/query.ts) and the finders (find.ts) for columns that are not loaded.
 //

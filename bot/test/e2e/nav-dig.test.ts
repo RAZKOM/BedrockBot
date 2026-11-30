@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.2: the dig-through move on bds-move with the real Digger. A 41-wide,
+// e2e (tag @bds): the dig-through move on bds-move with the real Digger. A 41-wide,
 // 3-high dirt wall across the line: without allowBreak the bot walks around it; with allowBreak it
 // digs through (two blocks by hand, 15 ticks each) because the detour costs more.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

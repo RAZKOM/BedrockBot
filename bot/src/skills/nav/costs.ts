@@ -1,4 +1,4 @@
-// Move costs in ticks (Navigation v2, PLAN.md task 7.1), derived from the movement model's constants
+// Move costs in ticks (Navigation v2), derived from the movement model's constants
 // (input/physics.ts) the way Baritone derives its Java costs:
 //
 //   walk    1 / steady walking speed   = 1 / (0.1 x 0.98 / (1 - 0.546))  = 4.633 ticks per block

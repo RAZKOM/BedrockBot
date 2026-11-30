@@ -1,4 +1,4 @@
-// A* over the block grid (PLAN.md tasks 3.5, 7.1, 7.2). Nodes are feet cells (see grid.ts); every
+// A* over the block grid. Nodes are feet cells (see grid.ts); every
 // move costs ticks (costs.ts). Moves:
 //   walk   - 4 cardinal neighbours, feet height change within the 0.5625 auto-step (slabs, carpets).
 //            Through a doorway when the door / gate is out of the way, or can be toggled (`allowOpen`).

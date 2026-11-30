@@ -1,6 +1,6 @@
 # Interaction: placing blocks and using doors, gates, trapdoors, buttons, levers (`bot/src/skills/{place,interact}`)
 
-PLAN.md Phase 7 task 7.3 (Track O). Everything below was measured on **BDS 1.26.60.6** (container
+Track O. Everything below was measured on **BDS 1.26.60.6** (container
 `bds-act`, udp/19158, RakNet, offline, flat world, peaceful, survival, operator,
 `server-authoritative-block-breaking` on, TICK_DISTANCE 10) with bedrock-protocol `c9e1fbf2` /
 minecraft-data 3.117.0 + the 1.26.60 patch on 2026-10-29. Digging is in [digging.md](digging.md),
@@ -255,5 +255,5 @@ filters the truth events by its own player name.
 - Not tested on a Realm: the pillar margin (click at feet + 1.17, body back at + 1.0 four ticks later)
   is covered by the prediction, but a refused click there costs a fall of one block.
 - Sneaking (to place against an interactive block) is not implemented: such supports are skipped.
-- The rest of PLAN.md 7.3 (the planner opening closed doors and gates, `closeDoors`, neighbour-aware
+- The planner's half (opening closed doors and gates, `closeDoors`, neighbour-aware
   fence and wall shapes) belongs to the navigation track.

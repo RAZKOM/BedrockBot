@@ -1,4 +1,4 @@
-// PvE skill units (PLAN.md task 7.4, docs/pve.md): entity classes, the mob tracker (health, fuse,
+// PvE skill units (docs/pve.md): entity classes, the mob tracker (health, fuse,
 // target, hurt/death, attacker guess), weapon choice, the attack packet (serialised with the real
 // 1.26.60 serializer), and the CombatController closed loop on fakes: approach with the navigator,
 // steer and strike on a 10-tick cadence, creeper evasion, and the hard rule that players are refused.

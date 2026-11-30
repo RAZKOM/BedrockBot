@@ -1,4 +1,4 @@
-// Tool selection (PLAN.md task 4.2): the hotbar slot that breaks a block fastest.
+// Tool selection: the hotbar slot that breaks a block fastest.
 import { blockMining, toolOf, type BlockMining } from '../../data/mining.ts';
 import { estimateBreak, type BreakConditions, type BreakEstimate } from './breakTime.ts';
 

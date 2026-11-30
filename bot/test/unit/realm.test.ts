@@ -1,4 +1,4 @@
-// Realm target (PLAN.md task 1.6): option assembly and guard rails, with fakes only. Nothing here
+// Realm target: option assembly and guard rails, with fakes only. Nothing here
 // signs in or touches the network: bedrock-protocol's realmAuthenticate runs against a stubbed
 // Realms API and a fake authflow.
 import dns from 'node:dns';

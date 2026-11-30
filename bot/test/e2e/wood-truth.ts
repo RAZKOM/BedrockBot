@@ -1,4 +1,4 @@
-// Shared setup for the wood e2e tests (PLAN.md tasks 4.3 to 4.6): the full bot stack
+// Shared setup for the wood e2e tests: the full bot stack
 // (Connection -> World -> InputLoop -> Hotbar / Containers -> BotSkills) on the bds-wood container
 // (udp/19150, flat world, truth pack with the wood commands; docker/compose.wood.yml).
 // Env: WOOD_BDS_HOST (127.0.0.1), WOOD_BDS_PORT (19150), WOOD_BDS_CONTAINER (bds-wood),

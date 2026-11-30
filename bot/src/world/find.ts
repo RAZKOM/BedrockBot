@@ -1,4 +1,4 @@
-// find() with a per-section index for the log, leaves and chest classes (PLAN.md task 2.6).
+// find() with a per-section index for the log, leaves and chest classes.
 // The index holds section-local positions per class; it is rebuilt when a section is decoded and
 // kept current by single-block updates.
 import type { ChunkStore, Column } from './chunks.ts';

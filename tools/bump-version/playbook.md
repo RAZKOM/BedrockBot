@@ -2,7 +2,7 @@
 
 Goal: the bot plays the new Bedrock version before bedrock-protocol and minecraft-data publish npm
 releases for it. Upstream normally ships them 1 to 11 days after the game release (median about 4;
-PLAN.md row 2b). The path below took 1.26.51 to 1.26.60 on 2026-10-28, the day after the game release.
+docs/versions.md "Protocol facts"). The path below took 1.26.51 to 1.26.60 on 2026-10-28, the day after the game release.
 
 All commands run in `tools/bump-version/`. Example values: old version 1.26.51 (BDS 1.26.51.1, container
 `bds51`, UDP 19138), new version 1.26.60 (BDS 1.26.60.6, container `bds60`, UDP 19134). Use only
@@ -125,9 +125,9 @@ packet and type whose schema changed and flags the ones each stage depends on (`
 | `setup` | "do not know <ver>" | bump not applied to the deps you loaded | run `bump.mjs`, or pass the right `--deps` |
 | `ping` | no RakNet answer | container down, still downloading, `TRANSPORT` not raknet, or RakNet removed from BDS | `docker logs <name>`. RakNet is deprecated since 26.50 and BDS 1.26.60 prints a "TRANSPORT TYPE ERROR" banner but still accepts it. The 1.26.70 previews have none: run `verify.mjs --transport nethernet` (see "NetherNet-only servers") |
 | `login` | "server advertises X protocol P" | wrong BDS build or version argument | match `run-bds` build and `verify` version |
-| `login` | kick or `play_status` `failed_client`/`failed_spawn`/`outdated_*`, error before `login_success`, or a decode error in `network_settings`, `server_to_client_handshake`, `resource_packs_info` or `start_game` | **login, auth or encryption flow changed** (it happened in 1.26.10 and 1.26.40) or those packets' schemas | not fixable with data alone: needs bedrock-protocol code (`src/client.js`, `src/handshake/*`, `src/client/auth.js`). Check bedrock-protocol master and open PRs first, then gophertunnel's login code for the new version. Pin a fixed commit (PLAN.md section 7) |
+| `login` | kick or `play_status` `failed_client`/`failed_spawn`/`outdated_*`, error before `login_success`, or a decode error in `network_settings`, `server_to_client_handshake`, `resource_packs_info` or `start_game` | **login, auth or encryption flow changed** (it happened in 1.26.10 and 1.26.40) or those packets' schemas | not fixable with data alone: needs bedrock-protocol code (`src/client.js`, `src/handshake/*`, `src/client/auth.js`). Check bedrock-protocol master and open PRs first, then gophertunnel's login code for the new version. Pin a fixed commit (docs/versions.md "Pins and upgrades") |
 | `spawn` | timeout after `login_success` | spawn handshake changed: `respawn` states, `serverbound_loading_screen`, `set_local_player_as_initialized`, or a new required ack | `schema-diff --show packet_respawn` and the other `watched.spawn` packets. Compare with gophertunnel or Geyser's join sequence. Update the handshake in the bot's Connection layer and in `verify.mjs` |
-| `chunk` | `registry.handleStartGame failed` | block palette or `start_game`/`item_registry` shape changed | prismarine-registry may need a shim (as with `item_registry` in 1.26). Fix it in the bot's per-version registry shim module (PLAN.md section 2, change 2) |
+| `chunk` | `registry.handleStartGame failed` | block palette or `start_game`/`item_registry` shape changed | prismarine-registry may need a shim (as with `item_registry` in 1.26). Fix it in the bot's per-version registry shim module (docs/world-model.md "Adding a version shim") |
 | `chunk` | `Cannot read properties of undefined` in prismarine-chunk's `addToPalette` | the subchunk has a storage layer with a single palette entry (a second layer left all air after water), which prismarine-chunk 1.41.0 reads as a state id, not a hashed runtime id | world state, not the protocol: `verify.mjs --chunk 3,3` (an untouched column); the bot's own decoder is not affected |
 | `chunk` | wrong block name, decode throws, or `subchunkResult` not `success` | subchunk wire format (prismarine-chunk), hashed block ids or block states data | check that `dataPaths.bedrock[<ver>].blockStates` exists (a derived version points at its base's, so verify's registry counts the base's states; 1.26.70: 23 960). verify only checks one grass block. The bot's world model takes the version's states from a palette dump (`dump-palette.mjs`, `bot/data/block-palette/<ver>.json`, decision 0094), not from minecraft-data. For a format change, the prismarine-chunk 1.18 bypass needs a new implementation: watch prismarine-chunk PR #338 and its successors |
 | `movement` | `correct_player_move_prediction` | `player_auth_input` fields or `InputFlag` values changed, or the movement physics or server thresholds changed | `schema-diff --show packet_player_auth_input` and `--show InputFlag`. If the schema is unchanged, compare `--walk constant` with `--walk physics` and check `server.properties` for new movement keys. Fix it in the bot's input or physics layer |
@@ -159,8 +159,8 @@ Then, on a branch in the main repo:
    Flip the default as one change set: docs/versions.md lists every file (done for 1.26.60 on 2026-10-28;
    the previous version keeps a rollback server, `pnpm e2e:51`).
 4. Run `@minecraft/server` against the new BDS. The truth pack's module version may need to change
-   (PLAN.md section 7).
-5. Re-record fixtures, run unit and e2e tests on both transports, then a 30-minute soak (PLAN.md section 7). Only
+   (docs/versions.md "Pins and upgrades").
+5. Re-record fixtures, run unit and e2e tests on both transports, then a 30-minute soak (docs/versions.md "Pins and upgrades"). Only
    then use the bump on the Realm (a human does this).
 6. When npm ships a minecraft-data release containing the version: bump the dependency and replace the patch
    in the same change (pnpm refuses unused patch entries). While `localFixes` has entries the patch stays,

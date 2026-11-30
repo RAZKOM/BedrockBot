@@ -1,4 +1,4 @@
-// dig(p) (PLAN.md tasks 4.1 and 4.2): server-authoritative block breaking through
+// dig(p): server-authoritative block breaking through
 // `player_auth_input.block_action` on BDS 1.26.51. Per tick, driven by the input loop's extras hook:
 //
 //   aim      select the tool slot (mob_equipment), turn to the block; wait out the break cooldown
@@ -28,7 +28,7 @@ import { bestTool } from '../nav/baritone/helper.ts'; // the shared break rule s
 
 /** Survival delay between two breaks (250 ms, Minecraft Wiki "Breaking" / Mojang build-action guide). */
 export const BREAK_COOLDOWN_TICKS = 5;
-/** Timeout factor from PLAN.md 4.1. */
+/** Timeout factor (docs/digging.md: a dig gives up after max(ceil(1.5 N), N + 4) ticks). */
 export const TIMEOUT_FACTOR = 1.5;
 /** Floor for the timeout so near-instant blocks still get a round trip (1.5 N >= N + 4 from N = 8 on). */
 export const MIN_TIMEOUT_SLACK = 4;

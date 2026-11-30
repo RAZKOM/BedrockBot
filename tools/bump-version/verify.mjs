@@ -23,7 +23,7 @@ import { DEFAULT_SANDBOX, HERE } from './lib/sandbox.mjs'
 const HOST = '127.0.0.1'
 const EYE = 1.62
 const WALK_TICKS = 20
-const STEP = 0.2 // --walk constant: fixed blocks/tick (spike C); fine for ~6 ticks, corrected over 20
+const STEP = 0.2 // --walk constant: fixed blocks/tick; fine for ~6 ticks, corrected over 20
 // --walk physics (default): Bedrock/Java ground walking. Each tick: v += ACCEL (input held), move by v,
 // v *= FRICTION. ACCEL = movement speed 0.1 * input 0.98; FRICTION = block slipperiness 0.6 * 0.91.
 // Steady state 0.098 / (1 - 0.546) = 0.2159 blocks/tick (4.317 m/s); after release the player coasts.

@@ -1,4 +1,4 @@
-// Inventory model (PLAN.md task 2.5): `inventory_content`, `inventory_slot`, clientbound
+// Inventory model: `inventory_content`, `inventory_slot`, clientbound
 // `inventory_transaction` (how BDS announces /give), `player_hotbar` and our own `mob_equipment`.
 // Every slot also keeps the raw wire ItemV4 as the server sent it (`rawItem`): packets such as
 // mob_equipment and inventory_transaction must echo items exactly. Item stack requests (Phase 4.5,

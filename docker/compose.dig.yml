@@ -1,4 +1,4 @@
-# BDS for the digging e2e tests (PLAN.md Phase 4 tasks 4.1 and 4.2, Track G). Same settings as
+# BDS for the digging e2e tests (Track G). Same settings as
 # compose.dev.yml, own project name, container bds-dig on udp/19148, data in docker/data/dig.
 #   docker compose -f docker/compose.dig.yml up -d
 #   pnpm --filter @bedrockbot/truth-pack pack:deploy --data ../../docker/data/dig --restart bds-dig

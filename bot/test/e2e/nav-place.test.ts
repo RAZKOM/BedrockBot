@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md tasks 7.2 / 7.3 (planner side): pillar-up and the door / gate move on
+// e2e (tag @bds) (planner side): pillar-up and the door / gate move on
 // bds-move. They need the navigator's `place` and `useBlock` actions, which the PlaceSkill and
 // UseSkill provide (bot/src/skills/index.ts wires them at merge); until then every test here skips
 // with a message. The nav-sim unit tests (test/unit/skills/nav-v2.test.ts) cover both moves with

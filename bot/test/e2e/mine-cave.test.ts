@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 7.14 (legit mining) on bds-farm (BDS_E2E=1; docker/compose.farm.yml,
+// e2e (tag @bds) for legit mining on bds-farm (BDS_E2E=1; docker/compose.farm.yml,
 // truth pack deployed with `node scripts/bds.mjs --profile farm pack`):
 //   a stone block (21 x 7 x 13) with a 3 x 3 corridor (the cave) sealed by a 2-block wall at its west
 //   end; in the corridor walls 9 exposed coal ores, one of them with lava right behind it; 4 coal ores

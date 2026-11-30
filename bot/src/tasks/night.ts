@@ -1,4 +1,4 @@
-// Night safety (PLAN.md task 5.2): track the world time, walk to a marked shelter at dusk, leave at
+// Night safety: track the world time, walk to a marked shelter at dusk, leave at
 // dawn. Reusable by any task that has a mover (BotSkills.goto).
 //
 // World time on BDS 1.26.60 (measured on bds-hard, docs/runbook.md): there is no `set_time` any more.

@@ -1,4 +1,4 @@
-// Farming (PLAN.md task 7.13): crop model, field scan, reach and trampling rules, and the
+// Farming: crop model, field scan, reach and trampling rules, and the
 // FarmTask loop against a fake world and fake skills; plus the !farm / !mine chat parsing.
 import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';

@@ -1,4 +1,4 @@
-// Chest skill (PLAN.md task 4.5): open a container block, move stacks into it, close it.
+// Chest skill: open a container block, move stacks into it, close it.
 //
 //   open     look at the block, then inventory_transaction { item_use / click_block } with the face
 //            seen from the eye, a click point on that face, the held item exactly as the server sent

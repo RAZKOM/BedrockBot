@@ -1,6 +1,6 @@
 // Typed access to bedrock-protocol internals that have no public typings.
 // Everything protocol-library specific outside createClient/ping lives here, so a fork swap
-// (PLAN.md task 1.5) touches one file.
+// touches one file.
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);

@@ -1,4 +1,4 @@
-// Chunk store and block updates (PLAN.md tasks 2.2 and 2.3) on synthetic packets.
+// Chunk store and block updates on synthetic packets.
 import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../../src/log.ts';
 import { World, type WorldOptions } from '../../../src/world/index.ts';

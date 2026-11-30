@@ -1,4 +1,4 @@
-// PLAN.md task 7.16 on bds-food (difficulty easy, docs/food.md): food gathering on the real afk task.
+// On bds-food (difficulty easy, docs/food.md): food gathering on the real afk task.
 //   1. `!food 6 pen` with 4 cows (and a baby cow) in a fenced pen 20 blocks from home, a closed gate:
 //      raw beef in the inventory (truth), 2 cows (a pen keeps 2 adults of a kind) and the baby left alive
 //      (penned animals are hunted only with `pen` or in the chorePen pen);

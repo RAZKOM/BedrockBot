@@ -1,4 +1,4 @@
-# Local dev BDS over RakNet (PLAN.md task 0.2). Offline, flat world, no allow-list.
+# Local dev BDS over RakNet. Offline, flat world, no allow-list.
 # Use via the root scripts: pnpm bds:up | pnpm bds:down | pnpm bds:cmd say hi
 name: bedrockbot-dev
 

@@ -1,4 +1,4 @@
-// AFK task (PLAN.md task 1.3 and 4.4): stand still and defeat the idle kick with a tiny
+// AFK task: stand still and defeat the idle kick with a tiny
 // `player_auth_input` nudge every N minutes: a look-around (yaw change) and a one-tick sneak toggle.
 // The position never changes, so the server's simulation agrees with ours and no
 // `correct_player_move_prediction` should ever arrive (counted when one does).

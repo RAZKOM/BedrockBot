@@ -1,4 +1,4 @@
-# BDS for the wood-gathering e2e tests (PLAN.md Phase 4 tasks 4.3 to 4.6, Track H). Same settings as
+# BDS for the wood-gathering e2e tests (Track H). Same settings as
 # compose.dig.yml (offline, RakNet, flat, peaceful, operator) plus TICK_DISTANCE 10 (the forest and the
 # chest room are edited by the truth pack while the bot walks around), own name, port and data dir.
 #   node scripts/bds.mjs --profile wood up

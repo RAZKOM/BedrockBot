@@ -1,4 +1,4 @@
-// Persistent world cache (PLAN.md task 7.12). See docs/world-cache.md.
+// Persistent world cache. See docs/world-cache.md.
 //
 //   const cache = openWorldCache(world, { server: '127.0.0.1:19184' });   // attach to a World
 //   world.cache?.blockAt(x, y, z);     // stand-in block of an unloaded, cached column (terrain/query.ts uses it)

@@ -1,4 +1,4 @@
-// Inventory keeper (PLAN.md task 7.11, docs/survival.md):
+// Inventory keeper (docs/survival.md):
 // - keep at least `throwawayMin` (setting, default 16) throwaway blocks (cobblestone, dirt, cobbled
 //   deepslate, netherrack) in the hotbar while the inventory has them: a stack moves from the main
 //   inventory into an empty hotbar slot (or onto a hotbar stack of the same block, or swaps with a

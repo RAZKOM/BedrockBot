@@ -1,4 +1,4 @@
-// PLAN.md task 7.11 on bds-surv: mob and spawner avoidance in the planner. A goto whose straight line
+// On bds-surv: mob and spawner avoidance in the planner. A goto whose straight line
 // passes a spawner bends around it (the body's distance to the spawner never below avoidSpawnerRadius,
 // 8); a goto past a zombie in a glass box bends around it (never closer than avoidMobRadius, 4); with
 // the radius set to 0 the same goto passes close (the control). Needs BDS_E2E=1 and bds-surv with the

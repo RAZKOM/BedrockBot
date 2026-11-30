@@ -1,6 +1,6 @@
-// Connection layer (PLAN.md section 4.1, tasks 0.3 and 0.5): wraps bedrock-protocol's createClient
+// Connection layer: wraps bedrock-protocol's createClient
 // with a version gate, the spawn handshake, a 20 Hz tick driver, per-tick batched sends,
-// reconnect with backoff and a packet recorder. Logic ported from spikes A, B, C and E.
+// reconnect with backoff and a packet recorder. Protocol facts behind it: docs/versions.md.
 import bedrock from 'bedrock-protocol';
 import type { ClientOptions } from 'bedrock-protocol';
 import { backoffDelay, defaultBackoff, type BackoffPolicy } from './backoff.ts';
@@ -624,7 +624,7 @@ export class Connection {
       rec?.record('in', des.data.name, des.data.params, this._tick, des.fullBuffer ?? des.buffer);
     });
 
-    // Spawn handshake (spike C): without it the server ignores all player input.
+    // Spawn handshake (docs/versions.md "Protocol facts"): without it the server ignores all player input.
     client.on('start_game', (p: InboundPackets['start_game']) => {
       this._runtimeId = BigInt(p.runtime_entity_id);
       // the server's own version (a Realm may run a newer patch than the protocol data's), kept in a capture
@@ -762,7 +762,7 @@ export class Connection {
       return;
     }
     if (end.terminal) {
-      // The server says our game version is wrong: retrying it cannot help (PLAN.md 4.1 version gate). With no
+      // The server says our game version is wrong: retrying it cannot help (docs/runbook.md "Version gate"). With no
       // ping protocol to go by (a Realm), the next configured version not refused yet is tried once.
       const refused = this._sessionVersion;
       this.refusedVersions.add(refused);

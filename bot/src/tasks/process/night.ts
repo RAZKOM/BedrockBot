@@ -1,4 +1,4 @@
-// Night shelter as a process (PLAN.md 7.8; docs/processes.md). NightSafety (tasks/night.ts)
+// Night shelter as a process (docs/processes.md). NightSafety (tasks/night.ts)
 // keeps its clock and state machine and its 1 s timer (dusk / dawn transitions, attempt budget); this
 // process only decides when it may move: it wants control from dusk to dawn while a shelter is set and
 // the bot walks there, a retreat is due, or the bot is inside (it then holds the bot there: user

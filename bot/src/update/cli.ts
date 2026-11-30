@@ -1,4 +1,4 @@
-// `pnpm update:check` (PLAN.md task 5.3): is there a newer game version, BDS build, bedrock-protocol
+// `pnpm update:check`: is there a newer game version, BDS build, bedrock-protocol
 // or minecraft-data than the pinned set? Prints one line per item; `--json` prints the full report;
 // `--out <file>` also writes it. Exit codes: 0 (also when something is newer; `--fail-on-update` makes
 // that 10, for schedulers that act on exit codes; pnpm reports any non-zero code as 1), 1 every

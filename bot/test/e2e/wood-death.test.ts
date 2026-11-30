@@ -1,4 +1,4 @@
-// e2e (tag @bds): GatherWood survives a death (PLAN.md 4.6 + the minimum of 5.1). The CLI bot
+// e2e (tag @bds): GatherWood survives a death. The CLI bot
 // gathers 15 logs in a small forest; while it carries logs it is killed with truth:kill. The
 // respawn controller (tasks/respawn.ts) presses respawn, the bot reappears at its spawn point next
 // to the chest (set with /spawnpoint), the task resumes from find-tree and finishes. Items dropped at

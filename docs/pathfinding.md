@@ -1,7 +1,6 @@
 # Pathfinding and goto (`bot/src/skills/nav`, `bot/src/skills/terrain`, `bot/src/skills/index.ts`)
 
-PLAN.md section 4.3, Phase 3 (tasks 3.3 to 3.6) and Phase 7 (tasks 7.1, 7.2 and the planner half of
-7.3: Navigation v2). Decision records: [decisions/0005-pathfinding.md](decisions/0005-pathfinding.md)
+Path planning and following (v1) and Navigation v2 (move costs, digging through, pillars, doors). Decision records: [decisions/0005-pathfinding.md](decisions/0005-pathfinding.md)
 (v1) and [decisions/0009-navigation-v2.md](decisions/0009-navigation-v2.md) (v2). The input loop and the
 movement model underneath are in [movement.md](movement.md).
 
@@ -2572,8 +2571,8 @@ measure the race.
 
 ## Goals
 
-`Goal` (PLAN.md 4.3: block, near, xz) is what older callers switch over; `NavGoal` adds the task 7.10
-goals, and `Navigator.goto` / `BotSkills.goto` / `plan` take any of them. A goal is a predicate on a
+`Goal` (block, near, xz) is what older callers switch over; `NavGoal` adds the composite, Y-level, run-away and
+surface goals, and `Navigator.goto` / `BotSkills.goto` / `plan` take any of them. A goal is a predicate on a
 node (feet cell + feet height) and an estimate in blocks (`GoalTest.done` / `h`, nav/goals.ts).
 
 | Goal | Done when | Heuristic |

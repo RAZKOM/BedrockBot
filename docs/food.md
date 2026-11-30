@@ -1,4 +1,4 @@
-# Food gathering: `!food`, `!cook` and the food chore (PLAN.md task 7.16)
+# Food gathering: `!food`, `!cook` and the food chore
 
 Track X, wave 7. Why: on 2026-10-29 the Realm bot died 6 times and sat at health 5.5 for hours with
 nothing to eat and no way to get food. The survival kit (docs/survival.md) eats what the bot carries;

@@ -1,4 +1,4 @@
-// Farming loop (PLAN.md task 7.13, docs/farming.md), the sibling of GatherWoodTask (tasks/gatherWood.ts):
+// Farming loop (docs/farming.md), the sibling of GatherWoodTask (tasks/gatherWood.ts):
 //
 //   scan      farmland within `radius` of the centre; the cell above each is mature / growing / empty
 //   work      harvest mature crops, replant empty farmland with the matching seed, bone meal growing

@@ -1,4 +1,4 @@
-// e2e (tag @bds) (PLAN.md 7.13 + 7.8; docs/farming.md "As a process") on bds-core
+// e2e (tag @bds) (docs/farming.md "As a process") on bds-core
 // (difficulty normal, truth pack with truth:field / truth:crops):
 //   `!farm 3 wait` on a 5 x 5 mature wheat field is a user process of the real afk task; a zombie summoned
 //   7 blocks from the bot makes guard pre-empt it (stack guard:active farm:paused, the farmer paused),

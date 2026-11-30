@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.7, docs/pathfinding.md "Movement variety": parkour gaps
+// e2e (tag @bds), docs/pathfinding.md "Movement variety": parkour gaps
 // and edge sneaking on bds-move. Three walled 3-wide lanes cross a 4-deep pit with water at the
 // bottom: a 1-block gap (walking speed), a 2-block gap (sprinted run-up) and a 2-block gap landing 1
 // lower; each is crossed PARKOUR_RUNS (20) times and every crossing must land (falls are counted, a

@@ -1,5 +1,5 @@
-// e2e (tag @bds) for digging, PLAN.md Phase 4 tasks 4.1 (break-time table, dig()) and 4.2 (tool
-// selection, hotbar switching), plus the server reach limit. Needs the bds-dig container (udp/19148,
+// e2e (tag @bds) for digging (break-time table, dig()) and tool selection (hotbar
+// switching), plus the server reach limit. Needs the bds-dig container (udp/19148,
 // docker/compose.dig.yml, truth pack deployed) and BDS_E2E=1:
 //   BDS_E2E=1 pnpm --filter bot test:e2e
 // Prints the measured break-time table. DIG_VERBOSE=1 logs every dig.
@@ -48,7 +48,7 @@ function expectedTicks(block: string, item: string | null): number {
 /**
  * The measured tick count may be one below the table: it is counted on the bot's 20 Hz driver from
  * the tick that queued start_break, while the server counts from the server tick that processed it,
- * which can fall into the same 50 ms. It must never be more than 2 above (PLAN.md 4.1).
+ * which can fall into the same 50 ms. It must never be more than 2 above (docs/digging.md).
  */
 function expectTicks(r: DigResult, expected: number, label: string): void {
   expect(r.ok, `${label}: ${JSON.stringify(r, (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v))}`).toBe(true);

@@ -1,4 +1,4 @@
-// Chat layer (PLAN.md task 1.2): parses every `text` packet, runs `!commands` from owners, and
+// Chat layer: parses every `text` packet, runs `!commands` from owners, and
 // sends replies as player chat.
 import type { Connection } from '../connection/connection.ts';
 import type { TextPacket } from '../connection/types.ts';

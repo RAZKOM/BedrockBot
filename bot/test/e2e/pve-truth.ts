@@ -1,4 +1,4 @@
-// Helpers for the PvE / follow e2e tests (PLAN.md tasks 7.4 to 7.6, docs/pve.md) against bds-pve
+// Helpers for the PvE / follow e2e tests (docs/pve.md) against bds-pve
 // (udp/19144, flat world, DIFFICULTY normal, truth pack; docker/compose.pve.yml). Each test file runs
 // the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI) on its own connection
 // with a unique name, in its own random area far from other runs, and summons its mobs with a per-run

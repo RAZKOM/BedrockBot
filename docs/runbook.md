@@ -105,7 +105,6 @@ container under test).
 | `wood` | bds-wood | udp/19150 | docker/compose.wood.yml | 1.26.65.1 | wood-* (gather-wood, Track H) |
 | `soak` | bds-soak | udp/19152 | docker/compose.soak.yml (TICK_DISTANCE 10) | 1.26.65.1 | the 8 h AFK soak only (task 5.4); nothing else connects |
 | `hard` | bds-hard | udp/19154 | docker/compose.hard.yml (TICK_DISTANCE 10; `BDS_HARD_DIFFICULTY`, default peaceful) | 1.26.65.1 | hard-* e2e: death/respawn, night safety (HARD_BDS_*) |
-| `rl` | bds-rl | udp/19156 | docker/compose.rl.yml | 1.26.65.1 | RL bridge (Track J) |
 | (no bds.mjs profile) | bds-act | udp/19158 | docker/compose.act.yml (TICK_DISTANCE 10): `docker compose -f docker/compose.act.yml up -d`, then `pnpm --filter @bedrockbot/truth-pack pack:deploy --data ../../docker/data/act --world act --restart bds-act` | 1.26.65.1 | act-* e2e: placing and using blocks, task 7.3 (ACT_BDS_*, docs/interaction.md) |
 | `pve` | bds-pve | udp/19144 | docker/compose.pve.yml (TICK_DISTANCE 10; **difficulty normal**, `BDS_PVE_DIFFICULTY` overrides) | 1.26.65.1 | pve-* e2e: combat, guard, flee, follow, night (PVE_BDS_*; docs/pve.md) |
 | `surv` | bds-surv | udp/19182 | docker/compose.surv.yml (TICK_DISTANCE 10; **difficulty normal**, `BDS_SURV_DIFFICULTY` overrides) | 1.26.65.1 | surv-* e2e: eating, armour, tool wear, keeper, avoidance, task 7.11 (SURV_BDS_*; docs/survival.md) |
@@ -122,9 +121,8 @@ container under test).
 | `nether` | bds-nether | udp/19202 | docker/compose.nether.yml (TICK_DISTANCE 10; **generated DEFAULT world, `LEVEL_SEED` 7**, difficulty normal; data seeded from docker/data/explore without `worlds/` and `server.properties`) | 1.26.65.1 | nether-* e2e: portal travel (`!nether`, `!overworld`), lava / magma / fire, the End's void edge, wave 10 Track AT (NETHER_BDS_*; docs/nether.md). The suites set `gamerule falldamage false`, `dofiretick false`, no mob spawning, and work in random areas 4 000 to 20 000 blocks out (`NETHER_AREA=x,z` pins the overworld one); the truth pack teleports across dimensions (truth:dimtp) |
 | `bari` | bds-bari | udp/19206 | docker/compose.bari.yml (TICK_DISTANCE 10; flat, peaceful; data seeded from docker/data/move without `worlds/` and `server.properties`) | 1.26.65.1 | nav-rules e2e (BARI_BDS_*) and the nav-* regression runs of the Baritone port, wave 11 Track BB (`MOVE_BDS_PORT=19206 MOVE_BDS_CONTAINER=bds-bari`; docs/pathfinding.md "Rules") |
 | `craft` | bds-craft | udp/19208 | docker/compose.craft.yml (TICK_DISTANCE 10; flat, peaceful, operator; data seeded from docker/data/dev without `worlds/` and `server.properties`) | 1.26.65.1 | craft-* e2e: `!craft` (2x2 and at a crafting table), `!compact`, the compaction step of `!unload`, wave 11 Track AW (CRAFT_BDS_*; docs/crafting.md). The suites work in random private areas from x, z = 12288 |
-| `rl-N` | bds-rl-N | udp/19170+N | docker/compose.rl-n.yml (`N=1 docker compose -p bedrockbot-rl-1 -f docker/compose.rl-n.yml up -d`) | 1.26.65.1 | extra RL envs for SubprocVecEnv (rl/scripts/throughput.py); remove after use |
 
-Per-track details: docs/world-model.md, docs/movement.md, docs/pathfinding.md, docs/digging.md, docs/wood.md (`--task gather`), docs/rl.md, docs/interaction.md (placing, doors), docs/waypoints.md (`!wp`, `!goto <name>`, `!top`), docs/farming.md and docs/mining.md (`!farm`, `!mine`), docs/pve.md, docs/survival.md (eating, armour, keeper, avoidance), docs/food.md (`!food`, `!cook`, the food chore), docs/get.md (`!get`, the stash step), docs/explore.md (`!explore`, branch mining), docs/nether.md (`!nether`, `!overworld`, dimensions, lava), docs/flight.md (`!fly`, `!land`, the Elytra glide, the flight kit), docs/crafting.md (`!craft`, `!compact`, the compaction step of `!unload`), docs/versions.md.
+Per-track details: docs/world-model.md, docs/movement.md, docs/pathfinding.md, docs/digging.md, docs/wood.md (`--task gather`), docs/interaction.md (placing, doors), docs/waypoints.md (`!wp`, `!goto <name>`, `!top`), docs/farming.md and docs/mining.md (`!farm`, `!mine`), docs/pve.md, docs/survival.md (eating, armour, keeper, avoidance), docs/food.md (`!food`, `!cook`, the food chore), docs/get.md (`!get`, the stash step), docs/explore.md (`!explore`, branch mining), docs/nether.md (`!nether`, `!overworld`, dimensions, lava), docs/flight.md (`!fly`, `!land`, the Elytra glide, the flight kit), docs/crafting.md (`!craft`, `!compact`, the compaction step of `!unload`), docs/versions.md.
 | `fly` | bds-fly | udp/19204 | docker/compose.fly.yml (TICK_DISTANCE 10; FLAT world, difficulty peaceful, operator; data seeded from docker/data/dig without `worlds/` and `server.properties`) | 1.26.65.1 | fly-* e2e: Elytra flight, the landings on truth-built platforms, the flight kit rules, wave 11 Track AU (FLY_BDS_*; docs/flight.md). **Fall damage stays on** (the landing damage is measured); the suites freeze the clock and work in random private areas 60 000 blocks out (`FLY_AREA=x,z` pins one) |
 | `nn` | bds-nn | tcp+udp/19140, udp/19160-19167 (WebRTC), udp/7551 (discovery) | docker/compose.dev-nethernet.yml (NetherNet, TICK_DISTANCE 10) | 1.26.65.1 | `pnpm e2e:nn` |
 | `dev51` | bds-dev51 | udp/19134 | docker/compose.dev51.yml (TICK_DISTANCE 10) | 1.26.51.1 | `pnpm e2e:51` (rollback to the previous version) |
@@ -179,7 +177,7 @@ recording flags can also be set in the config file (next section); the flag wins
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--task <name>` | `echo` | `afk` (stay online), `echo` (print chat), and whatever else is registered (`gather`, `rl`; `--help` lists them) |
+| `--task <name>` | `echo` | `afk` (stay online), `echo` (print chat), and whatever else is registered (`gather`; `--help` lists them) |
 | `--config <file>` / `--no-config` | see Configuration | config file to read / read none |
 | `--nudge-interval <s>` | 240 | AFK keepalive: look-around + one-tick sneak toggle; 0 = never |
 | `--heartbeat` | off | also send an idle `player_auth_input` every tick |
@@ -386,7 +384,7 @@ yet).
   inputs (every tick or every 30 s) never led to a kick. The trigger of the one kick is unknown.
   Consequences: BDS cannot currently prove that the nudge defeats an idle kick; the soak checks
   that nudges cause no kick and no correction, and its control run accepts "no kick" unless
-  `BDS_IDLE_CONTROL_STRICT=1`. The real Realm kick must be measured in task 1.7 (fact 8b).
+  `BDS_IDLE_CONTROL_STRICT=1`. The real Realm kick must be measured on the Realm ("Measuring the Realm idle kick").
   The AFK task sends one standing "settle" input after each spawn, as a real client would, and
   keeps nudging regardless.
 - **Mobs**: on `easy` a standing AFK bot was killed at night on the flat world; bds-dev defaults to
@@ -674,7 +672,7 @@ JavaScript loop (planner-like) 8 times slower (2100 against 260 ms). **Since 202
 
 ## Realm join (you do this)
 
-PLAN.md tasks 1.6 and 1.7. Agents never run this: it signs in to a Microsoft account and connects
+Agents never run this: it signs in to a Microsoft account and connects
 to a public service. **Verified on a real Realm on 2026-10-29** (game 1.26.60, commit 0411263 plus
 `patches/bedrock-protocol.patch`; numbers under "Measured on the Realm" below). Statements still
 marked *unverified* come from reading bedrock-protocol's source, not from a measurement.
@@ -682,7 +680,7 @@ marked *unverified* come from reading bedrock-protocol's source, not from a meas
 To keep the bot running on a server (a launchd agent on macOS, a systemd user unit on Linux), see
 `deploy/README.md`; the sign-in and loading the service stay with you.
 
-### Prerequisites (PLAN.md section 2 checklist)
+### Prerequisites
 
 1. **bedrock-protocol at or after PR #839**: done. `bot/package.json` pins npm 3.61.0, which contains it
    (the #839 merge commit `c9e1fbf2` until 2026-11-16; docs/decisions/0004-protocol-pin.md). Check with
@@ -703,12 +701,13 @@ To keep the bot running on a server (a launchd agent on macOS, a systemd user un
    The token cache lives outside the repo; the bot never sees a password.
 4. **Keepalive**: the AFK task nudges every 240 s (`--nudge-interval`). Verified: 6 h 14 min on the
    Realm without a kick. The raw idle threshold (nudges off) is still unmeasured (community figure
-   10 to 15 min, PLAN.md fact 8b); measuring it is optional (below).
+   10 to 15 min); measuring it is optional (below).
 5. **Reconnect**: on by default (backoff 1 s doubling to 60 s, 20 % jitter). Each attempt signs in
    from the cache and asks the Realms API for the join address again. Verified after a signalling
    service shutdown (back in 1 s) and after a kick (back in 9 s). *Unverified across a Realm restart
    and a game update.*
-6. **Tell everyone who plays on the Realm** that a bot account is there.
+6. **Tell everyone who plays on the Realm** that a bot account is there. Minecraft's EULA and Usage Guidelines
+   (read 2026-10-28) say nothing about bots or automation; tools are allowed as long as they do not look official.
 
 ### Commands
 
@@ -841,7 +840,7 @@ Realm chat. The Realm bot runs on a server machine from its own clone (`deploy/`
 4. Then run with the default 240 s nudge (or half the measured kick time, whichever is shorter)
    for at least twice the measured time: `metrics.json` must show `kicks.total` 0.
 
-Write the result into PLAN.md fact 8b and this runbook.
+Write the result into this runbook ("Measured on the Realm").
 
 ### Known unknowns
 

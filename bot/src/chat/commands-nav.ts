@@ -1,4 +1,4 @@
-// Navigation chat commands (PLAN.md task 7.10, docs/waypoints.md), owner-only like every command:
+// Navigation chat commands (docs/waypoints.md), owner-only like every command:
 //   !wp [list]                 list the waypoints of this server (auto ones marked *)
 //   !wp set <name> [x y z]     set a waypoint (default: the bot's feet block); `home` also sets the home point
 //   !wp del <name>             delete one (`home` also clears the home point)

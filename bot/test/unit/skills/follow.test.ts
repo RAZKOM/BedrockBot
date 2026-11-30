@@ -1,4 +1,4 @@
-// Follow / come units (PLAN.md task 7.5, docs/pve.md) on the fakes of combat.test.ts: near goal of
+// Follow / come units (docs/pve.md) on the fakes of combat.test.ts: near goal of
 // radius 3, re-planned when the target moved more than 2 blocks, sprint beyond 8, stop within 3,
 // last known position (or the spot before a teleport) when the target leaves the tracked set.
 import { describe, expect, it } from 'vitest';

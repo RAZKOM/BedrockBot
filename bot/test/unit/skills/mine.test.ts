@@ -1,4 +1,4 @@
-// Legit mining (PLAN.md task 7.14): exposure rule, ore memory, line of sight, target names,
+// Legit mining: exposure rule, ore memory, line of sight, target names,
 // and the MineTask loop against a fake world and fake skills.
 import { describe, expect, it } from 'vitest';
 import { MineTask, eyeGoal, hasPickaxe, needsPickaxe, resolveTargets, type MineDeps } from '../../../src/skills/mine/miner.ts';

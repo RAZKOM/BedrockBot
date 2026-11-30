@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.1: the tick cost table (nav/costs.ts) against bds-move. Measures
+// e2e (tag @bds): the tick cost table (nav/costs.ts) against bds-move. Measures
 // ticks per block on 50-block straight runs (walking and sprinting, steady part between blocks 10
 // and 40), ticks per step on a 1-block staircase, and the time of 1- and 3-block drops, and compares
 // them with the costs the planner uses. Asserts only loose bounds; the numbers go to the summary

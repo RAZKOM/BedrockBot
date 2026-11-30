@@ -1,4 +1,4 @@
-// GET /map.json (PLAN.md task 7.15): the debug map's data. One schema for the builder (data.ts), the
+// GET /map.json: the debug map's data. One schema for the builder (data.ts), the
 // page (page.ts) and the tests. Chunk tiles carry per column the surface y and its cache class
 // (0 air / nothing, 1 solid, 2 water, 3 avoid) as base64: `y` = 256 x int16 little endian (index
 // z * 16 + x, -32768 = nothing), `c` = 256 x 2 bits (4 columns per byte, low bits first).

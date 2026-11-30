@@ -1,4 +1,4 @@
-// Digger state machine (PLAN.md 4.1 / 4.2) against a fake input loop and world: the per-tick
+// Digger state machine against a fake input loop and world: the per-tick
 // block_action sequence, completion on update_block, timeout, cancel, reach and tool switching.
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../../src/connection/types.ts';

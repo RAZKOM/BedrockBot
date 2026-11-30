@@ -1,4 +1,4 @@
-// Melee combat skill (PLAN.md task 7.4, docs/pve.md). PvE ONLY: `attack` and `fight` refuse any
+// Melee combat skill (docs/pve.md). PvE ONLY: `attack` and `fight` refuse any
 // player entity (type minecraft:player or an entity with a username), whatever the caller asks.
 //
 //   const combat = new CombatController({ loop, mover: skills, entities: () => world.entities, mobs,

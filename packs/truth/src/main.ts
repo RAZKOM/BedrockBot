@@ -1,4 +1,4 @@
-// Truth pack: ground truth and world control for tests and RL resets.
+// Truth pack: ground truth and world control for tests.
 // Stable @minecraft/server 2.10.0 only. Protocol: see ../README.md.
 import {
   BlockVolume,
@@ -39,7 +39,6 @@ import {
   type Reply,
   type Vec3,
 } from './protocol.js';
-import './rl.js'; // rl:* commands (RL resets, PLAN.md 6.1), own scriptevent namespace
 import { woodHandlers } from './wood.js'; // truth:container, truth:tree, truth:find (Phase 4)
 import { actEvents, actHandlers } from './act.js'; // truth:setblock, truth:door + place/interact events (7.3)
 import { pveHandlers } from './pve.js'; // truth:summon, mobs, entity, sethealth, hurtlog, ... (Phase 7, PvE)

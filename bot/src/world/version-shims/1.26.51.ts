@@ -1,8 +1,8 @@
 // Version shim for Bedrock 1.26.51 (protocol 2193), minecraft-data 3.117.0 to 3.119.0, prismarine-registry 1.12.0.
 // Everything version-specific the world model needs lives in a shim, so an upstream fix (or a fork
-// swap) touches one file (PLAN.md section 2, change 2).
+// swap) touches one file (docs/world-model.md "Adding a version shim").
 //
-// Known gaps for this version (PLAN.md facts 3a to 3d):
+// Known gaps for this version (docs/world-model.md "Decode path", "Known gaps"):
 // - No BDS palette dump: the server's block states are minecraft-data 3.119.0's own 1.26.51 states
 //   (`paletteFromData`, 22 091 states; up to 3.118.0 the 1.26.51 key pointed at the 1.26.30 data). States the
 //   bot's block data (1.26.60, data/blockData.ts) lacks borrow their shape and hardness (registry.ts).

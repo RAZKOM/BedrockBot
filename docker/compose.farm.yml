@@ -1,4 +1,4 @@
-# BDS for the farming and mining e2e tests (PLAN.md Phase 7 tasks 7.13 and 7.14, Track U). Same
+# BDS for the farming and mining e2e tests (Track U). Same
 # settings as compose.act.yml (offline, RakNet, flat, peaceful, operator, TICK_DISTANCE 10), own
 # name, port and data dir:
 #   node scripts/bds.mjs --profile farm up

@@ -1,4 +1,4 @@
-// Helpers for the Phase 5 hardening e2e tests (PLAN.md tasks 5.1 and 5.2) against bds-hard
+// Helpers for the Phase 5 hardening e2e tests against bds-hard
 // (udp/19154, flat world, truth pack; docker/compose.hard.yml). Each test file runs the real afk task
 // (tasks/registry.ts afkTask, wired by tasks/context.ts exactly like the CLI) on its own connection
 // with a unique name, and asks the truth pack (packs/truth) for ground truth.

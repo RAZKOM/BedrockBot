@@ -1,7 +1,7 @@
 // docs/pve.md "Weapon pull": move the best item for a job from the main inventory
 // (slots 9..35) into the hotbar (0..8), so the combat skill fights with the sword that sat in the
 // main inventory (the Realm bot held cooked beef in a fight) and the Digger uses the pickaxe that sat
-// there (PLAN.md 7.11 open point).
+// there.
 //
 //   const r = await ensureInHotbar({ hotbar, containers, inventory, score: (it) => weaponScore(it.name), toolOk, queue, runtimeId, waitTicks });
 //   // { ok: true, slot: 3, item: 'iron_sword', moved: true, from: 17 }

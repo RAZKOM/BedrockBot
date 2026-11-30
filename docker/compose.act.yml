@@ -1,4 +1,4 @@
-# BDS for the interaction e2e tests (PLAN.md Phase 7 task 7.3, Track O: placing blocks and using
+# BDS for the interaction e2e tests (Track O: placing blocks and using
 # doors, gates, trapdoors, buttons, levers). Same settings as compose.wood.yml (offline, RakNet, flat,
 # peaceful, operator, TICK_DISTANCE 10), own name, port and data dir. scripts/bds.mjs has no `act`
 # profile (its profile table is fixed), so by hand:

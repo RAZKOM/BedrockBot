@@ -1,4 +1,4 @@
-// Natural-language chat commands (PLAN.md 7.18; docs/natural-language.md), owner-only like
+// Natural-language chat commands (docs/natural-language.md), owner-only like
 // every command:
 //   !do <text>        ask the model (nl.provider) for a plan of commands; with nlConfirm on (default)
 //                     the bot answers `plan: goto home, then guard on (!yes to run, !no to drop)`
