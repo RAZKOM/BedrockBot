@@ -107,7 +107,7 @@ export function wireEvents(d: WireDeps): EventWiring {
       }),
       d.chat.onCommand((e) => {
         if (e.kind !== 'run') return;
-        const source = sourceOf(e.sender); // Track D1: discord too
+        const source = sourceOf(e.sender); // discord too
         const sender = senderLabel(e.sender);
         setActor({ name: sender, source, command: e.name });
         bus.emit('command.received', { command: e.name, text: clip((last?.body ?? `!${e.name}`).trim()), source, sender });

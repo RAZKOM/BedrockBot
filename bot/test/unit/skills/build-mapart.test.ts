@@ -1,4 +1,4 @@
-// Track B7 (decision 0132, docs/build.md "Map art"): a sparse litematic read within its limits, the packed words, the
+// decision 0132, docs/build.md "Map art": a sparse litematic read within its limits, the packed words, the
 // tiled sections of a sparse build, the progress bitset deflated, the column-top support of the planner, the map grid
 // maths and `!build file <name> map`.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

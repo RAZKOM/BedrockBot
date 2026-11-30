@@ -1,4 +1,4 @@
-// Wood gathering as a process of the AFK task (PLAN.md 7.6 / 7.8, Track Q; docs/processes.md):
+// Wood gathering as a process of the AFK task (PLAN.md 7.6 / 7.8; docs/processes.md):
 // `!gather N [x y z]` and `--chest x,y,z` on the afk task run GatherWoodTask (tasks/gatherWood.ts)
 // as a user process. Pre-empted (guard, flee, night, a newer command) = GatherWoodTask.pause() (the
 // running skill is cancelled, counters kept); resumed = GatherWoodTask.resume() (it goes on from
@@ -8,7 +8,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { Logger } from '../../log.ts';
 import { GatherWoodTask, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
-import { at as atLevel } from '../../chat/levels.ts'; // a line's level (ADR 0151)
+import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { counted, failed, type JobResult } from './result.ts';
 
 /** Decision 0150: how a gather ended (`got` the logs deposited or carried). */

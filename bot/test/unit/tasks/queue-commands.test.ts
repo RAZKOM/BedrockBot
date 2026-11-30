@@ -1,4 +1,4 @@
-// Track P4: the typed flag of the chat, the queue file, the owner line, the standing goals (ADR 0115, docs/queue.md).
+// the typed flag of the chat, the queue file, the owner line, the standing goals (decision 0115, docs/queue.md).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -1,4 +1,4 @@
-// The landing cell of a flight that ends in a walk (wave 11, Track BF; docs/flight.md "Landing v3",
+// The landing cell of a flight that ends in a walk (docs/flight.md "Landing v3",
 // decision 0047). Two Realm failures shaped it: a flight that "landed" on the sea floor (the highest
 // solid of a column under 15 blocks of water was taken for ground) and one that landed on the roof
 // of a 30 x 30 creeper spawning box because the cell came from the world cache and no walking path
@@ -23,11 +23,11 @@
 //     off the centre is no reason to go around (`LandingTarget.cells`, plan.ts touchdownCost)
 //   - nothing confirmed: the nearest safe dry ground (the flight lands there, says so, and the walk
 //     still runs: it may find a way the bounded probe missed)
-//   - Track F1, a precision goal (`!fly <x y z>` onto a cell that is no plain floor: a pillar top, a shaft
+//   - a precision goal (`!fly <x y z>` onto a cell that is no plain floor: a pillar top, a shaft
 //     floor, an edge, a cell under a roof 3 above): dry and safe, it is the target itself (`precise`, the
 //     shaft's `rim`, its floor's `cells`) when the brake / elevator landing's simulation (brake.ts) lands
-//     on it, from above or along a corridor (`preciseGoal`); `style flare` keeps the Track BF behaviour
-//   - Track L1, landing by time (docs/flight.md "Landing by time", decisions/0076): a covered goal (a cave, a
+//     on it, from above or along a corridor (`preciseGoal`); `style flare` keeps the flare behaviour
+//   - landing by time (docs/flight.md "Landing by time", decisions/0076): a covered goal (a cave, a
 //     room) ranks its candidates by a flood of the walk from the goal out (`walkFlood`: the cave mouth's open
 //     ground first, not the hill over it); an open cell is offered only when the approach simulated from where the
 //     flight will come in (over the terrain on that side) lands on it (`approachLands`: the Realm's cave mouth in
@@ -35,26 +35,26 @@
 //     as `alternatives`, each priced in seconds of walk (landprice.ts), for a missed approach to land on instead of
 //     a go-around; a partly loaded window can still answer (`partial`) with the least walk the unloaded part could
 //     offer, for the hold's price
-//   - Track L2: a confirmed walk is priced by the probe's own plan (its ticks, landprice.ts probeTicks), the cells ranked
+//   - a confirmed walk is priced by the probe's own plan (its ticks, landprice.ts probeTicks), the cells ranked
 //     by that price in seconds; a covered goal's first cells by the walk flood get a longer probe (`LONG_PROBE`), cut to
 //     the search time left, so the owner's cave's cells are confirmed instead of falling back unpriced
 import type { Vec3 } from '../../connection/types.ts';
 import type { Box } from '../../world/types.ts';
 import { BrakePlanner } from './brake.ts';
-import { standsOn } from './ground.ts'; // Track F11
-import { LAND_MOBS } from './landmobs.ts'; // Track M3
-import { PATH_MIN_S_PER_BLOCK, UNKNOWN_DETOUR, UNKNOWN_RISK_S, WALK_S_PER_BLOCK, walkPriceOf, walkSeconds, type WalkPrice } from './landprice.ts'; // Track L1; Track L2: the walk by its path
+import { standsOn } from './ground.ts';
+import { LAND_MOBS } from './landmobs.ts';
+import { PATH_MIN_S_PER_BLOCK, UNKNOWN_DETOUR, UNKNOWN_RISK_S, WALK_S_PER_BLOCK, walkPriceOf, walkSeconds, type WalkPrice } from './landprice.ts'; // the walk by its path
 import { ApproachPlanner, APPROACH_DISTANCE, APPROACH_HEIGHT, columnKey, entryTop, hdist, landingRim, OVER, rimReach, wayIn, yawDiff, yawDir, yawTo, type FlightBody, type LandingTarget, type Obstacle } from './plan.ts';
-import type { RouteGrid } from './route/grid.ts'; // Track F3
-import { planLandingRoute, type LandingRouteSpec } from './route/landing.ts'; // Track F3
-import type { KitBurn } from './route/types.ts'; // Track F10
-import type { Planner } from './route/tracker.ts'; // Track F3
+import type { RouteGrid } from './route/grid.ts';
+import { planLandingRoute, type LandingRouteSpec } from './route/landing.ts';
+import type { KitBurn } from './route/types.ts';
+import type { Planner } from './route/tracker.ts';
 
 /** A cell of the live world model as the search sees it. */
 export interface CellBlock {
   readonly name: string;
   readonly solid: boolean;
-  /** Track F11: the block's collision boxes where the caller has them (the live model's blocks do): a floor on a fence, a wall, a pane or a post is no landing cell (ground.ts standsOn). */
+  /** the block's collision boxes where the caller has them (the live model's blocks do): a floor on a fence, a wall, a pane or a post is no landing cell (ground.ts standsOn). */
   readonly boxes?: readonly Box[];
 }
 /** The live world model: undefined = the cell is not loaded. */
@@ -67,7 +67,7 @@ export const isLiquidName = (name: string): boolean => LIQUID.test(name);
 /** A block nobody lands on or in. */
 export const isHazardName = (name: string): boolean => HAZARD.test(name);
 
-/** No solid within this many blocks above the feet: open sky (the Track AU2 rule). */
+/** No solid within this many blocks above the feet: open sky (the open-sky rule). */
 export const OPEN_SKY = 20;
 /** The body's cells and one above must be free of liquid: feet .. feet + WET_ABOVE - 1. */
 export const WET_ABOVE = 3;
@@ -82,7 +82,7 @@ export interface Floor {
   wet: boolean;
   /** The floor block or the cell above it is a hazard. */
   hazard: boolean;
-  /** Track F11: the floor block is nothing a body stands on as on a floor (a fence, a wall, a gate: 1.5 high; a pane, bars, a post): a way for a walk, never a landing cell. */
+  /** the floor block is nothing a body stands on as on a floor (a fence, a wall, a gate: 1.5 high; a pane, bars, a post): a way for a walk, never a landing cell. */
   post?: boolean;
 }
 
@@ -124,7 +124,7 @@ export function floorsOf(look: BlockLookup, x: number, z: number, yTop: number, 
 }
 
 /**
- * Track F14: the lowest solid of column (x, z) from `from` up to the first cell that is not loaded, at the most to `to`
+ * the lowest solid of column (x, z) from `from` up to the first cell that is not loaded, at the most to `to`
  * (the highest y of the column that may hold a block, where the caller knows it: LandingDeps.maxY; else the world's top);
  * undefined: none.
  */
@@ -152,12 +152,12 @@ export interface Candidate {
 }
 
 /**
- * A probe's answer. Track L2: a found walk carries the probe's planned ticks (landprice.ts probeTicks) when the caller has
+ * A probe's answer. a found walk carries the probe's planned ticks (landprice.ts probeTicks) when the caller has
  * them: the walk is then priced by its path, not by its blocks.
  */
 export type ProbeOutcome = { status: 'found'; blocks: number; ticks?: number } | { status: 'none' } | { status: 'limited' } | { status: 'nostart' };
 
-/** Track L2: the budget of one probe (nodes, and search ms summed over its slices). */
+/** the budget of one probe (nodes, and search ms summed over its slices). */
 export interface ProbeBudget {
   nodes: number;
   ms: number;
@@ -168,7 +168,7 @@ export interface LandingDeps {
   /** Solid cells for the approach simulation (the flight's obstacle model; unknown = free). */
   obstacle: Obstacle;
   /**
-   * A bounded walking plan from feet `from` to the goal (no digging, no pillars). Without it nothing is confirmed. Track L2:
+   * A bounded walking plan from feet `from` to the goal (no digging, no pillars). Without it nothing is confirmed. 
    * `budget` asks a longer probe than the caller's own (the walk flood's first cells, `LONG_PROBE`); absent, the caller's.
    */
   probe?: (from: Vec3, budget?: ProbeBudget) => Promise<ProbeOutcome>;
@@ -178,27 +178,27 @@ export interface LandingDeps {
   yieldNow?: () => Promise<void>;
   now?: () => number;
   /**
-   * Track F3: the route planner for a precision goal the brake cannot land (a cell under a roof 2 above, a
+   * the route planner for a precision goal the brake cannot land (a cell under a roof 2 above, a
    * hole, a 1 x 1 shaft): the grid (the live model, unknown = solid), the search (the worker's planner; in-thread
-   * when absent) and the rockets the plan may use. Absent (or `flyRoute off`): the Track F1 search only.
-   * `first` (Track F4a) overrides ROUTE_FIRST: true asks the route before the brake for every precision goal,
+   * when absent) and the rockets the plan may use. Absent (or `flyRoute off`): the brake search only.
+   * `first` overrides ROUTE_FIRST: true asks the route before the brake for every precision goal,
    * false only after it.
    */
-  route?: { grid: RouteGrid; plan?: Planner; rockets?: number; first?: boolean; /** Track F10: the burn of the rockets in the hand where it is not the plain one's (route/landing.ts LandingRouteOptions.kit). */ kit?: Readonly<KitBurn> };
+  route?: { grid: RouteGrid; plan?: Planner; rockets?: number; first?: boolean; /** the burn of the rockets in the hand where it is not the plain one's (route/landing.ts LandingRouteOptions.kit). */ kit?: Readonly<KitBurn> };
   /**
-   * Track F14: the highest solid block of a column (the flight's own column tops: the live model, else the cache), for the
+   * the highest solid block of a column (the flight's own column tops: the live model, else the cache), for the
    * rim of a cell with something standing round it (plan.ts landingRim, as the brain reads it). Absent: the search's own
    * floors (`viewTops`: a column whose top it cannot see is unknown).
    */
   skyTop?: (x: number, z: number) => number | undefined;
   /**
-   * Track F14: the highest y of a column that may hold a block (the live model: the top of its highest section that is
+   * the highest y of a column that may hold a block (the live model: the top of its highest section that is
    * not all air; world/chunks.ts topY), so that the look for a roof over the search's window ends there. Absent: the look
    * goes to the first cell that is not loaded, at the most to the world's top.
    */
   maxY?: (x: number, z: number) => number | undefined;
   /**
-   * Track M3 (docs/flight.md "The landing looks at hostile mobs"): a cell against the hostiles known (landmobs.ts
+   * docs/flight.md "The landing looks at hostile mobs": a cell against the hostiles known (landmobs.ts
    * cellPrice): refused (a creeper inside its refusal range: the line says why), or the seconds they cost, added to the
    * cell's rank. Absent (the setting off, or nothing hostile known near the goal): the search as it was.
    */
@@ -220,12 +220,12 @@ export interface LandingOptions {
   exact?: number;
   /** Share of the candidate columns that must be live, else the search is `unknown` (partly loaded). */
   liveShare?: number;
-  /** Track F1: the landing family (flyLandStyle): `flare` keeps the Track BF search; `auto` / `brake` add the precision goal and the brake's corridors. */
+  /** the landing family (flyLandStyle): `flare` keeps the flare search; `auto` / `brake` add the precision goal and the brake's corridors. */
   style?: 'auto' | 'flare' | 'brake';
-  /** Track F3: where the flight comes from (the body now): a route landing's bearings are tried from that side first. */
+  /** where the flight comes from (the body now): a route landing's bearings are tried from that side first. */
   from?: { x: number; z: number };
   /**
-   * Track F8: the feet height of the rim the body must come down inside to reach an exact goal (the corridor executor's
+   * the feet height of the rim the body must come down inside to reach an exact goal (the corridor executor's
    * opening in a cave's roof: the plane of the y portal the way goes down through). `preciseGoal` scans the rim round a
    * shaft floor only OPEN_SKY up and only where the walls touch the cell, so the dry floor under a wide, deep opening
    * (the owner's cave: 46 blocks under the rim, the pit 11 across) read as a precision cell under open sky whose simulated
@@ -234,17 +234,17 @@ export interface LandingOptions {
    */
   rim?: number;
   /**
-   * Track L1: answer from the loaded columns even when under `liveShare` of the window is live (the hold's look: a
+   * answer from the loaded columns even when under `liveShare` of the window is live (the hold's look: a
    * confirmed landing on the loaded part, with `unloaded` saying how near the goal the unloaded part comes).
    */
   partial?: boolean;
   /**
-   * Track L2: the longer probes for a covered goal's first cells by the walk flood (default LONG_PROBE; `count` 0: none).
+   * the longer probes for a covered goal's first cells by the walk flood (default LONG_PROBE; `count` 0: none).
    * Each is capped at the search time left (`budgetMs`), so the search's total time is kept.
    */
   longProbe?: { count: number } & ProbeBudget;
   /**
-   * Track F14 (docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`): a landing lies
+   * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing lies
    * under the sky and has a way down to it. With it: a floor is `open` only with nothing over it to the top of what is
    * loaded (ColumnView.sky), and a corridor in under a roof ends under such a column; a covered goal's walk flood goes on
    * to the cave's mouth and the open ground there is a candidate however far it is (FLOOD_FAR); an open cell is offered
@@ -260,13 +260,13 @@ export interface LandingCell {
   z: number;
   feet: number;
   kind: CandidateKind | 'goal' | 'ground';
-  /** Track F1: a precision goal (no plain floor: stillLandable checks it dry, safe and with PRECISE_HEADROOM). */
+  /** a precision goal (no plain floor: stillLandable checks it dry, safe and with PRECISE_HEADROOM). */
   precise?: boolean;
-  /** Track F3: a route landing (the room over it may be as little as ROUTE_HEADROOM). */
+  /** a route landing (the room over it may be as little as ROUTE_HEADROOM). */
   route?: boolean;
 }
 
-/** Track L1: a search on a partly loaded window (`LandingOptions.partial`): the live share and the least straight distance from the goal to an unloaded candidate column. */
+/** a search on a partly loaded window (`LandingOptions.partial`): the live share and the least straight distance from the goal to an unloaded candidate column. */
 export interface Unloaded {
   live: number;
   columns: number;
@@ -299,7 +299,7 @@ export class ColumnView {
   lookups = 0;
   private readonly look: BlockLookup;
   /**
-   * Track F14 (docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`): open sky is the
+   * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: open sky is the
    * sky. Without it a floor with OPEN_SKY (20) blocks of room over it is `open` whatever stands over that: the floor of
    * a cavern whose roof is 21 over it, under 50 blocks of mountain, was a landing under the open sky (the Realm,
    * 2026-11-14: nine flights to goals under a mountain were sent to such floors and came down on the mountain's top).
@@ -307,7 +307,7 @@ export class ColumnView {
    * is an overhang cell (`roof`: landable only along a corridor that reaches the sky) or nothing.
    */
   readonly sky: boolean;
-  /** Track F14: the highest y of a column that may hold a block (LandingDeps.maxY), where the caller knows it. */
+  /** the highest y of a column that may hold a block (LandingDeps.maxY), where the caller knows it. */
   readonly maxY: ((x: number, z: number) => number | undefined) | undefined;
 
   constructor(look: BlockLookup, goalY: number, o: { sky?: boolean; maxY?: (x: number, z: number) => number | undefined } = {}) {
@@ -324,7 +324,7 @@ export class ColumnView {
     if (hit !== undefined) return hit ?? undefined;
     this.lookups++;
     const f = floorsOf(this.look, x, z, this.yTop, this.yBottom);
-    // Track F14: what stands over the window in this column is a ceiling too (the lowest solid from the window's top up to
+    // what stands over the window in this column is a ceiling too (the lowest solid from the window's top up to
     // the first cell that is not loaded: the sub-chunks over a column's highest block are never sent)
     if (this.sky && f?.some((fl) => fl.ceiling === undefined)) {
       const over = solidOver(this.look, x, z, this.yTop + 1, this.maxY?.(x, z));
@@ -344,7 +344,7 @@ export class ColumnView {
   kindOf(f: Floor, headroom: number): CandidateKind | undefined {
     if (f.ceiling === undefined) return f.feet + OPEN_SKY <= this.yTop ? 'open' : undefined;
     const room = f.ceiling - f.feet;
-    // (Track F14: with `sky` a roof is a roof however high it is)
+    // (with `sky` a roof is a roof however high it is)
     if (room > OPEN_SKY && !this.sky) return 'open';
     return room >= headroom ? 'roof' : undefined;
   }
@@ -382,7 +382,7 @@ export interface Corridor {
 
 /**
  * The open corridors into an overhang cell (x, z) at `feet`: bearings 15 degrees apart along which the
- * glide's cells (feet .. feet + free - 1 on the line: 4, Track F1: 3 for the brake under a roof 3 above;
+ * glide's cells (feet .. feet + free - 1 on the line: 4, 3 for the brake under a roof 3 above;
  * feet + 1 .. feet + 2 a block either side) are free and
  * loaded until a column with open sky over the feet (`OPEN_SKY`) within `maxUnder` blocks, and beyond
  * it the approach from above (cells around a line rising 0.2 per block) is free for 40 blocks (cells
@@ -416,7 +416,7 @@ export function corridorsOf(look: BlockLookup, x: number, z: number, feet: numbe
           break;
         }
       }
-      // (Track F14: with `sky` the column a corridor ends under is open to the top of what is loaded, not for 20 blocks)
+      // (with `sky` the column a corridor ends under is open to the top of what is loaded, not for 20 blocks)
       if (open && sky && solidOver(look, c.x, c.z, feet + OPEN_SKY + 1, maxY?.(c.x, c.z)) !== undefined) open = false;
       if (open) openAt = s;
       if (open) break;
@@ -439,7 +439,7 @@ export function corridorsOf(look: BlockLookup, x: number, z: number, feet: numbe
  * The approach simulation into an overhang along `bearing`: from the corridor's entry (56 out, 12
  * above the floor, 1.05 blocks a tick heading in; and from 40 out, 7 above) the approach planner
  * (the flight's own, with the world's solids as walls) must find a profile that lands on the target.
- * Track F1: `style` brake simulates the brake / elevator landing (brake.ts) instead, `auto` the flare
+ * `style` brake simulates the brake / elevator landing (brake.ts) instead, `auto` the flare
  * first, then the brake (`style` in the result: the family that landed).
  */
 export function corridorLands(target: LandingTarget, bearing: number, obstacle: Obstacle, seed = 7, style: 'auto' | 'flare' | 'brake' = 'flare'): { ok: boolean; cost: number; kind: string; style: 'flare' | 'brake' } {
@@ -461,18 +461,18 @@ export function corridorLands(target: LandingTarget, bearing: number, obstacle: 
 /** An overhang approach is flown only when its simulated plan costs under this (a soft landing; the go-around threshold is 35). */
 export const CORRIDOR_COST = 30;
 
-/** Track F1: the least room over a precision goal (feet .. feet + 2 free: the gliding box 0.6 high, the brake's height wobble). */
+/** the least room over a precision goal (feet .. feet + 2 free: the gliding box 0.6 high, the brake's height wobble). */
 export const PRECISE_HEADROOM = 3;
 /**
- * Track F3: the least room over a route landing (feet .. feet + 1 free: the gliding box is 0.6 high and the
- * route planner sweeps it through the slot with 0.12 of margin; Track F2 measured on bds-fly3 that a glide in a
+ * the least room over a route landing (feet .. feet + 1 free: the gliding box is 0.6 high and the
+ * route planner sweeps it through the slot with 0.12 of margin; measured on bds-fly3: a glide in a
  * 2-high space ends, which on a cell is the touchdown).
  */
 export const ROUTE_HEADROOM = 2;
 /**
- * Track F4a: which precision goals (an exact `!fly x y z`) ask the route planner before Track F1's brake
- * simulation (`LandingDeps.route.first` overrides it). Measured both ways on the F3 cases (docs/flight.md
- * "Obstacle course (Track F4a)"): under a roof (a ceiling within OPEN_SKY) the route first flew 11 % fewer ticks
+ * which precision goals (an exact `!fly x y z`) ask the route planner before the brake
+ * simulation (`LandingDeps.route.first` overrides it). Measured both ways on the obstacle cases (docs/flight.md
+ * "Obstacle course"): under a roof (a ceiling within OPEN_SKY) the route first flew 11 % fewer ticks
  * with no go-around (the brake's corridor went around 0.56 times a landing, room3 1.7), the same rockets; under
  * open sky (a hole, a shaft) the brake first flew 18 % fewer ticks and touched down 0.01 off the cell's centre
  * (the route 0.04 to 0.10). So: `covered`. From the side the route is worse: a body coming in 53 degrees off the
@@ -484,7 +484,7 @@ export const ROUTE_HEADROOM = 2;
 export const ROUTE_FIRST: 'never' | 'covered' | 'always' = 'covered';
 export const ROUTE_FIRST_OFF = 30;
 
-/** Track F1: the top (feet height) of the wall in column (x, z) that rises from `feet` (solid from there up, at most to `to`; unknown counts as solid), or -Infinity (open at `feet`: no wall, a roof over it is none either). */
+/** the top (feet height) of the wall in column (x, z) that rises from `feet` (solid from there up, at most to `to`; unknown counts as solid), or -Infinity (open at `feet`: no wall, a roof over it is none either). */
 function wallTop(look: BlockLookup, x: number, z: number, feet: number, to: number): number {
   let y = feet;
   for (; y <= to; y++) {
@@ -495,7 +495,7 @@ function wallTop(look: BlockLookup, x: number, z: number, feet: number, to: numb
 }
 
 /**
- * Track F1 (docs/flight.md "Manoeuvres"): the exact goal (x, z) on floor `f` as a precision target for the
+ * docs/flight.md "Manoeuvres": the exact goal (x, z) on floor `f` as a precision target for the
  * brake / elevator landing (brake.ts): dry and safe, PRECISE_HEADROOM or more over it, with its floor's
  * cells (the same height, connected, within 1.5: a 2 x 2 shaft floor), a shaft's rim (the lowest top of
  * the columns around those cells when every one rises 2 or more over the feet: the approach, the glide
@@ -506,7 +506,7 @@ function wallTop(look: BlockLookup, x: number, z: number, feet: number, to: numb
 export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle: Obstacle, x: number, z: number, f: Floor, o: Pick<LandingOptions, 'maxUnder' | 'from' | 'rim'>, route?: LandingDeps['route']): Promise<{ target: LandingTarget; line: string } | undefined> {
   if (f.wet || f.hazard) return undefined;
   const room = f.ceiling === undefined ? Infinity : f.ceiling - f.feet;
-  // Track F3: a room of 2 is legal when the route planner finds a way in (below); without it 3 is the least
+  // a room of 2 is legal when the route planner finds a way in (below); without it 3 is the least
   if (room < (route ? ROUTE_HEADROOM : PRECISE_HEADROOM)) return undefined;
   const least = Math.min(PRECISE_HEADROOM, room);
   // the floor's cells: the same height, dry, connected, within 1.5
@@ -533,14 +533,14 @@ export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle:
       }
     }
   }
-  // Track F8: a rim the caller knows (the opening in a cave's roof the corridor goes down through): the body comes down inside
+  // a rim the caller knows (the opening in a cave's roof the corridor goes down through): the body comes down inside
   // it, whatever the walls next to the cell say (a wide pit's floor cell has floor cells, not walls, round it)
   if (o.rim !== undefined && o.rim >= f.feet + 2 && room > OPEN_SKY) rim = Math.max(Number.isFinite(rim) ? rim : -Infinity, o.rim);
   const shaft = Number.isFinite(rim) && rim >= f.feet + 2;
   const base: LandingTarget = { x: x + 0.5, z: z + 0.5, top: f.feet, half: 0.5, precise: true, ...(cells.size > 1 ? { cells } : {}), ...(shaft ? { rim } : {}) };
   const what = shaft ? `a ${o.rim !== undefined && rim === o.rim ? 'pit' : 'shaft'} floor ${rim - f.feet} deep (${cells.size} cell${cells.size === 1 ? '' : 's'})` : room > OPEN_SKY ? `a precision cell (${cells.size} cell${cells.size === 1 ? '' : 's'} at its height)` : `a cell under a roof ${room} above`;
   const corridors = room > OPEN_SKY ? [] : corridorsOf(look, x, z, f.feet, o.maxUnder, Math.min(4, room)).slice(0, 3);
-  // Track F3: the route planner (docs/flight.md "Route landings and takeoffs"): a plan from an entry along some
+  // the route planner (docs/flight.md "Route landings and takeoffs"): a plan from an entry along some
   // bearing onto the cells (the corridors' bearings first under a roof, every 45 degrees else); the planner's
   // sweep decides what fits (a slot 2 high, a hole, the shaft's bore)
   const byRoute = async (): Promise<{ target: LandingTarget; line: string } | undefined> => {
@@ -553,7 +553,7 @@ export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle:
     const t: LandingTarget = { ...base, bearing: r.route.bearing, route: r.route, ...(f.ceiling !== undefined && room <= OPEN_SKY ? { ceiling: f.ceiling } : {}) };
     return { target: t, line: `${what}, a route landing in from ${r.route.bearing} (${r.route.ticks} ticks, ${r.route.rockets} rockets; ${r.route.nodes} nodes in ${r.route.ms.toFixed(0)} ms: ${r.route.edges}; tried ${r.tried.length} bearing${r.tried.length === 1 ? '' : 's'})` };
   };
-  // Track F4a: the route before the brake (`ROUTE_FIRST`, measured in docs/flight.md "Obstacle course (Track F4a)")
+  // the route before the brake (`ROUTE_FIRST`, measured in docs/flight.md "Obstacle course")
   const routeFirst = route !== undefined && (route.first ?? (ROUTE_FIRST === 'always' || (ROUTE_FIRST === 'covered' && room <= OPEN_SKY)));
   let first: Awaited<ReturnType<typeof byRoute>>;
   if (routeFirst) {
@@ -659,7 +659,7 @@ export function candidatesNear(view: ColumnView, goal: Vec3, o: Pick<LandingOpti
   const list: Candidate[] = [];
   let columns = 0;
   let live = 0;
-  // Track L1: the nearest column that is not loaded (no landing there walks less than its straight distance)
+  // the nearest column that is not loaded (no landing there walks less than its straight distance)
   let bound = Infinity;
   for (let r = 1; r <= o.radius; r++) {
     const step = r > 8 ? 2 : 1;
@@ -689,16 +689,16 @@ export function candidatesNear(view: ColumnView, goal: Vec3, o: Pick<LandingOpti
   return { list, columns, live, bound };
 }
 
-// ---- Track L1: the walk flood, the approach check, the alternatives ------------------------------------------------
+// ---- the walk flood, the approach check, the alternatives ------------------------------------------------
 
-/** Track L1: floors the walk flood visits at most (each reads its four neighbour columns, memoised by the ColumnView). */
+/** floors the walk flood visits at most (each reads its four neighbour columns, memoised by the ColumnView). */
 export const FLOOD_MAX = 20000;
-/** Track L1: the flood keeps this many blocks beyond the candidate radius (a walk that bends out round a hill). */
+/** the flood keeps this many blocks beyond the candidate radius (a walk that bends out round a hill). */
 export const FLOOD_BEYOND = 8;
-/** Track L1: a candidate the flood did not reach ranks behind every one it did, by this many blocks more. */
+/** a candidate the flood did not reach ranks behind every one it did, by this many blocks more. */
 export const FLOOD_UNREACHED = 64;
 
-/** Track L1: the walk flood from a goal: the steps of the walk from a floor to the goal (undefined: not reached), and the nearest open-sky floor it reached (the walk's entrance). */
+/** the walk flood from a goal: the steps of the walk from a floor to the goal (undefined: not reached), and the nearest open-sky floor it reached (the walk's entrance). */
 export interface WalkFlood {
   steps(x: number, feet: number, z: number): number | undefined;
   entrance: { x: number; z: number; feet: number; steps: number } | undefined;
@@ -706,7 +706,7 @@ export interface WalkFlood {
 }
 
 /**
- * Track L1 (docs/flight.md "Landing by time"): a breadth-first flood of the walk to the goal over the floors of the live
+ * docs/flight.md "Landing by time": a breadth-first flood of the walk to the goal over the floors of the live
  * model (ColumnView: a solid with two free cells over it), backwards from the goal's own floor: a floor walks to its
  * neighbour (4-way) at the same height, a block up when it has 3 of room to jump in, or down by up to 3 when the column
  * it drops into is free that high; a floor with a hazard is no way, a wet one is (a swim). A step is a block of walk, so
@@ -721,7 +721,7 @@ export function walkFlood(view: ColumnView, goal: { x: number; z: number; feet: 
 }
 
 /**
- * Track F14 (docs/flight.md "The way down to the landing"): how far the walk flood of a covered goal goes when open sky
+ * docs/flight.md "The way down to the landing": how far the walk flood of a covered goal goes when open sky
  * is the sky (`ColumnView.sky`). A cave's mouth is where its walk first comes out under the sky, and that is as far from
  * a goal deep in it as the cave is long: on the Realm's cave 36 to 100 blocks in the plane (50 to 143 steps of the flood)
  * from ten goals, eight of them outside the candidate window of 48. So the flood goes on to `reach` blocks each way and
@@ -731,7 +731,7 @@ export function walkFlood(view: ColumnView, goal: { x: number; z: number; feet: 
  */
 export const FLOOD_FAR = Object.freeze({ reach: 128, max: 60_000, more: 24, cells: 64, slice: 2500 });
 
-/** Track F14: the far flood (see FLOOD_FAR): `open` lists the landing cells under the sky (sound, level) it met outside the window of `radius`, nearest by the walk first. */
+/** the far flood (see FLOOD_FAR): `open` lists the landing cells under the sky (sound, level) it met outside the window of `radius`, nearest by the walk first. */
 export async function walkFloodFar(view: ColumnView, goal: { x: number; z: number; feet: number }, radius: number, headroom: number, yieldNow: () => Promise<void>): Promise<WalkFlood & { open: { x: number; z: number; feet: number; steps: number }[]; /** The steps of the last floor it visited: a floor it did not reach walks at least this far. */ last: number }> {
   const open: { x: number; z: number; feet: number; steps: number }[] = [];
   let first: number | undefined;
@@ -749,7 +749,7 @@ export async function walkFloodFar(view: ColumnView, goal: { x: number; z: numbe
   return { ...fl.result(), open, last };
 }
 
-/** The walk flood's loop (walkFlood's, unchanged), in steps: `advance(n)` visits up to n floors more and says whether it is done; `visit` (Track F14) sees each floor as it is visited and may end the flood. */
+/** The walk flood's loop (walkFlood's, unchanged), in steps: `advance(n)` visits up to n floors more and says whether it is done; `visit` sees each floor as it is visited and may end the flood. */
 function flooder(view: ColumnView, goal: { x: number; z: number; feet: number }, reach: number, max: number, visit?: (x: number, z: number, f: Floor, steps: number) => boolean): { advance(n: number): boolean; result(): WalkFlood } {
   const steps = new Map<number, number>();
   const key = (x: number, z: number, feet: number): number => columnKey(x, z) * 1024 + (feet - view.yBottom);
@@ -792,11 +792,11 @@ function flooder(view: ColumnView, goal: { x: number; z: number; feet: number },
   return { advance, result: () => ({ steps: (x, feet, z) => steps.get(key(x, z, feet)), entrance, floors: steps.size }) };
 }
 
-/** Track L1: approach simulations (each a planner's cold start, about 10 ms) one landing search may run for its open cells. */
+/** approach simulations (each a planner's cold start, about 10 ms) one landing search may run for its open cells. */
 export const APPROACH_SIMS = 24;
 
 /**
- * Track L1: the height a flight comes in over a cell from `bearing`: the approach entry (APPROACH_HEIGHT over the top or the
+ * the height a flight comes in over a cell from `bearing`: the approach entry (APPROACH_HEIGHT over the top or the
  * rim at APPROACH_DISTANCE out), or 3 over the highest floor on that line when the terrain there is higher (the cruise's
  * terrain floor and the go-around height keep the body over it: the Realm's cave mouth under a hill was flown at 80 over it).
  */
@@ -811,7 +811,7 @@ export function entryHeight(view: ColumnView, target: LandingTarget, bearing: nu
 }
 
 /**
- * Track L1: an open landing's approach, simulated as the flight will fly it (the flight's own planners, the world's solids
+ * an open landing's approach, simulated as the flight will fly it (the flight's own planners, the world's solids
  * as walls): from APPROACH_DISTANCE out at `entryHeight` along the bearings given (the body's side first), the flare and,
  * unless `style` is flare, the brake; landed under CORRIDOR_COST on the first that does (`style` the family), else not.
  * `sims` counts the planner runs (at most `budget`).
@@ -846,14 +846,14 @@ export function approachLands(view: ColumnView, target: LandingTarget, bearings:
   return { ...best, tried };
 }
 
-/** Track L1: the bearings an open landing's approach is simulated along: the body's side first, then a quarter round each way and the far side. */
+/** the bearings an open landing's approach is simulated along: the body's side first, then a quarter round each way and the far side. */
 export function approachBearings(target: { x: number; z: number }, from?: { x: number; z: number }): number[] {
   const first = from && hdist(from, target) > 1 ? yawTo(target, from) : 0;
   return [first, first + 90, first - 90, first + 180].map((b) => ((b % 360) + 360) % 360);
 }
 
 /**
- * Track F14: approach simulations a search may run with `sky` (LandingOptions.sky). A cell whose approach does not land
+ * approach simulations a search may run with `sky` (LandingOptions.sky). A cell whose approach does not land
  * costs eight (four bearings, the flare and the brake), so APPROACH_SIMS (24) was spent on three cells; past the budget a
  * cell was taken with no simulation at all, and on the Realm that cell was the landing in 9 of the 13 flights that ended
  * off their site on 2026-11-14 (`N approaches not simulated: budget`). With `sky` a cell is never taken unsimulated, so
@@ -862,7 +862,7 @@ export function approachBearings(target: { x: number; z: number }, from?: { x: n
 export const APPROACH_SIMS_SKY = 48;
 
 /**
- * Track F14: the way in over what stands round a cell (plan.ts landingRim, brain.ts `lookRim`: the landing of Track F11
+ * the way in over what stands round a cell (plan.ts landingRim, brain.ts `lookRim`: the rim landing
  * from the start): a circle round the cell over the highest column within OVER.reach of it, the brake in over that to the
  * cell's centre, the elevator straight down. Simulated as the flight will fly it: the body on a circle of OVER.circle at
  * the height that circle is left at (plan.ts wayIn), the brake's planner with the cell under that rim (`rim`, `rimWithin`),
@@ -880,7 +880,7 @@ export interface OverSim {
   why: string;
 }
 
-/** Track F14: does the way in over `rim` land on `target`? At most `budget.max` simulations in all. */
+/** does the way in over `rim` land on `target`? At most `budget.max` simulations in all. */
 export function overLands(target: LandingTarget, rim: number, obstacle: Obstacle, budget: { sims: number; max: number }): OverSim {
   const over: LandingTarget = { ...target, rim, rimWithin: rimReach(target) };
   const y = wayIn(rim, undefined, OVER.circle);
@@ -900,7 +900,7 @@ export function overLands(target: LandingTarget, rim: number, obstacle: Obstacle
   return { ok: false, cost: best.cost, downS: 0, tried, why: tried ? `${best.kind} ${best.cost.toFixed(0)}` : 'budget' };
 }
 
-/** Track F14: the column tops the way in over a cell is read from when the caller gives none (LandingDeps.skyTop): the view's highest floor of a column with nothing over it; a column whose top the view cannot see is unknown. */
+/** the column tops the way in over a cell is read from when the caller gives none (LandingDeps.skyTop): the view's highest floor of a column with nothing over it; a column whose top the view cannot see is unknown. */
 export function viewTops(view: ColumnView): (x: number, z: number) => number | undefined {
   return (x, z) => {
     const f = view.floors(x, z)?.[0];
@@ -908,26 +908,26 @@ export function viewTops(view: ColumnView): (x: number, z: number) => number | u
   };
 }
 
-/** Track L1: a partly loaded window answers the hold's look (`partial`) only with at least this share of it live (else `unknown` at once). */
+/** a partly loaded window answers the hold's look (`partial`) only with at least this share of it live (else `unknown` at once). */
 export const PARTIAL_MIN_SHARE = 0.5;
 
-/** Track L1: alternatives a landing carries at most (the cheapest landings beside the chosen one), and probes the search may spend on them past its stop. */
+/** alternatives a landing carries at most (the cheapest landings beside the chosen one), and probes the search may spend on them past its stop. */
 export const ALTERNATIVES = 3;
 export const ALT_PROBES = 2;
-/** Track L1: alternatives lie at least this many blocks apart (else they are one landing). */
+/** alternatives lie at least this many blocks apart (else they are one landing). */
 export const ALT_APART = 6;
-/** Track L1: open cells within this many blocks of one whose approach did not land are not tried (the same hollow). */
+/** open cells within this many blocks of one whose approach did not land are not tried (the same hollow). */
 export const NO_APPROACH_NEAR = 3;
 
 /**
- * Track L2 (docs/flight.md "Landing by time", "L2"): the longer probes of a covered goal's first cells by the walk flood:
+ * docs/flight.md "Landing by time", "L2": the longer probes of a covered goal's first cells by the walk flood:
  * the caller's probe (commands-fly.ts LAND_PROBE_NODES / LAND_PROBE_MS, 6 000 nodes in 400 ms) ran out on every cell of the
  * owner's cave, so the landing was a fallback priced as unknown. Measured on the fixture on the test host
  * (`scripts/land-probe-bench.ts`): the flood's first 8 cells each took 17 400 to 18 700 nodes in 65 to 105 ms without the
  * surface preference (41 000 to 41 800 nodes, 160 to 430 ms with it); 60 000 nodes leaves 3x room, 1 500 ms 10x.
  */
 export const LONG_PROBE: Readonly<{ count: number } & ProbeBudget> = Object.freeze({ count: 3, nodes: 60_000, ms: 1500 });
-/** Track L2: a long probe is cut to the search time left; under this many ms left the caller's own probe runs instead. */
+/** a long probe is cut to the search time left; under this many ms left the caller's own probe runs instead. */
 export const LONG_PROBE_MIN_MS = 400;
 
 /**
@@ -942,12 +942,12 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   const gy = Math.floor(goal.y);
   if (deps.look(gx, gy, gz) === undefined) return { kind: 'unknown', line: `landing for ${label}: the goal's ground is not loaded yet` };
   const view = new ColumnView(deps.look, gy, { sky: o.sky === true, ...(deps.maxY ? { maxY: deps.maxY } : {}) });
-  // the goal itself: landable under open sky, dry, level (Track F8: not when the caller says it lies under a rim: the floor of a
+  // the goal itself: landable under open sky, dry, level (not when the caller says it lies under a rim: the floor of a
   // wide pit has sky over it and level neighbours, but the flare's approach along the glide line would meet the pit's wall;
   // the precision landing below comes down inside the rim)
   const own = view.floorNear(gx, gz, gy);
   const underRim = own !== undefined && o.rim !== undefined && o.rim >= own.feet + 2;
-  // Track M3: the goal's own cell with a creeper inside its refusal range is no landing: the cells round it are searched
+  // the goal's own cell with a creeper inside its refusal range is no landing: the cells round it are searched
   const ownMobs = own && deps.mobs ? deps.mobs({ x: gx, z: gz, feet: own.feet }) : undefined;
   // (and with hostiles on it that cost LAND_MOBS.relookS or more, a zombie on the cell: the cells beside it are priced against it)
   const ownTaken = ownMobs !== undefined && (ownMobs.refuse !== undefined || ownMobs.priceS >= LAND_MOBS.relookS);
@@ -957,8 +957,8 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
       o.exact !== undefined ? { x: gx + 0.5, z: gz + 0.5, top: own.feet, half: o.exact } : walkTarget(cell, cellsAround(view, cell, 'open', walkSlack(0) + 1, o.headroom), { walkS: 0, walkKnown: true });
     return { kind: 'goal', cell, walk: 0, target, line: `landing for ${label}: the goal itself (${fmtCell(cell)}, ${o.exact !== undefined ? 'exact' : `${target.cells?.size ?? 1} cells`})` };
   }
-  // Track F1: an exact goal that is no plain floor (a pillar top, a shaft floor, an edge, under a low roof): the
-  // brake / elevator landing onto it when its simulation lands (flyLandStyle flare: the Track BF search below)
+  // an exact goal that is no plain floor (a pillar top, a shaft floor, an edge, under a low roof): the
+  // brake / elevator landing onto it when its simulation lands (flyLandStyle flare: the flare search below)
   if (o.exact !== undefined && own && o.style !== 'flare' && !ownTaken) {
     const p = await preciseGoal(view, deps.look, deps.obstacle, gx, gz, own, o, deps.route);
     if (p) {
@@ -968,12 +968,12 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   }
   const { list, columns, live, bound } = candidatesNear(view, goal, o);
   await yieldNow();
-  // Track L1: a partly loaded window answers only when asked (the hold's look), and only with a confirmed landing
+  // a partly loaded window answers only when asked (the hold's look), and only with a confirmed landing
   const partial = live < columns * (o.liveShare ?? 0.85);
   if (partial && (!o.partial || live < columns * PARTIAL_MIN_SHARE)) return { kind: 'unknown', line: `landing for ${label}: only ${live} of ${columns} columns loaded around the goal` };
-  // Track L1: a covered goal (a cave, a room, the floor under a rim) ranks its candidates by the walk flood from its own floor
+  // a covered goal (a cave, a room, the floor under a rim) ranks its candidates by the walk flood from its own floor
   const covered = own !== undefined && !own.hazard && (underRim || view.kindOf(own, 2) !== 'open');
-  // (Track F14: with `sky` the flood goes on to the cave's mouth, and the open ground it meets beyond the window is a candidate)
+  // (with `sky` the flood goes on to the cave's mouth, and the open ground it meets beyond the window is a candidate)
   const far = covered && o.sky ? await walkFloodFar(view, { x: gx, z: gz, feet: own.feet }, o.radius, o.headroom, yieldNow) : undefined;
   const flood = far ?? (covered ? walkFlood(view, { x: gx, z: gz, feet: own.feet }, o.radius) : undefined);
   if (flood) await yieldNow();
@@ -987,7 +987,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     const steps = flood?.steps(c.x, c.feet, c.z);
     if (!flood) return { key: c.est, lb: c.lb };
     // (the flood walks 4-way, a path cuts the corners: no walk is shorter than the steps over the square root of 2)
-    // (Track F14: a cell the far flood did not reach walks farther than every floor it visited, if it walks at all)
+    // (a cell the far flood did not reach walks farther than every floor it visited, if it walks at all)
     return steps === undefined ? { key: Math.max(c.est, far?.last ?? 0) + FLOOD_UNREACHED, lb: c.lb } : { key: steps, lb: Math.max(c.lb, steps / Math.SQRT2), steps };
   };
   interface Probed {
@@ -997,24 +997,24 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     corridor?: Corridor;
     status: ProbeOutcome['status'] | 'skip';
   }
-  // Track L2: a confirmed walk's price (by the probe's path when it gave ticks), and its note in the line
+  // a confirmed walk's price (by the probe's path when it gave ticks), and its note in the line
   const priceOf = (r: { blocks: number; ticks?: number }): { walkS: number; by: WalkPrice } => {
     const w = { blocks: r.blocks, known: true, ...(r.ticks !== undefined ? { ticks: r.ticks } : {}) };
     return { walkS: walkSeconds(w), by: walkPriceOf(w) };
   };
   const priceNote = (s: number, by: WalkPrice): string => `${s.toFixed(1)} s${by === 'path' ? '' : ` ${by}`}`;
-  // Track F1: the overhang cells only the brake's simulation lands on (the brain plans the brake there from the start)
+  // the overhang cells only the brake's simulation lands on (the brain plans the brake there from the start)
   const brakeOnly = new Set<Candidate>();
   const probed: Probed[] = [];
   // probes that exhausted the space without a path: their whole plateau is skipped (feet -> columns)
   const dead = new Map<number, Set<number>>();
   const isDead = (c: Candidate): boolean => [...dead.entries()].some(([feet, cols]) => feet === c.feet && cols.has(columnKey(c.x, c.z)));
-  // Track L1: the landable cells found (a confirmed walk and, in the open, a simulated approach), cheapest first
+  // the landable cells found (a confirmed walk and, in the open, a simulated approach), cheapest first
   interface Landable {
     c: Candidate;
     /** The probe's path blocks. */
     walk: number;
-    /** Track L2: the walk's price in seconds (landprice.ts walkSeconds) and how it was priced. */
+    /** the walk's price in seconds (landprice.ts walkSeconds) and how it was priced. */
     walkS: number;
     by: WalkPrice;
     /** The ranking cost in seconds: the walk's price plus roofPenalty at WALK_S_PER_BLOCK. */
@@ -1024,11 +1024,11 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   }
   const landable: Landable[] = [];
   let best: Landable | undefined;
-  // Track L1: open cells whose approach the simulation did not land (the cells round them are skipped too: the same valley)
+  // open cells whose approach the simulation did not land (the cells round them are skipped too: the same valley)
   const noApproach: Candidate[] = [];
   const nearNoApproach = (c: Candidate): boolean => noApproach.some((n) => Math.abs(n.feet - c.feet) <= 1 && Math.hypot(n.x - c.x, n.z - c.z) <= NO_APPROACH_NEAR);
   const simBudget = { sims: 0, max: o.sky ? APPROACH_SIMS_SKY : APPROACH_SIMS };
-  // Track F14: the open cells whose way down is in over what stands round them (overLands), with what that costs in seconds
+  // the open cells whose way down is in over what stands round them (overLands), with what that costs in seconds
   const overCells = new Map<Candidate, number>();
   // (the column tops: the view's own floors, which it has read already; the flight's where the view cannot see a top; one
   // look a column a search: the cells round one candidate are the cells round the next)
@@ -1039,7 +1039,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     if (!topMemo.has(k)) topMemo.set(k, ownTops(x, z) ?? deps.skyTop?.(x, z));
     return topMemo.get(k);
   };
-  // Track F14: a cell's rim (plan.ts landingRim), looked up once, and the seconds its way straight down costs
+  // a cell's rim (plan.ts landingRim), looked up once, and the seconds its way straight down costs
   const rims = new Map<Candidate, ReturnType<typeof landingRim>>();
   const rimOf = (c: Candidate): ReturnType<typeof landingRim> => {
     let r = rims.get(c);
@@ -1050,7 +1050,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     const r = o.sky && c.kind === 'open' ? rimOf(c) : undefined;
     return r?.rim !== undefined ? (r.rim - c.feet) * ELEVATOR_S_PER_BLOCK : 0;
   };
-  // Track M3: the hostiles' answer for a cell (once a cell), the cells refused for them
+  // the hostiles' answer for a cell (once a cell), the cells refused for them
   const mobMemo = new Map<Candidate, ReturnType<NonNullable<LandingDeps['mobs']>>>();
   const mobsOf = (c: Candidate): ReturnType<NonNullable<LandingDeps['mobs']>> | undefined => {
     if (!deps.mobs) return undefined;
@@ -1070,13 +1070,13 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     c: Candidate;
     key: number;
     lb: number;
-    /** Track L2: the flood's steps (a cell the flood reached). */
+    /** the flood's steps (a cell the flood reached). */
     steps?: number;
     corridors?: Corridor[];
-    /** Track M3: the seconds the hostiles round the cell cost (0 without any): part of what the cell can cost at the least. */
+    /** the seconds the hostiles round the cell cost (0 without any): part of what the cell can cost at the least. */
     mobS: number;
   }
-  // (Track M3: a priced cell is looked at as late as a cell that many seconds of walk farther out: the cells a creeper
+  // (a priced cell is looked at as late as a cell that many seconds of walk farther out: the cells a creeper
   // will walk to come after the ones beyond its sight, within the same probes)
   const queue: Entry[] = list
     .map((c) => {
@@ -1090,21 +1090,21 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     if (i < 0) i = queue.length;
     queue.splice(i, 0, e);
   };
-  // Track L1: past the stop rule a few more probes look for alternatives (cells ALT_APART from the chosen one and each other)
+  // past the stop rule a few more probes look for alternatives (cells ALT_APART from the chosen one and each other)
   const apartOf = (a: Candidate, b: Candidate): boolean => Math.hypot(a.x - b.x, a.z - b.z) >= ALT_APART || Math.abs(a.feet - b.feet) > 2;
   const apart = (c: Candidate): boolean => landable.every((l) => apartOf(l.c, c));
   let alternativesOnly = false;
-  // Track L2: the longer probes for the flood's first cells (a covered goal only)
+  // the longer probes for the flood's first cells (a covered goal only)
   const long = o.longProbe ?? LONG_PROBE;
   let longProbes = 0;
-  // Track L2: seconds a block of straight distance takes at least: the probe's fastest pace once a probe gave ticks (the
+  // seconds a block of straight distance takes at least: the probe's fastest pace once a probe gave ticks (the
   // walks are priced by their paths), else the pace the blocks are priced at
   let lbPace = WALK_S_PER_BLOCK;
   while (queue.length) {
     const e = queue.shift()!;
     const c = e.c;
     // (a confirmed walk within a tenth, at least 2 blocks' worth, of what any later candidate could do is good enough;
-    // Track L2: in seconds)
+    // in seconds)
     if (best && !alternativesOnly && e.lb * lbPace + e.mobS >= best.rankS - Math.max(2 * WALK_S_PER_BLOCK, best.rankS * 0.1)) {
       if (landable.length > ALTERNATIVES) break;
       alternativesOnly = true;
@@ -1112,12 +1112,12 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     if (alternativesOnly && (extraProbes >= ALT_PROBES || landable.length > ALTERNATIVES)) break;
     if (probes >= o.probes + (alternativesOnly ? ALT_PROBES : 0) || now() - t0 >= o.budgetMs) break;
     if (isDead(c)) continue;
-    // Track F14: a cell whose walk and way straight down together cannot beat the best so far is not probed (the stop rule
+    // a cell whose walk and way straight down together cannot beat the best so far is not probed (the stop rule
     // above bounds the walk alone, and a best with a long way down would let every cell within that many more seconds of
     // walk be probed: 16 probes on a built hill where 4 do)
     if (best && !alternativesOnly && o.sky && e.lb * lbPace + downOf(c) + e.mobS >= best.rankS - Math.max(2 * WALK_S_PER_BLOCK, best.rankS * 0.1)) continue;
     if (alternativesOnly && (c.kind !== 'open' || !apart(c))) continue;
-    // Track M3: no landing inside a creeper's refusal range (no probe spent on it)
+    // no landing inside a creeper's refusal range (no probe spent on it)
     const mob = mobsOf(c);
     if (mob?.refuse) {
       if (mobRefused++ < 3) probed.push({ c, result: mob.refuse, status: 'skip' });
@@ -1155,7 +1155,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     if (!deps.probe) break;
     probes++;
     if (alternativesOnly) extraProbes++;
-    // Track L2: the flood's first cells get the longer probe, cut to the search time left (the total is kept)
+    // the flood's first cells get the longer probe, cut to the search time left (the total is kept)
     const left = o.budgetMs - (now() - t0);
     const longOne = flood !== undefined && e.steps !== undefined && longProbes < long.count && left >= LONG_PROBE_MIN_MS;
     if (longOne) longProbes++;
@@ -1166,11 +1166,11 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
       const { walkS, by } = priceOf(r);
       if (by === 'path') lbPace = PATH_MIN_S_PER_BLOCK;
       const said = `path ${Math.round(r.blocks)} ${priceNote(walkS, by)}${tag}`;
-      // Track L1: an open cell is landable only when the approach from where the flight will come in lands on it
+      // an open cell is landable only when the approach from where the flight will come in lands on it
       let simulated = corridor !== undefined;
       if (c.kind === 'open') {
         const t = walkTarget({ ...c, kind: 'open' }, cellsAround(view, c, 'open', walkSlack(r.blocks), o.headroom));
-        // Track F14: a cell with something standing round it is flown in over that and straight down (plan.ts landingRim, the
+        // a cell with something standing round it is flown in over that and straight down (plan.ts landingRim, the
         // brain's own rule): that way is what is simulated for it; open ground, and a cell whose way straight down is too
         // long, by the approach along the ground as before
         const rim = o.sky ? rimOf(c) : undefined;
@@ -1183,7 +1183,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
           probed.push({ c, result: ov ? `${said}, no way in over what stands round it (${ov.why})` : `${said}, no approach (${a.kind}${Number.isFinite(a.cost) ? ` ${a.cost.toFixed(0)}` : ''})`, blocks: r.blocks, status: 'skip' });
           continue;
         }
-        // (Track F14: nor is a cell offered because the simulations ran out: its way down is not known)
+        // (nor is a cell offered because the simulations ran out: its way down is not known)
         if (o.sky && a.tried === 0) {
           unsimulated++;
           probed.push({ c, result: `${said}, not simulated (budget)`, blocks: r.blocks, status: 'skip' });
@@ -1195,8 +1195,8 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
         if (ov?.ok) overCells.set(c, ov.downS);
       }
       // an overhang landing counts as a little more walk than an open one (the approach is harder), more the deeper under the roof
-      // (Track F14: and a way in over what stands round the cell as the seconds its way straight down takes)
-      // (Track M3: and the seconds the hostiles round it cost)
+      // (and a way in over what stands round the cell as the seconds its way straight down takes)
+      // (and the seconds the hostiles round it cost)
       const rankS = walkS + roofPenalty(corridor) * WALK_S_PER_BLOCK + (overCells.get(c) ?? 0) + (mob?.priceS ?? 0);
       probed.push({ c, result: `${said}${overCells.has(c) ? `, in over what stands round it (${overCells.get(c)!.toFixed(1)} s down)` : ''}${mob?.priceS ? `, hostiles ${mob.priceS.toFixed(1)} s (${mob.note ?? ''})` : ''}`, blocks: r.blocks, ...(corridor ? { corridor } : {}), status: 'found' });
       const l: Landable = { c, walk: r.blocks, walkS, by, rankS, ...(corridor ? { corridor } : {}), simulated };
@@ -1226,7 +1226,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   const floodNote = flood ? `, walk flood ${flood.floors} floors${flood.entrance ? ` (open sky ${flood.entrance.steps} steps from the goal at ${fmtCell(flood.entrance)}${farCells ? `, ${farCells} cells there beyond the window` : ''})` : ', no open sky reached'}` : '';
   const mobNote = mobRefused ? `, ${mobRefused} cells refused for a creeper` : '';
   const head = `landing for ${label}: ${list.length} candidates (${roofs} under a roof)${mobNote}, ${probes} probes, ${sims} approach sims${unsimulated ? ` (${unsimulated} approach${unsimulated === 1 ? '' : 'es'} not simulated: budget)` : ''}${floodNote}, ${ms} ms${tried ? `: ${tried}` : ''}`;
-  // Track L1: a landable cell's target, priced in seconds of walk
+  // a landable cell's target, priced in seconds of walk
   const targetOf = (l: Landable): { cell: LandingCell; walk: number; target: LandingTarget } => {
     const c = l.c;
     const walk = l.walk;
@@ -1242,7 +1242,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
     };
     return { cell, walk, target: walkTarget(cell, cells, extra) };
   };
-  // Track L2: the line says how each price was made (by the probe's path, or the blocks at WALK_S_PER_BLOCK)
+  // the line says how each price was made (by the probe's path, or the blocks at WALK_S_PER_BLOCK)
   const byNote = (by: WalkPrice | undefined): string => (by === 'path' ? 'by its path' : by === 'pace' ? `at ${WALK_S_PER_BLOCK} s a block` : 'unconfirmed');
   if (best) {
     const chosen = targetOf(best);
@@ -1263,17 +1263,17 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
       line: `${head} -> ${fmtCell(cell)}${best.corridor ? ` under a roof (ceiling ${best.c.ceiling}), in from ${best.corridor.bearing}` : ''}, ${Math.round(walk)} blocks of walk (${target.walkS!.toFixed(1)} s ${byNote(best.by)}), ${chosen.target.cells?.size ?? 1} cells${altNote}${unloaded ? `; ${live} of ${columns} columns loaded, the nearest unloaded ${bound.toFixed(0)} out` : ''}`,
     };
   }
-  // Track L1: a partly loaded window with nothing confirmed says nothing (the hold waits for more of it)
+  // a partly loaded window with nothing confirmed says nothing (the hold waits for more of it)
   if (partial) return { kind: 'unknown', line: `${head} -> nothing confirmed on the loaded part (${live} of ${columns} columns loaded)` };
   // nothing confirmed: the nearest safe dry ground; a probe that ran out of budget before one that proved there is no way
-  // (Track L1: not a cell whose approach the simulation did not land, while another is known)
+  // (not a cell whose approach the simulation did not land, while another is known)
   const rank = (s: Probed['status'] | undefined, c: Candidate): number => (nearNoApproach(c) ? 2.5 : s === 'limited' || s === 'nostart' ? 0 : s === undefined ? 1 : s === 'none' ? 3 : 2);
   const statusOf = new Map(probed.map((p) => [p.c, p.status]));
   const open = list.filter((c) => c.kind === 'open' && !mobsOf(c)?.refuse).sort((a, b) => rank(statusOf.get(a), a) - rank(statusOf.get(b), b) || rankOf(a).key - rankOf(b).key);
   let pick: LandingCell | undefined;
   let est = 0;
   const first = open[0];
-  // (Track L1: the walk estimate of a cell the flood reached is its steps)
+  // (the walk estimate of a cell the flood reached is its steps)
   const estOf = (c: Candidate): number => rankOf(c).steps ?? c.est;
   if (first && rank(statusOf.get(first), first) < 2.5) {
     pick = { x: first.x, z: first.z, feet: first.feet, kind: 'open' };
@@ -1287,7 +1287,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const feet = deps.dryGround(gx + dx, gz + dz);
           if (feet === undefined) continue;
-          if (deps.mobs?.({ x: gx + dx, z: gz + dz, feet }).refuse) continue; // Track M3
+          if (deps.mobs?.({ x: gx + dx, z: gz + dz, feet }).refuse) continue;
           pick = { x: gx + dx, z: gz + dz, feet, kind: 'ground' };
           est = Math.hypot(dx, dz) + 3 * Math.abs(feet - gy);
           break;
@@ -1306,7 +1306,7 @@ export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, 
   return { kind: 'fallback', cell: pick, walk: est, target: walkTarget(pick, cells, { walkS, walkKnown: false, walkBy: 'unknown', name: fmtCell(pick) }), why, line: `${head} -> none confirmed: dry ground at ${fmtCell(pick)} (${why}; about ${walkS.toFixed(0)} s of walk, unconfirmed: ${Math.round(est)} blocks x ${UNKNOWN_DETOUR} + ${UNKNOWN_RISK_S} s)` };
 }
 
-/** The walk from `p` to the goal is still what the plan said: the landing cell is dry, sound and live (re-checked in the descent; Track F1: a precision goal dry, safe and with PRECISE_HEADROOM). */
+/** The walk from `p` to the goal is still what the plan said: the landing cell is dry, sound and live (re-checked in the descent; a precision goal dry, safe and with PRECISE_HEADROOM). */
 export function stillLandable(look: BlockLookup, c: { x: number; z: number; feet: number; precise?: boolean; route?: boolean }, headroom: number): boolean {
   const view = new ColumnView(look, c.feet);
   const f = view.floorNear(c.x, c.z, c.feet, 0);
@@ -1314,5 +1314,3 @@ export function stillLandable(look: BlockLookup, c: { x: number; z: number; feet
   return !!f && view.kindOf(f, headroom) !== undefined && view.sound(c.x, c.z, f);
 }
 
-/** Distance helper for callers (the goal and a landing cell centre). */
-export const cellDistance = (a: { x: number; z: number }, c: LandingCell): number => hdist(a, { x: c.x + 0.5, z: c.z + 0.5 });

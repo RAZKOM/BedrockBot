@@ -10,7 +10,7 @@ import { hexColour } from '../panel/icons/colours.ts';
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import { MAP_JSON_VERSION, type CompactTileJson, type MapEntityJson, type MapJson, type MapPaletteEntry, type MapTileJson } from './schema.ts';
 
-/** Track PC: map colours of block names (health/panel/icons/colours.ts BlockColours satisfies it). */
+/** map colours of block names (health/panel/icons/colours.ts BlockColours satisfies it). */
 export interface MapColourSource {
   /** `0xRRGGBB`, null = no art (the class colour), undefined = not computed yet. */
   peek(name: string): number | null | undefined;
@@ -35,7 +35,7 @@ export interface MapSource {
   /** The running task's status (home, shelter, waypoints when it has them). */
   taskStatus?: () => unknown;
   server?: string | null;
-  /** Track PC: block colours for the palette; without one every palette colour is null. */
+  /** block colours for the palette; without one every palette colour is null. */
   colours?: MapColourSource | null;
 }
 
@@ -87,7 +87,7 @@ export interface PaletteIndex {
   index(name: string): number;
 }
 
-/** Track PC: the response palette (block names in first-seen order). */
+/** the response palette (block names in first-seen order). */
 class PaletteBuilder implements PaletteIndex {
   readonly entries: MapPaletteEntry[] = [];
   private readonly ids = new Map<string, number>();
@@ -109,7 +109,7 @@ class PaletteBuilder implements PaletteIndex {
   }
 }
 
-/** Track PC: floor and depth of a layer, only when it has a liquid column. */
+/** floor and depth of a layer, only when it has a liquid column. */
 function liquidFields(l: SurfaceLayer): { f: string; d: string } | undefined {
   for (let i = 0; i < 256; i++) if (l.depth[i]! > 0 || l.floor[i] !== NO_NAME) return { f: b64(l.floor), d: b64(l.depth) };
   return undefined;
@@ -160,7 +160,7 @@ function compactSurfaceY(sy: Int16Array, idx: Uint8Array, y: Int16Array): string
 export function packTile(t: MapTile, pal: PaletteIndex, compact = false): MapTileJson | CompactTileJson {
   const cy = compact ? compactYs(t.y) : undefined;
   const out: CompactTileJson = { cx: t.cx, cz: t.cz, live: t.live, rev: t.rev, updatedAt: t.updatedAt, ...(cy ?? { y: b64(t.y) }), c: packClasses(t.cls) };
-  const sd = t.surf; // Track PC: the surface layer (names compacted by the cache)
+  const sd = t.surf; // the surface layer (names compacted by the cache)
   if (sd) {
     out.p = sd.names.map((n) => pal.index(n));
     out.s = b64(sd.top.idx);
@@ -408,7 +408,7 @@ export class MapBuilder {
     const pos = this.position();
     const { center, radius, window } = this.windowOf(q);
     const rev = currentRev();
-    const pal = new PaletteBuilder(this.src.colours); // Track PC
+    const pal = new PaletteBuilder(this.src.colours);
     const tiles = this.tiles(window, pal, q.since ?? -1, q.win) as MapTileJson[];
     const x = this.extras();
     const st = cache?.stats;
@@ -456,7 +456,7 @@ export class MapBuilder {
 }
 
 /**
- * Track PC: `build`, then the colours of palette names not computed yet are computed (at most
+ * `build`, then the colours of palette names not computed yet are computed (at most
  * `waitMs`: the first request after a start reads the art) and filled in.
  */
 export async function buildWithColours(b: MapBuilder, colours: MapColourSource | null | undefined, q: MapQuery = {}, waitMs = 3000): Promise<MapJson> {

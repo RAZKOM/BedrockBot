@@ -1,4 +1,4 @@
-// Fakes for the natural-language unit tests (Track Y): a chat with scripted commands and a process list.
+// Fakes for the natural-language unit tests: a chat with scripted commands and a process list.
 import type { CommandEvent } from '../../../src/chat/chat.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
 import { NlFrontEnd, type NlChat, type NlFrontEndOptions } from '../../../src/nl/executor.ts';

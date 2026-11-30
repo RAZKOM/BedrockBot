@@ -1,4 +1,4 @@
-// The Claude API provider (docs/natural-language.md "Setup with the Claude API"; ADR 0020, addendum 2026-11-29).
+// The Claude API provider (docs/natural-language.md "Setup with the Claude API"; decision 0020, addendum 2026-11-29).
 //
 // One non-streaming POST https://api.anthropic.com/v1/messages with Node's own fetch (no SDK):
 //

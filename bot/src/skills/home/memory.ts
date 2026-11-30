@@ -1,4 +1,4 @@
-// Track AG (wave 9, docs/home.md "Chest memory"): turning what the bot saw inside a container into a
+// docs/home.md "Chest memory": turning what the bot saw inside a container into a
 // ChestRecord (world/cache/chests.ts), the records into the unloader's PlanChests, and the replies of
 // `!chests` and `!stock`.
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
@@ -39,8 +39,8 @@ export function unreadRecord(p: Vec3, kind: string): ChestRecord {
 export function planChests(records: readonly ChestRecord[]): PlanChest[] {
   const partners = partnerKeys(records);
   return records
-    .filter((r) => r.readAt > 0 && r.size > 0 && !r.unreachable && !partners.has(chestKey(r))) // Track AN: not the unreachable ones
-    .map((r) => ({ key: chestKey(r), pos: { x: r.x, y: r.y, z: r.z }, kind: r.kind, label: r.label, free: r.free, contents: r.contents, room: r.room, boxes: r.boxes, inBoxes: r.inBoxes, ...(r.fullStacks ? { fullStacks: r.fullStacks } : {}) })); // Track AV: inBoxes (rule 1)
+    .filter((r) => r.readAt > 0 && r.size > 0 && !r.unreachable && !partners.has(chestKey(r))) // not the unreachable ones
+    .map((r) => ({ key: chestKey(r), pos: { x: r.x, y: r.y, z: r.z }, kind: r.kind, label: r.label, free: r.free, contents: r.contents, room: r.room, boxes: r.boxes, inBoxes: r.inBoxes, ...(r.fullStacks ? { fullStacks: r.fullStacks } : {}) })); // inBoxes (rule 1)
 }
 
 export const fmtPos = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
@@ -67,7 +67,7 @@ const top = (contents: Record<string, number>, n: number): string =>
 
 const plural = (word: string, n: number): string => (n === 1 ? word : word.endsWith('x') ? `${word}es` : `${word}s`);
 
-/** Track AN: `3 chests (ores, wood), 1 double chest, 1 barrel`: the containers by kind, most first, with their labels. */
+/** `3 chests (ores, wood), 1 double chest, 1 barrel`: the containers by kind, most first, with their labels. */
 export function kindsLine(records: readonly ChestRecord[]): string {
   const groups = new Map<string, { n: number; labels: Set<string> }>();
   for (const r of records) {
@@ -105,7 +105,7 @@ export function chestsLine(records: readonly ChestRecord[], now: number, origin?
 }
 
 /**
- * Track AN: `!chests unreachable`: the containers the bot could not get to, with the reasons and the
+ * `!chests unreachable`: the containers the bot could not get to, with the reasons and the
  * age, nearest first, packed into at most `maxLines` chat lines of `maxLength` characters.
  */
 export function unreachableLines(records: readonly ChestRecord[], now: number, origin?: Vec3, maxLines = 3, maxLength = 256): string[] {

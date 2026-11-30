@@ -1,4 +1,4 @@
-// Track K1 (ADR 0096, docs/pve.md "Milk on hand"): milk on hand for Track M7's `milkCure` (a milk bucket clears the
+// decision 0096, docs/pve.md "Milk on hand": milk on hand for `milkCure` (a milk bucket clears the
 // witch's poison in one drink and leaves an empty bucket). Pure rules plus the Milker skill:
 //
 //   planMilk     the stock rule: the milk buckets missing to `milkKeep`, the cheapest source first (the carried boxes,
@@ -14,7 +14,7 @@
 //                on BDS 1.26.60 by the e2e home-milk: one empty bucket less, one milk bucket more within 2 to 3
 //                ticks). A cow gives milk again at once (no cooldown in vanilla), so one cow fills every bucket.
 //                A hostile within MILK_THREAT ends it (`hostile`): guard and flee take over as for any chore.
-//   Track K3 (ADR 0096 decision 13): cows farther out. MilkSightings remembers the milkable adults that went out of
+//   decision 0096 decision 13: cows farther out. MilkSightings remembers the milkable adults that went out of
 //                view (where they were, MILK_SEEN_MS); farChoice picks the nearest within a range (`milkRange`) in view
 //                or seen; beyond MILK_RADIUS the Milker walks there first (walkFar: the normal walk, its time from the
 //                distance, stopped by a hostile within MILK_THREAT or the night), at most MILK_FAR_WALKS walks a run.
@@ -41,16 +41,16 @@ export const MILK_REACH = 3;
 export const MILK_IGNORE_MS = 30_000;
 /** A hostile this near ends the milking (guard and flee own the fight). */
 export const MILK_THREAT = 16;
-/** Track K3: `milkRange` at most (blocks, horizontal; the setting's max). */
+/** `milkRange` at most (blocks, horizontal; the setting's max). */
 export const MILK_RANGE_MAX = 96;
-/** Track K3: a mob farther than MILK_RADIUS is looked for at most this many blocks above or below the centre (terrain, not a cave). */
+/** a mob farther than MILK_RADIUS is looked for at most this many blocks above or below the centre (terrain, not a cave). */
 export const MILK_FAR_DY = 16;
-/** Track K3: a mob seen and gone out of view is remembered where it was this long (ms). */
+/** a mob seen and gone out of view is remembered where it was this long (ms). */
 export const MILK_SEEN_MS = 30 * 60_000;
-/** Track K3: the far walk's time budget (ticks per block of straight line, and at least). */
+/** the far walk's time budget (ticks per block of straight line, and at least). */
 export const MILK_WALK_TICKS_PER_BLOCK = 20;
 export const MILK_WALK_MIN_TICKS = 300;
-/** Track K3: far walks per run at most (a mob that keeps walking off, sightings that were empty). */
+/** far walks per run at most (a mob that keeps walking off, sightings that were empty). */
 export const MILK_FAR_WALKS = 4;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
@@ -115,8 +115,8 @@ export interface MilkPlan {
 }
 
 /**
- * Track K2 (ADR 0096 addendum): are the chests at home in reach of `!milk`, the chore and the trip readiness (`!milk`
- * took nothing next to 213 buckets with the bot outside the logistics' 8 blocks)? Track K3: the rule lives with the home
+ * decision 0096 addendum: are the chests at home in reach of `!milk`, the chore and the trip readiness (`!milk`
+ * took nothing next to 213 buckets with the bot outside the logistics' 8 blocks)? the rule lives with the home
  * logistics (home/reach.ts), whose withdrawal makes room first by the same rule.
  */
 export { HOME_REACH_DY as MILK_HOME_DY, HOME_REACH_EXTRA as MILK_HOME_EXTRA, homeChestReach } from '../home/reach.ts';
@@ -204,7 +204,7 @@ export interface MilkTargetQuery {
   /** Left alone for now (did not give milk, or could not be reached). */
   ignored?(rid: bigint): boolean;
   blockAt?: (p: Vec3) => BlockInfo | undefined;
-  /** Track K3: blocks above or below the centre (default MILK_DY; a far look: MILK_FAR_DY). */
+  /** blocks above or below the centre (default MILK_DY; a far look: MILK_FAR_DY). */
   dy?: number;
 }
 
@@ -223,7 +223,7 @@ export function milkTargets(entities: Iterable<EntityInfo>, q: MilkTargetQuery):
   return out.sort((a, b) => a.d - b.d).map((x) => x.e);
 }
 
-/** Track K3: a milkable mob seen and gone out of view: where it was last, when. */
+/** a milkable mob seen and gone out of view: where it was last, when. */
 export interface MilkSighting {
   rid: bigint;
   kind: string;
@@ -233,7 +233,7 @@ export interface MilkSighting {
 }
 
 /**
- * Track K3 (ADR 0096 decision 13): the milkable adults the bot has seen, by where they were when they went out of view
+ * decision 0096 decision 13: the milkable adults the bot has seen, by where they were when they went out of view
  * (the server removes an entity beyond its view range; a cow grazes within a few blocks of where it was). Kept
  * MILK_SEEN_MS; a mob back in view is the live entity again; one gone dead, or not there when the bot came, is forgotten.
  */
@@ -272,7 +272,7 @@ export class MilkSightings {
   }
 }
 
-/** Track K3: one candidate of the range choice (a mob in view, or a sighting). */
+/** one candidate of the range choice (a mob in view, or a sighting). */
 export interface FarCandidate {
   rid: bigint;
   kind: string;
@@ -285,7 +285,7 @@ export interface FarCandidate {
 }
 
 /**
- * Track K3 (ADR 0096 decision 13): the range choice of `!milk far` (and the chore with `milkRange` raised): the nearest
+ * decision 0096 decision 13: the range choice of `!milk far` (and the chore with `milkRange` raised): the nearest
  * milkable adult within `range` of the centre (horizontal; at most MILK_FAR_DY up or down), in view or seen there
  * within MILK_SEEN_MS, not standing in water or lava (a mob in view), not ignored; `nearest` is the nearest one known at
  * any distance (the reply names it when none is within the range).
@@ -334,9 +334,9 @@ export interface MilkerDeps {
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** A hostile near (its name and distance), or undefined. */
   threat?(): string | undefined;
-  /** Track K3: day (a walk beyond MILK_RADIUS runs by day only); without it, always day. */
+  /** day (a walk beyond MILK_RADIUS runs by day only); without it, always day. */
   isDay?(): boolean;
-  /** Track K3: stop the running walk (the hostile or night watch of a far walk). */
+  /** stop the running walk (the hostile or night watch of a far walk). */
   stopWalk?(): void;
   log?: Logger;
   now?: () => number;
@@ -348,7 +348,7 @@ export interface MilkOptions {
   /** Milk buckets wanted (at most the empty buckets carried). */
   want: number;
   /**
-   * Track K3: `!milk far`: the mobs seen within `radius` count too (MilkSightings: walked to where they were), the
+   * `!milk far`: the mobs seen within `radius` count too (MilkSightings: walked to where they were), the
    * vertical limit is MILK_FAR_DY, and the nearest known one is named when none is within the radius.
    */
   far?: boolean;
@@ -366,11 +366,11 @@ export interface MilkResult {
   refused: number;
   /** The hostile that ended it. */
   threat?: string;
-  /** Track K3: the farthest walk beyond MILK_RADIUS this run made (to a mob in view or to where one was seen). */
+  /** the farthest walk beyond MILK_RADIUS this run made (to a mob in view or to where one was seen). */
   walked?: FarCandidate;
-  /** Track K3: with none within the radius, the nearest one known (`!milk far`'s reply names it). */
+  /** with none within the radius, the nearest one known (`!milk far`'s reply names it). */
   nearest?: FarCandidate;
-  /** Track K3: why a far walk ended short (`walk_failed`). */
+  /** why a far walk ended short (`walk_failed`). */
   walkWhy?: string;
   ms: number;
 }
@@ -392,9 +392,9 @@ export class Milker {
   readonly totals = { milked: 0, refused: 0, runs: 0 };
   /** The mob being milked now. */
   current: { kind: string; runtimeId: bigint } | undefined;
-  /** Track K2: the pens of the mobs this run went to (by id): left and closed at the end. */
+  /** the pens of the mobs this run went to (by id): left and closed at the end. */
   private readonly pens = new Map<string, Pen>();
-  /** Track K3: the milkable adults seen and gone out of view (commands-milk.ts feeds it from the entity tracker). */
+  /** the milkable adults seen and gone out of view (commands-milk.ts feeds it from the entity tracker). */
   readonly sightings: MilkSightings;
 
   constructor(d: MilkerDeps) {
@@ -423,21 +423,21 @@ export class Milker {
     };
   }
 
-  /** The mobs `milk` would go to now (the refill choice), nearest first; beyond MILK_RADIUS (Track K3) up to MILK_FAR_DY up or down. */
+  /** The mobs `milk` would go to now (the refill choice), nearest first; beyond MILK_RADIUS up to MILK_FAR_DY up or down. */
   targets(center: Vec3, radius: number): EntityInfo[] {
     const near = milkTargets(this.d.entities().values(), this.query(center, Math.min(radius, MILK_RADIUS)));
     if (radius <= MILK_RADIUS || near.length > 0) return near;
     return milkTargets(this.d.entities().values(), this.query(center, radius, MILK_FAR_DY));
   }
 
-  /** Track K3: the range choice (farChoice) around `center`: in view and seen. */
+  /** the range choice (farChoice) around `center`: in view and seen. */
   farChoice(center: Vec3, radius: number): { target?: FarCandidate; nearest?: FarCandidate } {
     const live = this.d.entities();
     return farChoice(live.values(), this.sightings.list(live), { ...this.query(center, radius, MILK_FAR_DY), now: this.now() });
   }
 
   /**
-   * Track K3: the walk to a mob beyond MILK_RADIUS (or to where one was seen): the normal walk and its safety rules
+   * the walk to a mob beyond MILK_RADIUS (or to where one was seen): the normal walk and its safety rules
    * (closeDoors), its time from the distance, watched every 5 ticks for a hostile within MILK_THREAT and for the night,
    * either of which stops it.
    */
@@ -491,7 +491,7 @@ export class Milker {
       this.log.info(`milk: ${res.milked} of ${o.want} milked (${kindsLine(res.kinds)}; ${reason}${res.threat ? `: ${res.threat}` : ''}${res.walked ? `; walked to ${candidateLine(res.walked)}` : ''}) in ${short(res.ms)}`);
       return res;
     };
-    // Track K3: the sightings walked to in this run (not there: forgotten; never twice), the far walks made
+    // the sightings walked to in this run (not there: forgotten; never twice), the far walks made
     const tried = new Set<bigint>();
     let walks = 0;
     const noMore = (): MilkReason => (res.milked > 0 ? 'done' : res.walkWhy ? 'walk_failed' : res.refused > 0 ? 'refused' : 'no_mob');
@@ -504,7 +504,7 @@ export class Milker {
       }
       if (bucketCounts(this.d.inventory.slots).empty <= 0) return finish(res.milked > 0 ? 'done' : 'no_bucket');
       const target = this.targets(o.center, o.radius)[0];
-      // Track K3: none in view within the radius: where one was seen (`!milk far`)
+      // none in view within the radius: where one was seen (`!milk far`)
       if (!target && o.far) {
         const ch = this.farChoice(o.center, o.radius);
         const seen = ch.target && !ch.target.live && !tried.has(ch.target.rid) ? ch.target : undefined;
@@ -535,7 +535,7 @@ export class Milker {
         continue;
       }
       if (!target) return finish(noMore());
-      // Track K3: a mob in view beyond MILK_RADIUS: the far walk first (watched for hostiles and the night)
+      // a mob in view beyond MILK_RADIUS: the far walk first (watched for hostiles and the night)
       const tf = entityFeet(target);
       const me = this.d.loop.state.pos;
       const away = Math.hypot(tf.x - me.x, tf.z - me.z);
@@ -649,7 +649,7 @@ export class Milker {
 
   private async leavePen(cancelled: () => boolean): Promise<void> {
     const me = this.d.loop.state.pos;
-    // Track K2: the pens of the mobs milked count too: a bot that milked from the open gateway stands on the rim,
+    // the pens of the mobs milked count too: a bot that milked from the open gateway stands on the rim,
     // where the pen's fill from its own cell escapes through the gate (penAt undefined), and the gate stayed open
     const pens = [this.d.penAt?.(me), ...this.pens.values()].filter((p): p is Pen => !!p);
     const pen = pens.find((p) => inPenOrRim(p, me));

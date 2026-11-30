@@ -1,4 +1,4 @@
-// Runtime settings (PLAN.md task 7.9, Track Q; docs/processes.md "Settings"): a typed registry of the
+// Runtime settings (PLAN.md task 7.9; docs/processes.md "Settings"): a typed registry of the
 // knobs the processes read while the bot runs, changeable from chat with `!set` and persisted.
 //
 //   const s = RuntimeSettings.open(file, { log });   // defaults, then <config dir>/settings.json
@@ -15,9 +15,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { silentLogger, type Logger } from '../log.ts';
-import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts'; // Track T1
-import { idsText, notesText, parseIdList, parseNotesTarget } from '../health/notify/discord-access.ts'; // Track D1
-import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (ADR 0151)
+import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts';
+import { idsText, notesText, parseIdList, parseNotesTarget } from '../health/notify/discord-access.ts';
+import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (decision 0151)
 
 interface BoolDef {
   kind: 'boolean';
@@ -36,25 +36,25 @@ interface NumberDef {
   description: string;
 }
 
-/** Track AD: free text checked by `parse` (returns the normalised value, throws SettingError). */
+/** free text checked by `parse` (returns the normalised value, throws SettingError). */
 interface TextDef {
   kind: 'text';
   default: string;
   /** What the value may be, shown by `!set <key>` (`x y z|none`). */
   values: string;
   parse(raw: string): string;
-  /** Track D1: what every output shows of the value (`!set`, the panel), when not the value itself (ids: the last 4 digits). */
+  /** what every output shows of the value (`!set`, the panel), when not the value itself (ids: the last 4 digits). */
   show?(v: string): string;
   description: string;
 }
 
-export type SettingDef = BoolDef | NumberDef | TextDef; // Track AD: TextDef
+export type SettingDef = BoolDef | NumberDef | TextDef; // TextDef
 
-/** Track AD: `x y z` / `x,y,z` (whole numbers) or `none` -> `x y z` / `none`. */
+/** `x y z` / `x,y,z` (whole numbers) or `none` -> `x y z` / `none`. */
 export function parseBlockText(raw: string, key: string): string {
   const s = raw.trim().toLowerCase();
   if (s === 'none' || s === '') return 'none';
-  const n = s.split(/[\s,]+/).map((v) => Math.floor(Number(v))); // a block position: decimals floor (merge of Tracks AD and AF)
+  const n = s.split(/[\s,]+/).map((v) => Math.floor(Number(v))); // a block position: decimals floor
   if (n.length !== 3 || !n.every((v) => Number.isFinite(v))) throw new SettingError(`${key} must be x y z or none, got "${raw}"`);
   return n.join(' ');
 }
@@ -66,7 +66,7 @@ function levelSetting(raw: string, key: string): string {
   return v;
 }
 
-/** Track AW: `iron_ingot 9, diamond 4` / `none` -> the same, normalised (names without the namespace, whole counts). */
+/** `iron_ingot 9, diamond 4` / `none` -> the same, normalised (names without the namespace, whole counts). */
 export function parseReserveText(raw: string, key: string): string {
   const s = raw.trim().toLowerCase();
   if (s === 'none' || s === '') return 'none';
@@ -78,7 +78,7 @@ export function parseReserveText(raw: string, key: string): string {
   return parts.join(', ');
 }
 
-/** Track AW: the reserve text as a map (item -> count). */
+/** the reserve text as a map (item -> count). */
 export function parseReserve(text: string): Map<string, number> {
   const out = new Map<string, number>();
   if (!text || text === 'none') return out;
@@ -104,35 +104,35 @@ export const SETTING_DEFS = {
   nudgeInterval: { kind: 'number', default: 240, min: 0, max: 86400, unit: 's', description: 'keepalive nudge interval (0 = never); applies from the next nudge' },
   eventsDays: { kind: 'number', default: 14, min: 1, max: 365, integer: true, unit: 'days', description: 'event history: days kept (docs/events.md)' }, // decision 0059
   eventsMaxMb: { kind: 'number', default: 64, min: 1, max: 4096, integer: true, unit: 'MB', description: 'event history: size cap, oldest days go first' }, // decision 0059
-  notify: { kind: 'boolean', default: true, description: 'alerts (a death, a kick, the connection lost, a failed or stalled job, the brake) and questions as notifications on the open panel pages, at most 5 in 10 min (docs/away.md)' }, // Track P5 (ADR 0116); decision 0152: on by default
-  notifyDiscord: { kind: 'boolean', default: false, description: 'the same notes to a Discord channel through your own webhook (its URL in env BEDROCKBOT_DISCORD_WEBHOOK or <config dir>/discord-webhook.url, never in chat; docs/away.md "Discord")' }, // Track N1
-  // Track D1 (docs/discord.md, ADR 0118): the bot's own Discord bot; the ids are shown by their last 4 digits only
+  notify: { kind: 'boolean', default: true, description: 'alerts (a death, a kick, the connection lost, a failed or stalled job, the brake) and questions as notifications on the open panel pages, at most 5 in 10 min (docs/away.md)' }, // decision 0116; decision 0152: on by default
+  notifyDiscord: { kind: 'boolean', default: false, description: 'the same notes to a Discord channel through your own webhook (its URL in env BEDROCKBOT_DISCORD_WEBHOOK or <config dir>/discord-webhook.url, never in chat; docs/away.md "Discord")' },
+  // docs/discord.md, decision 0118: the bot's own Discord bot; the ids are shown by their last 4 digits only
   discordBot: { kind: 'boolean', default: false, description: 'commands, notes and question buttons through your own Discord bot (its token in env BEDROCKBOT_DISCORD_TOKEN or <config dir>/discord-bot.token, never in chat; docs/discord.md)' },
   discordUsers: { kind: 'text', default: 'none', values: 'ids|none', parse: (raw: string) => parseIdList(raw, 'discordUsers'), show: idsText, description: 'Discord user ids that may command the bot (none: nobody)' },
   discordChannels: { kind: 'text', default: 'none', values: 'ids|none', parse: (raw: string) => parseIdList(raw, 'discordChannels'), show: idsText, description: 'server channels commands are taken in (DMs from allowed users always)' },
   discordNotes: { kind: 'text', default: 'dm', values: 'dm|none|channel id', parse: parseNotesTarget, show: notesText, description: 'where the Discord bot sends notes: DMs to the allowed users, a channel or none' },
-  discordText: { kind: 'boolean', default: true, description: 'Discord commands as typed messages too (off: slash commands only, and the Message Content intent is not needed)' }, // Track D3
-  askOwner: { kind: 'boolean', default: false, description: 'a failed queued job asks the owner: retry, go on or pause; unanswered after askWaitS the !queue onfail rule decides' }, // Track P5
-  askWaitS: { kind: 'number', default: 120, min: 10, max: 1800, integer: true, unit: 's', description: 'how long a question waits for the answer before its default is taken' }, // Track P5
+  discordText: { kind: 'boolean', default: true, description: 'Discord commands as typed messages too (off: slash commands only, and the Message Content intent is not needed)' },
+  askOwner: { kind: 'boolean', default: false, description: 'a failed queued job asks the owner: retry, go on or pause; unanswered after askWaitS the !queue onfail rule decides' },
+  askWaitS: { kind: 'number', default: 120, min: 10, max: 1800, integer: true, unit: 's', description: 'how long a question waits for the answer before its default is taken' },
   followDistance: { kind: 'number', default: 3, min: 1, max: 16, unit: 'blocks', description: '!follow stops this close to the target' },
-  // placeholders read by other tracks (wave 6: nav, survival, farming, mining)
+  // placeholders read by other tracks (nav, survival, farming, mining)
   avoidMobRadius: { kind: 'number', default: 4, min: 0, max: 32, unit: 'blocks', description: 'planner: keep this far from hostile mobs (placeholder, Track R/S)' },
   avoidSpawnerRadius: { kind: 'number', default: 8, min: 0, max: 64, unit: 'blocks', description: 'planner: keep this far from spawners (placeholder, Track R/S)' },
   mendAt: { kind: 'number', default: 10, min: 0, max: 90, integer: true, unit: '%', description: 'a Mending tool, weapon, armour piece or elytra at or under this share of its durability is set aside, not used until it breaks (!mend repairs it with XP; 0 = off)' },
-  mendOnTheWay: { kind: 'boolean', default: true, description: 'a carried damaged Mending piece is held in the hand while experience comes (furnace takes; orbs near, no hostile)' }, // Track K5
-  mendPost: { kind: 'boolean', default: false, description: '!mend by night with no other source: stand at home (or where the bot is with no home) while guard and the reflex kill what comes, the piece held for the orbs' }, // Track K6
-  autoMend: { kind: 'boolean', default: true, description: 'by day, idle at home with a Mending piece at or under 75 % of its uses: take the furnace outputs and smelt raw metal from the home chests (at most 32 items an hour)' }, // Track K6
+  mendOnTheWay: { kind: 'boolean', default: true, description: 'a carried damaged Mending piece is held in the hand while experience comes (furnace takes; orbs near, no hostile)' },
+  mendPost: { kind: 'boolean', default: false, description: '!mend by night with no other source: stand at home (or where the bot is with no home) while guard and the reflex kill what comes, the piece held for the orbs' },
+  autoMend: { kind: 'boolean', default: true, description: 'by day, idle at home with a Mending piece at or under 75 % of its uses: take the furnace outputs and smelt raw metal from the home chests (at most 32 items an hour)' },
   toolWearLimit: { kind: 'number', default: 10, min: 0, max: 2000, integer: true, unit: 'uses', description: 'do not use a tool with fewer uses left (placeholder, Track S)' },
   throwawayMin: { kind: 'number', default: 16, min: 0, max: 2304, integer: true, unit: 'blocks', description: 'keep at least this many throwaway blocks (placeholder, Track S)' },
   useBoneMeal: { kind: 'boolean', default: true, description: 'farming: use bone meal on crops (placeholder, Track U)' },
   farmRoute: { kind: 'boolean', default: true, description: 'farming: !farm finds the whole field first and works it along one planned route; off: the best stand each round (Track E14, ADR 0142)' },
-  farmFood: { kind: 'boolean', default: false, description: 'food: work the !farm new farm when crops are ripe or food runs short and bake bread; the hunt only when it has none (it digs and plants)' }, // Track E6
+  farmFood: { kind: 'boolean', default: false, description: 'food: work the !farm new farm when crops are ripe or food runs short and bake bread; the hunt only when it has none (it digs and plants)' },
   mineTunnelLen: { kind: 'number', default: 32, min: 1, max: 256, integer: true, unit: 'blocks', description: 'mining: tunnel length per branch (placeholder)' },
-  nlConfirm: { kind: 'boolean', default: true, description: '!do and chat to the bot: show the plan and wait for !yes before running it' }, // Track Y
+  nlConfirm: { kind: 'boolean', default: true, description: '!do and chat to the bot: show the plan and wait for !yes before running it' },
   chatColor: { kind: 'boolean', default: false, description: 'colour the bot\'s chat replies (commands, numbers, done / failed, notes); try !colors first (docs/chat-style.md)' },
   chatLines: { kind: 'boolean', default: false, description: 'long answers (!help, !set) as a few multi-line messages with headings instead of packed lines; try !colors first' },
   chatVia: { kind: 'text', default: 'chat', values: 'chat|me|say|tellraw', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'chat' && v !== 'me' && v !== 'say' && v !== 'tellraw') throw new SettingError(`chatVia must be chat, me, say or tellraw, got "${raw}"`); return v; }, description: 'how replies are sent: chat (<Bot> text), me (/me: * Bot text, no operator needed), say (/say: [Bot] text, operator) or tellraw (/tellraw: no name in front, operator); a refused one falls back to chat; see !colors' },
-  // message levels per channel (docs/chat-style.md "Levels and channels", ADR 0151); !verbose shows and sets them
+  // message levels per channel (docs/chat-style.md "Levels and channels", decision 0151); !verbose shows and sets them
   verboseChat: { kind: 'text', default: 'quiet', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseChat'), description: 'the public game chat: quiet = questions, alerts, the end of each job; normal + start lines; verbose + reasons; debug all' },
   verboseWhisper: { kind: 'text', default: 'normal', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseWhisper'), description: 'replies to the player who typed the command' },
   verboseDiscord: { kind: 'text', default: 'normal', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseDiscord'), description: 'replies to a Discord command' },
@@ -142,119 +142,119 @@ export const SETTING_DEFS = {
   verboseTopics: { kind: 'text', default: 'discord:build=verbose whisper:build=verbose', values: 'channel:topic=level ...|none', parse: (raw: string) => { try { return parseTopicsText(raw); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'one topic on one channel, e.g. whisper:fly=verbose' },
   replyTo: { kind: 'text', default: 'whisper', values: 'whisper|chat', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'whisper' && v !== 'chat') throw new SettingError(`replyTo must be whisper or chat, got "${raw}"`); return v; }, description: 'replies to a player: whispered to them, or in the chat' },
   autoSleep: { kind: 'boolean', default: true, description: 'go to bed by itself at night (a bed near the shelter or home, or the bed waypoint); !sleep on / off sets it' }, // 2026-10-31: !sleep off was lost at every restart
-  autoFood: { kind: 'boolean', default: true, description: 'hunt food mobs as a chore by day when the inventory food is below foodMin' }, // Track X
-  cookFurnace: { kind: 'boolean', default: true, description: 'with raw food and no furnace near: craft one from 8 cobblestone (a hunt keeps 16) and set it down, by home when home is set' }, // Track E2 (docs/early-game.md, ADR 0099)
-  deathReturn: { kind: 'boolean', default: false, description: 'after a death in a !get job: walk back by day for the drops, take the furnace output, go on' }, // Track E4 (docs/early-game.md, ADR 0101)
-  jobDusk: { kind: 'boolean', default: true, description: 'a !get job at dusk ends its step, waits out the night where the bot shelters and goes on at dawn; with nowhere to shelter it works on' }, // Track E7 (docs/early-game.md "Dusk", ADR 0104)
-  jobMorning: { kind: 'boolean', default: false, description: 'a !get job that waited out a night goes on once the sun has burned the undead on open ground (time of day 60) and no hostile is within 16, by 2000 at the latest; the night rule keeps the bot in its shelter until then' }, // Track E9 (docs/early-game.md "The morning after", ADR 0111)
-  morningWay: { kind: 'boolean', default: false, description: 'after a night a !get job walks out wide of the hostiles still near: for 120 s its walks keep 16 blocks from them where a way does' }, // Track E11 (docs/early-game.md "Early-game leftovers, round two", ADR 0117)
-  shellBlocks: { kind: 'boolean', default: false, description: 'keep the 10 blocks of the night shell: short of them, dig dirt or stone near (never the base): a job before dusk and at its end, a chore by day' }, // Track E7 (docs/early-game.md "The shell's blocks", ADR 0104)
-  foodMin: { kind: 'number', default: 10, min: 0, max: 200, integer: true, unit: 'hunger points', description: 'auto food: hunt when the food carried totals fewer hunger points' }, // Track X
-  foodLeave: { kind: 'number', default: 0, min: 0, max: 16, integer: true, unit: 'mobs', description: '!food leaves this many wild adults of a kind within the radius (penned animals are never hunted unless asked: !food n pen, chorePen)' }, // Track X
-  foodStock: { kind: 'number', default: 40, min: 0, max: 400, integer: true, unit: 'hunger points', description: 'a job of a minute or more keeps this much food carried: below it the job waits while the bot refills (home chests, a cook, a hunt by day); 0: off' }, // Track K8 (docs/food.md, ADR 0139)
-  mineSeenOnly: { kind: 'boolean', default: false, description: 'mining: only ore the bot has seen an open face of (off: any known ore, tunnelling to it)' }, // Track Z
-  mineDirect: { kind: 'boolean', default: true, description: 'mining: no walk to an ore (or a long detour): dig a 1-wide 2-high tunnel or a shaft straight to it, under the dig rules (off: walk with dig-through only)' }, // Track AQ
-  dropStone: { kind: 'number', default: 64, min: 0, max: 2304, integer: true, unit: 'blocks', description: 'idle away from the home chests with under 4 slots free: keep this many of each stone-like block (cobblestone, dirt, gravel, ...), drop the rest; 0 = never' }, // Track V1 (docs/inventory.md: never what a !get of the last hour got)
-  keepMobGear: { kind: 'boolean', default: false, description: 'keep the bows, swords and armour mobs drop (off: a plain one no better than mine is junk)' }, // Track B12 (ADR 0137)
-  quarryKeepStone: { kind: 'boolean', default: true, description: '!quarry / !tunnel: stone, cobblestone, deepslate, dirt and the like are the produce of the job (kept, stashed first); off: the stash step drops them as junk when the inventory is full' }, // Track BK
-  mineMode: { kind: 'text', default: 'baritone', values: 'v3|baritone', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'v3' && v !== 'baritone') throw new SettingError(`mineMode must be v3 or baritone, got "${raw}"`); return v; }, description: 'mining planner: baritone (one search) or v3' }, // Track BD: default baritone after the mine-baritone gate
+  autoFood: { kind: 'boolean', default: true, description: 'hunt food mobs as a chore by day when the inventory food is below foodMin' },
+  cookFurnace: { kind: 'boolean', default: true, description: 'with raw food and no furnace near: craft one from 8 cobblestone (a hunt keeps 16) and set it down, by home when home is set' }, // docs/early-game.md, decision 0099
+  deathReturn: { kind: 'boolean', default: false, description: 'after a death in a !get job: walk back by day for the drops, take the furnace output, go on' }, // docs/early-game.md, decision 0101
+  jobDusk: { kind: 'boolean', default: true, description: 'a !get job at dusk ends its step, waits out the night where the bot shelters and goes on at dawn; with nowhere to shelter it works on' }, // docs/early-game.md "Dusk", decision 0104
+  jobMorning: { kind: 'boolean', default: false, description: 'a !get job that waited out a night goes on once the sun has burned the undead on open ground (time of day 60) and no hostile is within 16, by 2000 at the latest; the night rule keeps the bot in its shelter until then' }, // docs/early-game.md "The morning after", decision 0111
+  morningWay: { kind: 'boolean', default: false, description: 'after a night a !get job walks out wide of the hostiles still near: for 120 s its walks keep 16 blocks from them where a way does' }, // docs/early-game.md "Early-game leftovers, round two", decision 0117
+  shellBlocks: { kind: 'boolean', default: false, description: 'keep the 10 blocks of the night shell: short of them, dig dirt or stone near (never the base): a job before dusk and at its end, a chore by day' }, // docs/early-game.md "The shell's blocks", decision 0104
+  foodMin: { kind: 'number', default: 10, min: 0, max: 200, integer: true, unit: 'hunger points', description: 'auto food: hunt when the food carried totals fewer hunger points' },
+  foodLeave: { kind: 'number', default: 0, min: 0, max: 16, integer: true, unit: 'mobs', description: '!food leaves this many wild adults of a kind within the radius (penned animals are never hunted unless asked: !food n pen, chorePen)' },
+  foodStock: { kind: 'number', default: 40, min: 0, max: 400, integer: true, unit: 'hunger points', description: 'a job of a minute or more keeps this much food carried: below it the job waits while the bot refills (home chests, a cook, a hunt by day); 0: off' }, // docs/food.md, decision 0139
+  mineSeenOnly: { kind: 'boolean', default: false, description: 'mining: only ore the bot has seen an open face of (off: any known ore, tunnelling to it)' },
+  mineDirect: { kind: 'boolean', default: true, description: 'mining: no walk to an ore (or a long detour): dig a 1-wide 2-high tunnel or a shaft straight to it, under the dig rules (off: walk with dig-through only)' },
+  dropStone: { kind: 'number', default: 64, min: 0, max: 2304, integer: true, unit: 'blocks', description: 'idle away from the home chests with under 4 slots free: keep this many of each stone-like block (cobblestone, dirt, gravel, ...), drop the rest; 0 = never' }, // docs/inventory.md: never what a !get of the last hour got
+  keepMobGear: { kind: 'boolean', default: false, description: 'keep the bows, swords and armour mobs drop (off: a plain one no better than mine is junk)' }, // decision 0137
+  quarryKeepStone: { kind: 'boolean', default: true, description: '!quarry / !tunnel: stone, cobblestone, deepslate, dirt and the like are the produce of the job (kept, stashed first); off: the stash step drops them as junk when the inventory is full' },
+  mineMode: { kind: 'text', default: 'baritone', values: 'v3|baritone', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'v3' && v !== 'baritone') throw new SettingError(`mineMode must be v3 or baritone, got "${raw}"`); return v; }, description: 'mining planner: baritone (one search) or v3' }, // default baritone after the mine-baritone gate
   protectRadius: { kind: 'number', default: 48, min: 0, max: 256, integer: true, unit: 'blocks', description: 'the base: nothing is dug or broken by a walk, a mine approach or a sight line within this distance of home (0 = off; built blocks are never dug anywhere)' }, // 2026-10-30: !mine dug through the owner's house
-  digWay: { kind: 'boolean', default: true, description: 'a walk with no way digs one through natural blocks (at most 12) before a fall that hurts; with allowBreak and a digPenalty over 60, it plans again at 60 a block' }, // Track W3, R2
+  digWay: { kind: 'boolean', default: true, description: 'a walk with no way digs one through natural blocks (at most 12) before a fall that hurts; with allowBreak and a digPenalty over 60, it plans again at 60 a block' },
   digPenalty: { kind: 'number', default: 60, min: 0, max: 1000, integer: true, unit: 'ticks', description: 'cost added per block a route digs through, on top of the break time: 60 means a walk of about 13 extra blocks beats one dug block' }, // 2026-10-30
-  plannerThreads: { kind: 'number', default: 1, min: 0, max: 1, integer: true, unit: 'threads', description: 'plan paths in a worker thread (bigger budgets, no tick waits for the planner); 0 = on the main thread' }, // Track AB
-  autoBreed: { kind: 'boolean', default: false, description: 'breed the animals of chorePen as a chore (every 10 min while it holds fewer than 8 adults of a kind)' }, // Track AF
-  milkKeep: { kind: 'number', default: 2, min: 0, max: 9, integer: true, unit: 'buckets', description: 'milk buckets kept against poison: a long trip fetches them from the boxes and home chests, !unload keeps them; 0 = off' }, // Track K1
-  autoMilk: { kind: 'boolean', default: false, description: 'by day, idle at home under milkKeep: refill the empty buckets at a cow within 24 of home' }, // Track K1
-  milkCraft: { kind: 'boolean', default: true, description: 'with no bucket anywhere, craft one from 3 iron ingots' }, // Track K1
-  milkRange: { kind: 'number', default: 24, min: 24, max: 96, integer: true, unit: 'blocks', description: 'how far !milk far (and autoMilk, from home) walk by day to a cow, mooshroom or goat seen' }, // Track K3
-  chorePen: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'chorePen'), description: 'the pen (fence-enclosed) whose animals the breeding chore and the food chore may use: a block inside it (where the animals stand, or the ground under them; !breed pen here sets it), or none' }, // Track AF (merge: AD's parseBlockText)
-  stashChest: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'stashChest'), description: 'stash step: chest a full inventory is emptied into (none: the job chest, a carried shulker box, then dropping junk)' }, // Track AD
-  stashShulker: { kind: 'boolean', default: true, description: 'stash step: place a carried shulker box, fill it, break it and pick it up when the inventory is full' }, // Track AD
-  lastWelcomed: { kind: 'text', default: 'none', values: 'version|none', parse: (raw: string) => { const v = raw.trim(); if (!/^[\w.+-]{1,64}$/.test(v)) throw new SettingError(`lastWelcomed must be a version string or none, got "${raw}"`); return v; }, description: 'the bot version whose welcome whisper the owners got (none: whisper at the next sighting; docs/ux.md)' }, // Track AM
-  buildScaffold: { kind: 'boolean', default: true, description: '!build: place temporary scaffold blocks (support, pillar columns) for cells it cannot reach or click otherwise, removed afterwards' }, // Track AL
-  buildColumnMax: { kind: 'number', default: 6, min: 1, max: 32, integer: true, unit: 'blocks', description: '!build: highest scaffold column it pillars up (tall builds need more: docs/build.md "Height")' }, // Track B3
-  buildBurst: { kind: 'number', default: 4, min: 0, max: 16, integer: true, unit: 'clicks a tick', description: '!build: plain blocks clicked from one stand before their answers come (0 = one at a time)' }, // Track B3
-  buildResume: { kind: 'boolean', default: true, description: '!build: a build running when the bot went away goes on once it is back' }, // Track B3
-  homeChestRadius: { kind: 'number', default: 16, min: 2, max: 48, integer: true, unit: 'blocks', description: 'home logistics: chests, barrels and shulker boxes within this radius of home are found, read and unloaded into' }, // Track AG
-  homeChestWalk: { kind: 'number', default: 64, min: 0, max: 256, integer: true, unit: 'path blocks', description: 'home logistics: containers whose walk from home is longer than this (the planner\'s path) are skipped and remembered as unreachable; 0 = no path check (homeChestRadius only)' }, // Track AN
-  getSuggestsBring: { kind: 'boolean', default: true, description: '!get: when the chests at home already hold enough of the item, the reply says so and names !bring (!get still makes new ones)' }, // Track AS
-  keepBoxName: { kind: 'text', default: 'bot_loot', values: 'name', parse: (raw: string) => { const v = raw.trim(); if (v.length < 1 || v.length > 32) throw new SettingError(`keepBoxName must be 1 to 32 characters, got "${raw}"`); return v; }, description: 'shulker boxes with this name (case and colour ignored) belong to the bot: never unloaded, stored, used for boxing or dropped by !drop all; the stash step fills them first; !unload empties them' }, // Track AV
-  foodReserve: { kind: 'number', default: 64, min: 0, max: 2304, integer: true, unit: 'items', description: '!unload: food kept in all; crops that are food (carrots, potatoes, beetroots, melon slices, berries) fill what the other food leaves, their surplus is unloaded (other food is never unloaded)' }, // Track BJ
-  seedReserve: { kind: 'number', default: 32, min: 0, max: 2304, integer: true, unit: 'items', description: '!unload: of each seed !farm replants (wheat seeds, beetroot seeds, carrots, potatoes) this many stay with the bot' }, // Track BJ
-  autoUnload: { kind: 'boolean', default: true, description: 'unload into the chests at home as a chore when idle there with more than 8 stacks of unloadable items, a full shulker box, or under 4 free slots' }, // Track AG; Track V1: the free slots
-  mineBranchY: { kind: 'text', default: 'auto', values: 'auto|-64..320', parse: (raw: string) => { const s = raw.trim().toLowerCase(); if (s === 'auto' || s === '') return 'auto'; const n = Number(s); if (!Number.isInteger(n) || n < -64 || n > 320) throw new SettingError(`mineBranchY must be auto or a whole number -64..320, got "${raw}"`); return String(n); }, description: 'branch mining: the Y of the tunnels when !mine knows no ore (auto: the best Y of the ore, e.g. iron 16, diamond -58)' }, // Track AI
-  exploreRadius: { kind: 'number', default: 128, min: 16, max: 1024, integer: true, unit: 'blocks', description: '!explore: radius of the area walked (around home, else the bot)' }, // Track AI
-  portalRadius: { kind: 'number', default: 64, min: 8, max: 256, integer: true, unit: 'blocks', description: '!nether / !overworld: search radius for a nether portal block when no `portal` waypoint of this dimension is known' }, // Track AT
-  coarseMin: { kind: 'number', default: 96, min: 0, max: 4096, integer: true, unit: 'blocks', description: 'long walks: a goal farther than this (straight line) first gets a corridor from the coarse layer (open space over every chunk ever seen, docs/coarse.md) that the walk follows: far cave entrances and detours are found; 0 = off' }, // Track CB
-  guardReach: { kind: 'number', default: 24, min: 0, max: 64, integer: true, unit: 'path blocks', description: 'guard: a hostile not within reach is fought only when the planner finds a walk to it of at most this length (else ignored for 30 s); 0 = no path check' }, // Track AO
-  guardWhileWalking: { kind: 'text', default: 'near', values: 'reach|near|all', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'reach' && v !== 'near' && v !== 'all') throw new SettingError(`guardWhileWalking must be reach, near or all, got "${raw}"`); return v; }, description: 'guard during a walk (come, follow, goto, get, unload, build, ...): reach = only mobs within reach; near = also melee mobs, creepers and archers aiming at me within 6 path blocks; all = as when idle' }, // Track AO
-  // Track M1: never die to common mobs (docs/pve.md, ADR 0079)
+  plannerThreads: { kind: 'number', default: 1, min: 0, max: 1, integer: true, unit: 'threads', description: 'plan paths in a worker thread (bigger budgets, no tick waits for the planner); 0 = on the main thread' },
+  autoBreed: { kind: 'boolean', default: false, description: 'breed the animals of chorePen as a chore (every 10 min while it holds fewer than 8 adults of a kind)' },
+  milkKeep: { kind: 'number', default: 2, min: 0, max: 9, integer: true, unit: 'buckets', description: 'milk buckets kept against poison: a long trip fetches them from the boxes and home chests, !unload keeps them; 0 = off' },
+  autoMilk: { kind: 'boolean', default: false, description: 'by day, idle at home under milkKeep: refill the empty buckets at a cow within 24 of home' },
+  milkCraft: { kind: 'boolean', default: true, description: 'with no bucket anywhere, craft one from 3 iron ingots' },
+  milkRange: { kind: 'number', default: 24, min: 24, max: 96, integer: true, unit: 'blocks', description: 'how far !milk far (and autoMilk, from home) walk by day to a cow, mooshroom or goat seen' },
+  chorePen: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'chorePen'), description: 'the pen (fence-enclosed) whose animals the breeding chore and the food chore may use: a block inside it (where the animals stand, or the ground under them; !breed pen here sets it), or none' }, // merge: AD's parseBlockText
+  stashChest: { kind: 'text', default: 'none', values: 'x y z|none', parse: (raw: string) => parseBlockText(raw, 'stashChest'), description: 'stash step: chest a full inventory is emptied into (none: the job chest, a carried shulker box, then dropping junk)' },
+  stashShulker: { kind: 'boolean', default: true, description: 'stash step: place a carried shulker box, fill it, break it and pick it up when the inventory is full' },
+  lastWelcomed: { kind: 'text', default: 'none', values: 'version|none', parse: (raw: string) => { const v = raw.trim(); if (!/^[\w.+-]{1,64}$/.test(v)) throw new SettingError(`lastWelcomed must be a version string or none, got "${raw}"`); return v; }, description: 'the bot version whose welcome whisper the owners got (none: whisper at the next sighting; docs/ux.md)' },
+  buildScaffold: { kind: 'boolean', default: true, description: '!build: place temporary scaffold blocks (support, pillar columns) for cells it cannot reach or click otherwise, removed afterwards' },
+  buildColumnMax: { kind: 'number', default: 6, min: 1, max: 32, integer: true, unit: 'blocks', description: '!build: highest scaffold column it pillars up (tall builds need more: docs/build.md "Height")' },
+  buildBurst: { kind: 'number', default: 4, min: 0, max: 16, integer: true, unit: 'clicks a tick', description: '!build: plain blocks clicked from one stand before their answers come (0 = one at a time)' },
+  buildResume: { kind: 'boolean', default: true, description: '!build: a build running when the bot went away goes on once it is back' },
+  homeChestRadius: { kind: 'number', default: 16, min: 2, max: 48, integer: true, unit: 'blocks', description: 'home logistics: chests, barrels and shulker boxes within this radius of home are found, read and unloaded into' },
+  homeChestWalk: { kind: 'number', default: 64, min: 0, max: 256, integer: true, unit: 'path blocks', description: 'home logistics: containers whose walk from home is longer than this (the planner\'s path) are skipped and remembered as unreachable; 0 = no path check (homeChestRadius only)' },
+  getSuggestsBring: { kind: 'boolean', default: true, description: '!get: when the chests at home already hold enough of the item, the reply says so and names !bring (!get still makes new ones)' },
+  keepBoxName: { kind: 'text', default: 'bot_loot', values: 'name', parse: (raw: string) => { const v = raw.trim(); if (v.length < 1 || v.length > 32) throw new SettingError(`keepBoxName must be 1 to 32 characters, got "${raw}"`); return v; }, description: 'shulker boxes with this name (case and colour ignored) belong to the bot: never unloaded, stored, used for boxing or dropped by !drop all; the stash step fills them first; !unload empties them' },
+  foodReserve: { kind: 'number', default: 64, min: 0, max: 2304, integer: true, unit: 'items', description: '!unload: food kept in all; crops that are food (carrots, potatoes, beetroots, melon slices, berries) fill what the other food leaves, their surplus is unloaded (other food is never unloaded)' },
+  seedReserve: { kind: 'number', default: 32, min: 0, max: 2304, integer: true, unit: 'items', description: '!unload: of each seed !farm replants (wheat seeds, beetroot seeds, carrots, potatoes) this many stay with the bot' },
+  autoUnload: { kind: 'boolean', default: true, description: 'unload into the chests at home as a chore when idle there with more than 8 stacks of unloadable items, a full shulker box, or under 4 free slots' }, // the free slots
+  mineBranchY: { kind: 'text', default: 'auto', values: 'auto|-64..320', parse: (raw: string) => { const s = raw.trim().toLowerCase(); if (s === 'auto' || s === '') return 'auto'; const n = Number(s); if (!Number.isInteger(n) || n < -64 || n > 320) throw new SettingError(`mineBranchY must be auto or a whole number -64..320, got "${raw}"`); return String(n); }, description: 'branch mining: the Y of the tunnels when !mine knows no ore (auto: the best Y of the ore, e.g. iron 16, diamond -58)' },
+  exploreRadius: { kind: 'number', default: 128, min: 16, max: 1024, integer: true, unit: 'blocks', description: '!explore: radius of the area walked (around home, else the bot)' },
+  portalRadius: { kind: 'number', default: 64, min: 8, max: 256, integer: true, unit: 'blocks', description: '!nether / !overworld: search radius for a nether portal block when no `portal` waypoint of this dimension is known' },
+  coarseMin: { kind: 'number', default: 96, min: 0, max: 4096, integer: true, unit: 'blocks', description: 'long walks: a goal farther than this (straight line) first gets a corridor from the coarse layer (open space over every chunk ever seen, docs/coarse.md) that the walk follows: far cave entrances and detours are found; 0 = off' },
+  guardReach: { kind: 'number', default: 24, min: 0, max: 64, integer: true, unit: 'path blocks', description: 'guard: a hostile not within reach is fought only when the planner finds a walk to it of at most this length (else ignored for 30 s); 0 = no path check' },
+  guardWhileWalking: { kind: 'text', default: 'near', values: 'reach|near|all', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'reach' && v !== 'near' && v !== 'all') throw new SettingError(`guardWhileWalking must be reach, near or all, got "${raw}"`); return v; }, description: 'guard during a walk (come, follow, goto, get, unload, build, ...): reach = only mobs within reach; near = also melee mobs, creepers and archers aiming at me within 6 path blocks; all = as when idle' },
+  // never die to common mobs (docs/pve.md, decision 0079)
   mobReflex: { kind: 'boolean', default: true, description: 'strike hostiles in reach under every activity, without stopping the work (never players, pets, villagers, golems)' },
   fleeFly: { kind: 'boolean', default: false, description: 'the elytra flee: in danger from mobs under open sky, take off (jump, wings, a rocket) and land on safe ground far from them, home when that is near; needs the elytra and 3 rockets at hand' },
   sealIn: { kind: 'boolean', default: false, description: 'last floor against mobs: no way away, wall itself in with throwaway blocks and eat there' },
   mobDodge: { kind: 'boolean', default: false, description: 'with no sword or axe, run across an archer or witch line of fire instead of away from it (hand-steered, safe cells only)' },
-  smeltShell: { kind: 'boolean', default: false, description: 'a smelt past dusk with no shelter or home within 16: wait walled in by the furnace, out at the end (by night at dawn)' }, // Track E3 (docs/early-game.md "The furnace wait", ADR 0100)
-  nightShell: { kind: 'boolean', default: false, description: 'at night in a shelter under the open sky: wall itself in with throwaway blocks (10 on open ground), dig one side open at dawn' }, // Track E1 (docs/early-game.md, ADR 0098)
-  workGuard: { kind: 'boolean', default: true, description: 'guard off, a job at work (mine, gather, smelt, ...): fight a lone archer that shoots at the bot and a witch near it with the blade, then go on' }, // Track E12 (docs/early-game.md "The mine's dangers", ADR 0119); on by default since its addendum
-  creeperRise: { kind: 'boolean', default: false, description: 'a creeper whose fuse burns 2 or more blocks under the bot (a pillar, a ledge): go 2 blocks up on throwaway blocks and let it blow below' }, // Track E12 (ADR 0119)
-  workArchers: { kind: 'boolean', default: false, description: 'guard off, two archers or more shooting at a job at work: wall in with throwaway blocks, eat, open once fewer than two are within 16 at full health; stop the job after 60 s walled in' }, // Track E13 (docs/early-game.md "Two archers at the work", ADR 0120)
-  // Track AW: crafting (docs/crafting.md)
-  craftReserve: { kind: 'text', default: 'none', values: 'item n[, item n]|none', parse: (raw: string) => parseReserveText(raw, 'craftReserve'), description: 'crafting / compaction: never consume below this many of an item (`iron_ingot 9, diamond 4`); none = no reserve (tools, armour, food and the flight kit are never consumed anyway)' }, // Track AW
-  compactOnUnload: { kind: 'boolean', default: true, description: '!unload: when a chest cannot take a load of raw iron, ingots, gems, coal, redstone or lapis, craft them into blocks (9 -> 1) first' }, // Track AW
-  // Track AU: Elytra flight (docs/flight.md)
+  smeltShell: { kind: 'boolean', default: false, description: 'a smelt past dusk with no shelter or home within 16: wait walled in by the furnace, out at the end (by night at dawn)' }, // docs/early-game.md "The furnace wait", decision 0100
+  nightShell: { kind: 'boolean', default: false, description: 'at night in a shelter under the open sky: wall itself in with throwaway blocks (10 on open ground), dig one side open at dawn' }, // docs/early-game.md, decision 0098
+  workGuard: { kind: 'boolean', default: true, description: 'guard off, a job at work (mine, gather, smelt, ...): fight a lone archer that shoots at the bot and a witch near it with the blade, then go on' }, // docs/early-game.md "The mine's dangers", decision 0119; on by default since its addendum
+  creeperRise: { kind: 'boolean', default: false, description: 'a creeper whose fuse burns 2 or more blocks under the bot (a pillar, a ledge): go 2 blocks up on throwaway blocks and let it blow below' }, // decision 0119
+  workArchers: { kind: 'boolean', default: false, description: 'guard off, two archers or more shooting at a job at work: wall in with throwaway blocks, eat, open once fewer than two are within 16 at full health; stop the job after 60 s walled in' }, // docs/early-game.md "Two archers at the work", decision 0120
+  // crafting (docs/crafting.md)
+  craftReserve: { kind: 'text', default: 'none', values: 'item n[, item n]|none', parse: (raw: string) => parseReserveText(raw, 'craftReserve'), description: 'crafting / compaction: never consume below this many of an item (`iron_ingot 9, diamond 4`); none = no reserve (tools, armour, food and the flight kit are never consumed anyway)' },
+  compactOnUnload: { kind: 'boolean', default: true, description: '!unload: when a chest cannot take a load of raw iron, ingots, gems, coal, redstone or lapis, craft them into blocks (9 -> 1) first' },
+  // Elytra flight (docs/flight.md)
   autoFly: { kind: 'boolean', default: true, description: 'come / goto fly with the elytra instead of walking when the target is more than flyMin blocks away and the flight kit is ready (elytra, rockets or the fireworks box)' },
   flyMin: { kind: 'number', default: 200, min: 20, max: 5000, integer: true, unit: 'blocks', description: 'autoFly: fly instead of walking from this distance on' },
   flyClearance: { kind: 'number', default: 12, min: 2, max: 64, integer: true, unit: 'blocks', description: 'flight: cruise at least this far above every known column under the straight line (unknown columns count as the highest known)' },
   flyCruise: { kind: 'number', default: 25, min: 5, max: 120, integer: true, unit: 'blocks', description: 'flight: no longer used since Track AU2 (the cruise height is what the glide down needs, capped by flyMaxClimb); kept so older settings files load' },
   flyGoArounds: { kind: 'number', default: 4, min: 0, max: 10, integer: true, unit: 'tries', description: 'flight: approaches that miss are flown again at most this often (one rocket each), then it lands on the nearest safe ground and says so' },
   fireworksMin: { kind: 'number', default: 16, min: 0, max: 64, integer: true, unit: 'rockets', description: 'flight: fewer rockets in the hotbar than this -> refill from the fireworks box before a flight and after a landing; ask the owner once when the box is empty too' },
-  fireworksKeep: { kind: 'number', default: 64, min: 0, max: 640, integer: true, unit: 'rockets', description: 'rockets kept in all carried places (loose, the fireworks box, other boxes): !rockets crafts to it from paper and gunpowder, a long flight crafts from what is carried, !unload keeps the materials for one round; 0 = off' }, // Track R9
-  autoRockets: { kind: 'boolean', default: false, description: 'by day, idle at home under fireworksKeep: craft rockets from the home chests into the fireworks box' }, // Track R9
-  elytraSpare: { kind: 'boolean', default: true, description: 'a trip the elytra does not cover first puts on a better one: carried, out of a carried box, or out of the home chests in reach (the worn one is carried back)' }, // Track K4
-  autoElytra: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra under 100 uses over its worn limit: a better one out of the carried boxes or the home chests' }, // Track K4
-  autoRepair: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra (no Mending) under 100 uses over its worn limit: renew it with phantom membranes at an anvil within 24 blocks (never its last renewal)' }, // Track K7
-  // Track AU2: takeoff and roofs, the rocket economy, fly-then-walk (docs/flight.md)
-  flyTakeoffRun: { kind: 'number', default: 12, min: 2, max: 64, integer: true, unit: 'blocks', description: 'flight: the sky over the start and over this many blocks along the takeoff heading must be free up to the cruise height (an unknown cell counts as a roof), else !fly refuses and goto / come walk to open sky first' }, // Track AU2
-  flyRetryBlocks: { kind: 'number', default: 32, min: 8, max: 256, integer: true, unit: 'blocks', description: 'flight: goto / come that walk because the sky is closed try the takeoff again every this many blocks of walking' }, // Track AU2
-  flyMaxClimb: { kind: 'number', default: 120, min: 20, max: 250, integer: true, unit: 'blocks', description: 'flight: the climb never goes higher than this above the start; a longer glide is topped up with a rocket on the way (about 31 blocks of height, 310 of glide, each)' }, // Track AU2
-  flyMargin: { kind: 'number', default: 15, min: 0, max: 60, integer: true, unit: 'blocks', description: 'flight: the cruise fires a rocket only when the glide ahead would reach the approach entry with less than this much height to spare (less for short glides: distance / 30 - 5, none under 150 blocks)' }, // Track AU2
-  flyLandSearch: { kind: 'number', default: 48, min: 4, max: 128, integer: true, unit: 'blocks', description: 'flight: goto / come land on the nearest landable cell (open sky, a plain top with level neighbours) within this many blocks of the goal and walk the rest' }, // Track AU2
-  // Track BI: long falls and the water bucket clutch (docs/movement.md "Falls", docs/pathfinding.md "Long falls")
+  fireworksKeep: { kind: 'number', default: 64, min: 0, max: 640, integer: true, unit: 'rockets', description: 'rockets kept in all carried places (loose, the fireworks box, other boxes): !rockets crafts to it from paper and gunpowder, a long flight crafts from what is carried, !unload keeps the materials for one round; 0 = off' },
+  autoRockets: { kind: 'boolean', default: false, description: 'by day, idle at home under fireworksKeep: craft rockets from the home chests into the fireworks box' },
+  elytraSpare: { kind: 'boolean', default: true, description: 'a trip the elytra does not cover first puts on a better one: carried, out of a carried box, or out of the home chests in reach (the worn one is carried back)' },
+  autoElytra: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra under 100 uses over its worn limit: a better one out of the carried boxes or the home chests' },
+  autoRepair: { kind: 'boolean', default: false, description: 'by day, idle at home with the elytra (no Mending) under 100 uses over its worn limit: renew it with phantom membranes at an anvil within 24 blocks (never its last renewal)' },
+  // takeoff and roofs, the rocket economy, fly-then-walk (docs/flight.md)
+  flyTakeoffRun: { kind: 'number', default: 12, min: 2, max: 64, integer: true, unit: 'blocks', description: 'flight: the sky over the start and over this many blocks along the takeoff heading must be free up to the cruise height (an unknown cell counts as a roof), else !fly refuses and goto / come walk to open sky first' },
+  flyRetryBlocks: { kind: 'number', default: 32, min: 8, max: 256, integer: true, unit: 'blocks', description: 'flight: goto / come that walk because the sky is closed try the takeoff again every this many blocks of walking' },
+  flyMaxClimb: { kind: 'number', default: 120, min: 20, max: 250, integer: true, unit: 'blocks', description: 'flight: the climb never goes higher than this above the start; a longer glide is topped up with a rocket on the way (about 31 blocks of height, 310 of glide, each)' },
+  flyMargin: { kind: 'number', default: 15, min: 0, max: 60, integer: true, unit: 'blocks', description: 'flight: the cruise fires a rocket only when the glide ahead would reach the approach entry with less than this much height to spare (less for short glides: distance / 30 - 5, none under 150 blocks)' },
+  flyLandSearch: { kind: 'number', default: 48, min: 4, max: 128, integer: true, unit: 'blocks', description: 'flight: goto / come land on the nearest landable cell (open sky, a plain top with level neighbours) within this many blocks of the goal and walk the rest' },
+  // long falls and the water bucket clutch (docs/movement.md "Falls", docs/pathfinding.md "Long falls")
   longFalls: { kind: 'boolean', default: true, description: 'walks may drop more than 3 blocks if the fall leaves fallMargin health (not burning, no hostile near)' },
   fallMargin: { kind: 'number', default: 8, min: 1, max: 20, integer: true, unit: 'HP', description: 'longFalls: health a planned fall must leave' },
   clutch: { kind: 'boolean', default: true, description: 'a fall that would kill or eat most HP above fallMargin: water from a hotbar bucket, picked up again' },
   clutchMaxDrop: { kind: 'number', default: 40, min: 4, max: 200, integer: true, unit: 'blocks', description: 'clutch: deepest drop a walk plans with a clutch' },
-  hostileFallHp: { kind: 'number', default: 0, min: 0, max: 6, unit: 'HP', description: 'longFalls: HP a planned fall may cost with a hostile within 16 (0 = none); the fall must also leave fallMargin + 7, never a clutch then' }, // Track R4
-  flyLandProbes: { kind: 'number', default: 16, min: 1, max: 64, integer: true, description: 'flight: walking plans tried from landing cells near the goal before landing on unconfirmed dry ground' }, // Track BF
-  flyHoldS: { kind: 'number', default: 30, min: 5, max: 300, integer: true, unit: 's', description: 'flight: hold high near a goal not loaded yet this long, then land on the nearest dry ground' }, // Track BF
-  flyHeadroom: { kind: 'number', default: 4, min: 3, max: 20, integer: true, unit: 'blocks', description: 'flight: least roof height over the feet for a landing under a roof' }, // Track BF
-  flyOverhangDepth: { kind: 'number', default: 10, min: 0, max: 24, integer: true, unit: 'blocks', description: 'flight: deepest landing under a roof (0 = never)' }, // Track BF
-  flySneakLand: { kind: 'boolean', default: true, description: 'flight: sneak through the touchdown (the slide stops at edges)' }, // Track BF
-  flyLedgeTakeoff: { kind: 'boolean', default: true, description: 'flight: step off an edge when the jump takeoff is blocked or the start is a small platform' }, // Track BH
+  hostileFallHp: { kind: 'number', default: 0, min: 0, max: 6, unit: 'HP', description: 'longFalls: HP a planned fall may cost with a hostile within 16 (0 = none); the fall must also leave fallMargin + 7, never a clutch then' },
+  flyLandProbes: { kind: 'number', default: 16, min: 1, max: 64, integer: true, description: 'flight: walking plans tried from landing cells near the goal before landing on unconfirmed dry ground' },
+  flyHoldS: { kind: 'number', default: 30, min: 5, max: 300, integer: true, unit: 's', description: 'flight: hold high near a goal not loaded yet this long, then land on the nearest dry ground' },
+  flyHeadroom: { kind: 'number', default: 4, min: 3, max: 20, integer: true, unit: 'blocks', description: 'flight: least roof height over the feet for a landing under a roof' },
+  flyOverhangDepth: { kind: 'number', default: 10, min: 0, max: 24, integer: true, unit: 'blocks', description: 'flight: deepest landing under a roof (0 = never)' },
+  flySneakLand: { kind: 'boolean', default: true, description: 'flight: sneak through the touchdown (the slide stops at edges)' },
+  flyLedgeTakeoff: { kind: 'boolean', default: true, description: 'flight: step off an edge when the jump takeoff is blocked or the start is a small platform' },
   flyVerticalTakeoff: { kind: 'boolean', default: true, description: 'flight: go straight up the open column over the bot when the jump takeoff is blocked on every heading (trees, walls, a shaft)' },
-  glideDown: { kind: 'boolean', default: true, description: 'an unreachable goto / come with the goal far below glides down when a simulated glide lands' }, // Track BH
-  glideDownMinDrop: { kind: 'number', default: 10, min: 4, max: 200, integer: true, unit: 'blocks', description: 'glide down: the goal at least this far below the feet' }, // Track BH
-  glideDownMinDistance: { kind: 'number', default: 16, min: 4, max: 400, integer: true, unit: 'blocks', description: 'glide down: the goal at least this far away horizontally' }, // Track BH
-  flyHighCruise: { kind: 'text', default: 'auto', values: 'auto|always|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'always' && v !== 'off') throw new SettingError(`flyHighCruise must be auto, always or off, got "${raw}"`); return v; }, description: 'flight: cruise over the build limit (y 328, nothing to hit) until the descent; auto only for long trips over unknown terrain that need nearly that height anyway (it costs rockets)' }, // Track BL
-  flyDescent: { kind: 'text', default: 'auto', values: 'auto|dive|spiral', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'dive' && v !== 'spiral') throw new SettingError(`flyDescent must be auto, dive or spiral, got "${raw}"`); return v; }, description: 'flight: from high up, dive steeply and pull out (simulated first; auto from 24 over the approach, dive from 16) or circle down (spiral)' }, // Track BL
-  flyLandStyle: { kind: 'text', default: 'auto', values: 'auto|flare|brake', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'flare' && v !== 'brake') throw new SettingError(`flyLandStyle must be auto, flare or brake, got "${raw}"`); return v; }, description: 'flight: land by flare (zoom up, settle), brake (stop over the cell, sink down) or auto (brake where the flare cannot)' }, // Track F1
-  flyRoute: { kind: 'text', default: 'auto', values: 'auto|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'off') throw new SettingError(`flyRoute must be auto or off, got "${raw}"`); return v; }, description: 'flight: the route planner lands where the flare and the brake cannot (a slot 2 high, a hole, a 1x1 shaft) and takes off where no other takeoff can (auto); off keeps the flare / brake landings only' }, // Track F3
-  flyCorridor: { kind: 'text', default: 'auto', values: 'auto|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'off') throw new SettingError(`flyCorridor must be auto or off, got "${raw}"`); return v; }, description: 'flight: a long !fly to a covered goal (a cave, a chamber) follows the coarse layer\'s corridor: the cruise to a cave mouth or a shaft, the bores flown where they are 3 high, the rest walked (auto, when the layer is there); off flies the cruise only' }, // Track F4b
-  flyCave: { kind: 'text', default: 'off', values: 'off|on', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'off' && v !== 'on') throw new SettingError(`flyCave must be off or on, got "${raw}"`); return v; }, description: 'flight: powered flight underground (a corridor\'s cave stretches, !fly via / route) in the cave style: short windows from floor to floor, no rocket past the cleared plan, a stop and a sink when the plan runs out; off (the default) walks underground. It killed the bot once: on only after it has passed the cave benchmark' }, // Track F5b
-  flyCaveExit: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a takeoff under a roof with no recorded path flies out along a line drawn through the cave to open sky, when its simulation at every burn clears, instead of walking out' }, // Track F9a, F9d
-  flyLearned: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a takeoff under a roof flies out along a path recorded with !learn that left the ground where the bot stands, when its simulation at every burn clears' }, // Track F9b
-  flyLearnedEntry: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a flight to a goal under a roof ends along a path recorded with !learn that came in from open sky and stood again by the goal, when its simulation from every state the hand-over allows clears' }, // Track F9c
-  flyCaveEntry: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a flight to a goal under a roof with no recorded path ends along a line drawn through the cave from open sky down to the goal, when its simulation from every state the hand-over allows clears' }, // Track F9e
-  flyCaveHop: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a trip between two places under one roof is flown along a line drawn through the cave without leaving it, when its simulation at every burn stands by the goal' }, // Track F9e
-  flyCaveWindows: { kind: 'boolean', default: false, description: "flight: with flyCave on, the walk from a landing along the landing probe's way flies the stretches under a roof where a window proven beside the walk is faster than walking them" }, // Track F17
-  flyKitBurn: { kind: 'boolean', default: false, description: 'flight: the climb, the cruise, the planned landings and takeoffs and their proofs think in the burn of the rockets in the hotbar (a crafted rocket: 19 to 31 ticks) instead of the plain 9 to 21' }, // Track F10
-  flyLandOver: { kind: 'boolean', default: true, description: 'flight: a descent circle stays 3 over what stands under it, and a landing with roofs or trees round it is flown in over them and straight down; the nearest safe ground is never a fence top or a roof (off: the circle down to 6 over the landing whatever stands there)' }, // Track F11
+  glideDown: { kind: 'boolean', default: true, description: 'an unreachable goto / come with the goal far below glides down when a simulated glide lands' },
+  glideDownMinDrop: { kind: 'number', default: 10, min: 4, max: 200, integer: true, unit: 'blocks', description: 'glide down: the goal at least this far below the feet' },
+  glideDownMinDistance: { kind: 'number', default: 16, min: 4, max: 400, integer: true, unit: 'blocks', description: 'glide down: the goal at least this far away horizontally' },
+  flyHighCruise: { kind: 'text', default: 'auto', values: 'auto|always|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'always' && v !== 'off') throw new SettingError(`flyHighCruise must be auto, always or off, got "${raw}"`); return v; }, description: 'flight: cruise over the build limit (y 328, nothing to hit) until the descent; auto only for long trips over unknown terrain that need nearly that height anyway (it costs rockets)' },
+  flyDescent: { kind: 'text', default: 'auto', values: 'auto|dive|spiral', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'dive' && v !== 'spiral') throw new SettingError(`flyDescent must be auto, dive or spiral, got "${raw}"`); return v; }, description: 'flight: from high up, dive steeply and pull out (simulated first; auto from 24 over the approach, dive from 16) or circle down (spiral)' },
+  flyLandStyle: { kind: 'text', default: 'auto', values: 'auto|flare|brake', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'flare' && v !== 'brake') throw new SettingError(`flyLandStyle must be auto, flare or brake, got "${raw}"`); return v; }, description: 'flight: land by flare (zoom up, settle), brake (stop over the cell, sink down) or auto (brake where the flare cannot)' },
+  flyRoute: { kind: 'text', default: 'auto', values: 'auto|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'off') throw new SettingError(`flyRoute must be auto or off, got "${raw}"`); return v; }, description: 'flight: the route planner lands where the flare and the brake cannot (a slot 2 high, a hole, a 1x1 shaft) and takes off where no other takeoff can (auto); off keeps the flare / brake landings only' },
+  flyCorridor: { kind: 'text', default: 'auto', values: 'auto|off', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'auto' && v !== 'off') throw new SettingError(`flyCorridor must be auto or off, got "${raw}"`); return v; }, description: 'flight: a long !fly to a covered goal (a cave, a chamber) follows the coarse layer\'s corridor: the cruise to a cave mouth or a shaft, the bores flown where they are 3 high, the rest walked (auto, when the layer is there); off flies the cruise only' },
+  flyCave: { kind: 'text', default: 'off', values: 'off|on', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'off' && v !== 'on') throw new SettingError(`flyCave must be off or on, got "${raw}"`); return v; }, description: 'flight: powered flight underground (a corridor\'s cave stretches, !fly via / route) in the cave style: short windows from floor to floor, no rocket past the cleared plan, a stop and a sink when the plan runs out; off (the default) walks underground. It killed the bot once: on only after it has passed the cave benchmark' },
+  flyCaveExit: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a takeoff under a roof with no recorded path flies out along a line drawn through the cave to open sky, when its simulation at every burn clears, instead of walking out' },
+  flyLearned: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a takeoff under a roof flies out along a path recorded with !learn that left the ground where the bot stands, when its simulation at every burn clears' },
+  flyLearnedEntry: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a flight to a goal under a roof ends along a path recorded with !learn that came in from open sky and stood again by the goal, when its simulation from every state the hand-over allows clears' },
+  flyCaveEntry: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a flight to a goal under a roof with no recorded path ends along a line drawn through the cave from open sky down to the goal, when its simulation from every state the hand-over allows clears' },
+  flyCaveHop: { kind: 'boolean', default: false, description: 'flight: with flyCave on, a trip between two places under one roof is flown along a line drawn through the cave without leaving it, when its simulation at every burn stands by the goal' },
+  flyCaveWindows: { kind: 'boolean', default: false, description: "flight: with flyCave on, the walk from a landing along the landing probe's way flies the stretches under a roof where a window proven beside the walk is faster than walking them" },
+  flyKitBurn: { kind: 'boolean', default: false, description: 'flight: the climb, the cruise, the planned landings and takeoffs and their proofs think in the burn of the rockets in the hotbar (a crafted rocket: 19 to 31 ticks) instead of the plain 9 to 21' },
+  flyLandOver: { kind: 'boolean', default: true, description: 'flight: a descent circle stays 3 over what stands under it, and a landing with roofs or trees round it is flown in over them and straight down; the nearest safe ground is never a fence top or a roof (off: the circle down to 6 over the landing whatever stands there)' },
   flyLandMobs: { kind: 'boolean', default: false, description: 'flight: the landing looks at hostile mobs: no cell within 12 blocks of a creeper, cells near other hostiles cost seconds, a creeper coming into its blast range of the touchdown moves the landing (a go-around), and the reflex strikes what is in reach while the body sinks' },
-  flyWayDown: { kind: 'boolean', default: false, description: 'flight: a landing lies under the open sky (a roof is a roof however high) and has a simulated way down; a goal under a roof is searched out to its cave\'s mouth; a landing with something standing round it is flown in over that and straight down' }, // Track F14
-  flyRecheckBlocks: { kind: 'number', default: 24, min: 4, max: 256, integer: true, unit: 'blocks', description: 'flight: a long walk looks for a takeoff again every this many blocks walked (0 checks while the goal is under flyMin)' }, // Track BL
-  flyPreferRatio: { kind: 'number', default: 1.5, min: 1, max: 10, description: 'flight: walk to a takeoff site and fly when the whole walk would take this many times longer' }, // Track BL
-  flySiteSearch: { kind: 'number', default: 48, min: 0, max: 96, integer: true, unit: 'blocks', description: 'flight: look this far around for a takeoff site to walk to when the takeoff here is refused (0 = never)' }, // Track BL
-  // Track T1: the server as a test bench (docs/runbook.md "The Realm as a test server", ADR 0075)
+  flyWayDown: { kind: 'boolean', default: false, description: 'flight: a landing lies under the open sky (a roof is a roof however high) and has a simulated way down; a goal under a roof is searched out to its cave\'s mouth; a landing with something standing round it is flown in over that and straight down' },
+  flyRecheckBlocks: { kind: 'number', default: 24, min: 4, max: 256, integer: true, unit: 'blocks', description: 'flight: a long walk looks for a takeoff again every this many blocks walked (0 checks while the goal is under flyMin)' },
+  flyPreferRatio: { kind: 'number', default: 1.5, min: 1, max: 10, description: 'flight: walk to a takeoff site and fly when the whole walk would take this many times longer' },
+  flySiteSearch: { kind: 'number', default: 48, min: 0, max: 96, integer: true, unit: 'blocks', description: 'flight: look this far around for a takeoff site to walk to when the takeoff here is refused (0 = never)' },
+  // the server as a test bench (docs/runbook.md "The Realm as a test server", decision 0075)
   // Two rows only: the panel state budgets (panel-inventory.test.ts) leave no room for more; the run limits are
   // constants (skills/test/series.ts TEST_LIMITS).
   testMode: { kind: 'boolean', default: false, description: '!test runs and the recovery after a death; needs cheats on and the bot op\'d (off: no command is sent)' },
@@ -268,7 +268,7 @@ export const SETTING_DEFS = {
 
 } as const satisfies Record<string, SettingDef>;
 
-/** Track T1: `start`, `file` or a kit list (skills/test/kit.ts parseKitText), normalised. */
+/** `start`, `file` or a kit list (skills/test/kit.ts parseKitText), normalised. */
 export function parseTestKitSetting(raw: string): string {
   const s = raw.trim().toLowerCase();
   if (s === '' || s === 'start' || s === 'default') return 'start';
@@ -283,7 +283,7 @@ export function parseTestKitSetting(raw: string): string {
 }
 
 export type SettingKey = keyof typeof SETTING_DEFS;
-export type SettingValue<K extends SettingKey> = (typeof SETTING_DEFS)[K] extends { kind: 'boolean' } ? boolean : (typeof SETTING_DEFS)[K] extends { kind: 'text' } ? string : number; // Track AF: text
+export type SettingValue<K extends SettingKey> = (typeof SETTING_DEFS)[K] extends { kind: 'boolean' } ? boolean : (typeof SETTING_DEFS)[K] extends { kind: 'text' } ? string : number; // text
 export type SettingValues = { [K in SettingKey]: SettingValue<K> };
 
 export const SETTING_KEYS = Object.keys(SETTING_DEFS) as SettingKey[];
@@ -311,7 +311,7 @@ export function parseSettingValue<K extends SettingKey>(key: K, raw: unknown): S
     if (FALSE.has(s)) return false as SettingValue<K>;
     throw new SettingError(`${key} must be on or off, got ${show(raw)}`);
   }
-  if (def.kind === 'text') return def.parse(typeof raw === 'string' ? raw : String(raw)) as SettingValue<K>; // Track AD
+  if (def.kind === 'text') return def.parse(typeof raw === 'string' ? raw : String(raw)) as SettingValue<K>;
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : NaN;
   if (!Number.isFinite(n) || n < def.min || n > def.max || (def.integer === true && !Number.isInteger(n))) {
     throw new SettingError(`${key} must be ${def.integer ? 'a whole number ' : ''}${def.min}..${def.max}, got ${show(raw)}`);
@@ -322,7 +322,7 @@ export function parseSettingValue<K extends SettingKey>(key: K, raw: unknown): S
 export function formatSettingValue(key: SettingKey, v: boolean | number | string): string {
   const def: SettingDef = SETTING_DEFS[key];
   if (def.kind === 'boolean') return v ? 'on' : 'off';
-  if (def.kind === 'text' && def.show) return def.show(String(v)); // Track D1
+  if (def.kind === 'text' && def.show) return def.show(String(v));
   return String(v);
 }
 

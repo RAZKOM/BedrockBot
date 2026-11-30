@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): command_request out, command_output back (skills/test/command.ts).
+// decision 0075: command_request out, command_output back (skills/test/command.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandRunner, isPermissionRefusal, parseCommandOutput, resultText, type CommandSource } from '../../../src/skills/test/command.ts';
 

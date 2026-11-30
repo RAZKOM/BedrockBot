@@ -1,5 +1,5 @@
-// Track M1 (docs/pve.md "Never die to common mobs (Track M1)", docs/runbook.md, ADR 0079): `!test mobs`, a series of mob
-// runs in the Realm test harness (Track T1). Each run:
+// docs/pve.md "Never die to common mobs", docs/runbook.md, decision 0079: `!test mobs`, a series of mob
+// runs in the Realm test harness. Each run:
 //   restore   recovery.ts Harness.restore: health, food and the kit back, /tp to the run's start (where the series began)
 //   summon    the set's mobs in a ring 7 blocks round the bot (flying ones 10 up), each with the series' name tag, by
 //             `/summon <type> ~x ~ ~z 0 0 <spawn event> <tag>` (the bot's own command, relative to it)
@@ -11,7 +11,7 @@
 //   record    one MobRecord per run (a JSONL line), a chat line per run and a summary at the end
 // The series refuses to start closer than MOBS_MIN_HOME (150) blocks to home, and the runs never touch anything but the
 // mobs they summoned.
-// Track M2 (docs/pve.md "Track M2"): before the first run it asks the server for two game rules (`/gamerule keepinventory`,
+// docs/pve.md "Track M2": before the first run it asks the server for two game rules (`/gamerule keepinventory`,
 // `/gamerule mobgriefing`; the bot is op there) and looks at the ground of the ring, says all three in its first line, and
 // refuses (preflightRefusal): keepInventory off or unread (a death would drop the kit in the owner's world); a set with a
 // creeper while mobGriefing is on or unread (its blast digs the owner's ground) unless the command says `force`; a ring of 7
@@ -19,7 +19,7 @@
 // swims: the run would measure the place, not the bot). The ground is said as flat, mostly flat, a slope (points standable
 // only up to 8 levels over or under the bot's: on the Realm's hillside a ring of 7 sent the set downhill) or rough; fewer
 // than half the points level is refused.
-// Track T2 (bare.ts): the word `bare` runs the series with no blade in the hotbar (the floors for a bot without one, the
+// bare.ts: the word `bare` runs the series with no blade in the hotbar (the floors for a bot without one, the
 // elytra flee first, run although the kit carries a sword): the blades move into the main inventory before the first run
 // (a free slot, else in exchange with a stack that is no weapon; refused only when there is neither), pulls into the hotbar
 // pass them over until the end, a blade the kit's restore gave into the hotbar goes out again after each restore, and they
@@ -29,7 +29,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo } from '../../world/types.ts';
 import { bareType } from '../combat/hostiles.ts';
 import { mobDeath } from './death.ts';
-import { BARE_IDLE_MS, BareHold, hotbarBlades, stowedText, type BarePorts, type Stowed } from './bare.ts'; // Track T2
+import { BARE_IDLE_MS, BareHold, hotbarBlades, stowedText, type BarePorts, type Stowed } from './bare.ts';
 import { fmtCell, type RestoreResult } from './recovery.ts';
 
 /** The series never runs closer than this to home (blocks, level). */
@@ -79,9 +79,9 @@ export interface MobsSpec {
   mobs: readonly MobSpec[];
   runs: number;
   seconds: number;
-  /** Track M2: run a set with a creeper although mobGriefing is on (the command said `force`). */
+  /** run a set with a creeper although mobGriefing is on (the command said `force`). */
   force?: boolean;
-  /** Track T2: no blade in the hotbar for the series (the command said `bare`; bare.ts). */
+  /** no blade in the hotbar for the series (the command said `bare`; bare.ts). */
   bare?: boolean;
 }
 
@@ -117,7 +117,7 @@ export function parseMobsArgs(args: readonly string[]): MobsSpec | { error: stri
   return { set, mobs, runs, seconds, ...(force ? { force } : {}), ...(bare ? { bare } : {}) };
 }
 
-// ---- Track M2: the checks before a series (for the owner's Realm) ----
+// ---- the checks before a series (for the owner's Realm) ----
 
 /** Points on the ring the ground check looks at. */
 export const RING_POINTS = 16;
@@ -154,7 +154,7 @@ export const RING_SLOPE_LEVELS = 8; // steps of 1 a block put the ring's far sid
 /** The ring's ground: points standable at the bot's level, points standable only up to RING_SLOPE_LEVELS higher or lower (a slope), of all. */
 export interface RingGround {
   standable: number;
-  /** Track M2: standable only off the bot's level (a hillside: a mob summoned there goes downhill). */
+  /** standable only off the bot's level (a hillside: a mob summoned there goes downhill). */
   slope: number;
   of: number;
 }
@@ -229,16 +229,16 @@ export function removeCommand(tag: string): string {
   return `/kill @e[name=${tag}]`;
 }
 
-/** Track M4: asks the server how many of the series' mobs are still there (the same selector as the removal). */
+/** asks the server how many of the series' mobs are still there (the same selector as the removal). */
 export function countCommand(tag: string): string {
   return `/testfor @e[name=${tag}]`;
 }
 
-/** Track M4: the server asked for the set's mobs at most this often (ms) while the bot sees none of them. */
+/** the server asked for the set's mobs at most this often (ms) while the bot sees none of them. */
 export const COUNT_EVERY_MS = 2000;
 
 /**
- * Track M4: the number of the series' mobs the server found from a `/testfor @e[name=<tag>]` answer: the success count (else
+ * the number of the series' mobs the server found from a `/testfor @e[name=<tag>]` answer: the success count (else
  * the names in the first parameter), 0 for "no target matched", undefined with no answer or another refusal (no rights).
  */
 export function testforCount(r: { ok: boolean; successCount?: number; messageId?: string; params?: readonly string[]; error?: string }): number | undefined {
@@ -260,7 +260,7 @@ export interface MobRecord {
   startedAt: string;
   seconds: number;
   died: boolean;
-  /** Track M5: the death message's key of a run that died (`death.attack.mob`, `death.attack.arrow`, `death.attack.inWall`). */
+  /** the death message's key of a run that died (`death.attack.mob`, `death.attack.arrow`, `death.attack.inWall`). */
   deathCause?: string;
   damage: number;
   lowest: number;
@@ -275,18 +275,18 @@ export interface MobRecord {
   floors: Record<string, number>;
   end: 'cleared' | 'died' | 'timeout' | 'stopped' | 'setup';
   reason: string;
-  /** Track T2: the series is `bare` (no blade in the hotbar). */
+  /** the series is `bare` (no blade in the hotbar). */
   bare?: boolean;
-  /** Track T2: the blades out of the hotbar during this run (`netherite_sword 0 -> 27`), the stow and any keep so far. */
+  /** the blades out of the hotbar during this run (`netherite_sword 0 -> 27`), the stow and any keep so far. */
   stowed?: string[];
-  /** Track T2: a blade in the hotbar at the run's start although the series is bare (none could be moved out). */
+  /** a blade in the hotbar at the run's start although the series is bare (none could be moved out). */
   bladeInHotbar?: boolean;
   /**
-   * Track M4: mobs of the set the bot no longer saw (gone from its entity list without a death seen) that the server still
+   * mobs of the set the bot no longer saw (gone from its entity list without a death seen) that the server still
    * had (`/testfor`) at the run's end: they are not counted as cleared. Undefined when none vanished.
    */
   outOfSight?: number;
-  /** Track M4: how the clear was judged: `seen` (every mob's death seen), `server` (`/testfor` found none), `unconfirmed` (no answer). */
+  /** how the clear was judged: `seen` (every mob's death seen), `server` (`/testfor` found none), `unconfirmed` (no answer). */
   clearedBy?: 'seen' | 'server' | 'unconfirmed';
 }
 
@@ -303,7 +303,7 @@ export interface MobSummary {
   reflexHits: number;
   floors: Record<string, number>;
   stopped: boolean;
-  /** Track T2: the series was `bare`: what was stowed and where it went back to. */
+  /** the series was `bare`: what was stowed and where it went back to. */
   bare?: boolean;
   stowed?: string[];
   restored?: string[];
@@ -312,14 +312,14 @@ export interface MobSummary {
 export interface MobSeriesPorts {
   /** A slash command as the bot (CommandRunner.run). */
   run(cmd: string): Promise<{ ok: boolean; successCount?: number; messageId?: string; params?: readonly string[]; error?: string }>;
-  /** Track M2: a mob summoned with its feet in this cell stands there (a floor under it, room, no liquid); undefined = unknown. */
+  /** a mob summoned with its feet in this cell stands there (a floor under it, room, no liquid); undefined = unknown. */
   standable?(x: number, y: number, z: number): boolean | undefined;
   restore(start: Vec3): Promise<RestoreResult>;
   position(): Vec3;
   home(): Vec3 | undefined;
   health(): number;
   deaths(): number;
-  /** Track M5: the last death's message key (tasks/respawn.ts `lastDeath.cause`). */
+  /** the last death's message key (tasks/respawn.ts `lastDeath.cause`). */
   deathCause?(): string | undefined;
   /** Resolves once a death's recovery is over. */
   recovered(): Promise<void>;
@@ -333,7 +333,7 @@ export interface MobSeriesPorts {
   write(rec: object): void;
   now(): number;
   sleep(ms: number): Promise<void>;
-  /** Track T2: the inventory moves and the hold of a `bare` series (bare.ts); a bare series without them is refused. */
+  /** the inventory moves and the hold of a `bare` series (bare.ts); a bare series without them is refused. */
   bare?: BarePorts;
   log?: Logger;
 }
@@ -364,9 +364,9 @@ export class MobSeries {
   private readonly p: MobSeriesPorts;
   private readonly log: Logger;
   private readonly start: Vec3;
-  /** Track T2: the bare series' stow and hold (bare.ts), undefined without `bare`. */
+  /** the bare series' stow and hold (bare.ts), undefined without `bare`. */
   readonly bare: BareHold | undefined;
-  /** Track T2: every blade stowed in this series (for the records and the summary). */
+  /** every blade stowed in this series (for the records and the summary). */
   private readonly stowedAll: Stowed[] = [];
 
   constructor(spec: MobsSpec, ports: MobSeriesPorts, tag: string) {
@@ -380,7 +380,7 @@ export class MobSeries {
   }
 
   /**
-   * Track T2: for a `bare` series, the blades out of the hotbar and the hold on (bare.ts), before the start line; the
+   * for a `bare` series, the blades out of the hotbar and the hold on (bare.ts), before the start line; the
    * refusal line (no slot for a blade, a move refused, no inventory moves here), else undefined with what was stowed.
    * `run()` puts them back however it ends. Without `bare` nothing is touched.
    */
@@ -401,7 +401,7 @@ export class MobSeries {
     return d < MOBS_MIN_HOME ? `test mobs: ${Math.round(d)} blocks from home; go at least ${MOBS_MIN_HOME} away first` : undefined;
   }
 
-  /** Track M2: the game rules and the ground before the first run (see the file comment): the start line's part and the refusal. */
+  /** the game rules and the ground before the first run (see the file comment): the start line's part and the refusal. */
   async preflight(): Promise<{ checks: MobsPreflight; line: string; refusal: string | undefined }> {
     const keepInventory = ruleAnswer(await this.p.run('/gamerule keepinventory'));
     const mobGriefing = ruleAnswer(await this.p.run('/gamerule mobgriefing'));
@@ -421,7 +421,7 @@ export class MobSeries {
     return `test mobs ${this.spec.set}${this.spec.bare ? ' bare' : ''}: run ${this.current}/${this.spec.runs} from ${fmtCell(this.start)}`;
   }
 
-  /** Track T2: the stowed blades back (after a death's recovery: the moves need the living body). */
+  /** the stowed blades back (after a death's recovery: the moves need the living body). */
   private async unstow(): Promise<string[] | undefined> {
     if (!this.bare) return undefined;
     await this.p.recovered();
@@ -429,7 +429,7 @@ export class MobSeries {
     return (await this.bare.restore()).notes;
   }
 
-  /** Track T2: a bare series' elytra flee still in the air: wait for it to come down (at most BARE_IDLE_MS). */
+  /** a bare series' elytra flee still in the air: wait for it to come down (at most BARE_IDLE_MS). */
   private async untilIdle(): Promise<void> {
     const ports = this.p.bare;
     if (!this.bare || !ports?.idle) return;
@@ -502,10 +502,10 @@ export class MobSeries {
     };
     bareFields();
     const blank = (end: MobRecord['end'], reason: string): MobRecord => ({ ...base, seconds: 0, died: false, damage: 0, lowest: p.health(), hits: {}, summoned: 0, left: 0, cleared: false, clearSeconds: null, reflexHits: 0, floors: {}, end, reason });
-    await this.untilIdle(); // Track T2: the run before's elytra flee down first (no /tp in the air)
+    await this.untilIdle(); // the run before's elytra flee down first (no /tp in the air)
     const rest = await p.restore(this.start);
     if (!rest.ok) return blank('setup', `restore: ${rest.why ?? '?'}`);
-    // Track T2: the kit's restore may have given a blade into the hotbar (the first free slot): out with it too
+    // the kit's restore may have given a blade into the hotbar (the first free slot): out with it too
     if (this.bare) {
       this.stowedAll.push(...(await this.bare.keep()));
       bareFields();
@@ -535,7 +535,7 @@ export class MobSeries {
       const t0 = p.now();
       // the summoned mobs: new entities of the set's types within 16 blocks of the start, seen in the first 3 s
       const ours = new Set<bigint>();
-      // Track M4: the mobs whose death the bot saw; one that left the entity list without it may only be out of sight (an
+      // the mobs whose death the bot saw; one that left the entity list without it may only be out of sight (an
       // elytra flee of 96 blocks takes every mob out of view, and the run said `cleared` with all of them alive)
       const deadSeen = new Set<bigint>();
       const vanished = (): number => [...ours].filter((rid) => !deadSeen.has(rid) && !p.entities().has(rid)).length;

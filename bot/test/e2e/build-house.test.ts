@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B9 (docs/build.md "What a fetch round gathers"; ADR 0134): a structure file
+// e2e (tag @bds), docs/build.md "What a fetch round gathers"; decision 0134: a structure file
 // someone shares, built to the end from the shulker boxes it came in, with a stop and a resume and a restart of the bot in
 // the middle. On a flat, peaceful server with the truth pack (bds-build by default; BUILD_BDS_PORT / BUILD_BDS_CONTAINER
 // point it at another one). Long (one to three hours): only with BUILD_HOUSE=1, and the files from the env (never
@@ -7,7 +7,7 @@
 //   BUILD_HOUSE_BOXES   the console commands that filled the boxes: `/setblock x y z <colour>_shulker_box`, then
 //                       `/replaceitem block x y z slot.container <slot> <item> <count>` lines (the coordinates are
 //                       moved to beside the bot here; `/setblock ... air destroy` and other lines are ignored)
-//   BUILD_HOUSE_POND    Track B14: blocks between the build's box and the 3 x 3 pond its first buckets are filled at (10)
+//   BUILD_HOUSE_POND    blocks between the build's box and the 3 x 3 pond its first buckets are filled at (10)
 //   BUILD_HOUSE_GIVE    more items given loose, `item:count,item:count`, `item/N:count` for metadata N (a banner's colour) (default: the raw materials an owner hands over
 //                       besides the boxes, and what the bill cannot make)
 //   BUILD_HOUSE_HOME    items put in the first home chest at the start, `item:count,...` (default: the stripped logs the
@@ -16,20 +16,20 @@
 //   BUILD_HOUSE_RESTART the share placed at the restart (default 0.6; 0: none)
 //   BUILD_HOUSE_OUT     a file the run's lines are appended to as it goes (the progress every few minutes, the result)
 //   BUILD_HOUSE_COLUMN  buildColumnMax (default 16)
-//   BUILD_HOUSE_LOG     Track B15: a file every log line of the run is written to at the end
+//   BUILD_HOUSE_LOG     a file every log line of the run is written to at the end
 //   BUILD_HOUSE_LEDGER_EVERY  ms between accounts of BUILD_HOUSE_LEDGER's kinds (smooth_quartz) while it builds (default 0: none)
-//   BUILD_HOUSE_HOME_MAX     Track B13: a kind the boxes hold at most this many of in all lies loose in the home chests
+//   BUILD_HOUSE_HOME_MAX     a kind the boxes hold at most this many of in all lies loose in the home chests
 //                       instead of in a box (default 0: none): the state of a site whose build stopped a few times, the
 //                       chores having put the loose decoration blocks away; the furnished parts then come by fetch rounds
-//   BUILD_HOUSE_HOME_KINDS   Track B13: kinds (a regular expression) that lie in the home chests whatever their count (`_log$`)
-//   BUILD_HOUSE_CHESTS  Track B13: home chests beside the site (default 2)
-//   BUILD_HOUSE_ROOM_AT Track B13: the share placed at which the build is held, the bot put into a ground-floor room of
+//   BUILD_HOUSE_HOME_KINDS   kinds (a regular expression) that lie in the home chests whatever their count (`_log$`)
+//   BUILD_HOUSE_CHESTS  home chests beside the site (default 2)
+//   BUILD_HOUSE_ROOM_AT the share placed at which the build is held, the bot put into a ground-floor room of
 //                       the house (inside the footprint, under the upper floor) and let go (default 0: none): where
 //                       a trip to chests outside the walls ended on a real world once the roof was all that was left;
 //                       the bot has to get itself up from there, with the plan it had
 //
 // The kit, as a builder hands it over: the boxes made by the commands and dropped beside the bot (`!build ... fetch` picks
-// them up), the bot carrying the Realm's kit (Track B10: 4 netherite tools, a bow and arrows, an elytra, bread, rockets,
+// them up), the bot carrying the Realm's kit (4 netherite tools, a bow and arrows, an elytra, bread, rockets,
 // 26 cobblestone, 2 empty white boxes, the 6 red boxes the house places) and the loose items of BUILD_HOUSE_GIVE: 33 of
 // 36 slots. The home is two chests beside the site holding BUILD_HOUSE_HOME. The
 // boxes hold logs, not planks: the bot crafts the planks, slabs, stairs, trapdoors and the rest itself.
@@ -60,42 +60,42 @@ const OUT = process.env.BUILD_HOUSE_OUT;
 const STOP_AT = Number(process.env.BUILD_HOUSE_STOP ?? 0.25);
 const RESTART_AT = Number(process.env.BUILD_HOUSE_RESTART ?? 0.6);
 const COLUMN = Number(process.env.BUILD_HOUSE_COLUMN ?? 16);
-// Track B10: with the Realm's kit 6 of the raw materials fit loose (33 of 36 slots once the boxes are in); the rest are
+// with the Realm's kit 6 of the raw materials fit loose (33 of 36 slots once the boxes are in); the rest are
 // in a home chest (the bill brings them)
 const GIVE = process.env.BUILD_HOUSE_GIVE ?? 'oak_log:16,quartz:16,tuff:16,pale_oak_log:16,sand:16,coal:32';
-/** Track B9: what neither the boxes hold nor the bot makes (stripped logs: no `!get`), past the 36 slots: in a home chest. */
+/** what neither the boxes hold nor the bot makes (stripped logs: no `!get`), past the 36 slots: in a home chest. */
 const HOME = process.env.BUILD_HOUSE_HOME ?? 'stripped_pale_oak_log:8,copper_ore:9,clay_ball:16,cobbled_deepslate:32,gravel:16,snow_layer:24,candle:4,turtle_egg:2';
-/** Track B10: empty white boxes carried besides the handed-over ones (11 white in all with the house's 9). */
+/** empty white boxes carried besides the handed-over ones (11 white in all with the house's 9). */
 const EMPTY_WHITE = Number(process.env.BUILD_HOUSE_EMPTY ?? 2);
 /** A file the bot's world over the build's box (and 6 round it) is written to at the end, as JSON cells (diagnosis). */
 const DUMP = process.env.BUILD_HOUSE_DUMP;
 /**
- * Track B10: the restart gives back what the server says the bot carried (`server`, the default: a real server keeps
- * the inventory) or what the bot's own model says (`model`, as in Track B9: a stale model of a box's contents loses
+ * the restart gives back what the server says the bot carried (`server`, the default: a real server keeps
+ * the inventory) or what the bot's own model says (`model`, as in a stale model of a box's contents loses
  * items there).
  */
 const BACK = process.env.BUILD_HOUSE_BACK ?? 'server';
-/** Track B10: the kinds whose every item is accounted for at the restart and the end (nothing makes them). */
+/** the kinds whose every item is accounted for at the restart and the end (nothing makes them). */
 const ACCOUNT = process.env.BUILD_HOUSE_ACCOUNT ?? 'smooth_quartz,pale_oak_shelf,moss_block,green_wool,light_blue_glazed_terracotta,dead_fire_coral_block,iron_block';
 /** A wait of the test is a loop of polls; it says where the build is at least this often (ms). */
 const SAY_EVERY = 5 * 60_000;
-/** Track B14: the still water for the build's first buckets lies this far west of the build's box (BUILD_HOUSE_POND). */
+/** the still water for the build's first buckets lies this far west of the build's box (BUILD_HOUSE_POND). */
 const POND = Number(process.env.BUILD_HOUSE_POND ?? 10);
 /**
- * Track B11: the kinds accounted for while the build runs, and how often (ms; 0, the default: never). While the bot
+ * the kinds accounted for while the build runs, and how often (ms; 0, the default: never). While the bot
  * places, the sum is a range (the account reads what is carried before and after its scan of the placed blocks).
  */
 const LEDGER_KINDS = (process.env.BUILD_HOUSE_LEDGER ?? 'smooth_quartz').split(',').filter(Boolean);
 const LEDGER_EVERY = Number(process.env.BUILD_HOUSE_LEDGER_EVERY ?? 0);
-/** Track B13: kinds of at most this many in the boxes, and kinds matching HOME_KINDS, lie loose in the home chests. */
+/** kinds of at most this many in the boxes, and kinds matching HOME_KINDS, lie loose in the home chests. */
 const HOME_MAX = Number(process.env.BUILD_HOUSE_HOME_MAX ?? 0);
 const HOME_KINDS = process.env.BUILD_HOUSE_HOME_KINDS ? new RegExp(process.env.BUILD_HOUSE_HOME_KINDS) : undefined;
-/** Track B13: the share placed at which the bot is put into a ground-floor room and the build resumed (0: never). */
+/** the share placed at which the bot is put into a ground-floor room and the build resumed (0: never). */
 const ROOM_AT = Number(process.env.BUILD_HOUSE_ROOM_AT ?? 0);
-/** Track B13: home chests beside the site (rows of four south of the home point). */
+/** home chests beside the site (rows of four south of the home point). */
 const CHESTS = Math.max(1, Number(process.env.BUILD_HOUSE_CHESTS ?? 2));
 /**
- * Track B15 (decision 0144), the Realm's kit: BUILD_HOUSE_EMPTIED_CARRY=0 leaves the boxes HOME_MAX emptied out of the kit
+ * decision 0144, the Realm's kit: BUILD_HOUSE_EMPTIED_CARRY=0 leaves the boxes HOME_MAX emptied out of the kit
  * (no spare box: the default carries them empty); BUILD_HOUSE_JUNK slots of single tools added (kit and junk the build
  * never uses); BUILD_HOUSE_BANNERS=1 gives the banners the file places and 2 buckets loose; BUILD_HOUSE_UNTIL a share
  * placed at which the run ends with its measures and a `!build stop` (1, the default: the build's end).
@@ -105,7 +105,7 @@ const JUNK = Number(process.env.BUILD_HOUSE_JUNK ?? 0);
 const LOOSE_BANNERS = process.env.BUILD_HOUSE_BANNERS === '1';
 const UNTIL = Number(process.env.BUILD_HOUSE_UNTIL ?? 1);
 /**
- * Track B16 (decision 0145): the kit as it stood on the Realm, `item:count,...` (`item/N:count` for metadata N, a banner's
+ * decision 0145: the kit as it stood on the Realm, `item:count,...` (`item/N:count` for metadata N, a banner's
  * colour; `fireworks_box:N` a red shulker box of N rockets, dropped beside the bot and picked up by the start) in place of
  * the default kit; BUILD_HOUSE_BOX_CHEST `item:count` put into a chest of its own after the bill's chests (the house's 6
  * empty red boxes); the bill's chests take 27 stacks each; BUILD_HOUSE_UNLOAD=1 turns autoUnload on.
@@ -122,7 +122,7 @@ const placedOf = (s: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
-/** Track B15: the banners of `items` (`banner/15` and so on) as kit rows, `item/N`, count, a stack each 16. */
+/** the banners of `items` (`banner/15` and so on) as kit rows, `item/N`, count, a stack each 16. */
 function bannersOf(items: readonly string[]): [string, number, number][] {
   const by = new Map<string, number>();
   for (const it of items) if (/^banner\/\d+$/.test(it)) by.set(it, (by.get(it) ?? 0) + 1);
@@ -203,7 +203,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     return { boxes, loose, used };
   };
   /**
-   * Track B10: the bot's inventory as the server has it (truth:getinv): the boxes with what each holds (by slot) and the
+   * the bot's inventory as the server has it (truth:getinv): the boxes with what each holds (by slot) and the
    * loose items. The restart rebuilds the boxes from this, not from the bot's model of them (a stale model loses items).
    */
   const serverInv = async (b: BuildBot): Promise<{ boxes: { slot: number; name: string; holds: Record<string, number> }[]; loose: Record<string, number> }> => {
@@ -222,14 +222,14 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     }
     return { boxes, loose };
   };
-  /** Track B10: item totals (loose and in boxes) of an inventory view. */
+  /** item totals (loose and in boxes) of an inventory view. */
   const totalsOf = (v: { boxes: { holds: Record<string, number> }[]; loose: Record<string, number> }): Map<string, number> => {
     const m = new Map<string, number>();
     for (const [k, n] of Object.entries(v.loose)) m.set(k, (m.get(k) ?? 0) + n);
     for (const bx of v.boxes) for (const [k, n] of Object.entries(bx.holds)) m.set(k, (m.get(k) ?? 0) + n);
     return m;
   };
-  /** Track B10: `item model-server` for every item the two views disagree on (empty: they agree). */
+  /** `item model-server` for every item the two views disagree on (empty: they agree). */
   const viewDiff = (model: Map<string, number>, server: Map<string, number>): string[] => {
     const out: string[] = [];
     for (const k of new Set([...model.keys(), ...server.keys()])) {
@@ -239,12 +239,12 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     return out;
   };
   /**
-   * Track B10: where every item of `kinds` is now, against what was handed over: placed in the build's box, carried (the
+   * where every item of `kinds` is now, against what was handed over: placed in the build's box, carried (the
    * server's view), in the home chests, lying about. A kind nothing makes must add up; one that does not was lost.
    */
   const account = async (b: BuildBot, kinds: readonly string[], start: ReadonlyMap<string, number>): Promise<string> => {
     const strip = (k: string) => k.replace(/^minecraft:/, '');
-    // Track B11: what is carried is read before and after the scan of the placed blocks: while the bot builds (2 blocks
+    // what is carried is read before and after the scan of the placed blocks: while the bot builds (2 blocks
     // a second) a block placed between two reads is in neither count, and the sum came out short (6 smooth_quartz
     // `missing` at a restart). The two reads bracket it; with the bot idle (the end) they are the same.
     const carriedBefore = totalsOf(await serverInv(b));
@@ -261,7 +261,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       const r = await truthLoaded<{ counts?: Record<string, number> }>(b.truth, 'container', [p.x, p.y, p.z]);
       for (const [k, v] of Object.entries(r.counts ?? {})) chests.set(strip(k), (chests.get(strip(k)) ?? 0) + v);
     }
-    // Track B11: what the build's own blocks hold: a block that takes the item a click on it holds (a shelf, a pot, a
+    // what the build's own blocks hold: a block that takes the item a click on it holds (a shelf, a pot, a
     // barrel) keeps it where no other count sees it
     const held = new Map<string, number>();
     for (const p of holders) {
@@ -310,9 +310,9 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       await sleep(500);
     }
   }
-  /** Track B11: the cells of the file (relative) whose block may hold items (a shelf, a pot, a barrel, a bookshelf, a chest). */
+  /** the cells of the file (relative) whose block may hold items (a shelf, a pot, a barrel, a bookshelf, a chest). */
   let holders: Vec3[] = [];
-  /** Track B11: the account of LEDGER_KINDS said every LEDGER_EVERY while waiting (where an item goes missing). */
+  /** the account of LEDGER_KINDS said every LEDGER_EVERY while waiting (where an item goes missing). */
   let ledger: ((b: BuildBot) => Promise<string>) | undefined;
   let ledgerAt = 0;
   /** Wait for `fn`, saying where the build is every SAY_EVERY (no wait of more than that without a line). */
@@ -367,12 +367,12 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     let b = bot!;
     const s = readStructure(readFileSync(join(builds, `${name}${ext}`)), FORMATS[ext] ?? 'litematic', name);
     const resolved = resolveBlocks(s.blocks);
-    // Track B11: with the blocks the file hangs on nothing the builder clicks (hang.ts: refused before anything is planned)
+    // with the blocks the file hangs on nothing the builder clicks (hang.ts: refused before anything is planned)
     const hung = unheld(s.blocks, resolved);
     const refusedAt = new Set([...resolved.refused, ...hung].map((r) => `${r.block.pos.x},${r.block.pos.y},${r.block.pos.z}`));
     const toPlace = s.blocks.length - resolved.refused.length - hung.length;
     const boxes = boxesOf(readFileSync(BOXES!, 'utf8'));
-    // Track B13: the kinds that lie loose in the home chests instead (the boxes keep their other stacks; one emptied is
+    // the kinds that lie loose in the home chests instead (the boxes keep their other stacks; one emptied is
     // carried empty with the kit: empty boxes dropped side by side did not all lie there, 6 of 9 counted)
     const atHome: [string, number][] = [];
     const emptied: string[] = [];
@@ -401,7 +401,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       const p = L.chests[Math.min(CHESTS - 1, Math.floor(i / (KIT ? 27 : 24)))]!;
       await truthLoaded(b.truth, 'chestput', [p.x, p.y, p.z, item, n, 1]);
     }
-    // (Track B16: the house's empty boxes in a chest of their own)
+    // (the house's empty boxes in a chest of their own)
     if (BOX_CHEST) {
       const p = L.chests[CHESTS]!;
       await truthLoaded(b.truth, 'chestput', [p.x, p.y, p.z, BOX_CHEST.split(':')[0]!, 1, Number(BOX_CHEST.split(':')[1] ?? 1)]);
@@ -414,9 +414,9 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     // the kit carried, then the boxes dropped beside the bot
     await teleport(b, centre(L.start));
     await b.truth.ok('clear', [b.name]);
-    // Track B10: the kit the bot carries on the Realm (4 tools, a bow and arrows, an elytra, food, rockets, a throwaway
+    // the kit the bot carries on the Realm (4 tools, a bow and arrows, an elytra, food, rockets, a throwaway
     // stack, empty white boxes to 11 with the handed-over ones, the 6 red boxes the house places)
-    // (Track B16: BUILD_HOUSE_KIT, the kit as it stood on the Realm; a fireworks box is dropped with the handed-over boxes)
+    // (BUILD_HOUSE_KIT, the kit as it stood on the Realm; a fireworks box is dropped with the handed-over boxes)
     const realmKit = KIT ? KIT.split(',').filter(Boolean).map((x): [string, number, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1), x.includes('shulker_box') ? 1 : 64]) : undefined; // (a box a give at a time)
     const fireworks = realmKit?.find(([k]) => k === 'fireworks_box');
     if (fireworks) boxes.push({ colour: 'red', slots: Array.from({ length: Math.ceil(fireworks[1] / 64) }, (_, i): [string, number] => ['firework_rocket', Math.min(64, fireworks[1] - 64 * i)]) });
@@ -432,20 +432,20 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       ['firework_rocket', 64, 64],
       ['cobblestone', 26, 64],
       ['white_shulker_box', EMPTY_WHITE, 1],
-      ...(EMPTIED_CARRY ? emptied : []).map((colour): [string, number, number] => [`${colour}_shulker_box`, 1, 1]), // Track B13
+      ...(EMPTIED_CARRY ? emptied : []).map((colour): [string, number, number] => [`${colour}_shulker_box`, 1, 1]),
       ['red_shulker_box', 6, 1],
       ...GIVE.split(',').filter(Boolean).map((x): [string, number, number] => [x.split(':')[0]!, Number(x.split(':')[1] ?? 1), 64]),
-      // Track B15: the Realm's kit (junk slots, the banners and buckets loose)
+      // the Realm's kit (junk slots, the banners and buckets loose)
       ...JUNK_TOOLS.slice(0, JUNK).map((t): [string, number, number] => [t, 1, 1]),
       ...(LOOSE_BANNERS ? [...bannersOf(resolved.cells.map((r) => r.placement.item)), ['bucket', 2, 1] as [string, number, number]] : []),
     ];
-    // (Track B14: `item/N:count` gives the item with metadata N, through the console: a banner of one colour, `banner/15`)
+    // (`item/N:count` gives the item with metadata N, through the console: a banner of one colour, `banner/15`)
     for (const [item, n, per] of kit) {
       const [name, meta] = item.split('/');
       if (meta !== undefined) await buildCmd('give', b.name, name!, String(n), meta);
       else for (let left = n; left > 0; left -= per) await b.truth.ok('give', [b.name, item, Math.min(per, left)]);
     }
-    // Track B14: still water outside the site for the build's first buckets (a pond of 3 x 3, POND blocks off its box)
+    // still water outside the site for the build's first buckets (a pond of 3 x 3, POND blocks off its box)
     if (resolved.cells.some((r) => r.placement.water)) {
       const pond = { x: X.x - POND, z: X.z + Math.floor(size.z / 2) };
       await truthLoaded(b.truth, 'fill', [pond.x - 1, F - 1, pond.z - 1, pond.x + 1, F - 1, pond.z + 1, 'water']);
@@ -460,7 +460,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
     say(`kit: ${inventory(b).used} of 36 slots used before the pickup (${JSON.stringify(inventory(b).loose)}); ${lying} boxes lying by the bot`);
     expect(lying).toBe(boxes.length);
     const boxesIn = boxes.length + EMPTY_WHITE + (EMPTIED_CARRY ? emptied.length : 0) + 6;
-    // Track B10: what was handed over, by item (the boxes, the loose kit, the home chest), for the account
+    // what was handed over, by item (the boxes, the loose kit, the home chest), for the account
     const startTotals = new Map<string, number>();
     for (const bx of boxes) for (const [k, n] of bx.slots) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
     for (const [k, n] of [...kit.map(([item, n]): [string, number] => [item, n]), ...homeItems, ...atHome]) startTotals.set(k, (startTotals.get(k) ?? 0) + n);
@@ -490,7 +490,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       const start = await b.reply((x) => x.startsWith(`building ${label}`) || (x.startsWith('build: ') && !x.startsWith('build: picked')), from, 600_000);
       say(`start (${since()}): ${b.said.slice(from).join(' || ')}`);
       expect(start).toMatch(/^building file .*: \d+ to place in \d+ sections?/);
-      // (Track B16: autoUnload on from the start of the build: on before it, the spares job had put the kit's empty boxes away)
+      // (autoUnload on from the start of the build: on before it, the spares job had put the kit's empty boxes away)
       if (UNLOAD) b.settings.set('autoUnload', true);
       // the end line, or a fetch that refused (a resume's `build: nothing fetched: ...`: the build never starts again)
       const ended = (bb: BuildBot): string | undefined => bb.said.find((x) => (x.startsWith(`build ${label}:`) && !x.startsWith(`build ${label}: fetching`)) || x.startsWith('build: nothing fetched'));
@@ -518,7 +518,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         await waitFor(() => b, () => (placedNow() >= toPlace * RESTART_AT || ended(b) ? true : undefined), 4 * 3_600_000, `${Math.round(RESTART_AT * 100)} % placed`);
         expect(ended(b)).toBeUndefined();
         // (not while a box stands or lies about for a take: the server would keep it in the world; a fetch step is fine)
-        // Track B11: and with the build held (`!pause`'s hold) while what the bot carries is read: read while it built,
+        // and with the build held (`!pause`'s hold) while what the bot carries is read: read while it built,
         // the blocks it placed between the read and the stop were given back as carried too (15 smooth_quartz more than
         // were handed over after one restart), and the account of that moment was 4 to 6 short
         const settled = (): boolean => {
@@ -538,7 +538,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         const before = b.build.status();
         const modelInv = inventory(b);
         const real = await serverInv(b);
-        // Track B10: the bot's model of what it carries against the server's, box by box
+        // the bot's model of what it carries against the server's, box by box
         const boxDiffs: string[] = [];
         for (const rb of real.boxes) {
           const mb = modelInv.boxes.find((x) => x.slot === rb.slot);
@@ -614,7 +614,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         expect(auto).toMatch(/^resuming build file .*: \d+ of \d+ done/);
       }
 
-      // Track B13: back in a ground-floor room with the roof left to place (where a trip to the chests ended on a real
+      // back in a ground-floor room with the roof left to place (where a trip to the chests ended on a real
       // world, and the build placed nothing more): held, the bot put there, let go
       if (ROOM_AT > 0) {
         await waitFor(() => b, () => (placedNow() >= toPlace * ROOM_AT || ended(b) ? true : undefined), 6 * 3_600_000, `${Math.round(ROOM_AT * 100)} % placed`);
@@ -664,7 +664,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         say(`room: ${placedNow() - roomPlaced} more placed by ${since()}`);
       }
 
-      // Track B15: a part of the house: its measures at UNTIL placed, then a stop (the build never ended before it)
+      // a part of the house: its measures at UNTIL placed, then a stop (the build never ended before it)
       if (UNTIL < 1) {
         await waitFor(() => b, () => (placedNow() >= toPlace * UNTIL || ended(b) ? true : undefined), 6 * 3_600_000, `${Math.round(UNTIL * 100)} % placed`);
         const e = ended(b);
@@ -702,7 +702,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
       say(`commands: ${fetchedAll.join(' | ')}`);
       say(`logs: ${logsAll.filter((l) => / build: (time |fetch round \d+|job |section \d+ of \d+ \(|resum|.*left out|.*parked|.* trip )/.test(l)).slice(-80).join(' || ')}`);
       if (!end.includes(': done, ')) say(`last logs: ${logsAll.slice(-60).join(' || ')}`);
-      // Track B10: where the accounted kinds are, the model against the server, the home memory against the chests
+      // where the accounted kinds are, the model against the server, the home memory against the chests
       say(`end: account ${await account(b, accountKinds, startTotals)}`);
       say(`end: the model against the server: ${viewDiff(totalsOf(inventory(b)), totalsOf(await serverInv(b))).join(', ') || 'the same totals'}`);
       {
@@ -730,7 +730,7 @@ describe.skipIf(!RUN)('@bds build: a shared house built to the end from the shul
         const k = `${x},${y},${z}`;
         if (refusedAt.has(k) || furnaceAt.has(k)) return '*';
         const w = want.get(k);
-        // Track B14: a vine grows on its own in the hours the build takes: an empty cell beside or under one may hold a vine
+        // a vine grows on its own in the hours the build takes: an empty cell beside or under one may hold a vine
         if (!w) return vines.some((v) => Math.abs(v.pos.x - x) <= 1 && Math.abs(v.pos.z - z) <= 1 && y <= v.pos.y + 1 && y >= v.pos.y - 4) ? '*' : 'air';
         const st = (keysAt.get(k) ?? []).filter((n) => w.states?.[n] !== undefined).map((n) => `${n}=${stateText(w.states![n])}`);
         return st.length ? `${w.name}[${st.join(';')}]` : w.name;

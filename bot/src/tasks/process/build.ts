@@ -1,8 +1,8 @@
-// `!build` as a user process of the afk task (wave 9, Track AL; docs/build.md "Execution"). Pre-empted
+// `!build` as a user process of the afk task (docs/build.md "Execution"). Pre-empted
 // (guard, flee, night, a newer command, `!pause`) = the runner's running skill is cancelled and the
 // step kept; resumed = the runner continues at the same step (walking again). It ends by itself
 // (every step done or skipped, or out of a block) or with `!build stop` / `!stop`. A death drops it.
-// Track B3 (decision 0128): the work is one runner, or a large build's job (skills/build/job.ts), which also ends
+// decision 0128: the work is one runner, or a large build's job (skills/build/job.ts), which also ends
 // `restock` when a fetch round should run (the controller runs it and starts the job again in a new process).
 import type { BuildWork, RunnerEnd } from '../../skills/build/runner.ts';
 import { etaText, progressLine } from '../../skills/build/runner.ts';
@@ -87,39 +87,39 @@ export class BuildProcess extends BaseProcess {
     return { line: `build ${this.runner.plan.spec.label}: ${progressLine(this.runner)}${this.more()}${this.controlled ? '' : ' (paused)'}`, etaS: eta };
   }
 
-  /** `build: 212 / 640 placed, 3 skipped, eta 4 min` (Track B3: `, section 3 of 12` for a large build) */
+  /** `build: 212 / 640 placed, 3 skipped, eta 4 min` (`, section 3 of 12` for a large build) */
   statusText(): string {
     const eta = etaText(this.runner.etaS());
     return `build: ${progressLine(this.runner)}${this.more()}${eta ? `, eta ${eta}` : ''}${this.controlled ? '' : ' (paused)'}`;
   }
 }
 
-/** Track B6: per task, the items a running build needs (the build's, what its fetch brings and makes from). */
+/** per task, the items a running build needs (the build's, what its fetch brings and makes from). */
 const keeps = new WeakMap<object, () => readonly string[]>();
 
-/** Track B6: register the build's items (chat/commands-build.ts). */
+/** register the build's items (chat/commands-build.ts). */
 export function setBuildKeeps(task: object, fn: () => readonly string[]): void {
   keeps.set(task, fn);
 }
 
 /**
- * Track B6 (decision 0131): what a running build needs now (none without a build): a withdrawal's room for a take
+ * decision 0131: what a running build needs now (none without a build): a withdrawal's room for a take
  * (docs/home.md "Room for a take") never unloads them (it unloaded what the step before had brought).
  */
 export function buildKeepsOf(task: object): readonly string[] {
   return keeps.get(task)?.() ?? [];
 }
 
-/** Track B9: per task, the shulker box kinds a build places (running, or stopped with a resume). */
+/** per task, the shulker box kinds a build places (running, or stopped with a resume). */
 const boxKinds = new WeakMap<object, () => readonly string[]>();
 
-/** Track B9: register the build's box kinds (chat/commands-build.ts). */
+/** register the build's box kinds (chat/commands-build.ts). */
 export function setBuildBoxes(task: object, fn: () => readonly string[]): void {
   boxKinds.set(task, fn);
 }
 
 /**
- * Track B9 (decision 0134): the shulker box kinds the current build places, also while it is stopped: the room chore
+ * decision 0134: the shulker box kinds the current build places, also while it is stopped: the room chore
  * never fills a carried box of them (after a stop it boxed 24 green_wool and 8 more kinds into a red box the house
  * places in a later section; placed, a box keeps what it holds).
  */
@@ -127,16 +127,16 @@ export function buildBoxesOf(task: object): readonly string[] {
   return boxKinds.get(task)?.() ?? [];
 }
 
-/** Track B15: per task, the build that exists (running, stopped, resumable): its box kinds and its items. */
+/** per task, the build that exists (running, stopped, resumable): its box kinds and its items. */
 const buildKinds = new WeakMap<object, () => BuildKinds>();
 
-/** Track B15: register the build's kinds (chat/commands-build.ts). */
-/** Track B15 (decision 0144): what a build that exists places (box kinds, items) and, with a box, the cells it covers. */
+/** register the build's kinds (chat/commands-build.ts). */
+/** decision 0144: what a build that exists places (box kinds, items) and, with a box, the cells it covers. */
 export interface BuildKinds {
   boxes: string[];
   items: string[];
   /**
-   * Track B16 (decision 0145): the items it uses that count only while carried loose (skills/build/materials.ts
+   * decision 0145: the items it uses that count only while carried loose (skills/build/materials.ts
    * looseOnlyItems: a banner by colour, a water build's buckets): the unload never stores them while the build exists.
    */
   loose?: string[];
@@ -148,7 +148,7 @@ export function setBuildKinds(task: object, fn: () => BuildKinds): void {
 }
 
 /**
- * Track B15 (decision 0144): the shulker box kinds a build that exists places and the items it uses (none without one):
+ * decision 0144: the shulker box kinds a build that exists places and the items it uses (none without one):
  * the home logistics never takes such a box for a spare and never boxes those items (skills/home/logistics.ts
  * HomeDeps.build), also after a restart (the progress file keeps them).
  */
@@ -156,16 +156,16 @@ export function buildKindsOf(task: object): BuildKinds {
   return buildKinds.get(task)?.() ?? { boxes: [], items: [] };
 }
 
-/** Track B15: per task, what the running build's cells still to place use, by item. */
+/** per task, what the running build's cells still to place use, by item. */
 const buildNeeds = new WeakMap<object, () => ReadonlyMap<string, number> | undefined>();
 
-/** Track B15: register the running build's need (chat/commands-build.ts). */
+/** register the running build's need (chat/commands-build.ts). */
 export function setBuildNeed(task: object, fn: () => ReadonlyMap<string, number> | undefined): void {
   buildNeeds.set(task, fn);
 }
 
 /**
- * Track B15 (decision 0144): how many of `name` the running build's cells still to place use (0 without one): a craft's
+ * decision 0144: how many of `name` the running build's cells still to place use (0 without one): a craft's
  * tag cell (any planks) takes another match first (skills/craft/recipes.ts PlanOptions.needed).
  */
 export function buildNeedOf(task: object, name: string): number {
@@ -173,7 +173,7 @@ export function buildNeedOf(task: object, name: string): number {
 }
 
 /**
- * Track B6 (decision 0131): a user process that does nothing, there from a `!build` (or a resume) until the build, its
+ * decision 0131: a user process that does nothing, there from a `!build` (or a resume) until the build, its
  * fetch and the boxes after it are over. The chores (home unload, mend, rockets, food, the room chore, ...) start only
  * with no user process at all, and a build's own processes come and go: between them (a fetch round starting, the plan
  * after a fetch, a step's process ending) the manager gave the body to a chore, which put the build's boxes and what
@@ -213,7 +213,7 @@ export class BuildHoldProcess extends BaseProcess {
 }
 
 /**
- * Track B4 (decision 0129): a build's work with the carried shulker boxes as a user process of its own (named apart from
+ * decision 0129: a build's work with the carried shulker boxes as a user process of its own (named apart from
  * `build`, so it pre-empts a fetch's process instead of replacing it): the handed-over boxes picked up, a fetch round's
  * take out of or stow into the boxes, the boxes a stop or a restart left recovered. `work(cancelled)` runs again from
  * the start after a pre-emption (it reads what is left to do itself); `cancel` stops the running skill. The result is

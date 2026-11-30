@@ -1,11 +1,11 @@
-// e2e (tag @bds), Track E1 (docs/early-game.md "From nothing"): `!get` of a crafted item from an empty inventory, on a
+// e2e (tag @bds), docs/early-game.md "From nothing": `!get` of a crafted item from an empty inventory, on a
 // flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at
 // another one). One afk-task bot in its own area with two oak trees and a patch of stone in the floor.
 //   pickaxe  nothing carried, `!get stone_pickaxe`: one log trip, the wooden pickaxe, 3 cobblestone mined with it, the
 //            stone pickaxe (before: `get: I do not know how to get stone_pickaxe; I can get: ...`)
 //   stop     `!get kit`, then `!get stop` while its first step runs: the job and its process end, nothing else starts
 //   nothing  `!get enchanting_table`: refused with the reason (obsidian needs a diamond pickaxe, a book has no rule), no
-//            process (Track E2: `!get iron_pickaxe` is an obtain job now: iron-get.test.ts)
+//            process (`!get iron_pickaxe` is an obtain job now: iron-get.test.ts)
 // Env: CRAFT_BDS_HOST / CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER (craft-truth.ts), CRAFT_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
@@ -57,7 +57,7 @@ describe.skipIf(!E2E)('@bds dayone get: a crafted item from nothing (Track E1)',
     const ms = Date.now() - t0;
     const counts = await b.truth.craftinv(b.name);
     notes.push(`pickaxe: ${end}; ${(ms / 1000).toFixed(1)} s; replies ${b.said.slice(from).join(' | ')}; inventory ${JSON.stringify(counts.counts)}`);
-    // Track E4: the job's table is picked up before the mine step and at the end (a note before the steps)
+    // the job's table is picked up before the mine step and at the end (a note before the steps)
     expect(end).toMatch(/^get stone_pickaxe: done in \d+ s, 4 steps(; picked up the crafting table; steps: | \()gather \d+, craft wooden_pickaxe 1, mine stone 3, craft stone_pickaxe 1\)?$/);
     expect(counts.counts.stone_pickaxe).toBe(1);
     expect(counts.counts.wooden_pickaxe).toBe(1);

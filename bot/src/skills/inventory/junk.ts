@@ -1,4 +1,4 @@
-// Track B12 (ADR 0137, docs/inventory.md "Junk"): the one rule for what the bot throws away. A long build at a site
+// decision 0137, docs/inventory.md "Junk": the one rule for what the bot throws away. A long build at a site
 // with home chests filled its inventory and the site chests twice with what the fight reflex's kills dropped and the
 // collect after each fight picked up: damaged bows, iron and leather armour, iron swords, rotten flesh, arrows, phantom
 // membranes. The room chore, the unload, the collect after a fight and `!unload junk` all ask this module.
@@ -250,7 +250,7 @@ export function junkCandidate(name: string, opts: Pick<JunkOptions, 'junk' | 'ke
 }
 
 /**
- * Track B12: the junk among the stacks of one open chest (`chest`, slot numbers of the window), judged against what the
+ * the junk among the stacks of one open chest (`chest`, slot numbers of the window), judged against what the
  * bot has (`own`: the inventory, its pieces of gear count as had; the capped items it carries count first, then
  * `stored`, what the other chests hold). Pure.
  */

@@ -1,4 +1,4 @@
-// Elytra flight commands (wave 11, Track AU; docs/flight.md "Truth commands"): the server's own view
+// Elytra flight commands (docs/flight.md "Truth commands"): the server's own view
 // of a player's glide (Entity.isGliding, isFalling, isOnGround, velocity), a per-tick trajectory log
 // (the server's position and velocity every tick, so a flight model can be compared with the server
 // without the strict-mode corrections), equipping an item straight into an equipment slot (the
@@ -11,7 +11,7 @@
 //                                                     isSprinting, location, velocity, rotation, health, tick}
 //   glidelog start playerName | stop | read [sinceTick] [untilTick]  -> start: {name}; read: {now, entries: [{tick,
 //                                                     x, y, z, vx, vy, vz, gliding, ground, pitch, yaw, hp, fw}]}
-//                                                     (at most 4000 ticks kept; Track F0: the rotation of the
+//                                                     (at most 4000 ticks kept; the rotation of the
 //                                                     input the sample follows, the health, the fireworks_rocket
 //                                                     entities within 4 blocks)
 //   equip playerName Head|Chest|Legs|Feet|Offhand typeId|air [amount] [damage] -> {name, slot, typeId}
@@ -48,7 +48,7 @@ interface GlideEntry {
   vz: number;
   gliding: boolean;
   ground: boolean;
-  /** Track F0: the server's rotation of the player (the last input's), its health, the rockets near it. */
+  /** the server's rotation of the player (the last input's), its health, the rockets near it. */
   pitch: number;
   yaw: number;
   hp: number | null;

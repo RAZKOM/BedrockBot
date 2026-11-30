@@ -1,4 +1,4 @@
-// Track AX (2026-10-30): moves out of a node whose floor is a partial block in the node's own cell
+// 2026-10-30: moves out of a node whose floor is a partial block in the node's own cell
 // (a chest 0.95, a dirt path 0.9375, a slab 0.5). The owner's Realm report: the bot stood in a 1 x 1
 // hole whose floor is a chest, the rim one block above the chest's cell (a rise of 1.05, a jump), and
 // every plan failed with no move from the start node; the same with a dirt path in front of a door.

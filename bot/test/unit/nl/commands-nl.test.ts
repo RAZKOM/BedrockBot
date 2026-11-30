@@ -1,4 +1,4 @@
-// PLAN.md 7.18 (Track Y): !do / !yes / !no and addressed chat on the real Chat (stub connection).
+// PLAN.md 7.18: !do / !yes / !no and addressed chat on the real Chat (stub connection).
 import { describe, expect, it } from 'vitest';
 import { Chat, parseOwners } from '../../../src/chat/chat.ts';
 import { nlProviderFrom, registerNlCommands } from '../../../src/chat/commands-nl.ts';

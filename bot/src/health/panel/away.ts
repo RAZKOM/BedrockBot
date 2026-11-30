@@ -1,4 +1,4 @@
-// Web panel step 5 (Track P5, ADR 0116, docs/away.md, docs/panel.md "Away view"): away mode's server side.
+// Web panel step 5 (decision 0116, docs/away.md, docs/panel.md "Away view"): away mode's server side.
 //
 //   state `away`            in the lite state (so a polling page and a hidden tab see it too): the notify switch, the
 //                           mark (the newest notable event: the Away view fetches its timeline again when it moves),
@@ -22,7 +22,7 @@ import type { AskBox, AskCard, AskView } from '../../tasks/ask.ts';
 import type { HealthRoute } from '../map/routes.ts';
 import { NoteLimiter, noteFor, NOTES_KEEP, type Note } from './notes.ts';
 import { AWAY_PATH, SW_PATH, TIMELINE_PATH, type AwayDiscord } from './shared.ts';
-import type { DiscordSink } from '../notify/discord.ts'; // Track N1: the notes to Discord too
+import type { DiscordSink } from '../notify/discord.ts'; // the notes to Discord too
 
 /** Notes the state carries (the newest). */
 export const STATE_NOTES = 3;
@@ -46,17 +46,17 @@ export interface AwaySource {
   notify(): boolean;
 }
 
-/** Track D1: another place notes go (the Discord bot, health/notify/discord-bot.ts); DiscordSink has the same shape. */
+/** another place notes go (the Discord bot, health/notify/discord-bot.ts); DiscordSink has the same shape. */
 export interface NoteSink {
   /** Notes would be sent now (its switch on, its secret set). */
   active(): boolean;
-  /** A note the limiter let through (a question with its view and, Track D2, its card words). Never throws. */
+  /** A note the limiter let through (a question with its view and, its card words). Never throws. */
   send(note: Note, ask?: AskView, card?: AskCard): void;
   /** `!notify test`: one note now; the outcome as a line. */
   test(note: Pick<Note, 'title' | 'body' | 'ts' | 'kind'>): Promise<string>;
   /** One line for `!notify` and /api/away. */
   statusLine(): string;
-  /** Track D3: the full status (`!discord`'s lines) for /api/away and the Away view; statusLine() when absent. */
+  /** the full status (`!discord`'s lines) for /api/away and the Away view; statusLine() when absent. */
   statusLines?(): string[];
 }
 
@@ -65,9 +65,9 @@ export interface AwayLiveOptions {
   source: AwaySource;
   /** Something the pages should see soon (a note, a question): push the state. */
   changed?: () => void;
-  /** Track N1 (docs/away.md "Discord"): every note the limiter lets through goes there too (with notifyDiscord on and a URL set). */
+  /** docs/away.md "Discord": every note the limiter lets through goes there too (with notifyDiscord on and a URL set). */
   discord?: DiscordSink;
-  /** Track D1: more places every note goes (the Discord bot); they live and stop on their own. */
+  /** more places every note goes (the Discord bot); they live and stop on their own. */
   sinks?: readonly NoteSink[];
   log?: Logger;
   now?: () => number;
@@ -88,7 +88,7 @@ export class AwayLive {
   private offAsks: (() => void) | undefined;
   private watched: AskBox | undefined;
   private readonly timer: NodeJS.Timeout;
-  private testId = -1; // Track N1: test notes have their own (negative) ids
+  private testId = -1; // test notes have their own (negative) ids
   readonly stats = { notes: 0 };
 
   constructor(o: AwayLiveOptions) {
@@ -116,7 +116,7 @@ export class AwayLive {
 
   onEvent(e: BotEvent): void {
     if (e.sev !== 'info' || e.kind.startsWith('queue.') || e.kind.startsWith('ask.')) this.mark = e.id;
-    if (!this.notifyOn() && !this.discordOn()) return; // Track N1: notes are made for either path
+    if (!this.notifyOn() && !this.discordOn()) return; // notes are made for either path
     const draft = noteFor(e);
     if (!draft) return;
     const n = this.limiter.offer(draft, this.now());
@@ -137,19 +137,19 @@ export class AwayLive {
     if (sink) {
       const box = this.watchAsks();
       const ask = n.ask !== null ? box?.list().find((a) => a.id === n.ask) : undefined;
-      const card = ask ? box?.card(ask.id) : undefined; // Track D2: the message card's words
-      this.o.discord?.send(n, ask, card); // Track N1
-      for (const s of this.o.sinks ?? []) s.send(n, ask, card); // Track D1
+      const card = ask ? box?.card(ask.id) : undefined; // the message card's words
+      this.o.discord?.send(n, ask, card);
+      for (const s of this.o.sinks ?? []) s.send(n, ask, card);
     }
     this.o.changed?.();
   }
 
   private discordOn(): boolean {
-    return (this.o.discord?.active() ?? false) || (this.o.sinks ?? []).some((s) => s.active()); // Track D1: the other sinks too
+    return (this.o.discord?.active() ?? false) || (this.o.sinks ?? []).some((s) => s.active()); // the other sinks too
   }
 
   /**
-   * Track N1: `!notify test`: one test note through every path that is on (the open pages with `notify`, Discord with
+   * `!notify test`: one test note through every path that is on (the open pages with `notify`, Discord with
    * `notifyDiscord`), outside the rate limit; the outcome of each, never the URL.
    */
   async test(text = 'a test notification: nothing to do'): Promise<string[]> {
@@ -160,18 +160,18 @@ export class AwayLive {
       out.push('panel: a note for the open pages');
     } else out.push('panel: off (!set notify on)');
     out.push(this.o.discord ? await this.o.discord.test({ title: 'test notification', body: text, ts, kind: 'notify.test' }) : 'discord: not wired');
-    for (const s of this.o.sinks ?? []) out.push(await s.test({ title: 'test notification', body: text, ts, kind: 'notify.test' })); // Track D1
+    for (const s of this.o.sinks ?? []) out.push(await s.test({ title: 'test notification', body: text, ts, kind: 'notify.test' }));
     return out;
   }
 
-  /** Track N1: `!notify` (status): both paths in one line each (Track D1: and each other sink). */
+  /** `!notify` (status): both paths in one line each (and each other sink). */
   statusLines(): string[] {
     const s = this.limiter.stats;
     return [`notify: panel ${this.notifyOn() ? 'on' : 'off'}; ${s.sent} notes made, ${s.folded} folded, ${this.limiter.waiting} waiting`, this.o.discord ? this.o.discord.statusLine() : 'discord: not wired', ...(this.o.sinks ?? []).map((x) => x.statusLine())];
   }
 
   /**
-   * Track D3: the Discord lines GET /api/away carries for the Away view: the webhook's (`!notify`'s line) and every other
+   * the Discord lines GET /api/away carries for the Away view: the webhook's (`!notify`'s line) and every other
    * sink's (the bot's `!discord` lines), from the same status functions; masked there (no URL, no token, ids by 4 digits).
    */
   discordLines(): AwayDiscord {
@@ -195,7 +195,7 @@ export class AwayLive {
   }
 
   state(max = STATE_NOTES): PanelAway {
-    // Track D2: a note's Discord line stays out of the page's state
+    // a note's Discord line stays out of the page's state
     return { notify: this.notifyOn(), mark: this.mark, notes: this.notes.slice(-max).map(({ line: _line, ...n }) => n), asks: this.watchAsks()?.list() ?? [] };
   }
 
@@ -236,7 +236,7 @@ export class AwayLive {
         return true;
       }
       if (path === AWAY_PATH) {
-        send(res, 200, { ...this.state(NOTES_KEEP), limiter: { ...this.limiter.stats, waiting: this.limiter.waiting }, ...this.discordLines() }, head); // Track N1: the Discord line (masked); Track D3: the bot's
+        send(res, 200, { ...this.state(NOTES_KEEP), limiter: { ...this.limiter.stats, waiting: this.limiter.waiting }, ...this.discordLines() }, head); // the Discord line (masked); the bot's
         return true;
       }
       const params = new URL(req.url ?? path, 'http://localhost').searchParams;
@@ -249,7 +249,7 @@ export class AwayLive {
   }
 
   stop(): void {
-    this.o.discord?.stop(); // Track N1
+    this.o.discord?.stop();
     this.off();
     this.offAsks?.();
     clearInterval(this.timer);

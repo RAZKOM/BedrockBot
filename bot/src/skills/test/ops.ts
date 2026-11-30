@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): may the bot run commands? Two sources, both read live:
+// decision 0075: may the bot run commands? Two sources, both read live:
 //
 //   what the server says   start_game.permission_level (visitor | member | operator | custom), start_game.enable_commands
 //                          (false: cheats off) and achievements_disabled (true once cheats were on), then every

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B7 (docs/build.md "Map art"; ADR 0132): the Bedrock map grid and map colours measured on the
+// e2e (tag @bds), docs/build.md "Map art"; decision 0132: the Bedrock map grid and map colours measured on the
 // server, and a map art file built at a map-aligned corner from shulker boxes, stopped and resumed. On a flat, peaceful
 // server with the truth pack (bds-build by default; BUILD_BDS_PORT / BUILD_BDS_CONTAINER point it at another one).
 //
@@ -16,10 +16,10 @@
 //   BUILD_MAPART_FILE     the map art (without it only the grid and the colours are measured)
 //   BUILD_MAPART_S        seconds of building (840)
 //   BUILD_MAPART_OUT      a file each run's lines are appended to
-//   BUILD_MAPART_VALLEY=1 Track B8 (ADR 0133): `... map <x> <z> valley fetch`: the art re-heighted with its supports; after
+//   BUILD_MAPART_VALLEY=1 decision 0133: `... map <x> <z> valley fetch`: the art re-heighted with its supports; after
 //                         the run a map of the built part is made and its pixels compared with the art's expected ones
-//   BUILD_MAPART_MEASURE=0 skip the grid and colour measurements (Track B7's; they take about 3 minutes)
-//   BUILD_MAPART_SHADE=1  Track B8: measure the shade of steps of 1 to 3 up and down at both pixel parities
+//   BUILD_MAPART_MEASURE=0 skip the grid and colour measurements (they take about 3 minutes)
+//   BUILD_MAPART_SHADE=1  measure the shade of steps of 1 to 3 up and down at both pixel parities
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
 import { randomInt } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ const MEASURE = process.env.BUILD_MAPART_MEASURE !== '0';
 const SHADE = process.env.BUILD_MAPART_SHADE === '1';
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 
-/** Java's map colours (MapColor base RGB) of the map art's kinds and common map art blocks, by Bedrock name (Track B8: in mapart.ts). */
+/** Java's map colours (MapColor base RGB) of the map art's kinds and common map art blocks, by Bedrock name (in mapart.ts). */
 const JAVA_BASE = MAP_COLOURS;
 /** The rows of the colour test: the block's height against the grass north of it. */
 const ROWS: { name: string; dy: number; java: number }[] = [
@@ -92,7 +92,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
         const s = readStructure(readFileSync(FILE), 'litematic', name);
         const corner = { x: 128 * (370 + randomInt(30)) - 64, z: 128 * (370 + randomInt(30)) - 64 };
         const layout = mapLayout(s.size, corner);
-        // Track B8: a valley build starts from the north-west (whole tiles of the art first; the south edge's row of 1 last)
+        // a valley build starts from the north-west (whole tiles of the art first; the south edge's row of 1 last)
         const mid = VALLEY ? { x: layout.x + 40, y: F, z: layout.z + 40 } : { x: layout.x + Math.floor(s.size.x / 2), y: F, z: layout.z + Math.floor(s.size.z / 2) };
         return { name, s, corner, layout, mid, home: { x: mid.x, y: F, z: layout.z + s.size.z + 6 } };
       })()
@@ -170,7 +170,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
   }
 
   /**
-   * Track B8 (ADR 0133): a map made over the built part, its pixels against the art's. Each column whose top among the
+   * decision 0133: a map made over the built part, its pixels against the art's. Each column whose top among the
    * placed cells is an art block (a support is never a top) must show that block's map colour with the shade its height
    * against the column north of it gives (that column's top placed cell, or the flat ground when nothing is placed there).
    */
@@ -338,7 +338,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
     expect(m.got).toBeGreaterThan(0);
   }, 600_000);
 
-  // Track B8: the shade of a step by its size and the pixel's parity (x + z even or odd). Java's map shades with
+  // the shade of a step by its size and the pixel's parity (x + z even or odd). Java's map shades with
   // (dy * 4/5 + ((x + z) & 1 - 0.5) * 0.4) against 0.6, so a step of 1 sits on the threshold at one parity; this
   // measures where Bedrock puts it. Stone over flat grass; steps -3..3 at both parities, 6 samples each.
   it.skipIf(!SHADE)('measures the shade of a step of 1, 2 and 3, up and down, at both parities', async () => {
@@ -394,7 +394,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
     ];
     // the art's cells as the build places them (min corner at layout x, ground y + 1 on the flat world), in section order
     const at: Vec3 = { x: layout.x, y: F, z: layout.z };
-    // Track B8: the valley art's cells and supports as the bot's own spec makes them (the flat ground: the world's blocks
+    // the valley art's cells and supports as the bot's own spec makes them (the flat ground: the world's blocks
     // a support clicks are those under the art's lowest layer)
     const vs = VALLEY ? parseSpec(['file', name, 'map', String(corner.x + 10), String(F), String(corner.z + 10), 'valley'], { feet: mid, load: () => s, solid: (_x, y) => y <= F - 1 }) : undefined;
     if (vs && !vs.ok) throw new Error(vs.error);
@@ -477,7 +477,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
     expect(await inChests()).toBe(homeBoxes.length);    await teleport(b, centre(home));
     await b.truth.ok('clear', [b.name]);
     await b.truth.ok('give', [b.name, 'iron_pickaxe', 1]);
-    // Track B8: the scaffold blocks a kind the build does not place (the supports are cobblestone)
+    // the scaffold blocks a kind the build does not place (the supports are cobblestone)
     await b.truth.ok('give', [b.name, VALLEY ? 'netherrack' : 'cobblestone', 64 * 4]);
     await sleep(800);
     const scan = await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
@@ -578,7 +578,7 @@ describe.skipIf(!RUN)('@bds build: the Bedrock map grid and colours, and a map a
     const hours = building / 3_600_000;
     const rate = placed / Math.max(hours, 1e-9);
     notes.push(`placed ${placed} of ${work} to place (${cells.length} in the file) in ${(building / 1000).toFixed(0)} s of building: ${rate.toFixed(0)} blocks an hour; projected ${(work / rate).toFixed(1)} h for what is planned; blocksdiff ${diffs} of ${compared} placed cells ${JSON.stringify(firsts)}; scaffolds left ${prog.scaffoldCells().length}`);
-    // Track B8: the art's blocks and the supports placed, a rate of each; the projected time for the whole art
+    // the art's blocks and the supports placed, a rate of each; the projected time for the whole art
     const artDone = done.filter((c) => !supportKeys.has(`${c.pos.x},${c.pos.y},${c.pos.z}`)).length;
     const supDone = done.length - artDone;
     const artRate = artDone / Math.max(hours, 1e-9);

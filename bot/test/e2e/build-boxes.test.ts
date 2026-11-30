@@ -1,10 +1,10 @@
-// e2e (tag @bds), Track B4 (docs/build.md "Shulker boxes"; ADR 0129): a large build fed only from shulker boxes the test
+// e2e (tag @bds), docs/build.md "Shulker boxes"; decision 0129: a large build fed only from shulker boxes the test
 // hands the bot, some of them holding raw materials the build crafts and smelts, with a `!build stop` while a box is set
 // down and a `!build resume`, checked by truth:blocksdiff with states and by the box count. On a flat, peaceful server
 // with the truth pack (bds-build by default; BUILD_BDS_PORT / BUILD_BDS_CONTAINER point it at another one). Long (about
 // half an hour): only with BUILD_BOXES=1.
 //
-// The structure (castle.ts with smaller options, a Sponge .schem v3 by Track B2's writer), 41 x 14 x 33, 2 348 blocks:
+// The structure (castle.ts with smaller options, a Sponge .schem v3 by the builder's writer), 41 x 14 x 33, 2 348 blocks:
 //   a curtain wall 2 thick and 5 high with crenellations and a gate, no windows
 //   a house 19 x 13 with an oak plank floor, oak plank walls 5 high with oak log corners and glass windows, under a
 //     gable roof of oak stairs with a ridge of oak slabs (its top 12 above the ground)
@@ -192,7 +192,7 @@ describe.skipIf(!RUN)('@bds build: a large structure fed from shulker boxes, cra
         await sleep(1000);
         dg = await mob.skills.dig(L.make);
       }
-      // (Track B16: the bot's place and the dig's own log line with it: the cause of a failure seen once was not in its output)
+      // (the bot's place and the dig's own log line with it: the cause of a failure seen once was not in its output)
       if (!dg.ok) throw new Error(`breaking the chest's box: ${dg.reason}; the bot at ${JSON.stringify(mob.position())}, the box at ${JSON.stringify(L.make)}; ${b.logs.filter((l) => /dig .*out of reach/.test(l)).slice(-2).join(' | ')}`);
       const slot = (): number | undefined => mob.world.inventory.slots.findIndex((x, k) => k < 36 && !!x && isShulkerBox(x.name) && (shulkerContents(mob.world.inventory.rawItem(0, k)).sand ?? 0) > 0);
       for (let i = 0; i < 3 && (slot() ?? -1) < 0; i++) {

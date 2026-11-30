@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md): the coarse layer as its users see it (`CoarseLayer`, types.ts):
+// decision 0066, docs/coarse.md: the coarse layer as its users see it (`CoarseLayer`, types.ts):
 // the graph (graph.ts) over a source (source.ts), the registered costs (walk and mine shipped, flight
 // registers its own), the executors' portal feedback (costs.ts PortalMarks) and the sliced search
 // (search.ts). `attachCoarseLayer` wires it to the world model: a column that loads, a re-sent section

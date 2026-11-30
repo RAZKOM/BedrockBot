@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track V1c (docs/inventory.md, ADR 0090 decision 12): which blocks over a shulker box's lid keep it from
+// e2e (tag @bds), docs/inventory.md, decision 0090 decision 12: which blocks over a shulker box's lid keep it from
 // opening on BDS (bds-home: flat, peaceful, cheats, the truth pack). One bot places a box facing up next to it, the truth
 // pack sets a block in the cell over the lid, the bot opens it (container_open or not), the box goes. Then the rule the
 // box cells use (container/stash.ts lidOpen) against what the server did.

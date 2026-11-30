@@ -1,4 +1,4 @@
-// A command's reply as Discord messages (Track D2, docs/discord.md "Replies"): the lines the game chat shows, laid out
+// A command's reply as Discord messages (docs/discord.md "Replies"): the lines the game chat shows, laid out
 // for a phone by a few rules on the shape of a line, never per command. The words stay the game chat's own; only the
 // layout is Discord's.
 //

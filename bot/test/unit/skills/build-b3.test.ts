@@ -1,4 +1,4 @@
-// Track B3 (ADR 0128, docs/build.md "Size", "Height", "Resume", "Speed"): the builder at full size on the flat fake
+// decision 0128, docs/build.md "Size", "Height", "Resume", "Speed": the builder at full size on the flat fake
 // world: safe stands, one stand placing all it reaches, columns kept and grown, digs from a column top, bursts of
 // clicks, the restock end, sections, the job with its rounds and its resume, the progress file, the planner worker.
 import { EventEmitter } from 'node:events';

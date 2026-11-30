@@ -1,4 +1,4 @@
-// PLAN.md 7.18 on bds-core (Track Y, docs/natural-language.md): the natural-language front end on the
+// PLAN.md 7.18 on bds-core (docs/natural-language.md): the natural-language front end on the
 // real afk task and the real chat, with a FakeProvider standing in for the model (no model service).
 //   1. `!do walk home then guard`, `!yes`: the bot walks to the home waypoint, then guard goes on;
 //   2. `!do walk home`, `!no`: the plan is dropped and the bot stays where it is; the same through

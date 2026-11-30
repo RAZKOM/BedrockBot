@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B17 (docs/build.md "Layered blocks", decision 0146). On the Realm a house's snow layer cells
+// e2e (tag @bds), docs/build.md "Layered blocks", decision 0146. On the Realm a house's snow layer cells
 // (4 layers each) melted by its lights; the bill asked 4 a cell again, nothing could get snow, and a resume left the
 // part-melted cells `another block`. On a flat, peaceful server with the truth pack (bds-build).
 //   layers  snow layer cells of several heights and sea pickles of several counts, some cells set lower before the

@@ -1,4 +1,4 @@
-// Track AF (wave 8, food v2) on bds-food (difficulty easy; docs/food.md "Herd memory", "Pens"):
+// Food v2 on bds-food (difficulty easy; docs/food.md "Herd memory", "Pens"):
 //   1. herds: 4 cows summoned 120 blocks east of home while the bot stands next to them (a herd mark is
 //      recorded), the bot walks back 112 blocks home (`!goto`), then `!food 4` walks back to them from
 //      the mark and brings 4+ beef (truth inventory), with `foodLeave 0`;

@@ -1,4 +1,4 @@
-// PLAN.md 7.18 (Track Y): the `nl` config block reaches the task values.
+// PLAN.md 7.18: the `nl` config block reaches the task values.
 import { describe, expect, it } from 'vitest';
 import { ConfigError, parseConfig } from '../../../src/config/config.ts';
 import { resolveSettings, type CliValues } from '../../../src/config/resolve.ts';

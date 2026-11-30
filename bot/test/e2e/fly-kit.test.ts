@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU (docs/flight.md "The kit"): the flight kit's rules on bds-fly
+// e2e (tag @bds), docs/flight.md "The kit": the flight kit's rules on bds-fly
 // (flat, peaceful, truth pack). One afk-task bot (walking, the CLI's wiring):
 //   drop      `!drop all` keeps the elytra, the rockets and the fireworks box and says so
 //   unload    `!unload` at a truth-built chest never moves them
@@ -8,7 +8,7 @@
 //   worn      `!fly` refuses with an elytra at 25 uses
 //   autoFly   `!goto` 300 blocks flies when autoFly is on and walks when it is off
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1; FLY_KIT_SCAN_FIRST=1: the
-// unload case starts `!unload` at the scan's first line, as before Track F21 (the before side of its fix).
+// unload case starts `!unload` at the scan's first line (the before side of the fix).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { stashFor } from '../../src/skills/container/stash.ts';
@@ -61,7 +61,7 @@ describe.skipIf(!E2E)('@bds fly: the flight kit rules (Track AU)', () => {
     const b = bot!;
     await teleport(b, home);
     const chest = { x: area.x + 3, y: F, z: area.z };
-    // Track F21: the kit is given before the chest is set and home is named. The kit's fireworks box is dropped by the
+    // the kit is given before the chest is set and home is named. The kit's fireworks box is dropped by the
     // truth pack one block east of the bot's feet (fly-truth.ts giveFlightKit: a box block set there and broken), and
     // with home named first the chest chore walked the bot to the new chest and read it, so the bot stood next to it,
     // at x + 2, and the drop at x + 3 broke the chest: `chests: 0 within 16 blocks` and `unload: I know no chest near
@@ -190,7 +190,7 @@ describe.skipIf(!E2E)('@bds fly: the flight kit rules (Track AU)', () => {
     await b.command(`!fly ${area.x} ${F} ${area.z + 100}`);
     const r = await b.reply((s) => s.startsWith('elytra worn') || s.startsWith('flying') || s.startsWith('fly: '), from);
     notes.push(`worn: ${r}`);
-    expect(r).toBe('elytra worn: 25 uses left; I will not fly until it is mended or replaced; no spare that covers it (carried, in the boxes or at home in reach)'); // Track K4: the refusal says no spare helped
+    expect(r).toBe('elytra worn: 25 uses left; I will not fly until it is mended or replaced; no spare that covers it (carried, in the boxes or at home in reach)'); // the refusal says no spare helped
   }, 60_000);
 
   it('!goto 300 blocks flies when autoFly is on and walks when it is off', async () => {

@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md "The graph"): the coarse graph over every chunk the source knows,
+// decision 0066, docs/coarse.md "The graph": the coarse graph over every chunk the source knows,
 // built lazily per chunk on demand and kept in an LRU (memory stays bounded whatever the cache holds).
 // A chunk's volumes and intra-chunk portals are built together (chunk.ts); the portals across a chunk
 // border are built when a search first steps over it and cached against both sides' build numbers;

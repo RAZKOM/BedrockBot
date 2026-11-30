@@ -1,4 +1,4 @@
-// Track F8 (docs/flight.md "Cave entry (Track F8)"): what the coarse layer plans INTO the owner's cave (Track F5a's private
+// docs/flight.md "Cave entry": what the coarse layer plans INTO the owner's cave (the private cave
 // fixture), from the command line: the corridor from a surface start to a covered goal and back out, its legs, the change
 // portals and the search's effort against its budget. Prints shapes and counts only, never a coordinate of the fixture
 // (the lines name legs, axes, clearances and lengths).

@@ -1,4 +1,4 @@
-// Legit mining (PLAN.md task 7.14, Track U): exposure rule, ore memory, line of sight, target names,
+// Legit mining (PLAN.md task 7.14): exposure rule, ore memory, line of sight, target names,
 // and the MineTask loop against a fake world and fake skills.
 import { describe, expect, it } from 'vitest';
 import { MineTask, eyeGoal, hasPickaxe, needsPickaxe, resolveTargets, type MineDeps } from '../../../src/skills/mine/miner.ts';
@@ -194,7 +194,7 @@ describe('MineTask', () => {
     r.load({ x: 1, y: 0, z: -3 }, 'lava');
     r.load({ x: 0, y: 1, z: 4 }, 'coal_ore'); // buried
     const h = harness(r);
-    const t = new MineTask({ ...h.deps, seenOnly: () => true }); // Track Z: the legit rule is the `mineSeenOnly` option
+    const t = new MineTask({ ...h.deps, seenOnly: () => true }); // the legit rule is the `mineSeenOnly` option
     const end = await t.start({ block: 'coal', count: 10 });
     expect(end).toBe('none_left');
     expect(t.stats.mined).toBe(3);
@@ -299,7 +299,7 @@ describe('MineTask', () => {
     expect(h.calls.filter((c) => c === 'cancel')).toHaveLength(2);
   });
 
-  // ---- Track Z ----
+  // ---- ore memory and probe plans ----
 
   it('mineSeenOnly off: a buried ore is a target too, dug to through the rock', async () => {
     const r = cave();

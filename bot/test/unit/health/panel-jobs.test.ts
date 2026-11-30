@@ -1,4 +1,4 @@
-// Track P4 (docs/panel.md "Jobs", docs/queue.md): the `jobs` topic and GET /api/jobs (health/panel/jobs.ts), their
+// docs/panel.md "Jobs", docs/queue.md: the `jobs` topic and GET /api/jobs (health/panel/jobs.ts), their
 // byte budgets on a worst-case queue, and the Jobs view on the fake DOM of panel-dom.ts (the fourth view, the add
 // box, up / down / remove, Pause / Resume / Clear, the failure rule, Retry, the goals' switches, the Queue buttons
 // of the map's sheet, storage and Bring, the poll without a stream, and the rules that keep it usable at phone width).
@@ -195,7 +195,7 @@ const openJobs = (stream = true): Harness => runPage(renderPanelPage(fullState()
 
 describe('the Jobs view (Track P4, fake DOM)', () => {
   it('is the fourth view: remembered, switched to and from, the topic joined', () => {
-    expect(VIEWS).toEqual(['map', 'cards', 'storage', 'jobs', 'away']); // Track P5: the fifth
+    expect(VIEWS).toEqual(['map', 'cards', 'storage', 'jobs', 'away']); // the fifth
     const h = openJobs();
     expect(h.doc.documentElement.dataset.view).toBe('jobs');
     expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs');

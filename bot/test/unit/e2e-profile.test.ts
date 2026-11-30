@@ -1,5 +1,5 @@
 // scripts/e2e-profile.ts points every e2e suite at one container. A suite that reads a server variable the profile
-// does not set falls back to its own default server, which may be another track's (Track U2, 2026-11-16: a profile
+// does not set falls back to its own default server, which may be another track's (2026-11-16: a profile
 // run of nav-water joined bds-fly). This test reads the e2e sources and fails on any such variable.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

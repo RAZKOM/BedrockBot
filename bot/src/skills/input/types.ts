@@ -6,7 +6,7 @@ export type { Vec3 };
 /**
  * The minimum the movement model needs from a world model: is the block at integer (x, y, z) a full
  * solid cube? `undefined` = not known (chunk not loaded); the loop then does not simulate.
- * Track B's `World` (PLAN.md 4.2) can be adapted with `p => world.blockAt(p)?.solid`.
+ * The world model's `World` (PLAN.md 4.2) can be adapted with `p => world.blockAt(p)?.solid`.
  */
 export interface BlockQuery {
   solidAt(x: number, y: number, z: number): boolean | undefined;
@@ -20,7 +20,7 @@ export interface BlockQuery {
   frictionAt?(x: number, y: number, z: number): number | undefined;
   /** Optional: the liquid in the block (`null` = none, `undefined` = unknown) and its surface height. */
   liquidAt?(x: number, y: number, z: number): LiquidCell | null | undefined;
-  /** Track AJ, optional: the block is climbable (ladder, vine ...; see physics.ts CLIMB). */
+  /** optional: the block is climbable (ladder, vine ...; see physics.ts CLIMB). */
   climbableAt?(x: number, y: number, z: number): boolean | undefined;
 }
 
@@ -38,9 +38,9 @@ export interface LiquidCell {
  * - `pitch`: Bedrock degrees, +90 = straight down, -90 = straight up
  * - `jump`: the jump key is held (the body jumps when it is on the ground and the cooldown allows)
  * - `sneak`, `sprint`: the keys are held
- * - `glide` (Track AU): the elytra glide is wanted; the body glides from the first airborne tick on
+ * - `glide`: the elytra glide is wanted; the body glides from the first airborne tick on
  *   (`start_gliding` with a jump press goes out) until it touches the ground or water
- * - `boostStart` (Track AU): a firework rocket was used before this tick: the glide boost runs for
+ * - `boostStart`: a firework rocket was used before this tick: the glide boost runs for
  *   this many ticks from this tick on (recorded in the history so replays reproduce it)
  */
 export interface MoveCommand {
@@ -80,12 +80,12 @@ export interface BodyState {
   /** The body touched water (lava) at the start of the last tick. Optional for older callers. */
   inWater?: boolean;
   inLava?: boolean;
-  /** Track AU: the body glides with the elytra (physics.ts GLIDE); ends on ground or water contact. */
+  /** the body glides with the elytra (physics.ts GLIDE); ends on ground or water contact. */
   gliding?: boolean;
-  /** Track AU: firework boost ticks left (0 = none). */
+  /** firework boost ticks left (0 = none). */
   boostTicks?: number;
   /**
-   * Track R7: the body was held crouched on the last tick with no sneak key (physics.ts `heldLow`: the standing box
+   * the body was held crouched on the last tick with no sneak key (physics.ts `heldLow`: the standing box
    * meets a block where the crouched one does not; BDS sets the `sneaking` actor flag and the 1.49 box itself). Not the
    * sneak key: `sneaking` stays false, so no start_sneaking is sent and the sneak edge rule does not apply.
    */

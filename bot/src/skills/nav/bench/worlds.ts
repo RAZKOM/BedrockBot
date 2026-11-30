@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's world generator. Every world comes from (class, seed) alone: the same pair gives the same blocks and the
 // same start / goal pairs. Classes: hills and cliffs, ravines, worm caves, water (lakes, rivers, flooded caves),
 // lava, builds (walls, fenced fields, houses with doors, the protected base), pits and towers, unknown (goals
@@ -18,7 +18,7 @@ export interface BenchPair {
 }
 
 export interface BenchWorld {
-  /** The generator's class (Track R2: 'fixture' for a real place, nav/bench/fixture.ts). */
+  /** The generator's class ('fixture' for a real place, nav/bench/fixture.ts). */
   cls: WorldClass | 'fixture';
   seed: number;
   vox: Vox;
@@ -372,7 +372,7 @@ const LAVA_SPREAD = 3;
 const WATER_SPREAD = 7;
 
 /**
- * Track R1: a liquid as the server would have it: a cell of it over air falls into it, one on a floor spreads into the
+ * a liquid as the server would have it: a cell of it over air falls into it, one on a floor spreads into the
  * air beside it up to `spread` blocks. The generators left lava with open air at its side (a dip's lava beside a lower
  * floor cell: the bench killed the body there, lava:4:12) and lake water over air a worm carved under the lake's floor
  * (the body stuck diving into it, water:8:7); the game keeps neither.

@@ -1,4 +1,4 @@
-// The brake / elevator landing (flight v2, Track F1; docs/flight.md "Manoeuvres (flight v2, Track F1)",
+// The brake / elevator landing (flight v2, docs/flight.md "Manoeuvres (flight v2)",
 // decisions/0057-flight-manoeuvres.md): a landing family of the profile search (plan.ts ProfilePlanner)
 // beside the flare's. Instead of a zoom climb that trades the speed for height and settles onto the
 // platform (the flare: a touchdown at 0.3 blocks a tick that slides 0.6 to 0.8 on), the body comes in
@@ -58,9 +58,9 @@ const BRAKE_STEPS: Record<keyof BrakeProfile, number> = { pitchA1: 5, ticksA1: 4
 export const BRAKE_FAST = 0.35;
 /** The longest brake landing simulated (the approach from 56 out, the brake, an elevator 20 down: about 250). */
 export const BRAKE_MAX_TICKS = 400;
-/** Track F8: the elevator's slowest sink (pitch 0, blocks a tick): the ticks a deeper rim adds to the simulation's horizon. */
+/** the elevator's slowest sink (pitch 0, blocks a tick): the ticks a deeper rim adds to the simulation's horizon. */
 export const ELEVATOR_SINK_MIN = 0.149;
-/** Track F8: the simulation's horizon for a target: BRAKE_MAX_TICKS, plus the sink past 20 down inside a deeper rim (the owner's cave: a pit 46 deep takes about 310 ticks of elevator alone). */
+/** the simulation's horizon for a target: BRAKE_MAX_TICKS, plus the sink past 20 down inside a deeper rim (the owner's cave: a pit 46 deep takes about 310 ticks of elevator alone). */
 export function brakeMaxTicks(target: Pick<LandingTarget, 'top' | 'rim'>): number {
   const depth = target.rim !== undefined ? target.rim - target.top : 0;
   return BRAKE_MAX_TICKS + Math.max(0, Math.ceil((depth - 20) / ELEVATOR_SINK_MIN));
@@ -92,7 +92,7 @@ export function keepLook(s: { pos: { x: number; y: number; z: number }; vel: { x
 export const SETTLE_ONTO_NEAR = BRAKE_RANGES.brakeAt[1];
 
 /**
- * Segment K as a library manoeuvre (maneuvers.ts `Maneuver`; Track F2's settle onto a landing cell): brake
+ * Segment K as a library manoeuvre (maneuvers.ts `Maneuver`; the settle onto a landing cell): brake
  * over the cell centre, creep onto it, hover, sink at `pitchE` (0: 0.149 a tick, 20: 0.225) until the feet
  * reach `top`. The touchdown itself is the caller's world check (runManeuver's target, the planner's sweep).
  * Flown on bds-fly2 as the K of every brake landing of fly-maneuver.test.ts.
@@ -109,7 +109,7 @@ export const settleOnto: Maneuver<{ at: { x: number; z: number }; top: number; p
 /**
  * The whole brake landing with fixed parameters, as a library manoeuvre: A2 towards the cell at `pitchA`
  * (the approach yaw law) until `brakeAt` from its centre, then K (settleOnto's law). It is brakeControl with
- * no A1, a pure law with no search inside, for a planner that sweeps what it flies (Track F2). The profile
+ * no A1, a pure law with no search inside, for a planner that sweeps what it flies. The profile
  * search (BrakePlanner) is what picks the parameters for the brain.
  */
 export const brakeApproach: Maneuver<{ at: { x: number; z: number }; top: number; pitchA: number; brakeAt: number; pitchK?: number; pitchE?: number }> = {

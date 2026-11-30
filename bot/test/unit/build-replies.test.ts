@@ -1,4 +1,4 @@
-// Track B5 (ADR 0130, docs/build.md "Replies that fit the chat"): every `!build` reply fits the chat. On the Realm
+// decision 0130, docs/build.md "Replies that fit the chat": every `!build` reply fits the chat. On the Realm
 // `!build materials file mountain_house` (9 573 blocks, 125 kinds) said dozens of lines and the chat's queue dropped
 // all of them. The guard: a fixture of 125 kinds with every bill section full (from my boxes, from home, !get, craft
 // first, a furnace, smelt, fuel, cannot get), refused and unknown blocks, small (one plan) and large (a job); every reply
@@ -59,8 +59,8 @@ function kinds125(total: number, scale = 1): [string, number][] {
   return [...big, ...names.map((k, i) => [k, Math.floor(left / names.length) + (i < left % names.length ? 1 : 0)] as [string, number])];
 }
 
-/** Blocks the builder refuses, one reason each (Track B1's table), and Java blocks with no Bedrock block (Track B2). */
-// (Track B14: a water source is poured, so the liquid refused here is lava, still and flowing)
+/** Blocks the builder refuses, one reason each (the builder's table), and Java blocks with no Bedrock block. */
+// (a water source is poured, so the liquid refused here is lava, still and flowing)
 const REFUSED = ['flowing_lava', 'lava', 'fire', 'bedrock', 'wheat', 'standing_banner', 'kelp', 'farmland', 'barrier', 'vine'];
 const UNKNOWN = Array.from({ length: 12 }, (_, i) => ({ java: `create:mechanical_part_${i}[facing=north]`, count: 3 + i, reason: 'not a Bedrock block' }));
 
@@ -181,7 +181,7 @@ describe('build replies fit the chat (Track B5)', () => {
     for (const k of ['unbox', 'bring', 'get', 'smelts', 'fuel', 'cannot'] as const) expect(bill[k].length).toBeGreaterThan(0);
     expect(bill.crafts.filter((x) => !bill.items.some((i) => i.item === x.item)).length).toBeGreaterThan(0); // craft first
     expect(bill.furnace).toBe(true);
-    // before (the code before Track B5, reconstructed from the same line makers): the lines `!build materials` said
+    // before (the code before reconstructed from the same line makers): the lines `!build materials` said
     const m = { lines: [...counts].map(([item, need]) => ({ item, need, have: 0, missing: need })), reserveShort: 0, scaffoldShort: 0, ok: false };
     // (the old cannot step named the reason after every item)
     const oldSteps = billSteps(bill).map((x) => (x.startsWith('cannot get ') ? `cannot get ${bill.cannot.map((c) => `${c.n} ${c.item} (${c.why})`).join(', ')}` : x));

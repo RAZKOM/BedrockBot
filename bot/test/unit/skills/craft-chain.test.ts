@@ -1,4 +1,4 @@
-// Track E1 (docs/early-game.md "Craft chains"): the chain planner on the early-game recipes recorded from BDS
+// docs/early-game.md "Craft chains": the chain planner on the early-game recipes recorded from BDS
 // 1.26.60.6: what is crafted first (planks, sticks, the table) and which raw materials are missing.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -69,7 +69,7 @@ describe('craft chains (Track E1)', () => {
     expect(p.steps[0]).toMatchObject({ item: 'birch_planks', n: 8 });
   });
 
-  // Track E5: measured on a fresh snowy taiga: the server knows twelve planks kinds; with 6 spruce logs carried the
+  // measured on a fresh snowy taiga: the server knows twelve planks kinds; with 6 spruce logs carried the
   // table's planks tried oak and five other kinds (the first six), never spruce, and the kit asked for logs again
   it('with every planks kind the server has, the carried logs pick their own planks (spruce logs: spruce planks)', () => {
     const woods = ['acacia', 'bamboo', 'cherry', 'crimson', 'dark_oak', 'jungle', 'mangrove', 'pale_oak', 'warped'];

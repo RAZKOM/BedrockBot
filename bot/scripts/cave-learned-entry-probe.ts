@@ -1,5 +1,5 @@
-// Track F9c (docs/flight.md "Learned entries (Track F9c)"): the way INTO the owner's cave along a recorded flight, offline,
-// from the command line, on Track F5a's private fixture. Prints counts, times and positions relative to the goal only,
+// docs/flight.md "Learned entries": the way INTO the owner's cave along a recorded flight, offline,
+// from the command line, on the private cave fixture. Prints counts, times and positions relative to the goal only,
 // never a coordinate of the fixture.
 //
 //   node scripts/cave-learned-entry-probe.ts --paths <dir> [--to cave_start] [--mode lines]
@@ -10,7 +10,7 @@
 //   --mode lines    what the recorded ways in look like: where they stand again, the line kept, its last open sky, the
 //                   speed and the slope along it, the room it keeps
 //
-// Track F9e, `--drawn`: no recording at all: the way in is DRAWN from the world (learn/drawin.ts), proven as the bot proves
+// `--drawn`: no recording at all: the way in is DRAWN from the world (learn/drawin.ts), proven as the bot proves
 // it, and flown by the modes below as a recorded one is (`--mode arrive`, `approach`, `catch`, `trace`; `--mode lines`
 // prints the drawn line). `--all`: every drawn line that proves, not the first.
 import { FlightBrain, type FlightEnd, type FlightPhase } from '../src/skills/fly/brain.ts';
@@ -160,7 +160,7 @@ for (const m of found.matches) {
   if (typeof l === 'string') console.log(`${m.guide.path}: no entry line (${l})`);
   else lines.push({ name: m.guide.path, line: l });
 }
-// Track F9e: the drawn way in (`--drawn`): the bot's own choice (learn/drawin.ts chooseDrawnEntry), or with `--all` every line
+// the drawn way in (`--drawn`): the bot's own choice (learn/drawin.ts chooseDrawnEntry), or with `--all` every line
 if (drawnMode) {
   const cells = entryTouchdowns(classOf, goal);
   const t0 = performance.now();
@@ -331,7 +331,7 @@ if (mode === 'approach') {
 }
 
 if (mode === 'arrive') {
-  // Track F9d: the end of a long flight as the live server has it: the body already in the cruise towards the goal (a held
+  // the end of a long flight as the live server has it: the body already in the cruise towards the goal (a held
   // target: its ground not loaded yet), high and fast, `--out` blocks from where the entry's line is aimed at, on the bearing
   // of `--from` (a waypoint of the fixture; default home), and there RETARGETED to the entry, as tasks/process/fly.ts
   // watchEntry does once the proof is in. `--overs` (the body's height over the goal there), `--sides` (blocks beside that
@@ -415,7 +415,7 @@ if (mode === 'arrive') {
             if (!r.simulated) break;
             const was = body;
             body = r.state;
-            // (Track F9e: a contact that takes less than ENTRY_BUMP off the speed is a touch, as the proof counts it: learn/entry.ts)
+            // (a contact that takes less than ENTRY_BUMP off the speed is a touch, as the proof counts it: learn/entry.ts)
             if (was.gliding && body.pos.y > Math.floor(body.pos.y) + 0.05 && (body.collidedHorizontally || (body.collidedVertically && !body.onGround))) {
               const lost = Math.hypot(was.vel.x, was.vel.y, was.vel.z) - Math.hypot(body.vel.x, body.vel.y, body.vel.z);
               if (lost > ENTRY_BUMP) hits++;

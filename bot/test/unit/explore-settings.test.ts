@@ -1,4 +1,4 @@
-// Track AI settings (docs/explore.md, docs/mining.md "Branch mining"): mineBranchY (text: auto or a
+// Explore settings (docs/explore.md, docs/mining.md "Branch mining"): mineBranchY (text: auto or a
 // whole number -64..320) and exploreRadius (16..1024 blocks), through RuntimeSettings like `!set`.
 import { describe, expect, it } from 'vitest';
 import { exploreCacheOf } from '../../src/chat/commands-explore.ts';

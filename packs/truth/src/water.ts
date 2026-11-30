@@ -1,4 +1,4 @@
-// Track W1 (docs/pathfinding.md "Water (Track W1)", decisions/0070-water-travel.md): the water course of the
+// docs/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
 // walking and following tests built on the server. The stations are pure data (water-layout.ts, shared with the
 // bot's unit tests); this file runs their fills through the obstacle course's builder (course.ts `build`: one
 // ticking area per piece while it is filled) and then their kicks: console setblocks that start a flow (a fill
@@ -31,7 +31,7 @@ export function waterHandlers(deps: CourseDeps): Record<string, WaterHandler> {
   return {
     water(args, ctx) {
       const sub = args[0];
-      if (sub === 'list') return { names: [...ALL_STATIONS] }; // Track R1: the reachability stations too
+      if (sub === 'list') return { names: [...ALL_STATIONS] }; // the reachability stations too
       if (sub !== 'build' && sub !== 'clear') throw new TruthError('bad_args', 'usage: water list | build name x y z | clear name x y z');
       const name = args[1] ?? '';
       const st = waterStation(name, blockPos(args, 2));

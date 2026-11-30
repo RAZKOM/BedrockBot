@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AI (docs/mining.md "Branch mining"): `!mine iron_ore 3` with no iron
+// e2e (tag @bds), docs/mining.md "Branch mining": `!mine iron_ore 3` with no iron
 // known, on bds-explore (seed 7, natural terrain, peaceful). One afk-task bot (walking, the CLI's
 // wiring, in-memory settings `mineSeenOnly on` so only ore the bot has seen counts as known, and
 // `mineTunnelLen 64`), a world cache in a temp directory:
@@ -71,7 +71,7 @@ describe.skipIf(!E2E)('@bds explore: branch mining when no ore is known (Track A
 
   beforeAll(async () => {
     await prepareServer();
-    bot = await startExploreBot('Branch', {}, { settings: { mineSeenOnly: 'on', mineTunnelLen: '64', ...(process.env.MINE_MODE ? { mineMode: process.env.MINE_MODE } : {}) } }); // Track BD: MINE_MODE
+    bot = await startExploreBot('Branch', {}, { settings: { mineSeenOnly: 'on', mineTunnelLen: '64', ...(process.env.MINE_MODE ? { mineMode: process.env.MINE_MODE } : {}) } }); // MINE_MODE
   }, 120_000);
 
   afterAll(async () => {

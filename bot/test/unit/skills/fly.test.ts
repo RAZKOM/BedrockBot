@@ -1,4 +1,4 @@
-// Wave 11 Track AU: Elytra flight on the physics engine and on fakes (docs/flight.md):
+// Elytra flight on the physics engine and on fakes (docs/flight.md):
 // the planning geometry, the approach planner and the brain flying whole trips offline through
 // stepBody (the same engine the input loop runs), the kit rules (keeper, !drop, stash, unloader,
 // armour) and the owner's supply lines.
@@ -513,7 +513,7 @@ describe('fly: the kit rules', () => {
 });
 
 /**
- * Track AU2 review: the automatic flight of `!come` / `!goto` (commands-fly.ts wraps pve.come / pve.walk)
+ * the automatic flight of `!come` / `!goto` (commands-fly.ts wraps pve.come / pve.walk)
  * on a fake world: flat ground (the top block at FEET - 1), optionally a stone slab FEET .. FEET + 6 over
  * |x|, |z| <= 10 with a 2-high tunnel at x = 0 (the bot underground), optionally a mountain plateau
  * 100 high around the player (its top more than 80 above the bot: skyTop's scan starts inside it).
@@ -564,7 +564,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   registerFlyCommands(deps);
   return { pve: pve as unknown as { come(n: string): Promise<SkillResult>; returnHome(why: string, o?: { ifIdle?: boolean }): Promise<SkillResult> }, said, walks, comes, added, settings, homes };
 }
-// (Track BH: the takeoff is simulated before the reply now: wait for the first line, up to 5 s)
+// (the takeoff is simulated before the reply now: wait for the first line, up to 5 s)
 const settle = async (rig?: { said: string[] }): Promise<void> => {
   for (let i = 0; i < 250 && rig?.said.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
   await new Promise((r) => setTimeout(r, 20));
@@ -602,7 +602,7 @@ describe('fly: the automatic flight of !come (commands-fly.ts)', () => {
     await settle(r);
     expect(r.said).toEqual(['flying (300 blocks; walking would be ~1 min)']);
     const fly = r.added.find((p): p is FlyProcess => p instanceof FlyProcess);
-    // Track BF: a landable goal is a walk landing: any of its flat dry neighbourhood (an off-centre touchdown is no go-around)
+    // a landable goal is a walk landing: any of its flat dry neighbourhood (an off-centre touchdown is no go-around)
     expect(fly?.target).toMatchObject({ x: 0.5, z: 300.5, top: FEET, walk: true, label: 'Steve', cell: { kind: 'goal' } });
     expect(fly?.target.cells?.size).toBeGreaterThan(9);
     expect(r.comes).toEqual([]);

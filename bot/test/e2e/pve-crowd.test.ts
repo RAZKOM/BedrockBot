@@ -1,4 +1,4 @@
-// Track AH (wave 9, combat v3, docs/pve.md "Targeting" and "Shield") on bds-pve (difficulty normal):
+// Combat v3 (docs/pve.md "Targeting" and "Shield") on bds-pve (difficulty normal):
 // - crowd rule: guard on, health 10, 4 zombies around the bot -> the fight ends `crowded` and a flight
 //   starts; then 3 zombies at health 11 in iron armour with the rule on and off (`PVE_CROWD_RUNS` each,
 //   default 3): damage, lowest health, deaths, kills and flights in a 45 s window;
@@ -55,7 +55,7 @@ describe.skipIf(!E2E)('pve: crowd rule and shield (Track AH)', () => {
     const at = nextSpot();
     await b.truth.cleanup();
     await teleport(b, centre(at));
-    await cleanSpot(b, at, { r: 12, entities: 24 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(b, at, { r: 12, entities: 24 }); // clean ground whatever earlier runs left
     b.task.home!.set(at);
     await b.truth.ok('setfood', [b.name, 20, 5]);
     await b.truth.setHealth(b.name, health);
@@ -79,7 +79,7 @@ describe.skipIf(!E2E)('pve: crowd rule and shield (Track AH)', () => {
   beforeAll(async () => {
     await prepareServer();
     bot = await startPveBot('PveCrowd');
-    bot.pve.settings.set('mobReflex', false); // Track M1: these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
+    bot.pve.settings.set('mobReflex', false); // these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
     await teleport(bot, centre(HOME));
     await cleanSpot(bot, HOME, { r: 12, entities: 64 });
     await bot.truth.ok('clear', [bot.name]);
@@ -133,7 +133,7 @@ describe.skipIf(!E2E)('pve: crowd rule and shield (Track AH)', () => {
     await sleep(1000);
   }, 60_000);
 
-  // Track M1: the same crowd with the reflex on (the default it ships with): the bot lives through it
+  // the same crowd with the reflex on (the default it ships with): the bot lives through it
   it('crowd (reflex on, the default): 4 zombies at health 10 -> the bot lives, the reflex strikes', async () => {
     const b = bot!;
     b.pve.settings.set('mobReflex', true);

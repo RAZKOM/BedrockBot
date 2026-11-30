@@ -1,4 +1,4 @@
-// Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"; decisions/0082 addendum 2): the body STANDS while a
+// docs/flight.md "The hop asked from a walk"; decisions/0082 addendum 2: the body STANDS while a
 // flight under a roof is decided. A line under a roof is proven from where the body stood when the decision began, and
 // the decision takes seconds (the flood, up to three lines of 18 simulations): on the Realm another process walked the
 // body on meanwhile (a chore's walk before the trip's own process existed, a walk taken up again after a piece of the
@@ -85,7 +85,7 @@ export class StandProcess extends BaseProcess {
 }
 
 /**
- * Track F22: the process a call added: the newest of `after` that was not there `before`. A watched walk follows its
+ * the process a call added: the newest of `after` that was not there `before`. A watched walk follows its
  * own process by this: the process that has the body when the walk is asked for may be another's (a fight that is on:
  * the walk's process waits under it), and the walk that followed that one never asked again.
  */

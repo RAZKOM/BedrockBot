@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md): the crafting commands (chat/commands-craft.ts) without
+// docs/crafting.md: the crafting commands (chat/commands-craft.ts) without
 // walking, the argument parsing, the CraftProcess on the real ProcessManager with a fake runner
 // (results, a resumed craft makes what is left, !stop), the compaction line, the settings and the
 // natural-language step.

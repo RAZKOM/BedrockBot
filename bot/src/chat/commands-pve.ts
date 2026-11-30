@@ -2,11 +2,11 @@
 //   !follow [name] [now]    follow a player (default: whoever sent the command)
 //   !come [name] [now]      walk to within 2 blocks of the player (default: the sender)
 //   !stop                   cancel every command (follow / come / kill / goto / gather) and a pending home
-//                           return (Track Q: guard, flee and night keep running)
+//                           return (guard, flee and night keep running)
 //   !guard [status] | on | off | <radius>
 //   !kill <type> [n] [now]  kill up to n (default 1) mobs of that type within 32 blocks; players: refused
-//   !sleep [on | off | status]  go to bed now (night only), or switch auto-sleep (wave 7, Track W)
-// Trip readiness (wave 7, Track W; tasks/process/readiness.ts, docs/pve.md "Trip readiness"): a
+//   !sleep [on | off | status]  go to bed now (night only), or switch auto-sleep
+// Trip readiness (tasks/process/readiness.ts, docs/pve.md "Trip readiness"): a
 // come / follow / kill trip of more than 16 blocks eats first when food or health is below 14 (the
 // reply says `eating first`); at night without a chestplate it is refused unless the command ends
 // with `now` (then the night process also yields to it).
@@ -23,11 +23,11 @@ import { SleepController, SLEEP_FROM, SLEEP_UNTIL } from '../skills/survival/sle
 import { NightProcess, type NightBedEvent } from '../tasks/process/night.ts';
 import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
-import { flyControlOf, type FlyControl } from './commands-fly.ts'; // Track M3: the elytra flee's entry point
+import { flyControlOf, type FlyControl } from './commands-fly.ts'; // the elytra flee's entry point
 
 export interface PveCommandDeps {
   follow(name: string, o?: { urgent?: boolean }): string;
-  come(name: string, o?: { urgent?: boolean }): Promise<{ ok: boolean; reason?: string; note?: string }>; // Track BI: note
+  come(name: string, o?: { urgent?: boolean }): Promise<{ ok: boolean; reason?: string; note?: string }>; // note
   stop(): string;
   guard(): { on: boolean; radius: number };
   setGuard(g: { on?: boolean; radius?: number }): { on: boolean; radius: number };
@@ -37,9 +37,9 @@ export interface PveCommandDeps {
   behaviour(): string;
   /** The bot's own name (it does not follow itself). */
   selfName(): string;
-  /** Trip readiness (Track W): refuse at night without a chestplate, and whether it eats first. `target`: a player name, or `kill:<type>`. */
+  /** Trip readiness: refuse at night without a chestplate, and whether it eats first. `target`: a player name, or `kill:<type>`. */
   trip?(cmd: string, target: string, now: boolean): TripCheck;
-  /** `!sleep` (Track W); undefined without the night process. */
+  /** `!sleep`; undefined without the night process. */
   sleep?: SleepCommandDeps;
 }
 
@@ -67,9 +67,9 @@ function who(sender: Sender, args: string[]): string | undefined {
 const fmtP = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
 
 /**
- * The afk task's registration (Track Q, tasks/registry.ts list): the PvE commands on its controller.
+ * The afk task's registration (tasks/registry.ts list): the PvE commands on its controller.
  * `!stop` stops every command and what it pre-empted (and a pending home return); guard, flee and
- * night keep running. Track W also wires here: the survival kit into the controller (flee eating,
+ * night keep running. Also wired here: the survival kit into the controller (flee eating,
  * trip readiness), the sleep controller into the night process, and the night process's yield to
  * urgent (`now`) commands.
  */
@@ -82,7 +82,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
     const task = d.task as typeof d.task | undefined;
     // the kit is built by registerSurvivalCommands after this registration: look it up when needed
     if (task) p.kit = () => survivalKitOf(task);
-    // Track M3: the elytra flee floor (setting fleeFly, default off): the flight's own entry point (commands-fly.ts
+    // the elytra flee floor (setting fleeFly, default off): the flight's own entry point (commands-fly.ts
     // `flee`, registered after this: looked up when asked). Ready where a takeoff can be made: the elytra and the rockets
     // at hand, open sky over the body, no flight in the air
     if (task) {
@@ -140,7 +140,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
         status: () => {
           const s = night.sleepStatus();
           const bed = night.beds()[0];
-          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (phantoms after 3)`; // Track K8
+          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (phantoms after 3)`;
         },
         onEvent: (fn) => night.onBedEvent(fn),
       };
@@ -172,7 +172,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
   );
 }
 
-/** The `bed` waypoint (Track R's store, read through the task status it extends). */
+/** The `bed` waypoint (the waypoint store, read through the task status it extends). */
 function bedWaypoint(task: { status(): Record<string, unknown> }): Vec3 | undefined {
   try {
     const nav = task.status().nav as { waypoints?: { name: string; x: number; y: number | null; z: number }[] } | undefined;
@@ -216,7 +216,7 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
   chat.register({
     name: 'follow',
     help: '[name] [now] (follow a player; default you)',
-    tier: 'front', group: 'go', example: '!follow', // Track AM
+    tier: 'front', group: 'go', example: '!follow',
     run: ({ reply, sender, args: raw }) => {
       const { args, now } = splitNow(raw);
       const name = who(sender, args);
@@ -256,7 +256,7 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       void deps.come(name, now ? { urgent: true } : {}).then((r) => {
         if (r.ok) reply(`here (${name})`, 'quiet');
         else if (r.reason === 'not_found') reply(`come: I cannot see ${name}`, 'quiet');
-        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track BI: note
+        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
       });
     },
   });

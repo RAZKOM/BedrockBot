@@ -1,4 +1,4 @@
-// Track F9c (docs/flight.md "Learned entries (Track F9c)", decisions/0080-learned-entries.md): a recorded flight as the way
+// docs/flight.md "Learned entries", decisions/0080-learned-entries.md: a recorded flight as the way
 // INTO a place under a roof. Guarded here on synthetic worlds with synthetic recordings (nothing of anybody's world): an
 // entry matched at a covered goal and not at an open one, by where it stands again and never by its name; its line with
 // the hand-over window and the lead-in; the proof from every state the hand-over allows, ending standing; the flier from

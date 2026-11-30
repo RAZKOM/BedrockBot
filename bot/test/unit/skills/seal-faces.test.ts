@@ -1,4 +1,4 @@
-// Track E10 (docs/early-game.md "The night shell's open sides", ADR 0112): a shell cell with nothing to place against
+// docs/early-game.md "The night shell's open sides", decision 0112: a shell cell with nothing to place against
 // gets a support first (skills/survival/seal.ts faceSupports): a step down under a feet-ring cell (the river bank's
 // measured case), a brace beside the head cell over a crafting table (a click opens the table), and a drop too deep
 // for a support stays open and says no_face.

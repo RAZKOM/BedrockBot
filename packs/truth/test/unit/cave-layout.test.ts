@@ -1,4 +1,4 @@
-// Track F5a: the cave build's boxes (cave-layout.ts): greedy boxes cover exactly the cells of their class, the
+// the cave build's boxes (cave-layout.ts): greedy boxes cover exactly the cells of their class, the
 // encoding round-trips, and the messages split at box boundaries.
 import { describe, expect, it } from 'vitest';
 import { CAVE_AIR, CAVE_STONE, CAVE_WATER, boxMessages, boxesVolume, decodeBoxes, encodeBoxes, greedyBoxes, type CaveBox } from '../../src/cave-layout.js';

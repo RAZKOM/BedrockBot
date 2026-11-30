@@ -1,14 +1,14 @@
-// e2e (tag @bds), Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"; decisions/0107): the elytra's
+// e2e (tag @bds), docs/flight.md "A flight never outlasts its elytra"; decisions/0107: the elytra's
 // uses against the trip, on bds-fly (flat, peaceful, fall damage on, truth pack). One afk-task bot:
 //   far      an elytra with 58 uses left and `!goto` to a goal 99 km away at y 500 (the owner's command of 2026-11-18): no
 //            flight, a reply that says why, no death
 //   fits     the same elytra and a flight of 150 blocks: flown and landed
 //   heights  (FLY_WEAR_HEIGHTS=1, also in the default run) a flight from a pillar 150 / 350 / 600 over the ground whose
 //            elytra is swapped in the air for one at the covered limit: the worn landing dives and stands with uses to spare
-//   unbreaking  (Track F21) 60 uses and a flight of 600 blocks: refused bare, flown with Unbreaking III
-//   retarget    (Track F21) a `!goto` sent to a flight in the air whose elytra (swapped for 80 uses) does not cover it from
+//   unbreaking  60 uses and a flight of 600 blocks: refused bare, flown with Unbreaking III
+//   retarget    a `!goto` sent to a flight in the air whose elytra (swapped for 80 uses) does not cover it from
 //               there: `...; landing here first`, the landing, the walk
-//   wornwalk    (Track F21) a `!goto` flight whose elytra is swapped in the cruise for one at the worn limit: `landed (the
+//   wornwalk    a `!goto` flight whose elytra is swapped in the cruise for one at the worn limit: `landed (the
 //               elytra is worn) at ...; walking the rest`, the walk
 //   probe    (FLY_WEAR_PROBE=1 only) the server's uses a second of gliding, bare and with Unbreaking
 //            (FLY_WEAR_PROBE_LEVELS=0,3 by default; FLY_WEAR_PROBE_RUNS flights each), and how far the bot's own count
@@ -86,7 +86,7 @@ describe.skipIf(!E2E)('@bds fly: a flight never outlasts its elytra (Track F20)'
   };
   const died = (b: FlyBot, from: number): string | undefined => b.logs.slice(from).find((l) => /\bdied \(death/.test(l));
   /**
-   * Track F21: the kit's elytra replaced by one with Unbreaking `level` and `damage` spent, in hotbar slot 1 (the kit reads
+   * the kit's elytra replaced by one with Unbreaking `level` and `damage` spent, in hotbar slot 1 (the kit reads
    * the first carried one): set there, held for /enchant (the server enchants the held item), the hotbar back on slot 0.
    */
   const enchantedElytra = async (b: FlyBot, level: number, damage: number): Promise<void> => {
@@ -187,12 +187,12 @@ describe.skipIf(!E2E)('@bds fly: a flight never outlasts its elytra (Track F20)'
     await b.command(`!fly ${area.x} ${F} ${area.z + 1500}`);
     const r = await b.reply((s) => s.startsWith('flying to ') || s.startsWith('fly: ') || s.startsWith('elytra'), from, 20_000);
     note(`short: ${r}`);
-    expect(r).toMatch(/^fly: the elytra has 100 uses left \(30 kept for the landing\) and the trip of 1500 blocks needs about \d+: not flying; no spare that covers it \(carried, in the boxes or at home in reach\) \(walk: !goto\)$/); // Track K4: the refusal says no spare helped
+    expect(r).toMatch(/^fly: the elytra has 100 uses left \(30 kept for the landing\) and the trip of 1500 blocks needs about \d+: not flying; no spare that covers it \(carried, in the boxes or at home in reach\) \(walk: !goto\)$/); // the refusal says no spare helped
     await sleep(1500);
     expect(b.fly.controller.active).toBe(false);
   }, 60_000);
 
-  // ---- Track F21 ----------------------------------------------------------------------------------------------------------
+  // ---- Unbreaking, a new trip in the air, the walk after a worn landing ---------------------------------------------------
   it.skipIf(BEFORE || (ONLY !== undefined && ONLY !== 'unbreaking'))('Unbreaking at the takeoff: 60 uses and a flight of 600 blocks: refused bare; an Unbreaking III elytra with the same uses flies it', async () => {
     const b = bot!;
     await teleport(b, home);
@@ -374,7 +374,7 @@ describe.skipIf(!E2E)('@bds fly: a flight never outlasts its elytra (Track F20)'
   }
 
   // ---- the server's rule: uses a second of gliding ---------------------------------------------------------------------
-  // (Track F21: FLY_WEAR_PROBE_LEVELS: the Unbreaking levels probed, default `0,3`; FLY_WEAR_PROBE_RUNS flights a level)
+  // (FLY_WEAR_PROBE_LEVELS: the Unbreaking levels probed, default `0,3`; FLY_WEAR_PROBE_RUNS flights a level)
   const probeLevels = (process.env.FLY_WEAR_PROBE_LEVELS ?? '0,3').split(',').map(Number);
   const probeRuns = Number(process.env.FLY_WEAR_PROBE_RUNS ?? 1);
   for (const [unbreaking, run] of PROBE ? probeLevels.flatMap((l) => Array.from({ length: probeRuns }, (_, i) => [l, i + 1] as const)) : []) {

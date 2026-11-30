@@ -1,4 +1,4 @@
-// Track R2 (docs/pathfinding.md "Reachability (Track R1)", its R2 part; decisions/0072-reachability.md "R2"): the guards
+// docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md "R2": the guards
 // of the live-settings fixes. A passable cell under water is wet (a waterlogged block); a plan from under water ends
 // with the head out of it, never "no progress" at the bottom; a partial plan never ends on its own pillar's top; a
 // pillar is tried only with something to climb to (or the goal) over it; a corridor never aims at a waypoint in the

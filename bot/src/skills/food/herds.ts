@@ -1,4 +1,4 @@
-// Remembered herds (Track AF, wave 8; docs/food.md "Herd memory"). Every passive food mob the entity
+// Remembered herds (docs/food.md "Herd memory"). Every passive food mob the entity
 // tracker shows is recorded as a herd mark of the world cache (world/cache/herds.ts), merged per
 // 16-block cell (chunk column): mean position, adults and babies of each kind, wild or penned, time.
 // `observe()` runs once a second (commands-food.ts); it rewrites the marks of every cell that holds

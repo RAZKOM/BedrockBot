@@ -1,7 +1,7 @@
 // The command card (docs/panel.md "Commands and status"): send() posts one chat command to /api/cmd
 // (refused locally when the bot is not in the game and the command needs it), the command box with the
 // palette (GET /api/help once, type-ahead by tier), and the quick buttons, editable and kept in this
-// browser (Track AR).
+// browser.
 import { QUICK_KEY } from '../shared.ts';
 import { why, type El } from './dom.ts';
 import { offlineOk, paletteMatch, type PaletteCommand } from './menu.ts';
@@ -18,7 +18,7 @@ export interface Commands {
   /** The palette's commands once loaded (the Help tab fills it too). */
   setHelp(cmds: PaletteCommand[]): void;
   hidePalette(): void;
-  /** Track P4: a palette for another command box (the Jobs view's). */
+  /** a palette for another command box (the Jobs view's). */
   attach(input: El, pal: El): void;
 }
 
@@ -107,7 +107,7 @@ export function setupCommands(page: Page): Commands {
     ui.need('quick-text').value = defaults.join('\n');
   });
 
-  // ---- the palette: type-ahead over the registered commands, grouped by tier; one per command box (Track P4: the
+  // ---- the palette: type-ahead over the registered commands, grouped by tier; one per command box (the
   // Jobs view's "add to queue" box has its own), the commands loaded once for all of them
   let help: PaletteCommand[] | null = null;
   let waiting = false;

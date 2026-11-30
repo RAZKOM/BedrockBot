@@ -2,7 +2,7 @@
 // page (page.ts) and the tests. Chunk tiles carry per column the surface y and its cache class
 // (0 air / nothing, 1 solid, 2 water, 3 avoid) as base64: `y` = 256 x int16 little endian (index
 // z * 16 + x, -32768 = nothing), `c` = 256 x 2 bits (4 columns per byte, low bits first).
-// Track PC (decision 0060), additive: the surface layer (`s`, `p`, `sy`, `f`, `d`, `u`) and the
+// decision 0060, additive: the surface layer (`s`, `p`, `sy`, `f`, `d`, `u`) and the
 // response's `palette` (block names and map colours); see docs/world-cache.md "Debug map".
 import { z } from 'zod';
 
@@ -23,17 +23,17 @@ export const MapTileSchema = z.object({
   updatedAt: num,
   y: b64(512),
   c: b64(64),
-  /** Track PC: surface block per column, 256 x u8 indices into `p` (255 = nothing recorded). Absent for a record without surface data. */
+  /** surface block per column, 256 x u8 indices into `p` (255 = nothing recorded). Absent for a record without surface data. */
   s: b64(256).optional(),
-  /** Track PC: the tile's name table as indices into the response's `palette` (with `s`). */
+  /** the tile's name table as indices into the response's `palette` (with `s`). */
   p: z.array(int.nonnegative()).max(255).optional(),
-  /** Track PC: surface y per column (256 x int16), only when it differs from `y` somewhere. */
+  /** surface y per column (256 x int16), only when it differs from `y` somewhere. */
   sy: b64(512).optional(),
-  /** Track PC: floor under a liquid surface, 256 x u8 indices into `p` (255 = none); only when the tile has a liquid column. */
+  /** floor under a liquid surface, 256 x u8 indices into `p` (255 = none); only when the tile has a liquid column. */
   f: b64(256).optional(),
-  /** Track PC: liquid depth per column, 256 x u8 (0 = not a liquid; 255 = 255 or deeper); with `f`. */
+  /** liquid depth per column, 256 x u8 (0 = not a liquid; 255 = 255 or deeper); with `f`. */
   d: b64(256).optional(),
-  /** Track PC: the under-roof layer (roofed dimensions: the Nether), same encoding, y always present. */
+  /** the under-roof layer (roofed dimensions: the Nether), same encoding, y always present. */
   u: z.object({ s: b64(256), sy: b64(512), f: b64(256).optional(), d: b64(256).optional() }).optional(),
 });
 
@@ -67,7 +67,7 @@ const b64any = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/);
 const b64len = (s: string | undefined, bytes: number): boolean => s === undefined || s.length === Math.ceil(bytes / 3) * 4;
 
 /**
- * Track P6 (decision 0141, docs/map.md "Overview"): one square of the map's overview (GET /api/map/overview):
+ * decision 0141, docs/map.md "Overview": one square of the map's overview (GET /api/map/overview):
  * a region (32 x 32 chunks) at `lvl` blocks per pixel (4: 128 x 128 pixels, 16: 32 x 32), pixel index
  * pz * w + px. Per pixel the most common surface name of its columns (`n`, u8 into `p`, which indexes the
  * global palette; 255 = no name: the class colour), the mean surface y (`yb` + `y8` u8 offsets, 255 =
@@ -101,7 +101,7 @@ export const OverviewSquareSchema = z
 
 export type OverviewSquareJson = z.infer<typeof OverviewSquareSchema>;
 
-/** Track PC: a block name of the response and its map colour (`#rrggbb`), null when there is no art for it (draw the class colour). */
+/** a block name of the response and its map colour (`#rrggbb`), null when there is no art for it (draw the class colour). */
 export const MapPaletteEntrySchema = z.object({ name: z.string().min(1).max(64), rgb: z.string().regex(/^#[0-9a-f]{6}$/).nullable() });
 
 export const MapEntitySchema = z.object({
@@ -131,7 +131,7 @@ export const MapJsonSchema = z
     window: z.object({ cx0: int, cz0: int, cx1: int, cz1: int }),
     /** Tiles of the window that changed since `since`, plus every tile outside the caller's previous window. */
     tiles: z.array(MapTileSchema),
-    /** Track PC: block names the tiles' `p` tables point at, with their map colours. */
+    /** block names the tiles' `p` tables point at, with their map colours. */
     palette: z.array(MapPaletteEntrySchema),
     bot: z.object({ x: num, y: num, z: num, yaw: num }).nullable(),
     /** Feet positions sampled about once a second (newest last). */

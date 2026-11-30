@@ -1,4 +1,4 @@
-// Track AB (docs/pathfinding.md "Compute"): the planner worker. A fixture World (recorded login, real
+// docs/pathfinding.md "Compute": the planner worker. A fixture World (recorded login, real
 // registry, generated subchunks: hills, trees, water, lava, stairs, slabs, doors, fences, glass and an
 // unknown runtime id) is forwarded to a MirrorWorld; the mirror must classify cells like the
 // main thread's grid (loaded columns, after block updates and section re-sends, cached columns after
@@ -13,8 +13,8 @@ import { startWorker } from '../../../src/threads.ts';
 import { BotSkills } from '../../../src/skills/index.ts';
 import { breakBlocker } from '../../../src/skills/nav/actions.ts';
 import { findPath, handBreakTicks, type PathResult } from '../../../src/skills/nav/astar.ts';
-import { avoidWalkingInto, breakTicksWith, canWalkOn, canWalkThroughClass, getMiningDurationTicks } from '../../../src/skills/nav/baritone/helper.ts'; // Track BB; Track BC: breakTicksWith
-import { goalTest, type NavGoal } from '../../../src/skills/nav/goals.ts'; // Track BD
+import { avoidWalkingInto, breakTicksWith, canWalkOn, canWalkThroughClass, getMiningDurationTicks } from '../../../src/skills/nav/baritone/helper.ts'; // breakTicksWith
+import { goalTest, type NavGoal } from '../../../src/skills/nav/goals.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { PlannerClient, corridor, type PlannerWorker, type WorkerPlanOptions, type WorkerSearch } from '../../../src/skills/nav/worker.ts';
 import { MirrorWorld, type MirrorOp } from '../../../src/skills/nav/worker-grid.ts';
@@ -46,10 +46,10 @@ const FENCE = rid('oak_fence');
 const STAIRS = [0, 1, 2, 3].map((d) => rid('oak_stairs', { weirdo_direction: d }));
 const DOOR_LOW = rid('wooden_door', { upper_block_bit: 0, open_bit: 0 });
 const DOOR_UP = rid('wooden_door', { upper_block_bit: 1, open_bit: 0 });
-const LADDER = rid('ladder', { facing_direction: 3 }); // Track AJ: a ladder tower
-const TOP_SLAB = rid('smooth_stone_slab', { 'minecraft:vertical_half': 'top' }); // Track BC: a 1.5-high passage
-const BRICKS = rid('stone_bricks'); // Track BC: a built block (never dug)
-// Track BB: the shared rule set's blocks (docs/pathfinding.md "Rules"), in a strip at z 14 / 15 (x -20 .. 14)
+const LADDER = rid('ladder', { facing_direction: 3 }); // a ladder tower
+const TOP_SLAB = rid('smooth_stone_slab', { 'minecraft:vertical_half': 'top' }); // a 1.5-high passage
+const BRICKS = rid('stone_bricks'); // a built block (never dug)
+// the shared rule set's blocks (docs/pathfinding.md "Rules"), in a strip at z 14 / 15 (x -20 .. 14)
 const RULE_STRIP: readonly (readonly [x: number, dy: number, rid: number])[] = [
   [-20, 1, rid('magma')],
   [-18, 1, rid('soul_sand')],
@@ -97,17 +97,17 @@ function hills(x: number, y: number, z: number): number {
   const r = hash(x, z);
   if (x >= -10 && x <= -6 && z >= 4 && z <= 8) return y <= g - 1 ? STONE : y <= g ? WATER : AIR; // pond
   if (x === 12 && z >= -4 && z <= -2) return y < g ? STONE : y === g ? LAVA : AIR;
-  // Track AJ: an 8-high stone pillar with a ladder on its south face (the only way onto its top)
+  // an 8-high stone pillar with a ladder on its south face (the only way onto its top)
   if (x === 21 && z === -31 && y > g && y <= g + 8) return STONE;
   if (x === 21 && z === -30 && y > g && y <= g + 8) return LADDER;
-  // Track BC: a flat 1.5-high passage along x -4 .. 4 at z 20 (floor -60, top slabs at -58: sneak nodes at feet -59)
+  // a flat 1.5-high passage along x -4 .. 4 at z 20 (floor -60, top slabs at -58: sneak nodes at feet -59)
   if (z === 20 && x >= -4 && x <= 4) {
     if (y < -60) return STONE;
     if (y === -60) return GRASS;
     if (y === -58) return TOP_SLAB;
     return AIR;
   }
-  // Track BC: a closed corridor along x -2 .. 6 at z 25 (stone walls at z 24 / 26 and x -3 / 7), flat floor -60 (feet -59),
+  // a closed corridor along x -2 .. 6 at z 25 (stone walls at z 24 / 26 and x -3 / 7), flat floor -60 (feet -59),
   // a dirt step from x 3 on (feet -58) under a dirt lintel at (2, -57): the jump up needs a head-room break
   if (z >= 24 && z <= 26 && x >= -3 && x <= 7) {
     if (y < -60) return STONE;
@@ -119,7 +119,7 @@ function hills(x: number, y: number, z: number): number {
     return AIR;
   }
   if (z === 14) {
-    // Track BB: the rule strip (dy relative to the ground)
+    // the rule strip (dy relative to the ground)
     const r = ruleStrip.get(`${x},${y - g}`);
     if (r !== undefined) return r;
   }
@@ -160,7 +160,7 @@ function baffles(x: number, y: number, z: number): number {
 }
 
 /**
- * Track BA: flat floor at y -61; a 3-high U (base across x = 12, z -10 .. 9, arms to x = 21) and a pen
+ * flat floor at y -61; a 3-high U (base across x = 12, z -10 .. 9, arms to x = 21) and a pen
  * (a 3-high ring round (-20, -20), cells -2 .. 2 inside, a gap at its west side).
  */
 function uPen(x: number, y: number, z: number): number {
@@ -209,7 +209,7 @@ function fixtureWorld(blocks: (x: number, y: number, z: number) => number, opts:
 }
 
 /** A worker stand-in in this thread: ops are structured-cloned into `mirror` (what postMessage does). */
-/** `crashOnPlan`: the worker crashes when the first search comes in (Track REL3: it crashed 20 ms after ready, and on a loaded
+/** `crashOnPlan`: the worker crashes when the first search comes in (it crashed 20 ms after ready, and on a loaded
  * machine the test's search was made after the crash, so it was not the one that failed). */
 function fakeWorker(mirror: MirrorWorld, o: { crashOnPlan?: boolean } = {}): PlannerWorker {
   const fns = new Map<string, ((v: unknown) => void)[]>();
@@ -238,13 +238,13 @@ function fakeWorker(mirror: MirrorWorld, o: { crashOnPlan?: boolean } = {}): Pla
 }
 
 /**
- * Track I2: a real planner worker (the file the client spawns) with the order of a main plan's answers fixed: its final
+ * a real planner worker (the file the client spawns) with the order of a main plan's answers fixed: its final
  * answer is held back until the navigator took the interim one and ticked once with it (`release()`, called after each
  * tick), and while the navigator walks an interim answer whose final one has not come the test does not tick
  * (`waiting()`): the final is spliced in one tick after the interim. Without it the order is the machine's: on a loaded
  * host the interim and the final came in the same turn of the main thread (the navigator then walks the final alone,
  * no interim), or the final came after the body had walked past where the two part (no splice: a re-plan, twice in a
- * row, then no interim: Track R3), and the test failed about 1 suite run in 9 on the loaded test host.
+ * row, then no interim), and the test failed about 1 suite run in 9 on the loaded test host.
  */
 function gatedPlanner(world: ConstructorParameters<typeof PlannerClient>[0]): { client: PlannerClient; release: () => void; waiting: () => boolean } {
   const held: { id: number; m: unknown; fn: (v: unknown) => void; ticks: number }[] = [];
@@ -297,7 +297,7 @@ async function until(fn: () => boolean, ms = 10_000): Promise<void> {
   }
 }
 
-/** Every planner-relevant fact of a cell: the block, its class, stand / standThrough, crossing, the sky column, and the shared rule set's answers (Track BB). */
+/** Every planner-relevant fact of a cell: the block, its class, stand / standThrough, crossing, the sky column, and the shared rule set's answers. */
 function cellFacts(grid: NavGrid, x: number, y: number, z: number, neighbours = true): string {
   const b = grid.source.blockAt(x, y, z);
   const c = b && classify(b);
@@ -345,7 +345,7 @@ afterAll(() => {
 const PUMP_CALLS = 1000;
 
 /**
- * Pumps the cached summaries of `cols` until all are in; the calls it took (PUMP_CALLS: never). Track REL3: one call sends
+ * Pumps the cached summaries of `cols` until all are in; the calls it took (PUMP_CALLS: never). one call sends
  * for at most CACHE_SLICE_MS (6 ms) of wall time, the live bot calls it once a tick, and a loaded machine needed more than
  * one call, so `pumpCache(cols) === true` after one call was a time bound.
  */
@@ -384,7 +384,7 @@ describe('planner worker: the mirror', () => {
     // the features are in the sample (doors, stairs, unknown blocks, water ...)
     const names = new Set([...cells, { x: 4, y: groundY(4, 4) + 1, z: 4 }].map((p) => F.world.blockAt(p)?.name));
     expect(names.has('stone') && names.has('grass_block') && names.has('air')).toBe(true);
-    // Track BB: the rule strip, every cell with its neighbours in the column (the break rules read them)
+    // the rule strip, every cell with its neighbours in the column (the break rules read them)
     const strip: Vec3[] = [];
     for (const [x, dy] of RULE_STRIP) for (let k = -2; k <= 2; k++) strip.push({ x, y: groundY(x, 14) + dy + k, z: 14 }, { x: x + 1, y: groundY(x, 14) + dy + k, z: 14 });
     compare('rule strip', strip);
@@ -422,10 +422,10 @@ describe('planner worker: the mirror', () => {
     F.setBlock({ x: 5, y: groundY(5, 5) + 1, z: 5 }, UNKNOWN_RID);
     F.setBlock({ x: 13, y: groundY(13, 11) + 2, z: 11 }, AIR);
     F.setBlock({ x: 1, y: -20, z: 1 }, STONE); // into an all-air section
-    F.setBlock({ x: 3, y: 20, z: 3 }, STONE); // Track R2: over the column's sent sections (a build above the terrain)
+    F.setBlock({ x: 3, y: 20, z: 3 }, STONE); // over the column's sent sections (a build above the terrain)
     F.sendColumn(1, 1);
     await flush();
-    // Track R2: the column top and the sky scan see the block built over the sent sections (the pillar rule reads them)
+    // the column top and the sky scan see the block built over the sent sections (the pillar rule reads them)
     expect(worldSource(F.world).columnTop?.(3, 3)).toBe(31);
     expect(mirror.source.columnTop?.(3, 3)).toBe(31);
     expect(new NavGrid(worldSource(F.world)).skyTop(3, 3)).toBe(20);
@@ -444,7 +444,7 @@ describe('planner worker: the mirror', () => {
     // a corridor towards the unloaded side covers its columns (within 1 chunk of the line)
     const cols = corridor({ x: -40, z: 0 }, { type: 'block', p: { x: 40, y: -60, z: 0 } });
     expect(cols.some(([cx, cz]) => cx === 2 && cz === 1)).toBe(true);
-    expect(pumpAll(client, cols)).toBeLessThan(PUMP_CALLS); // all in (Track REL3: in as many slices of CACHE_SLICE_MS as it takes)
+    expect(pumpAll(client, cols)).toBeLessThan(PUMP_CALLS); // all in (in as many slices of CACHE_SLICE_MS as it takes)
     await flush();
     expect(mirror.cacheCount).toBeGreaterThan(0);
     // (without the break rules: they read the x / z neighbours, which may lie in a cached column the corridor did not send)
@@ -500,7 +500,7 @@ describe('planner worker: a real worker thread', () => {
       expect(Math.abs(w.cost - t.cost), lines.at(-1)).toBeLessThanOrEqual(1);
       if (w.path.length === t.path.length) same++;
     }
-    // Track AJ: up the ladder onto the pillar (climb moves in both planners)
+    // up the ladder onto the pillar (climb moves in both planners)
     {
       const a = { x: 21, y: groundY(21, -28) + 1, z: -28 };
       const b = { x: 21, y: groundY(21, -31) + 9, z: -31 };

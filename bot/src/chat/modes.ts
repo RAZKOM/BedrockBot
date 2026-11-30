@@ -1,4 +1,4 @@
-// `!mode careful | normal | bold | status` (wave 9, Track AM; docs/ux.md "Modes", decision 0034):
+// `!mode careful | normal | bold | status` (docs/ux.md "Modes", decision 0034):
 // bundles over existing runtime settings, applied through the same RuntimeSettings as `!set` (live,
 // persisted to settings.json; `!set <key>` still changes one key afterwards). A key a mode leaves at
 // its default is reset (removed from settings.json) rather than written.
@@ -87,7 +87,7 @@ export function modeCommand(s: RuntimeSettings, args: readonly string[], prefix 
 export function registerUxCommands(d: CommandDeps): void {
   const { chat, settings } = d;
   chat.register({
-    name: 'mode', // Track AM
+    name: 'mode',
     help: 'careful | normal | bold | status (several safety settings at once; status: which one matches)',
     tier: 'more',
     group: 'control',
@@ -100,7 +100,7 @@ export function registerUxCommands(d: CommandDeps): void {
   // chat style (docs/chat-style.md): the two switches are read live on every message; `!colors` demos them
   chat.styleSource = { color: () => settings.get('chatColor'), lines: () => settings.get('chatLines'), via: () => settings.get('chatVia') };
   registerStyleCommands(chat);
-  // message levels per channel and whispered replies (docs/chat-style.md "Levels and channels", ADR 0151)
+  // message levels per channel and whispered replies (docs/chat-style.md "Levels and channels", decision 0151)
   const levels = { get: (k: string) => settings.get(k as SettingKey), set: (k: string, v: unknown) => settings.set(k as SettingKey, v) };
   chat.levelSource = settingsLevels(levels);
   chat.register({

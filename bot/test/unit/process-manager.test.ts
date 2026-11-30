@@ -1,4 +1,4 @@
-// Process manager (PLAN.md 7.8, Track Q; docs/processes.md): a scripted pre-emption scenario with
+// Process manager (PLAN.md 7.8; docs/processes.md): a scripted pre-emption scenario with
 // fake processes (priorities, pause / resume / release, the user stack, !pause / !resume / !stop,
 // death, the stack shown by !status), plus the goto process's ETA and resume.
 import { describe, expect, it } from 'vitest';

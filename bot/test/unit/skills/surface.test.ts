@@ -1,4 +1,4 @@
-// Track BF: underwater recovery (swim straight up, shore search) and drowning attribution.
+// underwater recovery (swim straight up, shore search) and drowning attribution.
 import { describe, expect, it } from 'vitest';
 import { IDLE_COMMAND, initialBody, stepBody, type BodyState, type MoveCommand } from '../../../src/skills/input/index.ts';
 import { blockQueryOf } from '../../../src/skills/terrain/index.ts';

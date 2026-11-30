@@ -1,5 +1,5 @@
-// Track R6 (docs/pathfinding.md "A goal on a top the stand rule has no node for (Track R6)"; decisions/0072-reachability.md
-// "R6"): what a goto does with each kind of goal that is no node, and a goal on a perch top (a fence's, a wall's, a
+// docs/pathfinding.md "A goal on a top the stand rule has no node for"; decisions/0072-reachability.md
+// "R6": what a goto does with each kind of goal that is no node, and a goal on a perch top (a fence's, a wall's, a
 // closed gate's 1.5; a cauldron's inside): walked onto by a step or a jump from a block beside it where there is one,
 // else next to it, arrived, with a note saying so. Before R6 such a goal was `not standable` (allowBreak off) or
 // unreachable after 28 plans in about 330 ticks (the live settings).

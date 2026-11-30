@@ -1,5 +1,5 @@
 // Shared helpers for the movement / pathfinding e2e tests (PLAN.md tasks 3.3 to 3.6) against the
-// Track D server bds-move (udp/19146, flat world, truth pack; docker/compose.move.yml). Each test
+// server bds-move (udp/19146, flat world, truth pack; docker/compose.move.yml). Each test
 // file connects one bot with a unique name and drives it through the real stack:
 // Connection -> World (chunks, block updates) -> InputLoop (physics on real block shapes) -> BotSkills.
 //
@@ -47,7 +47,7 @@ export interface MoveBot {
   world: World;
   loop: InputLoop;
   skills: BotSkills;
-  /** Track BG2: hotbar slot selection (a held item for the Realm-faithful hatch cases). */
+  /** hotbar slot selection (a held item for the Realm-faithful hatch cases). */
   hotbar: Hotbar;
   truth: Truth;
   corrections: CorrectionEvent[];
@@ -68,7 +68,7 @@ export async function prepareServer(container = MOVE_CONTAINER): Promise<void> {
   }
 }
 
-export async function connectBot(prefix: string, at: { target?: ConnectTarget; container?: string } = {}): Promise<MoveBot> { // Track BB: `at` (nav-rules on bds-bari)
+export async function connectBot(prefix: string, at: { target?: ConnectTarget; container?: string } = {}): Promise<MoveBot> { // `at` (nav-rules on bds-bari)
   const container = at.container ?? MOVE_CONTAINER;
   await prepareServer(container);
   const name = uniqueName(prefix);
@@ -131,11 +131,6 @@ export async function truthDiff(bot: MoveBot): Promise<{ local: Vec3; truth: Vec
   const t = await bot.truth.pos(bot.name);
   const local = bot.loop.state.pos;
   return { local, truth: t.location, diff: dist(local, t.location) };
-}
-
-/** Corrections that arrived after `since` (count) plus the 10 ticks after a goto. */
-export function correctionsSince(bot: MoveBot, since: number): CorrectionEvent[] {
-  return bot.corrections.slice(since);
 }
 
 export function describeCorrections(cs: CorrectionEvent[]): string {

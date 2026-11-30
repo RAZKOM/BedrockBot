@@ -2,7 +2,7 @@
 // model's BlockQuery and the pathfinder's cell queries.
 import type { World } from '../../world/index.ts';
 import type { BlockInfo, Box } from '../../world/types.ts';
-import type { CachedTerrain } from '../../world/cache/types.ts'; // Track T
+import type { CachedTerrain } from '../../world/cache/types.ts';
 import type { BlockQuery } from '../input/types.ts';
 import { classify, type TerrainClass } from './classify.ts';
 import { CONNECT_EAST, CONNECT_NORTH, CONNECT_SOUTH, CONNECT_WEST, connectedBoxes, doorBoxes } from './shapes.ts';
@@ -21,11 +21,11 @@ export interface TerrainSource {
   /** Optional: the lowest y of the world (the sky scan stops there). */
   readonly minY?: number;
   /**
-   * Track T: optional, true when (x, z) is not loaded but `blockAt` answers from the persistent world
+   * optional, true when (x, z) is not loaded but `blockAt` answers from the persistent world
    * cache (stand-ins: air, stone, water, lava, leaves). The planner plans through such cells.
    */
   cached?(x: number, z: number): boolean;
-  /** Track T: optional, blocks of loaded chunks only (no cache): what the physics may collide with. */
+  /** optional, blocks of loaded chunks only (no cache): what the physics may collide with. */
   liveBlockAt?: (x: number, y: number, z: number) => BlockInfo | undefined;
 }
 
@@ -33,7 +33,7 @@ export interface TerrainSource {
 export interface BlockStore {
   chunks: Pick<World['chunks'], 'stateIdAt' | 'runtimeIdAt'> & Partial<Pick<World['chunks'], 'column' | 'maxY' | 'minY'>>;
   registry: Pick<World['registry'], 'blockInfo'>;
-  /** Track T: the persistent world cache (World.cache), read at call time for columns that are not loaded. */
+  /** the persistent world cache (World.cache), read at call time for columns that are not loaded. */
   readonly cache?: CachedTerrain | undefined;
 }
 
@@ -47,7 +47,7 @@ export function worldSource(world: BlockStore): TerrainSource {
   };
   const src: TerrainSource = {
     blockAt(x, y, z) {
-      return live(x, y, z) ?? world.cache?.blockAt(x, y, z); // Track T: cache fallback for unloaded columns
+      return live(x, y, z) ?? world.cache?.blockAt(x, y, z); // cache fallback for unloaded columns
     },
     liveBlockAt: live,
     cached(x, z) {
@@ -64,8 +64,8 @@ export function worldSource(world: BlockStore): TerrainSource {
   if (column) {
     src.columnTop = (x, z) => {
       const col = column(x >> 4, z >> 4);
-      if (!col?.loaded) return world.cache?.columnTop(x, z); // Track T
-      // null sections are air (those at or above `count` too, until a block update builds into one: Track R2), undefined = not received yet
+      if (!col?.loaded) return world.cache?.columnTop(x, z);
+      // null sections are air (those at or above `count` too, until a block update builds into one), undefined = not received yet
       for (let rel = col.sections.length - 1; rel >= 0; rel--) {
         const sec = col.sections[rel];
         if (sec === undefined) return undefined;
@@ -109,7 +109,7 @@ function connectsTo(c: TerrainClass, n: TerrainClass | undefined, alongX: boolea
  */
 export function boxesAtCell(src: TerrainSource, x: number, y: number, z: number, c: TerrainClass | undefined = classAt(src, x, y, z)): readonly Box[] | undefined {
   if (!c) return undefined;
-  if (c.connect && c.arms === undefined) { // Track AK: arms from the connection states are in c.boxes
+  if (c.connect && c.arms === undefined) { // arms from the connection states are in c.boxes
     let mask = 0;
     if (connectsTo(c, classAt(src, x, y, z - 1), false)) mask |= CONNECT_NORTH;
     if (connectsTo(c, classAt(src, x, y, z + 1), false)) mask |= CONNECT_SOUTH;
@@ -125,12 +125,12 @@ export function boxesAtCell(src: TerrainSource, x: number, y: number, z: number,
 }
 
 /**
- * Track AJ: blocks the body climbs on BDS 1.26.60 (measured, docs/pathfinding.md "Movement variety"): a subset
+ * blocks the body climbs on BDS 1.26.60 (measured, docs/pathfinding.md "Movement variety"): a subset
  * of TerrainClass.climbable (scaffolding stands and climbs by its own rules, not modelled).
  */
 export const CLIMBERS: ReadonlySet<string> = new Set(['ladder', 'vine', 'twisting_vines', 'weeping_vines', 'cave_vines', 'cave_vines_body_with_berries', 'cave_vines_head_with_berries']);
 
-/** Track AJ: the block at (x, y, z) is one the body climbs (undefined = not loaded). */
+/** the block at (x, y, z) is one the body climbs (undefined = not loaded). */
 export function climbsAt(src: TerrainSource, x: number, y: number, z: number): boolean | undefined {
   const c = classAt(src, x, y, z);
   return c && c.climbable && CLIMBERS.has(c.name);
@@ -138,7 +138,7 @@ export function climbsAt(src: TerrainSource, x: number, y: number, z: number): b
 
 /** The movement model's view of a TerrainSource: real collision shapes, friction and liquids. */
 export function blockQueryOf(src0: TerrainSource): BlockQuery {
-  // Track T: the physics never collides with cached stand-ins, only with loaded blocks
+  // the physics never collides with cached stand-ins, only with loaded blocks
   const src: TerrainSource = src0.liveBlockAt ? { blockAt: src0.liveBlockAt } : src0;
   return {
     solidAt(x, y, z) {
@@ -156,6 +156,6 @@ export function blockQueryOf(src0: TerrainSource): BlockQuery {
       if (!c) return undefined;
       return c.liquid ? { liquid: c.liquid, height: c.liquidHeight } : null;
     },
-    climbableAt: (x, y, z) => climbsAt(src, x, y, z), // Track AJ: ladders, vines (nav/grid.ts CLIMBERS)
+    climbableAt: (x, y, z) => climbsAt(src, x, y, z), // ladders, vines (nav/grid.ts CLIMBERS)
   };
 }

@@ -1,4 +1,4 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): registry-palette.test.ts's
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): registry-palette.test.ts's
 // former time bound (decision 0024: the 1.26.60 runtime-id table from the BDS palette dump built in under 2 s), as it was.
 import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../src/log.ts';

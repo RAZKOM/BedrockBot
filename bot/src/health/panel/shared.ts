@@ -32,7 +32,7 @@ export const TEX_PREFIX = '/tex/';
 /** localStorage keys: the view (map / cards), the map's overlays and layer. */
 export const VIEW_KEY = 'bbpanel-view';
 export const MAP_PREFS_KEY = 'bbpanel-map';
-// ---- Track P6: the map's overview and the kept tiles (docs/map.md "Overview", ADR 0141) ---------------
+// ---- the map's overview and the kept tiles (docs/map.md "Overview", decision 0141) ---------------
 /** GET ?lvl=&rect=rx0,rz0,rx1,rz1[&sq=rx,rz,ver;...][&pal=]: coarse squares (regions of 32 x 32 chunks) of every chunk the cache holds. */
 export const MAP_OVERVIEW_PATH = '/api/map/overview';
 /** Overview levels in blocks per pixel: 4 (a square is 128 x 128 pixels) and 16 (one pixel a chunk: 32 x 32). */
@@ -52,7 +52,7 @@ export const STORAGE_TOPIC = 'storage';
 export const STORAGE_PATH = '/api/storage';
 export const STORAGE_SEARCH_PATH = '/api/storage/search';
 export const STORAGE_CONTAINER_PATH = '/api/storage/container';
-// ---- Track P4: the job queue and the standing goals (docs/queue.md, ADR 0115) -------------------------
+// ---- the job queue and the standing goals (docs/queue.md, decision 0115) -------------------------
 
 /** The jobs topic (state: the queue and the goals, refreshed on every queue change) and its poll route. */
 export const JOBS_TOPIC = 'jobs';
@@ -60,7 +60,7 @@ export const JOBS_PATH = '/api/jobs';
 /** The page polls /api/jobs this often while the stream does not deliver. */
 export const JOBS_POLL_MS = 3000;
 
-// ---- Track P5: away mode (docs/away.md, ADR 0116) -------------------------------------------------------
+// ---- away mode (docs/away.md, decision 0116) -------------------------------------------------------
 /** The timeline of a window (?since=<ms>|hours=<h>&group=job|hour&tz=<min>), the away block with every kept note, the service worker. */
 export const TIMELINE_PATH = '/api/timeline';
 export const AWAY_PATH = '/api/away';
@@ -73,10 +73,10 @@ export const NOTED_KEY = 'bbpanel-noted';
 export const AWAY_REFRESH_MS = 3000;
 /** A note older than this when the page first sees it is listed, not notified (a page opened later is not a burst of pings). */
 export const NOTE_FRESH_MS = 10 * 60_000;
-/** Track D3: the Away view reads the Discord lines (GET /api/away) this often while it shows (never streamed). */
+/** the Away view reads the Discord lines (GET /api/away) this often while it shows (never streamed). */
 export const AWAY_DISCORD_MS = 10_000;
 
-/** Track D3: what GET /api/away adds to the away block: the Discord lines, as `!notify` and `!discord` say them. */
+/** what GET /api/away adds to the away block: the Discord lines, as `!notify` and `!discord` say them. */
 export interface AwayDiscord {
   /** The webhook's line (`!notify`), absent when the webhook is not wired. */
   discord?: string;

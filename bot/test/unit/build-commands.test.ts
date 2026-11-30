@@ -1,4 +1,4 @@
-// Track AL (docs/build.md "Commands"): `!build` on fakes: parsing, materials replies, refusing and
+// docs/build.md "Commands": `!build` on fakes: parsing, materials replies, refusing and
 // fetching missing blocks, the build as a user process (status, stop, done line), the NL step text.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -64,7 +64,7 @@ describe('!build', () => {
   it('materials for a 10x4 wall with an empty inventory', async () => {
     const { h } = host();
     const c = new BuildController(h);
-    // Track B2: then the bill (the reserve's 16 got with the 40)
+    // then the bill (the reserve's 16 got with the 40)
     const lines = ['materials for wall 10x4 cobblestone: 40 cobblestone; need 40 more cobblestone (throwaway reserve 16 short, never built with)', 'bill for wall 10x4 cobblestone: cobblestone 40: have none; get 40 with !get', 'bill: !get 56 cobblestone'];
     expect(await cmd(c, `materials wall 0 ${F} 5 9 5 4 cobblestone`)).toEqual(lines);
     expect(await cmd(c, 'materials')).toEqual(lines);
@@ -230,11 +230,11 @@ describe('!build', () => {
     const r = await cmd(c, `file hut 2 ${F} 2`);
     expect(r[0]).toMatch(/^building file hut at 2 -60 2: 2 to place, 1 refused \(lava: no liquids\)/);
     await until(() => said.length > 0);
-    // Track B5: an end line over the line budget goes on in a second line (at most REPLY_LINES)
+    // an end line over the line budget goes on in a second line (at most REPLY_LINES)
     await until(() => said.join(' ').includes('refused'));
     expect(said.length).toBeLessThanOrEqual(3);
     expect(said.join(' ')).toMatch(/^build file hut at 2 -60 2: done, 2 \/ 2 placed, 0 skipped in \d+ s.*;\s?1 refused \(lava: no liquids\)$/);
-    // Track B14: what is missing, by kind and count
+    // what is missing, by kind and count
     expect(said.join(' ')).toMatch(/; missing: 1 lava; /);
   });
 
@@ -274,7 +274,7 @@ describe('!build', () => {
     await until(() => said.join(' ').includes('refused'));
     const end = said.join(' ');
     expect(end).toMatch(/^build file hut at 2 -60 2: done, 6 \/ 6 placed, 0 skipped in \d+ s/);
-    // (Track B19: the counts before the lists)
+    // (the counts before the lists)
     expect(end).toContain('; 2 banners plain (a pattern is not placed); missing: 2 brain_coral_fan, 1 lava, 1 wall_banner');
   });
 
@@ -288,7 +288,7 @@ describe('!build', () => {
   });
 });
 
-// Track B2: the fetch through the bill on fakes: the home chests, a crafter, a furnace and a smelter that act at once
+// the fetch through the bill on fakes: the home chests, a crafter, a furnace and a smelter that act at once
 const fx = JSON.parse(readFileSync(new URL('./fixtures/crafting-data-build-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
 const recipes = new RecipeIndex((id) => fx.items[String(id)]);
 recipes.handle(fx);
@@ -331,7 +331,7 @@ function fetchHost(inv: Record<string, number>, home: Record<string, number>, st
     t.dispatched.push(c);
     const w = c.split(' ');
     if (w[0] === 'bring') {
-      // `!bring <item> <n>`: n in all, what is carried counting first (Track B3: the bill names carried + home)
+      // `!bring <item> <n>`: n in all, what is carried counting first (the bill names carried + home)
       const n = Math.min(Math.max(0, Number(w[2]) - items.count(w[1]!)), homeLeft.get(w[1]!) ?? 0);
       homeLeft.set(w[1]!, (homeLeft.get(w[1]!) ?? 0) - n);
       items.add(w[1]!, n);
@@ -410,7 +410,7 @@ describe('fetch through the bill (Track B2)', () => {
       };
       const r = await cmd(c, 'file hut 2 -60 5 fetch');
       expect(seen[0]).toMatch(/^build: fetching materials for file hut at 2 -60 5: step 1, !bring oak_log \d+ home \(\d+ s; \d+ s in all\)$/);
-      expect(seen[1]).toBe('bring,build,build-hold'); // Track B6: the hold keeps the chores off between the steps
+      expect(seen[1]).toBe('bring,build,build-hold'); // the hold keeps the chores off between the steps
       if (how === 'build stop') {
         expect(seen[2]).toMatch(/^build: fetch for file hut at 2 -60 5 cancelled \(at step 1, !bring oak_log \d+ home\)$/);
         expect(t.pm.userProcesses().map((p) => p.name)).toEqual(['bring']); // the step's own process is its command's
@@ -447,7 +447,7 @@ describe('fetch through the bill (Track B2)', () => {
     const u: Structure = { ...S, blocks: [...blocks(['oak_planks', 'stone_bricks']), { pos: { x: 0, y: 1, z: 0 }, name: 'lava' }], unknown: [{ java: 'create:gearbox[axis=x]', count: 4, reason: 'not a Bedrock block' }] };
     const t = fetchHost({ oak_planks: 1, dirt: 16 }, {}, u);
     const c = new BuildController(t.h);
-    // Track B5: four lines in full (the materials line, the bill's two, the unknown block): a summary, the rest with !build more
+    // four lines in full (the materials line, the bill's two, the unknown block): a summary, the rest with !build more
     const m = await cmd(c, 'materials file hut 2 -60 5');
     expect(m).toEqual([
       'materials for file hut at 2 -60 5: 2 blocks, 2 kinds: 1 have, 1 to make or !get',
@@ -489,7 +489,7 @@ describe('fetch through the bill (Track B2)', () => {
     const kinds = ['stone_bricks', 'smooth_stone', 'oak_planks', 'spruce_planks', 'birch_planks', 'jungle_planks', 'acacia_planks', 'dark_oak_planks', 'mangrove_planks', 'cherry_planks'];
     const t3 = fetchHost({ dirt: 16 }, {}, { name: 'kinds', size: { x: 10, y: 1, z: 1 }, blocks: blocks(kinds) });
     const r3 = await cmd(new BuildController(t3.h), 'file kinds 2 -60 5');
-    // Track B5: a summary in three lines, the fetch hint and the pointer to the rest at its end
+    // a summary in three lines, the fetch hint and the pointer to the rest at its end
     expect(r3).toHaveLength(3);
     expect(r3[0]).toMatch(/^build: file kinds at 2 -60 5: 10 blocks, 10 kinds: 0 have, 5 to make or !get, 5 cannot get \(/);
     expect(r3[1]).toMatch(/^most: /);
@@ -510,7 +510,7 @@ describe('fetch through the bill (Track B2)', () => {
   });
 });
 
-// Track B3 (ADR 0128): fetch rounds for what does not fit, the progress, !build resume, the resume after a restart
+// decision 0128: fetch rounds for what does not fit, the progress, !build resume, the resume after a restart
 describe('large builds (Track B3)', () => {
   const junk = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`junk_${i}`, 1]));
   const tmp = mkdtempSync(join(tmpdir(), 'b3-commands-'));
@@ -563,7 +563,7 @@ describe('large builds (Track B3)', () => {
     t.bot.world.set(done[0]!, 'oak_planks');
     t.bot.onStep = undefined;
     const r = await cmd(c, 'resume');
-    // Track B9: a block placed as the stop came (not marked) is found there and counted done
+    // a block placed as the stop came (not marked) is found there and counted done
     expect(r[0]).toMatch(new RegExp(`^resuming build floor 5x5 stone: (${saved.count - 1}|${saved.count}) of 25 done; 1 changed since, 1 another block \\(left\\): ${done[0]!.x} ${F} ${done[0]!.z} oak_planks$`));
     await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
     expect(t.said.at(-1)).toMatch(/^build floor 5x5 stone: done, (23 \/ 23|24 \/ 24) placed/);
@@ -660,7 +660,7 @@ describe('large builds (Track B3)', () => {
   });
 });
 
-// Track B4 (ADR 0129): the build fed from the carried shulker boxes: the handed-over boxes picked up, the bill counting
+// decision 0129: the build fed from the carried shulker boxes: the handed-over boxes picked up, the bill counting
 // what the boxes hold, the fetch's box steps, the boxes out kept in the progress, recovered after a stop, first on a resume
 describe('carried shulker boxes (Track B4)', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'b4-commands-'));
@@ -827,7 +827,7 @@ describe('carried shulker boxes (Track B4)', () => {
     expect(boxesSaved()).toBeUndefined();
   });
 
-  // ---- Track B10 (decision 0135): a round asked for what the boxes hold takes it out; never a false `out of`
+  // ---- decision 0135: a round asked for what the boxes hold takes it out; never a false `out of`
   describe('Track B10', () => {
     // 32 slots of other things: the build goes in rounds; its stone all in the boxes, the runner with no supply of its
     // own (as one whose take found no cell for a box)
@@ -935,7 +935,7 @@ describe('carried shulker boxes (Track B4)', () => {
       const asks = lines.filter((l) => /^build: fetch round \d+ for .* \(out of /.test(l));
       expect(asks.length).toBeGreaterThanOrEqual(2);
       // the first round: the free slots (36 - 25 kit slots - 4 kept) and the boxes' 10: a slot each kind it names, and one
-      // more for the round (Track B13: a slot more a kind before, half as many kinds a round)
+      // more for the round (a slot more a kind before, half as many kinds a round)
       const first = asks[0]!.replace(/^.*\(out of [^)]*\): /, '').replace(/, scaffolds .*$/, '');
       const asked = first.split(', ').map((x) => x.split(' ')).filter(([, k]) => k !== 'cobblestone');
       const slots = asked.reduce((a, [n]) => a + Math.ceil(Number(n) / 64), 1);
@@ -950,7 +950,7 @@ describe('carried shulker boxes (Track B4)', () => {
     });
   });
 
-  // ---- Track B13 (decision 0138): rounds for a furnished part
+  // ---- decision 0138: rounds for a furnished part
   describe('Track B13', () => {
     const longer = async (fn: () => boolean) => {
       for (let i = 0; i < 3000 && !fn(); i++) await new Promise((r) => setTimeout(r, 10));
@@ -1020,7 +1020,7 @@ describe('carried shulker boxes (Track B4)', () => {
       // a round a section (the room is two): the first names its 29 kinds
       expect(rounds).toHaveLength(2);
       // before: 29 brings and a stow every few of them, past the limit of 40 commands (the build stopped)
-      // (Track B15: a take a stow follows fills every free slot: 112 put in, 104 before; the free slots after it said)
+      // (a take a stow follows fills every free slot: 112 put in, 104 before; the free slots after it said)
       expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 112 put in\) \(3 taking 116 from home\); \d+ free slots after it$/);
       expect(rounds[1]).toMatch(/done in 1 commands, .*\(1 taking 4 from home\); \d+ free slots after it$/);
       expect(t.takes.map((x) => Object.keys(x).length)).toEqual([14, 14, 1, 1]);
@@ -1128,7 +1128,7 @@ describe('carried shulker boxes (Track B4)', () => {
     expect(passes).toBe(2);
   });
 
-  // ---- Track B6 (decision 0131): a fetch build that runs by itself at a far site
+  // ---- decision 0131: a fetch build that runs by itself at a far site
   describe('Track B6', () => {
     const moving = (t: ReturnType<typeof fetchHost>) => {
       const trips: { p: Cell; land?: Cell; why?: string }[] = [];
@@ -1560,7 +1560,7 @@ describe('spec', () => {
   });
 });
 
-// Track B16 (decision 0145): a start or a fetch round across a drop; a fetch build refused after its plan
+// decision 0145: a start or a fetch round across a drop; a fetch build refused after its plan
 describe('Track B16: the connection lost during a start or a round; a refused build kept', () => {
   const lanterns: Structure = { name: 'lamps', size: { x: 3, y: 1, z: 1 }, blocks: [0, 1, 2].map((x) => ({ pos: { x, y: 0, z: 0 }, name: 'sea_lantern' })), format: 'schem' };
 

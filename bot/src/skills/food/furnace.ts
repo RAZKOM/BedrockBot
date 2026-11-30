@@ -1,4 +1,4 @@
-// A furnace set down where the cooker and the smelter use it (Track E2, docs/early-game.md "The iron age").
+// A furnace set down where the cooker and the smelter use it (docs/early-game.md "The iron age").
 //
 // The cooker (cook.ts) looks for furnaces within 16 blocks of home, or of the bot without a home; so a furnace the bot
 // places goes there: with a home it walks to the home point first, without one it stays where it stands. The cell is
@@ -77,7 +77,7 @@ export async function placeFurnace(d: FurnaceDeps, cancelled: () => boolean): Pr
     const me = d.loop.state.pos;
     const far = Math.hypot(h.x - me.x, h.y - me.y, h.z - me.z);
     if (far > FURNACE_HOME_REACH + 0.5) {
-      // Track E9: a refused walk says why (the navigator's "why" searches: a rule, the search's budget or the world)
+      // a refused walk says why (the navigator's "why" searches: a rule, the search's budget or the world)
       const w = await d.skills.goto({ type: 'near', p: h, r: FURNACE_HOME_REACH }, { timeoutTicks: Math.max(600, Math.ceil(far * 20)), explain: true });
       if (cancelled()) return { ok: false, reason: 'interrupted' };
       if (!w.ok) return { ok: false, reason: 'walk_failed', detail: walkFailWords(w) };

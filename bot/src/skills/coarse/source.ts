@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md): what the coarse graph reads. One 2-bit class per cell (the world
+// decision 0066, docs/coarse.md: what the coarse graph reads. One 2-bit class per cell (the world
 // cache's: air / solid / water / avoid, world/cache/types.ts) for every chunk column ever seen, and
 // nothing for the rest (unknown). Two adapters: the persistent world cache (live summaries of the loaded
 // columns, decoded records of the others: `WorldCache.summary`) for the bot, and any `TerrainSource` (a

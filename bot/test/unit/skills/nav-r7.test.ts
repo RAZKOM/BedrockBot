@@ -1,5 +1,5 @@
-// Track R7 (docs/pathfinding.md "A walk that starts or ends where the body is held low (Track R7)";
-// decisions/0072-reachability.md "R7"): a fence under a roof's eave, the eave's block 1.5 over the fence's top. The
+// docs/pathfinding.md "A walk that starts or ends where the body is held low";
+// decisions/0072-reachability.md "R7": a fence under a roof's eave, the eave's block 1.5 over the fence's top. The
 // server holds a body there crouched (its box 1.49 high, no sneak key: physics.ts heldLow). Before R7 such a top was no
 // perch (NavGrid.perch asks 1.8 of head room): as a start no standable node and unreachable with no plan, as a goal
 // unreachable after a minute of plans.
@@ -51,7 +51,7 @@ describe('Track R7: the body held crouched under an eave (physics)', () => {
   it('held low on the top (the standing box meets the eave, the crouched one does not); standing on the grass', () => {
     expect(heldLow(w, top)).toBe(true);
     expect(heldLow(w, { x: 12.5, y: -60, z: 12.5 })).toBe(false);
-    // inside a block both boxes meet it: not held low (the crawl pose's case, Track BH)
+    // inside a block both boxes meet it: not held low (the crawl pose's case)
     expect(heldLow(w, { x: 10.5, y: -57.5, z: 12.5 })).toBe(false);
   });
   it('forward with no key: the sneak speed, the 1.49 box, no stop at the edge; then standing again on the grass', () => {

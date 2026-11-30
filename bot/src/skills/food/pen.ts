@@ -1,4 +1,4 @@
-// Pen detection (Track AF, wave 8; docs/food.md "Pens"): is a mob standing inside a fenced area?
+// Pen detection (docs/food.md "Pens"): is a mob standing inside a fenced area?
 //
 // A small flood fill on one layer (the mob's feet level) over the terrain classes of the loaded
 // blocks, 4-connected, starting at the mob's cell. A cell is a wall when a mob cannot walk into it:
@@ -165,13 +165,6 @@ export class PenDetector {
   clear(): void {
     this.memo.clear();
   }
-}
-
-/** Is block position `p` inside pen `pen` (its box, at its level +-2)? */
-export function penContains(pen: Pen, p: Vec3): boolean {
-  const x = Math.floor(p.x);
-  const z = Math.floor(p.z);
-  return x >= pen.min.x && x <= pen.max.x && z >= pen.min.z && z <= pen.max.z && Math.abs(Math.floor(p.y) - pen.y) <= 2;
 }
 
 /** Is the feet position inside the pen or on its rim (the fence line, e.g. standing in the open gate)? */

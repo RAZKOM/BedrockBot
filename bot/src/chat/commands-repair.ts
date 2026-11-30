@@ -1,4 +1,4 @@
-// Track K7 (ADR 0121, docs/flight.md "Renewing an elytra at an anvil (Track K7)"): an item renewed at an anvil, owner-only
+// decision 0121, docs/flight.md "Renewing an elytra at an anvil": an item renewed at an anvil, owner-only
 // like every command:
 //   !repair [elytra|<item>] [membranes|combine] [last]
 //                     the elytra at hand (on the back, else the one the kit puts on) or the most worn carried <item>, at an

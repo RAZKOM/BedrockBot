@@ -1,4 +1,4 @@
-// Hunting for food (PLAN.md task 7.16, Track X, docs/food.md): pick the next passive food mob
+// Hunting for food (PLAN.md task 7.16, docs/food.md): pick the next passive food mob
 // (finder.ts: adults only, never below `leave` of a kind within the radius), walk to it with a `near`
 // goal, kill it with the combat skill (which refuses players on its own) and pick up the drops with
 // the collect skill. Stops after `want` food items, when no target is left, or when cancelled.
@@ -12,13 +12,13 @@ import { entityFeet } from '../combat/hostiles.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { countHerd, foodItemCount, pickTarget, type FoodTarget, type HerdCount } from './finder.ts';
-import { inPenOrRim, insidePen, type Pen } from './pen.ts'; // Track AF
-import type { CollectOptions } from '../collect/collect.ts'; // Track AQ
-import { isFoodDrop, isFoodItem, sweepItems } from '../collect/sweep.ts'; // Track AQ
+import { inPenOrRim, insidePen, type Pen } from './pen.ts';
+import type { CollectOptions } from '../collect/collect.ts';
+import { isFoodDrop, isFoodItem, sweepItems } from '../collect/sweep.ts';
 
 export interface HuntMover {
   goto(goal: Goal, opts?: GotoOptions): Promise<SkillResult>;
-  collect(radius: number, timeoutTicks: number, opts?: CollectOptions): Promise<unknown>; // Track AQ: opts (the floor sweep's filter)
+  collect(radius: number, timeoutTicks: number, opts?: CollectOptions): Promise<unknown>; // opts (the floor sweep's filter)
 }
 
 export interface HuntCombat {
@@ -34,15 +34,15 @@ export interface HunterDeps {
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   isBaby(rid: bigint): boolean;
   isDead?(rid: bigint): boolean;
-  /** Track AF: the pen a mob stands in (pen.ts PenDetector); without it every mob is wild. */
+  /** the pen a mob stands in (pen.ts PenDetector); without it every mob is wild. */
   penOf?(e: EntityInfo): Pen | undefined;
-  /** Track AF: never hunted (fed for breeding within the last 5 minutes). */
+  /** never hunted (fed for breeding within the last 5 minutes). */
   spare?(rid: bigint): boolean;
-  /** Track AF: the pen around a feet position; after hunting in a pen the bot walks out and closes the gate. */
+  /** the pen around a feet position; after hunting in a pen the bot walks out and closes the gate. */
   penAt?(feet: Vec3): Pen | undefined;
-  /** Track AF: walk out of a pen and close its gates (pen.ts leavePen). */
+  /** walk out of a pen and close its gates (pen.ts leavePen). */
   leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
-  /** Track AF: close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
+  /** close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   log?: Logger;
   now?: () => number;
@@ -61,9 +61,9 @@ export interface HuntOptions {
   collectRadius?: number;
   /** Called after every kill with the running totals. */
   onKill?: (r: { kind: string; gained: number; killed: number }) => void;
-  /** Track AF: may penned animals of `kind` in `pen` be taken (down to PEN_KEEP adults)? Default never. */
+  /** may penned animals of `kind` in `pen` be taken (down to PEN_KEEP adults)? Default never. */
   penAllowed?: (pen: Pen, kind: string) => boolean;
-  /** Track E3: wild adults of a kind kept beyond `leave` (read every pick: the sheep a bed needs). */
+  /** wild adults of a kind kept beyond `leave` (read every pick: the sheep a bed needs). */
   keep?: (kind: string) => number;
 }
 
@@ -93,7 +93,7 @@ export class Hunter {
   readonly ignore = new Map<bigint, number>();
   /** The mob being hunted right now. */
   current: FoodTarget | undefined;
-  /** Track AF: the pen of the last penned target. */
+  /** the pen of the last penned target. */
   private lastPen: Pen | undefined;
 
   constructor(deps: HunterDeps) {
@@ -106,7 +106,7 @@ export class Hunter {
     return this.d.isBaby(rid);
   }
 
-  /** `cow 4+1 babies, pig 2` within `radius` of `center` (dead mobs left out); Track AF: `; in pens cow 2` for penned ones. */
+  /** `cow 4+1 babies, pig 2` within `radius` of `center` (dead mobs left out); `; in pens cow 2` for penned ones. */
   herdLine(center: Vec3, radius = 48): string {
     const pens = new Map<string, Map<string, HerdCount>>();
     const penOf = this.d.penOf?.bind(this.d);
@@ -141,22 +141,22 @@ export class Hunter {
       ignored: (rid) => (this.ignore.get(rid) ?? 0) > now || (this.d.spare?.(rid) ?? false),
       ...(penOf ? { penOf } : {}),
       ...(o.penAllowed ? { penAllowed: o.penAllowed } : {}),
-      ...(o.keep ? { keep: o.keep } : {}), // Track E3
+      ...(o.keep ? { keep: o.keep } : {}),
     });
   }
 
-  /** Track AF: walk towards a remembered herd (the normal walk; a fight or flight pre-empts the process). */
+  /** walk towards a remembered herd (the normal walk; a fight or flight pre-empts the process). */
   walkTo(p: Vec3, r: number, timeoutTicks: number): Promise<SkillResult> {
     return this.d.mover.goto({ type: 'near', p: { x: p.x, y: Math.floor(p.y), z: p.z }, r }, { timeoutTicks });
   }
 
   async hunt(o: HuntOptions, cancelled: () => boolean): Promise<HuntResult> {
     const res: HuntResult = { ok: false, reason: 'done', gained: 0, killed: 0, kinds: {}, fights: [] };
-    let penHunt = false; // Track AF: a penned target was hunted: leave the pen at the end
+    let penHunt = false; // a penned target was hunted: leave the pen at the end
     const inv = this.d.inventory;
     while (res.gained < o.want) {
       if (cancelled()) return { ...res, reason: 'interrupted' };
-      // Track AQ (collect/sweep.ts): food lying within 8 blocks first (a drop left after a kill, the owner's)
+      // collect/sweep.ts: food lying within 8 blocks first (a drop left after a kill, the owner's)
       const had = foodItemCount(inv.slots);
       if (await sweepItems((r, t2, c) => this.d.mover.collect(r, t2, c), isFoodDrop, { entities: this.d.entities, position: this.d.position, hard: isFoodItem })) res.gained += Math.max(0, foodItemCount(inv.slots) - had);
       if (cancelled()) return { ...res, reason: 'interrupted' };
@@ -175,9 +175,9 @@ export class Hunter {
       const rid = t.entity.runtimeId;
       if (t.distance > APPROACH_FROM) {
         const f = entityFeet(t.entity);
-        const r = await this.d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // Track AF: into a pen: close the gate behind
+        const r = await this.d.mover.goto({ type: 'near', p: { x: f.x, y: Math.floor(f.y), z: f.z }, r: t.pen ? 1.5 : 2.5 }, { timeoutTicks: 400, ...(t.pen ? { closeDoors: true } : {}) }); // into a pen: close the gate behind
         if (cancelled()) return { ...res, reason: 'interrupted' };
-        // Track AF: walked into a pen: close the gate behind (a walk that ends just inside leaves it open)
+        // walked into a pen: close the gate behind (a walk that ends just inside leaves it open)
         if (t.pen && this.d.closeGates && insidePen(t.pen, this.d.position())) await this.d.closeGates(t.pen, cancelled);
         if (cancelled()) return { ...res, reason: 'interrupted' };
         // a near goal on a wandering mob may time out or end beside it; only a failed plan skips it
@@ -214,7 +214,7 @@ export class Hunter {
     return res;
   }
 
-  /** Track AF: inside a pen (or in its gate): walk out of it and close its gate, so the animals stay in. */
+  /** inside a pen (or in its gate): walk out of it and close its gate, so the animals stay in. */
   async leavePen(cancelled: () => boolean): Promise<boolean> {
     const me = this.d.position();
     const pen = this.d.penAt?.(me) ?? this.lastPen;

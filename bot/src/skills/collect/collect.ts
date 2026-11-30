@@ -14,16 +14,16 @@
 // blocks that walk placed are scaffold (`deps.scaffold`, BotSkills.scaffold): dug again after the pickup
 // (place/scaffold.ts), unless removing them would strand the bot (then they stay and the log says so).
 //
-// The bot's own throws (`ignore`, Track V1 follow-up 3: skills/inventory/thrown.ts) are never walked to: a collect after
+// The bot's own throws (`ignore`, skills/inventory/thrown.ts) are never walked to: a collect after
 // a fight picked up the stone the room chore had just dropped.
 //
-// A plain walk to an item is bounded (Track EF1, decision 0127: GotoOptions.maxWay from nav/nearway.ts): an item no
+// A plain walk to an item is bounded (decision 0127: GotoOptions.maxWay from nav/nearway.ts): an item no
 // short way reaches (on the leaves, behind the trunk's last log) is `unreachable` at once.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { maxStackOf } from '../container/chest.ts';
 import type { NavGoal } from '../nav/goals.ts';
-import { nearWay } from '../nav/nearway.ts'; // Track EF1
+import { nearWay } from '../nav/nearway.ts';
 import { ScaffoldRecord, type ClearResult } from '../place/scaffold.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
@@ -46,7 +46,7 @@ export interface CollectDeps {
   scaffold?: ScaffoldRecord;
   /** Dig the recorded scaffold again (BotSkills.clearScaffold). */
   clearScaffold?: (record: ScaffoldRecord) => Promise<ClearResult>;
-  /** Track V1 follow-up 3: item actors never walked to (the bot's own throws: skills/inventory/thrown.ts). */
+  /** item actors never walked to (the bot's own throws: skills/inventory/thrown.ts). */
   ignore?: (runtimeId: bigint) => boolean;
 }
 
@@ -82,7 +82,7 @@ export interface CollectOptions {
   hardTicks?: number;
   /** Such walks per collect call at most. Default 2. Their ticks in all stay within max(timeoutTicks, one walk). */
   hardWalks?: number;
-  /** Track E14: the walks plan round falls and jumps onto farmland (GotoOptions.avoidFarmlandDrops; the farmer). */
+  /** the walks plan round falls and jumps onto farmland (GotoOptions.avoidFarmlandDrops; the farmer). */
   avoidFarmlandDrops?: boolean;
 }
 
@@ -195,7 +195,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // 0 blocks, then the log was given up).
     const near: NavGoal = { type: 'near', p: { x: e.pos.x, y: cell.y, z: e.pos.z }, r: opts.near ?? 0.8 };
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2 }] };
-    // Track EF1 (decision 0127): a pickup is worth a short way only (nearWay): an item no such way reaches ends
+    // decision 0127: a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
     const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}) });
     if (!g.ok && g.reason === 'interrupted') return result({ ok: false, reason: 'interrupted' });

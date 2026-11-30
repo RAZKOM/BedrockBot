@@ -1,5 +1,5 @@
 // Small BlockQuery implementations for tests and courses whose terrain is known by construction,
-// until Track B's world model (PLAN.md 4.2) is available.
+// without the world model (PLAN.md 4.2).
 import type { BlockQuery, Vec3 } from './types.ts';
 
 /** A BDS flat world: solid from `bottomY` up to `groundTopY` (default: grass top at y = -61), air above. */

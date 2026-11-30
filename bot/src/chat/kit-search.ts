@@ -1,5 +1,5 @@
-// Track E10 (docs/early-game.md "Sheep for the bed", ADR 0112): a hunt for a job's material that found none within 32 and
-// had no remembered herd left to walk to looks further, by day, in the shape of Track E8's water search: legs
+// docs/early-game.md "Sheep for the bed", decision 0112: a hunt for a job's material that found none within 32 and
+// had no remembered herd left to walk to looks further, by day, in the shape of the water search: legs
 // HUNT_SEARCH_OUT out from where the search starts along x and z, HUNT_SEARCH_STEP at a time, the mobs the server sent
 // looked at after each step (it sends those round the bot as it goes), at most HUNT_SEARCH_MS. The first one of the kind
 // seen ends the search: the job walks to it and hunts again. Measured round a fresh plains world's spawn (a spectator over a
@@ -20,7 +20,7 @@ export const HUNT_SEARCH_MS = 300_000;
 /** A mob seen this close needs no walk first: the hunt's own look (32) takes it. */
 export const HUNT_SEEN_NEAR = 24;
 
-/** The search's step points from `from`, leg by leg (Track E8's legs: +x, +z, -x, -z). */
+/** The search's step points from `from`, leg by leg (the water search's legs: +x, +z, -x, -z). */
 export function huntLegs(from: Vec3): Vec3[][] {
   const c = { x: Math.floor(from.x), y: Math.floor(from.y) - 1, z: Math.floor(from.z) };
   return searchLegs(c, HUNT_SEARCH_OUT, HUNT_SEARCH_STEP);

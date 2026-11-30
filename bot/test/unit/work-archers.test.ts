@@ -1,4 +1,4 @@
-// Track E13 (`workArchers`, docs/early-game.md "Two archers at the work (Track E13)", ADR 0120): two archers or more
+// `workArchers`, docs/early-game.md "Two archers at the work", decision 0120: two archers or more
 // shooting at a job at work: wall in, eat, open once fewer than two are within range (tasks/work-archers.ts).
 import { describe, expect, it, vi } from 'vitest';
 import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../../src/tasks/process/manager.ts';
@@ -282,7 +282,7 @@ describe('PveController: the archers it counts', () => {
 
   it('on by default; the job at work is the active user job with guard off; set off, the process wants nothing', () => {
     const s = pveSetup();
-    expect(s.pve.settings.get('workArchers')).toBe(false); // ships off (ADR 0120: the fresh worlds' totals were worse)
+    expect(s.pve.settings.get('workArchers')).toBe(false); // ships off (decision 0120: the fresh worlds' totals were worse)
     s.ents.set(7n, mob(7n, 'minecraft:skeleton', s.at(12)));
     s.ents.set(8n, mob(8n, 'minecraft:stray', s.at(-10, 4)));
     s.pve.processes.tick();

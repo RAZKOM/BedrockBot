@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track E3 (docs/early-game.md "A mob at the top of a shaft", ADR 0100): a bot pillaring up a one-wide
-// shaft with a zombie in the shaft over it. On a fresh world (Track E2's run 10) the mine step's walk pillared up a shaft
+// e2e (tag @bds), docs/early-game.md "A mob at the top of a shaft", decision 0100: a bot pillaring up a one-wide
+// shaft with a zombie in the shaft over it. On a fresh world (one run of ten) the mine step's walk pillared up a shaft
 // of its own digging, a zombie came down it, and the bot died 20 to 0 in 6 s: the reflex struck it 14 times with the
 // cobblestone the pillar holds (1 a strike, the zombie has 20), guard was off, and the flight at 6 health found no way
 // out of the shaft.

@@ -1,4 +1,4 @@
-// Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)", decisions/0082-drawn-entries-and-hops.md):
+// docs/flight.md "Drawn lines, the way in and under one roof", decisions/0082-drawn-entries-and-hops.md: 
 // longer drawn lines, a drawn way in and flights under one roof. Guarded here on synthetic caves (nothing of anybody's
 // world): the taut line and the speed for every point (learn/draw.ts), a long passage with three bends that the follower
 // without the speeds loses at a short burn, a drawn entry into a hall through a mouth above it and one refused where the

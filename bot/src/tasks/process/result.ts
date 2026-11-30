@@ -164,11 +164,6 @@ export function errorResult(e: unknown): JobResult {
   return failed(`an error stopped it: ${e instanceof Error ? e.message : String(e)}`);
 }
 
-/** `partly done (3 of 8): got 3 of 8 iron_ore: ...` one line for the log and the events. */
-export function resultText(r: JobResult): string {
-  return `${stateWord(r.state)}${r.by && r.state !== 'done' ? ` (${r.by})` : ''}${r.why ? `: ${r.why}` : ''}`;
-}
-
 // ---- a reply's words (reply-only commands, a multi-step job's end line) ---------------------------------------------
 
 /** Replies that read as a refusal or a failure (the chat's common forms, nl/plan.ts COMMON_FAIL, and the job words). */

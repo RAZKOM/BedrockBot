@@ -1,4 +1,4 @@
-// Track AR (docs/panel.md "Settings"): the !set rows the server rendered by group: switches sent when
+// docs/panel.md "Settings": the !set rows the server rendered by group: switches sent when
 // flipped, numbers / text sent with Enter or `set`, a select for word choices, Reset when the value
 // differs from the default, the changed-only and search filters, and the mode bar (the first tap shows
 // what a mode would change, the second sends `!mode <name>`). Every action is one chat command.

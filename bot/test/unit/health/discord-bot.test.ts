@@ -1,4 +1,4 @@
-// Track D1 (ADR 0118, docs/discord.md): the Discord bot's gateway (heartbeat with jitter, a dead link noticed, resume,
+// decision 0118, docs/discord.md: the Discord bot's gateway (heartbeat with jitter, a dead link noticed, resume,
 // reconnect with backoff, the fatal closes, the daily session cap, only Discord's URL), its REST client (429, the
 // global limit, the bucket, 401, the callback's 3 s, the timeout, the scrub) and the whole bot against a local fake
 // Discord (a websocket and REST server on a free loopback port through Node's own WebSocket; never Discord): a command
@@ -419,7 +419,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     });
     chat.register({ name: 'quiet', help: '', run: () => setTimeout(() => chat.say('done quietly'), 2500) });
     chat.register({ name: 'quit', help: '', run: () => quits.push(1) });
-    chat.register({ name: 'status', help: '(what it is doing now)', tier: 'front', group: 'info', run: ({ reply, sender }) => (sources.push(`${sourceOf(sender)} ${senderLabel(sender)}`), reply('status: idle')) }); // Track D3
+    chat.register({ name: 'status', help: '(what it is doing now)', tier: 'front', group: 'info', run: ({ reply, sender }) => (sources.push(`${sourceOf(sender)} ${senderLabel(sender)}`), reply('status: idle')) });
     chat.register({ name: 'goto', help: '<waypoint> | x y z [now] (walk to a waypoint)', group: 'go', run: ({ reply, args }) => reply(`walking to ${args.join(' ')}`) });
     runtime.set('discordUsers', o.users ?? `${OWNER},${OWNER2}`);
     if (o.text === false) runtime.set('discordText', false);
@@ -454,7 +454,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     const id = fake.message({ author: OWNER, channel: CHAN, guild: GUILD, content: '!pos' });
     await vi.waitFor(() => expect(postsTo(CHAN)).toHaveLength(1), { timeout: 5000 });
     const p = postsTo(CHAN)[0]!;
-    expect(p.body).toEqual({ content: 'at 1 64 2 @everyone', allowed_mentions: { parse: [] }, message_reference: { message_id: id, fail_if_not_exists: false } }); // Track D2: plain text; no ping (allowed_mentions)
+    expect(p.body).toEqual({ content: 'at 1 64 2 @everyone', allowed_mentions: { parse: [] }, message_reference: { message_id: id, fail_if_not_exists: false } }); // plain text; no ping (allowed_mentions)
     expect(p.auth).toBe(`Bot ${FAKE_TOKEN}`);
     expect(w.sources).toEqual(['discord Steve']);
     expect(w.log.lines).toContain(`discord: !pos (as Steve, from ${OWNER})`);
@@ -536,7 +536,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     expect(rows[0]!.components.map((b) => b.label)).toEqual(['Retry', 'Next', 'Stop']);
     const embed = (note.body.embeds as { title: string; description: string; fields?: unknown[] }[])[0]!;
     expect(embed.title).toBe('Job #4 failed: retry it?');
-    expect(embed.description).toMatch(/^Unanswered: Next <t:\d+:R>$/); // Track D2: the buttons are the choices
+    expect(embed.description).toMatch(/^Unanswered: Next <t:\d+:R>$/); // the buttons are the choices
     expect(embed.fields).toBeUndefined();
     const message = { id: '808080808080808080', channel_id: NOTES, content: String(note.body.content) };
     fake.answer = (r) => (r.method === 'POST' && r.path === `/channels/${NOTES}/messages` ? { status: 200, body: { id: message.id } } : undefined);
@@ -565,7 +565,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     expect(data.type).toBe(7);
     expect(data.data.components).toEqual([]);
     expect(data.data.content).toBe('');
-    expect(data.data.embeds[0]!.description).toMatch(new RegExp(`^\\*\\*Next chosen\\*\\* by <@${OWNER}> · \\d+ s$`)); // Track D2: the presser named
+    expect(data.data.embeds[0]!.description).toMatch(new RegExp(`^\\*\\*Next chosen\\*\\* by <@${OWNER}> · \\d+ s$`)); // the presser named
     expect(fake.edits).toHaveLength(1); // the first question's message, replaced; the pressed one is updated by the answer itself
     expect(fake.edits[0]!.path).toMatch(new RegExp(`^/channels/${NOTES}/messages/\\d+$`));
     expect(fake.edits[0]!.path).not.toContain(message.id);
@@ -632,7 +632,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     b.bot.stop();
   }, 30_000);
 
-  // ---- Track D3: slash commands, autocomplete, discordText, !discord setup ----------------------------------------
+  // ---- slash commands, autocomplete, discordText, !discord setup ----------------------------------------
 
   const D3 = { guilds: [GUILD], channels: { [CHAN]: { guild_id: GUILD } } };
   const cb = (id: string) => fake!.callbacks.find((c) => c.path.includes(`/interactions/${id}/`));

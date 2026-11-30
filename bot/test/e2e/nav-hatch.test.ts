@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track BG2 (decisions/0048-trapdoor-moves.md "Realm findings (BG2)", docs/pathfinding.md
+// e2e (tag @bds), trapdoors (decisions/0048-trapdoor-moves.md "Realm findings (BG2)", docs/pathfinding.md
 // "Trapdoors"): a farm-style hatch on bds-move, built in a private area:
 //   - a stone platform (floor layer -54, feet -53) with a spruce trapdoor in its WALKING layer (-53), a wall
 //     block beside it, a ladder under it on that wall (-57 .. -54: up into the floor layer), a room 3 high

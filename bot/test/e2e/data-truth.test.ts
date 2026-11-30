@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track U2 (decision 0094): the block and item data the bot plans with, against the server's.
+// e2e (tag @bds), decision 0094: the block and item data the bot plans with, against the server's.
 //   - stack sizes: truth:itemmax gives the stack size of every item type the server registers; the bot's
 //     (maxStackOf, the block data key's items) must be the same for every item both know;
 //   - standing heights: an armor stand dropped on each block whose terrain class changed with minecraft-data

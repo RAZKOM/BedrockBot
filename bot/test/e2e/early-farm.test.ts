@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E6 (docs/farming.md "A starter farm", ADR 0102): `!farm new` on a flat world.
+// e2e (tag @bds), docs/farming.md "A starter farm", decision 0102: `!farm new` on a flat world.
 //   1. home set, a hoe, seeds, an empty bucket and fences carried, a one-block pond 8 off, short grass over the ground:
 //      a 5 x 5 plot next to home, the bucket filled at the pond and poured into the middle, 24 cells tilled and planted,
 //      23 fences and the gate round it, the `farm` waypoint at the middle; `!farm new 5` again finds it set up.

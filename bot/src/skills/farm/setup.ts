@@ -1,10 +1,10 @@
-// A starter farm set up from nothing (Track E6, docs/farming.md "A starter farm", ADR 0102): the work on the plot that
+// A starter farm set up from nothing (docs/farming.md "A starter farm", decision 0102): the work on the plot that
 // `!farm new` chose (skills/farm/plot.ts), in phases a pause can stop and a resume goes on with (each phase looks at the
 // world again, so a cell done before is not done twice):
 //
 //   seeds   grass broken round the plot (a 1 in 8 chance of wheat seeds each) and the drops picked up, until there is
 //           a seed for every soil cell, none is left within SEED_RANGE, or SEED_MS have passed;
-//   water   the empty bucket filled at still surface water (water.ts, Track E8: the pools seen round the plot, loaded or
+//   water   the empty bucket filled at still surface water (water.ts, the pools seen round the plot, loaded or
 //           remembered by the world cache, within WATER_SEEN; with none reached a bounded search walk), the middle cell
 //           dug and the water poured into it; with no bucket or no water got the plot stays dry and the reply says why;
 //   clear   the plants on the soil and over it dug (the hoe refuses a cell with anything on it);
@@ -27,11 +27,11 @@ import { searchLegs, surfaceSource, WATER_POOL_LINK, WATER_POOLS, WATER_SEARCH_M
 
 /** Grass this far from the plot's middle (x, z; 6 up and down) is broken for seeds. */
 export const SEED_RANGE = 24;
-/** Track E8: with the grass within SEED_RANGE gone and time left, the seed step looks out to this. */
+/** with the grass within SEED_RANGE gone and time left, the seed step looks out to this. */
 export const SEED_WIDE = 48;
 /** The seed phase ends after this long (ms) with what it has. */
 export const SEED_MS = 150_000;
-/** Track E8: the farm chore's seed top-up breaks grass this far from the plot's middle (the set-up took the near grass). */
+/** the farm chore's seed top-up breaks grass this far from the plot's middle (the set-up took the near grass). */
 export const SEED_TOPUP_RANGE = 40;
 /** Reach for a dig or a click, eye to the closest point of the block (the planning margin under the server's). */
 const REACH = 4.4;
@@ -43,7 +43,7 @@ export interface PlotJobDeps {
     blockAt(p: Vec3): BlockInfo | undefined;
     find(pred: (b: BlockInfo, p: Vec3) => boolean, o: { origin: Vec3; radius: number; max: number }): Vec3[];
     readonly inventory: { count(name: string): number; readonly slots: readonly (ItemStack | null)[] };
-    /** Track E8: the world cache's map layer (water remembered in columns not loaded now); undefined without a cache. */
+    /** the world cache's map layer (water remembered in columns not loaded now); undefined without a cache. */
     surfaceAt?: (x: number, z: number) => { name: string; y: number } | undefined;
   };
   skills: {
@@ -77,9 +77,9 @@ export interface PlotStats {
   fenceFailed: number;
   gate: boolean;
   water: 'already' | 'poured' | 'dry' | undefined;
-  /** Track E8: where the water came from or why the plot is dry (`filled 34 off`, `no still water seen within 256; walked 412 looking`). */
+  /** where the water came from or why the plot is dry (`filled 34 off`, `no still water seen within 256; walked 412 looking`). */
   waterWhy: string | undefined;
-  /** Track E8: blocks walked in the water step (straight lines between the goals), pools tried, and a pour that showed late. */
+  /** blocks walked in the water step (straight lines between the goals), pools tried, and a pour that showed late. */
   waterWalked: number;
   poolsTried: number;
   pourLate: boolean;
@@ -118,7 +118,7 @@ async function reachOf(d: PlotJobDeps, p: Vec3, r = 2.5): Promise<boolean> {
 /**
  * Break seed plants (seedPlant: grass, ferns) within `range` of `centre` (x, z; 6 up and down) and pick the drops up,
  * until `want` seeds are carried, none is left, or `until()`. From each stand every plant in reach is broken before
- * the walk to the next (Track E8: one walk a plant broke about 1.2 a second). False when cancelled.
+ * the walk to the next (one walk a plant broke about 1.2 a second). False when cancelled.
  */
 export async function breakForSeeds(
   d: PlotJobDeps,
@@ -257,7 +257,7 @@ export class FarmPlotJob {
     const t0 = this.seedT0;
     const until = (): boolean => now() - t0 >= SEED_MS;
     if (!(await breakForSeeds(d, { centre: w, range: SEED_RANGE, want, until }, cancelled, this.stats))) return false;
-    // Track E8: the grass within SEED_RANGE gone with time left (a mountain plot had 11 plants within 24): the rest of
+    // the grass within SEED_RANGE gone with time left (a mountain plot had 11 plants within 24): the rest of
     // the time goes to the ring out to SEED_WIDE
     let range = SEED_RANGE;
     if (inv.count('wheat_seeds') < want && !until()) {
@@ -297,7 +297,7 @@ export class FarmPlotJob {
     const far = back ? Math.hypot(stand.x + 0.5 - back.x, stand.z + 0.5 - back.z) : 0;
     let back1 = await d.skills.goto({ type: 'near', p: { x: stand.x + 0.5, y: stand.y, z: stand.z + 0.5 }, r: 1.2 }, { timeoutTicks: Math.max(600, Math.ceil(far * 20)) });
     if (cancelled()) return false;
-    // Track E8: a walk back that ends out of reach (one fill 45 down in a cave left the bot 88 off the middle: three
+    // a walk back that ends out of reach (one fill 45 down in a cave left the bot 88 off the middle: three
     // digs `out of reach`, then `not poured (occupied)`) is tried once more with a looser goal and twice the time
     if (!back1.ok && this.eyeDist(d, w) > REACH) {
       log.info(`farm new: back at the plot: ${back1.reason ?? 'failed'}, again`);

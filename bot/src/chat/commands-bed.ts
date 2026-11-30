@@ -1,4 +1,4 @@
-// A bed (Track E3, docs/early-game.md "A bed", ADR 0100), owner-only like every command:
+// A bed (docs/early-game.md "A bed", decision 0100), owner-only like every command:
 //   !bed          set the carried bed down where the night rule sleeps in it: by home (the bot walks there first), else
 //                 by the shelter, else here (and the `bed` waypoint is set at it, unless the owner set one); by day it
 //                 is clicked once so the respawn point moves to it; nothing is placed when a bed is known there

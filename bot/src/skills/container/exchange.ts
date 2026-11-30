@@ -1,7 +1,7 @@
-// Track V1 (ADR 0090, docs/inventory.md "A full inventory and the hotbar"): the survival kit's exchange (two player slots
+// decision 0090, docs/inventory.md "A full inventory and the hotbar": the survival kit's exchange (two player slots
 // swapped by one `swap` item_stack_request, predicted with each stack's wire item, rolled back when refused;
 // SurvivalKit.exchange) found by the skills that bring an item into a full hotbar: the place skill's selectItem and the
-// farm's click. The hotbar puller gets it as `puller.swap` (Track T2 follow-up 2); these two are built elsewhere (the
+// farm's click. The hotbar puller gets it as `puller.swap`; these two are built elsewhere (the
 // placer by BotSkills, the clicker per farm job), so the kit registers its exchange under the inventory model they all
 // share (one per bot). The caller holds the inventory screen.
 export type ExchangeFn = (a: number, b: number) => Promise<{ ok: boolean; reason?: string }>;

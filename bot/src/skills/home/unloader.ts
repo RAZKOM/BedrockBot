@@ -1,4 +1,4 @@
-// Track AG (wave 9, docs/home.md "Decision table"): where each carried stack goes when the bot unloads
+// docs/home.md "Decision table": where each carried stack goes when the bot unloads
 // at home. Pure: the inventory and the chest memory in, a list of (slot, count, chest) moves out; the
 // home logistics (logistics.ts) walks, opens and deposits, then plans again with what it saw.
 //
@@ -15,13 +15,13 @@
 // box (the stash step's). Further empty boxes go to the box chest (the chest holding the most boxes);
 // full boxes (NBT `Items` not empty) go there too, or with `all` are listed for emptying.
 //
-// Track AV (docs/home.md "Boxing at the chests"): boxes named `keepBoxName` (bot_loot) are kept and, when
+// docs/home.md "Boxing at the chests": boxes named `keepBoxName` (bot_loot) are kept and, when
 // they hold items, listed for emptying (`emptyNamed`); with a named box carried no unnamed box is held back
 // for the stash step. Rule 1 also counts what a chest's full boxes hold. When the chests holding an item
 // cannot take what the bot carries of it and a spare empty box is known (carried, or in a chest), the plan
 // starts with `box` steps: take up to 27 loose stacks of that item out of its chest, fill a spare box with
 // them (topped up with the bot's own stacks), put the box back into that chest; the kinds with a home claim
-// their room before the label / emptiest rules. Track AW's compaction (`compact`, crafting into blocks) is
+// their room before the label / emptiest rules. The compaction (`compact`, crafting into blocks) is
 // filled by its `compactPlanner` at the end and run by its `compactRunner` (logistics.ts doUnload).
 //
 // Fill steps (docs/home.md "Full boxes from what the bot carries"): per stackable kind, what the bot has in all (loose,
@@ -36,41 +36,41 @@
 // shulker box block, never the chest of spares (or one labelled for boxes); planned only on request (after the
 // deposits of `!unload`, and by the idle chore), MAX_TIDY_STEPS at most, none once no spare is left.
 //
-// Track BJ (decision 0052; the owner reported harvested crops were never unloaded since the bot counted them as food):
+// decision 0052; the owner reported harvested crops were never unloaded since the bot counted them as food: 
 // crops that are food too (CROP_FOODS: carrots, potatoes, beetroots, melon slices, berries) are no longer kept whole.
 // The food reserve (`foodReserve`, default 64 items) is filled by the best food carried: other food (cooked, bread,
 // ...) is still never unloaded and counts first; the crops fill what it leaves, the best (nutrition + saturation)
 // first; their surplus is unloaded like loot. Of each item the farm replants (wheat_seeds, beetroot_seeds, carrot,
 // potato; farm/crops.ts SEEDS) `seedReserve` (default 32) stays for `!farm`; the rest of the seeds goes too.
 //
-// Track K1 (ADR 0096, docs/pve.md "Milk on hand"): `milkKeep` (default 2) milk buckets stay (milkReserve, keep reason
+// decision 0096, docs/pve.md "Milk on hand": `milkKeep` (default 2) milk buckets stay (milkReserve, keep reason
 // `milk_reserve`), and with fewer than that carried, the empty buckets that would refill the rest; further milk and
 // empty buckets are unloaded like loot, so the unload and the milk stock never undo each other.
 //
-// Track R9 (ADR 0097, docs/flight.md "Rockets on hand"): the rockets are kept whole already (keepOnDropItems); of the
+// decision 0097, docs/flight.md "Rockets on hand": the rockets are kept whole already (keepOnDropItems); of the
 // materials one craft round to `fireworksKeep` (default 64) stays (materialsReserve, keep reason `rocket_reserve`):
 // ceil(keep / 3) paper and gunpowder, and sugar cane for the paper that round lacks; the rest is unloaded like loot.
 //
-// Track K4 (ADR 0108, docs/flight.md "An elytra on hand"): an elytra is gear and stays, but a low spare (UnloadSlot.store,
+// decision 0108, docs/flight.md "An elytra on hand": an elytra is gear and stays, but a low spare (UnloadSlot.store,
 // skills/supply/elytra.ts elytraToStore: not the one with the most uses, under 100 uses over its worn limit, no Mending)
 // is unloaded like loot, so the elytra the stock rule swaps out do not fill the inventory; the best one never is.
 //
-// Track B12 (ADR 0137, docs/home.md "Junk is never stored"): junk (skills/inventory/junk.ts junkOf: the keeper's junk
+// decision 0137, docs/home.md "Junk is never stored": junk (skills/inventory/junk.ts junkOf: the keeper's junk
 // list, mob gear no better than what the bot has and with no enchantment the kit uses, arrows and phantom membranes over
 // their caps, what the chests hold counted first) is never moved, boxed or kept: it is listed in `junk` and the
 // logistics drops it at the end of the unload.
 import { keepOnDropItems } from '../../chat/commands-survival.ts';
-import { materialsReserve } from '../fly/rockets.ts'; // Track R9
+import { materialsReserve } from '../fly/rockets.ts';
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { isShulkerBox, maxStackOf } from '../container/chest.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { labelMatches } from './categories.ts';
-import { BOX_SLOTS, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS } from './boxing.ts'; // Track AV
+import { BOX_SLOTS, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS } from './boxing.ts';
 import { maxDurability } from '../survival/tools.ts';
-import { foodInfo } from '../survival/eat.ts'; // Track BJ
-import { SEEDS } from '../farm/crops.ts'; // Track BJ
+import { foodInfo } from '../survival/eat.ts';
+import { SEEDS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
-import { gearClass, gearRank, junkOf, type JunkPick } from '../inventory/junk.ts'; // Track B12
+import { gearClass, gearRank, junkOf, type JunkPick } from '../inventory/junk.ts';
 
 /** One inventory slot as the planner sees it. */
 export interface UnloadSlot {
@@ -79,17 +79,17 @@ export interface UnloadSlot {
   count: number;
   /** Shulker boxes: slots used inside (NBT `Items`), 0 = empty. */
   boxUsed?: number;
-  /** Track AU: the flight kit's fireworks box (never unloaded, never the box chest's). */
+  /** the flight kit's fireworks box (never unloaded, never the box chest's). */
   flightKit?: boolean;
-  /** Track AV: a box named `keepBoxName` (bot_loot): kept, emptied when it holds items. */
+  /** a box named `keepBoxName` (bot_loot): kept, emptied when it holds items. */
   named?: boolean;
-  /** Track AV: a box whose wire item is unknown (name, contents): kept, never a spare, never stored. */
+  /** a box whose wire item is unknown (name, contents): kept, never a spare, never stored. */
   unknown?: boolean;
   /** Shulker boxes holding items: what they hold (NBT `Items`), for the fill steps. */
   boxItems?: Readonly<Record<string, number>>;
-  /** Track K4 (ADR 0108): a worn spare elytra (skills/supply/elytra.ts elytraToStore): unloaded like loot, though gear is kept. */
+  /** decision 0108: a worn spare elytra (skills/supply/elytra.ts elytraToStore): unloaded like loot, though gear is kept. */
   store?: boolean;
-  /** Track B12: the uses spent and the enchantments (the junk rule judges mob gear by them). */
+  /** the uses spent and the enchantments (the junk rule judges mob gear by them). */
   damage?: number | undefined;
   enchants?: readonly { id: number; lvl?: number }[] | undefined;
 }
@@ -104,7 +104,7 @@ export interface PlanChest {
   contents: Readonly<Record<string, number>>;
   room: Readonly<Record<string, number>>;
   boxes: { empty: number; full: number };
-  /** Track AV: what the full boxes inside hold (rule 1 counts it; ChestRecord.inBoxes). */
+  /** what the full boxes inside hold (rule 1 counts it; ChestRecord.inBoxes). */
   inBoxes?: Readonly<Record<string, number>> | undefined;
   /** Full stacks by item (ChestRecord.fullStacks): a tidy step needs 27 of one item. */
   fullStacks?: Readonly<Record<string, number>> | undefined;
@@ -121,10 +121,10 @@ export interface UnloadMove {
   rule: Rule;
 }
 
-export type KeepReason = 'kept' | 'reserve' | 'stash_box' | 'flight_kit' | 'named_box' | 'unknown_box' | 'food_reserve' | 'milk_reserve' | 'rocket_reserve' | 'build_box' | 'build_loose'; // Track AU: flight_kit; Track AV: named_box; Track BJ: food_reserve; Track K1: milk_reserve; Track R9: rocket_reserve; Track B16: build_box, build_loose
+export type KeepReason = 'kept' | 'reserve' | 'stash_box' | 'flight_kit' | 'named_box' | 'unknown_box' | 'food_reserve' | 'milk_reserve' | 'rocket_reserve' | 'build_box' | 'build_loose'; // flight_kit; named_box; food_reserve; milk_reserve; rocket_reserve; build_box, build_loose
 
 /**
- * Track AV: a step that makes room before the deposits.
+ * a step that makes room before the deposits.
  *   box      take `stacks` loose stacks of `item` out of chest `chest`, fill a spare box with them and
  *            `produce` stacks the bot carries, put the full box into `chest`; `spare`: `carried` or the
  *            key of the chest the empty box comes from
@@ -144,25 +144,25 @@ export interface UnloadPlan {
   fullBoxes: number[];
   /** The chest that holds the most shulker boxes (where boxes go and come from), if any. */
   boxChest: string | undefined;
-  /** Track AV: slots of named (bot_loot) boxes holding items: emptied into the inventory, kept. */
+  /** slots of named (bot_loot) boxes holding items: emptied into the inventory, kept. */
   emptyNamed: number[];
-  /** Track AV: steps before the deposits (fill, then box), in order. */
+  /** steps before the deposits (fill, then box), in order. */
   steps: UnloadStep[];
-  /** Track AV: kinds whose chest is full and could not be boxed: `no_spare` (no empty box known), `boxes_full` (the chest holds no loose stack of it and no free slot for a box). */
+  /** kinds whose chest is full and could not be boxed: `no_spare` (no empty box known), `boxes_full` (the chest holds no loose stack of it and no free slot for a box). */
   blocked: { item: string; chest: string; why: 'no_spare' | 'boxes_full' }[];
-  /** Track AW: kinds to compact 9 -> 1 into blocks (skills/craft/compact.ts) before the moves, when their chest fills up or overflows; `count` = items. */
+  /** kinds to compact 9 -> 1 into blocks (skills/craft/compact.ts) before the moves, when their chest fills up or overflows; `count` = items. */
   compact?: { kind: string; count: number }[];
-  /** Track B12 (ADR 0137): junk (skills/inventory/junk.ts junkOf): never moved into a chest, never kept; the logistics drops it. */
+  /** decision 0137: junk (skills/inventory/junk.ts junkOf): never moved into a chest, never kept; the logistics drops it. */
   junk: JunkPick[];
 }
 
-/** Track AW: fills `UnloadPlan.compact` (installed by skills/craft/compact.ts `installCompactPlanner`); undefined = no compaction step. */
+/** fills `UnloadPlan.compact` (installed by skills/craft/compact.ts `installCompactPlanner`); undefined = no compaction step. */
 export let compactPlanner: ((slots: readonly UnloadSlot[], plan: UnloadPlan, chests: readonly PlanChest[]) => { kind: string; count: number }[]) | undefined;
 export function setCompactPlanner(fn: typeof compactPlanner): void {
   compactPlanner = fn;
 }
 /**
- * Track AW: runs the plan's `compact` steps (crafts the blocks; installed by chat/commands-craft.ts, reset when the task
+ * runs the plan's `compact` steps (crafts the blocks; installed by chat/commands-craft.ts, reset when the task
  * stops). The unload job (logistics.ts doUnload, under its serial lock) calls it before the moves when installed and gets
  * the reply fragment back (`compacted 27 raw_iron into 3 raw_iron_block`), or undefined when nothing was compacted.
  */
@@ -182,20 +182,20 @@ export interface PlanOptions {
   /** Tie-break between equal chests: nearer to this point first. */
   origin?: Vec3;
   maxStack?: (name: string) => number;
-  /** Track AV: plan `box` steps (default true). */
+  /** plan `box` steps (default true). */
   boxing?: boolean;
-  /** Track AV: box steps at most (default MAX_BOX_STEPS). */
+  /** box steps at most (default MAX_BOX_STEPS). */
   maxBoxSteps?: number;
   /** Fill steps (default: as `boxing`). */
   filling?: boolean;
   /** Fill steps at most (default MAX_FILL_STEPS). */
   maxFillSteps?: number;
-  /** Track AV: item kinds not to box (a box step for them failed in this run). */
+  /** item kinds not to box (a box step for them failed in this run). */
   noBox?: ReadonlySet<string>;
   /** Tidy steps only (no fill or box steps for the bot's items): the chests' own full boxes' worth (default false). */
   tidy?: boolean;
   /**
-   * Track V1 follow-up (ADR 0090 decision 11): the spares job. Only the empty unnamed boxes beyond the stash step's one
+   * decision 0090 decision 11: the spares job. Only the empty unnamed boxes beyond the stash step's one
    * move, and only into a chest of spares with room (`spareChestState`); everything else is kept (`kept`). A spare with
    * no such chest is overflow (kept by the bot).
    */
@@ -211,13 +211,13 @@ export interface PlanOptions {
   /** Item kinds not to fill a box with (a fill step for them failed in this run). */
   noFill?: ReadonlySet<string>;
   /**
-   * Track B15 (decision 0144): shulker box kinds a build that exists places (running, stopped, resumable): no box of them
+   * decision 0144: shulker box kinds a build that exists places (running, stopped, resumable): no box of them
    * is a spare (carried or in a chest, where the chest's empty boxes of them are not counted as spares) and none is kept
    * for the stash step. A box of them is the build's: nothing is put into it.
    */
   buildBoxes?: ReadonlySet<string>;
   /**
-   * Track B16 (decision 0145): a build exists (running, stopped, resumable, refused after its plan): the items it uses and
+   * decision 0145: a build exists (running, stopped, resumable, refused after its plan): the items it uses and
    * those that count only while carried loose (materials.ts looseOnlyItems). Its loose-only items are never stored
    * (`build_loose`: a banner's colour is lost in a chest), and every carried unnamed box that is empty (its stow room) or
    * holds any of its items stays (`build_box`), never filled, boxed into or stored. On the Realm the idle chore after a
@@ -226,31 +226,31 @@ export interface PlanOptions {
   build?: { items: ReadonlySet<string>; loose: ReadonlySet<string> };
   /** The armour worn (names): carried pieces no better than it are unloaded (`gearKept`). */
   worn?: readonly string[];
-  /** Track BJ: food items kept in all, the crops filling what the other food leaves (default DEFAULT_FOOD_RESERVE). */
+  /** food items kept in all, the crops filling what the other food leaves (default DEFAULT_FOOD_RESERVE). */
   foodReserve?: number;
-  /** Track BJ: of each seed the farm replants, this many kept (default DEFAULT_SEED_RESERVE). */
+  /** of each seed the farm replants, this many kept (default DEFAULT_SEED_RESERVE). */
   seedReserve?: number;
-  /** Track K1: milk buckets kept (`milkKeep`, default DEFAULT_MILK_KEEP) and the empty buckets that refill the rest (`milkReserve`). */
+  /** milk buckets kept (`milkKeep`, default DEFAULT_MILK_KEEP) and the empty buckets that refill the rest (`milkReserve`). */
   milkKeep?: number;
-  /** Track R9: the rockets kept (`fireworksKeep`, default 64): the paper, gunpowder and sugar cane of one craft round kept (`materialsReserve`). */
+  /** the rockets kept (`fireworksKeep`, default 64): the paper, gunpowder and sugar cane of one craft round kept (`materialsReserve`). */
   fireworksKeep?: number;
-  /** Track B12: the name junk list (default DEFAULT_JUNK). */
+  /** the name junk list (default DEFAULT_JUNK). */
   junk?: readonly string[];
-  /** Track B12: `keepMobGear`: mob gear is never junk. */
+  /** `keepMobGear`: mob gear is never junk. */
   keepMobGear?: boolean;
-  /** Track B12: never junk (a running build's bill, a `!get`'s item). */
+  /** never junk (a running build's bill, a `!get`'s item). */
   protect?: readonly string[];
 }
 
-/** Track BJ: crops that are food too: kept only within the food reserve (see the file comment). */
+/** crops that are food too: kept only within the food reserve (see the file comment). */
 export const CROP_FOODS: ReadonlySet<string> = new Set(['carrot', 'potato', 'beetroot', 'melon_slice', 'sweet_berries', 'glow_berries']);
 export const DEFAULT_FOOD_RESERVE = 64;
 export const DEFAULT_SEED_RESERVE = 32;
-/** Track K1 (ADR 0096): milk buckets kept on hand by default (`milkKeep`). */
+/** decision 0096: milk buckets kept on hand by default (`milkKeep`). */
 export const DEFAULT_MILK_KEEP = 2;
 
 /**
- * Track K1 (ADR 0096): what stays of the milk: `keep` milk buckets, and empty buckets for the milk missing to `keep` (a cow
+ * decision 0096: what stays of the milk: `keep` milk buckets, and empty buckets for the milk missing to `keep` (a cow
  * refills them; `!milk`, autoMilk). The rest is unloaded like loot. A milk bucket does not stack; empty buckets stack to 16.
  */
 export function milkReserve(slots: readonly { name: string; count: number }[], keep = DEFAULT_MILK_KEEP): Map<string, number> {
@@ -274,7 +274,7 @@ export function milkReserve(slots: readonly { name: string; count: number }[], k
 const bareName = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 
 /**
- * Track BJ: of each crop kind, how many stay: the food reserve's share (the other food carried counts first, then the
+ * of each crop kind, how many stay: the food reserve's share (the other food carried counts first, then the
  * crops by food value) or the seed reserve of a seed the farm plants, whichever is more.
  */
 export function cropReserve(slots: readonly { name: string; count: number }[], food = DEFAULT_FOOD_RESERVE, seeds = DEFAULT_SEED_RESERVE): Map<string, number> {
@@ -304,7 +304,7 @@ export function cropReserve(slots: readonly { name: string; count: number }[], f
   return out;
 }
 
-// Track B12: the gear classes and ranks (gearClass, gearRank, UNUSED_GEAR) live with the junk rule (skills/inventory/junk.ts),
+// the gear classes and ranks (gearClass, gearRank, UNUSED_GEAR) live with the junk rule (skills/inventory/junk.ts),
 // which judges mob gear by them
 export { UNUSED_GEAR } from '../inventory/junk.ts';
 
@@ -342,14 +342,13 @@ interface SimChest {
   room: Record<string, number>;
   contents: Record<string, number>;
   boxes: number;
-  /** Track AV */
   inBoxes: Record<string, number>;
   empties: number;
 }
 
 /** Why an item is never unloaded (`keepOnDropItems`), without the shulker boxes (handled apart). */
 export function keptItem(name: string): boolean {
-  return !isShulkerBox(name) && keepOnDropItems(name) && !CROP_FOODS.has(bareName(name)); // Track BJ: crops: the food reserve (cropReserve)
+  return !isShulkerBox(name) && keepOnDropItems(name) && !CROP_FOODS.has(bareName(name)); // crops: the food reserve (cropReserve)
 }
 
 /** Throwaway reserve per kind: `reserve` in all, the kinds in THROWAWAY_BLOCKS order (cobblestone first). */
@@ -367,15 +366,15 @@ export function reserveByKind(slots: readonly UnloadSlot[], reserve = DEFAULT_TH
 }
 
 /**
- * Track BJ: what the unload holds back of each kind: the throwaway reserve (`reserveByKind`) and the crop / seed reserve
+ * what the unload holds back of each kind: the throwaway reserve (`reserveByKind`) and the crop / seed reserve
  * (`cropReserve`); `all` sums them. The one rule for the planner and the logistics' box and fill steps (they must not pack
  * what the plan keeps).
  */
 export function heldBack(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep'> = {}): { throwaway: Map<string, number>; crops: Map<string, number>; milk: Map<string, number>; rockets: Map<string, number>; all: Map<string, number> } {
   const throwaway = reserveByKind(slots, opts.reserve ?? DEFAULT_THROWAWAY_MIN, opts.throwaway ?? THROWAWAY_BLOCKS);
   const crops = cropReserve(slots, opts.foodReserve, opts.seedReserve);
-  const milk = milkReserve(slots, opts.milkKeep); // Track K1
-  const rockets = materialsReserve(slots, opts.fireworksKeep); // Track R9: paper, gunpowder, sugar cane for one craft round
+  const milk = milkReserve(slots, opts.milkKeep);
+  const rockets = materialsReserve(slots, opts.fireworksKeep); // paper, gunpowder, sugar cane for one craft round
   const all = new Map(throwaway);
   for (const [k, v] of crops) all.set(k, (all.get(k) ?? 0) + v);
   for (const [k, v] of milk) all.set(k, (all.get(k) ?? 0) + v);
@@ -413,7 +412,7 @@ function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3
     const alike = open.filter((s) => (full ? s.c.boxes.full : s.c.boxes.empty) > 0).sort((a, b) => (full ? b.c.boxes.full - a.c.boxes.full : b.c.boxes.empty - a.c.boxes.empty) || near(a, b));
     if (alike[0]) return { s: alike[0], rule: 'boxes' };
   }
-  const held = (s: SimChest) => (s.contents[name] ?? 0) + (s.inBoxes[name] ?? 0); // Track AV: the boxes' contents count
+  const held = (s: SimChest) => (s.contents[name] ?? 0) + (s.inBoxes[name] ?? 0); // the boxes' contents count
   const same = open.filter((s) => held(s) > 0).sort((a, b) => held(b) - held(a) || near(a, b));
   if (same[0]) return { s: same[0], rule: 'same' };
   const label = open.filter((s) => labelMatches(s.c.label, name)).sort((a, b) => b.free - a.free || near(a, b));
@@ -424,7 +423,7 @@ function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3
 }
 
 /**
- * Track B16 (decision 0145): a carried box that is a build's while the build exists: unnamed, known, not the fireworks
+ * decision 0145: a carried box that is a build's while the build exists: unnamed, known, not the fireworks
  * box, and empty (the build's stow room) or holding any of its items.
  */
 export function buildCarried(s: Pick<UnloadSlot, 'name' | 'count' | 'named' | 'flightKit' | 'unknown' | 'boxUsed' | 'boxItems'>, build: PlanOptions['build']): boolean {
@@ -435,12 +434,12 @@ export function buildCarried(s: Pick<UnloadSlot, 'name' | 'count' | 'named' | 'f
 
 /** The plan for one unload (see the file comment). */
 export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanChest[], opts0: PlanOptions = {}): UnloadPlan {
-  // (Track B16: a build's loose-only items are never filled into a box or boxed either)
+  // (a build's loose-only items are never filled into a box or boxed either)
   const loose = opts0.build?.loose;
   const opts: PlanOptions = loose?.size ? { ...opts0, noBox: new Set([...(opts0.noBox ?? []), ...loose]), noFill: new Set([...(opts0.noFill ?? []), ...loose]) } : opts0;
   const maxOf = opts.maxStack ?? maxStackOf;
   const gear = gearKept(slots, opts.worn);
-  // (Track B15: a chest's boxes of a kind the build places are none of its spares: every one of them is taken off the empties)
+  // (a chest's boxes of a kind the build places are none of its spares: every one of them is taken off the empties)
   const buildBoxes = (c: PlanChest): number => [...(opts.buildBoxes ?? [])].reduce((a, k) => a + (c.contents[k] ?? 0), 0);
   const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: Math.max(0, c.boxes.empty - buildBoxes(c)) }));
   const plan: UnloadPlan = { moves: [], kept: [], overflow: [], fullBoxes: [], boxChest: undefined, emptyNamed: [], steps: [], blocked: [], junk: [] };
@@ -473,7 +472,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     move(slot, name, 1, target.c.key, 'boxes');
   };
 
-  const held = heldBack(slots, opts); // Track BJ: shared with the logistics' box and fill steps
+  const held = heldBack(slots, opts); // shared with the logistics' box and fill steps
   const reserve = held.throwaway;
   // hold the reserve back from the last slots of each kind
   const movable = new Map<number, number>();
@@ -488,7 +487,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     keep(kind, r, 'reserve');
   }
-  // Track BJ: the food reserve's crops and the farm's seeds, held back the same way
+  // the food reserve's crops and the farm's seeds, held back the same way
   for (const [kind, r] of held.crops) {
     let hold = r;
     for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
@@ -499,7 +498,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (r - hold > 0) keep(kind, r - hold, 'food_reserve');
   }
-  // Track K1: the milk on hand and the empty buckets that refill it, held back the same way
+  // the milk on hand and the empty buckets that refill it, held back the same way
   for (const [kind, r] of held.milk) {
     let hold = r;
     for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
@@ -510,7 +509,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (r - hold > 0) keep(kind, r - hold, 'milk_reserve');
   }
-  // Track R9: the rocket materials of one craft round to fireworksKeep, held back the same way
+  // the rocket materials of one craft round to fireworksKeep, held back the same way
   for (const [kind, r] of held.rockets) {
     let hold = r;
     for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
@@ -521,7 +520,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (r - hold > 0) keep(kind, r - hold, 'rocket_reserve');
   }
-  // Track B12 (ADR 0137): junk is never stored: planned as drops (plan.junk), held out of every move, box and fill step;
+  // decision 0137: junk is never stored: planned as drops (plan.junk), held out of every move, box and fill step;
   // the capped items (arrows, phantom membranes) count what the chests hold first
   const junkSlots = new Set<number>();
   if (!opts.spares) {
@@ -538,10 +537,10 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
   }
 
-  // Track AV: a named box carried serves the stash step: no unnamed box is held back for it
+  // a named box carried serves the stash step: no unnamed box is held back for it
   let boxKept = !(opts.keepBox ?? true) || slots.some((s) => s.named && !s.flightKit && s.count > 0);
-  const buildBox = (name: string): boolean => opts.buildBoxes?.has(name.replace(/^minecraft:/, '')) ?? false; // Track B15
-  // Track B16: while a build exists, the carried boxes that are its stow room or hold its items are its own
+  const buildBox = (name: string): boolean => opts.buildBoxes?.has(name.replace(/^minecraft:/, '')) ?? false;
+  // while a build exists, the carried boxes that are its stow room or hold its items are its own
   const ofBuild = (s: UnloadSlot): boolean => buildCarried(s, opts.build);
   const spareSlots = slots.filter((s) => isShulkerBox(s.name) && !s.named && !s.flightKit && !s.unknown && (s.boxUsed ?? 0) === 0 && s.count > 0 && !buildBox(s.name) && !ofBuild(s)).sort((a, b) => a.slot - b.slot);
   const carriedSpares = (boxKept ? spareSlots : spareSlots.slice(1)).map((s) => s.slot);
@@ -550,26 +549,26 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   if (!opts.tidy && (opts.filling ?? opts.boxing ?? true)) planFillSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
   if (opts.tidy) planTidySteps(sims, carriedSpares, usedSpares, plan, opts, maxOf);
   else if (opts.boxing ?? true) planBoxSteps(slots, sims, movable, carriedSpares, usedSpares, plan, opts, maxOf);
-  // Track AV: kinds with a home (rule 1) claim their room first
+  // kinds with a home (rule 1) claim their room first
   const home = (name: string) => sims.some((x) => (x.contents[name] ?? 0) + (x.inBoxes[name] ?? 0) > 0);
   for (const s of [...slots].sort((a, b) => Number(!home(a.name)) - Number(!home(b.name)) || a.slot - b.slot)) {
     if (s.count <= 0) continue;
     if (s.flightKit) {
-      keep(s.name, s.count, 'flight_kit'); // Track AU: the fireworks box stays with the bot
+      keep(s.name, s.count, 'flight_kit'); // the fireworks box stays with the bot
       continue;
     }
     if (s.unknown && isShulkerBox(s.name)) {
-      keep(s.name, 1, 'unknown_box'); // Track AV: name and contents unknown: it stays
+      keep(s.name, 1, 'unknown_box'); // name and contents unknown: it stays
       continue;
     }
     if (s.named && isShulkerBox(s.name)) {
-      keep(s.name, 1, 'named_box'); // Track AV: the bot's own box stays; its items are unloaded after emptying it
+      keep(s.name, 1, 'named_box'); // the bot's own box stays; its items are unloaded after emptying it
       if ((s.boxUsed ?? 0) > 0) plan.emptyNamed.push(s.slot);
       continue;
     }
-    if (usedSpares.has(s.slot)) continue; // Track AV: a spare a box or fill step fills
-    if (junkSlots.has(s.slot)) continue; // Track B12: dropped, never stored nor kept
-    // Track B16 (decision 0145): a build's boxes (its stow room, its items) and its loose-only items stay with the bot
+    if (usedSpares.has(s.slot)) continue; // a spare a box or fill step fills
+    if (junkSlots.has(s.slot)) continue; // dropped, never stored nor kept
+    // decision 0145: a build's boxes (its stow room, its items) and its loose-only items stay with the bot
     if (ofBuild(s)) {
       keep(s.name, 1, 'build_box');
       continue;
@@ -614,33 +613,33 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
       left -= n;
     }
   }
-  const compact = compactPlanner?.(slots, plan, chests); // Track AW: the compaction step
+  const compact = compactPlanner?.(slots, plan, chests); // the compaction step
   if (compact?.length) plan.compact = compact;
   return plan;
 }
 
 /**
- * Stacks of unloadable items carried (the autoUnload trigger counts these) and full shulker boxes. Track V1: `spares`, the
+ * Stacks of unloadable items carried (the autoUnload trigger counts these) and full shulker boxes. `spares`, the
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
 export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'protect' | 'build'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
   const { dropsJunk, ...rest } = opts;
   const plan = planUnload(slots, [], { ...rest, keepBox: true, boxing: false });
-  // Track B12: the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)
+  // the junk the unload drops counts like a stack it puts away (`dropsJunk`: a dropper is wired)
   const stacks = new Set([...plan.overflow.filter((o) => !isShulkerBox(o.name)).map((o) => o.slot), ...(dropsJunk ? plan.junk.map((j) => j.slot) : [])]).size;
-  const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit && !buildCarried(s, opts.build)).length; // Track AV: not the fireworks box; Track B16: nor a build's
+  const fullBoxes = slots.filter((s) => isShulkerBox(s.name) && (s.boxUsed ?? 0) > 0 && !s.flightKit && !buildCarried(s, opts.build)).length; // not the fireworks box; nor a build's
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const spares = plan.overflow.filter((o) => isShulkerBox(o.name) && (bySlot.get(o.slot)?.boxUsed ?? 0) === 0).length;
   const free = 36 - new Set(slots.filter((s) => s.count > 0 && s.slot >= 0 && s.slot < 36).map((s) => s.slot)).size;
   return { stacks, fullBoxes, spares, free };
 }
 
-/** Track AV: the slots a box takes when `items` are split into stacks of `max`. */
+/** the slots a box takes when `items` are split into stacks of `max`. */
 const stacksOf = (items: number, max: number): number => Math.ceil(items / max);
 
 /**
- * Track AV: the `box` steps (see the file comment). Per item kind with a home (a chest holding it, loose or
+ * the `box` steps (see the file comment). Per item kind with a home (a chest holding it, loose or
  * boxed) whose chests cannot take what the bot carries: while they cannot and a spare is known, one box of
  * up to 27 stacks: the target chest's loose stacks first (27 slots freed for 1), topped up with the bot's
  * own. The simulation moves the stacks into the box (the chest gains the freed slots, the bot's slots lose
@@ -782,7 +781,7 @@ function isSpareChest(c: PlanChest): boolean {
 }
 
 /**
- * Track V1 follow-up: the chest of spares the spares job may use: a read chest (not a box block) that holds an empty
+ * the chest of spares the spares job may use: a read chest (not a box block) that holds an empty
  * shulker box or is labelled for boxes. `room`: one has a free slot (`key`: the one holding the most empty boxes, then
  * the nearest); `full`: there is one, none with a free slot; `none`: no such chest.
  */
@@ -864,7 +863,7 @@ function planTidySteps(sims: SimChest[], carriedSpares: number[], usedSpares: Se
   }
 }
 
-/** Track K3 (ADR 0096 decision 12): which stacks a take with no room unloads first, and how short that leaves it. */
+/** decision 0096 decision 12: which stacks a take with no room unloads first, and how short that leaves it. */
 export interface RoomChoice {
   /** Inventory slots that go (each one emptied whole by its move). */
   slots: number[];
@@ -875,7 +874,7 @@ export interface RoomChoice {
 }
 
 /**
- * Track K3 (ADR 0096 decision 12, docs/home.md "Room for a take"): the room a take from the home chests needs, by the
+ * decision 0096 decision 12, docs/home.md "Room for a take": the room a take from the home chests needs, by the
  * unloader's own rules. `plan` is an unload plan without box or fill steps (`planUnload(..., { boxing: false })`): what it
  * keeps (the keep reasons: the kit, the gear, the reserves, milk_reserve, rocket_reserve) never goes. Of what it moves,
  * only a slot moved whole into one chest frees a slot (a stack whose reserve stays does not), never a shulker box (an
@@ -912,7 +911,7 @@ export function roomChoice(slots: readonly UnloadSlot[], plan: UnloadPlan, need:
 }
 
 /**
- * Track K3: the free inventory slots a take of `want` items of `names` needs: what the carried partial stacks of them
+ * the free inventory slots a take of `want` items of `names` needs: what the carried partial stacks of them
  * cannot hold, in stacks of the first name's size (a milk bucket stacks to 1, an empty bucket to 16), plus `spare` (slots
  * the job needs after the take: the crafted rockets' stack, the milk buckets a bucket stack turns into). Whole boxes need
  * a slot each (`boxes`); a take out of a box placed next to the bot needs three to start and keeps two free (boxes.ts

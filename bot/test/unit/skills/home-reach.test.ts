@@ -1,4 +1,4 @@
-// Wave 9 Track AN: walking distance to the containers at home (skills/home/reach.ts) on a generated
+// walking distance to the containers at home (skills/home/reach.ts) on a generated
 // flat world: the probe plan (sliced, no walking), its verdict for homeChestWalk, the chest goal that
 // accepts a chest up to 3 blocks above the feet, and the e2e layout (home-reach.test.ts) in miniature:
 // 2 floor chests and a pillar chest reachable, 2 walled-in chests with no path, 1 chest 12 blocks

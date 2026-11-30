@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Wave 8 Track AD: the stash step's call sites in the work processes (mine process tick, food job,
+// the stash step's call sites in the work processes (mine process tick, food job,
 // gather task) on fakes: room after the step -> the job goes on; still full -> it ends `inventory full`.
 import { describe, expect, it } from 'vitest';
 import { setStash, type Stash } from '../../src/skills/container/stash.ts';

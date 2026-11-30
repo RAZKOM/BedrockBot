@@ -21,7 +21,7 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  * The licence text is in ./LICENSE; the port is listed in THIRD_PARTY_NOTICES.md at the repo root.
  */
-// Track BC (wave 11, docs/pathfinding.md "Nodes and moves"): the moves that dig, as Baritone's movements
+// docs/pathfinding.md "Nodes and moves": the moves that dig, as Baritone's movements
 // compute them (the cells each move breaks, in the order the follower breaks them, and the cost), over
 // our grid (nav/grid.ts NavGrid as a CellReader), our tick costs (nav/costs.ts) and the shared rule set
 // (./helper.ts: `getMiningDurationTicks` with `avoidBreaking`, the owner's rules included). nav/astar.ts
@@ -54,7 +54,7 @@ import { YES, avoidWalkingInto, canWalkThroughClass, fullFloor, getMiningDuratio
 // ---- sneak-through (ours, not Baritone's: a Java body does not fit under 1.5 blocks either) ----------------
 
 /**
- * Track BC (the owner, 2026-10-30, pointed out that sneaking fits through smaller gaps): the body may occupy cell
+ * the owner, 2026-10-30, pointed out that sneaking fits through smaller gaps: the body may occupy cell
  * (x, y, z) sneaking: its feet cell is passable over a full floor, and its head cell is blocked only by
  * boxes whose underside is at least the sneaking box's height (input/physics.ts `sneakHeight` 1.49,
  * bedboo-measured on BDS) above the feet: a top slab leaves 1.5, a top trapdoor 1.81. A standing body
@@ -368,7 +368,7 @@ export function downward(ctx: BreakMoveContext, x: number, y: number, z: number,
  * feet cell. Refused when a falling block sits over the broken cell (Baritone: it would fall on us; the
  * block we stand in is air, so Baritone's "both falling" exception never applies), when the cell is a
  * fence gate (ours: every door / gate, `openable`), and from a bottom slab (ours: the start stands on a
- * full block; Track O's PlaceSkill clicks the top of the block below the feet, which a slab floor in the
+ * full block; the PlaceSkill clicks the top of the block below the feet, which a slab floor in the
  * feet cell has not). Baritone's 0.1 penalty for pillaring on air is not ported (no floor, no node).
  * Undefined when the cell above the head is free (the plain pillar) or refused.
  */
@@ -381,7 +381,7 @@ export function pillar(ctx: BreakMoveContext, x: number, y: number, z: number): 
     return undefined;
   }
   if (over.gravity) return undefined;
-  if (over.boxes.length > 0) return undefined; // Track BG2: the jump's head room (PlaceSkill: no_headroom)
+  if (over.boxes.length > 0) return undefined; // the jump's head room (PlaceSkill: no_headroom)
   const floors = ctx.floors1;
   setFloor(floors[0], x, y - 1, z);
   ctx.mining.feetFloors = floors;

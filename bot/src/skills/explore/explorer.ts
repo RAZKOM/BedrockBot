@@ -1,4 +1,4 @@
-// `!explore [radius]` (wave 9, Track AI; docs/explore.md): a frontier walk that fills the world cache.
+// `!explore [radius]` (docs/explore.md): a frontier walk that fills the world cache.
 //
 //   loop      pick the next cell (frontier.ts pickCell: nearest cell inside the radius whose view
 //             would load columns the cache does not know, next to visited ones first), find a dry
@@ -10,7 +10,7 @@
 //   stop      stop() cancels at once
 //   summary   cells visited (skipped: water / lava, unreachable), new chunk columns cached, and in
 //             them the marks the cache keeps: ores, forests (log clusters of 3+), containers; herds
-//             recorded meanwhile (Track AF's herd marks); time
+//             recorded meanwhile (the herd marks); time
 import { classify, logClusters } from '../../world/find.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
@@ -62,7 +62,7 @@ export interface ExploreStats {
   containers: number;
   logs: number;
   forests: number;
-  /** Herd marks gained (Track AF). */
+  /** Herd marks gained. */
   herds: number;
   /** Cells in visiting order (cx, cz) and the ms from the start each was reached. */
   path: { cx: number; cz: number; ms: number; gain: number }[];

@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): the test kit, and the commands that put it back on the bot.
+// decision 0075: the test kit, and the commands that put it back on the bot.
 //
 // The kit is what the bot should carry at the start of every run: worn pieces (`@head`, `@chest`, `@legs`, `@feet`,
 // `@offhand`) and inventory items with a count. Where it comes from (the `testKit` setting):
@@ -11,7 +11,7 @@
 // worn slot (the piece goes straight on), `/give` for whatever is missing (a worn piece whose slot holds something else,
 // e.g. the elytra on the back in place of the chestplate, is given, never overwritten), and a fresh elytra in place of one
 // with fewer than `elytraMin` uses left (the same slot, /replaceitem). Enchantments do not come back (/give has no
-// enchantment component on Bedrock), so an elytra with Mending is kept and noted (Track K5: the bot mends it). Item names are checked (lower case, digits, underscores) before they go into a command.
+// enchantment component on Bedrock), so an elytra with Mending is kept and noted (the bot mends it). Item names are checked (lower case, digits, underscores) before they go into a command.
 import type { ItemStack } from '../../world/types.ts';
 import { isShulkerBox } from '../container/chest.ts';
 import { durabilityLeft, hasMending } from '../survival/tools.ts';
@@ -37,7 +37,7 @@ export interface KitEntry {
 /** The most of one item a kit entry asks for (36 stacks). */
 export const KIT_MAX_COUNT = 2304;
 /**
- * TEST_LIMITS.elytraMin (series.ts): a fresh elytra replaces one with fewer uses left (432 is new). Track F20: 250, not
+ * TEST_LIMITS.elytraMin (series.ts): a fresh elytra replaces one with fewer uses left (432 is new). 250, not
  * 100: the takeoff now asks whether the elytra covers the trip (skills/fly/wear.ts tripCover), and with 100 to 176 uses a
  * run of 2 250 blocks was walked, not flown; 250 covers a run of about 3 700 blocks to a held goal over the worn limit.
  */
@@ -119,7 +119,7 @@ export function snapshotKit(v: KitView): KitEntry[] {
 
 export interface KitPlan {
   commands: string[];
-  /** `chest diamond_chestplate (worn)`, `firework_rocket +40`, `elytra on the back: a fresh one (it had 31 uses left)` for the log and the record (Track F20: the count is the replaced one's, and the line says so). */
+  /** `chest diamond_chestplate (worn)`, `firework_rocket +40`, `elytra on the back: a fresh one (it had 31 uses left)` for the log and the record (the count is the replaced one's, and the line says so). */
   notes: string[];
 }
 
@@ -140,7 +140,7 @@ export function planKit(kit: readonly KitEntry[], v: KitView, opts: { elytraMin?
   if (elytraMin > 0) {
     const worn = v.worn.chest;
     const left = worn?.name === 'elytra' ? durabilityLeft(worn) : undefined;
-    // Track K5: an elytra with Mending is kept (a fresh one would come without it: /give has no enchantments); the bot mends it
+    // an elytra with Mending is kept (a fresh one would come without it: /give has no enchantments); the bot mends it
     if (left !== undefined && left < elytraMin && hasMending(worn!)) notes.push(`elytra on the back: kept, it has Mending (${left} use${left === 1 ? '' : 's'} left; !mend elytra)`);
     else if (left !== undefined && left < elytraMin) {
       commands.push(`/replaceitem entity @s ${SLOT_NAME.chest} elytra`);
@@ -151,7 +151,7 @@ export function planKit(kit: readonly KitEntry[], v: KitView, opts: { elytraMin?
       const l = durabilityLeft(s);
       if (l === undefined || l >= elytraMin) return;
       if (hasMending(s)) {
-        notes.push(`elytra in slot ${i}: kept, it has Mending (${l} use${l === 1 ? '' : 's'} left; !mend elytra)`); // Track K5
+        notes.push(`elytra in slot ${i}: kept, it has Mending (${l} use${l === 1 ? '' : 's'} left; !mend elytra)`);
         return;
       }
       commands.push(`/replaceitem entity @s ${inventorySlotName(i)} elytra`);

@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track BL (docs/flight.md "Terrain-safe cruise", "Dive descent", "Takeoff sites", "Flight
-// re-check on long walks"): on bds-fly (flat, peaceful, fall damage ON, truth pack), one afk-task bot (walking,
+// e2e (tag @bds), docs/flight.md "Terrain-safe cruise", "Dive descent", "Takeoff sites", "Flight
+// re-check on long walks": on bds-fly (flat, peaceful, fall damage ON, truth pack), one afk-task bot (walking,
 // the CLI's wiring) with the flight kit, truth-built structures in a private area; every case runs RUNS times:
 //   wall     a wall 80 high, 81 wide, 180 out on a 300-block flight, built after the takeoff: 0 crashes, landed
 //   tower    a 9 x 9 tower 100 high 220 out on a 300-block flight: 0 crashes, landed
@@ -8,7 +8,7 @@
 //            0 damage, the times compared
 //   site     under a roof (91 x 86, 3 up) whose only open sky within reach is 27+ blocks BEHIND the start
 //            (the goal 400 ahead): `!goto` walks there, takes off away from the goal, turns and arrives
-//   nosite   under a roof 121 x 121: no site within flySiteSearch: the walk out (Track AU2's legs) instead
+//   nosite   under a roof 121 x 121: no site within flySiteSearch: the walk out (its legs) instead
 //   recheck  `!goto` 400 away with too few rockets: walks; rockets given after 6 s: the walk stops and flies
 // The table is printed. Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA,
 // FLY_VERBOSE=1, FLY_TERRAIN_RUNS (default 2), FLY_TERRAIN_ONLY (a comma list of the case names above).
@@ -202,7 +202,7 @@ describe.skipIf(!E2E)('@bds fly: terrain-safe cruise, dive descent, takeoff site
     await fill(roofA, roofB, 'stone', start);
     for (let i = 0; i < RUNS; i++) {
       const { row, said } = await goto(`site #${i + 1}`, start, { x, y: F, z: z + 400 }, { rockets: 64 });
-      // Track F3: the route takeoff comes before the site search in the chain, and under a roof 3 high it flies out to the open
+      // the route takeoff comes before the site search in the chain, and under a roof 3 high it flies out to the open
       // sky 27 blocks behind the start by itself (bds-fly, 2026-11-06: arrived with 0 damage); either way out is accepted
       const site = said.some((s) => /^walking \d+ blocks to take off from -?\d+ -?\d+ -?\d+, then flying/.test(s));
       const route = row.log.includes('route takeoff');

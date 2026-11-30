@@ -1,4 +1,4 @@
-// Track REL1: the docs index (docs/README.md) links every guide and every decision, and its decisions list is the one
+// the docs index (docs/README.md) links every guide and every decision, and its decisions list is the one
 // scripts/docs-index.mjs makes from the files. A new guide or ADR without a line in the index fails here.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

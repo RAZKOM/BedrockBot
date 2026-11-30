@@ -1,4 +1,4 @@
-// Map colours of blocks (Track PC, decision 0060; docs/world-cache.md "Block colours"): the colour a 2D
+// Map colours of blocks (decision 0060; docs/world-cache.md "Block colours"): the colour a 2D
 // map paints a block with, the average of the block's top face as the game draws it, from the Java art
 // of the minecraft-assets package (the same reader, model resolution, Bedrock -> Java names and tints as
 // the item icons, decision 0046). Alpha-aware: transparent texels do not count, half-transparent ones

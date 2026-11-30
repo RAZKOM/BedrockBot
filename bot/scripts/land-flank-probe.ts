@@ -1,4 +1,4 @@
-// Track F14 (docs/flight.md "The way down to the landing (Track F14)"): whole arrivals offline over a real place, the
+// docs/flight.md "The way down to the landing": whole arrivals offline over a real place, the
 // brain on stepBody over the world cache's extract of it (world/cache/export.ts), for goals under a mountain: the
 // landing search itself is run on the extract with the navigator's own probe (as the live bot runs it), and the flight
 // comes in at the cruise's height, holds over the goal and is given the search's site, as on the Realm. Prints offsets

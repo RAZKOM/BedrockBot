@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track P2 (decision 0062, docs/map.md): the map-first screen on a real bot process
+// e2e (tag @bds), decision 0062, docs/map.md: the map-first screen on a real bot process
 // against bds-cache (a generated world: real terrain for the surface and the slice). A floating stone
 // platform in a private area gives the actions a known floor; the bot (the CLI, `--walk`) stands on it.
 //   1. the page opens on the map screen; its modules (mapview, tiles, paint, ...) are served;

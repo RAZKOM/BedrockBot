@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md): crafting through the normal screens, as a vanilla client does.
+// docs/crafting.md: crafting through the normal screens, as a vanilla client does.
 // Verified on BDS 1.26.60.6 (bds-craft, probe recordings):
 //
 //   2 x 2   `interact open_inventory` -> container_open { window_type: 'inventory' } (the grid is
@@ -56,14 +56,14 @@ export const CRAFT_RECIPE_WIRE_TYPE = 12;
 export const TABLE_REACH = 4.5;
 /** Tables are looked for within this box around the bot (x/z, y -2..+3). */
 export const TABLE_SCAN = 6;
-/** Track E4: a table the bot set down and left standing is walked back to within this many blocks (eye to block). */
+/** a table the bot set down and left standing is walked back to within this many blocks (eye to block). */
 export const TABLE_RECALL = 16;
-/** Track E4: the dug table's drop is looked for this far round the table, this many ticks (before: 3, 100). */
+/** the dug table's drop is looked for this far round the table, this many ticks (before: 3, 100). */
 export const TABLE_DROP_RADIUS = 6;
 export const TABLE_DROP_TICKS = 200;
 /** Ticks a late item_stack_response is waited for after a request timed out, before the grid counts as unknown. */
 export const LATE_RESPONSE_TICKS = 100;
-/** Track B11: a craft waits this many ticks at most for a pass of the survival kit to end (Inventory.owned). */
+/** a craft waits this many ticks at most for a pass of the survival kit to end (Inventory.owned). */
 export const OWN_WAIT_TICKS = 40;
 const TABLE = 'crafting_table';
 
@@ -165,7 +165,7 @@ export interface CrafterInventory {
   window(id: number): { slots: readonly (ItemStack | null)[] } | undefined;
   setItem(window: number, slot: number, item: ItemStack | null, raw?: ItemV4): void;
   rawItem?(window: number, slot: number): ItemV4 | undefined;
-  /** Track B11 (world/inventory.ts): one stream of stack requests at a time; absent in some test doubles. */
+  /** world/inventory.ts: one stream of stack requests at a time; absent in some test doubles. */
   readonly owned?: boolean;
   own?(): () => void;
 }
@@ -205,17 +205,17 @@ export interface CrafterDeps {
   keep?: (name: string) => boolean;
   /** Keep at least this many of an item (`craftReserve`). */
   reserve?: (name: string) => number;
-  /** Track B15: how many of an item a running build still places (a tag cell takes another match first). */
+  /** how many of an item a running build still places (a tag cell takes another match first). */
   needed?: (name: string) => number;
   log?: Logger;
   now?: () => number;
 }
 
-/** Track R9: which recipes a craft may use (undefined: any). */
+/** which recipes a craft may use (undefined: any). */
 export interface CraftPick {
   recipe?: (r: Recipe) => boolean;
   /**
-   * Track M9 (the blade craft with an archer near): a table this craft places stays standing (digging it by hand took
+   * the blade craft with an archer near: a table this craft places stays standing (digging it by hand took
    * about 4.5 s under fire); it is remembered as ours and picked up by the next craft near it (pickUpPending).
    */
   leaveTable?: boolean;
@@ -237,7 +237,7 @@ export interface CraftResult {
   ms: number;
   /** The limiting ingredient when fewer than wanted were (or could be) made. */
   shortfall?: { name: string; have: number; need: number };
-  /** A 3 x 3 recipe: the table used (`placed`: by the bot, now or in an earlier run; Track E4 `held`: left standing for the next craft of a job). */
+  /** A 3 x 3 recipe: the table used (`placed`: by the bot, now or in an earlier run; `held`: left standing for the next craft of a job). */
   table?: { pos: Vec3; placed: boolean; pickedUp?: boolean; held?: boolean };
   /** The last item_stack_response status that was not ok ('timeout' for no response). */
   status?: unknown;
@@ -268,7 +268,7 @@ export function craftLine(r: CraftResult): string {
 
 /**
  * The output slot after a fill that empties `emptied` slots: a matching stack with room, else an empty slot (main inventory
- * first). Track R9: `flight` is the output's flight duration (a crafted rocket's 1): a stack of rockets with another one, or
+ * first). `flight` is the output's flight duration (a crafted rocket's 1): a stack of rockets with another one, or
  * with none known, is not the same item (the server refuses the merge: their NBT differs).
  */
 export function destinationSlot(slots: readonly (ItemStack | null)[], name: string, metadata: number, count: number, emptied: ReadonlySet<number> = new Set(), maxStack = maxStackOf, flight?: number): number | undefined {
@@ -293,11 +293,11 @@ export class Crafter {
   /** Tables the bot placed and has not picked up yet (task state; retried at the next craft). */
   readonly pendingTables: Vec3[] = [];
   /**
-   * Track E4: while true (the obtain job runs), a table this crafter sets down stays standing for the next craft and is
+   * while true (the obtain job runs), a table this crafter sets down stays standing for the next craft and is
    * used again within TABLE_RECALL; the job picks it up when it walks off or ends (`sweepTables`).
    */
   holdTables = false;
-  /** Track E4: tables dug whose drop was not picked up (the spot; collected by `sweepTables`). */
+  /** tables dug whose drop was not picked up (the spot; collected by `sweepTables`). */
   readonly droppedTables: Vec3[] = [];
   /** State line for !status. */
   phase = 'idle';
@@ -322,19 +322,19 @@ export class Crafter {
     const o: PlanOptions = { maxStack: maxStackOf };
     if (this.d.keep) o.keep = this.d.keep;
     if (this.d.reserve) o.reserve = this.d.reserve;
-    if (this.d.needed) o.needed = this.d.needed; // Track B15
+    if (this.d.needed) o.needed = this.d.needed;
     if (pick?.recipe) o.recipe = pick.recipe;
     return o;
   }
 
-  /** The plan `craft` would follow now (no packets). `pick.recipe`: only the recipes it accepts (Track R9). */
+  /** The plan `craft` would follow now (no packets). `pick.recipe`: only the recipes it accepts. */
   plan(item: string, n: number, pick?: CraftPick): CraftPlan | undefined {
     return planCraft(this.d.recipes, item, n, this.d.world.inventory.slots, this.planOpts(pick));
   }
 
   /**
    * Make `n` of `item` (as many as the inventory allows), batch by batch; `cancelled` is checked between batches.
-   * `pick.recipe` (Track R9): only the recipes it accepts (the rocket stock crafts paper + one gunpowder, never a star's).
+   * `pick.recipe`: only the recipes it accepts (the rocket stock crafts paper + one gunpowder, never a star's).
    */
   async craft(item: string, n: number, cancelled: () => boolean = () => false, pick?: CraftPick): Promise<CraftResult> {
     const t0 = this.now();
@@ -357,14 +357,14 @@ export class Crafter {
     if (first.crafts <= 0) return done('missing');
     const outer = !this.running;
     this.running = true;
-    // Track B11 (decision 0136): one stream of stack requests at a time: a pass of the survival kit under way (the keeper
+    // decision 0136: one stream of stack requests at a time: a pass of the survival kit under way (the keeper
     // stocking the hotbar) ends first, and none starts while this craft runs (Inventory.owned)
     const slotsOf = this.d.world.inventory;
     for (let i = 0; i < OWN_WAIT_TICKS && outer && slotsOf.owned; i++) await this.d.loop.waitTicks(1);
     const release = outer ? slotsOf.own?.() : undefined;
     try {
       // a table left standing by an earlier run: pick it up first when it is near
-      if (outer && !this.holdTables) await this.pickUpPending(); // Track E4: a held table is the next craft's
+      if (outer && !this.holdTables) await this.pickUpPending(); // a held table is the next craft's
       let tableAt: Vec3 | undefined;
       let placed = false;
       if (first.table) {
@@ -395,7 +395,7 @@ export class Crafter {
         }
       } finally {
         if (placed && tableAt && this.holdTables && !pick?.leaveTable) {
-          // Track E4: kept for the job's next craft (no table_left: the job picks it up when it leaves)
+          // kept for the job's next craft (no table_left: the job picks it up when it leaves)
           if (res.table) {
             res.table.pickedUp = false;
             res.table.held = true;
@@ -559,7 +559,7 @@ export class Crafter {
     actions.push({ type_id: 'place', legacy_type_id: 1, count: made, source: slotInfo(OUTPUT_CONTAINER, OUTPUT_SLOT, id), destination: playerSlotInfo(dst, dstBefore?.stackId) });
     const predictedOut: ItemStack = dstBefore ? { ...dstBefore, count: dstBefore.count + made } : { name: out.name, networkId: out.networkId, count: made, metadata: out.metadata, blockRuntimeId: out.blockRuntimeId };
     if (!dstBefore) delete predictedOut.stackId;
-    // Track R9: an output with NBT (a crafted rocket's Fireworks) goes into an empty slot with the recipe's wire item, so
+    // an output with NBT (a crafted rocket's Fireworks) goes into an empty slot with the recipe's wire item, so
     // the model knows its flight duration and a use echoes the item whole before the server ever sends the slot
     const outRaw = !dstBefore && out.extra !== undefined ? ({ network_id: out.networkId, count: made, metadata: out.metadata, has_stack_id: false, block_runtime_id: out.blockRuntimeId, extra: out.extra } as unknown as ItemV4) : undefined;
     if (!dstBefore && out.flight !== undefined) predictedOut.flight = out.flight;
@@ -662,7 +662,7 @@ export class Crafter {
   }
 
   /**
-   * Track B11 (decision 0136): the craft's output as the server's answer says it, when the slot it was predicted into is
+   * decision 0136: the craft's output as the server's answer says it, when the slot it was predicted into is
    * empty in the model by then. Another request's rollback can empty it between the craft's request and its answer (the
    * keeper stocking the hotbar in the same ticks: `item_stack_response ...: 8 items in unknown slot 0:9`, `expected +8
    * in slot 9, model shows +0`): the planks were on the server and not in the model, a build's fetch asked its box for
@@ -684,7 +684,7 @@ export class Crafter {
   }
 
   private noteHotbar(slot: number): void {
-    if (slot < 9) this.d.hotbar?.noteRaw?.(slot, wireItemOf(this.d.world.inventory.slots[slot], this.d.world.inventory.rawItem?.(0, slot))); // Track R9: the slot's wire item (a crafted rocket's NBT)
+    if (slot < 9) this.d.hotbar?.noteRaw?.(slot, wireItemOf(this.d.world.inventory.slots[slot], this.d.world.inventory.rawItem?.(0, slot))); // the slot's wire item (a crafted rocket's NBT)
   }
 
   /** The grid cells the model shows as filled. */
@@ -830,7 +830,7 @@ export class Crafter {
       source.queue('interact', { action_id: 'open_inventory', target_entity_id: this.d.runtimeId(), has_position: false });
     }
     for (let i = 0; i < 40 && !opened; i++) await loop.waitTicks(1);
-    // Track E4: a table the job holds is clicked again craft after craft; one click in a run of four went unanswered
+    // a table the job holds is clicked again craft after craft; one click in a run of four went unanswered
     // (measured on the iron kit, right after the shield went to the offhand): once more
     if (!opened && table && world.blockAt(table)?.name === TABLE) {
       this.log.info(`craft: the table at ${fmt(table)} did not open: clicking it again`);
@@ -907,7 +907,7 @@ export class Crafter {
     if (near) return near;
     const sk = this.d.skills;
     if (!sk?.goto) return undefined;
-    // Track E4: the tables this crafter left standing within TABLE_RECALL count too (nearest first), after the scan box
+    // the tables this crafter left standing within TABLE_RECALL count too (nearest first), after the scan box
     const around = this.tablesAround().slice(0, 2);
     const own = this.ownTables(TABLE_RECALL).filter((p) => !around.some((t) => samePos(t.p, p)));
     for (const t of [...around, ...own.slice(0, 1).map((p) => ({ p }))]) {
@@ -925,7 +925,7 @@ export class Crafter {
   }
 
   /**
-   * Track E5: a table this crafter set down itself, within TABLE_REACH, with no clear line to its nearest face. It was
+   * a table this crafter set down itself, within TABLE_REACH, with no clear line to its nearest face. It was
    * clicked open when it was set down (the click does not need the line), so it is used again. Measured on a fresh
    * mountain world: the job's table stood in the pit the stone step had dug, the line from the eye to its nearest face
    * crossed stone, and the next craft refused it, found no planks for a second one and the kit stopped (`!craft
@@ -939,7 +939,7 @@ export class Crafter {
 
   /**
    * Cells next to the feet a table may go: empty or under a cover a hand clears (leaf litter, a flower), a full
-   * non-built, non-container block below; no lid rule (Track E1, skills/craft/table-spot.ts).
+   * non-built, non-container block below; no lid rule (skills/craft/table-spot.ts).
    */
   tableSpots(): TableSpot[] {
     return tableSpots((q) => this.d.world.blockAt(q), this.d.loop.state.pos, isBuiltBlock, (name) => canHarvestCarried(this.d.world.inventory.slots, name));
@@ -974,7 +974,7 @@ export class Crafter {
     for (const { p, cover, dig } of spots.slice(0, 3)) {
       if (cancelled()) return undefined;
       if (cover ?? dig) {
-        // Track E1: leaf litter, a flower: cleared by hand first (instant, nothing kept); Track E2: a wall cell dug out
+        // leaf litter, a flower: cleared by hand first (instant, nothing kept); a wall cell dug out
         this.phase = `clearing ${cover ?? dig} at ${fmt(p)}`;
         const d = await sk.dig(p);
         if (!d.ok || this.d.world.blockAt(p)?.name !== 'air') {
@@ -1034,7 +1034,7 @@ export class Crafter {
     }
     for (let i = 0; i < 20 && count() <= before; i++) await this.d.loop.waitTicks(1); // it often lands at the feet
     if (count() <= before) await sk.collect(3, 100, { filter: (it) => it.name === TABLE });
-    // Track E4: a drop that bounced or rolled off (measured: the next plan crafted a second table): wider and longer
+    // a drop that bounced or rolled off (measured: the next plan crafted a second table): wider and longer
     if (count() <= before) await sk.collect(TABLE_DROP_RADIUS, TABLE_DROP_TICKS, { filter: (it) => it.name === TABLE, origin: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 } });
     const ok = count() > before;
     if (!ok && this.d.world.blockAt(p)?.name !== TABLE && !this.droppedTables.some((q) => samePos(q, p))) this.droppedTables.push({ ...p });
@@ -1042,7 +1042,7 @@ export class Crafter {
     return ok;
   }
 
-  /** Track E4: the tables this crafter set down that still stand within `r` (eye to block) of the bot, nearest first. */
+  /** the tables this crafter set down that still stand within `r` (eye to block) of the bot, nearest first. */
   ownTables(r: number): Vec3[] {
     const eye = this.eye();
     const gap = (e: number, lo: number) => Math.max(lo - e, 0, e - (lo + 1));
@@ -1056,7 +1056,7 @@ export class Crafter {
   }
 
   /**
-   * Track E4: the job leaves (it walks off to another step, or it ends): every table this crafter left standing is
+   * the job leaves (it walks off to another step, or it ends): every table this crafter left standing is
    * picked up, walking back to it within `radius`, except the ones `keep` names (a table by home stays: it is the home's
    * from then on, and forgotten here). Drops of dug tables not picked up are collected too. Tables gone (someone took
    * them) are forgotten; unloaded ones are kept for later.

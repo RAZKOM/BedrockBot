@@ -1,4 +1,4 @@
-// Track F2: the route search off the main thread, the planner worker's pattern (nav/worker.ts, decisions/0023):
+// the route search off the main thread, the planner worker's pattern (nav/worker.ts, decisions/0023):
 // this same file started as a `worker_threads` Worker with `workerData.bedrockbotRoute` runs `planRoute` on a
 // grid snapshot; `RoutePlannerClient` on the main thread sends one request at a time and resolves its plan.
 //
@@ -66,7 +66,7 @@ export function gridOfSnapshot(s: GridSnapshot): RouteGrid {
     if (lx < 0 || ly < 0 || lz < 0 || lx >= size.x || ly >= size.y || lz >= size.z) return true;
     return data[(ly * size.z + lz) * size.x + lx] === 1;
   });
-  g.bounds = { min: { ...min }, size: { ...size } }; // Track F6: the distance field stays inside the snapshot
+  g.bounds = { min: { ...min }, size: { ...size } }; // the distance field stays inside the snapshot
   return g;
 }
 

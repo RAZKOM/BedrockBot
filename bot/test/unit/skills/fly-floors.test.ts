@@ -1,4 +1,4 @@
-// Track F15 (docs/flight.md "Takeoff from a floor the walk reaches (Track F15)"; decisions/0087): a trip out of a room in
+// docs/flight.md "Takeoff from a floor the walk reaches"; decisions/0087: a trip out of a room in
 // a building in the air. A made-up building on a generated world: a room (11 standable cells, 3 high) whose only way out
 // is a ladder in a wall column up to a closed hatch in its ceiling, the ceiling a 9 x 8 roof platform 64 over the ground;
 // once under a wider roof 19 over the platform, once under the open sky; with no ladder (truly closed); 11 over the
@@ -237,7 +237,7 @@ describe('the floor search is the trip\'s last try and changes no trip that flie
     expect(fb.indexOf('const from = position();')).toBeGreaterThan(fb.indexOf('if (!noWay(r)'));
     expect(fb.indexOf('await floorSite(from, goalTarget')).toBeGreaterThan(fb.indexOf('const from = position();'));
     // the walk: the walk out (whose walk is the walk with its glide down), then the floors, only for a walk-out decision
-    const walk = between('pve.walk = async', '// ---- Track M3');
+    const walk = between('pve.walk = async', '// ---- the elytra flee');
     expect(walk).toMatch(/const walkOrGlide = async \(\): Promise<SkillResult> => glideFallback\(await plain\(\), goal\.p, name, 1, plain\);/);
     expect(walk).toMatch(/const r = await runAuto\(f, \(\) => goal\.p, name, 1, f\.kind === 'walk_out' \? walkOrGlide : plain, legWalk\);\n\s+\/\/[^\n]*\n\s+return f\.kind === 'walk_out' \? floorFallback\(r, f\.roof, goal\.p, name, 1, plain, legWalk\) : r;/);
   });

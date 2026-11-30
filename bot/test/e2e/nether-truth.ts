@@ -1,4 +1,4 @@
-// Helpers for the Nether / End e2e tests (wave 10, Track AT; docs/nether.md) against bds-nether
+// Helpers for the Nether / End e2e tests (docs/nether.md) against bds-nether
 // (udp/19202, a generated DEFAULT world, seed 7, difficulty normal, truth pack with the dimension
 // commands of packs/truth/src/nether.ts; docker/compose.nether.yml). Each test file runs the real afk
 // task (tasks/registry.ts, wired by tasks/context.ts like the CLI) on its own connection with a unique
@@ -116,7 +116,7 @@ function capture(scope: string, into: string[]) {
 }
 
 /**
- * Connect a bot running the afk task (walking on, wired like the CLI) with a world cache in a temp directory. Track N2:
+ * Connect a bot running the afk task (walking on, wired like the CLI) with a world cache in a temp directory. 
  * `values` are CLI values on top (`guard: '16'`, as on the Realm).
  */
 export async function startNetherBot(prefix: string, options: Partial<CommonTaskOptions> = {}, values: Record<string, unknown> = {}): Promise<NetherBot> {

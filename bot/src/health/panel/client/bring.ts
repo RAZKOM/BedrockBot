@@ -100,7 +100,7 @@ export function setupBring(page: Page, me: () => string | null): Bring {
     });
   });
   el('bring-queue').addEventListener('click', () => {
-    // Track P4: the same command, into the job queue (it runs when the bot is free)
+    // the same command, into the job queue (it runs when the bot is free)
     const c = command();
     if (!c) return;
     const q = queueLine(c);

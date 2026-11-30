@@ -2,7 +2,7 @@
 // to the default location (%LOCALAPPDATA%\bedrockbot\config.json on Windows, ~/.bedrockbot/config.json
 // elsewhere), or to --path / BEDROCKBOT_CONFIG. Never overwrites without --force. Refuses a path
 // inside the repository (the file may hold your Realm's name and your gamertag).
-import { randomInt } from 'node:crypto'; // Track AE
+import { randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,10 +10,10 @@ import { parseArgs } from 'node:util';
 import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { defaultConfigPath, locateConfig, parseConfig } from './config.ts';
 
-// Track AE: `config:init` replaces this with a fresh random token (panelToken()) and prints it once.
+// `config:init` replaces this with a fresh random token (panelToken()) and prints it once.
 export const PANEL_TOKEN_PLACEHOLDER = 'replaced-by-config-init-';
 
-/** Track AE: a random 24-character panel token (A-Z a-z 0-9). */
+/** a random 24-character panel token (A-Z a-z 0-9). */
 export function panelToken(length = 24): string {
   const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let out = '';
@@ -91,8 +91,8 @@ function main(argv: string[]): number {
     console.log('usage: pnpm config:init [--path <file>] [--force] [--print]');
     return 0;
   }
-  const token = panelToken(); // Track AE
-  const text = EXAMPLE_CONFIG.replace(PANEL_TOKEN_PLACEHOLDER, token); // Track AE
+  const token = panelToken();
+  const text = EXAMPLE_CONFIG.replace(PANEL_TOKEN_PLACEHOLDER, token);
   if (values.print) {
     process.stdout.write(text);
     return 0;
@@ -111,8 +111,8 @@ function main(argv: string[]): number {
   parseConfig(text, dirname(path)); // the example must stay valid
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
-  console.log(`wrote ${path}\nedit it ("owners": your gamertag), then: pnpm bot:check, then pnpm bot:afk   (Realm: pnpm bot:realm; docs/getting-started.md)`); // Track REL1
-  console.log(`control panel token (shown once; also in the file as panel.token): ${token}`); // Track AE: docs/panel.md
+  console.log(`wrote ${path}\nedit it ("owners": your gamertag), then: pnpm bot:check, then pnpm bot:afk   (Realm: pnpm bot:realm; docs/getting-started.md)`);
+  console.log(`control panel token (shown once; also in the file as panel.token): ${token}`); // docs/panel.md
   return 0;
 }
 

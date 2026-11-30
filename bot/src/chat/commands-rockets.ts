@@ -1,4 +1,4 @@
-// Track R9 (ADR 0097, docs/flight.md "Rockets on hand"): rockets on hand, owner-only like every command:
+// decision 0097, docs/flight.md "Rockets on hand": rockets on hand, owner-only like every command:
 //   !rockets [n]      craft rockets up to fireworksKeep (or n) rockets carried in every place (loose, the fireworks box,
 //                     the other carried boxes): rockets out of the chests at home when the bot is there, then 1 paper and
 //                     1 gunpowder a craft (3 rockets, flight duration 1) from the inventory, the carried boxes and the home
@@ -73,7 +73,7 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
     const s = supplyOf(task);
     if (!s) return { got: 0, why: 'no supply layer' };
     const before = s.loose(item);
-    // Track K3: a material taken from home is crafted next: one free slot for the crafted stack (two for sugar cane: the
+    // a material taken from home is crafted next: one free slot for the crafted stack (two for sugar cane: the
     // paper, then the rockets), made at home first with the take's room when the inventory is full
     const spare = !home || item === ROCKET ? 0 : item === CANE ? 2 : 1;
     const r = await s.ensure(item, before + n, { cancelled, home, ...(spare > 0 ? { spare } : {}) });
@@ -102,7 +102,7 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
           paper: stock(PAPER, m.paper),
           gunpowder: stock(GUNPOWDER, m.gunpowder),
           cane: stock(CANE, m.cane),
-          atHome: homeControlOf(task)?.logistics.inReach().inReach ?? false, // Track K3: the chests at home in reach (homeChestReach), as for the milk
+          atHome: homeControlOf(task)?.logistics.inReach().inReach ?? false, // the chests at home in reach (homeChestReach), as for the milk
           table: inv.slots.slice(0, 36).some((x) => x?.name === 'crafting_table' && x.count > 0) || (cc?.crafter.tablesAround().length ?? 0) > 0,
           recipe: !!cc && rocketRecipe(cc.recipes.byOutput(ROCKET)) !== undefined,
         };

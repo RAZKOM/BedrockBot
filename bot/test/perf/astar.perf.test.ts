@@ -1,4 +1,4 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): wall-clock bounds that
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): wall-clock bounds that
 // measure the machine as well as the code, so they run on an idle machine only and never in the default unit run.
 // These are astar.test.ts's former performance cases with their bounds as they were (PLAN.md 3.5: 1000 random paths
 // under 50 ms each); the unit run keeps their work side (statuses and nodes expanded, astar.test.ts).

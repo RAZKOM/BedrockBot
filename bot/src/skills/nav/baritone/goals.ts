@@ -8,7 +8,7 @@
 // WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 // See the GNU Lesser General Public License (./LICENSE) for more details.
 //
-// Track BD (docs/mining.md "Mining v4: MineProcess"): the done tests of Baritone's column goals, the
+// docs/mining.md "Mining v4: MineProcess": the done tests of Baritone's column goals, the
 // mine process' goal for an ore (`coalesce`). nav/goals.ts names the shapes (`twoBlocks`, `threeBlocks`)
 // and adds our heuristic (octile plus the levels to the feet range: `columnH`); the planner worker uses the same goalTest.
 

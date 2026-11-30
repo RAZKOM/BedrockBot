@@ -1,4 +1,4 @@
-// Flee v2 on bds-gaunt (wave 7, Track W; docs/pve.md "Flee"): a boxed route where home lies behind the
+// Flee v2 on bds-gaunt (docs/pve.md "Flee"): a boxed route where home lies behind the
 // zombie. A ring corridor (2 wide, walls 3 high around a solid 17 x 17 core) with the bot on the south
 // side, a zombie 4 blocks east of it and home in the south-east corner: the direct way home passes the
 // zombie. Health set to 7 (fleeHealth 8), food 17 without saturation (no regeneration, nothing to eat),
@@ -22,7 +22,7 @@ describe.skipIf(!E2E)('gaunt: flee v2 (Track W)', () => {
     await bot.truth.ok('clear', [bot.name]);
     for (const piece of ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots']) await bot.truth.give(bot.name, piece, 1);
     await until(() => (bot!.built.mobility!.world.inventory.window(120)?.slots.filter(Boolean).length === 4 ? true : undefined), 15_000, 'iron armour worn');
-    // the flight's route is the case: without the reflex (on by default since Track M2, ADR 0079 decision 26), whose hold of
+    // the flight's route is the case: without the reflex (on by default since decision 0079 decision 26), whose hold of
     // the ground (decision 23) stands against one zombie at 7 health instead of running
     bot.pve.settings.set('mobReflex', false);
   }, 120_000);

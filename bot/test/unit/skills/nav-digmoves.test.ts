@@ -1,4 +1,4 @@
-// Track BC (wave 11, docs/pathfinding.md "Nodes and moves"): the moves that dig (nav/baritone/moves.ts,
+// docs/pathfinding.md "Nodes and moves": the moves that dig (nav/baritone/moves.ts,
 // Baritone's MovementTraverse / Ascend / Descend / Downward / Pillar over our grid and rules). Planner
 // side: the break set and its order, the cost (our movement ticks + getMiningDurationTicks per cell), the
 // refusals (liquid beside, a gravity block above with and without allowGravityAbove, the protected area, a
@@ -525,7 +525,7 @@ describe('Track BC follower: the moves that dig, closed loop', () => {
     expect(Math.floor(inside.pos.z)).toBe(9);
   });
 
-  // Track REL3: each tick's wall time (under 100 ms) is checked in the perf project (test/perf/nav-tick.perf.test.ts): under
+  // each tick's wall time (under 100 ms) is checked in the perf project (test/perf/nav-tick.perf.test.ts): under
   // load it measured the machine (136 ms in a full run); here the sliced search on the work clock and the walk
   it('budgets: a dig-heavy goto (a goal inside a dirt block, sliced searches with the worker-sized budget) digs its way and arrives', async () => {
     // A* expands every node cheaper than the dig route (open ground and the descend layers under it: about 9 000

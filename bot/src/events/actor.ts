@@ -2,7 +2,7 @@
 // inside Chat.handle, so the command listener (wire.ts) sets the actor before the command's handler
 // runs and a microtask clears it after. A job started or stopped while it is set (`!kill zombie`,
 // `!stop`) records `by`. The panel marks its own commands with `viaPanel(() => chat.handle(line))`; the Discord bot
-// (Track D1, ADR 0118) its own with `viaDiscord`.
+// (decision 0118) its own with `viaDiscord`.
 export type CommandSource = 'chat' | 'console' | 'panel' | 'discord';
 
 export interface Actor {
@@ -32,7 +32,7 @@ export function fromPanel(): boolean {
 
 let discordDepth = 0;
 
-/** Track D1: run `fn` as a command from Discord (the commands it runs record source `discord`). */
+/** run `fn` as a command from Discord (the commands it runs record source `discord`). */
 export function viaDiscord<T>(fn: () => T): T {
   discordDepth++;
   try {

@@ -1,4 +1,4 @@
-// The Discord gateway for the bot (Track D1, ADR 0118, docs/discord.md "The connection"): one outbound websocket over
+// The Discord gateway for the bot (decision 0118, docs/discord.md "The connection"): one outbound websocket over
 // Node's own WebSocket (no package), API v10, JSON, no compression. It receives the messages and the button presses;
 // everything the bot sends goes over REST (discord-rest.ts).
 //
@@ -26,7 +26,7 @@ import type { Logger } from '../../log.ts';
 /** GUILD_MESSAGES (1 << 9), DIRECT_MESSAGES (1 << 12), MESSAGE_CONTENT (1 << 15, privileged: switched on in the portal). */
 export const DISCORD_INTENTS = (1 << 9) | (1 << 12) | (1 << 15);
 /**
- * Track D3: with text commands off (`discordText off`) the bot asks for no intent at all: slash commands and button
+ * with text commands off (`discordText off`) the bot asks for no intent at all: slash commands and button
  * presses arrive as INTERACTION_CREATE whatever the intents, and no message is read, so the privileged Message Content
  * intent need not be switched on.
  */
@@ -72,11 +72,11 @@ export interface GatewayStatus {
   why: string | null;
   /** The bot's own user id (READY). */
   self: string | null;
-  /** Track D3: the application's id (READY's `application.id`). */
+  /** the application's id (READY's `application.id`). */
   app: string | null;
-  /** Track D3: the servers the bot is in (READY's `guilds`, ids only), null before the first READY. */
+  /** the servers the bot is in (READY's `guilds`, ids only), null before the first READY. */
   guilds: string[] | null;
-  /** Track D3: the intents of the session (IDENTIFY). */
+  /** the intents of the session (IDENTIFY). */
   intents: number;
   sessions: number;
   resumes: number;
@@ -95,7 +95,7 @@ export interface GatewayOptions {
   url: () => Promise<string | undefined>;
   /** Only URLs this accepts are connected to (wss on discord.gg, or the tests' loopback). */
   allowUrl: (url: string) => boolean;
-  /** Track D3: read at each IDENTIFY (the `discordText` switch changes it; the bot reconnects when it does). */
+  /** read at each IDENTIFY (the `discordText` switch changes it; the bot reconnects when it does). */
   intents: number | (() => number);
   onDispatch: (t: string, d: unknown) => void;
   onState?: (s: GatewayState) => void;
@@ -197,7 +197,7 @@ export class DiscordGateway {
     return { state: this.st, since: this.since, why: this.why, self: this.self, app: this.app, guilds: this.guilds ? [...this.guilds] : null, intents: this.intentsSent, ...this.counts, lastClose: this.lastClose, latencyMs: this.latency };
   }
 
-  /** Track D3: the intents the next IDENTIFY sends. */
+  /** the intents the next IDENTIFY sends. */
   intents(): number {
     try {
       return typeof this.o.intents === 'function' ? this.o.intents() : this.o.intents;
@@ -393,7 +393,7 @@ export class DiscordGateway {
       this.session = typeof r?.session_id === 'string' ? r.session_id : undefined;
       this.resumeUrl = typeof r?.resume_gateway_url === 'string' && this.o.allowUrl(r.resume_gateway_url) ? r.resume_gateway_url : undefined;
       this.self = typeof r?.user?.id === 'string' ? r.user.id : null;
-      this.app = typeof r?.application?.id === 'string' ? r.application.id : this.self; // Track D3
+      this.app = typeof r?.application?.id === 'string' ? r.application.id : this.self;
       this.guilds = Array.isArray(r?.guilds) ? (r.guilds as { id?: unknown }[]).map((g) => g?.id).filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
       this.attempt = 0;
       this.set('ready');

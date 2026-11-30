@@ -1,4 +1,4 @@
-// Smelting (Track E2, docs/early-game.md "The iron age"): the furnace recipes and fuel arithmetic, the cooker smelting
+// Smelting (docs/early-game.md "The iron age"): the furnace recipes and fuel arithmetic, the cooker smelting
 // raw iron on a fake furnace (the request sequence, the limit, a smoker refused), the `!smelt` argument words, and the
 // smelt job (a furnace placed or crafted first, resumed after a pause).
 import { describe, expect, it } from 'vitest';
@@ -189,7 +189,7 @@ describe('Cooker smelting (Track E2)', () => {
     const f = fakeFurnace({ inv });
     const r = await f.cooker.cook({ inputs: ironInputs }, () => false);
     expect(r).toMatchObject({ ok: true, reason: 'done', cooked: { iron_ingot: 9 }, fuel: { coal: 2 } });
-    expect(f.actions()).toEqual(['place 2 hotbar:2 -> furnace_fuel:1', 'place 9 hotbar:0 -> furnace_ingredient:0', 'take 9 furnace_output:2 -> hotbar:0']); // Track C2: the fuel first
+    expect(f.actions()).toEqual(['place 2 hotbar:2 -> furnace_fuel:1', 'place 9 hotbar:0 -> furnace_ingredient:0', 'take 9 furnace_output:2 -> hotbar:0']); // the fuel first
     expect(inv.filter(Boolean).map((s) => `${s!.name} ${s!.count}`)).toEqual(['iron_ingot 9', 'beef 3', 'coal 1']);
     expect(r.ticks).toBeGreaterThanOrEqual(9 * 200);
   });

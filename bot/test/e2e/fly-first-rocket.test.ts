@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F12 (docs/flight.md "The first rocket after the kit moved rockets"): the flight's first
+// e2e (tag @bds), docs/flight.md "The first rocket after the kit moved rockets": the flight's first
 // rocket after the kit's own item stack requests put rockets into the hotbar. On the Realm the first rocket fired
 // nothing in 6 of 8 flights after a box refill or a swap and in 0 of 132 otherwise. Each case sets the kit up,
 // flies a short way and counts the first rockets that fired nothing; the packets round the first use (what the

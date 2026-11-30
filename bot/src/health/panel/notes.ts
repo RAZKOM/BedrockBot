@@ -1,4 +1,4 @@
-// Notifications (Track P5, ADR 0116, docs/away.md "Notifications"): which events become a notification, what each one
+// Notifications (decision 0116, docs/away.md "Notifications"): which events become a notification, what each one
 // says (what happened and what the owner can do), and the rate limit. Pure (unit-tested); health/panel/away.ts feeds it
 // the bus and hands the notes to the open pages, which show them (a system notification where the browser allows one,
 // else the page's banner and title).
@@ -36,7 +36,7 @@ export interface Note {
   /** A question's id (the page's answer buttons), else null. */
   ask: number | null;
   /**
-   * Track D2: what happened in one line (`zombie at 10 64 -3`), for a Discord message's body; the page shows `body`
+   * what happened in one line (`zombie at 10 64 -3`), for a Discord message's body; the page shows `body`
    * and never gets this (AwayLive.state leaves it out).
    */
   line?: string;
@@ -52,7 +52,7 @@ export interface NoteDraft {
   ask: number | null;
   /** A question: no folding, no window. */
   urgent: boolean;
-  /** Track D2: see Note.line. */
+  /** see Note.line. */
   line?: string;
   /**
    * Decision 0152: notes of one key that stand for different things (each job's end): folded, they make one summary,
@@ -63,14 +63,14 @@ export interface NoteDraft {
 }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
-/** Track D2: a note's one line at most. */
+/** a note's one line at most. */
 export const NOTE_LINE_MAX = 160;
 const xyz = (p: unknown): string | undefined => {
   const q = p as { x?: unknown; y?: unknown; z?: unknown } | undefined;
   return q && typeof q.x === 'number' && typeof q.y === 'number' && typeof q.z === 'number' ? `${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}` : undefined;
 };
 
-/** Track D2: the server's death ids (`death.attack.<id>`) in words; an id not listed is shown as it is. */
+/** the server's death ids (`death.attack.<id>`) in words; an id not listed is shown as it is. */
 const CAUSE_WORDS: Readonly<Record<string, string>> = {
   generic: 'killed',
   outOfWorld: 'fell out of the world',
@@ -89,7 +89,7 @@ const CAUSE_WORDS: Readonly<Record<string, string>> = {
   sweetBerry: 'a berry bush',
 };
 
-/** Track D2: a death's cause and place in one line (`zombie at 10 64 -3`, `skeleton (arrow) at 4 70 2`, `fell at 3 70 9`). */
+/** a death's cause and place in one line (`zombie at 10 64 -3`, `skeleton (arrow) at 4 70 2`, `fell at 3 70 9`). */
 export function deathLine(d: Record<string, unknown>): string {
   const id = typeof d.cause === 'string' ? d.cause.replace(/^death\.attack\./, '').replace(/\.(player|item)$/, '') : undefined;
   const cause = id === undefined ? 'unknown cause' : (CAUSE_WORDS[id] ?? id);

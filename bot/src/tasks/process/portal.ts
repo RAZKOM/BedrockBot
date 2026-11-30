@@ -1,4 +1,4 @@
-// Nether processes (wave 10, Track AT; docs/nether.md): portal travel as a user process (`!nether`,
+// Nether processes (docs/nether.md): portal travel as a user process (`!nether`,
 // `!overworld`) and the fire / lava escape as an auto process above flee.
 //
 // PortalProcess, one trip through a nether portal:
@@ -17,10 +17,10 @@
 //           departure portal as the other's; then one step out of the portal
 //
 // FireProcess: when the bot burns and loses health (skills/survival/fire.ts BurnWatch), it gets to a cell that does not
-// burn and is not next to fire or lava and eats. Track M11: the fire it stands in is put out, the ways out are tried
+// burn and is not next to fire or lava and eats. the fire it stands in is put out, the ways out are tried
 // nearest first with the planner's answer (a failed walk drops its cell), out of lava by a climb, the fire on the way
 // is put out or walked through by hand, else a fire resistance potion, else a pillar (docs/survival.md "The fire
-// escape (Track M11)").
+// escape").
 import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { yawTowards } from '../../skills/nav/follower.ts';
@@ -337,31 +337,31 @@ export interface FireDeps {
   /** Eat now (the survival kit's forced eat), optional. */
   eat?: () => Promise<unknown>;
   log?: Logger;
-  /** Track M11: strike the fire block in cell `p` (fire and soul fire go out at once); true when the cell holds no fire after. */
+  /** strike the fire block in cell `p` (fire and soul fire go out at once); true when the cell holds no fire after. */
   extinguish?: (p: Vec3) => Promise<boolean>;
-  /** Track M11: does the planner find a walk from the body to the feet cell `to` (a short search on the cached grid): false no, undefined no start node. */
+  /** does the planner find a walk from the body to the feet cell `to` (a short search on the cached grid): false no, undefined no start node. */
   plans?: (from: Vec3, to: Vec3) => boolean | undefined;
-  /** Track M11: the input loop, for a straight walk by hand through fire the planner never enters. */
+  /** the input loop, for a straight walk by hand through fire the planner never enters. */
   loop?: PortalLoop;
-  /** Track M11: drink a carried fire resistance potion; true when drunk. */
+  /** drink a carried fire resistance potion; true when drunk. */
   drinkFireResistance?: () => Promise<boolean>;
-  /** Track M11: place a block in the feet cell (pillar up one: a block placed into fire or lava replaces it); true when the feet rose. */
+  /** place a block in the feet cell (pillar up one: a block placed into fire or lava replaces it); true when the feet rose. */
   pillar?: () => Promise<boolean>;
-  /** Track M11: the bot's health (the potion after the way out). */
+  /** the bot's health (the potion after the way out). */
   health?: () => number;
   now?: () => number;
 }
 
-/** Track M11: one escape's time bound, ms. */
+/** one escape's time bound, ms. */
 export const FIRE_EPISODE_MS = 20_000;
-/** Track M11: one escape's steps at most (a put-out, a walk, a hand walk, a drink, a pillar each count one). */
+/** one escape's steps at most (a put-out, a walk, a hand walk, a drink, a pillar each count one). */
 export const FIRE_STEPS = 16;
-/** Track M11: the ways out the planner is asked about each step (nearest first). */
+/** the ways out the planner is asked about each step (nearest first). */
 export const FIRE_PLAN_TRIES = 8;
-/** Track M11: still burning out of the fire at this health or less: drink a fire resistance potion when one is carried. */
+/** still burning out of the fire at this health or less: drink a fire resistance potion when one is carried. */
 export const FIRE_POTION_HEALTH = 10;
 
-/** How one escape ended (Track M11). */
+/** How one escape ended. */
 export type FireEnd = 'out' | 'resisted' | 'none' | 'gone';
 
 const cellKey = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
@@ -369,10 +369,10 @@ const cellKey = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
 const floorCell = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y + 1e-6), z: Math.floor(p.z) });
 
 /**
- * Escape from fire / lava damage (priority above flee: lava kills in seconds). Track M11: put out the fire the body stands
+ * Escape from fire / lava damage (priority above flee: lava kills in seconds). put out the fire the body stands
  * in, walk to the nearest way out the planner plans (a failed walk drops that cell, the next is tried at once), in lava
  * swim and climb out by hand, else put out the fire on the straight line to a way out, else walk it by hand through the
- * fire, else drink a fire resistance potion, else pillar up one (docs/survival.md "The fire escape (Track M11)").
+ * fire, else drink a fire resistance potion, else pillar up one (docs/survival.md "The fire escape").
  */
 export class FireProcess extends BaseProcess {
   readonly name = 'fire';
@@ -384,7 +384,7 @@ export class FireProcess extends BaseProcess {
   private episode: { to: Vec3 | undefined; startAt: number; step: string } | undefined;
   private ateAt = -Infinity;
   readonly stats = { escapes: 0, noEscape: 0, eats: 0, putOut: 0, walks: 0, failedWalks: 0, handWalks: 0, climbs: 0, drinks: 0, pillars: 0 };
-  /** Track M11: how the last escape ended. */
+  /** how the last escape ended. */
   lastEnd: FireEnd | undefined;
 
   constructor(deps: FireDeps) {
@@ -402,7 +402,7 @@ export class FireProcess extends BaseProcess {
     this.d.watch.sample();
     if (this.episode !== undefined) return true;
     if (!this.d.watch.hurtByFire()) return false;
-    if (this.d.watch.fireResistant()) return false; // Track M11: fire and lava do not hurt it now
+    if (this.d.watch.fireResistant()) return false; // fire and lava do not hurt it now
     // already on a cell clear of fire and lava: the flames on the body go out by themselves (about 8 s)
     const me = this.d.position();
     if (!me) return false;
@@ -454,7 +454,7 @@ export class FireProcess extends BaseProcess {
     })();
   }
 
-  /** Track M11: the steps of one escape (see the class comment). */
+  /** the steps of one escape (see the class comment). */
   private async escape(t: number): Promise<FireEnd> {
     const grid = this.d.grid;
     const tried = new Set<string>();
@@ -603,7 +603,7 @@ export class FireProcess extends BaseProcess {
   }
 
   /**
-   * Track M11: walk straight at the centre of cell `to`, sprinting, at most 2 s (PortalProcess.stepTo with a sprint);
+   * walk straight at the centre of cell `to`, sprinting, at most 2 s (PortalProcess.stepTo with a sprint);
    * `climb`: out of lava, the jump key held while the body touches lava, at most 5 s (lava 2 deep: the rise alone
    * about 2 s), no sprint.
    */

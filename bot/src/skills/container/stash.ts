@@ -1,15 +1,15 @@
-// The stash step (wave 8, Track AD; docs/get.md "Stash"): the work processes (mine, food, gather)
+// The stash step (docs/get.md "Stash"): the work processes (mine, food, gather)
 // call `await stash.ifFull(job)` where their inventory fills. When fewer than 2 slots are free:
 //
 //   (a) chest    the `stashChest` setting (x y z), else the job's own deposit chest: walk there, open
 //                it, deposit every stack `keepOnDropItems` does not keep (the job's produce and junk),
 //                close it
 //   (b) shulker  else (or when the chest step freed too little), with `stashShulker` on and a shulker
-//                box carried (Track AV: a box named `keepBoxName`, bot_loot, first; then the unnamed one
+//                box carried (a box named `keepBoxName`, bot_loot, first; then the unnamed one
 //                with the most room; selected in the hotbar so that box is the one placed): place it on a free solid-topped cell next to the bot (open space above
 //                for the lid), open it, deposit the same way, close it, break it (the Digger's best
 //                tool; a shulker box drops itself with its contents with any tool) and pick it up
-//                Track AV, packing (the owner asked that other items come back out so the sand goes first):
+//                packing (the owner asked that other items come back out so the sand goes first):
 //                junk that is no building block (DROP_FIRST: rotten flesh, string, spider eyes, ...) is
 //                dropped before a box is filled and never boxed; the box takes the job's produce first,
 //                then other items of value, filler blocks (cobblestone, sand, ...) last and only when no
@@ -40,10 +40,10 @@ import type { DigOptions, DigResult } from '../dig/digger.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { isInteractive, REPLACEABLE, type PlaceOptions, type PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type DepositResult, type OpenResult } from './chest.ts'; // Track AG: shulker names, NBT reader and slot type live in chest.ts now
-import { isFireworksBox } from '../fly/kit.ts'; // Track AU: the fireworks box is never the stash box
-import { isKeptBox, keepNameOf, placesExactly } from '../home/boxing.ts'; // Track AV: the named (bot_loot) boxes first
-export { isShulkerBox, SHULKER_BOXES, SHULKER_SLOT_TYPE, shulkerSlotsUsed } from './chest.ts'; // Track AG: re-exported for Track AD's callers
+import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type DepositResult, type OpenResult } from './chest.ts'; // shulker names, NBT reader and slot type live in chest.ts now
+import { isFireworksBox } from '../fly/kit.ts'; // the fireworks box is never the stash box
+import { isKeptBox, keepNameOf, placesExactly } from '../home/boxing.ts'; // the named (bot_loot) boxes first
+export { isShulkerBox, SHULKER_BOXES, SHULKER_SLOT_TYPE, shulkerSlotsUsed } from './chest.ts'; // re-exported for older callers
 
 /** Fewer free inventory slots than this: stash. */
 export const MIN_FREE_SLOTS = 2;
@@ -76,18 +76,18 @@ export function junkDropCount(name: string, have: number): number {
 export const MOB_JUNK: readonly string[] = ['arrow', 'feather', 'egg'];
 
 /**
- * Track AV: junk dropped before a box is filled, never boxed: the keeper's junk and the small drops that are
+ * junk dropped before a box is filled, never boxed: the keeper's junk and the small drops that are
  * no building block. Filler blocks of STASH_JUNK (cobblestone, sand, gravel, ...) are boxed last instead.
  */
 export const DROP_FIRST: ReadonlySet<string> = new Set([...DEFAULT_JUNK, 'snowball', 'seagrass', 'vine', 'kelp', ...MOB_JUNK]); // not bones (bone meal), seeds (replanting), flint: those are boxed
 
-/** Track AV: dropped before boxing (DROP_FIRST, unless the job is getting it). */
+/** dropped before boxing (DROP_FIRST, unless the job is getting it). */
 export function dropFirst(name: string, wanted?: (name: string) => boolean): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
   return DROP_FIRST.has(n) && !wanted?.(n);
 }
 
-/** Track AV: the packing class of an item for a box: 0 the job's produce, 1 other items of value, 2 filler blocks; undefined: never boxed (kept, or dropped first). */
+/** the packing class of an item for a box: 0 the job's produce, 1 other items of value, 2 filler blocks; undefined: never boxed (kept, or dropped first). */
 export function packClass(name: string, wanted?: (name: string) => boolean): 0 | 1 | 2 | undefined {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
   if (!depositable(n)) return undefined;
@@ -96,7 +96,7 @@ export function packClass(name: string, wanted?: (name: string) => boolean): 0 |
   return isStashJunk(n) ? 2 : 1;
 }
 
-/** Track AV: inventory slots (0..35) in packing order (produce, value, filler; slot order within a class). */
+/** inventory slots (0..35) in packing order (produce, value, filler; slot order within a class). */
 export function packOrder(slots: readonly ({ name: string; count: number } | null)[], wanted?: (name: string) => boolean): number[] {
   return slots
     .slice(0, 36)
@@ -106,10 +106,10 @@ export function packOrder(slots: readonly ({ name: string; count: number } | nul
     .map((x) => x.i);
 }
 
-/** Track AV: stash junk a re-pack leaves in the box (bone meal, replanting, crafting). */
+/** stash junk a re-pack leaves in the box (bone meal, replanting, crafting). */
 export const REPACK_KEEPS: ReadonlySet<string> = new Set(['bone', 'flint', 'wheat_seeds', 'melon_seeds', 'pumpkin_seeds', 'beetroot_seeds']);
 
-/** Track AV: what a re-pack takes out of a box (and drops): stash junk the job does not want, not REPACK_KEEPS. */
+/** what a re-pack takes out of a box (and drops): stash junk the job does not want, not REPACK_KEEPS. */
 export function repackJunk(name: string, wanted?: (name: string) => boolean): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
   return isStashJunk(n) && !REPACK_KEEPS.has(n) && !wanted?.(n);
@@ -144,28 +144,28 @@ export interface StashSkills {
   dig(p: Vec3, opts?: DigOptions): Promise<DigResult>;
   collect(radius: number, timeoutTicks: number, opts?: CollectOptions): Promise<CollectResult>;
   cancel(): void;
-  /** Track AV: turn the view (BotSkills.lookAt): the re-pack's junk is thrown away from the work area. */
+  /** turn the view (BotSkills.lookAt): the re-pack's junk is thrown away from the work area. */
   lookAt?(p: Vec3): Promise<void>;
 }
 
 export interface StashDeps {
   skills: StashSkills;
-  inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; rawItem?(window: number, slot: number): unknown; window?(id: number): ContainerView | undefined }; // Track AV: window (the box's live slots in a re-pack)
+  inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; rawItem?(window: number, slot: number): unknown; window?(id: number): ContainerView | undefined }; // window (the box's live slots in a re-pack)
   blockAt(p: Vec3): BlockInfo | undefined;
   /** Feet. */
   position(): Vec3 | undefined;
   /** Live settings: `stashChest` (x y z | none), `stashShulker`. */
   settings: Pick<RuntimeSettings, 'get'>;
-  /** The task's shared Containers (round trips counted on its stats; the shulker slot type is set on it). Track AV: `move` takes junk out of a box in a re-pack. */
+  /** The task's shared Containers (round trips counted on its stats; the shulker slot type is set on it). `move` takes junk out of a box in a re-pack. */
   containers?: { readonly stats: { requests: number }; move?(src: { window: number; slot: number }, dst: { window: number; slot: number }, count: number): Promise<{ ok: boolean; reason?: string }> };
   /** Drop every item of a kind (SurvivalKit.drop); without it step (c) is skipped. */
   drop?(name: string, n?: number): Promise<{ ok: boolean; dropped: number; reason?: string }>;
   log?: Logger;
   /** Tell the owner (an attempt that left the inventory full). */
   say?(msg: string): void;
-  /** Track AU: the inventory slot the owner named as the fireworks box (), never used as the stash box. */
+  /** the inventory slot the owner named as the fireworks box (), never used as the stash box. */
   flightBoxSlot?(): number | undefined;
-  /** Track AV: select a hotbar slot (Hotbar.select), so the placed box is the one chosen. */
+  /** select a hotbar slot (Hotbar.select), so the placed box is the one chosen. */
   selectHotbar?(slot: number): void;
   /** Why the block in a cell may not be dug (the miner's break rules: nav/actions.ts `breakBlocker`); without it no cell is dug for the box. */
   breakBlocker?(p: Vec3): string | undefined;
@@ -174,7 +174,7 @@ export interface StashDeps {
   /** Wait ticks (a busy drop is tried again after a moment). */
   waitTicks?(n: number): Promise<void>;
   /**
-   * Track T3 follow-up (skills/test/guard.ts): why no stash step may run now (a `!test inv` save waits: the full inventory
+   * skills/test/guard.ts: why no stash step may run now (a `!test inv` save waits: the full inventory
    * is a preset's, and its made-up items must not reach a chest or a box). ifFull() then answers false: the job ends
    * `inventory full` instead of stashing.
    */
@@ -205,7 +205,7 @@ export interface StashStep {
   ms: number;
   /** shulker: the box came back into the inventory. */
   pickedUp?: boolean;
-  /** Track AV: a re-pack: junk taken out of the box and dropped, produce boxed in its place. */
+  /** a re-pack: junk taken out of the box and dropped, produce boxed in its place. */
   repacked?: { dropped: number; boxed: Record<string, number> };
 }
 
@@ -222,7 +222,7 @@ export interface StashAttempt {
 const fmt = (p: Vec3) => `${p.x} ${p.y} ${p.z}`;
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 
-/** Run `fn` with the Containers' container slot type switched (its private option; Track AD, see the file comment). */
+/** Run `fn` with the Containers' container slot type switched (its private option, see the file comment). */
 export async function withSlotType<T>(containers: object | undefined, slotType: string, fn: () => Promise<T>): Promise<T> {
   const o = (containers as { opts?: { chestSlotType?: string } } | undefined)?.opts;
   const before = o?.chestSlotType;
@@ -264,7 +264,7 @@ const RING: readonly (readonly [number, number])[] = [
 const LID_NEVER: ReadonlySet<string> = new Set(['snow_layer', 'fire', 'soul_fire']);
 
 /**
- * Track V1c: may a shulker box set down facing up open with `b` over its lid? Measured on BDS 1.26.60
+ * may a shulker box set down facing up open with `b` over its lid? Measured on BDS 1.26.60
  * (test/e2e/box-lid.test.ts): it opens under air, short grass, a fern, a flower, a vine or a cobweb (no collision box),
  * and stays shut under a carpet, a slab, glass, leaves or stone (any collision box, however thin). The rule: an empty
  * cell as a box cell is (air or a replaceable plant, no collision box, no liquid), never a snow layer or fire.
@@ -302,7 +302,7 @@ export function carveSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Ve
     const dig: Vec3[] = [];
     let ok = true;
     for (const q of [{ ...p, y: p.y + 1 }, p]) {
-      // Track V1c: the lid cell must be air (lidOpen), so a plant or a snow layer there is dug too
+      // the lid cell must be air (lidOpen), so a plant or a snow layer there is dug too
       if (q.y === p.y + 1 ? lidOpen(blockAt(q)) : empty(blockAt(q))) continue;
       if (blocker(q) !== undefined) {
         ok = false;
@@ -381,7 +381,7 @@ export class Stash {
         a.steps.push(await this.toChest(chest, alive));
         if (!alive()) return this.done(a, t0, true);
       }
-      // Track AV: junk that is no building block is dropped before a box takes it
+      // junk that is no building block is dropped before a box takes it
       if (this.needed() && this.d.drop && this.d.settings.get('stashShulker') && this.boxChoice(job).best && this.has((n) => dropFirst(n, job.wanted))) {
         a.steps.push(await this.dropJunk(job, alive, (n) => dropFirst(n, job.wanted)));
         if (!alive()) return this.done(a, t0, true);
@@ -389,7 +389,7 @@ export class Stash {
       if (this.needed() && this.d.settings.get('stashShulker') && this.boxChoice(job).best && this.hasDepositable()) {
         a.steps.push(await this.viaShulker(alive, job));
         if (!alive()) return this.done(a, t0, true);
-        // Track AV: the junk a re-pack took out of the box: thrown from where the job had the bot, away from it
+        // the junk a re-pack took out of the box: thrown from where the job had the bot, away from it
         if (this.pendingJunk && start) {
           await this.back(start);
           if (!alive()) return this.done(a, t0, true);
@@ -413,7 +413,7 @@ export class Stash {
     return this.done(a, t0, false);
   }
 
-  /** Track AV: the cell of the box the running step places, fills and breaks (undefined when none). */
+  /** the cell of the box the running step places, fills and breaks (undefined when none). */
   boxAt: Vec3 | undefined;
 
   private done(a: StashAttempt, t0: number, interrupted: boolean): boolean {
@@ -473,7 +473,7 @@ export class Stash {
   }
 
   /**
-   * The carried shulker box to fill: Track AV: a box named `keepBoxName` (bot_loot) with a free slot first,
+   * The carried shulker box to fill: a box named `keepBoxName` (bot_loot) with a free slot first,
    * then the one with the most free slots (its NBT `Items`); only a box the place skill will really pick
    * (in the hotbar, or the first of its colour while the hotbar has an empty slot to fetch it into),
    * unless `toHotbar` can move the best one there first;
@@ -499,7 +499,7 @@ export class Stash {
   private boxChoice(job: StashJob): { best?: { i: number; named: boolean } | undefined; exact?: { i: number; named: boolean } | undefined } {
     const keep = keepNameOf(this.d.settings.get('keepBoxName'));
     const cands: { i: number; used: number; named: boolean; same: number }[] = [];
-    // Track AV: a full box holding junk counts too while the job's produce waits (it is re-packed)
+    // a full box holding junk counts too while the job's produce waits (it is re-packed)
     const produce = this.has((n) => packClass(n, job.wanted) === 0);
     // what waits to be packed: the produce, else the other items of value (then filler)
     const waiting = new Set<string>();
@@ -510,7 +510,7 @@ export class Stash {
     this.d.inventory.slots.slice(0, 36).forEach((s, i) => {
       if (!s || s.count <= 0 || !isShulkerBox(s.name)) return;
       const raw = this.d.inventory.rawItem?.(0, i);
-      if (isFireworksBox(s.name, raw) || this.d.flightBoxSlot?.() === i) return; // Track AU: the flight kit's box
+      if (isFireworksBox(s.name, raw) || this.d.flightBoxSlot?.() === i) return; // the flight kit's box
       const used = shulkerSlotsUsed(raw);
       const inside = Object.keys(shulkerContents(raw));
       const junk = produce && !!this.d.containers?.move && inside.some((n) => repackJunk(n, job.wanted));
@@ -564,7 +564,7 @@ export class Stash {
     const step: StashStep = { kind: 'shulker', ok: false, moved: {}, total: 0, requests: 0, shared: 0, ms: 0 };
     const slot = await this.shulkerSlot(job);
     const item = this.d.inventory.slots[slot]?.name ?? 'undyed_shulker_box';
-    if (slot >= 0 && slot < 9) this.d.selectHotbar?.(slot); // Track AV: the held box is the one placed
+    if (slot >= 0 && slot < 9) this.d.selectHotbar?.(slot); // the held box is the one placed
     const feet = this.d.position();
     let spots = feet ? boxSpots((q) => this.d.blockAt(q), feet) : [];
     if (spots.length === 0 && feet && this.d.breakBlocker) {
@@ -594,7 +594,7 @@ export class Stash {
     }
     let at: Vec3 | undefined;
     for (const p of spots.slice(0, 3)) {
-      this.boxAt = p; // Track AV: the home chore ignores this cell's block updates while the step runs
+      this.boxAt = p; // the home chore ignores this cell's block updates while the step runs
       const r = this.seen(await sk.place(p, { face: 'up', item }));
       if (!alive()) return { ...step, ms: this.now() - t0 };
       if (r.ok) {
@@ -609,7 +609,7 @@ export class Stash {
     }
     step.where = at;
     step.reason = undefined;
-    const takenOut = await this.pack(at, step, alive, job); // Track AV: packing priority and the re-pack (the chest skill sets the `shulker` slot type per window)
+    const takenOut = await this.pack(at, step, alive, job); // packing priority and the re-pack (the chest skill sets the `shulker` slot type per window)
     // break it and pick it up again, also after a failed open or deposit (never leave it behind);
     // a pre-emption in between leaves it standing: the next attempt finds the cell taken and the bot
     // picks it up on the way if it walks over it
@@ -633,13 +633,13 @@ export class Stash {
       step.ok = false;
       step.reason = `the box was not picked up again (left at ${fmt(at)})`;
     }
-    // Track AV: the junk a re-pack took out of the box goes on the floor (dropPendingJunk)
+    // the junk a re-pack took out of the box goes on the floor (dropPendingJunk)
     if (step.repacked) this.pendingJunk = { step, takenOut };
     step.ms = this.now() - t0;
     return step;
   }
 
-  /** Track AV: junk a re-pack took out of a box, dropped right after the box step (before the junk drop stage). */
+  /** junk a re-pack took out of a box, dropped right after the box step (before the junk drop stage). */
   private pendingJunk: { step: StashStep; takenOut: Record<string, number> } | undefined;
 
   private async dropPendingJunk(alive: () => boolean): Promise<void> {
@@ -678,7 +678,7 @@ export class Stash {
   }
 
   /**
-   * Track AV: open the placed box and fill it in packing order (produce, value, filler; filler only when no
+   * open the placed box and fill it in packing order (produce, value, filler; filler only when no
    * produce waits); then, while produce waits and the box holds junk the job does not want, take one junk
    * stack out into the inventory and let the produce take the freed slot (one re-pack per box: after it the
    * box holds no junk, and the packing order never boxes junk while produce waits). Returns the junk taken out.
@@ -762,7 +762,7 @@ export class Stash {
     // junk only (STASH_JUNK): the job's produce and anything of value stay; throwaway blocks keep a reserve
     const have = new Map<string, number>();
     for (const s of this.d.inventory.slots.slice(0, 36)) {
-      if (!s || s.count <= 0 || !isStashJunk(s.name) || job.wanted?.(s.name) || (only && !only(s.name))) continue; // Track AV: `only` (the drop-first junk)
+      if (!s || s.count <= 0 || !isStashJunk(s.name) || job.wanted?.(s.name) || (only && !only(s.name))) continue; // `only` (the drop-first junk)
       have.set(s.name, (have.get(s.name) ?? 0) + s.count);
     }
     const names = new Map<string, number>();
@@ -799,7 +799,7 @@ function movedLine(m: Record<string, number>): string {
   return parts.length ? parts.join(', ') : 'nothing';
 }
 
-/** Track AV: `re-packed 1 box: dropped 1280 junk, boxed 20 stacks of sand` */
+/** `re-packed 1 box: dropped 1280 junk, boxed 20 stacks of sand` */
 export function repackLine(r: { dropped: number; boxed: Record<string, number> }): string {
   const boxed = Object.entries(r.boxed).map(([k, v]) => `${Math.ceil(v / maxStackOf(k))} stacks of ${k}`).join(', ') || 'nothing';
   return `re-packed 1 box: dropped ${r.dropped} junk, boxed ${boxed}`;
@@ -816,7 +816,7 @@ export function stepLine(s: StashStep): string {
   return `${head}: ${verb}${movedLine(s.moved)}${tail}${pick}${why}${s.repacked ? `; ${repackLine(s.repacked)}` : ''}`;
 }
 
-// ---- one Stash per bot, found by the processes through their ProcessManager (Track AD) --------------
+// ---- one Stash per bot, found by the processes through their ProcessManager --------------
 
 const stashes = new WeakMap<object, Stash>();
 

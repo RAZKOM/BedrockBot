@@ -12,7 +12,7 @@
 //
 // Iron doors and iron trapdoors do not open by hand ('not_usable').
 //
-// Track BG2 (decision 0048 "Realm findings"): a click while SNEAKING with anything in the hand is not a use on
+// decision 0048 "Realm findings": a click while SNEAKING with anything in the hand is not a use on
 // BDS / Realms: the server tries the item (a block is placed, a tool does nothing) and answers with the old
 // state (update_block restores: 'rejected'). Measured on bds-move from a ladder: empty hand opens sneaking or
 // not; a pickaxe, a sword, cobblestone, a shulker box open only standing. So a click with a non-empty hand while
@@ -86,7 +86,7 @@ export interface UseOptions {
   reach?: number;
   /** Turn the view to the block first (2 ticks). Default true. */
   look?: boolean;
-  /** Track BG2: measurements only: click while sneaking as the input loop holds it (no release; BDS then uses the held item). */
+  /** measurements only: click while sneaking as the input loop holds it (no release; BDS then uses the held item). */
   keepSneak?: boolean;
 }
 
@@ -110,7 +110,7 @@ export type UseResult = (SkillResult & { reason?: UseReason | (string & {}) }) &
 
 export interface UseLoop {
   readonly state: { pos: Vec3; tick: bigint; ready: boolean };
-  /** Track BG2: the held input command (sneak is released for a click with an item in the hand). */
+  /** the held input command (sneak is released for a click with an item in the hand). */
   readonly command?: { readonly sneak?: boolean };
   setCommand(c: { yaw?: number; pitch?: number; sneak?: boolean }): void;
   waitTicks(n: number): Promise<void>;
@@ -155,7 +155,7 @@ export class UseSkill {
   }
 
   /**
-   * Track B1 (decision 0124): one click on the block at `pos` with whatever the hand holds (a repeater's delay, a
+   * decision 0124: one click on the block at `pos` with whatever the hand holds (a repeater's delay, a
    * comparator's mode, a door, trapdoor, gate or lever opened), resolved by the update_block at `pos` that changes
    * its states. `view`: the view sent (a fence gate opened with the view it was placed with turns round, measured).
    * 'not_usable' for other blocks and iron doors.
@@ -258,7 +258,7 @@ export class UseSkill {
     const out = (e: Vec3) => closestDistance(e, p) > reach || cornerDistance(e, p) > SERVER_CLICK_REACH;
     if (out(eye)) return { ok: false, reason: 'out_of_reach', block: b.name, kind, open: before, distance: closestDistance(eye, p), serverDistance: cornerDistance(eye, p) };
 
-    // Track BG2: sneaking with an item in the hand uses the item, not the block: sneak is released for the click
+    // sneaking with an item in the hand uses the item, not the block: sneak is released for the click
     const slot = world.inventory.selected;
     const unsneak = !opts.keepSneak && loop.command?.sneak === true && !!world.inventory.slots[slot];
     if (unsneak) loop.setCommand({ sneak: false });
@@ -302,7 +302,7 @@ export class UseSkill {
       const timeout = opts.timeoutTicks ?? 20;
       for (let i = 0; i < timeout && !done && !this.cancelled; i++) {
         await loop.waitTicks(1);
-        if (unsneak && i === 0) loop.setCommand({ sneak: true }); // Track BG2: the click has gone out: hold again
+        if (unsneak && i === 0) loop.setCommand({ sneak: true }); // the click has gone out: hold again
       }
     } finally {
       off();

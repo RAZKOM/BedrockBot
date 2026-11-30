@@ -1,4 +1,4 @@
-// `!bed` as a user process (Track E3, docs/early-game.md "A bed", ADR 0100): a carried bed set down where the night
+// `!bed` as a user process (docs/early-game.md "A bed", decision 0100): a carried bed set down where the night
 // rule sleeps in it (skills/survival/bed-place.ts: by home, else by the shelter, else here with the `bed` waypoint set),
 // then, by day, clicked once so the respawn point moves to it. A user process (priority 40): guard, flee and night
 // pre-empt it; a resume places again (a bed already standing there ends it).

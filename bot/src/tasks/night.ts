@@ -20,7 +20,7 @@ export const DAY_TICKS = 24000;
 export const DUSK = 12000;
 /** Leave the shelter from here (sunrise); mobs burn soon after. */
 export const DAWN = 23000;
-/** Track E9: a dawn held this long (NightSafety.hold) opens the night shell without the shell's own dawn wait (its 1800 ticks). */
+/** a dawn held this long (NightSafety.hold) opens the night shell without the shell's own dawn wait (its 1800 ticks). */
 export const HELD_DAWN_MS = 90_000;
 
 export function timeOfDay(t: number): number {
@@ -172,7 +172,7 @@ export interface Mover {
   cancel(): void;
 }
 
-// 'waiting' (Track Q): night, out of the shelter, and the process manager has not given night safety
+// 'waiting': night, out of the shelter, and the process manager has not given night safety
 // control yet (a flight or a fight in place runs first).
 export type NightState = 'off' | 'day' | 'going' | 'waiting' | 'sheltered' | 'unreachable' | 'gave_up' | 'returning';
 
@@ -184,12 +184,12 @@ export interface NightSafetyOptions {
   /** The bot is dead or not spawned: do nothing. */
   inactive?: () => boolean;
   /**
-   * Process-manager mode (Track Q, tasks/process/night.ts): retreats start only while this returns
+   * Process-manager mode (tasks/process/night.ts): retreats start only while this returns
    * true (the night process has control); otherwise a due retreat leaves the state at `waiting`.
    * Without it NightSafety walks whenever a retreat is due (the standalone behaviour).
    */
   canMove?: () => boolean;
-  /** Walk home at dawn with this instead of `mover.goto` (Track Q: the home-return process). */
+  /** Walk home at dawn with this instead of `mover.goto` (the home-return process). */
   walkHome?: (home: Vec3) => Promise<SkillResult>;
   shelter?: Vec3 | undefined;
   /** Where to go at dawn (optional). */
@@ -222,28 +222,28 @@ export type NightEvent =
  *   after `retryMs`, at most `maxAttempts` times per night, then give up until the next dusk;
  * - night and inside: `sheltered` (re-entered automatically if pushed out, e.g. after a respawn).
  */
-/** Track E1: the night shell's hooks (tasks/night-shell.ts NightShell). */
+/** the night shell's hooks (tasks/night-shell.ts NightShell). */
 export interface NightShellHooks {
   readonly closed: boolean;
   newNight(): void;
   forget(): void;
   onInside(stillWanted: () => boolean): void;
-  /** `waited`: the dawn was held already (Track E9, NightSafety.hold): no dawn wait of the shell's own. */
+  /** `waited`: the dawn was held already (NightSafety.hold): no dawn wait of the shell's own. */
   open(o?: { waited?: boolean }): Promise<void>;
 }
 
 export class NightSafety {
   shelter: Vec3 | undefined;
-  /** Track E1 (`nightShell`): wall in at an open shelter after dusk, open a side at dawn before the walk home. */
+  /** `nightShell`: wall in at an open shelter after dusk, open a side at dawn before the walk home. */
   shell: NightShellHooks | undefined;
   /**
-   * Track E9 (chat/kit-morning.ts): a reason to stay in the shelter past dawn: the morning rule of a job that waited
+   * chat/kit-morning.ts: a reason to stay in the shelter past dawn: the morning rule of a job that waited
    * out the night there (the sun not up, the undead burning, a hostile near; bounded by the rule's own MORNING_MAX).
    * While it gives one and the bot is inside, the dawn waits (the shell's opening, the walk home) and the night
    * process keeps the body (`wantsControl`), so nothing else walks it off. Set by its owner; undefined: dawn as before.
    */
   hold: (() => string | undefined) | undefined;
-  /** Track E9: the dawn is held (see `hold`), since this now(). */
+  /** the dawn is held (see `hold`), since this now(). */
   private holding = false;
   private holdingSince = 0;
   state: NightState = 'day';
@@ -252,7 +252,7 @@ export class NightSafety {
   lastResult: SkillResult | undefined;
   private readonly o: Required<Omit<NightSafetyOptions, 'shelter' | 'home' | 'metrics' | 'inactive' | 'canMove' | 'walkHome'>> &
     Pick<NightSafetyOptions, 'home' | 'metrics' | 'inactive' | 'canMove' | 'walkHome'>;
-  /** Bumped by suspend() and at dawn so a cancelled retreat's result is ignored (Track Q). */
+  /** Bumped by suspend() and at dawn so a cancelled retreat's result is ignored. */
   private runId = 0;
   private nextAttemptAt = 0;
   private wasNight: boolean | undefined;
@@ -314,7 +314,7 @@ export class NightSafety {
   }
 
   /**
-   * Track E7: a walk to the shelter that something else cut short does not count: a fresh budget, and the next check
+   * a walk to the shelter that something else cut short does not count: a fresh budget, and the next check
    * retreats again at once. (The obtain job ends its step at dusk, which cancels the walk the night rule had just begun;
    * measured: `shelter unreachable (interrupted), attempt 1/3` and the 60 s wait for the retry, in the open.)
    */
@@ -337,29 +337,29 @@ export class NightSafety {
     return Math.hypot(pos.x - (Math.floor(s.x) + 0.5), pos.z - (Math.floor(s.z) + 0.5)) <= this.o.tolerance && Math.abs(pos.y - Math.floor(s.y)) < 1.5;
   }
 
-  /** Night, a shelter set, outside it, attempts left and the retry delay over (Track Q). */
+  /** Night, a shelter set, outside it, attempts left and the retry delay over. */
   retreatDue(): boolean {
     if (!this.wantsShelter() || this.going || this.inside()) return false;
     return this.attempts < this.o.maxAttempts && this.o.now() >= this.nextAttemptAt;
   }
 
   /**
-   * The night process wants control (Track Q): walking to the shelter, a retreat due, or sheltered
+   * The night process wants control: walking to the shelter, a retreat due, or sheltered
    * (it holds the bot inside until dawn). Not while unreachable / given up: the bot may do other things.
    */
   wantsControl(): boolean {
-    // Track E3: a night shell still shut after dawn (its dawn wait, the dig open) keeps control: a user process resumed
+    // a night shell still shut after dawn (its dawn wait, the dig open) keeps control: a user process resumed
     // then plans its walk from inside the shell and fails (measured: a smelt resumed at dawn, `cook: furnace ...
     // unreachable`); bounded by the shell's own dawn wait
     if (this.shell?.closed && !this.o.inactive?.() && this.inside()) return true;
-    if (this.holding && !this.o.inactive?.() && this.inside()) return true; // Track E9: the morning held in the shelter
+    if (this.holding && !this.o.inactive?.() && this.inside()) return true; // the morning held in the shelter
     if (!this.wantsShelter() || this.o.inactive?.()) return false;
     if (this.going) return true;
     if (this.inside()) return true;
     return this.retreatDue();
   }
 
-  /** Pre-empted (Track Q): cancel a running retreat without counting it as a failed attempt. */
+  /** Pre-empted: cancel a running retreat without counting it as a failed attempt. */
   suspend(): void {
     if (!this.going) return;
     this.runId++;
@@ -368,7 +368,7 @@ export class NightSafety {
     if (this.state === 'going') this.state = 'waiting';
   }
 
-  /** While walking to the shelter (Track Q, for the ETA). */
+  /** While walking to the shelter (for the ETA). */
   get walking(): boolean {
     return this.going !== undefined;
   }
@@ -399,7 +399,7 @@ export class NightSafety {
     }
     if (!night) {
       if (this.wasNight === true) {
-        // Track E9: the dawn waits while the morning rule holds a bot that stands in its shelter
+        // the dawn waits while the morning rule holds a bot that stands in its shelter
         const why = this.inside() ? this.hold?.() : undefined;
         if (why) {
           if (!this.holding) {
@@ -423,7 +423,7 @@ export class NightSafety {
     const pos = this.o.position();
     if (this.inside(pos)) {
       this.state = 'sheltered';
-      // Track E1: only while the night process holds the bot there (not a fight or a flight passing through)
+      // only while the night process holds the bot there (not a fight or a flight passing through)
       if (!this.o.canMove || this.o.canMove()) this.shell?.onInside(() => this.wantsShelter() && this.inside() && (!this.o.canMove || this.o.canMove()));
       return;
     }
@@ -449,13 +449,13 @@ export class NightSafety {
     this.emit({ kind: 'retreat', to });
     const id = ++this.runId;
     this.going = this.o.mover
-      .goto({ type: 'block', p: to }, { timeoutTicks: this.o.gotoTimeoutTicks, explain: true }) // Track E9: a refused walk says why
+      .goto({ type: 'block', p: to }, { timeoutTicks: this.o.gotoTimeoutTicks, explain: true }) // a refused walk says why
       .then(
         (r) => r,
         (e: unknown): SkillResult => ({ ok: false, reason: e instanceof Error ? e.message : String(e) }),
       )
       .then((r) => {
-        if (id !== this.runId) return; // suspended or dawn (Track Q)
+        if (id !== this.runId) return; // suspended or dawn
         this.going = undefined;
         this.lastResult = r;
         if (this.state !== 'going') return; // dawn or a new shelter in the meantime
@@ -494,9 +494,9 @@ export class NightSafety {
     const home = this.o.home?.();
     this.o.log.info(`dawn: leaving the shelter${home ? `, back to ${fmt(home)}` : ''}`);
     this.emit({ kind: 'dawn', home });
-    // Track E1: a night shell is opened first (the walk cannot dig out of it)
+    // a night shell is opened first (the walk cannot dig out of it)
     const shell = this.shell?.closed ? this.shell : undefined;
-    // Track E9: a dawn the morning rule held has waited longer than the shell would: it opens at once
+    // a dawn the morning rule held has waited longer than the shell would: it opens at once
     const openShell = (): Promise<void> => shell!.open(held ? { waited: true } : undefined);
     if (!home) {
       if (shell) void openShell();

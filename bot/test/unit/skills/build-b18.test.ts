@@ -1,4 +1,4 @@
-// Track B18 (ADR 0147, docs/build.md "A round never undoes itself (Track B18)"): a fetch round's steps never undo each
+// decision 0147, docs/build.md "A round never undoes itself": a fetch round's steps never undo each
 // other (no stow of what the round took out of the boxes, a stow planned again is planned away once), a craft's room is
 // the slots its chain takes at its fullest (the inputs it uses up free theirs), a running section that places no
 // scaffold asks no scaffold blocks, and the stuck line says why a craft waits.

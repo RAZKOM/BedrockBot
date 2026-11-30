@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md "Following a corridor on foot"): how the navigator follows a
+// decision 0066, docs/coarse.md "Following a corridor on foot": how the navigator follows a
 // coarse corridor. The corridor's waypoints (portal centres lowered to their floors, the goal last)
 // become the fine planner's intermediate goals a window at a time: the farthest waypoint within
 // WINDOW_BLOCKS of corridor ahead of the body, as a `near` goal; the real goal once the rest of the
@@ -108,7 +108,7 @@ export function fineTarget(st: CorridorState, pos: Vec3): { index: number; p: Ve
     len += d;
     k++;
   }
-  // Track R2: never a waypoint in the air (an opening without a floor, which the mine mode lets be "dug or pillared"):
+  // never a waypoint in the air (an opening without a floor, which the mine mode lets be "dug or pillared"):
   // the fine planner would pillar into the void to touch it (Realm 2026-11-08: 8 blocks up, then the corridor moved on
   // and the pillar's top was a dead end); the first waypoint on a floor past it, which the fine plan climbs to or not
   while (k + 1 < st.wps.length && floorless(st, k)) k++;
@@ -116,7 +116,7 @@ export function fineTarget(st: CorridorState, pos: Vec3): { index: number; p: Ve
   return { index: k, p: st.wps[k]! };
 }
 
-/** Track R2: waypoint `k` stands at a vertical opening without a floor (in the air). */
+/** waypoint `k` stands at a vertical opening without a floor (in the air). */
 export function floorless(st: CorridorState, k: number): boolean {
   const p = st.portals[k];
   return p?.axis === 'y' && p.floorY === undefined;

@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AT (docs/nether.md): Nether safety on bds-nether. One afk-task bot
+// e2e (tag @bds), docs/nether.md: Nether safety on bds-nether. One afk-task bot
 // teleported (truth:dimtp) into closed netherrack arenas built in a random far area of the Nether at y 100:
 //   lava    a lava lake (11 x 9, touching the north wall) between the bot and the goal, room to the
 //           south: `!goto` across ends with 0 damage (truth:hurtlog), every cell of the plans 2 blocks

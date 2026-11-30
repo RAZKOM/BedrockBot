@@ -1,7 +1,7 @@
-// Track E13 (`workArchers`; docs/early-game.md "Two archers at the work (Track E13)", docs/pve.md "Two archers at the
-// work", ADR 0120): two archers or more that shoot at a job at work.
+// `workArchers`; docs/early-game.md "Two archers at the work", docs/pve.md "Two archers at the
+// work", decision 0120: two archers or more that shoot at a job at work.
 //
-// Track E12's `workGuard` fights the one archer that shoots at a job at work; with two it does not act (a fight on one
+// `workGuard` fights the one archer that shoots at a job at work; with two it does not act (a fight on one
 // left the other shooting: the damage of no fight, nothing mined). The job then ran on under fire until the health was
 // under 8, and the flee's runs ended 16 from the archers, at their range, where the next arrow started the next run:
 // two skeletons 10 and 12 off a bot that mines in the open took 41 to 44 in 2 minutes, the lowest health 2 or 3, 16 to
@@ -20,7 +20,7 @@
 // with an archer in reach (the reflex strikes it), not with a melee mob or a creeper close (the flee's and the reflex's
 // rules), not where no shell can go up.
 //
-// Measured and not taken (ADR 0120): walking out to 24 from them and back once the work is clear (they followed: one
+// Measured and not taken (decision 0120): walking out to 24 from them and back once the work is clear (they followed: one
 // run of 5 took 33, the lowest 2, nothing mined), and going out of the shell at the nearest one at a time (the job
 // sooner, 54 to 66 s against 57 to 81, but 4 to 8 a run against 0 to 4).
 import { silentLogger, type Logger } from '../log.ts';

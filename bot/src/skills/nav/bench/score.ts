@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's scoring: one record per pair (the oracle's verdict, the navigator's run), the cause-class agreement, and
 // the per-class tables.
 import type { Vec3 } from '../../../world/types.ts';
@@ -20,7 +20,7 @@ export interface RunSummary {
   doors: number;
   placed: number;
   endDist: number;
-  /** Track R2: no way back to the start without a hurting fall now, one before the run (undefined: not checked). */
+  /** no way back to the start without a hurting fall now, one before the run (undefined: not checked). */
   stranded?: boolean;
 }
 
@@ -36,7 +36,7 @@ export interface PairRecord {
   run: RunSummary;
   /** The unreachable reply's cause class matches the oracle's (undefined when the run arrived or the oracle reaches it). */
   agree?: boolean;
-  /** Track R2: the settings the pair ran with ('r1': no break, no place; 'live': the owner's). */
+  /** the settings the pair ran with ('r1': no break, no place; 'live': the owner's). */
   cfg?: string;
 }
 
@@ -78,7 +78,7 @@ export function scoreTables(recs: readonly PairRecord[]): string {
     const causes = rs.filter((r) => r.agree !== undefined);
     const agree = causes.filter((r) => r.agree).length;
     const deaths = rs.filter((r) => r.run.died).length;
-    const stranded = rs.filter((r) => r.run.stranded).length; // Track R2
+    const stranded = rs.filter((r) => r.run.stranded).length;
     const placed = rs.map((r) => r.run.placed);
     const dug = rs.map((r) => r.run.dug);
     const dmg = rs.map((r) => r.run.damage);

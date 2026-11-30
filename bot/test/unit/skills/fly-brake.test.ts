@@ -1,4 +1,4 @@
-// Flight v2, Track F1 (docs/flight.md "Manoeuvres (flight v2, Track F1)", decisions/0057): the brake /
+// Flight v2 (docs/flight.md "Manoeuvres (flight v2)", decisions/0057): the brake /
 // elevator landing, offline on synthetic worlds and the physics engine (stepBody). The precision goals of
 // findLanding (a 1 x 1 pillar top, the floors of a 2 x 2 and a 1 x 1 shaft 10 deep, a cell under a roof 3
 // and 4 above, the owner's farm), whole trips of the brain onto each (two seeds), the family `auto` picks,

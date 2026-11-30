@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU (docs/flight.md "Landing"): the landings on bds-fly (flat,
+// e2e (tag @bds), docs/flight.md "Landing": the landings on bds-fly (flat,
 // peaceful, fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the flight
 // kit; truth-built platforms in a private area far from spawn:
 //   platform    a 3x3 platform 40 up, 150 blocks away, 5 runs: every run ends standing on the platform
@@ -9,7 +9,7 @@
 //   go-around   a wall 12 high 10 blocks before the platform: a go-around or a flare over it (the planner sees
 //               the wall), a landing within flyGoArounds with no wall hit
 //   stop        `!fly stop` in the air (a ground target 300 blocks out): lands within 25 s with 0 damage
-//               (measured 18.4 s on Track AU2, 13.6 s on Track AU; a zero-damage descent sinks at most 0.2
+//               (measured 18.4 s on 13.6 s on a zero-damage descent sinks at most 0.2
 //               blocks a tick: docs/flight.md)
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ describe.skipIf(!E2E)('@bds fly: landings on platforms (Track AU)', () => {
       expect(await b.reply((s) => s === 'landing', from)).toBe('landing');
     }
     const end = await b.reply((s) => s.startsWith('landed') || s.startsWith('fly: '), from, o.timeoutMs ?? 90_000);
-    // Track BF: a landing that slid more than 0.8 off the goal block walks back onto it (`walked to ...`)
+    // a landing that slid more than 0.8 off the goal block walks back onto it (`walked to ...`)
     await b.reply((s) => s.startsWith('walked to') || s.startsWith('fly: landed, but'), from, 4000).catch(() => undefined);
     await sleep(600);
     const g = await b.truth.glide(b.name);
@@ -168,7 +168,7 @@ describe.skipIf(!E2E)('@bds fly: landings on platforms (Track AU)', () => {
     const landedAfterStopS = (Date.now() - t0) / 1000 - 3.5;
     notes.push(`stop: landed ${landedAfterStopS.toFixed(1)} s after !fly stop`);
     expect(r.reply).toMatch(/^landed \(stopped\) at /);
-    expect(landedAfterStopS).toBeLessThanOrEqual(25); // measured 13.6 s when the stop came during the climb (37 blocks up) with Track AU's 25-up cruise; Track AU2's energy model cruises a 300-block flight at 36 up and the stop landing took 18.4 and 18.6 s (the circle sinks 0.15 to 0.2 a tick): 25 leaves headroom for a stop at the top of a 300-block flight's climb
+    expect(landedAfterStopS).toBeLessThanOrEqual(25); // measured 13.6 s when the stop came during the climb (37 blocks up) with the old 25-up cruise; the energy model cruises a 300-block flight at 36 up and the stop landing took 18.4 and 18.6 s (the circle sinks 0.15 to 0.2 a tick): 25 leaves headroom for a stop at the top of a 300-block flight's climb
     expect(r.damage).toBe(0);
     await teleport(b, home);
   }, 120_000);

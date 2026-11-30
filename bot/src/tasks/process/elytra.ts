@@ -1,5 +1,5 @@
-// Track K4 (ADR 0108, docs/flight.md "An elytra on hand"): a flyable elytra on hand, as processes (the shape of Track
-// R9's rockets and Track K1's milk):
+// decision 0108, docs/flight.md "An elytra on hand": a flyable elytra on hand, as processes (the shape of the
+// rockets and the milk on hand):
 //
 // - ElytraJob: one pass of the stock rule (skills/supply/elytra.ts chooseElytra) through the existing machinery: a spare
 //   carried loose is put on the back in place of the worn one (one armour swap: the worn one comes into the spare's slot)
@@ -23,7 +23,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { chooseElytra, covers, ELYTRA_LOW_USES, elytraLine, limitOf, panelElytraLine, pieceLine, spendable, type ElytraAllow, type ElytraNeed, type ElytraPiece, type ElytraState } from '../../skills/supply/elytra.ts';
 import { durabilityLeft, hasMending, maxDurability, unbreakingLevel } from '../../skills/survival/tools.ts';
-import { USES_PER_XP } from '../../skills/survival/mend.ts'; // Track K5
+import { USES_PER_XP } from '../../skills/survival/mend.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
 /** The chore runs only with the bot this near home (blocks, horizontal). */
@@ -132,7 +132,7 @@ export class ElytraJob {
       }
       if (c.kind === 'home') {
         this.phase = 'an elytra out of the chests at home';
-        // (Track F21: compared and ranked by what each flies: an Unbreaking one's uses count for more)
+        // (compared and ranked by what each flies: an Unbreaking one's uses count for more)
         const r = await d.source.fromHome({ accept: (x) => covers(usesOf(x), tw, this.need) && (!s.current || spendable(usesOf(x), tw) > spendable(s.current, tw)), rank: (x) => spendable(usesOf(x), tw) }, cancelled);
         if (r.got <= 0) {
           rep.why = `the chests at home gave none that covers it${r.why ? ` (${r.why})` : ''}`;
@@ -177,7 +177,7 @@ export class ElytraJob {
 }
 
 /**
- * Track K5 (ADR 0110): a damaged elytra with Mending at hand (on the back or the kit's) can be mended instead of swapped:
+ * decision 0110: a damaged elytra with Mending at hand (on the back or the kit's) can be mended instead of swapped:
  * `; it has Mending: !mend elytra mends it (151 experience)`; empty otherwise.
  */
 export function mendHint(s: ElytraState): string {
@@ -448,7 +448,7 @@ export class ElytraController {
 
   async forTrip(distance: number, o: { hold?: boolean; climb?: number; over?: number; arrive?: number; act?: boolean; home?: boolean } = {}): Promise<{ changed: boolean; line?: string }> {
     if (!this.d.settings.get('elytraSpare')) return { changed: false };
-    // (Track F21: `climb`, `over`, `arrive`: the flight's preparation and the walk's re-check ask with the cruise known)
+    // (`climb`, `over`, `arrive`: the flight's preparation and the walk's re-check ask with the cruise known)
     const shape = { ...(o.hold ? { hold: true } : {}), ...(o.climb !== undefined ? { climb: o.climb } : {}), ...(o.over !== undefined ? { over: o.over } : {}), ...(o.arrive !== undefined ? { arrive: o.arrive } : {}) };
     const need: ElytraNeed = { distance, ...(Object.keys(shape).length ? { shape } : {}) };
     const allow = this.allowNow(o.home !== false);

@@ -1,4 +1,4 @@
-// Direct tunnels (wave 10 Track AQ; docs/mining.md "Direct tunnels", docs/decisions/0038): when the walk
+// Direct tunnels (docs/mining.md "Direct tunnels", docs/decisions/0038): when the walk
 // planner finds no way to an ore (or only a long detour), the miner digs straight at it, one block at a
 // time, and climbs back the same way. The same step primitive digs branch mining's staircase (branch.ts).
 //
@@ -26,7 +26,7 @@
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import { EYE_HEIGHT } from '../dig/look.ts';
-import { ruleCell } from '../nav/baritone/helper.ts'; // Track BB: the shared rule set
+import { ruleCell } from '../nav/baritone/helper.ts'; // the shared rule set
 import type { Goal } from '../nav/goals.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import { closestDistance } from '../place/place.ts';
@@ -79,7 +79,7 @@ export function shaftStep(tip: Vec3): Step {
   return { feet, dig: [feet], floor: up(feet, -1), kind: 'shaft' };
 }
 
-/** What the planner reads of a cell (Track BB: nav/baritone/helper.ts `RuleCell`, built by `tunnelCell`). */
+/** What the planner reads of a cell (nav/baritone/helper.ts `RuleCell`, built by `tunnelCell`). */
 export interface TunnelCell {
   /** The body passes: Baritone `canWalkThrough` (no collision box, no liquid, no hazard). */
   open: boolean;
@@ -88,11 +88,11 @@ export interface TunnelCell {
   liquid: boolean;
   gravity: boolean;
   dripstone: boolean;
-  /** Track BB: the body must never move into it (Baritone `avoidWalkingInto`: liquids and hazards such as fire or a berry bush, with or without a box). Optional for older fakes. */
+  /** the body must never move into it (Baritone `avoidWalkingInto`: liquids and hazards such as fire or a berry bush, with or without a box). Optional for older fakes. */
   hazard?: boolean;
 }
 
-/** Track BB: the tunnel planner's cell facts of a classified block, from the shared rule set (wire.ts builds `TunnelWorld.cell` with it). */
+/** the tunnel planner's cell facts of a classified block, from the shared rule set (wire.ts builds `TunnelWorld.cell` with it). */
 export function tunnelCell(c: TerrainClass): TunnelCell {
   return ruleCell(c);
 }
@@ -152,7 +152,7 @@ const AIR: BlockInfo = { name: 'air', stateId: 0, states: {}, hardness: 0, solid
 /**
  * The hazard part of the shaft rules for a block `q` the body may end up standing in or over: a liquid in
  * its column or its 4 side neighbours 1 or 2 blocks below, pointed dripstone in the 3 x 3 columns 1 to 3
- * blocks below. Track BD: the mine process applies it to every candidate ore below the feet (docs/mining.md
+ * blocks below. the mine process applies it to every candidate ore below the feet (docs/mining.md
  * "Mining v4"). Undefined when none.
  */
 export function shaftHazard(w: TunnelWorld, q: Vec3): string | undefined {
@@ -180,7 +180,7 @@ export function shaftHazard(w: TunnelWorld, q: Vec3): string | undefined {
 export function shaftRule(w: TunnelWorld, q: Vec3, opened: ReadonlySet<string>, first: boolean): string | undefined {
   const minY = w.minY ?? -64;
   if (q.y < minY + 2) return `world floor below ${fmt(q)}`;
-  const hazard = shaftHazard(w, q); // Track BD: shared with the mine process' prune
+  const hazard = shaftHazard(w, q); // shared with the mine process' prune
   if (hazard) return hazard;
   const below = up(q, -1);
   const b = w.cell(below);
@@ -326,7 +326,7 @@ export function planTunnel(w: TunnelWorld, from: Vec3, goal: TunnelGoal, o: Tunn
       if (st.kind !== 'shaft' && floors.has(key(q))) return `would dig the floor of the way back at ${fmt(q)}`;
       const rule = w.breakRule(q);
       if (rule && rule !== 'air') return `${rule} at ${fmt(q)}`;
-      // Track BB: a hazard without a box (fire, a berry bush) is "air" to the break rules but never walked into
+      // a hazard without a box (fire, a berry bush) is "air" to the break rules but never walked into
       if (rule === 'air' && cell.hazard) return `hazard at ${fmt(q)}`;
     }
     if (st.kind === 'shaft') {
@@ -467,7 +467,7 @@ export async function runTunnel(io: TunnelIO, w: TunnelWorld, plan: TunnelPlan, 
   return { ok: true, dug, steps: n };
 }
 
-// ---- the way back up (Track BK: the miner's returnUp, shared with !quarry) ---------------------------
+// ---- the way back up (the miner's returnUp, shared with !quarry) ---------------------------
 
 /** What climbing back up needs: the tunnel IO and the throwaway blocks carried (a pillar). */
 export interface ClimbIO extends TunnelIO {

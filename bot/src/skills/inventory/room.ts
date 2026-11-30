@@ -1,4 +1,4 @@
-// Track V1 (ADR 0090, docs/inventory.md): room in the inventory. A full inventory picks up nothing (an ore's drop, a
+// decision 0090, docs/inventory.md: room in the inventory. A full inventory picks up nothing (an ore's drop, a
 // mob's drop, the box of a refill: the flight kit's box needs a slot to come back to), and a pull or a placement that has
 // to bring an item into a full hotbar has nowhere to park what it gives up. The owner's live bot carried 36 of 36 for
 // hours: a netherite kit, seven stacks of loose rockets beside its fireworks box, five empty shulker boxes, seven kinds
@@ -10,7 +10,7 @@
 //
 //   merge     partial stacks of one item (the same wire NBT) into one: no box, no walk; the main inventory's stack
 //             into the hotbar's
-//   junk      the junk (Track B12, skills/inventory/junk.ts junkOf: the keeper's junk list, mob gear no better than what
+//   junk      the junk (skills/inventory/junk.ts junkOf: the keeper's junk list, mob gear no better than what
 //             the bot has, arrows and phantom membranes over their caps) dropped before the inventory is full rather
 //             than at 36; never at home with chests (the unload throws it away there)
 //   rockets   loose rockets beyond ROCKETS_LOOSE (two stacks: no trip burns that many) into the fireworks box, whole
@@ -39,7 +39,7 @@ import { isFireworksBox, isRocket, ROCKET } from '../fly/kit.ts';
 import { isKeptBox } from '../home/boxing.ts';
 import { planUnload, type UnloadSlot } from '../home/unloader.ts';
 import { DEFAULT_JUNK, neverDrop } from '../survival/keeper.ts';
-import { dropOrders, junkOf } from './junk.ts'; // Track B12
+import { dropOrders, junkOf } from './junk.ts';
 
 /** Free inventory slots the bot keeps (see the file comment of tasks/process/room.ts for the reasons). */
 export const ROOM_FLOOR = 4;
@@ -53,7 +53,7 @@ export const BOX_SLOTS = 27;
 /** Items a skill takes loose from the inventory (never boxed by the room chore): the clutch's bucket, torches, bone meal, the crafting table, pearls. */
 export const KEEP_LOOSE: ReadonlySet<string> = new Set(['water_bucket', 'bucket', 'lava_bucket', 'powder_snow_bucket', 'torch', 'soul_torch', 'bone_meal', 'crafting_table', 'ender_pearl', 'chest']);
 
-/** Track V1: what the compact step makes (9 -> 1, and back): nothing the bot does takes these loose. */
+/** what the compact step makes (9 -> 1, and back): nothing the bot does takes these loose. */
 export const ROOM_COMPACT: Readonly<Record<string, string>> = { redstone: 'redstone_block', lapis_lazuli: 'lapis_block', emerald: 'emerald_block' };
 
 /** Stone-like blocks the `dropStone` limit applies to (filler a mining run and a dig through terrain picks up). */
@@ -69,7 +69,7 @@ export interface RoomSlot extends UnloadSlot {
   key?: string;
   /** A box owed to a chest (an extract's box not back yet): never a box target. */
   owed?: boolean;
-  /** Track V1c: a box with a custom name other than `keepBoxName` (the owner's `owner_stuff`): never a box target, even empty. */
+  /** a box with a custom name other than `keepBoxName` (the owner's `owner_stuff`): never a box target, even empty. */
   labelled?: boolean;
 }
 
@@ -101,21 +101,21 @@ export interface RoomOptions {
   reserve?: number;
   foodReserve?: number;
   seedReserve?: number;
-  /** Track K1: the milk kept (`milkKeep`) and the empty buckets that refill it. */
+  /** the milk kept (`milkKeep`) and the empty buckets that refill it. */
   milkKeep?: number;
-  /** Track R9: the rockets kept (`fireworksKeep`): the paper, gunpowder and sugar cane of one craft round stay. */
+  /** the rockets kept (`fireworksKeep`): the paper, gunpowder and sugar cane of one craft round stay. */
   fireworksKeep?: number;
   worn?: readonly string[];
   maxStack?: (name: string) => number;
-  /** Track B12: `keepMobGear`: mob gear is never junk. */
+  /** `keepMobGear`: mob gear is never junk. */
   keepMobGear?: boolean;
-  /** Track B12: never junk: what a running job wants (a build's bill, a `!get`'s item). */
+  /** never junk: what a running job wants (a build's bill, a `!get`'s item). */
   wanted?: ReadonlySet<string>;
 }
 
 export type RoomStep =
   | { kind: 'merge'; from: number; to: number; name: string; count: number }
-  | { kind: 'junk'; name: string; count: number; slots: number; from?: number[] } // Track B12: `from`: only these stacks (a piece of mob gear)
+  | { kind: 'junk'; name: string; count: number; slots: number; from?: number[] } // `from`: only these stacks (a piece of mob gear)
   | { kind: 'rockets'; box: number; moves: { slot: number; count: number }[]; count: number }
   | { kind: 'box'; box: number; moves: { slot: number; count: number; name: string }[] }
   | { kind: 'compact'; item: string; block: string; count: number; frees: number }
@@ -191,7 +191,7 @@ export function planRoom(slots: readonly RoomSlot[], opts: RoomOptions = {}): Ro
     }
   }
 
-  // 2. the junk (Track B12, skills/inventory/junk.ts: the keeper's junk list, mob gear, arrows and membranes over their
+  // 2. the junk (skills/inventory/junk.ts: the keeper's junk list, mob gear, arrows and membranes over their
   // caps), before the inventory is full
   if (need() && !opts.home && !skip.has('junk')) {
     const live = slots.filter((s) => inv.has(s.slot) && !isShulkerBox(s.name) && !s.flightKit).map((s) => ({ ...s, name: bare(s.name), count: inv.get(s.slot)!.count }));
@@ -251,7 +251,7 @@ export function planRoom(slots: readonly RoomSlot[], opts: RoomOptions = {}): Ro
     const loot = lootSlots(slots, inv, opts, junk);
     if (loot.length > 0) {
       const own = (s: RoomSlot): boolean => (s.boxUsed ?? 0) > 0 && !!opts.ownBoxes?.has(boxPrint(s.boxItems));
-      // Track V1c: an empty box with someone's name on it (not `keepBoxName`) is the owner's, never loot's
+      // an empty box with someone's name on it (not `keepBoxName`) is the owner's, never loot's
       const boxes = slots.filter((s) => isShulkerBox(s.name) && inv.has(s.slot) && !s.flightKit && !s.unknown && !s.owed && !s.labelled && s.slot !== opts.kitBox && (s.boxUsed ?? 0) < BOX_SLOTS && (!!s.named || (s.boxUsed ?? 0) === 0 || own(s)));
       // a bot_loot box first, then one this chore filled before, then an empty one
       const rank = (s: RoomSlot): number => (s.named ? 0 : own(s) ? 1 : 2);
@@ -358,7 +358,7 @@ export function stepLine(s: RoomStep): string {
 
 /**
  * The one line that asks the owner for room (a plan short of the floor with no step left), or undefined. The bot does
- * not craft and place a chest of its own (ADR 0090: it cannot tell a build from open ground): it asks.
+ * not craft and place a chest of its own (decision 0090: it cannot tell a build from open ground): it asks.
  */
 export function roomAskLine(plan: RoomPlan, ctx: { home: boolean; chests: boolean; radius: number; atHome?: boolean }): string | undefined {
   if (plan.steps.length > 0 || plan.after >= ROOM_FLOOR) return undefined;
@@ -389,7 +389,7 @@ export interface RoomInventory {
 /**
  * The inventory as the room plan sees it: every slot 0..35 holding something, with its merge key, and for shulker boxes
  * what the unloader marks (slots used, contents, the fireworks box, a bot_loot box, a box whose wire item is unknown) and
- * `owed` for a box owed to a chest (HomeLogistics.owedSlots). Track B9: a box of `keepKinds` (the kinds a build
+ * `owed` for a box owed to a chest (HomeLogistics.owedSlots). a box of `keepKinds` (the kinds a build
  * places, tasks/process/build.ts buildBoxesOf) counts as owed too: never a box target.
  */
 export function roomSlotsOf(inv: RoomInventory, opts: { keepName?: string; owed?: ReadonlySet<number>; keepKinds?: readonly string[] } = {}): RoomSlot[] {
@@ -405,7 +405,7 @@ export function roomSlotsOf(inv: RoomInventory, opts: { keepName?: string; owed?
       slot: i,
       name: bare(s.name),
       count: s.count,
-      ...(s.damage !== undefined ? { damage: s.damage } : {}), // Track B12: the junk rule judges mob gear by its uses and enchantments
+      ...(s.damage !== undefined ? { damage: s.damage } : {}), // the junk rule judges mob gear by its uses and enchantments
       ...(s.enchants ? { enchants: s.enchants } : {}),
       ...(key !== undefined ? { key } : {}),
       ...(box ? { boxUsed: used } : {}),
@@ -427,5 +427,5 @@ export function boxPrint(items: Readonly<Record<string, number>> | undefined): s
     .join(',');
 }
 
-/** The merge key of a stack (container/chest.ts since Track V1c: the deposits compare stacks the same way). */
+/** The merge key of a stack (container/chest.ts since the deposits compare stacks the same way). */
 export { stackKey };

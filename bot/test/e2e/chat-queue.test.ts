@@ -1,4 +1,4 @@
-// Track REL2 on bds-core (docs/chat-style.md "The reply queue"): a real bot process (`--task afk --walk --no-config`,
+// The reply queue on bds-core (docs/chat-style.md "The reply queue"): a real bot process (`--task afk --walk --no-config`,
 // the owner a plain player connection) gets 5 commands typed within 1 s whose replies are more than the chat's 8
 // messages in 10 s. Before the queue the replies past the limit were dropped (`chat rate limit, dropping: ...`, nothing
 // in the game); now every command's reply arrives, oldest first, never more than 8 messages in 10 s on the wire, no kick.

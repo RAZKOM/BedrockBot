@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)", "No flight from water"): no takeoff from water, and
+// docs/flight.md "Real-cave benchmark", "No flight from water": no takeoff from water, and
 // no more than UNANSWERED_ROCKETS into a glide the server never confirms. The Realm, 2026-11-06: a route takeoff
 // from a cave's water fired 20 climb rockets and ended `no_glide`.
 import { describe, expect, it } from 'vitest';

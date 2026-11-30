@@ -1,4 +1,4 @@
-// Explore and branch-mining wiring (wave 9, Track AI; docs/explore.md, docs/mining.md "Branch
+// Explore and branch-mining wiring (docs/explore.md, docs/mining.md "Branch
 // mining"), owner-only like every command:
 //   !explore [radius] [now]   walk the frontier within radius (default `exploreRadius`, 16..1024) of
 //                             home (else of where the bot stands) until the world cache knows every
@@ -85,9 +85,9 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
     dig: (p, o) => skills.dig(p, o),
     goto: (g, o) => mover.goto(g, o),
     place: (p, o) => skills.place(p, o),
-    // Track E5: the navigator's break rules (the base round home too: the staircase dug the base's ground with `{}`)
+    // the navigator's break rules (the base round home too: the staircase dug the base's ground with `{}`)
     breakRule: (q) => breakBlocker(nav.grid, q.x, q.y, q.z, nav.breakRules(), feetFloor()),
-    protectedArea: () => nav.breakRules().protectedArea, // Track E5: a run starts outside the base
+    protectedArea: () => nav.breakRules().protectedArea, // a run starts outside the base
     floor: (q) => {
       const c = nav.grid.cls(q.x, q.y, q.z);
       return c ? c.floor && !c.liquid && !c.danger : undefined;
@@ -138,7 +138,7 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
   const live = (): ExploreProcess | undefined => (current && !current.done ? current : undefined);
   d.chat.register({
     name: 'explore',
-    tier: 'front', group: 'work', example: '!explore 128', auto: 'branch mining: !mine with no known ore digs a staircase to the ore level and branch-mines', // Track AM tiers (merge)
+    tier: 'front', group: 'work', example: '!explore 128', auto: 'branch mining: !mine with no known ore digs a staircase to the ore level and branch-mines',
     help: `[radius] [now] | stop | status (map the land around home)`,
     run: ({ reply, args: raw }) => {
       const { args, now } = splitNow(raw);

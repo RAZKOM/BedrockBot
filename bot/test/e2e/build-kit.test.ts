@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F23 (docs/build.md "The kit is never a material"; decision 0143): a fetch build that places 2
+// e2e (tag @bds), docs/build.md "The kit is never a material"; decision 0143: a fetch build that places 2
 // shulker boxes of the fireworks box's colour, with the fireworks box carried. On the Realm the bot's fireworks box (a
 // red box of rockets) was counted as one of a house's 6 red boxes: the fetch brought 5 and the kit's box would have been
 // built into the house with its rockets. On a flat, peaceful server with the truth pack (bds-build by default).

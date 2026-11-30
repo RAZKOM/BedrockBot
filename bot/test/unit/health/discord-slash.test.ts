@@ -1,4 +1,4 @@
-// Track D3 (ADR 0118 addendum D3, docs/discord.md "Slash commands"): the slash commands as pure functions: the
+// decision 0118 addendum D3, docs/discord.md "Slash commands": the slash commands as pure functions: the
 // registration bodies as JSON, the chat line each interaction stands for, the autocomplete answers, the registration's
 // hash rule (a PUT only when a scope's set changed; kept in a file across restarts; a server no longer wanted emptied),
 // the interaction door, the application id and the invite link.

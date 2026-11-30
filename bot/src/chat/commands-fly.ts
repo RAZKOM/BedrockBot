@@ -1,102 +1,102 @@
-// Elytra flight commands (wave 11, Track AU; docs/flight.md), owner-only like every command:
+// Elytra flight commands (docs/flight.md), owner-only like every command:
 //   !fly <x y z> | <waypoint> | <player> | home    fly there and land on it (a user process, tasks/process/fly.ts)
 //   !fly stop | !land                              land now on the nearest safe ground
 //   !fly status                                    the kit (elytra uses, rockets, the box) and the flight in progress
 //   !fly box [<slot>|none]                         name the fireworks box (any shulker box in that inventory slot)
 // and the automatic flight: `!come` and `!goto` fly instead of walking when the target is more than
 // `flyMin` blocks away, the kit is ready and `autoFly` is on (the PveController's `walk` and `come`
-// are wrapped here, the Track AT way); in the Nether only under a clear ceiling along the line.
+// are wrapped here, as the Nether wiring wraps them); in the Nether only under a clear ceiling along the line.
 // Registered once from tasks/registry.ts; the FlightProcess (control in the air, above flee) is
 // added to the manager here.
 import type { Vec3 } from '../connection/types.ts';
 import { FlightController, skyQuery } from '../skills/fly/controller.ts';
-import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts'; // Track BH, F9a
+import { glideKitReady, jumpTakeoff, ledgeTakeoff, planGlideDown, routeTakeoff, routeTakeoffOptions, smallPlatform, verticalTakeoff, type Ledge, type SimDeps } from '../skills/fly/glide.ts';
 import { elytraWornLimit, flightKitMemoryOf, isRocket, kitLine, kitReady, readKit, ROCKET, rocketNeed, rocketsAtHand, rocketsForFlight, rocketsForWindow, rocketsShortLine, rocketsStatusLine, SupplyWatch } from '../skills/fly/kit.ts';
-import { burnSaid, kitBurnOf, openBurnOf, type BurnRange } from '../skills/fly/burn.ts'; // Track F9e round 2, Track F10
+import { burnSaid, kitBurnOf, openBurnOf, type BurnRange } from '../skills/fly/burn.ts';
 import { restockFromBoxes, supplyOf } from '../skills/supply/supply.ts';
 import { FlightKitOps, refillEndLine } from '../skills/fly/kitops.ts';
 import { APPROACH_HEIGHT, columnKey, columnsAlong, cruiseHeight, estimateRockets, flightSeconds, hdist, takeoffSky, walkMinutes, yawTo, type CellQuery, type LandingTarget, type SkyCheck } from '../skills/fly/plan.ts';
-import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // Track F20; Track F21: cruiseOver
-import { perched, standsOn } from '../skills/fly/ground.ts'; // Track F11
-import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // Track AU2: the walk from a landing cell to the goal
+import { cruiseOver, isTripCoverLine, tripCover, tripCoverLine } from '../skills/fly/wear.ts'; // cruiseOver
+import { perched, standsOn } from '../skills/fly/ground.ts';
+import { pathBlocks, probeOpenSky, probePath } from '../skills/home/reach.ts'; // the walk from a landing cell to the goal
 import { probeNavOf } from '../skills/combat/pathReach.ts';
-import { findLanding, isHazardName, isLiquidName, stillLandable, WET_ABOVE, type BlockLookup, type LandingPlan } from '../skills/fly/landing.ts'; // Track BF
-import { landingProbe } from '../skills/fly/landprobe.ts'; // Track L2: the walk priced by the probe's path
-import { TerrainMemo, type TerrainColumn } from '../skills/fly/terrain.ts'; // Track BL
-import type { RouteGrid } from '../skills/fly/route/grid.ts'; // Track F3
-import { planTakeoffRoute, type TakeoffRoute } from '../skills/fly/route/takeoff.ts'; // Track F3
-import { RoutePlannerClient } from '../skills/fly/route/worker.ts'; // Track F3
-import { matchEntries, matchExits, MATCH_NEAR } from '../skills/fly/learn/match.ts'; // Track F9b, F9c
-import { chooseTouchdown, ENTRY_AIR, ENTRY_LAVA, ENTRY_SOLID, ENTRY_UNKNOWN, ENTRY_WATER, entryAim, entryTouchdowns, entryWorld, entryWorldSame, guideSpeed, type EntryAsked, type EntryLine, type EntryProof } from '../skills/fly/learn/entry.ts'; // Track F9c
-import { guideLength, guidePoint, guideSaid } from '../skills/fly/learn/guide.ts'; // Track F9c, F9d
-import { classify } from '../skills/terrain/classify.ts'; // Track F9c: a block's class as the world cache keeps it
-import { cellClassOf } from '../world/cache/classes.ts'; // Track F9c
-import { CLS_AIR, CLS_AVOID, CLS_WATER } from '../world/cache/types.ts'; // Track F9c
-import { chooseDrawnEntry } from '../skills/fly/learn/drawin.ts'; // Track F9e
-import { EXIT_FLOOD_MAX, EXIT_RADIUS, pickExitPiece, pickHop, hopTarget, scoutHop, type UnderPick, type UnderWorld } from '../skills/fly/learn/under.ts'; // Track F9e round 2
-import { decideStanding, type StandingDeps } from '../skills/fly/learn/standing.ts'; // Track F22
-import { addedSince, StandProcess } from '../tasks/process/stand.ts'; // Track F22
-import { PathStore } from '../skills/fly/learn/store.ts'; // Track F9b
-import { pathsDirOf } from './commands-learn.ts'; // Track F9b: where `!learn` keeps its paths
-import { preferSite, RECHECK_EVERY_MS, RecheckState, SITE_BUDGET_MS, SITE_PROBES, SITE_SIMS, siteCandidates } from '../skills/fly/sites.ts'; // Track BL
-import { searchFloors } from '../skills/fly/floors.ts'; // Track F15
-import { wayFromHere, type FoundWay } from '../skills/nav/way.ts'; // Track W2 way: the landing probe's way handed to the walk
+import { findLanding, isHazardName, isLiquidName, stillLandable, WET_ABOVE, type BlockLookup, type LandingPlan } from '../skills/fly/landing.ts';
+import { landingProbe } from '../skills/fly/landprobe.ts'; // the walk priced by the probe's path
+import { TerrainMemo, type TerrainColumn } from '../skills/fly/terrain.ts';
+import type { RouteGrid } from '../skills/fly/route/grid.ts';
+import { planTakeoffRoute, type TakeoffRoute } from '../skills/fly/route/takeoff.ts';
+import { RoutePlannerClient } from '../skills/fly/route/worker.ts';
+import { matchEntries, matchExits, MATCH_NEAR } from '../skills/fly/learn/match.ts';
+import { chooseTouchdown, ENTRY_AIR, ENTRY_LAVA, ENTRY_SOLID, ENTRY_UNKNOWN, ENTRY_WATER, entryAim, entryTouchdowns, entryWorld, entryWorldSame, guideSpeed, type EntryAsked, type EntryLine, type EntryProof } from '../skills/fly/learn/entry.ts';
+import { guideLength, guidePoint, guideSaid } from '../skills/fly/learn/guide.ts';
+import { classify } from '../skills/terrain/classify.ts'; // a block's class as the world cache keeps it
+import { cellClassOf } from '../world/cache/classes.ts';
+import { CLS_AIR, CLS_AVOID, CLS_WATER } from '../world/cache/types.ts';
+import { chooseDrawnEntry } from '../skills/fly/learn/drawin.ts';
+import { EXIT_FLOOD_MAX, EXIT_RADIUS, pickExitPiece, pickHop, hopTarget, scoutHop, type UnderPick, type UnderWorld } from '../skills/fly/learn/under.ts';
+import { decideStanding, type StandingDeps } from '../skills/fly/learn/standing.ts';
+import { addedSince, StandProcess } from '../tasks/process/stand.ts';
+import { PathStore } from '../skills/fly/learn/store.ts';
+import { pathsDirOf } from './commands-learn.ts'; // where `!learn` keeps its paths
+import { preferSite, RECHECK_EVERY_MS, RecheckState, SITE_BUDGET_MS, SITE_PROBES, SITE_SIMS, siteCandidates } from '../skills/fly/sites.ts';
+import { searchFloors } from '../skills/fly/floors.ts';
+import { wayFromHere, type FoundWay } from '../skills/nav/way.ts'; // the landing probe's way handed to the walk
 import type { Goal, GotoOptions, SkillResult } from '../skills/types.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { FlightProcess, FlyProcess, landingLine, plannedArrival, plannedCruise, targetFromPlan, type EntryOffer, type FlyOutcome, type FlyTarget, type LandingHint } from '../tasks/process/fly.ts';
 import { PRIORITY } from '../tasks/process/manager.ts';
 import { waypointStoreOf, waypointGoal } from './commands-nav.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { elytraControlOf } from './commands-elytra.ts'; // Track K4
-import { repairHintFor } from './commands-repair.ts'; // Track K7
+import { elytraControlOf } from './commands-elytra.ts';
+import { repairHintFor } from './commands-repair.ts';
 import { NETHER, OVERWORLD } from '../world/dimension.ts';
 import type { Containers } from '../world/containers.ts';
 import type { Logger } from '../log.ts';
 import { inventorySlot, type StackRequests } from '../skills/survival/screen.ts';
 import type { BlockInfo, ItemStack } from '../world/types.ts';
-import { corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts'; // Track F4b
-import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts'; // Track F4b
-import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts'; // Track F4b
-import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts'; // Track F17
-import { windowRequest } from '../skills/fly/corridor/drive.ts'; // Track F17
-import { PATH_PACE } from '../skills/fly/landprice.ts'; // Track F17
-import type { RoutePlan } from '../skills/fly/route/types.ts'; // Track F17
-import type { PathNode } from '../skills/nav/astar.ts'; // Track F17
-import { DEFAULT_COSTS } from '../skills/nav/costs.ts'; // Track F17
-import { orderedRoute, shortcutRoute, WaypointProvider, type RoutePoint } from '../skills/fly/cave/route.ts'; // Track F5b
-import { proveShortcutInWorker } from '../skills/fly/cave/proof.ts'; // Track F5b
-import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/fly/cave/style.ts'; // Track F5b
-import { takeoffWet } from '../skills/fly/takeoff-water.ts'; // Track F5a
-import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts'; // Track M3
-import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // Track M3 (Track K8: fleeToward)
-import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import { corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts';
+import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts';
+import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
+import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, wayStretchOptions, WAY_ARM_NEAR, WAY_NEAR, WAY_OVER_S, WAY_PROVE_MS, WAY_PROVE_NODES, WAY_START_OFF, WAY_TICK_MS, type WayWindow } from '../skills/fly/cave/waywin.ts';
+import { windowRequest } from '../skills/fly/corridor/drive.ts';
+import { PATH_PACE } from '../skills/fly/landprice.ts';
+import type { RoutePlan } from '../skills/fly/route/types.ts';
+import type { PathNode } from '../skills/nav/astar.ts';
+import { DEFAULT_COSTS } from '../skills/nav/costs.ts';
+import { orderedRoute, shortcutRoute, WaypointProvider, type RoutePoint } from '../skills/fly/cave/route.ts';
+import { proveShortcutInWorker } from '../skills/fly/cave/proof.ts';
+import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/fly/cave/style.ts';
+import { takeoffWet } from '../skills/fly/takeoff-water.ts';
+import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts';
+import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // fleeToward
+import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 export const FLY_COMMANDS = ['fly', 'land'] as const;
 
-/** Track BF: one probe plan of the landing search (nodes, ms) and the whole search's time budget (ms). */
+/** one probe plan of the landing search (nodes, ms) and the whole search's time budget (ms). */
 export const LAND_PROBE_NODES = 6000;
 export const LAND_PROBE_MS = 400;
 export const LAND_BUDGET_MS = 6000;
 /**
- * Track L2: the landing probe plans without the surface preference (landprobe.ts): on the owner's cave its first cells
+ * the landing probe plans without the surface preference (landprobe.ts): on the owner's cave its first cells
  * took 41 000 nodes with it and 17 600 without, the same walk within 1 % of its ticks (docs/flight.md "L2").
  */
 export const LAND_PROBE_SURFACE = false;
-/** Track W2 way: the landing probes' whole ways kept for the walk after the landing (a search probes up to six cells, its flood a few more). */
+/** the landing probes' whole ways kept for the walk after the landing (a search probes up to six cells, its flood a few more). */
 export const FOUND_WAYS_KEPT = 32;
-/** Track BH: open-sky cells probed per leg of a walk out (each LAND_PROBE_NODES / LAND_PROBE_MS) before the plain `xz` leg. */
+/** open-sky cells probed per leg of a walk out (each LAND_PROBE_NODES / LAND_PROBE_MS) before the plain `xz` leg. */
 export const LEG_PROBES = 6;
 /**
- * Track CA: the walk out's first leg is the nearest open sky by walking (`probeOpenSky`), not a cell on
+ * the walk out's first leg is the nearest open sky by walking (`probeOpenSky`), not a cell on
  * the straight line: from the foot of a mineshaft the line's cell is over the bot's head and the only way
  * to it is up the shaft and back out (the owner, 2026-11-06). An exit nearer than this (path blocks) is
  * where the bot already stands: the straight-line legs instead.
  */
 export const EXIT_MIN_BLOCKS = 4;
-/** Track BH: a glide down is simulated to the end within this many blocks (a farther goal: the flight with rockets, its takeoff simulated). */
+/** a glide down is simulated to the end within this many blocks (a farther goal: the flight with rockets, its takeoff simulated). */
 export const GLIDE_SIM_RANGE = 500;
 /**
- * Track F9c: a learned entry's recordings are kept this far before their last open sky (blocks: the whole of their open
+ * a learned entry's recordings are kept this far before their last open sky (blocks: the whole of their open
  * part, which holds the hand-over window), open sky is this many free cells over a cell, at most this many takes are
  * proven for one flight (the nearest touchdowns first; each proof is some forty simulations of about a hundred ticks), and
  * no new take is begun once this long has gone. (Round 2: a take may be proven to up to three touchdown cells, so a take
@@ -108,25 +108,25 @@ export const ENTRY_BEFORE = 200;
 export const ENTRY_SKY = 64;
 export const ENTRY_TAKES = 3;
 export const ENTRY_BUDGET_MS = 10_000;
-/** Track F9e round 2: a decision under a roof waits for the live model this many chunks each way round the body, at most this long (ms): a body that has just arrived has none. */
+/** a decision under a roof waits for the live model this many chunks each way round the body, at most this long (ms): a body that has just arrived has none. */
 export const LIVE_WAIT_CHUNKS = 5;
 export const LIVE_WAIT_MS = 3000;
-/** Track F9e round 2: a drawn line is flown only by a body within this many blocks of where it was proven from (`runAuto`). */
+/** a drawn line is flown only by a body within this many blocks of where it was proven from (`runAuto`). */
 export const DRAWN_START_OFF = 1;
-/** Track F9e round 2: the pieces of a way flown at most for one trip. */
+/** the pieces of a way flown at most for one trip. */
 export const PIECES_MAX = 12;
 /**
- * Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"; decisions/0082 addendum 2): a hop that lost its line
+ * docs/flight.md "The hop asked from a walk"; decisions/0082 addendum 2: a hop that lost its line
  * (the flight ended `roof`: braked, down under the roof short of its touchdown) is asked again at once from where the
  * body stands, this many times a trip at most, when the flight cost no health and got HOP_LOST_FAR blocks or more from
  * where it began (a line lost at its start is lost there again).
  */
 export const HOP_LOST_AGAIN = 2;
 export const HOP_LOST_FAR = 16;
-/** Track F22: the head room a walk is stopped under for a hop (a jump needs it to take a glide: learn/draw.ts DRAW_HEADROOM). */
+/** the head room a walk is stopped under for a hop (a jump needs it to take a glide: learn/draw.ts DRAW_HEADROOM). */
 export const HOP_STOP_HEADROOM = 3;
 /**
- * Track F22, for the e2e only (test/e2e/fly-cave.test.ts FLY_CAVE_ONLY=hopwalk with FLY_HOP_BEFORE=1; FLY_HOP_LATE=0 for `late`
+ * for the e2e only (test/e2e/fly-cave.test.ts FLY_CAVE_ONLY=hopwalk with FLY_HOP_BEFORE=1; FLY_HOP_LATE=0 for `late`
  * alone): each switch off flies the
  * trip as it was before the track, to measure what the rule changed (with glide.ts PROOF_SWITCH and learn/entry.ts
  * ENTRY_SWITCH for the touchdown). Nothing in the bot writes them.
@@ -137,9 +137,9 @@ export const HOP_STOP_HEADROOM = 3;
  *   watch  a watched walk follows its own process (it followed whatever had the body when the walk was asked for)
  */
 export const HOP_WALK = { stand: true, scout: true, late: true, again: true, watch: true };
-/** Track F9e: a hop is asked for a goal farther than this (blocks, straight: a hop's least line, learn/hop.ts HOP_MIN): nearer, the walk is there before a proof is. */
+/** a hop is asked for a goal farther than this (blocks, straight: a hop's least line, learn/hop.ts HOP_MIN): nearer, the walk is there before a proof is. */
 export const HOP_ASK_MIN = 48;
-/** Track F23: a trip's `walking to ..., not flying: why` line is not said again for the same goal and reason within this many ms (one trip's calls in a row). */
+/** a trip's `walking to ..., not flying: why` line is not said again for the same goal and reason within this many ms (one trip's calls in a row). */
 export const WALK_SAY_MS = 60_000;
 
 export interface FlyExtra {
@@ -160,17 +160,17 @@ export interface FlyControl {
   state(): { gliding: boolean; rockets: number; phase: string | undefined };
   /** The latest `!fly` chain says nothing more and starts no further step; its corridor trip stops (the test harness, between runs). */
   supersede(): void;
-  /** Track F5a: a corridor trip to a feet cell whatever its distance (the cave e2e's legs); undefined without a provider. */
+  /** a corridor trip to a feet cell whatever its distance (the cave e2e's legs); undefined without a provider. */
   corridor(goal: Vec3, label: string): Promise<CorridorReport> | undefined;
   /**
-   * Track M3 (docs/pve.md "The elytra flee"): the elytra flee as a flight mode. `fleeReady`: undefined when a flee can
+   * docs/pve.md "The elytra flee": the elytra flee as a flight mode. `fleeReady`: undefined when a flee can
    * take off where the body stands now, else why not (cheap: asked by the guard every look). `flee`: take off and land on
    * safe ground far from the hostiles; resolves when the body stands again, or at once when no takeoff was made.
    * `cancelFlee`: a flee on the ground is dropped, one in the air lands on the nearest safe ground; true when there was one.
    */
   fleeReady(): string | undefined;
   /**
-   * Track B15 (decision 0144): why the last trip whose automatic flight was refused walked (sayWalk's reason, or the
+   * decision 0144: why the last trip whose automatic flight was refused walked (sayWalk's reason, or the
    * closed sky of a walk out), when that was at or after `since` (ms, Date.now()); undefined when none was.
    */
   walkWhy?(since: number): string | undefined;
@@ -180,7 +180,7 @@ export interface FlyControl {
 }
 
 const controls = new WeakMap<object, FlyControl>();
-/** Track F6: the liquids the route planner's grid treats as solid (a glide ends in water; lava is lava). */
+/** the liquids the route planner's grid treats as solid (a glide ends in water; lava is lava). */
 const ROUTE_LIQUIDS: ReadonlySet<string> = new Set(['water', 'flowing_water', 'lava', 'flowing_lava']);
 export function flyControlOf(task: object): FlyControl | undefined {
   return controls.get(task);
@@ -209,7 +209,7 @@ export function flyEndLine(r: FlyOutcome): string {
       return 'fly: the server did not let me glide (is the elytra on my back?)';
     case 'in_water':
       return 'fly: I am in water: swim up and stand on dry ground first';
-    case 'glide_lost': // Track F20
+    case 'glide_lost':
       return `fly: the glide was lost in the air near ${at} (the elytra is at its last use: it is broken); I fell; ${stats}`;
     case 'lost':
       return `landed (lost) at ${at}; ${stats}`;
@@ -223,7 +223,7 @@ export function flyEndLine(r: FlyOutcome): string {
 }
 
 /**
- * Track F15 (docs/flight.md "A landing where the body stands is not flown"): a landing within LAND_HERE_H blocks of the
+ * docs/flight.md "A landing where the body stands is not flown": a landing within LAND_HERE_H blocks of the
  * body by the plane and less than LAND_HERE_DY levels above or below it is where the body stands: a flight there cannot
  * bring it nearer the goal than the walk does. The walk to such a cell is a few seconds (8 blocks at the sprint's 0.18 s
  * a block: 1.4 s, plus the stairs of up to 11 levels); a takeoff, a climb and a landing back onto it cost 15 to 22 s and 2
@@ -231,7 +231,7 @@ export function flyEndLine(r: FlyOutcome): string {
  * makes a glide down a cliff a real flight: the least drop the ledge takeoff and the glide down take (LEDGE_MIN_DROP),
  * a fall no walk takes without hurt; a landing that far above or below stays a flight.
  */
-/** Track F15: a floor search that led to a floor is not asked again within this many blocks, for this long (the refused takeoffs' memory). */
+/** a floor search that led to a floor is not asked again within this many blocks, for this long (the refused takeoffs' memory). */
 export const FLOOR_ONCE_R = 16;
 export const FLOOR_ONCE_MS = 5 * 60_000;
 export const LAND_HERE_H = 8;
@@ -241,7 +241,7 @@ export function landingHere(from: Vec3, landing: { x: number; z: number; top: nu
 }
 
 /**
- * Track F15 (docs/flight.md "Takeoff from a floor the walk reaches"): the end of a trip that could take off neither where
+ * docs/flight.md "Takeoff from a floor the walk reaches": the end of a trip that could take off neither where
  * it stood (`roof`, the takeoff's refusal) nor from a floor the walk reaches (`floors`, floors.ts searchFloors' words) and
  * whose walk found no way (`unreachable`, no progress, no path): the reply's note says the three, the takeoffs first. Any
  * other end (arrived, a flight, a timeout, interrupted) is returned as it is.
@@ -269,13 +269,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   const memory = () => flightKitMemoryOf(task);
   const position = (): Vec3 | undefined => (loop.state.ready ? loop.state.pos : undefined);
 
-  /** The highest solid block of a column: the world model (loaded), else the cache; `fromY` (Track AU2) looks down from there (under a roof the roof is not the ground). */
+  /** The highest solid block of a column: the world model (loaded), else the cache; `fromY` looks down from there (under a roof the roof is not the ground). */
   const skyTop = (x: number, z: number, fromY?: number): number | undefined => {
     const p0 = position();
     const from = Math.min(319, Math.floor(fromY ?? (p0?.y ?? 64) + 80));
     if (fromY === undefined && world.blockAt({ x, y: from, z })?.solid) {
       // the cell at `from` already solid (a mountain more than 80 above, the bot deep underground): that is the
-      // inside of the mass, not its top (Track AU2 review): the highest known solid up to the world's top, the
+      // inside of the mass, not its top: the highest known solid up to the world's top, the
       // cells the model has not received skipped; `from` itself when everything above is known air
       let unknownAbove = false;
       for (let y = 319; y > from; y--) {
@@ -297,7 +297,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return fromY === undefined ? world.cache?.columnTop(x, z) : undefined;
   };
-  /** Track BF: a liquid in the body's cells over a column top (the live model, else the cache's stand-ins): the sea floor is no ground. */
+  /** a liquid in the body's cells over a column top (the live model, else the cache's stand-ins): the sea floor is no ground. */
   const wetAbove = (x: number, z: number, top: number): boolean => {
     for (let y = top + 1; y <= top + WET_ABOVE; y++) {
       const b = world.blockAt({ x, y, z }) ?? world.cache?.blockAt(x, y, z);
@@ -307,26 +307,26 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   /**
    * Safe ground for a landing: a known column whose top is a plain solid block with level neighbours (within a block: neither
-   * a 1-wide column nor the bottom of a hole); Track BF: and dry (no liquid in the body's cells: the Realm's flight "landed" on
+   * a 1-wide column nor the bottom of a hole); and dry (no liquid in the body's cells: the Realm's flight "landed" on
    * the sea floor under 15 blocks of water, the highest solid of its column). `perch` false (the takeoff sites' ground: a
-   * ledge is a good place to fly from): without Track F11's two rules for a place to come down on.
+   * ledge is a good place to fly from): without the two rules for a place to come down on.
    */
   const groundAt = (x: number, z: number, fromY?: number, perch = d.settings.get('flyLandOver') === true): number | undefined => {
     const top = skyTop(x, z, fromY);
     if (top === undefined) return undefined;
     const b = world.blockAt({ x, y: top, z });
     if (b && isHazardName(b.name)) return undefined;
-    // Track BH: never a canopy (the Realm, 2026-10-31: a `roof` end on oak leaves left the body prone in the tree): the open ground beyond or under it
+    // never a canopy (the Realm, 2026-10-31: a `roof` end on oak leaves left the body prone in the tree): the open ground beyond or under it
     if (b && /leaves|azalea|vine/.test(b.name)) return undefined;
-    // Track F11 (skills/fly/ground.ts): never a block a body does not stand on as on a floor: a fence, a wall, a gate (their
+    // skills/fly/ground.ts: never a block a body does not stand on as on a floor: a fence, a wall, a gate (their
     // boxes reach half a block over the cell), a pane, bars, a post (the Realm, 2026-11-13: flights that ended on fence tops)
     if (perch && b && b.boxes.length > 0 && standsOn(b.boxes) !== 'floor') return undefined;
     if (wetAbove(x, z, top)) return undefined;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const t = skyTop(x + dx, z + dz, fromY);
-      if (t !== undefined && Math.abs(t - top) > 1) return undefined; // a 1-wide column, or a hole (Track AU2: a goal 3 under the floor is not landed in)
+      if (t !== undefined && Math.abs(t - top) > 1) return undefined; // a 1-wide column, or a hole (a goal 3 under the floor is not landed in)
     }
-    // Track F11: nor a perch: a roof, a wall's top, a pillar: a top with a floor in reach under it that no walk leads down to
+    // nor a perch: a roof, a wall's top, a pillar: a top with a floor in reach under it that no walk leads down to
     // without a fall that hurts (a stepped roof has level neighbours too)
     if (!perch) return top + 1;
     const seen = new Map<number, number | undefined>();
@@ -341,36 +341,36 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (perched(feetAt, x, z, top + 1, (cx, cz) => !wetAbove(cx, cz, feetAt(cx, cz)! - 1))) return undefined;
     return top + 1;
   };
-  /** Track AU2: a cell of the world model for the sky check (true = solid, false = air, undefined = not loaded). */
+  /** a cell of the world model for the sky check (true = solid, false = air, undefined = not loaded). */
   const cell: CellQuery = (x, y, z) => {
     const b = world.blockAt({ x, y, z });
     return b === undefined ? undefined : b.solid;
   };
-  /** Track AU2: open sky over a landing cell: no loaded solid within 20 blocks above the feet. */
+  /** open sky over a landing cell: no loaded solid within 20 blocks above the feet. */
   const openAbove = (x: number, z: number, feet: number): boolean => {
     for (let y = feet; y <= feet + 20; y++) if (cell(x, y, z) === true) return false;
     return true;
   };
-  /** Track AU2: a landable cell: safe ground whose top is the block under `feet` (within a block) with open sky above. (Track F11: `perch`: as a place to come down on, groundAt's two rules more; the takeoff sites ask without.) */
+  /** a landable cell: safe ground whose top is the block under `feet` (within a block) with open sky above. (`perch`: as a place to come down on, groundAt's two rules more; the takeoff sites ask without.) */
   const landable = (x: number, z: number, feet?: number, perch = false): number | undefined => {
     const top = groundAt(x, z, undefined, perch);
     if (top === undefined) return undefined;
     if (feet !== undefined && Math.abs(top - feet) > 1.5) return undefined;
     return openAbove(x, z, top) ? top : undefined;
   };
-  /** Track BF: the live world model for the landing search (undefined = not loaded; the cache never counts). */
+  /** the live world model for the landing search (undefined = not loaded; the cache never counts). */
   const look: BlockLookup = (x, y, z) => world.blockAt({ x, y, z });
-  // Track M3 (docs/flight.md "The landing looks at hostile mobs"): the hostiles the server has sent, as the landing reads
+  // docs/flight.md "The landing looks at hostile mobs": the hostiles the server has sent, as the landing reads
   // them (landmobs.ts): for the search, for the chosen cell's re-check and for the brain's look in the approach. On with
   // `flyLandMobs`, and in every elytra flee
   const landMobs = (near: { x: number; z: number }): readonly LandMob[] => landMobsNear(world.entities.values(), pve.mobs, near);
   const mobsOn = (): boolean => d.settings.get('flyLandMobs') === true || fleeTrip !== undefined;
-  /** Track M3: the elytra flee in progress (from the ask until its flight has ended), if any. */
+  /** the elytra flee in progress (from the ask until its flight has ended), if any. */
   let fleeTrip: { p?: FlyProcess; cancelled: boolean } | undefined;
-  // Track F3 (docs/flight.md "Route landings and takeoffs"): the route planner: the grid over the live model (unknown =
+  // docs/flight.md "Route landings and takeoffs": the route planner: the grid over the live model (unknown =
   // solid, the sky check's rule), the search in the worker (RoutePlannerClient, the 0023 pattern: an in-thread search of
   // 300 ms stalled the loop 6 ticks on bds-fly3), off with `flyRoute off`
-  // (Track F6: water and lava are obstacles to the planner too: a glide ends in water, so no plan flies through a pool)
+  // (water and lava are obstacles to the planner too: a glide ends in water, so no plan flies through a pool)
   const routeGrid: RouteGrid = {
     solid: (x, y, z) => {
       const b = world.blockAt({ x, y, z });
@@ -379,20 +379,20 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   const routeClient = new RoutePlannerClient({ log });
   const routePlanner = routeClient.plannerOver(routeGrid);
-  // Track F9b: the paths recorded with `!learn` (<config dir>/paths, read when a takeoff asks and a file has changed)
+  // the paths recorded with `!learn` (<config dir>/paths, read when a takeoff asks and a file has changed)
   const learnedPaths = new PathStore(() => pathsDirOf(d.settings.file));
   const routeOn = (): boolean => String(d.settings.get('flyRoute')) !== 'off';
   /**
-   * Track F9e round 2: the burn of the rockets in the hotbar (skills/fly/burn.ts): a crafted rocket burns ten ticks longer
+   * the burn of the rockets in the hotbar (skills/fly/burn.ts): a crafted rocket burns ten ticks longer
    * than the one the script API gives, and a line under a roof is proven and flown with the burn of the rockets at hand.
    * Undefined: the plain rocket's (9 to 21), as everything was before.
    */
   const kitBurn = (): BurnRange | undefined => kitBurnOf(inv.slots, isRocket);
   /**
-   * Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083): the burn the
+   * docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn the
    * flight in the open plans with: the kit's with `flyKitBurn` on (default off), else undefined, and then the climb, the
    * cruise, the route planner's plans and every takeoff's proof think in 9 to 21 as before. The lines under a roof take
-   * the kit's burn whatever this says (`kitBurn`, Track F9e round 2).
+   * the kit's burn whatever this says (`kitBurn`).
    */
   const openBurn = (): BurnRange | undefined => openBurnOf(d.settings.get('flyKitBurn') === true, inv.slots, isRocket);
   /** The brain's options of a takeoff's simulation (the flight's own: tasks/process/fly.ts), for a cruise height. */
@@ -400,19 +400,19 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const burn = openBurn();
     return { cruiseY, margin: d.settings.get('flyMargin'), goArounds: d.settings.get('flyGoArounds'), ...(burn ? { burn } : {}) };
   };
-  /** Track W2 way (docs/flight.md "The walk after a landing takes the probe's way"): the whole ways the landing probes found, the newest last. */
+  /** docs/flight.md "The walk after a landing takes the probe's way": the whole ways the landing probes found, the newest last. */
   const foundWays: FoundWay[] = [];
   /**
-   * Track BF (docs/flight.md "Landing v3"): the landing for a walk to `goal` (landing.ts findLanding): only
+   * docs/flight.md "Landing v3": the landing for a walk to `goal` (landing.ts findLanding): only
    * live cells, only dry ground, only a cell with a confirmed walking path (a bounded probe plan from its
    * feet, no digging or pillars), overhang cells with a simulated corridor approach; `exact` (the half
    * width) lands on the goal itself when it is landable (`!fly <x y z>`). The compact line goes to the log.
    */
   const landingFor = async (goal: Vec3, label: string, exact: number | undefined, hint?: LandingHint): Promise<LandingPlan> => {
     const nav = probeNavOf(pve.mover);
-    // Track M3: the hostiles known round the goal, read once a search (none known: the search as it was)
+    // the hostiles known round the goal, read once a search (none known: the search as it was)
     const hostiles = mobsOn() ? landMobsNear(world.entities.values(), pve.mobs, { x: goal.x + 0.5, z: goal.z + 0.5 }, d.settings.get('flyLandSearch') + LAND_MOBS.scan) : [];
-    // Track L2: the probe answers with the walk's planned ticks (the walk priced by its path), and takes the longer budget
+    // the probe answers with the walk's planned ticks (the walk priced by its path), and takes the longer budget
     // findLanding asks for the walk flood's first cells
     const onPath = (path: FoundWay['path']): void => {
       foundWays.push({ path, goal: { ...goal }, at: Date.now() });
@@ -429,9 +429,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         dryGround: (x, z) => landable(x, z, undefined, d.settings.get('flyLandOver') === true),
         ...(hostiles.length ? { mobs: (c: { x: number; z: number; feet: number }) => cellPrice(c, hostiles) } : {}),
         yieldNow: () => new Promise((r) => setImmediate(r)),
-        // Track F14: the flight's own column tops, for the rim of a cell with something standing round it
+        // the flight's own column tops, for the rim of a cell with something standing round it
         ...(d.settings.get('flyWayDown') === true ? { skyTop: (x: number, z: number) => skyTop(x, z), maxY: (x: number, z: number) => (world.chunks as Partial<typeof world.chunks> | undefined)?.topY?.(x, z) } : {}),
-        // Track F3: the route planner for a precision goal the brake cannot land (a slot 2 high, a hole, a 1 x 1 shaft)
+        // the route planner for a precision goal the brake cannot land (a slot 2 high, a hole, a 1 x 1 shaft)
         ...(routeOn() ? { route: { grid: routeGrid, plan: routePlanner, rockets: Math.min(4, Math.max(2, readKit(inv, memory()).rocketsHotbar)), ...(openBurn() ? { kit: openBurn()! } : {}) } } : {}),
       },
       {
@@ -440,12 +440,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         maxUnder: d.settings.get('flyOverhangDepth'),
         probes: d.settings.get('flyLandProbes'),
         budgetMs: LAND_BUDGET_MS,
-        style: String(d.settings.get('flyLandStyle')) as 'auto' | 'flare' | 'brake', // Track F1: the precision goal, the brake's corridors
+        style: String(d.settings.get('flyLandStyle')) as 'auto' | 'flare' | 'brake', // the precision goal, the brake's corridors
         ...(exact !== undefined ? { exact } : {}),
-        ...(position() ? { from: position()! } : {}), // Track F3: a route landing comes in from the body's side
-        ...(hint?.rim !== undefined ? { rim: hint.rim } : {}), // Track F8: the opening's rim over a corridor's landing cell
-        ...(hint?.partial ? { partial: true } : {}), // Track L1: the hold's look answers from the loaded part
-        ...(d.settings.get('flyWayDown') === true ? { sky: true } : {}), // Track F14: open sky is the sky, a way down to every cell, a cave's mouth however far
+        ...(position() ? { from: position()! } : {}), // a route landing comes in from the body's side
+        ...(hint?.rim !== undefined ? { rim: hint.rim } : {}), // the opening's rim over a corridor's landing cell
+        ...(hint?.partial ? { partial: true } : {}), // the hold's look answers from the loaded part
+        ...(d.settings.get('flyWayDown') === true ? { sky: true } : {}), // open sky is the sky, a way down to every cell, a cave's mouth however far
       },
     );
     log.info(`fly: ${plan.line}${hostiles.length ? `; hostiles known round it: ${landMobsSaid(hostiles, { x: goal.x + 0.5, y: goal.y, z: goal.z + 0.5 })}` : ''}`);
@@ -453,7 +453,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   const cellOk = (c: { x: number; z: number; feet: number }): boolean => stillLandable(look, c, d.settings.get('flyHeadroom'));
 
-  // ---- Track F9c (docs/flight.md "Learned entries (Track F9c)"; decisions/0080): the learned entry ----------------
+  // ---- docs/flight.md "Learned entries"; decisions/0080: the learned entry ----------------
   /**
    * A block as an entry's proof sees it (learn/entry.ts): the world cache's own four classes (world/cache/classes.ts
    * cellClassOf: air, anything with a collision box, water, and what is never entered: lava, fire, cactus ...), so that
@@ -477,7 +477,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   /** Powered and unpowered flight under a roof along a recording: with `flyCave` on and its own switch (default off), and the route planner's grid at hand. */
   const learnedEntryOn = (): boolean => String(d.settings.get('flyCave')) === 'on' && d.settings.get('flyLearnedEntry') === true && routeOn();
-  /** Track F9e: and along a line drawn from the world where no recording gives one: with `flyCave` on and its own switch (default off). */
+  /** and along a line drawn from the world where no recording gives one: with `flyCave` on and its own switch (default off). */
   const drawnEntryOn = (): boolean => String(d.settings.get('flyCave')) === 'on' && d.settings.get('flyCaveEntry') === true && routeOn();
   const entryOn = (): boolean => learnedEntryOn() || drawnEntryOn();
   /** Nothing solid, liquid or unknown over the cell up to ENTRY_SKY blocks over it (the live model, else the world cache). */
@@ -499,7 +499,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const entryFor = async (goal: Vec3, label: string): Promise<EntryOffer | undefined> => {
     if (!entryOn()) return undefined;
-    // (Track F9e: a recording that matches first; then, with its own switch, the line drawn from the world)
+    // (a recording that matches first; then, with its own switch, the line drawn from the world)
     return (learnedEntryOn() ? await learnedEntryFor(goal, label) : undefined) ?? (drawnEntryOn() ? await drawnEntryFor(goal, label) : undefined);
   };
   /** The proof's world of an entry: the live model, the world cache where it has nothing (counted), an unknown cell a solid. */
@@ -527,7 +527,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     };
   };
   /**
-   * Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)"; decisions/0082): the DRAWN entry for
+   * docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082: the DRAWN entry for
    * a flight to `goal` (a feet cell under a roof) that no recording leads into: the flood from a standable cell by the goal
    * out to the open sky, the line reversed, coming down all the way, with the hand-over window and the lead-in of a
    * recorded entry, proven from every state the hand-over allows and flown by the same flier (learn/drawin.ts). One line
@@ -608,7 +608,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
 
   /**
-   * Track BL (docs/flight.md "Terrain-safe cruise"): a column's highest solid block and where it came from:
+   * docs/flight.md "Terrain-safe cruise": a column's highest solid block and where it came from:
    * the live model when the chunk is loaded (subchunks not received above a solid count as unknown: the
    * cache's top, when higher, is taken), else the world cache, else unknown. Overworld only (the Nether's
    * bedrock roof is no terrain to fly over: its flights keep the ceiling check).
@@ -634,7 +634,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // the memo forgets a chunk's columns when the chunk (or one of its subchunks) arrives
   (world.chunks as Partial<typeof world.chunks> | undefined)?.onColumnLoaded?.((cx, cz) => terrain.invalidateChunk(cx, cz));
   (world.chunks as Partial<typeof world.chunks> | undefined)?.onSection?.((col) => terrain.invalidateChunk(col.cx, col.cz));
-  /** Track BL, the crash notes: what the model believes about a cell (live, else unknown with the cache's view). */
+  /** the crash notes: what the model believes about a cell (live, else unknown with the cache's view). */
   const describeCell = (x: number, y: number, z: number): string => {
     const b = world.blockAt({ x, y, z });
     if (b) return `live ${b.name.replace(/^minecraft:/, '')}`;
@@ -655,14 +655,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     groundAt,
     skyTop,
     sneakLanding: () => d.settings.get('flySneakLand') === true,
-    terrain: { query: terrain.query, tick: () => terrain.tick() }, // Track BL
+    terrain: { query: terrain.query, tick: () => terrain.tick() },
     cachedSolid: (x, y, z) => world.cache?.blockAt(x, y, z)?.solid === true,
     describeCell,
     log,
   });
-  // Track BH: the ledge takeoff's step-off is a fall the flight means: Track BI's clutch never arms while a flight runs
+  // the ledge takeoff's step-off is a fall the flight means: the clutch never arms while a flight runs
   const falls = (mob.skills as { falls?: { intended: () => boolean } } | undefined)?.falls;
-  if (falls) falls.intended = () => controller.active || corridorAirborne(task); // Track F4b: a corridor window in the air
+  if (falls) falls.intended = () => controller.active || corridorAirborne(task); // a corridor window in the air
   const kit = survivalKitOf(task);
   const containers = extra.containers;
   const kitOps = new FlightKitOps({
@@ -686,39 +686,39 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     log,
   });
   const supply = new SupplyWatch();
-  /** Track F13: the rockets a takeoff, a hop or a route is simulated with: the loose ones, else what the refill before the takeoff gives (kit.ts rocketsForFlight). */
+  /** the rockets a takeoff, a hop or a route is simulated with: the loose ones, else what the refill before the takeoff gives (kit.ts rocketsForFlight). */
   const flightRockets = (k: ReturnType<typeof readKit>): number => rocketsForFlight(k, supplyOf(d.task)?.carried(ROCKET) ?? 0);
-  /** Track F13: nothing loose and the box needed: why its refill cannot be made where the body stands (the line), else undefined. */
+  /** nothing loose and the box needed: why its refill cannot be made where the body stands (the line), else undefined. */
   const refillRefusal = (k: ReturnType<typeof readKit>): string | undefined => {
     if (k.rockets > 0 || k.boxRockets <= 0) return undefined;
     const why = kitOps.refillCheck();
     return why ? refillEndLine({ ok: false, taken: 0, pickedUp: false, reason: why }, 0) : undefined;
   };
   /**
-   * Track F23 (docs/flight.md "Rockets by need (Track F23)"): the rockets an automatic flight of `distance` blocks wants at
+   * docs/flight.md "Rockets by need": the rockets an automatic flight of `distance` blocks wants at
    * hand: kit.ts rocketNeed of the energy model's estimate, with the climb the trip readiness counts (commands-rockets.ts).
    */
   const flightEstimate = (distance: number): number => estimateRockets(distance, Math.min(d.settings.get('flyMaxClimb'), distance / 10 + 12));
   const flightNeed = (distance: number): number => rocketNeed(flightEstimate(distance));
-  /** Track F23: kitWhy's first half: kit.ts kitReady (an elytra that may fly, a rocket at all). */
+  /** kitWhy's first half: kit.ts kitReady (an elytra that may fly, a rocket at all). */
   const elytraWhy = (k: ReturnType<typeof readKit>, boxed: number): string | undefined => {
     const ready = kitReady(k, d.settings.get('toolWearLimit'), boxed);
     return ready.ok ? undefined : ready.line.replace(/^fly: /, '');
   };
-  /** Track F23: kitWhy's second half: the rockets at hand against flightNeed (asked after the elytra's cover: what it says first). */
+  /** kitWhy's second half: the rockets at hand against flightNeed (asked after the elytra's cover: what it says first). */
   const rocketsWhy = (k: ReturnType<typeof readKit>, boxed: number, distance: number): string | undefined => {
     const have = rocketsAtHand(k, boxed);
     const need = flightNeed(distance);
     return have < need ? rocketsShortLine(have, need, distance) : undefined;
   };
   /**
-   * Track F23: may the kit fly an automatic flight of `distance` blocks? Undefined when it may (an elytra that may fly, and
+   * may the kit fly an automatic flight of `distance` blocks? Undefined when it may (an elytra that may fly, and
    * rockets at hand, loose, in the fireworks box and in the other carried boxes, that cover flightNeed), else why not.
    * `fireworksMin` is no part of it (its help: the hotbar's refill threshold, and when the owner is asked for more).
    */
   const kitWhy = (k: ReturnType<typeof readKit>, boxed: number, distance: number): string | undefined => elytraWhy(k, boxed) ?? rocketsWhy(k, boxed, distance);
   /**
-   * Track F23 (docs/flight.md "No silent walk (Track F23)"): why the last automatic flight farther than flyMin was not
+   * docs/flight.md "No silent walk": why the last automatic flight farther than flyMin was not
    * flown (autoFlyFrom's refusal), for the trip's one line (sayWalk). Logged here unless `quiet` (a walk's re-checks).
    */
   let declined: string | undefined;
@@ -728,17 +728,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return undefined;
   };
   let walkSaid: { key: string; at: number } | undefined;
-  /** Track B15: the last refusal a trip walked for (sayWalk, walkOut), for FlyControl.walkWhy. */
+  /** the last refusal a trip walked for (sayWalk, walkOut), for FlyControl.walkWhy. */
   let lastWalk: { why: string; at: number } | undefined;
   /**
-   * Track F23: a trip (`!goto`, `!come`, the trip home, a build's trip) whose automatic flight was refused says why, in the
+   * a trip (`!goto`, `!come`, the trip home, a build's trip) whose automatic flight was refused says why, in the
    * log and once in chat: `walking to home (612 blocks), not flying: no elytra (...)`. The same line for the same goal is
    * not said again within WALK_SAY_MS (the calls one trip makes in a row); nothing when no refusal was recorded.
    */
   const sayWalk = (label: string, goal: Vec3): void => {
     const why = declined;
     declined = undefined;
-    if (why) lastWalk = { why, at: Date.now() }; // Track B15: a build's trip line says it
+    if (why) lastWalk = { why, at: Date.now() }; // a build's trip line says it
     const from = position();
     if (!why || !from) return;
     const line = `walking to ${label} (${Math.round(hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }))} blocks), not flying: ${why}`;
@@ -748,7 +748,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     walkSaid = { key, at: Date.now() };
     d.chat.say(line);
   };
-  /** Track F23: a trip's automatic flight: the refusal recorded afresh, and said (sayWalk) when the trip walks. */
+  /** a trip's automatic flight: the refusal recorded afresh, and said (sayWalk) when the trip walks. */
   const tripFly = async (goalBlock: Vec3, label: string, half: number, o: { site?: boolean; quiet?: boolean; auto?: boolean } = {}): Promise<AutoFly | undefined> => {
     declined = undefined;
     const f = await autoFly(goalBlock, label, half, o);
@@ -756,16 +756,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return f;
   };
   /**
-   * Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"): does the elytra cover a flight of `distance`
+   * docs/flight.md "A flight never outlasts its elytra": does the elytra cover a flight of `distance`
    * blocks (wear.ts tripCover: the trip's uses against what is left over the worn limit)? `hold`: the goal's ground is not
    * loaded yet. The count is the inventory model's; the trip itself asks again once the elytra is on the back (FlyProcess.prepare).
    */
-  // (Track F21: an Unbreaking elytra's trip is counted at its share of the uses: wear.ts useShare)
-  // (Track F21: `cruise`: the climb and the cruise's height over the ground, where the cruise is known (the walk's re-check,
+  // (an Unbreaking elytra's trip is counted at its share of the uses: wear.ts useShare)
+  // (`cruise`: the climb and the cruise's height over the ground, where the cruise is known (the walk's re-check,
   // a new trip in the air): the same question as the flight's preparation asks; wear.ts tripUses)
-  // (Track F21, the calibration: `cruise.arrive`, the height over the goal the flight reaches it at: plannedArrival)
+  // (the calibration: `cruise.arrive`, the height over the goal the flight reaches it at: plannedArrival)
   const coverOf = (k: ReturnType<typeof readKit>, distance: number, hold = false, cruise: { climb?: number; over?: number; arrive?: number } = {}) => tripCover(k.elytraLeft, elytraWornLimit(d.settings.get('toolWearLimit'), k), distance, { hold, ...cruise }, k.elytraUnbreaking ?? 0);
-  /** Track F20: the line of a trip the elytra does not cover: logged, and said unless `quiet`, once for a goal and a count (a walk's re-checks ask every few blocks). */
+  /** the line of a trip the elytra does not cover: logged, and said unless `quiet`, once for a goal and a count (a walk's re-checks ask every few blocks). */
   let coverSaid = '';
   let coverLogged = '';
   const noCover = (c: ReturnType<typeof coverOf>, distance: number, label: string, tail: string, quiet = false): string => {
@@ -779,15 +779,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return line;
   };
-  /** Track F23: noCover's line as a trip's reason (sayWalk): without `fly: ` and its own `: not flying` (the trip's line says it). */
+  /** noCover's line as a trip's reason (sayWalk): without `fly: ` and its own `: not flying` (the trip's line says it). */
   const coverWhy = (line: string): string => line.replace(/^fly: /, '').replace(/: not flying(?=;|$)/, '');
   /**
-   * Track K4 (docs/flight.md "An elytra on hand"): before a trip is refused for its elytra, a better one to hand is put on
+   * docs/flight.md "An elytra on hand": before a trip is refused for its elytra, a better one to hand is put on
    * (tasks/process/elytra.ts forTrip); what the refusal adds when none covers it. `walking`: a walk runs, only looked at.
    */
   const spareFor = async (distance: number, walking: boolean, hold = false, climb?: number, over?: number, arrive?: number): Promise<string> => {
     const ec = elytraControlOf(d.task);
-    // Track K7 (ADR 0121): the refusal offers `!repair` when the renewal it would pay at an anvil covers the trip
+    // decision 0121: the refusal offers `!repair` when the renewal it would pay at an anvil covers the trip
     const shape = { ...(hold ? { hold } : {}), ...(climb !== undefined ? { climb } : {}), ...(over !== undefined ? { over } : {}), ...(arrive !== undefined ? { arrive } : {}) };
     const repair = (): string => repairHintFor(d.task, { distance, ...(Object.keys(shape).length ? { shape } : {}) });
     if (!ec) return repair();
@@ -805,7 +805,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    * `home`: the trip home (the returnHome wrapper below): the FlyProcess runs as the home return (`home`, auto, PRIORITY.home).
    */
   const start = (target: FlyTarget, o: { adopt?: { cruiseY?: number }; home?: boolean; flee?: boolean } = {}): FlyProcess => {
-    if (!o.adopt) terrain.clear(); // Track BL: a flight reads the columns afresh (a taken-over flight keeps what it read)
+    if (!o.adopt) terrain.clear(); // a flight reads the columns afresh (a taken-over flight keeps what it read)
 
     const p = new FlyProcess(target, {
       controller,
@@ -818,20 +818,20 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       cell,
       landing: landingFor,
       cellOk,
-      walkTo: (p) => skills.goto({ type: 'block', p }, {}), // Track BH: to the ledge's edge cell
+      walkTo: (p) => skills.goto({ type: 'block', p }, {}), // to the ledge's edge cell
       prone: () => loop.state.prone === true,
       unprone: () => (skills as { unprone?: () => Promise<{ ok: boolean; dug: string[]; why?: string }> }).unprone?.() ?? Promise.resolve({ ok: false, dug: [], why: 'no digging' }),
       say: (m) => d.chat.say(m),
       restock: (item, n) => restockFromBoxes(d.task, item, n),
-      elytra: (distance, hold, climb, over, arrive) => spareFor(distance, false, hold, climb, over, arrive), // Track K4; Track F21: the climb, the cruise's height and the arrival of the second check
-      ...(routeOn() ? { route: { grid: routeGrid, plan: routePlanner } } : {}), // Track F3
-      ...(entryOn() ? { entry: entryFor } : {}), // Track F9c
-      burn: openBurn, // Track F10
-      mobs: landMobs, // Track M3
+      elytra: (distance, hold, climb, over, arrive) => spareFor(distance, false, hold, climb, over, arrive), // the climb, the cruise's height and the arrival of the second check
+      ...(routeOn() ? { route: { grid: routeGrid, plan: routePlanner } } : {}),
+      ...(entryOn() ? { entry: entryFor } : {}),
+      burn: openBurn,
+      mobs: landMobs,
       waitTicks: (n) => loop.waitTicks(n),
       supply,
       log,
-      // (Track M3: an elytra flee holds the body from the ask on: over the flight on foot and the guard, under the flight in the air)
+      // (an elytra flee holds the body from the ask on: over the flight on foot and the guard, under the flight in the air)
     }, o.home ? { name: 'home', kind: 'auto', priority: PRIORITY.home } : o.flee ? { name: 'fleefly', kind: 'auto', priority: PRIORITY.flee + 0.5, flee: true } : {});
     if (o.adopt) {
       current?.handOver(); // replaced below without landing: the flight is this trip's now
@@ -862,7 +862,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     state: () => ({ gliding: loop.state.gliding, rockets: readKit(inv, memory()).rocketsHotbar, phase: controller.status().phase }),
     corridor: (goal, label) => {
       const provider = corridorProviderOf(task, skills.nav.coarseLayer);
-      return provider ? runCorridorTrip(corridorWiring(), provider, goal, label, tripStyle()) : undefined; // Track F5b: the cave style with flyCave on
+      return provider ? runCorridorTrip(corridorWiring(), provider, goal, label, tripStyle()) : undefined; // the cave style with flyCave on
     },
     fleeReady: () => fleeReady(),
     walkWhy: (since) => (lastWalk && lastWalk.at >= since ? lastWalk.why : undefined),
@@ -871,7 +871,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     fleeing: () => fleeTrip !== undefined,
   };
   controls.set(task, control);
-  // Track M3: the reflex strikes under a flight while the body comes down onto its landing and through the settle
+  // the reflex strikes under a flight while the body comes down onto its landing and through the settle
   // (with a blade in the hotbar it is in the hand for those seconds when a hostile is within reach of them: a rocket, if the
   // flight needs one after all, takes the hand back by itself: rocket.ts fire)
   let bladeOut = false;
@@ -905,14 +905,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return unknown <= cols.length / 8;
   };
-  /** Track AU2: the sky over the takeoff towards `target` from here (the FlyProcess checks again before it jumps). */
+  /** the sky over the takeoff towards `target` from here (the FlyProcess checks again before it jumps). */
   const skyHere = (from: Vec3, target: LandingTarget) => {
     const cz = cruiseHeight(from, target, skyTop, { clearance: d.settings.get('flyClearance'), margin: d.settings.get('flyMargin'), maxClimb: d.settings.get('flyMaxClimb') });
     return takeoffSky(from, target, cz.y, d.settings.get('flyTakeoffRun'), cell);
   };
   /**
-   * Track BH: the world for the flight simulations (unknown cells are air, as in the flight's own skyQuery).
-   * Track BL: `strict` (a takeoff of a flight with rockets) adds the terrain columns: the simulated climb
+   * the world for the flight simulations (unknown cells are air, as in the flight's own skyQuery).
+   * `strict` (a takeoff of a flight with rockets) adds the terrain columns: the simulated climb
    * keeps the terrain floor, and its climbing turn into terrain the live model does not know is a hit.
    */
   const simDeps = (strict = false): SimDeps & { cell: CellQuery } => ({
@@ -924,7 +924,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     ...(strict && dim() === OVERWORLD ? { terrain: terrain.query } : {}),
   });
   /**
-   * Track BH (docs/flight.md "Ledge takeoff"): a ledge of the start's platform to step off instead of the
+   * docs/flight.md "Ledge takeoff": a ledge of the start's platform to step off instead of the
    * jump, when the jump takeoff is refused (a roof over the start: an overhang, a blocked run) or the start
    * is a small platform; its takeoff simulated with the flight's options and rockets. Undefined: none (or
    * not wanted: the jump takeoff is fine).
@@ -937,7 +937,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const why = sky.ok ? 'a small platform' : sky.ahead === 0 ? `a roof ${sky.above} up` : `the run blocked ${sky.ahead} ahead`;
     const r = await ledgeTakeoff(simDeps(true), from, target, simOptions(cz.y), rockets);
     if (!quiet) log.info(`fly: ledge takeoff (${why}): ${r.line}`);
-    if (!r.ledge) said?.push(r.line); // Track F15: why a floor's ledge takeoff failed, for the floor search's line
+    if (!r.ledge) said?.push(r.line); // why a floor's ledge takeoff failed, for the floor search's line
     return r.ledge;
   };
   /**
@@ -953,15 +953,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return r.top !== undefined && r.yaw !== undefined ? { vertical: r.top, takeoffYaw: r.yaw } : undefined;
   };
   /**
-   * Track F3 (docs/flight.md "Route landings and takeoffs"): the route takeoff (route/takeoff.ts): the air around
+   * docs/flight.md "Route landings and takeoffs": the route takeoff (route/takeoff.ts): the air around
    * the start flooded for the nearest cells under open sky, a plan from standing to one of them searched in the
    * worker; the last step of the chain before the walk-out legs (out of a hole, a low room, a stack's inner
    * platform when no ledge is clear). Undefined: no exit, or no plan (the line says).
-   * Track F9a (docs/flight.md "Cave exit"): a plan is taken only with its proof: the whole takeoff simulated as the jump
+   * docs/flight.md "Cave exit": a plan is taken only with its proof: the whole takeoff simulated as the jump
    * and the vertical takeoff are (glide.ts routeTakeoff: the tracker out to the exit, then the climb that keeps the exit's
    * line and turns to the goal as the path clears, at the nominal burn and its extremes), the proven one with the least time to the goal; with `flyCave`
    * and `flyCaveExit` on and no exit's climb clearing, the ways out under the roof to the real sky (route/takeoff.ts waysOut).
-   * Track F9b (docs/flight.md "Learned exits"): with `flyCave` and `flyLearned` on, a recorded flight that left the ground
+   * docs/flight.md "Learned exits": with `flyCave` and `flyLearned` on, a recorded flight that left the ground
    * where the bot stands is tried before all of that, flown along its own line and proven the same way.
    */
   const routeTakeoffFor = async (from: Vec3, target: LandingTarget, rockets: number, quiet = false): Promise<{ routeTakeoff: TakeoffRoute; takeoffYaw: number } | undefined> => {
@@ -981,16 +981,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       sims += r.sims;
       return r;
     };
-    // Track F9d (docs/flight.md "Drawn lines"): with no recording that proves clear, a way out DRAWN from the flood under the
+    // docs/flight.md "Drawn lines": with no recording that proves clear, a way out DRAWN from the flood under the
     // roof to the open sky, proven and flown as a recorded line is (learn/draw.ts). Powered flight underground with no
     // recording at all: only with flyCave on, and with its own switch, flyCaveExit, default off. It takes the place of the
-    // searched ways out that switch asked for before (Track F9a's: waypoints for the route tracker, which their own proof
+    // searched ways out that switch asked for before (waypoints for the route tracker, which their own proof
     // refused in the owner's cave every time); route/takeoff.ts still has them (`far`), nothing in the bot asks
     const top = Math.min(319, Math.ceil(cz.y));
-    // (Track F9e round 2: as far as EXIT_RADIUS: the deep cave's way out is 413 blocks of line and the flood stopped at 128.
+    // (as far as EXIT_RADIUS: the deep cave's way out is 413 blocks of line and the flood stopped at 128.
     // The grid is the live model's, so the flood's reach is what the server has sent)
     const drawn = String(d.settings.get('flyCave')) === 'on' && d.settings.get('flyCaveExit') ? { top, radius: EXIT_RADIUS, max: EXIT_FLOOD_MAX } : undefined;
-    // Track F9b (docs/flight.md "Learned exits"): the recorded flights that left the ground where the bot stands and came out
+    // docs/flight.md "Learned exits": the recorded flights that left the ground where the bot stands and came out
     // under open sky (the paths of `!learn`, matched by where they begin, never by their names) are tried first, each with
     // the same proof. Powered flight under a roof as well: only with flyCave on, and with its own switch (default off)
     let learned: ReturnType<typeof matchExits> | undefined;
@@ -1007,17 +1007,17 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!quiet) log.info(`fly: route takeoff: ${burn ? `rockets that burn ${burnSaid(burn)} ticks; ` : ''}${learned ? `${learned.matches.length} learned way${learned.matches.length === 1 ? '' : 's'} out from here (${learned.flights} recorded flight${learned.flights === 1 ? '' : 's'}, ${learned.near} leaving the ground within ${MATCH_NEAR}), ` : ''}${r.drawn ? `${r.drawn.lines} drawn way${r.drawn.lines === 1 ? '' : 's'} out (a flood of ${r.drawn.cells} cells under the roof, ${r.drawn.ways} to the open sky, drawn in ${Math.round(r.drawn.ms)} ms), ` : ''}${r.exits} exit${r.exits === 1 ? '' : 's'} under open sky${r.ways !== undefined ? `, ${r.ways} way${r.ways === 1 ? '' : 's'} out under the roof` : ''}; ${r.tried.length ? r.tried.join('; ') : 'none tried'}${r.route ? ` -> out ${g ? `along ${guideSaid(g.line)} ` : ''}to ${r.route.exit.x} ${r.route.exit.y} ${r.route.exit.z}, then the climb curving to heading ${Math.round(goalYaw)}` : ' -> no route takeoff'} (${sims} simulated, ${Date.now() - t0} ms)`);
     return r.route ? { routeTakeoff: r.route, takeoffYaw: r.route.yaw } : undefined;
   };
-  /** Track F9e: powered flight between two places under one roof along a drawn line: with `flyCave` on and its own switch (default off), and the route planner's grid at hand. */
+  /** powered flight between two places under one roof along a drawn line: with `flyCave` on and its own switch (default off), and the route planner's grid at hand. */
   const hopOn = (): boolean => String(d.settings.get('flyCave')) === 'on' && d.settings.get('flyCaveHop') === true && routeOn();
   /**
-   * Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)"; decisions/0082): the HOP for a trip
+   * docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082: the HOP for a trip
    * from under a roof to a goal under a roof: the flood by cost from the body's cell to a standable cell by the goal, the
    * line drawn on it (learn/hop.ts), and the whole flight proven from standing to standing at every burn, the mixes and a
    * first rocket that fires nothing (glide.ts routeHop). The flight's target carries the line as its entry and the hop as
    * its route takeoff: the follower flies it, the entry's flier lands it, and there is no climb and no cruise. One line
    * for the decision. Undefined: the start or the goal under open sky, no way, too short a line, nothing proven.
    */
-  /** Track F9e round 2: the two layers of the bot's world for a flight under a roof (learn/under.ts): the live model, and the world cache behind it. */
+  /** the two layers of the bot's world for a flight under a roof (learn/under.ts): the live model, and the world cache behind it. */
   const underWorld: UnderWorld = {
     live: (x, y, z) => {
       const b = world.blockAt({ x, y, z });
@@ -1044,13 +1044,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   const underOptions = (from: Vec3, goalY: number, rockets: number) => {
     const burn = kitBurn();
-    // (Track F22: and how late this connection's rockets are seen: the proof flies the line with a burn's end that late)
+    // (and how late this connection's rockets are seen: the proof flies the line with a burn's end that late)
     return { rockets, ...(burn ? { burn } : {}), margin: d.settings.get('flyMargin'), top: Math.min(319, Math.max(Math.floor(from.y), goalY) + ENTRY_SKY), plan: routePlanner, ...(HOP_WALK.late ? { late: controller.lag.late } : {}) };
   };
   const hopFor = async (from: Vec3, goal: Vec3, label: string, half: number, rockets: number, quiet = false): Promise<{ target: FlyTarget; line: string; piece?: boolean } | undefined> => {
     const fc = { x: Math.floor(from.x), y: Math.floor(from.y + 1e-6), z: Math.floor(from.z) };
     if (entrySky(fc.x, fc.y, fc.z) || entrySky(goal.x, goal.y, goal.z)) return undefined;
-    // (Track F9e round 2: the decision is learn/under.ts pickHop, the probes' too: the whole way when it lies in the live
+    // (the decision is learn/under.ts pickHop, the probes' too: the whole way when it lies in the live
     // model, else a piece of the way the cache knows, ending standing short of where the live model ends)
     const burn = kitBurn();
     const pick = await pickHop(underWorld, liveSim(), from, goal, label, underOptions(from, goal.y, rockets));
@@ -1058,7 +1058,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return hopOffer(pick, goal, label, half);
   };
   /**
-   * Track F9e round 2: a piece of the way OUT from under a roof, when the route takeoff found none in the live model: a
+   * a piece of the way OUT from under a roof, when the route takeoff found none in the live model: a
    * hop along the way the cache knows to the open sky, as far as the live model goes (learn/under.ts pickExitPiece). The
    * trip asks again where it stands. With `flyCave` and `flyCaveExit` on, as the drawn way out itself.
    */
@@ -1070,7 +1070,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!quiet) log.info(pick.said);
     return hopOffer(pick, { x: fc.x, y: fc.y, z: fc.z }, label, half);
   };
-  /** Track F9e round 2: a body that has just arrived (a teleport, a respawn, a reconnect) has no chunks round it: a decision under a roof waits for them, this many chunks each way, at most this long. */
+  /** a body that has just arrived (a teleport, a respawn, a reconnect) has no chunks round it: a decision under a roof waits for them, this many chunks each way, at most this long. */
   const liveRound = async (from: Vec3): Promise<void> => {
     if (typeof world.isLoaded !== 'function') return;
     const cx = Math.floor(from.x) >> 4;
@@ -1087,16 +1087,16 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     log.info(`fly: the live model round the body was not loaded (${m0} of ${(2 * LIVE_WAIT_CHUNKS + 1) ** 2} chunks missing): waited ${Date.now() - t0} ms for it (${missing()} still missing)`);
   };
   /**
-   * Track BH: how this flight takes off: a ledge (ledgeFor), else the jump along the first heading whose
+   * how this flight takes off: a ledge (ledgeFor), else the jump along the first heading whose
    * simulated climb meets no solid (the sky check's first, then 30 degrees apart: the Realm's takeoff into a
-   * tree canopy, 2026-10-31), else straight up the open column over the bot (verticalFor), else (Track F3) a
+   * tree canopy, 2026-10-31), else straight up the open column over the bot (verticalFor), else a
    * route out through the planner (routeTakeoffFor), else refused with the line (walk out, or a takeoff site).
    */
   const takeoffFor = async (from: Vec3, target: LandingTarget, sky: SkyCheck, rockets: number, quiet = false, o: { route?: boolean; said?: string[] } = {}): Promise<{ ledge?: Ledge; takeoffYaw?: number; vertical?: number; routeTakeoff?: TakeoffRoute } | { refuse: string }> => {
-    // (Track F15: `route` false: no route takeoff (the floor search's takeoffs, kept within its budget; the takeoff on arrival
+    // (`route` false: no route takeoff (the floor search's takeoffs, kept within its budget; the takeoff on arrival
     // there is the whole chain again); `said`: why the ledge takeoff failed, for the floor search's words)
     const routeFor = (): ReturnType<typeof routeTakeoffFor> => (o.route === false ? Promise.resolve(undefined) : routeTakeoffFor(from, target, rockets, quiet));
-    // Track F5a: no takeoff of any family from water (the loop's flags count for the body's own cell)
+    // no takeoff of any family from water (the loop's flags count for the body's own cell)
     const here = loop.state.pos;
     const self = Math.abs(here.x - from.x) < 0.5 && Math.abs(here.y - from.y) < 0.5 && Math.abs(here.z - from.z) < 0.5;
     // (a loop without a world, the unit tests' fakes: the flags alone)
@@ -1115,7 +1115,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     const cz = cruiseHeight(from, target, skyTop, { clearance: d.settings.get('flyClearance'), margin: d.settings.get('flyMargin'), maxClimb: d.settings.get('flyMaxClimb') });
     const yaws = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((o) => sky.yaw + o);
-    // Track BL: any heading (the climbing turn back towards the goal is part of the simulation, its corridor checked with unknown-is-not-air)
+    // any heading (the climbing turn back towards the goal is part of the simulation, its corridor checked with unknown-is-not-air)
     const r = await jumpTakeoff(simDeps(true), from, target, simOptions(cz.y), rockets, yaws);
     if (r.yaw !== undefined && r.yaw === sky.yaw) return { takeoffYaw: r.yaw };
     if (!quiet) log.info(`fly: the simulated climb: ${r.line}`);
@@ -1126,7 +1126,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (rt) return rt;
     return { refuse: 'fly: no clear climb from here (the simulated climb meets a solid on every heading: trees, a wall, none straight up and no route out); walk outside first' };
   };
-  /** Track BL: a takeoff site to walk to (sites.ts): the cell, the walk there (blocks of the probed path), the flight from there and its takeoff. */
+  /** a takeoff site to walk to (sites.ts): the cell, the walk there (blocks of the probed path), the flight from there and its takeoff. */
   interface TakeoffSite {
     x: number;
     feet: number;
@@ -1134,13 +1134,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     walk: number;
     flyDist: number;
     takeoff: { ledge?: Ledge; takeoffYaw?: number };
-    /** Track F15: a floor the walk reaches (floors.ts), not an open-sky cell: its cells and edge cells. */
+    /** a floor the walk reaches (floors.ts), not an open-sky cell: its cells and edge cells. */
     floor?: { cells: number; edges: number };
   }
-  // (Track F22: `hop_ask`: a walk's re-check under a roof: a hop may be flown from about here; the walk stops and the hop is decided standing)
+  // (`hop_ask`: a walk's re-check under a roof: a hop may be flown from about here; the walk stops and the hop is decided standing)
   type AutoFly = { kind: 'fly'; target: FlyTarget; line: string; said?: string | undefined; piece?: boolean } | { kind: 'site'; site: TakeoffSite; line: string } | { kind: 'walk_out'; roof: string } | { kind: 'hop_ask'; why: string };
   /**
-   * Track F22 (learn/standing.ts): a decision made with the body held and at rest: the hold is a process of the trip's own
+   * learn/standing.ts: a decision made with the body held and at rest: the hold is a process of the trip's own
    * rank that stands (tasks/process/stand.ts), the decision is asked from where the body stands then, an answer whose
    * line begins more than DRAWN_START_OFF from the body when it comes is asked for once more, and a second stale answer
    * is given up with a line. `auto`: a trip the bot makes by itself (the home return). Without a process manager that
@@ -1169,15 +1169,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       off?.();
     }
   };
-  /** Track F22: where an automatic flight's answer was proven from: the first point of its drawn line (a hop, a piece, a drawn way out); any other answer holds from anywhere near. */
+  /** where an automatic flight's answer was proven from: the first point of its drawn line (a hop, a piece, a drawn way out); any other answer holds from anywhere near. */
   const provenFrom = (f: AutoFly): Vec3 | undefined => {
     const line = f.kind === 'fly' ? f.target.routeTakeoff?.guide?.line : undefined;
     return line?.drawn ? line.points[0] : undefined;
   };
-  /** Track BL: the refused takeoffs of this task (sites.ts RecheckState: no new try near one for a while). */
+  /** the refused takeoffs of this task (sites.ts RecheckState: no new try near one for a while). */
   const refusedTakeoffs: { x: number; z: number; at: number }[] = [];
   /**
-   * Track BL (docs/flight.md "Takeoff sites"): the takeoff from here is refused: the open-sky cells within
+   * docs/flight.md "Takeoff sites": the takeoff from here is refused: the open-sky cells within
    * flySiteSearch blocks in any direction (sites.ts siteCandidates, cheapest walk + flight first), the takeoff
    * simulated from each (any heading, the climbing turn's corridor with unknown-is-not-air), the walk probed
    * to those that clear; the first whose walk + flight beats walking the whole way by flyPreferRatio wins.
@@ -1235,7 +1235,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { line: `${cands.length} open-sky cells within ${radius}, ${sims} takeoffs simulated, ${probes} walks probed in ${Date.now() - t0} ms: none worth it${notes.length ? ` (${notes.join(', ')})` : ''}` };
   };
   /**
-   * Track F15 (docs/flight.md "Takeoff from a floor the walk reaches"): the trip's last try, once the walk out has found no
+   * docs/flight.md "Takeoff from a floor the walk reaches": the trip's last try, once the walk out has found no
    * way and no glide down was found either: a floor the walk reaches (up a ladder, through a hatch, a door, a stair) with a
    * ledge whose takeoff clears (floors.ts searchFloors, its own bounds). None: `said` says why, for the owner.
    */
@@ -1269,7 +1269,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { line: fl.line, said: fl.said ?? fl.line };
   };
   /**
-   * Track BF: the flight's target for a goal (the landing plan: the goal itself, a confirmed cell, the
+   * the flight's target for a goal (the landing plan: the goal itself, a confirmed cell, the
    * nearest dry ground, or the goal held high while its ground is not loaded) and the reply line.
    */
   const planFlight = async (from: Vec3, goalBlock: Vec3, label: string, half: number, exact: boolean, hint?: LandingHint): Promise<{ target: FlyTarget; line: string; said: string | undefined }> => {
@@ -1282,7 +1282,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   /**
    * Fly instead of walking? `fly`: the landing target (the goal when it is landable, else the nearest
-   * landable cell within flyLandSearch: fly-then-walk) and the reply line; `walk_out` (Track AU2): the
+   * landable cell within flyLandSearch: fly-then-walk) and the reply line; `walk_out`: the
    * flight would be worth it but the sky over the start is closed: walk towards the goal and try the
    * takeoff again every flyRetryBlocks; undefined: walk.
    */
@@ -1290,7 +1290,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!d.settings.get('autoFly')) return undefined;
     const from = position();
     if (!from || controller.active) return undefined;
-    // Track F22: under a roof the flight is decided with the body held and at rest, from where it stands then (a line
+    // under a roof the flight is decided with the body held and at rest, from where it stands then (a line
     // under a roof is proven from the body's place, and another process walked the body on while the decision ran: the
     // Realm, 3 to 21 blocks). Not for a walk's own re-check (`walking`: that one asks only whether a hop may be there)
     // (the cheap questions first: a trip too near to fly, or with no elytra or no rocket at hand, is not stood for; the
@@ -1301,7 +1301,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const dist = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
       return dist > d.settings.get('flyMin') || (hopOn() && dist > HOP_ASK_MIN);
     };
-    // (Track F23: the rockets by the flight's need, not by fireworksMin)
+    // (the rockets by the flight's need, not by fireworksMin)
     const kitted = (): boolean => kitWhy(readKit(inv, memory()), supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 })) === undefined;
     if (roofed && far() && kitted()) return standing(`the flight to ${label}`, o.auto === true, (at) => autoFlyFrom(at, goalBlock, label, half, o), provenFrom);
     return autoFlyFrom(from, goalBlock, label, half, o);
@@ -1311,34 +1311,34 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (controller.active) return undefined;
     const goalTarget: FlyTarget = { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5, top: goalBlock.y, half, label };
     const distance = hdist(from, goalTarget);
-    // (Track F9e: a hop is measured by its line, not by the straight distance: two places 100 blocks apart under a roof
+    // (a hop is measured by its line, not by the straight distance: two places 100 blocks apart under a roof
     // may be 500 blocks of passage from each other. It is asked from HOP_ASK_MIN blocks on; every other flight from flyMin)
     const hopping = hopOn() && distance > HOP_ASK_MIN && dim() === OVERWORLD;
     if (distance <= d.settings.get('flyMin') && !hopping) return undefined;
-    // Track F23: a refusal of a trip farther than flyMin is recorded with why (decline: the trip says it once, sayWalk)
+    // a refusal of a trip farther than flyMin is recorded with why (decline: the trip says it once, sayWalk)
     const over = distance > d.settings.get('flyMin');
     const refuse = (why: string): undefined => (over ? decline(label, why, o.quiet) : undefined);
-    const spare = await spareFor(distance, o.walking === true); // Track K4: a better elytra to hand first (nothing moves while a walk runs)
+    const spare = await spareFor(distance, o.walking === true); // a better elytra to hand first (nothing moves while a walk runs)
     let k = readKit(inv, memory());
     const boxed = supplyOf(d.task)?.carried(ROCKET) ?? 0; // rockets in the other carried boxes come out before the takeoff
-    // (Track F23: the rockets at hand against the flight's need; fireworksMin only refills the hotbar and asks the owner)
+    // (the rockets at hand against the flight's need; fireworksMin only refills the hotbar and asks the owner)
     // (the elytra first: a trip it does not cover says so before the rockets are counted)
     const noKit = elytraWhy(k, boxed);
     if (noKit) return refuse(noKit);
     if (dim() !== OVERWORLD && !(dim() === NETHER && ceilingClear(from, goalTarget))) return refuse(dim() === NETHER ? 'the Nether ceiling is too low along the way' : 'no flight in this dimension');
-    // Track F20: a trip the elytra does not cover is walked, and the owner is told why (a far goal: no elytra covers it)
-    // (Track F23: logged here, said once by the trip: sayWalk)
+    // a trip the elytra does not cover is walked, and the owner is told why (a far goal: no elytra covers it)
+    // (logged here, said once by the trip: sayWalk)
     const cover = coverOf(k, distance);
     if (!cover.ok) return refuse(coverWhy(noCover(cover, distance, label, spare, true)));
     const fewRockets = rocketsWhy(k, boxed, distance);
     if (fewRockets) return refuse(fewRockets);
-    // Track F9e: from under a roof to a goal under a roof, the hop first: a line drawn through the cave and proven from
+    // from under a roof to a goal under a roof, the hop first: a line drawn through the cave and proven from
     // standing to standing (the owner: underground to underground is tried before getting out). None proven: as before
-    // (Track F9e round 2: under a roof the live model round the body is waited for first: a body that has just arrived has none)
+    // (under a roof the live model round the body is waited for first: a body that has just arrived has none)
     const fc0 = { x: Math.floor(from.x), y: Math.floor(from.y + 1e-6), z: Math.floor(from.z) };
     const roofed = dim() === OVERWORLD && String(d.settings.get('flyCave')) === 'on' && !entrySky(fc0.x, fc0.y, fc0.z);
     if (roofed) await liveRound(from);
-    // Track F22: a walking body does not ask for a hop's proof (its answer would be for a place the body has left): it
+    // a walking body does not ask for a hop's proof (its answer would be for a place the body has left): it
     // asks whether a hop may be flown from about here (the way and a line, nothing simulated); the walk stops there and
     // the hop is decided once, standing (watchWalk)
     if (hopping && roofed && o.walking && HOP_WALK.scout) {
@@ -1354,15 +1354,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (distance <= d.settings.get('flyMin')) return undefined;
     // the sky first (cheap); the landing cell (up to six probe plans) only when a takeoff is possible at all
     const sky = skyHere(from, goalTarget);
-    // Track BH: a ledge takeoff where the jump takeoff is refused (an overhang, a blocked run) or the start is a small platform
+    // a ledge takeoff where the jump takeoff is refused (an overhang, a blocked run) or the start is a small platform
     const tk = await takeoffFor(from, goalTarget, sky, flightRockets(k), o.quiet);
     if ('refuse' in tk) {
-      // Track F9e round 2: under a roof with no way out in the live model: a piece of the way the cache knows, flown as far
+      // under a roof with no way out in the live model: a piece of the way the cache knows, flown as far
       // as the live model goes; the trip asks again where it stands
       const piece = roofed ? await exitPieceFor(from, label, half, flightRockets(k), o.quiet) : undefined;
       if (piece) return { kind: 'fly', ...piece };
       refusedTakeoffs.push({ x: from.x, z: from.z, at: Date.now() });
-      // Track BL: a takeoff site within walking distance (any direction) before the walk out towards the goal
+      // a takeoff site within walking distance (any direction) before the walk out towards the goal
       if (o.site !== false) {
         const s = await takeoffSite(from, goalTarget, flightRockets(k));
         log.info(`fly: the takeoff here is refused (${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}); the takeoff-site search: ${s.line}`);
@@ -1370,12 +1370,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       }
       return { kind: 'walk_out', roof: tk.refuse };
     }
-    // Track F13: nothing loose and the box's refill cannot be made here: no flight (the walk, as for a kit that is not ready)
+    // nothing loose and the box's refill cannot be made here: no flight (the walk, as for a kit that is not ready)
     const noRefill = refillRefusal(k);
     if (noRefill) return refuse(noRefill.replace(/^fly: /, ''));
-    // Track BF: the landing (a cell of the live model with a confirmed walk, or the goal held high until its ground loads)
+    // the landing (a cell of the live model with a confirmed walk, or the goal held high until its ground loads)
     const f = await planFlight(from, goalBlock, label, half, false);
-    // Track F15 (docs/flight.md "A landing where the body stands is not flown"): the landing found is where the body already
+    // docs/flight.md "A landing where the body stands is not flown": the landing found is where the body already
     // stands (the Realm, 2026-11-15: the walk's re-check out from under a roof 1 block from the cell it had just landed on, a
     // flight "(1 blocks)" round on 2 rockets back onto it): no flight; the spot counts as a refused takeoff, so the re-check
     // does not ask again there
@@ -1384,27 +1384,27 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.info(`fly: no flight to ${label}: its landing ${fmt(f.target)} is ${hdist(from, f.target).toFixed(1)} blocks from the body by the plane and ${(f.target.top - from.y).toFixed(0)} by height (within ${LAND_HERE_H} and ${LAND_HERE_DY}): walking`);
       return refuse(`the landing found is where I stand (${fmt(f.target)})`);
     }
-    // Track F20: asked again with the landing known (a goal whose ground is not loaded yet is held over: counted)
-    // Track F21: and with the cruise the flight will plan (FlyProcess plannedCruise): the same question as its preparation, so a
+    // asked again with the landing known (a goal whose ground is not loaded yet is held over: counted)
+    // and with the cruise the flight will plan (FlyProcess plannedCruise): the same question as its preparation, so a
     // walk's re-check does not start a flight the preparation refuses or one that lands as worn after its takeoff
     const pc = plannedCruise(from, f.target, skyTop, d.settings);
     const cruise = { climb: Math.max(0, pc.cruiseY - from.y), over: cruiseOver(pc.cruiseY, from.y, f.target.top), arrive: plannedArrival(from, f.target, pc.cruiseY, skyTop, d.settings) };
     let held = coverOf(k, hdist(from, f.target), f.target.hold === true, cruise);
     let heldSpare = '';
     if (!held.ok) {
-      // Track K4: the hold over the goal and the cruise are counted now: a better elytra for them
+      // the hold over the goal and the cruise are counted now: a better elytra for them
       heldSpare = await spareFor(hdist(from, f.target), o.walking === true, f.target.hold === true, cruise.climb, cruise.over, cruise.arrive);
       k = readKit(inv, memory());
       held = coverOf(k, hdist(from, f.target), f.target.hold === true, cruise);
     }
     if (!held.ok) return refuse(coverWhy(noCover(held, hdist(from, f.target), label, heldSpare, true)));
-    // Track F23: under fireworksMin with no box to refill from, the flight still goes (its rockets cover it); the owner is
+    // under fireworksMin with no box to refill from, the flight still goes (its rockets cover it); the owner is
     // asked for more once (SupplyWatch: once a count)
     if (!o.quiet && k.boxRockets === 0 && k.rockets < d.settings.get('fireworksMin')) for (const line of supply.check(k, d.settings.get('fireworksMin'), d.settings.get('toolWearLimit'))) d.chat.say(line);
     Object.assign(f.target, tk);
     return { kind: 'fly', ...f };
   };
-  /** Track BF: the reply line of a flight and, for a landing on unconfirmed dry ground, the line saying so. */
+  /** the reply line of a flight and, for a landing on unconfirmed dry ground, the line saying so. */
   const sayFlight = (f: { line: string; said?: string | undefined }): void => {
     d.chat.say(f.line);
     if (f.said) d.chat.say(f.said);
@@ -1415,7 +1415,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // home ended there 520 blocks short): the walk goes on and looks for another takeoff on the way
     if (r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_glide' || r.reason?.startsWith('fly: no open sky')) return walk();
     if (r.reason === 'interrupted' || r.reason === 'replaced') return Promise.resolve({ ok: false, reason: 'interrupted' });
-    // Track F20: the elytra did not cover the trip after all (the count with the elytra on the back), or the flight came down
+    // the elytra did not cover the trip after all (the count with the elytra on the back), or the flight came down
     // on the worn landing short of its goal: the body stands on safe ground and the trip goes on on foot, said once
     if (isTripCoverLine(r.reason) || r.reason === 'elytra_worn') {
       d.chat.say(`${isTripCoverLine(r.reason) ? r.reason! : flyEndLine(r)}; walking the rest`);
@@ -1437,10 +1437,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!controller.active || current !== old || old.phase !== 'flying') return undefined;
     const target = targetFromPlan(plan, { label, goal: goalBlock, half, ...(exact ? { exact: half } : {}) });
     const from = position();
-    // Track F20: a new trip the elytra does not cover from where the flight is: the flight is not sent on; it lands here and
+    // a new trip the elytra does not cover from where the flight is: the flight is not sent on; it lands here and
     // the new trip starts from the ground (where the takeoff's question sends it on foot)
     const cruiseY = from ? cruiseHeight(from, target, skyTop, { clearance: d.settings.get('flyClearance'), margin: d.settings.get('flyMargin'), maxClimb: d.settings.get('flyMaxClimb') }).y : undefined;
-    // (Track F21: from the height the flight will fly at over the goal: the flight's worn limit there and the spiral after a
+    // (from the height the flight will fly at over the goal: the flight's worn limit there and the spiral after a
     // hold, from the height it reaches the goal at: the calibration)
     const flyY = from ? Math.max(cruiseY ?? from.y, from.y) : 0;
     const cover = from ? coverOf(readKit(inv, memory()), hdist(from, target), target.hold === true, { over: cruiseOver(flyY, target.top, target.top), arrive: plannedArrival({ ...from, y: flyY }, target, flyY, skyTop, d.settings) }) : undefined;
@@ -1472,7 +1472,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return afterFlight(r, walk);
   };
   /**
-   * Track AU2: the leg of a walk to open sky: the nearest cell on the way to the goal (within `step`
+   * the leg of a walk to open sky: the nearest cell on the way to the goal (within `step`
    * blocks ahead, up to 4 beside the line, nearer first) that stands on its column's top under open sky
    * (`landable`): from a tunnel or a house that is the surface, so the walk comes up, not along. None
    * known: a plain `xz` leg `step` blocks along the line (the surface is not loaded or not landable).
@@ -1481,11 +1481,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const total = hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 });
     const ux = (goalBlock.x + 0.5 - from.x) / total;
     const uz = (goalBlock.z + 0.5 - from.z) / total;
-    // Track BH: every candidate is probed from here first (the Realm, 2026-10-31: the "open-sky cell" was the top of the
+    // every candidate is probed from here first (the Realm, 2026-10-31: the "open-sky cell" was the top of the
     // farm's spawning box, 45 blocks over the platform, and the leg failed at once); at most LEG_PROBES, the nearest first
     const nav = probeNavOf(pve.mover);
     const tried: string[] = [];
-    // Track CA: the nearest open sky the bot can walk to (a mineshaft: its top, wherever that is), when it is not right here
+    // the nearest open sky the bot can walk to (a mineshaft: its top, wherever that is), when it is not right here
     if (nav) {
       const exit = await probeOpenSky(nav, from);
       if ('at' in exit && exit.blocks >= EXIT_MIN_BLOCKS) return { goal: { type: 'block', p: exit.at }, tried, exit: Math.round(exit.blocks) };
@@ -1512,14 +1512,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { goal: { type: 'xz', x: Math.floor(from.x + ux * step), z: Math.floor(from.z + uz * step) }, tried };
   };
   /**
-   * Track AU2: the sky over the start is closed (indoors, underground, under trees): walk towards the
+   * the sky over the start is closed (indoors, underground, under trees): walk towards the
    * goal in legs of flyRetryBlocks (each to an open-sky cell on the way, `openSkyLeg`) and try the
    * takeoff again after each; `walk` walks the whole way (the goal's own goto / come) when the legs
    * cannot be planned or the flight is never worth it.
    */
   const walkOut = async (goalBlock: Vec3, label: string, half: number, first: { roof: string }, walk: () => Promise<SkillResult>, legWalk: (leg: Goal) => Promise<SkillResult>): Promise<SkillResult> => {
     d.chat.say(`${first.roof.replace(/; walk outside first$/, '')}; walking towards ${label} and taking off outside`);
-    lastWalk = { why: first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, ''), at: Date.now() }; // Track B15
+    lastWalk = { why: first.roof.replace(/^fly: /, '').replace(/; walk outside first$/, ''), at: Date.now() };
     log.info(`fly: ${first.roof} -> walking out towards ${label}, a takeoff try every ${d.settings.get('flyRetryBlocks')} blocks`);
     for (let leg = 0; leg < 64; leg++) {
       const from = position();
@@ -1531,7 +1531,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.info(`fly: leg ${leg + 1} to ${exit !== undefined && legGoal.type === 'block' ? `the nearest open sky by walking ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z} (${exit} blocks)` : legGoal.type === 'block' ? `the open-sky cell ${legGoal.p.x} ${legGoal.p.y} ${legGoal.p.z}` : legGoal.type === 'xz' ? `${legGoal.x} ${legGoal.z} (no ${tried.length ? 'reachable ' : ''}open-sky cell known ahead)` : 'the goal'}${tried.length ? ` (no path to ${tried.join(', ')})` : ''}`);
       const r = await legWalk(legGoal);
       if (!r.ok) return r.reason === 'interrupted' ? r : walk();
-      // (Track F23: a refusal out here says why, once: tripFly)
+      // (a refusal out here says why, once: tripFly)
       const again = await tripFly(goalBlock, label, half, { site: false });
       if (again?.kind === 'fly') {
         sayFlight(again);
@@ -1541,10 +1541,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return walk();
   };
-  /** Track BH: the walk ended where the planner has no way on (`unreachable`, `no progress possible`): a glide down may help. */
+  /** the walk ended where the planner has no way on (`unreachable`, `no progress possible`): a glide down may help. */
   const noWay = (r: SkillResult): boolean => !r.ok && ((r as { reason?: string }).reason === 'unreachable' || /no progress|no path/.test((r as { reason?: string }).reason ?? ''));
   /**
-   * Track BH (docs/flight.md "Glide down"): a walk to `goalBlock` failed with no way on and the goal is
+   * docs/flight.md "Glide down": a walk to `goalBlock` failed with no way on and the goal is
    * glideDownMinDrop or more below and glideDownMinDistance or more away (a peak, a cliff, a tower, a
    * floating platform): glide down with the elytra to the landing findLanding confirms (dry, a walking
    * path to the goal), stepping off an edge of the platform, when the whole flight simulated from that
@@ -1588,7 +1588,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // far (or its ground not loaded): a flight with rockets, the landing held until its ground loads, the takeoff simulated
       const t0 = targetFromPlan(plan, base);
       const sky = skyHere(from, t0);
-      const tk = await takeoffFor(from, t0, sky, flightRockets(k)); // (Track F13: a powered flight refills first)
+      const tk = await takeoffFor(from, t0, sky, flightRockets(k)); // (a powered flight refills first)
       if (!('refuse' in tk)) target = { ...t0, ...tk };
       else why = `no takeoff from here (${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}; no ledge with a clear fall)`;
     } else {
@@ -1603,9 +1603,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return afterFlight(await start(target).result, walk);
   };
   /**
-   * Track BL: carry out an automatic flight's decision: fly from here; walk to the takeoff site and fly
+   * carry out an automatic flight's decision: fly from here; walk to the takeoff site and fly
    * from there (the takeoff checked again on arrival: refused, the walk goes on, watched); walk out
-   * towards the goal in legs (Track AU2, the fallback when no site is worth it).
+   * towards the goal in legs (the fallback when no site is worth it).
    */
   /**
    * A takeoff that came straight down (the Realm, 2026-11-09: a rocket that fired nothing at tick 8 and the flight over 15
@@ -1636,10 +1636,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const g0 = goal();
     if (!g0) return walk();
     if (f.kind === 'walk_out') return walkOut(g0, label, half, f, walk, legWalk);
-    // (Track F22: a walk's own answer, never a trip's first: the walk, watched, stops for it)
+    // (a walk's own answer, never a trip's first: the walk, watched, stops for it)
     if (f.kind === 'hop_ask') return watchWalk(goal, label, half, walk, walk, legWalk);
     if (f.kind === 'fly') {
-      // Track F9e round 2 (the Realm): a drawn line is proven from where the body stood when the decision began. Another
+      // the Realm: a drawn line is proven from where the body stood when the decision began. Another
       // process may walk the body on while the decision runs (a chore's walk, for the seconds of the live model's wait and
       // the proofs: 6 blocks on the Realm, and the takeoff found no glide): such a line is not flown from anywhere else. The
       // walk, watched, asks again from where it gets to
@@ -1655,13 +1655,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const at = position();
       const health0 = world.self.health;
       const r = await retryShort(await start(f.target).result, at, g0, label, half);
-      // Track F9e round 2: a piece of a way stood where it was to: the trip asks again at once from there (the next piece, the
+      // a piece of a way stood where it was to: the trip asks again at once from there (the next piece, the
       // rest of the way as one hop, the way out), PIECES_MAX times at most; else the walk, watched, as after any flight
       if (f.piece && r.ok && pieces < PIECES_MAX) {
         const again = await autoFly(goal() ?? g0, label, half);
         if (again) return runAuto(again, goal, label, half, walk, legWalk, pieces + 1, lost);
       }
-      // Track F22: a hop that lost its line braked and came down under the roof short of its touchdown (`roof`). The trip
+      // a hop that lost its line braked and came down under the roof short of its touchdown (`roof`). The trip
       // used to walk on from there and ask again a re-check later (the Realm: 71 and 46 blocks of walk, a witch on one of
       // them): now it asks at once from where the body stands, as after a piece: when the flight cost no health and got
       // somewhere (a line lost at its start is lost there again), HOP_LOST_AGAIN times a trip at most
@@ -1693,7 +1693,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     d.chat.say(`fly: no takeoff from ${s.x} ${s.feet} ${s.z} after all (${why}); walking to ${label}`);
     return watchWalk(goal, label, half, walk, walk, legWalk);
   };
-  /** Track F22: `n` cells of air from the body's feet cell up (a jump's room to take a glide), by the live model. */
+  /** `n` cells of air from the body's feet cell up (a jump's room to take a glide), by the live model. */
   const headRoom = (n: number): boolean => {
     const p = loop.state.pos;
     const x = Math.floor(p.x);
@@ -1702,7 +1702,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     for (let k = 1; k < n; k++) if (cell(x, y + k, z) === true) return false;
     return true;
   };
-  /** Track BL: a safe place to stop a walk for a takeoff: standing, dry, not on a ladder, a vine or scaffolding. */
+  /** a safe place to stop a walk for a takeoff: standing, dry, not on a ladder, a vine or scaffolding. */
   const safeStop = (): boolean => {
     const s = loop.state;
     if (!s.onGround || s.inWater || s.inLava || Math.abs(s.vel.y) > 0.1) return false;
@@ -1710,7 +1710,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return !at || !/ladder|vine|scaffolding|water|lava/.test(at.name);
   };
   /**
-   * Track BL (docs/flight.md "Flight re-check on long walks"): a walk that did not fly (the kit or the rockets
+   * docs/flight.md "Flight re-check on long walks": a walk that did not fly (the kit or the rockets
    * missing, the sky closed, no site worth it) looks for a takeoff again while it walks (sites.ts
    * RecheckState: every flyRecheckBlocks blocks walked, when the kit becomes ready, when the walk comes out
    * from under a roof; the cheap gates first, the takeoff and the landing search at most every
@@ -1723,11 +1723,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const from = position();
     const g0 = goal();
     const goalAt = (g: Vec3) => ({ x: g.x + 0.5, z: g.z + 0.5 });
-    // (Track F9e: with the hop on, a walk under a roof is watched from a hop's least distance on, not from flyMin: a hop
+    // (with the hop on, a walk under a roof is watched from a hop's least distance on, not from flyMin: a hop
     // that is not proven from the start is asked again as the walk gets on, and flown from where one is proven)
     const least = (): number => (hopOn() ? Math.min(HOP_ASK_MIN, d.settings.get('flyMin')) : d.settings.get('flyMin'));
     if (!d.settings.get('autoFly') || every <= 0 || !from || !g0 || hdist(from, goalAt(g0)) <= least() + every) return walking();
-    // Track F22: the walk's OWN process is watched: the newest user process the walk added. It was whatever had the body
+    // the walk's OWN process is watched: the newest user process the walk added. It was whatever had the body
     // when the walk was asked for: with a fight on at that moment (the Realm: a witch) that was the guard, the walk's
     // process was never the one looked for, and the walk went 631 blocks without asking again
     const users0 = HOP_WALK.watch && typeof (processes as { userProcesses?: unknown }).userProcesses === 'function' ? new Set(processes.userProcesses()) : undefined;
@@ -1747,7 +1747,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (!p || !g || processes.active !== proc || controller.active || pve.combat.target) return;
       if (hdist(p, goalAt(g)) <= least()) return;
       const k = readKit(inv, memory());
-      // (Track F23: the rockets at hand against the rest of the way's need, not fireworksMin)
+      // (the rockets at hand against the rest of the way's need, not fireworksMin)
       const kit = kitWhy(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, hdist(p, goalAt(g))) === undefined;
       const due = state.due(p, kit, openAbove(Math.floor(p.x), Math.floor(p.z), Math.floor(p.y)), every, Date.now());
       if (!due) return;
@@ -1761,7 +1761,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
             return;
           }
           // a safe spot to stop (not mid-jump, on a ladder or in water): up to 3 s more of the walk
-          // (Track F22: for a hop, with a jump's head room over it: a stop under a low roof is a stop for nothing)
+          // (for a hop, with a jump's head room over it: a stop under a low roof is a stop for nothing)
           const stopHere = (): boolean => safeStop() && (f.kind !== 'hop_ask' || headRoom(HOP_STOP_HEADROOM));
           for (let i = 0; i < 12 && !stopHere() && !done; i++) await loop.waitTicks(5);
           if (done || !stopHere() || processes.active !== proc) return;
@@ -1783,8 +1783,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!g || !here) return rest();
     log.info(`fly: the walk to ${label} stopped at ${fmt(here)} for a flight (${why})`);
     if (found.kind === 'hop_ask' || (found.kind === 'fly' && found.target.routeTakeoff?.hop)) {
-      // Track F9e: a hop begins where the body stands: drawn and proven from where the walk stopped
-      // (Track F22: once, with the body held and at rest there: learn/standing.ts)
+      // a hop begins where the body stands: drawn and proven from where the walk stopped
+      // (once, with the body held and at rest there: learn/standing.ts)
       const k = readKit(inv, memory());
       const again = hopOn() ? await standing(`the hop to ${label}`, false, (at) => hopFor(at, g, label, half, flightRockets(k)), (a) => provenFrom({ kind: 'fly', ...a })) : undefined;
       if (!again) {
@@ -1811,10 +1811,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     return runAuto(found, goal, label, half, rest, legWalk);
   };
-  /** Track F15: where a floor search led to a floor and the trip did not arrive (FLOOR_ONCE_R blocks, FLOOR_ONCE_MS): not asked again there. */
+  /** where a floor search led to a floor and the trip did not arrive (FLOOR_ONCE_R blocks, FLOOR_ONCE_MS): not asked again there. */
   const floorTried: { x: number; z: number; at: number }[] = [];
   /**
-   * Track F15 (docs/flight.md "Takeoff from a floor the walk reaches"): the trip had no takeoff where it stood, the walk out
+   * docs/flight.md "Takeoff from a floor the walk reaches": the trip had no takeoff where it stood, the walk out
    * found no way (`unreachable`, no progress, no path) and no glide down was found: the floors the walk reaches from where
    * the body stands now are searched (floorSite). A floor found: walked to and taken off from by the `site` path, as any
    * takeoff site. None: the reply's note says all three, the takeoffs first (noTakeoffNote). Once a place: a floor search
@@ -1829,7 +1829,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (busy === 'flee' || busy === 'guard' || busy === 'fire' || busy === 'surface' || pve.combat.target) return r;
     const k = readKit(inv, memory());
     const boxed = supplyOf(d.task)?.carried(ROCKET) ?? 0;
-    // (Track F23: the rockets at hand against the flight's need, not fireworksMin)
+    // (the rockets at hand against the flight's need, not fireworksMin)
     const noKit = kitWhy(k, boxed, hdist(from, { x: goalBlock.x + 0.5, z: goalBlock.z + 0.5 }));
     if (noKit) {
       log.info(`fly: the walk to ${label} found no way; no floor search for a takeoff: ${noKit}`);
@@ -1855,10 +1855,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return end;
   };
   const walk0 = pve.walk.bind(pve);
-  // ---- Track F17: windows beside the walk (docs/flight.md "Windows beside the walk (Track F17)"; decisions/0091) ----------
-  /** Track F17: `flyCaveWindows` (with `flyCave on` and the route planner): a walk along a handed way flies the stretches a proven window is faster on. */
+  // ---- windows beside the walk (docs/flight.md "Windows beside the walk"; decisions/0091) ----------
+  /** `flyCaveWindows` (with `flyCave on` and the route planner): a walk along a handed way flies the stretches a proven window is faster on. */
   const wayWindowsOn = (): boolean => caveOn() && d.settings.get('flyCaveWindows') === true && routeOn();
-  /** Track F17: the proof of a way's window from `from` in the route worker, on the rockets at hand and their burn (as the hop plans). */
+  /** the proof of a way's window from `from` in the route worker, on the rockets at hand and their burn (as the hop plans). */
   const proveWayWindow = async (w: WayWindow, from: Vec3): Promise<{ plan: RoutePlan; loose: number; stretch: ReturnType<typeof wayStretchOptions> }> => {
     // (a window beside the walk refills nothing: it is proven on the rockets at hand, kit.ts rocketsForWindow)
     const loose = rocketsForWindow(readKit(inv, memory()), false);
@@ -1869,7 +1869,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   };
   const cellLine = (p: { x: number; y: number; z: number }): string => `${Math.floor(p.x)} ${Math.floor(p.y + 1e-6)} ${Math.floor(p.z)}`;
   /**
-   * Track F17: the walk along a handed way (W2) with a scout beside it (skills/fly/cave/waywin.ts WayScout): a window a few
+   * the walk along a handed way (W2) with a scout beside it (skills/fly/cave/waywin.ts WayScout): a window a few
    * seconds ahead of the body is proven in the route worker while the body walks; a proof that keeps the window's margin
    * (wayProven) and whose flight with its overhead and the landing's hostiles beats the walk's price (wayGate) arms it; the
    * body on its start, standing, the walk is stopped, the window proven again from where the body stands when it stopped
@@ -2005,29 +2005,29 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   pve.walk = async (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
     if (goal.type !== 'block') return walk0(goal, opts, label);
     const name = label?.replace(/^walking (to )?/, '') ?? fmt(goal.p);
-    // Track W2 way: a walk that starts where a landing probe of this trip's goal started (the cell the flight landed on)
+    // a walk that starts where a landing probe of this trip's goal started (the cell the flight landed on)
     // walks the probe's whole way (GotoOptions.way), read when the walk starts
     const plain = () => {
       const at = position();
       const way = at && !opts.way ? wayFromHere(foundWays, at, goal.p, Date.now()) : undefined;
       if (way) log.info(`walk: from the landing cell along the landing probe's way (${way.length} nodes, ${pathBlocks(way).toFixed(1)} blocks)`);
-      // Track F17: with `flyCaveWindows` the stretches of the way a proven window is faster on are flown
+      // with `flyCaveWindows` the stretches of the way a proven window is faster on are flown
       if (way && wayWindowsOn()) return wayWalk(goal, opts, label, way);
       return walk0(goal, way ? { ...opts, way } : opts, label);
     };
-    // Track BH: the walk, and a glide down when it finds no way to a goal far below
+    // the walk, and a glide down when it finds no way to a goal far below
     const walkOrGlide = async (): Promise<SkillResult> => glideFallback(await plain(), goal.p, name, 1, plain);
     const legWalk = (leg: Goal) => walk0(leg, opts, `walking to ${name} (to open sky)`);
     const air = await takeOver(goal.p, name, 1, false);
     if (air) return afterTakeOver(air, () => pve.walk(goal, opts, label), plain);
-    const f = await tripFly(goal.p, name, 1); // Track F23: a refusal says why (sayWalk)
-    // Track BL: a walk that does not fly looks for a takeoff again on the way
+    const f = await tripFly(goal.p, name, 1); // a refusal says why (sayWalk)
+    // a walk that does not fly looks for a takeoff again on the way
     if (!f) return watchWalk(() => goal.p, name, 1, plain, plain, legWalk).then((r) => glideFallback(r, goal.p, name, 1, plain));
     const r = await runAuto(f, () => goal.p, name, 1, f.kind === 'walk_out' ? walkOrGlide : plain, legWalk);
-    // Track F15: the walk out found no way and no glide down was found: a floor the walk reaches, last
+    // the walk out found no way and no glide down was found: a floor the walk reaches, last
     return f.kind === 'walk_out' ? floorFallback(r, f.roof, goal.p, name, 1, plain, legWalk) : r;
   };
-  // ---- Track M3: the elytra flee (docs/pve.md "The elytra flee"; decisions/0086) ----------------------------------
+  // ---- the elytra flee (docs/pve.md "The elytra flee"; decisions/0086) ----------------------------------
   /** The head room over the body: no loaded solid from the head up to FLEE_FLY.headroom over the feet (the cheap look; the takeoff's simulation decides). */
   const fleeRoof = (from: Vec3): number | undefined => {
     const x = Math.floor(from.x);
@@ -2068,7 +2068,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const dHome = hdist(from, h);
       if (dHome >= FLEE_FLY.homeMin && dHome <= FLEE_FLY.homeMax && fleeHomeClear(from, h, mobs) && landMobsNear(world.entities.values(), pve.mobs, h, FLEE_FLY.safe).length === 0) return { goal: { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) }, label: 'home', yaw: away };
     }
-    // Track K8 (`healHome`): with a home, the landing keeps the chain of flees near it (flee.ts fleeToward)
+    // `healHome`: with a home, the landing keeps the chain of flees near it (flee.ts fleeToward)
     const landOk = (x: number, z: number): boolean => {
       const top = skyTop(x, z);
       return !(top !== undefined && (wetAbove(x, z, top) || isHazardName(world.blockAt({ x, y: top, z })?.name ?? '')));
@@ -2165,8 +2165,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const busy = (): boolean => !!opts.ifIdle && processes.userProcesses().length > 0;
     if (busy()) return { ok: false, reason: 'busy' };
     const goal = { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) };
-    const f = await tripFly(goal, 'home', 1, { site: false, quiet: true, auto: true }); // Track F23: a refusal says why (sayWalk)
-    // (Track F23: and a closed sky, which the trip home does not walk out of: said too)
+    const f = await tripFly(goal, 'home', 1, { site: false, quiet: true, auto: true }); // a refusal says why (sayWalk)
+    // (and a closed sky, which the trip home does not walk out of: said too)
     if (f?.kind === 'walk_out') {
       declined = f.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '');
       sayWalk('home', goal);
@@ -2189,7 +2189,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     if (!block) return plain();
     const air = await takeOver(block, name, 2, false);
     if (air) return afterTakeOver(air, () => pve.come(name, o), plain);
-    const f = await tripFly(block, name, 2); // Track F23: a refusal says why (sayWalk)
+    const f = await tripFly(block, name, 2); // a refusal says why (sayWalk)
     const legWalk = (leg: Goal) => walk0(leg, {}, `walking to ${name} (to open sky)`);
     if (!f) return watchWalk(playerBlock, name, 2, plain, plain, legWalk).then((r) => glideFallback(r, block, name, 2, plain));
     return runAuto(f, playerBlock, name, 2, plain, legWalk);
@@ -2205,7 +2205,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   const stop = task.stop.bind(task);
   task.stop = () => {
     controller.dispose();
-    void routeClient.stop(); // Track F3: the route worker
+    void routeClient.stop(); // the route worker
     stop();
   };
 
@@ -2242,13 +2242,13 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return { error: `fly: no waypoint or player "${what}" (!wp list; a player must be in sight or on the locator bar)` };
   };
 
-  // Track F4b: the corridor trip's ports (chat/commands-corridor.ts): the cruise as `!fly` builds it (an exact cell), the
+  // the corridor trip's ports (chat/commands-corridor.ts): the cruise as `!fly` builds it (an exact cell), the
   // navigator's own walk, the live model, the route grid and the worker's planner
   const corridorSky = async (cell: Vec3, label: string, hint?: SkyHint): Promise<StepOutcome> => {
     const from = position();
     if (!from) return { ok: false, reason: 'position unknown' };
     const k = readKit(inv, memory());
-    // (Track F8: the sky check and the cruise height are measured from the rim over a cell under an opening)
+    // (the sky check and the cruise height are measured from the rim over a cell under an opening)
     const aim: LandingTarget = { x: cell.x + 0.5, z: cell.z + 0.5, top: cell.y, half: 1, ...(hint?.rim !== undefined ? { rim: hint.rim } : {}) };
     const tk = await takeoffFor(from, aim, skyHere(from, aim), flightRockets(k));
     if ('refuse' in tk) return { ok: false, reason: tk.refuse, at: from };
@@ -2270,7 +2270,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     memory,
     kitOps,
     processes,
-    // Track F16: no refill under a roof with a hostile this near (feet to feet), and the refill's lines to the owner
+    // no refill under a roof with a hostile this near (feet to feet), and the refill's lines to the owner
     hostile: () => {
       const at = loop.state.pos;
       const m = landMobsNear(world.entities.values(), pve.mobs, at, REFILL_MOB_REACH).map((x) => ({ x, d: Math.hypot(x.x - at.x, x.y - at.y, x.z - at.z) })).filter((x) => x.d <= REFILL_MOB_REACH).sort((a, b) => a.d - b.d)[0];
@@ -2278,7 +2278,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     },
     say: (m) => d.chat.say(m),
     // the live model, else what the world cache saw (a mouth at the edge of the loaded chunks); the windows are cut by `loaded`.
-    // Track F6: water is an obstacle to the flight (`solid`: no window through or into a pool), the real solids are its floors
+    // water is an obstacle to the flight (`solid`: no window through or into a pool), the real solids are its floors
     solid: (x, y, z) => {
       const b = world.blockAt({ x, y, z });
       if (b) return b.solid || ROUTE_LIQUIDS.has(b.name);
@@ -2299,11 +2299,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     },
     log,
   });
-  // Track F5b: the cave style on a corridor trip when `flyCave on` (powered flight underground, the style's windows and
+  // the cave style on a corridor trip when `flyCave on` (powered flight underground, the style's windows and
   // rules); off: today's trip (the underground stretches walked)
   const caveOn = (): boolean => String(d.settings.get('flyCave')) === 'on';
   const tripStyle = (): TripStyle => {
-    // (Track F10: with `flyKitBurn` the windows' trackers and their proofs plan on the burn of the rockets at hand)
+    // (with `flyKitBurn` the windows' trackers and their proofs plan on the burn of the rockets at hand)
     const kit = openBurn();
     if (caveOn()) return { executor: caveExecutorOptions(true), stretch: (w) => (kit ? { ...caveStretchOptions(w), kit } : caveStretchOptions(w)), prove: { maxMs: CAVE_STYLE.proveMs, maxNodes: CAVE_STYLE.proveNodes } };
     return { executor: caveExecutorOptions(false), ...(kit ? { stretch: () => ({ kit }) } : {}) };
@@ -2313,7 +2313,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const top = skyTop(cell.x, cell.z);
     return top === undefined || top >= cell.y;
   };
-  /** Track F5b: `!fly via <wp> ...` / `!fly route <prefix> [noshortcut]`: the waypoints as a corridor (skills/fly/cave/route.ts). */
+  /** `!fly via <wp> ...` / `!fly route <prefix> [noshortcut]`: the waypoints as a corridor (skills/fly/cave/route.ts). */
   const flyRoute = async (args: readonly string[], reply: (s: string, tag?: TagLike) => void): Promise<void> => {
     const store = waypointStoreOf(task);
     if (!store) {
@@ -2390,15 +2390,15 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     const r = await runCorridorTrip(w, provider, last.cell, last.name, tripStyle());
     reply(corridorEndLine(r, last.name), 'quiet');
   };
-  /** Track K4: the `!fly` runs whose spare elytra pass was made, and what their refusal adds (the run after the pass). */
+  /** the `!fly` runs whose spare elytra pass was made, and what their refusal adds (the run after the pass). */
   const spareAsked = new WeakSet<object>();
   const spareTails = new WeakMap<object, string>();
-  /** Track F21: the flights a `!fly` started (its chain says the end line; `!fly stop` supersedes that chain and says it instead). */
+  /** the flights a `!fly` started (its chain says the end line; `!fly stop` supersedes that chain and says it instead). */
   const flyOwned = new WeakSet<FlyProcess>();
   const flyDef: Parameters<typeof d.chat.register>[0] = {
     name: 'fly',
     help: '<x y z> | <waypoint> | <player> | home | via <wp> ... | route <prefix> [noshortcut] | stop | status | box [<slot>] (fly there with the elytra and land on it; via / route: fly the waypoints in order, the cave stretches flown with flyCave on; stop: land now)',
-    tier: 'more', // Track AU2: come and goto fly on their own; the front door keeps !come
+    tier: 'more', // come and goto fly on their own; the front door keeps !come
     group: 'go',
     example: '!fly home',
     auto: 'come and goto fly by themselves over flyMin blocks (autoFly), landing on the nearest landable cell and walking the rest; the flight kit (elytra, rockets, the fireworks box) is never dropped, stashed or unloaded',
@@ -2414,10 +2414,10 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (sub === 'stop') {
         const p = current;
         gen = ++flyGen;
-        const trip = stopCorridorTrip(task); // Track F4b: a corridor trip ends after its step in progress
+        const trip = stopCorridorTrip(task); // a corridor trip ends after its step in progress
         if (p?.land('stopped')) {
           reply('landing');
-          // Track F21: the `!fly` this stops is superseded and says nothing more (no late line in a next trip, no walk on), so
+          // the `!fly` this stops is superseded and says nothing more (no late line in a next trip, no walk on), so
           // its landing is told here, unless a newer trip supersedes this command too (a `!goto` or `!come` says its own end)
           if (flyOwned.has(p)) {
             void p.result.then(
@@ -2439,7 +2439,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const flight = c.active ? `; flying to ${current?.target.label ?? '?'}: ${c.phase}, ${c.distance !== undefined ? `${Math.round(c.distance)} blocks to go, ` : ''}${c.rockets} rockets used, ${c.goArounds} go-arounds` : current ? `; ${current.status().line}` : '';
         const worn = k.elytraLeft !== undefined && k.elytraLeft <= elytraWornLimit(d.settings.get('toolWearLimit'), k) ? (k.elytraMending ? ' (set aside to be mended: no flights)' : ' (worn: no flights)') : '';
         reply(`fly: ${kitLine(k)}${worn}${memory().namedBoxSlot !== undefined ? `, box named: slot ${memory().namedBoxSlot}` : ''}${flight}`);
-        // Track F23: no fireworks box is said, and what the next flights would take against the rockets at hand
+        // no fireworks box is said, and what the next flights would take against the rockets at hand
         reply(rocketsStatusLine(k, supplyOf(d.task)?.carried(ROCKET) ?? 0, d.settings.get('flyMin'), d.settings.get('fireworksMin'), flightEstimate));
         return;
       }
@@ -2467,7 +2467,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         return;
       }
       if (sub === 'via' || sub === 'route') {
-        void flyRoute(args, reply); // Track F5b
+        void flyRoute(args, reply);
         return;
       }
       const t = targetOf(args, sender.kind === 'player' ? sender.name : undefined);
@@ -2502,7 +2502,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         })();
         return;
       }
-      // Track K4 (docs/flight.md "An elytra on hand"): an elytra that does not cover the trip: a better one to hand is put
+      // docs/flight.md "An elytra on hand": an elytra that does not cover the trip: a better one to hand is put
       // on first, then the command runs again (once); `spareTail` is what a refusal adds when none covers it
       const ec = elytraControlOf(task);
       const at = position();
@@ -2544,7 +2544,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         reply(`fly: the Nether ceiling is too low along the way to ${t.label} (walk: !goto)`);
         return;
       }
-      // Track F20: a trip the elytra does not cover is not started (a far goal: no elytra covers it, and the reply says so)
+      // a trip the elytra does not cover is not started (a far goal: no elytra covers it, and the reply says so)
       const cover = coverOf(k, distance);
       if (!cover.ok) {
         reply(`fly: ${tripCoverLine(cover, distance)}${spareTail} (walk: !goto)`);
@@ -2555,7 +2555,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // the landing (its windows fly underground; the Realm's trips from home flew the plain way, then walked the cave in);
       // else the walk. `said`: the corridor's own end line was given
       let said = false;
-      // (Track F9c: `stood`: the flight ended standing along a learned entry, on the goal's cell or a step from it: the walk
+      // (`stood`: the flight ended standing along a learned entry, on the goal's cell or a step from it: the walk
       // for what is left, no corridor from here)
       const rest = async (stood = false): Promise<SkillResult> => {
         if (!live()) return { ok: false, reason: 'interrupted' };
@@ -2577,12 +2577,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         reply('fly: position unknown');
         return;
       }
-      // Track AU2: no takeoff under a roof (the owner's indoor flight hit the ceiling three times)
+      // no takeoff under a roof (the owner's indoor flight hit the ceiling three times)
       const sky = skyHere(from, goalTarget);
-      // Track BF: the same landing as goto / come (exact on the goal when it is landable, else a confirmed cell
+      // the same landing as goto / come (exact on the goal when it is landable, else a confirmed cell
       // near it, held high while its ground is not loaded), then the walk for the rest
       await (async () => {
-        // Track BH: a ledge takeoff where the jump is refused (an overhang, a blocked run) or the start is a small platform
+        // a ledge takeoff where the jump is refused (an overhang, a blocked run) or the start is a small platform
         // (and the jump along a heading whose simulated climb is clear: trees, walls)
         const tk = await takeoffFor(from, goalTarget, sky, flightRockets(k));
         if ('refuse' in tk) {
@@ -2600,7 +2600,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
           return;
         }
-        // Track F13: nothing loose and the box's refill cannot be made here: the reason, not `flying to` and then the refusal
+        // nothing loose and the box's refill cannot be made here: the reason, not `flying to` and then the refusal
         const noRefill = refillRefusal(k);
         if (noRefill) {
           reply(noRefill, 'quiet');
@@ -2626,8 +2626,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         for (let i = 0; i < 40 && Math.hypot(loop.state.vel.x, loop.state.vel.z) > 0.003; i++) await loop.waitTicks(1);
         const onGoal = r.ok && r.target.cell?.kind === 'goal' && r.report?.onTarget === true && hdist(loop.state.pos, goalTarget) <= 0.8;
         if (onGoal) return;
-        // (Track F9c round 2: and after a learned entry that stood, however the flight was then called: the body is beside the goal)
-        // (Track F20: and after the worn landing short of the goal: the body stands on safe ground)
+        // (and after a learned entry that stood, however the flight was then called: the body is beside the goal)
+        // (and after the worn landing short of the goal: the body stands on safe ground)
         const walkable = r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'elytra_worn' || r.report?.entry?.end === 'landed';
         if (!walkable || !live()) return;
         const w = t.player ? await come0(t.player) : await rest(r.report?.entry?.end === 'landed');
@@ -2636,14 +2636,14 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
       })();
       };
-      // Track F4b: a long trip to a covered goal (a cave, a chamber) follows the coarse layer's corridor when the task has one
+      // a long trip to a covered goal (a cave, a chamber) follows the coarse layer's corridor when the task has one
       const provider = corridorProviderOf(task, skills.nav.coarseLayer);
       const top = skyTop(t.goal.x, t.goal.z);
-      // Track F9c: a goal with a recorded way in is flown the plain way (the flight carries the learned entry, proven in the
+      // a goal with a recorded way in is flown the plain way (the flight carries the learned entry, proven in the
       // air; refused, it lands as the plain flight does and the rest goes on from there)
       const learnedIn = !t.player && learnedEntryOn() && entryMatches(t.goal).matches.length > 0;
       if (learnedIn) log.info(`fly: ${t.label} has a recorded way in: the plain flight, its end along the learned entry when that proves clear`);
-      // Track F9e: and so is a goal under a roof while the drawn way in is on (the line is drawn and proven in the air)
+      // and so is a goal under a roof while the drawn way in is on (the line is drawn and proven in the air)
       const drawnIn = !t.player && !learnedIn && drawnEntryOn() && !entrySky(t.goal.x, t.goal.y, t.goal.z);
       if (drawnIn) log.info(`fly: ${t.label} lies under a roof and no recording leads into it: the plain flight, its end along a drawn entry when one proves clear`);
       if (!t.player && !learnedIn && !drawnIn && provider && corridorWanted(String(d.settings.get('flyCorridor')), provider, distance, top === undefined || top >= t.goal.y)) {
@@ -2677,9 +2677,6 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   });
   return control;
 }
-
-/** The approach entry height above a target (docs): exported for the status tests. */
-export const FLY_APPROACH_HEIGHT = APPROACH_HEIGHT;
 
 /**
  * A corridor trip that ended on its first plan with no corridor at all (the layer's search found none from the start:

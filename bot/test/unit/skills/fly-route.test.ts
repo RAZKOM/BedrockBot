@@ -1,4 +1,4 @@
-// Track F2 (docs/flight.md "Route planner"; decisions/0058): the kinodynamic flight planner offline: the swept
+// docs/flight.md "Route planner"; decisions/0058: the kinodynamic flight planner offline: the swept
 // collision, the primitives against stepBody, the heuristic's energy bound, the search on tunnels, the burn
 // robustness, the tracker on stepBody with random burns and newly loaded chunks, the worker, the benchmark set.
 import { afterAll, describe, expect, it } from 'vitest';
@@ -77,7 +77,7 @@ describe('route primitives against stepBody', () => {
     // the next tick glides in both
     const r2 = stepBody(r.state, { ...IDLE_COMMAND, jump: true, glide: true }, world);
     expect(r2.state.gliding).toBe(true);
-    // under a 2-high ceiling moveBody clips the rise to 0.2; the planner knows no glide ever starts from such a jump (Track F0:
+    // under a 2-high ceiling moveBody clips the rise to 0.2; the planner knows no glide ever starts from such a jump (
     // two airborne inputs, the first refused) and leaves the body standing
     const low = withBoxes(world, [{ from: { x: -2, y: FEET + 2, z: -2 }, to: { x: 2, y: FEET + 2, z: 2 }, solid: true }]);
     const rl = stepBody(initialBody(start, true), { ...IDLE_COMMAND, jump: true, glide: true }, low);
@@ -217,7 +217,7 @@ describe('route tracker on stepBody', () => {
     const o1 = t.tick(b, 1);
     expect(o1.status).toBe('planning');
     expect(o1.control.fire).toBe(false);
-    // (Track F4a: the level hold, or the evade rule where the level glide would reach the bore's floor within HORIZON)
+    // (the level hold, or the evade rule where the level glide would reach the bore's floor within HORIZON)
     expect(t.stats.holdTicks + t.stats.evadeTicks).toBe(1);
     resolve!(undefined as never);
     await new Promise((r) => setTimeout(r, 0));

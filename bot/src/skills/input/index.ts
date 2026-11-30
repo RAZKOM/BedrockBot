@@ -11,9 +11,9 @@ export type {
   GlideEvent,
   SetEntityMotionPacket,
 } from './inputLoop.ts';
-export { PHYSICS, LIQUID, CLIMB, GLIDE, ownEngine, stepBody, moveBody, moveVectorOf, playerBox, solidBoxes, yawSinCos, groundFriction, liquidContact, onClimbable, backOffFromEdge, glideVelocity, lookVector, boostTicksExpected, wallImpactDamage, glideFallStep } from './physics.ts'; // Track AJ: CLIMB, onClimbable, backOffFromEdge; Track AU: GLIDE, glideVelocity, lookVector; Track F0: boostTicksExpected, wallImpactDamage, glideFallStep
+export { PHYSICS, LIQUID, CLIMB, GLIDE, ownEngine, stepBody, moveBody, moveVectorOf, playerBox, solidBoxes, yawSinCos, groundFriction, liquidContact, onClimbable, backOffFromEdge, glideVelocity, lookVector, boostTicksExpected, wallImpactDamage, glideFallStep } from './physics.ts'; // CLIMB, onClimbable, backOffFromEdge; GLIDE, glideVelocity, lookVector; boostTicksExpected, wallImpactDamage, glideFallStep
 export type { Box, MoveResult } from './physics.ts';
-export { buildInputFlags, buildAuthInput, viewDirection, GLIDE_START_FLAGS } from './flags.ts'; // Track AU: GLIDE_START_FLAGS
+export { buildInputFlags, buildAuthInput, viewDirection, GLIDE_START_FLAGS } from './flags.ts'; // GLIDE_START_FLAGS
 export type { FlagContext } from './flags.ts';
 export { applyCorrection, applyMotion, applyTeleport, serverStateFromCorrection, serverStateFromMovePlayer } from './history.ts';
 export type { HistoryEntry, ServerState, CorrectionOutcome, TeleportOutcome, MotionOutcome } from './history.ts';

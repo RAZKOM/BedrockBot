@@ -1,4 +1,4 @@
-// Helpers for the explore and branch-mining e2e tests (wave 9, Track AI; docs/explore.md) against
+// Helpers for the explore and branch-mining e2e tests (docs/explore.md) against
 // bds-explore (udp/19198, a generated DEFAULT world, seed 7, peaceful, truth pack; docker/compose.explore.yml).
 // Each test file runs the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI)
 // on its own connection with a unique name and in-memory settings, with a world cache of its own in a

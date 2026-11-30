@@ -1,4 +1,4 @@
-// Track AE: the control panel's token check, rate limit, bind plan and log ring (docs/panel.md).
+// the control panel's token check, rate limit, bind plan and log ring (docs/panel.md).
 import { describe, expect, it } from 'vitest';
 import { checkRequest, isLoopbackHostHeader, isLoopbackInterface, parseCookies, RateLimiter, tokenEquals, type AuthRequest } from '../../../src/health/panel/auth.ts';
 import { panelLine, panelUrls, planPanel } from '../../../src/health/panel/index.ts';
@@ -51,7 +51,7 @@ describe('panel token check', () => {
     expect(post({ 'content-type': 'text/plain' })).toMatchObject({ ok: false, status: 403 });
     expect(post({ 'content-type': 'application/json', origin: 'http://evil.example' })).toMatchObject({ ok: false, status: 403 });
     expect(post({ 'content-type': 'application/json', origin: 'null' })).toMatchObject({ ok: false, status: 403 });
-    // Track P5: the same host behind an HTTPS front (tailscale serve) sends an https Origin
+    // the same host behind an HTTPS front (tailscale serve) sends an https Origin
     expect(post({ 'content-type': 'application/json', host: 'bot.example.ts.net', origin: 'https://bot.example.ts.net' })).toEqual({ ok: true });
     expect(post({ 'content-type': 'application/json', host: 'bot.example.ts.net', origin: 'https://evil.example' })).toMatchObject({ ok: false, status: 403 });
   });

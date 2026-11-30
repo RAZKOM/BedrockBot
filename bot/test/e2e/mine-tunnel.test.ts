@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AQ (docs/mining.md "Direct tunnels", decision 0038) on bds-dig (flat
+// e2e (tag @bds), docs/mining.md "Direct tunnels", decision 0038, on bds-dig (flat
 // world, truth pack; DIG_BDS_HOST / DIG_BDS_PORT / DIG_BDS_CONTAINER). Every case builds its own stone
 // shapes (truth fills) in a private area (x, z from 70 000, a random 128-block cell; one 40-block row per
 // case) and runs a MineTask wired like the chat command (`createMinerFor`, mineSeenOnly off, mineDirect on):
@@ -15,7 +15,7 @@
 //            around) and no opened cell has a liquid next to it (truth:find over the opened cells)
 //   cheap    an ore under the floor walled in by stone bricks: skipped as unreachable after one probe
 //            and one tunnel plan (the time to the verdict is printed: the "unreachable" cost)
-// MINE_BEFORE=1 runs the measurements without the assertions (the numbers of the code before Track AQ).
+// MINE_BEFORE=1 runs the measurements without the assertions (the numbers of the code before direct tunnels).
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MineTask } from '../../src/skills/mine/miner.ts';
@@ -27,9 +27,9 @@ import { E2E, FEET_Y, clearArea, connectFarmBot, killItemsNear, pollUntil, prepa
 
 const F = FEET_Y;
 const STRICT = process.env.MINE_BEFORE !== '1';
-/** Track BD: `MINE_MODE=baritone` runs the suite in mode baritone (the tunnel-plan assertions are v3's). */
+/** `MINE_MODE=baritone` runs the suite in mode baritone (the tunnel-plan assertions are v3's). */
 const MINE_MODE = process.env.MINE_MODE === 'baritone' ? 'baritone' : 'v3';
-/** Track BD: the assertions on v3's own tunnel planner (tunnel records, the straight line, the probe verdict) hold in mode v3 only. */
+/** the assertions on v3's own tunnel planner (tunnel records, the straight line, the probe verdict) hold in mode v3 only. */
 const V3 = MINE_MODE === 'v3';
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
 const N6 = [
@@ -43,7 +43,7 @@ const N6 = [
 
 describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
   let bot: FarmBot;
-  let detachPlanner: (() => void) | undefined; // Track BD
+  let detachPlanner: (() => void) | undefined;
   const cell = randomInt(64);
   const X0 = 70_000 + 128 * (cell % 8) + 64;
   const Z0 = 70_000 + 128 * Math.floor(cell / 8) + 16;
@@ -75,8 +75,8 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
 
   function miner(direct = true): MineTask {
     const parts = { skills: bot.skills, world: bot.world, loop: bot.loop, source: bot.conn, hotbar: bot.hotbar, containers: bot.containers, log: bot.logger };
-    // `direct` is Track AQ's `mineDirect` (ignored by the code before it)
-    return createMinerFor(parts, { seenOnly: () => false, tunnelLen: () => 64, direct: () => direct, mode: () => MINE_MODE }).mine; // Track BD: MINE_MODE=baritone runs the suite in mode baritone
+    // `direct` is the `mineDirect` setting (ignored by the code before it)
+    return createMinerFor(parts, { seenOnly: () => false, tunnelLen: () => 64, direct: () => direct, mode: () => MINE_MODE }).mine; // MINE_MODE=baritone runs the suite in mode baritone
   }
 
   async function run(m: MineTask, block: string, count: number, limitMs = 240_000): Promise<{ end: string; s: number }> {
@@ -116,7 +116,7 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
   beforeAll(async () => {
     await prepareServer(DIG_CONTAINER);
     bot = await connectFarmBot('Tunnel', { target: DIG_TARGET, container: DIG_CONTAINER });
-    // Track BD: mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
+    // mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
     if (MINE_MODE === 'baritone') {
       detachPlanner = bot.skills.nav.attachPlanner(bot.world);
       expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
@@ -194,14 +194,14 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     await bot.loadout([['iron_pickaxe', 1]]);
     expect(await waitName(ore, 'coal_ore')).toBe(true);
     const m = miner();
-    const places0 = bot.places.length; // Track BD: this case's own placements (the list is the whole suite's)
+    const places0 = bot.places.length; // this case's own placements (the list is the whole suite's)
     const r = await run(m, 'coal_ore', 1, 120_000);
     notes.push(`${line('hill (6 up)', m, r)}; placed ${bot.places.length - places0}`);
     if (!STRICT) return;
     expect(r.end).toBe('done');
     expect(await blockName(ore)).not.toBe('coal_ore');
     if (V3) expect((st(m).tunnels as { mode: string }[] | undefined)?.[0]?.mode).toBe('stairs');
-    expect(bot.places.length - places0).toBe(0); // no pillar (Track BD: counted for this case only; mode baritone staircases up too)
+    expect(bot.places.length - places0).toBe(0); // no pillar (counted for this case only; mode baritone staircases up too)
   }, 300_000);
 
   /** A 13 x 13 stone tower 13 high (top y -49, feet -48) with the ore 10 below the feet in its middle. */
@@ -258,7 +258,7 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     expect(r.end).toBe('none_left');
     expect(await blockName(ore)).toBe('coal_ore');
     expect(await blockName(lava)).toBe('lava');
-    expect(`${m.lastError ?? ''} ${JSON.stringify(st(m).skipped)} ${JSON.stringify(st(m).unsafe)}`).toMatch(/liquid/); // Track BD: mode baritone's prune reports in unsafe
+    expect(`${m.lastError ?? ''} ${JSON.stringify(st(m).skipped)} ${JSON.stringify(st(m).unsafe)}`).toMatch(/liquid/); // mode baritone's prune reports in unsafe
     expect(liquid).toEqual([]);
   }, 300_000);
 
@@ -299,7 +299,7 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     notes.push(line('stone bricks in the line', m, r));
     if (!STRICT) return;
     expect(await blockName(brick)).toBe('stone_bricks');
-    if (!V3) return; // Track BD: the planner digs round the brick (the straight line is v3's rule)
+    if (!V3) return; // the planner digs round the brick (the straight line is v3's rule)
     expect(r.end).toBe('none_left');
     expect(await blockName(ore)).toBe('coal_ore');
     expect(m.lastError ?? JSON.stringify(st(m).skipped)).toMatch(/protected/);
@@ -347,7 +347,7 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     if (!STRICT) return;
     expect(r.end).toBe('none_left');
     expect(st(m).unreachable.map(key)).toEqual([key(ore)]);
-    if (V3) expect(st(m).unreachableMs[0]!).toBeLessThan(2_000); // Track BD: mode baritone's verdict is one failed composite plan (printed)
+    if (V3) expect(st(m).unreachableMs[0]!).toBeLessThan(2_000); // mode baritone's verdict is one failed composite plan (printed)
     if (V3) expect(opened.size).toBe(0);
   }, 900_000);
 });

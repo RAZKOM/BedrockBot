@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // oracle (nav/bench/oracle.ts) is checked two ways. Hand-built worlds, one per rule, give the verdict the rules say
 // (reachable, closed by that rule, closed by the world). And on small generated worlds the oracle and the planner
 // (findPath, the same rules, a budget it never reaches) agree on every pair: the oracle is written apart from the

@@ -1,4 +1,4 @@
-// Track AT (docs/nether.md): dimension names and rules, per-dimension waypoint names, the
+// docs/nether.md: dimension names and rules, per-dimension waypoint names, the
 // DimensionWatcher (the client's dimension_change_ack answer) and the World's reset on change_dimension,
 // with the packet shapes recorded on bds-nether (BDS 1.26.60.6).
 import { describe, expect, it } from 'vitest';

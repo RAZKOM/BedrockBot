@@ -1,4 +1,4 @@
-// Wave 8, Track AC (decision 0024): the 1.26.60 runtime-id table from the BDS palette dump
+// decision 0024: the 1.26.60 runtime-id table from the BDS palette dump
 // (bot/data/block-palette/1.26.60.json, tools/bump-version/dump-palette.mjs). Checks the file, the fast
 // hash, that every recorded runtime id resolves (0 unknown), that states the block data has keep their
 // state ids, and what palette-only states look like to the world model and the terrain layer. Since decision 0094
@@ -124,7 +124,7 @@ describe('block palette 1.26.60 (registry from the BDS dump)', () => {
         const rid = fastBlockHash(e.name, e.states);
         const info = reg.blockInfo(reg.stateIdFromRuntimeId(rid));
         expect(classify(info).boxes).toEqual(stairBoxes(info.states));
-        // what the terrain layer made of the same id while it was unknown (Track AA special case)
+        // what the terrain layer made of the same id while it was unknown (a special case)
         const old = resolveNewerState(reg.unknownInfo(rid));
         if (old) expect(classify(info).boxes).toEqual(classify(reg.unknownInfo(rid)).boxes);
         n++;
@@ -136,7 +136,7 @@ describe('block palette 1.26.60 (registry from the BDS dump)', () => {
   it('1.26.60 blocks the 1.26.30 data lacked are block data states with their own shapes and hardness', () => {
     const reg = registry();
     const info = (name: string, states?: Record<string, unknown>) => reg.blockInfo(reg.stateIdOf(name, states)!);
-    // fences, panes and fire with minecraft:connection_* (unknown ids before Track AC, borrowed shapes before 0094)
+    // fences, panes and fire with minecraft:connection_* (unknown ids before borrowed shapes before 0094)
     const fence = info('oak_fence', { 'minecraft:connection_east': 1 });
     expect(fence.name).toBe('oak_fence');
     expect(fence.stateId).toBeLessThan(MD_STATES);
@@ -195,7 +195,7 @@ describe('block palette 1.26.60 (registry from the BDS dump)', () => {
     expect(reg.unknownRuntimeIds.size).toBe(0);
   });
 
-  // Track REL3: its time (under 2 s) is checked in the perf project (test/perf/registry.perf.test.ts)
+  // its time (under 2 s) is checked in the perf project (test/perf/registry.perf.test.ts)
   it('builds the table again from scratch, every recorded id resolved', () => {
     expect(registry().unknownRuntimeIds.size).toBe(0);
   });

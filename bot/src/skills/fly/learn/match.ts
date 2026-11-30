@@ -1,4 +1,4 @@
-// Track F9b (docs/flight.md "Learned exits (Track F9b)"; decisions/0078-learned-exits.md): which recorded flights are
+// docs/flight.md "Learned exits"; decisions/0078-learned-exits.md: which recorded flights are
 // of use where the bot stands. A flight is matched by its geometry alone, never by the recording's name:
 //
 //   - an EXIT: the flight left the ground within MATCH_NEAR of the body and its line comes out under open sky (the

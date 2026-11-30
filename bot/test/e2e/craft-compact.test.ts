@@ -1,10 +1,10 @@
-// e2e (tag @bds), wave 11 Track AW (docs/crafting.md "Compaction"): `!compact` and the compaction step
+// e2e (tag @bds), docs/crafting.md "Compaction": `!compact` and the compaction step
 // of `!unload` on bds-craft (flat, peaceful, truth pack). One afk-task bot in its own random area.
 //   compact   45 raw iron and a crafting table carried -> `!compact` -> 5 raw iron blocks (truth), no raw iron
 //   unload    home set; a truth-built chest 3 blocks away holding 26 stacks of raw iron (1 free slot), a
 //             crafting table standing 2 blocks away (the home's); the bot carries 27 raw iron ->
 //             `!chests scan`; the unload plan carries the `compact` step (planUnload); the installed
-//             `compactRunner` (what Track AV's unload job calls before its moves) crafts at the standing
+//             `compactRunner` (what the unload job calls before its moves) crafts at the standing
 //             table and answers `compacted 27 raw_iron into 3 raw_iron_block`; then `!unload` moves the
 //             blocks: the inventory holds 0 raw iron, the chest gained raw iron blocks
 //   off       compactOnUnload off: `!unload` with 9 raw iron into a chest with room moves them as they are

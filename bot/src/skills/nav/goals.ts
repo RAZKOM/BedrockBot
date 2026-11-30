@@ -6,7 +6,7 @@
 //   getToBlock  stand next to a block, in reach, a visible face if it has one (dig, chest, door)
 //   yLevel      any cell with the feet at that y        runAway  at least r away from point(s)
 //   surface     sky above the head and not in a pit (`!top`)
-//   twoBlocks   feet in cell p or the cell below it (Track BD, the shape of Baritone GoalTwoBlocks; done test ported in baritone/goals.ts)
+//   twoBlocks   feet in cell p or the cell below it (the shape of Baritone GoalTwoBlocks; done test ported in baritone/goals.ts)
 //   threeBlocks twoBlocks plus the cell two below p (the shape of Baritone MineProcess.GoalThreeBlocks; baritone/goals.ts)
 //
 // `Goal` stays the three basic goals of PLAN.md 4.3 (callers that switch over it stay exhaustive);
@@ -16,7 +16,7 @@ import { checkReach, EYE_HEIGHT } from '../dig/look.ts';
 import { PHYSICS } from '../input/physics.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import type { PathCosts } from './costs.ts';
-import { inThreeBlocks, inTwoBlocks } from './baritone/goals.ts'; // Track BD: Baritone's column goals (LGPL-3.0)
+import { inThreeBlocks, inTwoBlocks } from './baritone/goals.ts'; // Baritone's column goals (LGPL-3.0)
 
 export type Goal = { type: 'block'; p: Vec3 } | { type: 'near'; p: Vec3; r: number } | { type: 'xz'; x: number; z: number };
 
@@ -40,7 +40,7 @@ export interface GetToBlockGoal {
   reach?: number;
   /** Require a visible face when the block has one. Default true. */
   face?: boolean;
-  /** Track AN: a side cell's feet may be up to this many blocks below p (a chest on a shelf or a pillar above the head; reach still decides). Default 1: p at the feet or the head. */
+  /** a side cell's feet may be up to this many blocks below p (a chest on a shelf or a pillar above the head; reach still decides). Default 1: p at the feet or the head. */
   low?: number;
 }
 
@@ -61,7 +61,7 @@ export interface RunAwayGoal {
   type: 'runAway';
   from: Threat | (() => Threat | undefined);
   r: number;
-  /** Track K8 (`healHome`): the goal's cells also lie within `r` (level) of this point (home: the flight keeps near it). */
+  /** `healHome`: the goal's cells also lie within `r` (level) of this point (home: the flight keeps near it). */
   tether?: { x: number; z: number; r: number };
 }
 
@@ -71,7 +71,7 @@ export interface SurfaceGoal {
 }
 
 /**
- * Track BD (Baritone GoalTwoBlocks, api/pathing/goals/GoalTwoBlocks.java): the feet cell is p (the block
+ * Baritone GoalTwoBlocks, api/pathing/goals/GoalTwoBlocks.java: the feet cell is p (the block
  * there dug, the body in its cell) or the cell below p (p at head height). The mine process' goal for an
  * ore the body must get its feet or head into.
  */
@@ -81,7 +81,7 @@ export interface TwoBlocksGoal {
 }
 
 /**
- * Track BD (Baritone MineProcess.GoalThreeBlocks, process/MineProcess.java): the feet cell is p, the cell
+ * Baritone MineProcess.GoalThreeBlocks, process/MineProcess.java: the feet cell is p, the cell
  * below it, or the cell two below it (p right above the head: mined looking up, the "vertical shaft" case).
  */
 export interface ThreeBlocksGoal {
@@ -89,7 +89,7 @@ export interface ThreeBlocksGoal {
   p: Vec3;
 }
 
-export type NavGoal = Goal | AnyGoal | GetToBlockGoal | YLevelGoal | RunAwayGoal | SurfaceGoal | TwoBlocksGoal | ThreeBlocksGoal; // Track BD: twoBlocks, threeBlocks
+export type NavGoal = Goal | AnyGoal | GetToBlockGoal | YLevelGoal | RunAwayGoal | SurfaceGoal | TwoBlocksGoal | ThreeBlocksGoal; // twoBlocks, threeBlocks
 
 const SQRT2 = Math.SQRT2;
 export const DEFAULT_GET_TO_REACH = 4.5;
@@ -235,7 +235,7 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
       };
       const tt = goal.tether;
       if (tt) {
-        // Track K8: away from the threats and within the tether of home
+        // away from the threats and within the tether of home
         const over = (x: number, z: number): number => Math.max(0, Math.hypot(x + 0.5 - tt.x, z + 0.5 - tt.z) - tt.r);
         return {
           done: (x, _y, z) => minDist(x, z) >= r && over(x, z) === 0,
@@ -249,7 +249,7 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
     }
     case 'surface':
       return surfaceTest(grid);
-    // Track BD: Baritone's column goals (the done tests are ported: nav/baritone/goals.ts). The y part of their
+    // Baritone's column goals (the done tests are ported: nav/baritone/goals.ts). The y part of their
     // heuristic (GoalTwoBlocks: GoalBlock.calculate) as `columnH`'s levels to the feet range.
     case 'twoBlocks': {
       const g = cell(goal.p);
@@ -271,7 +271,7 @@ export function goalTest(goal: NavGoal, grid?: GoalGrid, levels: Readonly<LevelW
 function getToBlockTest(goal: GetToBlockGoal, grid: GoalGrid | undefined, levels: Readonly<LevelWeights>): GoalTest {
   const t = cell(goal.p);
   const reach = goal.reach ?? DEFAULT_GET_TO_REACH;
-  const low = Math.max(1, goal.low ?? 1); // Track AN
+  const low = Math.max(1, goal.low ?? 1);
   /** The face across which (dx, dy, dz) points is exposed: the neighbour is not a full cube. undefined = not loaded. */
   const open = (dx: number, dy: number, dz: number): boolean | undefined => {
     const c = grid?.cls(t.x + dx, t.y + dy, t.z + dz);

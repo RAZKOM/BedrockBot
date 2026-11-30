@@ -1,4 +1,4 @@
-// Track M1 (docs/pve.md "Never die to common mobs (Track M1)", ADR 0079): the gauntlet table. On bds-gaunt (or bds-pve with
+// docs/pve.md "Never die to common mobs", decision 0079: the gauntlet table. On bds-gaunt (or bds-pve with
 // GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER), flat world, midnight with the clock frozen, no natural spawns: for each kit and
 // cell, a fresh spot, the bot at full health and food with the kit, guard on (radius 16, as on the Realm), the home point
 // where it stands; the cell's mobs are summoned in a ring 7 blocks round it (flying ones 10 up), the activity starts, and
@@ -8,27 +8,27 @@
 // (`gauntlet:`), and one JSON line per cell to MOBS_OUT when set.
 //
 // Kits (MOBS_KITS, default bare,live,kb2): `bare` no weapon, no armour, 8 bread; `live` the netherite set, a netherite sword,
-// a shield, 16 cooked beef, 32 cobblestone; `kb2` the live kit with Knockback II on the sword. Track M4, the early-game kits
+// a shield, 16 cooked beef, 32 cobblestone; `kb2` the live kit with Knockback II on the sword. the early-game kits
 // (16 bread each, no elytra): `none` nothing else; `stone` a stone sword, pickaxe, axe and shovel, no armour, no shield;
-// `iron` an iron sword, the iron set, a shield, a stone pickaxe and shovel. Track M9: `mats` the `none` kit with 4 cobblestone,
+// `iron` an iron sword, the iron set, a shield, a stone pickaxe and shovel. `mats` the `none` kit with 4 cobblestone,
 // 2 sticks and 4 oak planks (a stone sword and its crafting table; PveRules craftBlade).
-// Track M9: MOBS_TERRAIN=trees|walls lays cover round each spot, MOBS_TERRAIN=doors a room with a closed fence gate a side (layCover); every row has the long case's fields (endFromSpot,
+// MOBS_TERRAIN=trees|walls lays cover round each spot, MOBS_TERRAIN=doors a room with a closed fence gate a side (layCover); every row has the long case's fields (endFromSpot,
 // maxFromSpot, homeS, lastHitS, a 5 s track, the flight's and guard's lines); MOBS_SECONDS=240 for the long case.
 // Cells (MOBS_CELLS: a comma list of names or prefixes, default all): `<mob>-1` one mob; `<mob>-2`, `<mob>-4` crowds of one
 // type; `mixed-4`, `mixed-8`; `act-<activity>` a mixed crowd of 4 during goto / mine / eat / landed. MOBS_HARD=1 runs at hard.
-// Track M4: MOBS_TIME=day runs at noon (the undead burn: no helmet on them), else midnight. The rules are on by default;
-// MOBS_RULES=legHold=false,... sets PveController.rules for the run (Track M4's five false: the code before Track M4; Track
-// M5 added shooterWay, poisonBite, witchCrowd, Track M6 volley, bareArcher); MOBS_AB_RULE=<rule>[,<rule>...] flips them all
+// MOBS_TIME=day runs at noon (the undead burn: no helmet on them), else midnight. The rules are on by default;
+// MOBS_RULES=legHold=false,... sets PveController.rules for the run (the early-kit five false: the code before
+// shooterWay, poisonBite, witchCrowd, volley, bareArcher were added); MOBS_AB_RULE=<rule>[,<rule>...] flips them all
 // off / on between the repeats.
 // The idle night (MOBS_NIGHT=1): natural spawning and the daylight cycle on from dusk to dawn (12 000 ticks, about 10 min),
 // the bot idle in the open at its home point, each kit once.
 // Never asserts the bars (it is the measurement); asserts only that the harness itself worked (every cell ran). About
 // 25 min a kit for the full set.
-// Track M8: every run starts from rest. After a death the respawn's return home (to the run before's spot) is waited for
+// every run starts from rest. After a death the respawn's return home (to the run before's spot) is waited for
 // and stopped, and before the mobs are summoned no process may run and the bot must stand on its spot; else the run is a
 // harness run (rerun, kept apart). Each row names the server it ran on (`server`: the container, its image's BDS build,
 // the version the server advertised).
-// Track M10: the kit `empty` (nothing at all, no food: the hunger case); MOBS_HOME_WAIT=1 keeps a cleared run going while
+// the kit `empty` (nothing at all, no food: the hunger case); MOBS_HOME_WAIT=1 keeps a cleared run going while
 // the bot is out and not home yet; MOBS_START_OUT=<d> starts the run d blocks east of the home point. The track's points
 // also carry the nearest mob's distance from the spot and the food; each row counts the walks home of `backHome`.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -40,7 +40,7 @@ import { centre, E2E, FEET_Y, fill, gauntCmd, GAUNT_CONTAINER, prepareServer, pr
 import { blockDamage, cleanSpot, harnessDeaths } from './pve-truth.ts';
 
 const KITS = (process.env.MOBS_KITS ?? 'bare,live,kb2').split(',').map((s) => s.trim()).filter(Boolean);
-/** Track M7: milk buckets given on top of the kit (MOBS_MILK, default 0). */
+/** milk buckets given on top of the kit (MOBS_MILK, default 0). */
 const MILK = Number(process.env.MOBS_MILK ?? '0') || 0;
 const CELL_FILTER = (process.env.MOBS_CELLS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const SECONDS = Number(process.env.MOBS_SECONDS ?? 60);
@@ -48,7 +48,7 @@ const CLEAR_AT = process.env.MOBS_CLEAR_AT ? Number(process.env.MOBS_CLEAR_AT) :
 const HARD = process.env.MOBS_HARD === '1';
 const NIGHT = process.env.MOBS_NIGHT === '1';
 /**
- * Track K6: MOBS_NIGHT_MEND=post|watch: a Mending elytra damaged 300 carried in main-inventory slot 20 through the idle
+ * MOBS_NIGHT_MEND=post|watch: a Mending elytra damaged 300 carried in main-inventory slot 20 through the idle
  * night; post: mendPost on and `!mend elytra 15` typed at dusk (the post source), watch: no command (the holds on the way
  * only). The row adds the uses mended, the job's end line and the kills.
  */
@@ -57,51 +57,51 @@ const OUT = process.env.MOBS_OUT;
 const LABEL = process.env.MOBS_LABEL ?? 'run';
 const TRACE = process.env.MOBS_TRACE; // a JSON line per death: the last 10 s by tick (state) and the server's hurt log
 const SEAL_TRACE = (process.env.MOBS_SET ?? '').includes('sealIn=true'); // keep 2 min of trace and dump it when a seal-in was tried
-const TRACE_ALL = process.env.MOBS_TRACE_ALL === '1'; // Track M2: the whole run's trace for every run, not only a death's last 10 s
-/** Track M5: the ticks a death's trace keeps (default 200: its last 10 s). */
+const TRACE_ALL = process.env.MOBS_TRACE_ALL === '1'; // the whole run's trace for every run, not only a death's last 10 s
+/** the ticks a death's trace keeps (default 200: its last 10 s). */
 const TRACE_TICKS = Number(process.env.MOBS_TRACE_TICKS ?? 200);
 const SETTINGS = (process.env.MOBS_SET ?? '').split(',').map((s) => s.trim()).filter(Boolean); // key=value pairs applied at the start
-/** Track M2: each cell this many times in a row (the fair trials: 30 runs a side). */
+/** each cell this many times in a row (the fair trials: 30 runs a side). */
 const REPEAT = Math.max(1, Number(process.env.MOBS_REPEAT ?? 1));
-/** Track M2: a boolean setting flipped off / on between the repeats of a cell (off first), so both sides run on the same server, spots and order. */
+/** a boolean setting flipped off / on between the repeats of a cell (off first), so both sides run on the same server, spots and order. */
 const AB = process.env.MOBS_AB;
-/** Track M4: a rule of PveController.rules flipped off / on between the repeats (as MOBS_AB for a setting), and rules set for the whole run (`legHold=true,...`). */
+/** a rule of PveController.rules flipped off / on between the repeats (as MOBS_AB for a setting), and rules set for the whole run (`legHold=true,...`). */
 const AB_RULE = process.env.MOBS_AB_RULE;
 const RULES = (process.env.MOBS_RULES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-/** Track M2: the spots' row (40 blocks a row), so that a second run on the same server keeps its distance from the first. */
+/** the spots' row (40 blocks a row), so that a second run on the same server keeps its distance from the first. */
 const ROW = Number(process.env.MOBS_ROW ?? 0);
-/** Track M3: every kit also carries the flight kit (an elytra in the inventory, 64 rockets), for the elytra flee (`MOBS_SET=fleeFly=true` or `MOBS_AB=fleeFly`). */
+/** every kit also carries the flight kit (an elytra in the inventory, 64 rockets), for the elytra flee (`MOBS_SET=fleeFly=true` or `MOBS_AB=fleeFly`). */
 const ELYTRA = process.env.MOBS_ELYTRA === '1';
-/** Track M4: the clock frozen at `noon` (day: the undead burn in the sun) or `midnight` (the default). */
+/** the clock frozen at `noon` (day: the undead burn in the sun) or `midnight` (the default). */
 const TIME = process.env.MOBS_TIME === 'day' || process.env.MOBS_TIME === 'noon' ? 'noon' : 'midnight';
-/** Track M5: a run the harness spoiled is run again this many times before it stands (marked) in the table. */
+/** a run the harness spoiled is run again this many times before it stands (marked) in the table. */
 const HARNESS_RETRIES = Number(process.env.MOBS_HARNESS_RETRIES ?? 2);
 /**
- * Track M7: a cleared run goes on while the bot is still poisoned (up to MOBS_SECONDS from the start), so that the lowest
+ * a cleared run goes on while the bot is still poisoned (up to MOBS_SECONDS from the start), so that the lowest
  * health is the one the poison leaves, not the one at the last kill. Without it a `seal-5` run that cleared at 17 s with
  * 30 s of poison left said "lowest 12".
  */
 const POISON_WAIT = process.env.MOBS_POISON_WAIT === '1';
 /**
- * Track M10: a cleared run (every mob gone or dead) goes on, up to MOBS_SECONDS, while the bot has been 20 or more out and is
+ * a cleared run (every mob gone or dead) goes on, up to MOBS_SECONDS, while the bot has been 20 or more out and is
  * not home again: whether it gets home once the mobs are gone, and when (`homeS`, `clearS`). Without it the run ended at the
  * clear and the long case's skeleton rows could not show the way home.
  */
 const HOME_WAIT = process.env.MOBS_HOME_WAIT === '1';
 /**
- * Track M10: MOBS_START_OUT=<d>: the run starts d blocks east of the spot (home stays the spot) and the mobs are summoned round
+ * MOBS_START_OUT=<d>: the run starts d blocks east of the spot (home stays the spot) and the mobs are summoned round
  * the bot there, so an archer that follows has home ahead of the bot, not behind it (with MOBS_TERRAIN=doors: outside the
  * room, whose east gate is between the bot and home).
  */
 const START_OUT = Number(process.env.MOBS_START_OUT ?? 0) || 0;
-/** Track M9: cover laid round each spot before the run (`trees`, `walls`; see layCover), none by default. */
+/** cover laid round each spot before the run (`trees`, `walls`; see layCover), none by default. */
 const TERRAIN = process.env.MOBS_TERRAIN;
-/** Track M9: the cover reaches this far from the spot (blocks) and keeps this far off it (the mobs are summoned 7 out). */
+/** the cover reaches this far from the spot (blocks) and keeps this far off it (the mobs are summoned 7 out). */
 const COVER_R = 44;
 const COVER_CLEAR = 10;
-/** Track M9: MOBS_TERRAIN=doors: the room's half side (blocks from the spot to its walls). */
+/** MOBS_TERRAIN=doors: the room's half side (blocks from the spot to its walls). */
 const ROOM_HALF = 12;
-/** Track M9: the bot's lines kept in a run's row (`lines`). */
+/** the bot's lines kept in a run's row (`lines`). */
 const LINE_RE = /^(flee|guard|floor|pve|home|shelter|craft|blade)\b/;
 let lineSink: ((msg: string) => void) | undefined;
 
@@ -155,10 +155,10 @@ function cells(): Cell[] {
 }
 
 interface CellResult {
-  /** Track M3: the elytra flee in this cell: the times the floor was asked, how its flights ended, the last one's line, how far from the spot the bot stood at the cell's end. */
+  /** the elytra flee in this cell: the times the floor was asked, how its flights ended, the last one's line, how far from the spot the bot stood at the cell's end. */
   fleeFly?: { asked: number; landed: number; ended: number; refused: number; last: string | null; fromSpot: number };
   label: string;
-  /** Track M8: the server the run ran on (`bds-pve 1.26.60.6 (pong 1.26.60)`). */
+  /** the server the run ran on (`bds-pve 1.26.60.6 (pong 1.26.60)`). */
   server?: string;
   /** The A/B setting's value in this run (MOBS_AB), and the repeat's index. */
   ab?: string;
@@ -167,14 +167,14 @@ interface CellResult {
   cell: string;
   activity: string;
   hard: boolean;
-  /** Track M4: `noon` or `midnight`. */
+  /** `noon` or `midnight`. */
   time: string;
   seconds: number;
   died: boolean;
-  /** Track M5: the death messages of the run's deaths (`death.attack.mob`, `death.attack.inWall`, ...). */
+  /** the death messages of the run's deaths (`death.attack.mob`, `death.attack.inWall`, ...). */
   deathCauses?: string[];
   /**
-   * Track M5: the run measured the harness, not the bot: a death no mob caused (a block in its cells, the ground) or damage
+   * the run measured the harness, not the bot: a death no mob caused (a block in its cells, the ground) or damage
    * from blocks (suffocation). Such a run is no row's run: it is run again (MOBS_HARNESS_RETRIES, default 2) and kept apart.
    */
   harness?: string;
@@ -188,17 +188,17 @@ interface CellResult {
   clearS: number | null;
   left: number;
   minHealth: number;
-  /** Track M7: seconds of the witch's poison still on the bot when the run ended (none: 0, left out), and the health then. */
+  /** seconds of the witch's poison still on the bot when the run ended (none: 0, left out), and the health then. */
   poisonLeftS?: number;
   endHealth?: number;
-  /** Track M7: guard's rushes on a witch in the run (`pve.witchRush`). */
+  /** guard's rushes on a witch in the run (`pve.witchRush`). */
   rushes?: number;
-  /** Track M7: milk drunk against the poison in the run (`pve.cure`). */
+  /** milk drunk against the poison in the run (`pve.cure`). */
   cures?: number;
   reflexHits: number;
   /** Side steps from a witch's potion in the run (tasks/pve.ts potionStep). */
   potionSteps: number;
-  /** Track M2: the witch's potions that ended in the run, those that ended within 4 of the bot (a splash reaches 4), and each one's distance. */
+  /** the witch's potions that ended in the run, those that ended within 4 of the bot (a splash reaches 4), and each one's distance. */
   potions: number;
   potionsNear: number;
   potionEnds: number[];
@@ -208,7 +208,7 @@ interface CellResult {
   /** What the friendly hits were on (type x count). */
   friendlyOn?: Record<string, number>;
   /**
-   * Track M9 (the long case): how far from the spot the bot stood at the end and at most; the first second it stood within
+   * the long case: how far from the spot the bot stood at the end and at most; the first second it stood within
    * 3 of the spot (home) again after it had been 20 or more out; the second of the last hit on it; every 5 s a sample
    * `[s, from the spot, the nearest live summoned mob's distance (the server's place; -1 none), the process, health]`; the
    * flight's and guard's lines with their second (`flee: gave up (60 s) ...`), at most 300.
@@ -216,15 +216,15 @@ interface CellResult {
   endFromSpot?: number;
   maxFromSpot?: number;
   homeS?: number | null;
-  /** Track M10: walks home the `backHome` rule started in the run. */
+  /** walks home the `backHome` rule started in the run. */
   backHomes?: number;
   lastHitS?: number | null;
-  /** Track M10: a sixth field, the nearest mob's own distance from the spot (-1 none), and a seventh, the bot's food. */
+  /** a sixth field, the nearest mob's own distance from the spot (-1 none), and a seventh, the bot's food. */
   track?: [number, number, number, string, number, number?, number?][];
   lines?: string[];
-  /** Track M9: the cover laid round the spot (MOBS_TERRAIN), when any. */
+  /** the cover laid round the spot (MOBS_TERRAIN), when any. */
   terrain?: string;
-  /** Track M9 (MOBS_TERRAIN=doors): every 5 s, the room's gates open and the mobs still inside it (`s:open N,inside M`). */
+  /** MOBS_TERRAIN=doors: every 5 s, the room's gates open and the mobs still inside it (`s:open N,inside M`). */
   doors?: string[];
   /** The seal-in, when it went up: seconds from the start to sealed and to out, the damage and health inside, the bites. */
   seal?: { sealedS: number; outS: number | null; damageInside: number; healthIn: number; healthMax: number; bites: number; dugIn: boolean; build: { placed: number; open: number; reason?: string; tries: number } | null };
@@ -258,7 +258,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   const area = privateArea();
   const results: CellResult[] = [];
   const harnessRuns: CellResult[] = [];
-  let server = ''; // Track M8: `<container> <BDS build> (pong <version>)`, set once connected
+  let server = ''; // `<container> <BDS build> (pong <version>)`, set once connected
   let spot = 0;
   const nextSpot = (): Vec3 => {
     const i = spot++;
@@ -280,20 +280,20 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       await t.give(b.name, 'firework_rocket', 64);
       await t.ok('setslot', [b.name, 30, 'elytra', 1]);
     }
-    // Track M10: `empty` nothing at all, not even food (a first day; the long case's hunger: the sprint stops under 6 food)
+    // `empty` nothing at all, not even food (a first day; the long case's hunger: the sprint stops under 6 food)
     if (kit === 'empty') return;
     if (kit === 'bare' || kit === 'blocks') {
       await t.give(b.name, 'bread', 8);
       if (kit === 'blocks') await t.give(b.name, 'cobblestone', 32); // the seal-in's kit: bare with blocks for the shell
       return;
     }
-    // Track M4: the early-game kits. `none` nothing but bread; `stone` a stone sword and stone tools, no armour, no shield;
+    // the early-game kits. `none` nothing but bread; `stone` a stone sword and stone tools, no armour, no shield;
     // `iron` an iron sword, the iron set and a shield (and stone tools). Bread in all three, no elytra (unless MOBS_ELYTRA).
     if (kit === 'none') {
       await t.give(b.name, 'bread', 16);
       return;
     }
-    // Track M9: `mats` the `none` kit with a sword's materials (2 cobblestone and a stick) and a table's (4 oak planks)
+    // `mats` the `none` kit with a sword's materials (2 cobblestone and a stick) and a table's (4 oak planks)
     if (kit === 'mats') {
       await t.give(b.name, 'bread', 16);
       await t.give(b.name, 'cobblestone', 4);
@@ -320,7 +320,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       await t.give(b.name, 'cobblestone', 32);
       await t.give(b.name, 'shield', 1);
     }
-    // Track M7: MOBS_MILK=<n> milk buckets on top of any kit (the milkCure rule's measurement; a bucket does not stack)
+    // MOBS_MILK=<n> milk buckets on top of any kit (the milkCure rule's measurement; a bucket does not stack)
     for (let i = 0; i < MILK; i++) await t.give(b.name, 'milk_bucket', 1);
     await until(
       async () => {
@@ -335,7 +335,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   /**
-   * Track M8: nothing left running from the run before (a respawn's return home walks to that run's spot: started during
+   * nothing left running from the run before (a respawn's return home walks to that run's spot: started during
    * the next run's setup it took the bot 11 blocks off its spot, out of the pillager's reach, before the mobs came).
    */
   async function settle(b: GauntBot): Promise<void> {
@@ -347,7 +347,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   /**
-   * Track M8: after a death (in a run, or after its end while the harness cleaned up) the respawn's return home starts once
+   * after a death (in a run, or after its end while the harness cleaned up) the respawn's return home starts once
    * the chunks are in, up to 10 s after the respawn: wait for it and stop it before the next run is set up.
    */
   let deathsSettled = 0;
@@ -361,7 +361,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }
 
   /**
-   * Track M9 (MOBS_TERRAIN): cover round the spot, from COVER_CLEAR to COVER_R out (the air over that square cleared first, so
+   * MOBS_TERRAIN: cover round the spot, from COVER_CLEAR to COVER_R out (the air over that square cleared first, so
    * no earlier run's cover stays), laid from a seed of the spot so the two sides of an A/B series see the same kind of ground:
    * `trees` a log column 4 high (a trunk; leaves are no cover for the line of sight) in about half of the 7 x 7 cells;
    * `walls` a cobblestone wall 3 high and 4 to 7 long, along x or z, in about half of the 9 x 9 cells.
@@ -382,7 +382,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       }
     }
     if (kind === 'doors') {
-      // Track M9 (`fleeDoors`): a roofless room of cobblestone 4 high, ROOM_HALF from the spot each way, with a closed fence
+      // `fleeDoors`: a roofless room of cobblestone 4 high, ROOM_HALF from the spot each way, with a closed fence
       // gate in the middle of each side (the gate at the feet, the cell over it open, the wall over that); neither a pillager
       // nor a skeleton opens a gate
       const H = ROOM_HALF;
@@ -442,7 +442,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     await settle(b);
     await teleport(b, c);
     // repair the ground (a creeper may have cratered a neighbour spot, an earlier run's seal-in left its walls) and clear the
-    // air; Track M5: the spot's cells are read back and a dirty one refused
+    // air; the spot's cells are read back and a dirty one refused
     await cleanSpot(b, c, { r: 14, up: 6, entities: 40 });
     if (TERRAIN) await layCover(b, c, TERRAIN, (Math.floor(at.x) * 73856093) ^ (Math.floor(at.z) * 19349663) ^ (ROW * 83492791));
     b.task.home!.set(at);
@@ -467,9 +467,9 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     const potion0 = potionSteps(b);
     const floors0 = floorCounts(b);
     const fly0 = fleeFlyCounts(b);
-    const rush0 = b.metrics.snapshot().counters['pve.witchRush'] ?? 0; // Track M7
+    const rush0 = b.metrics.snapshot().counters['pve.witchRush'] ?? 0;
     const cure0 = b.metrics.snapshot().counters['pve.cure'] ?? 0;
-    const backHome0 = b.pve.backHomes; // Track M10
+    const backHome0 = b.pve.backHomes;
     const since = await b.truth.now();
     // the mine cell lays its sand first (a 2-deep line of 12 east of the bot)
     if (cell.activity === 'mine') await fill(b, { x: c.x - 0.5 + 2, y: FEET_Y - 1, z: c.z - 0.5 }, { x: c.x - 0.5 + 13, y: FEET_Y - 1, z: c.z - 0.5 }, 'sand');
@@ -478,13 +478,13 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       // the bot drops in from 3 blocks up right as the mobs appear (the walk after a landing)
       await b.truth.tp(b.name, { x: c.x, y: FEET_Y + 3, z: c.z }, 0, 0);
     }
-    // Track M10 (MOBS_START_OUT): the run starts out of the spot, home ahead
+    // MOBS_START_OUT: the run starts out of the spot, home ahead
     const s0 = START_OUT ? { x: c.x + START_OUT, y: c.y, z: c.z } : c;
     if (START_OUT) {
       await teleport(b, s0);
       await settle(b);
     }
-    // Track M8: the run starts from rest on its spot (the landed cell drops in from 3 up by design)
+    // the run starts from rest on its spot (the landed cell drops in from 3 up by design)
     const me0 = b.pve.position();
     const off0 = Math.hypot(me0.x - s0.x, me0.z - s0.z);
     const proc0 = b.task.processes?.active?.name;
@@ -500,7 +500,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       if (m.anger) await b.truth.ok('anger', [r.entityId, b.name]).catch(() => undefined);
     }
     const t0 = Date.now();
-    // Track M9: the run's flee / guard / floor lines
+    // the run's flee / guard / floor lines
     const lines: string[] = [];
     lineSink = (msg) => {
       if (lines.length < 300 && LINE_RE.test(msg)) lines.push(`${r1((Date.now() - t0) / 1000)} ${msg.slice(0, 220)}`);
@@ -514,7 +514,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
           if (ring.length > (SEAL_TRACE || TRACE_ALL ? Math.max(2400, SECONDS * 20 + 400) : TRACE_TICKS + 20)) ring.shift();
         })
       : () => undefined;
-    // Track M2: the witch's potions as the bot saw them: each splash potion's last place before it went, against the bot's feet
+    // the witch's potions as the bot saw them: each splash potion's last place before it went, against the bot's feet
     const potionLast = new Map<bigint, { x: number; y: number; z: number; d: number }>();
     const potionEnds: number[] = [];
     const offPotions = loop.onBeforeStep(() => {
@@ -571,7 +571,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     }
     const fleeEp = (): SealEp | undefined => (b.task.processes?.find('flee')[0] as unknown as { ep?: SealEp } | undefined)?.ep;
     let cleared = false;
-    // Track M9: the long case's samples
+    // the long case's samples
     const track: [number, number, number, string, number, number?, number?][] = [];
     let maxFromSpot = 0;
     let homeS: number | null = null;
@@ -612,7 +612,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
         const nm = live.reduce<{ d: number; x?: { location: { x: number; z: number } } }>((m, x) => ((d) => (d < m.d ? { d, x } : m))(Math.hypot(x.location.x - me.x, x.location.z - me.z)), { d: Infinity });
         track.push([r1((Date.now() - t0) / 1000), r1(Math.hypot(me.x - c.x, me.z - c.z)), near === Infinity ? -1 : r1(near), b.task.processes?.active?.name ?? '-', r1(b.pve.health()), nm.x ? r1(Math.hypot(nm.x.location.x - c.x, nm.x.location.z - c.z)) : -1, b.pve.food()]);
         if (TERRAIN === 'doors') {
-          // Track M9: the room's gates open and the mobs still inside it
+          // the room's gates open and the mobs still inside it
           const x0 = Math.floor(c.x);
           const z0 = Math.floor(c.z);
           const gates = [
@@ -632,7 +632,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       }
       if (left.every((x) => x.valid === false || (x.health ?? 1) <= 0)) {
         clearS ??= r1((Date.now() - t0) / 1000);
-        // sealed in: watch it come out; Track M7 (MOBS_POISON_WAIT): the witch's poison still on the bot takes the health on
+        // sealed in: watch it come out; MOBS_POISON_WAIT: the witch's poison still on the bot takes the health on
         // down after the last mob died, so the run's lowest health is read until it ends (within MOBS_SECONDS)
         if (!act && !(sealed && !outAt) && !(POISON_WAIT && poisoned(b)) && !(HOME_WAIT && wasOut && homeS === null)) break;
       }
@@ -648,7 +648,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
     const seconds = r1((Date.now() - t0) / 1000);
     const meEnd = b.pve.position();
     const endFromSpot = r1(Math.hypot(meEnd.x - c.x, meEnd.z - c.z));
-    const poisonLeft = poisonLeftS(b); // Track M7
+    const poisonLeft = poisonLeftS(b);
     const endHealth = r1(b.pve.health());
     if (act) activityDone = (await Promise.race([act, sleep(30_000).then(() => 'still running')])) ?? 'none';
     const states = await Promise.all(ids.map((id) => b.truth.entity(id)));
@@ -665,7 +665,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       damageByType[k] = r1((damageByType[k] ?? 0) + h.damage);
       damageByCause[h.cause] = r1((damageByCause[h.cause] ?? 0) + h.damage);
     }
-    // Track M5: a death no mob caused, or any damage from blocks, is the harness's (the spot was not clean), not the row's
+    // a death no mob caused, or any damage from blocks, is the harness's (the spot was not clean), not the row's
     const deathCauses = b.built.respawn!.history.filter((d) => d.n > deaths0).map((d) => d.cause);
     const notMob = died ? harnessDeaths(b, deaths0, hurt) : [];
     const fromBlocks = blockDamage(hurt, b.name);
@@ -741,7 +741,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
           }
         : {}),
     };
-    // Track M3: the elytra flee of this cell (asked, how it ended), and a flight still in the air brought down before the next
+    // the elytra flee of this cell (asked, how it ended), and a flight still in the air brought down before the next
     const fly1 = fleeFlyCounts(b);
     const asked = (floorCounts(b).fly ?? 0) - (floors0.fly ?? 0);
     if (asked > 0 || fly1.landed + fly1.ended + fly1.refused > fly0.landed + fly0.ended + fly0.refused) {
@@ -806,7 +806,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
           const side = AB || AB_RULE ? (rep % 2 === 0 ? 'off' : 'on') : undefined;
           if (AB) b.pve.settings.set(AB as never, side === 'on' ? 'true' : 'false');
           if (AB_RULE) for (const k of AB_RULE.split(',')) (b.pve.rules as unknown as Record<string, boolean>)[k.trim()] = side === 'on';
-          // Track M5: a run the harness spoiled (a death no mob caused, damage from blocks) is written apart and run again
+          // a run the harness spoiled (a death no mob caused, damage from blocks) is written apart and run again
           for (let tries = 0; ; tries++) {
             await setKit(b, kit);
             const r = await runCell(b, kit, cell);
@@ -832,7 +832,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       await setKit(b, kit);
       const c = await freshSpot(b);
       b.pve.setGuard({ on: true, radius: 16 });
-      // Track K6: the Mending elytra (enchanted while held in hotbar slot 8, then moved to slot 20)
+      // the Mending elytra (enchanted while held in hotbar slot 8, then moved to slot 20)
       let elytra0: number | undefined;
       if (NIGHT_MEND) {
         b.pve.hotbar.select(8);
@@ -863,7 +863,7 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
       const since = await b.truth.now();
       const t0 = Date.now();
       let minHealth = 20;
-      // Track M2: the trace of each death in the night (the last 400 ticks before it and the server's hits in them)
+      // the trace of each death in the night (the last 400 ticks before it and the server's hits in them)
       const ring: TraceRow[] = [];
       const loop = b.built.mobility!.loop as unknown as { onBeforeStep(fn: (t: bigint) => void): () => void };
       let deathsSeen = deaths0;
@@ -919,25 +919,25 @@ describe.skipIf(!E2E)('gaunt: the mob gauntlet (Track M1)', () => {
   }, Math.max(60, KITS.length * 17) * 60_000);
 });
 
-/** Track K6: the damage of the elytra carried (the server's truth), or undefined. */
+/** the damage of the elytra carried (the server's truth), or undefined. */
 async function elytraDamage(b: GauntBot): Promise<number | undefined> {
   const d = await b.truth.ok<{ slots: { slot: number; typeId: string; damage: number }[] }>('durability', [b.name]);
   return d.slots.find((s) => s.typeId.endsWith('elytra'))?.damage;
 }
 
-/** Track M7: the bot's own poison is still on (MobTracker.selfPoison). */
+/** the bot's own poison is still on (MobTracker.selfPoison). */
 function poisoned(b: GauntBot): boolean {
   const p = (b.pve.mobs as unknown as { selfPoison?: { until: number } }).selfPoison;
   return p !== undefined && p.until > performance.now();
 }
 
-/** Track M7: seconds of the bot's poison left (0 with none). */
+/** seconds of the bot's poison left (0 with none). */
 function poisonLeftS(b: GauntBot): number {
   const p = (b.pve.mobs as unknown as { selfPoison?: { until: number } }).selfPoison;
   return p ? Math.max(0, Math.round((p.until - performance.now()) / 100) / 10) : 0;
 }
 
-/** The reflex's hit count, when the controller has one (0 on the code before Track M1). */
+/** The reflex's hit count, when the controller has one (0 on the code before the reflex). */
 function reflexHits(b: GauntBot): number {
   const r = (b.pve as unknown as { reflex?: { totals?: { hits?: number } } }).reflex;
   return r?.totals?.hits ?? 0;
@@ -949,7 +949,7 @@ function potionSteps(b: GauntBot): number {
 }
 
 /** The floor counters (`pve.floor.*` metrics) and flights. */
-/** Track M3: the elytra flees so far: landed, ended otherwise after a takeoff, refused before one (tasks/pve.ts flyNow's counters). */
+/** the elytra flees so far: landed, ended otherwise after a takeoff, refused before one (tasks/pve.ts flyNow's counters). */
 function fleeFlyCounts(b: GauntBot): { landed: number; ended: number; refused: number } {
   const c = b.metrics.snapshot().counters;
   return { landed: c['pve.fleefly.landed'] ?? 0, ended: c['pve.fleefly.ended'] ?? 0, refused: c['pve.fleefly.refused'] ?? 0 };

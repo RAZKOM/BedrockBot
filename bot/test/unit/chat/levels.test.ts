@@ -1,4 +1,4 @@
-// Message levels and channels (docs/chat-style.md "Levels and channels", ADR 0151): each line carries a level and a
+// Message levels and channels (docs/chat-style.md "Levels and channels", decision 0151): each line carries a level and a
 // topic, each channel shows the lines at or under its level, a reply to a player's command is whispered to them (the
 // chat when the server refuses /tell), and `!verbose` shows and sets the levels.
 import { readdirSync, readFileSync, statSync } from 'node:fs';

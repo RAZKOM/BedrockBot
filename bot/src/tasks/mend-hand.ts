@@ -1,4 +1,4 @@
-// Track K5 (ADR 0110, docs/survival.md "Mending (Track K5)"): the hand that holds a damaged Mending piece the bot only
+// decision 0110, docs/survival.md "Mending": the hand that holds a damaged Mending piece the bot only
 // carries while experience comes in, and gives the hand back after. Mending repairs only what is worn or held when the
 // orbs are picked up (skills/survival/mend.ts), and the elytra, a spare tool or a trident are carried between uses; the
 // main hand takes any item (the offhand refuses an elytra), so the piece goes there for that moment.
@@ -44,7 +44,7 @@ export const HOLD_MAX_TICKS = 70;
 export const ORB_WALK_AFTER = 20;
 /** An orb this near the feet is being picked up. */
 export const ORB_PICKED = 1.5;
-/** Track K6: a preselect not claimed by its hold within this long (ms) gives the hand back. */
+/** a preselect not claimed by its hold within this long (ms) gives the hand back. */
 export const PRESELECT_MS = 1500;
 /** After a watcher hold that mended nothing, no watcher hold for this long (orbs that lie out of reach). */
 export const WATCH_QUIET_TICKS = 200;
@@ -68,7 +68,7 @@ export interface MendHandDeps {
   /** The strict rule for a walk away from where the bot stands: a hostile within MEND_THREAT (its line), or undefined. */
   near?(): string | undefined;
   /**
-   * Track K6: the walk to the orbs at `to` (tasks/mend-threat.ts walkThreat with the strict rule first): why not, or
+   * the walk to the orbs at `to` (tasks/mend-threat.ts walkThreat with the strict rule first): why not, or
    * undefined; `pending`: a path probe still running (asked again for up to SETTLE_TICKS). Without it the strict rule (near).
    */
   walkBlocked?(to: Vec3): { why: string; pending?: boolean } | undefined;
@@ -179,12 +179,12 @@ export class MendHand {
     return { why };
   }
 
-  /** Track K6: the uses left of each worn or offhand Mending piece (`name#slot`), for the hold's line. */
+  /** the uses left of each worn or offhand Mending piece (`name#slot`), for the hold's line. */
   private wornUses(): Map<string, number> {
     return new Map(this.pieces().filter((p) => p.mending && (p.where === 'worn' || p.where === 'offhand')).map((p) => [`${p.name}#${p.where}${p.slot}`, p.left]));
   }
 
-  /** Track K6: why no walk to orbs at `to` now (walkBlocked, else the strict rule), or undefined. */
+  /** why no walk to orbs at `to` now (walkBlocked, else the strict rule), or undefined. */
   private walkBlock(to: Vec3): { why: string; pending?: boolean } | undefined {
     if (this.d.walkBlocked) return this.d.walkBlocked(to);
     const n = this.d.near?.();
@@ -213,7 +213,7 @@ export class MendHand {
    * container open (the furnace calls this before it opens). Undefined: nothing to hold (`why` in the log only).
    */
   async prepare(force = false): Promise<MendPrep | undefined> {
-    // a `!mend` job's piece already in the hotbar (stage): held from there, nothing to undo per hold (Track K6: also when the
+    // a `!mend` job's piece already in the hotbar (stage): held from there, nothing to undo per hold (also when the
     // ore's preselect has it in the hand already, which the turn rule, for pieces only carried, does not count)
     const st = this.staged;
     if (st && this.d.inventory.slots[st.hot]?.name === st.piece.name && (force || this.on())) {
@@ -249,11 +249,11 @@ export class MendHand {
     return { piece: { ...p, slot: h }, hot: h, swapped: { a: h, b: p.slot } };
   }
 
-  /** Track K6: the hand put on the staged piece at an ore's break (preselect), not yet claimed by its hold. */
+  /** the hand put on the staged piece at an ore's break (preselect), not yet claimed by its hold. */
   private pre: { prev: number; hot: number } | undefined;
 
   /**
-   * Track K6 (the `!mend` ore hold): the digger's onPredict hook, the input with the ore's break gone out: the staged piece
+   * the `!mend` ore hold: the digger's onPredict hook, the input with the ore's break gone out: the staged piece
    * into the hand now, before the server's answer (the ore's orbs fly 3 to 4 blocks to the body and were picked up as the
    * hold began: measured in docs/survival.md "Every point accounted"). The hold that follows (afterOre) keeps it and
    * gives back the slot held before; unclaimed for PRESELECT_MS (a dig that failed) it goes back by itself. Only in a job,
@@ -283,7 +283,7 @@ export class MendHand {
   /** A `!mend` job's piece brought into the hotbar once for the whole job (the per-ore swap is slower than the orbs). */
   private staged: MendPrep | undefined;
 
-  /** Track K5: a `!mend` job starts: its turn piece into the hotbar until unstage (the holds only select it). */
+  /** a `!mend` job starts: its turn piece into the hotbar until unstage (the holds only select it). */
   async stage(): Promise<void> {
     await this.unstage();
     const p = await this.prepare(true);
@@ -324,12 +324,12 @@ export class MendHand {
       const hold = this.skip('moved');
       return act ? { hold, value: await act() } : { hold };
     }
-    // Track K6: a hand the ore's dig put on the piece already (preselect) gives back the slot held before it
+    // a hand the ore's dig put on the piece already (preselect) gives back the slot held before it
     const pre = this.pre;
     this.pre = undefined;
     const prev = pre?.hot === prep.hot && inv.selected === prep.hot ? pre.prev : inv.selected;
     const left0 = prep.piece.left;
-    // Track K6: the worn (and offhand) Mending pieces take their share of the orbs (each orb whole to one piece): counted
+    // the worn (and offhand) Mending pieces take their share of the orbs (each orb whole to one piece): counted
     const worn0 = this.wornUses();
     let ticks = 0;
     let seen = 0;

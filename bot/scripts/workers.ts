@@ -1,4 +1,4 @@
-// The worker cap of the benches (Track I1, docs/runbook.md "Tests on the Mac (Track I1)"): BEDROCKBOT_MAX_WORKERS, when
+// The worker cap of the benches (docs/runbook.md "Tests on the Mac"): BEDROCKBOT_MAX_WORKERS, when
 // set, caps the workers / jobs a bench starts, whether asked for with --workers / --jobs or by default, so a run on
 // the test host leaves cores to the live bot. Vitest has its own: VITEST_MAX_WORKERS (scripts/mac/remote.sh sets both).
 

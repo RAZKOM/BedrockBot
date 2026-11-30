@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F23 (docs/flight.md "Rockets by need (Track F23)", "No silent walk (Track F23)"; decision 0143):
+// e2e (tag @bds), docs/flight.md "Rockets by need", "No silent walk"; decision 0143: 
 // an automatic flight goes when its rockets cover the way, whatever `fireworksMin` says, and a trip that walks says why.
 // On the Realm a `!goto` 600 blocks off walked with no word: autoFly on, flyMin 50, 30 rockets loose, no box, and
 // fireworksMin 32 refused the flight in silence. On bds-fly (flat, peaceful, fall damage on, truth pack). One afk bot:

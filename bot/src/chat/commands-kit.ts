@@ -1,4 +1,4 @@
-// Getting crafted items from scratch (Track E1, docs/early-game.md, ADR 0098): `!get stone_pickaxe`, `!get bed`,
+// Getting crafted items from scratch (docs/early-game.md, decision 0098): `!get stone_pickaxe`, `!get bed`,
 // `!get kit`. The planner (skills/items/obtain.ts) names the next command from what is carried; this controller runs
 // it as the owner (`!gather 12`, `!mine stone 3`, `!kill sheep 3`, `!food 6`, `!craft stone_pickaxe 1`), waits for
 // the process it started to end, and asks again, until every target is carried, a step gets nothing, or the owner
@@ -14,7 +14,7 @@
 // It only runs commands the owner could type; their rules (allowBreak, the walk's limits, guard and night
 // pre-empting them) are unchanged.
 //
-// Track E4 (docs/early-game.md "Wear and setbacks", ADR 0101), each in its own method:
+// docs/early-game.md "Wear and setbacks", decision 0101, each in its own method:
 //   - worn tools: the plan counts a worn tool as not carried (skills/items/wear.ts), so a step that needs one makes a
 //     fresh one first; a mine step cut short by its pickaxe wearing out does not cap the material (`replaced the
 //     stone_pickaxe (worn)` in the end line);
@@ -35,9 +35,9 @@ import type { DeathRecord, RespawnHook } from '../tasks/respawn.ts';
 import { WINDOW_ARMOR, WINDOW_OFFHAND } from '../world/inventory.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
-import { bedControlOf } from './commands-bed.ts'; // Track E3
-import { foodControllerOf, foodExtrasOf } from './commands-food.ts'; // Track E3: the herd memory
-import { cellKey } from '../skills/food/herds.ts'; // Track E3
+import { bedControlOf } from './commands-bed.ts';
+import { foodControllerOf, foodExtrasOf } from './commands-food.ts'; // the herd memory
+import { cellKey } from '../skills/food/herds.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { craftControlOf } from './commands-craft.ts';
@@ -46,18 +46,18 @@ import { getControllerOf } from './commands-get.ts';
 import type { ItemStack } from '../world/types.ts';
 import type { CommandEvent } from './chat.ts';
 import type { ChatLine } from './text.ts';
-import { beforeDusk, DUSK_STOPS, herePlan, NIGHT_POLL_MS, nightNow, shelterPlan, stepProgress, type ObtainBlocks, type ObtainNight } from './kit-night.ts'; // Track E7
+import { beforeDusk, DUSK_STOPS, herePlan, NIGHT_POLL_MS, nightNow, shelterPlan, stepProgress, type ObtainBlocks, type ObtainNight } from './kit-night.ts';
 import { DAWN, DUSK, type NightSafety } from '../tasks/night.ts';
 import { enclosedSpot, underOpenSky } from '../tasks/night-shell.ts';
-import { BURNING_MS, censusText, MORNING_CENSUS, MORNING_MAX, MORNING_NEAR, MORNING_WAY_MS, morningBlock, morningWayRadius, nearestHolding, type MorningMob } from './kit-morning.ts'; // Track E9; Track E11: the way out
+import { BURNING_MS, censusText, MORNING_CENSUS, MORNING_MAX, MORNING_NEAR, MORNING_WAY_MS, morningBlock, morningWayRadius, nearestHolding, type MorningMob } from './kit-morning.ts'; // the way out
 import { BlocksChore, refillDeps, startRefill } from '../tasks/shell-refill.ts';
 import { refillBlocks, SHELL_BLOCKS, shellShort } from '../skills/survival/shell-blocks.ts';
 import { classify, entityFeet } from '../skills/combat/hostiles.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import { isChoreTime } from './commands-food.ts';
-import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts'; // Track E10
-import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts'; // Track E10
-import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
+import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts';
+import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 /** The job's phases while it waits out a night (`!get status`). */
 const PHASE_NIGHT = 'paused for the night';
@@ -65,11 +65,11 @@ const PHASE_MORNING = 'waiting for the morning to clear';
 const PHASE_HEAL = 'waiting for health';
 const sameCell = (a: Vec3, b: Vec3): boolean => Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
 
-/** Track E7: the blocks chore waits while a hostile is this near. */
+/** the blocks chore waits while a hostile is this near. */
 export const BLOCKS_THREAT = 16;
 
 /**
- * Steps a job may take (the early kit takes 6 to 9, the iron kit from a full early kit 12 to 14). Track E9: 40, was 24.
+ * Steps a job may take (the early kit takes 6 to 9, the iron kit from a full early kit 12 to 14). 40, was 24.
  * An iron kit on a fresh world over two nights was cut at 24 with every iron piece made and worn, and the bed's wool
  * and the cooked food under way (two pickaxes worn out and replaced, the furnace's stone mined, a craft tried again).
  * A step the job cuts itself at dusk does not count.
@@ -79,30 +79,30 @@ export const OBTAIN_MAX_STEPS = 40;
 export const OBTAIN_STEP_MS = 10 * 60_000;
 /** How long a command may take to start its process (ms): a refusal starts none. */
 export const OBTAIN_START_MS = 1500;
-/** Track E3: walks to a remembered herd a job makes when a hunt for a material found none within 32. */
+/** walks to a remembered herd a job makes when a hunt for a material found none within 32. */
 export const OBTAIN_HERD_WALKS = 2;
-/** Track E9: craft steps a job tries again after no cell for a table, a table that did not open or a refused request (`no_table`, `open_failed`, `request_failed`). */
+/** craft steps a job tries again after no cell for a table, a table that did not open or a refused request (`no_table`, `open_failed`, `request_failed`). */
 export const OBTAIN_CRAFT_RETRIES = 2;
 /**
- * Track E11: cook and smelt steps a job tries again after the furnace's own `timeout` or a refused request with nothing
+ * cook and smelt steps a job tries again after the furnace's own `timeout` or a refused request with nothing
  * gained (the cooker takes what cooked and the input back first, so the step starts clean at the same furnace).
  */
 export const OBTAIN_COOK_RETRIES = 1;
-/** Track E9: the health a job waits for after a mine step that stopped `health low` (the trip readiness's number). */
+/** the health a job waits for after a mine step that stopped `health low` (the trip readiness's number). */
 export const OBTAIN_HEAL_HEALTH = 14;
-/** Track E9: how long it waits for it (a witch's poison holds the health at 1 for up to 45 s; then about 4 s a point). */
+/** how long it waits for it (a witch's poison holds the health at 1 for up to 45 s; then about 4 s a point). */
 export const OBTAIN_HEAL_MS = 180_000;
-/** Track E9: such waits a job. */
+/** such waits a job. */
 export const OBTAIN_HEAL_WAITS = 2;
 /** Poll period while a step runs (ms). */
 const POLL_MS = 500;
-/** Track E4: after a death the job waits this long for the respawn (ms). */
+/** after a death the job waits this long for the respawn (ms). */
 export const OBTAIN_DEATH_WAIT_MS = 120_000;
-/** Track E4: a table the job left standing is walked back to within this many blocks when the job leaves. */
+/** a table the job left standing is walked back to within this many blocks when the job leaves. */
 export const TABLE_SWEEP = 24;
-/** Track E4: a table within this many blocks of home stays standing (the home's table). */
+/** a table within this many blocks of home stays standing (the home's table). */
 export const TABLE_HOME_KEEP = 16;
-/** Track E4: the steps that walk off (the tables are picked up before them). */
+/** the steps that walk off (the tables are picked up before them). */
 const WALKS: ReadonlySet<ObtainAction['kind']> = new Set(['gather', 'mine', 'hunt', 'food']);
 
 /** The process each step command starts. */
@@ -118,42 +118,42 @@ export interface ObtainHost {
   processes: Pick<ProcessManager, 'userProcesses' | 'stop'>;
   slots(): Slots;
   recipes: Parameters<typeof nextAction>[0];
-  /** The crafter's plan options (kept items, reserves), whether a table stands near; Track E2: a furnace, coal, the worn items. */
+  /** The crafter's plan options (kept items, reserves), whether a table stands near; a furnace, coal, the worn items. */
   options(): ObtainOptions;
   onCommand(fn: (e: CommandEvent) => void): () => void;
   wait(ms: number): Promise<void>;
   now?(): number;
   /**
-   * Track E3: the nearest remembered herd (food/herds.ts, within 200) with wild adults of `kind`, its cells in `skip`
+   * the nearest remembered herd (food/herds.ts, within 200) with wild adults of `kind`, its cells in `skip`
    * left out: where a hunt that found none within 32 walks next.
    */
   herd?(kind: string, skip: ReadonlySet<string>): { x: number; y: number; z: number; key: string } | undefined;
   log?: Logger;
-  /** Track E4: the crafter's tables (held between the job's crafts, picked up when it leaves). */
+  /** the crafter's tables (held between the job's crafts, picked up when it leaves). */
   tables?: ObtainTables;
-  /** Track E4: the furnace the smelts use now (to tell a reuse). */
+  /** the furnace the smelts use now (to tell a reuse). */
   furnace?(): Vec3 | undefined;
-  /** Track E4: what a death needs (`deathReturn`). */
+  /** what a death needs (`deathReturn`). */
   deaths?: ObtainDeaths;
-  /** Track E7: the dusk rule (`jobDusk`, chat/kit-night.ts). */
+  /** the dusk rule (`jobDusk`, chat/kit-night.ts). */
   night?: ObtainNight;
-  /** Track E7: the shell's blocks (`shellBlocks`). */
+  /** the shell's blocks (`shellBlocks`). */
   blocks?: ObtainBlocks;
-  /** Track E7: the end line, sent past the chat rate limit (Chat.sayKept); default the start line's reply. */
+  /** the end line, sent past the chat rate limit (Chat.sayKept); default the start line's reply. */
   sayEnd?(m: string): void;
-  /** Track E10: what holds the body instead of the step now (the flee process) and the hostile kinds near. */
+  /** what holds the body instead of the step now (the flee process) and the hostile kinds near. */
   preempt?(): Preempt | undefined;
-  /** Track E10: the hunt's search (chat/kit-search.ts): the nearest mob of `kind` the server sent, the feet, a standing cell. */
+  /** the hunt's search (chat/kit-search.ts): the nearest mob of `kind` the server sent, the feet, a standing cell. */
   seen?(kind: string): Vec3 | undefined;
   position?(): Vec3 | undefined;
   standY?(x: number, z: number, near: number): number | undefined;
-  /** Track E9: the bot's health (a mine step that stopped `health low` is waited out). */
+  /** the bot's health (a mine step that stopped `health low` is waited out). */
   health?(): number;
-  /** Track E9: home, where a craft that found no place for its table is tried again. */
+  /** home, where a craft that found no place for its table is tried again. */
   home?(): { x: number; y: number; z: number } | undefined;
 }
 
-/** Track E4: the crafting tables of a job. */
+/** the crafting tables of a job. */
 export interface ObtainTables {
   hold(on: boolean): void;
   /** Tables this job's crafter left standing (they count as carried for the plan). */
@@ -162,7 +162,7 @@ export interface ObtainTables {
   sweep(): { process?: Process; result: Promise<{ picked: number; kept: number; left: Vec3[] } | undefined> };
 }
 
-/** Track E4: a death in a job. */
+/** a death in a job. */
 export interface ObtainDeaths {
   /** The `deathReturn` setting. */
   enabled(): boolean;
@@ -180,7 +180,7 @@ export interface ObtainDeaths {
   goHome(): void;
 }
 
-/** Track E4: a death seen while the job ran. */
+/** a death seen while the job ran. */
 interface JobDeath {
   record: DeathRecord;
   ms: number;
@@ -210,44 +210,44 @@ export interface ObtainJob {
   aborted: string | undefined;
   /** Stopped by `stop()` (its caller replies): no end line. */
   silent?: boolean;
-  /** Track E2: raw materials a mine step came back short of (`raw_iron`: `!mine iron_ore 33 got 14`): the soft targets they no longer cover are dropped. */
+  /** raw materials a mine step came back short of (`raw_iron`: `!mine iron_ore 33 got 14`): the soft targets they no longer cover are dropped. */
   capped: Map<string, string>;
-  /** Track E3: remembered herds walked to (cell keys). */
+  /** remembered herds walked to (cell keys). */
   herds: Set<string>;
   /** Resolves with the end line. */
   result: Promise<string>;
-  /** Track E4: what happened on the way (`replaced the stone_pickaxe (worn)`), in the end line. */
+  /** what happened on the way (`replaced the stone_pickaxe (worn)`), in the end line. */
   notes: string[];
-  /** Track E4: a death not handled yet. */
+  /** a death not handled yet. */
   death?: JobDeath | undefined;
-  /** Track E4: walks back to a death spot so far. */
+  /** walks back to a death spot so far. */
   returns: number;
-  /** Track E4: the furnaces this job set down and the step count then (a smelt there after a walk is a reuse). */
+  /** the furnaces this job set down and the step count then (a smelt there after a walk is a reuse). */
   furnaces: { p: Vec3; step: number }[];
-  /** Track E4: what the job does between steps (status). */
+  /** what the job does between steps (status). */
   phase?: string | undefined;
-  /** Track E9: now() of the morning rule's first answer in this pause (morningHeld's wall-clock bound). */
+  /** now() of the morning rule's first answer in this pause (morningHeld's wall-clock bound). */
   morningSince?: number | undefined;
-  /** Track E9: craft steps tried again so far (OBTAIN_CRAFT_RETRIES). */
+  /** craft steps tried again so far (OBTAIN_CRAFT_RETRIES). */
   craftRetries?: number;
-  /** Track E11: cook and smelt steps tried again so far (OBTAIN_COOK_RETRIES). */
+  /** cook and smelt steps tried again so far (OBTAIN_COOK_RETRIES). */
   cookRetries?: number;
-  /** Track E9: waits for health so far (OBTAIN_HEAL_WAITS). */
+  /** waits for health so far (OBTAIN_HEAL_WAITS). */
   healWaits?: number;
-  /** Track E7: the job has seen day since its last night (a dusk then pauses it; a job started by night runs on). */
+  /** the job has seen day since its last night (a dusk then pauses it; a job started by night runs on). */
   sawDay?: boolean;
-  /** Track E7: nights the job was paused for. */
+  /** nights the job was paused for. */
   nights?: number;
-  /** Track E7: the step a dusk ended, for the pause line. */
+  /** the step a dusk ended, for the pause line. */
   paused?: { step: number; command: string; progress: string } | undefined;
-  /** Track E7: the running step was ended by the job itself (dusk, the shell's blocks before dusk): no dead end. */
+  /** the running step was ended by the job itself (dusk, the shell's blocks before dusk): no dead end. */
   cut?: 'dusk' | 'refill' | undefined;
-  /** Track E7: the day (time / 24000) of the last refill before dusk; a refill due after a death the job goes on from. */
+  /** the day (time / 24000) of the last refill before dusk; a refill due after a death the job goes on from. */
   refillDay?: number;
   refillNow?: boolean;
-  /** Track E10: the flights of the step that just ran (6 flights took 141 s (skeleton)) and its seconds. */
+  /** the flights of the step that just ran (6 flights took 141 s (skeleton)) and its seconds. */
   flights?: { text: string; seconds: number; mostly: boolean } | undefined;
-  /** Track E10: the mob kinds the job's hunts have searched for (once a job; a search cut by dusk goes again). */
+  /** the mob kinds the job's hunts have searched for (once a job; a search cut by dusk goes again). */
   searched?: Set<string>;
 }
 
@@ -258,13 +258,13 @@ function counts(slots: Slots, worn: Slots = []): Map<string, number> {
     const s = slots[i];
     if (s && s.count > 0) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
   }
-  // Track E2: armour put on and a shield moved to the offhand right after the craft are still the step's gain
+  // armour put on and a shield moved to the offhand right after the craft are still the step's gain
   for (const s of worn) if (s && s.count > 0) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
   return m;
 }
 
 /** Items gained between two counts (what was crafted away is not a loss here: any new item counts). */
-/** Track E4: a usable pickaxe harvested `block` in `before` and none does now (the rest are past the worn-tool limit). */
+/** a usable pickaxe harvested `block` in `before` and none does now (the rest are past the worn-tool limit). */
 function pickaxeWore(before: Slots, now: Slots, block: string, toolOk: ToolOk): boolean {
   return canHarvestWith(usableSlots(before, toolOk), block) && !canHarvestWith(usableSlots(now, toolOk), block);
 }
@@ -324,7 +324,7 @@ export class ObtainController {
   }
 
   /**
-   * Track E4: the slots the planner sees: what is carried, with the tables this job left standing counted as carried
+   * the slots the planner sees: what is carried, with the tables this job left standing counted as carried
    * (one stands for the next craft; before, the kit's table target crafted a second one).
    */
   private planSlots(): Slots {
@@ -366,7 +366,7 @@ export class ObtainController {
     this.reply = reply;
     this.alive = [];
     this.h.tables?.hold(true);
-    // Track E7: the end line goes past the chat rate limit (seen dropped once: the owner never saw how the job ended)
+    // the end line goes past the chat rate limit (seen dropped once: the owner never saw how the job ended)
     const sayEnd = (m: string): void => (this.h.sayEnd ? this.h.sayEnd(m) : reply(m, 'quiet'));
     void this.run(line, job).then(
       (end) => {
@@ -393,84 +393,84 @@ export class ObtainController {
     const head = (): string => `get ${job.label}`;
     const took = (): string => `${Math.round((this.now() - job.startedAt) / 1000)} s, ${job.steps.length} step${job.steps.length === 1 ? '' : 's'}`;
     const list = (): string => job.steps.map((s) => s.command).join(', ');
-    // Track E2: the soft targets dropped (the material came back short) and why
+    // the soft targets dropped (the material came back short) and why
     const short = (): string => {
       const d = affordable(this.h.recipes, job.targets, this.h.slots(), this.opts(job)).dropped;
       return d.length ? `; short: ${d.map((t) => t.item).join(', ')} (${[...job.capped.values()].join('; ')})` : '';
     };
-    // Track E4: what happened on the way goes before the step list too
+    // what happened on the way goes before the step list too
     const notes = (): string => (job.notes.length ? `; ${job.notes.join('; ')}` : '');
     const tail = (): string => short() + notes();
-    // Track E4: the job leaves: the tables it left standing are picked up first (not when the owner took over)
+    // the job leaves: the tables it left standing are picked up first (not when the owner took over)
     const leave = async (end: () => string): Promise<string> => {
       if (!job.aborted) await this.sweep(job);
-      // Track E7: a job leaves the shell's blocks with the bot (not by night: the night rule has the bot then)
+      // a job leaves the shell's blocks with the bot (not by night: the night rule has the bot then)
       if (!job.aborted && !job.death && this.h.blocks?.enabled() && this.h.blocks.short() > 0 && !(this.h.night && nightNow(this.h.night))) await this.refill(job);
       return end();
     };
     for (let i = 0; i < OBTAIN_MAX_STEPS; i++) {
       if (job.aborted) return `${head()}: stopped by ${job.aborted} after ${took()}${notes()}`;
       if (!job.death) this.snapshot();
-      // Track E4: a death between or in the steps: back for the drops (deathReturn), or the end
+      // a death between or in the steps: back for the drops (deathReturn), or the end
       if (job.death) {
         const end = await this.afterDeath(job, head, took);
         if (end) return `${end}${notes()}`;
-        job.refillNow = true; // Track E7: the shell's blocks first (what the walk back did not pick up)
+        job.refillNow = true; // the shell's blocks first (what the walk back did not pick up)
         continue;
       }
-      // Track E7: dusk: the job waits out the night where the bot shelters and goes on at dawn by itself
+      // dusk: the job waits out the night where the bot shelters and goes on at dawn by itself
       if (this.duskDue(job)) {
         await this.nightPause(job, head);
         i--;
         continue;
       }
-      // Track E7: before dusk, and first after a death the job goes on from: the shell's blocks
+      // before dusk, and first after a death the job goes on from: the shell's blocks
       if (this.refillDue(job)) {
         await this.refill(job);
         i--;
         continue;
       }
       const a = nextAction(this.h.recipes, job.targets, this.planSlots(), this.opts(job));
-      // Track E2: what fell short goes before the step list (a long list is cut by the chat line's limit)
+      // what fell short goes before the step list (a long list is cut by the chat line's limit)
       if (a.kind === 'done') return leave(() => `${head()}: done in ${took()}${tail()}${tail() ? `; steps: ${list()}` : ` (${list()})`}`);
       if (a.kind === 'stuck') return leave(() => `${head()}: stopped after ${took()}: ${a.reason}${tail()}`);
       job.step = a;
-      // Track E4: a step that walks off takes the tables with it
+      // a step that walks off takes the tables with it
       if (WALKS.has(a.kind)) await this.sweep(job);
       if (job.aborted || job.death) continue;
       const toolOk = this.h.options().toolOk;
       const slotsBefore = this.h.slots().map((s) => (s ? { ...s } : null));
       const before = counts(this.h.slots(), this.h.options().worn);
       const furnaceBefore = this.h.options().furnaceNear === true;
-      const bedBefore = this.h.options().bedNear === true; // Track E3
+      const bedBefore = this.h.options().bedNear === true;
       const t0 = this.now();
       const soft = job.targets.some((t) => t.soft);
       const reply = await this.step(line, job, a.command, soft && (a.kind === 'mine' || a.kind === 'hunt'), a.kind === 'mine' && toolOk ? { block: a.block, toolOk } : undefined, a.kind);
-      // Track E4: a death in the step: its gain does not count (the inventory is on the ground)
+      // a death in the step: its gain does not count (the inventory is on the ground)
       if (job.death) continue;
       const after = counts(this.h.slots(), this.h.options().worn);
-      // Track E2: a furnace set down is progress though no item was gained (one fewer carried)
-      // Track E3: so is a bed set down where the night rule sleeps
+      // a furnace set down is progress though no item was gained (one fewer carried)
+      // so is a bed set down where the night rule sleeps
       const g = gained(before, after) + (a.kind === 'furnace' && !furnaceBefore && this.h.options().furnaceNear === true ? 1 : 0) + (a.kind === 'bed' && !bedBefore && this.h.options().bedNear === true ? 1 : 0);
       job.steps.push({ command: a.command, ms: this.now() - t0, reply, gained: g });
       this.log.info(`${head()}: !${a.command} -> ${g} items gained in ${Math.round((this.now() - t0) / 100) / 10} s${reply ? ` (${reply})` : ''}`);
       this.noteStep(job, a, slotsBefore, toolOk);
-      // Track E10: the step's flights go into the end line; a step that was mostly flight ends the job with them
+      // the step's flights go into the end line; a step that was mostly flight ends the job with them
       if (job.flights) {
         const fl = flightLine(a.command, a.kind === 'gather' ? `${g} of ${a.n} logs` : stepProgress(a, before, after, g), job.flights.seconds, job.flights.text);
         if (job.flights.mostly) return leave(() => `${head()}: stopped after ${took()}: ${fl}; the step was mostly flight${notes()}`);
         this.note(job, fl);
       }
-      // Track E7: a step the job ended itself (dusk, the shell's blocks before dusk) caps nothing and is no dead end: the
+      // a step the job ended itself (dusk, the shell's blocks before dusk) caps nothing and is no dead end: the
       // job plans again (after the night)
       if (job.cut) {
         if (job.cut === 'dusk') job.paused = { step: job.steps.length, command: a.command, progress: stepProgress(a, before, after, g) };
         job.cut = undefined;
-        // Track E9: nor does it count against the step limit
+        // nor does it count against the step limit
         i--;
         continue;
       }
-      // Track E9: a mine step the miner ended for low health (under 8; the branch mine under 10) is no dead end and caps
+      // a mine step the miner ended for low health (under 8; the branch mine under 10) is no dead end and caps
       // nothing: the job waits for the health to come back (the kit eats, the flee rule runs as ever) and plans again.
       // Measured on a fresh desert: a witch at the shelter's door in the morning, the reflex killed her and her poison
       // left 1 health; `!mine iron_ore 33` stopped `health low` after 35 s, the next plan's `!mine iron_ore 9` at once,
@@ -480,10 +480,10 @@ export class ObtainController {
         if (await this.healWait(job, head, a.command)) continue;
         if (job.aborted || job.death) continue;
       }
-      // Track E4: a mine step whose pickaxe wore out caps nothing (the next plan makes a fresh one and mines the rest)
+      // a mine step whose pickaxe wore out caps nothing (the next plan makes a fresh one and mines the rest)
       const wornOut = a.kind === 'mine' && toolOk !== undefined && pickaxeWore(slotsBefore, this.h.slots(), a.block, toolOk);
-      // Track E2: a mine step that came back short caps its material (the soft targets it no longer covers are dropped)
-      // Track E3: a hunt that found none within 32 walks to the nearest remembered herd of the kind (twice at most),
+      // a mine step that came back short caps its material (the soft targets it no longer covers are dropped)
+      // a hunt that found none within 32 walks to the nearest remembered herd of the kind (twice at most),
       // then hunts again (measured on a fresh world: no sheep within 32 of home, `!get bed` stopped there)
       if (a.kind === 'hunt' && (after.get(a.item) ?? 0) <= (before.get(a.item) ?? 0) && job.herds.size < OBTAIN_HERD_WALKS) {
         const m = this.h.herd?.(a.mob, job.herds);
@@ -492,21 +492,21 @@ export class ObtainController {
           const walk = `goto ${Math.round(m.x)} ${Math.round(m.y)} ${Math.round(m.z)}`;
           const t1 = this.now();
           const wr = await this.step(line, job, walk, false, undefined, 'goto');
-          job.cut = undefined; // (Track E7: a walk cut by dusk is planned again at dawn)
+          job.cut = undefined; // (a walk cut by dusk is planned again at dawn)
           job.steps.push({ command: walk, ms: this.now() - t1, reply: wr, gained: 0 });
           this.log.info(`${head()}: no ${a.mob} within 32: walked to the herd remembered at ${walk.slice(5)}${wr ? ` (${wr})` : ''}`);
           if (job.aborted) return `${head()}: stopped by ${job.aborted} after ${took()}${notes()}`;
           continue;
         }
       }
-      // Track E10: no herd left to walk to: the search walk (kit-search.ts), once a job, then the hunt again
+      // no herd left to walk to: the search walk (kit-search.ts), once a job, then the hunt again
       if (a.kind === 'hunt' && (after.get(a.item) ?? 0) <= (before.get(a.item) ?? 0) && this.h.seen && this.h.position && !job.searched?.has(a.mob)) {
         (job.searched ??= new Set()).add(a.mob);
         const again = await this.search(line, job, a.mob);
         if (job.aborted) return `${head()}: stopped by ${job.aborted} after ${took()}${notes()}`;
         if (again || job.death) continue;
       }
-      // Track E3: so does a hunt (the bed's wool: `!kill sheep 3` with fewer sheep near)
+      // so does a hunt (the bed's wool: `!kill sheep 3` with fewer sheep near)
       let capped = false;
       if ((a.kind === 'mine' || a.kind === 'hunt') && soft) {
         const got = (after.get(a.item) ?? 0) - (before.get(a.item) ?? 0);
@@ -519,12 +519,12 @@ export class ObtainController {
       if (job.aborted) return `${head()}: stopped by ${job.aborted} after ${took()}${notes()}`;
       const why = reply ? ` (${reply.length > 120 ? `${reply.slice(0, 117)}...` : reply})` : '';
       // food is the last step and some is carried: done, with what is short (no animals left near is common by day one);
-      // Track E2: in a kit with soft targets (the iron kit) also with none carried: everything else is made, and the
+      // in a kit with soft targets (the iron kit) also with none carried: everything else is made, and the
       // kit's food was eaten during the mine and the smelt (measured on a fresh world: 14 minutes, 0 of 6 at the end)
       if (g === 0 && a.kind === 'food' && (foodCarried(this.h.slots()) > 0 || soft)) return leave(() => `${head()}: done in ${took()}${tail()}; food ${foodCarried(this.h.slots())} of ${job.targets.find((t) => t.item === 'food')?.n ?? 0}: !${a.command} got nothing${why}; steps: ${list()}`);
-      // Track E3: a hunt for a soft target's material that got nothing drops that target and the job goes on
+      // a hunt for a soft target's material that got nothing drops that target and the job goes on
       if (g === 0 && capped && a.kind === 'hunt' && affordable(this.h.recipes, job.targets, this.h.slots(), this.opts(job)).dropped.length > 0) continue;
-      // Track E9: a craft that found no cell for its table, whose table did not open, or whose request the server
+      // a craft that found no cell for its table, whose table did not open, or whose request the server
       // refused, is tried again. Measured on fresh worlds, each time the end of an iron kit with its ore mined, the bot
       // in the mine's last cut, one cell wide: `made no furnace (no_table)` (`no free cell next to the bot for a
       // crafting table`), `made no furnace (open_failed)` at a table set down under the cut's floor, `made no furnace
@@ -548,7 +548,7 @@ export class ObtainController {
         }
         continue;
       }
-      // Track E11: a cook or smelt step that ran out on a cause that clears is tried once more, as the craft is. Measured
+      // a cook or smelt step that ran out on a cause that clears is tried once more, as the craft is. Measured
       // on a fresh world: the iron kit's last step `!cook got nothing (cook: timeout in the furnace ...)` with the whole
       // kit made (that one was the fuel running out, `no fuel` now); a timeout with the furnace still lit and a refused
       // request are the causes left, and the cooker hands the raw input back before it says either
@@ -559,14 +559,14 @@ export class ObtainController {
         this.note(job, `${a.kind === 'cook' ? 'cooked' : 'smelted'} again after ${cookFlake === 'request failed' ? 'a refused request' : 'a furnace timeout'}`);
         continue;
       }
-      // Track E4: a pickaxe worn out before the first ore is no dead end (the next plan replaces it)
+      // a pickaxe worn out before the first ore is no dead end (the next plan replaces it)
       if (g === 0 && !wornOut) return leave(() => `${head()}: stopped after ${took()}: !${a.command} got nothing${why}${notes()}`);
     }
     return leave(() => `${head()}: stopped after ${took()}: ${OBTAIN_MAX_STEPS} steps and not done${notes()}`);
   }
 
   /**
-   * Track E10: the hunt's search walk (kit-search.ts huntSearch) through the job's own `!goto` steps. True: hunt again (one
+   * the hunt's search walk (kit-search.ts huntSearch) through the job's own `!goto` steps. True: hunt again (one
    * seen and walked to, or dusk cut the walk: the job plans again after the night and searches again).
    */
   private async search(line: ChatLine, job: ObtainJob, mob: string): Promise<boolean> {
@@ -595,7 +595,7 @@ export class ObtainController {
   }
 
   /**
-   * Track E9: after a step ended for low health: wait until the health is back at OBTAIN_HEAL_HEALTH (true: plan again;
+   * after a step ended for low health: wait until the health is back at OBTAIN_HEAL_HEALTH (true: plan again;
    * also when dusk comes first: the night pause is next). False: it did not come back within OBTAIN_HEAL_MS, the owner
    * took over, or the bot died.
    */
@@ -621,13 +621,13 @@ export class ObtainController {
     return true;
   }
 
-  /** Track E4: add a note once. */
+  /** add a note once. */
   private note(job: ObtainJob, s: string): void {
     if (!job.notes.includes(s)) job.notes.push(s);
   }
 
   /**
-   * Track E7 (`jobDusk`): the night task's dusk has come since the job last saw day, and there is somewhere to spend the
+   * `jobDusk`: the night task's dusk has come since the job last saw day, and there is somewhere to spend the
    * night (kit-night.ts shelterPlan). With nowhere, the job works on tonight as it did before the rule (said once).
    */
   private duskDue(job: ObtainJob): boolean {
@@ -647,7 +647,7 @@ export class ObtainController {
   }
 
   /**
-   * Track E7: wait out the night where the bot shelters (chat/kit-night.ts shelterPlan; the night rule's shelter is set
+   * wait out the night where the bot shelters (chat/kit-night.ts shelterPlan; the night rule's shelter is set
    * for tonight when the plan names one), then go on: a smelt the dusk stopped has its output taken first. When the night
    * rule gives its walk up (the shelter unreachable from a mine), the plan is made once more from where the bot stands;
    * with nowhere there either the pause ends and the job works on. A death or the owner ends the wait (the loop handles
@@ -669,7 +669,7 @@ export class ObtainController {
     job.morningSince = undefined;
     let fellBack = false;
     let workOn = false;
-    // Track E9 (`jobMorning`, kit-morning.ts): after the night the job waits on while the morning rule holds it (the
+    // `jobMorning`, kit-morning.ts: after the night the job waits on while the morning rule holds it (the
     // sun not up, the undead burning, a hostile near); the night rule keeps the bot in its shelter for the same reason
     // (NightSafety.hold: the shell stays shut, nothing walks the body off)
     let waitedSince: number | undefined;
@@ -710,7 +710,7 @@ export class ObtainController {
       n.release();
     }
     if (job.aborted || job.death) return;
-    // Track E9: a morning waited for says how long, and what was still near when the wait ended at its cap
+    // a morning waited for says how long, and what was still near when the wait ended at its cap
     const still = waitedSince !== undefined ? n.holding?.() : undefined;
     const waited = waitedSince !== undefined ? ` after ${Math.round((this.now() - waitedSince) / 1000)} s${still ? ` (the morning did not clear: ${still})` : ''}` : '';
     if (n.census && dawnSeen) this.log.info(`${head()}: morning: near when going on: ${n.census()}`);
@@ -741,7 +741,7 @@ export class ObtainController {
     }
     job.notes = job.notes.filter((x) => !/^paused for \d+ nights?$/.test(x));
     this.note(job, `paused for ${job.nights} night${job.nights === 1 ? '' : 's'}`);
-    // Track E11 (`morningWay`): the walk back out plans wide of what is still near
+    // `morningWay`: the walk back out plans wide of what is still near
     const way = n.wayOut?.();
     if (way) {
       this.log.info(`${head()}: morning: ${way}`);
@@ -753,7 +753,7 @@ export class ObtainController {
     job.paused = undefined;
   }
 
-  /** Track E7 (`shellBlocks`): short of the shell's blocks before dusk (once a day), or first after a death the job goes on from. */
+  /** `shellBlocks`: short of the shell's blocks before dusk (once a day), or first after a death the job goes on from. */
   private refillDue(job: ObtainJob): boolean {
     const b = this.h.blocks;
     if (!b?.enabled()) return false;
@@ -764,7 +764,7 @@ export class ObtainController {
     return b.short() > 0;
   }
 
-  /** Track E7: dig the shell's blocks (the `blocks` process); dusk or the owner ends it. */
+  /** dig the shell's blocks (the `blocks` process); dusk or the owner ends it. */
   private async refill(job: ObtainJob): Promise<void> {
     const b = this.h.blocks!;
     job.refillNow = false;
@@ -799,7 +799,7 @@ export class ObtainController {
     this.note(job, left ? `the night shell ${left} blocks short` : 'dug the night shell\'s blocks');
   }
 
-  /** Track E4: what a step did that the end line tells: a worn tool replaced, a furnace used again. */
+  /** what a step did that the end line tells: a worn tool replaced, a furnace used again. */
   private noteStep(job: ObtainJob, a: ObtainAction, before: Slots, toolOk: ToolOk | undefined): void {
     if (a.kind === 'craft' && toolOk) {
       const w = replacedBy(before, a.item, toolOk);
@@ -816,7 +816,7 @@ export class ObtainController {
     else if ((a.kind === 'smelt' || a.kind === 'cook') && mine && job.steps.slice(mine.step).some((s) => /^(mine|gather|food|kill) /.test(s.command))) this.note(job, `used the furnace at ${f.x} ${f.y} ${f.z} again`);
   }
 
-  /** Track E4: pick up the tables this job left standing (before a step that walks off, and at the end). */
+  /** pick up the tables this job left standing (before a step that walks off, and at the end). */
   private async sweep(job: ObtainJob): Promise<void> {
     const t = this.h.tables;
     if (!t || t.standing() <= 0) return;
@@ -836,7 +836,7 @@ export class ObtainController {
   }
 
   /**
-   * Track E4: after a death in the job. Off (`deathReturn`): the end line. On: wait for the respawn, then by the rules
+   * after a death in the job. Off (`deathReturn`): the end line. On: wait for the respawn, then by the rules
    * (skills/items/death-return.ts) walk back for the drops, take what the furnace holds, and go on (undefined); or the
    * end line with the reason.
    */
@@ -920,7 +920,7 @@ export class ObtainController {
   /** The job's reply (the start line's): the live lines after a death. */
   private reply: ((m: string) => void) | undefined;
 
-  /** Track E4: the slots a death drops, kept while the job runs (the death event may come after the clear). */
+  /** the slots a death drops, kept while the job runs (the death event may come after the clear). */
   private alive: (ItemStack | null)[] = [];
 
   private snapshot(): void {
@@ -930,7 +930,7 @@ export class ObtainController {
     if (s.some((x) => x)) this.alive = s;
   }
 
-  /** Track E4: the bot died (tasks/respawn.ts event): the job notes it; the step's process was stopped by the death. */
+  /** the bot died (tasks/respawn.ts event): the job notes it; the step's process was stopped by the death. */
   onDeath(record: DeathRecord): void {
     const j = this.job;
     if (!j || j.aborted) return;
@@ -940,24 +940,24 @@ export class ObtainController {
     this.log.info(`get ${j.label}: died (${record.cause}) at ${j.death.step ? `!${j.death.step}` : 'a plan'}; ${slots.filter((x) => x).length} stacks dropped`);
   }
 
-  /** Track E4: the respawn settled (tasks/respawn.ts afterRespawn): the job may walk back now. */
+  /** the respawn settled (tasks/respawn.ts afterRespawn): the job may walk back now. */
   readonly afterRespawn: RespawnHook = (feet) => {
     const d = this.job?.death;
     if (d && !d.feet) d.feet = { ...feet };
   };
 
-  /** Track E7: a job runs. */
+  /** a job runs. */
   get running(): boolean {
     return this.job !== undefined;
   }
 
-  /** Track E9: a job waits out a night or its morning (the night rule holds the dawn for the morning rule only then). */
+  /** a job waits out a night or its morning (the night rule holds the dawn for the morning rule only then). */
   get nightPaused(): boolean {
     return this.job?.phase === PHASE_NIGHT || this.job?.phase === PHASE_MORNING;
   }
 
   /**
-   * Track E9 (`jobMorning`): why the paused job's morning is held now: the rule's answer (kit-morning.ts morningBlock),
+   * `jobMorning`: why the paused job's morning is held now: the rule's answer (kit-morning.ts morningBlock),
    * and never longer than MORNING_MAX ticks of wall clock from its first answer (on a server whose clock stands still
    * the rule's own bound, counted in ticks since dawn, never comes).
    */
@@ -971,7 +971,7 @@ export class ObtainController {
     return this.now() - j.morningSince >= MORNING_MAX * 50 ? undefined : why;
   }
 
-  /** Track E4: the job takes the respawn (the afk task's walk home is skipped) while it goes back for the drops. */
+  /** the job takes the respawn (the afk task's walk home is skipped) while it goes back for the drops. */
   claimsRespawn(): boolean {
     return this.job?.death !== undefined && (this.h.deaths?.enabled() ?? false);
   }
@@ -1002,7 +1002,7 @@ export class ObtainController {
       job.process = p;
       job.flights = undefined;
       if (!p) return last;
-      // Track E10: the flights while the step runs (kit-flights.ts); a step that is mostly flight ends early
+      // the flights while the step runs (kit-flights.ts); a step that is mostly flight ends early
       const flights = new StepFlights();
       const fin = (mostly: boolean): void => {
         const text = flights.text(this.now());
@@ -1021,8 +1021,8 @@ export class ObtainController {
           await this.h.wait(300);
           return last;
         }
-        if (!job.death) this.snapshot(); // Track E4: what a death would drop
-        // Track E4: the worn-tool limit mid-step: the miner (and the digger with the worn pickaxe already in hand) digs
+        if (!job.death) this.snapshot(); // what a death would drop
+        // the worn-tool limit mid-step: the miner (and the digger with the worn pickaxe already in hand) digs
         // on until it breaks; the job ends the step at the limit and the next plan crafts a fresh pickaxe
         if (wear && pickaxeWore(startSlots, this.h.slots(), wear.block, wear.toolOk)) {
           this.log.info(`get ${job.label}: the pickaxe reached the worn-tool limit during !${command}: ending the step to replace it`);
@@ -1030,7 +1030,7 @@ export class ObtainController {
           await this.h.wait(300);
           return 'the pickaxe reached the worn-tool limit';
         }
-        // Track E7: dusk ends a step that walks or waits (the job waits out the night where the bot shelters), and so does
+        // dusk ends a step that walks or waits (the job waits out the night where the bot shelters), and so does
         // the shell's blocks' window before it when they are short
         if (kind && DUSK_STOPS.has(kind)) {
           const cut = this.duskDue(job) ? 'dusk' : this.refillDue(job) ? 'refill' : undefined;
@@ -1047,7 +1047,7 @@ export class ObtainController {
       fin(false);
       if (!p.done) {
         this.h.processes.stop(p, 'stopped');
-        // Track E2: a mine step for soft targets ends at the limit with what it got (the job goes on)
+        // a mine step for soft targets ends at the limit with what it got (the job goes on)
         if (soft) last = `the step's ${Math.round(OBTAIN_STEP_MS / 60_000)}-minute limit`;
         else job.aborted ??= `the step's ${Math.round(OBTAIN_STEP_MS / 60_000)}-minute limit (!${command})`;
       }
@@ -1102,13 +1102,13 @@ export function obtainControlOf(task: object): ObtainController | undefined {
  * Register the obtain job on `!get` (tasks/registry.ts, after the crafter): `!get <craftable>` and `!get kit`.
  * Needs `!get` (walking) and `!craft`; without them `!get` keeps the catalog's reply.
  */
-/** Track E4: what the afk task hands the obtain job for a death (tasks/registry.ts). */
+/** what the afk task hands the obtain job for a death (tasks/registry.ts). */
 export interface KitExtra {
   respawn?: { onEvent(fn: (e: { kind: string; death?: DeathRecord }) => void): () => void; afterRespawn(hook: RespawnHook): void };
   clock?: { readonly time: number | undefined };
   /** The afk task's walk home after a respawn (skipped while the job claims the respawn). */
   goHome?: () => void;
-  /** Track E7: the night rule and the night process (the dusk rule's shelter, its bed, its hold on the bot). */
+  /** the night rule and the night process (the dusk rule's shelter, its bed, its hold on the bot). */
   night?: { safety: NightSafety; process: { wants(): boolean; beds(): Vec3[] } };
 }
 
@@ -1172,7 +1172,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
           goHome: () => extra.goHome?.(),
         }
       : undefined;
-  // Track E7: the shell's blocks (`shellBlocks`): dug near the bot, never in the base, with the tools the worn rule allows
+  // the shell's blocks (`shellBlocks`): dug near the bot, never in the base, with the tools the worn rule allows
   const refillPorts =
     skills && pve
       ? refillDeps({
@@ -1199,7 +1199,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
         refill: () => startRefill(processes, refillPorts, SHELL_BLOCKS, cancelSkills, d.log),
       }
     : undefined;
-  // Track E7: the dusk rule's night (`jobDusk`): the shelter for tonight when the owner's does not fit, put back at dawn
+  // the dusk rule's night (`jobDusk`): the shelter for tonight when the owner's does not fit, put back at dawn
   const nx = extra.night;
   let saved: { was: Vec3 | undefined; set: Vec3 } | undefined;
   const planInputs = () => {
@@ -1214,7 +1214,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       enclosed: (p: Vec3) => enclosedSpot(p, solid, name),
     };
   };
-  // Track E9: the hostiles the morning rule looks at (the pve layer's threats, alive; burning, for the census: a fire hurt just seen)
+  // the hostiles the morning rule looks at (the pve layer's threats, alive; burning, for the census: a fire hurt just seen)
   const morningMobs = (r = MORNING_NEAR): MorningMob[] => {
     const at = d.position();
     const out: MorningMob[] = [];
@@ -1231,7 +1231,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     }
     return out;
   };
-  /** Track E11: the end of the walk out's wide avoidance (`morningWay`). */
+  /** the end of the walk out's wide avoidance (`morningWay`). */
   let wayTimer: ReturnType<typeof setTimeout> | undefined;
   const night: ObtainNight | undefined =
     nx && pve
@@ -1259,14 +1259,14 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
             saved = undefined;
           },
           busy: () => nx.process.wants() || nx.safety.wantsControl(),
-          // Track E9 (`jobMorning`, kit-morning.ts)
+          // `jobMorning`, kit-morning.ts
           morning: () => (d.settings.get('jobMorning') ? morningBlock({ time: extra.clock?.time, dawn: DAWN, dusk: DUSK, mobs: morningMobs() }) : undefined),
           holding: () => {
             const m = nearestHolding(morningMobs());
             return m ? `${m.type} ${Math.round(m.dist)} blocks off` : undefined;
           },
           census: () => censusText(morningMobs(MORNING_CENSUS)),
-          // Track E11 (`morningWay`, kit-morning.ts): the navigator's mob avoidance out to MORNING_WAY_RADIUS for a while
+          // `morningWay`, kit-morning.ts: the navigator's mob avoidance out to MORNING_WAY_RADIUS for a while
           wayOut: () => {
             const kit = survivalKitOf(d.task);
             const near = morningMobs(MORNING_CENSUS);
@@ -1290,18 +1290,18 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     slots: () => world.inventory.slots,
     recipes: craft.recipes,
     options: () => {
-      // Track E2: a furnace where the cooker looks, a coal ore near, the worn armour and the offhand
+      // a furnace where the cooker looks, a coal ore near, the worn armour and the offhand
       const me = d.mobility?.loop.state.pos;
       const coal = me ? coalNearOutsideBase(world, me, d.mobility?.skills.nav.breakRules().protectedArea) : false;
       const worn = [...(world.inventory.window(WINDOW_ARMOR)?.slots ?? []), ...(world.inventory.window(WINDOW_OFFHAND)?.slots ?? [])];
-      // Track E3: a bed where the night rule sleeps; Track E4: the worn-tool rule (a worn pickaxe harvests nothing for the plan)
+      // a bed where the night rule sleeps; the worn-tool rule (a worn pickaxe harvests nothing for the plan)
       const toolOk = survivalKitOf(d.task)?.toolOk;
       return { ...craft.chainOptions(), furnaceNear: (smeltControlOf(d.task)?.furnaces().length ?? 0) > 0, coalNear: coal, worn, bedNear: (bedControlOf(d.task)?.beds().length ?? 0) > 0, ...(toolOk ? { toolOk } : {}) };
     },
     onCommand: (fn) => d.chat.onCommand(fn),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     herd: (kind, skip) => {
-      // Track E3: the food commands' herd memory
+      // the food commands' herd memory
       const food = foodControllerOf(d.task);
       const herds = food ? foodExtrasOf(food)?.herds : undefined;
       const me = d.mobility?.loop.state.pos;
@@ -1315,8 +1315,8 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     ...(deaths ? { deaths } : {}),
     ...(night ? { night } : {}),
     ...(blocks ? { blocks } : {}),
-    sayEnd: (m) => void d.chat.sayKept(m), // Track E7: the end line past the rate limit
-    // Track E10: the flights in a step (kit-flights.ts) and the hunt's search walk (kit-search.ts)
+    sayEnd: (m) => void d.chat.sayKept(m), // the end line past the rate limit
+    // the flights in a step (kit-flights.ts) and the hunt's search walk (kit-search.ts)
     preempt: preemptPort({ active: () => processes.active, position: () => d.position(), entities: () => world.entities.values(), dead: (id) => pve?.mobs.get(id)?.dead === true }),
     ...searchPorts({
       position: () => d.position(),
@@ -1330,13 +1330,13 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       },
     }),
     position: () => d.position(),
-    health: () => world.self.health, // Track E9
-    home, // Track E9
+    health: () => world.self.health,
+    home,
   });
-  // Track E9: the night rule keeps the bot in its shelter past dawn (the shell shut, no walk home) while the morning
+  // the night rule keeps the bot in its shelter past dawn (the shell shut, no walk home) while the morning
   // rule holds a job that waited out the night there
   if (nx && night) nx.safety.hold = () => c.morningHeld();
-  // Track E7: the blocks chore (`shellBlocks`): by day, nothing else running, no hostile within BLOCKS_THREAT: the shell's
+  // the blocks chore (`shellBlocks`): by day, nothing else running, no hostile within BLOCKS_THREAT: the shell's
   // blocks back (after a respawn before the walk home, the morning after a death in the night)
   let chore: BlocksChore | undefined;
   if (refillPorts && blocks) {
@@ -1363,7 +1363,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       }),
     );
   }
-  // Track E4: deaths in a job; the job's walk back holds the afk task's walk home (respawnClaimed)
+  // deaths in a job; the job's walk back holds the afk task's walk home (respawnClaimed)
   extra.respawn?.onEvent((e) => {
     if (e.kind === 'death' && e.death) c.onDeath(e.death);
   });
@@ -1381,7 +1381,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
       const item = itemAlias(name);
       const isKit = name === 'kit' || kitWords(name.split('_'));
       const iron = ironKitWords(name.split('_'));
-      // Track E2: a smelted item (`iron_ingot`) is the obtain job's too (mined, then smelted)
+      // a smelted item (`iron_ingot`) is the obtain job's too (mined, then smelted)
       if (!isKit && !iron && craft.recipes.byOutput(item).length === 0 && !smeltInputsOf(item)) return false;
       const { label, targets } = ObtainController.targetsFor(iron ? 'kit_iron' : isKit ? 'kit' : item, n);
       get.stop();
@@ -1390,7 +1390,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     },
     stop: () => c.stop(),
     status: () => c.status(),
-    last: () => c.last, // Track E10: `!get status` names the last job
+    last: () => c.last, // `!get status` names the last job
   };
   kits.set(d.task, c);
   const stop = d.task.stop.bind(d.task);
@@ -1404,14 +1404,14 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
   return c;
 }
 
-/** Track E2: words of `!get` that name the iron kit (`kit iron`, `iron kit`). */
+/** words of `!get` that name the iron kit (`kit iron`, `iron kit`). */
 export function ironKitWords(args: readonly string[]): boolean {
   const w = args.map((a) => a.toLowerCase());
   return w.length === 2 && ((w[0] === 'kit' && w[1] === 'iron') || (w[0] === 'iron' && w[1] === 'kit'));
 }
 
 /**
- * Track E5: a coal ore known within COAL_NEAR of `me` and outside the base round home (`area`, the break rules'
+ * a coal ore known within COAL_NEAR of `me` and outside the base round home (`area`, the break rules'
  * protectRadius sphere). The miner refuses ore inside the base (`protected_area`); measured on a fresh mountain world
  * with home set, the fuel step `!mine coal_ore 4` refused 816 known coal ores and got nothing. With none outside the
  * base the fuel is planks or logs.

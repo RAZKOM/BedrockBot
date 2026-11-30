@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Wave 8 Track AD: the stash step (skills/container/stash.ts) on fakes: chest, shulker box, drop
+// the stash step (skills/container/stash.ts) on fakes: chest, shulker box, drop
 // junk, still full, interrupted, the free-cell choice, the slot-type switch, the stashChest setting.
 import { describe, expect, it } from 'vitest';
 import { parseSettingValue, RuntimeSettings, describeSetting } from '../../../src/config/settings.ts';
@@ -28,13 +28,13 @@ interface Opts {
   /** The skill call (by name) that answers 'interrupted' (a pre-emption). */
   interruptAt?: string;
   blocks?: Record<string, BlockInfo>;
-  /** Track AV: raw wire items of the inventory slots (box names and contents). */
+  /** raw wire items of the inventory slots (box names and contents). */
   raws?: unknown[];
   /** Give the stash a toHotbar (SurvivalKit.hotbar): swaps the slot with hotbar slot 8. */
   toHotbar?: boolean;
   /** Give the stash the break rules (a dig turns the cell into air); undefined from it: may dig. */
   breakBlocker?: (p: Vec3) => string | undefined;
-  /** Track T3 follow-up: why the stash is held (a !test inv save waits). */
+  /** why the stash is held (a !test inv save waits). */
   held?: () => string | undefined;
 }
 
@@ -102,7 +102,7 @@ function harness(o: Opts) {
         placeFails--;
         return { ok: false, reason: 'rejected' };
       }
-      // like the place skill (selectItem): the held box (Track AV: selectHotbar), else the lowest hotbar slot of that
+      // like the place skill (selectItem): the held box (selectHotbar), else the lowest hotbar slot of that
       // name, else the first main slot of it, which is fetched into an EMPTY hotbar slot (none: move_failed)
       const wanted = po?.item;
       const fits = (s: ItemStack | null | undefined): boolean => !!s && isShulkerBox(s.name) && (typeof wanted !== 'string' || s.name === wanted);
@@ -222,7 +222,7 @@ describe('stash step', () => {
     expect(h.stash.needed()).toBe(true);
     expect(await h.stash.ifFull({ label: 'mine' })).toBe(true);
     expect(h.calls).toEqual(['place 1,0,0 up undyed_shulker_box', 'placed slot 1', 'open 1,0,0', 'deposit', 'close', 'dig 1,0,0', 'collect']);
-    expect(h.slotTypes).toEqual(['container']); // Track AG: no switch any more; the chest skill sets `shulker` per window (container.test.ts)
+    expect(h.slotTypes).toEqual(['container']); // no switch any more; the chest skill sets `shulker` per window (container.test.ts)
     expect(h.containers.opts.chestSlotType).toBe('container');
     const a = h.stash.attempts[0]!;
     expect(a).toMatchObject({ job: 'mine', freeBefore: 0, freeAfter: 27, ok: true, interrupted: false });
@@ -459,7 +459,7 @@ describe('stash helpers', () => {
     expect(parseSettingValue('stashChest', ' 10,-60,3 ')).toBe('10 -60 3');
     expect(parseSettingValue('stashChest', 'NONE')).toBe('none');
     expect(() => parseSettingValue('stashChest', '10 -60')).toThrow('stashChest must be x y z or none, got "10 -60"');
-    expect(parseSettingValue('stashChest', '1.5 2 3')).toBe('1 2 3'); // a block position: decimals floor (merge with Track AF's chorePen)
+    expect(parseSettingValue('stashChest', '1.5 2 3')).toBe('1 2 3'); // a block position: decimals floor (as chorePen)
     expect(parseChest('10 -60 3')).toEqual({ x: 10, y: -60, z: 3 });
     expect(parseChest('none')).toBeUndefined();
     const s = new RuntimeSettings();

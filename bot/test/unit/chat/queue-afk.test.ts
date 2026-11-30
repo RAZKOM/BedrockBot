@@ -1,4 +1,4 @@
-// Track P4: `!queue` and `!goals` on the real afk registry (docs/queue.md): registered with walking, the add and its
+// `!queue` and `!goals` on the real afk registry (docs/queue.md): registered with walking, the add and its
 // refusals as the owner sees them, a typed command pausing the queue while a job's own dispatch does not, the file
 // written under BEDROCKBOT_QUEUE_DIR and read back by the next start, `!status` carrying the queue's line.
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';

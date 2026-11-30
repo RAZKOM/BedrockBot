@@ -1,4 +1,4 @@
-// Wave 9, Track AK (decision 0031; Track W's open issue): the sleeping pose has its own input-loop slot
+// decision 0031; an open issue: the sleeping pose has its own input-loop slot
 // (InputLoop.setPose) beside the single setTickExtras slot, so a dig or a hotbar move that takes or clears
 // the tick extras while the bot lies in bed no longer drops the held bed position (and the reverse).
 import { describe, expect, it } from 'vitest';

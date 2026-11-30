@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 Track F11 (docs/flight.md "The flight comes down where it planned to", decisions/0084): a
+// e2e (tag @bds), flight v2 docs/flight.md "The flight comes down where it planned to", decisions/0084: a
 // landing on a floor ringed by taller roofs and fence lines, come to from high over it; on bds-fly (udp/19204, FLAT,
 // peaceful, fall damage ON, truth pack). One afk-task bot with the flight kit; a truth-built yard in a private area:
 //

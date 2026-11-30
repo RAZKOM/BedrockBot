@@ -1,6 +1,6 @@
-// Track F4b (docs/flight.md "Corridor flight"): where a task's coarse layer is found by the flight: a provider
+// docs/flight.md "Corridor flight": where a task's coarse layer is found by the flight: a provider
 // registered for the task (`setCorridorProvider(task, p)`: the e2e's stub), else the navigator's coarse layer
-// (Track CB, `skills.nav.coarseLayer`); the flight's costs go to it once (`setCost('fly', new FlightCost())`). `!fly` asks `corridorWanted`
+// (`skills.nav.coarseLayer`); the flight's costs go to it once (`setCost('fly', new FlightCost())`). `!fly` asks `corridorWanted`
 // before its own takeoff: with the setting `flyCorridor auto`, a provider, a goal farther than CORRIDOR_MIN and
 // covered (no open sky over it: a cave, a chamber, a tunnel), the trip follows a corridor (chat/commands-corridor.ts).
 import type { CorridorProvider } from './coarse-port.ts';
@@ -42,7 +42,7 @@ export function corridorProviderOf(task: object, layer?: CorridorProvider): Corr
 const underFly = new WeakMap<object, boolean>();
 
 /**
- * Track F5a: fly the underground stretches of this task's corridor trips (true) or walk them (false); undefined (the
+ * fly the underground stretches of this task's corridor trips (true) or walk them (false); undefined (the
  * default) leaves the executor's UNDER_FLY. The cave e2e turns it on for its measured runs; nothing else sets it.
  */
 export function setCorridorUnderFly(task: object, on: boolean | undefined): void {

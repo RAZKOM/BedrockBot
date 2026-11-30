@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Track F13 (docs/flight.md "A flight from the box alone (Track F13)"): `!fly` with no loose rockets and only the
+// docs/flight.md "A flight from the box alone": `!fly` with no loose rockets and only the
 // fireworks box. The takeoff is simulated with the rockets the refill will give (kit.ts rocketsForFlight), never with
 // the 0 loose ones; a refill that leaves the flight with nothing ends it with a line that names why; a box the refill
 // did not carry again ends it with where the box is; a pre-emption after the box went down still picks it up.

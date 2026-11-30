@@ -52,7 +52,7 @@ describe('water-layout (Track W1): the water course as pure data', () => {
         expect(inBounds(op.from, s) && inBounds(op.to, s), `${name} ${JSON.stringify(op)}`).toBe(true);
       }
       for (const p of [s.start, s.goal, ...(s.deepStart ? [s.deepStart] : []), ...s.kicks.map((k) => k.p), ...s.flows.map((f) => f.p)]) expect(inBounds(p, s), `${name} ${JSON.stringify(p)}`).toBe(true);
-      // the goal is a dry cell to stand in (Track W3 wetGoal: a water cell on a floor)
+      // the goal is a dry cell to stand in (wetGoal: a water cell on a floor)
       const b = paint(s);
       expect(b(s.goal.x, s.goal.y, s.goal.z), name).toBe(name === 'wetGoal' ? 'water' : 'air');
       expect(b(s.goal.x, s.goal.y + 1, s.goal.z), name).toBe('air');

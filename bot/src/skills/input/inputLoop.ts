@@ -58,7 +58,7 @@ export interface InputLoopOptions {
   historySize?: number;
   /** Whether sprinting is possible (survival: food above 6). Default always. */
   canSprint?: () => boolean;
-  /** Track AU: whether a glide is possible (an elytra in the chest slot). Default never. */
+  /** whether a glide is possible (an elytra in the chest slot). Default never. */
   canGlide?: () => boolean;
 }
 
@@ -105,7 +105,7 @@ export interface MotionEvent {
   replayed: number;
 }
 
-/** Track AU: the server's `gliding` actor flag for the own player (confirms or ends a glide). */
+/** the server's `gliding` actor flag for the own player (confirms or ends a glide). */
 export interface GlideEvent {
   kind: 'glide';
   gliding: boolean;
@@ -114,7 +114,7 @@ export interface GlideEvent {
   /** Inputs re-simulated without the glide when the server ended one we still predicted. */
   replayed: number;
   /**
-   * Track F0: no flag at all confirmed the request within GLIDE.confirmTicks (the server refused it:
+   * no flag at all confirmed the request within GLIDE.confirmTicks (the server refused it:
    * measured on the first airborne tick of a jump). The model's glide is taken back; while `glide` is
    * still commanded the next airborne tick asks again.
    */
@@ -144,20 +144,20 @@ export interface InputLoopState {
   inWater: boolean;
   inLava: boolean;
   /**
-   * Track AU: the body glides (elytra); boost ticks of a firework rocket left. Track F0: the expected
+   * the body glides (elytra); boost ticks of a firework rocket left. the expected
    * ticks left (`boostTicksExpected`): the loop itself boosts until the rocket's remove_entity, up to
    * GLIDE.boostMaxTicks, and this is at least 1 for as long as it does.
    */
   gliding: boolean;
   boostTicks: number;
   /**
-   * Track BH: the server holds the own player in the crawl / swim pose out of water (its `crawling` or
+   * the server holds the own player in the crawl / swim pose out of water (its `crawling` or
    * `swimming` actor flag, or a bounding box under 1 block high, not gliding): a glide that ended under less
    * than 1.8 of headroom leaves the body there (skills/fly/prone.ts digs it free).
    */
   prone?: boolean;
   /**
-   * Track R7: the own box height the server last sent (`boundingbox_height`: 1.8 standing, 1.49 crouched, 0.6 crawling
+   * the own box height the server last sent (`boundingbox_height`: 1.8 standing, 1.49 crouched, 0.6 crawling
    * or gliding); undefined before the first. A body held crouched where it cannot stand (under 1.8 of head room) reads
    * 1.49 with no sneak key.
    */
@@ -178,14 +178,14 @@ export class InputLoop {
   private readonly historySize: number;
   private readonly canSprint: () => boolean;
   private readonly canGlide: () => boolean;
-  /** Track AU: a rocket was used since the last input: the next input carries boostStart. */
+  /** a rocket was used since the last input: the next input carries boostStart. */
   private pendingBoost: number | undefined;
-  /** Track AU: the tick of the input that carried start_gliding, until the server's flag confirms it. */
+  /** the tick of the input that carried start_gliding, until the server's flag confirms it. */
   private glideRequestTick: bigint | undefined;
   private sprint = newSprintTracker();
   private cmd: MoveCommand = { ...IDLE_COMMAND };
   private prevCmd: MoveCommand | undefined;
-  /** Track F0: the last input jumped off the ground (a glide request on the next one is refused). */
+  /** the last input jumped off the ground (a glide request on the next one is refused). */
   private lastJumped = false;
   private body: BodyState = initialBody({ x: 0, y: 0, z: 0 });
   private history: HistoryEntry[] = [];
@@ -201,7 +201,7 @@ export class InputLoop {
   private readonly tickWaiters = new Set<{ until: bigint; resolve: () => void }>();
   private readonly beforeStep = new Set<(tick: bigint, state: InputLoopState) => void>();
   private tickExtras: TickExtrasProvider | undefined;
-  /** Track AK: the body-pose slot (sleeping), separate from the tick-extras slot digging uses. */
+  /** the body-pose slot (sleeping), separate from the tick-extras slot digging uses. */
   private pose: TickExtrasProvider | undefined;
 
   constructor(conn: InputConnection, opts: InputLoopOptions) {
@@ -235,7 +235,7 @@ export class InputLoop {
       (this.conn as unknown as UntypedOn).on('set_entity_motion', (p) => {
         this.onMotion(p as SetEntityMotionPacket);
       }),
-      // Track AU: the own `gliding` actor flag confirms a glide or ends it (ground, water, no elytra)
+      // the own `gliding` actor flag confirms a glide or ends it (ground, water, no elytra)
       (this.conn as unknown as UntypedOn).on('set_entity_data', (p) => {
         this.onEntityData(p as { runtime_entity_id: bigint | number; metadata?: { key?: string; value?: unknown }[]; tick?: bigint | number });
       }),
@@ -324,7 +324,7 @@ export class InputLoop {
   }
 
   /**
-   * Per-tick extras (Track G, digging): `fn(tick)` is called once per sent input; its fields are
+   * Per-tick extras (digging): `fn(tick)` is called once per sent input; its fields are
    * merged into that `player_auth_input` and its `input_data` flags are appended to the loop's own.
    * One provider at a time; `undefined` removes it.
    */
@@ -333,8 +333,8 @@ export class InputLoop {
   }
 
   /**
-   * Track AU: a firework rocket was used this tick (the item-use transaction goes out in the same
-   * batch): the glide boost runs for `ticks` ticks from the next input on. Track F0: by default the
+   * a firework rocket was used this tick (the item-use transaction goes out in the same
+   * batch): the glide boost runs for `ticks` ticks from the next input on. by default the
    * longest burn measured (GLIDE.boostMaxTicks); the rocket's remove_entity ends it through `endBoost`.
    * A rocket while one burns extends the boost (the server's union of the two), never shortens it.
    */
@@ -343,8 +343,8 @@ export class InputLoop {
   }
 
   /**
-   * Track AU: the server removed the boosting rocket: the boost ended `agoTicks` inputs ago (the
-   * packet's latency; Track F0: GLIDE.boostEndLag, measured). The inputs since are re-simulated
+   * the server removed the boosting rocket: the boost ended `agoTicks` inputs ago (the
+   * packet's latency; GLIDE.boostEndLag, measured). The inputs since are re-simulated
    * without it, also when the model's own boost already ran out after that point.
    */
   endBoost(agoTicks: number = GLIDE.boostEndLag): void {
@@ -366,7 +366,7 @@ export class InputLoop {
   }
 
   /**
-   * Track AK: a pose provider (the sleeping body held at the bed), a second slot beside
+   * a pose provider (the sleeping body held at the bed), a second slot beside
    * `setTickExtras` so a dig or a hotbar move neither replaces it nor is replaced by it. Merged like
    * the tick extras, after them: its fields win. One provider at a time; `undefined` removes it.
    */
@@ -399,7 +399,7 @@ export class InputLoop {
   }
 
   private onTick(tick: bigint): void {
-    // Track B13 (decision 0138): the connection's tick clock starts at 1 again with every spawn (a reconnect). A wait
+    // decision 0138: the connection's tick clock starts at 1 again with every spawn (a reconnect). A wait
     // begun before it was due at a tick of the old clock, hundreds of thousands on after a day, and never ended: a
     // container step in flight at a reconnect (its close waits in ticks) hung with the box standing and the home
     // logistics' lock held, and every box job after it hung too, until a restart. The waits keep the ticks they had left.
@@ -427,13 +427,13 @@ export class InputLoop {
     let moving = true;
     // BDS's own sprint rules (sticky sprint, double-tapped forward): the body sprints when the server will
     const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint()) };
-    // Track AU: the glide only with an elytra on; a rocket used since the last input starts its boost here
+    // the glide only with an elytra on; a rocket used since the last input starts its boost here
     if (cmd.glide && !this.canGlide()) simCmd.glide = false;
-    // Track F0: BDS refuses a glide request on the input right after a ground jump (4 of 4) and takes it
+    // BDS refuses a glide request on the input right after a ground jump (4 of 4) and takes it
     // from the next one on: the glide starts an input later then
     if (cmd.glide && this.lastJumped && prev.gliding !== true) simCmd.glide = false;
     if (this.pendingBoost !== undefined) {
-      // Track F0: BDS ignores a rocket used on an input the body enters without gliding (no rocket entity,
+      // BDS ignores a rocket used on an input the body enters without gliding (no rocket entity,
       // 4 of 4, also on the input that starts the glide): no boost then
       if (prev.gliding === true) simCmd.boostStart = Math.max(this.pendingBoost, prev.boostTicks ?? 0);
       else this.log.debug('input loop: rocket used before the glide; the server ignores it, no boost');
@@ -461,7 +461,7 @@ export class InputLoop {
       handledTeleport: this.handledTeleport,
     });
     this.handledTeleport = false;
-    if (state.gliding === true && prev.gliding !== true) this.glideRequestTick = tick; // Track AU
+    if (state.gliding === true && prev.gliding !== true) this.glideRequestTick = tick;
     const packet = buildAuthInput({ tick, cmd: sentCmd, state, flags, moving });
     for (const extras of [this.tickExtras?.(tick), this.pose?.(tick)]) {
       if (!extras) continue;
@@ -486,7 +486,7 @@ export class InputLoop {
     }
   }
 
-  /** Track AU: re-simulate `entries` from `index` on (each from the previous entry's state) and adopt the result. */
+  /** re-simulate `entries` from `index` on (each from the previous entry's state) and adopt the result. */
   private replayFrom(entries: HistoryEntry[], index: number): number {
     let replayed = 0;
     for (let i = Math.max(1, index); i < entries.length; i++) {
@@ -500,7 +500,7 @@ export class InputLoop {
     return replayed;
   }
 
-  /** Track BH: the own pose from the server's actor data (`crawling` / `swimming` flags, `boundingbox_height`), see InputLoopState.prone. */
+  /** the own pose from the server's actor data (`crawling` / `swimming` flags, `boundingbox_height`), see InputLoopState.prone. */
   private readonly ownPose = { crawling: false, swimming: false, height: undefined as number | undefined, prone: false };
   private onPose(metadata: { key?: string; value?: unknown }[] | undefined): void {
     if (!metadata) return;
@@ -515,7 +515,7 @@ export class InputLoop {
   }
 
   /**
-   * Track F0: a glide request the server never confirmed (no `gliding` flag GLIDE.confirmTicks inputs
+   * a glide request the server never confirmed (no `gliding` flag GLIDE.confirmTicks inputs
    * after it): BDS refused it, so the inputs from the request on are re-simulated without the glide.
    * Without this the model glided on while the server fell (a correction every few ticks, measured on
    * a request on the first airborne tick of a jump). `cmd.glide` stays: the next airborne input asks again.
@@ -536,7 +536,7 @@ export class InputLoop {
     this.emit({ kind: 'glide', gliding: false, tick: 0n, replayed, refused: true });
   }
 
-  /** Track AU: the server's `gliding` flag for the own player. */
+  /** the server's `gliding` flag for the own player. */
   private onEntityData(p: { runtime_entity_id: bigint | number; metadata?: { key?: string; value?: unknown }[]; tick?: bigint | number }): void {
     if (!this.ready || BigInt(p.runtime_entity_id) !== this.conn.runtimeId) return;
     this.onPose(p.metadata);

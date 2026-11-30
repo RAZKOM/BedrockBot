@@ -1,4 +1,4 @@
-// Helpers for the survival-policy e2e tests (wave 7, Track W: flee v2, trip readiness, sleeping;
+// Helpers for the survival-policy e2e tests (flee v2, trip readiness, sleeping;
 // docs/pve.md "Flee" / "Trip readiness", docs/survival.md "Sleep") against bds-gaunt (udp/19188, flat
 // world, DIFFICULTY normal, truth pack; docker/compose.gaunt.yml). Each test file runs the real afk
 // task (tasks/registry.ts with every command registration, wired like the CLI) on its own connection
@@ -20,10 +20,10 @@ import { buildTaskContext } from '../../src/tasks/context.ts';
 import { NightProcess } from '../../src/tasks/process/night.ts';
 import { afkTask, type WalkingTask } from '../../src/tasks/registry.ts';
 import { bdsTarget, E2E_VERSION } from './env.ts';
-import { hdist, PveTruth, sleep, uniqueName, type PveBot } from './pve-truth.ts';
+import { PveTruth, uniqueName, type PveBot } from './pve-truth.ts';
 import { consoleCommand } from './skills-truth.ts';
 
-export { botDamage, centre, dist3, fill, fmt, hdist, sleep, teleport, tracked, uniqueName, until, type HurtRecord, type MobInfo } from './pve-truth.ts';
+export { botDamage, centre, fill, fmt, hdist, sleep, teleport, tracked, uniqueName, until, type HurtRecord, type MobInfo } from './pve-truth.ts';
 
 export const E2E = process.env.BDS_E2E === '1';
 export const GAUNT_HOST = process.env.GAUNT_BDS_HOST ?? '127.0.0.1';
@@ -45,7 +45,7 @@ export function gauntCmd(...words: string[]): Promise<void> {
 }
 
 /**
- * Track M8: what a measurement ran on: the container, its image and the BDS build it was created with (its VERSION;
+ * what a measurement ran on: the container, its image and the BDS build it was created with (its VERSION;
  * `?` when docker cannot tell). A row carries it, so a change of server shows in the rows, not only in their numbers.
  */
 export function serverBuild(container = GAUNT_CONTAINER): Promise<{ container: string; image: string; build: string }> {
@@ -118,7 +118,7 @@ export type GauntBot = Omit<PveBot, 'truth'> & { truth: GauntTruth; night: Night
 export async function startGauntBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { owners?: string[]; values?: Record<string, unknown>; viewDistance?: number; onLine?: (scope: string, msg: string) => void } = {}): Promise<GauntBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
-  // Track M9: the task's info and warn lines to `onLine` too (the gauntlet keeps a run's flee / guard lines in its row)
+  // the task's info and warn lines to `onLine` too (the gauntlet keeps a run's flee / guard lines in its row)
   const onLine = extra.onLine;
   const scoped = (scope: string): Logger => {
     const base = VERBOSE ? createLogger('info', `${name}:${scope}`) : silentLogger;
@@ -164,7 +164,7 @@ export async function startGauntBot(prefix: string, options: Partial<CommonTaskO
     if ((p.source_name ?? '').startsWith(name)) said.push(p.message);
   });
   chat.onSaid((l) => {
-    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (ADR 0151)
+    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (decision 0151)
   });
   await t.start();
   chat.start();
@@ -212,15 +212,3 @@ export function saidSince(bot: GauntBot, from: number, s: string): string | unde
   return bot.said.slice(from).find((m) => m.includes(s));
 }
 
-/** Truth position sampler: distance of the bot to a point / an entity every `everyMs`. */
-export async function sampleUntil<T>(fn: () => Promise<T | undefined>, timeoutMs: number, everyMs = 250): Promise<{ value: T | undefined; ms: number }> {
-  const t0 = Date.now();
-  for (;;) {
-    const v = await fn();
-    if (v !== undefined) return { value: v, ms: Date.now() - t0 };
-    if (Date.now() - t0 > timeoutMs) return { value: undefined, ms: Date.now() - t0 };
-    await sleep(everyMs);
-  }
-}
-
-export const horiz = hdist;

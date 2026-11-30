@@ -120,7 +120,7 @@ export function groundFriction(world: BlockQuery, p: Vec3): number {
 /**
  * Which liquids the body box at feet `p` touches (box shrunk by 0.001, liquid surface heights
  * respected). `inset` also shrinks the box vertically at both ends: the water movement test uses 0.4
- * (Track AJ, measured on BDS 1.26.60: a body whose feet are less than 0.4 below the water surface
+ * (measured on BDS 1.26.60: a body whose feet are less than 0.4 below the water surface
  * moves with air physics: no water drag, no jump-in-water impulse).
  */
 export function liquidContact(world: BlockQuery, p: Vec3, height: number = PHYSICS.height, inset = 0): { water: boolean; lava: boolean } {
@@ -141,7 +141,7 @@ export function liquidContact(world: BlockQuery, p: Vec3, height: number = PHYSI
       for (let x = x0; x <= x1; x++) {
         const l = world.liquidAt(x, y, z);
         if (!l) continue;
-        if (y + (inset > 0 ? 1 : l.height) <= b[1] + d) continue; // Track AJ: the inset test reads whole cells
+        if (y + (inset > 0 ? 1 : l.height) <= b[1] + d) continue; // the inset test reads whole cells
         if (l.liquid === 'water') out.water = true;
         else out.lava = true;
       }
@@ -153,7 +153,7 @@ export function liquidContact(world: BlockQuery, p: Vec3, height: number = PHYSI
 const E = PHYSICS.contactEpsilon;
 
 /**
- * Track AJ: horizontal contact tolerance at position p: 1e-4, or 2^-21 x the larger of |x| and |z| when
+ * horizontal contact tolerance at position p: 1e-4, or 2^-21 x the larger of |x| and |z| when
  * that is more (about 10 float32 half-ulps; x 5000: 0.0024). Float32 positions far from the origin
  * snap past a face they stopped at; with 1e-4 the next tick walked into the block.
  */
@@ -174,7 +174,7 @@ export function clipAxis(obstacle: Box, b: Box, axis: Axis, d: number, e: number
   // the boxes must overlap on the two other axes
   if (!(hi(obstacle, a1) > lo(b, a1) + e1 && lo(obstacle, a1) < hi(b, a1) - e1)) return d;
   if (!(hi(obstacle, a2) > lo(b, a2) + e2 && lo(obstacle, a2) < hi(b, a2) - e2)) return d;
-  // (Track AJ: a box within the tolerance stops the move but never pushes the body back by more than E)
+  // (a box within the tolerance stops the move but never pushes the body back by more than E)
   if (d > 0 && lo(obstacle, axis) >= hi(b, axis) - ea) return Math.min(d, Math.max(lo(obstacle, axis) - hi(b, axis), -E));
   if (d < 0 && hi(obstacle, axis) <= lo(b, axis) + ea) return Math.max(d, Math.min(hi(obstacle, axis) - lo(b, axis), E));
   return d;
@@ -219,7 +219,7 @@ export function moveBody(
   if (!boxes) return undefined;
 
   let b = start;
-  // Track AJ: float32 positions far from the origin snap past a face they stopped at (ulp 0.0005 at 5000):
+  // float32 positions far from the origin snap past a face they stopped at (ulp 0.0005 at 5000):
   // the contact tolerance grows with the coordinates, or the next tick walks into the block
   const e = contactEpsilon(pos);
   const dy = clipAll(boxes, b, 1, wanted.y, e);
@@ -245,7 +245,7 @@ export function moveBody(
     const up = clipAll(boxes, start, 1, step, e);
     const a = lifted(up);
     if (better(a)) res = a;
-    // Track AX: a second candidate lifted only as far as the box swept along the move fits (Java's
+    // a second candidate lifted only as far as the box swept along the move fits (Java's
     // step: the lift clipped by what is overhead ahead, e.g. a door's lintel): from a dirt path
     // (0.0625 low) into a 2-high doorway the full 0.5625 lift puts the head into the lintel
     const upAhead = clipAll(boxes, sweepBox(start, wanted.x, 0, wanted.z), 1, step, e);
@@ -328,26 +328,26 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
     s.jumpTicks = 0;
   }
   s.sneaking = cmd.sneak;
-  // Track R7: held crouched where the body cannot stand (a fence's top under an eave 1.5 over it), as BDS 1.26.60 does:
+  // held crouched where the body cannot stand (a fence's top under an eave 1.5 over it), as BDS 1.26.60 does:
   // the 1.49 box and the sneak speed with no sneak key, and no edge rule (that comes with the key only)
   const low = !cmd.sneak && !prev.gliding && heldLow(world, prev.pos);
   s.low = low ? true : undefined;
   s.sprinting = cmd.sprint && cmd.forward > 0 && !cmd.sneak && !low;
 
   const height = s.sneaking || low ? PHYSICS.sneakHeight : PHYSICS.height;
-  // Track AJ: water moves the body only when the box shrunk by 0.4 at both ends is in it (BDS 1.26.60)
+  // water moves the body only when the box shrunk by 0.4 at both ends is in it (BDS 1.26.60)
   const touch = liquidContact(world, s.pos, height);
   const wet = touch.water ? { water: liquidContact(world, s.pos, height, LIQUID.waterInset).water, lava: touch.lava } : touch;
   s.inWater = wet.water;
   s.inLava = wet.lava && !wet.water;
-  // Track AU: a firework boost that started before this tick (recorded in the input for replays)
+  // a firework boost that started before this tick (recorded in the input for replays)
   if (cmd.boostStart !== undefined) s.boostTicks = cmd.boostStart;
   if (wet.water || wet.lava) {
     s.gliding = false; // water ends a glide (BDS does the same)
     s.boostTicks = 0;
     return stepInLiquid(s, cmd, world, height, wet.water ? LIQUID.water : LIQUID.lava, prev);
   }
-  // Track AU: the elytra glide starts on an airborne tick the glide is wanted (`glide: true`) and keeps
+  // the elytra glide starts on an airborne tick the glide is wanted (`glide: true`) and keeps
   // going until ground or water contact: BDS ignores a voluntary stop_gliding in the air (measured), so
   // only an explicit `glide: false` (the loop, when the server's flag ends or refuses it) stops the model
   s.gliding = cmd.glide === false ? false : (prev.gliding === true || cmd.glide === true) && !s.onGround;
@@ -364,8 +364,8 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
     inertia = PHYSICS.airInertia;
     accel = s.sprinting ? PHYSICS.airSprintAcceleration : PHYSICS.airAcceleration;
   }
-  // Track AJ: BDS scales the move by the sneak factor also on the first tick after the sneak key is released
-  const mv = moveVectorOf(!cmd.sneak && (prev.sneaking || low || prev.low === true) ? { ...cmd, sneak: true } : cmd); // Track R7: held low as sneaking
+  // BDS scales the move by the sneak factor also on the first tick after the sneak key is released
+  const mv = moveVectorOf(!cmd.sneak && (prev.sneaking || low || prev.low === true) ? { ...cmd, sneak: true } : cmd); // held low as sneaking
   applyImpulse(v, f32(mv.x * PHYSICS.impulseScale), f32(mv.z * PHYSICS.impulseScale), accel, cmd.yaw);
 
   let jumped = false;
@@ -380,7 +380,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
     jumped = true;
   }
 
-  // Track AJ: on a climbable block (ladder, vine ...) the fall speed is clamped and a climb lifts the body
+  // on a climbable block (ladder, vine ...) the fall speed is clamped and a climb lifts the body
   const climbing = onClimbable(world, s.pos);
   if (climbing) {
     const c = CLIMB.maxFall;
@@ -390,7 +390,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
     if (cmd.jump) v.y = f32(CLIMB.up);
   }
 
-  // Track AJ: a sneaking body on the ground does not walk off an edge (the move backs off in 0.05 steps)
+  // a sneaking body on the ground does not walk off an edge (the move backs off in 0.05 steps)
   if (s.sneaking && s.onGround && v.y <= 0) {
     const b = backOffFromEdge(world, s.pos, v.x, v.z, height);
     if (b) {
@@ -412,7 +412,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
   v.y = f32(f32(v.y - PHYSICS.gravity) * PHYSICS.drag);
   v.x = f32(v.x * inertia);
   v.z = f32(v.z * inertia);
-  // Track AJ: pushing against a wall sets the next tick's rise after gravity and drag (BDS 1.26.60)
+  // pushing against a wall sets the next tick's rise after gravity and drag (BDS 1.26.60)
   if (climbing && m.collidedHorizontally) v.y = f32(CLIMB.up);
   return { state: s, jumped, simulated: true };
 }
@@ -421,12 +421,12 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
  * Liquid movement (vanilla rules; constants as bedboo lists them for Bedrock: LiteLDev/bedboo,
  * LGPL-3.0, packages/mineflayer-bedrock/lib/physics/engine.js; no code copied). Water: acceleration
  * 0.02, drag 0.8 on all axes, gravity 0.005, jump key +0.04 per tick, +0.3 upwards when pushing
- * against a wall that can be climbed out of (Track AJ: the moved box must hold no collision and no
- * liquid cell). Lava: drag 0.5, gravity 0.02. Track AJ, measured on BDS 1.26.60: the water physics
+ * against a wall that can be climbed out of (the moved box must hold no collision and no
+ * liquid cell). Lava: drag 0.5, gravity 0.02. measured on BDS 1.26.60: the water physics
  * (and its jump impulse) apply only while the body box shrunk by 0.4 at the feet and at the head
  * (`waterInset`) reaches into a water cell (whole cells); above that the body moves with air
  * physics. Flow push is not modelled: the planner swims only on still water (nav/grid.ts `swim`).
- * Track W1, measured on BDS 1.26.60 (bds-fly, docs/pathfinding.md "Water (Track W1)"): the sneak key in
+ * measured on BDS 1.26.60 (bds-fly, docs/pathfinding.md "Water"): the sneak key in
  * water adds -0.04 a tick the way the jump key adds +0.04 (a descent of about 0.2 a tick: after 8 ticks
  * from a slow sink the server's velocity was -0.158, the model's -0.158). Under water the flow push is
  * still not modelled (a waterfall lifts faster than the model: 0.17 a tick against 0.135, a current
@@ -436,7 +436,7 @@ export const LIQUID = Object.freeze({
   water: { accel: 0.02, drag: 0.8, gravity: 0.005, jump: 0.04, sneak: 0.04 },
   lava: { accel: 0.02, drag: 0.5, gravity: 0.02, jump: 0.04, sneak: 0 },
   climbOut: 0.3,
-  /** Track AJ: the water movement test shrinks the body box by this much at the feet and the head. */
+  /** the water movement test shrinks the body box by this much at the feet and the head. */
   waterInset: 0.4,
 });
 
@@ -450,7 +450,7 @@ function stepInLiquid(
 ): StepResult {
   const v = s.vel;
   if (cmd.jump) v.y = f32(v.y + k.jump);
-  if (cmd.sneak && k.sneak > 0) v.y = f32(v.y - k.sneak); // Track W1: the sneak key sinks the body in water
+  if (cmd.sneak && k.sneak > 0) v.y = f32(v.y - k.sneak); // the sneak key sinks the body in water
   const mv = moveVectorOf(cmd);
   applyImpulse(v, f32(mv.x * PHYSICS.impulseScale), f32(mv.z * PHYSICS.impulseScale), k.accel, cmd.yaw);
   const m = moveBody(world, s.pos, v, s.onGround, height);
@@ -471,14 +471,14 @@ function stepInLiquid(
     const region = sweepBox(playerBox(s.pos, height), off.x, off.y, off.z);
     const boxes = solidBoxes(world, region);
     const moved = offsetBox(playerBox(s.pos, height), off.x, off.y, off.z);
-    // Track AJ: and holds no liquid (vanilla isLiquidPresentInAABB: free of collisions and of liquid cells)
+    // and holds no liquid (vanilla isLiquidPresentInAABB: free of collisions and of liquid cells)
     if (boxes && !boxes.some((o) => overlaps(o, moved, contactEpsilon(s.pos))) && !anyLiquid(world, moved)) v.y = f32(LIQUID.climbOut);
   }
   return { state: s, jumped: false, simulated: true };
 }
 
 /**
- * Track R7: the standing box at feet `p` meets a block and the crouched one (`sneakHeight` 1.49) does not: the server
+ * the standing box at feet `p` meets a block and the crouched one (`sneakHeight` 1.49) does not: the server
  * holds such a body crouched with no sneak key (measured on BDS 1.26.60, bds-pve, a fence's top under a block 1.5 over
  * it: `boundingbox_height` 1.49 and the `sneaking` actor flag, the sneak speed, and no stop at the top's edge without
  * the key; standing again, 1.8, once the standing box is clear). False when a cell around is unknown.
@@ -492,7 +492,7 @@ export function heldLow(world: BlockQuery, p: Vec3): boolean {
 }
 
 /**
- * Track R7: a box top lies right under the feet at `p` (within 0.001 under the footprint): the body rests on something.
+ * a box top lies right under the feet at `p` (within 0.001 under the footprint): the body rests on something.
  * The server's teleport answer says "on the ground" for a body set down 0.5 over a fence's top (the Realm,
  * 2026-11-14), and the input loop keeps that flag until the next move; this asks the blocks. undefined when unknown.
  */
@@ -504,7 +504,7 @@ export function restsOn(world: BlockQuery, p: Vec3): boolean | undefined {
   return clipAll(boxes, box, 1, -1e-3) !== -1e-3;
 }
 
-/** Track AJ: some cell the box overlaps holds a liquid (whole cells; unknown cells count as liquid). */
+/** some cell the box overlaps holds a liquid (whole cells; unknown cells count as liquid). */
 function anyLiquid(world: BlockQuery, b: Box): boolean {
   if (!world.liquidAt) return false;
   for (let y = Math.floor(b[1]); y < Math.ceil(b[4]); y++)
@@ -518,7 +518,7 @@ function overlaps(a: Box, b: Box, e: number = E): boolean {
 }
 
 /**
- * Track AJ: climbing, measured on BDS 1.26.60 (docs/pathfinding.md "Movement variety"). On a climbable
+ * climbing, measured on BDS 1.26.60 (docs/pathfinding.md "Movement variety"). On a climbable
  * block (the block containing the feet: ladder, vines) the fall speed is clamped to `maxFall` before
  * the move (a slide of 0.2 blocks per tick), sneaking holds the body (no slide), the jump key sets
  * vy = `up` before the move (also replacing a faster rise), and a body that hit a wall during the move
@@ -526,16 +526,16 @@ function overlaps(a: Box, b: Box, e: number = E): boolean {
  */
 export const CLIMB = Object.freeze({ maxFall: 0.2, up: 0.2 });
 
-/** Track AJ: the edge test reads the box shrunk by this much on each horizontal side (fits the measured stops). */
+/** the edge test reads the box shrunk by this much on each horizontal side (fits the measured stops). */
 const EDGE_INSET = 0.025;
 
-/** Track AJ: the body with feet at `p` is on a climbable block (the block containing the feet). */
+/** the body with feet at `p` is on a climbable block (the block containing the feet). */
 export function onClimbable(world: BlockQuery, p: Vec3): boolean {
   return world.climbableAt?.(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === true;
 }
 
 /**
- * Track AJ: sneak edge avoidance (vanilla maybeBackOffFromEdge, measured on BDS 1.26.60: a sneaking
+ * sneak edge avoidance (vanilla maybeBackOffFromEdge, measured on BDS 1.26.60: a sneaking
  * body stops with its box 0.03 to 0.05 over the edge block). The horizontal move (dx, dz) is reduced
  * in 0.05 steps towards 0 while the box moved by it and `stepHeight` down meets no block: x first,
  * then z, then both (the test box is shrunk by EDGE_INSET on each horizontal side). undefined when
@@ -566,7 +566,7 @@ export function backOffFromEdge(world: BlockQuery, p: Vec3, dx: number, dz: numb
 }
 
 /**
- * Track AU: the elytra glide, measured on BDS 1.26.60.6 (docs/flight.md "Physics"): the vanilla
+ * the elytra glide, measured on BDS 1.26.60.6 (docs/flight.md "Physics"): the vanilla
  * (Java) fall-flying formula, bit for bit in float32, with the firework boost applied inside the
  * step after the lift, dive and heading terms and BEFORE the drag (per-tick server samples: every
  * boosted tick within 0.001 of the server; the Java order "boost in the rocket's tick" is off by 0.01
@@ -578,7 +578,7 @@ export function backOffFromEdge(world: BlockQuery, p: Vec3, dx: number, dz: numb
  *   boost (while a rocket lives): v += l * 0.1 + (l * 1.5 - v) * 0.5
  *   v *= (0.99, 0.98, 0.99); move with a 0.6-high box (the server sets boundingbox_height 0.6)
  * Measured: level flight sinks 0.15 to 0.17 blocks/tick, a flight-duration-1 rocket boosts 9 to 21
- * ticks (Track F0, docs/flight-envelope.md: n 175, mean 15.7; `boostTicks` 15 is the planning nominal,
+ * ticks (docs/flight-envelope.md: n 175, mean 15.7; `boostTicks` 15 is the planning nominal,
  * the input loop boosts up to `boostMaxTicks` and the rocket's remove_entity ends it) and pulls the
  * speed towards 1.7 blocks/tick along the look. A second rocket while one burns extends the boost to
  * the later rocket's end (no stronger push). The glide ends on the ground or in water.
@@ -597,35 +597,35 @@ export const GLIDE = Object.freeze({
   boostPush: 0.1,
   boostTarget: 1.5,
   boostGain: 0.5,
-  /** Nominal boost ticks of one flight-duration-1 rocket for planning (Track F0: measured 9 to 21, mean 15.7, median 16; a little short on purpose). */
+  /** Nominal boost ticks of one flight-duration-1 rocket for planning (measured 9 to 21, mean 15.7, median 16; a little short on purpose). */
   boostTicks: 15,
   /**
-   * Track F0: the longest measured burn (21, n 175 on BDS 1.26.60) and a tick. The input loop's boost
+   * the longest measured burn (21, n 175 on BDS 1.26.60) and a tick. The input loop's boost
    * runs this long unless the rocket's remove_entity cuts it (`InputLoop.endBoost`), so a long burn no
    * longer ends early in the model (the correction 30 ticks after the rocket carried the missing ticks:
    * up to 0.6 blocks before, at most 0.041 since).
    */
   boostMaxTicks: 22,
   /**
-   * Track F0: the rocket's remove_entity reaches the client this many inputs after the first unboosted
+   * the rocket's remove_entity reaches the client this many inputs after the first unboosted
    * one on a local BDS (2 in 167 of 215 burns, 3 in 41): `InputLoop.endBoost`'s default.
    */
   boostEndLag: 2,
-  /** Track F0: a gliding tick that starts with the vertical speed above this resets the fall distance to 1 (`glideFallStep`). */
+  /** a gliding tick that starts with the vertical speed above this resets the fall distance to 1 (`glideFallStep`). */
   fallResetVy: -0.5,
   /**
-   * Track F0: inputs after a glide request with no `gliding` flag from the server before the loop takes
+   * inputs after a glide request with no `gliding` flag from the server before the loop takes
    * the model's glide back as refused (measured: confirmed 1 input later on a local BDS; the rest is
    * room for a Realm's latency).
    */
   confirmTicks: 10,
 });
 
-/** Track F0: the boost ticks a rocket that still burns after 11, 12, ... 21 ticks gives on average (n 175, rounded). */
+/** the boost ticks a rocket that still burns after 11, 12, ... 21 ticks gives on average (n 175, rounded). */
 const BOOST_TAIL: readonly number[] = [5, 4, 4, 3, 3, 2, 2, 2, 1, 1, 1];
 
 /**
- * Track F0: the boost ticks a burning rocket still gives, expected, from the model's ticks left to
+ * the boost ticks a burning rocket still gives, expected, from the model's ticks left to
  * `boostMaxTicks` (the input loop's counter): the nominal minus the ticks burnt, and past 10 ticks the
  * burn's measured tail (`BOOST_TAIL`: after 15 ticks a rocket that still burns gives 2.6 more on
  * average). At least 1 while the counter runs; 0 when it does not.
@@ -638,7 +638,7 @@ export function boostTicksExpected(left: number): number {
 }
 
 /**
- * Track F0: the damage of a glide into a wall (BDS 1.26.60, `flyIntoWall`, head-on 0.1 to 1.5 blocks a
+ * the damage of a glide into a wall (BDS 1.26.60, `flyIntoWall`, head-on 0.1 to 1.5 blocks a
  * tick and glancing at 45 / 70 degrees): 10 x the horizontal speed the tick's move lost to the wall,
  * minus 3 (the vanilla rule). `hBefore`: the horizontal speed the glide step gave (before the
  * collision clipped it), `hAfter`: what was left. Free under a loss of 0.3; a scrape does not end the
@@ -649,7 +649,7 @@ export function wallImpactDamage(hBefore: number, hAfter: number): number {
 }
 
 /**
- * Track F0: the fall distance the server counts while gliding (BDS 1.26.60, dives at pitch 0 / 45 / 80
+ * the fall distance the server counts while gliding (BDS 1.26.60, dives at pitch 0 / 45 / 80
  * from 3 to 60 blocks, 15 of 15 touchdowns exact): every gliding tick that starts with the vertical
  * speed above -0.5 sets it to 1, every tick adds its drop. `vyIn`: the vertical speed entering the
  * tick, `dy`: the tick's vertical move. Feed it the ticks up to the one BEFORE the landing tick (the
@@ -702,7 +702,7 @@ export function glideVelocity(vel: Vec3, yawDeg: number, pitchDeg: number, boost
   return { x: f32(vx * GLIDE.dragH), y: f32(vy * GLIDE.dragV), z: f32(vz * GLIDE.dragH) };
 }
 
-/** Track AU: one gliding tick of the body (velocity by `glideVelocity`, then the 0.6-high box moves). */
+/** one gliding tick of the body (velocity by `glideVelocity`, then the 0.6-high box moves). */
 function stepGliding(s: BodyState, cmd: MoveCommand, world: BlockQuery, prev: BodyState): StepResult {
   const boosting = (s.boostTicks ?? 0) > 0;
   const v = glideVelocity(s.vel, cmd.yaw, cmd.pitch, boosting);

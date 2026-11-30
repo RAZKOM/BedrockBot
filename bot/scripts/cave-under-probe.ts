@@ -1,5 +1,5 @@
-// Track F9e round 2 (docs/flight.md "What the Realm showed (Track F9e, round 2)"): the flights under a roof on Track
-// F5a's private fixture AS THE BOT DECIDES THEM: the same functions with the same numbers as chat/commands-fly.ts
+// docs/flight.md "What the Realm showed (round 2)": the flights under a roof on the private
+// cave fixture AS THE BOT DECIDES THEM: the same functions with the same numbers as chat/commands-fly.ts
 // (learn/under.ts pickHop and pickExitPiece, route/takeoff.ts planTakeoffRoute with the bot's radius and caps), on a world
 // of two layers as the bot has it: the fixture is the world CACHE, and the LIVE model is the chunks within `--live`
 // chunks of the body (default 9: the Realm's flood sizes say 9 or more; the bot asks for 10), nothing else. A trip is
@@ -15,7 +15,7 @@
 // arrived: the bot waits LIVE_WAIT_MS for its chunks first). `--flight n`: the rockets' flight duration (default 1, a
 // crafted rocket: 19 to 31 ticks; 0: the script API's, 9 to 21). `--block a,b`: a solid set in the LIVE layer only (a
 // 3 x 3 x 3 lump) on the cache's way, that many cells along it, before the first decision. `--tried`: every refusal.
-// `--before-f22` (Track F22): a hop is proven and flown as before that track (the fall the server counts at the touchdown not
+// `--before-f22`: a hop is proven and flown as before that track (the fall the server counts at the touchdown not
 // looked at, a hop's last blocks at any sink), to measure what its rules changed.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,7 +110,7 @@ const noPlan = (): never => {
 };
 
 const cellOf = (name: string): Vec3 => {
-  // (Track F17: `landing:<tag>`: the start cell of a pair in the fixture's fixture.json, a flight's landing at a cave's mouth)
+  // (`landing:<tag>`: the start cell of a pair in the fixture's fixture.json, a flight's landing at a cave's mouth)
   if (name.startsWith('landing:')) {
     const pairs = (JSON.parse(readFileSync(join(fix.dir, 'fixture.json'), 'utf8')) as { pairs?: { start: Vec3; tag: string }[] }).pairs ?? [];
     const q = pairs.find((x) => x.tag === name.slice('landing:'.length));
@@ -288,7 +288,7 @@ if (has('exit')) {
   const route = [`${prefix}_start`, ...mid, `${prefix}_end`];
   for (const skip of arg('skip', '1').split(',').map(Number)) for (let i = 0; i + skip < route.length; i++) console.log((await hopTrip(route[i]!, route[i + skip]!, true)).split('\n').slice(0, has('tried') ? 99 : 2).join('\n'));
 } else if (has('along')) {
-  // Track F17: the hop asked as the walk's re-check asks it: from the cells of a walk from the start to the goal (a flood
+  // the hop asked as the walk's re-check asks it: from the cells of a walk from the start to the goal (a flood
   // over the standable cells, steps of 1 up or down), every `--along` blocks of it once under the roof, one decision each
   const [a = 'cave_start', c = 'cave_end'] = arg('hop', 'cave_start,cave_end').split(',');
   const start = cellOf(a);

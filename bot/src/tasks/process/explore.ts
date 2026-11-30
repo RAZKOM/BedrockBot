@@ -1,5 +1,5 @@
-// `!explore [radius]` as a user process of the afk task (wave 9, Track AI; docs/explore.md). Trip
-// readiness first (a long walk: eat and put on armour when food or health is below 14, Track W's
+// `!explore [radius]` as a user process of the afk task (docs/explore.md). Trip
+// readiness first (a long walk: eat and put on armour when food or health is below 14, the
 // prepareTrip through the PvE controller), then the Explorer's frontier walk. Pre-empted (guard, flee,
 // night, a newer command, `!pause`) = Explorer.pause() (the walk is cancelled, the cell kept);
 // resumed = Explorer.resume() (the same cell again). It ends by itself (no cell left, too many failed

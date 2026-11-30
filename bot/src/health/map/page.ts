@@ -1,5 +1,5 @@
 // GET /map (PLAN.md task 7.15): a dependency-free page that polls /map.json every second and draws
-// the cached chunks top-down (Track PC, decision 0060: each column in its surface block's colour with
+// the cached chunks top-down (decision 0060: each column in its surface block's colour with
 // the in-game map's relief shading, or the class view; remembered-only chunks paler with age), the bot (arrow
 // by yaw) and its trail, the planned path and the goal, entities, home, shelter and waypoints. Drag to
 // pan, wheel or +/- to zoom, "follow" re-centres on the bot. The painting is the shared module

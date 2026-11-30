@@ -1,7 +1,7 @@
-// Track P1 follow-up: item_stack_response's filtered_custom_name is an optional string (a bool before it).
+// item_stack_response's filtered_custom_name is an optional string (a bool before it).
 // A Realm sends the filtered name of a named item after a 01 byte; BDS sends a single 00 (absent), which an empty
 // string read the same way, so only a Realm's swap of named boxes failed to parse (docs/versions.md
-// "Packets the bot cannot read", ADR 0092).
+// "Packets the bot cannot read", decision 0092).
 import { describe, expect, it } from 'vitest';
 import { createDeserializer, createSerializer } from '../../src/connection/protocol.ts';
 

@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)", ADR 0068): a box of a world cache written as one
+// docs/flight.md "Real-cave benchmark", decision 0068: a box of a world cache written as one
 // compact file, so a real place the bot has seen can be flown offline and rebuilt on a test server. Read-only:
 // the cache is opened `readOnly` (the bot may be running and writing the same regions; their writes are atomic
 // renames). Generic: any cache directory, any box, any dimension.

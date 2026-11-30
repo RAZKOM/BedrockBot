@@ -1,13 +1,13 @@
-// Track F2: the tracker on the real body (docs/flight.md "Route planner", "On the server"): `flyRoute` binds a
+// the tracker on the real body (docs/flight.md "Route planner", "On the server"): `flyRoute` binds a
 // RouteTracker to the InputLoop for one route, the way FlightController flies the FlightBrain. Every tick
 // (loop.onBeforeStep) the loop's state is the tracker's body, the tracker's control becomes the loop's
 // command (yaw, pitch, the jump key for a takeoff, the glide wanted throughout) and a rocket is used as the
 // controller does it: the item-use transaction of the firework in the hotbar, `loop.boost()`, the rocket's
 // `remove_entity` ending it (`loop.endBoost()` and the tracker's `rocketEnded`). Corrections the loop replays
 // are passed to the tracker (`noteCorrection`). Used by the e2e (test/e2e/fly-route.test.ts) as the bare
-// route driver; the flight's own integration is the brain's `route` phase and route takeoff (Track F3,
-// brain.ts). The rocket plumbing is rocket.ts RocketHand, shared with the controller (Track F3 lifted the
-// copy Track F2 left here).
+// route driver; the flight's own integration is the brain's `route` phase and route takeoff (
+// brain.ts). The rocket plumbing is rocket.ts RocketHand, shared with the controller (it replaced the
+// copy that was here).
 import type { Vec3 } from '../../../connection/types.ts';
 import { silentLogger } from '../../../log.ts';
 import type { BlockQuery } from '../../input/types.ts';
@@ -33,15 +33,15 @@ export interface RouteLiveOptions {
   maxMs?: number;
   stackRockets?: boolean;
   /**
-   * Track F4a: TrackerOptions.lead. Default: with a worker planner (`planner`), the ticks of `maxMs` and 2 more (the
+   * TrackerOptions.lead. Default: with a worker planner (`planner`), the ticks of `maxMs` and 2 more (the
    * worker answers that late); in-thread 0 (the answer comes before the next tick).
    */
   lead?: number;
   families?: readonly PrimitiveFamily[];
-  /** Track F4a: the edge set and the heuristic's weight of every request (an obstacle course's leg ending in a landing: `landing`, ROUTE_WEIGHT). */
+  /** the edge set and the heuristic's weight of every request (an obstacle course's leg ending in a landing: `landing`, ROUTE_WEIGHT). */
   library?: RouteRequest['library'];
   weight?: number;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's (tracker.ts TrackerOptions.kit). */
+  /** the burn of the rockets in the hand where it is not the plain one's (tracker.ts TrackerOptions.kit). */
   kit?: Readonly<KitBurn>;
   /** The flight ends after this many ticks (default 1200). */
   maxTicks?: number;
@@ -140,7 +140,7 @@ export function flyRoute(d: RouteLiveDeps, o: RouteLiveOptions): { done: Promise
     const c = out.control;
     hand.tick(tick);
     // the glide is requested from the first airborne tick: the input loop holds the request on the input right after the
-    // jump (the server refuses that one) and asks on the 2nd airborne input, which the server takes (Track F0; F2's
+    // jump (the server refuses that one) and asks on the 2nd airborne input, which the server takes (F2's
     // wait for the fall came from a teleport artefact)
     const glide = state.gliding || !state.onGround;
     loop.setCommand({ yaw: c.yaw, pitch: c.pitch, jump: c.jump === true, glide, forward: 0, strafe: 0, sprint: false, sneak: false });
@@ -148,7 +148,7 @@ export function flyRoute(d: RouteLiveDeps, o: RouteLiveOptions): { done: Promise
     const firing = c.fire && r.slot >= 0 && hand.canFire(tick) && serverGliding;
     if (c.fire && !firing) {
       if (r.slot >= 0) heldFires++;
-      // Track F4a: the tracker counted that rocket as burning; it takes back the burn it had and fires again next tick
+      // the tracker counted that rocket as burning; it takes back the burn it had and fires again next tick
       tracker.fireHeld();
     }
     o.trace?.(tick, { pos: { ...state.pos }, vel: { ...state.vel }, gliding: state.gliding, onGround: state.onGround, boostTicks: state.boostTicks }, { yaw: c.yaw, pitch: c.pitch, fire: firing, ...(c.jump ? { jump: true } : {}) }, out.status);

@@ -1,5 +1,5 @@
-// Track F9c (docs/flight.md "Learned entries (Track F9c)"; decisions/0080-learned-entries.md): a recorded flight as the
-// way INTO a place under a roof. Where Track F9b's exit begins standing and ends in a climb, the entry begins in the air
+// docs/flight.md "Learned entries"; decisions/0080-learned-entries.md: a recorded flight as the
+// way INTO a place under a roof. Where a learned exit begins standing and ends in a climb, the entry begins in the air
 // out of a cruise and ends standing:
 //
 //   - the LINE (`entryLine`): the recorded way in (learn/match.ts matchEntries: a flight that came from under open sky
@@ -90,7 +90,7 @@ export const ENTRY_STEP = 0.15;
 /** The elevator's pitch once the brake is done (0 sinks 0.149 a tick). */
 export const ENTRY_SINK_PITCH = 0;
 /**
- * Track F22 (docs/flight.md "The hop asked from a walk (Track F22)", the touchdown that counted a fall): on a hop's last
+ * docs/flight.md "The hop asked from a walk", the touchdown that counted a fall: on a hop's last
  * blocks (the flier's part) a body that sinks faster than this (blocks a tick) looks no farther down than level. The
  * server counts a glide's fall from the last tick that began with a sink under 0.5 (physics.ts glideFallStep, GLIDE.
  * fallResetVy): a line that falls a block a tick down to its touchdown was flown at a sink over 0.5 all the way, and
@@ -99,7 +99,7 @@ export const ENTRY_SINK_PITCH = 0;
  * there lands free from any height.
  */
 export const ENTRY_SINK_MAX = 0.42;
-/** Track F22, for the probes only: `sink` false flies a hop's last blocks as before the track, to measure what the rule changed. Nothing in the bot writes it. */
+/** for the probes only: `sink` false flies a hop's last blocks as before the track, to measure what the rule changed. Nothing in the bot writes it. */
 export const ENTRY_SWITCH = { sink: true };
 /** A wall or a ceiling met in the air that takes less than this off the body's speed (blocks a tick) is a touch, not a hit: flying into a wall costs health from a loss of 0.3 a tick, and this is half of it. */
 export const ENTRY_BUMP = 0.15;
@@ -126,7 +126,7 @@ export interface EntryLine {
   touchdown: Vec3;
   recorded: Vec3;
   off: number;
-  /** The goal asked about (feet, its cell's centre) when the touchdown is another cell beside it (Track F9c round 2): a proof's flights must also stand within ENTRY_GOAL of it. */
+  /** The goal asked about (feet, its cell's centre) when the touchdown is another cell beside it: a proof's flights must also stand within ENTRY_GOAL of it. */
   goal?: Vec3;
 }
 
@@ -290,7 +290,7 @@ export class EntryFlier {
       // for it: it stops and sinks here). Before the last blocks a look that ends in a solid is the follower's own
       // business: it brakes and gives the line up
       const due = out.status === 'done' ? "the line's end" : !last ? undefined : out.crash === true ? 'a solid ahead' : this.brakeDue(b, look.yaw, out.control);
-      // (Track F22: a hop's last blocks with the sink held under the server's fall count: ENTRY_SINK_MAX)
+      // (a hop's last blocks with the sink held under the server's fall count: ENTRY_SINK_MAX)
       if (due === undefined) return { control: { yaw: out.control.yaw, pitch: this.line.guide.hop && ENTRY_SWITCH.sink && b.vel.y < -ENTRY_SINK_MAX ? Math.min(out.control.pitch, 0) : out.control.pitch }, status: 'line', at: out.at, error: out.error };
       this.keeping = true;
       this.began = `${due}, ${Math.hypot(td.x - b.pos.x, td.z - b.pos.z).toFixed(1)} from the touchdown and ${(b.pos.y - td.y).toFixed(1)} over it at ${Math.hypot(b.vel.x, b.vel.z).toFixed(2)} a tick`;
@@ -805,14 +805,14 @@ export const ENTRY_TOUCH_REACH = 2;
 export const ENTRY_TOUCH_LEVELS = 1;
 export const ENTRY_TOUCH_SCREENS = 6;
 export const ENTRY_TOUCH_PROOFS = 3;
-/** Track F9d: a touchdown cell with this many of its four neighbours standable at its own level is a floor's; with fewer it is a single block's top, a ledge's end or a hole's bottom, tried after the floor cells at its distance. */
+/** a touchdown cell with this many of its four neighbours standable at its own level is a floor's; with fewer it is a single block's top, a ledge's end or a hole's bottom, tried after the floor cells at its distance. */
 export const ENTRY_TOUCH_FLOOR = 2;
 
 /**
  * The cells a learned entry may touch down on for a goal (feet cells, whole numbers): the goal's own first, then the
  * standable ones round it (a solid under the feet, the feet and the head in air: an unknown or a liquid cell is neither)
  * by their distance beside the goal; at one distance a cell of a floor (ENTRY_TOUCH_FLOOR or more of the four cells beside
- * it standable at its level) before a single block's top or the bottom of a hole (Track F9d: the Realm's entries stood on
+ * it standable at its level) before a single block's top or the bottom of a hole (the Realm's entries stood on
  * a single block beside the goal in most runs and slid off it in two of eight), then the goal's own level before the
  * level under it before the level over it.
  */

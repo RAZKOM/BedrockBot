@@ -1,4 +1,4 @@
-// Track M3 (docs/flight.md "The landing looks at hostile mobs", decisions/0086): the landing's look at hostile mobs.
+// docs/flight.md "The landing looks at hostile mobs", decisions/0086: the landing's look at hostile mobs.
 // The pure rules (landmobs.ts), the search's refusals and prices (landing.ts findLanding), the brain's look in the
 // approach and the elevator, and whole trips on the physics engine with scripted hostiles (fly-mobs-sim.ts): a creeper on
 // the landing cell and beside it, a zombie on it, a skeleton 10 off, a phantom overhead, and no mob at all, with the look
@@ -377,7 +377,7 @@ describe('what the look costs a tick (M3_TIMING=1 prints it; the Mac under the C
     const types = ['minecraft:zombie', 'minecraft:creeper', 'minecraft:skeleton', 'minecraft:item', 'minecraft:cow', 'minecraft:phantom', 'minecraft:arrow', 'minecraft:sheep'];
     return Array.from({ length: n }, (_, k) => entity(k + 1, types[k % types.length]!, ((k * 37) % 160) - 80 + 0.5, 64, ((k * 91) % 160) - 80 + 0.5));
   };
-  // Track REL3: the time (under a millisecond a tick at 200 entities) is checked in the perf project (test/perf/land-mobs.perf.test.ts)
+  // the time (under a millisecond a tick at 200 entities) is checked in the perf project (test/perf/land-mobs.perf.test.ts)
   it('the hostiles near a place and the touchdown look over 50, 200 and 800 entities', () => {
     const lines: string[] = [];
     for (const n of [50, 200, 800]) {

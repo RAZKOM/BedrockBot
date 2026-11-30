@@ -10,7 +10,7 @@ import type { StateTable } from './classes.ts';
 import { SYN_LEAVES } from './classes.ts';
 import { CLS_AIR, CLS_SOLID, CLS_WATER, Y_NONE, type CachedMark, type CellClass } from './types.ts';
 import type { StateFacts } from './classes.ts';
-import { readTrailer, scanColumnInto, SurfaceData, trailerSize, writeTrailer, type SurfaceColumn } from './surface.ts'; // Track PC: the map's surface layer
+import { readTrailer, scanColumnInto, SurfaceData, trailerSize, writeTrailer, type SurfaceColumn } from './surface.ts'; // the map's surface layer
 
 export const SUMMARY_VERSION = 1;
 
@@ -32,7 +32,7 @@ const markKey = (x: number, yRel: number, z: number): number => (yRel << 8) | (z
 export interface MarkEntry {
   name: string;
   exposed: boolean;
-  /** Track Z: the bot saw an open face of it (OreMemory, skills/mine/seen.ts); flags bit 1, kept while the block stays. */
+  /** the bot saw an open face of it (OreMemory, skills/mine/seen.ts); flags bit 1, kept while the block stays. */
   seen?: boolean;
 }
 
@@ -67,7 +67,7 @@ export class ChunkSummary {
   /** Process-local change counter (debug map). */
   rev: number;
   private surfaceCache: { y: Int16Array; cls: Uint8Array } | undefined;
-  /** Track PC (decision 0060): the map's surface layer; undefined for a record written without one. */
+  /** decision 0060: the map's surface layer; undefined for a record written without one. */
   surf: SurfaceData | undefined;
 
   constructor(cx: number, cz: number, y0: number, rows: number, updatedAt = Date.now()) {
@@ -134,12 +134,12 @@ export class ChunkSummary {
     if (name === undefined) this.marks.delete(k);
     else {
       const keep = this.marks.get(k);
-      const seen = keep?.name === name && keep.seen === true; // Track Z: the same block keeps its seen flag
+      const seen = keep?.name === name && keep.seen === true; // the same block keeps its seen flag
       this.marks.set(k, { name, exposed: this.exposedAt(x, y, z), ...(seen ? { seen } : {}) });
     }
   }
 
-  /** Track Z: flag the mark at (x, y, z) (local x, z; absolute y) as seen when it names `name`. 1 = flagged now, 0 = already, -1 = no such mark. */
+  /** flag the mark at (x, y, z) (local x, z; absolute y) as seen when it names `name`. 1 = flagged now, 0 = already, -1 = no such mark. */
   markSeen(x: number, y: number, z: number, name: string): -1 | 0 | 1 {
     const m = this.marks.get(markKey(x, y - this.y0, z));
     if (m?.name !== name) return -1;
@@ -148,7 +148,7 @@ export class ChunkSummary {
     return 1;
   }
 
-  /** Track Z: copy seen flags (markKey -> name) onto the marks with the same key and name. Returns how many. */
+  /** copy seen flags (markKey -> name) onto the marks with the same key and name. Returns how many. */
   applySeen(seen: ReadonlyMap<number, string>): number {
     let n = 0;
     for (const [k, name] of seen) {
@@ -160,7 +160,7 @@ export class ChunkSummary {
     return n;
   }
 
-  /** Track Z: the seen marks (markKey -> name). */
+  /** the seen marks (markKey -> name). */
   seenMarks(): Map<number, string> {
     const out = new Map<number, string>();
     for (const [k, m] of this.marks) if (m.seen) out.set(k, m.name);
@@ -213,7 +213,7 @@ export class ChunkSummary {
   }
 
   /**
-   * Track PC: the surface block of column (x, z) (local) as a 2D map shows it, with the floor and depth
+   * the surface block of column (x, z) (local) as a 2D map shows it, with the floor and depth
    * under a liquid; `under` = the first standable floor under the roof (roofed dimensions only).
    * undefined when the summary has no surface data or the column shows nothing.
    */
@@ -223,7 +223,7 @@ export class ChunkSummary {
     return d && l ? d.read(l, colIndex(x, z)) : undefined;
   }
 
-  /** Track PC: re-reads the surface of column (x, z) from the real blocks (a block update in a loaded column). */
+  /** re-reads the surface of column (x, z) from the real blocks (a block update in a loaded column). */
   rescanSurface(x: number, z: number, stateAt: (y: number) => number, facts: (s: number) => StateFacts): void {
     if (this.surf) scanColumnInto(this.surf, colIndex(x, z), stateAt, facts, this.y0 + this.rows - 1, this.y0);
   }
@@ -312,7 +312,7 @@ export function summarizeColumn(col: Column, table: StateTable, old?: ReadCells,
     }
   }
   s.refreshExposed();
-  // Track PC: the map's surface layer (and the under-roof layer in a roofed dimension)
+  // the map's surface layer (and the under-roof layer in a roofed dimension)
   const surf = new SurfaceData(roofed);
   const facts = (st: number): StateFacts => table.of(st);
   for (let ci = 0; ci < 256; ci++) {
@@ -364,8 +364,8 @@ export function summarizeColumn(col: Column, table: StateTable, old?: ReadCells,
  * Record layout (little endian), before deflate:
  *   u8 version, i32 cx, i32 cz, f64 updatedAt, i16 y0, u16 rows, i16 top[256], i16 roof[256],
  *   u8 cells[rows * 64], u16 nameCount, (u8 len, utf8 name) x nameCount,
- *   u32 markCount, (u32 key, u8 nameIndex, u8 flags[bit0 exposed, bit1 seen (Track Z)]) x markCount (keys ascending),
- *   then (Track PC) the optional surface trailer (surface.ts writeTrailer). Readers that stop after the
+ *   u32 markCount, (u32 key, u8 nameIndex, u8 flags[bit0 exposed, bit1 seen]) x markCount (keys ascending),
+ *   then the optional surface trailer (surface.ts writeTrailer). Readers that stop after the
  *   marks (record version 1 before decision 0060) ignore it.
  * `withHeader` false drops version, position and timestamp (the checksum input).
  */
@@ -382,7 +382,7 @@ function encodeBody(s: ChunkSummary, withHeader: boolean): Uint8Array {
   }
   const nameBytes = names.map((n) => Buffer.from(n, 'utf8'));
   const head = withHeader ? 1 + 4 + 4 + 8 : 0;
-  const surf = s.surf?.compact(); // Track PC: the surface trailer, names compacted
+  const surf = s.surf?.compact(); // the surface trailer, names compacted
   const size = head + 4 + 1024 + s.cells.length + 2 + nameBytes.reduce((a, b) => a + 1 + b.length, 0) + 4 + keys.length * 6 + (surf ? trailerSize(surf) : 0);
   const buf = Buffer.alloc(size);
   let o = 0;
@@ -409,13 +409,13 @@ function encodeBody(s: ChunkSummary, withHeader: boolean): Uint8Array {
     const m = s.marks.get(k)!;
     o = buf.writeUInt32LE(k, o);
     o = buf.writeUInt8(nameIdx.get(m.name)!, o);
-    o = buf.writeUInt8((m.exposed ? 1 : 0) | (m.seen ? 2 : 0), o); // Track Z: bit 1 = seen
+    o = buf.writeUInt8((m.exposed ? 1 : 0) | (m.seen ? 2 : 0), o); // bit 1 = seen
   }
   if (surf) writeTrailer(buf, o, surf, surfaceBase(s));
   return buf;
 }
 
-/** Track PC: per column max(top, roof), the reference the surface trailer stores the top layer's y against. */
+/** per column max(top, roof), the reference the surface trailer stores the top layer's y against. */
 function surfaceBase(s: ChunkSummary): Int16Array {
   const b = new Int16Array(256);
   for (let i = 0; i < 256; i++) b[i] = Math.max(s.top[i]!, s.roof[i]!);
@@ -477,10 +477,10 @@ export function decodeSummary(data: Uint8Array): ChunkSummary {
       const name = names[buf.readUInt8(o + 4)];
       if (name === undefined) throw new SummaryFormatError('bad name index');
       const flags = buf.readUInt8(o + 5);
-      s.marks.set(buf.readUInt32LE(o), { name, exposed: (flags & 1) === 1, ...((flags & 2) === 2 ? { seen: true } : {}) }); // Track Z: bit 1 = seen
+      s.marks.set(buf.readUInt32LE(o), { name, exposed: (flags & 1) === 1, ...((flags & 2) === 2 ? { seen: true } : {}) }); // bit 1 = seen
     }
     try {
-      s.surf = readTrailer(buf, o, surfaceBase(s)); // Track PC: absent in records written before decision 0060
+      s.surf = readTrailer(buf, o, surfaceBase(s)); // absent in records written before decision 0060
     } catch {
       s.surf = undefined; // a damaged trailer costs the map colours, not the chunk
     }
@@ -492,7 +492,7 @@ export function decodeSummary(data: Uint8Array): ChunkSummary {
 }
 
 /**
- * Track Z: only the seen marks (markKey -> name) of a deflated record, without building the summary
+ * only the seen marks (markKey -> name) of a deflated record, without building the summary
  * (inflate, then skip the column arrays and cells). A column that loads takes the seen flags of its
  * remembered record this way (WorldCache.onLoaded). Throws SummaryFormatError on a bad record.
  */
@@ -526,7 +526,7 @@ export function decodeSeenMarks(data: Uint8Array): Map<number, string> {
   }
 }
 
-/** Track P6: what the map's overview reads of a chunk (decision 0141): per column the surface y and class, and the surface layer. */
+/** what the map's overview reads of a chunk (decision 0141): per column the surface y and class, and the surface layer. */
 export interface MapColumns {
   cx: number;
   cz: number;
@@ -539,7 +539,7 @@ export interface MapColumns {
 }
 
 /**
- * Track P6: the map columns of a deflated record without building the summary: inflate, the column
+ * the map columns of a deflated record without building the summary: inflate, the column
  * arrays, the class at each column's top from the cells, then skip the marks to the surface trailer.
  * The overview reads every stored chunk this way (health/map/overview.ts). Throws SummaryFormatError.
  */

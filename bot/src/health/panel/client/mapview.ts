@@ -82,7 +82,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     y: 64,
   };
   const tiles = setupTiles(page, () => drawSoon());
-  const ov = setupOverview(page, tiles.palette, () => drawSoon()); // Track P6: every seen chunk past the tiles' window
+  const ov = setupOverview(page, tiles.palette, () => drawSoon()); // every seen chunk past the tiles' window
   const sheet = setupSheet(page, () => {
     V.sel = null;
     if (!V.boxMode) V.box = null;
@@ -278,7 +278,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       y = top?.y ?? (t.dec.ys[i] === -32768 ? null : t.dec.ys[i]!);
       block = top?.name ?? null;
     }
-    const o = !slice && !t ? ov.at(bx, bz) : null; // Track P6: no tile here, the overview's pixel
+    const o = !slice && !t ? ov.at(bx, bz) : null; // no tile here, the overview's pixel
     if (o) {
       title = `${bx} ${bz}: ${o.name ?? 'unknown'}${o.y !== null ? `, y ${o.y}` : ''} (overview)`;
       y = o.y; // a mean over the pixel's columns: Go here walks there, Dig is not offered

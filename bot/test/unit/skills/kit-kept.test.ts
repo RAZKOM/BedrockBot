@@ -1,4 +1,4 @@
-// Track F23 (docs/build.md "The kit is never a material", docs/flight.md "Rockets by need (Track F23)", decision 0143):
+// docs/build.md "The kit is never a material", docs/flight.md "Rockets by need", decision 0143: 
 // the kept slots a build never counts, places, parks or plans on (skills/build/kept.ts), the bill's note for them, the
 // fetch's count and `!bring`'s; the rockets an automatic flight wants at hand (skills/fly/kit.ts).
 import { describe, expect, it } from 'vitest';

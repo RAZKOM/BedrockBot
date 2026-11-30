@@ -1,4 +1,4 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): panel-page.test.ts's
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): panel-page.test.ts's
 // former render-time bound (the fake DOM, a full inventory, every cell changing: the median of 50 polls under 20 ms),
 // as it was. The unit case keeps the 50 polls and what they render.
 import { describe, expect, it } from 'vitest';

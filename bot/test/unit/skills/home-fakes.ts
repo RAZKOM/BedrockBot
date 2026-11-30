@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// The fake home of the home logistics tests (wave 9 Track AG, Track AV), shared since Track BJ with the supply
+// The fake home of the home logistics tests, shared with the supply
 // layer's tests (supply.test.ts): containers by position, an inventory, skills that act on them (place, dig,
 // collect keep a placed box's items and name like the server).
 import { RuntimeSettings } from '../../../src/config/settings.ts';
@@ -12,8 +12,8 @@ export const item = (name: string, count = 64): ItemStack => ({ name, count, net
 export const block = (name: string, solid = true): BlockInfo => ({ name, stateId: 1, states: {}, hardness: 1, solid, boxes: solid ? [[0, 0, 0, 1, 1, 1]] : [] });
 export const max = (n: string) => (isShulkerBox(n) ? 1 : 64);
 export const nbt = (items: { name: string; count: number }[], display?: unknown) =>
-  items.length || display ? { extra: { nbt: { nbt: { value: { ...(items.length ? { Items: { value: { value: items.map((i) => ({ Name: { value: `minecraft:${i.name}` }, Count: { value: i.count } })) } } } : {}), ...(display ? { display } : {}) } } } } } : { extra: { has_nbt: 0 } }; // Track AV: the server always sends the wire item (an unknown one is no spare)
-/** Track AV: the custom name compound of a wire item (kept by the fake's place / dig like the server keeps a box's name). */
+  items.length || display ? { extra: { nbt: { nbt: { value: { ...(items.length ? { Items: { value: { value: items.map((i) => ({ Name: { value: `minecraft:${i.name}` }, Count: { value: i.count } })) } } } : {}), ...(display ? { display } : {}) } } } } } : { extra: { has_nbt: 0 } }; // the server always sends the wire item (an unknown one is no spare)
+/** the custom name compound of a wire item (kept by the fake's place / dig like the server keeps a box's name). */
 export const displayOf = (raw: unknown): unknown => (raw as { extra?: { nbt?: { nbt?: { value?: { display?: unknown } } } } } | undefined)?.extra?.nbt?.nbt?.value?.display;
 export const namedBox = (name: string, items: { name: string; count: number }[] = []) => nbt(items, { type: 'compound', value: { Name: { type: 'string', value: name } } });
 export const fromNbt = (raw: unknown) =>
@@ -23,7 +23,7 @@ export interface Box {
   kind: string;
   slots: (ItemStack | null)[];
   raws: unknown[];
-  /** Track AV: a placed box's custom name. */
+  /** a placed box's custom name. */
   display?: unknown;
 }
 
@@ -36,7 +36,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   }
   const inv: (ItemStack | null)[] = [...o.inv, ...Array.from({ length: 36 - o.inv.length }, () => null)];
   const invRaws: unknown[] = [...(o.invRaws ?? [])];
-  // Track AV: a box without a given raw has the server's empty wire item (no raw at all: unknown, never a spare)
+  // a box without a given raw has the server's empty wire item (no raw at all: unknown, never a spare)
   inv.forEach((x, i) => {
     if (x && isShulkerBox(x.name) && invRaws[i] === undefined) invRaws[i] = nbt([]);
   });
@@ -47,12 +47,12 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   const calls: string[] = [];
   let drop: { name: string; raw: unknown } | undefined;
   let selected = 0;
-  /** Track AV: failure knobs for the box step tests. */
+  /** failure knobs for the box step tests. */
   const fail = { place: false, pickup: false, pickupUntilNear: false, onPlaced: undefined as ((key: string) => void) | undefined, onDig: undefined as ((key: string) => void) | undefined, breakOnClose: false, digInterrupt: false };
   const breakAt = (key: string): void => {
     const b = boxes.get(key)!;
     boxes.delete(key);
-    // one NBT entry per slot, like the server (Track AV: the slots used count)
+    // one NBT entry per slot, like the server (the slots used count)
     drop = { name: b.kind, raw: nbt(b.slots.filter((x): x is ItemStack => !!x).map((x) => ({ name: x.name, count: x.count })), b.display) };
   };
   let windowOf: Box | undefined;
@@ -77,7 +77,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
       }
       const p = (g as { p: Vec3 }).p;
       if (o.gotoFail?.has(chestKey(p))) return { ok: false, reason: 'unreachable' };
-      if (!o.stay) pos = { x: p.x + 1, y: 0, z: p.z }; // Track K3: `stay`: the bot stays where it is (out of reach of home)
+      if (!o.stay) pos = { x: p.x + 1, y: 0, z: p.z }; // `stay`: the bot stays where it is (out of reach of home)
       return { ok: true };
     },
     open: async (p) => {
@@ -89,7 +89,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     },
     closeContainer: async () => {
       calls.push('close');
-      // Track AV: a player breaks the placed box while the bot closes it
+      // a player breaks the placed box while the bot closes it
       const key = [...boxes].find(([, b]) => b === windowOf)?.[0];
       if (fail.breakOnClose && key && isShulkerBox(windowOf!.kind) && !(key in o.containers)) breakAt(key);
       windowOf = undefined;
@@ -155,7 +155,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     dig: async (p) => {
       calls.push(`dig ${chestKey(p)}`);
       if (!boxes.has(chestKey(p))) return { ok: false, reason: 'no_block' };
-      // Track BJ: a pre-emption cancels the dig once (the box stays standing)
+      // a pre-emption cancels the dig once (the box stays standing)
       if (fail.digInterrupt) {
         fail.digInterrupt = false;
         return { ok: false, reason: 'interrupted' };
@@ -197,7 +197,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     selectHotbar: (slot: number) => {
       selected = slot;
     },
-    // Track AV: inventory-to-inventory moves (while a window is open)
+    // inventory-to-inventory moves (while a window is open)
     containers: {
       stats: { requests: 0 },
       move: async (src, dst, count) => {
@@ -214,16 +214,16 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     now: o.now ?? (() => 1_000_000),
     ...(o.probe ? { probe: o.probe } : {}),
     ...(o.held ? { held: o.held } : {}),
-    ...(o.keep ? { keep: o.keep } : {}), // Track B6
-    ...(o.dropJunk ? { dropJunk: o.dropJunk(inv) } : {}), // Track B12
+    ...(o.keep ? { keep: o.keep } : {}),
+    ...(o.dropJunk ? { dropJunk: o.dropJunk(inv) } : {}),
     ...(o.junkOptions ? { junkOptions: o.junkOptions } : {}),
-    ...(o.build ? { build: o.build } : {}), // Track B15
-    ...(o.session ? { session: o.session } : {}), // Track B16
+    ...(o.build ? { build: o.build } : {}),
+    ...(o.session ? { session: o.session } : {}),
     ...(o.log ? { log: o.log } : {}),
   });
   return {
     logistics,
-    /** Track BJ: the inventory as the logistics see it (the open window's raw items too), and the world, for a BoxOps of the test's own. */
+    /** the inventory as the logistics see it (the open window's raw items too), and the world, for a BoxOps of the test's own. */
     inventory: { slots: inv, rawItem: (w: number, s: number): unknown => (w === 0 ? invRaws[s] : windowOf?.raws[s]) },
     blockAt,
     position: () => pos,

@@ -1,4 +1,4 @@
-// Track AR (wave 10, docs/panel.md "Interaction", decision 0039): the panel's menu model. Pure
+// docs/panel.md "Interaction", decision 0039: the panel's menu model. Pure
 // functions that decide which actions an inventory cell, a map column, a setting, a process or a mode
 // button offers, every action a chat command (the panel runs nothing else), plus the palette and log
 // filters and the offline banner. Decision 0061: a typed browser module the page imports; the server
@@ -149,7 +149,7 @@ function menuDur(ms: number): string {
 }
 
 /** Commands that still work while the bot is not in the game (they answer from the bot's own state). */
-const OFFLINE_OK = ['status', 'help', 'set', 'mode', 'panel', 'stop', 'pause', 'resume', 'queue', 'goals']; // Track P4: a queued job waits for the bot
+const OFFLINE_OK = ['status', 'help', 'set', 'mode', 'panel', 'stop', 'pause', 'resume', 'queue', 'goals']; // a queued job waits for the bot
 export function offlineOk(cmd: string | null | undefined): boolean {
   const w = String(cmd ?? '').trim().replace(/^!/, '').split(/\s+/)[0]!.toLowerCase();
   return OFFLINE_OK.includes(w);

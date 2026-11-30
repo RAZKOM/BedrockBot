@@ -21,7 +21,7 @@
  * The licence text is in ../../nav/baritone/LICENSE (./LICENSE points there); the port is listed in
  * THIRD_PARTY_NOTICES.md at the repo root.
  */
-// Track BD (wave 11, docs/mining.md "Mining v4: MineProcess"): Baritone's MineProcess as pure functions.
+// docs/mining.md "Mining v4: MineProcess": Baritone's MineProcess as pure functions.
 // Baritone puts every known ore into one GoalComposite of GoalThreeBlocks / GoalTwoBlocks / GoalBlock
 // ("get the feet into the ore's column: in its cell, one or two below it") and lets the normal pathfinder,
 // where digging is a move cost, pick the cheapest reachable one. Here:
@@ -108,7 +108,7 @@ export interface MineGoalContext {
   names: ReadonlySet<string>;
   /** The bot's feet cell. */
   feet: Vec3;
-  /** The blacklists (the miner's own, the session's unreachable set, Track R's navigator blacklist). */
+  /** The blacklists (the miner's own, the session's unreachable set, the navigator's blacklist). */
   blocked?(p: Vec3): boolean;
   /** Baritone `allowOnlyExposedOres`: our `mineSeenOnly`. The memory already filters; this re-checks loaded candidates. */
   exposedOnly?: boolean;

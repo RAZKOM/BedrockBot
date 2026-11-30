@@ -1,4 +1,4 @@
-// Track U2 step 3: the game version is picked per session (Connection `versions`, `sessionVersion`; versionGate.ts
+// the game version is picked per session (Connection `versions`, `sessionVersion`; versionGate.ts
 // pickVersion; config/resolve.ts autoVersions). Fakes only.
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

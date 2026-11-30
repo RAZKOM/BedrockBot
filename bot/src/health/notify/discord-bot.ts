@@ -1,4 +1,4 @@
-// The bot's own Discord bot (Track D1, ADR 0118, docs/discord.md): the owner commands the Minecraft bot from Discord and
+// The bot's own Discord bot (decision 0118, docs/discord.md): the owner commands the Minecraft bot from Discord and
 // answers its questions with buttons, from a phone on any network, with nothing exposed (the gateway is an outbound
 // websocket, everything sent goes over outbound REST; no port, no interactions URL).
 //
@@ -8,15 +8,15 @@
 //   bot.stop();
 //
 // A command from Discord runs exactly as the panel's: one chat line through Chat.handle as the first owner, `typed`,
-// marked `discord` (viaDiscord). The rules of who, where and what are in discord-access.ts (ADR 0118 "Security
+// marked `discord` (viaDiscord). The rules of who, where and what are in discord-access.ts (decision 0118 "Security
 // model"); this file wires them: the gateway's MESSAGE_CREATE through gate(), refusal() and the per-user limiter; the
 // replies said during the call as one reply message, then what that command and the processes it started say for
-// FOLLOW_MS in batches (Track D2: only lines in the command's own scope, chat/scope.ts; a line from any other command
+// FOLLOW_MS in batches (only lines in the command's own scope, chat/scope.ts; a line from any other command
 // or from nobody's is never followed); the notes to the notes channel or the allowed users' DMs with the question's
 // choices as buttons; INTERACTION_CREATE (a press) answered within Discord's 3 s; `!discord [status|test]`. Nothing
 // here throws into the bot: every handler is caught. The messages' layout: discord.ts (notes) and discord-reply.ts.
 //
-// Track D3 (ADR 0118 addendum D3): slash commands (discord-slash.ts) registered over REST after READY (a PUT only when a
+// decision 0118 addendum D3: slash commands (discord-slash.ts) registered over REST after READY (a PUT only when a
 // scope's hash changed), each run through the same door as a text command (the users and channels, the refusals, the
 // per-user limit, Chat.handle as the first owner in a scope of its own) and answered within the 3 s: at once when it
 // said something during its call, else deferred, the later lines as the reply's edit and follow-ups; a stranger, another
@@ -43,7 +43,7 @@ import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl,
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
 import { setupCheck, setupLines } from './discord-setup.ts';
 import { autocomplete, CALLBACK as SLASH_CALLBACK, COMMANDS_FILE, EPHEMERAL as SLASH_EPHEMERAL, INTERACTION, SlashRegistry, slashLine, slashText } from './discord-slash.ts';
-import type { TagLike } from '../../chat/levels.ts'; // a line's level (ADR 0151)
+import type { TagLike } from '../../chat/levels.ts'; // a line's level (decision 0151)
 
 /** What the bot says after a command is followed into its channel this long (`arrived at ...`), in batches. */
 export const FOLLOW_MS = 120_000;
@@ -58,7 +58,7 @@ export const COUNT_LOG_MS = 10 * 60_000;
 export const NOTES_QUEUE_MAX = 10;
 /** Questions whose messages are remembered (to edit them when answered). */
 export const ASK_KEEP = 16;
-/** Track D2: Discord commands whose lines are followed at once (the oldest follow ends first). */
+/** Discord commands whose lines are followed at once (the oldest follow ends first). */
 export const FOLLOWS_MAX = 4;
 /** A failed send is logged at most this often (the count and the last failure are in `!discord`). */
 export const FAIL_LOG_MS = 60_000;
@@ -67,11 +67,11 @@ const CALLBACK = { message: SLASH_CALLBACK.message, update: SLASH_CALLBACK.updat
 const EPHEMERAL = SLASH_EPHEMERAL;
 const NO_MENTIONS = { parse: [] as [] };
 
-/** The chat parts the bot uses (`onSaid` captures the replies, as for the panel's ChatTap; Track D3: `commandInfo` for autocomplete). */
+/** The chat parts the bot uses (`onSaid` captures the replies, as for the panel's ChatTap; `commandInfo` for autocomplete). */
 export type BotChat = Pick<Chat, 'handle' | 'owners' | 'prefix' | 'say' | 'register' | 'onSaid' | 'channelShows'> & Partial<Pick<Chat, 'commandInfo'>>;
 
 /**
- * Track D3: where a command's reply goes. A text command: its channel, the first message a reply to the user's. A slash
+ * where a command's reply goes. A text command: its channel, the first message a reply to the user's. A slash
  * command: its interaction (the first message the reply itself, edited in when the answer was deferred; the rest
  * follow-ups), each call after the interaction's own answer (`ack`).
  */
@@ -89,9 +89,9 @@ export interface DiscordBotDeps {
   bus?: Pick<EventBus, 'subscribe'>;
   /** The Minecraft bot's name, for the notes. */
   bot?: () => string | undefined;
-  /** Track D3: the waypoint names (`/goto`'s autocomplete). */
+  /** the waypoint names (`/goto`'s autocomplete). */
   waypoints?: () => readonly string[];
-  /** Track D3: the config directory, where the slash commands' hashes are kept (COMMANDS_FILE); undefined: in memory. */
+  /** the config directory, where the slash commands' hashes are kept (COMMANDS_FILE); undefined: in memory. */
   stateDir?: string | undefined;
   ws?: WsFactory;
   fetch?: RestFetch;
@@ -104,7 +104,7 @@ export interface DiscordBotDeps {
 export const BUTTON_STYLE = { primary: 1, secondary: 2, success: 3, danger: 4 } as const;
 
 /**
- * A question message's button rows (5 to a row). Track D2: each label is the choice's own short word (`Retry`, `Skip`,
+ * A question message's button rows (5 to a row). each label is the choice's own short word (`Retry`, `Skip`,
  * `Pause queue`); the default is the one primary (blurple) button and the others secondary (grey), and the message says
  * once what no answer does (`Unanswered: Skip in 5 minutes`). Not green or red: no choice the bot asks about is a
  * good-or-bad one, and red would read as "this loses work", which none does (each only decides what the queue does next).
@@ -151,9 +151,9 @@ interface Interaction {
 }
 
 interface Follow {
-  /** Track D2: the Discord command whose lines these are. */
+  /** the Discord command whose lines these are. */
   scope: CommandScope;
-  /** Track D3: the channel (a text command) or the interaction (a slash command). */
+  /** the channel (a text command) or the interaction (a slash command). */
   to: ReplyTo;
   until: number;
   lines: string[];
@@ -173,11 +173,11 @@ export class DiscordBot {
   private readonly ignored = new IgnoreCounts();
   /** The Discord command being run now and what it said during the call (only lines in its scope). */
   private capturing: { scope: CommandScope; lines: string[] } | undefined;
-  /** Track D2: per Discord command (its scope's id), the lines it says after its call, for FOLLOW_MS. */
+  /** per Discord command (its scope's id), the lines it says after its call, for FOLLOW_MS. */
   private readonly follows = new Map<number, Follow>();
   private readonly asks = new Map<number, AskRec>();
   private pressing: string | undefined;
-  /** Track D2: the Discord user whose press is being run (the answered message names them). */
+  /** the Discord user whose press is being run (the answered message names them). */
   private presser: string | undefined;
   private readonly dms = new Map<string, string>();
   private readonly notes: { payload: DiscordPayload; rec?: AskRec }[] = [];
@@ -189,7 +189,7 @@ export class DiscordBot {
   private lastFail: string | undefined;
   private token: string | undefined;
   private started = false;
-  /** Track D3: the slash commands' registration (its hashes in the config directory). */
+  /** the slash commands' registration (its hashes in the config directory). */
   readonly slash: SlashRegistry;
   private syncing: Promise<unknown> = Promise.resolve();
   readonly stats = { run: 0, refused: 0, limited: 0, presses: 0, sent: 0, failed: 0, notes: 0, dropped: 0, slash: 0, autocomplete: 0 };
@@ -211,7 +211,7 @@ export class DiscordBot {
         return typeof url === 'string' ? url : undefined;
       },
       allowUrl: origin ? (u) => loopbackGatewayUrl(u, origin) : discordGatewayUrl,
-      intents: () => this.intents(), // Track D3: none with text commands off
+      intents: () => this.intents(), // none with text commands off
       onDispatch: (t, data) => this.onDispatch(t, data),
       onState: (s) => this.onState(s),
       ...(d.ws ? { ws: d.ws } : {}),
@@ -220,7 +220,7 @@ export class DiscordBot {
       ...(d.random ? { random: d.random } : {}),
       ...(d.backoffBaseMs !== undefined ? { backoffBaseMs: d.backoffBaseMs } : {}),
     });
-    // every line said: capture the ones a Discord command makes, follow the later ones (at `verboseDiscord`, ADR 0151)
+    // every line said: capture the ones a Discord command makes, follow the later ones (at `verboseDiscord`, decision 0151)
     d.chat.onSaid((l) => {
       if (d.chat.channelShows('discord', l.level, l.topic)) this.onSay(l.text);
     });
@@ -285,12 +285,12 @@ export class DiscordBot {
     return this.setting('discordBot') === true && !this.d.blocked;
   }
 
-  /** Track D3: text commands (`discordText`, on unless set off: an older settings source has no key). */
+  /** text commands (`discordText`, on unless set off: an older settings source has no key). */
   private textOn(): boolean {
     return this.setting('discordText') !== false;
   }
 
-  /** Track D3: the intents IDENTIFY asks for: the messages and their content with text commands, else none. */
+  /** the intents IDENTIFY asks for: the messages and their content with text commands, else none. */
   private intents(): number {
     return this.textOn() ? DISCORD_INTENTS : SLASH_ONLY_INTENTS;
   }
@@ -322,7 +322,7 @@ export class DiscordBot {
     this.started = true;
     const off = this.d.settings?.onChange((key) => {
       if (key === 'discordBot') this.apply();
-      // Track D3: other intents need a new session (IDENTIFY); a new channel may be in a new server for the commands
+      // other intents need a new session (IDENTIFY); a new channel may be in a new server for the commands
       const gs = this.gw.status();
       if (key === 'discordText' && gs.state !== 'off' && (gs.state === 'stopped' || gs.intents !== this.intents())) {
         outsideScope(() => this.gw.stop());
@@ -361,7 +361,7 @@ export class DiscordBot {
    * changes, so a status command never starts a loop.
    */
   private apply(): void {
-    // Track D2: the gateway's socket and timers belong to no command (a `!set discordBot on` typed somewhere would
+    // the gateway's socket and timers belong to no command (a `!set discordBot on` typed somewhere would
     // otherwise lend its scope to everything the gateway runs later)
     outsideScope(() => this.applyNow());
   }
@@ -406,11 +406,11 @@ export class DiscordBot {
   private onDispatch(t: string, data: unknown): void {
     if (t === 'MESSAGE_CREATE') this.onMessage(data);
     else if (t === 'INTERACTION_CREATE') this.onInteraction(data);
-    else if (t === 'READY') void this.syncSlash(); // Track D3: a new session (a resume keeps what was registered)
+    else if (t === 'READY') void this.syncSlash(); // a new session (a resume keeps what was registered)
   }
 
   /**
-   * Track D3: the slash commands where they are wanted: for direct messages (global) and in the server of each listed
+   * the slash commands where they are wanted: for direct messages (global) and in the server of each listed
    * channel (GET /channels/<id> names it); a PUT only for a scope whose hash changed. One sync at a time, outside every
    * command's scope. `force` registers again even when nothing changed (`!discord commands sync`).
    */
@@ -446,7 +446,7 @@ export class DiscordBot {
   }
 
   private onMessage(data: unknown): void {
-    if (!this.on() || !this.textOn()) return; // Track D3: discordText off: no text command at all
+    if (!this.on() || !this.textOn()) return; // discordText off: no text command at all
     const m = (data ?? {}) as { id?: unknown; channel_id?: unknown; guild_id?: unknown; author?: { id?: unknown; bot?: unknown; system?: unknown }; webhook_id?: unknown; type?: unknown; content?: unknown };
     const channel = typeof m.channel_id === 'string' ? m.channel_id : '';
     const author = typeof m.author?.id === 'string' ? m.author.id : '';
@@ -486,7 +486,7 @@ export class DiscordBot {
   }
 
   /**
-   * Track D2: this command's later lines (said in its scope) follow; every other command's follow goes on by itself.
+   * this command's later lines (said in its scope) follow; every other command's follow goes on by itself.
    * `answered`: messages of the reply already sent (a slash command's immediate answer); none: the reply now.
    */
   private follow(run: { scope: CommandScope; lines: string[] }, to: ReplyTo, text: string, answered: number): void {
@@ -524,7 +524,7 @@ export class DiscordBot {
   }
 
   /**
-   * Track D2: a line the bot says is a Discord command's only when it is said in that command's scope (during its call,
+   * a line the bot says is a Discord command's only when it is said in that command's scope (during its call,
    * in what its promises and timers run, in the user processes it added). Any other line (another command's, typed in
    * the game or the panel; a chore's; a reflex's) never reaches Discord this way: the notes go through the limiter.
    */
@@ -585,7 +585,7 @@ export class DiscordBot {
   }
 
   /**
-   * One reply message. To a channel: the first a reply to the user's message. To a slash command (Track D3): after the
+   * One reply message. To a channel: the first a reply to the user's message. To a slash command: after the
    * interaction's answer, the first into the deferred answer itself (PATCH @original), the rest as follow-ups; in order.
    * Both carry no pings. A follow-up needs no bot token: the interaction's own token (15 minutes) is in its path.
    */
@@ -675,14 +675,14 @@ export class DiscordBot {
     else void quiet(lines?.length ? replyMessages(lines, 1)[0] ?? 'no reply' : 'no owner to run commands as');
   }
 
-  /** Track D3: who and where an interaction comes from. */
+  /** who and where an interaction comes from. */
   private who(i: Interaction, user: string): { userId: string; guildId: string | undefined; channelId: string } {
     const channel = typeof i.channel_id === 'string' ? i.channel_id : typeof i.channel?.id === 'string' ? i.channel.id : '';
     return { userId: user, guildId: typeof i.guild_id === 'string' ? i.guild_id : undefined, channelId: channel };
   }
 
   /**
-   * Track D3: a slash command, through the text commands' door: the user and the channel (interactionGate), the line it
+   * a slash command, through the text commands' door: the user and the channel (interactionGate), the line it
    * stands for (slashLine), its length, the per-user limit, the refusals; then Chat.handle as the first owner in a scope
    * of its own. Answered within the 3 s: with the reply when the command said something during its call, else deferred
    * ("thinking") and the reply edited in. A stranger, another channel, a refusal and the limit: an answer only that user
@@ -741,7 +741,7 @@ export class DiscordBot {
     this.follow(run, { kind: 'slash', app, token: String(i.token), ack, original: first === undefined }, text, first !== undefined ? 1 : 0);
   }
 
-  /** Track D3: autocomplete: the bot's commands and waypoints to an allowed user in an allowed place, nothing to anyone else. */
+  /** autocomplete: the bot's commands and waypoints to an allowed user in an allowed place, nothing to anyone else. */
   private onAutocomplete(i: Interaction, user: string, respond: (body: Record<string, unknown>) => Promise<unknown>): void {
     this.stats.autocomplete++;
     const g = interactionGate(this.who(i, user), { users: this.users(), channels: this.channels() });
@@ -894,7 +894,7 @@ export class DiscordBot {
     return [this.scrub(head), this.scrub(lists), this.scrub(slash)];
   }
 
-  /** Track D3: `!discord setup`: every set-up step with its state and fix (discord-setup.ts), the invite link last. */
+  /** `!discord setup`: every set-up step with its state and fix (discord-setup.ts), the invite link last. */
   async setup(): Promise<string[]> {
     const t = this.tokenState();
     const r = await setupCheck({
@@ -913,7 +913,7 @@ export class DiscordBot {
     return setupLines(r).map((l) => this.scrub(l));
   }
 
-  /** Track D3: `!discord commands [status|sync|remove]`. */
+  /** `!discord commands [status|sync|remove]`. */
   private commandsCmd(sub: string, reply: (l: string, tag?: TagLike) => void): void {
     const app = this.appId();
     if (sub === 'status') {

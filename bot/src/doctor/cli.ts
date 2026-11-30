@@ -1,4 +1,4 @@
-// `pnpm bot:check [--ping] [the flags of pnpm bot:afk]` (Track REL1, REL2: config/cli-options.ts is the flag table both
+// `pnpm bot:check [--ping] [the flags of pnpm bot:afk]` (REL2: config/cli-options.ts is the flag table both
 // read; docs/getting-started.md "Before the first start"). Also runs as `node bot/src/doctor/cli.ts` before any
 // install. Checks this machine and the config, says what to do for each problem in one line, and exits 1 when something
 // must be fixed. It contacts nothing, except one UDP ping of the configured (or given) server with --ping.
@@ -55,7 +55,7 @@ function portFree(port: number): Promise<boolean> {
 async function main(argv: string[]): Promise<number> {
   let values: Record<string, string | boolean | (string | boolean)[] | undefined>;
   try {
-    // Track REL2: the flags of `pnpm bot:afk` (the same table, config/cli-options.ts), so the check sees what they change
+    // the flags of `pnpm bot:afk` (the same table, config/cli-options.ts), so the check sees what they change
     ({ values } = parseArgs({ args: argv.filter((a) => a !== '--'), options: DOCTOR_OPTIONS, strict: true }));
   } catch (e) {
     console.error(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);

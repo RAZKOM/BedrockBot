@@ -1,4 +1,4 @@
-// Metrics of the flight-envelope runs (Track F0, docs/flight-envelope.md): the same numbers from the
+// Metrics of the flight-envelope runs (docs/flight-envelope.md): the same numbers from the
 // server's samples and from the model flown open loop from the server's state (fly-envelope-harness.ts).
 import type { Vec3 } from '../../src/connection/types.ts';
 import type { BlockQuery } from '../../src/skills/input/index.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E8 (docs/farming.md "Water for the plot", ADR 0105): the starter plot's water and seeds on a
+// e2e (tag @bds), docs/farming.md "Water for the plot", decision 0105: the starter plot's water and seeds on a
 // flat world. Each case sets home in its own corner of the run's area, `!farm new 5` with a stone hoe and an empty bucket.
 //   pool      a sealed water layer 2 under the ground round home and a 3 x 3 pond 20 off: the pond fills the bucket (a
 //             fresh world's plot had a cave pool under it and the search tried only that one; the tree before this track

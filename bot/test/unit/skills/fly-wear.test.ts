@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"; decisions/0107). The Realm's fall of
+// docs/flight.md "A flight never outlasts its elytra"; decisions/0107. The Realm's fall of
 // 2026-11-18 first, offline, as it was: an elytra with 58 uses, a goal 141 km away, the fixed worn limit and the forced
 // landing's circle; then the three rules that end it (the takeoff asks, the way down is covered, the cruise's cap), the
 // second Realm case (a trip that needs what is left, a hold over a goal whose ground loads late), the server's word on
@@ -131,7 +131,7 @@ describe('the way down is always covered (brain.ts wornAt, the worn dive)', () =
     expect(r.usesLeft).toBeGreaterThanOrEqual(10);
     expect(r.stats.worn!.said).toBe(58);
     expect(r.stats.worn!.left).toBeLessThan(50);
-    // before the track the same stale count flew the elytra to its end without a landing at all
+    // before the fix the same stale count flew the elytra to its end without a landing at all
     const old = await simulateFlight(sim(), { x: 0.5, y: FEET, z: 0.5 }, FAR, { cruiseY: FAR_CRUISE, highCruise: true, elytraWornAt: LIMIT, wornCover: false, cruiseCap: false }, { rockets: 62, maxTicks: 4000, endLag: 2, burn: () => burns(4)(), elytra: { left: 58, said: () => 58 } });
     expect(old.glideLost).toBeDefined();
     expect(old.glideLost!.phase).not.toBe('land');
@@ -368,7 +368,7 @@ describe('the takeoff asks (wear.ts tripCover)', () => {
     const t = rig(232, { x: 0.5, z: 2252.5, top: FEET, half: 1, label: 'the goal', hold: true }, 170);
     const r = await t.p.result;
     expect(r.ok).toBe(false);
-    // (Track F21: the need with the cruise known: the hold's spiral down from the cruise and the flight's worn limit there)
+    // (the need with the cruise known: the hold's spiral down from the cruise and the flight's worn limit there)
     expect(r.reason).toBe(`fly: the elytra has 170 uses left (30 kept for the landing) and the trip of 2252 blocks needs about ${secondNeed(2252, true)}: not flying`);
     expect(t.calls).toEqual(['wear', 'chestplate']);
   });
@@ -499,7 +499,7 @@ describe('the glide lost in the air on an elytra at its last use (controller.ts)
   });
 });
 
-/** Track F21: the need the flight's preparation asks on the rigs' flat ground (the cruise it plans from the start at FEET to a goal at FEET dist blocks north). */
+/** the need the flight's preparation asks on the rigs' flat ground (the cruise it plans from the start at FEET to a goal at FEET dist blocks north). */
 function secondNeed(dist: number, hold: boolean, unbreaking = 0): number {
   const from = { x: 0.5, y: FEET, z: 0.5 };
   const target: LandingTarget = { x: 0.5, z: dist + 0.5, top: FEET, half: 1, ...(hold ? { hold: true } : {}) };
@@ -508,7 +508,7 @@ function secondNeed(dist: number, hold: boolean, unbreaking = 0): number {
   return tripUses(dist, { hold, climb: cruiseY - FEET, over: cruiseOver(cruiseY, FEET, FEET), arrive: plannedArrival(from, target, cruiseY, () => FEET - 1, s) }, unbreaking);
 }
 
-/** Track F21: a FlyProcess on fakes (as the `rig` of "the takeoff asks"): the elytra in slot 9 (`ench` its enchantments); worn once `wear` ran (the server then says `leftWorn`); `spare`: the K4 hook's answer to the ask with the climb known (it puts an elytra with that many uses on the back). */
+/** a FlyProcess on fakes (as the `rig` of "the takeoff asks"): the elytra in slot 9 (`ench` its enchantments); worn once `wear` ran (the server then says `leftWorn`); `spare`: the K4 hook's answer to the ask with the climb known (it puts an elytra with that many uses on the back). */
 function rigSecond(left: number, target: FlyTarget, o: { leftWorn?: number; ench?: { id: number; lvl: number }[]; spare?: number; tail?: string } = {}) {
   const el = (l: number, ench?: { id: number; lvl: number }[]): ItemStack => ({ name: 'elytra', count: 1, networkId: 1, metadata: 0, damage: 432 - l, ...(ench ? { enchants: ench } : {}) });
   const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
@@ -645,7 +645,7 @@ describe('the test kit\'s line for a replaced elytra (skills/test/kit.ts)', () =
   });
 });
 
-// ---- Track F21, the follow-up (docs/flight.md "The takeoff and the flight count the same"; decisions/0107, 2026-11-20) --
+// ---- the follow-up (docs/flight.md "The takeoff and the flight count the same"; decisions/0107, 2026-11-20) --
 /** The gliding ticks a use at each level's most measured rate (bare: the Realm's 1.17 a second; I 0.546, II 0.339, III 0.257). */
 const USE_TICKS = [17, 36, 59, 77] as const;
 /**
@@ -778,7 +778,7 @@ describe('the takeoff and the flight count the same (Track F21, the follow-up)',
     expect(cruiseOver(-70, -60, -60)).toBe(0);
     // a long trip low over the ground: the trip and the limit's part (no spiral)
     expect(tripUses(1500, { over: 40 })).toBe(tripUses(1500) + cruiseKeep(40));
-    // held, arriving on the glide line (49 over the goal): Track F20's ask and the limit's part; the hold as recorded is under F20's 8 s
+    // held, arriving on the glide line (49 over the goal): the takeoff's ask and the limit's part; the hold as recorded is under the 8 s
     expect(tripUses(2261, { hold: true, over: 40, arrive: 49 })).toBe(tripUses(2261, { hold: true }) + cruiseKeep(40));
     expect(WEAR.holdKnown).toBeLessThan(WEAR.holdS);
     // held, arriving 250 over the goal: the circle from there at 0.15 a tick (78 s), less the cruise's last stretch it replaces

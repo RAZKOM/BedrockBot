@@ -1,4 +1,4 @@
-// Which command a line belongs to (Track D2, ADR 0118 addendum "Replies kept to their own command", docs/discord.md
+// Which command a line belongs to (decision 0118 addendum "Replies kept to their own command", docs/discord.md
 // "Which lines are a command's"). Every command line Chat.handle runs gets a scope: the handler runs inside it, so what
 // it says during the call, what its promises and timers say later, and what the user processes it added say (the
 // process manager runs them in the scope they were added in) all carry it. A line said outside any scope (a chore, a

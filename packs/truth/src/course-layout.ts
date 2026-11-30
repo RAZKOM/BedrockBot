@@ -1,4 +1,4 @@
-// Track F4a (docs/flight.md "Obstacle course (Track F4a)", decisions/0067): the obstacle courses of the flight
+// docs/flight.md "Obstacle course", decisions/0067: the obstacle courses of the flight
 // benchmark as pure data. No @minecraft/server imports: the pack builds a layout with `truth:course` (course.ts),
 // the bot flies the very same geometry offline (bot/src/skills/fly/route/courses.ts turns a layout into a world
 // over the flat ground and the route goals) and on the server (bot/test/e2e/fly-course.test.ts).
@@ -16,12 +16,12 @@
 //   shaft     a 1 x 1 shaft 10 deep in a 7 x 7 block (the landing on its floor)
 //   full      the stations in a row with a start pad (in the stair) and a finish pad, flown as chained legs
 //
-// The bore geometry (centreline, carve, runs) was F2's (route/courses.ts) and moved here so the pack and the bot
+// The bore geometry (centreline, carve, runs) was in route/courses.ts and moved here so the pack and the bot
 // share it; the benchmark's standard tunnels are unchanged.
 import type { Vec3 } from './protocol.js';
 
 /** The blocks a course is built of (the namespace is minecraft:). */
-export type CourseBlock = 'air' | 'stone' | 'dirt' | 'grass_block' | 'gold_block' | 'water'; // (water: Track F5a's cave replica)
+export type CourseBlock = 'air' | 'stone' | 'dirt' | 'grass_block' | 'gold_block' | 'water'; // (water: the cave replica)
 
 export interface CourseOp {
   from: Vec3;
@@ -77,7 +77,7 @@ export interface CourseLayout {
 export const COURSE_NAMES = ['rings', 'slalom', 'tunnel', 'stair', 'overhang', 'stack', 'shaft', 'full'] as const;
 export type CourseName = (typeof COURSE_NAMES)[number];
 
-// ---------------------------------------------------------------- bore geometry (F2's tunnels)
+// ---------------------------------------------------------------- bore geometry (the tunnels)
 
 /** A segment of a tunnel's centreline. */
 export type Segment =
@@ -312,7 +312,7 @@ const grow = (b: CellBox, o: { x0?: number; x1?: number; z0?: number; z1?: numbe
 /**
  * A standing start on a 1 x 1 stone pillar from the ground (`ground`, feet height) up to under `feet`: the rings,
  * the slalom and the tunnel start there alone. The server cannot put a body into the air at a speed (a teleported body falls and its glide
- * may not take), and a body standing still is where the plan was made when the worker answers (Track F4a: the
+ * may not take), and a body standing still is where the plan was made when the worker answers (the
  * e2e's air starts fell off their first plans and some never glided).
  */
 function pillarStart(x: number, z: number, ground: number, feet: number, yaw: number, rockets: number): { ops: CourseOp[]; start: CourseStart } {

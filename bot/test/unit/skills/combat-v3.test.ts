@@ -1,4 +1,4 @@
-// Track AH (wave 9, combat v3, docs/pve.md "Targeting" and "Shield") on fakes: re-targeting within
+// Combat v3 (docs/pve.md "Targeting" and "Shield") on fakes: re-targeting within
 // reach on the strike cycle (the mob that hit us first, the 0.3-block bonus against flapping, a target
 // that left reach dropped at once, the next mob within reach after a kill, back to the requested
 // target), the crowd rule (`crowded`, the flee trigger, not twice in a row), the shield (offhand item
@@ -391,7 +391,7 @@ describe('shield', () => {
     ]);
     const s = setup(ents, { offhand: shieldItem });
     s.src.emit('set_entity_data', { runtime_entity_id: 8n, metadata: [{ key: 'target_eid', value: -42n }] });
-    const fight = s.combat.fight(7n, { stallTicks: 0 }); // the fake body never gets closer (Track AO's stall watchdog off)
+    const fight = s.combat.fight(7n, { stallTicks: 0 }); // the fake body never gets closer (the stall watchdog off)
     const sneaks: boolean[] = [];
     for (let i = 0; i < 75; i++) {
       s.loop.step(1);

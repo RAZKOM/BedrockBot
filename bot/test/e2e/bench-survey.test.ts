@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track EF1 (docs/benchmarks.md): the survey that chose the benchmark's spots. Not a gate: run once on a
+// e2e (tag @bds), docs/benchmarks.md: the survey that chose the benchmark's spots. Not a gate: run once on a
 // fresh copy of the benchmark's world (generated, seed 7). One bot visits a grid of columns, reads the ground where it
 // lands (the first solid block under the sky that is not a log or leaves), and counts what the jobs need round it:
 // coal, iron, diamond ore within 32 (the miner's scan), logs by kind within 48 (the gather's search), sand, gravel, water.

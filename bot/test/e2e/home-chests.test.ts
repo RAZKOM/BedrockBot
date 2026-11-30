@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AG (docs/home.md): chest discovery, the chest memory, `!stock`,
+// e2e (tag @bds), docs/home.md: chest discovery, the chest memory, `!stock`,
 // `!unload` and the autoUnload chore on bds-home (flat, peaceful, truth pack). One afk-task bot
 // (walking, the CLI's wiring, settings in memory) in its own random area with a home of 4 chests and a
 // barrel (home-truth.ts buildHome): coal + iron, oak logs (labelled `wood`), an empty double chest,
@@ -52,7 +52,7 @@ describe.skipIf(!E2E)('@bds home: chest memory, !stock, !unload (Track AG)', () 
     const end = await b.reply((s) => /^chests: \d+ within /.test(s), from, 120_000);
     notes.push(`scan: ${end} (${((Date.now() - t0) / 1000).toFixed(1)} s from the command)`);
     // the session scan of the chore may have read some of them first: read + fresh = 5
-    const m = /^chests: (\d+) within 16 blocks, (\d+) reachable within \d+ path blocks, read (\d+)/.exec(end); // Track AN: the scan line (homeChestWalk default 64)
+    const m = /^chests: (\d+) within 16 blocks, (\d+) reachable within \d+ path blocks, read (\d+)/.exec(end); // the scan line (homeChestWalk default 64)
     expect(m).not.toBeNull();
     expect(Number(m![1])).toBe(6); // 6 blocks (the double chest has two)
     const mem = b.home.memory();
@@ -84,7 +84,7 @@ describe.skipIf(!E2E)('@bds home: chest memory, !stock, !unload (Track AG)', () 
     await b.command('!chests');
     const list = await b.reply((s) => s.startsWith('chests: '), f3);
     notes.push(`!chests: ${list}`);
-    expect(list).toMatch(/^chests: 5 remembered \(5 reachable\): /); // Track AN: the counts by kind first
+    expect(list).toMatch(/^chests: 5 remembered \(5 reachable\): /); // the counts by kind first
   }, 180_000);
 
   it('!stock coal answers from memory', async () => {

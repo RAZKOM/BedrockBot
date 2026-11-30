@@ -3,7 +3,7 @@
 //   !wp set <name> [x y z]     set a waypoint (default: the bot's feet block); `home` also sets the home point
 //   !wp del <name>             delete one (`home` also clears the home point)
 //   !wp <name>                 show one
-//   !goto <waypoint> | x y z [now]  walk to a waypoint (names first) or to a feet block; `now` (Track AK):
+//   !goto <waypoint> | x y z [now]  walk to a waypoint (names first) or to a feet block; `now`:
 //                              urgent like `!come now`, the night process yields to the walk
 //   !top                       walk up to the surface (the `surface` goal; pillars with throwaway blocks)
 // and `blacklist <n>` / `waypoints <n>` in !status. Registered by the afk task (tasks/registry.ts).
@@ -23,7 +23,7 @@ import type { RespawnController } from '../tasks/respawn.ts';
 import { attachAutoWaypoints, blockOf } from '../waypoints/auto.ts';
 import { WaypointStore, waypointName, waypointsLocation, type Waypoint } from '../waypoints/store.ts';
 import { parseCommand, type Chat, type CommandDef } from './chat.ts';
-import { dimensionName, dimWaypointName, surfaceRefusal, waypointDimension } from '../world/dimension.ts'; // Track AT
+import { dimensionName, dimWaypointName, surfaceRefusal, waypointDimension } from '../world/dimension.ts';
 import { findPlayer } from '../skills/follow/follow.ts';
 import { stripFormatting } from './text.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
@@ -32,7 +32,6 @@ import { jobBy } from '../events/jobs.ts';
 import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
 
-export const NAV_COMMANDS = ['wp', 'goto', 'top'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /** `!goto`'s walk: 1 hour (was 5 minutes); the supervisor's watchdog ends a walk that gets nowhere (tasks/process/watchdog.ts). */
 export const GOTO_TICKS = 72_000;
@@ -47,13 +46,13 @@ export interface NavChatDeps {
   walk?: (goal: NavGoal, opts: NavGotoOptions, label: string, o?: { urgent?: boolean }) => Promise<SkillResult>;
   /** The home point: `!wp set home` / `!wp del home` change it too. */
   home?: { set(p: Vec3 | undefined): void };
-  /** Track AT: the current dimension (`!top` refuses in the Nether). */
+  /** the current dimension (`!top` refuses in the Nether). */
   dimension?: () => number | undefined;
 }
 
 const fmtW = (w: Pick<Waypoint, 'x' | 'y' | 'z'>): string => `${w.x} ${w.y ?? '?'} ${w.z}`;
 
-/** Track R8: a dimension in a sentence (`the overworld`, `the Nether`, `the End`; dimensionName's `the_end` read "in the the_end"). */
+/** a dimension in a sentence (`the overworld`, `the Nether`, `the End`; dimensionName's `the_end` read "in the the_end"). */
 export function dimensionWords(d: number | undefined): string {
   return d === 0 ? 'the overworld' : d === 1 ? 'the Nether' : d === 2 ? 'the End' : `dimension ${dimensionName(d)}`;
 }
@@ -76,7 +75,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
   chat.register({
     name: 'wp',
     help: '[list] | set <name> [x y z] | del <name> | <name> (waypoints)',
-    group: 'go', example: '!wp set base', auto: 'the death, home and spawn waypoints keep themselves up to date', // Track AM
+    group: 'go', example: '!wp set base', auto: 'the death, home and spawn waypoints keep themselves up to date',
     run: ({ reply, args }) => {
       const [sub, name, ...rest] = args;
       const s = sub?.toLowerCase();
@@ -107,7 +106,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
           p = blockOf(here);
         }
         let w: Waypoint;
-        const dim = d.dimension?.() ?? 0; // Track AT: outside the overworld the name gets its dimension's prefix (home stays the overworld's)
+        const dim = d.dimension?.() ?? 0; // outside the overworld the name gets its dimension's prefix (home stays the overworld's)
         if (dim !== 0 && waypointDimension(n) !== dim) {
           if (n === 'home') {
             reply('home is an overworld point; set it there (!wp set home)');
@@ -149,13 +148,13 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         reply(`goto ${NEEDS_WALK}`);
         return;
       }
-      // Track AK: a trailing `now` (not a lone `!goto now`: that is a waypoint name) marks the walk urgent
+      // a trailing `now` (not a lone `!goto now`: that is a waypoint name) marks the walk urgent
       const now = raw.length > 1 && raw[raw.length - 1]!.toLowerCase() === 'now';
       const args = now ? raw.slice(0, -1) : raw;
       let goal: NavGoal;
       let what: string;
       if (args.length === 1) {
-        // Track AT: in the Nether / End `portal` means `nether_portal` / `end_portal`; the overworld's waypoints are not walkable there
+        // in the Nether / End `portal` means `nether_portal` / `end_portal`; the overworld's waypoints are not walkable there
         const dim = d.dimension?.() ?? 0;
         const w = (dim !== 0 ? store.get(dimWaypointName(dim, args[0]!)) : undefined) ?? store.get(args[0]!);
         if (!w) {
@@ -178,10 +177,10 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         what = `${p.x} ${p.y} ${p.z}`;
       }
       reply(`walking to ${what}${now ? ' now' : ''}`);
-      // Track R7: `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note
+      // `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note
       void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true }, `walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
-        if (r.ok) reply(`arrived at ${what}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track R6: beside a top no move goes onto
-        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track BI: note
+        if (r.ok) reply(`arrived at ${what}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // beside a top no move goes onto
+        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
       });
     },
   };
@@ -200,7 +199,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         reply(`top ${NEEDS_WALK}`);
         return;
       }
-      const refusal = surfaceRefusal(d.dimension?.()); // Track AT
+      const refusal = surfaceRefusal(d.dimension?.());
       if (refusal) {
         reply(`top: ${refusal}`);
         return;
@@ -414,7 +413,7 @@ export function statusNow(s: StatusSource): StatusNow {
 }
 
 /**
- * Track AK: `!goto ... now` marks the goto process urgent, the flag the night process yields to
+ * `!goto ... now` marks the goto process urgent, the flag the night process yields to
  * (commands-pve.ts `yieldWhile`: a user process with `urgent` true), like `!come now`.
  */
 export function markUrgent(p: object | undefined): boolean {
@@ -423,7 +422,7 @@ export function markUrgent(p: object | undefined): boolean {
   return true;
 }
 
-/** Track AT: the waypoint store registerNavCommands loaded for a task (the portal commands share it). */
+/** the waypoint store registerNavCommands loaded for a task (the portal commands share it). */
 const navStores = new WeakMap<object, WaypointStore>();
 export function waypointStoreOf(task: object): WaypointStore | undefined {
   return navStores.get(task);
@@ -460,7 +459,7 @@ export function registerNavCommands(d: NavCommandDeps): WaypointStore {
     log.info(loc.file ? `waypoints: ${loc.file} (${store.size})` : 'waypoints: in memory only (--no-config)');
   }
   const st = store;
-  navStores.set(task, st); // Track AT: the portal commands read and write the `portal` waypoints here
+  navStores.set(task, st); // the portal commands read and write the `portal` waypoints here
   const offAuto = attachAutoWaypoints({ store: st, conn: ctx.conn, respawn: d.respawn, log });
   // the navigator's place / use actions (pillar-up for !top, doors) need the packet source and a hotbar
   if (mob) mob.skills.attach({ source: ctx.conn, ...(pve ? { hotbar: pve.hotbar } : {}) });
@@ -499,7 +498,7 @@ export function registerNavCommands(d: NavCommandDeps): WaypointStore {
     position: () => task.position(),
     ...(walk ? { walk } : {}),
     ...(home ? { home } : {}),
-    ...(mob ? { dimension: () => mob.world.self.dimension } : {}), // Track AT
+    ...(mob ? { dimension: () => mob.world.self.dimension } : {}),
   });
 
   if (mob) registerFaceCommand(ctx.chat, mob, st);

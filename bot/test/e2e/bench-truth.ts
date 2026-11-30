@@ -1,4 +1,4 @@
-// Helpers for the job benchmark (Track EF1, docs/benchmarks.md): one afk-task bot wired like the CLI (index.ts: the
+// Helpers for the job benchmark (docs/benchmarks.md): one afk-task bot wired like the CLI (index.ts: the
 // world cache in a fresh directory of its own, the coarse layer over it, the planner worker by `plannerThreads`), on a
 // test server with a generated world (bds-world by default), and the sampler that puts every tick of a run into one
 // bucket (walk, plan, act, dig, pickup, chest, job, idle) from the bot's own state.

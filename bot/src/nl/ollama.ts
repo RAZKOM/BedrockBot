@@ -1,4 +1,4 @@
-// Ollama provider (PLAN.md 7.18, Track Y; docs/natural-language.md "Ollama request and response").
+// Ollama provider (PLAN.md 7.18; docs/natural-language.md "Ollama request and response").
 //
 // One non-streaming POST <url>/api/chat with `format` set to the plan's JSON schema (structured
 // outputs: the server constrains the sampling to the schema) and temperature 0:

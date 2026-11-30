@@ -1,4 +1,4 @@
-// Track B19 (ADR 0148, docs/build.md "What changes under a build"): a build cell that holds water or lava takes its block;
+// decision 0148, docs/build.md "What changes under a build": a build cell that holds water or lava takes its block;
 // the liquid in the cells a structure file leaves empty inside its box is drained (a block into each, dug again) when the
 // build closes it in, and left and said when it flows in from outside; a running job reads its done cells again after
 // each section and before `done`, places the ones gone since (a blast, a player) again and names them when a round cannot

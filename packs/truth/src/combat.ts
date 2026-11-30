@@ -1,11 +1,11 @@
-// Combat log commands (Track V, wave 7, docs/pve.md "Truth requests"): a server-side record of what
+// Combat log commands (docs/pve.md "Truth requests"): a server-side record of what
 // matters for keeping the bot alive in a fight, so the e2e suites can measure it instead of guessing:
 //   - every melee hit a player lands (entityHitEntity) with the item the player held at that moment;
 //   - every creeper behaviour trigger (dataDrivenEntityTrigger: start / stop exploding) with the
 //     distance to the nearest player when it fired (the real fuse distance);
 //   - every explosion with its source and the distance of every player within 16 blocks;
 //   - every projectile that hits a player (arrows, tridents) with its shooter;
-//   - (Track M1) every arrow, trident and potion spawned within 40 of a player (throw) and where it ended (land).
+//   - every arrow, trident and potion spawned within 40 of a player (throw) and where it ended (land).
 // Stable @minecraft/server 2.10.0 only. Registered by main.ts through `combatHandlers(deps)`.
 //
 //   combatlog [sinceTick] [playerName|*] -> {now, events: CombatRecord[]}
@@ -38,7 +38,7 @@ export interface CombatRecord {
   location: Vector3 | null;
   /** explosion: players within 16 blocks of the source and their distance. */
   players: { name: string; distance: number }[] | null;
-  /** throw (Track M1): the projectile's velocity at its spawn; the shooter's type in `item`. */
+  /** throw: the projectile's velocity at its spawn; the shooter's type in `item`. */
   velocity?: Vector3 | null;
 }
 
@@ -102,7 +102,7 @@ world.afterEvents.explosion.subscribe((ev) => {
   }
 });
 
-// Track M1: every arrow, trident or potion spawned near a player (throw: the projectile's id and type, its spawn point and
+// every arrow, trident or potion spawned near a player (throw: the projectile's id and type, its spawn point and
 // velocity, the shooter's type in `item`, the nearest player and the distance) and where it ended (land: on a block or
 // an entity), so the probes can time a throw's flight and see whether the shooter leads its aim.
 const THROWN = new Set(['minecraft:arrow', 'minecraft:splash_potion', 'minecraft:lingering_potion', 'minecraft:thrown_trident']);
@@ -153,7 +153,7 @@ world.afterEvents.projectileHitEntity.subscribe((ev) => {
   }
 });
 
-// ---- Track M1 (docs/pve.md "Never die to common mobs"): the server's own rules the reflex stands on -------------------
+// ---- docs/pve.md "Never die to common mobs": the server's own rules the reflex stands on -------------------
 //   meleelog [sinceTick] [player|*]   every hurt with a player on either side: the distance (feet to feet, 3D and level), the
 //                                     attacker's view angle off the line to the victim, the victim's velocity a tick later
 //   watch ref ticks                   sample an entity's (or a player's) location and velocity every tick for `ticks` ticks
@@ -284,14 +284,14 @@ function refEntity(ref: string | undefined): Entity {
 
 export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> {
   return {
-    /** meleelog [sinceTick] [player|*] -> {now, events: MeleeRecord[]} (Track M1). */
+    /** meleelog [sinceTick] [player|*] -> {now, events: MeleeRecord[]}. */
     meleelog(args) {
       const since = args[0] === undefined ? 0 : int(args[0], 'sinceTick');
       const who = args[1] && args[1] !== '*' ? args[1] : undefined;
       return { now: system.currentTick, events: meleeLog.filter((r) => r.tick >= since && (!who || r.victimName === who || r.damagerName === who)) };
     },
 
-    /** watch ref ticks -> {ref, ticks}: sample location and velocity every tick (Track M1). */
+    /** watch ref ticks -> {ref, ticks}: sample location and velocity every tick. */
     watch(args) {
       const e = refEntity(args[0]);
       const ticks = int(args[1], 'ticks');
@@ -301,7 +301,7 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { ref, ticks, now: system.currentTick };
     },
 
-    /** watchlog ref [sinceTick] -> {now, samples} (Track M1). */
+    /** watchlog ref [sinceTick] -> {now, samples}. */
     watchlog(args) {
       const ref = args[0];
       if (!ref) throw new TruthError('bad_args', 'usage: watchlog ref [sinceTick]');
@@ -309,7 +309,7 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { now: system.currentTick, samples: (watches.get(ref)?.samples ?? []).filter((s) => s.tick >= since) };
     },
 
-    /** summonx typeId x y z tag [event|-] [nameTag] -> {entityId, typeId, location} (Track M1: babies, named mobs). */
+    /** summonx typeId x y z tag [event|-] [nameTag] -> {entityId, typeId, location} (babies, named mobs). */
     summonx(args) {
       const type = args[0];
       if (!type || args.length < 5) throw new TruthError('bad_args', 'usage: summonx typeId x y z tag [event|-] [nameTag]');
@@ -324,7 +324,7 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { entityId: e.id, typeId: e.typeId, name: nameOf(e), location: v(e.location), health: healthOf(e), tags: e.getTags() };
     },
 
-    /** anger mobId player -> {entityId}: the mob takes 1 damage from the player (an enderman, a wolf, a piglin turns on them; Track M1). */
+    /** anger mobId player -> {entityId}: the mob takes 1 damage from the player (an enderman, a wolf, a piglin turns on them). */
     anger(args) {
       const e = refEntity(args[0]);
       const p = world.getPlayers({ name: args[1] ?? '' })[0];
@@ -333,7 +333,7 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { entityId: e.id };
     },
 
-    /** tame mobId player -> {entityId, tamed}: a wolf / cat / parrot tamed to the player (Track M1: the pet left alone). */
+    /** tame mobId player -> {entityId, tamed}: a wolf / cat / parrot tamed to the player (the pet left alone). */
     tame(args) {
       const e = refEntity(args[0]);
       const p = world.getPlayers({ name: args[1] ?? '' })[0];
@@ -344,7 +344,7 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { entityId: e.id, tamed };
     },
 
-    /** cleareffects entityId|player -> {entityId, removed}: every effect off (Track M1: a witch's poison between gauntlet cells). */
+    /** cleareffects entityId|player -> {entityId, removed}: every effect off (a witch's poison between gauntlet cells). */
     cleareffects(args) {
       const e = refEntity(args[0]);
       const removed: string[] = [];
@@ -355,13 +355,13 @@ export function combatHandlers(deps: CombatDeps): Record<string, CombatHandler> 
       return { entityId: e.id, removed };
     },
 
-    /** effects entityId|player -> {entityId, effects: [{typeId, amplifier, duration}]} (Track M1: what a witch's potion did). */
+    /** effects entityId|player -> {entityId, effects: [{typeId, amplifier, duration}]} (what a witch's potion did). */
     effects(args) {
       const e = refEntity(args[0]);
       return { entityId: e.id, effects: e.getEffects().map((fx) => ({ typeId: fx.typeId, amplifier: fx.amplifier, duration: fx.duration })) };
     },
 
-    /** givekb player item level [slot] -> {slot, typeId, knockback}: an item with Knockback into a hotbar slot (Track M1). */
+    /** givekb player item level [slot] -> {slot, typeId, knockback}: an item with Knockback into a hotbar slot. */
     givekb(args) {
       const name = args[0];
       const item = args[1];

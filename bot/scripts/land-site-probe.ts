@@ -1,4 +1,4 @@
-// Track F11 (docs/flight.md "The flight comes down where it planned to"): whole arrivals offline over a real place, the
+// docs/flight.md "The flight comes down where it planned to": whole arrivals offline over a real place, the
 // brain on stepBody over the world cache's extract of it (world/cache/export.ts), from the cruise down onto the landing
 // the search chose for a goal under a roof. Prints offsets from the chosen site only (its centre and its floor), never a
 // coordinate of the place.
@@ -17,11 +17,11 @@
 // the start). `--headings`: `realm` (the fixture's own), `compass` (it and seven more, 45 degrees apart) or a list.
 // `--kit`: the rockets the body really burns (plain: 9 to 21 ticks, crafted: 19 to 31), each rocket's burn drawn by a
 // seeded generator; `--model`: what the brain is told (`plain`: nothing, `flyKitBurn` off; `kit`: the kit's range).
-// `--old`: the descent as it was before Track F11 (plan.ts LAND_SWITCH), to measure what the track changed. `--search`:
+// `--old`: the descent as it was before the landing switch (plan.ts LAND_SWITCH), to measure what it changed. `--search`:
 // the landing search itself is run on the extract (the walk priced by a flood, no navigator) and its answer flown instead
 // of the fixture's site. `--sites n`: n other open cells of the place as the landing, one after the other (every k-th of
 // the search's candidates round the goal, each with the cells round it; no approach simulation chooses among them).
-// `--way-down` (Track F14): the flights with `flyWayDown` on (the landing's rim given before the descent).
+// `--way-down`: the flights with `flyWayDown` on (the landing's rim given before the descent).
 // `--time`: the wall clock a tick took (the brain's step and the body's), mean and longest. A flight's damage is what the
 // server would count (physics.ts wallImpactDamage, glideFallStep). One line a flight; the last line of a block counts them.
 import { existsSync, readFileSync } from 'node:fs';
@@ -118,7 +118,7 @@ const groundAt = (x: number, z: number, fromY?: number): number | undefined => {
     const t = skyTop(x + dx, z + dz, fromY);
     if (t !== undefined && Math.abs(t - top) > 1) return undefined;
   }
-  // (Track F11: nor a perch, as the bot's; the extract has no shapes, so a fence is a block here)
+  // (nor a perch, as the bot's; the extract has no shapes, so a fence is a block here)
   const feetAt = (cx: number, cz: number): number | undefined => {
     const t = skyTop(cx, cz, fromY);
     return t === undefined ? undefined : t + 1;

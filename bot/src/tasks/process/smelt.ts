@@ -1,4 +1,4 @@
-// `!smelt` and `!furnace` as user processes (Track E2, docs/early-game.md "The iron age", ADR 0099).
+// `!smelt` and `!furnace` as user processes (docs/early-game.md "The iron age", decision 0099).
 //
 // - `!furnace`: a furnace set down where the cooker looks (skills/food/furnace.ts): within 16 blocks of home (the bot
 //   walks home first), or next to the bot without a home; one is crafted first when none is carried (8 cobblestone and
@@ -35,7 +35,7 @@ export interface SmeltDeps {
   slots(): readonly (ItemStack | null)[];
   /** Cancel the running skill (a pause or a stop). */
   cancel(): void;
-  /** Track E3: the smelt shell (tasks/smelt-shell.ts, `smeltShell`): one per job, kept across a pause. */
+  /** the smelt shell (tasks/smelt-shell.ts, `smeltShell`): one per job, kept across a pause. */
   makeShell?(): SmeltShell;
   log?: Logger;
 }
@@ -48,7 +48,7 @@ export interface SmeltRequest {
   /** At most this many items (smelt only). */
   limit?: number;
   /**
-   * Track E4: the furnace an earlier smelt left its input in (a death): no furnace is placed; the bot goes there,
+   * the furnace an earlier smelt left its input in (a death): no furnace is placed; the bot goes there,
    * waits out what is in it and takes the output (then smelts what is carried, as any smelt).
    */
   at?: Vec3;
@@ -76,7 +76,7 @@ function mergeCook(a: CookResult | undefined, b: CookResult): CookResult {
 /** One furnace-then-smelt job; resumable after a pause (a placed furnace is found again, a smelt goes on with what is left). */
 export class SmeltJob {
   phase: 'furnace' | 'smelt' | 'open' | 'done' = 'furnace';
-  /** Track E3: the shell the smelt waits in (built when the rule says so). */
+  /** the shell the smelt waits in (built when the rule says so). */
   shell: SmeltShell | undefined;
   furnace: FurnaceResult | undefined;
   crafted = false;
@@ -86,7 +86,7 @@ export class SmeltJob {
   private smelted = 0;
   /** Items put in so far (the limit counts across resumes: a paused run's input is still in the furnace). */
   private put = 0;
-  /** Track E2: the furnace a paused smelt left its input in. */
+  /** the furnace a paused smelt left its input in. */
   private inFurnace: Vec3 | undefined;
   readonly req: SmeltRequest;
 
@@ -98,12 +98,12 @@ export class SmeltJob {
     }
   }
 
-  /** Track E4: the job is over (done, or ended with a reason). */
+  /** the job is over (done, or ended with a reason). */
   get over(): boolean {
     return this.phase === 'done';
   }
 
-  /** Track E4: the furnace holding this job's input after an interruption (undefined: none known, or nothing went in). */
+  /** the furnace holding this job's input after an interruption (undefined: none known, or nothing went in). */
   get heldAt(): Vec3 | undefined {
     if (this.phase === 'done') return undefined;
     return this.inFurnace ?? (this.put > 0 ? this.cook?.furnace : undefined);
@@ -134,11 +134,11 @@ export class SmeltJob {
     if (this.phase === 'smelt') {
       const o: CookOptions = { inputs: this.req.inputs! };
       if (this.req.limit !== undefined) o.limit = Math.max(0, this.req.limit - this.put);
-      // Track E2: after a pause the furnace still holds what went in: back there first, even with nothing left to put in
+      // after a pause the furnace still holds what went in: back there first, even with nothing left to put in
       if (this.inFurnace) o.at = this.inFurnace;
-      // Track E4: the furnace this job set down or found (one the bot placed may stand beyond the cooker's 16) first
+      // the furnace this job set down or found (one the bot placed may stand beyond the cooker's 16) first
       else if (this.furnace?.ok) o.prefer = this.furnace.pos;
-      // Track E3: a smelt that outlasts the day, or one by night, waits in a shell next to the furnace
+      // a smelt that outlasts the day, or one by night, waits in a shell next to the furnace
       const at = this.inFurnace ?? (this.furnace?.ok ? this.furnace.pos : undefined);
       if (d.makeShell && at) {
         this.shell ??= d.makeShell();
@@ -160,7 +160,7 @@ export class SmeltJob {
       this.phase = 'open';
     }
     if (this.phase === 'open') {
-      // Track E3: out of the shell (by night at dawn); a pre-emption leaves it standing for the resume
+      // out of the shell (by night at dawn); a pre-emption leaves it standing for the resume
       if (this.shell?.closed) {
         await this.shell.open(cancelled);
         if (cancelled()) return false;

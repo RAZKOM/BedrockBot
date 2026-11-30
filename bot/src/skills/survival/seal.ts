@@ -1,4 +1,4 @@
-// Seal in (Track M1, docs/pve.md "Never die to common mobs (Track M1)", ADR 0079): the last floor against mobs. With no way
+// Seal in (docs/pve.md "Never die to common mobs", decision 0079): the last floor against mobs. With no way
 // away (a flight caught or cornered, the health 4 or less with a melee mob next to it) and the `sealIn` setting on, the bot
 // walls itself in where it stands: the four cells round its feet, the four round its head, the one over its head, each
 // only when it is not solid already; then it eats and waits, and opens one side again (the side away from the mobs) once
@@ -62,7 +62,7 @@ export function sealItems(slots: readonly (ItemStack | null | undefined)[]): { i
   return { items, total };
 }
 
-/** Track E10: how many cells under a feet-ring cell a support column may fill (a step down of one or two). */
+/** how many cells under a feet-ring cell a support column may fill (a step down of one or two). */
 export const SEAL_FLOOR_DEPTH = 2;
 
 type CellTest = (x: number, y: number, z: number) => boolean | undefined;
@@ -77,7 +77,7 @@ const FACE_DIRS: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
- * Track E10 (docs/early-game.md "The night shell's open sides"): a block goes into a cell only against a face, a
+ * docs/early-game.md "The night shell's open sides": a block goes into a cell only against a face, a
  * neighbour a click places against (solid and nothing a click opens instead: a crafting table, a furnace, a chest). The
  * cells are taken in their order, each once it has such a face in the world or in a cell taken before it; a cell with
  * none gets a support first:
@@ -146,7 +146,7 @@ export function faceSupports(cells: readonly Vec3[], feet: Vec3, solid: CellTest
 
 /**
  * The cells round a body standing at `me` (feet) that a shell fills, solid ones left out, in placing order. With `face`
- * (Track E10: can a click place against this cell's block), the supports a cell with no face needs come before it
+ * (can a click place against this cell's block), the supports a cell with no face needs come before it
  * (faceSupports); without it, solid cells count as faces.
  */
 export function sealCells(me: Vec3, solid: CellTest, threats: readonly Vec3[] = [], face?: CellTest): Vec3[] {
@@ -249,7 +249,7 @@ export interface SealDeps {
   place: (p: Vec3, opts: { item: string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }) => Promise<{ ok: boolean; reason?: string }>;
   dig: (p: Vec3) => Promise<{ ok: boolean; reason?: string }>;
   solid: (x: number, y: number, z: number) => boolean | undefined;
-  /** Track E10: a click places against this cell's block (solid, nothing it opens); without it solid counts. */
+  /** a click places against this cell's block (solid, nothing it opens); without it solid counts. */
   face?: (x: number, y: number, z: number) => boolean | undefined;
   position: () => Vec3;
   threats: () => Vec3[];
@@ -275,9 +275,9 @@ export interface SealResult {
   dugIn?: boolean;
   /** The surface shell's cells left open, from the feet cell (dx, dy, dz: dy 0 the feet ring, 1 the head ring, 2 the roof). */
   openCells?: Vec3[];
-  /** Track E10: why each of openCells stayed open (the placer's last reason: no_face, in_body, occupied, ...). */
+  /** why each of openCells stayed open (the placer's last reason: no_face, in_body, occupied, ...). */
   openWhy?: string[];
-  /** Track E10: the feet cell the open cells are counted from. */
+  /** the feet cell the open cells are counted from. */
   feet?: Vec3;
   reason?: string;
 }
@@ -360,7 +360,7 @@ export async function seal(d: SealDeps, cancelled: () => boolean): Promise<SealR
   if (total < first.length) {
     const hole = d.block ? digInCells(me, d.solid, d.block) : undefined;
     if (hole) return digIn(d, hole, cancelled);
-    // Track E10: the supports of a step down come on top of the shell's own SEAL_CELLS + 1: with those the cells planned
+    // the supports of a step down come on top of the shell's own SEAL_CELLS + 1: with those the cells planned
     // last stay open (as without the supports), the rest is placed
     if (total < Math.min(first.length, SEAL_CELLS + 1)) return { ok: false, placed: [], open: first.length, reason: `blocks ${total} < ${first.length}` };
   }
@@ -410,7 +410,7 @@ export async function seal(d: SealDeps, cancelled: () => boolean): Promise<SealR
   return { ok: open === 0, placed, open, ...(open ? { openCells, openWhy, feet } : {}) };
 }
 
-/** Track E10: the open cells of a seal in world coordinates with their reasons (`x y z no_face, ...`), for a log line. */
+/** the open cells of a seal in world coordinates with their reasons (`x y z no_face, ...`), for a log line. */
 export function openCellsText(r: Pick<SealResult, 'openCells' | 'openWhy' | 'feet'>): string {
   if (!r.openCells?.length || !r.feet) return '';
   const f = r.feet;

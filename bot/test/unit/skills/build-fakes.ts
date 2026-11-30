@@ -1,4 +1,4 @@
-// Fakes for the builder unit tests (Track AL): a flat block world and a bot that walks by teleporting,
+// Fakes for the builder unit tests: a flat block world and a bot that walks by teleporting,
 // places and digs instantly, pillars up and falls.
 import type { Vec3 } from '../../../src/world/types.ts';
 import type { RunnerDeps } from '../../../src/skills/build/runner.ts';
@@ -11,7 +11,7 @@ import { comesBack, fillsBySelf, isSource, SIDES4 } from '../../../src/skills/bu
 export const FLOOR_Y = -61; // grass top at -61, feet at -60
 const FULL: readonly (readonly number[])[] = [[0, 0, 0, 1, 1, 1]];
 
-/** Track B14: blocks without a collision box (water, string, vines). */
+/** blocks without a collision box (water, string, vines). */
 const SOFT = /^(water|flowing_water|bubble_column|trip_wire|vine)$/;
 
 export function block(name: string, states?: Readonly<Record<string, unknown>>): BlockLike {
@@ -19,7 +19,7 @@ export function block(name: string, states?: Readonly<Record<string, unknown>>):
   return name === 'air' ? { name, boxes: [] } : { name, boxes: FULL, hardness: name === 'bedrock' ? -1 : 1, ...(states ? { states } : {}) };
 }
 
-/** Track B1: what a fake server makes of a click (`undefined`: refused); `extra` = more cells it fills (a door's upper half). */
+/** what a fake server makes of a click (`undefined`: refused); `extra` = more cells it fills (a door's upper half). */
 export type FakeClick = (
   p: Cell,
   o: Parameters<RunnerDeps['place']>[1],
@@ -66,19 +66,19 @@ export interface FakeBotOptions {
   rejectFirst?: number;
   /** goto fails for these feet cells. */
   unreachable?: Set<string>;
-  /** Track B1: the states a click gives (a fake server's rules); without it the item's name, no states. */
+  /** the states a click gives (a fake server's rules); without it the item's name, no states. */
   click?: FakeClick;
-  /** Track B1: a tap on a placed block: its new states (undefined: refused). */
+  /** a tap on a placed block: its new states (undefined: refused). */
   tap?: (p: Cell, here: BlockLike, view: { yaw: number; pitch: number } | undefined) => Record<string, unknown> | undefined;
-  /** Track B1: drops lie about after a dig; only a pickup of radius 8 or more brings them in. */
+  /** drops lie about after a dig; only a pickup of radius 8 or more brings them in. */
   lateDrops?: boolean;
   /**
-   * Track B14: the cells water may fill by the game's rule (a cell with two sources beside it over a floor becomes a
+   * the cells water may fill by the game's rule (a cell with two sources beside it over a floor becomes a
    * source, water.ts fillsBySelf): applied after every pour and every take. A source over soul sand or magma is a
    * bubble column.
    */
   pool?: readonly Cell[];
-  /** Track B14: the world's water: a trip fills every empty bucket (counted in `waterTrips`); without it there is none. */
+  /** the world's water: a trip fills every empty bucket (counted in `waterTrips`); without it there is none. */
   lake?: boolean;
 }
 
@@ -93,16 +93,16 @@ export class FakeBot {
   digs = 0;
   gotos = 0;
   pillarJumps = 0;
-  /** Track B1 (lateDrops): drops not picked up yet. */
+  /** lateDrops: drops not picked up yet. */
   dropped: string[] = [];
   cancelled = 0;
   maxFeetY: number;
   private o: FakeBotOptions;
   throwawayMin = 16;
   onStep?: () => void;
-  /** Track B3: placeMany's clicks a tick (0: off, the default here: the old tests see one block at a time). */
+  /** placeMany's clicks a tick (0: off, the default here: the old tests see one block at a time). */
   burst = 0;
-  /** Track B3: each placeMany call's cell count. */
+  /** each placeMany call's cell count. */
   readonly bursts: number[] = [];
 
   constructor(world: FlatWorld, inv: FakeInventory, feet: Vec3, o: FakeBotOptions = {}) {
@@ -117,12 +117,12 @@ export class FakeBot {
     return { x: Math.floor(this.feet.x), y: Math.floor(this.feet.y + 1e-3), z: Math.floor(this.feet.z) };
   }
 
-  /** Track B14: pours, takes with the empty bucket, trips to the world's water. */
+  /** pours, takes with the empty bucket, trips to the world's water. */
   pours = 0;
   takes = 0;
   waterTrips = 0;
 
-  /** Track B14: the pool's cells that have two sources beside them over a floor become sources. */
+  /** the pool's cells that have two sources beside them over a floor become sources. */
   private settle(): void {
     const pool = this.o.pool;
     if (!pool?.length) return;
@@ -177,7 +177,7 @@ export class FakeBot {
         const item = items.find((i) => this.inv.count(i) > 0);
         if (!item) return Promise.resolve({ ok: false, reason: 'no_item' });
         if (item === 'water_bucket') {
-          // Track B14: a source into the cell, the bucket empty; the cells it makes fill follow
+          // a source into the cell, the bucket empty; the cells it makes fill follow
           const here = this.world.blockAt(p)!;
           if (here.boxes.length > 0) return Promise.resolve({ ok: false, reason: 'occupied' });
           this.world.set(p, /^(soul_sand|magma)$/.test(this.world.name({ x: p.x, y: p.y - 1, z: p.z })) ? 'bubble_column' : 'water', { liquid_depth: 0 });
@@ -191,13 +191,13 @@ export class FakeBot {
         const c = this.cell();
         const pillar = p.x === c.x && p.y === c.y && p.z === c.z;
         if (o.merge || this.o.click) {
-          // Track B1: the fake server's rules
+          // the fake server's rules
           const here = this.world.blockAt(p)!;
           if (!o.merge && here.boxes.length > 0) return Promise.resolve({ ok: false, reason: 'occupied' });
           if (!o.merge && o.face) {
             const d = { up: [0, -1, 0], down: [0, 1, 0], north: [0, 0, 1], south: [0, 0, -1], west: [1, 0, 0], east: [-1, 0, 0] }[o.face];
             const s = this.world.blockAt({ x: p.x + d[0]!, y: p.y + d[1]!, z: p.z + d[2]! });
-            // (Track B14: a block without a box that a click still places against: string, a button)
+            // (a block without a box that a click still places against: string, a button)
             if (!s || !sneakClickable(s)) return Promise.resolve({ ok: false, reason: 'no_face' });
           }
           const eye = { x: this.feet.x, y: this.feet.y + 1.62, z: this.feet.z };
@@ -246,7 +246,7 @@ export class FakeBot {
         this.log.push(`tap ${key(p)}`);
         return Promise.resolve({ ok: true });
       },
-      // Track B3: several plain blocks from where the bot stands (as the server takes them: supports placed in the same call count)
+      // several plain blocks from where the bot stands (as the server takes them: supports placed in the same call count)
       placeMany: (cells, o) => {
         this.bursts.push(cells.length);
         const placed: Cell[] = [];
@@ -268,7 +268,7 @@ export class FakeBot {
         return Promise.resolve({ ok: failed.length === 0, placed, failed, ticks: Math.ceil(cells.length / (o.perTick ?? 4)) });
       },
       burst: () => this.burst,
-      // Track B14: the empty bucket on a source: taken (it comes back when two sources are beside it)
+      // the empty bucket on a source: taken (it comes back when two sources are beside it)
       useOn: (p, item) => {
         if (item !== 'bucket' || this.inv.count('bucket') <= 0 || !isSource(this.world.blockAt(p))) return Promise.resolve({ ok: false, reason: 'rejected' });
         const back = comesBack((c) => this.world.blockAt(c), p);

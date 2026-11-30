@@ -1,4 +1,4 @@
-// Elytra flight as processes (wave 11, Track AU; docs/flight.md "Processes"):
+// Elytra flight as processes (docs/flight.md "Processes"):
 //
 //   FlyProcess (user, `fly`)   one trip: on the ground it readies the kit (refill from the fireworks
 //                              box when the hotbar is low, rockets into the hotbar, the elytra on in
@@ -21,18 +21,18 @@ import { elytraWornLimit, kitLine, kitReady, readKit, ROCKET, SupplyWatch, type 
 import { boxLeftLine, refillEndLine, type FlightKitOps } from '../../skills/fly/kitops.ts';
 import { columnsAlong, cruiseHeight, flightSeconds, hdist, takeoffSky, type CellQuery, type LandingTarget } from '../../skills/fly/plan.ts';
 import type { LandingCell, LandingPlan } from '../../skills/fly/landing.ts';
-import { holdWorth, walkSeconds } from '../../skills/fly/landprice.ts'; // Track L1
-import { burnSaid, type BurnRange } from '../../skills/fly/burn.ts'; // Track F10
+import { holdWorth, walkSeconds } from '../../skills/fly/landprice.ts';
+import { burnSaid, type BurnRange } from '../../skills/fly/burn.ts';
 import { glideOptions, routeTakeoffOptions, type Ledge } from '../../skills/fly/glide.ts';
-import type { BrainOptions } from '../../skills/fly/brain.ts'; // Track F3
-import type { TakeoffRoute } from '../../skills/fly/route/takeoff.ts'; // Track F3
-import { entrySaid, guideSaid } from '../../skills/fly/learn/guide.ts'; // Track F9d, F9e
-import { cellPrice, LAND_MOBS, type LandMob } from '../../skills/fly/landmobs.ts'; // Track M3
-import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../../skills/fly/terrain.ts'; // Track BL; Track F21: FLOOR_STOP, UNKNOWN_SLACK
-import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // Track F20; Track F21: cruiseOver, arrivalOver
+import type { BrainOptions } from '../../skills/fly/brain.ts';
+import type { TakeoffRoute } from '../../skills/fly/route/takeoff.ts';
+import { entrySaid, guideSaid } from '../../skills/fly/learn/guide.ts';
+import { cellPrice, LAND_MOBS, type LandMob } from '../../skills/fly/landmobs.ts';
+import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../../skills/fly/terrain.ts'; // FLOOR_STOP, UNKNOWN_SLACK
+import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // cruiseOver, arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
-import { at as atLevel } from '../../chat/levels.ts'; // a line's level (ADR 0151)
+import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { skillResult, type JobResult } from './result.ts';
 
 /** The flight in the air outranks flee (100): nothing pre-empts a glide. */
@@ -41,38 +41,38 @@ export const FLIGHT_PRIORITY = PRIORITY.flee + 1;
 export interface FlyTarget extends LandingTarget {
   /** For the lines: `120 45 -30`, `home`, `Steve`, the waypoint name. */
   label: string;
-  /** Track AU2, fly-then-walk: the walk after the landing (`then walking 23 blocks`), for the status line. */
+  /** fly-then-walk: the walk after the landing (`then walking 23 blocks`), for the status line. */
   then?: string;
   /**
-   * Track AU2 / BF: the real goal of a flight that ends in a walk. Track BF: while the target `hold`s
+   * the real goal of a flight that ends in a walk. while the target `hold`s
    * (the goal's ground is not live yet) the landing is looked for every LOOK_EVERY ticks from
    * RETARGET_WITHIN blocks out and the flight retargeted once it is confirmed (`deps.landing`).
    */
   goal?: Vec3;
-  /** Track BF: the landing cell (re-checked in the descent: dry, sound, live). */
+  /** the landing cell (re-checked in the descent: dry, sound, live). */
   cell?: LandingCell;
-  /** Track BF: the landing is the nearest dry ground, no walking path was confirmed (why). */
+  /** the landing is the nearest dry ground, no walking path was confirmed (why). */
   fallback?: string;
-  /** Track BF: the half width of an exact landing on the goal (`!fly <x y z>`), when it is landable. */
+  /** the half width of an exact landing on the goal (`!fly <x y z>`), when it is landable. */
   exact?: number;
   /**
-   * Track BH: take off by stepping off this edge of the start's platform (walk there, sneak to the edge,
+   * take off by stepping off this edge of the start's platform (walk there, sneak to the edge,
    * step off, glide as the fall begins) instead of the jump (glide.ts findLedges / ledgeTakeoff).
    */
   ledge?: Ledge;
-  /** Track BH: the jump takeoff's heading whose simulated climb is clear (commands-fly takeoffFor; else the sky check's). */
+  /** the jump takeoff's heading whose simulated climb is clear (commands-fly takeoffFor; else the sky check's). */
   takeoffYaw?: number;
   /** The vertical takeoff: straight up this many blocks over the feet, then the climb along `takeoffYaw` (commands-fly takeoffFor, glide.ts verticalTakeoff). */
   vertical?: number;
-  /** Track F3: the route takeoff (route/takeoff.ts): the tracker flies the body out to the exit, then the climb along `takeoffYaw`. */
+  /** the route takeoff (route/takeoff.ts): the tracker flies the body out to the exit, then the climb along `takeoffYaw`. */
   routeTakeoff?: TakeoffRoute;
-  /** Track BH, the glide down: no climb (the cruise height is the target's), rockets optional, no refill from the box. */
+  /** the glide down: no climb (the cruise height is the target's), rockets optional, no refill from the box. */
   glide?: boolean;
 }
 
 /**
  * The cruise a flight from `from` to `target` plans (plan.ts cruiseHeight with the flight settings, and whether the high
- * cruise is wanted: terrain.ts highCruiseWanted): the flight's preparation and (Track F21) the walk's and the in-air
+ * cruise is wanted: terrain.ts highCruiseWanted): the flight's preparation and the walk's and the in-air
  * takeoff's question ask the same, so a trip the re-check allows is one the preparation allows.
  */
 export function plannedCruise(from: Vec3, target: LandingTarget, skyTop: (x: number, z: number) => number | undefined, s: Pick<RuntimeSettings, 'get'>, distance = hdist(from, target)): { cz: ReturnType<typeof cruiseHeight>; high: boolean; cruiseY: number } {
@@ -82,7 +82,7 @@ export function plannedCruise(from: Vec3, target: LandingTarget, skyTop: (x: num
 }
 
 /**
- * Track F21 (the calibration): TripShape.arrive for a flight from `from` to `target` at the cruise `cruiseY`: wear.ts
+ * the calibration: TripShape.arrive for a flight from `from` to `target` at the cruise `cruiseY`: wear.ts
  * arrivalOver with the highest column of the straight line's last ARRIVE_NEAR blocks before the goal (the last
  * FLOOR_STOP are the landing's), from the live model or the world cache (`skyTop`); an unknown column there counts as
  * the highest known one there plus UNKNOWN_SLACK (terrain.ts: unknown is not air), with nothing known there as the
@@ -105,26 +105,26 @@ export function plannedArrival(from: Vec3, target: LandingTarget, cruiseY: numbe
   return arrivalOver({ distance, fromY: from.y, cruiseY, goalTop: target.top, nearTop, clearance: s.get('flyClearance'), margin: s.get('flyMargin') });
 }
 
-/** Track AU2: the flight re-checks the goal's ground from this far out (the server loads chunks about 160 blocks around the body). */
+/** the flight re-checks the goal's ground from this far out (the server loads chunks about 160 blocks around the body). */
 export const RETARGET_WITHIN = 160;
-/** Track BF: the landing search runs at most every this many ticks while the target holds. */
+/** the landing search runs at most every this many ticks while the target holds. */
 export const LOOK_EVERY = 40;
-/** Track M3: a landing cell refused for a creeper is searched again at most every this many ticks (the cell itself is asked every 10). */
+/** a landing cell refused for a creeper is searched again at most every this many ticks (the cell itself is asked every 10). */
 export const MOB_LOOK_EVERY = 20;
 
 /**
- * Track BF: the flight target for a landing plan (landing.ts `findLanding`): the goal itself held high
+ * the flight target for a landing plan (landing.ts `findLanding`): the goal itself held high
  * while nothing is known or confirmed, else the plan's target with the lines the owner sees.
  */
 /**
- * Track F8: what a caller knows of an exact goal that the landing search cannot see (commands-fly's corridor cruise): the
+ * what a caller knows of an exact goal that the landing search cannot see (commands-fly's corridor cruise): the
  * feet height of the rim the body must come down inside (the opening in a cave's roof over the cell). It rides on the
  * held target too, so the hold circles over the rim and the landing looked for from the air is asked with it.
  */
 export interface LandingHint {
   rim?: number;
   /**
-   * Track L1 (docs/flight.md "Landing by time"): the hold's look: a confirmed landing on the loaded part of a partly loaded
+   * docs/flight.md "Landing by time": the hold's look: a confirmed landing on the loaded part of a partly loaded
    * window counts (landing.ts `partial`), taken when no unloaded column could save more walk than the next look's wait.
    */
   partial?: boolean;
@@ -146,7 +146,7 @@ export function targetFromPlan(plan: LandingPlan, base: { label: string; goal: V
   }
 }
 
-/** Track BF: the owner's line for a landing that is not on the goal (undefined for the goal itself or a hold). */
+/** the owner's line for a landing that is not on the goal (undefined for the goal itself or a hold). */
 export function landingLine(t: FlyTarget, walk: number): string | undefined {
   if (t.hold || !t.cell || t.cell.kind === 'goal') return undefined;
   const at = `${t.cell.x} ${t.cell.feet} ${t.cell.z}`;
@@ -163,41 +163,41 @@ export interface FlyDeps {
   position(): Vec3 | undefined;
   /** The highest solid block of a column (the world model, then the cache), undefined = unknown. */
   skyTop(x: number, z: number): number | undefined;
-  /** Track AU2: a cell of the world model (true = solid, false = air, undefined = not loaded) for the sky check over the takeoff. */
+  /** a cell of the world model (true = solid, false = air, undefined = not loaded) for the sky check over the takeoff. */
   cell: CellQuery;
-  /** Track BF, fly then walk: the landing for a goal (landing.ts `findLanding`, commands-fly.ts), for the look in flight. */
+  /** fly then walk: the landing for a goal (landing.ts `findLanding`, commands-fly.ts), for the look in flight. */
   landing?: (goal: Vec3, label: string, exact: number | undefined, hint?: LandingHint) => Promise<LandingPlan>;
-  /** Track BF: the landing cell is still dry, sound and live (re-checked in the descent). */
+  /** the landing cell is still dry, sound and live (re-checked in the descent). */
   cellOk?: (cell: LandingCell) => boolean;
-  /** Track BH: walk to a block (the ledge's edge cell) without a process of its own (the navigator; BotSkills.goto). */
+  /** walk to a block (the ledge's edge cell) without a process of its own (the navigator; BotSkills.goto). */
   walkTo?: (p: Vec3) => Promise<SkillResult>;
-  /** Track BH: the body is held prone (InputLoopState.prone) and the way out (BotSkills.unprone: break what keeps it from standing). */
+  /** the body is held prone (InputLoopState.prone) and the way out (BotSkills.unprone: break what keeps it from standing). */
   prone?: () => boolean;
   unprone?: () => Promise<{ ok: boolean; dug: string[]; why?: string }>;
   /** Rockets out of any other carried shulker box (Supply.ensure) when the fireworks box has none; true when some came out. */
   restock?(item: string, n: number): Promise<boolean>;
   /**
-   * Track K4: a better elytra put on when this one does not cover the trip (tasks/process/elytra.ts forTrip); what a
-   * refusal adds when none does. `climb`, `over` (Track F21): the climb over the start and the cruise's height over the ground, known at the second check;
-   * `arrive` (Track F21, the calibration): the height over the goal the flight reaches it at (plannedArrival).
+   * a better elytra put on when this one does not cover the trip (tasks/process/elytra.ts forTrip); what a
+   * refusal adds when none does. `climb`, `over`: the climb over the start and the cruise's height over the ground, known at the second check;
+   * `arrive` (the calibration): the height over the goal the flight reaches it at (plannedArrival).
    */
   elytra?(distance: number, hold: boolean, climb?: number, over?: number, arrive?: number): Promise<string>;
-  /** Track F3: the route planner in flight (the grid over the live model, the worker's search): the route landings and takeoffs; absent (flyRoute off): none. */
+  /** the route planner in flight (the grid over the live model, the worker's search): the route landings and takeoffs; absent (flyRoute off): none. */
   route?: BrainOptions['route'];
   /**
-   * Track F9c (docs/flight.md "Learned entries (Track F9c)"): the learned entry for a goal under a roof (commands-fly.ts
+   * docs/flight.md "Learned entries": the learned entry for a goal under a roof (commands-fly.ts
    * entryFor: the recorded ways in matched, the best proven), asked once the flight is in the air; undefined: none (no
    * recording, the setting off, every proof refused: the landing as before).
    */
   entry?: (goal: Vec3, label: string) => Promise<EntryOffer | undefined>;
   /**
-   * Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand"): the burn the flight in the open
+   * docs/flight.md "The open-air flight on the burn of the rockets at hand": the burn the flight in the open
    * plans with: the kit's where it is not the plain rocket's and `flyKitBurn` is on (commands-fly.ts openBurn), else
    * undefined (9 to 21, as before). Read when the flight takes off.
    */
   burn?: () => BurnRange | undefined;
   /**
-   * Track M3 (docs/flight.md "The landing looks at hostile mobs"): the hostiles known round a place (landmobs.ts
+   * docs/flight.md "The landing looks at hostile mobs": the hostiles known round a place (landmobs.ts
    * landMobsNear over the world's entities). With `flyLandMobs` on (and in every elytra flee) the chosen landing cell is
    * asked against them every 10 ticks of the flight and searched again when a creeper stands inside its refusal range,
    * and the brain looks at them in the approach and the elevator. Absent, or the setting off: no look.
@@ -210,7 +210,7 @@ export interface FlyDeps {
   log?: Logger;
 }
 
-/** Track F9c: a proven learned entry for a flight's goal. */
+/** a proven learned entry for a flight's goal. */
 export interface EntryOffer {
   /** The flight's target for it: where the cruise comes onto the entry's lead-in, and the hand-over (`LandingTarget.entry`, its fallback left to the flight). */
   target: LandingTarget;
@@ -221,9 +221,9 @@ export interface EntryOffer {
   confirm(): { same: 'same' | 'changed' | 'unknown'; line: string };
 }
 
-/** Track F9c: a learned entry is taken for a flight only while the body is still this far from where it comes onto the line (blocks): nearer, the cruise could not line up on it any more. */
+/** a learned entry is taken for a flight only while the body is still this far from where it comes onto the line (blocks): nearer, the cruise could not line up on it any more. */
 export const ENTRY_TAKE_MIN = 60;
-/** Track F9c: the live world is asked about an entry's proof every this many ticks. */
+/** the live world is asked about an entry's proof every this many ticks. */
 export const ENTRY_CONFIRM_EVERY = 5;
 
 export type FlyPhase = 'prepare' | 'flying' | 'after' | 'done';
@@ -261,7 +261,7 @@ export class FlyProcess extends BaseProcess {
   /** `adopt`: the flight in the air flies to this trip's target now (false: it lands where it was going first). */
   retargeted = false;
   /**
-   * Track M3 (docs/pve.md "The elytra flee"): this trip is the elytra flee. It never lands for low health (the health is
+   * docs/pve.md "The elytra flee": this trip is the elytra flee. It never lands for low health (the health is
    * why it flies), looks at the hostiles round its landing whatever `flyLandMobs` says, and places no fireworks box.
    */
   readonly flee: boolean;
@@ -376,7 +376,7 @@ export class FlyProcess extends BaseProcess {
     return readKit(this.d.inventory, this.d.memory());
   }
 
-  /** Track M3: this flight looks at the hostiles round its landing (the setting, or an elytra flee). */
+  /** this flight looks at the hostiles round its landing (the setting, or an elytra flee). */
   private mobsOn(): boolean {
     return this.d.mobs !== undefined && (this.flee || this.d.settings.get('flyLandMobs') === true);
   }
@@ -404,7 +404,7 @@ export class FlyProcess extends BaseProcess {
       this.notes.push(`rockets out of a carried box: ${ok ? 'yes' : 'none'}`);
       kit = this.kit();
     }
-    // Track K4 (docs/flight.md "An elytra on hand"): a better elytra to hand first when this one does not cover the trip
+    // docs/flight.md "An elytra on hand": a better elytra to hand first when this one does not cover the trip
     let spare = '';
     if (!this.flee && this.d.elytra) {
       spare = await this.d.elytra(this.distance, this.target.hold === true);
@@ -412,12 +412,12 @@ export class FlyProcess extends BaseProcess {
       kit = this.kit();
     }
     const ready = kitReady(kit, wear);
-    // Track BH: a glide down needs no rocket (the elytra's uses are checked the same)
+    // a glide down needs no rocket (the elytra's uses are checked the same)
     if (!ready.ok && !(glide && ready.reason === 'no_rockets')) {
       this.end({ ok: false, reason: `${ready.line}${ready.reason === 'no_rockets' ? '' : spare}` });
       return;
     }
-    // Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"): the takeoff asks whether the elytra covers
+    // docs/flight.md "A flight never outlasts its elytra": the takeoff asks whether the elytra covers
     // the trip, before anything is moved (the count the model has; asked again below once the elytra is on the back)
     const early = tripCover(kit.elytraLeft, elytraWornLimit(wear, kit), this.distance, { hold: this.target.hold === true }, kit.elytraUnbreaking ?? 0);
     if (!early.ok) {
@@ -433,7 +433,7 @@ export class FlyProcess extends BaseProcess {
       if (t !== this.token) return;
       kit = this.kit();
     } else if ((kit.rocketsHotbar < min || kit.rockets === 0) && kit.boxRockets > 0 && !this.flee) {
-      // (Track F13: and whenever nothing is loose, whatever fireworksMin says: the flight was decided on the box's rockets)
+      // (and whenever nothing is loose, whatever fireworksMin says: the flight was decided on the box's rockets)
       const r = await this.d.kitOps.refillFromBox(() => t === this.token);
       if (t !== this.token) return;
       this.notes.push(`refill before: ${r.ok ? `${r.taken} rockets` : (r.reason ?? 'failed')}`);
@@ -480,7 +480,7 @@ export class FlyProcess extends BaseProcess {
         return;
       }
     }
-    // Track BH: a ledge takeoff walks to the edge cell first (the navigator, no digging needed: the ledge is on the start's platform)
+    // a ledge takeoff walks to the edge cell first (the navigator, no digging needed: the ledge is on the start's platform)
     const ledge = this.target.ledge;
     if (ledge) {
       const at = { x: ledge.x, y: ledge.feet, z: ledge.z };
@@ -507,34 +507,34 @@ export class FlyProcess extends BaseProcess {
       return;
     }
     const { cz, high: highWanted } = plannedCruise(from, this.target, (x, z) => this.d.skyTop(x, z), s, this.distance);
-    // Track AU2: open sky over the start and the takeoff run (the owner's indoor takeoff flew into the roof); Track BH: a
+    // open sky over the start and the takeoff run (the owner's indoor takeoff flew into the roof); a
     // ledge takeoff was simulated from the edge instead (its corridor, the glide out from under an overhang)
     // (the vertical takeoff was checked from its hand-over height: the column, then the sky check there, then simulated)
     const vertical = ledge ? undefined : this.target.vertical;
-    // (Track F3: a route takeoff was planned out of a place the sky check refuses: no check here)
+    // (a route takeoff was planned out of a place the sky check refuses: no check here)
     const routeTakeoff = ledge || vertical !== undefined || !this.d.route ? undefined : this.target.routeTakeoff;
     const sky = ledge || vertical !== undefined || routeTakeoff ? undefined : takeoffSky(from, this.target, cz.y, s.get('flyTakeoffRun'), this.d.cell);
-    // Track F10: the burn of the rockets at hand, where the flight in the open plans with it
+    // the burn of the rockets at hand, where the flight in the open plans with it
     const burn = this.d.burn?.();
     if (sky && !sky.ok) {
       this.log.info(`fly: ${this.target.label}: ${sky.line}`);
       this.end({ ok: false, reason: sky.line });
       return;
     }
-    // Track BL: the high cruise (flyHighCruise) over the build limit: `always`, or `auto` for a long trip over unseen terrain that needs nearly that height anyway
+    // the high cruise (flyHighCruise) over the build limit: `always`, or `auto` for a long trip over unseen terrain that needs nearly that height anyway
     const high = !glide && highWanted;
     const cruiseY = glide && ledge ? this.target.top : high ? Math.max(cz.y, HIGH_CRUISE_Y) : cz.y;
-    // Track F20: asked again with the elytra on the back (the server has just sent the slot: its count is the server's) and
+    // asked again with the elytra on the back (the server has just sent the slot: its count is the server's) and
     // the climb known: a trip the elytra does not cover is not started; the chestplate goes back on
-    // (Track F21: and the cruise's height over the ground: the flight's own worn limit there and the spiral from it)
-    // (Track F21, the calibration: and the height the flight reaches the goal at, which a hold spirals down from)
+    // (and the cruise's height over the ground: the flight's own worn limit there and the spiral from it)
+    // (the calibration: and the height the flight reaches the goal at, which a hold spirals down from)
     const shape = { climb: cruiseY - from.y, hold: this.target.hold === true, over: cruiseOver(cruiseY, from.y, this.target.top), arrive: plannedArrival(from, this.target, cruiseY, (x, z) => this.d.skyTop(x, z), s, this.distance) };
     const coverNow = () => {
       const worn = this.kit();
       return tripCover(worn.elytraLeft, elytraWornLimit(wear, worn), hdist(from, this.target), shape, worn.elytraUnbreaking ?? 0);
     };
     let cover = coverNow();
-    // Track F21: refused here (the server's count lower than the model's, the climb counted, the start moved by a ledge
+    // refused here (the server's count lower than the model's, the climb counted, the start moved by a ledge
     // walk), a better elytra to hand is put on as at the first ask (K4's rule, the climb in the need; with this one on the
     // back the swap is one armour swap and the new one is on the back); only then is the trip refused
     let spare2 = '';
@@ -571,21 +571,21 @@ export class FlyProcess extends BaseProcess {
       `fly: to ${this.target.label} (${Math.round(this.distance)} blocks): ${glide ? `a glide down (no climb, ${this.kit().rocketsHotbar} rockets at hand)` : `cruise y ${cruiseY.toFixed(1)}${high ? ' (the high cruise)' : ''} (highest column ${cz.highest ?? '?'}, ${cz.unknown} unknown, the glide needs ${cz.needed.toFixed(0)})`}${ledge ? `, a ledge takeoff from ${ledge.x} ${ledge.feet} ${ledge.z} heading ${Math.round(ledge.yaw)}` : ''}${vertical !== undefined ? `, a vertical takeoff ${vertical} up, then heading ${Math.round(this.target.takeoffYaw ?? 0)}` : ''}${routeTakeoff?.hop && routeTakeoff.guide ? `, a hop along ${guideSaid(routeTakeoff.guide.line)} under the roof to a touchdown at ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (about ${routeTakeoff.ticks} ticks; no climb, no cruise)` : routeTakeoff ? `, a route takeoff ${routeTakeoff.guide ? `along ${guideSaid(routeTakeoff.guide.line)} ` : ''}out to ${routeTakeoff.exit.x} ${routeTakeoff.exit.y} ${routeTakeoff.exit.z} (${routeTakeoff.ticks} ticks, ${routeTakeoff.rockets} rockets ${routeTakeoff.drawn ? 'rolled' : routeTakeoff.guide ? 'recorded' : 'planned'}${routeTakeoff.goals.length > 1 ? `, ${routeTakeoff.goals.length} goals under the roof` : ''}), then ${routeTakeoff.proven ? 'the proven climb curving to ' : ''}heading ${Math.round(this.target.takeoffYaw ?? routeTakeoff.yaw)}` : ''}${this.target.route ? `, a route landing in from ${Math.round(this.target.route.bearing)}` : ''}; ${kitLine(this.kit())}${burn ? `; planned for rockets that burn ${burnSaid(burn)} ticks` : ''}`,
     );
     this.phase = 'flying';
-    // Track BL: the terrain floor, the clearance, the high cruise and the descent mode (a glide down keeps its simulated plan: no floor)
-    // Track F3: the route planner (the route landing's tracker, the route takeoff)
-    const bl = { clearance: s.get('flyClearance'), descent: String(s.get('flyDescent')) as 'auto' | 'dive' | 'spiral', landStyle: String(s.get('flyLandStyle')) as 'auto' | 'flare' | 'brake', ...(high ? { highCruise: true } : {}), ...(s.get('flyLandOver') === false ? { landOver: false } : {}), ...(s.get('flyWayDown') === true ? { wayDown: true } : {}), ...(this.d.route ? { route: this.d.route } : {}), ...(this.d.entry && s.get('flySneakLand') === true ? { entrySneak: true } : {}), ...(routeTakeoff ? { routeTakeoff: routeTakeoffOptions(routeTakeoff, routeTakeoff.proven === true) } : {}) }; // Track F1: flyLandStyle; Track F9a: the proven takeoff's own options
+    // the terrain floor, the clearance, the high cruise and the descent mode (a glide down keeps its simulated plan: no floor)
+    // the route planner (the route landing's tracker, the route takeoff)
+    const bl = { clearance: s.get('flyClearance'), descent: String(s.get('flyDescent')) as 'auto' | 'dive' | 'spiral', landStyle: String(s.get('flyLandStyle')) as 'auto' | 'flare' | 'brake', ...(high ? { highCruise: true } : {}), ...(s.get('flyLandOver') === false ? { landOver: false } : {}), ...(s.get('flyWayDown') === true ? { wayDown: true } : {}), ...(this.d.route ? { route: this.d.route } : {}), ...(this.d.entry && s.get('flySneakLand') === true ? { entrySneak: true } : {}), ...(routeTakeoff ? { routeTakeoff: routeTakeoffOptions(routeTakeoff, routeTakeoff.proven === true) } : {}) }; // flyLandStyle; the proven takeoff's own options
     const opts = glide && ledge ? { ...glideOptions(this.target, ledge, { margin: s.get('flyMargin'), goArounds: s.get('flyGoArounds'), ...(burn ? { burn } : {}) }), terrainFloor: false, descent: bl.descent, landStyle: bl.landStyle, ...(bl.landOver === false ? { landOver: false } : {}), ...(bl.wayDown ? { wayDown: true } : {}), ...(this.d.route ? { route: this.d.route } : {}) } : { cruiseY, margin: s.get('flyMargin'), goArounds: s.get('flyGoArounds'), ...(ledge ? { ledge: { yaw: ledge.yaw } } : {}), ...(vertical !== undefined ? { vertical: { top: vertical } } : {}), ...bl, ...(burn ? { burn } : {}) };
 
     const mobs = this.mobsOn() ? this.d.mobs : undefined;
     this.flight = this.d.controller.flyTo(this.target, {
       ...opts,
-      // (Track M3: an elytra flee is flown at low health: it lands where it is safe, not where the health says)
+      // (an elytra flee is flown at low health: it lands where it is safe, not where the health says)
       fleeHealth: this.flee ? 0 : s.get('fleeHealth'),
-      // (Track M3: and it is asked for in the middle of whatever the body was doing: the jump from the ground, from rest)
+      // (and it is asked for in the middle of whatever the body was doing: the jump from the ground, from rest)
       ...(this.flee ? { fromGround: true } : {}),
       ...(mobs ? { landMobs: mobs } : {}),
       elytraWornAt: elytraWornLimit(wear, this.kit()),
-      // (Track F21: the flight's way down and its own count at the elytra's Unbreaking share, as the takeoff counted the trip)
+      // (the flight's way down and its own count at the elytra's Unbreaking share, as the takeoff counted the trip)
       ...((this.kit().elytraUnbreaking ?? 0) > 0 ? { elytraUnbreaking: this.kit().elytraUnbreaking } : {}),
       ...(sky?.ok ? { takeoffYaw: this.target.takeoffYaw ?? sky.yaw } : (vertical !== undefined || routeTakeoff) && this.target.takeoffYaw !== undefined ? { takeoffYaw: this.target.takeoffYaw } : routeTakeoff ? { takeoffYaw: routeTakeoff.yaw } : {}),
     });
@@ -597,12 +597,12 @@ export class FlyProcess extends BaseProcess {
       if (this.controlled) void this.advance(this.token);
     });
     if (this.target.goal && this.d.landing) void this.watchLanding(this.target.goal, this.d.landing);
-    // (Track F9e: a hop carries its own line to the touchdown: no other entry is looked for)
+    // (a hop carries its own line to the touchdown: no other entry is looked for)
     if (this.target.goal && this.d.entry && this.d.route && !glide && !this.target.entry) void this.watchEntry(this.target.goal, this.d.entry);
   }
 
   /**
-   * Track F9c (docs/flight.md "Learned entries (Track F9c)"): the flight's end along a recorded way in. Asked once the
+   * docs/flight.md "Learned entries": the flight's end along a recorded way in. Asked once the
    * flight is in the air (matching and proving take a second or two, and the takeoff does not wait for them): a proven
    * entry becomes the flight's target while the body is still ENTRY_TAKE_MIN from where it comes onto the line, with the
    * landing the flight had as the entry's fallback. A proof that read the world cache is then held against the live
@@ -616,7 +616,7 @@ export class FlyProcess extends BaseProcess {
       return undefined;
     });
     if (!offer?.target.entry || this.done || this.phase !== 'flying' || !this.d.controller.active) return;
-    // (Track F9e round 2: a drawn entry is called one in these lines too)
+    // (a drawn entry is called one in these lines too)
     const said = entrySaid(offer.target.entry.line.guide);
     const c = this.d.controller.status();
     const p = this.d.position();
@@ -647,7 +647,7 @@ export class FlyProcess extends BaseProcess {
   }
 
   /**
-   * Track BF (docs/flight.md "Landing v3"): the landing of a flight that ends in a walk is only ever a
+   * docs/flight.md "Landing v3": the landing of a flight that ends in a walk is only ever a
    * cell of the live world model with a confirmed walking path to the goal. While the target holds
    * (the goal's ground is not loaded, or nothing near it is known) the landing is looked for every
    * LOOK_EVERY ticks from RETARGET_WITHIN blocks out, and the flight retargeted once there is one (a
@@ -672,23 +672,23 @@ export class FlyProcess extends BaseProcess {
       const c = this.d.controller.status();
       if (c.phase === 'land' || c.phase === 'done') return;
       let t = this.target;
-      // Track F9c: the brain gave a learned entry up for its fallback (the landing this flight had before the entry): that is
+      // the brain gave a learned entry up for its fallback (the landing this flight had before the entry): that is
       // the flight's target again, and the look for a landing goes on as it did
       if (t.entry?.fallback !== undefined && c.target === t.entry.fallback) {
         (this as { target: FlyTarget }).target = t.entry.fallback as FlyTarget;
         t = this.target;
         this.log.info(`fly: the learned entry for ${t.label} was given up: the landing as without it${t.hold ? ' (looking for one)' : ''}`);
       }
-      // Track L1: the brain took one of the target's alternatives instead of a go-around: that landing is the flight's now
-      // (Track F14: not when it is the same landing with its rim given, brain.ts lookRim: that cell is re-checked as before)
+      // the brain took one of the target's alternatives instead of a go-around: that landing is the flight's now
+      // (not when it is the same landing with its rim given, brain.ts lookRim: that cell is re-checked as before)
       if (!t.hold && c.target !== undefined && c.target !== t && !(this.d.settings.get('flyWayDown') === true && c.target.x === t.x && c.target.z === t.z && c.target.top === t.top)) return;
       if (!t.hold) {
-        // (Track F9c: a learned entry's target is no cell: nothing to re-check, and the body passes its aim in the air)
+        // (a learned entry's target is no cell: nothing to re-check, and the body passes its aim in the air)
         if (t.entry) continue;
         // a chosen cell: re-checked every LOOK_EVERY ticks until the touchdown is near
         if (c.distance !== undefined && c.distance < 6) return;
         if (!t.cell) continue;
-        // Track M3: the hostiles at the chosen cell, at every look (they move, and they are known only near the body)
+        // the hostiles at the chosen cell, at every look (they move, and they are known only near the body)
         // (a creeper inside its refusal range: always; other hostiles that cost LAND_MOBS.relookS or more: LAND_MOBS.relooks times)
         const price = this.mobsOn() && ticks - lastMobLook >= MOB_LOOK_EVERY ? cellPrice(t.cell, this.d.mobs!(t)) : undefined;
         const mobWhy = price?.refuse ?? (price && price.priceS >= LAND_MOBS.relookS && mobMoves < LAND_MOBS.relooks ? `hostiles that cost ${price.priceS.toFixed(0)} s (${price.note ?? ''})` : undefined);
@@ -715,12 +715,12 @@ export class FlyProcess extends BaseProcess {
         if (ticks - lastLook < LOOK_EVERY) continue;
         lastLook = ticks;
       }
-      // (Track F8: a held target's rim, the caller's hint, goes with every look)
-      // (Track L1: and the hold's look answers from the loaded part: `partial`)
+      // (a held target's rim, the caller's hint, goes with every look)
+      // (and the hold's look answers from the loaded part: `partial`)
       const hint: LandingHint | undefined = t.hold ? { ...(t.rim !== undefined ? { rim: t.rim } : {}), partial: true } : undefined;
       const plan = await find(goal, t.label, t.exact, hint);
       if (this.done || this.phase !== 'flying' || !this.d.controller.active) return;
-      // (Track F9c: a learned entry became the flight's target while the landing was looked for: that look is void)
+      // (a learned entry became the flight's target while the landing was looked for: that look is void)
       if (this.target !== t) continue;
       if (plan.kind === 'unknown' || plan.kind === 'none') {
         if (++unknown % 5 === 1) this.log.info(`fly: ${plan.line} (${Math.round(c.distance ?? 0)} blocks out, ${c.phase}${c.descending ? `, ${c.descending}` : ''})`);
@@ -730,7 +730,7 @@ export class FlyProcess extends BaseProcess {
         }
         continue;
       }
-      // Track L1: a landing on the loaded part of the window waits for the next look only while an unloaded column could still save more walk than the wait
+      // a landing on the loaded part of the window waits for the next look only while an unloaded column could still save more walk than the wait
       if (plan.kind === 'cell' && plan.unloaded) {
         const w = holdWorth(plan.target.walkS ?? walkSeconds({ blocks: plan.walk, known: true }), walkSeconds({ blocks: plan.unloaded.bound, known: true }), LOOK_EVERY / 20);
         this.log.info(`fly: ${plan.line}; ${w.line}`);
@@ -755,7 +755,7 @@ export class FlyProcess extends BaseProcess {
     // stand still a moment: the landing's last corrections
     await this.d.waitTicks(5);
     if (t !== this.token) return;
-    // Track BH: a glide that ended under less than 1.8 of headroom (a canopy, a slab roof) leaves the body prone: dig it free
+    // a glide that ended under less than 1.8 of headroom (a canopy, a slab roof) leaves the body prone: dig it free
     if (this.d.prone?.() && this.d.unprone) {
       const u = await this.d.unprone();
       if (t !== this.token) return;
@@ -772,7 +772,7 @@ export class FlyProcess extends BaseProcess {
       if (t !== this.token) return;
       this.notes.push(`refill after: ${f.ok ? `${f.taken} rockets` : (f.reason ?? 'failed')}`);
       kit = this.kit();
-      // (Track F13: a box the refill could not pick up again is said, with where it stands)
+      // (a box the refill could not pick up again is said, with where it stands)
       if (f.where && !f.pickedUp) this.d.say(boxLeftLine(f));
     }
     for (const line of (this.d.supply ?? new SupplyWatch()).check(kit, min, s.get('toolWearLimit'))) this.d.say(line);

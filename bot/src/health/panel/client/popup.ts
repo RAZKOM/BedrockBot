@@ -1,4 +1,4 @@
-// Track AR (docs/panel.md "Interaction"): the toast (a menu action's reply, wherever the page is
+// docs/panel.md "Interaction": the toast (a menu action's reply, wherever the page is
 // scrolled) and the context menu: one floating list; destructive actions arm on the first tap and send
 // on a second within CONFIRM_MS; a waypoint asks for its name inside the menu.
 import { CONFIRM_MS } from '../shared.ts';

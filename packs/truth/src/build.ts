@@ -1,4 +1,4 @@
-// Builder commands (wave 9, Track AL; docs/build.md "Truth commands"). Stable @minecraft/server 2.10.0
+// Builder commands (docs/build.md "Truth commands"). Stable @minecraft/server 2.10.0
 // only. Registered by main.ts through `buildHandlers(deps)`.
 //
 //   blocksdiff x1 y1 z1 x2 y2 z2 <palette> <runs>
@@ -6,12 +6,12 @@
 //       then z, then x innermost). <palette> is a comma list of block ids (`air,cobblestone`, the
 //       namespace is optional; `*` = any block), <runs> a comma list of `index*count` (`1*75` or
 //       `0*3,1*2`; a bare `index` counts 1). The runs must cover the box exactly.
-//       Track B1 (decision 0124): a palette entry may name states, `oak_stairs[weirdo_direction=1;upside_down_bit=0]`:
+//       decision 0124: a palette entry may name states, `oak_stairs[weirdo_direction=1;upside_down_bit=0]`:
 //       those states are compared too (the others are not); true / false and 1 / 0 are the same value.
 //       -> {from, to, size, count, diffs, first: [{x, y, z, expected, actual}] (at most 20), actual: {typeId: n}}
 //          (`actual` of a state difference carries the compared states: `minecraft:oak_stairs[weirdo_direction=2]`)
 //   blockstates x1 y1 z1 x2 y2 z2
-//       Track B1: every block of a box (at most 4096) with all its states, in the canonical order
+//       every block of a box (at most 4096) with all its states, in the canonical order
 //       -> {from, to, size, order: 'yzx', palette: [{typeId, states}], runs: [[index, count]]}
 import type { Block, Dimension } from '@minecraft/server';
 import { RleEncoder, TruthError, blockPos, box, iterateBox, nsId, type Box, type Vec3 } from './protocol.js';

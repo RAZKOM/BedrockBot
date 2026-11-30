@@ -81,7 +81,7 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
     void page.send(c, true).then((out) => ui.text('st-reply', `> ${c}\n${out}`));
   });
   el('st-queue').addEventListener('click', () => {
-    // Track P4: the same command, into the job queue
+    // the same command, into the job queue
     const c = pending;
     if (!c) return;
     confirm.hidden = true;

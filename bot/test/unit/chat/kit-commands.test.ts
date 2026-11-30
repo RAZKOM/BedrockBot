@@ -1,4 +1,4 @@
-// Track E1 (docs/early-game.md "From nothing", ADR 0098): the obtain job's controller with a fake host: it runs the
+// docs/early-game.md "From nothing", decision 0098: the obtain job's controller with a fake host: it runs the
 // planner's commands as the owner one after the other, waits for each process, ends on done, on a step that got
 // nothing, on `!get stop` and on an owner command that moves the bot.
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ import type { ItemStack } from '../../../src/world/types.ts';
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-early-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
 const baseRecipes = new RecipeIndex((id) => fixture.items[String(id)]);
 baseRecipes.handle(fixture);
-// Track E2: the iron-age recipes (the armour, the bucket)
+// the iron-age recipes (the armour, the bucket)
 const ironFixture = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-iron-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
 const ironRecipes = new RecipeIndex((id) => ironFixture.items[String(id)]);
 ironRecipes.handle(ironFixture);
@@ -25,10 +25,10 @@ const LINE = { type: 'chat', source: 'Owner', message: '!get kit', body: '!get k
 function host(o: { herdAt?: { x: number; y: number; z: number }; sheep?: boolean; stone?: boolean; iron?: number; wear?: readonly string[]; recipes?: RecipeIndex; animals?: boolean } = {}) {
   const recipes = o.recipes ?? baseRecipes;
   const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
-  // Track E2: worn items (the armour pass and the offhand move right after a craft), a furnace set down, iron in the ground
+  // worn items (the armour pass and the offhand move right after a craft), a furnace set down, iron in the ground
   const worn: (ItemStack | null)[] = [];
   let furnace = false;
-  let bed = false; // Track E3: a bed set down where the night rule sleeps
+  let bed = false; // a bed set down where the night rule sleeps
   let walkedToHerd = false;
   let iron = o.iron ?? Infinity;
   const add = (name: string, n: number) => {
@@ -84,7 +84,7 @@ function host(o: { herdAt?: { x: number; y: number; z: number }; sheep?: boolean
         for (const fn of listeners) fn({ kind: 'run', name: verb!, sender: { name: 'Owner' } } as never);
         const n = Number(rest.at(-1));
         if (verb === 'gather') mk('gather', () => add('oak_log', Math.ceil(n / 6) * 6));
-        else if (verb === 'goto') mk('goto', () => (walkedToHerd = true)); // Track E3: at the remembered herd, sheep near
+        else if (verb === 'goto') mk('goto', () => (walkedToHerd = true)); // at the remembered herd, sheep near
         else if (verb === 'mine' && rest[0] === 'iron_ore')
           mk('mine', () => {
             const k = Math.min(n, iron);

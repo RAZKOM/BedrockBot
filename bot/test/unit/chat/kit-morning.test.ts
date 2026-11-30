@@ -1,5 +1,5 @@
-// Track E9 (docs/early-game.md "The way home and the morning after", ADR 0111): the morning rule's pure part
-// (chat/kit-morning.ts): when a job that waited out the night may go on, on the mornings Track E7's and this track's
+// docs/early-game.md "The way home and the morning after", decision 0111: the morning rule's pure part
+// (chat/kit-morning.ts): when a job that waited out the night may go on, on the mornings the
 // fresh-world runs measured.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

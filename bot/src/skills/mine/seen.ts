@@ -17,7 +17,7 @@
 // to an ore only through blocks on the line of sight (see lineOfSight), so it never digs into rock
 // towards an ore it has not got a face of.
 //
-// Persistence (Track Z, docs/mining.md "Ore memory across restarts"): with a world cache attached
+// Persistence (docs/mining.md "Ore memory across restarts"): with a world cache attached
 // (`world.cache`, world/cache) every recorded ore also flags its cache mark as `seen` (flags bit 1 of
 // the region record), so the record survives a restart; `recall(origin, radius)` (called by every
 // `scan`) brings the remembered ones back without seeing them again. `scanMarks` is the cheap passive
@@ -98,7 +98,7 @@ export const RECALL_RADIUS = 96;
 export class OreMemory {
   private readonly world: OreWorld;
   private readonly seen = new Map<string, SeenOre>();
-  /** Track Z: interesting blocks of the last scan that were not seen (buried / cached marks). */
+  /** interesting blocks of the last scan that were not seen (buried / cached marks). */
   private readonly known = new Map<string, SeenOre>();
   /** Names recorded besides ores (the blocks a running !mine asks for). */
   private readonly extra = new Set<string>();
@@ -145,7 +145,7 @@ export class OreMemory {
     const cur = this.seen.get(k);
     if (cur?.name === name) return false;
     this.seen.set(k, { p: { x: p.x, y: p.y, z: p.z }, name, how, n: ++this.n });
-    // persist (Track Z): flag the cache mark; a remembered record is already flagged. A block update
+    // persist: flag the cache mark; a remembered record is already flagged. A block update
     // may reach the memory before the cache has the mark: such records are retried by scanMarks.
     if (how !== 'cache') this.persist(k);
     return true;
@@ -237,7 +237,7 @@ export class OreMemory {
     for (const p of found) {
       const b = blockAt(p);
       if (!b) {
-        // Track Z: remembered by the cache, not loaded now: known, never seen from here
+        // remembered by the cache, not loaded now: known, never seen from here
         const name = names.get(key(p));
         if (name && !this.seen.has(key(p))) this.known.set(key(p), { p: { x: p.x, y: p.y, z: p.z }, name, how: 'known', n: ++this.n, cached: true });
         continue;
@@ -292,7 +292,7 @@ export class OreMemory {
       }
       out.push({ o, d: dist(o) });
     }
-    // Track Z (`mineSeenOnly` off): every known block of the names too, buried or remembered by the cache
+    // `mineSeenOnly` off: every known block of the names too, buried or remembered by the cache
     if (opts.seenOnly === false) {
       for (const [k, o] of this.known) {
         if (!names.has(o.name) || this.seen.has(k)) continue;
@@ -304,7 +304,7 @@ export class OreMemory {
     return out.sort((a, b) => a.d - b.d || a.o.n - b.o.n).map((x) => x.o);
   }
 
-  /** Track Z: matching blocks the last scan found that were never seen (buried, or remembered by the cache). */
+  /** matching blocks the last scan found that were never seen (buried, or remembered by the cache). */
   get knownCount(): number {
     return this.known.size;
   }

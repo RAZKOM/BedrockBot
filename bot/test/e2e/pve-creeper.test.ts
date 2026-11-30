@@ -1,4 +1,4 @@
-// Track V (wave 7, docs/pve.md "Creepers") on bds-pve (difficulty normal): the real creeper fuse
+// docs/pve.md "Creepers", on bds-pve (difficulty normal): the real creeper fuse
 // distance and explosion damage measured with the truth pack (truth:combatlog creeper triggers and
 // explosions, truth:hurtlog damage), then 5 creeper duels at full health without armour that the bot
 // must survive (damage and explosions reported per run; zero explosions is the target), and the
@@ -46,9 +46,9 @@ describe.skipIf(!E2E)('pve: creeper protocol (Track V)', () => {
   beforeAll(async () => {
     await prepareServer();
     bot = await startPveBot('PveCreep');
-    bot.pve.settings.set('mobReflex', false); // Track M1: these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
+    bot.pve.settings.set('mobReflex', false); // these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
     await teleport(bot, centre(HOME));
-    await cleanSpot(bot, HOME, { r: 12, entities: 48 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(bot, HOME, { r: 12, entities: 48 }); // clean ground whatever earlier runs left
     await armWithIronSword(bot);
     await bot.truth.ok('unequip', [bot.name]);
     await bot.truth.setHealth(bot.name, 20);
@@ -74,7 +74,7 @@ describe.skipIf(!E2E)('pve: creeper protocol (Track V)', () => {
     await b.truth.cleanup();
     await until(() => (b.built.respawn!.dead ? undefined : true), 30_000, 'alive');
     await teleport(b, centre(at));
-    await cleanSpot(b, at, { r: 12, entities: 32 }); // Track M5
+    await cleanSpot(b, at, { r: 12, entities: 32 });
     await b.truth.setHealth(b.name, 20);
     await until(() => (b.pve.health() >= 20 ? true : undefined), 5_000, 'health 20 in the model');
   }
@@ -139,7 +139,7 @@ describe.skipIf(!E2E)('pve: creeper protocol (Track V)', () => {
     measurements.push(`duels: ${explosions} explosion(s) in ${RUNS} runs`);
   }, 120_000 * RUNS);
 
-  // Track M1: the duel with the reflex on (the default it ships with): the bot lives, no more than the duels' explosions
+  // the duel with the reflex on (the default it ships with): the bot lives, no more than the duels' explosions
   it('creeper duels with the reflex on (the default): 3 of 3 survived', async () => {
     const b = bot!;
     b.pve.settings.set('mobReflex', true);

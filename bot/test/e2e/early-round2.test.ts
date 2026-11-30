@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E11 (docs/early-game.md "Early-game leftovers, round two (Track E11)", ADR 0117), on a flat,
+// e2e (tag @bds), docs/early-game.md "Early-game leftovers, round two", decision 0117, on a flat,
 // peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another).
 // One afk-task bot in its own area.
 //   gather  a gather paused by the night rule (a shelter set, the clock to dusk) and stopped while it is paused
@@ -9,9 +9,9 @@
 //           beef half cooked. Before: `cook: timeout in the furnace` when the server's cook lags our clock by a poll,
 //           the cooked beef left in the furnace. After: `cook: no fuel ... (cooked 1 cooked_beef first)`, the cooked
 //           and the raw beef carried, the furnace empty
-//   mix     Track E9's river run as its inventory was at the cook step (2 raw beef, 1 oak plank, 6 oak logs, bread),
+//   mix     a river run as its inventory was at the cook step (2 raw beef, 1 oak plank, 6 oak logs, bread),
 //           the furnace 8 blocks off and a bread eaten as the walk ends (`!eat`, the food lowered first): all 2 cooked.
-//           On Track E9's tree (the planks first, no second fuelling, the deadline before the fuel check) this case
+//           On the earlier code (the planks first, no second fuelling, the deadline before the fuel check) this case
 //           ended `cook: timeout`; E11_COOK_E9=1 records it without asserting
 //   way     a job paused for the night at its shelter, a zombie held still (slowness 255, fire resistance) 15 blocks
 //           off on the straight line from the shelter to the job's mine 30 blocks off, `jobMorning` off so the job goes
@@ -182,7 +182,7 @@ describe.skipIf(!E2E)('@bds early leftovers, round two: the gather after a stopp
     const l0 = b.logs.length;
     const t0 = Date.now();
     await b.command('!cook');
-    // the eat as the walk ends (in Track E9's run the bread was taken 0.2 s before the furnace opened)
+    // the eat as the walk ends (in the river run the bread was taken 0.2 s before the furnace opened)
     await until(() => (b.logs.slice(l0).some((x) => /goto \{"type":"getToBlock".*: ok/.test(x)) ? true : undefined), 60_000, 'the walk to the furnace', 20);
     await b.command('!eat');
     const end = await b.reply((s) => s.startsWith('cooked') || s.startsWith('cook:'), from, 120_000).finally(() => craftCmd('difficulty', 'peaceful'));

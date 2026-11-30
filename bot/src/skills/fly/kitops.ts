@@ -1,4 +1,4 @@
-// Flight kit operations (wave 11, Track AU; docs/flight.md "The kit"): what a flight does on the
+// Flight kit operations (docs/flight.md "The kit"): what a flight does on the
 // ground before the takeoff and after the landing, never in the air:
 //
 //   wearElytra        the chestplate comes off into the inventory and the elytra goes into the chest
@@ -59,14 +59,14 @@ export interface RefillResult extends KitOpResult {
   /** The box came back into the inventory. */
   pickedUp: boolean;
   where?: Vec3;
-  /** Track F13: the box placed and not carried again: still standing (the break failed) or dropped (not picked up). */
+  /** the box placed and not carried again: still standing (the break failed) or dropped (not picked up). */
   left?: 'standing' | 'dropped';
 }
 
 /**
- * Track F13: the rockets a refill may take with the box at `boxSlot` placed: the room on the rocket stacks plus a stack
+ * the rockets a refill may take with the box at `boxSlot` placed: the room on the rocket stacks plus a stack
  * for each free slot other than the box's own, so that the box always has a slot to come back into (`take` merges
- * first, then fills free slots; with this many it leaves one of them free). Track V1c: `onto(i)` false for a rocket stack
+ * first, then fills free slots; with this many it leaves one of them free). `onto(i)` false for a rocket stack
  * the box's rockets do not merge onto (other wire NBT: Flight 1 and Flight 2), which then has no room.
  */
 export function refillRoom(slots: readonly (ItemStack | null)[], boxSlot: number, onto: (slot: number) => boolean = () => true): number {
@@ -81,7 +81,7 @@ export function refillRoom(slots: readonly (ItemStack | null)[], boxSlot: number
 }
 
 /**
- * Track F13 (docs/flight.md "A flight from the box alone (Track F13)"): the line for a fireworks box the refill did not
+ * docs/flight.md "A flight from the box alone": the line for a fireworks box the refill did not
  * carry again, with where it is, so that the owner knows the kit is on the ground (a flight never leaves it behind).
  */
 export function boxLeftLine(r: Pick<RefillResult, 'where' | 'left' | 'reason'>): string {
@@ -93,7 +93,7 @@ export function boxLeftLine(r: Pick<RefillResult, 'where' | 'left' | 'reason'>):
 }
 
 /**
- * Track F13: after the refill before a takeoff, the line that ends the flight, or undefined to fly on. A box not carried
+ * after the refill before a takeoff, the line that ends the flight, or undefined to fly on. A box not carried
  * again ends it (boxLeftLine: no flight away from the kit); so does a hotbar still without a rocket, with the refill's
  * own reason and what the owner can do.
  */
@@ -120,7 +120,7 @@ const passable = (b: BlockInfo | undefined): boolean => !!b && b.name !== 'unkno
 const SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /**
- * Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): why the free cell `p` beside the
+ * docs/flight.md "A window under a roof refills from the box": why the free cell `p` beside the
  * feet cell `f` (a `boxSpots` cell: empty, the lid free, a full top under it) is no place for the box under a roof, else
  * undefined. The box is broken there and its item drops into the cell with a little speed: every side of the cell must
  * hold the item (a solid, or a floor at the cell's height; an open side over a drop is a ledge the item can slide off),
@@ -153,7 +153,7 @@ export function unsafeBoxCell(blockAt: (p: Vec3) => BlockInfo | undefined, f: Ve
 }
 
 /**
- * Track F16: the cells beside the feet the box may be set down on under a roof (the corridor's windows): the free cells
+ * the cells beside the feet the box may be set down on under a roof (the corridor's windows): the free cells
  * of `boxSpots` that `unsafeBoxCell` passes, nearest first; with none, why (the free cells' first reason).
  */
 export function caveBoxSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Vec3): { spots: Vec3[]; why?: string } {
@@ -170,7 +170,7 @@ export function caveBoxSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: 
   return spots.length ? { spots } : { spots, why: `no cell next to me where the box and its drop are safe (${first ?? '?'})` };
 }
 
-/** Track F16: where the refill may set the box down: beside the body in the open (F13), under a roof the stricter cells. */
+/** where the refill may set the box down: beside the body in the open (F13), under a roof the stricter cells. */
 export interface RefillWhere {
   /** The corridor's windows under a roof: `caveBoxSpots` instead of `boxSpots`. */
   under?: boolean;
@@ -296,7 +296,7 @@ export class FlightKitOps {
   }
 
   /**
-   * Track F13: why a refill from where the body stands cannot be made, before anything is placed (the command asks it
+   * why a refill from where the body stands cannot be made, before anything is placed (the command asks it
    * before a flight that needs the box, so that it refuses with the reason instead of starting): no box, an empty box,
    * no free cell with a solid floor beside the body, or no slot for the rockets that leaves one for the box (with every
    * other slot full the rockets went into the slot the box had left and the box stayed on the ground: bds-fly2,
@@ -309,7 +309,7 @@ export class FlightKitOps {
     const feet = this.d.position();
     if (!feet) return 'no free cell next to me for the box';
     if (o.under) {
-      // Track F16: under a roof the cell must also keep the box's drop and be reached by the body
+      // under a roof the cell must also keep the box's drop and be reached by the body
       const c = caveBoxSpots((q) => this.d.blockAt(q), feet);
       if (c.spots.length === 0) return c.why ?? 'no free cell next to me for the box';
     } else if (boxSpots((q) => this.d.blockAt(q), feet).length === 0) return 'no free cell next to me for the box';
@@ -349,7 +349,7 @@ export class FlightKitOps {
       if (!alive()) return { ...none, reason: 'interrupted' };
     }
     if (!at) return { ...none, ...(reason ? { reason } : {}) };
-    // (Track F13: a pre-emption after the box went down still breaks it and picks it up below; before, it returned here
+    // (a pre-emption after the box went down still breaks it and picks it up below; before, it returned here
     // and left the box on the ground)
     const out: RefillResult = { ok: false, taken: 0, pickedUp: false, where: at };
     await this.d.waitTicks(2);
@@ -362,7 +362,7 @@ export class FlightKitOps {
       for (let slot = 0; slot < 27 && want > 0 && alive(); slot++) {
         const s = this.d.inventory.window(view.id)?.slots[slot];
         if (!s || s.count <= 0 || !isRocket(s.name)) continue;
-        // Track V1c: the room for this stack's rockets (a loose stack of other NBT takes none: one slot stays for the box)
+        // the room for this stack's rockets (a loose stack of other NBT takes none: one slot stays for the box)
         const inv = this.d.inventory;
         const fit = refillRoom(inv.slots, k.boxSlot, (i) => stacksOnto(s, inv.rawItem?.(view.id, slot), inv.slots[i], inv.rawItem?.(0, i)) !== false);
         if (fit <= 0) {

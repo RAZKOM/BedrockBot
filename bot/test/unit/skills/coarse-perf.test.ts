@@ -1,5 +1,5 @@
-// Track CB (ADR 0066, docs/coarse.md "Budget"): a corridor across a 64 x 64-chunk cached area (1024 blocks of hilly
-// ground with ponds), cold (every chunk graph built on the way) and warm. Track REL3: the unit run checks the work (the
+// decision 0066, docs/coarse.md "Budget": a corridor across a 64 x 64-chunk cached area (1024 blocks of hilly
+// ground with ponds), cold (every chunk graph built on the way) and warm. the unit run checks the work (the
 // corridor found, its length, the warm plan building no chunk graph again and expanding no more than the cold one); the
 // wall-clock bounds (cold under 500 ms, warm faster) are in the opt-in perf project (test/perf/coarse.perf.test.ts,
 // `pnpm test:perf`): under load they measured the machine (cold 710 ms beside a CPU load, 816 ms for the case).

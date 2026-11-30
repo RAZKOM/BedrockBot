@@ -132,7 +132,7 @@ describe('goto on built terrain (closed loop)', () => {
     const gen = flatGen();
     gen.fill({ x: -3, y: -61, z: 3 }, { x: 3, y: -61, z: 7 }, 'water');
     const inWater = await runGoto(gen, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 0, y: -61, z: 5 } });
-    expect(inWater.result).toEqual({ ok: true }); // Track W3: a waypoint set standing in water (was unreachable before)
+    expect(inWater.result).toEqual({ ok: true }); // a waypoint set standing in water (was unreachable before)
     expect(Math.floor(inWater.pos.x), JSON.stringify(inWater.pos)).toBe(0);
     expect(Math.floor(inWater.pos.z), JSON.stringify(inWater.pos)).toBe(5);
     expect(inWater.pos.y).toBeLessThan(-60);

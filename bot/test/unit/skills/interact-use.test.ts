@@ -34,10 +34,10 @@ function setup() {
   const state = { pos: { x: 0.5, y: 0, z: 0.5 }, tick: 0n, ready: true };
   const pending: (() => void)[] = [];
   const server = { mode: 'toggle' as 'toggle' | 'restore' | 'silent' };
-  // Track BG2: the held command; `sneaks` records every sneak the skill sets
+  // the held command; `sneaks` records every sneak the skill sets
   const command = { sneak: false };
   const sneaks: boolean[] = [];
-  const yaws: number[] = []; // Track B1: the views set
+  const yaws: number[] = []; // the views set
   const loop = {
     state,
     command,
@@ -66,7 +66,7 @@ function setup() {
       const holder = stateHolder(p, b);
       const h = at(holder);
       if (server.mode === 'silent') return;
-      // BDS (measured, Track BG2): sneaking with an item in the hand the click uses the item: the old state comes back
+      // BDS (measured): sneaking with an item in the hand the click uses the item: the old state comes back
       if (server.mode === 'restore' || (command.sneak && inv.slots[inv.selected])) {
         pending.push(() => update(holder, h));
         return;

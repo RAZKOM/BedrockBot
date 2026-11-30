@@ -1,4 +1,4 @@
-// `!bring` (wave 10, Track AS; docs/home.md "Bring", decision 0040), owner-only like every command: the
+// `!bring` (docs/home.md "Bring", decision 0040), owner-only like every command: the
 // second verb next to `!get`. `!get` makes new things and ends at home (`!unload`); `!bring` takes
 // things already stored in the chests at home (by the chest memory, `!stock`) and carries them to the
 // owner.
@@ -11,7 +11,7 @@
 // memory or the inventory knows (`!bring shulker`, `!bring torches 64`). n defaults to one stack. What
 // the bot carries counts first; then the nearest chests by the memory's counts; full shulker boxes
 // holding the item only when the loose stacks are not enough (the whole box comes along; the reply
-// says so). Track BJ (decision 0052): half a box of the item or more still needed: whole boxes mostly
+// says so). decision 0052: half a box of the item or more still needed: whole boxes mostly
 // full of it come first (`!bring dirt 1000`: a full box, then loose stacks); less: the items are taken
 // out of a box next to the bot and the box goes back (`!bring dirt 10` from boxes only: 10 dirt). The delivery is `!come`'s walk (the tracked player, else the locator bar's position; a
 // long trip eats first) and stops within 2 blocks; `home`, the console, or an owner who is not online:
@@ -35,9 +35,9 @@ import type { ProcessManager } from '../tasks/process/manager.ts';
 import type { Sender } from './chat.ts';
 import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
-import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts'; // Track AV; Track F23
-import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
-import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts';
+import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // the slot `!fly box` named
+import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 export interface BringExtra {
   logger?: Logger | undefined;
@@ -81,7 +81,7 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   const loose = Math.min(w.carried, Math.max(0, job.want - boxItems));
   if (!r.deliver) {
     if (w.reason === 'no_home') return 'bring: no home set (!home set)';
-    // Track K3: nothing taken for want of room (not at home, nothing to unload): say so, not "held less"
+    // nothing taken for want of room (not at home, nothing to unload): say so, not "held less"
     if (w.reason === 'inventory_full') return `bring: took no ${word}: my inventory is full${w.room?.why ? ` (no room made: ${w.room.why})` : ''}`;
     return `bring: found no ${word}: the chests held less than remembered (!chests scan reads them again; !get ${word} makes new ones)`;
   }
@@ -94,10 +94,10 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   const short = job.want - loose - boxItems;
   if (short > 0) notes.push(`${short} short: the chests hold no more`);
   if (w.boxes.length) notes.push(`${w.boxes.length === 1 ? 'a full shulker box' : `${w.boxes.length} full shulker boxes`} out of ${[...new Set(w.boxes.map((b) => b.from))].join(', ')}`);
-  // Track BJ: items taken out of a box next to the bot, the box put back
+  // items taken out of a box next to the bot, the box put back
   for (const e of w.extracted ?? []) if (e.items > 0 || !e.back) notes.push(`${e.items} taken out of a shulker box from ${e.from}${e.back ? ', the box went back' : '; the box goes back to that chest later'}`);
-  if (w.notes?.length) notes.push(...w.notes); // Track BJ: an earlier box not back yet
-  const room = roomLine(w); // Track K3: the stacks unloaded at home first, or why none were
+  if (w.notes?.length) notes.push(...w.notes); // an earlier box not back yet
+  const room = roomLine(w); // the stacks unloaded at home first, or why none were
   if (room) notes.push(room);
   if (w.reason === 'inventory_full') notes.push('my inventory is full');
   const d = r.deliver;
@@ -160,7 +160,7 @@ export class BringController {
     const chests = new Set(plan.sources.map((s) => s.key)).size;
     if (plan.carried > 0) parts.push(`${Math.min(plan.carried, want)} carried`);
     if (chests > 0) parts.push(`from ${plural(chests, 'chest')}`);
-    const boxes = plan.sources.reduce((a, s) => a + (s.boxes ?? 0), 0); // Track BJ
+    const boxes = plan.sources.reduce((a, s) => a + (s.boxes ?? 0), 0);
     if (boxes > 0) parts.push(boxes === 1 ? 'a full shulker box comes along' : `${boxes} full shulker boxes come along`);
     if (plan.sources.some((s) => s.extract)) parts.push('some taken out of a shulker box, which goes back');
     if (plan.short > 0) parts.push(`only ${want - plan.short} known: ${plan.short} short`);
@@ -193,11 +193,6 @@ export class BringController {
 }
 
 const controllers = new WeakMap<object, BringController>();
-
-/** The `!bring` controller of a task (tests, status). */
-export function bringControllerOf(task: object): BringController | undefined {
-  return controllers.get(task);
-}
 
 /** Register `!bring` on the afk task (tasks/registry.ts, one line, after the home logistics). */
 export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): BringController | undefined {
@@ -256,7 +251,7 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
     processes,
     records: () => logistics.records(),
     inventory: () => {
-      // Track AV: the bot_loot boxes and the fireworks box are no "already carried" boxes (Track F23: nor a box that
+      // the bot_loot boxes and the fireworks box are no "already carried" boxes (nor a box that
       // holds items; the slot `!fly box` named counts as the fireworks box)
       const kept = notCarriedBoxSlots(mob.world.inventory, keepBoxNameOf(d.task), flightKitMemoryOf(d.task).namedBoxSlot);
       return mob.world.inventory.slots.slice(0, 36).flatMap((s, i) => (!!s && s.count > 0 && !kept.has(i) ? [{ name: s.name, count: s.count }] : []));
@@ -271,7 +266,7 @@ export function registerBringCommands(d: CommandDeps, extra: BringExtra = {}): B
   d.chat.register({
     name: 'bring',
     help: '<item> [n] [to <player>|home] | stop | status (stored items to you)',
-    tier: 'front', group: 'home', example: '!bring torch 64', // Track AS
+    tier: 'front', group: 'home', example: '!bring torch 64',
     run: ({ sender, args, reply }) => {
       c.run(sender, args, reply);
     },

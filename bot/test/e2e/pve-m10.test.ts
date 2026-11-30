@@ -1,4 +1,4 @@
-// Track M10 (docs/pve.md "Track M10: after the flight", ADR 0079 addendum) on bds-pve: what the shipped rule stands on.
+// docs/pve.md "after the flight", decision 0079 addendum, on bds-pve: what the shipped rule stands on.
 //   back home  no blade (16 bread only), a skeleton summoned 7 off, guard on, resistance: a flight from home; once the bot is
 //              20 or more out the flight is ended by hand (as a flight that gave up) and the skeleton removed. With `backHome`
 //              the home return starts with nothing near and the bot stands within 3 of home within 40 s; off, it stays out

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B1 (docs/build.md "Block states", decision 0124): measures how BDS sets a placed block's
+// e2e (tag @bds), docs/build.md "Block states", decision 0124: measures how BDS sets a placed block's
 // states from a player's click: the face clicked, the point on it, the view (yaw, pitch). One skills-level bot
 // (build-probe.ts) stands still; for every trial a target cell is cleared, its one support set, the block placed
 // with a chosen face / point / view, and the server's states read back (truth:block). The raw table goes to

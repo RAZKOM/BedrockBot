@@ -1,4 +1,4 @@
-// Track AE: the `panel` config block, BEDROCKBOT_PANEL_TOKEN and the token config:init writes.
+// the `panel` config block, BEDROCKBOT_PANEL_TOKEN and the token config:init writes.
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../../../src/config/config.ts';
 import { EXAMPLE_CONFIG, PANEL_TOKEN_PLACEHOLDER, panelToken } from '../../../src/config/init.ts';

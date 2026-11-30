@@ -1,4 +1,4 @@
-// Track W2 way (docs/pathfinding.md "A walk keeps to its way"): the walk from a flight's landing to a goal under a roof,
+// docs/pathfinding.md "A walk keeps to its way": the walk from a flight's landing to a goal under a roof,
 // offline. The landing search's probe (skills/fly/landprobe.ts, the live budget of its first, long probe) from the
 // start, then the REAL navigator's goto in the reach bench's closed loop (test/unit/skills/reach-sim.ts, the live
 // settings: allowBreak on, allowPlace off, digPenalty 500, the worker's budgets scaled to the owner's M4), every tick
@@ -10,7 +10,7 @@
 //   node scripts/walk-way-bench.ts --fixture <name> [--pairs a,b] [--repeat 10] [--jobs 4] [--speed 1.25] [--out f.jsonl]
 //                                  [--way off] [--handoff on] [--mobs f,f] [--mob-chase v] [--guard f:b] [--log] [--debug]
 //
-// `--way off`: the navigator as it was before Track W2 way (Navigator.keepWays false: no handed, kept or resumed way).
+// `--way off`: the navigator as it was before kept ways (Navigator.keepWays false: no handed, kept or resumed way).
 // `--handoff on`: the probe's path is handed to the goto (GotoOptions.way), as the flight's walk after a landing does.
 // `--mobs f,f`: a zombie standing on the probe's path at each fraction of it (the avoidance's costs round it);
 // `--mob-chase v`: each walks towards the body at v blocks a tick while within 24 of it.

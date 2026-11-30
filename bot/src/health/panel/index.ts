@@ -1,4 +1,4 @@
-// LAN control panel (Track AE, docs/panel.md, decision 0026): a page at `/` on the health server
+// LAN control panel (docs/panel.md, decision 0026): a page at `/` on the health server
 // that shows what `!status` shows plus vitals, the log tail, the debug map and the `!set` table, and
 // runs `!commands` through the chat's command handler as the first owner.
 //
@@ -23,10 +23,10 @@ import type { Logger } from '../../log.ts';
 import type { RunningTask } from '../../tasks/base.ts';
 import type { BuiltContext } from '../../tasks/context.ts';
 import type { WalkingTask } from '../../tasks/registry.ts';
-import { flyControlOf } from '../../chat/commands-fly.ts'; // Track AU
-import { milkControllerOf } from '../../chat/commands-milk.ts'; // Track K1
-import { rocketsControllerOf } from '../../chat/commands-rockets.ts'; // Track R9
-import { elytraControlOf } from '../../chat/commands-elytra.ts'; // Track K4
+import { flyControlOf } from '../../chat/commands-fly.ts';
+import { milkControllerOf } from '../../chat/commands-milk.ts';
+import { rocketsControllerOf } from '../../chat/commands-rockets.ts';
+import { elytraControlOf } from '../../chat/commands-elytra.ts';
 import type { ChatLine } from '../../chat/text.ts';
 import type { WorldCache } from '../../world/cache/cache.ts';
 import { mapRoutes, mapSource, type HealthRoute } from '../map/routes.ts';
@@ -36,9 +36,9 @@ import type { BlockColours } from './icons/colours.ts';
 import { isLoopbackInterface, panelAuth, RateLimiter } from './auth.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
-import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type PanelState } from './state.ts'; // Track AM: buildPanelHelp; decision 0061: liteState for the stream
-import { buildMemory, chestRows, MEMORY_TTL_MS, type PanelMemory } from './memory.ts'; // Track AP
-import { mapMarks, marksWindow, MARKS_RADIUS } from './marks.ts'; // Track AR; decision 0062: a window and the block marks
+import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type PanelState } from './state.ts'; // buildPanelHelp; decision 0061: liteState for the stream
+import { buildMemory, chestRows, MEMORY_TTL_MS, type PanelMemory } from './memory.ts';
+import { mapMarks, marksWindow, MARKS_RADIUS } from './marks.ts'; // decision 0062: a window and the block marks
 import { IconBook } from './icons/book.ts'; // decision 0046: the item pictures
 import { assetDir, FsAssets } from './icons/source.ts';
 import { eventRoutes } from '../../events/routes.ts'; // decision 0059: GET /api/events
@@ -50,14 +50,14 @@ import { StreamHub, type Topic } from './stream.ts'; // decision 0061: the push 
 import { PANEL_BUDGETS } from './budgets.ts';
 import { EVENTS_TOPIC, STATE_SAMPLE_MS, STATE_TOPIC } from './shared.ts';
 import { StorageLive } from './storage.ts'; // decision 0065: storage as a database
-import { JobsLive } from './jobs.ts'; // Track P4: the job queue and the standing goals
-import { goalsOf, queueOf } from '../../chat/commands-queue.ts'; // Track P4
+import { JobsLive } from './jobs.ts'; // the job queue and the standing goals
+import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
 import { homeControlOf } from '../../chat/commands-home.ts';
-import { buildControllerOf } from '../../chat/commands-build.ts'; // Track B5: GET /api/build
-import { AwayLive, type NoteSink } from './away.ts'; // Track P5: away mode; Track D1: NoteSink
-import { askBoxOf } from '../../chat/commands-ask.ts'; // Track P5
-import { settingNotes } from '../../chat/commands.ts'; // Track N1
-import { scrub, webhookText, type DiscordSink } from '../notify/discord.ts'; // Track N1: notes to Discord
+import { buildControllerOf } from '../../chat/commands-build.ts'; // GET /api/build
+import { AwayLive, type NoteSink } from './away.ts'; // away mode; NoteSink
+import { askBoxOf } from '../../chat/commands-ask.ts';
+import { settingNotes } from '../../chat/commands.ts';
+import { scrub, webhookText, type DiscordSink } from '../notify/discord.ts'; // notes to Discord
 
 export interface PanelPlan {
   mode: 'off' | 'shared' | 'separate';
@@ -151,9 +151,9 @@ export interface PanelDeps {
   events?: Pick<EventBus, 'subscribe'> & Partial<Pick<EventBus, 'query'>>;
   /** Decision 0062: block colours and top-face textures of the map; default the installed package's (null: none). */
   colours?: BlockColours | null;
-  /** Track N1 (docs/away.md "Discord"): the notes to the owner's webhook too; away mode runs with it even while the panel is off. */
+  /** docs/away.md "Discord": the notes to the owner's webhook too; away mode runs with it even while the panel is off. */
   discord?: DiscordSink;
-  /** Track D1 (docs/discord.md): more places notes go (the Discord bot); away mode runs with them too. */
+  /** docs/discord.md: more places notes go (the Discord bot); away mode runs with them too. */
   noteSinks?: readonly NoteSink[];
 }
 
@@ -179,7 +179,7 @@ export interface Panel {
   readonly map: MapLive | undefined;
   /** Decision 0065: the storage index's wire (topic `storage`, /api/storage*); undefined while the panel is off. */
   readonly storage: StorageLive | undefined;
-  /** Track P4: the job queue's wire (topic `jobs`, /api/jobs); undefined while the panel is off. */
+  /** the job queue's wire (topic `jobs`, /api/jobs); undefined while the panel is off. */
   readonly jobs: JobsLive | undefined;
   /** Add a route behind the panel's token (asked after the panel's own, before the health server's); works before or after start(). */
   use(route: HealthRoute): void;
@@ -207,7 +207,7 @@ export function setupPanel(d: PanelDeps): Panel {
   let boundPort: number | undefined;
   const auth = panelAuth(plan.token);
 
-  // ---- Track AP: what the statuses need beyond the existing closures (passive listeners, only when the panel serves)
+  // ---- what the statuses need beyond the existing closures (passive listeners, only when the panel serves)
   const unsubs: (() => void)[] = [];
   let saturation: number | undefined;
   let rain = false;
@@ -248,10 +248,10 @@ export function setupPanel(d: PanelDeps): Panel {
     return memo.value;
   };
 
-  let away: AwayLive | undefined; // Track P5: away mode (made below, with the hub)
+  let away: AwayLive | undefined; // away mode (made below, with the hub)
   const state = (): PanelState =>
     buildPanelState({
-      away: () => away?.state(), // Track P5
+      away: () => away?.state(),
       name: () => conn.username,
       server: d.settings.server,
       task: d.settings.task,
@@ -273,7 +273,7 @@ export function setupPanel(d: PanelDeps): Panel {
         return [line, ...(walking.processLines?.() ?? [])];
       },
       stack: () => walking.processes?.stack(),
-      paused: () => walking.processes?.paused, // Track AR: the Pause / Resume buttons
+      paused: () => walking.processes?.paused, // the Pause / Resume buttons
       vitals: () => ({
         health: built.respawn?.health ?? built.mobility?.world.self.health ?? null,
         food: built.mobility ? built.mobility.world.self.food : null,
@@ -285,14 +285,14 @@ export function setupPanel(d: PanelDeps): Panel {
       logs: () => logs.tail(50),
       chat: () => replies.list(),
       commands: () => chat.commandNames(),
-      // Track AP: inventory and statuses
+      // inventory and statuses
       inventory: () => built.mobility?.world.inventory,
       icons: () => icons !== null,
       saturation: () => saturation,
-      flight: () => flyControlOf(runningTask)?.state(), // Track AU
-      milk: () => milkControllerOf(runningTask)?.panelLine(), // Track K1
-      rockets: () => rocketsControllerOf(runningTask)?.panelLine(), // Track R9
-      elytra: () => elytraControlOf(runningTask)?.panelLine(), // Track K4
+      flight: () => flyControlOf(runningTask)?.state(),
+      milk: () => milkControllerOf(runningTask)?.panelLine(),
+      rockets: () => rocketsControllerOf(runningTask)?.panelLine(),
+      elytra: () => elytraControlOf(runningTask)?.panelLine(),
       weather: () => (weatherKnown ? (thunder ? 'thunder' : rain ? 'rain' : 'clear') : undefined),
       day: () => {
         const t = clock?.time;
@@ -384,7 +384,7 @@ export function setupPanel(d: PanelDeps): Panel {
     const as = line.type === 'announcement' ? 'console' : line.source;
     log.info(`panel: ${text} (as ${as})`);
     const mark = replies.total;
-    viaPanel(() => chat.handle(line, true)); // decision 0059: command.received source panel; Track P4: typed (the queue pauses for it)
+    viaPanel(() => chat.handle(line, true)); // decision 0059: command.received source panel; typed (the queue pauses for it)
     pushSoon(); // decision 0061: the stream shows the effect without waiting for the sampler
     return { ok: true, replies: replies.since(mark) };
   };
@@ -394,7 +394,7 @@ export function setupPanel(d: PanelDeps): Panel {
   chat.register({
     name: 'panel',
     help: '(control panel URLs on this machine and the LAN)',
-    group: 'info', example: '!panel', // Track AM
+    group: 'info', example: '!panel',
     run: ({ reply, sender }) => {
       if (plan.mode === 'off') {
         reply('panel is off: set healthPort (or panel.port) in the config; see docs/panel.md');
@@ -448,23 +448,23 @@ export function setupPanel(d: PanelDeps): Panel {
           log,
         });
 
-  // ---- Track P4: the job queue and the standing goals (docs/queue.md); the view's actions are chat commands
+  // ---- the job queue and the standing goals (docs/queue.md); the view's actions are chat commands
   const jobs = plan.mode === 'off' ? undefined : new JobsLive({ hub, source: { queue: () => queueOf(runningTask), goals: () => goalsOf(runningTask), runAs: () => chat.owners.names[0] ?? null }, log });
 
-  // ---- Track P5: away mode (docs/away.md): the timeline, the notes (notify), the questions; in the lite state
-  if (plan.mode !== 'off' || d.discord || d.noteSinks?.length) { // Track N1: Discord needs the notes without the panel too (Track D1: the bot too)
+  // ---- away mode (docs/away.md): the timeline, the notes (notify), the questions; in the lite state
+  if (plan.mode !== 'off' || d.discord || d.noteSinks?.length) { // Discord needs the notes without the panel too (the bot too)
     const bus = d.events ?? eventBus;
     away = new AwayLive({
       bus: { subscribe: (fn) => bus.subscribe(fn), query: (q) => (bus.query ? bus.query(q) : eventBus.query(q)) },
       source: { asks: () => askBoxOf(runningTask), notify: () => d.runtime?.get('notify') === true },
       changed: () => pushSoon(),
       log,
-      ...(d.discord ? { discord: d.discord } : {}), // Track N1
-      ...(d.noteSinks?.length ? { sinks: d.noteSinks } : {}), // Track D1
+      ...(d.discord ? { discord: d.discord } : {}),
+      ...(d.noteSinks?.length ? { sinks: d.noteSinks } : {}),
     });
   }
 
-  // ---- Track N1: `!notify` (status, test); `!set notifyDiscord` says when no URL is set. Never prints the URL.
+  // ---- `!notify` (status, test); `!set notifyDiscord` says when no URL is set. Never prints the URL.
   const discord = d.discord;
   if (discord) {
     settingNotes.set('notifyDiscord', () => {
@@ -510,16 +510,16 @@ export function setupPanel(d: PanelDeps): Panel {
     state,
     run,
     limiter: new RateLimiter(5, 1000),
-    help: () => buildPanelHelp({ commands: () => chat.commandInfo(), settings: d.runtime }), // Track AM: Help tab
-    chests: () => chestRows(cache()?.chests.all() ?? [], runningTask.position()), // Track AP: the memory block's list
+    help: () => buildPanelHelp({ commands: () => chat.commandInfo(), settings: d.runtime }), // Help tab
+    chests: () => chestRows(cache()?.chests.all() ?? [], runningTask.position()), // the memory block's list
     marks: (url) => {
-      // Track AR: chests and herds on the panel's map; decision 0062: the map's window and the block marks
+      // chests and herds on the panel's map; decision 0062: the map's window and the block marks
       const w = marksWindow(url);
       return mapMarks(cache(), w?.origin ?? runningTask.position(), w?.radius ?? MARKS_RADIUS);
     },
     ...(icons ? { icon: (name: string) => icons.png(name) } : {}), // decision 0046
     ...(colours && typeof colours.texture === 'function' ? { tex: (name: string) => colours.texture(name) } : {}), // decision 0062
-    build: () => ({ texts: buildControllerOf(runningTask)?.texts() ?? [] }), // Track B5: the full texts of the build replies
+    build: () => ({ texts: buildControllerOf(runningTask)?.texts() ?? [] }), // the full texts of the build replies
   });
   // decision 0061: one route list behind the token: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)
@@ -581,11 +581,11 @@ export function setupPanel(d: PanelDeps): Panel {
       hub.close(); // decision 0061: ends every stream
       map?.stop(); // decision 0062
       storage?.stop(); // decision 0065
-      jobs?.stop(); // Track P4
-      away?.stop(); // Track P5
-      if (discord) settingNotes.delete('notifyDiscord'); // Track N1
+      jobs?.stop();
+      away?.stop();
+      if (discord) settingNotes.delete('notifyDiscord');
       if (pushT) clearTimeout(pushT);
-      for (const u of unsubs.splice(0)) u(); // Track AP
+      for (const u of unsubs.splice(0)) u();
       await own?.stop();
       own = undefined;
     },

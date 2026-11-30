@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B20 (docs/build.md "Cells no walk of the plan reaches", decision 0149). On the Realm a house's
+// e2e (tag @bds), docs/build.md "Cells no walk of the plan reaches", decision 0149. On the Realm a house's
 // pond (98 water cells) and 6 bubble columns were skipped `water: no stand that gives its states` from a plan made while
 // the bot stood outside the house; a round planned andesite stairs from andesite from diorite from quartz and stopped
 // `!get quartz 4 changed nothing` in the overworld; a round short of an item a player had put in a home chest after the

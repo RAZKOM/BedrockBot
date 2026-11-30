@@ -43,6 +43,3 @@ export function stepSprint(t: SprintTracker, cmd: MoveCommand, prev: BodyState, 
   return t.sticky;
 }
 
-export function cloneSprint(t: SprintTracker): SprintTracker {
-  return { ...t };
-}

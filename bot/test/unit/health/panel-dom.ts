@@ -62,7 +62,7 @@ export class FakeEl {
     return e === this || this.children.some((c) => c.contains(e));
   }
   clientWidth = 0;
-  /** Track P6: what was drawn into this canvas (drawImage calls: the source element and the rest of the arguments). */
+  /** what was drawn into this canvas (drawImage calls: the source element and the rest of the arguments). */
   draws: unknown[][] = [];
   /** A canvas context that accepts every call (the map draws into it); image data sized as asked. */
   getContext(): unknown {
@@ -159,7 +159,7 @@ export interface Harness {
   timers: { fn: () => unknown; ms: number }[];
   doc: { hidden: boolean; body: FakeEl; documentElement: FakeEl; listeners: Map<string, (() => unknown)[]> };
   fetchQueue: (() => Promise<unknown>)[];
-  /** Track P6: answers by URL, asked before the queue (undefined = the queue's next). */
+  /** answers by URL, asked before the queue (undefined = the queue's next). */
   route?: (url: string) => (() => Promise<unknown>) | undefined;
   fetched: string[];
   debug: string[];
@@ -189,7 +189,7 @@ export interface PageOptions {
   answers?: (() => Promise<unknown>)[];
   /** Give the page an EventSource (the push channel); without one it polls like an old browser. */
   stream?: boolean;
-  /** Track P5: the browser's notifications as boot.ts would hand them over. */
+  /** the browser's notifications as boot.ts would hand them over. */
   notify?: NotifyLike;
 }
 
@@ -295,7 +295,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     get hidden() {
       return h.doc.hidden;
     },
-    title: 'BedrockBot panel', // Track P5: the count of what waits goes before it
+    title: 'BedrockBot panel', // the count of what waits goes before it
     body: h.doc.body,
     documentElement: h.doc.documentElement,
     activeElement: null,
@@ -341,7 +341,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     performance,
     atob: (s: string) => atob(s),
     ...(opts.stream ? { EventSource: Source } : {}),
-    ...(opts.notify ? { notify: opts.notify } : {}), // Track P5
+    ...(opts.notify ? { notify: opts.notify } : {}),
   };
   h.visibility = (hidden) => {
     h.doc.hidden = hidden;

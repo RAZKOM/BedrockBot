@@ -1,4 +1,4 @@
-// A fake Discord for the Discord bot's tests (Track D1, docs/discord.md "Testing without Discord"): one HTTP server on
+// A fake Discord for the Discord bot's tests (docs/discord.md "Testing without Discord"): one HTTP server on
 // the loopback that answers the REST calls the bot makes and speaks the gateway over a websocket (a minimal RFC 6455
 // server: text frames, close, ping; no extensions). Never Discord: the bot reaches it through
 // BEDROCKBOT_DISCORD_TEST_ORIGIN = http://127.0.0.1:<port>, and GET /api/v10/gateway/bot hands out ws://127.0.0.1:<port>.
@@ -7,7 +7,7 @@
 //   fake.message({ author: OWNER, channel: CHANNEL, guild: GUILD, content: '!pos' });   // a MESSAGE_CREATE
 //   fake.press({ user: OWNER, customId, message });                                    // an INTERACTION_CREATE
 //   fake.posts / fake.edits / fake.callbacks / fake.frames                             // what the bot sent
-// Track D3: application commands (PUT / GET /applications/<app>[/guilds/<g>]/commands, kept in `registered`), slash
+// application commands (PUT / GET /applications/<app>[/guilds/<g>]/commands, kept in `registered`), slash
 // commands and autocompletes as INTERACTION_CREATE (types 2 and 4), the follow-ups of a slash command (`followups`:
 // PATCH .../messages/@original and POST /webhooks/<app>/<token>, no bot token), and the reads of the set-up check
 // (GET /channels/<id>, /guilds/<g>, /guilds/<g>/members/<u>) from `channels`, `guildData` and `members`.
@@ -39,15 +39,15 @@ export interface FakeDiscordOptions {
   /** The bot's own user id (READY). */
   self?: string;
   heartbeatMs?: number;
-  /** Track D3: the application id (READY's application.id; default the bot's user id). */
+  /** the application id (READY's application.id; default the bot's user id). */
   app?: string;
-  /** Track D3: READY's servers. */
+  /** READY's servers. */
   guilds?: string[];
-  /** Track D3: what GET /channels/<id> answers (a status 403 / 404 for one the bot cannot see; absent: 404). */
+  /** what GET /channels/<id> answers (a status 403 / 404 for one the bot cannot see; absent: 404). */
   channels?: Record<string, { status?: number; guild_id?: string; type?: number; permission_overwrites?: { id: string; type: number; allow: string; deny: string }[] }>;
-  /** Track D3: GET /guilds/<g> (its owner and roles). */
+  /** GET /guilds/<g> (its owner and roles). */
   guildData?: Record<string, { owner_id: string; roles: { id: string; permissions: string }[] }>;
-  /** Track D3: GET /guilds/<g>/members/<u> (absent: 404). */
+  /** GET /guilds/<g>/members/<u> (absent: 404). */
   members?: Record<string, Record<string, { roles: string[] }>>;
 }
 
@@ -67,11 +67,11 @@ export interface FakeDiscord {
   callbacks: FakeRest[];
   rest: FakeRest[];
   frames: FakeFrame[];
-  /** Track D3: the follow-ups of slash commands (PATCH @original, POST /webhooks/<app>/<token>). */
+  /** the follow-ups of slash commands (PATCH @original, POST /webhooks/<app>/<token>). */
   followups: FakeRest[];
-  /** Track D3: the PUTs of application commands. */
+  /** the PUTs of application commands. */
   puts: FakeRest[];
-  /** Track D3: what each scope (`global` or a server id) holds now. */
+  /** what each scope (`global` or a server id) holds now. */
   registered: Map<string, { name: string }[]>;
   /** Sockets connected so far (each a new connection). */
   connections: number;
@@ -86,9 +86,9 @@ export interface FakeDiscord {
   dispatch(t: string, d: unknown): void;
   message(m: { author: string; channel: string; guild?: string; content: string; bot?: boolean; webhook?: string; type?: number }): string;
   press(p: { user: string; customId: string; message: { id: string; channel_id: string; content?: string }; guild?: string }): string;
-  /** Track D3: a slash command (type 2); its interaction id (its token: tokenOf(id)). */
+  /** a slash command (type 2); its interaction id (its token: tokenOf(id)). */
   slash(p: { user: string; name: string; options?: Record<string, string>; channel: string; guild?: string }): string;
-  /** Track D3: an autocomplete (type 4) of the option being typed. */
+  /** an autocomplete (type 4) of the option being typed. */
   autocomplete(p: { user: string; name: string; focused: string; options: Record<string, string>; channel: string; guild?: string }): string;
   /** Close every socket with this code (the bot reconnects, or stops on a fatal code). */
   closeAll(code: number, reason?: string): void;
@@ -99,7 +99,7 @@ export interface FakeDiscord {
 
 let snow = 1_100_000_000_000_000_000n;
 export const nextId = (): string => String(++snow);
-/** An interaction's token (Track D3: it is in the follow-ups' paths). */
+/** An interaction's token (it is in the follow-ups' paths). */
 export const tokenOf = (id: string): string => `fake-interaction-token-${id}-abcdefghijklmnopqrstuvwxyz0123456789`;
 
 function frame(op: number, payload: Buffer): Buffer {
@@ -296,7 +296,7 @@ export async function fakeDiscord(o: FakeDiscordOptions): Promise<FakeDiscord> {
         res.end(out === undefined ? '' : JSON.stringify(out));
       };
       const isCallback = /^\/interactions\/\d+\/[^/]+\/callback$/.test(path);
-      const isFollowup = /^\/webhooks\/\d+\/[^/]+(\/messages\/@original)?$/.test(path); // Track D3: authorised by the interaction's token
+      const isFollowup = /^\/webhooks\/\d+\/[^/]+(\/messages\/@original)?$/.test(path); // authorised by the interaction's token
       if (!isCallback && !isFollowup && r.auth !== `Bot ${o.token}`) return reply(401, { message: '401: Unauthorized', code: 0 });
       if (isCallback) f.callbacks.push(r);
       if (isFollowup) f.followups.push(r);
@@ -313,7 +313,7 @@ export async function fakeDiscord(o: FakeDiscordOptions): Promise<FakeDiscord> {
       if (r.method === 'POST' && post) return reply(200, { id: nextId(), channel_id: post[1], content: body.content });
       if (r.method === 'PATCH' && edit) return reply(200, { id: edit[2], channel_id: edit[1] });
       if (isCallback) return reply(204);
-      // Track D3: the slash commands and the set-up check
+      // the slash commands and the set-up check
       if (isFollowup) return reply(200, { id: nextId(), content: body.content });
       if (cmds) {
         if (cmds[1] !== app) return reply(403, { message: 'Missing Access', code: 50001 });

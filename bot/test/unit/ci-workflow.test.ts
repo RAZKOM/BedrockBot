@@ -1,4 +1,4 @@
-// Track REL3 (docs/testing.md "CI"): the GitHub Actions workflow cannot run here (no network to GitHub), so its shape is
+// docs/testing.md "CI": the GitHub Actions workflow cannot run here (no network to GitHub), so its shape is
 // held by this test: it parses (a small YAML reader for the subset the file uses: maps, lists, plain and quoted scalars,
 // `|` blocks, no tabs), runs on push and pull request, sets up Node from .nvmrc and pnpm at the package.json pin through
 // corepack, caches the pnpm store keyed on the lockfile, and runs exactly the steps the docs name, every one a script or

@@ -1,9 +1,9 @@
-// e2e (tag @bds), wave 11 Track BF (docs/flight.md "Landing v3"): flights end where the bot can walk to
+// e2e (tag @bds), docs/flight.md "Landing v3": flights end where the bot can walk to
 // the goal, never in water; on bds-fly (flat, peaceful, fall damage ON, truth pack). One afk-task bot:
 //   farm      the Realm's mob farm as a truth-built replica 300 blocks away: a 9 x 7 platform 70 over the
 //             ground under a wide spawning box that overhangs it (12 blocks of headroom), a 4 x 4 shaft up
 //             from the platform, a room under the platform with a ladder down from a hole under a
-//             CLOSED trapdoor (Track BG opens and closes it; FLY_BF_TRAPDOOR=0: a bare hole); the goal is in the room.
+//             CLOSED trapdoor (the walk opens and closes it; FLY_BF_TRAPDOOR=0: a bare hole); the goal is in the room.
 //             `!goto` lands on the platform (in under the box along a corridor) and walks down the ladder
 //   roof      a goal under a 41 x 41 roof 5 high: lands on the ground (not on the roof) and walks in
 //   water     a goal in the middle of a pond: never lands in the water (lands on the shore)
@@ -127,7 +127,7 @@ describe.skipIf(!E2E)('@bds fly: landing v3 (Track BF)', () => {
     await fill(-4, Y - 1, -3, 4, Y - 1, 3, 'stone');
     await fill(2, Y - 1, 0, 2, Y - 1, 0, 'air');
     for (let y = Y - 4; y <= Y - 1; y++) await truthLoaded(b.truth, 'setblock', [cx + 2, y, cz, 'ladder', 'facing_direction=4']);
-    // a CLOSED spruce trapdoor lying on the platform over the ladder (Track BG's layout B: the ladder reaches into the hatch's floor cell, both ways)
+    // a CLOSED spruce trapdoor lying on the platform over the ladder (layout B: the ladder reaches into the hatch's floor cell, both ways)
     if (y0Trapdoor()) await truthLoaded(b.truth, 'setblock', [cx + 2, Y, cz, 'spruce_trapdoor', 'open_bit=false', 'direction=3', 'upside_down_bit=false']);
     // the shaft up to the box
     await fill(-4, Y, -2, -1, Y + 11, 1, 'stone');
@@ -292,7 +292,7 @@ describe.skipIf(!E2E)('@bds fly: landing v3 (Track BF)', () => {
   }, 1_200_000);
 });
 
-/** The farm's hatch: a closed trapdoor over the ladder (Track BG opens it and closes it behind); FLY_BF_TRAPDOOR=0: a bare hole. */
+/** The farm's hatch: a closed trapdoor over the ladder (the walk opens it and closes it behind); FLY_BF_TRAPDOOR=0: a bare hole. */
 function y0Trapdoor(): boolean {
   return process.env.FLY_BF_TRAPDOOR !== '0';
 }

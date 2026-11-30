@@ -26,9 +26,9 @@ import { Digger, type DigOptions, type DigResult } from './dig/digger.ts';
 import type { InputLoop } from './input/inputLoop.ts';
 import { PHYSICS } from './input/physics.ts';
 import { Navigator, type GotoReport, type NavGotoOptions, type NavigatorOptions } from './nav/navigator.ts';
-import type { NavGoal } from './nav/goals.ts'; // Track R
+import type { NavGoal } from './nav/goals.ts';
 import { breakBlocker, DEFAULT_THROWAWAY } from './nav/actions.ts';
-import { recoverProne, type ProneResult } from './fly/prone.ts'; // Track BH
+import { recoverProne, type ProneResult } from './fly/prone.ts';
 import { oppositeFace } from './place/face.ts';
 import { angleDiff, turnTowards, yawTowards } from './nav/follower.ts';
 import { blockQueryOf, worldSource, type BlockStore } from './terrain/query.ts';
@@ -37,18 +37,18 @@ import { PlaceSkill, type ManyOptions, type ManyResult, type PlaceOptions, type 
 import { clearScaffold, isNaturalTerrain, LATE_PLACE_TICKS, onScaffold, recordPlaced, ScaffoldRecord, type ClearResult } from './place/scaffold.ts';
 import { HOSTILE_TYPES, bareType } from './combat/hostiles.ts';
 import { DEFAULT_THROWAWAY_MIN } from './survival/keeper.ts';
-import { thrownFor } from './inventory/thrown.ts'; // Track V1 follow-up 3
+import { thrownFor } from './inventory/thrown.ts';
 import { estimateBreak } from './dig/breakTime.ts';
 import { blockMining, toolOf } from '../data/mining.ts';
 import type { GotoOptions } from './types.ts';
 import { fellTree, type FellOptions, type FellResult } from './tree/feller.ts';
 import { detectTree, treesFrom, type Tree, type TreeOptions } from './tree/tree.ts';
-import type { SkillResult, Skills } from './types.ts'; // Track R: goto takes NavGoal / NavGotoOptions now
-import { surfaceRefusal } from '../world/dimension.ts'; // Track AT
-import { FallGuard, type FallGuardDeps } from './fall/clutch.ts'; // Track BI
-import { explainFallRefusal } from './fall/explain.ts'; // Track BI
-import { locateStart } from './nav/astar.ts'; // Track BI: the start of the explaining plan (Track R5: a perch too)
-import { headInWater, swimUp } from './survival/surface.ts'; // Track BF
+import type { SkillResult, Skills } from './types.ts'; // goto takes NavGoal / NavGotoOptions now
+import { surfaceRefusal } from '../world/dimension.ts';
+import { FallGuard, type FallGuardDeps } from './fall/clutch.ts';
+import { explainFallRefusal } from './fall/explain.ts';
+import { locateStart } from './nav/astar.ts'; // the start of the explaining plan (a perch too)
+import { headInWater, swimUp } from './survival/surface.ts';
 
 export type { Goal, GotoOptions, SkillResult, Skills, DigOptions, DigResult } from './types.ts';
 export type { CollectOptions, CollectResult } from './collect/collect.ts';
@@ -121,7 +121,7 @@ const LOOK_TURN = 30;
 
 export class BotSkills implements Skills {
   readonly nav: Navigator;
-  /** Track BI: long falls and the water-bucket clutch (skills/fall/clutch.ts). */
+  /** long falls and the water-bucket clutch (skills/fall/clutch.ts). */
   readonly falls: FallGuard;
   private readonly loop: InputLoop;
   private readonly world: SkillsWorld;
@@ -179,7 +179,7 @@ export class BotSkills implements Skills {
     const source = worldSource(opts.world);
     if (opts.usePhysicsWorld ?? true) this.loop.world = blockQueryOf(source);
     const inventory = opts.world.inventory;
-    // Track BC: section (re)placements reach the navigator's grid too (chunks re-sent after a teleport carry fills that never came as block updates)
+    // section (re)placements reach the navigator's grid too (chunks re-sent after a teleport carry fills that never came as block updates)
     // and a dropped column (unloaded, or replaced by a re-sent level_chunk, which arrives as a fresh unloaded column) leaves
     // stale cells behind too, so it counts as a reload
     const chunks = (
@@ -213,7 +213,7 @@ export class BotSkills implements Skills {
             // a scaffold walk (a pickup's hard walk) digs natural terrain only, never the owner's builds (decision 0051)
             const name = this.world.blockAt?.(p)?.name;
             if (this.navHook && name && !isNaturalTerrain(name) && !this.scaffold.has(p)) return Promise.resolve({ ok: false as const, reason: 'not_natural' });
-            // Track W2: o.conditions, the server's break-time modifiers of a dig from water
+            // o.conditions, the server's break-time modifiers of a dig from water
             return (this.digger?.dig(p, o) ?? Promise.resolve({ ok: false as const, reason: 'no_digger' })).then((r) => {
               if (r.ok) this.navHook?.dug(p); // a scaffold walk counts its digs
               return r;
@@ -246,7 +246,7 @@ export class BotSkills implements Skills {
           ...opts.actions,
         },
         inventory: opts.inventory ?? (inventory ? () => inventory : undefined),
-        // Track BE: abort the Digger's job when the navigator gives up on a dig; plan with the Digger's tool filter
+        // abort the Digger's job when the navigator gives up on a dig; plan with the Digger's tool filter
         cancelDig: opts.cancelDig ?? (() => this._digger?.cancel()),
         toolOk:
           opts.toolOk ??
@@ -256,7 +256,7 @@ export class BotSkills implements Skills {
           }),
       },
     );
-    // Track BI: long falls (the planner's policy, read live) and the water-bucket clutch
+    // long falls (the planner's policy, read live) and the water-bucket clutch
     this.falls = new FallGuard({
       loop: this.loop,
       world: opts.world as unknown as FallGuardDeps['world'],
@@ -266,7 +266,7 @@ export class BotSkills implements Skills {
       logger: this.log,
     });
     this.nav.fallPolicy = () => this.falls.policy();
-    this.nav.health = () => this.world.self.health; // Track R1: the "why unreachable" search with the fall rule lifted
+    this.nav.health = () => this.world.self.health; // the "why unreachable" search with the fall rule lifted
     this.nav.holdPlans = () => this.falls.settling;
     this.nav.pauseFollow = () => this.falls.recovering;
     this.nav.dropCheck = (from, to, costs) => this.falls.acceptsDrop(from, to, costs);
@@ -297,7 +297,7 @@ export class BotSkills implements Skills {
     this.parts = next;
   }
 
-  /** Track K6: told the block of every dig (the miner's, the walk's) whose break input has gone out (chat/commands-mend.ts). */
+  /** told the block of every dig (the miner's, the walk's) whose break input has gone out (chat/commands-mend.ts). */
   digPredict: ((block: string) => void) | undefined;
 
   /** The digger (needs world.blockAt and world.inventory; the hotbar enables tool switching). */
@@ -311,7 +311,7 @@ export class BotSkills implements Skills {
         world: { blockAt, onBlockUpdate: (fn) => w.onBlockUpdate(fn), inventory },
         hotbar: this.parts.hotbar,
         logger: this.log,
-        predictHook: () => this.digPredict, // Track K6
+        predictHook: () => this.digPredict,
       });
     }
     return this._digger;
@@ -377,7 +377,7 @@ export class BotSkills implements Skills {
     this.cancel();
     this._digger?.cancel(); // a dig-down off the scaffold stops too
     this.nav.dispose();
-    this.falls.dispose(); // Track BI
+    this.falls.dispose();
     for (const u of this.unsubs.splice(0)) u();
   }
 
@@ -439,8 +439,8 @@ export class BotSkills implements Skills {
     });
   }
 
-  goto(goal: NavGoal, opts?: NavGotoOptions): Promise<SkillResult> { // Track R: every task 7.10 goal type
-    // Track AT: under the Nether's bedrock ceiling there is no surface (the search would only exhaust its budget)
+  goto(goal: NavGoal, opts?: NavGotoOptions): Promise<SkillResult> { // every task 7.10 goal type
+    // under the Nether's bedrock ceiling there is no surface (the search would only exhaust its budget)
     const noSurface = goal.type === 'surface' ? surfaceRefusal((this.world.self as { dimension?: number }).dimension) : undefined;
     if (noSurface) return Promise.resolve({ ok: false, reason: noSurface });
     // Synchronous start (callers check nav.busy right after the call).
@@ -473,7 +473,7 @@ export class BotSkills implements Skills {
         });
       });
     }
-    // Track BF: swim up; Track BH: stand up from the crawl pose; Track BI: say why a long fall was refused
+    // swim up; stand up from the crawl pose; say why a long fall was refused
     const p = this.nav
       .goto(goal, opts)
       .then((r) => this.surfaceAndRetry(r, token, goal, opts))
@@ -485,14 +485,14 @@ export class BotSkills implements Skills {
     return p;
   }
 
-  /** Track BI: a failed goto that a long fall would have made: the note says why the fall was refused. */
+  /** a failed goto that a long fall would have made: the note says why the fall was refused. */
   private withFallNote(goal: NavGoal, r: Extract<SkillResult, { ok: false }>, opts?: NavGotoOptions): SkillResult {
     try {
       // not when the blacklist refused the goal / every member (nothing was planned)
       const rep = this.nav.lastReport;
       if (!rep || rep.skipped?.length || rep.plans.length === 0) return r;
       const note = explainFallRefusal(this.nav, this.falls, locateStart(this.nav.grid, this.loop.state.pos), goal, opts);
-      return note ? { ...r, note: r.note ? `${r.note}; ${note}` : note } : r; // Track R1: after the cause's words
+      return note ? { ...r, note: r.note ? `${r.note}; ${note}` : note } : r; // after the cause's words
     } catch (e) {
       this.log.warn(`fall note: ${e instanceof Error ? e.message : String(e)}`);
       return r;
@@ -500,7 +500,7 @@ export class BotSkills implements Skills {
     }
 
   /**
-   * Track BH: the body is held prone (the crawl pose after a glide ended under less than 1.8 of headroom):
+   * the body is held prone (the crawl pose after a glide ended under less than 1.8 of headroom):
    * the planner plans a standing body and has no start node there. Break what keeps it from standing
    * (skills/fly/prone.ts, the navigator's break rules) and plan once more.
    */
@@ -533,7 +533,7 @@ export class BotSkills implements Skills {
   }
 
   /**
-   * Track BF: a goto that failed with the head under water (the planner has no start node on a sea
+   * a goto that failed with the head under water (the planner has no start node on a sea
    * floor: it swims on the surface only) swims straight up (skills/survival/surface.ts) and plans once
    * more from the surface.
    */
@@ -591,7 +591,7 @@ export class BotSkills implements Skills {
           hardTried: this.hardTried,
           scaffold: this.scaffold,
           clearScaffold: () => this.clearScaffold(cancelled),
-          ignore: (id) => thrownFor(inventory)?.has(id) ?? false, // Track V1 follow-up 3: the bot's own throws
+          ignore: (id) => thrownFor(inventory)?.has(id) ?? false, // the bot's own throws
         },
         opts,
       );
@@ -657,7 +657,7 @@ export class BotSkills implements Skills {
     return false;
   }
 
-  /** Track B3: the builder's column (commands-build.ts): the bot stands on one of its scaffold blocks. */
+  /** the builder's column (commands-build.ts): the bot stands on one of its scaffold blocks. */
   perch: (() => boolean) | undefined;
 
   /** On pending scaffold, or digging down from it: combat strikes but does not move, flee comes down first. */
@@ -753,7 +753,7 @@ export class BotSkills implements Skills {
     const inv = this.world.inventory;
     if (!inv) return [];
     const carried = this.throwawayItems.filter((n) => this.throwawayCount([n]) > 0);
-    const ok = this._digger ? (it: ItemStack) => this._digger!.toolOk(it) : () => true; // worn tools count as an empty hand (Track S)
+    const ok = this._digger ? (it: ItemStack) => this._digger!.toolOk(it) : () => true; // worn tools count as an empty hand
     const tools = [null, ...inv.slots.slice(0, 9).map((s) => (s && ok(s) ? s.name : null))];
     const rank = (name: string): { harvest: boolean; ticks: number } => {
       const b = blockMining(name);
@@ -836,7 +836,7 @@ export class BotSkills implements Skills {
     return this.run('place', () => placer.place(p, opts));
   }
 
-  /** Track B3: plain blocks into several cells from where the bot stands, several clicks a tick (PlaceSkill.placeMany). */
+  /** plain blocks into several cells from where the bot stands, several clicks a tick (PlaceSkill.placeMany). */
   placeMany(cells: readonly Vec3[], opts: ManyOptions): Promise<ManyResult> {
     const placer = this.placer;
     if (!placer) return Promise.resolve({ ok: false, reason: 'no_placer', placed: [], failed: cells.map((pos) => ({ pos, reason: 'no_placer' })), ticks: 0 });
@@ -850,7 +850,7 @@ export class BotSkills implements Skills {
     return this.run('use', () => user.useBlock(p, opts));
   }
 
-  /** Track B1: one click on a placed block (a repeater's delay, a comparator's mode, open; skills/interact/use.ts tapBlock). */
+  /** one click on a placed block (a repeater's delay, a comparator's mode, open; skills/interact/use.ts tapBlock). */
   tapBlock(p: Vec3, view?: { yaw: number; pitch: number }): Promise<UseResult> {
     const user = this.user;
     if (!user) return Promise.resolve({ ok: false, reason: 'no_user' });
@@ -878,7 +878,7 @@ export class BotSkills implements Skills {
     // never a tree inside the base (protectRadius of home): the owner's own trees and log builds stay
     const area = this.nav.breakRules().protectedArea;
     const inBase = (p: Vec3) => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
-    return treesFrom(w.blockAt.bind(w), logs, origin, { skip: (p) => this.nav.blacklist.blocked(p), ...opts }).filter((t) => !t.logs.some(inBase)); // Track R: skip blacklisted logs
+    return treesFrom(w.blockAt.bind(w), logs, origin, { skip: (p) => this.nav.blacklist.blocked(p), ...opts }).filter((t) => !t.logs.some(inBase)); // skip blacklisted logs
   }
 
   /** Fell a tree from the bottom up, re-pathing when the next log is out of reach (skills/tree/feller.ts). */
@@ -901,7 +901,7 @@ export class BotSkills implements Skills {
           stand: (x, y, z) => this.nav.grid.stand(x, y, z),
           cancelled,
           logger: this.log,
-          blacklist: this.nav.blacklist, // Track R
+          blacklist: this.nav.blacklist,
           // pillar-up next to a tall trunk (decision 0051): the PlaceSkill directly (not this.place, which would cancel the fell)
           ...(this.placer ? { place: (p: Vec3) => this.pillarPlace(p), throwaways: () => this.scaffoldBudget() } : {}),
           protectedAt: (p) => this.inProtectedArea(p),

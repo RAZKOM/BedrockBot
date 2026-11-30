@@ -1,6 +1,6 @@
-// Track AG (wave 9, docs/home.md "Discovery"): the containers within `homeChestRadius` of home. Loaded
+// docs/home.md "Discovery": the containers within `homeChestRadius` of home. Loaded
 // columns are searched block by block (World.find), unloaded ones through the world cache's marks
-// (chests, trapped chests, barrels and, since Track AG, shulker boxes are marks like ores). Double
+// (chests, trapped chests, barrels and, since shulker boxes are marks like ores). Double
 // chests: the half next to a remembered double chest is its partner, never a container of its own.
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import { isShulkerBox } from '../container/chest.ts';
@@ -77,7 +77,7 @@ export function visitOrder<T extends { p: Vec3 }>(items: readonly T[], start: Ve
 }
 
 /**
- * Visit order for a scan (Track AN follow-up): nearest neighbour from `start` on a cost that prefers the
+ * Visit order for a scan: nearest neighbour from `start` on a cost that prefers the
  * same room: straight-line distance, plus 3 per block of height difference (another floor), plus 12 when
  * the path lengths from home differ by more than 8 blocks (another room: the probe measured them). A wall
  * of stacked chests is read row by row before the bot walks across the room or out of the door.

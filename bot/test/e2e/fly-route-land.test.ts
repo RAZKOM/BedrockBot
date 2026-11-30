@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 Track F3 (docs/flight.md "Route landings and takeoffs (Track F3)", decisions/0064):
+// e2e (tag @bds), flight v2 docs/flight.md "Route landings and takeoffs", decisions/0064: 
 // the route landings and takeoffs on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). One
 // afk-task bot flies `!fly x y z` (an exact goal) from its start to truth-built cells 150 blocks out that the
 // flare and the brake families refuse or fly badly, RUNS times each (default 2), then `!fly` back to the start
@@ -11,7 +11,7 @@
 //   stack3    the same with 3 blocks of air
 //   hole1     a 1 x 1 hole 2 deep in the ground
 //   hole2     a 2 x 1 hole 2 deep
-//   shaft1    the floor of a 1 x 1 shaft 10 deep (Track F1's case: the brake family lands it first)
+//   shaft1    the floor of a 1 x 1 shaft 10 deep (the brake family lands it first)
 //   room3     a cell under a roof 3 above at ground level (a room open on one side; the F1 open point)
 //   pocket    a 3 x 3 x 3 pocket in a cliff face 30 high, 10 up
 // FLY_F3_ONLY=stack2,hole1 runs only those cases, FLY_F3_RUNS=1 one run each, FLY_F3_TAKEOFF=0 skips the

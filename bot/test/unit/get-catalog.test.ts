@@ -1,4 +1,4 @@
-// Wave 8 Track AD: the `!get` catalog (skills/items/catalog.ts) and the !get controller (chat/commands-get.ts) on fakes.
+// the `!get` catalog (skills/items/catalog.ts) and the !get controller (chat/commands-get.ts) on fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetController, startLine } from '../../src/chat/commands-get.ts';
 import type { ChatLine } from '../../src/chat/text.ts';

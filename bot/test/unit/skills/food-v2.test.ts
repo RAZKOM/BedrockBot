@@ -1,4 +1,4 @@
-// Track AF (wave 8, food v2, docs/food.md) on fakes: the chorePen / autoBreed settings, pen detection
+// Food v2 (docs/food.md) on fakes: the chorePen / autoBreed settings, pen detection
 // (flood fill over fences, walls, gates), the pen rules of the target choice, herd marks (store,
 // persistence, observation, the stale-mark rule), the breeder's packets and pairs, walks to remembered
 // herds in the food job, and the breeding chore's trigger.

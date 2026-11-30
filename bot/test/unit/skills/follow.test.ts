@@ -6,7 +6,7 @@ import { cleanName, findPlayer, FollowController } from '../../../src/skills/fol
 import type { EntityInfo } from '../../../src/world/types.ts';
 import { FakeLoop, FakeMover, mob } from './pve-fakes.ts';
 
-/** Track W1: a loop whose body is in water (`inWater`, the physics test of the input loop). */
+/** a loop whose body is in water (`inWater`, the physics test of the input loop). */
 class WetLoop extends FakeLoop {
   inWater = true;
   override get state() {

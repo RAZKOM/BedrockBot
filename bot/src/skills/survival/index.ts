@@ -1,4 +1,4 @@
-// Survival kit (PLAN.md task 7.11, Track S, docs/survival.md): eating, armour, tool wear, inventory
+// Survival kit (PLAN.md task 7.11, docs/survival.md): eating, armour, tool wear, inventory
 // keeping, and mob / spawner avoidance in the planner, as one controller on top of the movement stack.
 //
 //   const kit = new SurvivalKit({ skills, world, loop, hotbar, containers, source, combat: pve.combat, logger });
@@ -7,7 +7,7 @@
 // Every 10 ticks (when spawned and alive), one inventory action at a time, in this order:
 //   armour  a better piece is in the inventory (checked after inventory changes and on spawn)
 //   eat     food < 18, or health < 10 and food < 20 (eat.ts), unless fighting (health >= 6), digging,
-//           placing, or walking while not urgent (food above 10 and health >= 10; food 6 and up before Track M2)
+//           placing, or walking while not urgent (food above 10 and health >= 10; it was food 6 and up once)
 //   keeper  throwaway blocks to the hotbar, junk out when full (keeper.ts), not while fighting
 // Hooks it installs: `toolOk` on the Digger and the CombatController (tools.ts), `cellCost` on the
 // Navigator (nav/avoidance.ts). Settings come through an injected getter (`toolWearLimit`,
@@ -17,13 +17,13 @@ import type { ItemV4 } from '../../world/packets.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
 import { Avoidance, DEFAULT_AVOID_MOB_RADIUS, DEFAULT_AVOID_SPAWNER_RADIUS, SpawnerIndex, type SpawnerWorld } from '../nav/avoidance.ts';
 import { wireItemOf } from '../place/place.ts';
-import { exchangeFor, setExchange } from '../container/exchange.ts'; // Track V1
-import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts'; // Track V1 follow-up 3
+import { exchangeFor, setExchange } from '../container/exchange.ts';
+import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
 import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
 import { inventorySlot, StackRequests, sureInventory, type ScreenContainers } from './screen.ts';
-import { RESYNC_WAIT_MS } from '../../world/resync.ts'; // Track P1
+import { RESYNC_WAIT_MS } from '../../world/resync.ts';
 import { DEFAULT_MEND_AT, DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft, hasMending, makeToolOk, maxDurability } from './tools.ts';
 
 export * from './armour.ts';
@@ -74,19 +74,19 @@ export interface SurvivalWorld extends SpawnerWorld {
     setItem(window: number, slot: number, item: ItemStack | null, raw?: ItemV4): void;
     freeSlots(): number[];
     onChange(fn: (window: number, slot: number | undefined) => void): () => void;
-    /** Track P1 (world/inventory.ts): the model's sureness after a lost packet; absent in some test doubles. */
+    /** world/inventory.ts: the model's sureness after a lost packet; absent in some test doubles. */
     readonly unsure?: string | undefined;
     readonly lostPackets?: number;
     readonly contentGeneration?: number;
     requestResync?(reason: string): void;
     whenSure?(timeoutMs: number): Promise<boolean>;
-    /** Track B11 (world/inventory.ts): one stream of stack requests at a time; absent in some test doubles. */
+    /** world/inventory.ts: one stream of stack requests at a time; absent in some test doubles. */
     readonly owned?: boolean;
     own?(): () => void;
   };
   readonly self: { readonly food: number; readonly health: number; readonly runtimeId: bigint };
   readonly entities: ReadonlyMap<bigint, EntityInfo>;
-  /** Track V1 follow-up 3: the entity adds (the bot's own throws are matched to its drops: skills/inventory/thrown.ts). */
+  /** the entity adds (the bot's own throws are matched to its drops: skills/inventory/thrown.ts). */
   readonly entityTracker?: { onAdd(fn: (e: EntityInfo) => void): () => void };
 }
 
@@ -133,7 +133,7 @@ export interface SurvivalDeps {
 
 /**
  * The kit starts no pass of its own (armour, a bite, the keeper) while the hands are busy: a dig or a placement under
- * way, or (Track B11, decision 0136) another job that sends stack requests of its own and predicts their slots
+ * way, or (decision 0136) another job that sends stack requests of its own and predicts their slots
  * (`Inventory.owned`: a craft). The keeper stocked the hotbar in the ticks of a craft: the craft's output was lost to
  * the model, or the model disagreed with the server about a slot from then on (every later move `error`).
  */
@@ -141,9 +141,9 @@ export function handsBusy(sk: { digger?: { busy: boolean } | undefined; placer?:
   return (sk.digger?.busy ?? false) || (sk.placer?.busy ?? false) || (inventory.owned ?? false);
 }
 
-/** Track M2: the automatic bite counts as urgent (it goes in during a walk) from this food down; a body below 7 cannot sprint. */
+/** the automatic bite counts as urgent (it goes in during a walk) from this food down; a body below 7 cannot sprint. */
 export const EAT_BEFORE_SPRINT_LOST = 10;
-/** Track M2: the automatic bite goes in during a walk (it waits for the walk's end otherwise). */
+/** the automatic bite goes in during a walk (it waits for the walk's end otherwise). */
 export function eatWhileWalking(food: number, health: number): boolean {
   return food <= EAT_BEFORE_SPRINT_LOST || health < 10;
 }
@@ -185,9 +185,9 @@ export class SurvivalKit {
   private op: Promise<unknown> | undefined;
   private lastHealth: number | undefined;
   private pauseEatUntil = 0;
-  /** Track V1 follow-up 3: the item actors the bot threw (undefined without an entity tracker). */
+  /** the item actors the bot threw (undefined without an entity tracker). */
   thrown: ThrownItems | undefined;
-  /** Track K8: the Hunger effect on the bot (rotten flesh): what it will still take is counted by the eating rules. */
+  /** the Hunger effect on the bot (rotten flesh): what it will still take is counted by the eating rules. */
   readonly hunger: HungerWatch;
   readonly stats = { passes: 0 };
 
@@ -199,8 +199,8 @@ export class SurvivalKit {
       () => this.settings().toolWearLimit,
       () => this.settings().mendAt,
     );
-    this.requests = new StackRequests({ source, containers, loop, runtimeId: () => world.self.runtimeId, ...sureInventory(world.inventory) }); // Track P1
-    this.hunger = new HungerWatch(source, () => world.self.runtimeId); // Track K8
+    this.requests = new StackRequests({ source, containers, loop, runtimeId: () => world.self.runtimeId, ...sureInventory(world.inventory) });
+    this.hunger = new HungerWatch(source, () => world.self.runtimeId);
     this.eater = new EatController({
       loop,
       inventory: world.inventory,
@@ -221,7 +221,7 @@ export class SurvivalKit {
         const st = loop.state as { onGround?: boolean; inWater?: boolean };
         return st.onGround !== false && st.inWater !== true && !deps.combat?.busy;
       },
-      hunger: () => this.hunger.loss(), // Track K8
+      hunger: () => this.hunger.loss(),
       logger: this.log,
     });
     this.armour = new ArmourController({ inventory: world.inventory, requests: this.requests, toolOk: this.toolOk, logger: this.log });
@@ -237,7 +237,7 @@ export class SurvivalKit {
       thrown: () => this.thrown,
       logger: this.log,
     });
-    // Track V1 follow-up 3: the bot's own throws, skipped by every collect (skills/inventory/thrown.ts)
+    // the bot's own throws, skipped by every collect (skills/inventory/thrown.ts)
     if (world.entityTracker) {
       const t = new ThrownItems({ position: () => (loop.state.ready ? loop.state.pos : undefined) });
       this.thrown = t;
@@ -255,12 +255,12 @@ export class SurvivalKit {
         return t !== undefined ? [t] : [];
       },
       origin: () => (loop.state.ready ? loop.state.pos : undefined),
-      lavaWorld: world, // Track AT: lava proximity costs (nav/avoidance.ts LavaIndex)
+      lavaWorld: world, // lava proximity costs (nav/avoidance.ts LavaIndex)
     });
     deps.skills.nav.cellCost = () => this.avoidance.costFn();
     if (deps.combat) deps.combat.toolOk = this.toolOk;
     if (deps.combat?.puller) deps.combat.puller.swap = this.exchange; // a pull into a full hotbar with no free slot exchanges (hotbar-moves.ts)
-    setExchange(world.inventory, this.exchange); // Track V1: the place skill's and the farm click's fetch into a full inventory (container/exchange.ts)
+    setExchange(world.inventory, this.exchange); // the place skill's and the farm click's fetch into a full inventory (container/exchange.ts)
     this.installDiggerHook();
     this.unsubs.push(
       world.inventory.onChange((window) => {
@@ -281,7 +281,7 @@ export class SurvivalKit {
     if (exchangeFor(this.d.world.inventory) === this.exchange) setExchange(this.d.world.inventory, undefined);
     if (this.thrown && thrownFor(this.d.world.inventory) === this.thrown) setThrown(this.d.world.inventory, undefined);
     for (const u of this.unsubs.splice(0)) u();
-    this.hunger.dispose(); // Track K8
+    this.hunger.dispose();
     this.eater.cancel();
     this.requests.dispose();
     this.spawners.dispose();
@@ -299,13 +299,13 @@ export class SurvivalKit {
     return this.op !== undefined;
   }
 
-  /** Track K8: the food bar and the health as the eating rules read them, the Hunger effect counted. */
+  /** the food bar and the health as the eating rules read them, the Hunger effect counted. */
   eatState(): EatState {
     const self = this.d.world.self;
     return { food: self.food, health: self.health, hunger: this.hunger.loss() };
   }
 
-  /** Track K8: the food bar less what the Hunger effect on the bot will still take. */
+  /** the food bar less what the Hunger effect on the bot will still take. */
   foodLeft(): number {
     return effectiveFood(this.eatState());
   }
@@ -315,7 +315,7 @@ export class SurvivalKit {
     return this.exclusive<EatResult>(() => this.eater.eat({ force: true }), { ok: false, reason: 'busy' });
   }
 
-  /** Track M7: drink a carried milk bucket (or another drink the eater knows how to use), whatever the hunger. Track M11: `metadata` picks a kind (a fire resistance potion). */
+  /** drink a carried milk bucket (or another drink the eater knows how to use), whatever the hunger. `metadata` picks a kind (a fire resistance potion). */
   drink(name: string, metadata?: readonly number[]): Promise<EatResult> {
     return this.exclusive<EatResult>(() => this.eater.drink(name, {}, metadata), { ok: false, reason: 'busy' });
   }
@@ -338,7 +338,7 @@ export class SurvivalKit {
 
   /** `!drop <item> [n]`. */
   drop(name: string, n?: number, skip?: ReadonlySet<number>): Promise<DropResult> {
-    return this.queued<DropResult>(() => this.keeper.drop(name, n, skip), { ok: false, item: name, dropped: 0, reason: 'busy' }); // Track AV: skip; waits out a keeper pass
+    return this.queued<DropResult>(() => this.keeper.drop(name, n, skip), { ok: false, item: name, dropped: 0, reason: 'busy' }); // skip; waits out a keeper pass
   }
 
   /** Move a main-inventory stack into the hotbar (the stash step's box); its hotbar slot, undefined when busy or refused. */
@@ -350,7 +350,7 @@ export class SurvivalKit {
   }
 
   /**
-   * Track V1c: `hotbar` with the reason when the stack did not come in (the room chore's and the Supply's box: the Realm
+   * `hotbar` with the reason when the stack did not come in (the room chore's and the Supply's box: the Realm
    * said only `the box is not in the hotbar`): its hotbar slot, or why not. A busy kit is waited out once more.
    */
   async hotbarWhy(slot: number): Promise<number | string> {
@@ -363,7 +363,7 @@ export class SurvivalKit {
   }
 
   /**
-   * Track T2 (`!test mobs ... bare`): a whole stack from one player slot (0..35) into an empty one, with the inventory screen
+   * `!test mobs ... bare`: a whole stack from one player slot (0..35) into an empty one, with the inventory screen
    * open (the predicted `place` move of world/containers.ts, which keeps the item's own data: enchantments stay). Waits out
    * a keeper pass or a meal like `hotbar`.
    */
@@ -381,7 +381,7 @@ export class SurvivalKit {
   }
 
   /**
-   * Track V1 (the room chore's merge): `count` items of the stack in player slot `from` onto the partial stack of the same
+   * the room chore's merge: `count` items of the stack in player slot `from` onto the partial stack of the same
    * item in slot `to` (0..35), with the inventory screen open (the predicted `place` move of world/containers.ts: the
    * target keeps its own wire item). Waits out a keeper pass or a meal like `hotbar`.
    */
@@ -401,7 +401,7 @@ export class SurvivalKit {
   }
 
   /**
-   * Track T2: two player slots' stacks (0..35) exchanged by one `swap` item_stack_request with the inventory screen open,
+   * two player slots' stacks (0..35) exchanged by one `swap` item_stack_request with the inventory screen open,
    * the request `hotbar` uses to bring a box into a full hotbar. Predicted with each stack's own wire item (its NBT: the
    * enchantments stay) and rolled back when refused. Nothing is dropped or needs a free slot.
    */
@@ -429,7 +429,7 @@ export class SurvivalKit {
     inv.setItem(0, b, predB, rawA);
     const res = await this.requests.send([{ type_id: 'swap', legacy_type_id: 2, source: inventorySlot(a, A.stackId), destination: inventorySlot(b, B.stackId) }]);
     if ('lost' in res && res.lost) {
-      // Track P1 (world/resync.ts): no response, and a packet was lost meanwhile (on the Realm the response itself): the
+      // world/resync.ts: no response, and a packet was lost meanwhile (on the Realm the response itself): the
       // server's own inventory says whether the swap was done; no rollback over it
       const sure = (await inv.whenSure?.(RESYNC_WAIT_MS)) ?? false;
       const at = (s: number) => inv.slots[s] ?? null;
@@ -472,7 +472,7 @@ export class SurvivalKit {
       .map(([k, v]) => `${k} x${v}`)
       .join(', ');
     const pins = this.armour.pinned();
-    // Track K5: a piece with Mending says so; a worn-out one without Mending cannot be mended
+    // a piece with Mending says so; a worn-out one without Mending cannot be mended
     const mark = (s: ItemStack): string => (hasMending(s) ? ' (Mending)' : '');
     const worn = this.armour.worn().map((w, i) => `${ARMOUR_SLOT_NAMES[i]} ${w ? `${w.name}${mark(w)}` : '-'}${pins.has(i as 0 | 1 | 2 | 3) ? ' (by hand)' : ''}`);
     const tools = slots
@@ -530,7 +530,7 @@ export class SurvivalKit {
 
   private exclusive<T, B = T>(fn: () => Promise<T>, busy: B): Promise<T | B> {
     if (this.op) return Promise.resolve(busy);
-    // Track B11: the kit's own stack requests own the inventory's slots meanwhile (Inventory.owned: a craft waits)
+    // the kit's own stack requests own the inventory's slots meanwhile (Inventory.owned: a craft waits)
     const release = this.d.world.inventory.own?.();
     const p: Promise<T> = fn().finally(() => {
       release?.();
@@ -547,7 +547,7 @@ export class SurvivalKit {
     const s = this.settings();
     const sk = this.d.skills;
     const busy = handsBusy(sk, this.d.world.inventory);
-    const self = this.eatState(); // Track K8: the Hunger effect counted
+    const self = this.eatState(); // the Hunger effect counted
     if (s.autoArmour && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;
       if (this.armour.plan().length > 0) {
@@ -556,8 +556,8 @@ export class SurvivalKit {
       }
     }
     if (s.autoEat && wantsToEat(self) && this.n >= this.pauseEatUntil) {
-      // Track M2: from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
-      // food 6 was caught by zombies in the bare idle nights of Track M1)
+      // from food 10 down the bite goes in even while walking: below 7 the body cannot sprint (a flight on foot at
+      // food 6 was caught by zombies in bare idle nights)
       const urgent = eatWhileWalking(effectiveFood(self), self.health);
       const blocked = (this.fighting() && self.health >= 6) || busy || (sk.nav.busy && !urgent);
       if (!blocked && chooseFood(this.d.world.inventory.slots, self)) {
@@ -588,7 +588,7 @@ export class SurvivalKit {
         return 'every hotbar slot is a tool or the selected one (no slot to swap the box into)';
       }
       const other = inv.slots[dst]!;
-      // Track V1c: the kit's exchange (each stack's wire item kept: the box's contents stay known; rolled back when refused)
+      // the kit's exchange (each stack's wire item kept: the box's contents stay known; rolled back when refused)
       const r = await this.requests.withScreen(() => this.exchange(slot, dst));
       if (!r.ok) {
         const why = 'reason' in r && r.reason ? r.reason : 'refused';
@@ -609,7 +609,7 @@ export class SurvivalKit {
   }
 }
 
-/** Track P1: the same stack (name, count, and the stack id when both have one): a swap moves the stacks with their ids. */
+/** the same stack (name, count, and the stack id when both have one): a swap moves the stacks with their ids. */
 export function sameStack(x: ItemStack | null, y: ItemStack | null): boolean {
   if (!x || !y) return x === y;
   if (x.name !== y.name || x.count !== y.count) return false;

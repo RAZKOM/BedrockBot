@@ -1,4 +1,4 @@
-// Track AR on bds-core (docs/panel.md "Interaction", decision 0039): the control panel's menus drive a
+// On bds-core (docs/panel.md "Interaction", decision 0039): the control panel's menus drive a
 // real bot. Every action below is what the page's menu model (health/panel/menu.ts, the same JavaScript
 // the page runs) offers for the cell / column / row, sent through POST /api/cmd exactly as the page does:
 //   1. a cell's Select makes that hotbar slot the held one (the state's `selected`, `!inv`);

@@ -1,4 +1,4 @@
-// Web panel step 4 (Track P4, ADR 0115, docs/panel.md "Jobs", docs/queue.md): the panel's side of the job queue
+// Web panel step 4 (decision 0115, docs/panel.md "Jobs", docs/queue.md): the panel's side of the job queue
 // (tasks/queue.ts) and the standing goals (tasks/goals.ts).
 //
 //   topic `jobs` (state)   the queue (paused, the running job with its live line, the waiting jobs, the last ended

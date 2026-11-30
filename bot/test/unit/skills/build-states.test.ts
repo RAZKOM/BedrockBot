@@ -1,4 +1,4 @@
-// Track B1 (decision 0124, docs/build.md "Block states"): the rules a click follows for a block's states, the
+// decision 0124, docs/build.md "Block states": the rules a click follows for a block's states, the
 // structure's states turned with it, and the planner and runner placing blocks with states on a flat fake world whose
 // fake server applies the rules measured on BDS 1.26.60 (written out here on their own, not taken from states.ts).
 import { describe, expect, it } from 'vitest';
@@ -152,7 +152,7 @@ describe('placementOf: the click each family needs (measured)', () => {
   });
 
   it('refusals keep a reason per block; names typed by hand', () => {
-    // (Track B14: water sources, vines on one face, candle cakes and banners of a known colour are placed: build-b14.test.ts)
+    // (water sources, vines on one face, candle cakes and banners of a known colour are placed: build-b14.test.ts)
     expect(placementOf({ name: 'lava', states: { liquid_depth: 0 } })).toEqual({ refuse: 'no liquids' });
     const why = (b: Parameters<typeof placementOf>[0]): string => {
       const p = placementOf(b);
@@ -328,7 +328,7 @@ describe('planner and runner: blocks with states', () => {
   });
 
   it('a rotated .schem with stairs: the Java states mapped by the reader, turned once by placeStructure and built so', async () => {
-    // Track B2's Java reader and Track B1's turner meet here: one turn only (a second would put an east stair at 90 west)
+    // the Java reader and the turner meet here: one turn only (a second would put an east stair at 90 west)
     const cells: JavaCell[] = [
       { pos: { x: 0, y: 0, z: 0 }, java: 'minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]' },
       { pos: { x: 2, y: 0, z: 0 }, java: 'minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]' },

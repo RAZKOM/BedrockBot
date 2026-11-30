@@ -1,4 +1,4 @@
-// Track W1 (docs/pathfinding.md "Water (Track W1)", decisions/0070-water-travel.md): the water course of the
+// docs/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
 // walking and following tests as pure data. No @minecraft/server imports: the pack builds a station with
 // `truth:water` (water.ts), the bot's unit tests build the very same geometry in a generated world
 // (bot/test/unit/skills/nav-water.test.ts) and the e2e walks it on the server (bot/test/e2e/nav-water.test.ts).
@@ -18,14 +18,14 @@
 //   tunnel     a sump: two dry rooms joined by a 1-wide water passage 3 blocks long under a roof, a well at each
 //              end (the only way through dives under the roof)
 //
-// Track W2 (docs/pathfinding.md "Digging out of water (Track W2)"): pools with no swim exit, the start in the water,
+// docs/pathfinding.md "Digging out of water": pools with no swim exit, the start in the water,
 // the goal on dry ground (DIG_OUT_STATIONS):
 //   lipDirt    the lip pit without its step: the rim is the ground's grass (dug by hand)
 //   lipStone   the same pit in a stone block 7 x 7 x 3: the rim is stone (a pickaxe; with none the bot is trapped)
 //   bank3      the pit in a dirt mound 2 high on the ground: the bank 3 blocks above the water's top cell (a stair cut)
 //   lipBuilt   the lip pit with a stone-brick rim (a built block: never dug; the bot reports it is trapped)
 //
-// Track W3 (docs/pathfinding.md "Water (Track W1)", its W3 part): a walk through waypoints a player set, where the
+// docs/pathfinding.md "Water", its W3 part: a walk through waypoints a player set, where the
 // plain walk finds no way (W3_STATIONS; the bot starts on dry ground):
 //   step2      a stone block 2 high (7 x 9): the goal on its top (a step too high to jump: one block dug)
 //   step3      the same block of dirt 3 high (a stair cut into its face: three blocks dug)
@@ -34,7 +34,7 @@
 //   wetGoal    a 1-deep water floor (5 x 9) flush with the ground: the goal cell is a water cell on that floor (a
 //              waypoint set standing in shallow water)
 //
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"): a station for each failure class the reachability bench
+// docs/pathfinding.md "Reachability": a station for each failure class the reachability bench
 // (bot/scripts/reach-bench.ts) found and fixed, and for the "why unreachable" answers (R1_STATIONS; not in
 // WATER_STATIONS: the water e2e builds those, bot/test/e2e/nav-reach.test.ts these):
 //   lavaRun    a 1-wide grass path through a lava floor (flush with the ground) with two corners: the follower cut a
@@ -53,7 +53,7 @@
 import type { Vec3 } from './protocol.js';
 
 /** The blocks a station is built of (the namespace is minecraft:). */
-export type WaterBlock = 'air' | 'stone' | 'dirt' | 'grass_block' | 'water' | 'stone_bricks' | 'lava' | 'bedrock'; // Track R1: lava, bedrock
+export type WaterBlock = 'air' | 'stone' | 'dirt' | 'grass_block' | 'water' | 'stone_bricks' | 'lava' | 'bedrock'; // lava, bedrock
 
 export interface WaterOp {
   from: Vec3;
@@ -83,7 +83,7 @@ export interface WaterStation {
   flows: WaterFlow[];
   /** Feet of the body at the start (block centre). */
   start: Vec3;
-  /** Track W1: a second start where the station has one (pool6: on the pool's floor, 6 under the surface). */
+  /** a second start where the station has one (pool6: on the pool's floor, 6 under the surface). */
   deepStart?: Vec3;
   /** The goal: the feet cell to stand in. */
   goal: Vec3;
@@ -91,14 +91,14 @@ export interface WaterStation {
   surfaceY: number;
 }
 
-/** Track W1: stations with a way through the water (no dig). */
+/** stations with a way through the water (no dig). */
 export const W1_STATIONS = ['pool2', 'pool6', 'column', 'waterfall', 'lip', 'tunnel'] as const;
-/** Track W2: pools with no swim exit, the start in the water (out by a dug step or a stair, or trapped: `lipBuilt`). */
+/** pools with no swim exit, the start in the water (out by a dug step or a stair, or trapped: `lipBuilt`). */
 export const DIG_OUT_STATIONS = ['lipDirt', 'lipStone', 'bank3', 'lipBuilt'] as const;
-/** Track W3: a walk with no plain way (dug through or down), and a goal cell in water. */
+/** a walk with no plain way (dug through or down), and a goal cell in water. */
 export const W3_STATIONS = ['step2', 'step3', 'drop6', 'wetGoal'] as const;
 export const WATER_STATIONS = [...W1_STATIONS, ...DIG_OUT_STATIONS, ...W3_STATIONS] as const;
-/** Track R1: the reachability stations (built by the same `truth:water build`, walked by the nav-reach e2e). */
+/** the reachability stations (built by the same `truth:water build`, walked by the nav-reach e2e). */
 export const R1_STATIONS = ['lavaRun', 'tower3', 'vault', 'brickRoom'] as const;
 /** Every station `truth:water` builds. */
 export const ALL_STATIONS = [...WATER_STATIONS, ...R1_STATIONS] as const;
@@ -188,7 +188,7 @@ export function waterStation(name: string, origin: Vec3): WaterStation | undefin
     case 'lipStone':
     case 'bank3':
     case 'lipBuilt': {
-      // Track W2: the lip's pit (5 x 5, 3 deep, water 2 deep) with no step: the rim 2 above the water's top cell
+      // the lip's pit (5 x 5, 3 deep, water 2 deep) with no step: the rim 2 above the water's top cell
       if (name === 'lipStone') put(v(x - 3, y - 3, z + 1), v(x + 3, y - 1, z + 7), 'stone');
       if (name === 'lipBuilt') put(v(x - 3, y - 1, z + 1), v(x + 3, y - 1, z + 7), 'stone_bricks');
       if (name === 'bank3') put(v(x - 4, y, z), v(x + 4, y + 1, z + 12), 'dirt'); // the mound: its top at y + 1 (feet y + 2)
@@ -216,7 +216,7 @@ export function waterStation(name: string, origin: Vec3): WaterStation | undefin
       goal = v(x, y - 1, z + 8);
       break;
     case 'lavaRun': {
-      // Track R1: lava in place of the grass (flush, sources, level: it stays put), a path of grass through it:
+      // lava in place of the grass (flush, sources, level: it stays put), a path of grass through it:
       // along x from z + 3 to z + 10, along z + 10 to x + 3, along x + 3 to z + 17; the goal on the grass beyond
       put(v(x - 3, y - 1, z + 3), v(x + 3, y - 1, z + 17), 'lava');
       put(v(x, y - 1, z + 3), v(x, y - 1, z + 10), 'grass_block');

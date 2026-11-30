@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track B14 (docs/build.md "Every block of a file", decision 0140): the measurements behind the
-// placements the builder learned in Track B14, on BDS with raw clicks (build-probe.ts): a click on an interactive block
+// e2e (tag @bds), docs/build.md "Every block of a file", decision 0140: the measurements behind the
+// placements the builder learned in on BDS with raw clicks (build-probe.ts): a click on an interactive block
 // while sneaking, end rods without a holder, string, vines, coral fans, a candle on a cake, banners, water from buckets
 // and bubble columns. One skills-level bot stands still; every trial sets its blocks with truth commands, clicks, and
 // reads the server's blocks back. The raw table goes to .work/b14/measure-<stamp>.txt. Gated by BUILD_MEASURE_B14=1 on

@@ -1,4 +1,4 @@
-// Track AB (docs/pathfinding.md "Compute", decisions/0023): A* in a `worker_threads` Worker.
+// docs/pathfinding.md "Compute", decisions/0023: A* in a `worker_threads` Worker.
 //
 //   main thread   PlannerClient: forwards the world model to the worker as it changes (chunk store
 //                 events: columns that finish loading, re-sent sections, unloads, single block
@@ -18,7 +18,7 @@ import { isMainThread, parentPort, workerData, type MessagePort } from 'node:wor
 import { silentLogger, type Logger } from '../../log.ts';
 import { startWorker } from '../../threads.ts'; // decision 0089: the wasm code GC guard
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
-import { breakTicksWith } from './baritone/helper.ts'; // Track BB: the shared break-time lookup
+import { breakTicksWith } from './baritone/helper.ts'; // the shared break-time lookup
 import { PathSearch, handBreakTicks, searchClock, type PathOptions, type PathResult } from './astar.ts';
 import { costFunction, type AvoidanceCosts, type AvoidanceSource } from './avoidance.ts';
 import { threatsOf, type NavGoal } from './goals.ts';
@@ -43,16 +43,16 @@ export interface WorkerPlanOptions {
   costs?: PathOptions['costs'];
   maxNodes: number;
   maxMs: number;
-  /** Track EF1: the cost bound (PathOptions.maxCost). */
+  /** the cost bound (PathOptions.maxCost). */
   maxCost?: number;
   allowBreak: boolean;
   allowPlace: boolean;
   allowOpen: boolean;
-  /** Track AJ: movement-variety moves (PathOptions.moves). */
+  /** movement-variety moves (PathOptions.moves). */
   moves?: PathOptions['moves'];
-  /** Track BC: Baritone's way with a gravity block over a dug cell (PathOptions.allowGravityAbove). */
+  /** Baritone's way with a gravity block over a dug cell (PathOptions.allowGravityAbove). */
   allowGravityAbove?: boolean;
-  /** Track BC: throwaway blocks in the hotbar (PathOptions.throwaway: the dig-down move's depth budget). */
+  /** throwaway blocks in the hotbar (PathOptions.throwaway: the dig-down move's depth budget). */
   throwaway?: number;
   protectedBlocks?: string[];
   protectedArea?: { x: number; y: number; z: number; r: number };
@@ -62,26 +62,26 @@ export interface WorkerPlanOptions {
   inventory?: { slots: ({ name: string; count: number } | null)[]; selected: number };
   /** Mob / spawner avoidance snapshot (nav/avoidance.ts costFunction). */
   avoidance?: { sources: AvoidanceSource[]; costs: AvoidanceCosts };
-  /** Track BI: long falls (PathOptions.falls, a plain object). */
+  /** long falls (PathOptions.falls, a plain object). */
   falls?: PathOptions['falls'];
   /** PathOptions.farmlandDropCost (the farmer's trampling rule). */
   farmlandDropCost?: number;
-  /** Track W1: the air supply at the plan's start (PathOptions.air). */
+  /** the air supply at the plan's start (PathOptions.air). */
   air?: number;
-  /** Track W2: dig out of water (PathOptions.digOut) and the start's dig-out stair step (PathOptions.startCut). */
+  /** dig out of water (PathOptions.digOut) and the start's dig-out stair step (PathOptions.startCut). */
   digOut?: boolean;
   startCut?: number;
-  /** Track W3: the dig way budget (PathOptions.digWay). */
+  /** the dig way budget (PathOptions.digWay). */
   digWay?: { left: number };
-  /** Track R1: the rules a "why unreachable" search lifts (PathOptions.relax). */
+  /** the rules a "why unreachable" search lifts (PathOptions.relax). */
   relax?: PathOptions['relax'];
-  /** Track R1: the frontier end (PathOptions.frontier). */
+  /** the frontier end (PathOptions.frontier). */
   frontier?: boolean;
-  /** Track R8: the near end's point (PathOptions.nearEnd). */
+  /** the near end's point (PathOptions.nearEnd). */
   nearEnd?: { x: number; y: number; z: number };
-  /** Track R5: the start is a perch at this feet height (PathOptions.startFeet). */
+  /** the start is a perch at this feet height (PathOptions.startFeet). */
   startFeet?: number;
-  /** Track R6: the last move may go onto the goal's perch (PathOptions.perchGoal). */
+  /** the last move may go onto the goal's perch (PathOptions.perchGoal). */
   perchGoal?: boolean;
 }
 
@@ -196,7 +196,7 @@ function goalPoints(goal: NavGoal, out: { x: number; z: number }[] = []): { x: n
     case 'block':
     case 'near':
     case 'getToBlock':
-    case 'twoBlocks': // Track BD
+    case 'twoBlocks':
     case 'threeBlocks':
       out.push({ x: goal.p.x, z: goal.p.z });
       break;
@@ -286,7 +286,7 @@ export class WorkerSearch {
     return this.result;
   }
 
-  /** Track R1: an interim answer arrived and was not taken yet. */
+  /** an interim answer arrived and was not taken yet. */
   get interimReady(): boolean {
     return this.interim !== undefined;
   }
@@ -430,7 +430,7 @@ export class PlannerClient {
       return;
     }
     // no answer far beyond the budget: the worker is stuck (or swamped); plan in-thread. On the search clock (astar.ts
-    // searchClock: the wall clock in the bot; Track REL3: the unit run's work clock, with which a planner in the test's own
+    // searchClock: the wall clock in the bot; the unit run's work clock, with which a planner in the test's own
     // thread searches only while the test lets it)
     const limit = (s.interimMs ?? s.opts.maxMs) + 2000;
     const waited = s.state === 'sent' && !s.result ? searchClock.now() - s.sentAt : 0;
@@ -755,30 +755,30 @@ function workerOptions(o: WorkerPlanOptions): PathOptions {
     ...(o.costs ? { costs: o.costs } : {}),
     maxNodes: o.maxNodes,
     maxMs: o.maxMs,
-    ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}), // Track EF1
+    ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}),
     allowBreak: o.allowBreak,
     allowPlace: o.allowPlace,
     allowOpen: o.allowOpen,
-    ...(o.moves ? { moves: o.moves } : {}), // Track AJ
-    ...(o.allowGravityAbove !== undefined ? { allowGravityAbove: o.allowGravityAbove } : {}), // Track BC
-    ...(o.throwaway !== undefined ? { throwaway: o.throwaway } : {}), // Track BC
+    ...(o.moves ? { moves: o.moves } : {}),
+    ...(o.allowGravityAbove !== undefined ? { allowGravityAbove: o.allowGravityAbove } : {}),
+    ...(o.throwaway !== undefined ? { throwaway: o.throwaway } : {}),
     ...(o.protectedBlocks ? { protectedBlocks: o.protectedBlocks } : {}),
     ...(o.protectedArea ? { protectedArea: o.protectedArea } : {}),
     ...(o.noBreak ? { noBreak: new Set(o.noBreak) } : {}),
     ...(o.noAction ? { noAction: new Set(o.noAction) } : {}),
-    breakTicks: inv ? (c) => breakTicksWith(c, inv) : handBreakTicks, // Track BB
+    breakTicks: inv ? (c) => breakTicksWith(c, inv) : handBreakTicks,
     ...(o.avoidance ? { cellCost: costFunction(o.avoidance.sources, o.avoidance.costs) } : {}),
-    ...(o.falls ? { falls: o.falls } : {}), // Track BI
+    ...(o.falls ? { falls: o.falls } : {}),
     ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
-    ...(o.air !== undefined ? { air: o.air } : {}), // Track W1
-    ...(o.digOut ? { digOut: true } : {}), // Track W2
+    ...(o.air !== undefined ? { air: o.air } : {}),
+    ...(o.digOut ? { digOut: true } : {}),
     ...(o.startCut ? { startCut: o.startCut } : {}),
-    ...(o.digWay ? { digWay: { left: o.digWay.left } } : {}), // Track W3
-    ...(o.relax ? { relax: { ...o.relax } } : {}), // Track R1
+    ...(o.digWay ? { digWay: { left: o.digWay.left } } : {}),
+    ...(o.relax ? { relax: { ...o.relax } } : {}),
     ...(o.frontier ? { frontier: true } : {}),
-    ...(o.nearEnd ? { nearEnd: { ...o.nearEnd } } : {}), // Track R8
-    ...(o.startFeet !== undefined ? { startFeet: o.startFeet } : {}), // Track R5
-    ...(o.perchGoal ? { perchGoal: true } : {}), // Track R6
+    ...(o.nearEnd ? { nearEnd: { ...o.nearEnd } } : {}),
+    ...(o.startFeet !== undefined ? { startFeet: o.startFeet } : {}),
+    ...(o.perchGoal ? { perchGoal: true } : {}),
   };
 }
 

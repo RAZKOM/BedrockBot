@@ -1,4 +1,4 @@
-// Track M1: `!test mobs` (skills/test/mobs.ts) on fakes: the arguments, the commands it sends (summons with the series' name
+// `!test mobs` (skills/test/mobs.ts) on fakes: the arguments, the commands it sends (summons with the series' name
 // tag, the removal of that tag only), the refusal near home, a run that clears, a death, and `!test stop` removing the mobs.
 import { describe, expect, it } from 'vitest';
 import { COUNT_EVERY_MS, countCommand, groundText, hasCreeper, testforCount, MOB_SETS, MOBS_MIN_HOME, MobSeries, mobRunLine, mobSummaryLine, parseMobsArgs, preflightRefusal, removeCommand, ringCells, ringGround, ruleAnswer, summonCommand, type MobSeriesPorts, type MobsSpec } from '../../../src/skills/test/mobs.ts';
@@ -253,7 +253,7 @@ describe('MobSeries', () => {
     const sum = await s.run();
     expect(sum.deaths).toBe(1);
     expect(mobRunLine(f.recs[0] as never)).toContain('DIED');
-    // Track M5: the run line names the death's cause, and one no mob caused says so
+    // the run line names the death's cause, and one no mob caused says so
     const h = fakePorts({ die: true });
     let cause = 'health_zero';
     h.ports.deathCause = () => cause;

@@ -1,4 +1,4 @@
-// Track REL2 (docs/chat-style.md "The reply queue"): replies past the chat's rate limit wait for a slot instead of being
+// docs/chat-style.md "The reply queue": replies past the chat's rate limit wait for a slot instead of being
 // dropped, oldest first, bounded; the waiting lines of one command go out merged while the bytes allow; an overflow is
 // told once. The limit on the wire (maxReplies per replyWindowMs) is unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

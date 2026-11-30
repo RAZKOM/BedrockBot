@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track Z (PLAN.md 7.12 + 7.6; docs/world-cache.md "Remembered forests") on bds-cache
+// e2e (tag @bds) (PLAN.md 7.12 + 7.6; docs/world-cache.md "Remembered forests") on bds-cache
 // (generated DEFAULT world, seed 7, peaceful, fall damage off):
 //   run 1   an in-process bot with a world cache (the CLI's layout <root>/<server id>) finds a start
 //           S and land F 100 blocks away, or closer (at least 52, beyond the gather's 48-block search) when natural logs are nearer
@@ -189,7 +189,7 @@ describe.skipIf(!E2E)('@bds gather walks to a remembered forest after a restart 
     notes.push(`walk: ${walk.replace(/^.*gather: /, '')}`);
     notes.push(`gather log: ${out.split('\n').filter((l) => l.includes('[gather]')).map((l) => l.replace(/^.*\[gather\] /, '')).join(' | ')}`);
     notes.push(`CLI: ${out.split('\n').filter((l) => /world cache:|gather: (done|failed)|blacklisted/.test(l)).slice(0, 6).join(' | ')}`);
-    // the cost a loading column pays for carrying seen flags (Track Z): decodeSeenMarks over every stored record
+    // the cost a loading column pays for carrying seen flags: decodeSeenMarks over every stored record
     let n = 0;
     let carryMs = 0;
     for (const file of readdirSync(dir).filter((x) => /^r\.-?\d+\.-?\d+\.bin$/.test(x))) {

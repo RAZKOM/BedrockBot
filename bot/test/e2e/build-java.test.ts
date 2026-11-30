@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B2 (docs/build.md "Java files", "Bill of materials", "Fetch"; ADR 0125): a Java-format house
+// e2e (tag @bds), docs/build.md "Java files", "Bill of materials", "Fetch"; decision 0125: a Java-format house
 // built from raw materials, on a flat, peaceful server with the truth pack (bds-build by default; BUILD_BDS_PORT /
 // BUILD_BDS_CONTAINER point it at another one). One afk-task bot (walking, the CLI's wiring, settings in memory) in its
 // own random area, a home with one chest 3 east of it holding only raw materials (32 oak logs, 8 sand, 48 cobblestone,
@@ -10,7 +10,7 @@
 // `!build materials file house ...` gives the bill; `!build file house ... fetch` brings the raw materials from the chest,
 // crafts the planks, stairs and slabs, sets a furnace down, smelts stone, smooth stone, glass and bricks, crafts the stone
 // bricks and the bricks block, then builds. truth:blocksdiff compares the box with the file's Bedrock names (states are
-// Track B1's: not compared).
+// checked elsewhere: not compared).
 //   BUILD_JAVA_FORMAT  schem (default) | litematic | nbt: the file the run builds
 //   BUILD_JAVA_OUT     a file each run's line is appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
@@ -122,7 +122,7 @@ describe.skipIf(!E2E)('@bds build: a Java house from raw materials (Track B2)', 
     await sleep(2500);
     const bill = b.said.slice(from).filter((x) => x !== first); // the bill's lines (a long one goes on in the next)
     notes.push(`materials: ${first} || ${bill.join(' || ')}`);
-    // Track B5: in full when it fits in 3 lines, else a summary that ends `(all: !build more)`: then the pages
+    // in full when it fits in 3 lines, else a summary that ends `(all: !build more)`: then the pages
     expect(first).toMatch(/^materials for file house at .*: (.*22 oak_planks.*; need |65 blocks, \d+ kinds: )/);
     expect(bill.length).toBeLessThanOrEqual(2);
     let text = [first, ...bill].join(' ');
@@ -174,7 +174,7 @@ describe.skipIf(!E2E)('@bds build: a Java house from raw materials (Track B2)', 
       expect(end).toMatch(/: done, 65 \/ 65 placed, 0 skipped/);
       expect(diff.diffs).toBe(0);
       // every crafted and smelted kind came from the raw materials: the chest held nothing else, the inventory was empty
-      // (Track B13: the logs come by a take of several kinds from the home chests, `take from home: 24 oak_log`; a `!bring`
+      // (the logs come by a take of several kinds from the home chests, `take from home: 24 oak_log`; a `!bring`
       // of their own before)
       expect(b.build.fetched.some((x) => /^(bring oak_log|take from home: (.*, )?\d+ oak_log)/.test(x))).toBe(true);
       for (const k of ['craft oak_stairs', 'craft oak_slab', 'smelt cobblestone', 'smelt sand', 'smelt clay_ball', 'smelt stone', 'craft stone_bricks', 'craft brick_block']) expect(b.build.fetched.some((x) => x.startsWith(k))).toBe(true);

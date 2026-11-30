@@ -1,4 +1,4 @@
-// The Discord bot's slash commands (Track D3, ADR 0118 addendum D3, docs/discord.md "Slash commands"): what is registered,
+// The Discord bot's slash commands (decision 0118 addendum D3, docs/discord.md "Slash commands"): what is registered,
 // how an interaction becomes the chat line it stands for, the autocomplete answers, and the registration with its hash
 // rule. Pure apart from SlashRegistry's REST calls and its small state file; the door (who, where, how often, what is
 // refused) is the text commands' own (discord-access.ts), applied by discord-bot.ts.
@@ -66,7 +66,7 @@ const opt = (name: string, description: string, required: boolean): SlashOption 
  * The slash commands, in the order Discord lists them. Why these: `/status` and `/stop` are the two a phone user needs
  * at once (what is it doing; stop it now), one tap with nothing to type; `/come` and `/goto` are the moves asked for most
  * (the help's `go` group), `/goto` with the waypoint names offered as they are typed; `/queue` is the away-from-the-game
- * workflow (ADR 0115: see, add, pause, resume jobs); `/run` is everything else, any command line, with the bot's own
+ * workflow (decision 0115: see, add, pause, resume jobs); `/run` is everything else, any command line, with the bot's own
  * command list and help as its autocomplete. `!help`'s other front-door commands (`get`, `bring`, `guard`, `build`, ...)
  * take arguments that `/run`'s autocomplete already shows from their help.
  */

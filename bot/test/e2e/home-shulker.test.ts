@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AG (docs/home.md "Spare shulker boxes"): when every chest at home is
+// e2e (tag @bds), docs/home.md "Spare shulker boxes": when every chest at home is
 // full, `!unload` takes an empty shulker box from the box chest, places it next to the bot, fills it,
 // breaks it, picks it up and stores the full box in the box chest. On bds-home (flat, peaceful, truth
 // pack), one afk-task bot in its own random area, the home of home-truth.ts buildHome read by
@@ -29,7 +29,7 @@ describe.skipIf(!E2E)('@bds home: spare shulker boxes when the chests are full (
     b.task.home!.set(L.home);
     const from = b.said.length;
     await b.command('!chests scan');
-    await b.reply((s) => /^chests: \d+ within /.test(s), from, 120_000); // Track AN: the scan line
+    await b.reply((s) => /^chests: \d+ within /.test(s), from, 120_000); // the scan line
   }, 240_000);
 
   afterAll(async () => {

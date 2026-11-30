@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track BH (docs/flight.md "Glide down", "Ledge takeoff", "Prone after a glide"):
+// e2e (tag @bds), docs/flight.md "Glide down", "Ledge takeoff", "Prone after a glide": 
 // on bds-fly (flat, peaceful, fall damage ON, truth pack). One afk-task bot:
 //   pillar    a bedrock 3 x 3 pillar 40 high, the goal on the ground 60 blocks away (under flyMin), no
 //             rockets: the walk finds no way, the bot glides down from an edge of the pillar and walks on
@@ -130,7 +130,7 @@ describe.skipIf(!E2E)('@bds fly: glide down and ledge takeoff (Track BH)', () =>
     const cz = area.z + 100;
     await pillar(cx, cz, 12);
     const goal = { x: cx, y: F, z: cz + 150 };
-    // Track BI: with longFalls on, the walk drops the 12 blocks (about 8 HP) and arrives; off, it has no way down
+    // with longFalls on, the walk drops the 12 blocks (about 8 HP) and arrives; off, it has no way down
     const falls = bot!.settings.get('longFalls');
     bot!.settings.set('longFalls', false);
     const r = await run('noreach', { x: cx + 0.5, y: F + 12, z: cz + 0.5 }, `!goto ${goal.x} ${goal.y} ${goal.z}`, { rockets: 0, end: (s) => s.startsWith('fly: no glide down') }).finally(() => bot!.settings.set('longFalls', falls));

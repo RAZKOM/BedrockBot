@@ -1,5 +1,5 @@
-// Track BJ (wave 12, decision 0052, docs/home.md "Supply"): the carried shulker box next to the bot, the
-// one routine every job uses. Moved here out of the home logistics (logistics.ts, Track AG/AV), where the
+// decision 0052, docs/home.md "Supply": the carried shulker box next to the bot, the
+// one routine every job uses. Moved here out of the home logistics (logistics.ts), where the
 // unload's box, fill and empty steps grew it; `!bring`'s extract and the build's refill (supply.ts) use it
 // too, so there is one copy of each step:
 //
@@ -73,14 +73,14 @@ export interface BoxOpsDeps {
 }
 
 /**
- * Track B9 (decision 0134): a shulker box is dug with the tool that digs it fastest only while that tool has more than
+ * decision 0134: a shulker box is dug with the tool that digs it fastest only while that tool has more than
  * this many uses left; then by hand (a box drops whatever breaks it: 60 ticks by hand against 10 with an iron pickaxe).
  * The refills of a large build set a box down and dig it hundreds of times: on a house of 9 406 blocks 239 box digs wore
  * a new iron pickaxe down to the wear limit at 3 685 placed, and no carried tool dug the scaffold any more.
  */
 export const BOX_DIG_KEEP = 64;
 
-/** Track B9: the hotbar slot to dig a shulker box `block` from (a hand slot once the best tool is low), or undefined (the best). */
+/** the hotbar slot to dig a shulker box `block` from (a hand slot once the best tool is low), or undefined (the best). */
 export function boxDigSlot(block: string, slots: readonly ({ name: string; damage?: number } | null | undefined)[]): number | undefined {
   const best = chooseTool(block, slots, 0);
   const s = best && best.item !== null ? slots[best.slot] : undefined;
@@ -93,11 +93,11 @@ export function boxDigSlot(block: string, slots: readonly ({ name: string; damag
   return undefined;
 }
 
-/** Track BJ: `recover` walks to a box within this many blocks of the bot only. */
+/** `recover` walks to a box within this many blocks of the bot only. */
 export const RECOVER_RANGE = 24;
-/** Track BJ: walks to a box left on the ground before it is given up. */
+/** walks to a box left on the ground before it is given up. */
 export const MAX_FETCH_TRIES = 3;
-/** Track BJ: a box left on the ground this long is given up (30 min). */
+/** a box left on the ground this long is given up (30 min). */
 export const LEFT_MAX_AGE_MS = 30 * 60_000;
 
 /** Boxes a BoxOps left in the world (shared by the BoxOps of one task). */
@@ -109,7 +109,7 @@ export interface BoxState {
   /** Per left box (`x,y,z`): walks so far and when it was left. */
   readonly left?: Map<string, { tries: number; since: number }>;
   /**
-   * Track B4 (decision 0129): called after `standing` or `leftBoxes` changed (a box set down, broken, left or picked up),
+   * decision 0129: called after `standing` or `leftBoxes` changed (a box set down, broken, left or picked up),
    * synchronously, so a job can record a box out in the world before the place request goes (the build's progress file).
    */
   onChange?: (() => void) | undefined;
@@ -123,12 +123,12 @@ export interface BoxTally {
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 const cellKey = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
 
-/** Track B13: the clock's bounds on a step at a placed box: the open, one take or deposit call, the close. */
+/** the clock's bounds on a step at a placed box: the open, one take or deposit call, the close. */
 export const BOX_OPEN_MS = 20_000;
 export const BOX_MOVE_MS = 120_000;
 export const BOX_CLOSE_MS = 10_000;
 
-/** Track B13: `p`, or `value` when it has not ended after `ms` (then `onLate` is called once). */
+/** `p`, or `value` when it has not ended after `ms` (then `onLate` is called once). */
 export function bounded<T>(p: Promise<T>, ms: number, value: T, onLate?: () => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -155,7 +155,7 @@ export class BoxOps {
 
   constructor(d: BoxOpsDeps) {
     this.log = d.log ?? silentLogger;
-    // Track B13 (decision 0138): every step at a placed box ends: the open, each take and deposit and the close are
+    // decision 0138: every step at a placed box ends: the open, each take and deposit and the close are
     // bounded by the clock as well as by their own ticks (a wait in ticks that never came due left a box open and
     // standing for 29 minutes). A step that ran out is said as `timeout`; the box is then broken and picked up as after
     // any failed open.
@@ -200,7 +200,7 @@ export class BoxOps {
     this.changed();
   }
 
-  /** Track B4: the BoxState's watcher (BoxState.onChange); a watcher that throws is logged, never the box work's failure. */
+  /** the BoxState's watcher (BoxState.onChange); a watcher that throws is logged, never the box work's failure. */
   private changed(): void {
     try {
       this.state.onChange?.();
@@ -209,7 +209,7 @@ export class BoxOps {
     }
   }
 
-  /** Track B4: a cell where a box stands now (marked before its place request: the watcher records it first). */
+  /** a cell where a box stands now (marked before its place request: the watcher records it first). */
   private markStanding(p: Vec3): void {
     const k = cellKey(p);
     if (this.standing.has(k)) return;
@@ -217,7 +217,7 @@ export class BoxOps {
     this.changed();
   }
 
-  /** Track B4: a standing cell's box is gone from the world (picked up, broken, never placed). */
+  /** a standing cell's box is gone from the world (picked up, broken, never placed). */
   private unmarkStanding(p: Vec3 | string): void {
     if (this.standing.delete(typeof p === 'string' ? p : cellKey(p))) this.changed();
   }
@@ -301,7 +301,7 @@ export class BoxOps {
 
   /**
    * New inventory slots that taking the stack `st` out of a window uses: none for what tops up partial stacks of the same
-   * item (a shulker box never stacks). Track V1c: a partial stack with other wire NBT than `raw` (`st`'s wire item) has
+   * item (a shulker box never stacks). a partial stack with other wire NBT than `raw` (`st`'s wire item) has
    * no room for it (a Flight 2 rocket never tops up a Flight 1 stack); one whose NBT is not known still counts.
    */
   slotsFor(st: { name: string; count: number; metadata?: number }, raw?: unknown): number {
@@ -341,7 +341,7 @@ export class BoxOps {
    * The slot the placed box left stays free for it: the broken box drops as an item and needs a slot to come back to
    * (the contents filled it, the box stayed on the ground and the run stuck, Realm 2026-10-30).
    */
-  async takeOut(slot: number, tally: BoxTally, cancelled: () => boolean, only?: { item: string | ((name: string) => boolean); want: number; /** Track K4: that slot of the box only (the elytra chosen by its uses) */ slot?: number }, out?: { slot?: number }, avoid?: (p: Vec3) => boolean): Promise<string> {
+  async takeOut(slot: number, tally: BoxTally, cancelled: () => boolean, only?: { item: string | ((name: string) => boolean); want: number; /** that slot of the box only (the elytra chosen by its uses) */ slot?: number }, out?: { slot?: number }, avoid?: (p: Vec3) => boolean): Promise<string> {
     const named = this.namedAt(slot);
     const id = this.identity(slot);
     const s = await this.exact(slot, cancelled);
@@ -362,7 +362,7 @@ export class BoxOps {
     if (o.ok) {
       try {
         const wanted = (name: string): boolean => !only || (typeof only.item === 'string' ? name === only.item : only.item(name));
-        // (Track K4: the slot asked for, while it holds the item; else any slot of it, as without one)
+        // (the slot asked for, while it holds the item; else any slot of it, as without one)
         const pinned = only?.slot !== undefined && o.view.slots[only.slot] && wanted(o.view.slots[only.slot]!.name) ? only.slot : undefined;
         for (let i = 0; i < o.view.slots.length; i++) {
           if (cancelled()) break;
@@ -395,7 +395,7 @@ export class BoxOps {
   }
 
   /**
-   * Track T3 follow-up 2 (`!test inv restore`): place the box of `slot`, take out at most `want` of each item (by name),
+   * `!test inv restore`: place the box of `slot`, take out at most `want` of each item (by name),
    * the box's last slots first (what a deposit added sits in the slots that were free; the box's own stacks keep theirs),
    * keeping two inventory slots free as takeOut does, break it and pick it up: what was taken, the box's slot after, and
    * why it stopped (undefined: all of `want` taken).
@@ -409,7 +409,7 @@ export class BoxOps {
       const at = this.locate(id, slot);
       return { taken, ...(at !== undefined ? { slot: at } : {}), why: s };
     }
-    const placed = await this.place(s, cancelled, avoid); // Track B4: the build's cells to avoid
+    const placed = await this.place(s, cancelled, avoid); // the build's cells to avoid
     if ('reason' in placed) return { taken, ...(placed.slot !== undefined ? { slot: placed.slot } : {}), why: placed.reason };
     const left = (n: string) => (want[n] ?? 0) - (taken[n] ?? 0);
     let why: string | undefined;
@@ -484,7 +484,7 @@ export class BoxOps {
    */
   async fetchLeft(cancelled: () => boolean, keep = false): Promise<boolean> {
     let got = false;
-    // (Track B4: each box stays in the list until it is picked up or given up, so a watcher reading the list mid-walk, the
+    // (each box stays in the list until it is picked up or given up, so a watcher reading the list mid-walk, the
     // build's progress, still sees it; before, the list was emptied for the walk and refilled after)
     const todo = [...this.leftBoxes];
     while (todo.length > 0) {
@@ -512,7 +512,7 @@ export class BoxOps {
     return got;
   }
 
-  /** Track B4: a left box picked up or given up: out of the list. */
+  /** a left box picked up or given up: out of the list. */
   private forget(at: Vec3): void {
     const i = this.leftBoxes.findIndex((p) => cellKey(p) === cellKey(at));
     if (i < 0) return;
@@ -536,7 +536,7 @@ export class BoxOps {
     // a box broken meanwhile (a player, a mob, an explosion): no dig, straight to the pickup
     const b = this.d.blockAt(at);
     if (b && b.name !== 'unknown' && isShulkerBox(b.name)) {
-      const hand = boxDigSlot(b.name, this.d.inventory.slots); // Track B9: the tool's last uses are kept
+      const hand = boxDigSlot(b.name, this.d.inventory.slots); // the tool's last uses are kept
       const dg = await this.d.skills.dig(at, hand === undefined ? undefined : { tool: hand });
       // still standing: `standing` keeps the cell (the chore ignores it; `recover` breaks it later)
       if (!dg.ok && dg.reason !== 'no_block') {
@@ -551,7 +551,7 @@ export class BoxOps {
       if (fresh() !== undefined) break;
       if (cancelled()) break;
     }
-    // gone from the world (picked up, or an item on the ground; Track B4: left first, so a watcher never sees it nowhere)
+    // gone from the world (picked up, or an item on the ground; left first, so a watcher never sees it nowhere)
     if (fresh() === undefined) this.leave(at);
     this.unmarkStanding(at);
     if (fresh() === undefined && cancelled()) return 'interrupted';
@@ -579,7 +579,7 @@ export class BoxOps {
   }
 
   /**
-   * Track V1c: open the box just placed at `at`; one more click when the first gets no container_open (the Realm
+   * open the box just placed at `at`; one more click when the first gets no container_open (the Realm
    * 2026-11-16: placed, `no container_open`, the cell's lid free in the model as far as the log shows), and the block
    * over the lid in the log line when neither opens it (a block with a collision box there keeps a box shut:
    * container/stash.ts lidOpen).
@@ -604,7 +604,7 @@ export class BoxOps {
     if (!name || !isShulkerBox(name)) return { reason: `no box in slot ${slot}` };
     if (!placesExactly(inv, slot)) return { reason: 'the box is not in the hotbar (another box of that colour would be placed)', slot };
     if (slot < 9) this.d.selectHotbar?.(slot);
-    // Track V1 follow-up 3: the boxes by what they are (name, custom name, contents), not by slot: an exchange, a keeper
+    // the boxes by what they are (name, custom name, contents), not by slot: an exchange, a keeper
     // move or a resync may move another box meanwhile (the Realm 2026-11-16 judged the right box placed the wrong one)
     const want = this.identity(slot);
     const before = this.boxCensus();
@@ -612,7 +612,7 @@ export class BoxOps {
     const spots = (feet ? boxSpots((q) => this.d.blockAt(q), feet) : []).filter((p) => !avoid || (!avoid(p) && !avoid({ ...p, y: p.y + 1 })));
     let at: Vec3 | undefined;
     for (const p of spots.slice(0, 3)) {
-      // standing before the place: its own block update is never read as a new container (Track B4: and a watcher has
+      // standing before the place: its own block update is never read as a new container (and a watcher has
       // recorded it before the request goes)
       this.markStanding(p);
       const r = await this.d.skills.place(p, { face: 'up', item: name });
@@ -651,7 +651,7 @@ export class BoxOps {
 }
 
 /**
- * Track V1 follow-up 3: was another box placed than the one wanted? The census of the carried boxes before and after the
+ * was another box placed than the one wanted? The census of the carried boxes before and after the
  * place (by identity, BoxOps.identity), wherever they lie: every box but the wanted one is still carried, and the wanted
  * one is gone or (the server's slot update not in yet) still there. The change when another box went, else undefined.
  */

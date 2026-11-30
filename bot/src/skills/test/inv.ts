@@ -1,4 +1,4 @@
-// Track T3 (docs/inventory.md "Test presets on a server with cheats"): `!test inv <preset>` and `!test inv restore`.
+// docs/inventory.md "Test presets on a server with cheats": `!test inv <preset>` and `!test inv restore`.
 // The bot saves what it carries, clears the slots a command can give back exactly, fills them with a preset by
 // /replaceitem, and later puts the saved inventory back. Everything a command cannot give back stays in its slot the whole
 // time and is never cleared or overwritten.
@@ -212,7 +212,7 @@ const FILLER: readonly Stack[] = [
   ['oak_log', 64], ['oak_planks', 64], ['glass', 64], ['coal', 64], ['bone', 64], ['gunpowder', 64], ['arrow', 64],
   ['paper', 64], ['stick', 64], ['feather', 64], ['raw_iron', 64], ['raw_copper', 64], ['wheat', 64], ['leather', 64],
 ];
-/** Stone tools after an hour of mining (Track V1's early-game inventory; 36 stacks, the ones that matter first). */
+/** Stone tools after an hour of mining (an early-game inventory; 36 stacks, the ones that matter first). */
 const EARLY: readonly Stack[] = [
   ['stone_pickaxe', 1], ['stone_axe', 1], ['stone_shovel', 1], ['stone_sword', 1], ['torch', 23], ['cobblestone', 64], ['bread', 6], ['crafting_table', 1], ['coal', 41],
   ['rotten_flesh', 5], ['string', 2], ['raw_iron', 23], ['raw_copper', 37], ['flint', 3], ['bone', 3], ['oak_log', 10], ['lapis_lazuli', 11],
@@ -232,14 +232,6 @@ const SPLIT: readonly Stack[] = [
 const ROCKETS: readonly Stack[] = [...Array.from({ length: 6 }, (): Stack => ['firework_rocket', 64]), ['firework_rocket', 38]];
 /** The hotbar of the place and farm exchange case: nine kinds no job asks for. */
 const ODDS: readonly Stack[] = [['stick', 1], ['feather', 1], ['gunpowder', 1], ['paper', 1], ['leather', 1], ['flint', 1], ['clay_ball', 1], ['brick', 1], ['bone', 1]];
-
-export const PRESET_HELP: Readonly<Record<InvPreset, string>> = {
-  full: 'every free slot: food, drops, then stone-like stacks (36 of 36)',
-  early: 'stone tools, torches, bread, coal, ores, rotten flesh, string, 19 stacks of stone-like blocks',
-  split: 'the early kinds in split stacks',
-  rockets: '422 loose rockets in 7 stacks beside the fireworks box, the rest full stacks the chore keeps',
-  fullbar: 'the hotbar odds, the main inventory full stacks with 32 cobblestone in it only (the place / farm exchange)',
-};
 
 /** The tools the presets give: the only gear a restore may take away (unless the save claims it as the owner's). */
 export const PRESET_GEAR: ReadonlySet<string> = new Set([...EARLY, ...SPLIT, ...MIX, ...STONE, ...FILLER, ...ROCKETS, ...ODDS].map((s) => s[0]).filter((n) => maxDurability(n) !== undefined));
@@ -284,7 +276,7 @@ const spec = (item: string, count: number, metadata = 0): string => `${item} ${c
 export const replaceCommand = (slot: number, what: string, mode?: 'keep'): string => `/replaceitem entity @s ${inventorySlotName(slot)}${mode ? ` ${mode}` : ''} ${what}`;
 
 /**
- * Track T3 follow-up: food the bot eats stays in its slot through a preset (still restorable: the restore puts its saved
+ * food the bot eats stays in its slot through a preset (still restorable: the restore puts its saved
  * count back). On the Realm (2026-11-16) `fullbar` cleared every food slot and gave none: 19 s later the food chore
  * started (nothing to eat), the bot walked home for food and the home chore unloaded the preset into the owner's chests.
  * A preset never takes the food below what the bot carried, so the food chore has no reason to start.
@@ -405,7 +397,7 @@ const sameAsSaved = (s: ItemStack | null | undefined, raw: unknown, saved: Saved
  */
 export function planRestore(snap: InvSnapshot, now: InvSource): RestorePlan {
   const commands: string[] = [];
-  // Track V1c: the /give commands go last: /give takes the first empty slot, which a later /replaceitem could clear
+  // the /give commands go last: /give takes the first empty slot, which a later /replaceitem could clear
   // (a box the room chore picked up into a lower slot: its displaced stack was given and then overwritten)
   const gives: string[] = [];
   const sets: string[] = [];
@@ -431,7 +423,7 @@ export function planRestore(snap: InvSnapshot, now: InvSource): RestorePlan {
     if (saved) sets.push(replaceCommand(i, spec(saved.name, saved.count, saved.metadata)));
     else commands.push(replaceCommand(i, 'air'));
   }
-  // Track T3 follow-up: the slots to empty go first, then the saved stacks: a saved partial stack never sits beside a
+  // the slots to empty go first, then the saved stacks: a saved partial stack never sits beside a
   // preset's stack of the same item while the restore runs (on bds-farm, 2026-11-16, 3 of 8 `full` runs ended with
   // 48 of a preset's cobblestone on the owner's restored 16, moved there between two commands)
   commands.push(...sets);
@@ -460,7 +452,7 @@ export function planRestore(snap: InvSnapshot, now: InvSource): RestorePlan {
 }
 
 /**
- * Track T3 follow-up 2: what the boxes of the save hold beyond what they held at the save, per box carried now (its slot
+ * what the boxes of the save hold beyond what they held at the save, per box carried now (its slot
  * now: claimKept's claim): the preset's items the room chore boxed. Only the counts the box gained, by item name; an
  * item the box held as much of or more at the save is never in it. Boxes not in the save (picked up meanwhile) are left.
  */
@@ -525,7 +517,7 @@ export interface InvTestPorts {
   /** Wait for the server's slot updates to reach the model. */
   settle(): Promise<void>;
   /**
-   * Track T3 follow-up: why a restore cannot go now. `wait`: the restore waits for it to end (a fight, the guard, the flee,
+   * why a restore cannot go now. `wait`: the restore waits for it to end (a fight, the guard, the flee,
    * the night shelter, a room pass: what keeps the bot safe is never cut short), else it is refused (a series, a flight,
    * the owner's command). A chore below the owner's commands (the food chore, the home return) is no reason: the restore's
    * hold takes control from it. Without it: busy(), refused.
@@ -537,7 +529,7 @@ export interface InvTestPorts {
   canCommand?(): Promise<string | undefined>;
   sleep?(ms: number): Promise<void>;
   /**
-   * Track T3 follow-up 2: take at most `want` (by item name) out of the carried box of `slot` (placed next to the bot as
+   * take at most `want` (by item name) out of the carried box of `slot` (placed next to the bot as
    * the room chore places it, opened, closed, picked up again): what was taken and why it stopped. Without it the boxed
    * items stay (a note).
    */
@@ -551,7 +543,7 @@ export interface InvTestPorts {
 }
 
 /**
- * Track T3 follow-up: a save waits at most this long, then the bot restores it on its own, so a forgotten preset never
+ * a save waits at most this long, then the bot restores it on its own, so a forgotten preset never
  * stays (and never holds the unload for good). A fill takes 5 to 9 s and a room pass 2 to 9 s (docs/inventory.md), and
  * the Realm series of 2026-11-16 waited 25 s before its restore; ten minutes leaves time to read `!test inv status` and
  * to try a skill by hand.
@@ -655,7 +647,7 @@ export class InvTest {
   }
 
   /**
-   * Track T3 follow-up (skills/test/guard.ts): the line naming the save that waits, undefined when none; `who` is logged
+   * skills/test/guard.ts: the line naming the save that waits, undefined when none; `who` is logged
    * once a save as held.
    */
   waiting(who?: string): string | undefined {
@@ -682,7 +674,7 @@ export class InvTest {
     return true;
   }
 
-  /** Track T3 follow-up: call every few seconds; past the time limit the save is restored on its own. */
+  /** call every few seconds; past the time limit the save is restored on its own. */
   tick(): void {
     const snap = this.saved();
     if (!snap || this.running || this.restoring || this.now() < this.autoAfter) return;
@@ -811,13 +803,13 @@ export class InvTest {
   }
 
   /**
-   * Put the save back. `sweep`: remove the items on the ground within 8 first (what the chore dropped). Track T3 follow-up:
+   * Put the save back. `sweep`: remove the items on the ground within 8 first (what the chore dropped). 
    * during a fight (the guard, the flee, the night shelter, a room pass) it waits up to RESTORE_WAIT_MS and says so, then
    * goes; a chore below the owner's commands is paused by its hold; a series, a flight or the owner's command refuses it.
    * `own`: the bot's own restore (the time limit, the food chore).
    */
   /**
-   * Track T3 follow-up 2: take what the boxes gained since the save (boxedExcess: the preset's items the room chore
+   * take what the boxes gained since the save (boxedExcess: the preset's items the room chore
    * boxed) back out, box by box, then put every slot as saved by a second plan; up to 3 rounds (a full inventory takes
    * part of it a round). `rounds` 0: nothing was boxed. `line`: what came out; `notes`: the second plan's.
    */
@@ -902,7 +894,7 @@ export class InvTest {
       let nCommands = plan.commands.length;
       let notes0 = plan.notes;
       let failed = r.failed;
-      // Track T3 follow-up 2: the preset's items the room chore boxed come back out of the boxes (after the commands: they
+      // the preset's items the room chore boxed come back out of the boxes (after the commands: they
       // freed the slots the items go to), then a second plan puts every slot as saved (the items taken out go by /replaceitem)
       if (!failed) {
         const u = await this.takeBoxedBack(snap);

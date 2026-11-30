@@ -1,4 +1,4 @@
-// Track M1 (docs/pve.md "Never die to common mobs (Track M1)", ADR 0079) on bds-pve: the reflex never strikes a friend, and
+// docs/pve.md "Never die to common mobs", decision 0079, on bds-pve: the reflex never strikes a friend, and
 // the bot's work goes on while mobs attack it.
 //   friendly   a player (a second client), a villager, a wolf tamed to that player, a cow, an iron golem and an enderman
 //              that has not attacked, all held in reach (slowness 255), while three zombies come in: guard on, the reflex
@@ -45,7 +45,7 @@ describe.skipIf(!E2E)('pve: Track M1 friendly fire and work under attack', () =>
     await teleport(b, c);
     await fill(b, { x: at.x - 20, y: FEET_Y - 1, z: at.z - 20 }, { x: at.x + 50, y: FEET_Y - 1, z: at.z + 20 }, 'grass_block');
     await fill(b, { x: at.x - 20, y: FEET_Y, z: at.z - 20 }, { x: at.x + 50, y: FEET_Y + 5, z: at.z + 20 }, 'air');
-    await cleanSpot(b, c, { r: 20, up: 5, entities: 60 }); // Track M5: the layers under the spot too, and its cells read back
+    await cleanSpot(b, c, { r: 20, up: 5, entities: 60 }); // the layers under the spot too, and its cells read back
     b.task.home?.set(at);
     await b.truth.setHealth(b.name, 20);
     await b.truth.ok('setfood', [b.name, 20, 5]);
@@ -68,7 +68,7 @@ describe.skipIf(!E2E)('pve: Track M1 friendly fire and work under attack', () =>
     await bot.truth.ok('clear', [bot.name]);
     await bot.truth.ok('unequip', [bot.name]);
     await bot.truth.ok('give', [bot.name, 'bread', 16]);
-    // the reflex is on by default again since Track M2 (ADR 0079 decision 26); these cases are about it
+    // the reflex is on by default again (decision 0079 decision 26); these cases are about it
     expect(bot.pve.settings.get('mobReflex')).toBe(true);
   }, 120_000);
 
@@ -148,8 +148,8 @@ describe.skipIf(!E2E)('pve: Track M1 friendly fire and work under attack', () =>
     b.chat.handle({ type: 'chat', source: ownerName, xuid: '', message: body, body, truth: false });
     const jobs = (): number => b.task.processes?.find('mine').length ?? 0;
     await until(() => (jobs() > 0 ? true : undefined), 5000, 'the mine job', 100);
-    // Track M2: the job's own end (its state) and then its done line, which comes back from the server as chat a moment
-    // after the job ends (twice in Track M1 the line was read before it arrived)
+    // the job's own end (its state) and then its done line, which comes back from the server as chat a moment
+    // after the job ends (twice in earlier runs the line was read before it arrived)
     const proc = b.task.processes!.find('mine')[0] as unknown as { result: Promise<string>; task: { lastError?: string } };
     const state = await Promise.race([proc.result, sleep(150_000).then(() => 'still running')]);
     const ended = Date.now();

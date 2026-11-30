@@ -1,5 +1,5 @@
-// Track W3 (docs/pathfinding.md "Water (Track W1)", its part "When the plain walk finds no way (Track W3)";
-// decisions/0070-water-travel.md "W3"): a walk through waypoints a player set must get there, unhurt. The stations
+// docs/pathfinding.md "Water", its part "When the plain walk finds no way";
+// decisions/0070-water-travel.md "W3": a walk through waypoints a player set must get there, unhurt. The stations
 // are the truth pack's (packs/truth/src/water-layout.ts W3_STATIONS, what `truth:water` builds for the nav-water
 // e2e). Planner checks (the dig way's budget, natural blocks only, a goal cell in water), then closed loops
 // (FakeConnection -> InputLoop <- BotSkills / Navigator with fake dig actions on the generated world): the levels

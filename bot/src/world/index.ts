@@ -22,10 +22,10 @@ import type {
   WorldView,
 } from './types.ts';
 import { BlockUpdates } from './updates.ts';
-import type { CachedTerrain, FoundPos } from './cache/types.ts'; // Track T
-import { DimensionWatcher } from './dimension.ts'; // Track AT
+import type { CachedTerrain, FoundPos } from './cache/types.ts';
+import { DimensionWatcher } from './dimension.ts';
 import { CreditsWatcher } from './credits.ts';
-import { InventoryResync } from './resync.ts'; // Track P1
+import { InventoryResync } from './resync.ts';
 
 export const EYE_HEIGHT = 1.62;
 
@@ -55,7 +55,7 @@ export class World implements WorldView {
   readonly entityTracker: EntityTracker;
   readonly inventory: Inventory;
   readonly finder: BlockFinder;
-  /** Track T: the persistent world cache when one is attached (world/cache: `openWorldCache(world, ...)`). */
+  /** the persistent world cache when one is attached (world/cache: `openWorldCache(world, ...)`). */
   cache: CachedTerrain | undefined;
   readonly self: SelfState = {
     pos: { x: 0, y: 0, z: 0 },
@@ -87,20 +87,20 @@ export class World implements WorldView {
       selfRuntimeId: () => this.self.runtimeId,
     });
     this.inventory = new Inventory(toItem, () => this.self.runtimeId);
-    // Track P1: a lost inventory packet asks the server for the whole inventory (world/resync.ts)
+    // a lost inventory packet asks the server for the whole inventory (world/resync.ts)
     this.resync = new InventoryResync({ source, inventory: this.inventory, logger: this.log });
     if (source.onReadError) this.unsubs.push(source.onReadError((f) => this.resync.lost(f)));
-    // Track AT: answers the server's dimension_change_ack (else BDS ignores the movement), reports changes; before subscribe() so 'start' sees the old dimension
+    // answers the server's dimension_change_ack (else BDS ignores the movement), reports changes; before subscribe() so 'start' sees the old dimension
     this.dimensions = new DimensionWatcher(source, { selfRuntimeId: () => this.self.runtimeId, dimension: () => this.self.dimension, loadedColumns: () => this.chunks.loadedCount, logger: this.log });
     // the End exit portal's credits: answered at once, else the server parks the bot in the portal (world/credits.ts)
     this.credits = new CreditsWatcher(source, { selfRuntimeId: () => this.self.runtimeId, logger: this.log });
     this.subscribe();
   }
 
-  /** Track AT: dimension changes (world/dimension.ts). */
+  /** dimension changes (world/dimension.ts). */
   readonly dimensions: DimensionWatcher;
 
-  /** Track P1: the inventory resync after a lost packet (world/resync.ts). */
+  /** the inventory resync after a lost packet (world/resync.ts). */
   readonly resync: InventoryResync;
 
   /** The end credits (world/credits.ts): `showing` while the server has not moved the bot out of the exit portal. */
@@ -125,7 +125,7 @@ export class World implements WorldView {
     return this.chunks.isLoaded(cx, cz);
   }
 
-  // Track T: positions from the world cache (unloaded columns) come back flagged `cached: true`; `cached: false` skips them.
+  // positions from the world cache (unloaded columns) come back flagged `cached: true`; `cached: false` skips them.
   find(pred: (b: BlockInfo, p: Vec3) => boolean, opts: FindOptions & { cached?: boolean }): FoundPos[] {
     return this.finder.find(pred, opts);
   }
@@ -188,8 +188,8 @@ export class World implements WorldView {
   /** Stop listening to the source. */
   dispose(): void {
     for (const u of this.unsubs.splice(0)) u();
-    this.dimensions.dispose(); // Track AT
-    this.resync.dispose(); // Track P1
+    this.dimensions.dispose();
+    this.resync.dispose();
     this.credits.dispose();
   }
 
@@ -205,14 +205,14 @@ export class World implements WorldView {
     };
     if (i.has_stack_id && i.stack_id !== undefined) stack.stackId = i.stack_id;
     if (i.block_runtime_id) stack.blockRuntimeId = i.block_runtime_id;
-    const damage = (i as { extra?: { nbt?: { nbt?: { value?: { Damage?: { value?: unknown } } } } } }).extra?.nbt?.nbt?.value?.Damage?.value; // Track S: tool / armour wear
+    const damage = (i as { extra?: { nbt?: { nbt?: { value?: { Damage?: { value?: unknown } } } } } }).extra?.nbt?.nbt?.value?.Damage?.value; // tool / armour wear
     if (typeof damage === 'number') stack.damage = damage;
-    // Track F9e round 2: a firework rocket's flight duration (the item NBT's `Fireworks.Flight`; a rocket the script API gives has none)
+    // a firework rocket's flight duration (the item NBT's `Fireworks.Flight`; a rocket the script API gives has none)
     const flight = (i as { extra?: { nbt?: { nbt?: { value?: { Fireworks?: { value?: { Flight?: { value?: unknown } } } } } } } }).extra?.nbt?.nbt?.value?.Fireworks?.value?.Flight?.value;
     if (typeof flight === 'number') stack.flight = flight;
-    const enchants = itemEnchants(i); // Track BI: Feather Falling / Protection for the fall damage model
+    const enchants = itemEnchants(i); // Feather Falling / Protection for the fall damage model
     if (enchants) stack.enchants = enchants;
-    // Track K7: the anvil's prior-work tag and the name an anvil gave (skills/items/anvil.ts)
+    // the anvil's prior-work tag and the name an anvil gave (skills/items/anvil.ts)
     const tag = (i as { extra?: { nbt?: { nbt?: { value?: { RepairCost?: { value?: unknown }; display?: { value?: { Name?: { value?: unknown } } } } } } } }).extra?.nbt?.nbt?.value;
     if (typeof tag?.RepairCost?.value === 'number' && tag.RepairCost.value > 0) stack.repairCost = tag.RepairCost.value;
     if (typeof tag?.display?.value?.Name?.value === 'string' && tag.display.value.Name.value !== '') stack.customName = tag.display.value.Name.value;
@@ -274,7 +274,7 @@ export class World implements WorldView {
     });
     this.on<P.ChangeDimension>('change_dimension', (p) => {
       self.dimension = p.dimension;
-      self.pos = { x: p.position.x, y: p.position.y, z: p.position.z }; // Track AT: feet (measured), approximate; the move_player after the ack is exact
+      self.pos = { x: p.position.x, y: p.position.y, z: p.position.z }; // feet (measured), approximate; the move_player after the ack is exact
       chunks.clear(p.dimension);
       ents.clear();
     });
@@ -303,18 +303,18 @@ export class World implements WorldView {
     });
     this.on<P.SetHealth>('set_health', (p) => {
       self.health = p.health;
-      self.healthKnown = true; // Track BI
+      self.healthKnown = true;
     });
     this.on<P.UpdateAttributes>('update_attributes', (p) => {
       if (toBigInt(p.runtime_entity_id) !== self.runtimeId) return;
       for (const a of p.attributes) {
         if (a.name === 'minecraft:health') {
           self.health = a.current;
-          self.healthKnown = true; // Track BI
-        } else if (a.name === 'minecraft:absorption') self.absorption = a.current; // Track BI
+          self.healthKnown = true;
+        } else if (a.name === 'minecraft:absorption') self.absorption = a.current;
         else if (a.name === 'minecraft:player.hunger') self.food = a.current;
-        else if (a.name === 'minecraft:player.level') self.level = a.current; // Track K5
-        else if (a.name === 'minecraft:player.experience') self.xpProgress = a.current; // Track K5
+        else if (a.name === 'minecraft:player.level') self.level = a.current;
+        else if (a.name === 'minecraft:player.experience') self.xpProgress = a.current;
       }
     });
     this.on<P.SetPlayerGameType>('set_player_game_type', (p) => {
@@ -358,7 +358,7 @@ export class World implements WorldView {
     this.on<P.InventoryTransaction>('inventory_transaction', (p) => {
       inv.handleInventoryTransaction(p);
     });
-    // Track F20: the wear of worn armour (the elytra's uses in flight): the server sends this, not the slot again
+    // the wear of worn armour (the elytra's uses in flight): the server sends this, not the slot again
     this.on<P.PlayerArmorDamage>('player_armor_damage', (p) => {
       inv.handleArmorDamage(p);
     });
@@ -390,5 +390,5 @@ export { BlockFinder, classify } from './find.ts';
 export { boxChecksum, typeIdOf } from './checksum.ts';
 export { decodeSubChunk, Layer, Section, localIndex } from './subchunk.ts';
 export { shimFor, SHIMS } from './version-shims/index.ts';
-export { DimensionWatcher, dimensionName, dimensionIdOf } from './dimension.ts'; // Track AT
+export { DimensionWatcher, dimensionName, dimensionIdOf } from './dimension.ts';
 export type * from './types.ts';

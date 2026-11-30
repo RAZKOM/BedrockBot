@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)", decisions/0068): a box of cells to rebuild on the
+// docs/flight.md "Real-cave benchmark", decisions/0068: a box of cells to rebuild on the
 // server (a real cave from the bot's world cache: bot/src/world/cache/export.ts) as pure data. No @minecraft/server
 // imports: the bot cuts the cells into boxes and encodes them (bot/test/e2e/fly-cave.test.ts), the pack decodes and
 // fills them (cave.ts `truth:cave`). The cells never live in the pack or the repository: they come over the

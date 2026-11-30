@@ -254,7 +254,7 @@ export interface PlayerHotbar {
 }
 
 /**
- * Track F20: clientbound player_armor_damage: the wear of worn armour, one entry a piece that took a use (an elytra: one a
+ * clientbound player_armor_damage: the wear of worn armour, one entry a piece that took a use (an elytra: one a
  * second of gliding). `damage` is the piece's NEW damage value, not what was added. `armor_slot` as minecraft-data decodes
  * it (a name of its enum or a bare number): see world/inventory.ts `armourIndex`.
  */

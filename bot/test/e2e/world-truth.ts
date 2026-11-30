@@ -154,7 +154,7 @@ export async function leave(conn: { disconnect(reason?: string): void; state: st
 
 /**
  * Sends a stand-still `player_auth_input` every tick so the server ticks the player (inventory
- * sync, item pickup and other per-player work only happen while it does). Track C owns the real
+ * sync, item pickup and other per-player work only happen while it does). The bot owns the real
  * input loop; this is a test-only stand-in. Returns a stop function.
  */
 export function standStill(

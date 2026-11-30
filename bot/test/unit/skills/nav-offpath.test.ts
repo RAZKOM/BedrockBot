@@ -1,4 +1,4 @@
-// Track BE: the path executor's off-path checks (nav/baritone/executor.ts, ported from Baritone's
+// the path executor's off-path checks (nav/baritone/executor.ts, ported from Baritone's
 // PathExecutor), unit rules and closed loops without a server (FakeConnection -> InputLoop <- BotSkills):
 // a body shoved off the path (InputLoop.nudge: no event explains it), a push along the path, a
 // teleport onto the path, knocks (set_entity_motion) on and off the leg, in a parkour run-up and into

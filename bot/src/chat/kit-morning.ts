@@ -1,5 +1,5 @@
-// The morning after a job's night (Track E9, docs/early-game.md "The way home and the morning after", ADR 0111).
-// Track E7's job goes on at the night rule's dawn (23000), when nothing burns yet: on open ground a zombie or a
+// The morning after a job's night (docs/early-game.md "The way home and the morning after", decision 0111).
+// A job that waited out the night goes on at the night rule's dawn (23000), when nothing burns yet: on open ground a zombie or a
 // skeleton takes its first fire damage between 23446 and 23640 and is gone 400 to 600 ticks later (measured, six
 // summoned on a plain: four burned down, one walked into a cave, one never caught fire). Bots that left their
 // shelter in that first minute met the night as it was: one left its shell 13 s after dawn into two creepers, three
@@ -35,9 +35,9 @@ export const MORNING_CENSUS = 32;
 /** A hurt animation by fire this fresh (ms) says the mob burns (hostiles.ts MobState.lastHurtData 7: one a second while it does). */
 export const BURNING_MS = 2500;
 
-// ---- Track E11 (`morningWay`, off): the walk back out after the night ------------------------------------------------
+// ---- `morningWay`, off: the walk back out after the night ------------------------------------------------
 // What does not burn (a creeper, a spider, a witch, a husk) or stands in shade is still 16 to 32 blocks off when the job
-// goes on, and the step's first walk goes straight through that ring to the mine (Track E9: 31 to 135 blocks). The
+// goes on, and the step's first walk goes straight through that ring to the mine (31 to 135 blocks). The
 // navigator already prices cells near a hostile (skills/nav/avoidance.ts, `avoidMobRadius`, 4 by default: melee reach
 // and a margin); for the first MORNING_WAY_MS after a night the job's plans price them out to MORNING_WAY_RADIUS
 // instead, so a way that keeps 16 from what stands near is taken when one exists. Nothing else changes: no fight rule,
@@ -45,11 +45,11 @@ export const BURNING_MS = 2500;
 
 /** The avoidance radius of the walk out (blocks): an archer's and a witch's reach, the morning rule's own MORNING_NEAR. */
 export const MORNING_WAY_RADIUS = 16;
-/** How long the walk out keeps it (ms): the window Track E9 counted the morning's damage in. */
+/** How long the walk out keeps it (ms): the window the morning's damage was counted in. */
 export const MORNING_WAY_MS = 120_000;
 
 /**
- * Track E11: the radius the walk out plans with, or undefined when the rule does not apply: off, or the owner's own
+ * the radius the walk out plans with, or undefined when the rule does not apply: off, or the owner's own
  * radius already as wide. Not tied to what is near when the job goes on: a plan prices the hostiles known when it is
  * made, and the first fresh-world morning measured was ended by two skeletons 90 blocks out, in no census at the shelter.
  */

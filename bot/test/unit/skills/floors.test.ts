@@ -1,4 +1,4 @@
-// Track M1 (docs/pve.md "Never die to common mobs (Track M1)", ADR 0079): the guard tests for the health rule's order
+// docs/pve.md "Never die to common mobs", decision 0079: the guard tests for the health rule's order
 // (pveFloor) and the seal-in's block choice and cells (skills/survival/seal.ts).
 import { describe, expect, it } from 'vitest';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
@@ -258,7 +258,7 @@ describe('the per-mob rules (PveController)', () => {
     const ents = new Map<bigint, EntityInfo>();
     const inventory = new Inventory(() => null, () => 1n);
     const pve = new PveController({ source: src, world: { entities: ents, inventory, self: { runtimeId: 1n, health } }, loop, skills: Object.assign(new FakeMover(), { collect: () => Promise.resolve({ ok: true }) }), home: () => undefined, shelter: () => undefined, inactive: () => false, options: { guard: { on: true, radius: 16 } } });
-    pve.settings.set('mobReflex', false); // each rule without the reflex unless the case turns it on (on by default since Track M2)
+    pve.settings.set('mobReflex', false); // each rule without the reflex unless the case turns it on (on by default)
     src.emit('start_game', { entity_id: -42n });
     src.emit('set_health', { health });
     const blade = () => inventory.setItem(0, 0, stack('netherite_sword', 1));
@@ -338,7 +338,7 @@ describe('the per-mob rules (PveController)', () => {
     // a zombie on the way (4.5 out, 1 off the line): not first
     s.ents.set(9n, mob(9n, 'minecraft:zombie', { x: s.me.x + 4.5, y: s.me.y, z: s.me.z + 1 }));
     expect(s.pve.firstTarget(w, s.me)).toBe(false);
-    // Track M2: with the reflex on the zombie on the way is struck in passing: she is first
+    // with the reflex on the zombie on the way is struck in passing: she is first
     s.pve.settings.set('mobReflex', true);
     expect(s.pve.firstTarget(w, s.me)).toBe(true);
     s.pve.settings.set('mobReflex', false);
@@ -456,7 +456,7 @@ describe('the per-mob rules (PveController)', () => {
     expect(Math.abs(Math.sin((loop.cmd.yaw * Math.PI) / 180))).toBeGreaterThan(0.99); // along x
     ents.delete(33n);
     for (let i = 0; i < 13; i++) loop.step();
-    // Track M2: guard fighting the witch: no step (the approach keeps the keys); fighting a zombie: the step as before
+    // guard fighting the witch: no step (the approach keeps the keys); fighting a zombie: the step as before
     const pm = (pve as unknown as { processes: object }).processes;
     const activeOf = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pm), 'active');
     Object.defineProperty(pm, 'active', { configurable: true, get: () => pve.guardProcess });

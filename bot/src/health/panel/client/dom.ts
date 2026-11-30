@@ -99,7 +99,7 @@ export interface Doc {
   createElement(tag: string): El;
   addEventListener(t: string, fn: Listener): void;
   readonly hidden: boolean;
-  /** Track P5: the tab's title (the count of what waits for the owner). */
+  /** the tab's title (the count of what waits for the owner). */
   title?: string;
   readonly body: El;
   readonly documentElement: El;
@@ -155,11 +155,11 @@ export interface Env {
   atob(s: string): string;
   /** Absent in an old browser: the page polls. */
   EventSource?: new (url: string) => EventSourceLike;
-  /** Track P5: the browser's notifications as boot.ts finds them (absent: none). */
+  /** the browser's notifications as boot.ts finds them (absent: none). */
   notify?: NotifyLike;
 }
 
-/** Track P5 (docs/away.md "Notifications"): what boot.ts finds of the Notification API, the secure context and sound. */
+/** docs/away.md "Notifications": what boot.ts finds of the Notification API, the secure context and sound. */
 export interface NotifyLike {
   /** window.isSecureContext: https, or http on localhost / 127.0.0.1; a LAN or VPN address over http is not. */
   secure: boolean;

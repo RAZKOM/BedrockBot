@@ -1,4 +1,4 @@
-// Wave 9 Track AG: the unloading decision (skills/home/unloader.ts), the categories behind chest
+// the unloading decision (skills/home/unloader.ts), the categories behind chest
 // labels (categories.ts) and the memory lines of !stock / !chests (memory.ts). Pure, no fakes needed.
 import { describe, expect, it } from 'vitest';
 import { categoryOf, labelCategory, labelMatches } from '../../../src/skills/home/categories.ts';
@@ -35,7 +35,7 @@ describe('unloader: the decision table', () => {
     // nothing worn: the best carried piece of each armour slot stays
     expect([...gearKept([s(0, 'leather_chestplate', 1), s(1, 'iron_chestplate', 1), s(2, 'golden_boots', 1)])].sort()).toEqual([1, 2]);
     const p = planUnload(slots, [chest({ key: 'c' })], { worn });
-    // Track B12: the mob gear no better than what the bot has is junk (thrown away), the only bow and crossbow are stored
+    // the mob gear no better than what the bot has is junk (thrown away), the only bow and crossbow are stored
     expect(p.moves.map((m) => m.name).sort()).toEqual(['bow', 'crossbow', 'stone_pickaxe']);
     expect(p.junk.map((j) => j.name).sort()).toEqual(['golden_boots', 'golden_helmet', 'iron_sword', 'leather_chestplate']);
     expect(p.kept.map((k) => `${k.count} ${k.name}`).sort()).toEqual(['1 netherite_sword', '1 shield', '16 cooked_beef', '2 netherite_pickaxe']);
@@ -104,7 +104,7 @@ describe('unloader: the decision table', () => {
       { slot: 4, name: 'cobblestone', count: 58, to: 'e', rule: 'emptiest' },
       { slot: 6, name: 'dirt', count: 30, to: 'e', rule: 'emptiest' },
     ]);
-    expect(p.junk).toEqual([{ slot: 7, name: 'rotten_flesh', count: 3, why: 'junk' }]); // Track B12: never stored
+    expect(p.junk).toEqual([{ slot: 7, name: 'rotten_flesh', count: 3, why: 'junk' }]); // never stored
     expect(reserveByKind([s(0, 'dirt', 10), s(1, 'cobblestone', 5)])).toEqual(new Map([['cobblestone', 5], ['dirt', 10]]));
   });
 
@@ -136,11 +136,11 @@ describe('unloader: the decision table', () => {
   });
 
   it('unloadableStacks counts the stacks the chore looks at (reserve and kept items left out) and full boxes', () => {
-    expect(unloadableStacks([s(0, 'cobblestone', 16), s(1, 'coal'), s(2, 'bread'), s(3, 'undyed_shulker_box', 1, 4)])).toEqual({ stacks: 1, fullBoxes: 1, spares: 0, free: 32 }); // Track V1: spares, free
+    expect(unloadableStacks([s(0, 'cobblestone', 16), s(1, 'coal'), s(2, 'bread'), s(3, 'undyed_shulker_box', 1, 4)])).toEqual({ stacks: 1, fullBoxes: 1, spares: 0, free: 32 }); // spares, free
   });
 });
 
-// Track V1 follow-up (ADR 0090 decision 11): the spares job's plan and the chest of spares
+// decision 0090 decision 11: the spares job's plan and the chest of spares
 describe('unloader: the spares job (planUnload spares)', () => {
   /** The live inventory at home after the room chore's pass: the kit, two stacks of rockets, the fireworks box, 5 empty boxes, loot. */
   const live = (): UnloadSlot[] => [

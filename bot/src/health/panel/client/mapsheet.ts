@@ -100,7 +100,7 @@ export function setupSheet(page: Page, onClose: () => void): Sheet {
     });
   });
   el('sheet-queue').addEventListener('click', () => {
-    // Track P4: the same command, into the job queue
+    // the same command, into the job queue
     const c = resolved();
     if (!c) return;
     const q = queueLine(c);

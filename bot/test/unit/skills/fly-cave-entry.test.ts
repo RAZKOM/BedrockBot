@@ -1,4 +1,4 @@
-// Track F8 (docs/flight.md "Cave entry (Track F8)", decisions/0074): the guard tests of the entry from above. A partial
+// docs/flight.md "Cave entry", decisions/0074: the guard tests of the entry from above. A partial
 // corridor is searched again from its end and the two joined (executor.ts joinCorridors); a corridor cruise whose landing
 // cell lies under a wide, deep opening in a cave's roof lands inside it (the brake over the rim the executor names, the
 // elevator down), not on the surface beside it (landing.ts LandingOptions.rim, brake.ts brakeMaxTicks).

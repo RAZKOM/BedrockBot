@@ -1,7 +1,7 @@
-// Track M1: `!test mobs` (skills/test/mobs.ts, chat/commands-test.ts) on bds-pve (cheats on, every player an operator): the
+// `!test mobs` (skills/test/mobs.ts, chat/commands-test.ts) on bds-pve (cheats on, every player an operator): the
 // series refuses near home, runs `zombie4` twice (summons with its name tag, a line per run, the summary), removes only its
 // own mobs (a cow and a zombie it did not summon, next to it, are still there), and `!test stop` removes its mobs at once.
-// Track T2: a `bare` series with `fleeFly` on and the flight kit: no blade in the hotbar while it runs, the elytra flee
+// a `bare` series with `fleeFly` on and the flight kit: no blade in the hotbar while it runs, the elytra flee
 // asked (the run line's floors say `fly`), the sword back in its slot with its enchantment after.
 // Needs BDS_E2E=1 and bds-pve with the truth pack (PVE_VERBOSE=1 shows the bot's log: `floor: elytra flee (no blade ...)`). About 3 min.
 import { appendFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
     await prepareServer({ time: 'midnight' });
     bot = await startPveBot('PveTm', {}, { owners: [ownerName] });
     await teleport(bot, centre(START));
-    await cleanSpot(bot, START, { r: 20, entities: 40 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(bot, START, { r: 20, entities: 40 }); // clean ground whatever earlier runs left
     bot.pve.settings.set('testMode', true);
   }, 120_000);
 
@@ -46,7 +46,7 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
     await until(() => (b.said.slice(n0).some((m) => /test mobs: \d+ blocks from home/.test(m)) ? true : undefined), 15_000, 'the refusal');
   }, 30_000);
 
-  // Track M2: the checks before the first run (skills/test/mobs.ts preflight): the server's answer to /gamerule, the three
+  // the checks before the first run (skills/test/mobs.ts preflight): the server's answer to /gamerule, the three
   // refusals, `force`. The rules are put back as they were (read through the bot's own command runner first).
   const runner = (b: PveBot) => testControlOf(b.task)!.runner;
   const note = (line: string): void => {
@@ -179,7 +179,7 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
     expect((await b.truth.entity(other.entityId)).valid).not.toBe(false);
   }, 240_000);
 
-  // Track T2: `bare` (skills/test/bare.ts). The kit of the Realm in short: a sword in hotbar slot 0, rockets and bread in
+  // `bare` (skills/test/bare.ts). The kit of the Realm in short: a sword in hotbar slot 0, rockets and bread in
   // the hotbar, the elytra in the main inventory; `fleeFly` on, guard on. The series moves the sword out of the hotbar, the
   // guard sees no blade (pve.hasBlade() false at every look while the run goes) and asks for the elytra flee; after the
   // summary the sword is in slot 0 again, the same item (its enchantment kept). TESTMOBS_BARE_SET (skeleton4) and
@@ -212,10 +212,10 @@ describe.skipIf(!E2E)('pve: !test mobs (Track M1)', () => {
     expect(enchants0).not.toBe('[]');
     note(`bare: the sword before: ${inv.slots[0]?.name} enchants ${enchants0}`);
     b.pve.settings.set('fleeFly', true);
-    // Track M6: with `bareArcher` a bot with no blade runs on foot from the first skeleton in sight at 14 health or over,
+    // with `bareArcher` a bot with no blade runs on foot from the first skeleton in sight at 14 health or over,
     // and skeleton4 seldom takes it under 14, where the elytra flee is asked (2026-11-16, both cases: damage 0, lowest 20,
     // floors backoff 1, 0 asks). This case
-    // is about the stow, the restore and Track M3's ask below 14, so the rule is off here (pve-m6 and m6-rules test it)
+    // is about the stow, the restore and the flee flight's ask below 14, so the rule is off here (pve-m6 and m6-rules test it)
     b.pve.rules.bareArcher = false;
     b.pve.setGuard({ on: true, radius: 16 });
     const fly0 = b.metrics.snapshot().counters['pve.floor.fly'] ?? 0;

@@ -1,4 +1,4 @@
-// Food gathering (PLAN.md 7.16, Track X, docs/food.md) on fakes: food values and fuel, baby flags,
+// Food gathering (PLAN.md 7.16, docs/food.md) on fakes: food values and fuel, baby flags,
 // target choice with the leave rule, the hunter loop, the cooker's packet sequence against a fake
 // furnace, the food process and the automatic chore's trigger (settings, day, user processes, backoff).
 import { describe, expect, it } from 'vitest';
@@ -67,7 +67,7 @@ describe('food values and fuel', () => {
     // a different fuel in the slot: only the same item can go on top
     expect(planFuel(20, slots, item('oak_planks', 2))).toMatchObject({ name: 'oak_planks', count: 10 });
     expect(planFuel(4, [item('dirt', 3)], null)).toBeUndefined();
-    // Track B15: a running build's planks (all 8 spruce placed later) burn only when nothing else carried burns
+    // a running build's planks (all 8 spruce placed later) burn only when nothing else carried burns
     const needed = (n: string) => (n === 'spruce_planks' ? 8 : 0);
     expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 4)], null, needed)).toMatchObject({ name: 'dark_oak_planks', count: 2 });
     expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 4)], null)).toMatchObject({ name: 'spruce_planks' });
@@ -76,7 +76,7 @@ describe('food values and fuel', () => {
     const house = (n: string) => ({ spruce_planks: 8, dark_oak_planks: 200 })[n] ?? 0;
     expect(planFuel(3, [item('spruce_planks', 8), item('dark_oak_planks', 10), item('birch_planks', 2)], null, house)).toMatchObject({ name: 'birch_planks', count: 2 });
     expect(planFuel(3, [item('spruce_planks', 8), item('coal', 1)], null, house)).toMatchObject({ name: 'coal', count: 1 });
-    // Track E10: the kind that covers the batch alone goes first; with none, the one that covers most
+    // the kind that covers the batch alone goes first; with none, the one that covers most
     const table: [string, (ItemStack | null)[], number, string, number][] = [
       ['3 planks, 2 logs, 6 items: planks (4.5) over logs (3)', [item('oak_planks', 3), item('oak_log', 2)], 6, 'oak_planks', 3],
       ['3 planks, 8 logs, 6 items: the logs cover it alone', [item('oak_planks', 3), item('oak_log', 8)], 6, 'oak_log', 4],
@@ -231,7 +231,7 @@ describe('Hunter', () => {
 
 function fakeFurnace(opts: { block?: string; inv: (ItemStack | null)[]; at?: Vec3; failFuel?: number; lag?: number }) {
   let failFuel = opts.failFuel ?? 0;
-  // Track E11: the server's cook starts this many ticks after an input lands in an empty slot (its tick runs behind
+  // the server's cook starts this many ticks after an input lands in an empty slot (its tick runs behind
   // the bot's clock: a poll late is enough to move the first item's change past a 10-tick poll)
   let lagLeft = 0;
   const block = opts.block ?? 'furnace';
@@ -280,7 +280,7 @@ function fakeFurnace(opts: { block?: string; inv: (ItemStack | null)[]; at?: Vec
         const src = windows.get(sw)![ss];
         const dst = windows.get(dw)![ds];
         if (!src || src.count < a.count) return respond(r.request_id, false);
-        // Track E4: a burning furnace refusing a fuel move (its fuel slot changed under the request)
+        // a burning furnace refusing a fuel move (its fuel slot changed under the request)
         if (a.destination.slot_type.container_id === 'furnace_fuel' && failFuel > 0) {
           failFuel--;
           return respond(r.request_id, false);
@@ -295,7 +295,7 @@ function fakeFurnace(opts: { block?: string; inv: (ItemStack | null)[]; at?: Vec
     },
   };
   const world = {
-    // lit while a fuel item burns (Track E10: the cooker's second fuelling waits for the furnace to go out)
+    // lit while a fuel item burns (the cooker's second fuelling waits for the furnace to go out)
     blockAt: (p: Vec3) => (p.x === fpos.x && p.y === fpos.y && p.z === fpos.z ? ({ name: fuelLeft > 0 ? `lit_${block}` : block, stateId: 0, states: {}, hardness: 3.5, solid: true, boxes: [] } as BlockInfo) : undefined),
     find: (_pred: unknown, o: { origin: Vec3; radius: number }) => (Math.hypot(fpos.x - o.origin.x, fpos.z - o.origin.z) <= o.radius ? [fpos] : []),
     chunks: { runtimeIdAt: () => 42 },
@@ -396,7 +396,7 @@ describe('Cooker', () => {
     expect(r).toMatchObject({ ok: true, cooked: { cooked_porkchop: 3 }, fuel: { oak_planks: 2 } });
     expect(r.ticks).toBeLessThan(3 * 200);
     const dests = f.sent.filter((s) => s.name === 'item_stack_request').map((s) => (s.p.requests as { actions: { destination: { slot_type: { container_id: string } } }[] }[])[0]!.actions[0]!.destination.slot_type.container_id);
-    expect(dests.slice(0, 2)).toEqual(['furnace_fuel', 'smoker_ingredient']); // Track C2: the fuel first
+    expect(dests.slice(0, 2)).toEqual(['furnace_fuel', 'smoker_ingredient']); // the fuel first
   });
 
   it('after a hunt only a furnace near the bot: far from home the raw food is kept (no walk home to cook); near home it cooks', async () => {
@@ -412,7 +412,7 @@ describe('Cooker', () => {
   });
 
   it('Track E10: 6 beef, 3 planks and 2 logs: the planks first, then a second fuelling with the logs; all 6 cooked, no `no fuel`', async () => {
-    // the measured case (Track C2's iron kit, 1 run in 20): before, the planks alone went in (4.5 items), the cook ended
+    // the measured case (an iron kit, 1 run in 20): before, the planks alone went in (4.5 items), the cook ended
     // `no fuel` at 4 of 6 and a second `!cook` cooked the rest on the logs
     const inv: (ItemStack | null)[] = [item('beef', 6, 1), item('oak_planks', 3, 2), item('oak_log', 2, 3), ...Array.from({ length: 33 }, () => null)];
     const f = fakeFurnace({ inv });
@@ -426,7 +426,7 @@ describe('Cooker', () => {
   });
 
   it('Track E11: 2 beef on 1 plank: the plank burns out with the last beef in: `no fuel` with what cooked, not `timeout`', async () => {
-    // Track E9's river run (the planks first, no second fuelling then): `cook: timeout in the furnace` 30 s after the
+    // a river run (the planks first, no second fuelling then): `cook: timeout in the furnace` 30 s after the
     // furnace opened, one beef cooked and left in the furnace. The fuel check needs two items' time without progress,
     // which for the last item ends at the batch's deadline itself; with the server's cook a poll behind the bot's clock
     // (lag 10 and 15 here) the deadline came first

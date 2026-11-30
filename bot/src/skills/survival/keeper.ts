@@ -1,4 +1,4 @@
-// Inventory keeper (PLAN.md task 7.11, Track S, docs/survival.md):
+// Inventory keeper (PLAN.md task 7.11, docs/survival.md):
 // - keep at least `throwawayMin` (setting, default 16) throwaway blocks (cobblestone, dirt, cobbled
 //   deepslate, netherrack) in the hotbar while the inventory has them: a stack moves from the main
 //   inventory into an empty hotbar slot (or onto a hotbar stack of the same block, or swaps with a
@@ -17,7 +17,7 @@ import { armourSlotOf } from './armour.ts';
 import { foodInfo } from './eat.ts';
 import { inventorySlot, isOk, slotInfo, type StackRequests } from './screen.ts';
 import { maxDurability } from './tools.ts';
-import { isFlightKitItem } from '../fly/kit.ts'; // Track AU: the flight kit is never dropped
+import { isFlightKitItem } from '../fly/kit.ts'; // the flight kit is never dropped
 import { isShulkerBox } from '../container/chest.ts';
 
 export const DEFAULT_THROWAWAY_MIN = 16;
@@ -30,7 +30,7 @@ const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : 
 /** Items the keeper never drops by itself (a `!drop` from the owner still can). */
 export function neverDrop(name: string): boolean {
   const n = bare(name);
-  if (isFlightKitItem(n)) return true; // Track AU: the elytra and the firework rockets (the fireworks box is a shulker box: never junk)
+  if (isFlightKitItem(n)) return true; // the elytra and the firework rockets (the fireworks box is a shulker box: never junk)
   if (maxDurability(n) !== undefined) return true; // tools, weapons, armour, shields ...
   if (armourSlotOf(n) !== undefined) return true;
   const food = foodInfo(n);
@@ -156,7 +156,7 @@ export interface KeeperDeps {
   settings: () => KeeperSettings;
   /** A hotbar slot changed client side (Hotbar.noteRaw: the wire item is rebuilt from the model). */
   noteHotbar?: (slot: number) => void;
-  /** Track V1 follow-up 3: every drop request is announced first (skills/inventory/thrown.ts: the collector skips the throw). */
+  /** every drop request is announced first (skills/inventory/thrown.ts: the collector skips the throw). */
   thrown?: () => { expect(name: string, count: number): void } | undefined;
   logger?: Logger;
 }
@@ -212,7 +212,7 @@ export class InventoryKeeper {
     return r;
   }
 
-  /** Drop up to `n` (default all) of `name` from the inventory; never from the slots in `skip` (Track AV: the named boxes, the flight kit). */
+  /** Drop up to `n` (default all) of `name` from the inventory; never from the slots in `skip` (the named boxes, the flight kit). */
   async drop(name: string, n = Infinity, skip?: ReadonlySet<number>): Promise<DropResult> {
     const item = bare(name);
     const have = this.d.inventory.slots.reduce((a, s, i) => a + (s?.name === item && !skip?.has(i) ? s.count : 0), 0);
@@ -286,7 +286,7 @@ export class InventoryKeeper {
   private async dropSlot(slot: number, count: number): Promise<boolean> {
     const it = this.d.inventory.slots[slot];
     if (!it || count <= 0) return false;
-    this.d.thrown?.()?.expect(it.name, Math.min(count, it.count)); // Track V1 follow-up 3: before the request (the item actor may come first)
+    this.d.thrown?.()?.expect(it.name, Math.min(count, it.count)); // before the request (the item actor may come first)
     const r = await this.d.requests.send([{ type_id: 'drop', legacy_type_id: 3, count: Math.min(count, it.count), source: inventorySlot(slot, it.stackId), randomly: false }]);
     if (!isOk(r)) {
       this.log.warn(`keeper: drop ${count} ${it.name} from slot ${slot} refused (${String(r.status)})`);

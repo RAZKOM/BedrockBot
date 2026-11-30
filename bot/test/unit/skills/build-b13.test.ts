@@ -1,4 +1,4 @@
-// Track B13 (ADR 0138, docs/build.md "Rounds for a furnished part"): a round for a furnished stretch brings the stretch
+// decision 0138, docs/build.md "Rounds for a furnished part": a round for a furnished stretch brings the stretch
 // (one slot a kind and one for the round), its takes from the home chests name every kind that fits and its stows carry
 // all of them, the kit's dead weight is parked first, a `!get` waits while the stock lets the build go on, and a bot back
 // from a trip, or taken away from the build, gets back into it: planned again at once, from the cell it stands in.
@@ -128,7 +128,7 @@ describe('a take from the home chests names every kind that fits (Track B13)', (
     const r = round({ need: small(12), home: small(12), slots: [...KIT, ...whites(11), ...fill], now: { kit: (n) => kitItem(n) || n.startsWith('netherite_sword_') } });
     expect(36 - (KIT.length + 11 + 11)).toBe(4);
     // before: bring a kind, stow that kind, 12 times over (24 steps)
-    // (Track B15: 3 kinds a take before, 4 pairs)
+    // (3 kinds a take before, 4 pairs)
     expect(r.kinds).toEqual(['home', 'stow', 'home', 'stow', 'home', 'done']);
     const takes = r.steps.filter((s) => s.kind === 'home');
     const stows = r.steps.filter((s) => s.kind === 'stow');

@@ -4,7 +4,7 @@
 //   GET /metrics  200 JSON: the metrics.json snapshot plus a `summary` block with the numbers an
 //                 operator looks at first (uptime, session uptime, corrections/min, reconnects,
 //                 kicks by reason, deaths, nudges, logs/hour, game version, server).
-// It binds 127.0.0.1 unless `host` says otherwise (Track AE: the LAN control panel, health/panel,
+// It binds 127.0.0.1 unless `host` says otherwise (the LAN control panel, health/panel,
 // docs/panel.md, which only passes another interface together with a token check in `auth`).
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -36,11 +36,11 @@ export interface HealthServerOptions {
   /** Extra health condition (e.g. not on the death screen). Default: always true. */
   alive?: () => boolean;
   log?: Logger;
-  /** Track T: extra GET routes (the debug map: health/map/routes.ts); true = answered. */
+  /** extra GET routes (the debug map: health/map/routes.ts); true = answered. */
   routes?: (path: string, req: IncomingMessage, res: ServerResponse) => boolean;
-  /** Track AE: interface to bind (default 127.0.0.1); health/panel passes another one only with a token. */
+  /** interface to bind (default 127.0.0.1); health/panel passes another one only with a token. */
   host?: string;
-  /** Track AE: token check for every path except /healthz; false = it already answered (401). */
+  /** token check for every path except /healthz; false = it already answered (401). */
   auth?: (path: string, req: IncomingMessage, res: ServerResponse) => boolean;
 }
 
@@ -72,14 +72,14 @@ export class HealthServer {
   private readonly o: HealthServerOptions;
   private readonly log: Logger;
   requests = 0;
-  private readonly extra: NonNullable<HealthServerOptions['routes']>[] = []; // Track AE: use()
+  private readonly extra: NonNullable<HealthServerOptions['routes']>[] = []; // use()
 
   constructor(opts: HealthServerOptions) {
     this.o = opts;
     this.log = opts.log ?? silentLogger;
   }
 
-  /** Track AE: register a route for every method (POST too), asked before the built-in ones. */
+  /** register a route for every method (POST too), asked before the built-in ones. */
   use(route: NonNullable<HealthServerOptions['routes']>): void {
     this.extra.push(route);
   }
@@ -92,7 +92,7 @@ export class HealthServer {
     this.server = server;
     return new Promise((resolve, reject) => {
       server.once('error', reject);
-      const host = this.o.host ?? HEALTH_HOST; // Track AE
+      const host = this.o.host ?? HEALTH_HOST;
       server.listen(this.o.port, host, () => {
         server.off('error', reject);
         server.unref();
@@ -118,13 +118,13 @@ export class HealthServer {
   handle(req: IncomingMessage, res: ServerResponse): void {
     this.requests++;
     const path = (req.url ?? '/').split('?')[0];
-    if (path !== '/healthz' && this.o.auth && !this.o.auth(path ?? '/', req, res)) return; // Track AE: token
-    for (const r of this.extra) if (r(path ?? '/', req, res)) return; // Track AE: panel routes
+    if (path !== '/healthz' && this.o.auth && !this.o.auth(path ?? '/', req, res)) return; // token
+    for (const r of this.extra) if (r(path ?? '/', req, res)) return; // panel routes
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       this.send(res, 405, { error: 'method not allowed' });
       return;
     }
-    if (this.o.routes?.(path ?? '/', req, res)) return; // Track T: /map, /map.json
+    if (this.o.routes?.(path ?? '/', req, res)) return; // /map, /map.json
     let snap: MetricsSnapshot;
     try {
       snap = this.o.metrics.snapshot();

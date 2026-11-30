@@ -1,4 +1,4 @@
-// `!quarry` and `!tunnel` (wave 11, Track BK; docs/mining.md "Quarry and tunnel", docs/decisions/0053):
+// `!quarry` and `!tunnel` (docs/mining.md "Quarry and tunnel", docs/decisions/0053):
 // dig out a whole box for its stone. Built on the builder's clear (skills/build: planner + runner), the
 // navigator's break rules and the miner's way back up; this file only cuts the box into slices, decides
 // which cells are never dug, and runs one slice after the other.

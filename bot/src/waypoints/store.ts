@@ -33,9 +33,6 @@ export interface Waypoint extends WaypointPos {
   chosen?: boolean;
 }
 
-export const AUTO_WAYPOINTS = ['death', 'home', 'spawn'] as const;
-export type AutoWaypoint = (typeof AUTO_WAYPOINTS)[number];
-
 const NAME = /^[a-z0-9_][a-z0-9_-]{0,31}$/;
 
 /** Normalised (lower case) name, or undefined when it is not a valid waypoint name. */

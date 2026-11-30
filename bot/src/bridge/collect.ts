@@ -1,4 +1,4 @@
-// Fallback for collect_drops while the Skills facade's collect() is a stub (Track H fills it in,
+// Fallback for collect_drops while the Skills facade's collect() is a stub (until it is filled in,
 // PLAN.md task 4.4): walk onto each item drop within `radius`, nearest first, until none is left
 // or the tick budget is spent. Pickup itself is the server's (the bot only has to stand close).
 import type { Goal, GotoOptions, SkillResult } from '../skills/types.ts';

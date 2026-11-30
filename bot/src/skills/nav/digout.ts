@@ -1,6 +1,6 @@
-// Track W2 (docs/pathfinding.md "Digging out of water (Track W2)", decisions/0070-water-travel.md "W2: digging out"):
+// docs/pathfinding.md "Digging out of water", decisions/0070-water-travel.md "W2: digging out": 
 // the way out of a pool or a flooded hole whose only rim is a lip or a taller bank. A swimming body cannot climb a
-// bank 2 above the top water cell on BDS (Track W1, measured), so the planner may dig a step into it: break the
+// bank 2 above the top water cell on BDS (measured), so the planner may dig a step into it: break the
 // lip block (and the block above it for head room) beside a surface swim node, and climb out onto the block at the
 // water's level (`swimOut`). A taller bank is cut as a 1-wide staircase from there: the jump-with-breaks move
 // (baritone/moves.ts `ascend`) from the cut's nodes only, so a walk that may not dig (allowBreak off) digs nothing

@@ -24,7 +24,7 @@ export interface FarmParts {
   containers?: Containers;
   /** The bot can act (spawned, loop ready, alive). Default: loop ready and health > 0. */
   ready?: () => boolean;
-  /** Track E14: seeds out of the home chests (FarmDeps.takeHome; the home logistics' takeLoose). */
+  /** seeds out of the home chests (FarmDeps.takeHome; the home logistics' takeLoose). */
   takeHome?: FarmDeps['takeHome'];
   /** A full inventory with no chest near: the trip home (FarmDeps.tripHome). */
   tripHome?: FarmDeps['tripHome'];
@@ -49,7 +49,7 @@ export function createFarmer(p: FarmParts, settings: { useBoneMeal?: () => boole
   });
   const farm = new FarmTask({
     skills,
-    // Track E14: a bound on the search (maxWay) and the way's cost in blocks; nothing dug (digWay false)
+    // a bound on the search (maxWay) and the way's cost in blocks; nothing dug (digWay false)
     plan: (goal, o = {}) => {
       const r = skills.nav.plan(goal, o.from, { avoidFarmlandDrops: true, digWay: false, ...(o.maxWay !== undefined ? { maxWay: o.maxWay } : {}) });
       return r && { status: r.status, path: r.path, blocks: r.cost / TICKS.sprint };

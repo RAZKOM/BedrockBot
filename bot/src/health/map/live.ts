@@ -13,7 +13,7 @@
 // A client registers its window by fetching it (the `cid` of the fetch), so a pan or a follow step is
 // one incremental fetch (only the tiles new to the window), and the topic then carries the changes.
 // Windows expire WINDOW_TTL_MS after their last fetch (the page fetches every WINDOW_TOUCH_MS).
-//   GET /api/map/overview?lvl=&rect=&sq=&pal=               Track P6 (decision 0141): the overview's index of a
+//   GET /api/map/overview?lvl=&rect=&sq=&pal=               decision 0141: the overview's index of a
 //                                                            rect and the coarse squares asked for (overview.ts)
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzip, gzipSync } from 'node:zlib';
@@ -70,7 +70,7 @@ export interface MapSliceAnswer {
   palette: MapPaletteEntry[];
 }
 
-/** Track P6: the answer of GET /api/map/overview. */
+/** the answer of GET /api/map/overview. */
 export interface MapOverviewAnswer {
   ts: number;
   dim: number;
@@ -87,7 +87,7 @@ export interface MapOverviewAnswer {
   stats?: { builds: number; chunks: number; buildMs: number; maxSliceMs: number; squares: number };
 }
 
-/** Track P6: largest side of an overview index rect, in squares (160 x 512 = 81 920 blocks). */
+/** largest side of an overview index rect, in squares (160 x 512 = 81 920 blocks). */
 const OVERVIEW_RECT_MAX = 160;
 
 export interface MapLiveOptions {
@@ -105,7 +105,7 @@ const MAX_WINDOWS = 8;
 
 export class MapLive {
   readonly palette: GlobalPalette;
-  /** Track P6: the overview of every chunk the cache holds. */
+  /** the overview of every chunk the cache holds. */
   readonly overview: MapOverview;
   readonly topic: Topic;
   readonly liveTopic: Topic;
@@ -275,7 +275,7 @@ export class MapLive {
   }
 
   /**
-   * Track P6: GET /api/map/overview?lvl=4|16[&rect=rx0,rz0,rx1,rz1][&sq=rx,rz,ver;...][&pal=n]. `rect` asks
+   * GET /api/map/overview?lvl=4|16[&rect=rx0,rz0,rx1,rz1][&sq=rx,rz,ver;...][&pal=n]. `rect` asks
    * for the index (the squares there that hold chunks, with their ver); `sq` for squares (ver = what the page
    * has, -1 none). Squares are regions of 32 x 32 chunks (docs/map.md "Overview").
    */
@@ -317,7 +317,7 @@ export class MapLive {
         const gz = text.length >= GZIP_MIN && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
         const head = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip', vary: 'accept-encoding' } : {}) };
         if (gz && path === MAP_OVERVIEW_PATH) {
-          // Track P6: an overview answer can be a few hundred KB; gzip it on the thread pool, not the bot's thread
+          // an overview answer can be a few hundred KB; gzip it on the thread pool, not the bot's thread
           gzip(text, { level: 6 }, (err, body) => {
             if (err) {
               res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });

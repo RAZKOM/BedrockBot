@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track BB (docs/pathfinding.md "Rules"): the shared movement rule set
+// e2e (tag @bds), docs/pathfinding.md "Rules": the shared movement rule set
 // (nav/baritone/helper.ts, Baritone's MovementHelper over TerrainClass) on bds-bari (udp/19206, flat
 // world, truth pack; BARI_BDS_HOST / BARI_BDS_PORT / BARI_BDS_CONTAINER). Truth-built corridors
 // (nav-worlds.ts `rulesLayout`), one per rule:
@@ -155,7 +155,7 @@ describe.skipIf(!E2E)('@bds nav: the shared movement rules (Track BB, bds-bari)'
     await bot.loop.waitTicks(5);
     const dug = await walk('gravel removed', L.gravel.start, L.gravel.goal, { allowBreak: true });
     expect(dug.res, dug.line).toEqual({ ok: true });
-    // Track BC: the cheapest plan is now an ascend onto the barrier with one break (jump + 1 dig) rather than the 2-dig
+    // the cheapest plan is now an ascend onto the barrier with one break (jump + 1 dig) rather than the 2-dig
     // dig-through; either way every dug cell pays its break time + `dig`
     expect(dug.rep.actions.dig).toBeGreaterThanOrEqual(1);
     expect(dug.plan?.status).toBe('found');

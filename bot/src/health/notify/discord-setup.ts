@@ -1,4 +1,4 @@
-// `!discord setup` (Track D3, ADR 0118 addendum D3, docs/discord.md "The set-up check"): each step of the set-up with
+// `!discord setup` (decision 0118 addendum D3, docs/discord.md "The set-up check"): each step of the set-up with
 // ok / missing / unknown / off and the one-line fix, so a user who missed one step (the intent, the invite, an id, the
 // token) is told which. What it reads: the switch, the token's state (never the token), the gateway's state and READY's
 // servers, and a few REST reads (GET only: each listed channel, its server's roles and the bot's member, each listed

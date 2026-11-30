@@ -17,7 +17,7 @@ export interface VersionShim {
   gameVersions: readonly string[];
   /**
    * Version key of the dumped BDS block palette (`bot/data/block-palette/<key>.json`, palette.ts): the block states
-   * this version's server sends (Track AC, decision 0024). The block and item tables themselves are the process-wide
+   * this version's server sends (decision 0024). The block and item tables themselves are the process-wide
    * data/blockData.ts key whatever the version (decision 0094).
    */
   blockPalette?: string;

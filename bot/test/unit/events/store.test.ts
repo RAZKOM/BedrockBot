@@ -111,7 +111,7 @@ describe('event store', () => {
     let maxBytes = 1e9;
     const s = EventStore.open({ dir, now: () => T0, days: () => days, maxBytes: () => maxBytes, log });
     await s.flush();
-    // the retention open() started runs in the background: wait for its log line (Track REL3: a fixed 50 ms wait went
+    // the retention open() started runs in the background: wait for its log line (a fixed 50 ms wait went
     // red under load, the deletes not done yet), then the files it left
     await vi.waitFor(() => expect(log.infos.some((m) => m.includes('deleted 2 old file(s)'))).toBe(true), { timeout: 10_000, interval: 20 });
     expect(readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort()).toEqual([3, 2, 1, 0].map((d) => `${dayOf(T0 - d * DAY_MS)}.jsonl`));

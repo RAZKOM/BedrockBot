@@ -1,4 +1,4 @@
-// Helpers for the `!get` and stash e2e tests (wave 8, Track AD; docs/get.md) against bds-get
+// Helpers for the `!get` and stash e2e tests (docs/get.md) against bds-get
 // (udp/19194, flat world, DIFFICULTY peaceful, truth pack with truth:stuff / getinv / boxitems;
 // docker/compose.get.yml). Each test file runs the real afk task (tasks/registry.ts, wired by
 // tasks/context.ts like the CLI) on its own connection with a unique name, in its own random area,

@@ -1,4 +1,4 @@
-// Track F4a (docs/flight.md "Obstacle course (Track F4a)", decisions/0067): the obstacle courses offline. The layout
+// docs/flight.md "Obstacle course", decisions/0067: the obstacle courses offline. The layout
 // is the truth pack's (packs/truth/src/course-layout.ts, what `truth:course` builds); route/courses.ts turns it into
 // one Course per leg over the same world, and bench.ts flies the legs on stepBody. Also the F0 model in the route
 // code: no rocket on the glide's first input, a held fire drops the burn the tracker assumed.

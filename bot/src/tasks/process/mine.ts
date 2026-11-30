@@ -1,15 +1,15 @@
-// `!mine <block> [n]` as a user process of the afk task (PLAN.md 7.14 + 7.8, Track Z; docs/mining.md
+// `!mine <block> [n]` as a user process of the afk task (PLAN.md 7.14 + 7.8; docs/mining.md
 // "As a process"). Pre-empted (guard, flee, night, a newer command, `!pause`) = MineTask.pause() (the
 // running goto / dig is cancelled; a cancelled dig is not counted as a failure); resumed =
 // MineTask.resume() (a fresh scan picks the nearest target again). It ends by itself (n mined, no
 // seen ore left, low health, no pickaxe) or with `!mine stop` / `!stop` / a `!farm`. A death drops it.
-// Track BD: while the job explores for more ore (nothing known, below n) the status line says so with the
+// while the job explores for more ore (nothing known, below n) the status line says so with the
 // round and the blocks dug (`mine iron_ore 212/1000: exploring (round 3, 420 blocks)`).
 import type { TagLike } from '../../chat/levels.ts';
 import type { MineOptions, MineState, MineTask } from '../../skills/mine/miner.ts';
-import { minedItem } from '../../skills/items/catalog.ts'; // Track AD
+import { minedItem } from '../../skills/items/catalog.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
-import { StashStep } from './stashStep.ts'; // Track BK: the stash step, shared with the quarry
+import { StashStep } from './stashStep.ts'; // the stash step, shared with the quarry
 import { counted, reasonWords, type JobResult } from './result.ts';
 
 /** Decision 0150: how a mine ended (`got` the blocks mined of `want`), with what would let it finish. */
@@ -62,11 +62,11 @@ export class MineProcess extends BaseProcess {
     this.task.resume();
   }
 
-  /** Track AD: the stash step (Track BK: tasks/process/stashStep.ts, shared with the quarry). */
+  /** the stash step (tasks/process/stashStep.ts, shared with the quarry). */
   private readonly stash = new StashStep();
 
   /**
-   * Track AD (docs/get.md "Stash"): every tick in control, when fewer than 2 inventory slots are free
+   * docs/get.md "Stash": every tick in control, when fewer than 2 inventory slots are free
    * (also right at the start), pause the task, run the stash step (chest, shulker box, drop junk) and
    * resume; still full: a trip home and back (skills/home/trip.ts), then on; no home or no room there: the job ends
    * with why. A pre-emption cancels the step (the manager's
@@ -125,9 +125,9 @@ export class MineProcess extends BaseProcess {
     const state = this.controlled ? this.task.state : this.started ? 'paused' : 'waiting';
     const elapsedS = s.startedAt !== undefined ? (Date.now() - s.startedAt) / 1000 : 0;
     const etaS = s.mined > 0 && elapsedS > 0 ? ((want - s.mined) * elapsedS) / s.mined : undefined;
-    const vein = this.task.vein ? `, vein ${this.task.vein.done}/${this.task.vein.size}` : ''; // Track AQ
-    const what = this.task.quotas.length > 1 ? `mine: ${this.task.quotaLine()}` : `mine ${[...this.task.names][0] ?? this.opts.block} ${s.mined}/${want}`; // Track AQ: several kinds
-    const explore = this.controlled ? this.task.exploreLine() : undefined; // Track BD: `mine iron_ore 212/1000: exploring (round 3, 420 blocks)`
+    const vein = this.task.vein ? `, vein ${this.task.vein.done}/${this.task.vein.size}` : '';
+    const what = this.task.quotas.length > 1 ? `mine: ${this.task.quotaLine()}` : `mine ${[...this.task.names][0] ?? this.opts.block} ${s.mined}/${want}`; // several kinds
+    const explore = this.controlled ? this.task.exploreLine() : undefined; // `mine iron_ore 212/1000: exploring (round 3, 420 blocks)`
     if (explore) return { line: `${what}: ${explore}`, etaS };
     return { line: `${what} (${state}, ${s.blacklisted.length} skipped${vein})`, etaS };
   }

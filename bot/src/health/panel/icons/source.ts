@@ -27,7 +27,7 @@ export function assetDir(version = ASSET_VERSION): string | undefined {
   }
 }
 
-/** Track PC: parsed index files by path, shared by every FsAssets of the process (IconBook, BlockColours). */
+/** parsed index files by path, shared by every FsAssets of the process (IconBook, BlockColours). */
 const parsed = new Map<string, Promise<unknown>>();
 
 const SAFE_PATH = /^[a-z0-9_]+(\/[a-z0-9_]+)*$/;

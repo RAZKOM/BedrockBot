@@ -1,4 +1,4 @@
-// Track AN (wave 9, docs/home.md "Walking distance"): which containers near home the bot can walk to,
+// docs/home.md "Walking distance": which containers near home the bot can walk to,
 // and how far. Every candidate within `homeChestRadius` gets a cheap bounded probe plan (the miner's
 // pattern, skills/mine/wire.ts: a plan only, no walking) from home, or from the bot when it stands at
 // home; its path length in blocks is the container's walking distance. The probe runs on the main
@@ -20,13 +20,13 @@ export const PROBE_MS = 300;
 /** One slice of a probe (ms); the event loop runs between slices. */
 export const PROBE_SLICE_MS = 8;
 
-/** Track K2: the chests at home count as in reach this many blocks beyond `homeChestRadius` (across) from home ... */
+/** the chests at home count as in reach this many blocks beyond `homeChestRadius` (across) from home ... */
 export const HOME_REACH_EXTRA = 8;
 /** ... and this many blocks above or below it. */
 export const HOME_REACH_DY = 16;
 
 /**
- * Track K2 (ADR 0096 addendum): are the chests at home in reach of the bot (`!milk`, the chore, the trip readiness; Track
+ * decision 0096 addendum: are the chests at home in reach of the bot (`!milk`, the chore, the trip readiness; Track
  * K3: the room a take makes first)? The home logistics' own "at home" (8 blocks across, 4 up or down) left them out for
  * a bot idle in its shelter, a room or a floor away from the home point. The withdrawal walks to the chests itself
  * (`!bring` does it from anywhere); this only bounds the walk: within `chestRadius` + HOME_REACH_EXTRA of home across (the
@@ -94,20 +94,20 @@ const yieldLoop = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 /**
  * One bounded probe plan from `from` (feet) to `goal`, sliced; undefined when `from` is no standable
- * node (then nothing can be said about any container). `noLongFalls` (Track BH): without Track BI's
+ * node (then nothing can be said about any container). `noLongFalls`: without the
  * planned long drops (a flight's landing must be walkable without fall damage).
  *
- * Track R6: `body` (the caller's `from` is the body's own feet, where it stands now: the mine's walk probe, the
+ * `body` (the caller's `from` is the body's own feet, where it stands now: the mine's walk probe, the
  * guard's probe to a mob): a body resting on a top the stand rule has no node for (a fence's) starts from that perch
- * (astar `locateStart`), as the goto it stands for does (Track R5). Without it (the default) `from` is a cell the
+ * (astar `locateStart`), as the goto it stands for does. Without it (the default) `from` is a cell the
  * caller only considers (a landing cell of the flight's site search, home's floor): `locateNode` only, so a fence's
- * top is never taken for a floor to walk from (Track F11: a floor on a fence, a wall or a post is no landing cell).
+ * top is never taken for a floor to walk from (a floor on a fence, a wall or a post is no landing cell).
  */
 export async function probePath(nav: ProbeNav, goal: NavGoal, from: Vec3, budget: { nodes?: number; ms?: number; noLongFalls?: boolean; body?: boolean } = {}): Promise<PathResult | undefined> {
   const start = budget.body ? locateStart(nav.grid, from) : locateNode(nav.grid, from);
   if (!start) return undefined;
   const opts: PathOptions = { ...nav.planOptions({ allowBreak: false, allowPlace: false, sprint: false }), maxNodes: budget.nodes ?? PROBE_NODES, maxMs: budget.ms ?? PROBE_MS };
-  if (start.perch) opts.startFeet = start.feet; // Track R6: from the perch the body is on
+  if (start.perch) opts.startFeet = start.feet; // from the perch the body is on
   if (budget.noLongFalls) delete opts.falls;
   const search = new PathSearch(nav.grid, start, goal, opts);
   for (;;) {
@@ -117,12 +117,12 @@ export async function probePath(nav: ProbeNav, goal: NavGoal, from: Vec3, budget
   }
 }
 
-/** Track CA: budget of the nearest-open-sky probe (`probeOpenSky`): a mineshaft's top can be 100+ path blocks away. */
+/** budget of the nearest-open-sky probe (`probeOpenSky`): a mineshaft's top can be 100+ path blocks away. */
 export const EXIT_PROBE_NODES = 40_000;
 export const EXIT_PROBE_MS = 1500;
 
 /**
- * Track CA: the nearest open sky the bot can walk to from `from` (the `surface` goal: sky over the head,
+ * the nearest open sky the bot can walk to from `from` (the `surface` goal: sky over the head,
  * not in a pit), by path, never digging or pillaring and without long falls: the stand cell and its path
  * length in blocks, or why there is none. From the foot of a mineshaft this is the shaft's top, wherever
  * the straight line to the goal points (the walk out of commands-fly.ts used to take a cell on that line).

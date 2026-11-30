@@ -1,4 +1,4 @@
-// Track B15 (ADR 0144, docs/build.md "Room near home"): a build never stops for room while home has room, and a
+// decision 0144, docs/build.md "Room near home": a build never stops for room while home has room, and a
 // stopped build's boxes stay the build's. On the Realm a rebuild of a house with a kit that left 3 or 4 free slots and no
 // spare empty box stopped at 2 126 of 9 571 (`my inventory is full (my shulker boxes still hold 45 stone)`) with the home
 // chests 12 blocks away and room in them; the idle chore then boxed 27 stacks of smooth quartz into one of the house's
@@ -85,7 +85,7 @@ describe('a round for room parks the build\'s own items the next stretch does no
     expect(36 - slots().length).toBe(0);
     // a round asked for room: its first step parks the build's own items it does not place, with nothing to bring
     expect(nextFetchStep(bill(), now({ room: true }))).toEqual({ kind: 'park', items: ['smooth_quartz', 'jungle_planks', 'moss_block'] });
-    // a round that is not for room: the free-slot park of what the bill does not use (Track B9, as before)
+    // a round that is not for room: the free-slot park of what the bill does not use (as before)
     expect(nextFetchStep(bill(), now())).toEqual({ kind: 'park', items: ['smooth_quartz', 'jungle_planks', 'moss_block'] });
     // once parked, done (the runner takes the stone out with the 6 slots freed)
     expect(nextFetchStep(bill(), now({ room: true, parked: true, slots: [...KIT, ...fill(22)] }))).toEqual({ kind: 'done' });

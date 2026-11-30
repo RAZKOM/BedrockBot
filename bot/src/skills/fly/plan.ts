@@ -1,4 +1,4 @@
-// Flight planning (wave 11, Track AU; docs/flight.md "The landing"): pure geometry over the glide
+// Flight planning (docs/flight.md "The landing"): pure geometry over the glide
 // model of skills/input/physics.ts (GLIDE, glideVelocity). The cruise height from the columns under
 // the straight line, the approach entry, and the landing: a model-predictive choice of a three-segment
 // approach profile, re-optimised every tick from the body's real state and flown with the same pitch
@@ -17,14 +17,14 @@
 // four parameters; a coarse grid when it has no plan that lands) and flies the first tick of the best.
 // No teleports, nothing a vanilla client could not do: yaw, pitch and the rocket are the only controls.
 //
-// Track F1 (docs/flight.md "Manoeuvres", decisions/0057): `glideRollout` is the one formula-level
+// docs/flight.md "Manoeuvres", decisions/0057: `glideRollout` is the one formula-level
 // rollout every planner here runs on (the path ahead, the flare profiles, the dive, the brake / elevator
 // landings of brake.ts and the manoeuvre library of maneuvers.ts), and `ProfilePlanner` the one profile
 // search (the flare family below, the brake family of brake.ts).
 import type { Vec3 } from '../../connection/types.ts';
 import { GLIDE, glideVelocity } from '../input/physics.ts';
-import type { RouteHandoff } from './route/landing.ts'; // Track F3 (a type only)
-import type { EntryHandoff } from './learn/entry.ts'; // Track F9c (a type only)
+import type { RouteHandoff } from './route/landing.ts'; // a type only
+import type { EntryHandoff } from './learn/entry.ts'; // a type only
 
 /** A landing target: the block top to stand on (feet y = `top`), its centre and half width in blocks (1 = 3 x 3). */
 export interface LandingTarget {
@@ -37,90 +37,90 @@ export interface LandingTarget {
   /** Feet height of the ground around the platform (a glide ending there is short); default top - 24. */
   ground?: number;
   /**
-   * Track BF, a landing for a walk (fly then walk, docs/flight.md "Landing v3"): the cells (`columnKey`)
+   * a landing for a walk (fly then walk, docs/flight.md "Landing v3"): the cells (`columnKey`)
    * a touchdown may end in, every one of them with a confirmed walking path to the goal (the landing
    * cell's flat, dry neighbourhood); the planner scores by safety and slide room, not by the distance
    * from the centre (an off-centre touchdown in the set is as good as the centre: no go-around for it).
    */
   cells?: ReadonlySet<number>;
-  /** Track BF: the touchdown is only a stop on the way (with `cells`): the off-centre cost is small. */
+  /** the touchdown is only a stop on the way (with `cells`): the off-centre cost is small. */
   walk?: boolean;
   /**
-   * Track BF, under an overhang: the bearing (Bedrock yaw, from the target outwards) of the open
+   * under an overhang: the bearing (Bedrock yaw, from the target outwards) of the open
    * corridor the approach must come in along (a ceiling over the cell: no approach from elsewhere).
    */
   bearing?: number;
-  /** Track BF: the lowest solid above the landing cells (a ceiling under an overhang), for the log. */
+  /** the lowest solid above the landing cells (a ceiling under an overhang), for the log. */
   ceiling?: number;
   /**
-   * Track BF: not landable yet (the goal's ground is not in the live world model, or no cell is
+   * not landable yet (the goal's ground is not in the live world model, or no cell is
    * confirmed): the brain holds high near it (a circle) and never lands; the trip retargets it.
    */
   hold?: boolean;
   /**
-   * Track F1: the feet height of the rim around a cell that lies below its surroundings (the floor of a
+   * the feet height of the rim around a cell that lies below its surroundings (the floor of a
    * shaft): the approach entry, the glide line and the go-around are flown over the rim, not over the
    * floor (`entryTop`); only the brake / elevator landing comes down inside it.
    */
   rim?: number;
   /**
-   * Track F11: with `rim`, a landing flown in over what stands round it (brain.ts leftOver: roofs, fence lines and trees
+   * with `rim`, a landing flown in over what stands round it (brain.ts leftOver: roofs, fence lines and trees
    * under the descent circle): the body is under the rim (plus RIM_OVER) only within this many blocks of the centre, over
    * the landing's own cells. A plan that sinks under it farther out counts as a wall (`touchdownCheck`), whatever the cell
    * model says of the way: a fence and a wall stand half a block over their cell, and a plan that grazes one ends the
-   * glide on its top. Absent: the cell model alone decides (a shaft's bore, a pit's: Tracks F1 and F8).
+   * glide on its top. Absent: the cell model alone decides (a shaft's bore, a pit's).
    */
   rimWithin?: number;
   /**
-   * Track F1: a precision cell (a pillar top, a shaft floor, a cell before a wall or under a low roof:
+   * a precision cell (a pillar top, a shaft floor, a cell before a wall or under a low roof:
    * landing.ts findLanding's exact goal that is not a plain flat floor): flown by the landing family
    * the cost picks, which for such a cell is the brake / elevator landing (brake.ts).
    */
   precise?: boolean;
   /**
-   * Track F3 (docs/flight.md "Route landings and takeoffs"): a cell the flare and the brake refuse (a cell under
+   * docs/flight.md "Route landings and takeoffs": a cell the flare and the brake refuse (a cell under
    * a roof 2 above, a hole, a 1 x 1 shaft) that the route planner found a plan onto from an entry along
    * `bearing`: the brain flies the cruise to that corridor's entry and hands the last ROUTE_HANDOVER blocks to
    * the RouteTracker (brain.ts `route`), which lands it from the real state with the planner's edges.
    */
   route?: RouteHandoff;
   /**
-   * Track F9c (docs/flight.md "Learned entries (Track F9c)"): the flight ends along a recorded way in to a goal under a
+   * docs/flight.md "Learned entries": the flight ends along a recorded way in to a goal under a
    * roof (learn/entry.ts). `x`, `z`, `top` and `bearing` are then where the cruise is brought onto the line's lead-in in
    * the open air, not a place to land: the brain gives the body to the entry's flier there (brain.ts `entry`), which
    * flies the line under the roof and stands on `entry.goal`.
    */
   entry?: EntryHandoff;
   /**
-   * Track L1 (docs/flight.md "Landing by time"): the price of this landing, the walk from it to the goal in seconds
+   * docs/flight.md "Landing by time": the price of this landing, the walk from it to the goal in seconds
    * (landprice.ts walkSeconds: the probe's path where known, else the estimate with its risk; 0 = the goal itself),
    * and whether a probe confirmed that walk. Absent: an exact landing the caller asked for (nothing else is priced).
    */
   walkS?: number;
   walkKnown?: boolean;
-  /** Track L2: how `walkS` was made: by the probe's path (`path`), the path's blocks at the pace (`pace`), or unconfirmed (`unknown`). */
+  /** how `walkS` was made: by the probe's path (`path`), the path's blocks at the pace (`pace`), or unconfirmed (`unknown`). */
   walkBy?: 'path' | 'pace' | 'unknown';
   /**
-   * Track L1: other landings near the goal the landing search confirmed and simulated (each with its own `walkS`), the
+   * other landings near the goal the landing search confirmed and simulated (each with its own `walkS`), the
    * cheapest first: a missed approach lands on one of them instead of a go-around when the go-around is not worth its
    * time (brain.ts, landprice.ts decideGoAround).
    */
   alternatives?: readonly LandingTarget[];
-  /** Track L1: the cell as the log names it (`12 64 -30`). */
+  /** the cell as the log names it (`12 64 -30`). */
   name?: string;
 }
 
-/** Track F1: the height the approach is measured from: the target's top, or the rim around a shaft floor. */
+/** the height the approach is measured from: the target's top, or the rim around a shaft floor. */
 export function entryTop(t: LandingTarget): number {
   return t.rim !== undefined && t.rim > t.top ? t.rim : t.top;
 }
 
-/** Track BF: the key of column (x, z) in `LandingTarget.cells`. */
+/** the key of column (x, z) in `LandingTarget.cells`. */
 export function columnKey(x: number, z: number): number {
   return (x & 0xffff) * 65536 + (z & 0xffff);
 }
 
-/** Track BF: the unit vector (x, z) of a Bedrock yaw (0 = +z, 90 = -x). */
+/** the unit vector (x, z) of a Bedrock yaw (0 = +z, 90 = -x). */
 export function yawDir(yaw: number): { x: number; z: number } {
   const r = (yaw * Math.PI) / 180;
   return { x: -Math.sin(r), z: Math.cos(r) };
@@ -136,9 +136,8 @@ export interface FlightBody {
 }
 
 export const DEFAULT_CLEARANCE = 12;
-/** Track BL: an unknown column under the line counts this much higher than the highest known one (terrain.ts UNKNOWN_SLACK). */
+/** an unknown column under the line counts this much higher than the highest known one (terrain.ts UNKNOWN_SLACK). */
 export const UNKNOWN_SLACK_CRUISE = 24;
-export const DEFAULT_CRUISE = 25;
 export const DEFAULT_GO_AROUNDS = 4;
 /** The approach starts within this horizontal distance of the target (blocks). */
 export const APPROACH_DISTANCE = 56;
@@ -150,7 +149,7 @@ export const TOUCHDOWN_H = 0.3;
 /** Level flight sinks about this many blocks per block flown (measured 0.15 per tick at 1.3 blocks per tick). */
 export const SINK_RATIO = 0.12;
 /**
- * Track AU2, the glide ratio the energy model plans with: blocks of level flight per block of height.
+ * the glide ratio the energy model plans with: blocks of level flight per block of height.
  * The formula's steady level glide is 10.06 (1.51 blocks a tick, sinking 0.15), and the server's
  * glide matches the formula within 0.002 a tick (docs/flight.md "Physics"; the 8.5 of the first
  * notes came from unsettled samples). Arriving a little high is absorbed by the approach planner and
@@ -165,8 +164,6 @@ export const ROCKET_CRUISE_CLIMB = 31;
 export const DEFAULT_MARGIN = 15;
 /** The default height cap of the climb above the start (`flyMaxClimb`): a longer glide is topped up on the way. */
 export const DEFAULT_MAX_CLIMB = 120;
-/** The default takeoff run checked for open sky (`flyTakeoffRun`, blocks along the heading). */
-export const DEFAULT_TAKEOFF_RUN = 12;
 /** Blocks of ground a rocket climb covers per block of height gained (measured 1.3 blocks/tick forward at 1.06 up). */
 export const CLIMB_RUN = 1.25;
 /** Below this horizontal speed the glide stalls (the dive term no longer feeds it): pitch down. */
@@ -222,13 +219,13 @@ export function columnsAlong(a: { x: number; z: number }, b: { x: number; z: num
 }
 
 /**
- * The cruise height (Track AU2, the energy model of docs/flight.md "Rocket economy"): what a glide at
+ * The cruise height (the energy model of docs/flight.md "Rocket economy"): what a glide at
  * GLIDE_RATIO from the top of the climb down to the approach entry needs, with the glide margin to
  * spare (`glideMargin`) and the distance the climb itself covers taken off (about CLIMB_RUN blocks per
  * block climbed; two rounds settle the circular estimate), capped at `maxClimb` above the start (a
  * longer glide is topped up on the way: one rocket from a level glide buys about ROCKET_CRUISE_CLIMB
  * blocks, cheaper than a level boost); never under `clearance` above every known column top under the
- * straight line (Track BL: with any unknown column, 24 more: unknown is not air) nor under the approach entry. (Track
+ * straight line (with any unknown column, 24 more: unknown is not air) nor under the approach entry. (Track
 
  * AU's `flyCruise` cap above the higher end is gone: it made every long flight cruise 25 blocks up and
  * boost level every 100 blocks.) `skyTop(x, z)` = the highest solid block of the column (undefined =
@@ -248,7 +245,7 @@ export function cruiseHeight(
   let unknown = 0;
   for (const c of columnsAlong(from, target)) {
     const t = skyTop(c.x, c.z);
-    // Track BL: the start's own platform (under the feet, within 6 blocks) gets the clearance but not the unknown slack (e2e: from a
+    // the start's own platform (under the feet, within 6 blocks) gets the clearance but not the unknown slack (e2e: from a
     // 3x3 platform 200 up its top + clearance + 24 climbed the flight 50 blocks before the glide down)
     if (t !== undefined && t < from.y && hdist(c, from) <= 6) {
       startTop = Math.max(startTop ?? t, t);
@@ -257,7 +254,7 @@ export function cruiseHeight(
     if (t === undefined) unknown++;
     else if (highest === undefined || t > highest) highest = t;
   }
-  // Track BL: unknown columns are not air: they count as the highest known column plus UNKNOWN_SLACK (24; terrain.ts)
+  // unknown columns are not air: they count as the highest known column plus UNKNOWN_SLACK (24; terrain.ts)
   const along = highest === undefined ? Math.max(from.y, entryTop(target)) : highest + 1 + clearance + (unknown > 0 ? UNKNOWN_SLACK_CRUISE : 0);
   const terrain = Math.max(along, startTop === undefined ? -Infinity : startTop + 1 + clearance);
   if (startTop !== undefined && (highest === undefined || startTop > highest)) highest = startTop;
@@ -314,7 +311,7 @@ export function rocketPitchFor(gain: number): number {
   return climb;
 }
 
-// ---- Track AU2: the sky over the takeoff, the path ahead, the descent geometry ----------------------
+// ---- the sky over the takeoff, the path ahead, the descent geometry ----------------------
 
 /** A cell query over the world model: true = solid, false = air, undefined = not loaded. */
 export type CellQuery = (x: number, y: number, z: number) => boolean | undefined;
@@ -322,7 +319,7 @@ export type CellQuery = (x: number, y: number, z: number) => boolean | undefined
 export type SkyCheck = { ok: true; yaw: number } | { ok: false; roofY: number; above: number; ahead: number; line: string };
 
 /**
- * Open sky over the takeoff (Track AU2, docs/flight.md "Takeoff and roofs"): the start's column must be
+ * Open sky over the takeoff (docs/flight.md "Takeoff and roofs"): the start's column must be
  * free from the head up to `cruiseY`, its eight neighbours from two above the head (a trunk beside the
  * bot is no roof), and the columns of the first `run` blocks along the heading above the climb cone
  * (TAKEOFF_CONE: the feet's height less 2 for the first 3 blocks, then rising 0.6 per block, the
@@ -376,7 +373,7 @@ export function takeoffSky(from: Vec3, target: { x: number; z: number }, cruiseY
 }
 
 /**
- * The path ahead (Track AU2): the glide of `ticks` ticks from `body` with `yaw` and `pitch` held, on
+ * The path ahead: the glide of `ticks` ticks from `body` with `yaw` and `pitch` held, on
  * the formula, against the world model's solid cells (unknown = free). The tick of the first hit, or
  * undefined when the path is clear. Checked at every tick's end and midpoint like the landing's
  * simulation (a one-block wall is thinner than a tick of flight).
@@ -386,7 +383,7 @@ export function pathAhead(body: FlightBody, yaw: number, pitch: number, ticks: n
   return glideRollout(body, yaw, pitch, ticks, () => look, (k) => (hitsObstacle(obstacle, k.next) || hitsObstacle(obstacle, midpoint(k.pos, k.next)) ? k.t : undefined)).result;
 }
 
-// ---- Track F1: the shared rollout -----------------------------------------------------------------
+// ---- the shared rollout -----------------------------------------------------------------
 
 /** The body a rollout law sees at the start of a tick (feet, blocks a tick) with the look it holds. */
 export interface RolloutState {
@@ -437,7 +434,7 @@ export interface RolloutEnd<R> {
 export const midpoint = (a: Vec3, b: Vec3): Vec3 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
 
 /**
- * Track F1: the one formula-level rollout of the flight planners (the path ahead, the flare profiles, the
+ * the one formula-level rollout of the flight planners (the path ahead, the flare profiles, the
  * dive, the brake / elevator landings, the manoeuvre library): from `body` with the look (`yaw`, `pitch`)
  * the law sees first, each tick `law` gives the look (and a rocket: `GLIDE.boostTicks` of boost from this
  * tick on, as stepBody's `boostStart`), glideVelocity moves the body (no collisions: the checker sees the
@@ -477,7 +474,7 @@ export function glideRollout<R>(
   return { result: undefined, ticks, done: false, pos, vel, boostTicks: boost, yaw: y, pitch: p, rockets };
 }
 
-/** Track F11: for the probes only (scripts/land-site-probe.ts `--old`): `clear` false flies the descent as it was before the track, to measure what it changed. Nothing in the bot sets it. */
+/** for the probes only (scripts/land-site-probe.ts `--old`): `clear` false flies the descent as it was before the track, to measure what it changed. Nothing in the bot sets it. */
 export const LAND_SWITCH = { clear: true };
 
 /** Radii the descent spiral may use (blocks); the circle's columns must be free this much farther out (the body strays from the circle). */
@@ -489,7 +486,7 @@ export interface SpiralFit {
 }
 
 /**
- * Track F11 (docs/flight.md "The flight comes down where it planned to"): how low a descent circle is flown. `spiralFit`
+ * docs/flight.md "The flight comes down where it planned to": how low a descent circle is flown. `spiralFit`
  * asks only that the columns under the circle are lower than the height the circle BEGINS at (the exit height less 3),
  * and the circle was flown on to 10 under its exit height, which for a circle round the target is 6 over the target's
  * floor: roofs, fence lines and trees 3 to 11 over the floor under the circle were flown into (the Realm, 2026-11-13: 10
@@ -505,24 +502,24 @@ export interface SpiralFit {
  */
 export const SPIRAL_CLEAR = Object.freeze({ over: 3, turn: 2.5, slope: 0.26, rim: 2 });
 
-/** Track F11: what stands under a descent circle (`ring`: within the berth of it) and under or inside it (`top`), as feet heights; undefined where no column is known. */
+/** what stands under a descent circle (`ring`: within the berth of it) and under or inside it (`top`), as feet heights; undefined where no column is known. */
 export interface SpiralTops {
   ring: number | undefined;
   top: number | undefined;
 }
 
-/** Track F11: the tops under and inside the circle `fit` (plan.ts discTop over the ring the body flies in, and over the whole disc). */
+/** the tops under and inside the circle `fit` (plan.ts discTop over the ring the body flies in, and over the whole disc). */
 export function spiralTops(fit: SpiralFit, skyTop: (x: number, z: number) => number | undefined): SpiralTops {
   return { ring: discTop(fit.centre, fit.radius + SPIRAL_RADII.berth, skyTop, Math.max(0, fit.radius - SPIRAL_RADII.berth)), top: discTop(fit.centre, fit.radius + SPIRAL_RADII.berth, skyTop) };
 }
 
-/** Track F11: a landing flown in over what stands round it keeps the feet this far over the highest of it until it is over its own cells (LandingTarget.rimWithin). */
+/** a landing flown in over what stands round it keeps the feet this far over the highest of it until it is over its own cells (LandingTarget.rimWithin). */
 export const RIM_OVER = 1.5;
-/** Track F11: the least reach of `rimWithin` (the elevator keeps station within 0.15 of the centre; the body is 0.6 wide). */
+/** the least reach of `rimWithin` (the elevator keeps station within 0.15 of the centre; the body is 0.6 wide). */
 export const RIM_WITHIN_MIN = 0.8;
 
 /**
- * Track F11: how far from a landing's centre the body may come down under its rim (`LandingTarget.rimWithin`): the
+ * how far from a landing's centre the body may come down under its rim (`LandingTarget.rimWithin`): the
  * distance to the nearest column that is not one of its cells, less the body's half width; without cells its half width.
  */
 export function rimReach(target: Pick<LandingTarget, 'x' | 'z' | 'half' | 'cells'>): number {
@@ -544,8 +541,8 @@ export function rimReach(target: Pick<LandingTarget, 'x' | 'z' | 'half' | 'cells
 }
 
 /**
- * Track F14 (docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`): a landing with
- * something standing round it is flown in over that and straight down from the start, as Track F11 flies one whose
+ * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing with
+ * something standing round it is flown in over that and straight down from the start, as the bot flies one whose
  * descent circle was left over roofs: the highest column within `reach` blocks of its centre is its rim.
  *
  *   reach  the columns that count: a circle of radius 10 round the landing and its berth (SPIRAL_RADII), the circle the
@@ -553,7 +550,7 @@ export function rimReach(target: Pick<LandingTarget, 'x' | 'z' | 'half' | 'cells
  *   min    a rim no higher than this over the floor is none (open ground, a fence on it: SPIRAL_CLEAR.rim), and the
  *          landing is flown as it was
  *   max    a rim higher than this is no way down (the elevator sinks 0.15 to 0.3 a tick: 48 blocks are 8 to 16 s; the
- *          deepest flown is 46, the pit of Track F8)
+ *          deepest flown is 46, the pit test)
  *   far    after a missed approach whose best plan met a wall farther out than `reach`, the columns out to that wall
  *          (and 4) count, at most this far
  *   circle the descent circle round such a landing is no wider than this (the landing search simulates the way in from a
@@ -562,8 +559,8 @@ export function rimReach(target: Pick<LandingTarget, 'x' | 'z' | 'half' | 'cells
 export const OVER = Object.freeze({ reach: 14, min: SPIRAL_CLEAR.rim, max: 48, far: 44, circle: 10 });
 
 /**
- * Track F14: the height a descent circle of `radius` round a landing with a rim is left at the latest: over the rim (and
- * over `top`, the highest column under or inside the circle, where that is higher) by what Track F11 measured for the
+ * the height a descent circle of `radius` round a landing with a rim is left at the latest: over the rim (and
+ * over `top`, the highest column under or inside the circle, where that is higher) by what was measured for the
  * way in from a circle to its centre (SPIRAL_CLEAR: 3, the quarter turn's 2.5 and 0.26 a block of the radius). The
  * circle's own low end (10 under its exit: 6 over the rim) is under that from a radius of 2 on: a body that left a
  * circle of 24 there met the rim's plane 14 blocks before the centre (the brake's plan `wall`, a go-around).
@@ -572,7 +569,7 @@ export function wayIn(rim: number, top: number | undefined, radius: number): num
   return Math.max(rim, top ?? -Infinity) + SPIRAL_CLEAR.over + SPIRAL_CLEAR.turn + SPIRAL_CLEAR.slope * radius;
 }
 
-/** Track F14: the rim of a landing (see OVER), or why it has none: `unknown` (a column within reach is not known), `roof` (something stands over its own centre), `low` (nothing stands round it), `high` (too high to sink down from); `over`: how high over the floor that is. */
+/** the rim of a landing (see OVER), or why it has none: `unknown` (a column within reach is not known), `roof` (something stands over its own centre), `low` (nothing stands round it), `high` (too high to sink down from); `over`: how high over the floor that is. */
 export type LandingRim = { rim: number; why?: undefined } | { rim?: undefined; why: 'unknown' | 'roof' | 'low' | 'high'; over: number };
 
 export function landingRim(target: Pick<LandingTarget, 'x' | 'z' | 'top'>, skyTop: (x: number, z: number) => number | undefined, reach: number = OVER.reach): LandingRim {
@@ -598,7 +595,7 @@ export function landingRim(target: Pick<LandingTarget, 'x' | 'z' | 'top'>, skyTo
   return { rim };
 }
 
-/** Track F11: the feet height (the block's y + 1) of the highest known column from `inner` to `radius` blocks from `centre`; undefined when none is known. */
+/** the feet height (the block's y + 1) of the highest known column from `inner` to `radius` blocks from `centre`; undefined when none is known. */
 export function discTop(centre: { x: number; z: number }, radius: number, skyTop: (x: number, z: number) => number | undefined, inner = 0): number | undefined {
   const cx = Math.floor(centre.x);
   const cz = Math.floor(centre.z);
@@ -616,7 +613,7 @@ export function discTop(centre: { x: number; z: number }, radius: number, skyTop
 }
 
 /**
- * Track F11: the height a descent circle of `radius` is left at the latest, whatever the heading. A circle beside the
+ * the height a descent circle of `radius` is left at the latest, whatever the heading. A circle beside the
  * approach line (`inward` false): `over` over the highest column under it. A circle round the target itself (`inward`:
  * the body still has to come in from the circle to the centre): when something under it stands more than `rim` over
  * `floor` (the target's floor, or its rim), `over` over the highest column under or inside it, and the way in higher.
@@ -630,7 +627,7 @@ export function spiralFloor(tops: SpiralTops, radius: number, inward: boolean, f
 }
 
 /**
- * The descent geometry (Track AU2, docs/flight.md "Descent geometry"): the largest circle of radius
+ * The descent geometry (docs/flight.md "Descent geometry"): the largest circle of radius
  * SPIRAL_RADII.min to .max around `centre` whose columns (out to the radius plus the berth) are all
  * lower than `below` (the height the body will come down to in the circle, minus a margin), from the
  * world model's column tops (`skyTop`: the highest solid block, undefined = unknown, which blocks).
@@ -669,15 +666,6 @@ export function circleYaw(yaw: number, pos: { x: number; z: number }, centre: { 
   const a = ang + dir * ahead;
   const aim = { x: centre.x + Math.cos(a) * radius, z: centre.z + Math.sin(a) * radius };
   return turnTowards(yaw, yawTo(pos, aim), 15);
-}
-
-/** Where the approach begins: `APPROACH_DISTANCE` before the target on the line from `from`, `APPROACH_HEIGHT` above its top. */
-export function approachEntry(from: { x: number; z: number }, target: LandingTarget, distance = APPROACH_DISTANCE): Vec3 {
-  const d = hdist(from, target);
-  if (d < 1e-6) return { x: target.x, y: entryTop(target) + APPROACH_HEIGHT, z: target.z - distance };
-  const ux = (from.x - target.x) / d;
-  const uz = (from.z - target.z) / d;
-  return { x: target.x + ux * distance, y: entryTop(target) + APPROACH_HEIGHT, z: target.z + uz * distance };
 }
 
 export type TouchdownKind = 'landed' | 'short' | 'over' | 'wall' | 'none';
@@ -776,7 +764,7 @@ export function simulateProfile(body: FlightBody, yaw: number, target: LandingTa
 }
 
 /**
- * The touchdown checker of a landing rollout (the flare's and, Track F1, the brake's): the feet crossing
+ * The touchdown checker of a landing rollout (the flare's and, the brake's): the feet crossing
  * the target's top inside its footprint (`landed`), just beside it or on the ground (`short`), into its
  * side from below or into a solid cell of the world model in the body's box (`wall`; near the target only
  * the cells from its top up count, with a thin berth: a wall on a platform, a ceiling over an overhang,
@@ -786,11 +774,11 @@ export function simulateProfile(body: FlightBody, yaw: number, target: LandingTa
 export function touchdownCheck(target: LandingTarget, obstacle: Obstacle | undefined, over: boolean, nearBerth = NEAR_BERTH): (k: RolloutTick) => Touchdown | undefined {
   const inside = (p: Vec3): boolean => onTarget(target, p);
   const ground = target.ground ?? target.top - 24;
-  // Track BF: near the target only its floor (and below) is no obstacle, with a thin berth: a wall on a
+  // near the target only its floor (and below) is no obstacle, with a thin berth: a wall on a
   // platform, a ceiling over an overhang landing still count (before, the whole check stopped there)
   const nearObstacle: Obstacle | undefined = obstacle ? (x, y, z) => y >= target.top && obstacle(x, y, z) : undefined;
   const nearZone = target.half + 0.6 + OBSTACLE_BERTH;
-  // Track F11: a landing flown in over what stands round it: under the rim only over its own cells (LandingTarget.rimWithin)
+  // a landing flown in over what stands round it: under the rim only over its own cells (LandingTarget.rimWithin)
   const rimLow = target.rim !== undefined && target.rimWithin !== undefined ? target.rim + RIM_OVER : undefined;
   return ({ t, pos, next: nx, vel }) => {
     if (rimLow !== undefined && nx.y < rimLow && nx.y > target.top && hdist(nx, target) > target.rimWithin!) return { kind: 'wall', pos: nx, vel, ticks: t, off: hdist(nx, target) };
@@ -833,7 +821,7 @@ export function touchdownCheck(target: LandingTarget, obstacle: Obstacle | undef
 export function touchdownCost(td: Touchdown, target: LandingTarget): number {
   const h = Math.hypot(td.vel.x, td.vel.z);
   if (td.kind === 'landed' && target.walk && target.cells) {
-    // Track BF, a landing for a walk: anywhere in the confirmed cells is fine; what counts is the damage
+    // a landing for a walk: anywhere in the confirmed cells is fine; what counts is the damage
     // (vy), the slide staying inside the cells (the server slides up to 0.8 further than the model) and time
     const vy = Math.max(0, -td.vel.y - TOUCHDOWN_VY);
     const hs = Math.max(0, h - WALK_TOUCHDOWN_H);
@@ -848,7 +836,7 @@ export function touchdownCost(td: Touchdown, target: LandingTarget): number {
     // the time term keeps a plan from parachuting down at stall speed for hundreds of ticks (an emergency landing from high up)
     const time = Math.max(0, td.ticks - 60) * TICK_COST;
     if (target.precise || target.half < 1) {
-      // Track F1, a precision cell (a pillar top, a shaft floor; any target a block wide): the server's own slide
+      // a precision cell (a pillar top, a shaft floor; any target a block wide): the server's own slide
       // (0.6 to 0.8 more than the model's after a flared touchdown at 0.33) counts too, in proportion to the speed;
       // a brake touchdown nearly stopped slides nothing. With cells the room is the cells' (a 2x2 shaft floor)
       const slide = h * 1.2 + SERVER_SLIDE * Math.min(1, h / FLARE_TOUCHDOWN_H);
@@ -864,7 +852,7 @@ export function touchdownCost(td: Touchdown, target: LandingTarget): number {
 }
 
 /**
- * Track BF: the touchdown point `at` is on the target: inside the confirmed cells of a walk landing,
+ * the touchdown point `at` is on the target: inside the confirmed cells of a walk landing,
  * else inside the platform's footprint (half + 0.2).
  */
 export function onTarget(target: LandingTarget, at: { x: number; z: number }): boolean {
@@ -872,19 +860,19 @@ export function onTarget(target: LandingTarget, at: { x: number; z: number }): b
   return Math.abs(at.x - target.x) <= target.half + 0.2 && Math.abs(at.z - target.z) <= target.half + 0.2;
 }
 
-/** Track BF: the server's body slides this much further after the glide ends than the model's (measured 0.6 to 0.8). */
+/** the server's body slides this much further after the glide ends than the model's (measured 0.6 to 0.8). */
 export const SERVER_SLIDE = 0.8;
-/** Track F1: the touchdown speed of the flared landings SERVER_SLIDE was measured after (0.27 to 0.35, docs/flight.md "Measurements"). */
+/** the touchdown speed of the flared landings SERVER_SLIDE was measured after (0.27 to 0.35, docs/flight.md "Measurements"). */
 export const FLARE_TOUCHDOWN_H = 0.33;
-/** Track BF: a walk landing's touchdown speed above which the slide counts (the cells give room). */
+/** a walk landing's touchdown speed above which the slide counts (the cells give room). */
 export const WALK_TOUCHDOWN_H = 0.5;
-/** Track BF: a walk landing's cost per block from the centre (a block of walk; the exact landing's is 2). */
+/** a walk landing's cost per block from the centre (a block of walk; the exact landing's is 2). */
 export const WALK_OFF_COST = 0.3;
-/** Track BF: the berth around the body near the target (its own walls and ceiling; farther out OBSTACLE_BERTH). */
+/** the berth around the body near the target (its own walls and ceiling; farther out OBSTACLE_BERTH). */
 export const NEAR_BERTH = 0.1;
 
 /**
- * Track BF: how much of a slide of `dist` blocks from `at` along the horizontal velocity leaves the
+ * how much of a slide of `dist` blocks from `at` along the horizontal velocity leaves the
  * target's cells: 0 = it stays inside, towards 1 = it leaves at once (quarter-block steps).
  */
 export function slideOut(target: LandingTarget, at: { x: number; z: number }, vel: { x: number; z: number }, dist: number): number {
@@ -930,27 +918,27 @@ export const GOOD_COST = 8;
 const STEPS: Record<keyof ApproachProfile, number> = { pitchA1: 5, ticksA1: 4, pitchA2: 5, flareAt: 1, pitchB: 5, pitchC: 5 };
 const PARAMS = Object.keys(RANGES) as (keyof ApproachProfile)[];
 
-/** Track F1: the landing families the approach chooses from (`flyLandStyle`: auto picks by cost). */
+/** the landing families the approach chooses from (`flyLandStyle`: auto picks by cost). */
 export type LandStyle = 'flare' | 'brake';
-/** Track F1: the phase of a landing plan: the flare's segments, or the brake family's K (brake, station keeping, elevator). */
+/** the phase of a landing plan: the flare's segments, or the brake family's K (brake, station keeping, elevator). */
 export type LandingPhase = ProfilePhase | 'K';
 
 export interface ApproachChoice<P = ApproachProfile> {
   pitch: number;
-  /** Track F1: the yaw the plan commands this tick (the brake family's law); undefined: the approach yaw law. */
+  /** the yaw the plan commands this tick (the brake family's law); undefined: the approach yaw law. */
   yaw?: number;
   cost: number;
   touchdown: Touchdown;
   profile: P;
   phase: LandingPhase;
-  /** Track F1: the family the plan belongs to. */
+  /** the family the plan belongs to. */
   style: LandStyle;
   /** Simulations this tick. */
   sims: number;
 }
 
 /**
- * Track F1: a family of landing profiles for the profile search (`ProfilePlanner`): its numeric
+ * a family of landing profiles for the profile search (`ProfilePlanner`): its numeric
  * parameters with their ranges and hill-climb steps (`params` in sampling order), the phase state, which
  * parameters are still ahead of the flown phase, the simulation of a profile from the body (a Touchdown
  * for touchdownCost) and its control law for the tick flown now. The flare family is below; the brake /
@@ -974,7 +962,7 @@ export interface ProfileFamily<P extends object, S> {
   phase(st: S): LandingPhase;
 }
 
-/** The flare family (Track AU): A1, A2, the flare B, the settle C (see the file comment). */
+/** The flare family: A1, A2, the flare B, the settle C (see the file comment). */
 export const FLARE_FAMILY: ProfileFamily<ApproachProfile, ProfileState> = {
   style: 'flare',
   params: PARAMS,
@@ -1002,7 +990,7 @@ export const FLARE_FAMILY: ProfileFamily<ApproachProfile, ProfileState> = {
 };
 
 /**
- * The profile search of one landing (Track F1: one search for every family; the flare's ApproachPlanner
+ * The profile search of one landing (one search for every family; the flare's ApproachPlanner
  * below, the brake family's BrakePlanner of brake.ts): keeps the profile being flown and its phase,
  * re-optimises the free parameters every tick (random samples around and across the ranges, then a hill
  * climb; more samples while no plan lands) and returns the controls to fly now. `reset()` for a new
@@ -1108,7 +1096,7 @@ export class ProfilePlanner<P extends object, S> {
   }
 }
 
-/** The flare family's planner (Track AU's ApproachPlanner, on the shared search since Track F1). */
+/** The flare family's planner (the ApproachPlanner, on the shared search). */
 export class ApproachPlanner extends ProfilePlanner<ApproachProfile, ProfileState> {
   constructor(seed = 12345, obstacle?: Obstacle) {
     super(FLARE_FAMILY, seed, obstacle);
@@ -1131,7 +1119,7 @@ export function approachHopeless(c: Pick<ApproachChoice<unknown>, 'touchdown' | 
 }
 
 /**
- * Rockets a flight of `distance` blocks with a climb of `climb` blocks needs (Track AU2, the energy
+ * Rockets a flight of `distance` blocks with a climb of `climb` blocks needs (the energy
  * model): one per ROCKET_CLIMB blocks of climb (at least one: the takeoff), plus a top-up per
  * ROCKET_CRUISE_CLIMB x GLIDE_RATIO blocks of glide beyond what the climb's height covers.
  */

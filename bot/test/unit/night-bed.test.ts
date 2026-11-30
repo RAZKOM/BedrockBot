@@ -1,4 +1,4 @@
-// The night process with a bed (wave 7, Track W; docs/survival.md "Sleep") on fakes: it prefers the
+// The night process with a bed (docs/survival.md "Sleep") on fakes: it prefers the
 // bed near home to the shelter, walks next to it, sleeps, holds control (no nudge) until the morning
 // wake-up; a refusal because of monsters waits next to the bed and defends, retrying in 20 s; three
 // failures give the beds up for the night (the shelter rule takes over); !sleep with auto-sleep off;

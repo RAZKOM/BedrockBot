@@ -1,6 +1,6 @@
-// Track F17 (docs/flight.md "Windows beside the walk (Track F17)"): the walk from a flight's landing at a cave's mouth to
+// docs/flight.md "Windows beside the walk": the walk from a flight's landing at a cave's mouth to
 // a goal deep in it, offline, with the windows beside the walk (skills/fly/cave/waywin.ts) as the bot runs them: the way
-// is the landing probe's path from the landing cell (Track W2, as findLanding asks it over the navigator), the scout
+// is the landing probe's path from the landing cell (as findLanding asks it over the navigator), the scout
 // proves windows ahead of the body at the live budget while the body walks, and a proven window that pays is flown on
 // stepBody (cave/bench.ts flyWindow: the chain of trackers, the worker's latency, the burn of each rocket drawn from the
 // seed). The walk is priced by the probe's ticks at the pace the closed-loop walk measured (walk-way-bench: 1.18 to 1.25
@@ -17,16 +17,16 @@
 // e2e's cave (test/unit/skills/fly-cave-way-world.ts), its centre line from the cell before the mouth (`--inner`: along
 // its inner side rows, the e2e probe's way). `--refclear off`
 // flies the windows without TrackerRules.refClear; `--clear corridor` takes a proof by the corridor's rule (complete,
-// robust, clearance 0.15) instead of wayProven's; Track F18: `--clear takeoff` wayProven's with the margin judged after
+// robust, clearance 0.15) instead of wayProven's; `--clear takeoff` wayProven's with the margin judged after
 // the takeoff edge (RoutePlan.flightClearance), `--clear burns` wayProven's with the margin judged by cave/bench.ts
 // burnsHold (every burn of the kit's range open loop, `--burn-margin` its margin, default the window's); `--mids`
 // proves robust to the burns between the ends too; `--prove-ms` the proof's budget (waywin.ts WAY_PROVE_MS) with the
 // scout's lead half a second over it; `--turn-max` the most a window's way may turn (WAY_TURN_MAX; 180: no cut at a bend).
 // Each window is flown on a copy of its proof (the tracker re-times the plan it flies, and the proof is flown again on
-// the next seed: before Track F18 the seeds after the first flew a reference re-timed to an earlier seed's burn). A
-// start's proof is made once for every seed: one that ran out of its ms budget is the machine's of that moment (Track
-// F19: a stall of 2 s in one run moved the crafted hook cave's p50 from 23.5 to 31.0 s), so a case near the budget is
-// run twice. Track F19: `--late` proves and re-plans with the landing searched unpowered (RouteRequest.landUnpowered).
+// the next seed: before that the seeds after the first flew a reference re-timed to an earlier seed's burn). A
+// start's proof is made once for every seed: one that ran out of its ms budget is the machine's of that moment (a
+// stall of 2 s in one run moved the crafted hook cave's p50 from 23.5 to 31.0 s), so a case near the budget is
+// run twice. `--late` proves and re-plans with the landing searched unpowered (RouteRequest.landUnpowered).
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { startWorker } from '../src/threads.ts';
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -144,7 +144,7 @@ interface Job {
   refClear: boolean;
   /**
    * The proof rule: `margin` waywin.ts wayProven (the setting's), `corridor` the corridor's (CAVE_STYLE proveClearMin),
-   * Track F18: `takeoff` wayProven with the clearance judged after the takeoff edge (RoutePlan.flightClearance), `burns`
+   * `takeoff` wayProven with the clearance judged after the takeoff edge (RoutePlan.flightClearance), `burns`
    * wayProven with the clearance after the takeoff over every burn of the kit's range (cave/bench.ts burnsHold).
    */
   clearRule: 'margin' | 'corridor' | 'takeoff' | 'burns';
@@ -154,7 +154,7 @@ interface Job {
   proveMs: number;
   /** The most a window's way may turn (degrees; WAY_TURN_MAX). */
   turnMax?: number;
-  /** Track F19: the proofs and the windows' trackers search their landing unpowered (RouteRequest.landUnpowered); `--late`. */
+  /** the proofs and the windows' trackers search their landing unpowered (RouteRequest.landUnpowered); `--late`. */
   late?: boolean;
 }
 

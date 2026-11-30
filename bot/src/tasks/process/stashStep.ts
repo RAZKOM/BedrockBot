@@ -1,4 +1,4 @@
-// The stash step of a work process (Track AD's step out of MineProcess, shared since Track BK with
+// The stash step of a work process (the step out of MineProcess, shared with
 // `!quarry` / `!tunnel`; docs/get.md "Stash"): every tick in control, when fewer than 2 inventory slots
 // are free, pause the job, run the stash step (chest, shulker box, drop junk) and resume it; still full:
 // a trip home (skills/home/trip.ts: walk home, unload, walk back) and resume; no home or no room there:

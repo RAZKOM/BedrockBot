@@ -1,4 +1,4 @@
-// Track F9a (docs/flight.md "Cave exit (Track F9a)"): the takeoff out of the owner's cave (Track F5a's private fixture),
+// docs/flight.md "Cave exit": the takeoff out of the owner's cave (the private cave fixture),
 // offline, from the command line: the route takeoff's decision from a waypoint towards another (the exits, the plans,
 // the proofs, the ways out under the roof) and the chosen takeoff flown on stepBody at every burn. Prints counts, times
 // and positions relative to the start only, never a coordinate of the fixture.
@@ -12,14 +12,14 @@
 // what the fixture's column tops along the line ask for; the Realm's trip had 133). The planner runs in this thread, so
 // the times are this machine's. `--snapshot` searches on the grid's snapshot round each request, as the bot's planner
 // worker does; `--async` gives each answer as a promise, a tick after it was asked, as the worker's comes (the bot's own
-// way: Track F9b measured that the way out flies differently so). `--at` starts the body that far from its cell's centre;
+// way: measured, the way out flies differently so). `--at` starts the body that far from its cell's centre;
 // `--trace` prints the first 90 ticks of every flight, relative to the start. `--replica` flies the world as the replica
 // on bds-fly2 has it (the box inside its stone shell, the terraces, the flat world) instead of the fixture's. The
 // simulations get the terrain columns, as the bot's own do (the climb keeps the terrain floor); `--no-terrain`: without,
-// as Track F9a measured. `--end-lag n`: the brain sees every burn's end n ticks late (a learned line's proof and flights
+// as first measured. `--end-lag n`: the brain sees every burn's end n ticks late (a learned line's proof and flights
 // have 2 without it). A burn written `a/b` is a first rocket of a ticks and b for the later ones.
 //
-// Track F9b (docs/flight.md "Learned exits (Track F9b)"): the recorded paths as ways out.
+// docs/flight.md "Learned exits": the recorded paths as ways out.
 //
 //   node scripts/cave-exit-probe.ts --paths <dir> [--learned follow|waypoints|off] [--takes [--each]] [--way-step 12]
 //
@@ -57,8 +57,8 @@ if (!fix) {
   console.log('no cave fixture (bot/fixtures-private/cave): nothing to fly');
   process.exit(0);
 }
-// Track F9c: `--dud`: every flight's first rocket fires nothing (the proof flies that case by itself); `--old-dud`: the
-// follower as Track F9b left it, which does not notice (to measure what noticing changed)
+// `--dud`: every flight's first rocket fires nothing (the proof flies that case by itself); `--old-dud`: the
+// earlier follower, which does not notice (to measure what noticing changed)
 if (has('old-dud')) FOLLOW_SWITCH.dud = false;
 const e = fix.extract;
 const world = caveWorld(e);
@@ -91,7 +91,7 @@ const groundAt = (x: number, z: number, fromY?: number): number | undefined => {
 };
 // the terrain columns, as the bot's own simulations get them (commands-fly.ts simDeps): the simulated climb and cruise keep the
 // terrain floor as the flight does (every column here is one the cache knew: none is "not loaded"); --no-terrain: without,
-// as Track F9a's probe flew
+// as the first probe flew
 const tops = new Map<string, number | undefined>();
 const terrain: TerrainQuery = (x, z) => {
   const k = `${x},${z}`;
@@ -174,7 +174,7 @@ async function flyBurns(route: TakeoffRoute, quiet = false): Promise<{ clean: nu
         maxTicks: 400,
         burn,
         ...(endLag !== undefined ? { endLag } : route.guide ? { endLag: GLIDE.boostEndLag } : {}), // (a learned line as its proof flies it: every burn's end seen late)
-        ...(has('dud') ? { dud: (k: number) => k === 0 } : {}), // (Track F9c, --dud: the first rocket fires nothing; the burn is the later ones')
+        ...(has('dud') ? { dud: (k: number) => k === 0 } : {}), // (--dud: the first rocket fires nothing; the burn is the later ones')
         wait,
         until: (br, body) => {
           if (route.guide && br.phase === 'takeoff' && body.gliding) off = Math.max(off, guideNearest(route.guide.line, body.pos).dist);
@@ -210,7 +210,7 @@ async function flyBurns(route: TakeoffRoute, quiet = false): Promise<{ clean: nu
   return sum;
 }
 
-// Track F9b (docs/flight.md "Learned exits (Track F9b)"): the recorded paths (`--paths <dir>` or BEDROCKBOT_PATHS_DIR: the
+// docs/flight.md "Learned exits": the recorded paths (`--paths <dir>` or BEDROCKBOT_PATHS_DIR: the
 // owner's own, private and read only) as ways out from the start
 const pathsDir = has('paths') ? arg('paths', '') : process.env.BEDROCKBOT_PATHS_DIR;
 const learnedMode = arg('learned', pathsDir ? 'follow' : 'off');

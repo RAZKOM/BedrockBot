@@ -1,4 +1,4 @@
-// The natural-language front end's executor (PLAN.md 7.18, Track Y; docs/natural-language.md):
+// The natural-language front end's executor (PLAN.md 7.18; docs/natural-language.md):
 //   request(text)  -> prompt the provider -> parse + validate the plan (nl/plan.ts) -> check it against
 //                     what the owner said (waypoints known, numbers said, commands registered)
 //                  -> a question / `not available: x` / the plan line and wait for !yes (nlConfirm)
@@ -11,7 +11,7 @@ import type { CommandEvent } from '../chat/chat.ts';
 import type { TagLike } from '../chat/levels.ts';
 import type { ChatLine } from '../chat/text.ts';
 import { silentLogger, type Logger } from '../log.ts';
-import { COMMAND_SPECS, COMMON_FAIL, isTalk, parsePlan, planJsonSchema, planLine, stepChatName, stepCommand, type Plan, type Step, type TalkKind } from './plan.ts'; // Track AM: isTalk, TalkKind (answer steps)
+import { COMMAND_SPECS, COMMON_FAIL, isTalk, parsePlan, planJsonSchema, planLine, stepChatName, stepCommand, type Plan, type Step, type TalkKind } from './plan.ts'; // isTalk, TalkKind (answer steps)
 import { buildSystemParts, buildUserMessage, systemText, type PromptContext } from './prompt.ts';
 import { NlProviderError, type NlProvider } from './provider.ts';
 
@@ -97,7 +97,7 @@ export function checkPlan(plan: Plan, c: { text: string; sender: string; waypoin
     steps.push(s);
   }
   const only = steps[0];
-  if (steps.length === 1 && only && isTalk(only)) return { kind: 'question', text: only.text }; // Track AM: an answer is said verbatim like a question, nothing runs
+  if (steps.length === 1 && only && isTalk(only)) return { kind: 'question', text: only.text }; // an answer is said verbatim like a question, nothing runs
   return { kind: 'plan', plan: { steps } };
 }
 
@@ -112,7 +112,7 @@ export function addressedText(body: string, botName: string, prefix = '!'): stri
 }
 
 /** Owner commands that end a running plan (they replace or stop what it started). */
-const ABORT_ON = new Set(['stop', 'goto', 'come', 'follow', 'kill', 'gather', 'mine', 'farm', 'food', 'sleep', 'home', 'top', 'nether', 'overworld', 'fly', 'land']); // Track AT: nether, overworld; Track AU: fly, land
+const ABORT_ON = new Set(['stop', 'goto', 'come', 'follow', 'kill', 'gather', 'mine', 'farm', 'food', 'sleep', 'home', 'top', 'nether', 'overworld', 'fly', 'land']); // nether, overworld; fly, land
 
 interface Pending {
   plan: Plan;

@@ -1,12 +1,12 @@
-// LAN control panel routes (Track AE, docs/panel.md), mounted with HealthServer.use():
+// LAN control panel routes (docs/panel.md), mounted with HealthServer.use():
 //   GET  /            the page (panel/page.ts)
-//   GET  /api/state   PanelState JSON (panel/state.ts); ?lite=1 = without the static parts (Track AP): the page's fallback poll
+//   GET  /api/state   PanelState JSON (panel/state.ts); ?lite=1 = without the static parts: the page's fallback poll
 //   GET  /api/stream  the push channel (panel/stream.ts, decision 0061; mounted by index.ts, not here)
 //   GET  /ui/<hash>/* the page's browser modules (panel/assets.ts, decision 0061; mounted by index.ts)
-//   GET  /api/help    PanelHelp JSON (panel/state.ts buildPanelHelp), fetched once by the Help tab (Track AM)
-//   GET  /api/chests  the remembered containers (panel/memory.ts chestRows), the memory block's list (Track AP)
-//   GET  /api/marks  chests and herds near the bot (panel/marks.ts), the panel map's markers (Track AR); decision 0062: ?cx=&cz=&r= a window, plus the block marks
-//   GET  /api/build  Track B5: the full texts of the `!build` replies that left something out (the bill of a large build)
+//   GET  /api/help    PanelHelp JSON (panel/state.ts buildPanelHelp), fetched once by the Help tab
+//   GET  /api/chests  the remembered containers (panel/memory.ts chestRows), the memory block's list
+//   GET  /api/marks  chests and herds near the bot (panel/marks.ts), the panel map's markers; decision 0062: ?cx=&cz=&r= a window, plus the block marks
+//   GET  /api/build  the full texts of the `!build` replies that left something out (the bill of a large build)
 //   GET  /tex/<block>.png  decision 0062: the block's top face (16 x 16) for the map's closest zooms; 404 = the map keeps the colour
 //   GET  /icons/<item>.png  the item's picture for the inventory cells (panel/icons/, decision 0046); 404 = the cell keeps its glyph
 //   POST /api/cmd    {"text":"!wp set panel"} -> {"ok":true,"replies":[...]}; 5 per second (429 beyond)
@@ -28,17 +28,17 @@ export interface PanelRouteDeps {
   state: () => PanelState;
   run: (text: string) => CommandResult;
   limiter?: RateLimiter;
-  /** Track AM: GET /api/help (the Help tab fetches it once). */
+  /** GET /api/help (the Help tab fetches it once). */
   help?: () => unknown;
-  /** Track AP: GET /api/chests (the remembered containers, panel/memory.ts chestRows). */
+  /** GET /api/chests (the remembered containers, panel/memory.ts chestRows). */
   chests?: () => unknown;
-  /** Track AR: GET /api/marks (panel/marks.ts mapMarks: chests and herds for the map); decision 0062: the request URL (a window). */
+  /** GET /api/marks (panel/marks.ts mapMarks: chests and herds for the map); decision 0062: the request URL (a window). */
   marks?: (url?: string) => unknown;
   /** GET /icons/<item>.png: the item's picture (panel/icons/book.ts IconBook.png), undefined = no art for it (404). */
   icon?: (name: string) => Promise<Buffer | undefined>;
   /** Decision 0062: GET /tex/<block>.png: the block's top face (panel/icons/colours.ts BlockColours.texture), undefined = no art (404). */
   tex?: (name: string) => Promise<Buffer | undefined>;
-  /** Track B5: GET /api/build: the full texts of the `!build` replies that left something out (chat/commands-build.ts texts()). */
+  /** GET /api/build: the full texts of the `!build` replies that left something out (chat/commands-build.ts texts()). */
   build?: () => unknown;
 }
 
@@ -110,14 +110,14 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
         return true;
       }
       try {
-        const lite = /[?&]lite=1(&|$)/.test(req.url ?? ''); // Track AP: the page's poll leaves out the static parts
+        const lite = /[?&]lite=1(&|$)/.test(req.url ?? ''); // the page's poll leaves out the static parts
         send(res, 200, lite ? liteState(deps.state()) : deps.state(), method === 'HEAD');
       } catch (e) {
         send(res, 500, { error: e instanceof Error ? e.message : String(e) });
       }
       return true;
     }
-    if (path === '/api/help' && deps.help && read) { // Track AM: commands, settings, modes for the Help tab
+    if (path === '/api/help' && deps.help && read) { // commands, settings, modes for the Help tab
       try {
         send(res, 200, deps.help(), method === 'HEAD');
       } catch (e) {
@@ -125,7 +125,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
       }
       return true;
     }
-    if (path === '/api/chests' && deps.chests && read) { // Track AP: the remembered containers (the memory block's link)
+    if (path === '/api/chests' && deps.chests && read) { // the remembered containers (the memory block's link)
       try {
         send(res, 200, deps.chests(), method === 'HEAD');
       } catch (e) {
@@ -133,7 +133,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
       }
       return true;
     }
-    if (path === '/api/marks' && deps.marks && read) { // Track AR: chests and herds for the panel's map
+    if (path === '/api/marks' && deps.marks && read) { // chests and herds for the panel's map
       try {
         send(res, 200, deps.marks(req.url), method === 'HEAD');
       } catch (e) {
@@ -141,7 +141,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
       }
       return true;
     }
-    if (path === '/api/build' && deps.build && read) { // Track B5: the full texts of the build replies (the bill of a large build)
+    if (path === '/api/build' && deps.build && read) { // the full texts of the build replies (the bill of a large build)
       try {
         send(res, 200, deps.build(), method === 'HEAD');
       } catch (e) {

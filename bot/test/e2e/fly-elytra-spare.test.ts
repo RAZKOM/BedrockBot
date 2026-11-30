@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track K4 (docs/flight.md "An elytra on hand"; decisions/0108): a worn elytra and a better one to hand,
+// e2e (tag @bds), docs/flight.md "An elytra on hand"; decisions/0108: a worn elytra and a better one to hand,
 // on bds-fly (flat, peaceful, fall damage on, truth pack). One afk-task bot; every case gives a worn elytra (58 uses left:
 // 28 over the worn limit of 30, short of a trip of 400 blocks, which needs about 60) and `!goto` 400 blocks away:
 //   loose    a new elytra loose in the inventory beside it: flown on the new one, the worn one still carried

@@ -20,10 +20,10 @@ export interface TerrainClass {
   /**
    * The body can stand on the top: some box with that top covers the block's centre column and
    * the top is at most 1 (fences, walls and closed gates are 1.5 high and count as obstacles), and
-   * not a hazard (magma, cactus ...). The shared rule is nav/baritone/helper.ts `canWalkOn` (Track BB).
+   * not a hazard (magma, cactus ...). The shared rule is nav/baritone/helper.ts `canWalkOn`.
    */
   floor: boolean;
-  /** Track BB: the shape half of `floor` alone (a box top covering the centre, at most 1 high), hazards included. */
+  /** the shape half of `floor` alone (a box top covering the centre, at most 1 high), hazards included. */
   floorShape: boolean;
   liquid: Liquid | undefined;
   /** Liquid surface height inside the block (source 8/9, falling 1); 0 without liquid. */
@@ -49,7 +49,7 @@ export interface TerrainClass {
   /** Fence / pane / bars: collision arms towards the neighbours (terrain/query.ts adds them). */
   connect: ConnectKind | undefined;
   /**
-   * Track AK: the arms (CONNECT_* bits) the server put in the `minecraft:connection_*` states (BDS 1.26.60
+   * the arms (CONNECT_* bits) the server put in the `minecraft:connection_*` states (BDS 1.26.60
    * palette); `boxes` then already carry them and terrain/query.ts does not look at the neighbours.
    * Undefined without those states (generated-world fences, `blockInfoOf` without connection states; decision
    * 0094): arms from the neighbours.
@@ -177,13 +177,13 @@ function make(info: BlockInfo): TerrainClass {
   const penalty = leaves ? LEAVES_PENALTY : SLOW_NAMES.has(name) ? SLOW_PENALTY : 0;
   const b0 = boxes[0];
   const fullCube = boxes.length === 1 && b0?.[0] === 0 && b0[1] === 0 && b0[2] === 0 && b0[3] === 1 && b0[4] === 1 && b0[5] === 1;
-  const floorShape = boxes.length > 0 && covers && top <= 1; // Track BB
+  const floorShape = boxes.length > 0 && covers && top <= 1;
   return {
     name,
     states: info.states,
     boxes,
     top,
-    floor: floorShape && !danger, // Track BB: nav/baritone/helper.ts canWalkOn
+    floor: floorShape && !danger, // nav/baritone/helper.ts canWalkOn
     floorShape,
     liquid,
     liquidHeight,
@@ -213,7 +213,7 @@ const CONNECTION_BITS: readonly (readonly [string, number])[] = [
   ['minecraft:connection_east', CONNECT_EAST],
 ];
 
-/** Track AK: CONNECT_* bits from the `minecraft:connection_*` states (1 / true = an arm), undefined when the block has none of them. */
+/** CONNECT_* bits from the `minecraft:connection_*` states (1 / true = an arm), undefined when the block has none of them. */
 export function armsOf(states: Readonly<Record<string, unknown>>): number | undefined {
   let mask = 0;
   let any = false;

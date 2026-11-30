@@ -40,25 +40,25 @@ import {
   type Vec3,
 } from './protocol.js';
 import './rl.js'; // rl:* commands (RL resets, PLAN.md 6.1), own scriptevent namespace
-import { woodHandlers } from './wood.js'; // truth:container, truth:tree, truth:find (Phase 4, Track H)
-import { actEvents, actHandlers } from './act.js'; // truth:setblock, truth:door + place/interact events (7.3, Track O)
+import { woodHandlers } from './wood.js'; // truth:container, truth:tree, truth:find (Phase 4)
+import { actEvents, actHandlers } from './act.js'; // truth:setblock, truth:door + place/interact events (7.3)
 import { pveHandlers } from './pve.js'; // truth:summon, mobs, entity, sethealth, hurtlog, ... (Phase 7, PvE)
-import { survHandlers } from './surv.js'; // Track S: truth:food, setfood, givedamaged, durability, unequip, items, uselog (7.11)
-import { farmHandlers } from './farm.js'; // Track U: truth:field, truth:crops (7.13 farming)
-import { foodHandlers } from './food.js'; // Track X: truth:furnace, setfurnace, herd, pen (7.16 food)
-import { combatHandlers } from './combat.js'; // Track V: truth:combatlog, truth:held (wave 7 combat)
-import { paletteHandlers } from './palette.js'; // Track AC: truth:palette (block states dump, wave 8)
-import { gauntHandlers } from './gaunt.js'; // Track W: truth:bed, truth:sleeping (survival policy, sleeping)
-import { getHandlers } from './get.js'; // Track AD: truth:stuff, getinv, boxitems (!get, stash)
-import { buildHandlers } from './build.js'; // Track AL: truth:blocksdiff (builder)
-import { homeHandlers } from './home.js'; // Track AG: truth:chestput (home logistics)
-import { shieldHandlers } from './shield.js'; // Track AH: truth:stance, blocklog (shield, wave 9)
-import { netherHandlers } from './nether.js'; // Track AT: truth:dimension, dimtp, dblock, dset, dfill, dfind, portal (wave 10)
-import { flyHandlers } from './fly.js'; // Track AU: truth:glide, glidelog, equip, boxdrop (Elytra flight, wave 11)
-import { craftHandlers } from './craft.js'; // Track AW: truth:kit, craftinv, table (crafting, wave 11); Track U2: itemmax
-import { courseHandlers } from './course.js'; // Track F4a: truth:course (the flight benchmark's obstacle courses)
-import { caveHandlers } from './cave.js'; // Track F5a: truth:cave (a real cave rebuilt from the bot's world cache)
-import { waterHandlers } from './water.js'; // Track W1: truth:water (the water course of the walking tests)
+import { survHandlers } from './surv.js'; // truth:food, setfood, givedamaged, durability, unequip, items, uselog (7.11)
+import { farmHandlers } from './farm.js'; // truth:field, truth:crops (7.13 farming)
+import { foodHandlers } from './food.js'; // truth:furnace, setfurnace, herd, pen (7.16 food)
+import { combatHandlers } from './combat.js'; // truth:combatlog, truth:held (combat)
+import { paletteHandlers } from './palette.js'; // truth:palette (block states dump)
+import { gauntHandlers } from './gaunt.js'; // truth:bed, truth:sleeping (survival policy, sleeping)
+import { getHandlers } from './get.js'; // truth:stuff, getinv, boxitems (!get, stash)
+import { buildHandlers } from './build.js'; // truth:blocksdiff (builder)
+import { homeHandlers } from './home.js'; // truth:chestput (home logistics)
+import { shieldHandlers } from './shield.js'; // truth:stance, blocklog (shield)
+import { netherHandlers } from './nether.js'; // truth:dimension, dimtp, dblock, dset, dfill, dfind, portal
+import { flyHandlers } from './fly.js'; // truth:glide, glidelog, equip, boxdrop (Elytra flight)
+import { craftHandlers } from './craft.js'; // truth:kit, craftinv, table (crafting); itemmax
+import { courseHandlers } from './course.js'; // truth:course (the flight benchmark's obstacle courses)
+import { caveHandlers } from './cave.js'; // truth:cave (a real cave rebuilt from the bot's world cache)
+import { waterHandlers } from './water.js'; // truth:water (the water course of the walking tests)
 
 declare const __PACK_VERSION__: string;
 /** QuickJS console (prints to the BDS content log). */
@@ -551,22 +551,22 @@ Object.assign(handlers, woodHandlers({ reply, replyError, getBlock, assertLoaded
 Object.assign(handlers, actHandlers({ getBlock, assertLoaded, overworld }));
 // PvE / follow commands (pve.ts): summon, mobs, near, entity, killmobs, clearmobs, sethealth, movemob, effect, hurtlog.
 Object.assign(handlers, pveHandlers({ overworld }));
-Object.assign(handlers, survHandlers({ overworld })); // Track S
-Object.assign(handlers, farmHandlers({ getBlock, assertLoaded, overworld })); // Track U: field, crops
-Object.assign(handlers, foodHandlers({ getBlock, assertLoaded, overworld })); // Track X: furnace, setfurnace, herd, pen
-Object.assign(handlers, combatHandlers({ overworld })); // Track V: combatlog, held
-Object.assign(handlers, paletteHandlers({ getBlock, assertLoaded, overworld })); // Track AC: palette, palettestrip, palettestates
-Object.assign(handlers, gauntHandlers({ getBlock, assertLoaded, overworld })); // Track W: bed, sleeping
-Object.assign(handlers, getHandlers({ overworld })); // Track AD: stuff, getinv, boxitems
-Object.assign(handlers, buildHandlers({ getBlock, assertLoaded, overworld })); // Track AL: blocksdiff
-Object.assign(handlers, homeHandlers({ getBlock, assertLoaded, overworld })); // Track AG: chestput
-Object.assign(handlers, shieldHandlers({ overworld })); // Track AH: stance, blocklog
-Object.assign(handlers, netherHandlers({ getBlock, assertLoaded })); // Track AT: dimensions, portals
-Object.assign(handlers, flyHandlers()); // Track AU: glide, glidelog, equip, boxdrop
-Object.assign(handlers, craftHandlers({ getBlock, assertLoaded, overworld })); // Track AW: kit, craftinv, table; Track U2: itemmax
-Object.assign(handlers, courseHandlers({ reply, replyError, overworld })); // Track F4a: course
-Object.assign(handlers, caveHandlers({ reply, replyError, overworld })); // Track F5a: cave
-Object.assign(handlers, waterHandlers({ reply, replyError, overworld })); // Track W1: water
+Object.assign(handlers, survHandlers({ overworld }));
+Object.assign(handlers, farmHandlers({ getBlock, assertLoaded, overworld })); // field, crops
+Object.assign(handlers, foodHandlers({ getBlock, assertLoaded, overworld })); // furnace, setfurnace, herd, pen
+Object.assign(handlers, combatHandlers({ overworld })); // combatlog, held
+Object.assign(handlers, paletteHandlers({ getBlock, assertLoaded, overworld })); // palette, palettestrip, palettestates
+Object.assign(handlers, gauntHandlers({ getBlock, assertLoaded, overworld })); // bed, sleeping
+Object.assign(handlers, getHandlers({ overworld })); // stuff, getinv, boxitems
+Object.assign(handlers, buildHandlers({ getBlock, assertLoaded, overworld })); // blocksdiff
+Object.assign(handlers, homeHandlers({ getBlock, assertLoaded, overworld })); // chestput
+Object.assign(handlers, shieldHandlers({ overworld })); // stance, blocklog
+Object.assign(handlers, netherHandlers({ getBlock, assertLoaded })); // dimensions, portals
+Object.assign(handlers, flyHandlers()); // glide, glidelog, equip, boxdrop
+Object.assign(handlers, craftHandlers({ getBlock, assertLoaded, overworld })); // kit, craftinv, table; itemmax
+Object.assign(handlers, courseHandlers({ reply, replyError, overworld })); // course
+Object.assign(handlers, caveHandlers({ reply, replyError, overworld })); // cave
+Object.assign(handlers, waterHandlers({ reply, replyError, overworld })); // water
 
 function blockVolume(a: Vec3, b: Vec3): BlockVolume {
   return new BlockVolume(a, b);

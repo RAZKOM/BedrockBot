@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track BE: the path executor's off-path checks (nav/baritone/executor.ts, ported from
+// e2e (tag @bds), the path executor's off-path checks (nav/baritone/executor.ts, ported from
 // Baritone's PathExecutor). Two courses in a private area: a straight 30-block lane, and a zigzag (a
 // closed 11-wide corridor with 4 walls across, the gap alternating sides). Mid-goto the bot is moved
 // by a truth `tp` (BDS sends move_player: the loop's `teleport` event; a knock arrives as

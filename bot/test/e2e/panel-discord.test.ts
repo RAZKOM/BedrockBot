@@ -1,12 +1,12 @@
-// Track N1 on bds-core (docs/away.md "Discord", ADR 0116 addendum): the notes to a Discord webhook from a real bot
+// On bds-core (docs/away.md "Discord", decision 0116 addendum): the notes to a Discord webhook from a real bot
 // process, against a local fake webhook server in this test (ports 10125 to 10129; never Discord). The bot reads the
 // webhook URL (an obviously fake token) from BEDROCKBOT_DISCORD_WEBHOOK: the e2e CLI runs with --no-config, which leaves
 // the config directory's `discord-webhook.url` unread (that route is unit-tested), and sends to the fake server through
 // the test-only BEDROCKBOT_DISCORD_TEST_ORIGIN. `notify` stays off: Discord alone makes the notes.
 //   test      `!notify test` through the panel's API: one POST, the reply `discord: sent (204)`
-//   death     the bot killed by the server: exactly one POST (`The bot died`, Track D2: the push line says what
+//   death     the bot killed by the server: exactly one POST (`The bot died`, the push line says what
 //             killed it and where) within 10 s, none more in the next 5 s
-//   question  askOwner on, a queued job that fails: exactly one POST (Track D2: the job as the title, its cause, the
+//   question  askOwner on, a queued job that fails: exactly one POST (the job as the title, its cause, the
 //             default by a Discord timestamp, one line of how to answer); `!answer N next` through the API ends it
 //   secret    the token in nothing the bot printed (its whole output), /api/state, /api/state?lite=1, /api/help,
 //             /api/away, `!set`, `!notify` and the event store's files
@@ -172,7 +172,7 @@ describe.skipIf(!E2E)('core: notes to a Discord webhook (Track N1)', () => {
     const p = await until(() => Promise.resolve(posts(/^The bot died/, t0)[0]), 10_000, 'the death at the webhook', 100);
     await sleep(5000);
     expect(posts(/^The bot died/, t0)).toHaveLength(1);
-    expect(p.body.content).toMatch(/^The bot died: .+ at -?\d+ -?\d+ -?\d+$/); // Track D2: what and where in the push line
+    expect(p.body.content).toMatch(/^The bot died: .+ at -?\d+ -?\d+ -?\d+$/); // what and where in the push line
     note(`death: one POST ${((p.at - t0) / 1000).toFixed(2)} s after the kill: ${p.body.content} | ${p.body.embeds[0]!.description}`);
   }, 60_000);
 

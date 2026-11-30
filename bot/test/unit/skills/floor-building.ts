@@ -1,4 +1,4 @@
-// Track F15: the made-up building of the floor search's unit tests and bench (test/unit/skills/fly-floors.test.ts,
+// the made-up building of the floor search's unit tests and bench (test/unit/skills/fly-floors.test.ts,
 // scripts/floor-search-bench.ts; the e2e test/e2e/fly-floors.test.ts builds the same cells on the server). A room (11
 // standable cells, 3 high) whose only way out is a ladder in a wall column up to a closed hatch in its ceiling, the ceiling
 // a 9 x 8 roof platform; optionally a wider roof 19 over the platform. Plus the world, the probe and the takeoff wired as

@@ -1,4 +1,4 @@
-// Branch mining (wave 9, Track AI; docs/mining.md "Branch mining", docs/decisions/0030): what
+// Branch mining (docs/mining.md "Branch mining", docs/decisions/0030): what
 // `!mine <ore> n` does when it knows no target of a mineable ore. The miner's loop (miner.ts) calls
 // `branchMore(task, skills)` at the one place where it would end `none_left`; each call digs one more
 // step of the layout below and returns true (scan again: the normal mine loop mines what the new
@@ -8,7 +8,7 @@
 //              number), one block down (or up) per step, 2 high plus the step's head room (3 cells per
 //              step), never straight down; a step blocked by the dig rules turns right, then left; blocked
 //              on all three sides, it goes back DETOUR_BACK (3) steps up its own way and turns off to one
-//              side there, at most DETOURS (6) times a run (Track EF1, decision 0127)
+//              side there, at most DETOURS (6) times a run (decision 0127)
 //   main       a 2-high tunnel at that Y in the staircase's direction (blocked: turns right / left)
 //   branches   every 3 blocks of main tunnel one branch to each side, 2 high, up to 16 long; a branch
 //              blocked by the dig rules ends there
@@ -32,7 +32,7 @@ import type { Goal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { MineState } from './miner.ts';
-import { clearStep, flatStep, stairStep, type Dir, type Step } from './tunnel.ts'; // Track AQ: one step primitive for the staircase and the direct tunnels
+import { clearStep, flatStep, stairStep, type Dir, type Step } from './tunnel.ts'; // one step primitive for the staircase and the direct tunnels
 
 export { flatStep, stairStep, type Dir, type Step } from './tunnel.ts';
 
@@ -66,7 +66,7 @@ export const BRANCH_EVERY = 3;
 export const BRANCH_MIN_HEALTH = 10;
 /** A torch every this many blocks of tunnel. */
 export const TORCH_EVERY = 8;
-/** A torch anywhere in the inventory (Track BK: shared with !tunnel). */
+/** A torch anywhere in the inventory (shared with !tunnel). */
 /** Torches taken out of a carried box at once when none is loose. */
 export const TORCH_RESTOCK = 32;
 
@@ -76,7 +76,7 @@ export function carriesTorch(slots: readonly (ItemStack | null)[]): boolean {
 
 /**
  * A torch on the floor of cell `p` (the cell must be open with a solid floor; no jump: never a pillar).
- * Track BK: always the floor's top face; the placer's own choice once hung it on the next block of a
+ * always the floor's top face; the placer's own choice once hung it on the next block of a
  * `!tunnel` (the west face of the stone ahead), which the next cross-section dug and popped the torch.
  */
 export function placeTorch(place: (p: Vec3, o?: PlaceOptions) => Promise<PlaceResult>, p: Vec3): Promise<PlaceResult> {
@@ -87,13 +87,13 @@ export function placeTorch(place: (p: Vec3, o?: PlaceOptions) => Promise<PlaceRe
 const STEP_ATTEMPTS = 3;
 
 /**
- * Track EF1 (decision 0127, docs/mining.md "A blocked staircase backs up and turns"): a staircase blocked at its tip on
+ * decision 0127, docs/mining.md "A blocked staircase backs up and turns": a staircase blocked at its tip on
  * every side (water, lava, sand or gravel over a cell, no floor) goes back this many steps up its own way and turns off
  * to one side there, as a player does, instead of ending the run. The benchmark's `!mine diamond_ore 4` ended 0 of 4
  * that way on 5 of 5 spots (gravel on a mountain, water at y 52), 39 to 46 s after it started.
  */
 export const DETOUR_BACK = 3;
-/** Track EF1: detours a run takes at most (then a staircase blocked on every side ends the run as before). */
+/** detours a run takes at most (then a staircase blocked on every side ends the run as before). */
 export const DETOURS = 6;
 
 export const DIRS: readonly Dir[] = [
@@ -209,7 +209,7 @@ export interface BranchHost {
   returnUp?(start: Vec3, why: string, pickups: readonly Vec3[]): void;
   /** Item entities within `r` blocks of the centre of cell p (drops left in an ore's hole). */
   itemsNear?(p: Vec3, r: number): number;
-  /** Track E5: the base around home (`protectRadius`; the navigator's break rules): a run never starts its staircase inside it. */
+  /** the base around home (`protectRadius`; the navigator's break rules): a run never starts its staircase inside it. */
   protectedArea?(): { x: number; y: number; z: number; r: number } | undefined;
   log?: Logger;
   now?(): number;
@@ -249,7 +249,7 @@ export interface BranchStats {
   /** Tunnel blocks at the ore's Y since the last find. */
   sinceFind: number;
   turns: number;
-  /** Track EF1: times the staircase went back up DETOUR_BACK steps and turned off there. */
+  /** times the staircase went back up DETOUR_BACK steps and turned off there. */
   detours: number;
   blockedSteps: { at: Vec3; why: string }[];
   torches: number;
@@ -284,9 +284,9 @@ export class BranchRun {
   private readonly minedAtStart: number;
   /** Ore cells of the layout left to the miner once. */
   private readonly deferred = new Set<string>();
-  /** Track EF1: the staircase's feet cells from the start, each with the direction of the step into it (the start's: the first direction). */
+  /** the staircase's feet cells from the start, each with the direction of the step into it (the start's: the first direction). */
   private trail: { feet: Vec3; dir: Dir }[];
-  /** Track EF1: the detours tried (`tip|dir`), each at most once. */
+  /** the detours tried (`tip|dir`), each at most once. */
   private readonly detoursTried = new Set<string>();
   private readonly h: BranchHost;
   private readonly task: BranchTask;
@@ -451,7 +451,7 @@ export class BranchRun {
       this.h.log?.info(`branch: step to ${fmt(st.feet)} blocked: ${why}`);
       return 'blocked';
     }
-    // Track AQ: the same step primitive as the direct tunnels (tunnel.ts clearStep)
+    // the same step primitive as the direct tunnels (tunnel.ts clearStep)
     this.task.state = 'dig';
     const r = await clearStep(
       { dig: (p, o) => this.h.dig(p, o), breakRule: (p) => this.h.breakRule(p), free: (p) => this.h.free(p), alive: () => this.alive() },
@@ -513,7 +513,7 @@ export class BranchRun {
     const dy = this.stats.targetY < this.tip.y ? -1 : 1;
     for (const d of [this.dir, turnRight(this.dir), turnLeft(this.dir)]) {
       const id = `${key(this.tip)}|${d[0]},${d[1]}`;
-      if (this.detoursTried.has(id)) continue; // (Track EF1: blocked before, the tip met again after a detour's retry)
+      if (this.detoursTried.has(id)) continue; // (blocked before, the tip met again after a detour's retry)
       const st = stairStep(this.tip, d, dy);
       const r = await this.attempt(st);
       if (r === 'interrupted') return true;
@@ -525,7 +525,7 @@ export class BranchRun {
       this.stairTo(st.feet, d);
       return true;
     }
-    // Track EF1 (decision 0127): back up the staircase and turn off to one side there
+    // decision 0127: back up the staircase and turn off to one side there
     const back = await this.detour(dy);
     if (back !== 'none') return true;
     return this.finish('blocked', `staircase blocked at ${fmt(this.tip)}${this.stats.detours ? ` after ${this.stats.detours} detour(s)` : ''}`);
@@ -544,7 +544,7 @@ export class BranchRun {
   }
 
   /**
-   * Track EF1: the tip is blocked on every side. From DETOUR_BACK steps back up the staircase (or the start, if it is
+   * the tip is blocked on every side. From DETOUR_BACK steps back up the staircase (or the start, if it is
    * shorter), and further up while those are tried, a step to either side of the way the staircase went on from there;
    * the first that is not blocked becomes the staircase (the steps below it are left as they are, a dead end). 'none'
    * when DETOURS are used up or every such step is blocked or tried.
@@ -683,13 +683,13 @@ export function dirFromYaw(yaw: number | undefined): Dir {
   return ([[0, 1], [-1, 0], [0, -1], [1, 0]] as const)[i];
 }
 
-/** Track E5: blocks past the base's edge where a staircase starts when the bot stood inside the base. */
+/** blocks past the base's edge where a staircase starts when the bot stood inside the base. */
 export const BASE_EXIT_MARGIN = 3;
-/** Track E5: surface cells looked at above and below the feet for a start column outside the base. */
+/** surface cells looked at above and below the feet for a start column outside the base. */
 const EXIT_SEARCH_DY = 24;
 
 /**
- * Track E5: the bot stands inside the base (the cylinder of `protectRadius` round home: a staircase from there digs the
+ * the bot stands inside the base (the cylinder of `protectRadius` round home: a staircase from there digs the
  * base's ground, and every cell under it that the walk later needs is refused). The columns to start from instead, the
  * nearest way out first: on the circle of radius r + BASE_EXIT_MARGIN round home, from the direction home -> bot (the
  * bot's facing when it stands on home), then the 7 others 45 degrees apart, nearest first. The staircase goes on in the
@@ -715,7 +715,7 @@ export function baseExits(feet: Vec3, area: { x: number; z: number; r: number } 
   return out;
 }
 
-/** Track E5: the standable cell of column (x, z) nearest the feet's height (a dry floor, the body's two cells free), or undefined. */
+/** the standable cell of column (x, z) nearest the feet's height (a dry floor, the body's two cells free), or undefined. */
 function surfaceCell(h: BranchHost, x: number, z: number, y0: number): Vec3 | undefined {
   for (let i = 0; i <= EXIT_SEARCH_DY; i++) {
     for (const y of i === 0 ? [y0] : [y0 + i, y0 - i]) {
@@ -726,7 +726,7 @@ function surfaceCell(h: BranchHost, x: number, z: number, y0: number): Vec3 | un
 }
 
 /**
- * Track E5: out of the base before the staircase (measured on a fresh plains world: `!home set` where the kit ended, then
+ * out of the base before the staircase (measured on a fresh plains world: `!home set` where the kit ended, then
  * `!mine iron_ore 33` dug its staircase from home, the ores beside it were refused as protected and every walk to one
  * had to route round the undug base: 0 of 33 in 491 s). Walks to the first exit with a standable surface (3 tries);
  * the new feet and the staircase's direction, or the reason there is none.
@@ -753,7 +753,7 @@ async function leaveBase(h: BranchHost, feet: Vec3): Promise<{ feet: Vec3; dir: 
 }
 
 /**
- * The miner's hook (miner.ts, Track AI): it knows no target. Starts a branch run for this MineTask
+ * The miner's hook (miner.ts): it knows no target. Starts a branch run for this MineTask
  * run on the first call, then digs one step per call. False: no branch mining (not attached, not a
  * branch ore, emerald below the mountains) or the run is over: the miner ends `none_left`.
  */
@@ -773,7 +773,7 @@ export async function branchMore(task: BranchTask, skills: object): Promise<bool
       h.log?.info(`branch: not branch mining ${[...task.names][0] ?? '?'}: ${t.skip}`);
       return false;
     }
-    // Track E5: never a staircase inside the base round home
+    // never a staircase inside the base round home
     let dir = dirFromYaw(h.yaw?.());
     const out = await leaveBase(h, feet);
     if (out && 'skip' in out && out.retry) {

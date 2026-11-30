@@ -66,7 +66,7 @@ export class Hotbar {
   }
 
   /**
-   * The wire item of a hotbar slot (undefined = never reported, i.e. empty). Track F12: the Inventory's own wire
+   * The wire item of a hotbar slot (undefined = never reported, i.e. empty). the Inventory's own wire
    * item first: it follows the bot's item stack requests (a stack moved, merged or swapped into the slot keeps its
    * NBT with the response's count and stack id), where this class only hears the server's slot packets and kept
    * the item that was there before the request (a refill's 8 rockets for the 64 after it, a swap's dirt for the

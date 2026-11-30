@@ -1,7 +1,7 @@
 // Persistent world cache (PLAN.md task 7.12): the shapes other modules read. See docs/world-cache.md.
 import type { BlockInfo, Vec3 } from '../types.ts';
-import type { HerdMarkStore } from './herds.ts'; // Track AF
-import type { ChestMemoryStore } from './chests.ts'; // Track AG
+import type { HerdMarkStore } from './herds.ts';
+import type { ChestMemoryStore } from './chests.ts';
 
 /** 2-bit cell classes of the cache. */
 export const CLS_AIR = 0;
@@ -26,7 +26,7 @@ export interface CachedMark {
   name: string;
   /** Some face of it touches air or water inside the same chunk (an ore the bot could have seen). */
   exposed: boolean;
-  /** Track Z: the bot saw an open face of it (ore memory, skills/mine/seen.ts); persisted, survives a restart. */
+  /** the bot saw an open face of it (ore memory, skills/mine/seen.ts); persisted, survives a restart. */
   seen?: boolean;
 }
 
@@ -46,20 +46,20 @@ export interface CachedTerrain {
   has(cx: number, cz: number): boolean;
   /** Remembered marks of a cached chunk column (absolute positions), empty when none. */
   marks(cx: number, cz: number): readonly CachedMark[];
-  /** Track Z (ore memory): flag the mark at p (loaded or cached column) as seen when it is a `name` mark. False when there is none. */
+  /** ore memory: flag the mark at p (loaded or cached column) as seen when it is a `name` mark. False when there is none. */
   markSeen?(p: Vec3, name: string): boolean;
-  /** Track Z (ore memory): seen marks within `radius` of `origin`, loaded and cached columns of the current dimension. */
+  /** ore memory: seen marks within `radius` of `origin`, loaded and cached columns of the current dimension. */
   seenMarks?(origin: Vec3, radius: number): CachedMark[];
-  /** Track Z (ore memory): marks of the LOADED columns within `radius` of `origin` (a cheap ore scan without visiting every block). */
+  /** ore memory: marks of the LOADED columns within `radius` of `origin` (a cheap ore scan without visiting every block). */
   loadedMarks?(origin: Vec3, radius: number): CachedMark[];
   /**
-   * Track E8 (the farm's water): the surface block of column (x, z) as the map layer has it (loaded column first-hand,
+   * the farm's water: the surface block of column (x, z) as the map layer has it (loaded column first-hand,
    * else remembered), the name a liquid's fluid (`water`); undefined when the column is not known or shows nothing.
    */
   surfaceAt?(x: number, z: number): { name: string; y: number } | undefined;
-  /** Track AF (food v2): herd marks of passive food mobs per 16-block cell, persisted beside the regions (herds.ts). */
+  /** food v2: herd marks of passive food mobs per 16-block cell, persisted beside the regions (herds.ts). */
   readonly herds?: HerdMarkStore;
-  /** Track AG (home logistics): the containers at home and what they held, persisted beside the regions (chests.ts). */
+  /** home logistics: the containers at home and what they held, persisted beside the regions (chests.ts). */
   readonly chests?: ChestMemoryStore;
 }
 

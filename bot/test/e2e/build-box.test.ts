@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AL (docs/build.md): `!build fill`, `!build clear` and `!build materials`
+// e2e (tag @bds), docs/build.md: `!build fill`, `!build clear` and `!build materials`
 // on bds-build (flat, peaceful, truth pack). One afk-task bot (walking, the CLI's wiring) in its own
 // random area:
 //   materials  `!build materials wall ...` (10 x 4) with an empty inventory: the exact count

@@ -1,4 +1,4 @@
-// Track E10 (docs/early-game.md "Sheep for the bed", ADR 0112): a hunt for the bed's wool that found none within 32 and had
+// docs/early-game.md "Sheep for the bed", decision 0112: a hunt for the bed's wool that found none within 32 and had
 // no herd to walk to searches along the axes, walks to the first sheep seen and hunts again; none seen: the end line says
 // how far it looked; dusk cuts the search and it goes again by day.
 import { readFileSync } from 'node:fs';

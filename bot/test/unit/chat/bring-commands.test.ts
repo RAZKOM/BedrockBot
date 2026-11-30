@@ -1,4 +1,4 @@
-// Wave 10 Track AS (docs/home.md "Bring"): `!bring` (chat/commands-bring.ts) on a fake host with the
+// docs/home.md "Bring": `!bring` (chat/commands-bring.ts) on a fake host with the
 // real ProcessManager and BringProcess (tasks/process/bring.ts): the replies, the target (the sender,
 // another player, home, the console), carried items first, the shortfall, the box note, a pre-emption
 // in each phase (the withdrawal runs again for what is left; the walk starts again), stop and status;

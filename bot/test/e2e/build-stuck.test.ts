@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B10 (ADR 0135, docs/build.md "Never stranded"): a bot shut in by the build's own blocks digs
+// e2e (tag @bds), decision 0135, docs/build.md "Never stranded": a bot shut in by the build's own blocks digs
 // itself out and places them again. On bds-build (flat, peaceful, truth pack), in its own random area: a file build
 // (layers JSON) of a ring of oak planks 5 x 5, 3 high, already standing, and 2 stone 8 blocks off it; the bot inside
 // the ring. Its walk to the stone finds no way (`no progress possible`); the runner digs the cheapest way out of the

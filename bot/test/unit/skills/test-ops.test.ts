@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): op detection from the server's packets and the probe (skills/test/ops.ts), on the values BDS
+// decision 0075: op detection from the server's packets and the probe (skills/test/ops.ts), on the values BDS
 // 1.26.60.6 sent on bds-fly3 (2026-11-08).
 import { describe, expect, it } from 'vitest';
 import type { CommandResult } from '../../../src/skills/test/command.ts';

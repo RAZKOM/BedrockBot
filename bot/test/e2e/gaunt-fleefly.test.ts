@@ -1,4 +1,4 @@
-// Track M2 (docs/pve.md "Track M2"): the elytra flee (setting `fleeFly`, tasks/pve.ts FleeProcess.flyNow: `!fly home` as the
+// docs/pve.md "Track M2": the elytra flee (setting `fleeFly`, tasks/pve.ts FleeProcess.flyNow: `!fly home` as the
 // owner's command through the flight skill's own entry point) on a test server for the first time. On bds-gaunt (flat world,
 // midnight, no natural spawns): the bot bare-handed with the flight kit (an elytra in the inventory, 64 rockets in the
 // hotbar, 8 bread), health FLEEFLY_HEALTH (default 10), guard on (radius 16), `fleeFly` on, home FLEEFLY_HOME blocks east
@@ -6,7 +6,7 @@
 // zombies in it round it, so running fails (cornered or caught) and the floors come to the elytra flee. Per run (60 s): the
 // floors, when the flee was asked for, the first gliding tick, the highest point, where it came down and how far from home,
 // the damage before the takeoff and after, a death, the bot's chat lines about the flight. Measures only: asserts that the
-// runs ran. One line per run and one JSON line per run to MOBS_OUT. The flight code is not changed by this track.
+// runs ran. One line per run and one JSON line per run to MOBS_OUT. The flight code is not changed for it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/connection/types.ts';

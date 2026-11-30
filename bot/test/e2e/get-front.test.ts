@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 8 Track AD (docs/get.md): `!get` as the one front door, on bds-get (flat,
+// e2e (tag @bds), docs/get.md: `!get` as the one front door, on bds-get (flat,
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring) in its own random area:
 //   wood     an oak stand of 4 persistent trees (truth:tree), `!get 20 oak_log`: the reply names the
 //            gather process, the gather ends `gather done: N/20 logs`, truth:inv counts >= 20 logs
@@ -6,7 +6,7 @@
 //            open), `!get coal 4`: `getting 4 coal: mining coal_ore`, the mine process digs down to
 //            them (mineSeenOnly off, the default) and ends `mine coal_ore: 4/4 done`, truth: 4 coal
 //   unknown  `!get dragon_egg`: `get: I do not know how to get dragon_egg; I can get: ...`, no process started (bread
-//            was the case until Track E1 sent craftable items to the obtain job)
+//            was the case until craftable items went to the obtain job)
 // Env: GET_BDS_HOST / GET_BDS_PORT / GET_BDS_CONTAINER (get-truth.ts), GET_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';

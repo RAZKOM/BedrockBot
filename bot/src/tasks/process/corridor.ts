@@ -1,11 +1,11 @@
-// Track F4b (docs/flight.md "Corridor flight", skills/fly/corridor/): an underground window of a corridor as a process of its own
+// docs/flight.md "Corridor flight", skills/fly/corridor/: an underground window of a corridor as a process of its own
 // (docs/processes.md). A user process (`fly`, like the cruise's FlyProcess) for the ground work: the elytra on
 // and rockets into the hotbar, then the window flown from standing on the chain of trackers (drive.ts
 // flyStretch). While the body is in the air its priority is FLIGHT_PRIORITY (above flee, as the FlightProcess
 // holds the cruise's flight), so nothing pre-empts a body gliding through a bore; on the ground it is a user
 // command again. The elytra stays on after the window (the next window takes off again; the corridor trip
 // puts the chestplate back on at its end, chat/commands-corridor.ts).
-// Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): a window the trip says must refill
+// docs/flight.md "A window under a roof refills from the box": a window the trip says must refill
 // (`refill`: its loose rockets fewer than its proof needs) refills from the fireworks box first, on a cell the cave rules
 // allow (kitops.ts caveBoxSpots), never with a hostile in reach, and never flies away from a box it did not carry again.
 import { silentLogger, type Logger } from '../../log.ts';
@@ -25,13 +25,13 @@ export interface UnderFlyDeps {
   fly(w: Window): { done: Promise<StretchReport>; stop(): void };
   /** The body is in the air (gliding or not on the ground). */
   airborne(): boolean;
-  /** Track F16: a hostile in reach of a refill (the line that names it), else undefined. */
+  /** a hostile in reach of a refill (the line that names it), else undefined. */
   hostile?(): string | undefined;
   waitTicks(n: number): Promise<void>;
   log?: Logger;
 }
 
-/** Track F16: what the window's process is told besides its window. */
+/** what the window's process is told besides its window. */
 export interface UnderFlyOptions {
   /** Refill from the fireworks box before the takeoff (the trip decided it: commands-corridor.ts). */
   refill?: boolean;
@@ -49,10 +49,10 @@ export class UnderFlyProcess extends BaseProcess {
   private readonly log: Logger;
   private flight: { done: Promise<StretchReport>; stop(): void } | undefined;
   report: StretchReport | undefined;
-  /** Track F16: the refill before the takeoff, once (a pause and a resume do not refill again). */
+  /** the refill before the takeoff, once (a pause and a resume do not refill again). */
   private refill: boolean;
   refilled: RefillResult | undefined;
-  /** Track F16: the line of a fireworks box the refill did not carry again (the trip ends on it). */
+  /** the line of a fireworks box the refill did not carry again (the trip ends on it). */
   boxLeft: string | undefined;
   private refilling = false;
   private stoppedFor: StopReason | undefined;
@@ -93,7 +93,7 @@ export class UnderFlyProcess extends BaseProcess {
 
   protected override onStopped(reason: StopReason): void {
     this.flight?.stop();
-    // (Track F16: a stop while the box is down answers once the refill has broken and picked it up again, with the box's line if it was not)
+    // (a stop while the box is down answers once the refill has broken and picked it up again, with the box's line if it was not)
     if (this.refilling) this.stoppedFor = reason;
     else if (this.phase !== 'flying') this.resolve({ ok: false, reason: reason === 'replaced' ? 'replaced' : 'interrupted' });
   }
@@ -112,7 +112,7 @@ export class UnderFlyProcess extends BaseProcess {
     try {
       if (this.refill && this.d.kitOps.refillFromBox) {
         this.refill = false;
-        // Track F16: never start the 2 s of standing still with the box down and a window open with a hostile in reach: the
+        // never start the 2 s of standing still with the box down and a window open with a hostile in reach: the
         // window ends instead and the trip proves it again from here (counting only the loose rockets while the hostile is near)
         const mob = this.d.hostile?.();
         if (mob) {

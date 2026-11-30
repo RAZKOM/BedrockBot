@@ -1,4 +1,4 @@
-// Track M3 (docs/pve.md "The elytra flee", decisions/0086): the elytra flee as a flight mode. The pure choices
+// docs/pve.md "The elytra flee", decisions/0086: the elytra flee as a flight mode. The pure choices
 // (skills/fly/flee.ts), the floors' order with it (tasks/pve.ts pveFloor, the flee process asking for it and going on
 // when it is refused), and the flight's entry point on a fake world (chat/commands-fly.ts `flee`, `fleeReady`,
 // `cancelFlee`): where it can take off, where it goes, what its trip is.
@@ -210,7 +210,7 @@ describe('the guard asks for the elytra flee (tasks/pve.ts)', () => {
     high.ents.set(7n, mob(7n, 'minecraft:skeleton', { x: high.loop.pos.x + 9, y: high.loop.pos.y, z: high.loop.pos.z }));
     await tick(high);
     expect(high.asked).toEqual([]);
-    // the setting off: the trigger does not exist (the flight on foot's own rules: since Track M6 `bareArcher` runs from
+    // the setting off: the trigger does not exist (the flight on foot's own rules: `bareArcher` runs from
     // the archer on foot with no blade; with that rule off, nothing)
     const off = setup(12);
     off.ents.set(7n, mob(7n, 'minecraft:skeleton', { x: off.loop.pos.x + 9, y: off.loop.pos.y, z: off.loop.pos.z }));

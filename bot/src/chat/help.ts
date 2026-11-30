@@ -1,6 +1,6 @@
-// Command tiers, the help formats and the next-step hints (wave 9, Track AM; docs/ux.md, decision 0034).
+// Command tiers, the help formats and the next-step hints (docs/ux.md, decision 0034).
 //
-//   !help              the front-door commands by group, one phrase each (at most 4 messages: 13 front-door commands since wave 10)
+//   !help              the front-door commands by group, one phrase each (at most 4 messages: 13 front-door commands)
 //   !help all          every command by group, names only (at most 4 messages); `!commands` too
 //   !help <command>    syntax, description, example, the "also on its own" line
 //   !help settings     the settings by group with their values, the mode first
@@ -8,14 +8,14 @@
 // Every command carries `tier` / `group` / `example` / `auto` on its CommandDef (chat.ts); a command
 // registered without them is `more` in the `control` group, unless its name is in FRONT_DOOR (the
 // "needs walking" stubs register only name and help).
-import { formatSettingValue, SETTING_DEFS, SETTING_KEYS, type SettingKey } from '../config/settings.ts';
+import { formatSettingValue, SETTING_KEYS, type SettingKey } from '../config/settings.ts';
 import type { CommandDef, CommandGroup, CommandTier } from './chat.ts';
 
 /**
- * The front door: what `!help` shows. After the wave-9 merge `build` (Track AL), `explore` (Track AI)
- * and `unload` (Track AG) join it (tag their CommandDef `tier: 'front'` and add them here).
+ * The front door: what `!help` shows. After the wave-9 merge `build`, `explore`
+ * and `unload` join it (tag their CommandDef `tier: 'front'` and add them here).
  */
-export const FRONT_DOOR: readonly string[] = ['come', 'follow', 'stop', 'home', 'get', 'bring', 'guard', 'build', 'unload', 'explore', 'status', 'do', 'help']; // merge: + build (Track AL), unload (Track AG), explore (Track AI); wave 10: + bring (Track AS); wave 11: fly was here (Track AU) and moved to `more` (Track AU2: come and goto fly on their own)
+export const FRONT_DOOR: readonly string[] = ['come', 'follow', 'stop', 'home', 'get', 'bring', 'guard', 'build', 'unload', 'explore', 'status', 'do', 'help']; // merge: + build, unload, explore; + bring; fly was here and moved to `more` (come and goto fly on their own)
 
 export const GROUP_ORDER: readonly CommandGroup[] = ['go', 'work', 'fight', 'home', 'control', 'info'];
 
@@ -95,16 +95,16 @@ export interface HelpSettings {
  */
 export const SETTING_GROUPS: readonly (readonly [string, readonly string[]])[] = [
   ['safety', ['fleeHealth', 'guardRadius', 'guardReach', 'guardWhileWalking', 'avoidMobRadius', 'avoidSpawnerRadius', 'protectRadius', 'autoSleep', 'longFalls', 'fallMargin', 'clutch', 'clutchMaxDrop']],
-  ['mobs', ['mobReflex', 'fleeFly', 'sealIn', 'mobDodge', 'hostileFallHp', 'nightShell', 'smeltShell', 'workGuard', 'creeperRise', 'workArchers']], // Track M1 (docs/pve.md, ADR 0079); Track R4: hostileFallHp; Track E1: nightShell (ADR 0098); Track E3: smeltShell (ADR 0100); Track E12: workGuard, creeperRise (ADR 0119); Track E13: workArchers (ADR 0120)
+  ['mobs', ['mobReflex', 'fleeFly', 'sealIn', 'mobDodge', 'hostileFallHp', 'nightShell', 'smeltShell', 'workGuard', 'creeperRise', 'workArchers']], // docs/pve.md, decision 0079; hostileFallHp; nightShell (decision 0098); smeltShell (decision 0100); workGuard, creeperRise (decision 0119); workArchers (decision 0120)
   ['walking', ['allowBreak', 'allowPlace', 'closeDoors', 'closeTrapdoors', 'sprint', 'followDistance', 'plannerThreads', 'digPenalty', 'digWay', 'portalRadius', 'coarseMin']],
-  ['work', ['mineMode', 'mineSeenOnly', 'mineDirect', 'mineTunnelLen', 'mineBranchY', 'exploreRadius', 'useBoneMeal', 'farmRoute', 'quarryKeepStone', 'dropStone', 'keepMobGear', 'toolWearLimit', 'mendAt', 'mendOnTheWay', 'mendPost', 'autoMend', 'throwawayMin', 'buildScaffold', 'buildColumnMax', 'buildBurst', 'buildResume', 'craftReserve', 'deathReturn', 'jobDusk', 'jobMorning', 'morningWay', 'shellBlocks']], // Track E4: deathReturn (ADR 0101); Track E7: jobDusk, shellBlocks (ADR 0104); Track E9: jobMorning (ADR 0111); Track E11: morningWay (ADR 0117); Track K6: mendPost, autoMend (ADR 0110); Track B3: buildColumnMax, buildBurst, buildResume (ADR 0128); Track B12: keepMobGear (ADR 0137); Track E14: farmRoute (ADR 0142)
-  ['food', ['autoFood', 'cookFurnace', 'farmFood', 'foodMin', 'foodLeave', 'foodStock', 'autoBreed', 'chorePen', 'foodReserve', 'seedReserve', 'milkKeep', 'autoMilk', 'milkCraft', 'milkRange']], // Track K1: the milk on hand (ADR 0096); Track K3: milkRange; Track K8: foodStock (ADR 0139)
+  ['work', ['mineMode', 'mineSeenOnly', 'mineDirect', 'mineTunnelLen', 'mineBranchY', 'exploreRadius', 'useBoneMeal', 'farmRoute', 'quarryKeepStone', 'dropStone', 'keepMobGear', 'toolWearLimit', 'mendAt', 'mendOnTheWay', 'mendPost', 'autoMend', 'throwawayMin', 'buildScaffold', 'buildColumnMax', 'buildBurst', 'buildResume', 'craftReserve', 'deathReturn', 'jobDusk', 'jobMorning', 'morningWay', 'shellBlocks']], // deathReturn (decision 0101); jobDusk, shellBlocks (decision 0104); jobMorning (decision 0111); morningWay (decision 0117); mendPost, autoMend (decision 0110); buildColumnMax, buildBurst, buildResume (decision 0128); keepMobGear (decision 0137); farmRoute (decision 0142)
+  ['food', ['autoFood', 'cookFurnace', 'farmFood', 'foodMin', 'foodLeave', 'foodStock', 'autoBreed', 'chorePen', 'foodReserve', 'seedReserve', 'milkKeep', 'autoMilk', 'milkCraft', 'milkRange']], // the milk on hand (decision 0096); milkRange; foodStock (decision 0139)
   ['home', ['stashChest', 'stashShulker', 'keepBoxName', 'homeChestRadius', 'homeChestWalk', 'autoUnload', 'compactOnUnload', 'getSuggestsBring']],
   ['flight', ['autoFly', 'flyMin', 'flyClearance', 'flyCruise', 'flyGoArounds', 'fireworksMin', 'fireworksKeep', 'autoRockets', 'elytraSpare', 'autoElytra', 'autoRepair', 'flyTakeoffRun', 'flyRetryBlocks', 'flyMaxClimb', 'flyMargin', 'flyLandSearch', 'flyLandProbes', 'flyHoldS', 'flyHeadroom', 'flyOverhangDepth', 'flySneakLand', 'flyLedgeTakeoff', 'flyVerticalTakeoff', 'glideDown', 'glideDownMinDrop', 'glideDownMinDistance', 'flyHighCruise', 'flyDescent', 'flyLandStyle', 'flyRoute', 'flyCorridor', 'flyCave', 'flyCaveExit', 'flyLearned', 'flyLearnedEntry', 'flyCaveEntry', 'flyCaveHop', 'flyCaveWindows', 'flyKitBurn', 'flyLandOver', 'flyWayDown', 'flyLandMobs', 'flyRecheckBlocks', 'flyPreferRatio', 'flySiteSearch']],
   ['chat', ['nlConfirm', 'chatColor', 'chatLines', 'chatVia', 'lastWelcomed']],
-  ['messages', ['replyTo', 'verboseChat', 'verboseWhisper', 'verboseDiscord', 'verbosePanel', 'verboseConsole', 'verboseLog', 'verboseTopics']], // ADR 0151: levels per channel, !verbose
-  ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // Track P5: away mode (ADR 0116); Track N1: notifyDiscord; Track D1: the discord* rows; Track D3: discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped
-  ['test', ['testMode', 'testKit']], // Track T1 (ADR 0075)
+  ['messages', ['replyTo', 'verboseChat', 'verboseWhisper', 'verboseDiscord', 'verbosePanel', 'verboseConsole', 'verboseLog', 'verboseTopics']], // decision 0151: levels per channel, !verbose
+  ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // away mode (decision 0116); notifyDiscord; the discord* rows; discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped
+  ['test', ['testMode', 'testKit']], // decision 0075
 ];
 
 /**
@@ -284,7 +284,7 @@ export interface HintFacts {
   rawFood: number;
   /** A furnace or smoker is known within 16 blocks of home. */
   furnaceNearHome: boolean;
-  /** `!unload` exists (Track AG, after the merge). */
+  /** `!unload` exists (after the merge). */
   hasUnload: boolean;
 }
 
@@ -309,7 +309,3 @@ export function hintFor(reply: string, f: HintFacts, prefix = '!'): string | und
   return undefined;
 }
 
-/** One setting's row for the panel's Help tab. */
-export function settingDescription(key: SettingKey): string {
-  return SETTING_DEFS[key].description;
-}

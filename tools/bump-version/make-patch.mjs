@@ -47,7 +47,7 @@ function parseArgs (argv) {
 // Fixes of the protocol data that upstream does not have yet (playbook section 3, "(live)" row). Each one is kept in
 // every regenerated patch until upstream ships it; drop an entry when the bump's own data already reads that way.
 // - item_stack_response's slot `filtered_custom_name` is an optional string (a bool before it): a Realm sends
-//   01 + the filtered name for a named item, BDS a single 00 (ADR 0092, the Realm capture of 2026-11-16).
+//   01 + the filtered name for a named item, BDS a single 00 (decision 0092, the Realm capture of 2026-11-16).
 function localFixes (target, ver, log) {
   const rel = `minecraft-data/data/bedrock/${ver}/protocol.json`
   const file = join(target, rel)

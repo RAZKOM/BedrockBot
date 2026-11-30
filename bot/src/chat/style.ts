@@ -20,9 +20,6 @@
 
 const S = '§';
 
-/** The section sign, for the rare place that must test for "already styled" (Chat.say). */
-export const SECTION = S;
-
 /**
  * Hard cap for one chat message with its codes, in UTF-8 bytes (a section sign counts 2). The server drops a longer
  * chat message silently (measured on BDS 1.26.60.6: 503 bytes relayed, 515 dropped) and disconnects the sender of a

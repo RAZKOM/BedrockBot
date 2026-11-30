@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AQ (docs/mining.md "Direct tunnels", decision 0038) on bds-explore (seed
+// e2e (tag @bds), docs/mining.md "Direct tunnels", decision 0038, on bds-explore (seed
 // 7, natural terrain, peaceful; EXPLORE_BDS_HOST / EXPLORE_BDS_PORT / EXPLORE_BDS_CONTAINER, EXPLORE_AREA,
 // EXPLORE_VERBOSE=1): the afk task wired like the CLI (default settings: mineSeenOnly off, mineDirect on)
 // in a cave whose iron lies 5 to 10 blocks into the rock.
@@ -33,7 +33,7 @@ describe.skipIf(!E2E)('@bds mine: iron 5 to 10 blocks into the rock of a cave (T
 
   beforeAll(async () => {
     await prepareServer();
-    bot = await startExploreBot('Rock', {}, process.env.MINE_MODE ? { settings: { mineMode: process.env.MINE_MODE } } : {}); // Track BD: MINE_MODE
+    bot = await startExploreBot('Rock', {}, process.env.MINE_MODE ? { settings: { mineMode: process.env.MINE_MODE } } : {}); // MINE_MODE
   }, 120_000);
 
   afterAll(async () => {

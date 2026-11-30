@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md): the recipe index on a crafting_data fixture recorded on
+// docs/crafting.md: the recipe index on a crafting_data fixture recorded on
 // bds-craft (BDS 1.26.60.6), the grid rules, tags, planning, the keep rules and the reserve; the
 // compaction table and plans, and the unload hook (planUnload's `compact` step).
 import { readFileSync } from 'node:fs';

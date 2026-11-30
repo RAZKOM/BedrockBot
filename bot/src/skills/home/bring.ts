@@ -1,4 +1,4 @@
-// Track AS (wave 10, docs/home.md "Bring", decision 0040): `!bring <item> [n] [to <player>|home]` takes
+// docs/home.md "Bring", decision 0040: `!bring <item> [n] [to <player>|home]` takes
 // stored items out of the chests at home (by the chest memory) and carries them to the owner. `!get`
 // makes new things and ends at home; `!bring` moves things that are already stored. This file is the
 // pure part: what the owner's word means, how much is where, and which chests to visit.
@@ -9,7 +9,7 @@
 //   plan      what the bot carries counts first; then loose stacks, nearest chest first, by the
 //             memory's counts; only when the loose stacks are not enough, full shulker boxes holding
 //             the item (the whole box is taken: the box is then the only source, the reply says so)
-//             Track BJ (decision 0052, docs/home.md "Bring"): the shulker boxes by what one box holds
+//             decision 0052, docs/home.md "Bring": the shulker boxes by what one box holds
 //             (ChestRecord.boxList), with one threshold, half a full box of the item (HALF: 27 stacks / 2,
 //             864 dirt, 216 ender pearls):
 //               still needed >= HALF   whole boxes (one inventory slot each) mostly full of the item (>= HALF of
@@ -29,7 +29,7 @@
 import type { ChestRecord } from '../../world/cache/chests.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, maxStackOf } from '../container/chest.ts';
-import { BOX_SLOTS } from './boxing.ts'; // Track BJ
+import { BOX_SLOTS } from './boxing.ts';
 import { entryFor, normaliseName, splitItemCount } from '../items/catalog.ts';
 import { chestKey, itemMatches, itemQuery, partnerKeys } from './memory.ts';
 
@@ -122,29 +122,29 @@ export interface BringSource {
   take: number;
   /** Take whole shulker boxes holding the item (the loose stacks are not enough). */
   box: boolean;
-  /** Track BJ: take `take` items out of one shulker box of this chest; the box goes back. */
+  /** take `take` items out of one shulker box of this chest; the box goes back. */
   extract?: true;
-  /** Track BJ: whole boxes planned (a `box` source). */
+  /** whole boxes planned (a `box` source). */
   boxes?: number;
 }
 
-/** Track BJ: half a full shulker box of the item: a need this big takes boxes whole, a smaller one takes items out of a box. */
+/** half a full shulker box of the item: a need this big takes boxes whole, a smaller one takes items out of a box. */
 export function halfBox(item: BringItem): number {
   return Math.floor((BOX_SLOTS * maxStackOf(item.names[0] ?? item.word)) / 2);
 }
 
-/** Track BJ: what each full box of a record holds (older records without the per-box list: their boxes as one). */
+/** what each full box of a record holds (older records without the per-box list: their boxes as one). */
 export function boxesOf(r: ChestRecord): Record<string, number>[] {
   return r.boxList ?? (r.inBoxes && Object.keys(r.inBoxes).length ? [r.inBoxes] : []);
 }
 
-/** Track BJ: whole boxes while at least `half` is still needed (see the file comment). */
+/** whole boxes while at least `half` is still needed (see the file comment). */
 export function takesWhole(left: number, half: number): boolean {
   return left >= half;
 }
 
 /**
- * Track BJ: a box holding `inside` of the item (`total` items in all) is taken whole with `left` still needed: mostly
+ * a box holding `inside` of the item (`total` items in all) is taken whole with `left` still needed: mostly
  * full of it for a big need, or nothing but the item and no more than is needed (see the file comment).
  */
 export function wholeOk(inside: number, total: number, left: number, half: number): boolean {
@@ -152,7 +152,7 @@ export function wholeOk(inside: number, total: number, left: number, half: numbe
   return (takesWhole(left, half) && inside >= half) || (inside === total && inside <= left);
 }
 
-/** Track BJ: the box to take items out of: the one holding enough with the least of it, else the fullest (indices into `counts`). */
+/** the box to take items out of: the one holding enough with the least of it, else the fullest (indices into `counts`). */
 export function extractChoice(counts: readonly number[], left: number): number | undefined {
   let best: number | undefined;
   for (let i = 0; i < counts.length; i++) {
@@ -186,7 +186,7 @@ export interface BringPlan {
 
 const dist = (r: Vec3, o: Vec3 | undefined): number => (o ? Math.hypot(r.x + 0.5 - o.x, r.y + 0.5 - o.y, r.z + 0.5 - o.z) : 0);
 
-/** The plan (see the file comment): nearest chests first; Track BJ: big needs take full boxes first, small ones take items out of a box. */
+/** The plan (see the file comment): nearest chests first; big needs take full boxes first, small ones take items out of a box. */
 export function planBring(records: readonly ChestRecord[], item: BringItem, want: number, carried: number, origin?: Vec3): BringPlan {
   const need = Math.max(0, want - carried);
   const list = sourceRecords(records).sort((a, b) => dist(a, origin) - dist(b, origin));

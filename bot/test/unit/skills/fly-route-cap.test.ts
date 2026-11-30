@@ -1,4 +1,4 @@
-// Track F9d (docs/flight.md "Drawn lines (Track F9d)", "The route landing that arrived too high"): the two faults of the
+// docs/flight.md "Drawn lines", "The route landing that arrived too high": the two faults of the
 // e2e gate fly-route-land, offline. (a) A route landing 150 blocks out was handed to the route tracker 10 to 27 over its
 // cell depending on how long the flight's first two rockets happened to burn: near such a landing a burn now tops out at
 // the hand-over's line whatever its length, and the hand-over is flown to the band the planner lands from at once

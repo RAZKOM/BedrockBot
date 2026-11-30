@@ -33,7 +33,6 @@ export const FEET_Y = -60;
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 export const hdist = (a: Vec3, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
-export const dist3 = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export const fmt = (v: Vec3): string => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
 export const centre = (p: Vec3): Vec3 => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y), z: Math.floor(p.z) + 0.5 });
 
@@ -190,7 +189,7 @@ export async function startPveBot(prefix: string, options: Partial<CommonTaskOpt
     if ((p.source_name ?? '').startsWith(name)) said.push(p.message);
   });
   chat.onSaid((l) => {
-    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (ADR 0151)
+    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (decision 0151)
   });
   await t.start();
   chat.start();
@@ -270,7 +269,7 @@ export interface CleanOptions {
 }
 
 /**
- * Track M5: the spot a case starts on is clean ground, whatever earlier runs left. The 64 cells are shared by every bds-pve
+ * the spot a case starts on is clean ground, whatever earlier runs left. The 64 cells are shared by every bds-pve
  * suite and every run (privateArea), so blocks a run left behind (a seal-in's walls, a pen, a crashed case's build, a
  * crater) are where the next one stands: on 2026-11-16 every pve-combat death looked at was `death.attack.inWall`, one run
  * failed all 13 cases from the first at the suite's home spot. Lays the flat world's layers under the square round `at`
@@ -332,16 +331,8 @@ export async function spotDirt(bot: Pick<PveBot, 'truth'>, at: { x: number; z: n
   return out;
 }
 
-/** Teleport the bot to a spot on the flat ground and clean it (cleanSpot). Returns the spot's centre. */
-export async function toCleanSpot(bot: PveBot, at: { x: number; z: number }, o: CleanOptions = {}): Promise<Vec3> {
-  const c = centre({ x: at.x, y: FEET_Y, z: at.z });
-  await teleport(bot, c);
-  await cleanSpot(bot, c, o);
-  return c;
-}
-
 /**
- * Track M5: the bot's deaths since `n0` (its respawn controller's count) that a mob did not cause: a block in its cells
+ * the bot's deaths since `n0` (its respawn controller's count) that a mob did not cause: a block in its cells
  * (`death.attack.inWall`), the ground, the void or an unknown cause with a killing hit that was no mob's. Each is a harness
  * failure, never a row's death. The server's hurt log, when given, names the killing hit for a death whose message did not
  * come (`health_zero`).
@@ -368,7 +359,7 @@ export function blockDamage(events: readonly HurtRecord[], botName: string): num
 }
 
 /**
- * The bot did not die since `n0`; a death says whether it was a mob's or the harness's (Track M5: a suffocation in an
+ * The bot did not die since `n0`; a death says whether it was a mob's or the harness's (a suffocation in an
  * earlier run's walls read as a death to the case's zombies).
  */
 export function expectAlive(bot: Pick<PveBot, 'built' | 'name'>, n0: number, what = 'the case'): void {

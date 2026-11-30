@@ -1,8 +1,8 @@
-// Track F17 (docs/flight.md "Windows beside the walk (Track F17)", decisions/0091): the guard tests of the windows beside a
+// docs/flight.md "Windows beside the walk", decisions/0091: the guard tests of the windows beside a
 // walk along a handed way (skills/fly/cave/waywin.ts) and of the tracker's rule they fly with (route/tracker.ts
 // TrackerRules.refClear): the window laid from the way, the head room cut, the proof's rule, the gate, the scout, the
-// hostiles, the stretch options, and a reference inside a solid that is no reason to bail out. Track F19 (docs/flight.md
-// "Windows that do not start under a full burn (Track F19)"): the measures of the tall passage's windows, none of them
+// hostiles, the stretch options, and a reference inside a solid that is no reason to bail out. docs/flight.md
+// "Windows that do not start under a full burn": the measures of the tall passage's windows, none of them
 // set by the bot.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -346,7 +346,7 @@ describe('the reason a window is refused, and the clearance after the takeoff (T
   });
 
   it('a branch flown open loop sweeps the takeoff\'s jump tick without the floor it leaves, and ends at the goal asked (robust.ts flyBranch)', () => {
-    // (before Track F18 a standing start's every branch hit its own floor on the first tick)
+    // (before the fix a standing start's every branch hit its own floor on the first tick)
     expect(flyBranch(standing, p, hall, 0, goals, [], false).hit).toBe(false);
     // at the margin the takeoff beside the wall is within it; left out, the flight keeps it
     expect(flyBranch(standing, p, hall, 0.3, goals, [], false).hit).toBe(true);

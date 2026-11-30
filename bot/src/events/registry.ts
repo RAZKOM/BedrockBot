@@ -14,7 +14,7 @@ export const SEVERITIES = ['info', 'notable', 'alert'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const SEVERITY_RANK: Readonly<Record<Severity, number>> = { info: 0, notable: 1, alert: 2 };
 
-export const CATEGORIES = ['connection', 'life', 'combat', 'job', 'items', 'container', 'home', 'resource', 'command', 'queue', 'ask', 'brake'] as const; // Track P5: queue, ask (ADR 0116); brake (decision 0152)
+export const CATEGORIES = ['connection', 'life', 'combat', 'job', 'items', 'container', 'home', 'resource', 'command', 'queue', 'ask', 'brake'] as const; // queue, ask (decision 0116); brake (decision 0152)
 export type Category = (typeof CATEGORIES)[number];
 
 const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
@@ -219,10 +219,10 @@ export const EVENT_KINDS = {
     category: 'command',
     severity: 'info',
     doc: 'an owner command ran (from the game chat, the server console, the panel or Discord)',
-    schema: z.object({ command: text, text, source: z.enum(['chat', 'console', 'panel', 'discord']), sender: text }), // Track D1: discord
+    schema: z.object({ command: text, text, source: z.enum(['chat', 'console', 'panel', 'discord']), sender: text }), // discord
     format: (d) => `${d.text} from ${d.sender} (${d.source})`,
   }),
-  // ---- queue (tasks/queue.ts: a queued job's start and end; Track P5, ADR 0116: the away timeline groups by them) ---
+  // ---- queue (tasks/queue.ts: a queued job's start and end, decision 0116: the away timeline groups by them) ---
   'queue.started': def({
     category: 'queue',
     severity: 'info',
@@ -273,7 +273,7 @@ export const EVENT_KINDS = {
     schema: z.object({ how: z.enum(['owner', 'setting']), by: text.optional(), afterS: z.number() }),
     format: (d) => `brake released${d.how === 'setting' ? ' (the brake setting is off)' : by(d.by)} after ${durationText(d.afterS)}`,
   }),
-  // ---- ask (tasks/ask.ts: a question to the owner with choices and a bounded wait; Track P5) -----------------------
+  // ---- ask (tasks/ask.ts: a question to the owner with choices and a bounded wait) -----------------------
   'ask.asked': def({
     category: 'ask',
     severity: 'notable',

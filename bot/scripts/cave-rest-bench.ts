@@ -1,4 +1,4 @@
-// Track F17 (docs/flight.md "Windows beside the walk (Track F17)"): what `!fly`'s corridor would do over the rest of a
+// docs/flight.md "Windows beside the walk": what `!fly`'s corridor would do over the rest of a
 // trip after its landing at a cave's mouth: the executor with the cave style (cave/bench.ts flyTrip) over the private
 // cave fixture's coarse layer (corridor/cave-bench.ts caveLayer), from each pair's landing cell (fixture.json) to its
 // goal, in worker threads. Needs bot/fixtures-private/<fixture>; prints the trip lines only.

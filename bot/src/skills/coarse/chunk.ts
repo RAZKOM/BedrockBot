@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md "The graph"): one chunk column of the coarse graph. Volumes are the
+// decision 0066, docs/coarse.md "The graph": one chunk column of the coarse graph. Volumes are the
 // connected components of passable cells (air or water, never avoid) per 16 x 16 x 16 section, plus one
 // sky volume over the column tops; portals are the shared faces between volumes: inside the chunk
 // (section borders, the sky contact, air / water contacts), across a chunk border (built on demand from
@@ -56,12 +56,6 @@ export function labelAt(g: ChunkGraph, lx: number, y: number, lz: number): numbe
   if (l === undefined) return 0;
   if (typeof l === 'number') return l;
   return l[((y & 15) << 8) | (lz << 4) | lx]!;
-}
-
-/** The volume holding local cell (lx, y, lz), if passable. */
-export function volumeAtCell(g: ChunkGraph, lx: number, y: number, lz: number): Volume | undefined {
-  const l = labelAt(g, lx, y, lz);
-  return l === 0 ? undefined : g.volumes[l - 1];
 }
 
 export const volumeId = (dim: number, cx: number, cz: number, sy: number | 'sky', n: number): string => `${dim}:${cx}:${cz}:${sy}:${n}`;

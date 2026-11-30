@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Wave 10 Track AS (docs/home.md "Bring"): the pure part of `!bring` (skills/home/bring.ts: the word ->
+// docs/home.md "Bring": the pure part of `!bring` (skills/home/bring.ts: the word ->
 // item names, the arguments, the plan, the reply words) and the withdrawal job of the home logistics
 // (logistics.ts `withdraw`) on a fake home: nearest chest first, what is carried counts first, the
 // memory counts down at once, a stale memory sends the bot on, whole shulker boxes only as the last
@@ -157,7 +157,7 @@ describe('bring: the plan', () => {
     const p = planBring(records, dia, 1, 0, { x: 0, y: 0, z: 0 });
     expect(p.sources).toHaveLength(1);
     expect(p.sources[0]!.box).toBe(false);
-    // Track BJ: 2 still needed and a box of nothing but 2 diamonds: emptied anyway, so it comes whole
+    // 2 still needed and a box of nothing but 2 diamonds: emptied anyway, so it comes whole
     const q = planBring(records, dia, 3, 0, { x: 0, y: 0, z: 0 });
     expect(q.sources.map((s) => [s.key, s.take, s.box, !!s.extract])).toEqual([
       ['2,0,0', 1, false, false],
@@ -336,7 +336,7 @@ describe('bring: the withdrawal (logistics.withdraw)', () => {
   });
 });
 
-// Track B13 (ADR 0138, docs/build.md "Rounds for a furnished part"): several kinds' loose stacks in one job
+// decision 0138, docs/build.md "Rounds for a furnished part": several kinds' loose stacks in one job
 describe('take: several kinds out of the home chests in one visit a chest (logistics.takeLoose, Track B13)', () => {
   it('a dozen kinds in two chests: two chests opened, every kind taken, the memory counts down', async () => {
     const kinds = ['flower_pot', 'jungle_button', 'lantern', 'candle', 'ladder', 'rail', 'lever', 'torch', 'loom', 'bell', 'anvil', 'barrel'];

@@ -1,4 +1,4 @@
-// Track F5b: the owner's cave (Track F5a's private fixture, corridor/cave.ts) through the cave style's executor path
+// the owner's cave (the private cave fixture, corridor/cave.ts) through the cave style's executor path
 // (cave/bench.ts flyTrip: the proof before every takeoff, the windows on stepBody with the worker's latency), from
 // the command line. Skips when the fixture is not there. Nothing here prints a coordinate: the lines name legs only.
 //
@@ -29,11 +29,11 @@ const VARIANTS: Record<string, { style: boolean; variant?: Partial<CaveStyle>; s
   on: { style: true },
   off: { style: false },
   rules0: { style: true, variant: { chainWindow: 5, riskCost: 0.5, marginExtra: 0, prove: false, windowBlocks: 320, tailMin: 40, rules: { commitTicks: 0, partialStop: false, bailAfter: undefined, completeOnly: false, replanLead: 0, bailError: undefined } } },
-  // Track F7: the tube controller's variants (the generator bench has the same)
+  // the tube controller's variants (the generator bench has the same)
   notube: { style: true, variant: { rules: { tube: false } } },
   nobbail: { style: true, variant: { rules: { blockedBail: false } } },
   err15: { style: true, variant: { rules: { bailError: 1.5 } } },
-  // Track F8: the planner without the burns between the extremes (types.ts MID_BURNS)
+  // the planner without the burns between the extremes (types.ts MID_BURNS)
   nomids: { style: true, variant: { midBurns: false } },
   slow06: { style: true, speed: { clear: 0.6, slow: 0.8, fast: 1.6 } },
   nospeed: { style: true, speed: { clear: 0, slow: 0.8, fast: 1.6 } },

@@ -1,4 +1,4 @@
-// Track AT (docs/nether.md) on fakes: lava proximity costs in the planner, the fire escape, the portal
+// docs/nether.md, on fakes: lava proximity costs in the planner, the fire escape, the portal
 // helpers and a whole portal trip on a fake world, the piglin / gold rule, and the afk registry's
 // dimension rules (night off, !top refused, !nether replies, the ack answered).
 import { describe, expect, it, vi } from 'vitest';

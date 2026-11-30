@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track V1 (ADR 0090, docs/inventory.md): room in the inventory on bds-home (flat, peaceful, truth
+// e2e (tag @bds), decision 0090, docs/inventory.md: room in the inventory on bds-home (flat, peaceful, truth
 // pack). One afk-task bot (walking, the CLI's wiring, settings in memory) in its own random area. Each inventory is set
 // slot by slot by truth (truth:setslot; the fireworks box is dropped by truth:boxdrop and picked up into the last free
 // slot) while a held user process keeps every chore off; then the hold goes and the room chore acts on its own.
@@ -53,7 +53,7 @@ const LATE: Slot[] = [
 ];
 
 /**
- * Track V1 follow-up: the live inventory at home after the room chore's pass (the Realm, 2026-11-15: 0 -> 5 free): two
+ * the live inventory at home after the room chore's pass (the Realm, 2026-11-15: 0 -> 5 free): two
  * stacks of rockets loose (the rest in the fireworks box), 5 free, the 5 empty boxes still carried.
  */
 const LATE5: Slot[] = LATE.map((x, i): Slot => (i >= 12 && i <= 16 ? ['air', 0] : x));
@@ -380,7 +380,7 @@ describe.skipIf(!E2E)('@bds home: room in the inventory (Track V1)', () => {
     }
   }, 1_800_000);
 
-  // Track V1 follow-up (ADR 0090 decision 11): on the Realm the live bot at home freed 5 slots by its room pass and then
+  // decision 0090 decision 11: on the Realm the live bot at home freed 5 slots by its room pass and then
   // kept its 5 empty boxes (5 free and 6 stacks meet neither unload bar). Now the spare boxes go back on their own.
   it('at home with 5 free (the live inventory after its pass): the spare boxes go back to the chest of spares, nothing else moves', async () => {
     const b = bot!;

@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): why a goto is unreachable.
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: why a goto is unreachable.
 // A `!goto` says "unreachable" only with its cause, one of four classes:
 //
 //   (a) world     the world closes the way: no walk, swim or dig gets there even with every owner's rule lifted
@@ -17,7 +17,7 @@
 //   liquid          nothing with water or lava beside it is dug
 //   gravity         nothing under a gravity block or beside an unsupported one is dug
 //   falls           no fall leaves less than `fallMargin` HP (none that hurts while a hostile is near, burning, the
-//                   health unknown; Track R4: a goto whose only way is such a fall holds for it to pass, navigator.ts startHold)
+//                   health unknown; a goto whose only way is such a fall holds for it to pass, navigator.ts startHold)
 //   dig_budget      at most DIG_WAY_MAX_BLOCKS blocks a goto, none slower than DIG_WAY_MAX_TICKS
 //   place           a goto never places a block (no pillar, no bridge)
 import { fallDamage } from '../fall/damage.ts';
@@ -36,11 +36,11 @@ export interface ReachCause {
   cls: ReachClass;
   /** (b): the rules named (one, or several that only open the way together). */
   rules: ReachRule[];
-  /** Track R2: with `falls` named: the worst fall of the open way and why the owner's policy refuses it (`fallOnPath`). */
+  /** with `falls` named: the worst fall of the open way and why the owner's policy refuses it (`fallOnPath`). */
   fall?: RefusedFall;
 }
 
-/** Track R2: the fall a `falls` cause names: its height, the damage it would do, the policy's budget and the reason it is closed. */
+/** the fall a `falls` cause names: its height, the damage it would do, the policy's budget and the reason it is closed. */
 export interface RefusedFall {
   blocks: number;
   /** Damage in HP (after the armour's factor). */
@@ -49,9 +49,9 @@ export interface RefusedFall {
   budget: number;
   /** FallPolicy.blocked: why no fall that hurts is taken now (a hostile near ...). */
   blocked?: string;
-  /** Track R4: within the budget, but the step-off check refused its landing lately (FallPolicy.refused: back within 200 ticks). */
+  /** within the budget, but the step-off check refused its landing lately (FallPolicy.refused: back within 200 ticks). */
   lately?: boolean;
-  /** Track R4: the fall's landing cell (grid.ts cellKey). */
+  /** the fall's landing cell (grid.ts cellKey). */
   cell?: number;
 }
 
@@ -94,7 +94,7 @@ export function relaxOptions(base: PathOptions, rules: readonly ReachRule[], ctx
         break;
       case 'falls':
         if (o.falls) {
-          // (Track R4: and the landings the step-off check refused lately: they come back within 200 ticks)
+          // (and the landings the step-off check refused lately: they come back within 200 ticks)
           const { blocked: _b, afterBlock: _a, hostileCap: _h, refused: _r, ...p } = o.falls;
           o.falls = { ...p, hpBudget: Math.max(p.hpBudget, (ctx.hp ?? 20) - 1) };
         }
@@ -129,7 +129,7 @@ const NEIGHBOURS: readonly (readonly [number, number, number])[] = [...SIDES.map
 export function rulesOnPath(grid: NavGrid, path: readonly PathNode[], owner: PathOptions): ReachRule[] {
   const used = new Set<ReachRule>();
   const budget = owner.falls?.blocked ? 0 : (owner.falls?.hpBudget ?? 0);
-  // Track R2: a goto with allowBreak digs without the dig way's count or its slow-block limit (the planner's break
+  // a goto with allowBreak digs without the dig way's count or its slow-block limit (the planner's break
   // rules only); the dig way's budget is the dig_budget rule of a goto without it
   const free = owner.allowBreak === true && !owner.digWay;
   const left = free ? Infinity : (owner.digWay?.left ?? DIG_WAY_MAX_BLOCKS);
@@ -145,7 +145,7 @@ export function rulesOnPath(grid: NavGrid, path: readonly PathNode[], owner: Pat
     if (fall > 3 + 1e-6 && grid.cls(n.x, n.y, n.z)?.liquid !== 'water') {
       const floor = grid.cls(n.x, Math.floor(n.feet - 1e-6), n.z);
       const dmg = fallDamage(fall, floor?.name, owner.falls?.factor ?? 1);
-      if (dmg > budget + 1e-9 || (dmg > 0 && refusedLately(owner, n))) used.add('falls'); // Track R4: or its landing refused lately
+      if (dmg > budget + 1e-9 || (dmg > 0 && refusedLately(owner, n))) used.add('falls'); // or its landing refused lately
     }
     for (const d of n.act?.dig ?? []) {
       const c = grid.cls(d.x, d.y, d.z);
@@ -161,12 +161,12 @@ export function rulesOnPath(grid: NavGrid, path: readonly PathNode[], owner: Pat
     }
   }
   if (dug > left) used.add('dig_budget');
-  // Track R2: a goto that places blocks places up to the throwaway blocks it carries
+  // a goto that places blocks places up to the throwaway blocks it carries
   if (placed > 0 && (!owner.allowPlace || placed > (owner.throwaway ?? 0))) used.add('place');
   return REACH_RULES.filter((r) => used.has(r));
 }
 
-/** Track R2: the worst fall of `path` that the owner's fall policy refuses (more damage than its budget), or undefined. */
+/** the worst fall of `path` that the owner's fall policy refuses (more damage than its budget), or undefined. */
 export function fallOnPath(grid: NavGrid, path: readonly PathNode[], owner: PathOptions): RefusedFall | undefined {
   const budget = owner.falls?.blocked ? 0 : Math.max(0, owner.falls?.hpBudget ?? 0);
   let worst: RefusedFall | undefined;
@@ -177,22 +177,22 @@ export function fallOnPath(grid: NavGrid, path: readonly PathNode[], owner: Path
     const floor = grid.cls(n.x, Math.floor(n.feet - 1e-6), n.z);
     const dmg = fallDamage(fall, floor?.name, owner.falls?.factor ?? 1);
     const over = dmg > budget + 1e-9;
-    const lately = !over && dmg > 0 && refusedLately(owner, n); // Track R4
+    const lately = !over && dmg > 0 && refusedLately(owner, n);
     if ((over || lately) && (!worst || dmg > worst.damage)) worst = { blocks: Math.round(fall * 10) / 10, damage: Math.round(dmg * 10) / 10, budget, ...(owner.falls?.blocked ? { blocked: owner.falls.blocked } : {}), ...(lately ? { lately } : {}), cell: cellKey(n.x, n.y, n.z) };
   }
   return worst;
 }
 
-/** Track R4: the landing of path node `n` is one the step-off check refused lately (FallPolicy.refused). */
+/** the landing of path node `n` is one the step-off check refused lately (FallPolicy.refused). */
 function refusedLately(owner: PathOptions, n: PathNode): boolean {
   return owner.falls?.refused?.includes(cellKey(n.x, n.y, n.z)) === true;
 }
 
-/** Track R2: a refused fall in words (`a 9-block fall (6 HP) over the fall budget of 2 HP`, `..., no fall that hurts now: <reason>`). */
+/** a refused fall in words (`a 9-block fall (6 HP) over the fall budget of 2 HP`, `..., no fall that hurts now: <reason>`). */
 export function fallWords(f: RefusedFall): string {
   const what = `a ${f.blocks}-block fall (${f.damage} HP)`;
   if (f.blocked) return `${what}, no fall that hurts now: ${f.blocked}`;
-  if (f.lately) return `${what}, its landing refused at the step-off lately`; // Track R4
+  if (f.lately) return `${what}, its landing refused at the step-off lately`;
   return f.budget > 0 ? `${what} over the fall budget of ${f.budget} HP` : `${what}, no fall that hurts allowed (fallMargin / health)`;
 }
 
@@ -256,7 +256,7 @@ export const RULE_WORDS: Readonly<Record<ReachRule, string>> = {
 };
 
 /**
- * Track E9: a failed walk in words for a caller's reply or log line: the goto's reason, and its cause when the goto
+ * a failed walk in words for a caller's reply or log line: the goto's reason, and its cause when the goto
  * asked why (GotoOptions.explain): `unreachable: budget: the searches or the walk ran out before the goal` is a
  * search's limit, `unreachable: rule dig_budget: ...` an owner's rule, `unreachable: world: ...` the world.
  */
@@ -279,7 +279,7 @@ export function causeWords(c: ReachCause): string {
     case 'budget':
       return 'budget: the searches or the walk ran out before the goal';
     case 'rule':
-      // Track R2: a `falls` cause says it falls, and what the fall is
+      // a `falls` cause says it falls, and what the fall is
       return `rule ${c.rules.join(' + ')}: ${c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : RULE_WORDS[r])).join('; ')}`;
   }
 }

@@ -29,7 +29,7 @@ export const WINDOW_ARMOR = 120;
 export const INVENTORY_SIZE = 36;
 
 /**
- * Track B14 (decision 0140): an item named with its metadata, `name/N` (`banner/15`: the white banner; the banner item
+ * decision 0140: an item named with its metadata, `name/N` (`banner/15`: the white banner; the banner item
  * is one name for sixteen colours), or by its name alone. No item name holds a slash.
  */
 export function itemSpec(name: string): { name: string; meta?: number } {
@@ -62,7 +62,7 @@ export class Inventory {
     this.windows.set(WINDOW_INVENTORY, new Array<ItemStack | null>(INVENTORY_SIZE).fill(null));
   }
 
-  // ---- Track B11 (decision 0136): one stream of stack requests at a time -----------------------------------------
+  // ---- decision 0136: one stream of stack requests at a time -----------------------------------------
   private owners = 0;
 
   /**
@@ -87,7 +87,7 @@ export class Inventory {
     };
   }
 
-  // ---- Track P1: an unreadable packet leaves the model unsure until the server's full inventory comes back ----------
+  // ---- an unreadable packet leaves the model unsure until the server's full inventory comes back ----------
   private _unsure: string | undefined;
   private readonly sureFns = new Set<() => void>();
   /** Inventory packets lost to a parse failure (counted by `markLost`). */
@@ -173,7 +173,7 @@ export class Inventory {
 
   /**
    * Set a slot from the client side (item stack request prediction or response). Creates the window if
-   * needed. The raw wire item is the one given; without one (Track F12), the last wire item the server
+   * needed. The raw wire item is the one given; without one, the last wire item the server
    * sent for the same stack (its stack network id, the same item) with the count and stack id of `item`
    * (`rawLike`): a stack moved or swapped by a request is the same stack with the same NBT on the
    * server, so a use or a selection echoes it whole. Else, for the same item kind staying in the slot
@@ -199,14 +199,14 @@ export class Inventory {
     this.emit(window, slot);
   }
 
-  /** Track F12: the wire item last seen for `item`'s stack (by stack id), rewritten to `item`'s count; undefined when none is known. */
+  /** the wire item last seen for `item`'s stack (by stack id), rewritten to `item`'s count; undefined when none is known. */
   rawOfStack(item: ItemStack): ItemV4 | undefined {
     if (item.stackId === undefined) return undefined;
     const seen = this.byStack.get(item.stackId);
     return seen?.network_id === item.networkId ? rawLike(seen, item) : undefined;
   }
 
-  /** Track F12: wire items by stack id (the server's stack network ids are never reused), the newest 512. */
+  /** wire items by stack id (the server's stack network ids are never reused), the newest 512. */
   private readonly byStack = new Map<number, ItemV4>();
 
   private remember(raw: ItemV4 | undefined): void {
@@ -247,7 +247,7 @@ export class Inventory {
   }
 
   /**
-   * Total count of an item (name without namespace) in the player inventory. Track B14 (decision 0140): `name/N` counts
+   * Total count of an item (name without namespace) in the player inventory. decision 0140: `name/N` counts
    * the stacks with metadata N only (a banner of one colour: `banner/15` is the white one).
    */
   count(name: string): number {
@@ -285,9 +285,9 @@ export class Inventory {
       p.input.map((i) => this.toItem(i)),
     );
     this.raws.set(id, [...p.input]);
-    for (const r of p.input) this.remember(r); // Track F12
+    for (const r of p.input) this.remember(r);
     if (id === WINDOW_INVENTORY) {
-      // Track P1: the server's whole inventory: what a lost packet changed is in it
+      // the server's whole inventory: what a lost packet changed is in it
       this.contentGeneration++;
       this.clearUnsure();
     }
@@ -307,7 +307,7 @@ export class Inventory {
     while (slots.length <= slot) slots.push(null);
     slots[slot] = this.toItem(item);
     this.rawsOf(id)[slot] = item;
-    this.remember(item); // Track F12
+    this.remember(item);
     this.emit(id, slot);
   }
 
@@ -325,7 +325,7 @@ export class Inventory {
   }
 
   /**
-   * Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"): the wear of worn armour. The server does
+   * docs/flight.md "A flight never outlasts its elytra": the wear of worn armour. The server does
    * not send the armour slot again when a piece takes a use: it sends player_armor_damage with the piece's new damage
    * value (BDS 1.26.60.6: one a second of gliding for the elytra, one a hit for each piece worn). Without this the model
    * kept the damage of the last time the slot itself was sent: on bds-fly an elytra's count was 53 uses behind after 58 s
@@ -369,7 +369,7 @@ export class Inventory {
 const ARMOUR_SLOT_NAMES: Readonly<Record<string, number>> = { helmet: 0, chestplate: 1, leggings: 2, boots: 3, body: 4 };
 
 /**
- * Track F20: the armour window's slot (0 head, 1 chest, 2 legs, 3 feet) a player_armor_damage entry is about. Measured on
+ * the armour window's slot (0 head, 1 chest, 2 legs, 3 feet) a player_armor_damage entry is about. Measured on
  * BDS 1.26.60.6 with four iron pieces at damage 10 / 20 / 30 / 40 hit once: the entries read `helmet` 11, `leggings` 21,
  * `body` 31 and a bare `6` with 41: the byte is twice the slot (0, 2, 4, 6), which minecraft-data 3.119 reads as its enum
  * of 0 to 4. So the slot is half the byte; an odd byte is no slot measured and is left alone. (A protocol file that reads
@@ -382,7 +382,7 @@ export function armourIndex(slot: string | number): number | undefined {
 }
 
 /**
- * Track F12: the wire item `raw` (its NBT, block runtime id, can-place/destroy lists) as the stack `item` now is:
+ * the wire item `raw` (its NBT, block runtime id, can-place/destroy lists) as the stack `item` now is:
  * its count, and its stack id (none when the model has none yet: a split into an empty slot before the
  * server's item_stack_response names the new stack). A stack the bot's own item stack request moved, merged
  * or split keeps its NBT on the server; only the count and the stack id change, and the response says both.
@@ -395,7 +395,7 @@ export function rawLike<T extends ItemV4>(raw: T, item: { count: number; stackId
 }
 
 /**
- * Track AV: the custom name of an item (an anvil or a script's `nameTag`), from the raw wire item's NBT:
+ * the custom name of an item (an anvil or a script's `nameTag`), from the raw wire item's NBT:
  * `extra.nbt.nbt.value.display.value.Name.value` (a string; colour codes such as `§6` are kept).
  * Verified on BDS 1.26.60 (bds-home, a box named by truth:nameinv): an unnamed box has `has_nbt: 0`; a
  * named empty one `{display: {Name: 'bot_loot'}}`; a named full one has `Items` and `display` side by side
@@ -407,7 +407,7 @@ export function itemDisplayName(raw: unknown): string | undefined {
 }
 
 /**
- * Track BI: the enchantments of a raw wire item: `extra.nbt.nbt.value.ench.value.value[]` of `{id, lvl}` shorts
+ * the enchantments of a raw wire item: `extra.nbt.nbt.value.ench.value.value[]` of `{id, lvl}` shorts
  * (verified on BDS 1.26.60 with /enchant on diamond boots: feather falling id 2, protection id 0). Undefined
  * without any.
  */
@@ -416,7 +416,7 @@ export function itemEnchants(raw: unknown): { id: number; lvl: number }[] | unde
 }
 
 /**
- * Track K5: the enchantments of an item's NBT compound value (`{ench: {value: {value: [{id, lvl}]}}}`): the wire item's
+ * the enchantments of an item's NBT compound value (`{ench: {value: {value: [{id, lvl}]}}}`): the wire item's
  * `extra.nbt.nbt.value` (itemEnchants) and an item inside a shulker box's `Items` entry (its `tag.value`, the same shape)
  * are read by this one function. Undefined without any.
  */

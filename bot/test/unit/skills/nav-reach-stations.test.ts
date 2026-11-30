@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)", decisions/0072-reachability.md): the reachability stations
+// docs/pathfinding.md "Reachability", decisions/0072-reachability.md: the reachability stations
 // (packs/truth/src/water-layout.ts R1_STATIONS, the very geometry the nav-reach e2e walks on bds-fly) walked by the REAL
 // navigator in the bench's closed loop (reach-sim.ts: the worker, the coarse layer, chunks round the body) and judged
 // by the oracle (nav/bench/oracle.ts): the lava path walked unhurt, the 3-high column climbed with its top kept, the

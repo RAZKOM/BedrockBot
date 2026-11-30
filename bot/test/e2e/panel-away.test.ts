@@ -1,4 +1,4 @@
-// Track P5 on bds-core (docs/away.md, docs/panel.md "Away view", ADR 0116): away mode on a real bot process, driven
+// On bds-core (docs/away.md, docs/panel.md "Away view", decision 0116): away mode on a real bot process, driven
 // through the panel's API as the Away view does (POST /api/cmd, GET /api/timeline, /api/away, /api/state?lite=1).
 //   timeline  a queue with a job that fails (`!craft diamond_sword` with nothing), a walk during which the bot is killed
 //             (decision 0153: the walk goes on after the respawn as its next try and arrives) and a `!pos`: GET
@@ -109,7 +109,7 @@ describe.skipIf(!E2E)('core: away mode (Track P5)', () => {
     await panel.healthy();
     await until(async () => ((await jobs()).on ? true : undefined), 20_000, 'the queue on the panel');
     await truth.tp(cli.name, centre(HOME), 0, 0);
-    await cmd('!set autoFood off'); // the food chore would hunt on the flat world's empty plain (not this track's)
+    await cmd('!set autoFood off'); // the food chore would hunt on the flat world's empty plain (not what this suite tests)
     await cmd('!set notify on');
     await cmd(`!set askWaitS ${WAIT_S}`);
   }, 120_000);

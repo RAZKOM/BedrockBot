@@ -1,4 +1,4 @@
-// The manoeuvre library (flight v2, Track F1; docs/flight.md "Manoeuvres (flight v2, Track F1)",
+// The manoeuvre library (flight v2, docs/flight.md "Manoeuvres (flight v2)",
 // decisions/0057-flight-manoeuvres.md). Each manoeuvre is a pure control law over the glide formula of
 // skills/input/physics.ts (glideVelocity, which the server matches within 0.002 a tick) with its entry and
 // exit conditions, and every one runs on the shared rollout (plan.ts glideRollout) against the world model
@@ -6,7 +6,7 @@
 //
 //   state in -> (law, ticks) -> state out + the cells the body's box swept + the rockets it fired
 //
-// which is the edge of a search over manoeuvres (Track F2's planner). The laws only use what a vanilla
+// which is the edge of a search over manoeuvres (the route planner). The laws only use what a vanilla
 // client has: the look (yaw, pitch) and a rocket. The physics they lean on (docs/flight.md "Physics"):
 //
 //   - the heading follows the look: v.xz += (l.xz / cos * h - v.xz) * 0.1. Looking back (yaw + 180) takes
@@ -19,8 +19,8 @@
 //   - a rocket pulls the velocity onto the look (a drone at about 1.6 blocks a tick, 2 ticks of lag)
 //
 // Status per manoeuvre: `measured` (flown on bds-fly: the flare, the spiral, the dive), `model` (the
-// formula only until Track F0 measures it on BDS: the one-tick 180 snaps, the flip every tick) and `stub`
-// (the interface only, until F0 says whether the server allows it at all: the short boost by a hotbar
+// formula only until it is measured on BDS: the one-tick 180 snaps, the flip every tick) and `stub`
+// (the interface only, until a measurement says whether the server allows it at all: the short boost by a hotbar
 // switch, stacked rockets, the wall kiss).
 import type { Vec3 } from '../../connection/types.ts';
 import { DIVE_BLEED_PITCH, divePhase, divePitch, type DivePhase, type DiveProfile } from './dive.ts';
@@ -124,7 +124,7 @@ export function keepYaw(s: { pos: Vec3; vel: Vec3; yaw: number }, at: { x: numbe
   return yawOfDir(ex * k - g.kd * s.vel.x, ez * k - g.kd * s.vel.z);
 }
 
-/** Track F1: the hover's sink a tick by pitch (the look flipped every tick, from a standstill; formula): 0 -> 0.149, +-10 -> 0.167, +-20 -> 0.225, 30 -> 0.34. */
+/** the hover's sink a tick by pitch (the look flipped every tick, from a standstill; formula): 0 -> 0.149, +-10 -> 0.167, +-20 -> 0.225, 30 -> 0.34. */
 export const HOVER_SINK = 0.149;
 /** The brake: the pitch that holds the height from a level glide (from 1.48 blocks a tick: -30 loses 0.05 over the brake, 0 loses 1.2, -40 gains 0.23). */
 export const BRAKE_HOLD_PITCH = -30;
@@ -262,7 +262,7 @@ export const zoomClimb: Maneuver<{ pitch: number; toY?: number; minH?: number; t
   maxTicks: (p) => (p.ticks ?? 80) + 1,
 };
 
-/** The flare (Track AU's segment B, measured): zoomClimb with the landing planner's exit (the top of the climb, the speed under 0.35, 40 ticks). */
+/** The flare (segment B, measured): zoomClimb with the landing planner's exit (the top of the climb, the speed under 0.35, 40 ticks). */
 export const flare: Maneuver<{ pitch: number }> = {
   name: 'flare',
   status: 'measured',
@@ -272,7 +272,7 @@ export const flare: Maneuver<{ pitch: number }> = {
   maxTicks: () => FLARE_MAX + 1,
 };
 
-/** The descent circle (Track AU2, measured): pure pursuit on the circle, pitch 8 (0 over 1.4 a tick, 20 near the stall), down to `exitY`. */
+/** The descent circle (measured): pure pursuit on the circle, pitch 8 (0 over 1.4 a tick, 20 near the stall), down to `exitY`. */
 export const spiral: Maneuver<{ centre: { x: number; z: number }; radius: number; dir: 1 | -1; exitY: number }> = {
   name: 'spiral',
   status: 'measured',
@@ -288,7 +288,7 @@ export const spiral: Maneuver<{ centre: { x: number; z: number }; radius: number
   maxTicks: () => 4000,
 };
 
-/** The dive descent (Track BL, measured): dive, pull, bleed towards `target` (dive.ts divePhase / divePitch), done at the hand-over. */
+/** The dive descent (measured): dive, pull, bleed towards `target` (dive.ts divePhase / divePitch), done at the hand-over. */
 export const dive: Maneuver<{ profile: DiveProfile; target: { x: number; z: number } }> = {
   name: 'dive',
   status: 'measured',
@@ -322,7 +322,7 @@ export const verticalClimb: Maneuver<{ top: number }> = {
   maxTicks: () => 300,
 };
 
-/** Interface stubs until Track F0 measures what the server allows (docs/flight.md "Manoeuvres": the stubs). */
+/** Interface stubs until it is measured what the server allows (docs/flight.md "Manoeuvres": the stubs). */
 function stub<P>(name: string, note: string): Maneuver<P> {
   return {
     name,
@@ -333,9 +333,9 @@ function stub<P>(name: string, note: string): Maneuver<P> {
     maxTicks: () => 0,
   };
 }
-/** The short boost: a hotbar slot switch mid-rocket to cut the burn short. Track F0 measured that BDS does NOT cut the boost on a switch (nor fires rockets from the offhand): a no-op kept for the record, it refuses every entry. */
+/** The short boost: a hotbar slot switch mid-rocket to cut the burn short. Measured: BDS does NOT cut the boost on a switch (nor fires rockets from the offhand): a no-op kept for the record, it refuses every entry. */
 export const shortBoost: Maneuver<{ ticks: number; heading: number; pitch: number }> = stub('shortBoost', 'a rocket cut after `ticks` by a hotbar slot switch: Track F0 measured that a switch does not cut the boost (docs/flight-envelope.md section 5); never available');
-/** Stacked rockets: a second rocket before the first one's burn ends. Track F0: the boost is the UNION of the lifetimes (no doubling); the continuous boost is sound but no manoeuvre uses it yet. */
+/** Stacked rockets: a second rocket before the first one's burn ends. the boost is the UNION of the lifetimes (no doubling); the continuous boost is sound but no manoeuvre uses it yet. */
 export const stackedBoost: Maneuver<{ rockets: number; heading: number; pitch: number }> = stub('stackedBoost', 'rockets re-fired before the burn ends: Track F0 measured the union of the lifetimes, no stronger push (docs/flight-envelope.md section 4); not flown by a planner yet');
 /** The wall kiss: touch a wall under the impact-damage threshold to stop. */
 export const wallKiss: Maneuver<{ wall: Vec3; maxSpeed: number }> = stub('wallKiss', 'a touch of a wall under the impact threshold as a brake; F0 measures the threshold on BDS');

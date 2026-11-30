@@ -1,5 +1,5 @@
-// Track E12 (`workGuard`, docs/early-game.md "The mine's dangers (Track E12)", ADR 0119): with guard off, a job at work
-// has guard's fight take the archer that shoots at it and the witch near it. On by default (ADR 0119 addendum). Track M11:
+// `workGuard`, docs/early-game.md "The mine's dangers", decision 0119: with guard off, a job at work
+// has guard's fight take the archer that shoots at it and the witch near it. On by default (decision 0119 addendum). 
 // a witch fought for the work and not killed is held (fought again, the work standing still) while she is within 16.
 import { describe, expect, it, vi } from 'vitest';
 import { BaseProcess, PRIORITY, type ProcessStatus } from '../../../src/tasks/process/manager.ts';
@@ -39,8 +39,8 @@ function setup(o: { on?: boolean; guard?: boolean; health?: number; blade?: bool
   src.emit('start_game', { entity_id: -42n });
   src.emit('set_health', { health: o.health ?? 20 });
   if (o.blade ?? true) inventory.setItem(0, 0, stack('stone_sword'));
-  expect(pve.settings.get('workGuard')).toBe(true); // on by default (ADR 0119 addendum)
-  pve.settings.set('workGuard', (o.on ?? true) ? 'on' : 'off'); // explicit both ways: the default is on (ADR 0119 addendum)
+  expect(pve.settings.get('workGuard')).toBe(true); // on by default (decision 0119 addendum)
+  pve.settings.set('workGuard', (o.on ?? true) ? 'on' : 'off'); // explicit both ways: the default is on (decision 0119 addendum)
   if (o.job !== null) pve.processes.add(new Job(o.job ?? 'mine'));
   const at = (dx: number, dz = 0): Vec3 => ({ x: me.x + dx, y: me.y, z: me.z + dz });
   const aims = vi.spyOn(pve.mobs, 'targetsUs').mockReturnValue(true);
@@ -236,7 +236,7 @@ describe('workGuard (Track M11): a witch fought for the work and not dead is hel
     s.pve.workWitchFought(w, ended(9n, 'unreachable'));
     expect(s.pve.workWitch).toBeUndefined();
     expect(s.pve.heldWorkWitch(s.me)).toBeUndefined();
-    expect(s.pve.workThreat(s.me)).toBeUndefined(); // ignored 30 s, as before Track M11
+    expect(s.pve.workThreat(s.me)).toBeUndefined(); // ignored 30 s, as before the fire escape
     s.pve.dispose();
   });
 

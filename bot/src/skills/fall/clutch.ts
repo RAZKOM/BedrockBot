@@ -1,4 +1,4 @@
-// Track BI (docs/movement.md "Falls", "Water bucket clutch"): the FallGuard.
+// docs/movement.md "Falls", "Water bucket clutch": the FallGuard.
 //
 //   policy     the planner's long-fall policy, read live before every plan (Navigator.fallPolicy):
 //              health, absorption, armour enchantments, burning, hostiles, the water bucket, settings.
@@ -47,7 +47,7 @@ export interface FallSettings {
   fallMargin: number;
   clutch: boolean;
   clutchMaxDrop: number;
-  /** Track R4: HP a planned fall may cost with a hostile near (0: none, the rule before; policy.ts hostileFallHp). */
+  /** HP a planned fall may cost with a hostile near (0: none, the rule before; policy.ts hostileFallHp). */
   hostileFallHp?: number;
 }
 
@@ -129,7 +129,7 @@ export class FallGuard {
   protect: () => { x: number; y: number; z: number; r: number } | undefined = () => undefined;
   /** A fight runs (registry wiring: the combat controller is busy): no clutch unless the fall would kill. */
   inCombat: () => boolean = () => false;
-  /** Track BH: a fall the flight means (an elytra flight runs: the ledge takeoff steps off an edge): never armed. */
+  /** a fall the flight means (an elytra flight runs: the ledge takeoff steps off an edge): never armed. */
   intended: () => boolean = () => false;
   /** The last clutch tried or refused (tests, status). */
   last: ClutchRecord | undefined;
@@ -166,7 +166,7 @@ export class FallGuard {
   private pendingDamage = 0;
   /** Review L1: landing cells (cellKey) whose drop the step-off check refused, and until which tick. */
   private readonly refusedDrops = new Map<number, number>();
-  /** Track R4: the refused landings among them refused only because the policy was blocked for a reason that passes. */
+  /** the refused landings among them refused only because the policy was blocked for a reason that passes. */
   private readonly passingRefusals = new Set<number>();
   /** Slow Falling on the bot (mob_effect for its own runtime id). */
   private slowFalling = false;
@@ -291,7 +291,7 @@ export class FallGuard {
     if (!ok) {
       const k = cellKey(to.x, to.y, to.z);
       this.refusedDrops.set(k, this.ticks + REFUSED_DROP_TICKS);
-      // Track R4: refused for a block that passes by itself (a hostile came): back in the plans once it has passed
+      // refused for a block that passes by itself (a hostile came): back in the plans once it has passed
       if (p?.afterBlock !== undefined) this.passingRefusals.add(k);
       else this.passingRefusals.delete(k);
     }
@@ -381,7 +381,7 @@ export class FallGuard {
       noDamage: this.noDamage(),
       ...(this.protect() ? { noWater: this.protect()! } : {}),
     });
-    // Track R4: the block a landing was refused for has passed: the landing is plannable again at once (not 200 ticks on)
+    // the block a landing was refused for has passed: the landing is plannable again at once (not 200 ticks on)
     if (p && !p.blocked && this.passingRefusals.size) {
       for (const k of this.passingRefusals) this.refusedDrops.delete(k);
       this.passingRefusals.clear();

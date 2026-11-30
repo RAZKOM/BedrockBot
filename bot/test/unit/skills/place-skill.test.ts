@@ -51,7 +51,7 @@ interface Env {
   blocks: Map<string, BlockInfo>;
   inv: Inventory;
   loop: FakeLoop;
-  /** `merge`: the click adds to the clicked block itself, which becomes this block (Track B1). */
+  /** `merge`: the click adds to the clicked block itself, which becomes this block. */
   server: { accept: boolean; delay: number; silent: boolean; merge?: string };
   selected: number[];
 }

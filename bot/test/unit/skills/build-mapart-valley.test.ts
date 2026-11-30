@@ -1,4 +1,4 @@
-// Track B8 (decision 0133, docs/build.md "Map art"): the valley re-height and its pixel proof, the supports a valley art
+// decision 0133, docs/build.md "Map art": the valley re-height and its pixel proof, the supports a valley art
 // gets (never seen, never a column's top, every block with something to click at its turn), the free stands of the
 // planner and `!build file <name> map ... valley`.
 //
@@ -353,7 +353,7 @@ describe('Track B8: !build file <name> map ... valley', () => {
     // the same map as the file
     const back = r.spec.places.map((p) => ({ ...p, pos: { x: p.pos.x - 960, y: p.pos.y - 71, z: p.pos.z + 65 } }));
     expect(pixelDiffs(mapPixels(s.blocks), mapPixels(back, { rule: 'bedrock', at: { x: 960, z: -65 } }))).toEqual([]);
-    // without valley: B7's build, as before
+    // without valley: the plain build, as before
     const plain = parseSpec(['file', 'art', 'map', '960', '71', '-64'], ctx);
     expect(plain.ok && plain.spec.places.length).toBe(s.blocks.length);
     expect(plain.ok && plain.spec.free).toBeUndefined();
@@ -403,7 +403,7 @@ describe('Track B8: no scaffold stays out at the end of a free build', () => {
       });
       return job.run();
     };
-    // not free (any other build): dug too, since Track B13 (before: left as it was, and a house ended with a scaffold
+    // not free (any other build): dug too (before: left as it was, and a house ended with a scaffold
     // block out, `41 placed / 39 removed`)
     expect(await run(false)).toEqual({ state: 'done' });
     for (const y of [F, F + 1]) expect(w.name({ x: 6, y, z: 6 })).toBe('air');

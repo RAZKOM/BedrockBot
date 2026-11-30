@@ -1,4 +1,4 @@
-// Track F11 (docs/flight.md "The flight comes down where it planned to", decisions/0084): what the "nearest safe ground"
+// docs/flight.md "The flight comes down where it planned to", decisions/0084: what the "nearest safe ground"
 // of a forced or a priced landing may be (commands-fly.ts groundAt, brain.ts emergencyTarget). The Realm's flights of
 // 2026-11-13 ended standing on fence tops and roof edges 5 to 9 blocks over a yard: places a body cannot walk off without
 // a fall that hurts, and one of them a place the walk could not even start from. The column tops alone do not tell them

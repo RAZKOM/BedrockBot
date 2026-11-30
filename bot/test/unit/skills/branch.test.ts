@@ -1,4 +1,4 @@
-// Branch mining (wave 9, Track AI; docs/mining.md "Branch mining"): the Y table, the layout geometry,
+// Branch mining (docs/mining.md "Branch mining"): the Y table, the layout geometry,
 // and BranchRun / branchMore on a fake voxel world (stone everywhere unless set): the staircase to the
 // ore's Y, the tunnel and branches, turns at water, the stop rules, the ore left to the miner, the
 // return to the surface.
@@ -445,7 +445,7 @@ describe('branch mining: branchMore (the miner hook)', () => {
     expect(f.returns).toEqual([{ start: { x: 0, y: 64, z: 0 }, why: 'exhausted', pickups: [] }]);
   });
 
-  // Track E5: measured on a fresh plains world, `!home set` where the kit ended, then `!mine iron_ore 33`: the staircase
+  // measured on a fresh plains world, `!home set` where the kit ended, then `!mine iron_ore 33`: the staircase
   // started at home and dug the base (its rule had no protected area), the ores beside it were refused as protected
   it('never digs inside the base: a run from inside it walks out past the edge first, then digs away from home', async () => {
     const skills = {};

@@ -1,4 +1,4 @@
-// The surface layer of the world cache (Track PC, decision 0060, docs/world-cache.md "Surface layer"):
+// The surface layer of the world cache (decision 0060, docs/world-cache.md "Surface layer"):
 // per chunk column the block a 2D map shows (the highest visible block on layer 0, flowers and snow
 // layers included, glass and torches looked through), and where that block is a liquid the floor
 // block under it and the depth. In a dimension with a roof (the Nether) a second layer holds the first

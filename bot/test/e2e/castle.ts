@@ -1,7 +1,7 @@
-// The large-build generator of the e2e (Track B3's castle, build-large.test.ts; Track B4's smaller fort fed from
+// The large-build generator of the e2e (the castle, build-large.test.ts; the smaller fort fed from
 // shulker boxes, build-boxes.test.ts): a curtain wall with crenellations and a gate, a house under a gable roof of oak
 // stairs with a ridge of slabs, an optional tower, a staircase up the inside of the wall. As Java cells (the header of a
-// Sponge .schem written by Track B2's writer). The defaults are Track B3's castle, cell for cell.
+// Sponge .schem written by the builder's writer). The defaults are the large-build castle, cell for cell.
 import type { JavaCell } from '../../src/skills/build/formats/schem.ts';
 
 export interface CastleOptions {

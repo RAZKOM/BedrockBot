@@ -1,4 +1,4 @@
-// Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)"; decisions/0082-drawn-entries-and-hops.md):
+// docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082-drawn-entries-and-hops.md: 
 // a HOP: a flight between two places under one roof that never leaves the cave. The owner: "if it's pathfinding from
 // underground to another spot underground, I should try to find it without having to get out first". It is the drawn
 // way out's first half and the drawn way in's second on one line:
@@ -44,7 +44,7 @@ export const HOP_BRAKE_ROOM = 9;
 export const HOP_LAST_ROOM = HOP_LAST_FROM - HOP_LAST_TO;
 
 /**
- * Track F9e round 2: the last rocket's place and the least line for the rockets at hand (burn.ts): the plain rocket's are
+ * the last rocket's place and the least line for the rockets at hand (burn.ts): the plain rocket's are
  * the numbers above (21 ticks: 35 blocks of flight); a crafted one burns up to 31 ticks, 52 blocks, so its last rocket goes
  * 73 to 61 blocks before the touchdown and a line under 65 is walked.
  */
@@ -120,7 +120,7 @@ export function drawHop(grid: RouteGrid, from: Vec3, way: { x: number; y: number
 }
 
 /**
- * Track F9e round 2: the hops drawn along one way of cells (the flood's, or a piece of one: learn/under.ts) to a
+ * the hops drawn along one way of cells (the flood's, or a piece of one: learn/under.ts) to a
  * touchdown cell `c`, with the berths of DRAW_BERTHS that give different lines, the widest first.
  */
 export function drawHopsOn(g: RouteGrid, from: Vec3, way: DrawnWay, goal: { x: number; y: number; z: number }, c: { x: number; y: number; z: number }, burn?: BurnRange): { hops: DrawnHop[]; tried: string[] } {

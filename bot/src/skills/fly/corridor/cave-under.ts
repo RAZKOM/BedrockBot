@@ -1,5 +1,5 @@
-// Track F22: the two-layer world of the probes that decide as the bot decides (scripts/cave-under-probe.ts has its own
-// copy, from Track F9e round 2; scripts/cave-hop-walk-probe.ts uses this one): Track F5a's private fixture is the world
+// the two-layer world of the probes that decide as the bot decides (scripts/cave-under-probe.ts has its own
+// copy, from scripts/cave-hop-walk-probe.ts uses this one): the private cave fixture is the world
 // CACHE, the LIVE model is the chunks within `reach` chunks of where the body last stood (`stand`), and a line under a roof
 // is simulated on the live model alone, an unknown cell a solid (chat/commands-fly.ts liveSim).
 import { readFileSync } from 'node:fs';

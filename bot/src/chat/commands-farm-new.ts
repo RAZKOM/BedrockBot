@@ -1,4 +1,4 @@
-// A starter farm (Track E6, docs/farming.md "A starter farm", ADR 0102), owner-only like every command:
+// A starter farm (docs/farming.md "A starter farm", decision 0102), owner-only like every command:
 //   !farm new [n]     choose a plot of n x n (odd, 3 to 9; default 9) round one water cell next to home (skills/farm/plot.ts),
 //                     get a hoe when none is carried (the obtain job: `!get stone_hoe`, else a wooden one), break grass for
 //                     seeds, fill the bucket and pour the water into the middle, till, plant, get the fences and a gate
@@ -133,7 +133,7 @@ export function fieldCount(
       cells++;
       const top = blockAt({ x: water.x + dx, y: water.y + 1, z: water.z + dz });
       if (top && cropOf(top.name)) crops++;
-      else if (top?.name === 'air') bare++; // Track E8: a cell the seed top-up plants
+      else if (top?.name === 'air') bare++; // a cell the seed top-up plants
       if (isMature(top as never)) ripe++;
     }
   }
@@ -191,7 +191,7 @@ export function registerFarmNewCommands(d: CommandDeps, extra: { clock?: WorldCl
     return { water, n: plotSizeAt(blockAt, water) };
   };
   const jobDeps: PlotJobDeps & { cancel(): void } = {
-    // Track E8: water remembered by the world cache's map layer (read at call time: the cache opens after the join)
+    // water remembered by the world cache's map layer (read at call time: the cache opens after the join)
     world: { blockAt, find: (pred, o) => world.find(pred, o), inventory: world.inventory, surfaceAt: (x, z) => world.cache?.surfaceAt?.(x, z) },
     skills: { goto: (g, o) => mover.goto(g, o), dig: (p, o) => skills.dig(p, o), place: (p, o) => skills.place(p, o), collect: (r, t, o) => skills.collect(r, t, o) },
     click: (p, item) => farmer.clicker.useOn(p, item),
@@ -247,7 +247,7 @@ export function registerFarmNewCommands(d: CommandDeps, extra: { clock?: WorldCl
       foodPoints: () => inventoryFoodPoints(world.inventory.slots),
       field: (w, n) => fieldCount(blockAt, w, n),
       wheat: () => world.inventory.count('wheat'),
-      // Track E8: the seed top-up, the plot job's grass pass over a wider ring (the set-up pass took what was near)
+      // the seed top-up, the plot job's grass pass over a wider ring (the set-up pass took what was near)
       seeds: () => world.inventory.count('wheat_seeds'),
       seedPass: async (w, _n, want, cancelled) => {
         const s0 = world.inventory.count('wheat_seeds');

@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track B1 (decision 0124, docs/build.md "Block states"): speed before and after on one
-// structure. A JSON layer structure of 40 oriented blocks that the builder accepted before Track B1 too (stairs
+// e2e (tag @bds), decision 0124, docs/build.md "Block states": speed before and after on one
+// structure. A JSON layer structure of 40 oriented blocks that the builder accepted before block states too (stairs
 // both ways up, slabs, logs, furnaces, carved pumpkins, every direction) is built once at rotation 0, and the
 // time from the command to the done line and the cells whose states differ from the file are written down. It
 // imports nothing from the builder, so the same file runs on the code before the track (which places these blocks

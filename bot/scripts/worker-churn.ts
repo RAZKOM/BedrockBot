@@ -1,4 +1,4 @@
-// Track I1 (decision 0089): start and end planner workers as the navigator tests do, in many processes, and count the
+// decision 0089: start and end planner workers as the navigator tests do, in many processes, and count the
 // processes V8 aborts (`Check failed: ...` in the wasm import wrapper code, SIGTRAP on macOS). The repro and the bar of
 // src/threads.ts's guard.
 //

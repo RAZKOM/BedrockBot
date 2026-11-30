@@ -1,4 +1,4 @@
-// Track T1 (docs/runbook.md "The Realm as a test server (Track T1)", ADR 0075) on bds-fly3 (udp/19212, FLAT world, peaceful,
+// docs/runbook.md "The Realm as a test server", decision 0075, on bds-fly3 (udp/19212, FLAT world, peaceful,
 // allow-cheats on, default-player-permission-level operator: every bot joins as an operator; `deop <name>` from the console
 // takes it away while the bot is online). The real afk task (fly-truth.ts startFlyBot) in a random private area 60 000 blocks
 // out, records under a temporary BEDROCKBOT_TESTS_DIR:
@@ -132,7 +132,7 @@ describe.skipIf(!E2E)('test harness: op detection, recovery, repeated runs (Trac
     for (const r of series.records) console.log(`run ${r.run}: ${r.end} ${r.seconds} s, end ${r.endDistance} from the goal, damage ${r.damage}, heals ${r.heals}, path ${r.pathBlocks}; restore: ${r.restore.join('; ')}`);
     expect(sum).toMatchObject({ runs: 3, planned: 3, arrived: 3, deaths: 0, ends: { arrived: 3 } });
     const [r1, r2, r3] = series.records;
-    expect(r1!.restore.join('; ')).toMatch(/elytra in slot 9: a fresh one \(it had 32 uses left\)/); // Track F20: the count is the replaced one's
+    expect(r1!.restore.join('; ')).toMatch(/elytra in slot 9: a fresh one \(it had 32 uses left\)/); // the count is the replaced one's
     expect(r1!.restore.some((s) => s.startsWith(`tp ${START.x} ${START.y} ${START.z}`))).toBe(true);
     expect(r2!.restore.join('; ')).toMatch(/firework_rocket \+10/);
     expect(r2!.heals).toBeGreaterThanOrEqual(1);
@@ -164,10 +164,10 @@ describe.skipIf(!E2E)('test harness: op detection, recovery, repeated runs (Trac
     const from = b.said.length;
     await b.command(`!test goto ${FAR.x} ${FAR.y} ${FAR.z} from ${START.x} ${START.y} ${START.z} 2`);
     const series = await until(() => c.current(), 30_000, 'the series');
-    // Track F21: run 1 is under way once its restore has put the body at the start and the walk has taken it 6 blocks on.
+    // run 1 is under way once its restore has put the body at the start and the walk has taken it 6 blocks on.
     // (`series.current` is 1 from the restore on, and the body was then still where the case before left it, at the goal
     // 24 blocks east: the kill came before or during the run's /tp to the start, and the record's end, the server's death
-    // and the position read before the kill were 24 blocks apart; 2026-11-20 twice, and once in this track's first run)
+    // and the position read before the kill were 24 blocks apart; 2026-11-20 twice, and once in this suite's first run)
     await until(() => {
       const p = b.task.position();
       return series.current === 1 && p && Math.hypot(p.x - (START.x + 0.5), p.z - (START.z + 0.5)) < 3 ? true : undefined;
@@ -176,7 +176,7 @@ describe.skipIf(!E2E)('test harness: op detection, recovery, repeated runs (Trac
       const p = b.task.position();
       return series.current === 1 && b.processes.userProcesses().length > 0 && p && p.x > START.x + 6 ? true : undefined;
     }, 60_000, 'run 1 under way');
-    // Track F21: where the body died is the server's word (the truth pack's playerDie event: the body's location at the
+    // where the body died is the server's word (the truth pack's playerDie event: the body's location at the
     // death), not the position read before the kill: `docker exec` takes from a fraction of a second to several under
     // load, and the walk goes on meanwhile
     let diedAt: { x: number; y: number; z: number } | undefined;

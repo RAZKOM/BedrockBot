@@ -1,4 +1,4 @@
-// Track F0 (docs/flight-envelope.md, ADR 0056): the model changes the flight-envelope measurements on
+// docs/flight-envelope.md, decision 0056: the model changes the flight-envelope measurements on
 // BDS asked for, pinned here: the rocket boost runs until the rocket's remove_entity (up to the longest
 // burn measured), a second rocket extends it, and the expected boost left the planners see.
 import { describe, expect, it } from 'vitest';

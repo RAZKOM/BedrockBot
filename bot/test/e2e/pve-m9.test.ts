@@ -1,4 +1,4 @@
-// Track M9 (docs/pve.md "Track M9: losing a following archer", ADR 0079 addendum) on bds-pve: what the shipped rule stands on.
+// docs/pve.md "losing a following archer", decision 0079 addendum, on bds-pve: what the shipped rule stands on.
 //   follow   no blade (16 bread only), a pillager summoned 7 off, guard on, resistance (the case is about the choices, not the
 //            bolts), until the second flight starts (at most 75 s) a side: with `followRun` the far legs run past FLEE_FAR
 //            (followRunRadius: the leg key `far:long`), no home leg while the pillager is within 24, and the flight that gives up
@@ -127,7 +127,7 @@ describe.skipIf(!E2E)('pve: Track M9 rules', () => {
           await sleep(100);
         }
         const second = b.pve.stats.flees - flees0 >= 2;
-        // the pillager dropped back out of sight for the last LOST_MS: no next flight is owed (the bot lost it; M10's
+        // the pillager dropped back out of sight for the last LOST_MS: no next flight is owed (the bot lost it; the
         // backHome may then walk it home), so the case accepts that in place of a second flight
         const lost = !second && Date.now() - lastSeen >= LOST_MS;
         const hurt = (await b.truth.hurtlog(since)).events;

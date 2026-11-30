@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E3 (docs/early-game.md "A bed", ADR 0100): `!bed` sets a carried bed down where the night rule
+// e2e (tag @bds), docs/early-game.md "A bed", decision 0100: `!bed` sets a carried bed down where the night rule
 // sleeps in it, the respawn point moves to it, and at night the bot sleeps through.
 //   1. no home or shelter: the bed goes next to the bot and the `bed` waypoint is set at it; `!bed` again says one
 //      stands there; a bed under a cover (leaf litter) round the feet is cleared first.

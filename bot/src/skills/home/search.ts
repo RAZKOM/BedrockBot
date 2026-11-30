@@ -40,9 +40,6 @@ export function itemRegistry(): ReadonlyMap<string, string> {
   return registry;
 }
 
-/** `iron_ingot` -> `iron ingot`. */
-export const readableName = (name: string): string => name.replace(/^minecraft:/, '').replace(/_/g, ' ');
-
 export interface SearchGroup {
   id: string;
   /** Words that name the group (lower case, singular and plural). */

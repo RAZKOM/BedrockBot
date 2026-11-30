@@ -1,12 +1,12 @@
-// e2e (tag @bds), Track R2 (docs/pathfinding.md "Reachability (Track R1)", its R2 part; decisions/0072-reachability.md
-// "R2"): the owner's walking settings with allowPlace on (allowBreak and allowPlace on, digPenalty 500, sprint; live
+// e2e (tag @bds), docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
+// "R2": the owner's walking settings with allowPlace on (allowBreak and allowPlace on, digPenalty 500, sprint; live
 // until 2026-11-09, allowPlace off since: these scenarios need a pillar, so they keep it on) where only a pillar
 // climbs, on bds-fly (udp 19204; REACH_BDS_PORT / REACH_BDS_CONTAINER move it). Built with truth:fill on the flat world at a private origin (MOVE_AREA pins it):
 //   plateau  a stone-brick block 5 x 5, 6 high (built blocks: no stair is dug up it): the goal on its top, reached by
 //            a pillar against its side, 3 runs
 //   walled   a bedrock ring 11 x 11, 20 high, on bedrock ground, the goal inside: the only way in is up the
 //            outside on a pillar and a 20-block fall inside. Unreachable, `rule:falls` naming the fall (the ring is built over
-//            the column's sent sections: the column top reads it, Track R2), and the body is never left on a
+//            the column's sent sections: the column top reads it), and the body is never left on a
 //            pillar's top (back on the ground), 3 runs
 // Every run starts from the same ground cell with a pickaxe and 64 dirt; NAV_PILLAR_OUT=<file> writes the summary.
 import { writeFileSync } from 'node:fs';

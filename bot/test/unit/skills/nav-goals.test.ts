@@ -78,7 +78,7 @@ function glassShell(gen: GenWorld, p: Vec3): void {
 }
 
 describe('goal predicates and heuristics', () => {
-  // (Track BD's twoBlocks / threeBlocks below: nav/goals.ts, mine/baritone/mineProcess.ts)
+  // (the twoBlocks / threeBlocks below: nav/goals.ts, mine/baritone/mineProcess.ts)
   it('getToBlock: the 8 columns around (block at the feet or the head), on top, 2 below; in reach; never the cell itself', () => {
     const gen = flatGen();
     const grid = new NavGrid(gen);

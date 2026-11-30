@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md): the coarse layer on generated worlds. The owner's cases: a cave
+// decision 0066, docs/coarse.md: the coarse layer on generated worlds. The owner's cases: a cave
 // whose only entrance is far from the goal (a flight lands over the goal, the way in is 100 blocks
 // back), a ravine that forces a detour, a mineshaft out of a hill; unknown space crossed at a price;
 // portal ids stable across rebuilds; a failed portal re-routed and tried again after the decay; a

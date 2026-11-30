@@ -1,4 +1,4 @@
-// Track K8 (docs/food.md "A job's food stock" and "When a hunt may start", ADR 0139): the pure rules of the food a long
+// docs/food.md "A job's food stock" and "When a hunt may start", decision 0139: the pure rules of the food a long
 // job keeps and of when a hunt for food may start. The process that uses them is tasks/process/food-stock.ts; the food
 // chore (tasks/process/food.ts) takes the hunt window and the home radius from here too.
 //
@@ -107,8 +107,3 @@ export function stockTakes(points: number, stock: number, home: ReadonlyMap<stri
   return out;
 }
 
-/** Hunger points of `n` items of `name` (0 for what is no real food). */
-export function pointsOf(name: string, n: number): number {
-  const f = foodInfo(name);
-  return f && !f.bad ? f.nutrition * n : 0;
-}

@@ -1,4 +1,4 @@
-// Track M9 (docs/pve.md "Track M9: losing a following archer", ADR 0079 addendum): the guard tests for this track's rules.
+// docs/pve.md "losing a following archer", decision 0079 addendum: the guard tests for its rules.
 import { describe, expect, it, vi } from 'vitest';
 import { SPRINT_JUMP_AIM, SPRINT_JUMP_ERR, sprintJumpOk } from '../../../src/skills/nav/follower.ts';
 import { FLEE_AWAY, FLEE_FAR, FOLLOW_RUN, followRunRadius, PveController, PVE_RULES_DEFAULT, SPRINT_JUMP_FOOD } from '../../../src/tasks/pve.ts';
@@ -110,7 +110,7 @@ describe('no home leg while an archer follows (followRun)', () => {
     for (const on of [false, true]) {
       const s = controller(20, { x: 0, y: F, z: 0 });
       s.pve.rules.followRun = on;
-      s.pve.rules.backHome = false; // Track M10's way check (no home leg past the pillager 14 off the way) off: followRun's own A/B
+      s.pve.rules.backHome = false; // the after-the-flight way check (no home leg past the pillager 14 off the way) off: followRun's own A/B
       s.loop.pos = { x: 30.5, y: F, z: 0.5 };
       s.ents.set(8n, mob(8n, 'minecraft:pillager', { x: 39.5, y: F, z: 0.5 }));
       s.pve.setGuard({ on: true, radius: 16 });

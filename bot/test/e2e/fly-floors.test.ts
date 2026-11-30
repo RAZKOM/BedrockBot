@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F15 (docs/flight.md "Takeoff from a floor the walk reaches (Track F15)"): a trip out of a room in a
+// e2e (tag @bds), docs/flight.md "Takeoff from a floor the walk reaches": a trip out of a room in a
 // building in the air. On bds-fly (flat, peaceful, fall damage ON, truth pack). One afk-task bot with the flight kit; a
 // made-up building in a private area, the goal 300 blocks away on the ground:
 //   roof     a room (11 standable cells, 3 high) whose only way out is a ladder in a wall column up to a closed hatch in its

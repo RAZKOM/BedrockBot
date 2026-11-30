@@ -1,7 +1,7 @@
-// Track AP (docs/panel.md "Inventory"): the 41 cells the server rendered, each written only when its
+// docs/panel.md "Inventory": the 41 cells the server rendered, each written only when its
 // signature (item, count, colour, durability, box) changed; the item pictures (GET /icons/<name>.png,
 // decision 0046) over the glyph once loaded, a 404 remembered per name; a tap or right-click opens the
-// cell's menu (Track AR, menu.ts cellActions) and shows the details under the grid.
+// cell's menu (menu.ts cellActions) and shows the details under the grid.
 import { ICON_CLASSES, type PanelItem } from '../shared.ts';
 import { nice, type El, type Ev } from './dom.ts';
 import { cellActions } from './menu.ts';

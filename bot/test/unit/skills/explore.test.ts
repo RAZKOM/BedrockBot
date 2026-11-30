@@ -1,4 +1,4 @@
-// `!explore` (wave 9, Track AI; docs/explore.md): the frontier (cells, gain, pick order, stand spots,
+// `!explore` (docs/explore.md): the frontier (cells, gain, pick order, stand spots,
 // mark counts), the Explorer loop on a fake world whose cache learns the columns around the bot,
 // pause / resume / stop, and the ExploreProcess (trip readiness first, pre-emption).
 import { describe, expect, it } from 'vitest';

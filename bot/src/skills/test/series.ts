@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): a series of test runs. Each run:
+// decision 0075: a series of test runs. Each run:
 //   restore     recovery.ts Harness.restore: health, food and the kit back, /tp to the run's start, settle
 //   the trip    the owner's own command fed to the chat handler as the owner typed it (`fly cave_end`, `fly route r1`,
 //               `goto base`), exactly what the owner would type: the harness adds nothing to the trip
@@ -6,7 +6,7 @@
 //               TEST_LIMITS.healBelow, a death, no progress for TEST_LIMITS.stuckMs (stuck), the time limit, `!test stop`
 //   the end     the trip's own end line (TERMINAL below) and then the bot idle for SETTLE_MS (no user process, not gliding,
 //               no corridor trip open); without an end line, idle for QUIET_MS; arrived = the feet within ARRIVE_RADIUS of
-//               the goal cell when there is one; Track R8: a `goto` run only when its reply says so (`arrived at`, no failure
+//               the goal cell when there is one; a `goto` run only when its reply says so (`arrived at`, no failure
 //               line) and its feet are within ARRIVE_RADIUS or the reply's note says how far it stopped; a failure reply
 //               with the body within ARRIVE_RADIUS, or `goto: stopped short`, is its own end, `short`
 //   record      one RunRecord per run (a JSONL line), a short chat line per run and a summary at the end
@@ -32,7 +32,7 @@ export interface RunSpec {
   command: string;
 }
 
-/** Track R8: `short`, a `goto` run whose reply is a failure (`unreachable`, `stopped short`) with the body near the goal. */
+/** `short`, a `goto` run whose reply is a failure (`unreachable`, `stopped short`) with the body near the goal. */
 export type RunEnd = 'arrived' | 'failed' | 'died' | 'stuck' | 'timeout' | 'stopped' | 'setup' | 'quiet' | 'short';
 
 export interface RunRecord {
@@ -65,9 +65,9 @@ export interface RunRecord {
   restore: string[];
   /** The bot's replies during the run (the last 12). */
   replies: string[];
-  /** Track R8: what the trip's reply said: `ok` (a done line and no failure line), `fail` (a failure line), null (none). */
+  /** what the trip's reply said: `ok` (a done line and no failure line), `fail` (a failure line), null (none). */
   reply?: 'ok' | 'fail' | null;
-  /** Track R8: the distance (blocks) the reply says the walk stopped from the goal's cell (R6 to R8 notes), else null. */
+  /** the distance (blocks) the reply says the walk stopped from the goal's cell (R6 to R8 notes), else null. */
   replyDistance?: number | null;
 }
 
@@ -78,7 +78,7 @@ export interface SeriesSummary {
   runs: number;
   planned: number;
   arrived: number;
-  /** Track R8: runs that ended `short`. */
+  /** runs that ended `short`. */
   short: number;
   meanSeconds: number;
   damage: number;
@@ -130,12 +130,12 @@ export const QUIET_MS = 15_000;
 export const PROGRESS_BLOCKS = 2;
 /** Feet within this distance (blocks) of the goal cell's centre: arrived. */
 export const ARRIVE_RADIUS = 2.5;
-/** Track R8: an `arrived at` reply whose note says where the walk stopped (R6, R7, R8: next to, under or in reach of the goal's cell). */
+/** an `arrived at` reply whose note says where the walk stopped (R6, R7, R8: next to, under or in reach of the goal's cell). */
 export const NOTED_ARRIVAL = /stopped [\d.]+ blocks from it\)$/;
-/** Track R8: the navigator's reply for a walk that ended short of its goal (navigator.ts finishShort). */
+/** the navigator's reply for a walk that ended short of its goal (navigator.ts finishShort). */
 export const STOPPED_SHORT = /^goto: stopped short\b/;
 
-/** Track R8: the distance a reply says the walk stopped from the goal's cell (`stopped 2.1 blocks from it`, `stopped short (6.1 blocks from`), else null. */
+/** the distance a reply says the walk stopped from the goal's cell (`stopped 2.1 blocks from it`, `stopped short (6.1 blocks from`), else null. */
 export function replyDistance(line: string | undefined): number | null {
   const m = line ? /stopped (?:short \()?([\d.]+) blocks from/.exec(line) : null;
   return m ? Number(m[1]) : null;
@@ -398,7 +398,7 @@ export class TestSeries {
     const goal = spec.goal ? centre(spec.goal) : undefined;
     const endDistance = goal && endAt && forced !== 'died' ? round(dist3(endAt, goal), 2) : null;
     const doneFinal = doneLine !== undefined && failLine === undefined;
-    // Track R8: a goto is arrived only when its reply says so (the Realm, 2026-11-14: `goto: unreachable` 1.1 from a
+    // a goto is arrived only when its reply says so (the Realm, 2026-11-14: `goto: unreachable` 1.1 from a
     // portal's cell was counted arrived); a noted arrival (next to, under or in reach of the cell) at any distance
     const arrived =
       forced === undefined &&

@@ -1,4 +1,4 @@
-// Debug map (PLAN.md task 7.15, Track T): /map.json against its zod schema, tiles, incremental
+// Debug map (PLAN.md task 7.15): /map.json against its zod schema, tiles, incremental
 // updates (since / win), status shapes (path, goal, home, waypoints), and the routes on the health server.
 import { afterEach, describe, expect, it } from 'vitest';
 import { HealthServer } from '../../../src/connection/health.ts';
@@ -172,10 +172,10 @@ describe('/map routes on the health server', () => {
       const html = await page.text();
       expect(html).toContain('<canvas');
       expect(html).toContain('map.json');
-      expect(html).toContain('function mapPixels'); // Track PC: the shared painting is embedded
+      expect(html).toContain('function mapPixels'); // the shared painting is embedded
       const res = await fetch(`http://127.0.0.1:${port}/map.json?r=3`);
       expect(res.status).toBe(200);
-      expect(res.headers.get('content-encoding')).toBe('gzip'); // Track PC: fetch asks for gzip, the body is over GZIP_MIN
+      expect(res.headers.get('content-encoding')).toBe('gzip'); // fetch asks for gzip, the body is over GZIP_MIN
       const j = MapJsonSchema.parse(await res.json());
       expect(j.tiles).toHaveLength(9);
       const plain = await fetch(`http://127.0.0.1:${port}/map.json?r=3`, { headers: { 'accept-encoding': 'identity' } });

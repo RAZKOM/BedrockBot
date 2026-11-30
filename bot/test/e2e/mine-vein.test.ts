@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AQ (docs/mining.md "Veins", "Produce on the floor", "Several kinds in one
+// e2e (tag @bds), mining v3 (docs/mining.md "Veins", "Produce on the floor", "Several kinds in one
 // trip"; decision 0038) on bds-dig (flat world, truth pack; DIG_BDS_HOST / DIG_BDS_PORT / DIG_BDS_CONTAINER),
 // in a private area (x, z from 80 000, a random 128-block cell; one 48-block row per case):
 //   vein     a 7-block diamond vein in a stone wall (face and edge neighbours); `!mine diamond_ore 7` with a
@@ -10,7 +10,7 @@
 //            back (walked distance measured), then the same layout again with
 //            `!mine iron_ore 4 coal_ore 6 diamond_ore 2` (chat, from the console): nearest first across the
 //            kinds, the right counts, less walking than the three jobs
-// MINE_BEFORE=1 runs the measurements without the assertions (the numbers of the code before Track AQ).
+// MINE_BEFORE=1 runs the measurements without the assertions (the numbers of the code before mining v3).
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chat } from '../../src/chat/chat.ts';
@@ -19,7 +19,7 @@ import { silentLogger } from '../../src/log.ts';
 import type { MineTask } from '../../src/skills/mine/miner.ts';
 import { createMinerFor } from '../../src/skills/mine/wire.ts';
 
-/** Track BD: `MINE_MODE=baritone` runs the suite in mode baritone. */
+/** `MINE_MODE=baritone` runs the suite in mode baritone. */
 const MINE_MODE = process.env.MINE_MODE === 'baritone' ? 'baritone' : 'v3';
 import { GatherWoodTask, logsIn } from '../../src/tasks/gatherWood.ts';
 import type { Mobility } from '../../src/tasks/mobility.ts';
@@ -34,7 +34,7 @@ const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
 
 describe.skipIf(!E2E)('@bds mine: veins, produce on the floor, several kinds in one trip (Track AQ)', () => {
   let bot: FarmBot;
-  let detachPlanner: (() => void) | undefined; // Track BD
+  let detachPlanner: (() => void) | undefined;
   const cell = randomInt(64);
   const X0 = 80_000 + 128 * (cell % 8) + 64;
   const Z0 = 80_000 + 128 * Math.floor(cell / 8) + 24;
@@ -77,7 +77,7 @@ describe.skipIf(!E2E)('@bds mine: veins, produce on the floor, several kinds in 
   beforeAll(async () => {
     await prepareServer(DIG_CONTAINER);
     bot = await connectFarmBot('Vein', { target: DIG_TARGET, container: DIG_CONTAINER });
-    // Track BD: mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
+    // mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
     if (MINE_MODE === 'baritone') {
       detachPlanner = bot.skills.nav.attachPlanner(bot.world);
       expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
@@ -112,7 +112,7 @@ describe.skipIf(!E2E)('@bds mine: veins, produce on the floor, several kinds in 
     await bot.teleport({ x: s.x + 0.5, y: F, z: s.z + 0.5 }, -90);
     await bot.loadout([['iron_pickaxe', 1]]);
     expect(await pollUntil(() => vein.every((p) => bot.world.blockAt(p)?.name === 'diamond_ore'), 8_000)).toBeGreaterThanOrEqual(0);
-    const { mine: m } = createMinerFor(parts(), { seenOnly: () => false, tunnelLen: () => 64, mode: () => MINE_MODE }); // Track BD: MINE_MODE
+    const { mine: m } = createMinerFor(parts(), { seenOnly: () => false, tunnelLen: () => 64, mode: () => MINE_MODE }); // MINE_MODE
     let veinSeen = '';
     const watch = setInterval(() => {
       const v = (m as unknown as { vein?: { done: number; size: number } }).vein;
@@ -197,7 +197,7 @@ describe.skipIf(!E2E)('@bds mine: veins, produce on the floor, several kinds in 
       ['coal_ore', 6],
       ['diamond_ore', 2],
     ] as const) {
-      const { mine: m } = createMinerFor(parts(), { seenOnly: () => false, tunnelLen: () => 64, mode: () => MINE_MODE }); // Track BD: MINE_MODE
+      const { mine: m } = createMinerFor(parts(), { seenOnly: () => false, tunnelLen: () => 64, mode: () => MINE_MODE }); // MINE_MODE
       const t0 = performance.now();
       const { r, dist } = await walked(() => m.start({ block, count: n }));
       sepDist += dist;

@@ -1,4 +1,4 @@
-// Track P1 (docs/versions.md "Packets the bot cannot read", ADR 0092): the inventory model after a packet the bot could
+// docs/versions.md "Packets the bot cannot read", decision 0092: the inventory model after a packet the bot could
 // not read.
 //
 // A packet that fails to parse is dropped by bedrock-protocol, so whatever it changed never reaches the model: on the

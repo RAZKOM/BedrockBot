@@ -1,4 +1,4 @@
-// The flight kit (wave 11, Track AU; docs/flight.md "The kit"): the elytra, the firework rockets and
+// The flight kit (docs/flight.md "The kit"): the elytra, the firework rockets and
 // the shulker box that holds fireworks. Pure helpers over the inventory model: what the kit is, how
 // many rockets are at hand, whether the elytra may still fly, and the owner's supply lines.
 //
@@ -14,8 +14,6 @@ export const ROCKET = 'firework_rocket';
 export const ELYTRA = 'elytra';
 /** An elytra breaks in the air: land with this many uses above `toolWearLimit`. */
 export const ELYTRA_RESERVE = 20;
-/** Default `fireworksMin`: fewer rockets in the hotbar than this -> refill from the box, whisper when it is empty. */
-export const DEFAULT_FIREWORKS_MIN = 16;
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 
@@ -94,7 +92,7 @@ export interface FlightKit {
   elytraLeft: number | undefined;
   /** The elytra at hand has Mending: it is set aside at its mending reserve (elytraWornLimit), not flown until it breaks. */
   elytraMending?: boolean;
-  /** Track F21: the Unbreaking level of the elytra at hand (absent: none): a trip costs it a share of the uses (wear.ts useShare). */
+  /** the Unbreaking level of the elytra at hand (absent: none): a trip costs it a share of the uses (wear.ts useShare). */
   elytraUnbreaking?: number;
   /** Rockets in the hotbar (slots 0..8) and in the whole inventory. */
   rocketsHotbar: number;
@@ -190,7 +188,7 @@ export function kitReady(kit: FlightKit, toolWearLimit: number, otherRockets = 0
 }
 
 /**
- * Track F13 (docs/flight.md "A flight from the box alone (Track F13)"): the rockets a takeoff, a hop or a route is
+ * docs/flight.md "A flight from the box alone": the rockets a takeoff, a hop or a route is
  * simulated with before the flight starts. The loose rockets (the hotbar's, else the inventory's) when there are any:
  * a flight with loose rockets is decided as before, on fewer rockets than it may have after a refill, which only ever
  * makes the check stricter. With none loose, the rockets the flight will have once FlyProcess.prepare has refilled the
@@ -207,7 +205,7 @@ export function rocketsForFlight(kit: Pick<FlightKit, 'rockets' | 'rocketsHotbar
 }
 
 /**
- * Track F23 (docs/flight.md "Rockets by need (Track F23)", decision 0143): an automatic flight's rockets against its need.
+ * docs/flight.md "Rockets by need", decision 0143: an automatic flight's rockets against its need.
  * The need is ROCKET_NEED_MARGIN times the energy model's rockets for the way (plan.ts estimateRockets, the climb as the
  * trip readiness counts it: rockets.ts tripRocketNeed doubles it the same way): the Realm's flight of 1 490 blocks fired
  * 9 to 10 where the model says 8, crafted rockets burn shorter, a go-around or a valley's climb costs more. `fireworksMin`
@@ -215,23 +213,23 @@ export function rocketsForFlight(kit: Pick<FlightKit, 'rockets' | 'rocketsHotbar
  */
 export const ROCKET_NEED_MARGIN = 2;
 
-/** Track F23: the rockets an automatic flight wants at hand before it starts, from the energy model's `estimate`. */
+/** the rockets an automatic flight wants at hand before it starts, from the energy model's `estimate`. */
 export function rocketNeed(estimate: number): number {
   return Math.max(1, Math.ceil(ROCKET_NEED_MARGIN * Math.max(0, estimate)));
 }
 
-/** Track F23: every rocket at hand for a flight: loose, in the fireworks box and in the other carried boxes (`otherRockets`). */
+/** every rocket at hand for a flight: loose, in the fireworks box and in the other carried boxes (`otherRockets`). */
 export function rocketsAtHand(kit: Pick<FlightKit, 'rockets' | 'boxRockets'>, otherRockets = 0): number {
   return kit.rockets + kit.boxRockets + Math.max(0, otherRockets);
 }
 
-/** Track F23: `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16` (a walk's reason). */
+/** `14 rockets at hand (loose, in the boxes) and the flight of 600 blocks needs about 16` (a walk's reason). */
 export function rocketsShortLine(have: number, need: number, distance: number): string {
   return `${have} rocket${have === 1 ? '' : 's'} at hand (loose, in the boxes) and the flight of ${Math.round(distance)} blocks needs about ${need}`;
 }
 
 /**
- * Track F23: `!fly status`'s rocket line: the rockets at hand, the fireworks box (or that there is none: nothing refills
+ * `!fly status`'s rocket line: the rockets at hand, the fireworks box (or that there is none: nothing refills
  * the hotbar then), and what a flight of `flyMin` blocks and one of 1 000 burn (the energy model, `estimate`) and want at
  * hand (rocketNeed). `fly: rockets: 30 at hand; no fireworks box (...); a 50-block flight burns about 1 (wants 2 at
  * hand), a 1000-block one about 6 (wants 12)`.
@@ -245,7 +243,7 @@ export function rocketsStatusLine(kit: Pick<FlightKit, 'rockets' | 'boxRockets' 
 }
 
 /**
- * Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): a corridor window under a roof
+ * docs/flight.md "A window under a roof refills from the box": a corridor window under a roof
  * with this many loose rockets or more is proven and flown on them, as before the track (no refill is looked at): twice
  * the most seen. The Realm's cave logs: proofs planned 1 to 4 rockets (n 11), windows fired 2 to 4 (n 8); the corridor
  * e2e's bore 0 to 2 and 1 to 2. A window that needs more than the hand holds is bailed out by its own tracker (a partial
@@ -253,14 +251,14 @@ export function rocketsStatusLine(kit: Pick<FlightKit, 'rockets' | 'boxRockets' 
  */
 export const WINDOW_ROCKETS_SURE = 8;
 /**
- * Track F16: the rockets a window keeps over what its proof's plan fires before it flies without a refill: the trackers
+ * the rockets a window keeps over what its proof's plan fires before it flies without a refill: the trackers
  * plan again in the air (a shorter burn than planned, a correction) and may fire one more than the proof each time; two
  * covers the re-plans of the windows measured (1 to 4 a window) without a refill for every low hand.
  */
 export const WINDOW_ROCKET_RESERVE = 2;
 
 /**
- * Track F16: the rockets a corridor window under a roof is proven with. The loose ones (as before) when there are
+ * the rockets a corridor window under a roof is proven with. The loose ones (as before) when there are
  * WINDOW_ROCKETS_SURE or more or no refill can be made where the body stands; else what the hotbar holds after the
  * refill (up to a stack from the fireworks box), the F13 rule (`rocketsForFlight`) carried over to a hand that is low
  * rather than empty: a window is decided on the rockets it will have.
@@ -272,7 +270,7 @@ export function rocketsForWindow(kit: Pick<FlightKit, 'rockets' | 'rocketsHotbar
 }
 
 /**
- * Track F16: a window refills before it flies when its loose rockets are fewer than its proof's plan fires plus
+ * a window refills before it flies when its loose rockets are fewer than its proof's plan fires plus
  * WINDOW_ROCKET_RESERVE (and fewer than WINDOW_ROCKETS_SURE: with that many nothing changes). `planRockets` undefined
  * (no proof): the loose ones under WINDOW_ROCKETS_SURE.
  */

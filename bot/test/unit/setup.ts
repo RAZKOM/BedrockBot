@@ -1,4 +1,4 @@
-// The unit project's setup (vitest.config.ts setupFiles; Track REL3, docs/testing.md "Time in the unit run"): the A*
+// The unit project's setup (vitest.config.ts setupFiles, docs/testing.md "Time in the unit run"): the A*
 // search's clock (nav/astar.ts searchClock) becomes a work clock. Its time budgets (`maxMs`: 250 for a findPath, the
 // navigator's 40 ms main plan and 100 ms segment) and its per-tick slices (8 ms) were read off the wall clock, so on a
 // loaded machine a search ran out of time after fewer nodes and a closed-loop test planned differently (a second plan,

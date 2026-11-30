@@ -1,4 +1,4 @@
-// Track F9e round 2 (docs/flight.md "What the Realm showed (Track F9e, round 2)", decisions/0082 addendum): the burn of
+// docs/flight.md "What the Realm showed (round 2)", decisions/0082 addendum: the burn of
 // the rockets at hand (skills/fly/burn.ts), and a flight under a roof decided on the bot's two layers (learn/under.ts):
 // the live model and the world cache behind it. Guarded on a synthetic tunnel (nothing of anybody's world): the whole way
 // when it lies in the live model, a piece of it when the live model ends on the way (standing short of where it ends,

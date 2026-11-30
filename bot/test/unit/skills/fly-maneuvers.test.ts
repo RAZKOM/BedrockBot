@@ -1,4 +1,4 @@
-// Flight v2, Track F1 (docs/flight.md "Manoeuvres (flight v2, Track F1)", decisions/0057): the manoeuvre
+// Flight v2 (docs/flight.md "Manoeuvres (flight v2)", decisions/0057): the manoeuvre
 // library. Every manoeuvre's law is flown on the physics engine (stepBody, with the world's collisions)
 // and must do what its characterisation says; its rollout on the planners' model (runManeuver on plan.ts
 // glideRollout) must predict that flight (the same glide formula: the end state within a few hundredths);
@@ -223,7 +223,7 @@ describe('fly: the manoeuvre library on stepBody (flight v2, Track F1)', () => {
       expect(r.end).toBe('refused');
       expect(r.why).toMatch(/Track F0/);
     }
-    // every manoeuvre has a status and a note; the measured ones are the Track AU / AU2 / BL laws
+    // every manoeuvre has a status and a note; the measured ones are the laws measured on the live server
     for (const m of Object.values(MANEUVERS)) {
       expect(m.note.length).toBeGreaterThan(10);
       expect(['measured', 'model', 'stub']).toContain(m.status);

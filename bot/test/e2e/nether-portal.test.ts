@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AT (docs/nether.md): portal travel on bds-nether. One afk-task bot
+// e2e (tag @bds), docs/nether.md: portal travel on bds-nether. One afk-task bot
 // (walking, the CLI's wiring, in-memory settings and waypoints, a world cache in a temp directory) on
 // a stone platform at y 150 of a random far overworld area, with a lit obsidian portal (truth:portal)
 // 3 blocks east of it:

@@ -1,4 +1,4 @@
-// Survival-kit commands (PLAN.md task 7.11, Track S, docs/survival.md): read and set food and
+// Survival-kit commands (PLAN.md task 7.11, docs/survival.md): read and set food and
 // saturation, give worn tools and armour, read durability and the worn equipment, list item entities
 // (drops) with their item type, strip the armour, and a server-side log of item use events (start,
 // complete, stop, release) so tests can see what the bot's eating packets did. Stable

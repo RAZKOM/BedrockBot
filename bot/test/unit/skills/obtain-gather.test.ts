@@ -1,4 +1,4 @@
-// Track E5 (docs/early-game.md "Other ground"): the obtain job's `!gather` asks for the logs carried plus the ones it
+// docs/early-game.md "Other ground": the obtain job's `!gather` asks for the logs carried plus the ones it
 // needs (`!gather N` with no chest ends once N logs are carried).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

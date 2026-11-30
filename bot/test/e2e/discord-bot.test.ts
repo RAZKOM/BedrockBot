@@ -1,4 +1,4 @@
-// Track D1 on bds-core (docs/discord.md, ADR 0118): the bot's own Discord bot from a real bot process, against a local
+// The Discord bot on bds-core (docs/discord.md, decision 0118): the bot's own Discord bot from a real bot process, against a local
 // fake Discord in this test (a websocket and REST server on the loopback, ports 10145 to 10149; never Discord). The bot
 // reads an obviously fake token from BEDROCKBOT_DISCORD_TOKEN and reaches the fake through the test-only
 // BEDROCKBOT_DISCORD_TEST_ORIGIN; GET /gateway/bot hands it the fake's ws:// URL.
@@ -9,13 +9,13 @@
 //   ignored   the same from a stranger, from the allowed user in another channel, from a bot: no reply
 //   refused   `!quit`: the reason, the bot still up
 //   question  askOwner on, a queued `!craft diamond_sword` with nothing (queued from Discord): the question in the notes
-//             channel with its choices as buttons (Track D2: short labels, the default primary, no fields); a
+//             channel with its choices as buttons (short labels, the default primary, no fields); a
 //             stranger's press refused privately; the owner's press of Skip answers it (how discord), the pressed
 //             message updated to the outcome naming the presser, the queue goes on
-//   own lines Track D2: a Discord `!goto` walking, `!discord status`, `!status` and `!set notify off` sent from the panel
+//   own lines a Discord `!goto` walking, `!discord status`, `!status` and `!set notify off` sent from the panel
 //             meanwhile: none of their replies in the channel, the arrival is; a reply-only job `!goto zzqxtest`
 //             queued from the panel with `!discord status` sent from the panel as it runs: its end line is its own
-//   slash     Track D3: the commands registered after READY (global for DMs and the channel's server); `/status` from
+//   slash     the commands registered after READY (global for DMs and the channel's server); `/status` from
 //             the allowed user answered in the interaction (no channel message); a stranger's `/status` and the owner's
 //             `/run line:quit` answered privately (flags 64), nothing run, the bot up; an autocomplete of `/run` offers
 //             the bot's commands (never `quit`) and a stranger's none; `/run line:discord setup` answers with every step
@@ -89,7 +89,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
   };
 
   beforeAll(async () => {
-    // Track D3: the channels, the server, its roles and members that the set-up check and the registration read
+    // the channels, the server, its roles and members that the set-up check and the registration read
     fake = await fakeDiscord({
       token: TOKEN,
       ports: [10145, 10149],
@@ -160,7 +160,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     const t = Date.now();
     const mid = fake!.message({ author: OWNER, channel: CHAN, guild: GUILD, content: '!pos' });
     const p = await until(() => Promise.resolve(postsTo(CHAN, t)[0]), 10_000, 'the reply to !pos', 50);
-    expect(text(p)).toMatch(/^pos -?\d+(\.\d+)? -?\d+(\.\d+)? -?\d+(\.\d+)?$/); // Track D2: one plain line
+    expect(text(p)).toMatch(/^pos -?\d+(\.\d+)? -?\d+(\.\d+)? -?\d+(\.\d+)?$/); // one plain line
     expect(p.body.allowed_mentions).toEqual({ parse: [] });
     expect(p.body.message_reference).toEqual({ message_id: mid, fail_if_not_exists: false });
     expect(cli!.output()).toMatch(new RegExp(`discord: !pos \\(as [^,]+, from ${OWNER}\\)`));
@@ -213,7 +213,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     expect(q).toBeDefined();
     const rows = qn.body.components as { components: { custom_id: string; label: string }[] }[];
     const buttons = rows.flatMap((r) => r.components) as { custom_id: string; label: string; style: number }[];
-    expect(buttons.map((b) => b.label)).toEqual(['Retry', 'Skip', 'Pause queue']); // Track D2
+    expect(buttons.map((b) => b.label)).toEqual(['Retry', 'Skip', 'Pause queue']);
     expect(buttons.map((b) => b.style)).toEqual([2, 1, 2]); // the default (next) the one primary button
     const qe = (qn.body.embeds as { title: string; description: string; fields?: unknown }[])[0]!;
     expect(text(qn)).toMatch(/^Job #\d+ failed: retry, skip or pause the queue\?$/);

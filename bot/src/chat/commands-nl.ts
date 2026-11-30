@@ -1,4 +1,4 @@
-// Natural-language chat commands (PLAN.md 7.18, Track Y; docs/natural-language.md), owner-only like
+// Natural-language chat commands (PLAN.md 7.18; docs/natural-language.md), owner-only like
 // every command:
 //   !do <text>        ask the model (nl.provider) for a plan of commands; with nlConfirm on (default)
 //                     the bot answers `plan: goto home, then guard on (!yes to run, !no to drop)`
@@ -18,9 +18,7 @@ import type { Logger } from '../log.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { senderLabel, senderOf } from './chat.ts';
-import { answerHow, askBoxOf } from './commands-ask.ts'; // Track P5
-
-export const NL_COMMANDS = ['do', 'yes', 'no'] as const;
+import { answerHow, askBoxOf } from './commands-ask.ts';
 
 /** The provider for these task values: an injected one, else the `nl` config's (undefined = off). */
 export function nlProviderFrom(values: Readonly<Record<string, unknown>>, log?: Logger): NlProvider | undefined {
@@ -82,12 +80,12 @@ export function registerNlCommands(d: CommandDeps, values: Readonly<Record<strin
   chat.register({
     name: 'do',
     help: '<text> (plain words: a plan, !yes runs it; or a question)',
-    tier: provider ? 'front' : 'more', group: 'control', example: '!do walk home then guard', // Track AM; with no provider (nl.provider none) not on the front door (ADR 0151)
+    tier: provider ? 'front' : 'more', group: 'control', example: '!do walk home then guard', // with no provider (nl.provider none) not on the front door (decision 0151)
     run: ({ line, sender }) => {
       void fe.request(line.body.replace(doRe, '').trim(), { line, sender: senderLabel(sender) });
     },
   });
-  // Track P5: with no plan waiting, `!yes` / `!no` answer the one open question that has the word (tasks/ask.ts)
+  // with no plan waiting, `!yes` / `!no` answer the one open question that has the word (tasks/ask.ts)
   const question = (w: 'yes' | 'no') => (fe.waiting ? undefined : askBoxOf(d.task)?.takes(w));
   chat.register({
     name: 'yes',

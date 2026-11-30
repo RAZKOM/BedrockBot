@@ -1,4 +1,4 @@
-// Track F4b: the corridor world of the unit tests and the e2e (test/e2e/fly-corridor.test.ts), built from the
+// the corridor world of the unit tests and the e2e (test/e2e/fly-corridor.test.ts), built from the
 // same boxes offline (withBoxes over the flat ground) and on the server (truth:fill, stone hulls then air
 // bores): a start on the flat ground, a 3 x 3 cave mouth MOUTH_OUT blocks out along +x, a 3 x 3 bore
 // STRAIGHT long, one 90-degree bend to +z, AFTER more blocks of 3 x 3, a 2-high section LOW long (the walk),

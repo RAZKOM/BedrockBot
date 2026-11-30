@@ -1,5 +1,5 @@
-// Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)"; decisions/0082-drawn-entries-and-hops.md):
-// a way INTO a place under a roof that nobody recorded. Track F9c flies in along a recorded flight's line (learn/entry.ts:
+// docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082-drawn-entries-and-hops.md: 
+// a way INTO a place under a roof that nobody recorded. The bot flies in along a recorded flight's line (learn/entry.ts:
 // the line with its lead-in, the flier, the proof from every state the hand-over allows); where there is no recording the
 // flight landed by the mouth and the walk followed. This file DRAWS the line a recording would have given, from the world
 // alone, as learn/draw.ts does for the way out:

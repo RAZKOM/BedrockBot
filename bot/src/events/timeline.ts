@@ -1,4 +1,4 @@
-// The away timeline (Track P5, ADR 0116, docs/away.md "The timeline"): what the bot did over a window of the event
+// The away timeline (decision 0116, docs/away.md "The timeline"): what the bot did over a window of the event
 // history, grouped by queued job (queue.started .. queue.finished / queue.partial / queue.failed) with the time between jobs by hour,
 // or by hour alone. Pure over a list of events (unit-tested); GET /api/timeline (health/panel/away.ts) feeds it the
 // window from the bus (the ring or the files).

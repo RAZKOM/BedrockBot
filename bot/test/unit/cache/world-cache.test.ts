@@ -1,4 +1,4 @@
-// Persistent world cache (PLAN.md task 7.12, Track T): summaries of loaded columns, block updates,
+// Persistent world cache (PLAN.md task 7.12): summaries of loaded columns, block updates,
 // unload into regions, stand-ins for the planner, finders, region files on disk, the reload check,
 // corrections when a cached column loads, LRU bounds, corrupt files, two processes on one region.
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

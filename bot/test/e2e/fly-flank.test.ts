@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 Track F14 (docs/flight.md "The way down to the landing", decisions/0085): a goal under a
+// e2e (tag @bds), flight v2 docs/flight.md "The way down to the landing", decisions/0085: a goal under a
 // hill whose cave has a cavern with 22 blocks of room, and a landing at the foot of that hill; on bds-fly (udp/19204,
 // FLAT, peaceful, fall damage ON, truth pack). One afk-task bot with the flight kit; a truth-built hill in a private area:
 //

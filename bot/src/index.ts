@@ -11,9 +11,9 @@ import { Chat, parseOwners, senderLabel } from './chat/chat.ts';
 import { registerBuiltinCommands, registerHardeningCommands, whisperOwners } from './chat/commands.ts';
 import { ConfigError, defaultConfigPath, loadConfig, locateConfig, type LoadedConfig } from './config/config.ts';
 import { DEFAULT_VERSION } from './config/defaults.ts';
-import { optionSetOf } from './config/cli-options.ts'; // Track REL2: shared with `pnpm bot:check`
+import { optionSetOf } from './config/cli-options.ts'; // shared with `pnpm bot:check`
 import { resolveSettings, SettingsError, type CliValues, type Settings } from './config/resolve.ts';
-import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SettingError, SETTINGS_VALUE_KEY } from './config/settings.ts'; // Track Q
+import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SettingError, SETTINGS_VALUE_KEY } from './config/settings.ts';
 import { NL_CONFIG_DIR_KEY } from './nl/provider.ts';
 import { Connection, VersionGateError } from './connection/connection.ts';
 import { DisconnectLog } from './connection/disconnectLog.ts';
@@ -21,21 +21,21 @@ import { HealthServer } from './connection/health.ts';
 import { Metrics } from './connection/metrics.ts';
 import { defaultProfilesFolder, ensureProfilesFolder, isInside, REPO_ROOT } from './connection/realm.ts';
 import { PacketRecorder } from './connection/recorder.ts';
-import { ReadErrorCapture } from './connection/readErrors.ts'; // Track P1
+import { ReadErrorCapture } from './connection/readErrors.ts';
 import { createLogger, type Logger } from './log.ts';
 import type { RunningTask } from './tasks/base.ts';
 import { buildTaskContext } from './tasks/context.ts';
 import { allTasks, getTask, onChatContaining, taskNames, type WalkingTask } from './tasks/registry.ts';
 import { currentPins, runUpdateCheck } from './update/check.ts';
 import { UpdateNotifier } from './update/notifier.ts';
-import { defaultCacheRoot, openWorldCache } from './world/cache/index.ts'; // Track T
-import { attachCoarseLayer } from './skills/coarse/index.ts'; // Track CB
-import { mapRoutes } from './health/map/routes.ts'; // Track T
-import { setupPanel } from './health/panel/index.ts'; // Track AE: LAN control panel (docs/panel.md)
-import { DISCORD_TEST_ORIGIN_ENV, DiscordSink, testOrigin, webhookSource, webhookText } from './health/notify/discord.ts'; // Track N1
-import { DiscordBot } from './health/notify/discord-bot.ts'; // Track D1 (docs/discord.md)
-import { tokenSource, tokenText } from './health/notify/discord-access.ts'; // Track D1
-import { waypointStoreOf } from './chat/commands-nav.ts'; // Track D3: /goto's autocomplete
+import { defaultCacheRoot, openWorldCache } from './world/cache/index.ts';
+import { attachCoarseLayer } from './skills/coarse/index.ts';
+import { mapRoutes } from './health/map/routes.ts';
+import { setupPanel } from './health/panel/index.ts'; // LAN control panel (docs/panel.md)
+import { DISCORD_TEST_ORIGIN_ENV, DiscordSink, testOrigin, webhookSource, webhookText } from './health/notify/discord.ts';
+import { DiscordBot } from './health/notify/discord-bot.ts'; // docs/discord.md
+import { tokenSource, tokenText } from './health/notify/discord-access.ts';
+import { waypointStoreOf } from './chat/commands-nav.ts'; // /goto's autocomplete
 import { events, eventsRoot, openEventStore, wireEvents } from './events/index.ts'; // decision 0059: the bot's history (docs/events.md)
 import { gatherTask } from './tasks/gatherWood.ts';
 import { rlTaskDefinition } from './tasks/rlAgent.ts';
@@ -114,7 +114,7 @@ ${tasks}
   --metrics-interval <s>   default 60${extra ? `\n${extra}` : ''}`;
 }
 
-/** parseArgs option set: the common options plus every registered task's own options (config/cli-options.ts, Track REL2). */
+/** parseArgs option set: the common options plus every registered task's own options (config/cli-options.ts). */
 function optionSet(): ParseArgsOptionsConfig {
   return optionSetOf(allTasks());
 }
@@ -140,7 +140,7 @@ async function main(argv: string[]): Promise<number> {
   const cwd = process.env.INIT_CWD ?? process.cwd();
   let loaded: LoadedConfig | undefined;
   let settings: Settings;
-  let runtime: RuntimeSettings; // Track Q: !set values (config/settings.ts)
+  let runtime: RuntimeSettings; // !set values (config/settings.ts)
   let runtimeWarning: string | undefined;
   try {
     if (!values['no-config']) loaded = loadConfig(locateConfig(values.config, process.env, cwd));
@@ -149,9 +149,9 @@ async function main(argv: string[]): Promise<number> {
       botOwners: process.env.BOT_OWNERS,
       cwd,
       defaultLogDir: join(BOT_DIR, 'logs'),
-      panelToken: process.env.BEDROCKBOT_PANEL_TOKEN, // Track AE
+      panelToken: process.env.BEDROCKBOT_PANEL_TOKEN,
     });
-    // Track Q: default < settings.json < config.json < CLI at start-up; !set wins afterwards
+    // default < settings.json < config.json < CLI at start-up; !set wins afterwards
     const where = resolveSettingsFile({
       flag: values.settings as string | undefined,
       env: process.env.BEDROCKBOT_SETTINGS,
@@ -202,7 +202,7 @@ async function main(argv: string[]): Promise<number> {
     username,
     logger: log,
     recorder,
-    // Track P1: the bytes of a packet that fails to parse (docs/versions.md "Packets the bot cannot read")
+    // the bytes of a packet that fails to parse (docs/versions.md "Packets the bot cannot read")
     readErrors: new ReadErrorCapture({ dir: join(settings.logDir, 'read-errors') }),
     reconnect: settings.reconnect,
   });
@@ -231,7 +231,7 @@ async function main(argv: string[]): Promise<number> {
     logLevel: settings.logLevel,
     position: () => taskRef.current?.position(),
   });
-  // Track Q: a bad task option (e.g. `--guard 1`) is one line and exit code 2, not a stack trace
+  // a bad task option (e.g. `--guard 1`) is one line and exit code 2, not a stack trace
   let runningTask: RunningTask;
   try {
     runningTask = def.create(built.ctx);
@@ -243,10 +243,10 @@ async function main(argv: string[]): Promise<number> {
   taskRef.current = runningTask;
   metrics.provide(() => ({ task: def.name, position: runningTask.position() ?? null, server, taskStatus: runningTask.status() }));
   const healthLog: Logger = createLogger(settings.logLevel, 'health');
-  // Track T: persistent world cache for walking tasks (docs/world-cache.md); env BEDROCKBOT_CACHE=0 off, BEDROCKBOT_CACHE_DIR root
+  // persistent world cache for walking tasks (docs/world-cache.md); env BEDROCKBOT_CACHE=0 off, BEDROCKBOT_CACHE_DIR root
   const cacheRoot = process.env.BEDROCKBOT_CACHE_DIR ?? defaultCacheRoot(loaded?.path ?? defaultConfigPath());
   const worldCache = built.mobility && process.env.BEDROCKBOT_CACHE !== '0' ? openWorldCache(built.mobility.world, { root: cacheRoot, server: target.kind === 'bds' ? `${target.host}:${target.port}` : server, logger: log }) : undefined;
-  // Track CB (decision 0066): the coarse layer over the cache (docs/coarse.md); long walks ask it for a corridor (coarseMin)
+  // decision 0066: the coarse layer over the cache (docs/coarse.md); long walks ask it for a corridor (coarseMin)
   const coarse = worldCache && built.mobility ? attachCoarseLayer(built.mobility.world, { logger: createLogger(settings.logLevel, 'coarse') }) : undefined;
   if (coarse && built.mobility) built.mobility.skills.nav.attachCoarse(coarse.layer, { minBlocks: () => Number(runtime.get('coarseMin')) });
   // decision 0059: the event history next to the world cache (docs/events.md); BEDROCKBOT_EVENTS=0 memory only, BEDROCKBOT_EVENTS_DIR root
@@ -255,7 +255,7 @@ async function main(argv: string[]): Promise<number> {
 
   let health: HealthServer | undefined;
   let notifier: UpdateNotifier | undefined;
-  let discordBot: DiscordBot | undefined; // Track D1
+  let discordBot: DiscordBot | undefined;
   let finishing = false;
   const finish = async (code: number, why: string): Promise<never> => {
     if (finishing) return new Promise<never>(() => {}); // the first caller exits
@@ -263,11 +263,11 @@ async function main(argv: string[]): Promise<number> {
     log.info(`exiting (${why})`);
     runningTask.stop();
     built.stop();
-    coarse?.detach(); // Track CB
-    worldCache?.close(); // Track T: write the remembered chunks
+    coarse?.detach();
+    worldCache?.close(); // write the remembered chunks
     eventWiring.stop(); // decision 0059: the batches (items, damage) are written before the store closes
     notifier?.stop();
-    discordBot?.stop(); // Track D1: the gateway closed (the bot shows offline)
+    discordBot?.stop(); // the gateway closed (the bot shows offline)
     chat.stop();
     // Waits until RakNet has sent the disconnect packet, so the server ends the session now.
     if (conn.state !== 'closed') await conn.disconnectAndFlush(why);
@@ -285,7 +285,7 @@ async function main(argv: string[]): Promise<number> {
     metrics,
     position: () => runningTask.position(),
     extraStatus: () => runningTask.statusLine?.() ?? { task: def.name },
-    extraLines: () => walking.processLines?.() ?? [], // Track Q: process stack and ETAs
+    extraLines: () => walking.processLines?.() ?? [], // process stack and ETAs
     now: () => walking.statusNow?.(), // !status for a newcomer (commands.ts statusNowLines); !status all: the lines above
     quit: (by) => void finish(0, `!quit from ${senderLabel(by)}`),
   });
@@ -308,7 +308,7 @@ async function main(argv: string[]): Promise<number> {
     metrics.inc(`chat.${e.kind}`);
   });
 
-  // Track N1 (docs/away.md "Discord"): the notes to the owner's own webhook; the URL from the env or the config dir, never printed
+  // docs/away.md "Discord": the notes to the owner's own webhook; the URL from the env or the config dir, never printed
   const hooks = webhookSource({ env: process.env, configDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()) });
   const hookNow = hooks.get();
   if (hookNow.state === 'set') healthLog.info(`discord: webhook ${webhookText(hookNow)}`);
@@ -318,18 +318,18 @@ async function main(argv: string[]): Promise<number> {
   const origin = testOrigin(rawOrigin);
   if (rawOrigin && !origin) healthLog.error(`discord: ${DISCORD_TEST_ORIGIN_ENV} must be http://127.0.0.1:<port> or http://localhost:<port>; nothing is sent`);
   const discord = new DiscordSink({ webhook: () => hooks.get(), reload: () => hooks.reload(), on: () => !(rawOrigin && !origin) && runtime.get('notifyDiscord') === true, bot: () => conn.username, log: healthLog, ...(origin ? { origin } : {}) });
-  // Track D1 (docs/discord.md, ADR 0118): the bot's own Discord bot; the token from the env or the config dir, never printed
+  // docs/discord.md, decision 0118: the bot's own Discord bot; the token from the env or the config dir, never printed
   const tokens = tokenSource({ env: process.env, configDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()) });
   const tokNow = tokens.get();
   if (tokNow.state !== 'unset') healthLog[tokNow.state === 'set' ? 'info' : 'warn'](`discord bot: token ${tokenText(tokNow)}`);
   if (tokNow.state === 'set' && tokNow.source === 'file' && loaded?.path && isInside(loaded.path, REPO_ROOT)) healthLog.warn('discord bot: the token file is inside the repository; keep it next to a config file outside it');
   const dBot = (discordBot = new DiscordBot({ chat, settings: runtime, tokens, log: healthLog, bot: () => conn.username, waypoints: () => waypointStoreOf(runningTask)?.list().map((w) => w.name) ?? [], stateDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()), ...(origin ? { origin } : {}), ...(rawOrigin && !origin ? { blocked: `${DISCORD_TEST_ORIGIN_ENV} is not a loopback origin: nothing connects` } : {}) }));
-  const panel = setupPanel({ settings, conn, metrics, chat, built, runningTask, runtime, worldCache, log: healthLog, discord, noteSinks: [dBot] }); // Track AE; Track N1: discord; Track D1: the bot
+  const panel = setupPanel({ settings, conn, metrics, chat, built, runningTask, runtime, worldCache, log: healthLog, discord, noteSinks: [dBot] }); // discord; the bot
   if (settings.healthPort !== undefined) {
-    // Track T: GET /map and /map.json (health/map)
+    // GET /map and /map.json (health/map)
     const mob = built.mobility;
     const routes = mapRoutes({ world: mob?.world, cache: worldCache, position: () => runningTask.position(), skillsStatus: () => mob?.skills.status(), taskStatus: () => runningTask.status(), server });
-    health = new HealthServer({ port: settings.healthPort, metrics, alive: () => runningTask.alive?.() ?? true, log: healthLog, routes, ...panel.healthOptions }); // Track AE: host + token when shared
+    health = new HealthServer({ port: settings.healthPort, metrics, alive: () => runningTask.alive?.() ?? true, log: healthLog, routes, ...panel.healthOptions }); // host + token when shared
     try {
       await health.start();
     } catch (e) {
@@ -337,8 +337,8 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
   }
-  if (!(await panel.start(health))) return 2; // Track AE
-  dBot.start(); // Track D1: connects while discordBot is on and a token is set
+  if (!(await panel.start(health))) return 2;
+  dBot.start(); // connects while discordBot is on and a token is set
   if (settings.updateCheckHours > 0) {
     notifier = new UpdateNotifier({
       intervalHours: settings.updateCheckHours,
@@ -360,7 +360,7 @@ async function main(argv: string[]): Promise<number> {
   const exitOn = settings.exitOnChat;
   if (exitOn) onChatContaining(chat, exitOn, () => void finish(0, `saw "${exitOn}"`));
   let connected = false;
-  // Track REL1: a newcomer's first stop is a server that does not answer; say once what to check (before the first spawn)
+  // a newcomer's first stop is a server that does not answer; say once what to check (before the first spawn)
   let hinted = false;
   conn.onClose((info) => {
     if (connected || hinted || info.kind !== 'ping' || target.kind !== 'bds') return;

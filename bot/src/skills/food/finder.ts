@@ -1,4 +1,4 @@
-// Food knowledge for gathering (PLAN.md task 7.16, Track X, docs/food.md): which mobs give food, what a
+// Food knowledge for gathering (PLAN.md task 7.16, docs/food.md): which mobs give food, what a
 // raw food cooks into, what burns in a furnace, how much food the inventory carries, baby detection,
 // target choice with the "leave some of each kind" rule, and the furnace finder. Pure functions plus
 // one small packet listener (BabyTracker); the hunt and cook loops live in hunter.ts and cook.ts.
@@ -10,7 +10,7 @@
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { bareType, entityFeet, isPlayerEntity } from '../combat/hostiles.ts';
 import { foodInfo } from '../survival/eat.ts';
-import { PEN_KEEP, type Pen } from './pen.ts'; // Track AF
+import { PEN_KEEP, type Pen } from './pen.ts';
 
 export interface FoodAnimal {
   /** Raw food items it drops. */
@@ -142,7 +142,7 @@ export function babyFlag(metadata: readonly MetaLike[] | undefined): boolean | u
   return undefined;
 }
 
-/** Track AF: the `inlove` actor flag (love mode after feeding): true / false, or undefined without flags. */
+/** the `inlove` actor flag (love mode after feeding): true / false, or undefined without flags. */
 export function loveFlag(metadata: readonly MetaLike[] | undefined): boolean | undefined {
   for (const m of metadata ?? []) {
     if (m.key === 'flags' && m.value && typeof m.value === 'object') return (m.value as { inlove?: boolean }).inlove === true;
@@ -150,12 +150,12 @@ export function loveFlag(metadata: readonly MetaLike[] | undefined): boolean | u
   return undefined;
 }
 
-/** Runtime ids of baby mobs, from add_entity / set_entity_data metadata (`flags.baby`); Track AF: and of mobs in love mode (`flags.inlove`). */
+/** Runtime ids of baby mobs, from add_entity / set_entity_data metadata (`flags.baby`); and of mobs in love mode (`flags.inlove`). */
 export class BabyTracker {
   readonly babies = new Set<bigint>();
-  /** Track AF: mobs in love mode now (fed, looking for a partner). */
+  /** mobs in love mode now (fed, looking for a partner). */
   readonly inLove = new Set<bigint>();
-  /** Track AF: runtime id -> performance.now() when it was first seen as a baby (breeding counts new calves). */
+  /** runtime id -> performance.now() when it was first seen as a baby (breeding counts new calves). */
   readonly bornSeen = new Map<bigint, number>();
   private readonly unsubs: (() => void)[] = [];
 
@@ -195,7 +195,7 @@ export class BabyTracker {
     return this.babies.has(rid);
   }
 
-  /** Track AF: in love mode (the `inlove` flag). */
+  /** in love mode (the `inlove` flag). */
   isInLove(rid: bigint): boolean {
     return this.inLove.has(rid);
   }
@@ -225,11 +225,11 @@ export interface TargetQuery {
   ignored?(rid: bigint): boolean;
   /** Only these kinds (default all). */
   kinds?: readonly string[];
-  /** Track AF: the pen a mob stands in (undefined = wild). Without it every mob counts as wild. */
+  /** the pen a mob stands in (undefined = wild). Without it every mob counts as wild. */
   penOf?(e: EntityInfo): Pen | undefined;
-  /** Track AF: may this pen's animals of `kind` be hunted (down to PEN_KEEP adults)? Default never. */
+  /** may this pen's animals of `kind` be hunted (down to PEN_KEEP adults)? Default never. */
   penAllowed?(pen: Pen, kind: string): boolean;
-  /** Track E3: wild adults of a kind kept beyond `leave` (the sheep a bed needs while the bot has none). */
+  /** wild adults of a kind kept beyond `leave` (the sheep a bed needs while the bot has none). */
   keep?(kind: string): number;
 }
 
@@ -237,7 +237,7 @@ export interface FoodTarget {
   entity: EntityInfo;
   kind: string;
   distance: number;
-  /** Track AF: the pen it stands in, if any. */
+  /** the pen it stands in, if any. */
   pen?: Pen | undefined;
 }
 
@@ -248,7 +248,7 @@ export interface HerdCount {
 
 /**
  * Adults and babies of every food kind within the query's radius (dead ones left out). With `penOf`
- * (Track AF) only the wild ones (outside pens); `pens` then receives the penned ones by pen id.
+ * only the wild ones (outside pens); `pens` then receives the penned ones by pen id.
  */
 export function countHerd(
   entities: Iterable<EntityInfo>,
@@ -282,7 +282,7 @@ export function countHerd(
 /**
  * The next mob to hunt: adults of a food kind within the radius, of a kind with more than `leave`
  * adults within the radius, not ignored; nearest first, worth-weighted (2 blocks per expected item).
- * Track AF, with `penOf`: the leave rule counts wild mobs only, and a mob inside a pen is taken only
+ * with `penOf`: the leave rule counts wild mobs only, and a mob inside a pen is taken only
  * when `penAllowed(pen, kind)` and its pen holds more than PEN_KEEP (2) adults of the kind.
  */
 export function pickTarget(entities: Iterable<EntityInfo>, q: TargetQuery): FoodTarget | undefined {

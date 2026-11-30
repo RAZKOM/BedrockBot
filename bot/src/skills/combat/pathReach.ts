@@ -1,10 +1,10 @@
-// Track AO (wave 9, docs/pve.md "Path-reachable targets", decision 0036): can the bot walk to a mob,
+// docs/pve.md "Path-reachable targets", decision 0036: can the bot walk to a mob,
 // and how far? The owner reported from the Realm that the bot got stuck fighting mobs behind walls on
 // its way to places. The terrain rule of targeting.ts (`reachability`: the mob stands on a standable
 // cell) says nothing about a path: a zombie behind a glass wall, a fence or a window passed it, the
 // fight pre-empted the walk, and the approach failed `unreachable` again and again.
 //
-// Before guard commits to a mob that is not within reach, a bounded probe plan (Track AN's pattern,
+// Before guard commits to a mob that is not within reach, a bounded probe plan (the same pattern as
 // skills/home/reach.ts: 4 000 nodes, 300 ms, sliced on the main thread with a yield between slices,
 // never digging or placing, no mob-avoidance cost) looks for a path from the bot's feet to a cell
 // within PROBE_GOAL_R (1.5 blocks, 3D, cell centre to the mob's feet: the mob's own cell or a
@@ -133,7 +133,7 @@ export class PathReach {
     this.busy = rid;
     const from = { ...me };
     const mob = { ...feet };
-    // (Track R6: `from` is the bot's own feet: on a fence's top the probe starts from that perch, as the approach's goto does)
+    // (`from` is the bot's own feet: on a fence's top the probe starts from that perch, as the approach's goto does)
     const probe = this.d.probe ?? ((n: ProbeNav, g: NavGoal, f: Vec3) => probePath(n, g, f, { nodes: PROBE_NODES, ms: PROBE_MS, body: true }));
     void probe(nav, mobGoal(mob), from)
       .then((r) => {

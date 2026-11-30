@@ -5,9 +5,7 @@ import type { ChunkStore, Column } from './chunks.ts';
 import type { BlockRegistry } from './registry.ts';
 import type { Section } from './subchunk.ts';
 import type { BlockClass, BlockInfo, FindOptions, Vec3 } from './types.ts';
-import type { CachedTerrain, FoundPos } from './cache/types.ts'; // Track T
-
-export const BLOCK_CLASSES: readonly BlockClass[] = ['log', 'leaves', 'chest'];
+import type { CachedTerrain, FoundPos } from './cache/types.ts';
 
 /** Natural (unstripped) logs and stems, any leaves, chests and trapped chests. */
 export function classify(name: string): BlockClass | undefined {
@@ -28,7 +26,7 @@ export class BlockFinder {
   private readonly index = new Map<string, Map<number, SectionIndex>>();
   /** state id -> class (null = none); -1 (unknown) is never classified. */
   private readonly classCache = new Map<number, BlockClass | null>();
-  /** Track T: the world cache (set by WorldCache.attach); find() adds its marks for unloaded columns. */
+  /** the world cache (set by WorldCache.attach); find() adds its marks for unloaded columns. */
   cache: (CachedTerrain & { markInfo?(name: string): BlockInfo | undefined }) | undefined;
 
   constructor(store: ChunkStore, registry: BlockRegistry) {
@@ -119,7 +117,7 @@ export class BlockFinder {
   find(pred: (b: BlockInfo, p: Vec3) => boolean, opts: FindOptions & { cached?: boolean }): FoundPos[] {
     const { origin, radius, max } = opts;
     if (max <= 0 || radius < 0) return [];
-    const cache = opts.cached === false ? undefined : this.cache; // Track T
+    const cache = opts.cached === false ? undefined : this.cache;
     const r2 = radius * radius;
     const ox = origin.x;
     const oy = origin.y;
@@ -147,7 +145,7 @@ export class BlockFinder {
       for (let cz = minCZ; cz <= maxCZ; cz++) {
         const col = this.store.column(cx, cz);
         if (!col?.loaded) {
-          // Track T: remembered marks of unloaded columns (world/cache), flagged `cached`
+          // remembered marks of unloaded columns (world/cache), flagged `cached`
           if (cache) {
             for (const m of cache.marks(cx, cz)) {
               if (m.y < oy - radius - 1 || m.y > oy + radius + 1 || (opts.class && classify(m.name) !== opts.class)) continue;
@@ -221,7 +219,7 @@ export class BlockFinder {
   }
 }
 
-// ---- Track Z: log clusters (remembered or loaded forests) for the gather task ------------------------
+// ---- log clusters (remembered or loaded forests) for the gather task ------------------------
 
 /** A group of logs no farther than `link` blocks from each other (a forest, a grove, a lone tree). */
 export interface LogCluster {
@@ -290,7 +288,7 @@ export function logClusters(logs: readonly FoundPos[], origin: Vec3, link = 6): 
 
 /**
  * Log clusters within `radius` of `origin` from World.find: loaded logs and, with a world cache,
- * remembered logs of unloaded columns (flagged `cached`). Logs for which `skip` is true (Track R's
+ * remembered logs of unloaded columns (flagged `cached`). Logs for which `skip` is true (the navigator's
  * blacklist) are left out.
  */
 export function findLogClusters(

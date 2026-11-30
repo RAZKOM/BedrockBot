@@ -1,4 +1,4 @@
-// Flee v2 and trip readiness (wave 7, Track W; docs/pve.md "Flee", "Trip readiness") on fakes: the
+// Flee v2 and trip readiness (docs/pve.md "Flee", "Trip readiness") on fakes: the
 // home-between rule, the creeper rule, eating while fleeing (only 8 clear), the recovery hysteresis,
 // cornered, the readiness rules and the preparation, `!come` eating first / refused at night / `now`,
 // and `!come` to a player beyond the entity range through the locator bar.
@@ -67,7 +67,7 @@ function setup(opts: { home?: Vec3; shelter?: Vec3; night?: PveNight; guard?: bo
     inactive: () => false,
     options: { guard: { on: opts.guard ?? false, radius: 16 } },
   });
-  pve.settings.set('mobReflex', false); // the flee as it runs without the reflex (on by default since Track M2)
+  pve.settings.set('mobReflex', false); // the flee as it runs without the reflex (on by default)
   const kit = new FakeKit(self);
   pve.kit = () => kit;
   src.emit('start_game', { entity_id: -42n });
@@ -108,7 +108,7 @@ describe('flee v2', () => {
     s.src.emit('set_health', { health: 9 });
     s.loop.step(1);
     expect(s.pve.behaviour()).toBe('fleeing');
-    expect(s.mover.gotos.at(-1)!.goal).toMatchObject({ type: 'runAway', r: 16 + FLEE_LONG }); // Track M4: FLEE_LONG more
+    expect(s.mover.gotos.at(-1)!.goal).toMatchObject({ type: 'runAway', r: 16 + FLEE_LONG }); // FLEE_LONG more
   });
 
   it('eats while fleeing only when 8 clear of every hostile; holds the kit auto-eat during the flight', async () => {
@@ -147,7 +147,7 @@ describe('flee v2', () => {
     s.loop.step(5);
     expect(s.pve.behaviour()).toBe('guarding r=16');
     await new Promise((r) => setTimeout(r, 2100)); // the cooldown
-    // an archer does not start a recovery flight (guard goes for it; with no blade it would: Track M6 `bareArcher`)
+    // an archer does not start a recovery flight (guard goes for it; with no blade it would: `bareArcher`)
     s.pve.rules.bareArcher = false;
     s.ents.set(9n, mob(9n, 'minecraft:skeleton', { x: 0.5, y: -60, z: -10 }));
     s.loop.step(5);

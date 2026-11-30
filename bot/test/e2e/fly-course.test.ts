@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F4a (docs/flight.md "Obstacle course (Track F4a)", decisions/0067): the obstacle courses of
+// e2e (tag @bds), docs/flight.md "Obstacle course", decisions/0067: the obstacle courses of
 // the flight benchmark on the server (bds-fly2: udp/19210, FLAT, peaceful, fall damage ON, truth pack). The truth pack
 // builds each course in the private area (`truth:course build`: the layout of packs/truth/src/course-layout.ts, the
 // one the offline bench flies), and the bare route driver (`flyRoute`, the tracker on the real body) flies its legs:
@@ -174,7 +174,7 @@ describe.skipIf(!E2E)('@bds fly: the obstacle courses (Track F4a)', () => {
       }
       expect(got.length).toBe(RUNS);
       // gated: each passage station, from its standing start, passes every goal in one of its runs (the damage is
-      // measured: docs/flight.md "Obstacle course (Track F4a)" has the rates; offline every run is clean, on the server
+      // measured: docs/flight.md "Obstacle course" has the rates; offline every run is clean, on the server
       // the re-plans answer for a state 10 ticks old). The landings start where the brain hands over (gliding at 1.0 a
       // tick), which the bare driver cannot make on the server (the body falls from the teleport): measured, not gated
       // (the brain's route landings are fly-route-land's)

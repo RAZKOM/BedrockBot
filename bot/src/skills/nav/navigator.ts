@@ -14,60 +14,60 @@
 //               'unreachable'. A failure while not standing safely first retreats to the last safe node.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
-import { breakTicksWith } from './baritone/helper.ts'; // Track BB: the shared break-time lookup
-import { sneakFits } from './baritone/moves.ts'; // Track BC: a goal cell the body fits sneaking
+import { breakTicksWith } from './baritone/helper.ts'; // the shared break-time lookup
+import { sneakFits } from './baritone/moves.ts'; // a goal cell the body fits sneaking
 import type { InputLoop, InputLoopState } from '../input/inputLoop.ts';
-import { restsOn } from '../input/physics.ts'; // Track R7: a body the teleport's answer calls grounded that rests on nothing
+import { restsOn } from '../input/physics.ts'; // a body the teleport's answer calls grounded that rests on nothing
 import { classify, type TerrainClass } from '../terrain/classify.ts';
 import type { TerrainSource } from '../terrain/query.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { DEFAULT_THROWAWAY, DIG_REPEATS, DIG_SETTLE_TICKS, breakBlocker, type BreakRules, type NavActions } from './actions.ts'; // Track BC: DIG_REPEATS, DIG_SETTLE_TICKS
+import { DEFAULT_THROWAWAY, DIG_REPEATS, DIG_SETTLE_TICKS, breakBlocker, type BreakRules, type NavActions } from './actions.ts'; // DIG_REPEATS, DIG_SETTLE_TICKS
 import { MAX_JUMP_RISE, PathSearch, explainStart, findPath, goalUnloaded, handBreakTicks, locateNode, locateStart, perchGoal, type LocatedNode, type PathNode, type PathOptions, type PathResult } from './astar.ts';
-import { DEFAULT_COSTS, TICKS, type PathCosts } from './costs.ts'; // Track BI: DEFAULT_COSTS, PathCosts (dropCheck)
+import { DEFAULT_COSTS, TICKS, type PathCosts } from './costs.ts'; // DEFAULT_COSTS, PathCosts (dropCheck)
 import { PathFollower, PressGuard, yawTowards } from './follower.ts';
-import { goalTest, type NavGoal } from './goals.ts'; // Track R: NavGoal (task 7.10 goal types)
+import { goalTest, type NavGoal } from './goals.ts'; // NavGoal (task 7.10 goal types)
 import { CROSS_CLEAR, NavGrid, cellKey } from './grid.ts';
-import { NavBlacklist, actionKey, goalKey } from './blacklist.ts'; // Track R
+import { NavBlacklist, actionKey, goalKey } from './blacklist.ts';
 import type { AvoidanceCostFn } from './avoidance.ts';
-import { DEFAULT_PLANNER_BUDGETS, PlannerClient, WorkerSearch, plainGoal, type PlannerBudgets, type PlannerWorker, type PlannerWorld, type WorkerPlanOptions } from './worker.ts'; // Track AB
-import { MOVEMENT_TIMEOUT_TICKS, OFF_PATH_GRACE_TICKS, PATH_WINDOW_AHEAD, PATH_WINDOW_BACK, distanceFromPath, nodeAt, nodeOverrun, offPathState, skipAhead } from './baritone/executor.ts'; // Track BE
-import { corridorState, fineTarget, touches, waypointGoal, type CorridorState } from './corridor.ts'; // Track CB: following a coarse corridor
-import type { CoarseLayer, CoarseMode, CorridorStatus } from '../coarse/types.ts'; // Track CB
-import { AirClock, bodyInWater, headUnderWater } from './water.ts'; // Track W1
-import { trappedWhy, waterDigConditions } from './digout.ts'; // Track W2
-import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BACK, clearlyShorter, nearestOnWay, nodeOnWay, wayActions, wayBlocks, wayBroken, wayFrom } from './way.ts'; // Track W2 way
-import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, type DigWayLevel } from './digway.ts'; // Track W3; Track R3: the long dig search
-import { isNaturalTerrain } from '../place/scaffold.ts'; // Track R1
-import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // Track R1; Track R2: fallOnPath; Track R4: fallWords
+import { DEFAULT_PLANNER_BUDGETS, PlannerClient, WorkerSearch, plainGoal, type PlannerBudgets, type PlannerWorker, type PlannerWorld, type WorkerPlanOptions } from './worker.ts';
+import { MOVEMENT_TIMEOUT_TICKS, OFF_PATH_GRACE_TICKS, PATH_WINDOW_AHEAD, PATH_WINDOW_BACK, distanceFromPath, nodeAt, nodeOverrun, offPathState, skipAhead } from './baritone/executor.ts';
+import { corridorState, fineTarget, touches, waypointGoal, type CorridorState } from './corridor.ts'; // following a coarse corridor
+import type { CoarseLayer, CoarseMode, CorridorStatus } from '../coarse/types.ts';
+import { AirClock, bodyInWater, headUnderWater } from './water.ts';
+import { trappedWhy, waterDigConditions } from './digout.ts';
+import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BACK, clearlyShorter, nearestOnWay, nodeOnWay, wayActions, wayBlocks, wayBroken, wayFrom } from './way.ts';
+import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, type DigWayLevel } from './digway.ts'; // the long dig search
+import { isNaturalTerrain } from '../place/scaffold.ts';
+import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
-/** Track R: goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
+/** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
 
 /**
- * Track R7: why a `block` goal's cell cannot be stood on, when the walk ends next to it (GotoOptions.beside). Track R8:
+ * why a `block` goal's cell cannot be stood on, when the walk ends next to it (GotoOptions.beside). 
  * `no entry`, a cell no move ever enters (a portal, fire, a cobweb, a berry bush, powder snow: a hazard with no box).
  */
 export type BesideKind = 'solid' | 'no head room' | 'in the air' | 'no entry';
-/** Track R7: an open goal cell is ended under (its own column's node) when that node is at most this many cells below it (the eye 3.9 from the cell's centre at 5: in reach). */
+/** an open goal cell is ended under (its own column's node) when that node is at most this many cells below it (the eye 3.9 from the cell's centre at 5: in reach). */
 export const BESIDE_AIR_MAX = 5;
 /**
- * Track R8: a `beside` goto whose search from where the body stands goes nowhere with the feet within this of the goal
+ * a `beside` goto whose search from where the body stands goes nowhere with the feet within this of the goal
  * cell's floor centre ends there soon (Navigator.nearNoWay), with a truthful answer (finishShort), not after the ladder.
  */
 export const NEAR_END = 8;
-/** Track R8: an end short of the goal's cell with the eye within this of the cell's centre is in reach of it: `ok` with a note (R7's air rule: 5 over a floor). */
+/** an end short of the goal's cell with the eye within this of the cell's centre is in reach of it: `ok` with a note (R7's air rule: 5 over a floor). */
 export const NEAR_REACH = 3.9;
-/** Track R8: a near end's single-rule "why" searches run with this share of the main budget (they only name the rule). */
+/** a near end's single-rule "why" searches run with this share of the main budget (they only name the rule). */
 const NEAR_SINGLE = 0.25;
-/** Track R8: an open goal cell whose own column's node has its feet less than this under the cell's floor is that node's cell (a path block's top 0.94). */
+/** an open goal cell whose own column's node has its feet less than this under the cell's floor is that node's cell (a path block's top 0.94). */
 const BESIDE_LOW_TOP = 0.5;
 
-/** Track R8: a cell no move enters: a hazard with no box (portal, end portal, end gateway, fire, cobweb, berry bush, powder snow, wither rose); liquids are not. */
+/** a cell no move enters: a hazard with no box (portal, end portal, end gateway, fire, cobweb, berry bush, powder snow, wither rose); liquids are not. */
 function noEntry(c: TerrainClass): boolean {
   return c.boxes.length === 0 && !c.liquid && c.danger;
 }
 
-/** Track R8: the rule a near end's way on would break, as what it needs (`a block placed (a goto places no blocks)`). */
+/** the rule a near end's way on would break, as what it needs (`a block placed (a goto places no blocks)`). */
 const NEED_WORDS: Readonly<Record<ReachRule, string>> = {
   protected_area: 'digging in the base (protectRadius)',
   built: 'a built block broken (no breaking built blocks)',
@@ -78,7 +78,7 @@ const NEED_WORDS: Readonly<Record<ReachRule, string>> = {
   place: 'a block placed (a goto places no blocks)',
 };
 
-/** Track R8: why a near end stopped, in words: what the rest of the way needs, or that nothing gets nearer. */
+/** why a near end stopped, in words: what the rest of the way needs, or that nothing gets nearer. */
 export function shortWhy(c: ReachCause | undefined, fallback?: string): string {
   if (!c) return fallback ?? 'no way nearer';
   switch (c.cls) {
@@ -98,7 +98,7 @@ export interface NavWorld {
   source: TerrainSource;
   onBlockUpdate(fn: (p: Vec3, before: BlockInfo | undefined, after: BlockInfo) => void): () => void;
   /**
-   * Track BC: a section was (re)placed by a chunk packet (`ChunkStore.onSection`); `reloaded` is true when
+   * a section was (re)placed by a chunk packet (`ChunkStore.onSection`); `reloaded` is true when
    * its column was already loaded, and also once when a column is dropped (`ChunkStore.onColumnUnloaded`:
    * a chunk re-sent after a teleport replaces its column with a fresh unloaded one, and a server-side fill
    * carries changes that never came as block updates). The navigator then drops its grid caches once, on
@@ -141,59 +141,58 @@ export interface NavigatorOptions {
   unloadedWaitTicks?: number;
   /** Per-move timeout: `factor` x the move's estimated ticks + `margin`. Default 2 and 10. */
   moveTimeout?: { factor: number; margin: number };
-  /** Track S: extra cost per feet cell, built afresh for every plan (mob / spawner avoidance, nav/avoidance.ts). */
+  /** extra cost per feet cell, built afresh for every plan (mob / spawner avoidance, nav/avoidance.ts). */
   cellCost?: () => PathOptions['cellCost'];
   /** The base around home: nothing is broken inside (read live each plan; setProtect replaces it). */
   protect?: () => BreakRules['protectedArea'] | undefined;
   /** Ticks added per dug block on top of the break time (read live each plan; setDigPenalty replaces it). */
   digPenalty?: () => number | undefined;
-  /** Track R: the failure blacklist (default: a new one on this navigator's tick clock, 3 failures, 6000 ticks). */
+  /** the failure blacklist (default: a new one on this navigator's tick clock, 3 failures, 6000 ticks). */
   blacklist?: NavBlacklist;
   blacklistFailures?: number;
   blacklistTicks?: number;
-  /** Track AB: search budgets in the planner worker (default 500 000 nodes / 2 s main, 60 000 / 300 ms segment). */
+  /** search budgets in the planner worker (default 500 000 nodes / 2 s main, 60 000 / 300 ms segment). */
   workerBudgets?: Partial<PlannerBudgets>;
-  /** Track AJ: the follower sneaks near deep edges (docs/pathfinding.md "Edge sneaking"). Default true. */
+  /** the follower sneaks near deep edges (docs/pathfinding.md "Edge sneaking"). Default true. */
   edgeSneak?: boolean;
-  // Track BE: the executor's off-path checks (nav/baritone/executor.ts, docs/pathfinding.md "Off the path")
+  // the executor's off-path checks (nav/baritone/executor.ts, docs/pathfinding.md "Off the path")
   /**
-   * Track BE: off-path re-plans, skip-ahead, the snap to the path after a correction / knock / teleport,
+   * off-path re-plans, skip-ahead, the snap to the path after a correction / knock / teleport,
    * action overruns. Default true; false is main's behaviour (every such event re-plans).
    */
   offPath?: boolean;
-  /** Track BE: ticks a body 2 to 3 blocks off the path gets to come back before a re-plan. Default 20 (Baritone: 200). */
+  /** ticks a body 2 to 3 blocks off the path gets to come back before a re-plan. Default 20 (Baritone: 200). */
   offPathGraceTicks?: number;
-  /** Track BE: an action fails once it runs longer than `factor` x its node's cost + `margin` ticks. Default 1 and 100 (Baritone's movementTimeoutTicks). */
+  /** an action fails once it runs longer than `factor` x its node's cost + `margin` ticks. Default 1 and 100 (Baritone's movementTimeoutTicks). */
   overrun?: { factor: number; margin: number };
-  /** Track BE: abort a running dig (the Digger's cancel) when the navigator gives up on it (dig timeout). */
+  /** abort a running dig (the Digger's cancel) when the navigator gives up on it (dig timeout). */
   cancelDig?: () => void;
-  /** Track BE: the tool filter the Digger uses (Track S worn tools count as an empty hand), so the planned break times match the dig. */
+  /** the tool filter the Digger uses (worn tools count as an empty hand), so the planned break times match the dig. */
   toolOk?: () => ((item: { name: string; count: number }) => boolean) | undefined;
-  // Track BE end
   /**
-   * Track W2 (nav/digout.ts): a body in a pool with no swim exit (or a far longer one) digs a step into the lip
+   * nav/digout.ts: a body in a pool with no swim exit (or a far longer one) digs a step into the lip
    * and cuts a staircase up a taller bank, under the break rules, on every goto (PathOptions.digOut; needs the
    * dig action). Default true.
    */
   digOut?: boolean;
   /**
-   * Track W3 (nav/digway.ts): a goto whose plain search finds no way digs one through natural blocks (at most
+   * nav/digway.ts: a goto whose plain search finds no way digs one through natural blocks (at most
    * DIG_WAY_MAX_BLOCKS a goto) before it takes a fall that hurts. Needs the dig action. Default false (the session
    * reads the `digWay` setting, default on). Whatever this says, no planned fall hurts while a harmless way exists.
    */
   digWay?: boolean;
 }
 
-export type ReplanReason = 'start' | 'correction' | 'block' | 'partial' | 'stuck' | 'timeout' | 'action' | 'retry' | 'ahead' | 'upgrade' | 'off_path' | 'overrun' | 'corridor'; // Track BE: off_path, overrun; Track CB: corridor
+export type ReplanReason = 'start' | 'correction' | 'block' | 'partial' | 'stuck' | 'timeout' | 'action' | 'retry' | 'ahead' | 'upgrade' | 'off_path' | 'overrun' | 'corridor'; // off_path, overrun; corridor
 
 /**
- * Track EF1 (docs/benchmarks.md): what a goto's tick went to. `walk`: a leg (or a retreat) is followed; `plan`: the body
+ * docs/benchmarks.md: what a goto's tick went to. `walk`: a leg (or a retreat) is followed; `plan`: the body
  * waits for a plan (a main search with nothing to walk, the corridor at the start, the "why" search); `act`: a dig /
  * place / use / close of the path; `wait`: the rest (a hold for a fall, a re-plan's wait, no leg).
  */
 export type NavPhase = 'walk' | 'plan' | 'act' | 'wait';
 
-/** Track EF1: every goto of this navigator added up (the benchmark reads it; nothing in the bot does). */
+/** every goto of this navigator added up (the benchmark reads it; nothing in the bot does). */
 export interface NavTotals {
   gotos: number;
   /** Gotos that ended not ok, by reason. */
@@ -213,7 +212,7 @@ export interface NavTotals {
   sprintTicks: number;
 }
 
-/** Track CB: what the coarse layer did for a goto (docs/coarse.md). */
+/** what the coarse layer did for a goto (docs/coarse.md). */
 export interface CorridorReport {
   /** Corridor requests made (the start, a change near the corridor, a failed waypoint, the end of a partial one). */
   requests: number;
@@ -239,25 +238,25 @@ export interface PlanRecord {
   ms: number;
   /** Ticks the search was sliced over. */
   slices: number;
-  /** Track AB: planned in the worker or in-thread. */
+  /** planned in the worker or in-thread. */
   via?: 'worker' | 'thread';
   /** The search stopped at its node / time budget. */
   limited?: boolean;
-  /** Track AB: the worker's interim answer of a main plan (the body walks it while the search goes on). */
+  /** the worker's interim answer of a main plan (the body walks it while the search goes on). */
   interim?: boolean;
-  /** Track AB: the final answer of a main plan whose interim answer was walked (spliced in where the two meet). */
+  /** the final answer of a main plan whose interim answer was walked (spliced in where the two meet). */
   upgrade?: boolean;
-  /** Track BA: a `no_progress` answer (no partial end 5+ blocks from the start). */
+  /** a `no_progress` answer (no partial end 5+ blocks from the start). */
   noProgress?: boolean;
   /** The search touched unloaded world. */
   unknown?: boolean;
   /**
-   * Track W2 way: no search, the kept way walked on from the node the body stands on (`on`), or a rejoin search's way
+   * no search, the kept way walked on from the node the body stands on (`on`), or a rejoin search's way
    * back onto it (`rejoin`). `kept` on a fresh plan searched beside a kept way: `way` the way stayed, `fresh` it replaced it.
    */
   way?: 'on' | 'rejoin';
   kept?: 'way' | 'fresh';
-  /** Track W2 way: blocks of the path this plan left the goto walking (the plan line's number). */
+  /** blocks of the path this plan left the goto walking (the plan line's number). */
   blocks?: number;
 }
 
@@ -265,11 +264,11 @@ export interface PlanRecord {
 export interface GotoReport {
   goal: NavGoal;
   result: SkillResult | undefined;
-  /** Track R: `any` goal: the member reached (index into `goal.goals`). */
+  /** `any` goal: the member reached (index into `goal.goals`). */
   reached?: { index: number; goal: NavGoal };
-  /** Track R: blacklist keys skipped when planning (the goal or `any` members). */
+  /** blacklist keys skipped when planning (the goal or `any` members). */
   skipped?: string[];
-  /** Track R: keys this goto's failure put on the blacklist. */
+  /** keys this goto's failure put on the blacklist. */
   blacklisted?: string[];
   ticks: number;
   /** Distance the body moved (sum of per-tick displacements), blocks. */
@@ -283,7 +282,7 @@ export interface GotoReport {
   /** Per-move timeouts (part of `stuck`). */
   moveTimeouts: number;
   failures: number;
-  /** Track AJ: ticks the follower sneaked (edge sneaking, holding on a ladder). */
+  /** ticks the follower sneaked (edge sneaking, holding on a ladder). */
   sneakTicks?: number;
   /** Ticks spent sprinting. */
   sprintTicks: number;
@@ -297,78 +296,78 @@ export interface GotoReport {
   retreats: number;
   /** Ticks spent waiting for unloaded chunks. */
   unloadedWait: number;
-  /** Track R4: ticks the goto held for a block on its only fall to pass (startHold). */
+  /** ticks the goto held for a block on its only fall to pass (startHold). */
   held?: number;
-  /** Track R5: main plans started from a perch (a fence's top: astar `locatePerch`). */
+  /** main plans started from a perch (a fence's top: astar `locatePerch`). */
   perchStarts?: number;
-  /** Track R5: ticks waited with no start node while the body was still in the air (SETTLE_TICKS at most). */
+  /** ticks waited with no start node while the body was still in the air (SETTLE_TICKS at most). */
   settleTicks?: number;
-  /** Track R7: of `perchStarts`, those from a low perch (NavGrid.lowPerch: the body held crouched under an eave). */
+  /** of `perchStarts`, those from a low perch (NavGrid.lowPerch: the body held crouched under an eave). */
   lowStarts?: number;
   /**
-   * Track R6: the goal's cell is a perch (a fence's top): `on` the walk ended on it, `beside` next to it (`perchRing`: no
+   * the goal's cell is a perch (a fence's top): `on` the walk ended on it, `beside` next to it (`perchRing`: no
    * way onto it), with the distance from the body's feet to the top's centre at the end.
    */
   perchGoal?: { end: 'on' | 'beside'; on: string; dist?: number };
   /**
-   * Track R7: a `block` goal nobody stands in, walked to next to it (GotoOptions.beside): the kind (`solid`, `no head
+   * a `block` goal nobody stands in, walked to next to it (GotoOptions.beside): the kind (`solid`, `no head
    * room`, `in the air`), what is in the cell, and the distance from the body's feet to the cell's floor centre at the end.
    */
   beside?: { kind: BesideKind; what: string; dist?: number };
   /**
-   * Track R8: a `beside` goto that ended short of the goal's cell (finishShort): the feet's distance from the cell's floor
+   * a `beside` goto that ended short of the goal's cell (finishShort): the feet's distance from the cell's floor
    * centre, the eye's from its centre, `within` (the eye within NEAR_REACH: an `ok` with a note), and why it stopped.
    */
   short?: { dist: number; eye: number; within: boolean; why: string };
-  /** Track R8: the ticks from the first near end (nearNoWay: the body stood where no search got it nearer) to the answer. */
+  /** the ticks from the first near end (nearNoWay: the body stood where no search got it nearer) to the answer. */
   nearTicks?: number;
-  /** Track AB: worker answers spliced into the path being walked, and answers dropped as stale (blocks changed near them). */
+  /** worker answers spliced into the path being walked, and answers dropped as stale (blocks changed near them). */
   upgrades?: number;
   stale?: number;
-  /** Track BE: off-path re-plans, legs restarted at the node the body stands in (skip-ahead; after a correction / knock / teleport), action overruns. */
+  /** off-path re-plans, legs restarted at the node the body stands in (skip-ahead; after a correction / knock / teleport), action overruns. */
   offPath?: number;
   skips?: number;
   snaps?: number;
   overruns?: number;
-  /** Track R3: ways the long dig search found and the goto walked (a partial one only towards a corridor waypoint). */
+  /** ways the long dig search found and the goto walked (a partial one only towards a corridor waypoint). */
   longDigPlans?: number;
-  /** Track E9: the goto found its body shut in and planned with the dig way's DIG_OUT_MAX_BLOCKS (digOutShutIn). */
+  /** the goto found its body shut in and planned with the dig way's DIG_OUT_MAX_BLOCKS (digOutShutIn). */
   shutIn?: boolean;
-  /** Track BH: why a failed goto failed (the planner's own words: `no path (exhaustive search, 1708 nodes expanded)`), for the glide-down line. */
+  /** why a failed goto failed (the planner's own words: `no path (exhaustive search, 1708 nodes expanded)`), for the glide-down line. */
   why?: string;
-  /** Track BG2: doors / hatches that stayed open behind the body (two close clicks failed; not a goto failure). */
+  /** doors / hatches that stayed open behind the body (two close clicks failed; not a goto failure). */
   closeFailed?: number;
-  /** Track CB: the coarse corridor followed, when the goal was far enough to ask for one. */
+  /** the coarse corridor followed, when the goal was far enough to ask for one. */
   corridor?: CorridorReport;
 }
 
 interface Search {
   s: PathSearch | WorkerSearch;
-  /** Track CB: the goal searched: a corridor waypoint (`wp` its index) or the goto's plan goal. */
+  /** the goal searched: a corridor waypoint (`wp` its index) or the goto's plan goal. */
   goal: NavGoal;
   wp?: number;
-  /** Track AB: 'upgrade' = a worker main plan whose interim answer is being walked. */
+  /** 'upgrade' = a worker main plan whose interim answer is being walked. */
   kind: 'main' | 'ahead' | 'upgrade';
   via: 'worker' | 'thread';
   reason: ReplanReason;
   tick: number;
   slices: number;
-  /** Track R3: the long dig search (digway.ts LONG_DIG_WEIGHT). */
+  /** the long dig search (digway.ts LONG_DIG_WEIGHT). */
   long?: boolean;
-  /** Track R3: the body waits for the final answer (no interim walked: the last two finals did not meet their interim paths, or the long dig search). */
+  /** the body waits for the final answer (no interim walked: the last two finals did not meet their interim paths, or the long dig search). */
   noInterim?: boolean;
-  /** Track R8: a near end's search (PathOptions.nearEnd). */
+  /** a near end's search (PathOptions.nearEnd). */
   near?: boolean;
-  /** Track W2 way: a rejoin search back onto a kept way (any of its nodes `lo` to `hi`); its way and the kept way's rest are walked. */
+  /** a rejoin search back onto a kept way (any of its nodes `lo` to `hi`); its way and the kept way's rest are walked. */
   rejoin?: { way: KeptWay; lo: number; hi: number };
-  /** Track W2 way: a fresh plan searched while a kept way is walked: it replaces the way only when clearly shorter (way.ts clearlyShorter). */
+  /** a fresh plan searched while a kept way is walked: it replaces the way only when clearly shorter (way.ts clearlyShorter). */
   keep?: true;
 }
 
-/** Track W2 way: where the kept way came from. */
+/** where the kept way came from. */
 type WaySource = 'handed' | 'resumed' | 'own';
 
-/** Track W2 way: a whole way kept (the path, whether it ends at the goal, where it came from, the node to look from). */
+/** a whole way kept (the path, whether it ends at the goal, where it came from, the node to look from). */
 interface KeptWay {
   path: PathNode[];
   whole: boolean;
@@ -376,7 +375,7 @@ interface KeptWay {
   from: number;
 }
 
-/** Track R1: the "why unreachable" searches of a goto about to give up (nav/reach.ts). */
+/** the "why unreachable" searches of a goto about to give up (nav/reach.ts). */
 interface ExplainRun {
   /** The options the goto planned with at its last level (the owner's rules). */
   owner: PathOptions;
@@ -388,7 +387,7 @@ interface ExplainRun {
   queue: ReachRule[];
   /** The rules the path found with every rule lifted breaks (`rulesOnPath`). */
   used: ReachRule[];
-  /** Track R2: the worst fall the owner's policy refuses on a path found with `falls` lifted (`fallOnPath`), for the reply. */
+  /** the worst fall the owner's policy refuses on a path found with `falls` lifted (`fallOnPath`), for the reply. */
   fall?: RefusedFall;
   search: Search;
   searches: number;
@@ -396,7 +395,7 @@ interface ExplainRun {
   big: boolean;
   /** The goal is in unloaded world and the owner's rules closed the loaded world round the body: a way to the frontier is the way. */
   frontier: boolean;
-  /** Track R8: a near end's single-rule search: NEAR_SINGLE x the main budget. */
+  /** a near end's single-rule search: NEAR_SINGLE x the main budget. */
   small?: boolean;
 }
 
@@ -417,7 +416,7 @@ interface ActionRun {
   placed: boolean;
   started: number;
   timeout: number;
-  // Track BC: a dig action keeps its whole break list in `queue` (a falling stack refills a dug cell)
+  // a dig action keeps its whole break list in `queue` (a falling stack refills a dug cell)
   /** The cell being dug. */
   current: Vec3 | undefined;
   /** No dig before this tick (a gravity block above the last dug cell is landing). */
@@ -426,9 +425,9 @@ interface ActionRun {
   settled: boolean;
   /** Dig calls made. */
   digs: number;
-  /** Track BG2: a failed close was clicked again once. */
+  /** a failed close was clicked again once. */
   retried?: boolean;
-  /** Track W2: a dig from water waits for the head to come out of the water since this tick. */
+  /** a dig from water waits for the head to come out of the water since this tick. */
   headSince?: number;
 }
 
@@ -441,12 +440,12 @@ interface DoorToClose {
 
 interface Active {
   goal: NavGoal;
-  /** Track R: the goal the searches use (an `any` without its blacklisted members) and its members' indices in `goal.goals`. */
+  /** the goal the searches use (an `any` without its blacklisted members) and its members' indices in `goal.goals`. */
   planGoal: NavGoal;
   members: number[] | undefined;
   useBlacklist: boolean;
   lastMain: PathResult['status'] | undefined;
-  /** Track R1: the goto's partial plans led back and forth (no way on in the loaded world, as an exhaustive `none`). */
+  /** the goto's partial plans led back and forth (no way on in the loaded world, as an exhaustive `none`). */
   looped: boolean;
   opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'>;
   pathOpts: PathOptions;
@@ -472,26 +471,26 @@ interface Active {
   aimAbs: number;
   lastSafe: LocatedNode | undefined;
   retreat: { until: number } | undefined;
-  /** Track R5: ticks waited with no start node while the body was in the air (SETTLE_TICKS at most a goto). */
+  /** ticks waited with no start node while the body was in the air (SETTLE_TICKS at most a goto). */
   settled: number;
   /**
-   * Track R6: the `block` goal's cell is a perch (a fence's top: astar `perchGoal`), looked at once at the first plan
+   * the `block` goal's cell is a perch (a fence's top: astar `perchGoal`), looked at once at the first plan
    * (null: it is not). `ring`: the walk ends next to it (`perchRing`), no step or jump onto it being there or found.
    */
   perchGoal?: { x: number; y: number; z: number; feet: number; on: string; enter: boolean; ring: boolean; block: Vec3; low?: true } | null;
   /**
-   * Track R7: the `block` goal's cell cannot be stood on and the walk ends next to it (GotoOptions.beside), looked at once
+   * the `block` goal's cell cannot be stood on and the walk ends next to it (GotoOptions.beside), looked at once
    * before the first plan (null: not such a goal, or the goto has no `beside`; undefined: not looked at yet).
    */
   beside?: { x: number; y: number; z: number; kind: BesideKind; what: string; why: string; ring?: true } | null;
   /**
-   * Track R8 (nearNoWay): the tick a search from where the body stands first went nowhere near the goal's cell; from then
+   * nearNoWay: the tick a search from where the body stands first went nowhere near the goal's cell; from then
    * on no bigger search, one search with the last level's options, then the answer.
    */
   near?: number;
-  /** Track R8: the next main plan is the near end's search (PathOptions.nearEnd at the last level). */
+  /** the next main plan is the near end's search (PathOptions.nearEnd at the last level). */
   nearSearch?: boolean;
-  /** Track R8: the main budget's share of the next worker search (a near end's single-rule "why" searches). */
+  /** the main budget's share of the next worker search (a near end's single-rule "why" searches). */
   scale?: number;
   noBreak: Set<number>;
   /** Pillar / door cells (cellKey) whose action failed during this goto: not planned again. */
@@ -501,7 +500,7 @@ interface Active {
   /** Cells our own actions change: their block updates do not trigger re-plans. */
   ownCells: Set<number>;
   doors: DoorToClose[];
-  /** Track BG: hatches (trapdoors in floors / ceilings) this goto opened, to close behind (closeTrapdoors). */
+  /** hatches (trapdoors in floors / ceilings) this goto opened, to close behind (closeTrapdoors). */
   hatches: Vec3[];
   /** Path index up to which the nodes' actions have run (their moves are plain walks now). */
   actedUpTo: number;
@@ -517,76 +516,76 @@ interface Active {
    */
   noProgress: { key: number; gen: number; via: Search['via']; wp: number | undefined; level: DigWayLevel } | undefined;
   /**
-   * Track W3 (nav/digway.ts): 0 the plain walk with no fall that hurts; 1 the dig way (natural blocks dug, still no
+   * nav/digway.ts: 0 the plain walk with no fall that hurts; 1 the dig way (natural blocks dug, still no
    * fall that hurts); 2 the falls that hurt (and the dig way when it is on). A level is planned only after the one
    * before it found no way.
    */
   level: DigWayLevel;
-  /** Track W3: blocks the dig way has dug in this goto. */
+  /** blocks the dig way has dug in this goto. */
   dug: number;
-  /** Track M11: blocks the body was inside that this goto dug out (INSIDE_DIG_MAX); `insideDig` while one is being dug. */
+  /** blocks the body was inside that this goto dug out (INSIDE_DIG_MAX); `insideDig` while one is being dug. */
   insideDigs?: number;
   insideDig?: boolean;
   /**
-   * Track E9 (digway.ts DIG_OUT_MAX_BLOCKS): the body is shut in: every level's search ended in an exhaustive `none`
+   * digway.ts DIG_OUT_MAX_BLOCKS: the body is shut in: every level's search ended in an exhaustive `none`
    * over loaded world, so the dig way's budget is DIG_OUT_MAX_BLOCKS for the rest of this goto.
    */
   shutIn: boolean;
   /**
-   * Track R1 (nav/reach.ts): the next main plan runs with BIG_SEARCH x the worker's budgets (a search cut by its budget
+   * nav/reach.ts: the next main plan runs with BIG_SEARCH x the worker's budgets (a search cut by its budget
    * with no progress is no answer: it is asked again, bigger, before it counts); the (node, level, waypoint) keys
    * that had their bigger search.
    */
   big: boolean;
   bigTried: Set<string>;
   /**
-   * Track R3 (digway.ts LONG_DIG_WEIGHT): the next main plan is the long dig search (weighted, digs at their time); the
+   * digway.ts LONG_DIG_WEIGHT: the next main plan is the long dig search (weighted, digs at their time); the
    * (node, level, waypoint) keys that had theirs.
    */
   long: boolean;
   longTried: Set<string>;
-  /** Track R3: the next main plan walks no interim answer (two final answers in a row did not meet their interim paths). */
+  /** the next main plan walks no interim answer (two final answers in a row did not meet their interim paths). */
   noInterim: boolean;
-  /** Track R3: found final answers in a row that did not meet their interim path (from 2: `noInterim`). */
+  /** found final answers in a row that did not meet their interim path (from 2: `noInterim`). */
   unmetFinals: number;
-  /** Track R3: chunk columns (cx * 65536 + cz, low 16 bits) with a block change the goto's own actions made, by tick. */
+  /** chunk columns (cx * 65536 + cz, low 16 bits) with a block change the goto's own actions made, by tick. */
   ownChunks: Map<number, number>;
-  /** Track R1: the "why unreachable" searches under way (GotoOptions.explain, nav/reach.ts); `explained` once they ran; `cause` their answer. */
+  /** the "why unreachable" searches under way (GotoOptions.explain, nav/reach.ts); `explained` once they ran; `cause` their answer. */
   explain: ExplainRun | undefined;
   explained: boolean;
-  /** Track R2: ways the "why" search found that break no rule, walked instead of answering `budget` (OPEN_WALKS a goto). */
+  /** ways the "why" search found that break no rule, walked instead of answering `budget` (OPEN_WALKS a goto). */
   openWalks: number;
-  /** Track R2: the last open way, walked when the weighted search after it goes nowhere (adoptOpenWay). */
+  /** the last open way, walked when the weighted search after it goes nowhere (adoptOpenWay). */
   openPath?: PathNode[];
   cause: ReachCause | undefined;
-  /** Track R4: the goto holds for a block on its only fall to pass (startHold); `heldTicks` the ticks held so far. */
+  /** the goto holds for a block on its only fall to pass (startHold); `heldTicks` the ticks held so far. */
   hold: FallHold | undefined;
   heldTicks: number;
-  /** Track R1: partial plans this goto walked to a frontier end (PathOptions.frontier). */
+  /** partial plans this goto walked to a frontier end (PathOptions.frontier). */
   frontierLegs: number;
-  /** Track R1: the start cells of the partial main plans this goto walked (cell:level): a partial plan that ends on one is a loop. */
+  /** the start cells of the partial main plans this goto walked (cell:level): a partial plan that ends on one is a loop. */
   partialFrom: Set<string>;
-  /** Track R1: ticks this goto waited for chunks on such a loop at unloaded world (never reset: at most `unloadedWaitTicks` a goto). */
+  /** ticks this goto waited for chunks on such a loop at unloaded world (never reset: at most `unloadedWaitTicks` a goto). */
   loopWaited: number;
-  /** Track R1: partial off-path re-plans this goto made from each start cell (cell:level): `OFF_PATH_LOOP` from one cell is a loop. */
+  /** partial off-path re-plans this goto made from each start cell (cell:level): `OFF_PATH_LOOP` from one cell is a loop. */
   offPathFrom: Map<string, number>;
-  /** Track BE: ticks in a row the body was 2 to 3 blocks off the path; the tick of a correction / knock / teleport whose path check is pending. */
+  /** ticks in a row the body was 2 to 3 blocks off the path; the tick of a correction / knock / teleport whose path check is pending. */
   ticksAway: number;
   recheck: number | undefined;
-  /** Track CB: the coarse corridor being followed (undefined: none asked for, none found, or dropped: the raw goal as before). */
+  /** the coarse corridor being followed (undefined: none asked for, none found, or dropped: the raw goal as before). */
   corridor: CorridorState | undefined;
-  /** Track CB: a corridor request is in flight (asked at tick `corridorAt`); chunks near the corridor changed since. */
+  /** a corridor request is in flight (asked at tick `corridorAt`); chunks near the corridor changed since. */
   corridorPending: boolean;
   corridorAt: number;
   corridorDirty: boolean;
-  /** Track CB: waypoints the fine planner failed to reach; past CORRIDOR_MAX_FAILURES no corridor is asked for again. */
+  /** waypoints the fine planner failed to reach; past CORRIDOR_MAX_FAILURES no corridor is asked for again. */
   corridorFailures: number;
   /**
-   * Track W2 way (way.ts): `a.path` is a whole way kept (it ends at the goal, or is a handed way that ends near it): a
+   * way.ts: `a.path` is a whole way kept (it ends at the goal, or is a handed way that ends near it): a
    * re-plan after a correction or off the path walks on along it or rejoins it. Undefined: the path is a partial plan.
    */
   way: { whole: boolean; source: WaySource } | undefined;
-  /** Track W2 way: a handed way (GotoOptions.way, or a resume's kept way) the first plan looks at. */
+  /** a handed way (GotoOptions.way, or a resume's kept way) the first plan looks at. */
   handed: KeptWay | undefined;
   report: GotoReport;
   finish: (r: SkillResult) => void;
@@ -595,55 +594,55 @@ interface Active {
 /** GotoOptions.avoidFarmlandDrops: a fall onto farmland costs this many ticks (about a 40-block detour). */
 export const FARMLAND_DROP_COST = 200;
 const DIG_TIMEOUT = 600;
-/** Track W2: ticks a dig from water waits for the head to come out of the water before the step is given up. */
+/** ticks a dig from water waits for the head to come out of the water before the step is given up. */
 const DIG_HEAD_WAIT = 40;
 const ACTION_TIMEOUT = 100;
 const DOOR_WAIT = 40;
-/** Track BG: a hatch is closed behind only from a node whose eye (feet + 1.62) is within this of its centre (UseSkill reach: 5 to its closest point). */
+/** a hatch is closed behind only from a node whose eye (feet + 1.62) is within this of its centre (UseSkill reach: 5 to its closest point). */
 const HATCH_CLOSE_REACH = 4.5;
 const EYE = 1.62;
 const BODY_HEIGHT = 1.8;
-/** Track CB: the first main plan waits this long for the corridor asked at the start (the search runs in slices; 500 ms is its default budget). */
+/** the first main plan waits this long for the corridor asked at the start (the search runs in slices; 500 ms is its default budget). */
 const CORRIDOR_WAIT_TICKS = 12;
-/** Track CB: a corridor is re-planned after a change near it at most this often (ticks). */
+/** a corridor is re-planned after a change near it at most this often (ticks). */
 const CORRIDOR_REPLAN_TICKS = 60;
 /**
- * Track W2 way: ticks a drop into a node beside lava adds to its move's estimate for the move timeout: the follower creeps
+ * ticks a drop into a node beside lava adds to its move's estimate for the move timeout: the follower creeps
  * off that edge at 0.05 a tick with one forward press every 8 ticks (follower.ts creepsInto), up to 1.2 blocks, about 60
  * ticks, and the timeout (2 x the estimate + 10) gave the 1-block drop 34: it timed out while the body was going over
  * the edge, and the retreat took it back up (the cave fixture, the landing probe's way down a stair of drops by lava).
  */
 export const DROP_CREEP_TICKS = 30;
-/** Track R1: the bigger search's budget, x the worker's main budget (2 s, 500 000 nodes: 8 s, 2 000 000). */
+/** the bigger search's budget, x the worker's main budget (2 s, 500 000 nodes: 8 s, 2 000 000). */
 export const BIG_SEARCH = 4;
-/** Track R1: "why unreachable" searches a goto runs at most (every rule lifted, then single rules). */
+/** "why unreachable" searches a goto runs at most (every rule lifted, then single rules). */
 export const EXPLAIN_MAX_SEARCHES = 5;
-/** Track R2: ways a goto walks that its "why" search found breaking no rule (walkOpenWay). */
+/** ways a goto walks that its "why" search found breaking no rule (walkOpenWay). */
 export const OPEN_WALKS = 2;
 /**
- * Track R4: ticks a goto holds at most (all its holds together) for a block on its only fall to pass (a hostile near,
+ * ticks a goto holds at most (all its holds together) for a block on its only fall to pass (a hostile near,
  * burning, the health not sent yet, a landing refused lately) before it reports unreachable: 30 s.
  */
 export const FALL_HOLD_TICKS = 600;
-/** Track R4: ticks the block must stay away before the hold ends and the goto plans again (a hostile on the 16-block line). */
+/** ticks the block must stay away before the hold ends and the goto plans again (a hostile on the 16-block line). */
 export const FALL_HOLD_CLEAR = 20;
 /**
- * Track R5: ticks a goto waits at most (in all) with no start node while the body is in the air, before a failure counts:
+ * ticks a goto waits at most (in all) with no start node while the body is in the air, before a failure counts:
  * 2 s, the time the three failures took before. A free fall from rest lands from 1.5 blocks in 7 ticks, from 3 in 10, from
  * 16 in 23 and from 48 in 40 (physics.ts: gravity 0.08, drag 0.98); a body that is in the air longer than that is in a
  * fall the FallGuard handles, not settling. The look is repeated every SETTLE_STEP ticks.
  */
 export const SETTLE_TICKS = 40;
-/** Track R5: ticks between two looks for the start node while the body settles. */
+/** ticks between two looks for the start node while the body settles. */
 const SETTLE_STEP = 2;
-/** Track M11 (digInside): blocks the body is inside that one goto digs out at most (its feet and its head cell). */
+/** digInside: blocks the body is inside that one goto digs out at most (its feet and its head cell). */
 export const INSIDE_DIG_MAX = 2;
-/** Track M11: ticks a goto waits for that dig before it looks for its start again (the dig's answer cuts it short). */
+/** ticks a goto waits for that dig before it looks for its start again (the dig's answer cuts it short). */
 const INSIDE_DIG_WAIT = 60;
-/** Track R4: the hold reads the live fall policy every this many ticks. */
+/** the hold reads the live fall policy every this many ticks. */
 const FALL_HOLD_EVERY = 5;
 
-/** Track R4: a goto holding for a block on its only fall to pass (Navigator.startHold). */
+/** a goto holding for a block on its only fall to pass (Navigator.startHold). */
 interface FallHold {
   /** Tick the hold began and the last tick it may last. */
   since: number;
@@ -656,10 +655,10 @@ interface FallHold {
   /** The block it waits for, in words (the first one seen). */
   why: string;
 }
-/** Track R2: the heuristic's weight of a goto's searches after an open way (walkOpenWay). */
+/** the heuristic's weight of a goto's searches after an open way (walkOpenWay). */
 export const OPEN_WEIGHT = 3;
 /**
- * Track R6: the goal a walk to a perch goal ends at when no move goes onto it: next to it, as a dig or a chest is
+ * the goal a walk to a perch goal ends at when no move goes onto it: next to it, as a dig or a chest is
  * walked to (getToBlock: one of the 8 columns round it with the block at the feet or the head, in
  * reach, a face of it turned to the eye). Not a radius: a cauldron's inside is 0.31 over the floor, and a radius that
  * takes a fence's corner (2.06 from its top) took a column two blocks from the cauldron.
@@ -673,35 +672,35 @@ function perchRing(pg: { x: number; y: number; z: number; block: Vec3 }): NavGoa
   return { type: 'getToBlock', p: { x: pg.x, y: pg.y, z: pg.z }, face: false };
 }
 
-/** The coarse modes a goto's corridors plan in (Track CB; Track R2: the modes a failed waypoint's portal is marked for). */
+/** The coarse modes a goto's corridors plan in (the modes a failed waypoint's portal is marked for). */
 function corridorModes(o: GotoOptions): CoarseMode[] {
   return o.allowBreak ? ['walk', 'mine'] : ['walk'];
 }
-/** Track R2: the body is between the pillar moves of its path (the next node is one, or the one it stands on is and more follow). */
+/** the body is between the pillar moves of its path (the next node is one, or the one it stands on is and more follow). */
 function midPillar(a: Active): boolean {
   const next = a.path[a.passedAbs + 1];
   return next?.move === 'pillar' || (a.path[a.passedAbs]?.move === 'pillar' && next !== undefined && next.y > a.path[a.passedAbs]!.y);
 }
 
-/** Track R3: the path ahead of the body still has blocks to dig (a dug way under way). */
+/** the path ahead of the body still has blocks to dig (a dug way under way). */
 function midDig(a: Active): boolean {
   for (let i = Math.max(0, a.passedAbs + 1); i < a.path.length; i++) if (a.path[i]!.act?.dig?.length) return true;
   return false;
 }
 
-/** Track R3: a chunk column's key for Active.ownChunks. */
+/** a chunk column's key for Active.ownChunks. */
 function chunkColumnKey(cx: number, cz: number): number {
   return cx * 65536 + (cz & 0xffff);
 }
 
-/** Track R3: a coarse change in a chunk whose own block change is at most this many ticks old is the goto's own. */
+/** a coarse change in a chunk whose own block change is at most this many ticks old is the goto's own. */
 const OWN_CHANGE_TICKS = 2;
 
-/** Track R1: frontier legs a goto walks at most (PathOptions.frontier). */
+/** frontier legs a goto walks at most (PathOptions.frontier). */
 export const FRONTIER_MAX_LEGS = 6;
-/** Track R1: partial off-path re-plans from one start cell (one level) after which the goto counts it as no progress. */
+/** partial off-path re-plans from one start cell (one level) after which the goto counts it as no progress. */
 export const OFF_PATH_LOOP = 6;
-/** Track CB: failed waypoints before the goto stops asking for corridors (the raw goal as before). */
+/** failed waypoints before the goto stops asking for corridors (the raw goal as before). */
 const CORRIDOR_MAX_FAILURES = 3;
 
 export class Navigator {
@@ -722,7 +721,7 @@ export class Navigator {
   private readonly aheadNodes: number;
   private readonly unloadedWaitTicks: number;
   private readonly moveTimeout: { factor: number; margin: number };
-  /** Track BE: the executor's off-path checks (NavigatorOptions.offPath), settable for measurements. */
+  /** the executor's off-path checks (NavigatorOptions.offPath), settable for measurements. */
   offPath: boolean;
   private readonly offPathGrace: number;
   private readonly overrun: { factor: number; margin: number };
@@ -730,88 +729,88 @@ export class Navigator {
   private readonly toolOk: NavigatorOptions['toolOk'];
   private active: Active | undefined;
   private readonly unsubs: (() => void)[] = [];
-  /** Track CB: the coarse layer (attachCoarse) and the distance from which a goto asks it for a corridor. */
+  /** the coarse layer (attachCoarse) and the distance from which a goto asks it for a corridor. */
   private coarse: { layer: CoarseLayer; minBlocks: () => number; off: () => void } | undefined;
   /** Report of the last goto (also while it runs). */
   lastReport: GotoReport | undefined;
-  /** Track EF1: every goto added up (benchmarks). */
+  /** every goto added up (benchmarks). */
   readonly totals: NavTotals = { gotos: 0, failed: {}, ticks: { walk: 0, plan: 0, act: 0, wait: 0 }, distance: 0, plans: 0, planMs: 0, stuck: 0, moveTimeouts: 0, corrections: 0, failures: 0, retreats: 0, unloadedWait: 0, sprintTicks: 0 };
-  /** Track W2 way: the way the last interrupted goto was walking (its goal as JSON), for its resume (GotoOptions.resume). */
+  /** the way the last interrupted goto was walking (its goal as JSON), for its resume (GotoOptions.resume). */
   private lastWay: { goal: string; path: PathNode[]; whole: boolean; at: number } | undefined;
-  /** Track S: the `cellCost` option, settable after construction (the survival kit installs avoidance). */
+  /** the `cellCost` option, settable after construction (the survival kit installs avoidance). */
   cellCost: NavigatorOptions['cellCost'];
-  /** Track AT: planner cost overrides read live each plan (the End: `maxDrop` 1, no irreversible drops; world/dimension.ts). */
+  /** planner cost overrides read live each plan (the End: `maxDrop` 1, no irreversible drops; world/dimension.ts). */
   costsOverride: (() => Partial<NonNullable<PathOptions['costs']>> | undefined) | undefined;
-  /** Track BI: the long-fall policy read live each plan (skills/fall: health, armour, the water bucket, settings); undefined = no drops deeper than maxDrop. */
+  /** the long-fall policy read live each plan (skills/fall: health, armour, the water bucket, settings); undefined = no drops deeper than maxDrop. */
   fallPolicy: (() => PathOptions['falls']) | undefined;
-  /** Track R1: health + absorption now (the "why unreachable" search with the fall rule lifted lets a fall cost all but 1 HP); undefined: 20. */
+  /** health + absorption now (the "why unreachable" search with the fall rule lifted lets a fall cost all but 1 HP); undefined: 20. */
   health: (() => number) | undefined;
-  /** Track BI: re-plans wait while this is true (a clutch's water and its flow around the landing are not gone yet). */
+  /** re-plans wait while this is true (a clutch's water and its flow around the landing are not gone yet). */
   holdPlans: (() => boolean) | undefined;
   /**
-   * Track W1: the server's air supply (0..300 ticks; MobTracker.selfAir), read at each plan; undefined (or a getter
+   * the server's air supply (0..300 ticks; MobTracker.selfAir), read at each plan; undefined (or a getter
    * returning undefined) = the navigator's own clock (`airClock`: down 1 a tick with the head under water).
    */
   air: (() => number | undefined) | undefined;
-  /** Track W1: the local air estimate, stepped every tick (nav/water.ts). */
+  /** the local air estimate, stepped every tick (nav/water.ts). */
   readonly airClock = new AirClock();
-  /** Track BI: the follower holds still while this is true (a clutch's water is being picked up). */
+  /** the follower holds still while this is true (a clutch's water is being picked up). */
   pauseFollow: (() => boolean) | undefined;
-  /** Track BI: a planned drop deeper than 3 still holds (the live fall policy); false stops the body and re-plans. */
+  /** a planned drop deeper than 3 still holds (the live fall policy); false stops the body and re-plans. */
   dropCheck: ((from: PathNode, to: PathNode, costs: PathCosts) => boolean) | undefined;
-  /** Track R4: ticks a goto may hold for a block on its only fall to pass (0: never, the behaviour before). */
+  /** ticks a goto may hold for a block on its only fall to pass (0: never, the behaviour before). */
   fallHoldTicks = FALL_HOLD_TICKS;
-  /** Track R5: ticks a goto waits for an airborne body to settle before "no standable node" counts (0: the behaviour before). */
+  /** ticks a goto waits for an airborne body to settle before "no standable node" counts (0: the behaviour before). */
   settleTicks = SETTLE_TICKS;
-  /** Track R5: a body on a perch (a fence's top) plans from it (false: the behaviour before, for the tests' before and after). */
+  /** a body on a perch (a fence's top) plans from it (false: the behaviour before, for the tests' before and after). */
   perch = true;
-  /** Track R6: a goal on a perch (a fence's top) is walked onto or next to (false: the behaviour before, for the tests). */
+  /** a goal on a perch (a fence's top) is walked onto or next to (false: the behaviour before, for the tests). */
   perchGoals = true;
   /**
-   * Track R7: a body held crouched on a top under less than 1.8 of head room (a fence under an eave) plans from it, and
+   * a body held crouched on a top under less than 1.8 of head room (a fence under an eave) plans from it, and
    * such a top as a goal ends next to it (false: the behaviour before, for the tests).
    */
   lowPerch = true;
   /**
-   * Track R8: a `beside` goto ends near its goal soon with a truthful answer (nearNoWay, finishShort), a cell no move enters
+   * a `beside` goto ends near its goal soon with a truthful answer (nearNoWay, finishShort), a cell no move enters
    * ends next to it, R7's node under an air cell falls back to next to it, a cell over a top just under its floor is that
    * top's node (false: the behaviour before, for the tests).
    */
   nearEnds = true;
-  /** Track W2 way (nav/way.ts): a handed way is walked, a kept way rejoined, a resume walks on along its way (false: the behaviour before, for the bench). */
+  /** nav/way.ts: a handed way is walked, a kept way rejoined, a resume walks on along its way (false: the behaviour before, for the bench). */
   keepWays = true;
   private protect: NavigatorOptions['protect'];
-  /** Track BK: cells (cellKey) no goto may dig while a job holds them (a quarry's stair treads); every goto's noBreak starts with them. */
+  /** cells (cellKey) no goto may dig while a job holds them (a quarry's stair treads); every goto's noBreak starts with them. */
   readonly keptCells = new Set<number>();
   private digPenalty: NavigatorOptions['digPenalty'];
-  /** Track R: failed goals / `any` members / action cells, skipped for a while (nav/blacklist.ts). */
+  /** failed goals / `any` members / action cells, skipped for a while (nav/blacklist.ts). */
   readonly blacklist: NavBlacklist;
-  /** Track R: ticks seen by this navigator (the blacklist's clock). */
+  /** ticks seen by this navigator (the blacklist's clock). */
   private clock = 0;
-  /** Track AB: the planner worker (attachPlanner), its thread count setting and budgets. */
+  /** the planner worker (attachPlanner), its thread count setting and budgets. */
   planner: PlannerClient | undefined;
   plannerThreads: () => number = () => 0;
   readonly workerBudgets: PlannerBudgets;
-  /** Track AJ: edge sneaking (NavigatorOptions.edgeSneak), settable for measurements. */
+  /** edge sneaking (NavigatorOptions.edgeSneak), settable for measurements. */
   edgeSneak: boolean;
-  /** Track BC: Baritone's way with a gravity block over a dug cell (PathOptions.allowGravityAbove; also `path.allowGravityAbove`). Default off: the owner's rule. */
+  /** Baritone's way with a gravity block over a dug cell (PathOptions.allowGravityAbove; also `path.allowGravityAbove`). Default off: the owner's rule. */
   allowGravityAbove = false;
-  /** Track W2: dig out of water when no swim exit is worth it (NavigatorOptions.digOut), settable. */
+  /** dig out of water when no swim exit is worth it (NavigatorOptions.digOut), settable. */
   digOut: boolean;
-  /** Track W3: the dig way when no plain way exists (NavigatorOptions.digWay), read at every plan; settable (the session: setting `digWay`). */
+  /** the dig way when no plain way exists (NavigatorOptions.digWay), read at every plan; settable (the session: setting `digWay`). */
   digWay: () => boolean;
-  /** Track BC: a loaded column's section was re-sent since the last tick: the grid caches are dropped at the top of the next tick. */
+  /** a loaded column's section was re-sent since the last tick: the grid caches are dropped at the top of the next tick. */
   private gridDirty = false;
-  /** Track AB: block changes the planner reads (movement signature changed), numbered; worker answers older than a change near their path are dropped. */
+  /** block changes the planner reads (movement signature changed), numbered; worker answers older than a change near their path are dropped. */
   private worldGen = 0;
   private readonly changes: { gen: number; x: number; y: number; z: number }[] = [];
 
   constructor(loop: InputLoop, world: NavWorld, opts: NavigatorOptions = {}) {
-    this.cellCost = opts.cellCost; // Track S
+    this.cellCost = opts.cellCost;
     this.protect = opts.protect;
     this.digPenalty = opts.digPenalty;
     this.loop = loop;
-    this.blacklist = opts.blacklist ?? new NavBlacklist({ failures: opts.blacklistFailures, ticks: opts.blacklistTicks, now: () => this.clock }); // Track R
+    this.blacklist = opts.blacklist ?? new NavBlacklist({ failures: opts.blacklistFailures, ticks: opts.blacklistTicks, now: () => this.clock });
     this.grid = new NavGrid(world.source);
     this.log = opts.logger ?? silentLogger;
     this.stuckTicks = opts.stuckTicks ?? 40;
@@ -827,17 +826,17 @@ export class Navigator {
     this.aheadNodes = opts.aheadNodes ?? 64;
     this.unloadedWaitTicks = opts.unloadedWaitTicks ?? 200;
     this.moveTimeout = opts.moveTimeout ?? { factor: 2, margin: 10 };
-    this.workerBudgets = { ...DEFAULT_PLANNER_BUDGETS, ...opts.workerBudgets }; // Track AB
-    this.edgeSneak = opts.edgeSneak ?? true; // Track AJ
-    this.offPath = opts.offPath ?? true; // Track BE
-    this.offPathGrace = opts.offPathGraceTicks ?? OFF_PATH_GRACE_TICKS; // Track BE
-    this.overrun = opts.overrun ?? { factor: 1, margin: MOVEMENT_TIMEOUT_TICKS }; // Track BE
-    this.cancelDig = opts.cancelDig; // Track BE
-    this.toolOk = opts.toolOk; // Track BE
-    this.digOut = opts.digOut ?? true; // Track W2
-    const digWay = opts.digWay ?? false; // Track W3
+    this.workerBudgets = { ...DEFAULT_PLANNER_BUDGETS, ...opts.workerBudgets };
+    this.edgeSneak = opts.edgeSneak ?? true;
+    this.offPath = opts.offPath ?? true;
+    this.offPathGrace = opts.offPathGraceTicks ?? OFF_PATH_GRACE_TICKS;
+    this.overrun = opts.overrun ?? { factor: 1, margin: MOVEMENT_TIMEOUT_TICKS };
+    this.cancelDig = opts.cancelDig;
+    this.toolOk = opts.toolOk;
+    this.digOut = opts.digOut ?? true;
+    const digWay = opts.digWay ?? false;
     this.digWay = () => digWay;
-    // Track BC: a re-sent section of a loaded column may carry changes the grid cached the old way (a chunk re-sent
+    // a re-sent section of a loaded column may carry changes the grid cached the old way (a chunk re-sent
     // after a teleport, a server-side fill): the caches are dropped once, at the top of the next tick (a section
     // event fires per subchunk of every new column too: those have nothing cached)
     if (world.onSection)
@@ -855,7 +854,7 @@ export class Navigator {
       loop.onEvent((e) => {
         const a = this.active;
         if (!a) return;
-        // Track BE: while a leg is walked, a correction / knock / teleport first checks whether the body still stands on the path
+        // while a leg is walked, a correction / knock / teleport first checks whether the body still stands on the path
         if (e.kind === 'correction') {
           a.report.corrections++;
           if (a.opts.replanOnCorrection && !this.deferToPathCheck(a)) a.replan ??= 'correction';
@@ -867,15 +866,15 @@ export class Navigator {
         }
       }),
       loop.onBeforeStep((_tick, state) => {
-        this.clock++; // Track R
-        if (state.ready) this.airClock.step(headUnderWater(this.cellOf, state.pos)); // Track W1
-        if (this.planner) this.plannerFor(); // Track AB: start / stop the worker as plannerThreads changes
+        this.clock++;
+        if (state.ready) this.airClock.step(headUnderWater(this.cellOf, state.pos));
+        if (this.planner) this.plannerFor(); // start / stop the worker as plannerThreads changes
         const rep = this.active?.report;
         const t0 = performance.now();
         this.onTick(state);
         const ms = performance.now() - t0;
         if (rep && ms > rep.maxTickMs) rep.maxTickMs = +ms.toFixed(2);
-        const ph = this.phase; // Track EF1
+        const ph = this.phase;
         if (ph && state.ready) this.totals.ticks[ph]++;
       }),
     );
@@ -885,7 +884,7 @@ export class Navigator {
     return this.active !== undefined || this.queued !== undefined; // decision 0051: a goto waiting for the dig-down off a scaffold
   }
 
-  /** Track EF1: what the running goto's ticks go to now (NavPhase); undefined with no goto. */
+  /** what the running goto's ticks go to now (NavPhase); undefined with no goto. */
   get phase(): NavPhase | undefined {
     const a = this.active;
     if (!a) return undefined;
@@ -898,20 +897,20 @@ export class Navigator {
   }
 
   /**
-   * Track R1: a worker search of the goto is under way with nothing new to hand over yet (no result, no interim
+   * a worker search of the goto is under way with nothing new to hand over yet (no result, no interim
    * answer waiting): the reachability bench (nav/bench) paces its ticks at the server's rate while this holds.
    */
   get awaitingWorker(): boolean {
-    const search = this.active?.explain?.search ?? this.active?.search; // Track R1: the "why" searches too
+    const search = this.active?.explain?.search ?? this.active?.search; // the "why" searches too
     const s = search?.s;
-    // (Track R3: an interim answer the navigator will not walk is nothing new either)
+    // (an interim answer the navigator will not walk is nothing new either)
     return s instanceof WorkerSearch && (s.state === 'waiting' || s.state === 'sent') && (!s.interimReady || search!.noInterim === true);
   }
 
-  /** Track W1: the grid's cell classes (water.ts reads them). */
+  /** the grid's cell classes (water.ts reads them). */
   private readonly cellOf = (x: number, y: number, z: number): TerrainClass | undefined => this.grid.cls(x, y, z);
 
-  /** Track W1: the air supply now: the server's value when wired and known, else the local clock. */
+  /** the air supply now: the server's value when wired and known, else the local clock. */
   airNow(): number {
     return this.air?.() ?? this.airClock.air;
   }
@@ -936,21 +935,21 @@ export class Navigator {
 
   dispose(): void {
     this.cancel();
-    this.coarse?.off(); // Track CB
+    this.coarse?.off();
     this.coarse = undefined;
     for (const u of this.unsubs.splice(0)) u();
-    this.planner?.dispose(); // Track AB
+    this.planner?.dispose();
     this.planner = undefined;
   }
 
   /**
-   * Track AB: plan in a worker thread (docs/pathfinding.md "Compute"). The worker mirrors `world`
+   * plan in a worker thread (docs/pathfinding.md "Compute"). The worker mirrors `world`
    * (World: chunk store, registry, cache) and starts at once when `threads()` > 0; `threads()` is read
    * before every plan (the `plannerThreads` setting: 0 = in-thread). Returns a function that detaches it.
    */
   attachPlanner(world: PlannerWorld, opts: { threads?: () => number; spawn?: () => PlannerWorker } = {}): () => void {
     this.planner?.dispose();
-    // `spawn`: Track REL3, the unit tests' planner on a MessageChannel in their own thread (test/unit/skills/reach-sim.ts)
+    // `spawn`: the unit tests' planner on a MessageChannel in their own thread (test/unit/skills/reach-sim.ts)
     const client = new PlannerClient(world, { logger: this.log, ...(opts.spawn ? { spawn: opts.spawn } : {}) });
     this.planner = client;
     this.plannerThreads = opts.threads ?? (() => 1);
@@ -966,7 +965,7 @@ export class Navigator {
     const sprint = options.sprint ?? true;
     const inv = this.inventory;
     const throwaway = this.actions.throwawayItems ?? DEFAULT_THROWAWAY;
-    // Track BC: the count too (the dig-down move's depth budget: depth + 4 blocks for the pillar back up)
+    // the count too (the dig-down move's depth budget: depth + 4 blocks for the pillar back up)
     const throwawayCount = (): number => {
       const slots = inv?.()?.slots;
       if (!slots) return 0;
@@ -975,52 +974,52 @@ export class Navigator {
       return n;
     };
     const haveThrowaway = (): boolean => throwawayCount() > 0;
-    let viewOf: NavInventory | undefined; // Track BE
+    let viewOf: NavInventory | undefined;
     let filtered: NavInventory | undefined;
     return {
       ...this.pathOpts,
-      costs: { walk: sprint ? TICKS.sprint : TICKS.walk, ...(this.digPenalty?.() !== undefined ? { dig: this.digPenalty()! } : {}), ...this.pathOpts.costs, ...this.costsOverride?.() }, // Track AT: costsOverride
+      costs: { walk: sprint ? TICKS.sprint : TICKS.walk, ...(this.digPenalty?.() !== undefined ? { dig: this.digPenalty()! } : {}), ...this.pathOpts.costs, ...this.costsOverride?.() }, // costsOverride
       ...(this.protect?.() ? { protectedArea: this.protect()! } : {}),
       allowBreak: (options.allowBreak ?? false) && this.actions.dig !== undefined,
       allowPlace: (options.allowPlace ?? false) && this.actions.place !== undefined && haveThrowaway(),
       allowOpen: this.actions.useBlock !== undefined,
-      allowGravityAbove: this.allowGravityAbove || (this.pathOpts.allowGravityAbove ?? false), // Track BC
-      throwaway: throwawayCount(), // Track BC
+      allowGravityAbove: this.allowGravityAbove || (this.pathOpts.allowGravityAbove ?? false),
+      throwaway: throwawayCount(),
       breakTicks:
         this.pathOpts.breakTicks ??
         (inv
           ? (c) => {
-              // Track BE: the Digger's tool filter, built once per plan (per inventory object)
+              // the Digger's tool filter, built once per plan (per inventory object)
               const raw = inv();
               if (raw !== viewOf) {
                 viewOf = raw;
                 filtered = this.toolView(raw);
               }
               const v = filtered;
-              return v ? breakTicksWith(c, v) : handBreakTicks(c); // Track BB
+              return v ? breakTicksWith(c, v) : handBreakTicks(c);
             }
           : handBreakTicks),
       ...(noBreak ? { noBreak } : {}),
-      cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // Track S: avoidance, read live each plan
-      ...(this.fallPolicy ? { falls: this.fallPolicy() } : {}), // Track BI: long falls, read live each plan
+      cellCost: this.cellCost?.() ?? this.pathOpts.cellCost, // avoidance, read live each plan
+      ...(this.fallPolicy ? { falls: this.fallPolicy() } : {}), // long falls, read live each plan
       ...(options.avoidFarmlandDrops ? { farmlandDropCost: FARMLAND_DROP_COST } : {}),
-      air: this.airNow(), // Track W1: read live each plan (a start under water plans its way up within it)
-      digOut: this.digOut && this.actions.dig !== undefined, // Track W2
-      ...(options.maxWay !== undefined ? { maxCost: options.maxWay * (sprint ? TICKS.sprint : TICKS.walk) } : {}), // Track EF1: a near walk's bound
+      air: this.airNow(), // read live each plan (a start under water plans its way up within it)
+      digOut: this.digOut && this.actions.dig !== undefined,
+      ...(options.maxWay !== undefined ? { maxCost: options.maxWay * (sprint ? TICKS.sprint : TICKS.walk) } : {}), // a near walk's bound
     };
   }
 
-  /** Track BE: the inventory as the Digger sees it: tools `toolOk` rejects (worn) are an empty hand. */
+  /** the inventory as the Digger sees it: tools `toolOk` rejects (worn) are an empty hand. */
   private toolView(v: NavInventory | undefined): NavInventory | undefined {
     const ok = this.toolOk?.();
     if (!v || !ok) return v;
     return { slots: v.slots.map((s) => (s && !ok(s) ? null : s)), selected: v.selected };
   }
 
-  /** Track B15 (decision 0144): the cells (cellKey) a build that exists has placed: no goto and no direct dig breaks them. */
+  /** decision 0144: the cells (cellKey) a build that exists has placed: no goto and no direct dig breaks them. */
   private buildKept: (() => ReadonlySet<number> | undefined) | undefined;
 
-  /** Track B15: set (or clear) the build's placed cells getter (chat/commands-build.ts). */
+  /** set (or clear) the build's placed cells getter (chat/commands-build.ts). */
   setBuildKept(fn: (() => ReadonlySet<number> | undefined) | undefined): void {
     this.buildKept = fn;
   }
@@ -1036,7 +1035,7 @@ export class Navigator {
   }
 
   /**
-   * Track CB (docs/coarse.md): plan long walks over the coarse layer. A goto whose goal is farther than
+   * docs/coarse.md: plan long walks over the coarse layer. A goto whose goal is farther than
    * `minBlocks()` (straight line; 0 = off) asks `layer` for a corridor and feeds the fine planner its
    * waypoints a window at a time; a corridor is re-planned when chunks near it change or a waypoint cannot
    * be reached (its portal marked failed), and dropped (the raw goal, as before) when none is found.
@@ -1047,7 +1046,7 @@ export class Navigator {
     const off = layer.onChange((chunks) => {
       const a = this.active;
       if (!a?.corridor || a.corridorPending) return;
-      // Track R3: not for the goto's own digs (a long dug way changes its chunks at every block: each new corridor
+      // not for the goto's own digs (a long dug way changes its chunks at every block: each new corridor
       // re-planned the walk away from the dug way it was on)
       const others = chunks.filter((c) => !(a.t - (a.ownChunks.get(chunkColumnKey(c.cx, c.cz)) ?? -Infinity) <= OWN_CHANGE_TICKS));
       if (touches(a.corridor, others, a.corridor.corridor.dim)) a.corridorDirty = true;
@@ -1062,7 +1061,7 @@ export class Navigator {
     };
   }
 
-  /** Track CB: the coarse layer attached, if any (flight registers its cost on it). */
+  /** the coarse layer attached, if any (flight registers its cost on it). */
   get coarseLayer(): CoarseLayer | undefined {
     return this.coarse?.layer;
   }
@@ -1070,7 +1069,7 @@ export class Navigator {
   /** The break rules every direct dig must respect too (the miner's sight line, the farmer): the protected area. */
   breakRules(): BreakRules {
     const area = this.protect?.();
-    // (Track B15: and a build's placed cells)
+    // (and a build's placed cells)
     const kept = this.buildKept?.();
     return { ...(area ? { protectedArea: area } : {}), ...(kept?.size ? { kept: (x: number, y: number, z: number) => kept.has(cellKey(x, y, z)) } : {}) };
   }
@@ -1078,7 +1077,7 @@ export class Navigator {
   /** Plan only (no movement, one search to the end): from the body's current node to the goal. */
   plan(goal: NavGoal, from?: Vec3, options?: GotoOptions): PathResult | undefined {
     const s = this.loop.state;
-    // Track AJ; Track R5: from the body, a perch too (a fence's top). Track R6: an explicit `from` is a cell the caller
+    // from the body, a perch too (a fence's top). an explicit `from` is a cell the caller
     // names, not where a body stands: locateNode only (no caller in the bot passes one: the farm and the mine plan from the body)
     const start = from ? locateNode(this.grid, from) : this.startOf(s.pos, this.preferNode(s));
     return start && findPath(this.grid, start, goal, start.perch ? { ...this.planOptions(options), startFeet: start.feet } : this.planOptions(options));
@@ -1086,7 +1085,7 @@ export class Navigator {
 
   goto(goal: NavGoal, options: NavGotoOptions = {}): Promise<SkillResult> {
     this.cancel();
-    // Track R: the blacklist drops failed goals / `any` members before planning
+    // the blacklist drops failed goals / `any` members before planning
     const useBlacklist = options.blacklist ?? (goal.type === 'any' || goal.type === 'getToBlock');
     const skipped: string[] = [];
     let planGoal: NavGoal = goal;
@@ -1112,16 +1111,16 @@ export class Navigator {
       timeoutTicks: options.timeoutTicks ?? 6000,
       replanOnCorrection: options.replanOnCorrection ?? true,
       sprint: options.sprint ?? true,
-      sprintJump: options.sprintJump ?? false, // Track M9
+      sprintJump: options.sprintJump ?? false,
       allowBreak: options.allowBreak ?? false,
       allowPlace: options.allowPlace ?? false,
       closeDoors: options.closeDoors ?? false,
-      closeTrapdoors: options.closeTrapdoors ?? true, // Track BG
+      closeTrapdoors: options.closeTrapdoors ?? true,
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: plan around falls onto farmland
-      explain: options.explain ?? false, // Track R1
-      beside: options.beside ?? false, // Track R7
-      ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}), // Track EF1
-      ...(options.digWay === false ? { digWay: false } : {}), // Track B11: this goto never digs a way
+      explain: options.explain ?? false,
+      beside: options.beside ?? false,
+      ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
+      ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
     };
     return new Promise((resolve) => {
       const report: GotoReport = {
@@ -1145,7 +1144,7 @@ export class Navigator {
         unloadedWait: 0,
         upgrades: 0,
         stale: 0,
-        offPath: 0, // Track BE
+        offPath: 0,
         skips: 0,
         snaps: 0,
         overruns: 0,
@@ -1153,9 +1152,9 @@ export class Navigator {
         blacklisted: [],
       };
       this.lastReport = report;
-      const noBreak = new Set<number>(this.keptCells); // Track BK: the kept cells
-      for (const k of this.buildKept?.() ?? []) noBreak.add(k); // Track B15: a build's placed cells
-      // Track R1: never the goal's own floor (a stair dug up a tower took the block the goal stands on: the goal was gone)
+      const noBreak = new Set<number>(this.keptCells); // the kept cells
+      for (const k of this.buildKept?.() ?? []) noBreak.add(k); // a build's placed cells
+      // never the goal's own floor (a stair dug up a tower took the block the goal stands on: the goal was gone)
       if (goal.type === 'block') noBreak.add(cellKey(Math.floor(goal.p.x), Math.floor(goal.p.y) - 1, Math.floor(goal.p.z)));
       const a: Active = {
         goal,
@@ -1185,13 +1184,13 @@ export class Navigator {
         aimAbs: 0,
         lastSafe: undefined,
         retreat: undefined,
-        settled: 0, // Track R5
+        settled: 0,
         noBreak,
         noAction: new Set(),
         placeFailures: 0,
         ownCells: new Set(),
         doors: [],
-        hatches: [], // Track BG
+        hatches: [],
         actedUpTo: -1,
         unloadedTicks: 0,
         bestProgress: -Infinity,
@@ -1199,12 +1198,12 @@ export class Navigator {
         lastPos: undefined,
         why: undefined,
         noProgress: undefined,
-        level: 0, // Track W3
+        level: 0,
         dug: 0,
-        shutIn: false, // Track E9
-        big: false, // Track R1
+        shutIn: false,
+        big: false,
         bigTried: new Set(),
-        long: false, // Track R3
+        long: false,
         longTried: new Set(),
         noInterim: false,
         unmetFinals: 0,
@@ -1213,52 +1212,52 @@ export class Navigator {
         explained: false,
         openWalks: 0,
         cause: undefined,
-        hold: undefined, // Track R4
+        hold: undefined,
         heldTicks: 0,
         frontierLegs: 0,
         partialFrom: new Set(),
         loopWaited: 0,
         offPathFrom: new Map(),
-        ticksAway: 0, // Track BE
+        ticksAway: 0,
         recheck: undefined,
-        corridor: undefined, // Track CB
+        corridor: undefined,
         corridorPending: false,
         corridorAt: 0,
         corridorDirty: false,
         corridorFailures: 0,
-        way: undefined, // Track W2 way
+        way: undefined,
         handed: this.keepWays ? this.handedWay(goal, options) : undefined,
         report,
         finish: (r) => {
           if (this.active !== a) return;
           this.active = undefined;
-          dropSearch(a); // Track AB
+          dropSearch(a);
           report.result = r;
-          if (!r.ok && a.why) report.why = a.why; // Track BH
-          a.explain = undefined; // Track R1
+          if (!r.ok && a.why) report.why = a.why;
+          a.explain = undefined;
           this.loop.release();
           if (!r.ok && r.reason === 'unreachable' && report.segments === 0) this.log.warn(this.noSegmentLine(a));
-          this.settleBlacklist(a, r); // Track R
-          this.rememberWay(a, r); // Track W2 way
-          this.addTotals(report, r); // Track EF1
+          this.settleBlacklist(a, r);
+          this.rememberWay(a, r);
+          this.addTotals(report, r);
           this.log.info(
             `goto ${JSON.stringify(goal)}: ${r.ok ? 'ok' : r.reason} after ${report.ticks} ticks, ${report.distance.toFixed(1)} blocks, ` +
               `${report.plans.length} plan(s)${report.plans.some((p) => p.via === 'worker') ? ' (worker)' : ''}, ${report.segments} segment(s), ${report.corrections} correction(s), ${report.stuck} stuck, max tick ${report.maxTickMs} ms` +
-              `${report.held ? `, held ${report.held} ticks for a fall` : ''}` + // Track R4
-              `${report.perchStarts ? `, ${report.perchStarts} plan(s) from a perch` : ''}${report.settleTicks ? `, ${report.settleTicks} ticks settling` : ''}` + // Track R5
+              `${report.held ? `, held ${report.held} ticks for a fall` : ''}` +
+              `${report.perchStarts ? `, ${report.perchStarts} plan(s) from a perch` : ''}${report.settleTicks ? `, ${report.settleTicks} ticks settling` : ''}` +
               `${report.reached ? `, reached member ${report.reached.index}` : ''}${skipped.length ? `, skipped ${skipped.join(' ')}` : ''}${report.blacklisted?.length ? `, blacklisted ${report.blacklisted.join(' ')}` : ''}` +
-              `${report.corridor ? `, corridor ${report.corridor.status ?? 'pending'} (${report.corridor.requests} request(s), ${report.corridor.passed} waypoint(s) passed, ${report.corridor.failed} failed)` : ''}`, // Track CB
+              `${report.corridor ? `, corridor ${report.corridor.status ?? 'pending'} (${report.corridor.requests} request(s), ${report.corridor.passed} waypoint(s) passed, ${report.corridor.failed} failed)` : ''}`,
           );
           resolve(r);
         },
       };
       this.active = a;
-      if (nothingLeft) a.finish({ ok: false, reason: members && skipped.length === 0 ? 'unreachable' : 'blacklisted' }); // Track R
-      else if (!a.handed) this.requestCorridor(a, 'start'); // Track CB (Track W2 way: not while a handed way may be walked)
+      if (nothingLeft) a.finish({ ok: false, reason: members && skipped.length === 0 ? 'unreachable' : 'blacklisted' });
+      else if (!a.handed) this.requestCorridor(a, 'start'); // not while a handed way may be walked
     });
   }
 
-  /** Track EF1: a finished goto into the totals. */
+  /** a finished goto into the totals. */
   private addTotals(rep: GotoReport, r: SkillResult): void {
     const t = this.totals;
     t.gotos++;
@@ -1275,7 +1274,7 @@ export class Navigator {
     t.sprintTicks += rep.sprintTicks;
   }
 
-  /** Track R: blacklist bookkeeping when a goto ends: the reached `any` member, success clears, unreachable / timeout counts. */
+  /** blacklist bookkeeping when a goto ends: the reached `any` member, success clears, unreachable / timeout counts. */
   private settleBlacklist(a: Active, r: SkillResult): void {
     const rep = a.report;
     const node = a.path.at(-1);
@@ -1331,10 +1330,10 @@ export class Navigator {
     if (!a) return;
     // dirt -> grass, leaves decaying states, crops growing ...: nothing the planner sees changed
     if (before && movementSignature(classify(before)) === movementSignature(classify(after))) return;
-    this.noteChange(p); // Track AB
+    this.noteChange(p);
     if (a.search?.kind === 'ahead') dropSearch(a); // restarted on the next tick, on the new blocks
     if (a.ownCells.has(cellKey(p.x, p.y, p.z))) {
-      a.ownChunks.set(chunkColumnKey(p.x >> 4, p.z >> 4), a.t); // Track R3: no corridor re-plan for it
+      a.ownChunks.set(chunkColumnKey(p.x >> 4, p.z >> 4), a.t); // no corridor re-plan for it
       return;
     }
     if (!a.path.length || a.status === undefined) return;
@@ -1364,7 +1363,7 @@ export class Navigator {
         .join(',');
       return st ? `${b.name}[${st}]` : b.name;
     };
-    const start = this.startOf(p, this.preferNode(s)); // Track W1: the swim / dive node in water; Track R5: a perch
+    const start = this.startOf(p, this.preferNode(s)); // the swim / dive node in water; a perch
     const plans = a.report.plans.map((r) => `${r.reason}:${r.status}/${r.nodes}n/${r.expanded}e/${r.ms}ms`).join(' ');
     return (
       `goto unreachable without a segment: feet ${fmt(p)}${s.onGround ? '' : ' airborne'}, in ${block(y)}, on ${block(y - 1)}, ` +
@@ -1374,11 +1373,11 @@ export class Navigator {
   }
 
   /**
-   * Track AX: the reason of an exhaustive `none`; a search that expanded only its start node also
+   * the reason of an exhaustive `none`; a search that expanded only its start node also
    * says what each cardinal move out of it found (`explainStart`: the refused rise, the missing head room).
    */
   private noPathWhy(res: PathResult): string {
-    if (res.digOut) return trappedWhy(res.digOut, res.expanded); // Track W2: in water, no swim exit, no step to dig
+    if (res.digOut) return trappedWhy(res.digOut, res.expanded); // in water, no swim exit, no step to dig
     const why = `no path (exhaustive search, ${res.expanded} nodes expanded)`;
     const s = res.path[0];
     return res.expanded <= 1 && s ? `${why}: no move from the ${explainStart(this.grid, s)}` : why;
@@ -1386,7 +1385,7 @@ export class Navigator {
 
   private fail(a: Active, why: string): boolean {
     a.why = why;
-    // Track R6: the way onto the goal's perch failed (the step or the jump did not take, no plan reaches it): beside it
+    // the way onto the goal's perch failed (the step or the jump did not take, no plan reaches it): beside it
     // instead, no failure counted (the caller plans again)
     if (this.perchBeside(a, why)) return false;
     a.report.failures++;
@@ -1398,7 +1397,7 @@ export class Navigator {
     return false;
   }
 
-  // ---- Track R1: why a goto is unreachable (nav/reach.ts) ------------------------------------------------------
+  // ---- why a goto is unreachable (nav/reach.ts) ------------------------------------------------------
 
   /**
    * The goto found no way and gives up: with `explain` (the `!goto` command), the "why" searches first (the goto ends
@@ -1411,14 +1410,14 @@ export class Navigator {
 
   private finishUnreachable(a: Active): void {
     const c = a.cause;
-    // Track R2: a `falls` cause names the fall (its height, its damage, the budget or why no fall that hurts is taken)
+    // a `falls` cause names the fall (its height, its damage, the budget or why no fall that hurts is taken)
     if (c?.cls === 'rule' && c.rules.includes('falls') && !c.fall && a.explain?.fall) c.fall = a.explain.fall;
-    if (c && this.startHold(a, c)) return; // Track R4: the only fall is closed for a moment: hold, then ask again
-    if (this.finishShort(a, c)) return; // Track R8: a `beside` goto near its goal: where it stopped and why
+    if (c && this.startHold(a, c)) return; // the only fall is closed for a moment: hold, then ask again
+    if (this.finishShort(a, c)) return; // a `beside` goto near its goal: where it stopped and why
     a.finish(c ? { ok: false, reason: 'unreachable', cause: causeTag(c), note: causeWords(c) + this.heldWords(a) } : { ok: false, reason: 'unreachable' });
   }
 
-  // ---- Track R4: a fall closed for a moment (decisions/0072-reachability.md "R4") ------------------------------
+  // ---- a fall closed for a moment (decisions/0072-reachability.md "R4") ------------------------------
 
   /**
    * The cause names one rule, `falls`, and its fall is closed only by something that passes by itself within seconds
@@ -1501,7 +1500,7 @@ export class Navigator {
     return a.heldTicks > 0 ? `; held ${Math.round(a.heldTicks / 20)} s${why ? ` for ${why}` : ''}` : '';
   }
 
-  // ---- Track R6: a goal on a top the stand rule has no node for (decisions/0072-reachability.md "R6") ------------
+  // ---- a goal on a top the stand rule has no node for (decisions/0072-reachability.md "R6") ------------
 
   /**
    * Looks once (when the goal's cell and the one under it are loaded) whether the `block` goal's cell is a perch
@@ -1511,7 +1510,7 @@ export class Navigator {
    */
   private lookPerchGoal(a: Active, gx: number, gy: number, gz: number, column = false): void {
     if (this.grid.cls(gx, gy, gz) === undefined || this.grid.cls(gx, gy - 1, gz) === undefined) return; // asked again once loaded
-    const pg = this.perchGoals ? perchGoal(this.grid, gx, gy, gz, this.lowPerch) : undefined; // Track R7: a low top too
+    const pg = this.perchGoals ? perchGoal(this.grid, gx, gy, gz, this.lowPerch) : undefined; // a low top too
     if (!pg) {
       a.perchGoal = null;
       return;
@@ -1536,7 +1535,7 @@ export class Navigator {
   }
 
   /**
-   * Track R6: the highest cell of column (x, z) holding a box (not a liquid); null when the column has none or its top is
+   * the highest cell of column (x, z) holding a box (not a liquid); null when the column has none or its top is
    * a liquid, undefined while some of it is not loaded.
    */
   private columnTopCell(x: number, z: number): number | null | undefined {
@@ -1554,7 +1553,7 @@ export class Navigator {
   }
 
   /**
-   * Track R6: whether some cell of column (x, z) is a node (stand or a doorway), from the cell over its top down to the
+   * whether some cell of column (x, z) is a node (stand or a doorway), from the cell over its top down to the
    * world's floor: one pass, once a goto. Undefined while a cell of it is not loaded (not decided yet).
    */
   private columnHasNode(x: number, z: number): boolean | undefined {
@@ -1573,7 +1572,7 @@ export class Navigator {
     return false;
   }
 
-  /** Track R6: no way onto the goal's perch: the walk ends beside it from now on, no failure counted. True when it switched. */
+  /** no way onto the goal's perch: the walk ends beside it from now on, no failure counted. True when it switched. */
   private perchBeside(a: Active, why: string): boolean {
     const pg = a.perchGoal;
     if (!pg || pg.ring) return false;
@@ -1586,7 +1585,7 @@ export class Navigator {
     return true;
   }
 
-  /** Track R6: the end of a walk to a perch goal: the report's `perchGoal` and, beside it, the reply's note. */
+  /** the end of a walk to a perch goal: the report's `perchGoal` and, beside it, the reply's note. */
   private perchArrival(a: Active): string | undefined {
     const pg = a.perchGoal;
     if (!pg) return undefined;
@@ -1597,14 +1596,14 @@ export class Navigator {
       this.log.info(`goto: on ${pg.on} at ${pg.x},${pg.y},${pg.z}, ${dist} from its centre`);
       return undefined;
     }
-    const why = pg.low ? 'under 1.8 of head room: a body gets onto it only crouching' : pg.enter ? 'no step or jump leads onto it' : 'no move goes onto it'; // Track R7
+    const why = pg.low ? 'under 1.8 of head room: a body gets onto it only crouching' : pg.enter ? 'no step or jump leads onto it' : 'no move goes onto it';
     const note = `the goal's cell ${pg.x},${pg.y},${pg.z} (on ${pg.on}) cannot be stood on (${why}): stopped ${dist} blocks from it`;
     this.log.info(`goto: ${note}`);
     return note;
   }
 
   /**
-   * Track R7: a `block` goal whose cell cannot be stood on, for a goto with `beside` (the `!goto` command): looked at once
+   * a `block` goal whose cell cannot be stood on, for a goto with `beside` (the `!goto` command): looked at once
    * before the first plan, when the cell and its neighbours above and below are loaded. A player walks up to it, so the
    * walk ends next to it with a note, at once, where before it ended `unreachable` (in 1 tick with no plan, or after
    * about 330 ticks and 28 plans with allowBreak on):
@@ -1616,9 +1615,9 @@ export class Navigator {
    *   and allowBreak is on (dug out as before);
    * - an open cell with its own column's node at most BESIDE_AIR_MAX under it and nothing between: under it (the eye 3.9
    *   at most from the cell's centre, in reach). With allowPlace on the pillar's search as before;
-   * - nothing else changes: a cell the body fits sneaking (Track BC) and water (Track W3) were goals already; lava stays
+   * - nothing else changes: a cell the body fits sneaking and water were goals already; lava stays
    *   unreachable (a body is never walked up to a lava cell to end there: the survival layer's hazard rules decide how near
-   *   lava a walk goes, not the goal); a perch is Track R6's; open air with no floor within 5 under it stays unreachable.
+   *   lava a walk goes, not the goal); a perch keeps its own rule; open air with no floor within 5 under it stays unreachable.
    */
   private lookBeside(a: Active, gx: number, gy: number, gz: number): void {
     const c = this.grid.cls(gx, gy, gz);
@@ -1634,7 +1633,7 @@ export class Navigator {
     let why: string;
     let what = c.name;
     let goal: NavGoal;
-    // Track R8: a cell no move enters (NavGrid's stand and crossing refuse every hazard with no box: avoidWalkingInto),
+    // a cell no move enters (NavGrid's stand and crossing refuse every hazard with no box: avoidWalkingInto),
     // at the feet or where the head goes: next to it, as a block is walked to (before: the walk stood a block from a
     // portal's cell and searched for a minute)
     const shut = !this.nearEnds ? undefined : noEntry(c) ? c : c.boxes.length === 0 && noEntry(head) ? head : undefined;
@@ -1682,7 +1681,7 @@ export class Navigator {
         return;
       }
       if (this.nearEnds && gy - feet < BESIDE_LOW_TOP) {
-        // Track R8: a top just under the cell's floor (a path block's 0.94, farmland, soul sand, a chest): the body on it
+        // a top just under the cell's floor (a path block's 0.94, farmland, soul sand, a chest): the body on it
         // stands where it was asked, its feet under half a block below the cell (the stairs rule's other side): that node,
         // no note (before: `in the air: the walk ends under it: stopped 0.07 blocks from it`)
         a.beside = null;
@@ -1699,7 +1698,7 @@ export class Navigator {
     this.log.info(`goto: the goal's cell ${gx},${gy},${gz} (${what}) cannot be stood on (${why}): the walk ends ${kind === 'in the air' ? 'under' : 'next to'} it`);
   }
 
-  /** Track R7: the end of a walk next to a goal nobody stands in: the report's `beside` and the reply's note. */
+  /** the end of a walk next to a goal nobody stands in: the report's `beside` and the reply's note. */
   private besideArrival(a: Active): string | undefined {
     const b = a.beside;
     if (!b) return undefined;
@@ -1711,7 +1710,7 @@ export class Navigator {
     return note;
   }
 
-  // ---- Track R8: a `!goto` that stands as near as it gets (decisions/0072-reachability.md "R8") -------------------
+  // ---- a `!goto` that stands as near as it gets (decisions/0072-reachability.md "R8") -------------------
 
   /**
    * The goal cell of a `beside` block goto, with the feet's distance from its floor centre and the eye's from its
@@ -1861,7 +1860,7 @@ export class Navigator {
     return { cls: 'world', rules: [] };
   }
 
-  /** Track R1: cell (x, y, z) is a dive node whose water column ends in anything but air (astar `riseTicks` Infinity). */
+  /** cell (x, y, z) is a dive node whose water column ends in anything but air (astar `riseTicks` Infinity). */
   private diveGoalUnderRoof(x: number, y: number, z: number): boolean {
     if (this.grid.dive(x, y, z) !== y) return false;
     for (let k = 1; k <= 48; k++) {
@@ -1894,7 +1893,7 @@ export class Navigator {
     const gp = goalPoint(a.goal);
     if (gp?.y === undefined) return false;
     const st = this.loop.state;
-    const start = this.startOf(st.pos, this.preferNode(st)); // Track R5: a perch too
+    const start = this.startOf(st.pos, this.preferNode(st)); // a perch too
     let frontier = false;
     if (this.grid.cls(Math.floor(gp.x), Math.floor(gp.y), Math.floor(gp.z)) === undefined) {
       a.cause = { cls: 'unloaded', rules: [] };
@@ -1931,7 +1930,7 @@ export class Navigator {
     const o = relaxOptions(run.owner, run.cur, { hp: this.health?.(), dug: a.dug });
     if (run.frontier) o.frontier = true;
     else delete o.frontier;
-    if (run.start.perch) o.startFeet = run.start.feet; // Track R5: from the perch the body is on
+    if (run.start.perch) o.startFeet = run.start.feet; // from the perch the body is on
     else delete o.startFeet;
     return o;
   }
@@ -1949,7 +1948,7 @@ export class Navigator {
       const big = a.big;
       a.pathOpts = o;
       a.big = run.big;
-      if (run.small) a.scale = NEAR_SINGLE; // Track R8
+      if (run.small) a.scale = NEAR_SINGLE;
       const spec = this.workerSpec(a, true);
       a.pathOpts = saved;
       a.big = big;
@@ -1982,7 +1981,7 @@ export class Navigator {
     const cut = !found && res.limited;
     this.log.info(`goto: why search (${run.cur.length === REACH_RULES.length ? 'every rule lifted' : `${run.cur.join(' + ')} lifted`}${run.big ? `, ${BIG_SEARCH} x the budget` : ''}): ${found && res.status !== 'found' ? 'a way to the unloaded world' : res.status}${cut ? ' (cut by its budget)' : ''}, ${res.expanded} expanded`);
     if (run.stage === 'all') {
-      // (Track R8: not at a near end: the answer comes now, a cut search is the budget's answer)
+      // (not at a near end: the answer comes now, a cut search is the budget's answer)
       if (cut && !run.big && run.searches < EXPLAIN_MAX_SEARCHES && a.near === undefined) {
         // a search cut by its budget is no answer: once more with BIG_SEARCH x the budget (the rest of the run too)
         run.big = true;
@@ -1996,9 +1995,9 @@ export class Navigator {
         return;
       }
       run.used = rulesOnPath(this.grid, res.path, run.owner);
-      run.fall = fallOnPath(this.grid, res.path, run.owner); // Track R2
+      run.fall = fallOnPath(this.grid, res.path, run.owner);
       if (run.used.length === 0) {
-        // Track R2: the way breaks no rule: walk it (the goto's own searches price each dug block at the owner's
+        // the way breaks no rule: walk it (the goto's own searches price each dug block at the owner's
         // digPenalty, which puts a dug way of a few blocks past their budget; the "why" search, weighted and without
         // the dig price, found it in a few hundred nodes). Once or twice a goto; then, or for a way to the unloaded
         // world, the answer: the owner's way is open and the goto did not make it (cut searches, a walk that stuck): (d)
@@ -2010,19 +2009,19 @@ export class Navigator {
         this.finishUnreachable(a);
         return;
       }
-      // Track R2: a goto that digs anyway, whose searches were cut, plans on weighted once before a rule is the answer:
+      // a goto that digs anyway, whose searches were cut, plans on weighted once before a rule is the answer:
       // the way the rule opens may have a dug twin its searches did not reach (allowPlace off: a stair dug up a ravine's
-      // wall or a tower, where the "why" way pillars). Track R3: and one whose walk stuck (move timeouts): its plans
+      // wall or a tower, where the "why" way pillars). and one whose walk stuck (move timeouts): its plans
       // were ways under the owner's rules, so the rule is no answer yet (lava:1:10: three drops timed out on a dug way,
       // the "why" way digs beside lava, the owner's way existed)
-      // (Track R8: at a near end too: from a node where every search was cut, the weighted open way is what found the
+      // (at a near end too: from a node where every search was cut, the weighted open way is what found the
       // stair up the bench's pits:3:9 tower)
       const stuck = /^(move timeout|stuck)$/.test(a.why ?? '');
       if (a.opts.allowBreak && a.openWalks === 0 && (stuck || /search limit hit|cut by its budget/.test(a.why ?? ''))) {
         this.walkOpenWay(a, undefined, stuck);
         return;
       }
-      // Track R4: falls closed for a moment (a hostile near ...): a way over a fall may stand beside the one this search
+      // falls closed for a moment (a hostile near ...): a way over a fall may stand beside the one this search
       // took (its digs cost nothing, a fall its HP: a tower of planks is dug through, not dropped from); the fall rule
       // alone is asked first, so a goto that can hold for it does
       const passing = run.owner.falls?.afterBlock !== undefined && !run.used.includes('falls');
@@ -2034,13 +2033,13 @@ export class Navigator {
       // several rules on that path: each alone, the ones it broke first
       run.stage = 'single';
       run.queue = run.used.length === 1 ? ['falls'] : [...(passing ? (['falls'] as ReachRule[]) : []), ...run.used, ...REACH_RULES.filter((r) => !run.used.includes(r) && !(passing && r === 'falls'))];
-      // Track R8: at a near end only the rules the open way broke, each with NEAR_SINGLE x the budget (they only name it)
+      // at a near end only the rules the open way broke, each with NEAR_SINGLE x the budget (they only name it)
       if (a.near !== undefined) {
         run.queue = run.queue.filter((r) => run.used.includes(r) || (passing && r === 'falls'));
         run.small = true;
       }
     } else if (found) {
-      if (run.cur.includes('falls')) run.fall = fallOnPath(this.grid, res.path, run.owner) ?? run.fall; // Track R2
+      if (run.cur.includes('falls')) run.fall = fallOnPath(this.grid, res.path, run.owner) ?? run.fall;
       a.cause = { cls: 'rule', rules: [...run.cur] };
       this.finishUnreachable(a);
       return;
@@ -2058,7 +2057,7 @@ export class Navigator {
   }
 
   /**
-   * Track R2: a way the "why" search found breaks none of the owner's rules (stepExplain): the goto plans on, its
+   * a way the "why" search found breaks none of the owner's rules (stepExplain): the goto plans on, its
    * searches weighted (OPEN_WEIGHT x the heuristic) and, when it digs anyway, each dug block at DIG_WAY_PRICE, so they
    * reach a dug way their plain budget did not; the found way itself is walked when that search goes nowhere (it digs
    * freely: its digs cost it nothing). The failures start one short of the limit again; the "why" searches may run
@@ -2078,7 +2077,7 @@ export class Navigator {
     this.log.info(path ? `goto: the way the "why" search found breaks no rule (${path.length} nodes): planning on with the searches weighted (open walk ${a.openWalks}/${OPEN_WALKS})` : `goto: ${stuck ? 'the walk stuck' : 'the searches were cut'}: planning on with them weighted before the answer (open walk ${a.openWalks}/${OPEN_WALKS})`);
   }
 
-  /** Track R2: the open way (walkOpenWay) adopted as the goto's path when the weighted search went nowhere. */
+  /** the open way (walkOpenWay) adopted as the goto's path when the weighted search went nowhere. */
   private adoptOpenWay(a: Active): boolean {
     const p = a.openPath;
     a.openPath = undefined;
@@ -2103,7 +2102,7 @@ export class Navigator {
     this.log.info(`goto: walking the way the "why" search found (${p.length - from} nodes)`);
     a.path = from === 0 ? p : [{ ...p[from]!, move: 'start' }, ...p.slice(from + 1)];
     a.status = 'found';
-    a.way = undefined; // Track W2 way
+    a.way = undefined;
     a.aheadBlocked = false;
     a.doors = [];
     a.actedUpTo = -1;
@@ -2112,7 +2111,7 @@ export class Navigator {
     return true;
   }
 
-  // ---- Track W2 way: a walk keeps to its way (nav/way.ts; docs/pathfinding.md "A walk keeps to its way") ------------
+  // ---- a walk keeps to its way (nav/way.ts; docs/pathfinding.md "A walk keeps to its way") ------------
 
   /** A walk to a place (a `block` or an `xz` goal): its plans are logged at INFO. */
   private walkGoal(a: Active): boolean {
@@ -2335,7 +2334,7 @@ export class Navigator {
   }
 
   /**
-   * Track W1: no keys while the body waits for a plan or a corridor; in water it holds its depth instead (jump
+   * no keys while the body waits for a plan or a corridor; in water it holds its depth instead (jump
    * while it sinks: about level, the head stays where it was), so a body under water does not sink to the
    * bottom between plans (the Realm, 2026-11-06: following through a cave pool).
    */
@@ -2345,7 +2344,7 @@ export class Navigator {
   }
 
   /**
-   * Track R5: the node a plan from feet `pos` starts at: `locateNode`'s, else the perch the body rests on (astar
+   * the node a plan from feet `pos` starts at: `locateNode`'s, else the perch the body rests on (astar
    * `locateStart`: a fence's top, which the stand rule has no node for). Not a safe node: `lastSafe` stays locateNode's.
    */
   private startOf(pos: Vec3, prefer: 'swim' | 'climb' | undefined): LocatedNode | undefined {
@@ -2353,7 +2352,7 @@ export class Navigator {
   }
 
   /**
-   * Standing on a standable node, on the ground, out of liquids. Track R6: locateNode only, never the perch: the safe
+   * Standing on a standable node, on the ground, out of liquids. locateNode only, never the perch: the safe
    * node is where a retreat walks back to, and no move goes into a perch (decision 39).
    */
   private safeHere(s: InputLoopState): LocatedNode | undefined {
@@ -2362,8 +2361,8 @@ export class Navigator {
   }
 
   /**
-   * Track AJ: the node kind a plan starts from: a swim node in water, a climb node off the ground on a climber.
-   * Track W1: "in water" as water.ts `bodyInWater` says (a body bobbing at the surface leaves the physics test for
+   * the node kind a plan starts from: a swim node in water, a climb node off the ground on a climber.
+   * "in water" as water.ts `bodyInWater` says (a body bobbing at the surface leaves the physics test for
    * a tick); locateNode then finds the surface node or, under water, the dive node.
    */
   private preferNode(s: Pick<InputLoopState, 'pos' | 'onGround' | 'inWater'>): 'swim' | 'climb' | undefined {
@@ -2372,31 +2371,31 @@ export class Navigator {
     return undefined;
   }
 
-  // ---- Track W3: the levels and the dig way (nav/digway.ts) -------------------------------------------------------
+  // ---- the levels and the dig way (nav/digway.ts) -------------------------------------------------------
 
   /**
    * The dig way is open: on, the dig action is wired, and the goto does not dig anyway with its budget not spent, or
-   * (Track R2) it digs anyway at a price above DIG_WAY_PRICE (digway.ts).
+   * it digs anyway at a price above DIG_WAY_PRICE (digway.ts).
    */
   private digWayOn(a: Active): boolean {
-    if (a.opts.digWay === false) return false; // Track B11: this goto never digs (a builder's walk)
+    if (a.opts.digWay === false) return false; // this goto never digs (a builder's walk)
     if (!this.digWay() || this.actions.dig === undefined) return false;
     if (a.opts.allowBreak) return (this.digPenalty?.() ?? 0) > DIG_WAY_PRICE;
     return a.dug < this.digBudget(a);
   }
 
-  /** The blocks the dig way may dig in this goto: DIG_WAY_MAX_BLOCKS, or (Track E9) DIG_OUT_MAX_BLOCKS once the body is shut in. */
+  /** The blocks the dig way may dig in this goto: DIG_WAY_MAX_BLOCKS, or DIG_OUT_MAX_BLOCKS once the body is shut in. */
   private digBudget(a: Active): number {
     return a.shutIn ? DIG_OUT_MAX_BLOCKS : DIG_WAY_MAX_BLOCKS;
   }
 
   /**
-   * Track E9 (docs/pathfinding.md "Shut in"): the goto's last level ended in an exhaustive `none` that touched no
+   * docs/pathfinding.md "Shut in": the goto's last level ended in an exhaustive `none` that touched no
    * unloaded world: the cells the body can walk, swim, drop or dig DIG_WAY_MAX_BLOCKS to are a closed pocket and the
    * goal is not in it (the foot of a shaft a mining walk dug down and pillared out of, a pit). Nothing but more
    * digging leaves it, so the dig way plans once more with DIG_OUT_MAX_BLOCKS (the same rules: natural terrain, no
    * slow block, nothing in the base, no fall that hurts before the last level). Once a goto; not for a goto that digs
-   * anyway, nor towards a corridor waypoint, nor for a body trapped in water (Track W2's dig-out is the only dig from
+   * anyway, nor towards a corridor waypoint, nor for a body trapped in water (the water dig-out is the only dig from
    * water, with its own steps: `res.digOut`). Returns true when it plans again.
    */
   private digOutShutIn(a: Active, res: PathResult, search: Search): boolean {
@@ -2414,7 +2413,7 @@ export class Navigator {
   }
 
   /**
-   * Track M11 (docs/pathfinding.md "The body inside a block"; decisions/0126-fire-escape-and-held-witch.md): no node to
+   * docs/pathfinding.md "The body inside a block"; decisions/0126-fire-escape-and-held-witch.md: no node to
    * start from because a block's box is where the body is (its feet or head cell: a /fill, a block placed into the
    * body, a falling block landed on it). Nothing moves until the server pushes the body out (the Realm, 2026-11-22:
    * about 12 s, every walk and the fight's approach `unreachable` meanwhile; a flat test server: never, 5 of 5 deaths
@@ -2466,7 +2465,7 @@ export class Navigator {
     return false;
   }
 
-  /** Track R3: the long dig search can run: the goto digs anyway and the dig action is wired. */
+  /** the long dig search can run: the goto digs anyway and the dig action is wired. */
   private longDigOn(a: Active): boolean {
     return a.opts.allowBreak && this.actions.dig !== undefined;
   }
@@ -2476,28 +2475,28 @@ export class Navigator {
     const o = a.pathOpts;
     const dig = a.level > 0 && this.digWayOn(a);
     if (a.openWalks > 0) {
-      // Track R2: after an open way (walkOpenWay): weighted, and a goto that digs anyway digs at the dig way's price
+      // after an open way (walkOpenWay): weighted, and a goto that digs anyway digs at the dig way's price
       o.relax = { ...o.relax, weight: OPEN_WEIGHT };
       if (a.opts.allowBreak) o.costs = { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) };
     }
     if (dig && a.opts.allowBreak) {
-      // Track R2: the goto's own moves at the dig way's price, no block budget (the owner allows breaking)
+      // the goto's own moves at the dig way's price, no block budget (the owner allows breaking)
       o.costs = { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) };
     } else if (dig) {
       o.allowBreak = true;
       o.digWay = { left: this.digBudget(a) - a.dug };
-      // Track R2: the dig way's blocks at the dig way's price at most (with `digPenalty` 500 and allowPlace on, allowBreak
+      // the dig way's blocks at the dig way's price at most (with `digPenalty` 500 and allowPlace on, allowBreak
       // off, a dug way of 8 blocks at 600 a block went past every search's budget: `dig_budget` on 22 of 553 pairs)
       o.costs = { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) };
     }
     if (o.falls) o.falls = a.level < 2 ? harmlessFalls(o.falls) : lastResortFalls(o.falls, dig);
-    // Track R1: at the last level, a goal in unloaded world with no partial end worth walking is headed for by the
+    // at the last level, a goal in unloaded world with no partial end worth walking is headed for by the
     // frontier end (a few legs a goto: the loaded world moves with the body and the next one may lead back)
     if (this.nextLevel(a) === undefined && a.frontierLegs < FRONTIER_MAX_LEGS) o.frontier = true;
     else delete o.frontier;
   }
 
-  /** Track W3: the level after the goto's own, undefined at the last one. */
+  /** the level after the goto's own, undefined at the last one. */
   private nextLevel(a: Active): DigWayLevel | undefined {
     return a.level === 0 && this.digWayOn(a) ? 1 : a.level < 2 && fallsHurt(this.fallPolicy?.()) ? 2 : undefined;
   }
@@ -2534,7 +2533,7 @@ export class Navigator {
 
   private onTick(s: InputLoopState): void {
     if (this.gridDirty) {
-      // Track BC: re-sent sections (hundreds per chunk crossing arrive per subchunk): one clear per tick
+      // re-sent sections (hundreds per chunk crossing arrive per subchunk): one clear per tick
       this.gridDirty = false;
       this.grid.clear();
     }
@@ -2545,7 +2544,7 @@ export class Navigator {
     if (a.lastPos) a.report.distance += Math.hypot(s.pos.x - a.lastPos.x, s.pos.y - a.lastPos.y, s.pos.z - a.lastPos.z);
     a.lastPos = { ...s.pos };
     if (this.loop.command.sprint && s.onGround) a.report.sprintTicks++;
-    if (this.loop.command.sneak && a.follower) a.report.sneakTicks = (a.report.sneakTicks ?? 0) + 1; // Track AJ
+    if (this.loop.command.sneak && a.follower) a.report.sneakTicks = (a.report.sneakTicks ?? 0) + 1;
     // timeoutTicks is a budget without progress, not a wall clock: a 1400-block walk timed out on the Realm after
     // 1120 blocks. Progress = the straight-line distance to the goal point improves by a block; the budget
     // restarts then. Goals without a point (surface, runAway, yLevel) keep the plain limit. Hard cap: 20 budgets.
@@ -2557,12 +2556,12 @@ export class Navigator {
         a.goalProgressTick = a.t;
       }
     }
-    // Track R1: the "why unreachable" searches run to their answer (a few seconds at most: the timeout waits)
+    // the "why unreachable" searches run to their answer (a few seconds at most: the timeout waits)
     if (a.explain) {
       this.stepExplain(a, s);
       return;
     }
-    // Track R4: holding for a block on the only fall to pass (its own bound, FALL_HOLD_TICKS)
+    // holding for a block on the only fall to pass (its own bound, FALL_HOLD_TICKS)
     if (a.hold) {
       this.stepHold(a, s);
       return;
@@ -2572,7 +2571,7 @@ export class Navigator {
       return;
     }
     if (s.onGround && !s.inWater && !s.inLava && !a.action) {
-      const here = locateNode(this.grid, s.pos); // (Track R6: the retreat's target: a node, never a perch, as safeHere)
+      const here = locateNode(this.grid, s.pos); // (the retreat's target: a node, never a perch, as safeHere)
       if (here) a.lastSafe = here;
     }
 
@@ -2581,25 +2580,25 @@ export class Navigator {
       return;
     }
 
-    this.resolveRecheck(a, s); // Track BE: the path check after a correction / knock / teleport (before the re-plan below)
+    this.resolveRecheck(a, s); // the path check after a correction / knock / teleport (before the re-plan below)
 
-    // Track CB: chunks near the corridor changed: ask for a fresh one (throttled); the first plan waits briefly for the corridor
-    // Track R2: never in the middle of a pillar (its own blocks are the change; a new corridor's re-plan from the
+    // chunks near the corridor changed: ask for a fresh one (throttled); the first plan waits briefly for the corridor
+    // never in the middle of a pillar (its own blocks are the change; a new corridor's re-plan from the
     // air aimed elsewhere and left the pillar's top a dead end: Realm 2026-11-08)
     if (a.corridorDirty && !a.corridorPending && a.t - a.corridorAt >= CORRIDOR_REPLAN_TICKS && !midPillar(a)) {
       a.corridorDirty = false;
       this.requestCorridor(a, 'change');
     }
     if (a.replan === 'start' && a.corridorPending && a.t < a.corridorAt + CORRIDOR_WAIT_TICKS) {
-      this.idleBody(s); // Track W1: in water, held at its depth
+      this.idleBody(s); // in water, held at its depth
       a.guard.idle();
       return;
     }
 
     // a re-plan replaces the current plan and any search
-    if (a.replan && a.t >= a.waitUntil && !a.action && !this.holdPlans?.()) { // Track BI: holdPlans (a clutch's water is still there)
+    if (a.replan && a.t >= a.waitUntil && !a.action && !this.holdPlans?.()) { // holdPlans (a clutch's water is still there)
       // plan from solid ground (an airborne body has no node yet), but do not wait forever
-      if (s.onGround || s.inWater || this.preferNode(s) === 'climb' || a.t - a.lastProgressTick > 20 || !a.follower) { // Track AJ: in water, on a ladder
+      if (s.onGround || s.inWater || this.preferNode(s) === 'climb' || a.t - a.lastProgressTick > 20 || !a.follower) { // in water, on a ladder
         if (!this.startMain(a, s)) {
           a.guard.idle();
           return;
@@ -2608,7 +2607,7 @@ export class Navigator {
     }
 
     if (a.search && !this.stepSearch(a)) {
-      if (!a.follower) this.idleBody(s); // Track W1: waiting for the plan in water: held at its depth, not sinking
+      if (!a.follower) this.idleBody(s); // waiting for the plan in water: held at its depth, not sinking
       a.guard.idle();
       return;
     }
@@ -2618,14 +2617,14 @@ export class Navigator {
       return;
     }
 
-    let f = a.follower; // Track BE: let (a skip / snap restarts the leg)
+    let f = a.follower; // let (a skip / snap restarts the leg)
     if (!f) {
-      this.idleBody(s); // Track W1
+      this.idleBody(s);
       a.guard.idle();
       return;
     }
 
-    // Track BC: a dug cell of the node ahead is a block again (a falling stack landed, something was placed):
+    // a dug cell of the node ahead is a block again (a falling stack landed, something was placed):
     // back to digging it before the body walks in (Baritone re-checks its positionsToBreak every tick); an action
     // pre-empts the off-path check below
     if (a.actedUpTo > a.passedAbs && a.actedUpTo <= a.legTo + 1) {
@@ -2639,10 +2638,10 @@ export class Navigator {
       }
     }
 
-    if (this.pathChecks(a, s, f)) return; // Track BE: off the path, skip-ahead, the snap after a knock
-    f = a.follower ?? f; // Track BE: the leg a skip / snap restarted
+    if (this.pathChecks(a, s, f)) return; // off the path, skip-ahead, the snap after a knock
+    f = a.follower ?? f; // the leg a skip / snap restarted
 
-    // Track BI: the follower holds still while a clutch's water is picked up; a long drop ahead is checked against
+    // the follower holds still while a clutch's water is picked up; a long drop ahead is checked against
     // the live fall policy every tick the body still stands before it (health, hostiles, the bucket, the landing)
     if (this.pauseFollow?.()) {
       this.loop.release();
@@ -2681,7 +2680,7 @@ export class Navigator {
     }
     if (passed + 1 <= a.legTo) {
       let est = 0;
-      for (let i = passed + 1; i <= aim; i++) est += a.path[i]!.cost + (f.creepsInto(a.path[i]!) ? DROP_CREEP_TICKS : 0); // Track W2 way: the creep off a drop beside lava
+      for (let i = passed + 1; i <= aim; i++) est += a.path[i]!.cost + (f.creepsInto(a.path[i]!) ? DROP_CREEP_TICKS : 0); // the creep off a drop beside lava
       if (a.t - a.passTick > this.moveTimeout.factor * est + this.moveTimeout.margin) {
         a.report.stuck++;
         a.report.moveTimeouts++;
@@ -2712,7 +2711,7 @@ export class Navigator {
     }
   }
 
-  // ---- Track BE: the executor's off-path checks (nav/baritone/executor.ts) ------------------------------
+  // ---- the executor's off-path checks (nav/baritone/executor.ts) ------------------------------
 
   /**
    * A correction / knock / teleport while a leg is walked on the ground: check the body against the
@@ -2723,7 +2722,7 @@ export class Navigator {
   private deferToPathCheck(a: Active, knock?: Vec3): boolean {
     if (!this.offPath || !a.follower || a.action || a.retreat || a.replan || a.search?.kind === 'main') return false;
     const s = this.loop.state;
-    // Track W1: a correction while swimming or diving (the server's flow push, a waterfall's lift): the water
+    // a correction while swimming or diving (the server's flow push, a waterfall's lift): the water
     // controllers steer from wherever the body is; the check after it re-plans only once it is off the path
     if (!knock && s.inWater && !s.gliding && waterMove(a.follower.path[a.follower.index]?.move)) {
       a.recheck ??= a.t;
@@ -2757,7 +2756,7 @@ export class Navigator {
     if (a.t <= a.recheck) return; // the event's own tick: the body has not moved yet (a knock moves it from this tick on)
     if (!s.onGround && !s.inWater && a.t - a.recheck <= 20) return; // in the air: wait for the landing
     a.recheck = undefined;
-    // Track W1: in water on a swim / dive move: walk on while the body is within WATER_ON_PATH of the leg around it
+    // in water on a swim / dive move: walk on while the body is within WATER_ON_PATH of the leg around it
     if (s.inWater && !s.gliding && waterMove(f.path[f.index]?.move)) {
       if (distanceFromPath(s.pos, f.path, f.passedIndex - 1, f.index + 1) > WATER_ON_PATH) a.replan ??= 'correction';
       return;
@@ -2808,15 +2807,14 @@ export class Navigator {
     a.ticksAway = 0;
     a.report.offPath = (a.report.offPath ?? 0) + 1;
     this.log.info(`goto: off the path (${d.toFixed(2)} blocks) at ${fmt(s.pos)}: re-planning`);
-    this.log.debug(`goto: the path there: ${a.path.slice(Math.max(0, a.legFrom + passed - 3), a.legFrom + f.index + 4).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')} (passed ${a.legFrom + passed}, aim ${a.legFrom + f.index})`); // Track R3
+    this.log.debug(`goto: the path there: ${a.path.slice(Math.max(0, a.legFrom + passed - 3), a.legFrom + f.index + 4).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')} (passed ${a.legFrom + passed}, aim ${a.legFrom + f.index})`);
     a.replan ??= 'off_path';
     this.loop.release();
     a.guard.idle();
     return true;
   }
-  // Track BE end
 
-  // ---- Track AB: searches in the worker or in-thread ------------------------------------------------
+  // ---- searches in the worker or in-thread ------------------------------------------------
 
   /**
    * One tick of the running search. Returns false when the tick ends here (the goto finished, or the
@@ -2853,11 +2851,11 @@ export class Navigator {
       }
       a.report.planMs += res.ms;
       if (search.rejoin) {
-        if (!this.onRejoinResult(a, res, search)) return false; // Track W2 way
+        if (!this.onRejoinResult(a, res, search)) return false;
       } else if (search.kind === 'main') {
         if (!this.onMainResult(a, res, search)) return false;
       } else if (search.keep) {
-        this.onKeepResult(a, res, search); // Track W2 way
+        this.onKeepResult(a, res, search);
       } else if (search.kind === 'upgrade') {
         if (!this.onUpgradeResult(a, res, search)) return false;
       } else {
@@ -2886,21 +2884,21 @@ export class Navigator {
   private newSearch(a: Active, start: { x: number; y: number; z: number; feet?: number; perch?: true }, kind: 'main' | 'ahead', reason: ReplanReason): Search {
     const client = this.plannerFor();
     const main = kind === 'main';
-    // Track R5: a main plan from a perch starts at the body's feet on it (a plan-ahead starts at a path's end: a node)
+    // a main plan from a perch starts at the body's feet on it (a plan-ahead starts at a path's end: a node)
     if (start.perch && start.feet !== undefined) a.pathOpts.startFeet = start.feet;
     else delete a.pathOpts.startFeet;
-    // Track CB: towards the corridor's next window when one is followed, else the goto's goal
+    // towards the corridor's next window when one is followed, else the goto's goal
     const target = this.corridorTarget(a, start);
     const navGoal = target ? waypointGoal(target.p) : a.planGoal;
     const wp = target?.index;
-    // Track W2: a search from a node of a dig-out staircase on the path so far goes on up the stair
+    // a search from a node of a dig-out staircase on the path so far goes on up the stair
     const cut = a.pathOpts.digOut ? a.path.find((n) => n.cut && n.x === start.x && n.y === start.y && n.z === start.z)?.cut : undefined;
     if (cut) a.pathOpts.startCut = cut;
     else delete a.pathOpts.startCut;
-    // Track R1: a plan-ahead from the path's end digs what the dig way's budget leaves after the digs still ahead on the
+    // a plan-ahead from the path's end digs what the dig way's budget leaves after the digs still ahead on the
     // path (the body has not dug them yet: a.dug does not count them; the owner's cave bench dug 14 of 12 that way)
     const dw = a.pathOpts.digWay;
-    if (dw) dw.left = Math.max(0, this.digBudget(a) - a.dug - (kind === 'ahead' ? this.digsAhead(a) : 0)); // (Track E9: DIG_OUT_MAX_BLOCKS once shut in)
+    if (dw) dw.left = Math.max(0, this.digBudget(a) - a.dug - (kind === 'ahead' ? this.digsAhead(a) : 0)); // (DIG_OUT_MAX_BLOCKS once shut in)
     if (client) {
       const goal = plainGoal(navGoal);
       const spec = goal && this.workerSpec(a, main);
@@ -2909,7 +2907,7 @@ export class Navigator {
     return { s: new PathSearch(this.grid, start, navGoal, this.segmentOptions(a, main)), kind, via: 'thread', reason, tick: a.t, slices: 0, goal: navGoal, wp };
   }
 
-  // ---- Track CB: the coarse corridor (docs/coarse.md "Following a corridor on foot") ------------------------
+  // ---- the coarse corridor (docs/coarse.md "Following a corridor on foot") ------------------------
 
   /** The corridor waypoint the next search from `from` should aim at, or undefined for the goto's own goal. */
   private corridorTarget(a: Active, from: { x: number; y: number; z: number }): { index: number; p: Vec3 } | undefined {
@@ -2956,7 +2954,7 @@ export class Navigator {
         a.corridor = st;
         if (!st) return;
         // the plan under way aims at the raw goal (or an old corridor): re-plan towards the corridor
-        // (Track R3: not while the path ahead still digs: the dug way is walked out first, the next plan follows it)
+        // (not while the path ahead still digs: the dug way is walked out first, the next plan follows it)
         if (!a.action && a.replan === undefined && !midPillar(a) && !midDig(a)) a.replan = 'corridor';
       },
       (e: unknown) => {
@@ -2973,7 +2971,7 @@ export class Navigator {
     if (!st) return;
     const portal = st.portals[wp];
     const mode = st.modes[wp] ?? 'walk';
-    // Track R2: failed for every mode the goto's corridors plan in, not the leg's alone: the fine planner walks it under
+    // failed for every mode the goto's corridors plan in, not the leg's alone: the fine planner walks it under
     // the goto's own rules whatever the mode, and a portal marked for `walk` was crossed in `mine` by the next corridor
     // (the Realm, 2026-11-09: the same waypoint unreachable three times over)
     if (portal) for (const m of new Set<CoarseMode>([mode, ...corridorModes(a.opts)])) this.coarse?.layer.markPortal(portal.id, m, 'failed');
@@ -3004,36 +3002,36 @@ export class Navigator {
     const cc: AvoidanceCostFn | undefined = o.cellCost;
     if (cc && !cc.avoidance) return undefined;
     const b = this.workerBudgets;
-    const inv = this.toolView(this.inventory?.()); // Track BE: the Digger's tool filter (worker break times match too)
+    const inv = this.toolView(this.inventory?.()); // the Digger's tool filter (worker break times match too)
     const prot = o.protectedBlocks;
     return {
       ...(o.costs ? { costs: { ...o.costs } } : {}),
       maxNodes: this.pathOpts.maxNodes ?? (main ? Math.round(b.mainNodes * (a.big ? BIG_SEARCH : 1) * (a.scale ?? 1)) : b.segmentNodes),
       maxMs: this.pathOpts.maxMs ?? (main ? Math.round(b.mainMs * (a.big ? BIG_SEARCH : 1) * (a.scale ?? 1)) : b.segmentMs),
-      ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}), // Track EF1
+      ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}),
       allowBreak: o.allowBreak ?? false,
       allowPlace: o.allowPlace ?? false,
       allowOpen: o.allowOpen ?? false,
-      ...(o.moves ? { moves: { ...o.moves } } : {}), // Track AJ
-      allowGravityAbove: o.allowGravityAbove ?? false, // Track BC
-      throwaway: o.throwaway ?? 0, // Track BC
+      ...(o.moves ? { moves: { ...o.moves } } : {}),
+      allowGravityAbove: o.allowGravityAbove ?? false,
+      throwaway: o.throwaway ?? 0,
       ...(prot ? { protectedBlocks: [...prot] } : {}),
       ...(o.protectedArea ? { protectedArea: { ...o.protectedArea } } : {}),
       ...(o.noBreak?.size ? { noBreak: [...o.noBreak] } : {}),
       ...(o.noAction?.size ? { noAction: [...o.noAction] } : {}),
       ...(inv ? { inventory: { slots: inv.slots.map((s) => (s ? { name: s.name, count: s.count } : null)), selected: inv.selected } } : {}),
       ...(cc?.avoidance ? { avoidance: cc.avoidance } : {}),
-      ...(o.falls ? { falls: { ...o.falls } } : {}), // Track BI
+      ...(o.falls ? { falls: { ...o.falls } } : {}),
       ...(o.farmlandDropCost ? { farmlandDropCost: o.farmlandDropCost } : {}),
-      ...(o.air !== undefined ? { air: o.air } : {}), // Track W1
-      ...(o.digOut ? { digOut: true } : {}), // Track W2
+      ...(o.air !== undefined ? { air: o.air } : {}),
+      ...(o.digOut ? { digOut: true } : {}),
       ...(o.startCut ? { startCut: o.startCut } : {}),
-      ...(o.digWay ? { digWay: { left: o.digWay.left } } : {}), // Track W3
-      ...(o.relax ? { relax: { ...o.relax } } : {}), // Track R1
+      ...(o.digWay ? { digWay: { left: o.digWay.left } } : {}),
+      ...(o.relax ? { relax: { ...o.relax } } : {}),
       ...(o.frontier ? { frontier: true } : {}),
-      ...(o.nearEnd ? { nearEnd: { x: o.nearEnd.x, y: o.nearEnd.y, z: o.nearEnd.z } } : {}), // Track R8: a near end's search
-      ...(o.startFeet !== undefined ? { startFeet: o.startFeet } : {}), // Track R5: a perch start
-      ...(o.perchGoal ? { perchGoal: true } : {}), // Track R6: onto the goal's perch
+      ...(o.nearEnd ? { nearEnd: { x: o.nearEnd.x, y: o.nearEnd.y, z: o.nearEnd.z } } : {}), // a near end's search
+      ...(o.startFeet !== undefined ? { startFeet: o.startFeet } : {}), // a perch start
+      ...(o.perchGoal ? { perchGoal: true } : {}), // onto the goal's perch
     };
   }
 
@@ -3069,8 +3067,8 @@ export class Navigator {
     a.lastMain = res.status;
     if (res.status === 'none') {
       a.why = this.noPathWhy(res);
-      if (search.wp === undefined && this.escalate(a, a.why)) return true; // Track W3: the interim path is walked until the re-plan
-      if (this.digOutShutIn(a, res, search)) return true; // Track E9: shut in: the way out is planned next
+      if (search.wp === undefined && this.escalate(a, a.why)) return true; // the interim path is walked until the re-plan
+      if (this.digOutShutIn(a, res, search)) return true; // shut in: the way out is planned next
       this.giveUp(a);
       return false;
     }
@@ -3082,18 +3080,18 @@ export class Navigator {
       const j = at.get(cellKey(n.x, n.y, n.z));
       if (j === undefined) continue;
       a.path = a.path.slice(0, k + 1).concat(res.path.slice(j + 1));
-      a.status = search.wp !== undefined && res.status === 'found' ? 'partial' : res.status; // Track CB
+      a.status = search.wp !== undefined && res.status === 'found' ? 'partial' : res.status;
       a.aheadBlocked = false;
       a.doors = a.doors.filter((d) => d.closeAt <= k);
       a.actedUpTo = Math.min(a.actedUpTo, k);
       a.report.upgrades = (a.report.upgrades ?? 0) + 1;
-      a.unmetFinals = 0; // Track R3
-      a.way = res.status === 'found' && search.wp === undefined ? { whole: true, source: 'own' } : undefined; // Track W2 way
+      a.unmetFinals = 0;
+      a.way = res.status === 'found' && search.wp === undefined ? { whole: true, source: 'own' } : undefined;
       if (!a.action) this.startLeg(a, a.follower ? a.legFrom + a.follower.passedIndex : a.passedAbs);
       return true;
     }
     this.log.debug(`goto: the worker's ${res.status} plan does not meet the rest of the interim path; ${res.status === 'found' ? 're-planning from here' : 'walking on'}`);
-    // (Track R3: from the second in a row the re-plan waits for its final answer: its interim, the best partial path
+    // (from the second in a row the re-plan waits for its final answer: its interim, the best partial path
     // after 40 ms, led the body the other way round again, the final went round the other side, and the two took turns
     // until the cap, lava:20:5)
     if (res.status === 'found' && !a.action && a.replan === undefined) {
@@ -3108,7 +3106,7 @@ export class Navigator {
     return { ...a.pathOpts, maxNodes: this.pathOpts.maxNodes ?? this.segmentNodes, maxMs: this.pathOpts.maxMs ?? (main ? this.mainMs : this.segmentMs) };
   }
 
-  /** Track R1: dig way cells still to be dug on the path ahead of the body (its cells not free yet). */
+  /** dig way cells still to be dug on the path ahead of the body (its cells not free yet). */
   private digsAhead(a: Active): number {
     let n = 0;
     for (let i = a.passedAbs + 1; i < a.path.length; i++) {
@@ -3123,16 +3121,16 @@ export class Navigator {
   private startMain(a: Active, s: InputLoopState): boolean {
     const reason = a.replan ?? 'retry';
     a.replan = undefined;
-    dropSearch(a); // Track AB
+    dropSearch(a);
     a.follower = undefined;
-    // Track AJ: swimming / on a ladder; Track W1: under water; Track R5: on a fence's top (a perch)
+    // swimming / on a ladder; under water; on a fence's top (a perch)
     const start = this.startOf(s.pos, this.preferNode(s));
     if (!start) {
-      this.idleBody(s); // Track W1
-      // Track R5: a body still in the air (just off a glide, falling onto something) has its node within ticks: wait for
+      this.idleBody(s);
+      // a body still in the air (just off a glide, falling onto something) has its node within ticks: wait for
       // it with no failure, SETTLE_TICKS at most a goto (the Realm, 2026-11-13: three failures 20 ticks apart ended a walk
       // 0.6 s after a landing)
-      // Track R7: also a body the state calls grounded with nothing under its feet (the server's teleport answer says
+      // also a body the state calls grounded with nothing under its feet (the server's teleport answer says
       // "on the ground" for a body set 0.5 over a fence's top; the Realm, 2026-11-14: a failure counted there)
       const airborne = !s.onGround || (this.lowPerch && restsOn(this.loop.world, s.pos) === false);
       if (airborne && !s.inWater && !s.inLava && a.settled < this.settleTicks) {
@@ -3143,7 +3141,7 @@ export class Navigator {
         a.waitUntil = a.t + SETTLE_STEP;
         return false;
       }
-      // Track M11: the body inside a block (one filled or placed into its cell): dig it out, no failure counted
+      // the body inside a block (one filled or placed into its cell): dig it out, no failure counted
       if (this.digInside(a, s)) return false;
       if (this.fail(a, `no standable node at ${fmt(s.pos)}`)) return false;
       a.replan = 'retry';
@@ -3158,14 +3156,14 @@ export class Navigator {
     // again (Realm 2026-10-31: three identical 2-second searches per goto, every 8 s for 15 minutes)
     // (never for a goal that moves: a runAway threat read again at every plan)
     const np = a.noProgress;
-    const wp = this.corridorTarget(a, start)?.index; // Track CB: the same search means the same goal (a corridor waypoint or the raw goal)
+    const wp = this.corridorTarget(a, start)?.index; // the same search means the same goal (a corridor waypoint or the raw goal)
     if (reason === 'retry' && np?.key === cellKey(start.x, start.y, start.z) && np.gen === this.worldGen && np.via === (this.plannerFor() ? 'worker' : 'thread') && np.wp === wp && np.level === a.level && !movingGoal(a.planGoal)) {
       this.loop.release();
       this.log.info('goto: no retry: the same search from the same node, nothing changed since it went nowhere');
       this.giveUp(a);
       return false;
     }
-    // Track R6: a column goal (a waypoint with no height, a flight's walk-out leg) with no node in any cell of the column and a
+    // a column goal (a waypoint with no height, a flight's walk-out leg) with no node in any cell of the column and a
     // perch (a fence's top) as its top: the top as a block goal, onto it or next to it as below (before: unreachable
     // after 27 plans). A column with a node anywhere (a room under a roof with a fence on it, a path under a bridge's
     // rail) keeps the plain column goal: it arrived before at the column's cheapest node and must arrive there still.
@@ -3187,56 +3185,56 @@ export class Navigator {
     }
     if (a.goal.type === 'block') {
       // a block goal nobody can stand in (water, a wall, mid-air) is unreachable, whatever the search says
-      // (Track R1: not a natural block the dig way may open: the dig way's level digs it out, flyC's walk down)
+      // (not a natural block the dig way may open: the dig way's level digs it out, flyC's walk down)
       const g = a.goal.p;
       const gx = Math.floor(g.x);
       const gy = Math.floor(g.y);
       const gz = Math.floor(g.z);
-      // Track R6: a goal on a top the stand rule has no node for (a fence's): onto it by a step or a jump, else beside it
+      // a goal on a top the stand rule has no node for (a fence's): onto it by a step or a jump, else beside it
       if (a.perchGoal === undefined) this.lookPerchGoal(a, gx, gy, gz);
       if (!a.perchGoal && Number.isNaN(this.grid.stand(gx, gy, gz)) && Number.isNaN(this.grid.standThrough(gx, gy, gz))) {
         // feet on a stairs block's low half (y + 0.5) floor to the stairs cell: the node is the one above
         const c = this.grid.cls(gx, gy, gz);
         const stairs = c?.floor && c.top === 1 && !c.fullCube && this.grid.stand(gx, gy + 1, gz) === gy + 1;
-        // Track R7: next to it (planGoal set) when a player could walk up to it: decided before the first plan, no failure counted
+        // next to it (planGoal set) when a player could walk up to it: decided before the first plan, no failure counted
         if (!stairs && a.opts.beside && a.beside === undefined) this.lookBeside(a, gx, gy, gz);
         if (stairs) {
           a.planGoal = { type: 'block', p: { x: gx, y: gy + 1, z: gz } };
         } else if (a.beside || a.planGoal !== a.goal) {
-          // (Track R7: the walk ends next to it; Track R8: or on the node just under the cell, a path block's top)
-        } else if (!(a.pathOpts.allowBreak || a.pathOpts.allowPlace) && !(c && c.boxes.length > 0 && isNaturalTerrain(c.name) && this.digWayOn(a)) && sneakFits(this.grid, gx, gy, gz) !== true && !waterGoalCell(this.grid, gx, gy, gz)) { // Track BC: a cell the body fits sneaking is a goal; Track W3: a water cell is reached swimming or diving there
+          // (the walk ends next to it; or on the node just under the cell, a path block's top)
+        } else if (!(a.pathOpts.allowBreak || a.pathOpts.allowPlace) && !(c && c.boxes.length > 0 && isNaturalTerrain(c.name) && this.digWayOn(a)) && sneakFits(this.grid, gx, gy, gz) !== true && !waterGoalCell(this.grid, gx, gy, gz)) { // a cell the body fits sneaking is a goal; a water cell is reached swimming or diving there
           a.why = `goal cell ${gx},${gy},${gz} (${c?.name ?? 'unloaded'}) is not standable`;
-          if (a.opts.explain) a.cause = this.unstandableCause(gx, gy, gz, start); // Track R1: no search can stand there
+          if (a.opts.explain) a.cause = this.unstandableCause(gx, gy, gz, start); // no search can stand there
           this.finishUnreachable(a);
           return false;
         }
       }
     }
-    for (const k of this.blacklist.cells('dig')) a.noBreak.add(k); // Track R: blacklisted action cells
+    for (const k of this.blacklist.cells('dig')) a.noBreak.add(k); // blacklisted action cells
     a.pathOpts = this.planOptions(a.opts, a.noBreak);
-    if (a.perchGoal && !a.perchGoal.ring) a.pathOpts.perchGoal = true; // Track R6: the last move onto the goal's top
-    this.applyLevel(a); // Track W3: no fall that hurts before level 2; the dig way from level 1
+    if (a.perchGoal && !a.perchGoal.ring) a.pathOpts.perchGoal = true; // the last move onto the goal's top
+    this.applyLevel(a); // no fall that hurts before level 2; the dig way from level 1
     // two failed pillar places in one goto: something systematic (reach, the server refusing); plan without pillaring
     if (a.placeFailures >= 2) a.pathOpts.allowPlace = false;
     const noAction = new Set([...this.blacklist.cells('place'), ...this.blacklist.cells('use'), ...a.noAction]);
     if (noAction.size) a.pathOpts.noAction = noAction;
-    // Track W2 way: a handed way, or the kept way after a correction or a step off it: walked on, or rejoined, with no fresh plan
+    // a handed way, or the kept way after a correction or a step off it: walked on, or rejoined, with no fresh plan
     if (this.keepWay(a, s, start, reason)) return true;
-    // Track R3: the long dig search plans this one search with its options; the plan-aheads from its end plan as the
+    // the long dig search plans this one search with its options; the plan-aheads from its end plan as the
     // level does (they walk on where the dug way comes out, and dig no more than the level would)
     const levelOpts = a.pathOpts;
     if (a.long) a.pathOpts = longDigOptions(levelOpts);
-    const nearSearch = a.nearSearch === true; // Track R8: a partial end at any distance (the node nearest the goal)
+    const nearSearch = a.nearSearch === true; // a partial end at any distance (the node nearest the goal)
     a.nearSearch = false;
     if (nearSearch && a.goal.type === 'block') a.pathOpts = { ...a.pathOpts, nearEnd: { x: Math.floor(a.goal.p.x) + 0.5, y: Math.floor(a.goal.p.y) + 0.5, z: Math.floor(a.goal.p.z) + 0.5 } };
     if (start.perch) {
       a.report.perchStarts = (a.report.perchStarts ?? 0) + 1;
       const own = this.grid.cls(start.x, start.y, start.z);
       const on = own?.boxes.length ? own : this.grid.cls(start.x, start.y - 1, start.z);
-      if (start.low) a.report.lowStarts = (a.report.lowStarts ?? 0) + 1; // Track R7
+      if (start.low) a.report.lowStarts = (a.report.lowStarts ?? 0) + 1;
       this.log.info(`goto: starting from a perch at ${start.x},${start.y},${start.z} feet ${+start.feet.toFixed(4)} (on ${on?.name ?? '?'}: no standable node there${start.low ? '; under 1.8 of head room, the body held crouched' : ''})`);
     }
-    a.search = this.newSearch(a, start, 'main', reason); // Track AB: in the worker when it is ready
+    a.search = this.newSearch(a, start, 'main', reason); // in the worker when it is ready
     // (the long dig search's interim, its best partial path after 40 ms, is not walked: weighted and digging cheaply,
     // it led the body into a tower's foot, where the level's plans found nothing more, pits:12:10)
     if (a.long) a.search.long = true;
@@ -3244,9 +3242,9 @@ export class Navigator {
     if (a.noInterim || a.long) a.search.noInterim = true;
     a.noInterim = false;
     a.pathOpts = levelOpts;
-    a.big = false; // Track R1: one bigger search per ask
-    a.long = false; // Track R3: one long dig search per ask
-    this.idleBody(s); // Track W1: in water, held at its depth while the plan is searched
+    a.big = false; // one bigger search per ask
+    a.long = false; // one long dig search per ask
+    this.idleBody(s); // in water, held at its depth while the plan is searched
     return true;
   }
 
@@ -3264,36 +3262,36 @@ export class Navigator {
       ...(res.reason === 'no_progress' ? { noProgress: true } : {}),
       ...(res.unknown ? { unknown: true } : {}),
       ...flags,
-      blocks: +wayBlocks(res.path).toFixed(1), // Track W2 way
+      blocks: +wayBlocks(res.path).toFixed(1),
     });
     const tag = flags.interim ? ' interim' : flags.upgrade ? (search.keep ? ' beside the way' : ' final') : search.rejoin ? ' rejoin' : search.kind === 'ahead' ? ' ahead' : '';
-    // Track W2 way: one line a plan at INFO for a walk to a place (a `block` or `xz` goal: the walks a Realm series asks
+    // one line a plan at INFO for a walk to a place (a `block` or `xz` goal: the walks a Realm series asks
     // about), with the blocks of its path; the other goals' plans (a follow, a pickup, a flee) stay at debug
     const line = this.walkGoal(a) ? this.log.info.bind(this.log) : this.log.debug.bind(this.log);
-    line(`goto: plan (${search.reason}${tag}, ${search.via}) ${res.status}, ${res.path.length} nodes, ${wayBlocks(res.path).toFixed(1)} blocks, ${res.expanded} expanded, ${res.ms.toFixed(1)} ms over ${search.slices} tick(s)${res.frontier ? ', to the frontier' : ''}${res.unknown ? ', unknown touched' : ''}${res.path.length > 1 ? `, ends ${res.path.slice(-3).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')}` : ''}`); // Track R2: where it ends
+    line(`goto: plan (${search.reason}${tag}, ${search.via}) ${res.status}, ${res.path.length} nodes, ${wayBlocks(res.path).toFixed(1)} blocks, ${res.expanded} expanded, ${res.ms.toFixed(1)} ms over ${search.slices} tick(s)${res.frontier ? ', to the frontier' : ''}${res.unknown ? ', unknown touched' : ''}${res.path.length > 1 ? `, ends ${res.path.slice(-3).map((n) => `${n.move} ${n.x} ${n.feet.toFixed(1)} ${n.z}`).join(', ')}` : ''}`); // where it ends
   }
 
   /** Returns false when the goto finished or must wait. */
   private onMainResult(a: Active, res: PathResult, search: Search, flags: { interim?: boolean } = {}): boolean {
     this.record(a, res, search, flags);
-    a.lastMain = res.status; // Track R
-    // Track R3: the long dig search's partial answer is walked only towards a corridor waypoint (the corridor's next
+    a.lastMain = res.status;
+    // the long dig search's partial answer is walked only towards a corridor waypoint (the corridor's next
     // window re-aims it; on a loaded machine the long trips' crossings came as partial ways of 30 to 50 nodes, and
     // the waypoints failed without them). Towards the goal itself only a whole way: weighted and digging cheaply,
     // its partial ends dig into the way, and pits:12:10's dug into the 2 x 2 tower the stair up had to be cut from;
     // from inside the holes no stair was left (the next plans and the "why" answer: `rule place`)
-    // (Track R8: a near end's partial way that digs nothing is walked: it is the walk to the node nearest the goal)
+    // (a near end's partial way that digs nothing is walked: it is the walk to the node nearest the goal)
     if (search.long && !flags.interim && res.status !== 'found' && res.path.length > 1 && search.wp === undefined && !(search.near && !res.path.some((p) => p.act?.dig?.length))) {
       this.log.info(`goto: the long dig search found no whole way (a partial way of ${res.path.length} nodes, ${res.expanded} expanded): not walked`);
       res = { ...res, path: res.path.slice(0, 1), reason: 'no_progress' };
     }
-    // Track R2: after an open way (walkOpenWay) the weighted search found nothing to walk: the open way itself
+    // after an open way (walkOpenWay) the weighted search found nothing to walk: the open way itself
     if (a.openPath && !flags.interim) {
       if ((res.status === 'none' || res.path.length <= 1) && this.adoptOpenWay(a)) return true;
       a.openPath = undefined;
     }
     if (res.status === 'none' && res.path.length === 0) {
-      // Track R5: the search found no start where the navigator found one (the worker's copy of the world a tick behind
+      // the search found no start where the navigator found one (the worker's copy of the world a tick behind
       // the body's chunks, a perch the search's grid reads otherwise): a failure that plans again, never the answer (it
       // ended the goto at once, or failed a corridor waypoint the body never left for)
       this.loop.release();
@@ -3303,7 +3301,7 @@ export class Navigator {
       return false;
     }
     if (res.status === 'none') {
-      // Track CB: a corridor waypoint with no path is the corridor's failure, not the goto's: re-plan towards the raw goal
+      // a corridor waypoint with no path is the corridor's failure, not the goto's: re-plan towards the raw goal
       if (search.wp !== undefined && a.corridor) {
         this.loop.release();
         this.corridorFailed(a, search.wp, this.noPathWhy(res));
@@ -3313,19 +3311,19 @@ export class Navigator {
       }
       a.why = this.noPathWhy(res);
       if (this.perchBeside(a, a.why) || this.besideRing(a, a.why)) {
-        // Track R6: no way onto the goal's top: beside it, at the same level (Track R8: or next to an air cell)
+        // no way onto the goal's top: beside it, at the same level (or next to an air cell)
         this.loop.release();
         a.replan = 'retry';
         a.waitUntil = a.t + 1;
         return false;
       }
       if (this.escalate(a, a.why)) {
-        // Track W3: the next level before giving up
+        // the next level before giving up
         this.loop.release();
         return false;
       }
       if (this.digOutShutIn(a, res, search)) {
-        // Track E9: shut in: the dig way with the budget of a way out, before giving up
+        // shut in: the dig way with the budget of a way out, before giving up
         this.loop.release();
         return false;
       }
@@ -3336,16 +3334,16 @@ export class Navigator {
       this.loop.release();
       // the closest reachable node is where we stand: nothing to do but wait for the world to change
       const lim = `${res.limited ? ', search limit hit' : ''}${res.unknown ? ', touched unloaded world' : ''}`;
-      const what = res.reason === 'no_progress' ? 'no partial end 5+ blocks from the start' : 'no node closer to the goal than the start'; // Track BA
-      const why = res.digOut && !res.unknown && !res.limited ? trappedWhy(res.digOut, res.expanded) : `no progress possible (${what}; ${res.expanded} expanded${lim})`; // Track W2; Track R1: not "trapped" on a search cut short
+      const what = res.reason === 'no_progress' ? 'no partial end 5+ blocks from the start' : 'no node closer to the goal than the start';
+      const why = res.digOut && !res.unknown && !res.limited ? trappedWhy(res.digOut, res.expanded) : `no progress possible (${what}; ${res.expanded} expanded${lim})`; // not "trapped" on a search cut short
       // a worker search, or in-thread with no worker at all (not the 40 ms in-thread stand-in while the worker starts:
       // its retry runs in the worker with 50 x the budget)
       const full = search.via === 'worker' || !this.planner || this.plannerThreads() <= 0;
-      // Track R1: a worker search the budget cut short is no answer: once per node, level and waypoint it is asked
+      // a worker search the budget cut short is no answer: once per node, level and waypoint it is asked
       // again with BIG_SEARCH x the budget before it may escalate the level, count as a failure or be skipped
       const s0 = res.path[0];
       const bigKey = s0 ? `${cellKey(s0.x, s0.y, s0.z)}:${a.level}:${search.wp ?? '-'}` : undefined;
-      // Track R8: a `beside` goto standing near its goal's cell: no ladder of bigger searches from here (nearNoWay). Not
+      // a `beside` goto standing near its goal's cell: no ladder of bigger searches from here (nearNoWay). Not
       // towards a corridor waypoint, not on the stand-in's cut search, not while the chunks round the goal may still come
       // (unloaded world farther off is no reason to wait: a way through it is a detour of the view distance for a goal 8 off)
       // A search the budget cut is no proof: at the last level its bigger search and the long dig search still run, once
@@ -3360,7 +3358,7 @@ export class Navigator {
         this.log.info(`goto: the plan was cut by its budget with no progress (${res.expanded} expanded): planning again with ${BIG_SEARCH} x the budget`);
         return false;
       }
-      // Track R3: a goto that digs anyway, whose search and its bigger one were cut with no progress: once per node, level
+      // a goto that digs anyway, whose search and its bigger one were cut with no progress: once per node, level
       // and waypoint the long dig search (digs priced at their time, the heuristic weighted: a dug way of tens of blocks,
       // a ravine's walls, is past any search at the level's price) before the corridor fails, the level goes up or a
       // failure counts. Not towards a goal in unloaded world: that search went nowhere for the unknown, not for a dug
@@ -3373,7 +3371,7 @@ export class Navigator {
         this.log.info(`goto: the bigger plan was cut with no progress too (${res.expanded} expanded): the long dig search (digs at ${LONG_DIG_PRICE} a block, the heuristic x ${LONG_DIG_WEIGHT})`);
         return false;
       }
-      // Track CB: no progress towards a corridor waypoint is the corridor's failure. Track R1: whatever the search
+      // no progress towards a corridor waypoint is the corridor's failure. whatever the search
       // touched (unloaded world lies past the server's view at the edge of every big search: waiting for it never
       // ended a no-progress search towards a waypoint on a cliff's edge, and the levels never came), unless the
       // waypoint's own cell is not loaded yet; and no failure counted: the raw goal is planned next, with its levels
@@ -3395,16 +3393,16 @@ export class Navigator {
         a.waitUntil = a.t + 10;
         return false;
       }
-      // Track W3: the next level before a failure counts (after the wait for unloaded world; never on the stand-in's
+      // the next level before a failure counts (after the wait for unloaded world; never on the stand-in's
       // cut-off search: the worker's retry may find the way at this level)
       if (search.wp === undefined && (full || !res.limited) && this.perchBeside(a, why)) {
-        a.replan = 'retry'; // Track R6: no way onto the goal's top: beside it, at the same level
+        a.replan = 'retry'; // no way onto the goal's top: beside it, at the same level
         a.waitUntil = a.t + 1;
         return false;
       }
       if (search.wp === undefined && (full || !res.limited) && this.escalate(a, why)) return false;
       if (this.fail(a, why)) return false;
-      // recorded for the retry skip (a full search only; Track R1: a worker search cut by its budget only once it was
+      // recorded for the retry skip (a full search only; a worker search cut by its budget only once it was
       // asked with BIG_SEARCH x the budget: before that its retry is no repeat)
       const repeat = !res.limited || search.via !== 'worker' || (bigKey !== undefined && a.bigTried.has(bigKey));
       a.noProgress = s0 && res.reason === 'no_progress' && !res.unknown && repeat && full ? { key: cellKey(s0.x, s0.y, s0.z), gen: this.worldGen, via: search.via, wp: search.wp, level: a.level } : undefined;
@@ -3412,7 +3410,7 @@ export class Navigator {
       a.waitUntil = a.t + 20;
       return false;
     }
-    // Track R1: a partial plan that ends where an earlier partial plan of this goto began (the same level) goes
+    // a partial plan that ends where an earlier partial plan of this goto began (the same level) goes
     // nowhere: from either end the other was the best end of a closed search, and the body walked
     // between them until the goto's cap (lava:14:10, 1247 blocks). No progress: the corridor's failure, the next
     // level, or a failure counted
@@ -3446,9 +3444,9 @@ export class Navigator {
           a.waitUntil = a.t + 1;
           return false;
         }
-        if (this.nearNoWay(a, why)) return false; // Track R8
+        if (this.nearNoWay(a, why)) return false;
         if (this.perchBeside(a, why)) {
-          a.replan = 'retry'; // Track R6
+          a.replan = 'retry';
           a.waitUntil = a.t + 1;
           return false;
         }
@@ -3464,18 +3462,18 @@ export class Navigator {
       a.unloadedTicks = 0;
       a.noProgress = undefined; // a plan went somewhere: a later failure from the same node is searched again
       if (search.long && !flags.interim) {
-        a.report.longDigPlans = (a.report.longDigPlans ?? 0) + 1; // Track R3
+        a.report.longDigPlans = (a.report.longDigPlans ?? 0) + 1;
         let digs = 0;
         for (const n of res.path) digs += n.act?.dig?.length ?? 0;
         this.log.info(`goto: the long dig search found ${res.status === 'found' ? 'a way' : 'a partial way'} (${res.path.length} nodes, ${digs} block(s) to dig, ${res.expanded} expanded)${search.wp !== undefined ? ` towards corridor waypoint ${search.wp}` : ''}`);
       }
       if (res.frontier && !flags.interim) {
-        a.frontierLegs++; // Track R1
+        a.frontierLegs++;
         this.log.info(`goto: no way in the loaded world: heading into the unloaded world towards the goal (frontier leg ${a.frontierLegs}/${FRONTIER_MAX_LEGS}, ${res.path.length} nodes)`);
       }
     }
-    this.walkPath(a, res.path, search.wp !== undefined && res.status === 'found' ? 'partial' : res.status); // Track CB: a reached waypoint is not the goal: the leg's end plans on
-    // Track W2 way: a plan that reaches the goal is the way kept (a correction or a step off it walks on along it)
+    this.walkPath(a, res.path, search.wp !== undefined && res.status === 'found' ? 'partial' : res.status); // a reached waypoint is not the goal: the leg's end plans on
+    // a plan that reaches the goal is the way kept (a correction or a step off it walks on along it)
     a.way = res.status === 'found' && search.wp === undefined && !flags.interim ? { whole: true, source: 'own' } : undefined;
     return true;
   }
@@ -3486,7 +3484,7 @@ export class Navigator {
     a.status = status;
     a.aheadBlocked = false;
     a.doors = [];
-    // Track BG: a hatch this goto opened is closed behind on the new path as well. Track BG2: after the LAST node
+    // a hatch this goto opened is closed behind on the new path as well. after the LAST node
     // whose body is in the hatch cell (a re-plan while the body climbs through it, e.g. after a small correction,
     // used to drop the close: the new path starts in the hatch cell)
     for (const h of a.hatches) {
@@ -3512,7 +3510,7 @@ export class Navigator {
       a.aheadBlocked = true;
       return;
     }
-    // Track R1: a partial segment that ends on a cell the path already went through adds no ground: the plan-ahead
+    // a partial segment that ends on a cell the path already went through adds no ground: the plan-ahead
     // from there led back again (segments ping-ponging between two partial ends, the body held where it stood by the
     // skip-ahead into each new copy of its node, lava:14:10). The body walks to the end first; the re-plan from there
     // runs as a main search
@@ -3523,8 +3521,8 @@ export class Navigator {
     }
     const oldLast = a.path.length - 1;
     a.path = a.path.concat(res.path.slice(1));
-    a.status = search.wp !== undefined && res.status === 'found' ? 'partial' : res.status; // Track CB
-    a.way = a.status === 'found' ? { whole: true, source: 'own' } : undefined; // Track W2 way
+    a.status = search.wp !== undefined && res.status === 'found' ? 'partial' : res.status;
+    a.way = a.status === 'found' ? { whole: true, source: 'own' } : undefined;
     a.report.segments++;
     // the leg that ran to the old end now runs on into the new segment
     if (a.legTo === oldLast && !a.action) {
@@ -3537,7 +3535,7 @@ export class Navigator {
   private startLeg(a: Active, from: number): void {
     const last = a.path.length - 1;
     let to = last;
-    // Track BG2: a close due at the leg's first node (a re-plan from a node already out of the hatch cell) runs first
+    // a close due at the leg's first node (a re-plan from a node already out of the hatch cell) runs first
     if (a.doors.some((d) => d.closeAt === from)) to = from;
     else for (let i = from + 1; i <= last; i++) {
       if (i > a.actedUpTo && a.path[i]!.act) {
@@ -3553,7 +3551,7 @@ export class Navigator {
     a.legFrom = from;
     a.legTo = to;
     const stopAtEnd = to < last || a.status === 'found';
-    a.follower = new PathFollower(a.path.slice(from, to + 1), this.grid, { sprint: a.opts.sprint, sprintJump: a.opts.sprintJump, stopAtEnd, maxTurnDeg: this.maxTurn, guard: a.guard, cellCost: a.pathOpts.cellCost, edgeSneak: this.edgeSneak }); // Track S: cellCost, Track AJ: edgeSneak, Track M9: sprintJump
+    a.follower = new PathFollower(a.path.slice(from, to + 1), this.grid, { sprint: a.opts.sprint, sprintJump: a.opts.sprintJump, stopAtEnd, maxTurnDeg: this.maxTurn, guard: a.guard, cellCost: a.pathOpts.cellCost, edgeSneak: this.edgeSneak }); // cellCost, edgeSneak, sprintJump
     a.passedAbs = from;
     a.aimAbs = from;
     a.passTick = a.t;
@@ -3587,14 +3585,14 @@ export class Navigator {
       return;
     }
     if (a.status === 'found') {
-      // Track R: a runAway from a moving threat (a function) is checked again where the threat is now
+      // a runAway from a moving threat (a function) is checked again where the threat is now
       const g = a.planGoal;
       const end = a.path.at(-1);
       if (g.type === 'runAway' && typeof g.from === 'function' && end && !goalTest(g, this.grid).done(end.x, end.y, end.z, end.feet)) {
         a.replan ??= 'partial';
         return;
       }
-      const note = this.perchArrival(a) ?? this.besideArrival(a); // Track R6: beside a goal on a top no move goes onto; Track R7: a cell nobody stands in
+      const note = this.perchArrival(a) ?? this.besideArrival(a); // beside a goal on a top no move goes onto; a cell nobody stands in
       a.finish(note ? { ok: true, note } : { ok: true });
       return;
     }
@@ -3608,7 +3606,7 @@ export class Navigator {
 
   private beginAction(a: Active, run: Pick<ActionRun, 'kind' | 'node' | 'queue' | 'axis'>): void {
     a.follower = undefined;
-    if (a.search?.kind === 'main') dropSearch(a); // Track AB: plan-aheads and worker upgrades go on
+    if (a.search?.kind === 'main') dropSearch(a); // plan-aheads and worker upgrades go on
     this.loop.release();
     a.action = {
       ...run,
@@ -3618,16 +3616,16 @@ export class Navigator {
       placed: false,
       started: a.t,
       timeout: run.kind === 'dig' ? DIG_TIMEOUT * Math.max(1, run.queue.length) : ACTION_TIMEOUT,
-      current: undefined, // Track BC
+      current: undefined,
       settleUntil: 0,
       settled: false,
       digs: 0,
     };
     for (const p of run.queue) {
       a.ownCells.add(cellKey(p.x, p.y, p.z));
-      if (run.kind === 'dig') this.grid.invalidate(p.x, p.y, p.z); // Track BC: the "already free" check reads the live block, never a cached class
+      if (run.kind === 'dig') this.grid.invalidate(p.x, p.y, p.z); // the "already free" check reads the live block, never a cached class
       if (run.kind === 'use' || run.kind === 'close') a.ownCells.add(cellKey(p.x, p.y + 1, p.z));
-      // Track BC: with Baritone's gravity rule the stack over a dug cell falls into it: our own doing, no re-plan
+      // with Baritone's gravity rule the stack over a dug cell falls into it: our own doing, no re-plan
       if (run.kind === 'dig' && a.pathOpts.allowGravityAbove) for (let dy = 1; dy <= 3; dy++) a.ownCells.add(cellKey(p.x, p.y + dy, p.z));
     }
     this.log.debug(`goto: ${run.kind} ${run.queue.map(fmt).join(' ')} before node ${run.node}`);
@@ -3654,9 +3652,9 @@ export class Navigator {
     );
   }
 
-  private actionFailed(a: Active, s: InputLoopState, run: ActionRun, why: string, reason: ReplanReason = 'action'): void { // Track BE: reason
+  private actionFailed(a: Active, s: InputLoopState, run: ActionRun, why: string, reason: ReplanReason = 'action'): void { // reason
     if (run.kind === 'close') {
-      // Track BG2: a door / hatch left open behind the body is no reason to stop the goto: no failure count, no
+      // a door / hatch left open behind the body is no reason to stop the goto: no failure count, no
       // retreat, no re-plan (on the Realm a rejected close from the ladder made the bot climb back out of the shaft)
       a.report.closeFailed = (a.report.closeFailed ?? 0) + 1;
       this.log.info(`goto: close failed (${why}), left open`);
@@ -3668,7 +3666,7 @@ export class Navigator {
     }
     a.report.actions.failed++;
     this.log.info(`goto: ${run.kind} failed (${why})`);
-    const cellP = run.kind === 'dig' ? (run.current ?? run.queue[0]) : run.queue[0]; // Track R: count the failure against the action cell (Track BC: the cell being dug)
+    const cellP = run.kind === 'dig' ? (run.current ?? run.queue[0]) : run.queue[0]; // count the failure against the action cell (the cell being dug)
     if (cellP && this.blacklist.fail(actionKey(run.kind, cellP), why)) a.report.blacklisted?.push(actionKey(run.kind, cellP));
     // a pillar / door cell that failed is not planned again during this goto (like a failed dig cell):
     // the re-plan looks for another way instead of spending the whole failure budget on one cell
@@ -3677,14 +3675,14 @@ export class Navigator {
     a.action = undefined;
     this.loop.setCommand({ jump: false, pitch: 0 });
     a.lastProgressTick = a.t;
-    this.failAndReplan(a, s, reason, `${run.kind} failed: ${why}`); // Track BE: reason
+    this.failAndReplan(a, s, reason, `${run.kind} failed: ${why}`); // reason
   }
 
   private actionDone(a: Active, run: ActionRun): void {
     a.action = undefined;
     this.loop.setCommand({ jump: false, pitch: 0 });
     if (run.kind !== 'close') a.actedUpTo = Math.max(a.actedUpTo, run.node);
-    // Track BC: a pillar-up under a low ceiling digs the cell above the head first, then places (not again when the
+    // a pillar-up under a low ceiling digs the cell above the head first, then places (not again when the
     // block is already there: a re-dig of the head room after the pillar)
     const place = run.kind === 'dig' ? a.path[run.node]?.act?.place : undefined;
     if (place && this.grid.free(place.p.x, place.p.y, place.p.z) === true) {
@@ -3698,20 +3696,20 @@ export class Navigator {
   private stepAction(a: Active, s: InputLoopState): void {
     const run = a.action!;
     a.guard.idle();
-    // a running place action (Track O's PlaceSkill) drives the jump itself
-    // Track BG: on a ladder (a hatch opened from below, closed behind) sneak holds the body where it is
+    // a running place action (the PlaceSkill) drives the jump itself
+    // on a ladder (a hatch opened from below, closed behind) sneak holds the body where it is
     const onLadder = !s.onGround && this.grid.climbable(Math.floor(s.pos.x), Math.floor(s.pos.y + 1e-3), Math.floor(s.pos.z)) === true;
-    // Track BG2: a running use / close owns sneak (UseSkill releases it for the click: sneaking with an item in the
+    // a running use / close owns sneak (UseSkill releases it for the click: sneaking with an item in the
     // hand uses the item, not the trapdoor)
     const useOwnsSneak = run.pending && (run.kind === 'use' || run.kind === 'close');
-    // Track W2: a dig from water (a step into a lip) treads water: jump while sinking keeps the head out of it
+    // a dig from water (a step into a lip) treads water: jump while sinking keeps the head out of it
     const wet = run.kind === 'dig' && bodyInWater(this.cellOf, s);
     if (!(run.kind === 'place' && run.pending)) this.loop.setCommand(useOwnsSneak ? { forward: 0, strafe: 0, sprint: false, jump: false } : { forward: 0, strafe: 0, sprint: false, sneak: onLadder, jump: wet && s.vel.y < 0 });
-    // Track BE: Baritone PathExecutor's movement timeout: the action ran longer than its node's cost + 100 ticks
+    // Baritone PathExecutor's movement timeout: the action ran longer than its node's cost + 100 ticks
     // (not while a call is pending: the Digger times out on its own estimate; not when the last dig just succeeded)
     const node = a.path[run.node];
     const justDone = run.kind === 'dig' && run.result?.ok === true;
-    // Track BC: a dig action keeps its whole list in `queue`; the cell not dug yet is the first one that is not free
+    // a dig action keeps its whole list in `queue`; the cell not dug yet is the first one that is not free
     const undug = run.kind === 'dig' ? run.queue.find((c) => this.grid.free(c.x, c.y, c.z) !== true) : run.queue[0];
     if (this.offPath && node && run.kind !== 'close' && !run.pending && !(justDone && !undug) && nodeOverrun(a.t - run.started, node.cost, this.overrun.factor, this.overrun.margin)) {
       a.report.overruns = (a.report.overruns ?? 0) + 1;
@@ -3720,16 +3718,15 @@ export class Navigator {
       this.actionFailed(a, s, run, `overrun (${a.t - run.started} ticks, cost ${node.cost.toFixed(1)})`, 'overrun');
       return;
     }
-    // Track BE end
     if (a.t - run.started > run.timeout) {
-      if (run.kind === 'dig' && run.pending) this.cancelDig?.(); // Track BE: abort the Digger's job (the next dig would get 'busy')
+      if (run.kind === 'dig' && run.pending) this.cancelDig?.(); // abort the Digger's job (the next dig would get 'busy')
       this.actionFailed(a, s, run, 'timeout');
       return;
     }
     if (run.pending) return;
     let res = run.result;
     if (res && !res.ok && run.kind === 'close' && !run.retried) {
-      // Track BG2: a failed close is clicked once more (then actionFailed lets the walk go on with it open)
+      // a failed close is clicked once more (then actionFailed lets the walk go on with it open)
       this.log.info(`goto: close failed (${String(res.reason)}), clicking once more`);
       run.retried = true;
       run.result = undefined;
@@ -3745,13 +3742,13 @@ export class Navigator {
     }
     switch (run.kind) {
       case 'dig': {
-        // Track BC: the break order (nav/actions.ts): the whole list stays; the first cell that is not free
+        // the break order (nav/actions.ts): the whole list stays; the first cell that is not free
         // is dug next, so a cell a falling stack refilled (allowGravityAbove) is dug again after it settles
         if (res) {
           run.result = undefined;
           if (a.pathOpts.digWay && node?.move !== 'swimOut' && node?.cut === undefined) {
-            a.dug++; // Track W3: the dig way budget
-            // Track E9: a block dug on the way out of a pit is progress for the timeout (a stair gains a block towards
+            a.dug++; // the dig way budget
+            // a block dug on the way out of a pit is progress for the timeout (a stair gains a block towards
             // the goal every two or three digs, and may lead away from it first: a walk home of 75 blocks with a
             // budget of 1500 ticks dug 36 blocks of its stair and ended `timeout`). At most DIG_OUT_MAX_BLOCKS times.
             if (a.shutIn) a.goalProgressTick = a.t;
@@ -3759,7 +3756,7 @@ export class Navigator {
           const p = run.current;
           if (p && this.grid.cls(p.x, p.y + 1, p.z)?.gravity) run.settleUntil = a.t + DIG_SETTLE_TICKS;
           run.current = undefined;
-          // Track W2: a step dug out of the water: plan again after every break (water may have flowed into the cut)
+          // a step dug out of the water: plan again after every break (water may have flowed into the cut)
           if (node?.move === 'swimOut') {
             this.log.debug(`goto: dug ${p ? fmt(p) : '?'} out of the water; re-planning`);
             a.action = undefined;
@@ -3788,7 +3785,7 @@ export class Navigator {
           this.actionFailed(a, s, run, 'cell refilled too often');
           return;
         }
-        // Track W2: never start a dig from water with the head under it (the air runs down and the server breaks 5 x
+        // never start a dig from water with the head under it (the air runs down and the server breaks 5 x
         // slower again): tread water until it is out, else give up on the step
         const under = wet && headUnderWater(this.cellOf, s.pos);
         if (under) {
@@ -3799,7 +3796,7 @@ export class Navigator {
         run.headSince = undefined;
         run.current = p;
         a.report.actions.dig++;
-        const opts = wet ? { conditions: waterDigConditions(s, false) } : undefined; // Track W2: the server's in-water break time
+        const opts = wet ? { conditions: waterDigConditions(s, false) } : undefined; // the server's in-water break time
         this.call(run, this.actions.dig && (() => this.actions.dig!(p, opts)));
         return;
       }
@@ -3812,7 +3809,7 @@ export class Navigator {
         }
         // use: wait until the door / gate lets the body pass; close: until it is in the way again
         const want = run.kind === 'use';
-        const clear = this.passageOpen(p, run.axis); // Track BG: a trapdoor by its state
+        const clear = this.passageOpen(p, run.axis); // a trapdoor by its state
         if (run.waitClear) {
           if (clear === want) {
             run.waitClear = undefined;
@@ -3833,7 +3830,7 @@ export class Navigator {
         }
         if (want && this.grid.cls(p.x, p.y, p.z)?.openable === 'trapdoor') {
           if (a.opts.closeTrapdoors) {
-            a.hatches.push(p); // Track BG: closed behind, also after a re-plan
+            a.hatches.push(p); // closed behind, also after a re-plan
             this.scheduleHatchClose(a, p, run.node);
           }
         } else if (want && a.opts.closeDoors) this.scheduleClose(a, p, run.axis, run.node);
@@ -3846,7 +3843,7 @@ export class Navigator {
         const p = run.queue[0]!;
         if (!run.placed) {
           // the place action jumps and clicks the top of the block below once the feet are above the
-          // cell (Track O's PlaceSkill: jump tick 4, feet +1.17), so it starts from standing
+          // cell (the PlaceSkill: jump tick 4, feet +1.17), so it starts from standing
           if (!s.onGround) return;
           run.placed = true;
           a.report.actions.place++;
@@ -3869,7 +3866,7 @@ export class Navigator {
   }
 
   /**
-   * Track BG: the door / gate at `p` lets the body pass along `axis` (CROSS_CLEAR); a trapdoor (a hatch in a
+   * the door / gate at `p` lets the body pass along `axis` (CROSS_CLEAR); a trapdoor (a hatch in a
    * floor or ceiling, passed vertically) by its state: open.
    */
   private passageOpen(p: Vec3, axis: 0 | 2): boolean {
@@ -3879,7 +3876,7 @@ export class Navigator {
   }
 
   /**
-   * Track BG: close the hatch at `p` (opened for node `node`) once the body is clear of its cell: the first
+   * close the hatch at `p` (opened for node `node`) once the body is clear of its cell: the first
    * later node in another column, or whose body (feet + 1.8) is below it. Not when that node is a swim node (the
    * leg could not stop there) or out of reach (the eye more than HATCH_CLOSE_REACH from the hatch's centre).
    */
@@ -3922,18 +3919,18 @@ export class Navigator {
   }
 }
 
-/** Track BE: a knock expected to land farther than this (blocks) from the leg re-plans at once, as main did. */
+/** a knock expected to land farther than this (blocks) from the leg re-plans at once, as main did. */
 const KNOCK_ON_PATH = 1;
-/** Track W1: a correction in water re-plans only when it leaves the body farther than this (blocks) from the leg. */
+/** a correction in water re-plans only when it leaves the body farther than this (blocks) from the leg. */
 const WATER_ON_PATH = 1.5;
 
-/** Track W1: the swimming and diving moves (their controllers steer from wherever the body is). */
+/** the swimming and diving moves (their controllers steer from wherever the body is). */
 function waterMove(m: PathNode['move'] | undefined): boolean {
   return m === 'swim' || m === 'dive' || m === 'swimOut';
 }
 
 /**
- * Track BE: where a knock (`set_entity_motion` velocity v) will roughly leave the body: the air
+ * where a knock (`set_entity_motion` velocity v) will roughly leave the body: the air
  * flight (horizontal x 0.91 per tick, vertical - 0.08 then x 0.98, until back at the start height,
  * at most 40 ticks), then the ground slide (x 0.546 per tick). Flat ground assumed: an estimate.
  */
@@ -3957,7 +3954,7 @@ function knockLanding(p: Vec3, v: Vec3): Vec3 {
   return { x: x + vx * slide, y: p.y, z: z + vz * slide };
 }
 
-/** Track W3: a `block` goal in a water cell is reached swimming at its surface or diving in it (a waypoint on a water floor). */
+/** a `block` goal in a water cell is reached swimming at its surface or diving in it (a waypoint on a water floor). */
 function waterGoalCell(grid: NavGrid, x: number, y: number, z: number): boolean {
   const w = grid.swim(x, y, z);
   if (w !== undefined && Number.isFinite(w)) return true;
@@ -3965,7 +3962,7 @@ function waterGoalCell(grid: NavGrid, x: number, y: number, z: number): boolean 
   return d !== undefined && Number.isFinite(d);
 }
 
-/** Track AB: ends the goto's search (a worker search is cancelled there). */
+/** ends the goto's search (a worker search is cancelled there). */
 /** A goal read again at every plan (a runAway from a moving threat, also as an `any` member): no retry is the same search. */
 function movingGoal(g: NavGoal): boolean {
   if (g.type === 'runAway') return typeof g.from === 'function';
@@ -3998,7 +3995,7 @@ export function goalPoint(g: NavGoal): { x: number; y: number | undefined; z: nu
   switch (g.type) {
     case 'block':
     case 'getToBlock':
-    case 'twoBlocks': // Track BD
+    case 'twoBlocks':
     case 'threeBlocks':
       return { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 };
     case 'near':

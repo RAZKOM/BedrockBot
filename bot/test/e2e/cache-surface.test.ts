@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track PC (decision 0060): the surface layer of the world cache on bds-cache.
+// e2e (tag @bds), decision 0060: the surface layer of the world cache on bds-cache.
 //   walk     a bot stands in a private area (and a pumpkin is set on the ground next to it); the live
 //            summaries carry per column the surface block, which matches the server's own blocks
 //            (truth:blocks, scanned with the same rule) for sampled columns; the pumpkin shows.

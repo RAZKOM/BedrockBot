@@ -1,4 +1,4 @@
-// Track BB (wave 11; docs/pathfinding.md "Rules"): the shared movement rule set, Baritone's MovementHelper
+// docs/pathfinding.md "Rules": the shared movement rule set, Baritone's MovementHelper
 // ported over TerrainClass (nav/baritone/helper.ts). One test per rule: walking through (air, plants,
 // doors open / closed, carpets, snow layers, water still / flowing, lava, fire, cobweb, ladders), standing
 // (full blocks, slabs and stairs top / bottom, fences and panes 1.5 high, ice, soul sand, magma with and
@@ -72,7 +72,7 @@ describe('Baritone MovementHelper: canWalkThrough', () => {
     for (const n of ['air', 'short_grass', 'tall_grass', 'torch', 'standing_sign', 'oak_sapling', 'wheat', 'poppy']) expect(canWalkThroughClass(cls(n)), n).toBe(YES);
     expect(canWalkThroughClass(cls('fence_gate', { open_bit: 1 }))).toBe(YES);
     expect(canWalkThroughClass(cls('snow_layer', { height: 0 }))).toBe(YES);
-    expect(canWalkThroughClass(cls('ladder', { facing_direction: 2 }))).toBe(YES); // Track AJ: the thin box is no obstacle
+    expect(canWalkThroughClass(cls('ladder', { facing_direction: 2 }))).toBe(YES); // the thin box is no obstacle
   });
 
   it('doors: open or closed, a door cell is not walked through by the class rule (the grid plans it with crossing / standThrough)', () => {

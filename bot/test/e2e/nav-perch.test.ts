@@ -1,5 +1,5 @@
-// Track R5 (docs/pathfinding.md "A walk starts from wherever the body stands (Track R5)"; decisions/0072-reachability.md
-// "R5") on bds-pve: a walk that begins with the body on a fence's top. A spruce fence line along z on the grass (the
+// docs/pathfinding.md "A walk starts from wherever the body stands"; decisions/0072-reachability.md
+// "R5"; on bds-pve: a walk that begins with the body on a fence's top. A spruce fence line along z on the grass (the
 // server joins it north and south), the goal on the grass 20 blocks off; noon, no mobs.
 //   before   the Realm's spot on a post with Navigator.perch off and no settling wait (the behaviour before R5):
 //            no standable node three times, unreachable with no plan
@@ -8,7 +8,7 @@
 //   landing  teleported 1 block over a post and the walk asked at once (the body is still falling onto it)
 //   stair    the fence on a wall of planks 4 high, a stair of planks down beside it: the stair, no damage
 //   drop     the same wall with no stair: the 5.5-block drop under the fall rules, its damage only
-// Track R6 (docs/pathfinding.md "A goal on a top the stand rule has no node for (Track R6)"): the walk from the grass to
+// docs/pathfinding.md "A goal on a top the stand rule has no node for": the walk from the grass to
 // a goal on a fence's, a wall's or a closed gate's top 20 blocks off: next to it with the note, or onto it from a block
 // beside it (the goal cases below).
 // R5_RUNS runs a case (default 10), R5_CASES a comma list (default all), R5_OUT a JSONL of the rows. Needs BDS_E2E=1 and
@@ -22,7 +22,7 @@ import { botDamage, centre, E2E, FEET_Y, fill, hdist, prepareServer, privateArea
 const RUNS = Number(process.env.R5_RUNS ?? 10);
 const CASES = (process.env.R5_CASES ?? 'before,post,rail,realm,edge,end,landing,stair,drop').split(',').map((s) => s.trim());
 const OUT = process.env.R5_OUT ?? process.env.R6_OUT;
-// Track R6: the goal cases (R6_CASES, default all): goal-before (perch goals off: unreachable), goal-fence, goal-wall,
+// the goal cases (R6_CASES, default all): goal-before (perch goals off: unreachable), goal-fence, goal-wall,
 // goal-gate (next to it, arrived with the note), goal-fence-step, goal-wall-step, goal-gate-step (onto it from a block of
 // planks beside it). Set R5_CASES to '' to run these alone.
 const GOAL_CASES_ALL = ['goal-before', 'goal-fence', 'goal-wall', 'goal-gate', 'goal-fence-step', 'goal-wall-step', 'goal-gate-step'];
@@ -143,7 +143,7 @@ describe.skipIf(!E2E)('nav: Track R5 a walk that starts on a fence top', () => {
   }
 
   /**
-   * Track R6: a goal on a top: the post (`block`: spruce_fence, cobblestone_wall, fence_gate, a closed gate) 20 blocks
+   * a goal on a top: the post (`block`: spruce_fence, cobblestone_wall, fence_gate, a closed gate) 20 blocks
    * east of the body on the grass, the goal the cell over it; with `step` a block of planks beside it on the body's side.
    */
   async function goalRun(kind: string, k: number): Promise<Record<string, unknown> & { ok: boolean; died: boolean; note?: string; y: number; fromTop: number; damage: number }> {

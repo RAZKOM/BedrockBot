@@ -1,5 +1,5 @@
-// Track K7 (ADR 0121, docs/flight.md "Renewing an elytra at an anvil (Track K7)"): a worn elytra (or another carried item)
-// renewed at an anvil, as processes (the shape of Track K4's elytra):
+// decision 0121, docs/flight.md "Renewing an elytra at an anvil": a worn elytra (or another carried item)
+// renewed at an anvil, as processes (the shape of the elytra on hand):
 //
 // - planRepair (pure): the operation the bot would pay for: the item's repair material (phantom membranes for an elytra)
 //   when there is any (it spends no second item), else a combine with a second one; the base of a combine is the piece

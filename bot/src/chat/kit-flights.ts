@@ -1,5 +1,5 @@
-// Track E10 (docs/early-game.md "A step lost to flights", ADR 0112): what took a job's step its time when the flight on foot
-// kept taking the body. Measured on a fresh snowy world (Track E5): under spruce, skeletons in the shade paused a `!gather`
+// docs/early-game.md "A step lost to flights", decision 0112: what took a job's step its time when the flight on foot
+// kept taking the body. Measured on a fresh snowy world: under spruce, skeletons in the shade paused a `!gather`
 // step flight after flight until its 10 minutes ran out, and the job ended with no reply naming the cause. The job counts
 // the flights while a step runs (the flee process holding the body, the hostile kinds near then) and:
 //   - every step's record says them: `!gather 4: 0 of 4 logs in 182 s: 6 flights took 141 s (skeleton)`;

@@ -1,4 +1,4 @@
-// Helpers for the Elytra flight e2e tests (wave 11, Track AU; docs/flight.md) against bds-fly
+// Helpers for the Elytra flight e2e tests (docs/flight.md) against bds-fly
 // (udp/19204, FLAT world, difficulty peaceful, fall damage ON, truth pack with the flight commands
 // of packs/truth/src/fly.ts: glide, glidelog, equip, boxdrop; docker/compose.fly.yml). Each test file
 // runs the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI) on its own
@@ -166,7 +166,7 @@ function capture(scope: string, into: string[]) {
   return {
     ...base,
     debug: (m: string) => {
-      if (CAPTURE_DEBUG) keep('debug')(m); // Track R2: FLY_LOG_DEBUG=1 keeps the debug lines too (the planner's plan lines)
+      if (CAPTURE_DEBUG) keep('debug')(m); // FLY_LOG_DEBUG=1 keeps the debug lines too (the planner's plan lines)
       base.debug(m);
     },
     info: (m: string) => {
@@ -194,9 +194,9 @@ export async function startFlyBot(prefix: string, options: Partial<CommonTaskOpt
   const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });
   const common: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 1000, ...options };
   const settings = extra.settings ?? new RuntimeSettings();
-  if (KIT_BURN) settings.set('flyKitBurn', true); // Track F10
-  if (WAY_DOWN) settings.set('flyWayDown', true); // Track F14
-  if (LAND_MOBS_ON) settings.set('flyLandMobs', true); // Track M3
+  if (KIT_BURN) settings.set('flyKitBurn', true);
+  if (WAY_DOWN) settings.set('flyWayDown', true);
+  if (LAND_MOBS_ON) settings.set('flyLandMobs', true);
   const logs: string[] = [];
   const ref: { task?: WalkingTask } = {};
   const built = buildTaskContext({
@@ -261,7 +261,7 @@ export async function startFlyBot(prefix: string, options: Partial<CommonTaskOpt
 /** Teleport the bot (truth:tp) and wait until its input loop adopted the position and chunks loaded. */
 export async function teleport(bot: FlyBot, feet: Vec3, yaw = 0): Promise<void> {
   const mob = bot.built.mobility!;
-  // Track F21: the model's position is waited for, and the /tp sent again when it has not come in 5 s (three times, then
+  // the model's position is waited for, and the /tp sent again when it has not come in 5 s (three times, then
   // a warning naming where the model is; the case goes on as before): before, a /tp that did not arrive passed after 10 s
   // in silence and the case flew from where the body was (fly-land once, 2026-11-20: a `!fly` 150 blocks out refused as
   // a trip of 104 160 blocks, as from the world's spawn; that the /tp was the cause is not proven)
@@ -317,19 +317,19 @@ export async function removePlatform(bot: FlyBot, c: { x: number; z: number }, t
 }
 
 /**
- * Track F9e round 2: FLY_ROCKETS=crafted: the kit's rockets are crafted by the bot from paper and gunpowder, as a player's
+ * FLY_ROCKETS=crafted: the kit's rockets are crafted by the bot from paper and gunpowder, as a player's
  * are (flight duration 1), where the script API gives a rocket with no flight duration at all, which burns ten ticks
- * shorter (the Realm's flights of Track F9e: the server's body flew on its rocket after the model's had ended).
+ * shorter (the Realm's flights of the server's body flew on its rocket after the model's had ended).
  */
 export const CRAFTED_ROCKETS = process.env.FLY_ROCKETS === 'crafted';
 /**
- * Track F10: FLY_KIT_BURN=1: every flight bot of the e2e runs with `flyKitBurn` on (the flight in the open plans with the
+ * FLY_KIT_BURN=1: every flight bot of the e2e runs with `flyKitBurn` on (the flight in the open plans with the
  * burn of the rockets in its hotbar; with the script API's plain rockets that changes nothing). Default off, as the setting.
  */
 export const KIT_BURN = process.env.FLY_KIT_BURN === '1';
-/** Track F14: FLY_WAY_DOWN=1 flies every suite of this harness with `flyWayDown` on (off by default, as the bot's). */
+/** FLY_WAY_DOWN=1 flies every suite of this harness with `flyWayDown` on (off by default, as the bot's). */
 export const WAY_DOWN = process.env.FLY_WAY_DOWN === '1';
-/** Track M3: FLY_LAND_MOBS=1 flies every suite of this harness with `flyLandMobs` on (off by default, as the bot's): on a server with no mobs every flight must be what it is with it off. */
+/** FLY_LAND_MOBS=1 flies every suite of this harness with `flyLandMobs` on (off by default, as the bot's): on a server with no mobs every flight must be what it is with it off. */
 export const LAND_MOBS_ON = process.env.FLY_LAND_MOBS === '1';
 
 /** At least `n` crafted rockets (a recipe makes 3) into the inventory; they land in the first free slot (the hotbar's first when it is empty). */

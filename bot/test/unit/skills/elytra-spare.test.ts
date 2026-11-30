@@ -1,4 +1,4 @@
-// Track K4 (ADR 0108, docs/flight.md "An elytra on hand"): the stock rule's pure rules (skills/supply/elytra.ts), its job,
+// decision 0108, docs/flight.md "An elytra on hand": the stock rule's pure rules (skills/supply/elytra.ts), its job,
 // process, chore and takeoff question (tasks/process/elytra.ts) on fakes, and the unloader's keep rule for worn spares.
 import { describe, expect, it } from 'vitest';
 import { SETTING_DEFS } from '../../../src/config/settings.ts';

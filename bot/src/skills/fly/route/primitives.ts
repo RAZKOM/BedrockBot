@@ -1,10 +1,10 @@
-// Track F2: the motion primitives of the route search and how a manoeuvre becomes an edge.
+// the motion primitives of the route search and how a manoeuvre becomes an edge.
 //
 // A primitive is a `Maneuver` (types.ts): a control law held for a few ticks. `edgeOf` flies it from a state
 // on the glide formula (glideVelocity: the server matches it within 0.002 a tick) through the grid, sweeping
 // the 0.6 box every tick, and returns the edge (the state out, the per-tick controls and path, the rockets
 // used, the clearance) or undefined when the body hits. The library here is the minimal set the search needs
-// until Track F1's manoeuvres plug in through the same interface: a steady glide at a pitch, a coordinated
+// (the manoeuvre library plugs in through the same interface): a steady glide at a pitch, a coordinated
 // turn (the look held a fixed angle off the velocity), a powered snap (a rocket with the look snapped to a
 // new heading), the 180 brake, the hover flip and the jump takeoff.
 import type { Vec3 } from '../../../connection/types.ts';
@@ -21,9 +21,9 @@ export interface EdgeContext {
   burn?: number;
   /** Sweep the burn branches too (RouteRequest.burnBranches; default true). */
   burnBranches?: boolean;
-  /** Track F8: the burns in between too (RouteRequest.midBurns; default false). */
+  /** the burns in between too (RouteRequest.midBurns; default false). */
   midBurns?: boolean;
-  /** Track F19: the landing's stage begins unpowered (RouteRequest.landUnpowered; default false). */
+  /** the landing's stage begins unpowered (RouteRequest.landUnpowered; default false). */
   landUnpowered?: boolean;
 }
 
@@ -52,7 +52,7 @@ export function stepState(s: Readonly<RouteState>, c: RouteControl, stackRockets
         }
       }
       const clipped = rise < PHYSICS.jumpVelocity;
-      // Track F0: under a 2-high ceiling the jump has only two airborne inputs and the first is refused: no glide
+      // under a 2-high ceiling the jump has only two airborne inputs and the first is refused: no glide
       // starts from it at all (docs/flight-envelope.md section 8). The body is back on the floor: no takeoff here.
       if (clipped && rise <= LOW_CEILING_RISE) return { next: n, fired };
       n.pos.y = f32(s.pos.y + rise);
@@ -73,7 +73,7 @@ export function stepState(s: Readonly<RouteState>, c: RouteControl, stackRockets
     }
     return { next: n, fired };
   }
-  // Track F4a: the glide's first input after a jump (j2) takes no rocket (the server ignores the use; F0, docs/flight-envelope.md
+  // the glide's first input after a jump (j2) takes no rocket (the server ignores the use; F0, docs/flight-envelope.md
   // section 8): a rocket works from the input after it, so the model's first boosted tick is the server's
   const fresh = s.glideFresh === true;
   if (fresh) delete n.glideFresh;
@@ -87,7 +87,7 @@ export function stepState(s: Readonly<RouteState>, c: RouteControl, stackRockets
     if (branches && !(n.early && n.late)) {
       n.early = { pos: { ...s.pos }, vel: { ...s.vel } };
       n.late = { pos: { ...s.pos }, vel: { ...s.vel } };
-      // Track F8: the burns in between too (a rocket in a burn's tail: the union with the branch's burn left)
+      // the burns in between too (a rocket in a burn's tail: the union with the branch's burn left)
       if (mids) n.mids = midBurnsOf(s.kit).map((b, i) => ({ pos: { ...(s.mids?.[i]?.pos ?? s.pos) }, vel: { ...(s.mids?.[i]?.vel ?? s.vel) }, left: Math.max(s.mids?.[i]?.left ?? 0, b) }));
     } else if (branches && n.early && n.late && n.mids) {
       for (const [i, b] of midBurnsOf(s.kit).entries()) if (n.mids[i]) n.mids[i].left = Math.max(n.mids[i].left, b);
@@ -121,7 +121,7 @@ export function stepState(s: Readonly<RouteState>, c: RouteControl, stackRockets
 }
 
 /**
- * Track F4a: a burn that may be over (past its earliest end, F0: 9 of 9 to 21 ticks) but may still run. A rocket may
+ * a burn that may be over (past its earliest end, F0: 9 of 9 to 21 ticks) but may still run. A rocket may
  * be used there: if the burn still runs, the boost is the union of the two lifetimes (F0's measurement), so the plan
  * need not wait for the latest end before it boosts again and never rides on a tail it cannot know (the e2e's 3 x 3
  * tunnel scraped on a snap turn planned on the burn's last nominal ticks, and came to its corner with a long burn still
@@ -134,7 +134,7 @@ export function inBurnTail(b: Readonly<RouteState['boost']>): boolean {
 
 /** The branches are dropped once both are within this of the nominal body (blocks) after the burn. */
 export const BRANCH_CONVERGED = 0.3;
-/** Track F0: a jump whose rise is clipped to this or less by the ceiling (a 2-high space: 0.2) never glides. */
+/** a jump whose rise is clipped to this or less by the ceiling (a 2-high space: 0.2) never glides. */
 export const LOW_CEILING_RISE = 0.25;
 
 /**
@@ -146,7 +146,7 @@ export function replay(start: Readonly<RouteState>, controls: readonly RouteCont
 }
 
 /**
- * Track F6: `replay` with the burn of each rocket given in fire order (`burns[k]` ticks for the k-th rocket the controls
+ * `replay` with the burn of each rocket given in fire order (`burns[k]` ticks for the k-th rocket the controls
  * fire; the nominal when absent): the tracker re-times a plan's reference states to the burn it has read off the body
  * (tracker.ts `retime`), so the body is tracked against where the plan's controls really take it.
  */
@@ -156,7 +156,7 @@ export function replayBurns(start: Readonly<RouteState>, controls: readonly Rout
   let k = 0;
   const nominal = (start.kit ?? BURN).nominal;
   for (const c of controls) {
-    // (Track F7: `branches` carries the burn branches along the states, for a search in pieces to start its next piece from them)
+    // (`branches` carries the burn branches along the states, for a search in pieces to start its next piece from them)
     const { next, fired } = stepState(s, c, stackRockets, c.fire ? (burns[k] ?? nominal) : nominal, undefined, branches, mids);
     if (fired) k++;
     const g = goals[next.wp];
@@ -228,7 +228,7 @@ export function edgeOf(m: Maneuver, s: Readonly<RouteState>, ctx: EdgeContext): 
   let risk = 0;
   let landed = false;
   const branches = ctx.burnBranches !== false;
-  // Track F19 (RouteRequest.landUnpowered): the index of the landing goal whose stage must begin with the burn out (-1: no rule)
+  // RouteRequest.landUnpowered: the index of the landing goal whose stage must begin with the burn out (-1: no rule)
   const lastGoal = ctx.goals.length - 1;
   const unpowered = ctx.landUnpowered === true && ctx.goals[lastGoal]?.kind === 'landing' ? lastGoal : -1;
   for (let i = 0; i < ticks; i++) {
@@ -253,7 +253,7 @@ export function edgeOf(m: Maneuver, s: Readonly<RouteState>, ctx: EdgeContext): 
     if (!landed) {
       if (sw.clearance < clearance) clearance = sw.clearance;
       risk += 1 - sw.clearance / RISK_RANGE;
-      // Track F8: speed by clearance (types.ts SPEED_RULE): too fast this close to a solid, the edge is refused
+      // speed by clearance (types.ts SPEED_RULE): too fast this close to a solid, the edge is refused
       if (now.gliding && hspeed(next.vel) > speedCap(sw.clearance)) return undefined;
       // the burn branches must clear too (the plan is robust to the burn by construction)
       if (next.early && next.late && now.early && now.late) {
@@ -262,7 +262,7 @@ export function edgeOf(m: Maneuver, s: Readonly<RouteState>, ctx: EdgeContext): 
         const l = sweep(grid, now.late.pos, next.late.pos, ctx.margin);
         if (l.hit) return undefined;
         clearance = Math.min(clearance, e.clearance, l.clearance);
-        // Track F8: the burns in between (MID_BURNS), at the same margin
+        // the burns in between (MID_BURNS), at the same margin
         if (next.mids && now.mids) {
           for (const [i, m] of next.mids.entries()) {
             const from = now.mids[i];
@@ -275,7 +275,7 @@ export function edgeOf(m: Maneuver, s: Readonly<RouteState>, ctx: EdgeContext): 
       }
     }
     while (next.wp < ctx.goals.length && passes(ctx.goals[next.wp]!, now.pos, next.pos)) next.wp++;
-    // Track F19: no burn into the landing's stage, and no rocket in it (a start already in it under a burn keeps its plain edges)
+    // no burn into the landing's stage, and no rocket in it (a start already in it under a burn keeps its plain edges)
     if (unpowered >= 0 && ((fired && next.wp >= unpowered) || (now.wp < unpowered && next.wp >= unpowered && next.boost.max > 0))) return undefined;
     controls.push({ ...c, fire: fired });
     path.push({ ...next.pos });
@@ -378,7 +378,7 @@ export function settle(g: RouteGoal): Maneuver {
 }
 export const SETTLE_NEAR = 4;
 
-/** The jump takeoff from standing: jump and request the glide, then `pitch` along `yaw` (a rocket on the first gliding tick that takes one when `fire`: the second, Track F4a). */
+/** The jump takeoff from standing: jump and request the glide, then `pitch` along `yaw` (a rocket on the first gliding tick that takes one when `fire`: the second). */
 export function takeoff(yaw: number, pitch: number, fire: boolean, ticks = GLIDE_DELAY + 4): Maneuver {
   return {
     name: `takeoff${fire ? 'R' : ''}${pitch ? (pitch > 0 ? '+' : '') + pitch : ''}`,

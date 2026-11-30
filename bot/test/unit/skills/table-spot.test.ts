@@ -1,4 +1,4 @@
-// Track E1 (docs/early-game.md "Craft chains"): where the crafter sets a table down. Measured on a fresh world: a bot
+// docs/early-game.md "Craft chains": where the crafter sets a table down. Measured on a fresh world: a bot
 // by the trees it had felled, every cell round its feet leaf litter or leaves and leaves over them, got "no free cell
 // next to the bot for a crafting table" from the shulker box's rule (a lid needs an empty cell over it).
 import { describe, expect, it } from 'vitest';

@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { NlConfigSchema } from '../nl/provider.ts'; // Track Y
+import { NlConfigSchema } from '../nl/provider.ts';
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const port = z.number().int().min(1).max(65535);
@@ -36,7 +36,7 @@ export const RealmConfigSchema = z
   })
   .strict();
 
-// Track AE: the LAN control panel (health/panel, docs/panel.md). host 127.0.0.1 by default; any other
+// the LAN control panel (health/panel, docs/panel.md). host 127.0.0.1 by default; any other
 // interface needs the token (`pnpm config:init` generates one). port falls back to healthPort.
 export const PanelConfigSchema = z
   .object({
@@ -86,18 +86,17 @@ export const ConfigSchema = z
     /** Free-form per-task options, e.g. { "gather": { ... } }. */
     tasks: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     /**
-     * Runtime settings at start-up (Track Q, config/settings.ts; `!set` lists the keys), e.g.
+     * Runtime settings at start-up (config/settings.ts; `!set` lists the keys), e.g.
      * { "allowBreak": true, "guardRadius": 24 }. They win over settings.json at start-up; keys and
      * bounds are checked when the bot starts.
      */
     settings: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
-    nl: NlConfigSchema.optional(), // Track Y: { provider: 'ollama' | 'anthropic' | 'none', url, model, timeoutMs, maxTokens } (docs/natural-language.md)
-    panel: PanelConfigSchema.optional(), // Track AE: LAN control panel { host, port, token } (docs/panel.md)
+    nl: NlConfigSchema.optional(), // { provider: 'ollama' | 'anthropic' | 'none', url, model, timeoutMs, maxTokens } (docs/natural-language.md)
+    panel: PanelConfigSchema.optional(), // LAN control panel { host, port, token } (docs/panel.md)
   })
   .strict();
 
 export type BotConfig = z.infer<typeof ConfigSchema>;
-export type RealmConfig = z.infer<typeof RealmConfigSchema>;
 
 export class ConfigError extends Error {
   override name = 'ConfigError';

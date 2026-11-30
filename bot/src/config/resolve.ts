@@ -8,7 +8,7 @@ import { defaultProfilesFolder, realmLabel, RealmGuardError, validateRealmTarget
 import type { ConnectTarget, NethernetSignalling, RealmTarget, Transport, Vec3 } from '../connection/types.ts';
 import type { BotConfig } from './config.ts';
 import { parseVec3 } from './config.ts';
-import { NL_VALUE_KEY, resolveNlConfig, type NlConfig } from '../nl/provider.ts'; // Track Y
+import { NL_VALUE_KEY, resolveNlConfig, type NlConfig } from '../nl/provider.ts';
 import { DEFAULT_HOST, DEFAULT_METRICS_INTERVAL_S, DEFAULT_NUDGE_INTERVAL_S, DEFAULT_PORT, DEFAULT_VERSION } from './defaults.ts';
 import { supportedVersions } from '../connection/protocol.ts';
 import { SHIMS } from '../world/version-shims/index.ts';
@@ -100,11 +100,11 @@ export interface Settings {
   common: CommonTaskOptions;
   updateCheckHours: number;
   taskConfig: Record<string, unknown>;
-  nl: NlConfig; // Track Y: the `nl` block with defaults (natural-language front end)
-  panel: PanelSettings; // Track AE: LAN control panel (docs/panel.md)
+  nl: NlConfig; // the `nl` block with defaults (natural-language front end)
+  panel: PanelSettings; // LAN control panel (docs/panel.md)
 }
 
-/** Track AE: the `panel` block with defaults; port undefined = the health port (off when that is off too). */
+/** the `panel` block with defaults; port undefined = the health port (off when that is off too). */
 export interface PanelSettings {
   host: string;
   port: number | undefined;
@@ -127,7 +127,7 @@ export interface ResolveEnv {
   /** Default profiles folder for Realm tokens. */
   defaultProfilesFolder?: string;
   now?: Date;
-  /** Track AE: BEDROCKBOT_PANEL_TOKEN (wins over panel.token in the config file). */
+  /** BEDROCKBOT_PANEL_TOKEN (wins over panel.token in the config file). */
   panelToken?: string;
 }
 
@@ -152,7 +152,7 @@ function vec(v: string | undefined, what: string): Vec3 | undefined {
   return { x: p[0], y: p[1], z: p[2] };
 }
 
-// Track AE: same rule as PanelConfigSchema.token (config.ts)
+// same rule as PanelConfigSchema.token (config.ts)
 function panelToken(v: string | undefined): string | undefined {
   if (v === undefined || v === '') return undefined;
   if (!/^[A-Za-z0-9._~-]{16,128}$/.test(v)) throw new SettingsError('bad BEDROCKBOT_PANEL_TOKEN (16..128 of A-Z a-z 0-9 . _ ~ -)');
@@ -262,7 +262,7 @@ export function resolveSettings(cli: CliValues, cfg: BotConfig, env: ResolveEnv)
     },
     updateCheckHours: seconds(cli['update-check-hours'], '--update-check-hours', true) ?? cfg.updateCheckHours ?? (target.kind === 'realm' ? 24 : 0),
     taskConfig: cfg.tasks?.[task] ?? {},
-    nl: (cli[NL_VALUE_KEY] = resolveNlConfig(cfg.nl)), // Track Y: also handed to the task through its CLI values (ctx.values.$nl)
-    panel: { host: cfg.panel?.host ?? '127.0.0.1', port: cfg.panel?.port, token: panelToken(env.panelToken) ?? cfg.panel?.token }, // Track AE
+    nl: (cli[NL_VALUE_KEY] = resolveNlConfig(cfg.nl)), // also handed to the task through its CLI values (ctx.values.$nl)
+    panel: { host: cfg.panel?.host ?? '127.0.0.1', port: cfg.panel?.port, token: panelToken(env.panelToken) ?? cfg.panel?.token },
   };
 }

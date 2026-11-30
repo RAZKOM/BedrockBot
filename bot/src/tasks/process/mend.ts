@@ -1,4 +1,4 @@
-// Track K5 (ADR 0110, docs/survival.md "Mending (Track K5)"): `!mend` gathers experience on purpose until the damaged
+// decision 0110, docs/survival.md "Mending": `!mend` gathers experience on purpose until the damaged
 // Mending pieces are mended (or one piece: `!mend elytra`), a time bound is reached, or no source is left; the
 // background chore (`autoMend`, default off) does the same at home by day. The job dispatches the bot's own commands
 // as steps (the obtain job's way, chat/commands-kit.ts) and the hand (tasks/mend-hand.ts) holds the piece that is only
@@ -12,7 +12,7 @@
 //                     never leave home; mining walks and digs.
 //   MendJob           the steps one after the other, the reply at the end
 //
-// Track K6 (ADR 0110 addendum, docs/survival.md "Mending, part two (Track K6)"): the post (`mendPost`, default off: by night,
+// decision 0110 addendum, docs/survival.md "Mending, part two": the post (`mendPost`, default off: by night,
 // the last source, the bot standing at home or where it idles while the fight rules kill what comes; postCheck) and the
 // chore (`autoMend`, default off: by day at home, the furnace outputs and the home stock of raw metal only, a bound of
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).
@@ -83,7 +83,7 @@ export type MendStep =
   | { kind: 'mine'; block: string; n: number; xp: number }
   | { kind: 'post'; at: string };
 
-// ---- Track K6: the post (`mendPost`, default off) --------------------------------------------------------------------------
+// ---- the post (`mendPost`, default off) --------------------------------------------------------------------------
 // Kills pay best (a zombie or a skeleton 5 points, 10 uses) and come to the bot at night where it idles. The post is that
 // spot: home when one is set (the bot within POST_HOME_NEAR of it; guard centres on home while no command runs), else where
 // the bot stands. The job stands there and lets the fight rules (guard, the reflex, the flight rules: none changed) kill what
@@ -102,7 +102,7 @@ export const POST_BELOW = 14;
  */
 export const POST_GUARD_SPAN = 8;
 
-/** Track K6: the standing post's home bound: within the guard's ground round home (no home: the post is where it stands). */
+/** the standing post's home bound: within the guard's ground round home (no home: the post is where it stands). */
 export function postWithinGround(home: number | undefined, guardRadius: number): boolean {
   return home === undefined || home <= guardRadius + POST_GUARD_SPAN;
 }
@@ -148,7 +148,7 @@ export interface PostResult {
   ms: number;
 }
 
-// ---- Track K6: the chore (`autoMend`, default off) -------------------------------------------------------------------------
+// ---- the chore (`autoMend`, default off) -------------------------------------------------------------------------
 /** The chore starts with a Mending piece at or under this share of its uses. */
 export const MEND_CHORE_SHARE = 0.75;
 /**
@@ -206,9 +206,9 @@ export interface MendSourceState {
   tried: ReadonlySet<string>;
   /** Why the ores near are not a source now (the strict rule: a hostile within 16 while the bot would walk and dig). */
   oreBlocked?: string | undefined;
-  /** Track K6: the post (`mendPost`): may it run, where, or why not; undefined: not a source to name (off, by day). */
+  /** the post (`mendPost`): may it run, where, or why not; undefined: not a source to name (off, by day). */
   post?: { ok: true; at: string } | { ok: false; why: string } | undefined;
-  /** Track K6: a smelt takes at most this many items (the chore's hour bound). */
+  /** a smelt takes at most this many items (the chore's hour bound). */
   maxItems?: number | undefined;
 }
 
@@ -217,7 +217,7 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
   if (s.furnaces.length > 0) return { kind: 'collect', at: s.furnaces[0]! };
   const cap = s.maxItems ?? MEND_SMELT_MAX;
   const want = (xp: number, have: number): number => Math.max(1, Math.min(have, MEND_SMELT_MAX, cap, Math.ceil(s.points / xp)));
-  // carried stock, the most experience an item first (Track K6: none past the chore's hour bound)
+  // carried stock, the most experience an item first (none past the chore's hour bound)
   const carried = [...s.carried].filter(([n, c]) => c > 0 && SMELT_XP[n] !== undefined && !s.tried.has(`smelt:${n}`)).sort((a, b) => SMELT_XP[b[0]]! - SMELT_XP[a[0]]! || b[1] - a[1]);
   const food = s.rawFood > 0 && !s.tried.has('cook') && cap > 0;
   const best = cap > 0 ? carried[0] : undefined;
@@ -232,7 +232,7 @@ export function chooseMendSource(s: MendSourceState): MendStep | { kind: 'none';
     const xp = ORE_XP[s.ore.block]!;
     return { kind: 'mine', block: s.ore.block, n: Math.max(1, Math.min(s.ore.count, MEND_MINE_MAX, Math.ceil(s.points / xp))), xp };
   }
-  // Track K6: the post, last (it puts the body where the mobs come, and only by night)
+  // the post, last (it puts the body where the mobs come, and only by night)
   if (s.post?.ok && !s.tried.has('post')) return { kind: 'post', at: s.post.at };
   const missing: string[] = [];
   if (cap <= 0) missing.push(`no more smelting this hour (the chore's bound: ${MEND_CHORE_ITEMS_HOUR} items an hour)`);
@@ -326,9 +326,9 @@ export interface MendJobDeps {
   ore(): { block: string; count: number } | undefined;
   /** Dispatch a command and wait for its process (`name`) to end or `ms` to pass; the last reply meanwhile. */
   run(command: string, name: string, ms: number, aborted: () => boolean): Promise<string | undefined>;
-  /** Track K6: may the post run now (postCheck with `mendPost`); undefined: not named (the setting off by day). */
+  /** may the post run now (postCheck with `mendPost`); undefined: not named (the setting off by day). */
   post?(): { ok: true; at: string } | { ok: false; why: string } | undefined;
-  /** Track K6: stand at the post until `stop` says why or the post's rule ends it; the kills meanwhile. */
+  /** stand at the post until `stop` says why or the post's rule ends it; the kills meanwhile. */
   stand?(stop: () => string | undefined): Promise<PostResult>;
   now(): number;
   log?: { info(m: string): void };
@@ -361,7 +361,7 @@ export class MendJob {
   /** Decision 0150: how it ended (the queue's `!mend` job reads it). */
   readonly ended: Promise<JobResult>;
   private endWith!: (r: JobResult) => void;
-  /** Track K6: the chore's job: its sources only (choreState), `cap()` items still allowed this hour, `spent` told each smelt. */
+  /** the chore's job: its sources only (choreState), `cap()` items still allowed this hour, `spent` told each smelt. */
   readonly chore: { cap(): number; spent(n: number): void } | undefined;
 
   constructor(d: MendJobDeps, want: string | undefined, minutes: number, chore?: { cap(): number; spent(n: number): void }) {
@@ -401,7 +401,7 @@ export class MendJob {
     let why: string;
     /** The last refusal of the hand in a step that mended nothing. */
     let cause: string | undefined;
-    /** Track K6: why the post ended (dawn, a bound, a flight): the job's end. */
+    /** why the post ended (dawn, a bound, a flight): the job's end. */
     let postEnd: string | undefined;
     d.hand.want = this.want;
     d.hand.job = true;
@@ -437,7 +437,7 @@ export class MendJob {
           this.phase = `the output of the furnace at ${step.at.x} ${step.at.y} ${step.at.z}`;
           n = await d.collect(step.at);
         } else if (step.kind === 'post') {
-          // Track K6: stand at the post until dawn, the bounds, a flight, the time bound, mended, or stopped
+          // stand at the post until dawn, the bounds, a flight, the time bound, mended, or stopped
           this.phase = `at the post (${step.at}) by night`;
           const stop = (): string | undefined => {
             if (this.aborted) return `stopped (${this.aborted})`;
@@ -499,7 +499,7 @@ export class MendJob {
   }
 }
 
-// ---- Track K6: the chore ---------------------------------------------------------------------------------------------------
+// ---- the chore ---------------------------------------------------------------------------------------------------
 
 /** The Mending piece the chore is for: one at or under MEND_CHORE_SHARE of its uses (worst share first), or undefined. */
 export function choreLow(pieces: readonly MendPiece[]): MendPiece | undefined {

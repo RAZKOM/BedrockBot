@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track R2 (docs/pathfinding.md "Reachability (Track R1)", its R2 part; decisions/0072-reachability.md
-// "R2"): the walk into a real cave with the owner's live walking settings. A box of the bot's world cache round a
+// e2e (tag @bds), docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
+// "R2": the walk into a real cave with the owner's live walking settings. A box of the bot's world cache round a
 // surface landing and a cave's entrance is rebuilt on bds-fly (udp 19204; NAV_ENTRY_BDS_PORT / FLY_BDS_CONTAINER move
 // it) as fly-cave.test.ts rebuilds its cave (`truth:cave`, packs/truth/src/cave.ts: stone over the box, then its air
 // and water as boxes), moved in x and z by a multiple of 16 to NAV_ENTRY_AT (default -80000,-80000). The box is PRIVATE
@@ -57,7 +57,7 @@ interface Row {
 }
 
 describe.skipIf(!E2E || !fix?.waypoints.has('landing') || !fix.waypoints.has('cave_start'))('@bds nav: the walk into a real cave with the live settings (Track R2, bds-fly)', () => {
-  if (!fix) return; // (Track R3: vitest collects a skipped block too; without the private fixture it is skipped, not a crash)
+  if (!fix) return; // (vitest collects a skipped block too; without the private fixture it is skipped, not a crash)
   const e = fix.extract;
   const world = caveWorld(e);
   const at = replicaAt();

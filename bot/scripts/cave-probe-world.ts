@@ -1,4 +1,4 @@
-// Track F9e: the world set-up of the cave probes over Track F5a's private fixture, in one place (scripts/cave-exit-probe.ts,
+// the world set-up of the cave probes over the private cave fixture, in one place (scripts/cave-exit-probe.ts,
 // cave-drawn-probe.ts and cave-learned-entry-probe.ts each have their own copy of it; scripts/cave-hop-probe.ts uses this
 // one): the fixture's cells inside its box, the extract's column tops beside it (solid up to the top, air over it; a
 // column the cache never saw is air), the liquids inside the box, and the simulation's ground and terrain questions.
