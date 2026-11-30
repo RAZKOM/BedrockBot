@@ -4,7 +4,6 @@
 // Settings come from CLI flags > the config file (PLAN.md task 5.5, config/config.ts) > defaults.
 // Tasks live in tasks/registry.ts (TaskDefinition, tasks/base.ts); add new ones in the
 // "task registrations" block below or in the registry.
-import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
@@ -19,7 +18,7 @@ import { Connection, VersionGateError } from './connection/connection.ts';
 import { DisconnectLog } from './connection/disconnectLog.ts';
 import { HealthServer } from './connection/health.ts';
 import { Metrics } from './connection/metrics.ts';
-import { defaultProfilesFolder, isInside, REPO_ROOT } from './connection/realm.ts';
+import { defaultProfilesFolder, ensureProfilesFolder, isInside, REPO_ROOT } from './connection/realm.ts';
 import { PacketRecorder } from './connection/recorder.ts';
 import { ReadErrorCapture } from './connection/readErrors.ts'; // Track P1
 import { createLogger, type Logger } from './log.ts';
@@ -191,7 +190,7 @@ async function main(argv: string[]): Promise<number> {
   const username = settings.username ?? def.defaultUsername ?? 'Bot';
   const recorder = settings.record ? new PacketRecorder(settings.record, { includeRaw: settings.recordRaw }) : undefined;
   if (target.kind === 'realm') {
-    mkdirSync(target.profilesFolder, { recursive: true });
+    ensureProfilesFolder(target.profilesFolder); // owner-only (0700) when it makes it
     log.info(`realm target: ${server}, account "${target.accountName}", token cache ${target.profilesFolder}, game version ${settings.version}${settings.versions.length > 1 ? ` (else ${settings.versions.slice(1).join(', ')})` : ''}`);
     log.info(settings.record ? `recording packets to ${settings.record} (login redacted)` : 'packet recording off (--no-record)');
   }

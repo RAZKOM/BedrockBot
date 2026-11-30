@@ -127,7 +127,10 @@ On a phone: [map](docs/media/phone-map.webp), [inventory](docs/media/phone-cards
   settings themselves are refused from Discord. The token stays in an environment variable or a file outside
   the repository ([docs/discord.md](docs/discord.md)).
 - **A Realm.** Use a separate account and tell everyone who plays there. The sign-in is a device code you enter
-  in a browser; the bot never sees a password; its tokens are cached outside the repository.
+  in a browser; the bot never sees a password; its tokens are cached outside the repository. What those tokens
+  let the bot (or anyone with a copy) do, and which hosts it contacts:
+  [docs/getting-started.md](docs/getting-started.md#what-the-bot-can-do-with-its-account). `pnpm bot:signout`
+  deletes them; `pnpm bot:check` warns when other users can read them or a cloud folder syncs them.
 - **Secrets.** The config file, the token cache, `discord-webhook.url` and `discord-bot.token` live outside
   the repository; `pnpm bot:check` says whether they exist and never prints them. Packet captures in
   `bot/logs/` contain chat and names: keep them private.

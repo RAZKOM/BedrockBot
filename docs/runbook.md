@@ -751,7 +751,21 @@ defaults), `profilesFolder`, `transport: 'nethernet'`, `nethernet: { signalling:
 <code>`. Open the page, enter the code and sign in **with the bot's account** within 15 minutes
 (device codes expire; the attempt is abandoned after 15 min with `no Realm sign-in/join within
 900000 ms` and retried). Token files then appear in the profiles folder and later runs do not
-prompt (*refresh lifetime unverified*). To sign the bot out, stop it and delete that folder.
+prompt (*refresh lifetime unverified*). To sign the bot out, stop it and run `pnpm bot:signout`
+(`--account <label>`, `--profiles-folder <dir>`, `--config <file>` or `--no-config`; `--yes` skips the
+question): it prints the label's token file names (never their contents), asks, and deletes them; other
+labels' files stay.
+
+**The token cache.** Plain JSON files, `<sha1(accountName), 6 hex>_<kind>-cache.json`, five after a join
+(`live`, `xbl`, `bed`, `mcs`, `pfb`); what each holds, what it allows and the hosts contacted are in
+docs/getting-started.md "What the bot can do with its account". The bot makes a missing folder with mode 0700
+off Windows (`ensureProfilesFolder` in `bot/src/connection/realm.ts`; an existing folder is left as it is).
+`pnpm bot:check` adds a `token cache` line for a usable realm block: the folder's mode bits on macOS and Linux,
+its ACL as `icacls <folder>` lists it on Windows (read only: entries other than you, SYSTEM, Administrators and
+CREATOR OWNER that can read are named), and a synced cloud folder found from the path (OneDrive by its
+environment variables or a folder name, iCloud Drive, `~/Library/CloudStorage`, Dropbox, Google Drive, and on
+macOS `~/Desktop` and `~/Documents`). Each warning has its one-line fix (`chmod 700 '<folder>'`, an `icacls`
+line, or the default folder to move to). The cache is not encrypted at rest.
 
 Stop with Ctrl+C or `!quit` from an owner (clean disconnect, exit 0).
 
@@ -782,7 +796,8 @@ Stop with Ctrl+C or `!quit` from an owner (clean disconnect, exit 0).
   | `Signal connection closed unexpectedly (Unexpected server response: 404)` | the regional signalling host answers 404; the pnpm patch falls back to the default host by itself (below) |
 
   Run with `--log-level debug` for bedrock-protocol's connection log, and `DEBUG=minecraft-protocol,nethernet`
-  for signalling and WebRTC details (prints no tokens as far as read; still keep it private).
+  for signalling and WebRTC details (prints no tokens as far as read; still keep it private). Never add
+  `prismarine-auth` to `DEBUG`: its debug lines print the access and refresh tokens.
 
 ### Measured on the Realm (2026-10-29, game 1.26.60)
 

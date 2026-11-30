@@ -3,6 +3,7 @@
 // Realms API and a fake authflow.
 import dns from 'node:dns';
 import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import { PacketRecorder, parseRecording } from '../../src/connection/recorder.ts
 import {
   buildRealmClientOptions,
   defaultProfilesFolder,
+  ensureProfilesFolder,
   isInside,
   pickRealmByName,
   RealmGuardError,
@@ -36,6 +38,32 @@ describe('defaultProfilesFolder', () => {
 
   it('is outside the repository on this machine', () => {
     expect(isInside(defaultProfilesFolder(), REPO_ROOT)).toBe(false);
+  });
+});
+
+describe('ensureProfilesFolder', () => {
+  it('makes a missing folder owner-only (0700 off Windows) and leaves an existing one as it is', () => {
+    const made: string[] = [];
+    const fs = (exists: boolean) => ({ existsSync: () => exists, mkdirSync: (p: string, o: { mode: number }) => made.push(`mkdir ${p} ${o.mode.toString(8)}`), chmodSync: (p: string, m: number) => made.push(`chmod ${p} ${m.toString(8)}`) });
+    expect(ensureProfilesFolder('/h/.bedrockbot/profiles', 'darwin', fs(false))).toBe(true);
+    expect(made).toEqual(['mkdir /h/.bedrockbot/profiles 700', 'chmod /h/.bedrockbot/profiles 700']);
+    made.length = 0;
+    expect(ensureProfilesFolder('C:\\h\\profiles', 'win32', fs(false))).toBe(true);
+    expect(made).toEqual(['mkdir C:\\h\\profiles 700']); // Windows: the parent's ACL
+    made.length = 0;
+    expect(ensureProfilesFolder('/h/.bedrockbot/profiles', 'linux', fs(true))).toBe(false);
+    expect(made).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('on this machine: a new folder is mode 0700', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'bedrockbot-unit-mode-'));
+    try {
+      const folder = join(tmp, 'a', 'profiles');
+      expect(ensureProfilesFolder(folder)).toBe(true);
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 
