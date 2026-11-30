@@ -102,7 +102,7 @@ export class ItemTally {
           const j = (e.data as { job: string }).job;
           this.jobs.add(j);
           this.running.set(j, (this.running.get(j) ?? 0) + 1);
-        } else if (e.kind === 'job.finished' || e.kind === 'job.failed' || e.kind === 'job.stopped') {
+        } else if (e.kind === 'job.finished' || e.kind === 'job.partial' || e.kind === 'job.failed' || e.kind === 'job.stopped') {
           const j = (e.data as { job: string }).job;
           this.jobs.add(j);
           const n = (this.running.get(j) ?? 1) - 1;

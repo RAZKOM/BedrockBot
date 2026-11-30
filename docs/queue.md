@@ -79,15 +79,22 @@ with the reason:
 
 | Kind | What the queue watches | The job's state |
 |---|---|---|
-| a command that starts processes (`!goto`, `!gather`, `!mine`, `!smelt`, `!milk`, `!rockets`, `!home go`, `!fly` ...) | the user processes added by its dispatch, until none is left and SETTLE_MS (2 s) passed: a command whose steps follow each other (`!fly`'s ground work, then the flight) is one job | the last process's result (events/jobs.ts `outcomeOf`): finished = `done`; failed, or stopped by a death or a disconnect = `failed`; stopped by the owner or by a newer command = `cancelled` |
-| a multi-step job (`!get`, `!mend`) | the job object, until its end line (`get iron_chestplate: done in 128 s, 6 steps; paused for 1 night; ...`); its processes come and go between steps | the end line's words (`lineState`) |
-| a command that only answers (`!pos`, `!set`, `!wp set`, `!craft`, `!unload` when it says why not ...) | its replies, until 1 s passed with none (START_MS 1.5 s at least; 5 s for a command that usually starts work; 20 s at most) | the reply's words: `usage:`, `cannot`, `no way`, `not found`, `missing`, `failed`, `stopped` ... = `failed`; else `done` |
-| removed while it ran | `!queue remove` stopped its work | `cancelled` |
-| the 3 h limit | the queue stopped its work | `failed` |
+| a command that starts processes (`!goto`, `!gather`, `!mine`, `!smelt`, `!milk`, `!rockets`, `!home go`, `!fly`, `!build` ...) | the user processes added by its dispatch, until none is left and SETTLE_MS (2 s) passed: a command whose steps follow each other (`!fly`'s ground work, then the flight) is one job | the last process's result (decision 0150, [processes.md](processes.md) "How a job ended"): `done`, `partial`, `failed`, or `cancelled` only when the owner or a newer command stopped it; a step's result (a build's box work) never decides over the build's own |
+| a multi-step job (`!get`, `!mend`) | the job object, until its end line (`get iron_chestplate: done in 128 s, 6 steps; paused for 1 night; ...`); its processes come and go between steps | the job's result: `!mend` its own; `!get` read from its end line and what its steps gained (`obtainResult`: `short:` or `got nothing` in a done line, or a stop after a step gained something, is `partial`) |
+| a command that only answers (`!pos`, `!set`, `!wp set`, `!craft`, `!unload` when it says why not ...) | its replies, until 1 s passed with none (START_MS 1.5 s at least; 5 s for a command that usually starts work; 20 s at most) | the reply's words (`lineState`): a shortfall (`; short: `, `short of`, `N skipped` with N over 0, `got nothing`, `took nothing`, `0 of N`) is `partial` when the line also says it got somewhere, else `failed`, never `done`; `usage:`, `cannot`, `no way`, `not found`, `missing`, `failed`, `stopped` ... = `failed`; else `done` |
+| removed while it ran | `!queue remove` stopped its work | `cancelled`, by the owner |
+| the 3 h limit | the queue stopped its work | `failed`, ended by the time limit |
 
 A job's end time is when its work went (not the 2 s settle that confirmed it). Its end line is its last reply (or, for
-a process stopped by something else, the reason with the last reply in brackets), clipped to 200 characters. When the
-last waiting job ends the queue says how the run went: `queue: all 4 jobs ended: 4 done`.
+a process stopped by something else, the reason with the last reply in brackets), clipped to 200 characters. Beside it
+the job keeps the result's `why` (what would let it finish), `endedBy` (owner, newer command, death, disconnect,
+restart, time limit) and the counts; `!queue` and the panel show the why first (`#3 !get quartz 64 partly done (got 10
+of 64 nether_quartz_ore: no more known near: explore further, or mine elsewhere)`). When the last waiting job ends the
+queue says how the run went: `queue: all 4 jobs ended: 2 done, 1 partly done, 1 failed`.
+
+The result decides; the reply words decide only for a command that only answers (and for an old shape a process still
+hands out with no result). Before decision 0150 a build stopped by `cannot get` was filed `cancelled`, a `!get` whose
+line said `short:` was `done`, and a box step's success line (`took 64 stone out of 2 chests`) was logged failed.
 
 **Only the job's own lines count** (Track D2, ADR 0115 addendum). The queue runs each job in a command scope of its
 own (`chat/scope.ts`; [discord.md](discord.md) "Which lines are a command's own"): its dispatch, the processes it adds
@@ -123,6 +130,10 @@ a failure. No new job starts during the night while that job waits. A short job 
 `onfail next` (the default): the next job runs. `onfail stop`: the queue pauses, `queue: paused: #4 !craft
 diamond_sword failed (craft: no oak_log ...); !queue resume goes on`. The choice is kept in the queue's file.
 
+A `partial` job counts as failed here: `onfail stop` pauses after it (`queue: paused: #5 !bring iron 20 home partly
+done (got 8 of 20 iron: only 8 were in the chests I know: put more in a home chest, or !chests scan); !queue resume
+goes on`), and `askOwner` asks about it (`job #5 !bring iron 20 home ended partly done (...)`).
+
 **Asking the owner (`askOwner`, off by default; Track P5, ADR 0116, [away.md](away.md) "Ask the owner").** With
 `askOwner` on, a failed job asks instead of acting at once: `ask #2: job #4 !craft diamond_sword failed (...): retry it,
 go on with the next, or pause the queue? !answer 2 retry|next|stop (!yes retry, !no next); in 2 min 0 s: next`.
@@ -135,7 +146,7 @@ go on with the next, or pause the queue? !answer 2 retry|next|stop (!yes retry, 
   queue did without it, only later.
 - With `onfail stop` the pause is made and saved when the job fails. A restart while the question waits leaves the
   queue paused, as without the question. An answer of retry or next takes that pause back.
-- Only `failed` jobs ask. `skipped` (no owner) and jobs ended by a restart do not.
+- Only `failed` and `partial` jobs ask. `skipped` (no owner) and jobs ended by a restart do not.
 - `!answer`, and `!yes` / `!no` when they answer a question, do not pause the queue. They are not work typed.
 
 Measured on bds-core (n3, `askWaitS` 10): the question was in the away block 0.0 s after the failure; after
@@ -149,7 +160,8 @@ when it is set. With `--no-config` and no `BEDROCKBOT_QUEUE_DIR` it is kept in m
 (a temporary file, then a rename) on each change, and the log names it (`queue: kept in ... (1 waiting, not paused)`).
 
 At the next start, a job that was running is **not run again**: it may have half done its work (half a trip, items
-taken out of a chest, a furnace loaded). It is ended `cancelled`, `stopped by a restart (started 3 s before); not
+taken out of a chest, a furnace loaded). It is ended `failed`, ended by the restart (not the owner's stop, so not
+`cancelled`; it does not ask the owner), `stopped by a restart (started 3 s before); not
 run again (!queue retry 1 puts it back)`, and the queue goes on by its `onfail` rule. The waiting jobs, the pause and
 the `onfail` choice are kept as they were.
 
@@ -227,8 +239,8 @@ Three runs, 6 of 6 cases each (2026-11-20):
 ## Known limits
 
 - The reply-only state is read from the words (`lineState`). A command whose failure reply uses none of the failure
-  words reads as `done`. The processes' results and the obtain job's end line are not words, and they decide where
-  they exist.
+  or shortfall words reads as `done`. The processes' results decide where they exist; the `!get` job's state is still
+  read from its end line (with what its steps gained), since the obtain job has no result of its own yet.
 - A command typed while a job runs freezes the job's end line: from then on, the replies are the typed command's.
 - A chore due in the gap may start up to 1 s late and then has the body to its end. A chore that never ends holds the
   queue for 20 min.
@@ -237,5 +249,5 @@ Three runs, 6 of 6 cases each (2026-11-20):
 - With `--no-config` the queue lives only as long as the process, unless `BEDROCKBOT_QUEUE_DIR` is set.
 - A death during a queued walk stops the walk as `interrupted`, not with the process manager's `death` reason (Track
   P5's e2e: 3 of 3). The queue notes a death on its poll while a job runs, and a job whose process ended `stopped`
-  after one fails: `the bot died during it (interrupted (last: walking to ...))`, so `onfail stop` and `askOwner`
+  after one, or whose result says a death ended it, fails, ended by the death: `the bot died during it (interrupted (last: walking to ...))`, so `onfail stop` and `askOwner`
   act on it. A typed command still makes the job `cancelled`, a death or not.

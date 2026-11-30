@@ -13,6 +13,7 @@ import { goalTest, type Goal, type NavGoal } from '../../skills/nav/goals.ts';
 import type { GotoReport } from '../../skills/nav/navigator.ts';
 import type { GotoOptions, SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { skillResult, type JobResult } from './result.ts';
 
 /** What the goto process walks with (BotSkills satisfies it; usually wrapped by `settingsMover`). */
 export interface ProcessMover {
@@ -118,6 +119,7 @@ export class GotoProcess extends BaseProcess {
   readonly goal: Goal;
   readonly label: string;
   readonly result: Promise<SkillResult>;
+  readonly outcome: Promise<JobResult>;
   /** Times the walk was pre-empted and resumed. */
   resumes = 0;
   private resolve!: (r: SkillResult) => void;
@@ -134,6 +136,7 @@ export class GotoProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, skillResult);
   }
 
   get priority(): number {

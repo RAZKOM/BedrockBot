@@ -32,6 +32,7 @@ import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../.
 import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // Track F20; Track F21: cruiseOver, arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { skillResult, type JobResult } from './result.ts';
 
 /** The flight in the air outranks flee (100): nothing pre-empts a glide. */
 export const FLIGHT_PRIORITY = PRIORITY.flee + 1;
@@ -244,6 +245,7 @@ export class FlyProcess extends BaseProcess {
   private readonly prio: number;
   readonly target: FlyTarget;
   readonly result: Promise<FlyOutcome>;
+  readonly outcome: Promise<JobResult>;
   phase: FlyPhase = 'prepare';
   private resolve!: (r: FlyOutcome) => void;
   private readonly d: FlyDeps;
@@ -281,6 +283,7 @@ export class FlyProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (r) => skillResult(r));
   }
 
   get priority(): number {
@@ -355,17 +358,17 @@ export class FlyProcess extends BaseProcess {
       this.log.info(`fly: stopped (${reason}) in the air: landing`);
       this.d.controller.landNow('stopped');
     }
-    this.resolve(this.outcome({ ok: false, reason: reason === 'replaced' ? 'replaced' : 'interrupted' }));
+    this.resolve(this.flyEnd({ ok: false, reason: reason === 'replaced' ? 'replaced' : 'interrupted' }));
   }
 
-  private outcome(r: SkillResult): FlyOutcome {
+  private flyEnd(r: SkillResult): FlyOutcome {
     return { ok: r.ok, ...(r.ok ? {} : { reason: r.reason ?? 'failed' }), target: this.target, distance: this.distance, ...(this.report ? { report: this.report } : {}), seconds: Math.round((Date.now() - this.t0) / 1000), notes: this.notes };
   }
 
   private end(r: SkillResult): void {
     this.phase = 'done';
     this.finish();
-    this.resolve(this.outcome(r));
+    this.resolve(this.flyEnd(r));
   }
 
   private kit() {

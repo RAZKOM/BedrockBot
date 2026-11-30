@@ -45,9 +45,10 @@ this table and the registry differ and prints the new table. `?` = optional fiel
 | `combat.flee` | notable | `why` `from` `health` | a flight started (low health, a creeper, recovering) |
 | `combat.damage` | info | `hits` `damage` `by` `periodS` | damage taken, batched: one event per minute with hits (and before a death) |
 | `job.started` | info | `job` `kind` `line` `by?` | a process that ends (a command, a chore episode, the home return) was added |
-| `job.finished` | info | `job` `result` `durationS` | a job ended by itself with a good result |
-| `job.failed` | notable | `job` `reason` `durationS` | a job ended by itself without its goal, with the reason |
-| `job.stopped` | info | `job` `reason` `durationS` `by?` | a job was stopped before it ended (!stop, replaced, a death), and by whom when a command did it |
+| `job.finished` | info | `job` `result` `durationS` `got?` `wanted?` | a job reached its goal (decision 0150: state done), with what it got when it counts |
+| `job.partial` | notable | `job` `why` `durationS` `got?` `wanted?` | a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it |
+| `job.failed` | notable | `job` `reason` `durationS` `got?` `wanted?` `endedBy?` | a job ended without its goal (state failed), with why; `endedBy` when a death, a restart or a limit ended it |
+| `job.stopped` | info | `job` `reason` `durationS` `by?` `endedBy?` `why?` | the owner or a newer command stopped a job before it ended (state cancelled; `reason` the manager's), and by whom when a command did it |
 | `items.changed` | info | `gained` `lost` `jobs` `periodS` | what the inventory gained and lost outside chests, batched: at the end of each job and once a minute |
 | `container.deposit` | info | `at` `block?` `items` | items put into a chest, barrel or shulker box (one event per open) |
 | `container.withdraw` | info | `at` `block?` `items` | items taken out of a chest, barrel or shulker box (one event per open) |
@@ -55,8 +56,9 @@ this table and the registry differ and prints the new table. `?` = optional fiel
 | `resource.low` | notable | `resource` `left` `detail` | carried food, a tool class or rockets (with an elytra) ran low; once until it recovers |
 | `command.received` | info | `command` `text` `source` `sender` | an owner command ran (from the game chat, the server console, the panel or Discord) |
 | `queue.started` | info | `id` `command` `by` | a queued job started (its command line runs as the owner) |
-| `queue.finished` | info | `id` `command` `state` `end` `durationS` | a queued job ended done, cancelled or skipped, with its end line |
-| `queue.failed` | notable | `id` `command` `end` `durationS` | a queued job ended without its goal, with its end line |
+| `queue.finished` | info | `id` `command` `state` `end` `durationS` `why?` `endedBy?` | a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why |
+| `queue.partial` | notable | `id` `command` `end` `why` `durationS` `got?` `wanted?` | a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner |
+| `queue.failed` | notable | `id` `command` `end` `durationS` `why?` `endedBy?` | a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart or the time limit) |
 | `ask.asked` | notable | `id` `key` `text` `choices` `default` `waitS` | the bot asked the owner a question with choices; unanswered, the default is taken after the wait |
 | `ask.answered` | info | `id` `choice` `how` `by?` `afterS` | a question was answered (panel, chat, console, discord), or its wait ran out and the default was taken (timeout), or it was replaced or closed |
 <!-- /events:kinds -->
@@ -94,6 +96,11 @@ The kinds Track P5 added, one event per fact, and why each one:
 
 Nothing else was added. Deaths, kicks, reconnects, fights, chores (`job.started` with kind `auto`) and items were
 already events.
+
+Decision 0150 added `job.partial` and `queue.partial` (notable): a job that ended by itself short of its goal. Before,
+it was `job.finished` (a mine with none left after 3 of 8) or `job.failed`, and the away block could not tell a job
+that got some of the way from one that got nothing. The job.* and queue.* end events also carry the why, the counts
+and `endedBy`; the away timeline and the summary count `partly done` on its own.
 
 ## Emitting
 
@@ -180,20 +187,32 @@ One-line emits at the site:
 A job is any process that ends: the owner's commands, a chore's episode (unload, tidy, food),
 the home return, a flight (`!fly`: the process level; nothing in `skills/fly` emits). The persistent
 auto processes (flee, guard, night, surface, fire, the chore watchers) are registered once and never
-end; they are not jobs. The outcome comes from the process's `result` promise (`jobs.ts`
-`outcomeOf`):
+end; they are not jobs. The outcome is the process's result (decision 0150, [processes.md](processes.md) "How a
+job ended"): its `outcome` promise, a `JobResult`, and for a process that has none yet its old `result` read by
+`jobs.ts` `outcomeOf`. One event per state:
 
-| result | event |
+| state | event |
 |---|---|
-| `{ok: true, reason?}` | `job.finished`, result = reason or `ok`, plus up to 4 numbers (`killed 3, want 3`) |
-| `{ok: false, reason}` | `job.failed` (reason `interrupted` / `stopped` / `replaced` / `cancelled`: `job.stopped`) |
-| a state string | `done`, `finished`, `complete`, `arrived`, `ok`, `full` -> finished; `stopped`, `interrupted`, ... -> stopped; anything else (`failed`, `none_left`, `no_pickaxe`, `low_health`) -> failed with it as the reason |
-| `{state, reason}` (a build) | as the state, the reason appended |
-| no result promise | `job.finished` `done` when the manager drops it |
+| `done` | `job.finished`, result = the why or `done`, with `got` / `wanted` when it counts |
+| `partial` | `job.partial`, with the why (what would let it finish) and the counts |
+| `failed` | `job.failed`, reason = the why; `endedBy` when a death, a restart or a limit ended it |
+| `cancelled` | `job.stopped`, reason = the manager's (`stopped`, `replaced`, `dropped`), `endedBy` `owner` or `newer command` |
+
+The old shapes `outcomeOf` still reads:
+
+| result | state |
+|---|---|
+| `{ok: true, reason?}` | done |
+| `{ok: false, reason}` | failed, the reason in plain words (`interrupted` / `stopped` / `replaced` / `cancelled`: cancelled) |
+| a state word | `done`, `finished`, `complete`, `arrived`, `ok`, `full` -> done; `stopped`, `interrupted`, ... -> cancelled; another single word (`none_left`, `no_pickaxe`) -> failed, in plain words |
+| free text (a line with spaces) | by its words (`lineState`): a success line is done, a shortfall partial or failed |
+| `{state, reason}` (a build) | done; `stopped` with a cause (not the manager's) -> failed; cancelled with the manager's reason |
+| no result promise | done when the manager drops it |
 
 A process removed by the manager (`!stop`, replaced by a newer command of the same name, dropped at a
-death, the bot exiting) is `job.stopped` with the manager's reason (`stopped`, `replaced`, `death`,
-`dropped`, `dispose`). A home return that finishes also records `home.arrived`.
+death, the bot exiting) ends with the manager's reason: `stopped` is `job.stopped` by the owner, `replaced` and
+`dropped` are `job.stopped` by a newer command, `death` and `dispose` are `job.failed` with `endedBy` `death` or
+`restart`. A home return that finishes also records `home.arrived`.
 
 ### Who did it
 

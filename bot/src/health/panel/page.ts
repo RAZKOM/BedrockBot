@@ -297,7 +297,7 @@ const CSS = `
   .awask .acts, .awfold { display: flex; flex-wrap: wrap; gap: 6px; } .awask button, .awfold button { min-height: 34px; text-align: left; white-space: normal; }
   .awaybar { position: fixed; z-index: 12; left: 8px; right: 8px; top: 8px; margin: 0 auto; max-width: 560px; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 6px 10px; box-shadow: 0 4px 16px #0006; overflow-wrap: anywhere; }
   .awaybar[hidden] { display: none; } .awaybar button { min-height: 34px; }
-  .b-done { border-color: var(--ok); color: var(--ok); } .b-failed, .b-cancelled, .b-skipped { border-color: var(--bad); color: var(--bad); } .b-running, .b-waiting { border-color: var(--warn); color: var(--warn); }
+  .b-done { border-color: var(--ok); color: var(--ok); } .b-partial { border-color: var(--warn); color: var(--warn); } .b-failed, .b-cancelled, .b-skipped { border-color: var(--bad); color: var(--bad); } .b-running, .b-waiting { border-color: var(--warn); color: var(--warn); }
   .storescreen { position: fixed; inset: 0; z-index: 5; overflow-y: auto; background: var(--bg); padding: 10px 12px 40px; display: flex; flex-direction: column; gap: 10px; max-width: 900px; margin: 0 auto; }
   .sthead { display: flex; gap: 8px; align-items: center; } .sthead b { font-size: 17px; }
   #st-q { width: 100%; font-size: 16px; padding: 10px 12px; }

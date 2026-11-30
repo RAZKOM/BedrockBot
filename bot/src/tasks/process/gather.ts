@@ -8,12 +8,20 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { Logger } from '../../log.ts';
 import { GatherWoodTask, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { counted, failed, type JobResult } from './result.ts';
+
+/** Decision 0150: how a gather ended (`got` the logs deposited or carried). */
+export function gatherResult(s: GatherState, got: number, want: number, err: string | undefined): JobResult {
+  if (s === 'dead') return failed('the bot died while gathering: run it again', { got, wanted: want });
+  return counted(got, want, err ?? 'no more trees found near: walk to a forest, then run it again', 'logs');
+}
 
 export class GatherProcess extends BaseProcess {
   readonly name = 'gather';
   readonly kind = 'user' as const;
   override readonly survivesDeath = true;
   readonly result: Promise<GatherState>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (s: GatherState) => void;
   private started = false;
   private pausedAt: number | undefined;
@@ -28,6 +36,7 @@ export class GatherProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (s) => gatherResult(s, this.progress(), this.opts.target, this.task.lastError));
   }
 
   get priority(): number {

@@ -1,6 +1,8 @@
 // Track P4: the job queue's rules (tasks/queue.ts; ADR 0115, docs/queue.md).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Process } from '../../../src/tasks/process/manager.ts';
+import { events } from '../../../src/events/bus.ts';
+import { buildResult, obtainResult, stepLine, type JobResult } from '../../../src/tasks/process/result.ts';
 import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
 import { ASK_KEY, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, type JobHolder, type QueueData, type QueuePorts } from '../../../src/tasks/queue.ts';
@@ -472,7 +474,7 @@ describe('the queue', () => {
     await run(h, GAP_MS + 500);
     expect(h.saved?.jobs[0]?.state).toBe('running');
     const r = harness({ goto: walkFor(1000) }, h.saved);
-    expect(r.q.get(1)).toMatchObject({ state: 'cancelled', how: 'restart', end: expect.stringMatching(/^stopped by a restart \(started \d+ s before\); not run again \(!queue retry 1 puts it back\)/) as string });
+    expect(r.q.get(1)).toMatchObject({ state: 'failed', how: 'restart', endedBy: 'restart', end: expect.stringMatching(/^stopped by a restart \(started \d+ s before\); not run again \(!queue retry 1 puts it back\)/) as string });
     expect(r.q.add('!goto 7 8 9', 'Steve', 'chat')).toMatchObject({ job: { id: 3 } });
     await run(r, GAP_MS + 500);
     expect(r.ran).toEqual(['!goto 4 5 6']);
@@ -547,7 +549,7 @@ describe('a failed job asks the owner', () => {
     await failFirst(h);
     expect(h.q.get(1)?.state).toBe('failed');
     expect(specs[0]).toMatchObject({ key: ASK_KEY, default: 'next' });
-    expect(specs[0]!.text).toBe('job #1 !goto 1 2 3 failed (goto: unreachable): retry it, go on with the next, or pause the queue?');
+    expect(specs[0]!.text).toMatch(/^job #1 !goto 1 2 3 failed \(no way there was found.*\): retry it, go on with the next, or pause the queue\?$/);
     expect(h.q.askingAbout()?.id).toBe(1);
     await run(h, GAP_MS * 3);
     expect(h.q.get(2)?.state).toBe('waiting'); // held, not run on
@@ -619,5 +621,148 @@ describe('a failed job asks the owner', () => {
     a.h.q.onTyped('goto', ['7', '8', '9']);
     expect(a.h.q.paused).toBe(true); // work typed: paused as always
     a.box.dispose();
+  });
+});
+
+// ---- decision 0150: every job ends with a truthful result (done, partial, failed, cancelled by whom)
+describe('how a job ended (decision 0150)', () => {
+  /** A process with an outcome (a JobResult) beside its old result: `endWith` ends it with both. */
+  function startWith(h: H, name: string): FakeProc & { outcome: Promise<JobResult>; endWith(v: unknown, r: JobResult): void } {
+    const p = h.start(name) as FakeProc & { outcome: Promise<JobResult>; endWith(v: unknown, r: JobResult): void };
+    let out!: (r: JobResult) => void;
+    p.outcome = new Promise((r) => (out = r));
+    p.endWith = (v, r) => {
+      out(r);
+      p.end(v);
+    };
+    return p;
+  }
+  const seen: { kind: string; data: unknown }[] = [];
+  let off: (() => void) | undefined;
+  afterEach(() => {
+    off?.();
+    seen.length = 0;
+  });
+  const listen = (): void => {
+    off = events.subscribe((e) => seen.push({ kind: e.kind, data: e.data }));
+  };
+
+  it('fact 2 (old code: done): an explicit shortfall in an end line is never done', () => {
+    expect(lineState('get kit: done in 212 s, 7 steps; short: bed (!kill sheep 3 got 0 sheep); steps: ...')).toBe('partial');
+    expect(lineState('get kit: done in 300 s, 9 steps; food 0 of 6: !food 6 got nothing (none left); steps: ...')).toBe('partial');
+    expect(lineState('get kit: stopped after 90 s, 4 steps: !mine stone 8 got nothing (mine stone: stopped at 0/8)')).toBe('failed');
+    expect(lineState('build hut: done, 95 / 96 placed, 1 skipped in 30 s')).toBe('partial');
+    expect(lineState('build hut: done, 96 / 96 placed, 0 skipped in 30 s')).toBe('done');
+    expect(lineState('took nothing out of 1 chest at home')).toBe('failed');
+    expect(lineState('got 10 of 64 quartz, short of 54')).toBe('partial');
+    expect(lineState('get oak_log: done in 20 s, 1 step (!gather 10)')).toBe('done');
+  });
+
+  it('fact 3 (old code: done): a process that ends partly done makes the job partial; onfail stop pauses; the event says why', async () => {
+    listen();
+    const h = harness({
+      get: (x) => {
+        const p = startWith(x, 'mine');
+        setTimeoutFake(x, 1000, () => {
+          x.reply('mine nether_quartz_ore: 10/64, none left');
+          p.endWith('none_left', { state: 'partial', why: 'got 10 of 64 nether_quartz_ore: no more known near: explore further, or mine elsewhere', got: 10, wanted: 64 });
+        });
+      },
+    });
+    h.q.setOnFail('stop');
+    h.q.add('!get quartz 64', 'Steve', 'chat');
+    h.q.add('!pos', 'Steve', 'chat');
+    await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'partial', how: 'process', got: 10, wanted: 64, why: expect.stringMatching(/^got 10 of 64/) as string });
+    expect(h.q.paused).toBe(true);
+    expect(h.said.some((m) => m.startsWith('queue: paused: #1 !get quartz 64 partly done (got 10 of 64'))).toBe(true);
+    expect(h.q.lines()[1]).toMatch(/#1 !get quartz 64 partly done \(got 10 of 64/);
+    expect(h.q.view().ended[0]).toMatchObject({ state: 'partial', why: expect.stringMatching(/^got 10 of 64/) as string });
+    const ev = seen.find((e) => e.kind === 'queue.partial');
+    expect(ev?.data).toMatchObject({ id: 1, why: expect.stringMatching(/^got 10 of 64/) as string, got: 10, wanted: 64 });
+    expect(seen.some((e) => e.kind === 'queue.finished')).toBe(false);
+  });
+
+  it('fact 1 (old code: cancelled): a build stopped by a cannot get is partial, not a cancel by the owner, and asks the owner', async () => {
+    const specs: Omit<AskSpec, 'waitMs'>[] = [];
+    const box = new AskBox();
+    const end = { state: 'stopped' as const, reason: 'fetch round 3: cannot get 16 snow_layer' };
+    const h = harness(
+      {
+        build: (x) => {
+          const p = startWith(x, 'build');
+          setTimeoutFake(x, 1000, () => p.endWith(end, buildResult(end, '27 / 31 placed, 0 skipped')));
+        },
+      },
+      undefined,
+      {
+        ask: (s) => {
+          specs.push(s);
+          return box.ask({ ...s, waitMs: 60_000 }).answer;
+        },
+      },
+    );
+    h.q.add('!build hut', 'Steve', 'chat');
+    await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'partial', why: 'stopped at 27 of 31 placed: fetch round 3: cannot get 16 snow_layer' });
+    expect(specs[0]).toMatchObject({ title: 'Job #1 partly done: !build hut', push: 'Job #1 partly done: retry, skip or pause the queue?' });
+    expect(specs[0]!.text).toMatch(/^job #1 !build hut ended partly done \(stopped at 27 of 31 placed/);
+    box.dispose();
+  });
+
+  it('a step of a larger job (a box step after the build) does not decide over the build; a death fails a job', async () => {
+    const h = harness({
+      build: (x) => {
+        const b = startWith(x, 'build');
+        setTimeoutFake(x, 1000, () => {
+          b.endWith({ state: 'done' }, buildResult({ state: 'done' }, '95 / 96 placed, 1 skipped'));
+          const s = startWith(x, 'build-boxes');
+          setTimeoutFake(x, 500, () => s.endWith('took 64 stone out of 2 chests at home', stepLine('took 64 stone out of 2 chests at home')));
+        });
+      },
+      walk: (x) => {
+        const p = startWith(x, 'goto');
+        setTimeoutFake(x, 1000, () => p.endWith({ ok: false, reason: 'interrupted' }, { state: 'failed', by: 'death', why: 'the bot died before it was finished: run it again' }));
+      },
+    });
+    h.q.add('!build hut', 'Steve', 'chat');
+    h.q.add('!walk', 'Steve', 'chat');
+    await run(h, GAP_MS + 1500 + SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'partial', got: 95, wanted: 96, why: expect.stringMatching(/1 cell skipped/) as string });
+    await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
+    expect(h.q.get(2)).toMatchObject({ state: 'failed', endedBy: 'death', end: expect.stringMatching(/^the bot died during it/) as string });
+  });
+
+  it('a multi-step job hands out its result: the obtain job that got some of the way is partly done', async () => {
+    const h = makeBot();
+    let fin!: (l: string) => void;
+    const job = { result: new Promise<string>((r) => (fin = r)), steps: [{ gained: 10 }, { gained: 0 }] };
+    const holder: JobHolder = {
+      name: 'get',
+      current: () => h.obtain,
+      end: (j) => (j as typeof job).result,
+      outcome: (j) => (j as typeof job).result.then((l) => obtainResult(l, (j as typeof job).steps.reduce((a, s) => a + s.gained, 0))),
+    };
+    h.q = new JobQueue({
+      run: () => {
+        h.obtain = job;
+        setTimeoutFake(h, 1000, () => {
+          h.obtain = undefined;
+          fin('get quartz: stopped after 60 s, 2 steps: !mine nether_quartz_ore 54 got nothing (none left)');
+        });
+        return true;
+      },
+      has: () => true,
+      userProcesses: () => [],
+      stopProcess: () => undefined,
+      active: () => undefined,
+      holders: [holder],
+      ready: () => true,
+      say: (m) => h.said.push(m),
+      now: () => h.t,
+    });
+    h.q.add('!get quartz 64', 'Steve', 'chat');
+    await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'partial', how: 'job', why: '!mine nether_quartz_ore 54 got nothing (none left)' });
   });
 });

@@ -40,6 +40,17 @@ import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { stashFor } from '../../skills/container/stash.ts'; // Track AD
 import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts'; // Track K8
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how a food job ended: a hunt counts the food items of `want`; a cook what it cooked. */
+export function foodResult(r: FoodJobResult, want: number, hunt: boolean): JobResult {
+  if (r.reason === 'error') return failed(reasonWords('error'), hunt ? { got: r.gained, wanted: want } : {});
+  if (hunt) return counted(r.gained, want, r.reason === 'none_left' ? 'no animals left to hunt near: try where herds graze, or breed some' : reasonWords(r.reason), 'food items');
+  const cooked = Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
+  if (r.ok) return done(`cooked ${cooked}`, { got: cooked });
+  const why = reasonWords(r.reason);
+  return cooked > 0 ? partial(`cooked ${cooked}, then: ${why}`, { got: cooked }) : failed(why);
+}
 
 /** Hunt radius around where the job started. */
 export const FOOD_RADIUS = 48;
@@ -294,6 +305,7 @@ export class FoodProcess extends BaseProcess {
   readonly kind = 'user' as const;
   readonly name: string;
   readonly result: Promise<FoodJobResult>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (r: FoodJobResult) => void;
   readonly job: FoodJob;
   private readonly d: FoodDeps;
@@ -306,6 +318,7 @@ export class FoodProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (r) => foodResult(r, job.want, job.opts.hunt));
   }
 
   get priority(): number {

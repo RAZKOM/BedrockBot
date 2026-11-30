@@ -25,6 +25,13 @@ export function jobTitle(j: QueueJobView): string {
   return `#${j.id} ${j.command}`;
 }
 
+/** Decision 0150: an ended job's line: why it ended so (and who stopped it), then its last reply when that says more. */
+export function endText(j: QueueJobView): string {
+  const by = j.endedBy && j.state !== 'done' ? ` (${j.endedBy})` : '';
+  if (!j.why) return `${j.end ?? ''}${by}`;
+  return `${j.why}${by}${j.end && j.end !== j.why ? ` · ${j.end}` : ''}`;
+}
+
 /** The goal's line under its name: target, relation, last run. */
 export function goalText(g: GoalView): string {
   const parts: string[] = [];
@@ -81,7 +88,7 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
     return b;
   }
   function badge(state: string): El {
-    return ui.el('span', `badge b-${state}`, state);
+    return ui.el('span', `badge b-${state}`, state === 'partial' ? 'partly done' : state);
   }
   function row(j: QueueJobView, extra: El[], end: string | null): El {
     const r = ui.el('div', 'jb');
@@ -125,7 +132,7 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
     if (!q.running && !q.waiting.length) wait.appendChild(ui.el('div', 'muted small', 'nothing waits: add a command above, or Queue on the map, storage or Bring'));
     const ended = el('jb-ended');
     ui.clear(ended);
-    for (const j of [...q.ended].reverse()) ended.appendChild(row(j, [button('Retry', `run job ${j.id} again (!queue retry ${j.id})`, () => send(`!queue retry ${j.id}`))], `${j.end ?? ''}${took(j)}${j.endedAt ? ` · ${ago(j.endedAt)}` : ''}`));
+    for (const j of [...q.ended].reverse()) ended.appendChild(row(j, [button('Retry', `run job ${j.id} again (!queue retry ${j.id})`, () => send(`!queue retry ${j.id}`))], `${endText(j)}${took(j)}${j.endedAt ? ` · ${ago(j.endedAt)}` : ''}`));
     if (!q.ended.length) ended.appendChild(ui.el('div', 'muted small', 'no job has ended yet'));
     const goals = el('jb-goals');
     ui.clear(goals);

@@ -19,6 +19,18 @@
 import type { Vec3 } from '../../connection/types.ts';
 import { mendQueue, pointsToMend, type MendPiece } from '../../skills/survival/mend.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';
+import { done, errorResult, failed, partial, type JobResult } from './result.ts';
+
+/**
+ * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
+ * mended = partly done; nothing gained = failed, with the report's why (what would let it mend).
+ */
+export function mendResult(r: MendReport, aborted: string | undefined): JobResult {
+  if (aborted) return { state: 'cancelled', by: /^!(stop|mend stop|queue)/.test(aborted) ? 'owner' : 'newer command', why: `stopped (${aborted})` };
+  if (/(is mended|every Mending piece is mended|^mended$)/.test(r.why)) return done(r.uses > 0 ? `${r.uses} uses mended` : r.why, { got: r.uses });
+  if (r.uses > 0) return partial(`${r.uses} uses mended, not all: ${r.why}`, { got: r.uses });
+  return failed(r.why);
+}
 
 /**
  * Experience a furnace pays an item it smelts (BDS 1.26.60.6: the game's table, the cases measured in
@@ -346,6 +358,9 @@ export class MendJob {
   aborted: string | undefined;
   readonly startedAt: number;
   private readonly d: MendJobDeps;
+  /** Decision 0150: how it ended (the queue's `!mend` job reads it). */
+  readonly ended: Promise<JobResult>;
+  private endWith!: (r: JobResult) => void;
   /** Track K6: the chore's job: its sources only (choreState), `cap()` items still allowed this hour, `spent` told each smelt. */
   readonly chore: { cap(): number; spent(n: number): void } | undefined;
 
@@ -355,9 +370,23 @@ export class MendJob {
     this.minutes = minutes;
     this.startedAt = d.now();
     this.chore = chore;
+    this.ended = new Promise((r) => {
+      this.endWith = r;
+    });
   }
 
   async run(): Promise<MendReport> {
+    try {
+      const r = await this.work();
+      this.endWith(mendResult(r, this.aborted));
+      return r;
+    } catch (e) {
+      this.endWith(errorResult(e));
+      throw e;
+    }
+  }
+
+  private async work(): Promise<MendReport> {
     const d = this.d;
     const before = d.pieces();
     const first = mendNeed(before, this.want);

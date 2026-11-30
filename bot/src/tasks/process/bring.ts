@@ -6,6 +6,19 @@
 import type { WithdrawReport } from '../../skills/home/logistics.ts';
 import type { BringItem } from '../../skills/home/bring.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { counted, failed, partial, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how a bring ended: what it carried of `want` (a box counts as delivered whole), and where it went. */
+export function bringResult(r: BringResult | undefined, job: BringJob): JobResult {
+  if (!r) return failed(`the chest run or the walk failed: run it again from near home`);
+  const got = r.withdraw.boxes.length > 0 ? Math.max(job.want, r.withdraw.carried) : r.withdraw.carried;
+  const none = `no ${job.item.word} in the chests I know${r.withdraw.reason ? ` (${reasonWords(r.withdraw.reason)})` : ''}: put some in a home chest, or !chests scan`;
+  if (!r.deliver) return failed(none, { got: 0, wanted: job.want });
+  if (!r.deliver.ok) return failed(`got ${got} of ${job.want}, but the walk failed: ${reasonWords(r.deliver.reason)}`, { got, wanted: job.want });
+  const to = 'player' in job.to ? job.to.player : 'home';
+  if (r.deliver.at === 'home' && to !== 'home') return partial(`brought ${got} home, not to ${to}: ${r.deliver.fallback ?? 'they could not be reached'}`, { got, wanted: job.want });
+  return counted(got, job.want, `only ${got} were in the chests I know: put more in a home chest, or !chests scan`, job.item.word);
+}
 
 export interface BringJob {
   item: BringItem;
@@ -62,6 +75,7 @@ export class BringProcess extends BaseProcess {
   readonly name = 'bring';
   readonly kind: ProcessKind = 'user';
   readonly result: Promise<BringResult | undefined>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (r: BringResult | undefined) => void;
   private readonly runner: BringRunner;
   readonly job: BringJob;
@@ -76,6 +90,7 @@ export class BringProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (r) => bringResult(r, job));
   }
 
   get priority(): number {

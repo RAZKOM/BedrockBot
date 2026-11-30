@@ -63,6 +63,7 @@ import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.t
 import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/inventory/junk.ts'; // Track B12
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
+import { failed as failedResult, skillResult, type JobResult } from './process/result.ts'; // decision 0150
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts'; // Track W
 import { PlayerLocator } from './process/locator.ts'; // Track W
 
@@ -3548,6 +3549,7 @@ class ComeProcess extends BaseProcess {
   readonly name = 'come';
   readonly kind = 'user' as const;
   readonly result: Promise<SkillResult>;
+  readonly outcome: Promise<JobResult>;
   /** `!come now`: the night process yields to it (Track W). */
   readonly urgent: boolean;
   private resolve!: (r: SkillResult) => void;
@@ -3566,6 +3568,7 @@ class ComeProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (r) => (!r.ok && r.reason === 'not_found' ? failedResult(`I cannot see ${who}: they may be too far off, or offline`) : skillResult(r)));
   }
 
   get priority(): number {

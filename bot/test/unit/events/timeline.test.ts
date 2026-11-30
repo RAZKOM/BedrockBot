@@ -98,7 +98,7 @@ describe('the timeline', () => {
   });
 
   it('the summary line says the plurals right and leaves out what is zero beyond the four always said', () => {
-    const c = { jobs: { done: 5, failed: 1, cancelled: 2 }, chores: 0, deaths: 0, reconnects: 1, disconnects: 1, kicks: 2, fights: 0, kills: 0, flees: 0, damage: 0, questions: 2, unanswered: 0 };
+    const c = { jobs: { done: 5, partial: 0, failed: 1, cancelled: 2 }, chores: 0, deaths: 0, reconnects: 1, disconnects: 1, kicks: 2, fights: 0, kills: 0, flees: 0, damage: 0, questions: 2, unanswered: 0 };
     expect(awayLine(c)).toBe('5 jobs done, 1 failed, 2 cancelled, 0 deaths, 1 reconnect, 2 kicks, 2 questions');
   });
 });

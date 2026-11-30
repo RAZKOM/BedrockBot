@@ -12,6 +12,14 @@ import type { QuarryJob, QuarryState } from '../../skills/mine/quarry.ts';
 import { THROWAWAY_BLOCKS } from '../../skills/survival/keeper.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { StashStep } from './stashStep.ts';
+import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how a quarry or a tunnel ended (`dug`, `skipped` cells; `summary` its line with the skip reasons). */
+export function quarryResult(s: QuarryState, dug: number, skipped: number, summary: string, err: string | undefined): JobResult {
+  if (s === 'done') return skipped > 0 ? partial(`${summary}: ${skipped} cell${skipped === 1 ? '' : 's'} left (next to liquid or unsafe)`, { got: dug }) : done(undefined, { got: dug });
+  const why = `${summary}: ${err === 'inventory full' ? reasonWords('inventory_full') : (err ?? 'it stopped')}`;
+  return dug > 0 ? partial(why, { got: dug }) : failed(why);
+}
 
 /** What the job's collects pick up: everything with quarryKeepStone on; else no junk, but throwaway blocks while short of the reserve. */
 export function quarryTakes(name: string, keepStone: boolean, throwawayShort: boolean): boolean {
@@ -24,6 +32,7 @@ export class QuarryProcess extends BaseProcess {
   readonly name: string;
   readonly job: QuarryJob;
   readonly result: Promise<QuarryState>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (s: QuarryState) => void;
   private started = false;
   private readonly stash = new StashStep();
@@ -39,6 +48,7 @@ export class QuarryProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (s) => quarryResult(s, job.stats.dug, job.stats.skipped.size, job.summary(), job.lastError));
   }
 
   get priority(): number {

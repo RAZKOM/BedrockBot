@@ -6,8 +6,9 @@ import { formatEvent, SEVERITIES, type BotEvent, type Severity } from './registr
 export interface JobLine {
   ts: number;
   job: string;
-  result: 'finished' | 'failed' | 'stopped';
-  /** The result (finished) or the reason (failed, stopped). */
+  /** Decision 0150: `partial` = ended by itself short of its goal. */
+  result: 'finished' | 'partial' | 'failed' | 'stopped';
+  /** The result (finished), why (partial) or the reason (failed, stopped). */
   detail: string;
   durationS: number;
   by?: string;
@@ -88,6 +89,9 @@ export function summarize(list: readonly BotEvent[], o: { hours: number; now: nu
         break;
       case 'job.finished':
         jobs.push({ ts: e.ts, job: str(d.job), result: 'finished', detail: str(d.result), durationS: num(d.durationS) });
+        break;
+      case 'job.partial':
+        jobs.push({ ts: e.ts, job: str(d.job), result: 'partial', detail: str(d.why), durationS: num(d.durationS) });
         break;
       case 'job.failed':
         jobs.push({ ts: e.ts, job: str(d.job), result: 'failed', detail: str(d.reason), durationS: num(d.durationS) });

@@ -1,5 +1,5 @@
 // The away timeline (Track P5, ADR 0116, docs/away.md "The timeline"): what the bot did over a window of the event
-// history, grouped by queued job (queue.started .. queue.finished / queue.failed) with the time between jobs by hour,
+// history, grouped by queued job (queue.started .. queue.finished / queue.partial / queue.failed) with the time between jobs by hour,
 // or by hour alone. Pure over a list of events (unit-tested); GET /api/timeline (health/panel/away.ts) feeds it the
 // window from the bus (the ring or the files).
 //
@@ -29,7 +29,7 @@ export interface TimelineGroup {
   from: number;
   /** The last event's time. */
   to: number;
-  /** A job's state (`done`, `failed`, `cancelled`, `skipped`, `running`: no end in the window yet). */
+  /** A job's state (`done`, `partial`, `failed`, `cancelled`, `skipped`, `running`: no end in the window yet). */
   state: string | null;
   /** A job's end line. */
   end: string | null;
@@ -46,7 +46,8 @@ export interface TimelineGroup {
 }
 
 export interface AwayCounts {
-  jobs: { done: number; failed: number; cancelled: number };
+  /** Decision 0150: `partial` counts on its own (ended by itself short of its goal). */
+  jobs: { done: number; partial: number; failed: number; cancelled: number };
   /** Auto jobs: chore episodes and walks home. */
   chores: number;
   deaths: number;
@@ -121,7 +122,9 @@ function topCounts(m: Map<string, number>, n: number): string {
 
 /** The summary line from the counts (pure; unit-tested). */
 export function awayLine(c: AwayCounts): string {
-  const parts = [plural(c.jobs.done, 'job done', 'jobs done'), `${c.jobs.failed} failed`];
+  const parts = [plural(c.jobs.done, 'job done', 'jobs done')];
+  if (c.jobs.partial) parts.push(`${c.jobs.partial} partly done`);
+  parts.push(`${c.jobs.failed} failed`);
   if (c.jobs.cancelled) parts.push(`${c.jobs.cancelled} cancelled`);
   parts.push(plural(c.deaths, 'death', 'deaths'), plural(c.reconnects, 'reconnect', 'reconnects'));
   if (c.kicks) parts.push(plural(c.kicks, 'kick', 'kicks'));
@@ -155,7 +158,7 @@ export function hourStart(ts: number, tzMin = 0): number {
 export function buildTimeline(list: readonly BotEvent[], o: { since: number; now: number; group?: TimelineGroupBy; tzMin?: number; truncated?: boolean }): Timeline {
   const group = o.group ?? 'job';
   const tz = o.tzMin ?? 0;
-  const counts: AwayCounts = { jobs: { done: 0, failed: 0, cancelled: 0 }, chores: 0, deaths: 0, reconnects: 0, disconnects: 0, kicks: 0, fights: 0, kills: 0, flees: 0, damage: 0, questions: 0, unanswered: 0 };
+  const counts: AwayCounts = { jobs: { done: 0, partial: 0, failed: 0, cancelled: 0 }, chores: 0, deaths: 0, reconnects: 0, disconnects: 0, kicks: 0, fights: 0, kills: 0, flees: 0, damage: 0, questions: 0, unanswered: 0 };
   const done: Building[] = [];
   let cur: Building | undefined;
   /** The queued job running in the window (its group is open). */
@@ -207,13 +210,17 @@ export function buildTimeline(list: readonly BotEvent[], o: { since: number; now
         }
         break;
       }
-      case 'queue.failed':
-        counts.jobs.failed++;
+      case 'queue.partial':
+      case 'queue.failed': {
+        const partial = e.kind === 'queue.partial';
+        if (partial) counts.jobs.partial++;
+        else counts.jobs.failed++;
         if (b.g.kind === 'job') {
-          b.g.state = 'failed';
-          b.g.end = clipText(str(d.end), LINE_TEXT_MAX);
+          b.g.state = partial ? 'partial' : 'failed';
+          b.g.end = clipText(str(d.why) || str(d.end), LINE_TEXT_MAX);
         }
         break;
+      }
       case 'job.started':
         if (str(d.kind) === 'auto') {
           counts.chores++;
@@ -225,6 +232,7 @@ export function buildTimeline(list: readonly BotEvent[], o: { since: number; now
         }
         break;
       case 'job.finished':
+      case 'job.partial':
       case 'job.failed':
       case 'job.stopped': {
         const n = str(d.job);
@@ -232,6 +240,7 @@ export function buildTimeline(list: readonly BotEvent[], o: { since: number; now
         if (k > 0 && !job) {
           userOpen.set(n, k - 1);
           if (e.kind === 'job.finished') counts.jobs.done++;
+          else if (e.kind === 'job.partial') counts.jobs.partial++;
           else if (e.kind === 'job.failed') counts.jobs.failed++;
           else counts.jobs.cancelled++;
         }
@@ -279,7 +288,7 @@ export function buildTimeline(list: readonly BotEvent[], o: { since: number; now
     }
     if (e.sev === 'notable' || e.sev === 'alert') b.heads.push({ id: e.id, ts: e.ts, kind: e.kind, sev: e.sev, text: clipText(formatEvent(e), LINE_TEXT_MAX) });
     else b.fold.set(e.kind, (b.fold.get(e.kind) ?? 0) + 1);
-    if (job && (e.kind === 'queue.finished' || e.kind === 'queue.failed') && num(d.id) === job.id) {
+    if (job && (e.kind === 'queue.finished' || e.kind === 'queue.partial' || e.kind === 'queue.failed') && num(d.id) === job.id) {
       job = undefined;
       if (group === 'job') cur = undefined; // the next event opens an hour group
     }

@@ -26,6 +26,7 @@ import { obtainControlOf } from './commands-kit.ts';
 import { mendControlOf } from './commands-mend.ts';
 import { askBoxOf } from './commands-ask.ts'; // Track P5
 import type { ChatLine } from './text.ts';
+import { obtainResult, type JobResult } from '../tasks/process/result.ts'; // decision 0150
 
 const queues = new WeakMap<object, JobQueue>();
 const goalLists = new WeakMap<object, StandingGoals>();
@@ -106,12 +107,15 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
       name: 'get',
       current: () => obtainControlOf(task)?.job,
       end: (j) => (j as { result?: Promise<string> }).result,
+      // decision 0150: the end line read with what the steps gained (a job that got some of the way is partly done)
+      outcome: (j) => (j as { result?: Promise<string> }).result?.then((l) => obtainResult(l, ((j as { steps?: { gained: number }[] }).steps ?? []).reduce((a, s) => a + s.gained, 0))),
       stop: () => void obtainControlOf(task)?.stop(),
       status: () => obtainControlOf(task)?.status(),
     },
     {
       name: 'mend',
       current: () => mendControlOf(task)?.job(),
+      outcome: (j) => (j as { ended?: Promise<JobResult> }).ended,
       stop: (j) => {
         (j as { aborted?: string }).aborted = '!queue remove';
       },

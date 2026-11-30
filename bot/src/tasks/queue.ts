@@ -31,14 +31,16 @@
 //   (its replies, its processes', its multi-step job's) are the job's: a reply to a command typed meanwhile in the game,
 //   the panel or Discord is never a job's end line.
 import { events } from '../events/bus.ts';
-import { outcomeOf, type JobOutcome } from '../events/jobs.ts';
+import { resultPromise } from '../events/jobs.ts';
+import { done as doneResult, failed as failedResult, lineResult, lineState, stateWord, type EndedBy, type JobResult } from './process/result.ts'; // decision 0150
 import { clipText } from '../events/registry.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, type CommandScope } from '../chat/scope.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
 
-export type JobState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'cancelled';
+/** Decision 0150: `partial` = ended by itself short of its goal (it counts as a failure for onfail and askOwner). */
+export type JobState = 'waiting' | 'running' | 'done' | 'partial' | 'failed' | 'skipped' | 'cancelled';
 export type JobVia = 'chat' | 'panel' | 'console' | 'discord'; // Track D1: discord
 /** How a job's end was known: its processes, a multi-step job's end line, its reply, or the queue ended it. */
 export type JobEndHow = 'process' | 'job' | 'reply' | 'restart' | 'limit' | 'removed' | 'none';
@@ -58,6 +60,13 @@ export interface QueueJob {
   /** The end line: the last reply of the job, or what the queue saw. */
   end?: string | undefined;
   how?: JobEndHow | undefined;
+  /** Decision 0150: why it ended so, in a plain sentence (what would let it finish when it fell short or failed). */
+  why?: string | undefined;
+  /** Who or what ended it when it did not end by itself (the owner, a newer command, a death, a restart, the limit). */
+  endedBy?: EndedBy | undefined;
+  /** What it got of what it was asked for, when the job counts. */
+  got?: number | undefined;
+  wanted?: number | undefined;
 }
 
 /** What the file keeps (and a restart reads). */
@@ -145,16 +154,8 @@ export function typedWork(name: string, args: readonly string[]): boolean {
   return true;
 }
 
-/** Replies that read as a refusal or a failure (the chat's common forms, nl/plan.ts COMMON_FAIL, and the job words). */
-const FAIL_RE = /(^usage: |^unknown command |needs a task that can walk|^refused|not available|\bfailed\b|\bstopped\b|\bcannot\b|\bcan't\b|\bunreachable\b|\bgot nothing\b|\bno way\b| must be |^unknown setting|^no command |\bgave up\b|\btimed? ?out\b|^no |^[a-z]+: no [\w ]+ (for|to|in|near|within|known|carried)\b|\bmissing\b|\bnot (found|known|set)\b)/i;
-/** Replies that say the goal was reached, whatever other words they hold. */
-const OK_RE = /(: done in |already carried|^arrived at |^here \(|^landed )/i;
-
-/** The state a reply-only command or a multi-step job's end line gives. */
-export function lineState(line: string | undefined): 'done' | 'failed' {
-  if (!line) return 'done';
-  return OK_RE.test(line) || !FAIL_RE.test(line) ? 'done' : 'failed';
-}
+/** The state a reply-only command gives (its words; decision 0150: an explicit shortfall is never done). */
+export { lineState };
 
 const clip = (s: string): string => (s.length > LINE_MAX ? `${s.slice(0, LINE_MAX - 3)}...` : s);
 
@@ -165,6 +166,8 @@ export interface JobHolder {
   current(): object | undefined;
   /** Its end line once it ends, when the holder hands one out (the obtain job's `result`). */
   end?(job: object): Promise<string> | undefined;
+  /** Decision 0150: how it ended (the obtain job's end line read with its steps, the mend job's report). */
+  outcome?(job: object): Promise<JobResult> | undefined;
   /** Stop that job (a running queue job removed). */
   stop?(job: object): void;
   /** Its status line (the panel's running job). */
@@ -214,8 +217,8 @@ interface Watch {
   startMs: number;
   before: Set<Process>;
   hBefore: (object | undefined)[];
-  procs: Map<Process, { outcome?: JobOutcome; at?: number }>;
-  owned: { h: JobHolder; job: object; end?: string }[];
+  procs: Map<Process, { outcome?: JobResult; at?: number }>;
+  owned: { h: JobHolder; job: object; end?: string; outcome?: JobResult }[];
   replies: { m: string; at: number }[];
   seenWork: boolean;
   idleSince?: number | undefined;
@@ -242,6 +245,9 @@ export interface QueueJobView {
   startedAt: number | null;
   endedAt: number | null;
   end: string | null;
+  /** Decision 0150: why it ended so (null: done with nothing to add, or not ended). */
+  why: string | null;
+  endedBy: EndedBy | null;
 }
 
 /** What the panel and `!queue` show. */
@@ -259,7 +265,7 @@ export interface QueueView {
 
 export type AddResult = { ok: true; job: QueueJob; pos: number } | { ok: false; why: string };
 
-const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: j.command, by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null });
+const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: j.command, by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null });
 
 export class JobQueue {
   private readonly p: QueuePorts;
@@ -271,7 +277,7 @@ export class JobQueue {
   private holdWhy: string | null = null;
   private dispatching = false;
   /** Jobs ended since the queue last ran empty (the summary line). */
-  private run = { done: 0, failed: 0, other: 0 };
+  private run = { done: 0, partial: 0, failed: 0, other: 0 };
   private readonly listeners = new Set<() => void>();
   /** Track P5: a failed job's question to the owner is open: no job starts until it is answered or its wait ran out. */
   private asking: { job: QueueJob; since: number; held: string | undefined } | undefined;
@@ -298,10 +304,13 @@ export class JobQueue {
     for (const j of jobs) {
       if (j.state !== 'running') continue;
       const s = j.startedAt !== undefined ? Math.max(0, Math.round((now - j.startedAt) / 1000)) : undefined;
-      j.state = 'cancelled';
+      // decision 0150: a restart is not the owner stopping it: the job did not finish (failed, ended by the restart)
+      j.state = 'failed';
       j.how = 'restart';
+      j.endedBy = 'restart';
       j.endedAt = now;
       j.end = `stopped by a restart${s !== undefined ? ` (started ${s} s before)` : ''}; not run again (!queue retry ${j.id} puts it back)`;
+      j.why = `the bot restarted while it ran: !queue retry ${j.id} runs it again`;
       this.log.info(`queue: #${j.id} ${j.command} was running at the restart: not run again`);
       if (this.data.onFail === 'stop') this.setPaused(true, `a restart stopped #${j.id}`);
     }
@@ -614,30 +623,34 @@ export class JobQueue {
     if (w.frozen) return;
     for (const p of this.p.userProcesses()) {
       if (w.before.has(p) || w.procs.has(p)) continue;
-      const rec: { outcome?: JobOutcome; at?: number } = {};
+      const rec: { outcome?: JobResult; at?: number } = {};
       w.procs.set(p, rec);
-      const r = (p as unknown as { result?: unknown }).result;
-      if (r instanceof Promise) {
-        r.then(
-          (v: unknown) => {
-            rec.outcome = outcomeOf(v);
-            rec.at = this.now();
-          },
-          (e: unknown) => {
-            rec.outcome = { kind: 'failed', reason: e instanceof Error ? e.message : String(e) };
-            rec.at = this.now();
-          },
-        );
-      }
+      // decision 0150: the process's outcome (a JobResult), else its result's old shape (events/jobs.ts outcomeOf)
+      resultPromise(p)?.then(
+        (v) => {
+          rec.outcome = v;
+          rec.at = this.now();
+        },
+        (e: unknown) => {
+          rec.outcome = failedResult(e instanceof Error ? e.message : String(e));
+          rec.at = this.now();
+        },
+      );
     }
     this.p.holders.forEach((h, i) => {
       const cur = h.current();
       if (!cur || cur === w.hBefore[i] || w.owned.some((o) => o.job === cur)) return;
-      const o: { h: JobHolder; job: object; end?: string } = { h, job: cur };
+      const o: { h: JobHolder; job: object; end?: string; outcome?: JobResult } = { h, job: cur };
       w.owned.push(o);
       h.end?.(cur)?.then(
         (line) => {
           o.end = line;
+        },
+        () => undefined,
+      );
+      h.outcome?.(cur)?.then(
+        (r) => {
+          o.outcome = r;
         },
         () => undefined,
       );
@@ -698,46 +711,66 @@ export class JobQueue {
     let state: JobState;
     let end: string;
     let how: JobEndHow;
-    const holder = w.owned.find((o) => o.end !== undefined) ?? w.owned[0];
+    // decision 0150: the job's result decides; the words only for a command that started no work
+    let r: JobResult;
+    const holder = w.owned.find((o) => o.end !== undefined || o.outcome !== undefined) ?? w.owned[0];
     if (holder) {
       how = 'job';
       end = holder.end ?? last ?? `${holder.h.name} job ended`;
-      state = lineState(end);
+      r = holder.outcome ?? lineResult(end);
+      state = r.state;
     } else if (w.procs.size > 0) {
       how = 'process';
-      const settled = [...w.procs.values()].filter((r) => r.outcome && !(r.outcome.kind === 'stopped' && r.outcome.reason === 'replaced')).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
-      // every process it started was replaced by a newer one: by the owner's typed command (cancelled), else by its own next step
-      const replaced = settled.length === 0 && [...w.procs.values()].some((r) => r.outcome?.kind === 'stopped');
-      const o: JobOutcome = settled.at(-1)?.outcome ?? (replaced && w.preempted ? { kind: 'stopped', reason: 'replaced' } : { kind: 'finished', result: 'done' });
-      // stopped: by the owner (`!stop`) or a newer command (cancelled); a death or a disconnect fails the job
-      state = o.kind === 'finished' ? 'done' : o.kind === 'failed' || o.reason === 'death' || o.reason === 'dispose' ? 'failed' : 'cancelled';
-      const said = o.kind === 'finished' ? o.result : `${o.kind}: ${o.reason}`;
-      end = last ?? said;
+      const all = [...w.procs.values()];
+      // a process replaced by a newer one of its name is not the job's end (its own next step took over)
+      const settled = all.filter((x) => x.outcome && x.outcome.by !== 'newer command').sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+      // a step of a larger job (a build's box work) decides only when nothing else ended
+      const main = settled.filter((x) => !x.outcome!.step);
+      const replaced = settled.length === 0 && all.some((x) => x.outcome?.state === 'cancelled');
+      r = (main.at(-1) ?? settled.at(-1))?.outcome ?? (replaced && w.preempted ? { state: 'cancelled', by: 'newer command', why: `${w.preempted} was typed` } : doneResult());
+      state = r.state;
+      end = last ?? (r.why ? `${stateWord(r.state)}: ${r.why}` : stateWord(r.state));
       // the process decides over the words (a stopped goto says nothing of its own)
-      if (o.kind === 'stopped') end = `${w.preempted ? `${w.preempted} was typed` : o.reason}${last ? ` (last: ${last})` : ''}`;
-      // a death stops the walk as interrupted, not with the manager's `death` reason: the job failed all the same
-      if (w.died && state === 'cancelled' && !w.preempted) {
+      if (r.state === 'cancelled') end = `${w.preempted ? `${w.preempted} was typed` : (r.why ?? 'stopped')}${last ? ` (last: ${last})` : ''}`;
+      // a death stops the walk as interrupted or with the manager's `death` reason: the job failed all the same
+      if (!w.preempted && (r.by === 'death' || (w.died && state === 'cancelled'))) {
         state = 'failed';
+        r = { ...r, state: 'failed', by: 'death', why: 'the bot died during it: run it again' };
         end = `the bot died during it (${end})`;
       }
+      // cancelled only when the owner or a newer command stopped it
+      if (state === 'cancelled' && r.by !== undefined && r.by !== 'owner' && r.by !== 'newer command') state = 'failed';
     } else {
       how = 'reply';
       end = last ?? '(no reply)';
-      state = last ? lineState(last) : 'done';
+      r = last ? lineResult(last) : doneResult();
+      state = r.state;
     }
+    let endedBy = r.by;
+    let why = r.why;
     if (w.limit) {
       state = 'failed';
       how = 'limit';
+      endedBy = 'time limit';
       end = `stopped at the queue's ${Math.round(JOB_MAX_MS / 3600_000)} h limit${last ? `: ${last}` : ''}`;
+      why = `it ran past the queue's ${Math.round(JOB_MAX_MS / 3600_000)} h limit: !queue retry ${job.id} runs it again`;
     }
     if (w.cancel) {
       state = 'cancelled';
       how = 'removed';
+      endedBy = 'owner';
       end = `stopped by ${w.cancel}${last ? `: ${last}` : ''}`;
-    } else if (w.preempted && state === 'failed') {
+      why = `stopped by ${w.cancel}`;
+    } else if (w.preempted && (state === 'failed' || state === 'partial')) {
       state = 'cancelled';
+      endedBy = 'newer command';
       end = `${w.preempted} was typed: ${end}`;
+      why = `${w.preempted} was typed while it ran`;
     }
+    job.why = why === end ? undefined : why;
+    job.endedBy = state === 'done' ? undefined : endedBy;
+    job.got = r.got;
+    job.wanted = r.wanted;
     this.end(job, state, end, how, w.cancel || w.limit ? undefined : w.workEnd);
   }
 
@@ -748,26 +781,31 @@ export class JobQueue {
     job.endedAt = now;
     job.end = clip(end);
     job.how = how;
+    if (job.why) job.why = clip(job.why);
     if (state === 'done') this.run.done++;
+    else if (state === 'partial') this.run.partial++;
     else if (state === 'failed') this.run.failed++;
     else this.run.other++;
     const s = job.startedAt !== undefined ? Math.round((now - job.startedAt) / 100) / 10 : 0;
-    this.log.info(`queue: #${job.id} ${job.command} ${state} after ${s} s (${how}): ${job.end}`);
-    // Track P5: one event per end (the away timeline's job groups)
-    if (state === 'failed') events.emit('queue.failed', { id: job.id, command: job.command, end: job.end, durationS: s });
-    else if (state === 'done' || state === 'cancelled' || state === 'skipped') events.emit('queue.finished', { id: job.id, command: job.command, state, end: job.end, durationS: s });
-    const failed = state === 'failed' || state === 'skipped';
+    this.log.info(`queue: #${job.id} ${job.command} ${state} after ${s} s (${how}): ${job.end}${job.why ? ` [${job.why}]` : ''}`);
+    // Track P5: one event per end (the away timeline's job groups); decision 0150: with why and who ended it
+    const extra = { ...(job.why ? { why: job.why } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}) };
+    if (state === 'failed') events.emit('queue.failed', { id: job.id, command: job.command, end: job.end, durationS: s, ...extra });
+    else if (state === 'partial') events.emit('queue.partial', { id: job.id, command: job.command, end: job.end, why: job.why ?? job.end, durationS: s, ...(job.got !== undefined && job.wanted !== undefined ? { got: job.got, wanted: job.wanted } : {}) });
+    else if (state === 'done' || state === 'cancelled' || state === 'skipped') events.emit('queue.finished', { id: job.id, command: job.command, state, end: job.end, durationS: s, ...extra });
+    // decision 0150: partly done counts as a failure for the onfail rule and the owner's question
+    const failed = state === 'failed' || state === 'partial' || state === 'skipped';
     // Track P5: a failed job asks the owner (askOwner on); the queue holds until the answer, the default is the onFail rule
-    const asked = state === 'failed' && this.askOwner(job);
+    const asked = (state === 'failed' || state === 'partial') && this.askOwner(job);
     if (!asked && failed && this.data.onFail === 'stop' && !this.data.paused) {
-      this.setPaused(true, `#${job.id} ${state}`);
-      this.p.say(`queue: paused: #${job.id} ${job.command} ${state} (${job.end}); !queue resume goes on`);
+      this.setPaused(true, `#${job.id} ${stateWord(state)}`);
+      this.p.say(`queue: paused: #${job.id} ${job.command} ${stateWord(state)} (${job.why ?? job.end}); !queue resume goes on`);
     }
     if (this.waiting().length === 0) {
       const r = this.run;
-      const n = r.done + r.failed + r.other;
-      if (n > 1 || failed) this.p.say(`queue: all ${n} job${n === 1 ? '' : 's'} ended: ${r.done} done${r.failed ? `, ${r.failed} failed` : ''}${r.other ? `, ${r.other} cancelled or skipped` : ''}`);
-      this.run = { done: 0, failed: 0, other: 0 };
+      const n = r.done + r.partial + r.failed + r.other;
+      if (n > 1 || failed) this.p.say(`queue: all ${n} job${n === 1 ? '' : 's'} ended: ${r.done} done${r.partial ? `, ${r.partial} partly done` : ''}${r.failed ? `, ${r.failed} failed` : ''}${r.other ? `, ${r.other} cancelled or skipped` : ''}`);
+      this.run = { done: 0, partial: 0, failed: 0, other: 0 };
     }
     this.trim();
     this.changed();
@@ -780,9 +818,13 @@ export class JobQueue {
    */
   private askOwner(job: QueueJob): boolean {
     const def = this.data.onFail;
+    // decision 0150: a job partly done asks as a failed one, and says which it was and why
+    const word = job.state === 'partial' ? 'ended partly done' : 'failed';
+    const head = job.state === 'partial' ? 'partly done' : 'failed';
+    const cause = job.why ?? job.end ?? 'failed';
     const pending = this.p.ask?.({
       key: ASK_KEY,
-      text: `job #${job.id} ${job.command} failed (${clipText(job.end ?? 'failed', 70)}): retry it, go on with the next, or pause the queue?`,
+      text: `job #${job.id} ${job.command} ${word} (${clipText(cause, 70)}): retry it, go on with the next, or pause the queue?`,
       choices: [
         { id: 'retry', label: 'retry it (next in line)', aliases: ['yes', 'again'], short: 'Retry', done: 'Retried' },
         { id: 'next', label: 'go on with the next', aliases: def === 'next' ? ['no', 'skip', 'go'] : ['skip', 'go'], short: 'Skip', done: 'Skipped' },
@@ -790,16 +832,16 @@ export class JobQueue {
       ],
       default: def,
       // Track D2: the message card's words (Discord): the matter, the cause, the push line
-      title: `Job #${job.id} failed: ${job.command}`,
-      detail: job.end ?? 'failed',
-      push: `Job #${job.id} failed: retry, skip or pause the queue?`,
+      title: `Job #${job.id} ${head}: ${job.command}`,
+      detail: job.why && job.end && job.why !== job.end ? `${job.why} (${job.end})` : cause,
+      push: `Job #${job.id} ${head}: retry, skip or pause the queue?`,
     });
     if (!pending) return false;
     const asking = { job, since: this.now(), held: undefined as string | undefined };
     // with `onfail stop` the queue is paused now, as before the question (kept on disk: a restart while it waits leaves
     // the queue paused, never running on); an answer of retry or next takes back this pause only
     if (def === 'stop' && !this.data.paused) {
-      asking.held = `#${job.id} failed: the owner is asked`;
+      asking.held = `#${job.id} ${head}: the owner is asked`;
       this.setPaused(true, asking.held);
     }
     this.asking = asking;
@@ -815,7 +857,7 @@ export class JobQueue {
     this.asking = undefined;
     const job = asking.job;
     const who = a.how === 'timeout' ? 'unanswered: the onfail rule' : a.how === 'replaced' || a.how === 'closed' ? `${a.how}: the onfail rule` : `${a.by ?? 'the owner'} chose ${a.choice}`;
-    this.log.info(`queue: #${job.id} failed; ${who} (${a.choice})`);
+    this.log.info(`queue: #${job.id} ${stateWord(job.state)}; ${who} (${a.choice})`);
     // the pause made while asking (onfail stop) is taken back; a stop below pauses again with who chose it
     if (asking.held !== undefined && this.data.paused && this.data.why === asking.held) this.setPaused(false);
     if (a.choice === 'retry') {
@@ -823,8 +865,8 @@ export class JobQueue {
       const r = this.add(job.command, a.by ?? job.by, via, true);
       this.p.say(r.ok ? `queue: #${job.id} again as #${r.job.id} ${r.job.command} (${who})` : `queue: #${job.id} not retried: ${r.why}`);
     } else if (a.choice === 'stop') {
-      if (!this.data.paused) this.setPaused(true, `#${job.id} failed (${who})`);
-      this.p.say(`queue: paused: #${job.id} ${job.command} failed (${who}); !queue resume goes on`);
+      if (!this.data.paused) this.setPaused(true, `#${job.id} ${stateWord(job.state)} (${who})`);
+      this.p.say(`queue: paused: #${job.id} ${job.command} ${stateWord(job.state)} (${who}); !queue resume goes on`);
     }
     this.freeSince = undefined;
     this.changed();
@@ -889,7 +931,7 @@ export class JobQueue {
     else if (!v.running) parts.push('nothing waits');
     if (!v.running && v.hold && v.waiting.length) parts.push(`next when free: ${v.hold}`);
     const out = [`${head} ${parts.join('; ')}`];
-    if (v.ended.length) out.push(`ended: ${[...v.ended].reverse().map((j) => `#${j.id} ${j.command} ${j.state}${j.end ? ` (${j.end.slice(0, 60)})` : ''}`).join('; ')}`);
+    if (v.ended.length) out.push(`ended: ${[...v.ended].reverse().map((j) => `#${j.id} ${j.command} ${stateWord(j.state)}${(j.why ?? j.end) ? ` (${(j.why ?? j.end)!.slice(0, 60)})` : ''}`).join('; ')}`);
     return out;
   }
 }
