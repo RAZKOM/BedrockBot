@@ -456,7 +456,7 @@ export function setupPanel(d: PanelDeps): Panel {
   };
   chat.register({
     name: 'panel',
-    help: '[login <code> | devices | revoke <name>|all] (control panel URLs; login signs a device in with the code its sign-in page shows)',
+    help: '[login <code> | devices | revoke <name>|all] (control panel URLs; login signs a device in with the code its sign-in page shows; the page can also send the code by Discord once your Discord account is added: !discord add, or /link in Discord)',
     group: 'info', example: '!panel',
     run: ({ reply, sender, args }) => {
       const sub = (args[0] ?? '').toLowerCase();
@@ -486,7 +486,7 @@ export function setupPanel(d: PanelDeps): Panel {
         reply('panel is not serving (see the log)');
         return;
       }
-      reply(`panel: ${u.join(' ')} (the page shows a code: whisper it to me with ${chat.prefix}panel login <code>)`);
+      reply(`panel: ${u.join(' ')} (the page shows a code: whisper it to me with ${chat.prefix}panel login <code>, or get it by Discord once your Discord account is added)`);
       log.info(`!panel from ${senderLabel(sender)}`);
     },
   });

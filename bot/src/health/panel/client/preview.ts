@@ -64,7 +64,7 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
     case 'breed':
       return f === 'pen';
     case 'discord':
-      return f === 'commands' && (a[1] === 'sync' || a[1] === 'remove');
+      return ['add', 'remove', 'people', 'sync'].includes(f) || (f === 'commands' && (a[1] === 'sync' || a[1] === 'remove'));
     case 'panel':
       return f === 'devices' || f === 'revoke';
     default:

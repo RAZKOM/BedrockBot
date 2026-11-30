@@ -4,7 +4,7 @@
 // BEDROCKBOT_DISCORD_TEST_ORIGIN; GET /gateway/bot hands it the fake's ws:// URL.
 //   connect   the gateway: IDENTIFY with the intents, READY
 //   command   `!pos` from an allowed user in a listed channel: one reply in that channel with the position, the log
-//             line `discord: !pos (as <owner>, from <id>)`, the command event with source discord; `!goto` a few
+//             line `discord: !pos (as <owner>, an owner, from <id>)`, the command event with source discord; `!goto` a few
 //             blocks off: the reply, then the later `arrived` line followed into the channel
 //   ignored   the same from a stranger, from the allowed user in another channel, from a bot: no reply
 //   refused   `!quit`: the reason, the bot still up
@@ -163,7 +163,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     expect(text(p)).toMatch(/^pos -?\d+(\.\d+)? -?\d+(\.\d+)? -?\d+(\.\d+)?$/); // one plain line
     expect(p.body.allowed_mentions).toEqual({ parse: [] });
     expect(p.body.message_reference).toEqual({ message_id: mid, fail_if_not_exists: false });
-    expect(cli!.output()).toMatch(new RegExp(`discord: !pos \\(as [^,]+, from ${OWNER}\\)`));
+    expect(cli!.output()).toMatch(new RegExp(`discord: !pos \\(as [^,]+, an owner, from ${OWNER}\\)`));
     const ev = await panel.get<{ events: { kind: string; data: { source?: string; command?: string } }[] }>('/api/events?since=0&limit=1000');
     const got = ev.events.filter((e) => e.kind === 'command.received' && e.data.command === 'pos');
     expect(got.at(-1)?.data.source).toBe('discord');
@@ -284,7 +284,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     await sleep(20_000); // the owner's Discord window (5 commands in 20 s) frees
     const puts = await until(() => Promise.resolve(fake!.puts.length >= 2 ? fake!.puts : undefined), 10_000, 'the registration', 100);
     expect(puts.map((p) => p.path).sort()).toEqual([`/applications/${SELF}/commands`, `/applications/${SELF}/guilds/${GUILD}/commands`].sort());
-    expect(fake!.registered.get(GUILD)!.map((c) => c.name)).toEqual(['status', 'stop', 'come', 'goto', 'queue', 'run']);
+    expect(fake!.registered.get(GUILD)!.map((c) => c.name)).toEqual(['status', 'stop', 'come', 'goto', 'queue', 'run', 'add', 'remove', 'people', 'link']);
     const cbOf = (id: string): FakeRest | undefined => fake!.callbacks.find((c) => c.path.includes(`/interactions/${id}/`));
     const dataOf = (id: string): { flags?: number; content?: string; choices?: { value: string }[] } => (cbOf(id)?.body.data ?? {});
     const upsOf = (id: string): FakeRest[] => fake!.followups.filter((f) => f.path.includes(tokenOf(id)));
@@ -294,7 +294,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     const stCb = await until(() => Promise.resolve(cbOf(st)), 10_000, 'the answer to /status', 20);
     expect([4, 5]).toContain(stCb.body.type);
     expect(dataOf(st).flags).toBeUndefined(); // the channel sees it
-    expect(cli!.output()).toMatch(new RegExp(`discord: !status \\(a slash command, as [^,]+, from ${OWNER}\\)`));
+    expect(cli!.output()).toMatch(new RegExp(`discord: !status \\(a slash command, as [^,]+, an owner, from ${OWNER}\\)`));
     const stranger = fake!.slash({ user: STRANGER, name: 'status', channel: CHAN, guild: GUILD });
     const quit = fake!.slash({ user: OWNER, name: 'run', options: { line: 'quit' }, channel: CHAN, guild: GUILD });
     const acOwner = fake!.autocomplete({ user: OWNER, name: 'run', focused: 'line', options: { line: 'qu' }, channel: CHAN, guild: GUILD });
@@ -322,9 +322,11 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     expect(said).not.toMatch(/missing|unknown/);
     expect(said).toMatch(new RegExp(`client\\\\?_id=${SELF}`));
     for (const f of upsOf(su)) expect(f.auth).toBeUndefined();
-    expect(fake!.posts.length).toBe(posts0); // every answer went to the interactions
+    // every answer went to the interactions; the end note of the job the test before queued may land meanwhile
+    const answerPosts = fake!.posts.slice(posts0).filter((p) => !/^Job #\d+ /.test((typeof p.body.content === 'string' ? p.body.content : '')));
+    expect(answerPosts.map((p) => ({ path: p.path, body: p.body }))).toEqual([]);
     const status = (await cmd('!discord')).join(' | ');
-    expect(status).toMatch(/slash commands 6 for DMs and 1 server/);
+    expect(status).toMatch(/slash commands 10 for DMs and 1 server/);
     note(`slash: registered ${puts.length} scopes; /status type ${String(stCb.body.type)} ${((stCb.at - t) / 1000).toFixed(2)} s after the interaction: ${stText.replace(/\n/g, ' ').slice(0, 160)}; the stranger and /run quit ephemeral; autocomplete 'qu' offered ${offered.join(', ')}; the stranger's none; /run discord setup (${upsOf(su).length} follow-ups): ${said.replace(/\n/g, ' / ').slice(0, 400)}; ${status.split(' | ').at(-1)}`);
   }, 90_000);
 

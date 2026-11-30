@@ -35,10 +35,12 @@ import { durationText, type BotEvent } from '../../events/registry.ts';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
 import { panelLine, playerLine } from '../panel/index.ts';
-import { aRole, hideSignInCode, type Role } from '../../chat/roles.ts';
+import { aRole, hideSignInCode, roleWords, type Role } from '../../chat/roles.ts';
 import type { Note } from '../panel/notes.ts';
 import { choiceShort, outcomePayload, payloadFor, type AskOutcome, type DiscordPayload } from './discord.ts';
-import { appIdFromToken, buttonId, COMMAND_MAX, cutText, discordUserAs, gate, idSet, idsText, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, notesText, parseButtonId, refusal, scrubToken, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
+import { appIdFromToken, buttonId, COMMAND_MAX, cutText, discordUserAs, gate, idSet, idsText, IDS_MAX, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, mentionId, notesText, parseButtonId, refusal, scrubToken, SNOWFLAKE_RE, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
+import { stripFormatting } from '../../chat/text.ts';
+import { asWord, last4, LinkBook, roleText, syncRoles, SYNC_FILE, SyncStore, userEntries, withoutUser, withUser } from './discord-people.ts'; // decision 0158
 import { replyMessages } from './discord-reply.ts';
 import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl, SLASH_ONLY_INTENTS, type GatewayState, type WsFactory } from './discord-gateway.ts';
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
@@ -63,6 +65,9 @@ export const ASK_KEEP = 16;
 export const FOLLOWS_MAX = 4;
 /** A failed send is logged at most this often (the count and the last failure are in `!discord`). */
 export const FAIL_LOG_MS = 60_000;
+/** Decision 0158: with discordSync on, the roles are put in step this long after a change, and every SYNC_EVERY_MS. */
+export const SYNC_DELAY_MS = 3_000;
+export const SYNC_EVERY_MS = 3_600_000;
 /** Interaction response types: a message (4, with flags 64: only the presser sees it), an update of the pressed message (7). */
 const CALLBACK = { message: SLASH_CALLBACK.message, update: SLASH_CALLBACK.update } as const;
 const EPHEMERAL = SLASH_EPHEMERAL;
@@ -80,7 +85,8 @@ type ReplyTo = { kind: 'channel'; channel: string; ref: string } | { kind: 'slas
 
 export interface DiscordBotDeps {
   chat: BotChat;
-  settings: Pick<RuntimeSettings, 'get' | 'onChange'> | undefined;
+  /** The settings; `set` writes `discordUsers` for `!discord add|remove` and `/link` (decision 0158). */
+  settings: (Pick<RuntimeSettings, 'get' | 'onChange'> & Partial<Pick<RuntimeSettings, 'set'>>) | undefined;
   tokens: { get(): TokenState; reload(): TokenState };
   log: Logger;
   /** Tests: the loopback origin (discord.ts testOrigin) instead of Discord. */
@@ -92,6 +98,10 @@ export interface DiscordBotDeps {
   bot?: () => string | undefined;
   /** the waypoint names (`/goto`'s autocomplete). */
   waypoints?: () => readonly string[];
+  /** Decision 0158: a player in the game now by name (their in-game spelling), for `/link <gamertag>`. */
+  players?: { find(name: string): string | undefined };
+  /** Decision 0158: a secret whispered to one player alone (Chat.whisperSecret); why not, or undefined when sent. */
+  whisper?: (name: string, text: string) => string | undefined;
   /** the config directory, where the slash commands' hashes are kept (COMMANDS_FILE); undefined: in memory. */
   stateDir?: string | undefined;
   ws?: WsFactory;
@@ -145,9 +155,9 @@ interface Interaction {
   guild_id?: unknown;
   channel_id?: unknown;
   channel?: { id?: unknown };
-  data?: { custom_id?: unknown; name?: unknown; options?: unknown };
-  member?: { user?: { id?: unknown } };
-  user?: { id?: unknown };
+  data?: { custom_id?: unknown; name?: unknown; options?: unknown; resolved?: { users?: Record<string, { username?: unknown; global_name?: unknown }> } };
+  member?: { user?: { id?: unknown; username?: unknown; global_name?: unknown } };
+  user?: { id?: unknown; username?: unknown; global_name?: unknown };
   message?: { id?: unknown; content?: unknown };
 }
 
@@ -193,12 +203,24 @@ export class DiscordBot {
   /** the slash commands' registration (its hashes in the config directory). */
   readonly slash: SlashRegistry;
   private syncing: Promise<unknown> = Promise.resolve();
-  readonly stats = { run: 0, refused: 0, limited: 0, presses: 0, sent: 0, failed: 0, notes: 0, dropped: 0, slash: 0, autocomplete: 0 };
+  readonly stats = { run: 0, refused: 0, limited: 0, presses: 0, sent: 0, failed: 0, notes: 0, dropped: 0, slash: 0, autocomplete: 0, links: 0 };
+  /** Decision 0158: the link codes of `/link <gamertag>`. */
+  readonly links: LinkBook;
+  /** Decision 0158: the names Discord showed for user ids (messages, interactions, look-ups), for `!discord people`. */
+  private readonly names = new Map<string, { name: string; keys: string[] }>();
+  /** Decision 0158: the roles and nicknames the bot made (SYNC_FILE). */
+  private readonly syncStore: SyncStore;
+  private syncTimer: NodeJS.Timeout | undefined;
+  private syncEvery: NodeJS.Timeout | undefined;
+  private syncRun: Promise<unknown> = Promise.resolve();
+  private lastSyncNotes = '';
 
   constructor(d: DiscordBotDeps) {
     this.d = d;
     this.rest = new DiscordRest({ token: () => this.tokenState(), origin: d.origin, ...(d.fetch ? { fetch: d.fetch } : {}), ...(d.now ? { now: d.now } : {}), log: d.log });
     this.slash = new SlashRegistry({ file: d.stateDir ? join(d.stateDir, COMMANDS_FILE) : undefined, call: (m, p, b) => this.rest.call(m, p, b), log: d.log, ...(d.now ? { now: d.now } : {}) });
+    this.links = new LinkBook(() => this.now());
+    this.syncStore = new SyncStore(d.stateDir ? join(d.stateDir, SYNC_FILE) : undefined, d.log);
     const origin = d.origin;
     this.gw = new DiscordGateway({
       token: () => {
@@ -227,15 +249,29 @@ export class DiscordBot {
     });
     d.chat.register({
       name: 'discord',
-      help: '[status|test|setup|commands [sync|remove]] (the Discord bot: connected or not, who may command it (counts only), messages in and out; test sends one note; setup checks each set-up step and says what is missing; commands: the slash commands)',
+      help: '[status|test|setup|people|add <who> [member|owner|<gamertag>]|remove <who>|sync|commands [sync|remove]] (the Discord bot: connected or not, how many people it knows; people lists them; add and remove change who may command it (a Discord id, an @mention or a name); a player links their own account with /link <gamertag> in Discord; sync puts their Discord roles in step; setup checks each set-up step; the panel signs in by a code sent by Discord)',
       tier: 'more',
       group: 'info',
-      example: '!discord setup',
+      example: '!discord add 111111111111111111 member',
       run: ({ reply, args }) => {
         const sub = (args[0] ?? 'status').toLowerCase();
         this.reload();
         if (sub === 'status') {
           for (const l of this.statusLines()) reply(l);
+          return;
+        }
+        // decision 0158: who the bot knows on Discord (the owner's; chat/roles.ts)
+        if (sub === 'people') {
+          void this.peopleLines().then((ls) => ls.forEach((l) => reply(l, 'quiet')), () => reply('discord people: the list could not be read', 'quiet'));
+          return;
+        }
+        if (sub === 'add' || sub === 'remove') {
+          void (sub === 'add' ? this.addCmd(args.slice(1)) : Promise.resolve().then(() => this.removeCmd(args.slice(1)))).then((l) => reply(l, 'quiet'), (e: unknown) => reply(`discord ${sub}: ${e instanceof Error ? e.message : String(e)}`, 'quiet'));
+          return;
+        }
+        if (sub === 'sync') {
+          reply('discord sync: putting the Discord roles in step ...');
+          void this.runSync(false).then((ls) => ls.forEach((l) => reply(l, 'quiet')), () => reply('discord sync: it failed (the log says why)', 'quiet'));
           return;
         }
         if (sub === 'setup' || sub === 'check') {
@@ -251,7 +287,7 @@ export class DiscordBot {
           return;
         }
         if (sub !== 'test') {
-          reply('usage: !discord [status|test|setup|commands [sync|remove]]');
+          reply('usage: !discord [status|test|setup|people|add <who> [member|owner|<gamertag>]|remove <who>|sync|commands [sync|remove]]');
           return;
         }
         void this.test({ title: 'test notification', body: 'nothing to do', ts: this.now(), kind: 'notify.test' }).then(
@@ -274,7 +310,7 @@ export class DiscordBot {
     }
   }
 
-  private setting(key: 'discordBot' | 'discordUsers' | 'discordChannels' | 'discordNotes' | 'discordText'): unknown {
+  private setting(key: 'discordBot' | 'discordUsers' | 'discordChannels' | 'discordNotes' | 'discordText' | 'discordSync' | 'discordOwnerRole' | 'discordMemberRole' | 'discordNicknames'): unknown {
     try {
       return this.d.settings?.get(key);
     } catch {
@@ -330,6 +366,8 @@ export class DiscordBot {
         this.apply();
       }
       if (key === 'discordChannels' && this.gw.status().state === 'ready') void this.syncSlash();
+      // decision 0158: who has which role changed, or how the roles are named: the Discord roles follow
+      if (['discordSync', 'discordUsers', 'members', 'discordOwnerRole', 'discordMemberRole', 'discordNicknames'].includes(key)) this.scheduleSync();
     });
     if (off) this.offs.push(off);
     try {
@@ -343,6 +381,8 @@ export class DiscordBot {
       if (l) this.d.log.info(`discord bot: ${l} in the last ${COUNT_LOG_MS / 60_000} min (docs/discord.md "Security model")`);
     }, COUNT_LOG_MS);
     this.countTimer.unref?.();
+    this.syncEvery = outsideScope(() => setInterval(() => this.scheduleSync(0), SYNC_EVERY_MS));
+    this.syncEvery.unref?.();
     this.apply();
   }
 
@@ -386,6 +426,9 @@ export class DiscordBot {
     for (const o of this.offs.splice(0)) o();
     settingNotes.delete('discordBot');
     clearInterval(this.countTimer);
+    clearInterval(this.syncEvery);
+    clearTimeout(this.syncTimer);
+    this.syncTimer = undefined;
     for (const f of this.follows.values()) clearTimeout(f.timer);
     this.follows.clear();
     this.gw.stop();
@@ -407,7 +450,10 @@ export class DiscordBot {
   private onDispatch(t: string, data: unknown): void {
     if (t === 'MESSAGE_CREATE') this.onMessage(data);
     else if (t === 'INTERACTION_CREATE') this.onInteraction(data);
-    else if (t === 'READY') void this.syncSlash(); // a new session (a resume keeps what was registered)
+    else if (t === 'READY') {
+      void this.syncSlash(); // a new session (a resume keeps what was registered)
+      this.scheduleSync(); // decision 0158: the roles, with discordSync on
+    }
   }
 
   /**
@@ -448,9 +494,19 @@ export class DiscordBot {
 
   private onMessage(data: unknown): void {
     if (!this.on() || !this.textOn()) return; // discordText off: no text command at all
-    const m = (data ?? {}) as { id?: unknown; channel_id?: unknown; guild_id?: unknown; author?: { id?: unknown; bot?: unknown; system?: unknown }; webhook_id?: unknown; type?: unknown; content?: unknown };
+    const m = (data ?? {}) as { id?: unknown; channel_id?: unknown; guild_id?: unknown; author?: { id?: unknown; bot?: unknown; system?: unknown; username?: unknown; global_name?: unknown }; webhook_id?: unknown; type?: unknown; content?: unknown };
     const channel = typeof m.channel_id === 'string' ? m.channel_id : '';
     const author = typeof m.author?.id === 'string' ? m.author.id : '';
+    this.remember(author, m.author);
+    // decision 0158: `!link <gamertag>` / `!link <code>` from anyone (a stranger too) in a direct message; in a listed
+    // channel only a pointer there (a code typed in a channel would be seen by everyone in it)
+    const link = this.textLink(m, channel, author);
+    if (link !== undefined) {
+      const where: ReplyTo = { kind: 'channel', channel, ref: typeof m.id === 'string' ? m.id : '' };
+      if (typeof m.guild_id === 'string') this.replyTo(where, ['Link your account in a direct message to the bot, or with /link (only you see its answers).']);
+      else this.onLink(author, link, (l) => this.replyTo(where, [l]));
+      return;
+    }
     const v = gate(
       { channelId: channel, guildId: typeof m.guild_id === 'string' ? m.guild_id : undefined, authorId: author, authorBot: m.author?.bot === true || m.author?.system === true, webhookId: typeof m.webhook_id === 'string' ? m.webhook_id : undefined, type: typeof m.type === 'number' ? m.type : 0, content: typeof m.content === 'string' ? m.content : '' },
       { users: this.users(), channels: this.channels(), self: this.gw.status().self ?? undefined, prefix: this.d.chat.prefix },
@@ -638,6 +694,8 @@ export class DiscordBot {
     const answer = (type: number, body: Record<string, unknown>): Promise<unknown> => respond({ type, data: { allowed_mentions: NO_MENTIONS, ...body } });
     const quiet = (text: string): Promise<unknown> => answer(CALLBACK.message, { content: cutText(text, 2000), flags: EPHEMERAL });
     const user = typeof i.member?.user?.id === 'string' ? i.member.user.id : typeof i.user?.id === 'string' ? i.user.id : '';
+    this.remember(user, i.member?.user ?? i.user);
+    for (const [id, u] of Object.entries(i.data?.resolved?.users ?? {})) this.remember(id, u); // `/add user:` names the user it picked
     if (i.type === INTERACTION.autocomplete) return this.onAutocomplete(i, user, respond);
     if (i.type === INTERACTION.command) return this.onSlash(i, user, answer, respond, quiet);
     if (i.type !== INTERACTION.component) return; // a button press
@@ -695,6 +753,12 @@ export class DiscordBot {
     const p = this.d.chat.prefix;
     if (!this.on()) {
       void quiet('The bot does not take commands from Discord now (discordBot off).');
+      return;
+    }
+    // decision 0158: `/link` from anyone, anywhere the command shows; every answer only that user sees
+    if (i.data?.name === 'link') {
+      const line = slashLine(i.data, p) ?? '';
+      this.onLink(user, line.replace(/^\S+\s*/, ''), (l) => void quiet(l));
       return;
     }
     const g = interactionGate(this.who(i, user), { users: this.users(), channels: this.channels() });
@@ -874,24 +938,26 @@ export class DiscordBot {
     return { role: this.d.chat.roleOf?.({ kind: 'player', name: as.player, xuid: '' }) ?? 'guest', player: as.player };
   }
 
-  /**
-   * Decision 0155: a panel sign-in code to a listed user by direct message (docs/panel.md "Sign-in"). `query` picks the
-   * user: the whole id, its last 4 digits, the gamertag it is mapped to, or nothing when one user is listed. `text`
-   * makes the message for the user found. Never says which users are listed.
-   */
   /** Decision 0155: a sign-in code can go out by direct message now. */
   loginAvailable(): boolean {
     return !this.d.blocked && this.tokenState().state === 'set' && this.on() && this.users().size > 0;
   }
 
+  /**
+   * Decision 0155: a panel sign-in code to a listed user by direct message (docs/panel.md "Sign-in"). `query` picks the
+   * user: the whole id, its last 4 digits, the gamertag it is mapped to, their Discord name, or nothing when one user is
+   * listed. `text` makes the message for the user found. Never says which users are listed.
+   */
   async sendLoginCode(query: string, text: (u: { id: string; role: Role }) => string): Promise<{ ok: true; id: string; role: Role } | { ok: false; why: string }> {
-    const none = { ok: false as const, why: 'no Discord user of the bot matches that (the bot owner lists them in discordUsers)' };
-    if (this.d.blocked || this.tokenState().state !== 'set' || !this.on()) return { ok: false, why: 'the bot is not on Discord now' };
+    const none = { ok: false as const, why: 'no code was sent: the owner adds your Discord account with !discord add, or you link it in Discord with /link <gamertag>' };
+    if (this.d.blocked || this.tokenState().state !== 'set' || !this.on()) return { ok: false, why: 'no code can be sent by Discord now: sign in from the game or another device' };
     const q = query.trim().toLowerCase();
     const all = [...this.users()];
+    if (q === '' && all.length > 1) return { ok: false, why: 'type your gamertag, your Discord name or the last 4 digits of your Discord id first' };
     const hits = all.filter((id) => {
       if (q === '') return all.length === 1;
       if (id === q || (q.length === 4 && id.endsWith(q))) return true;
+      if (this.names.get(id)?.keys.includes(q)) return true;
       const as = discordUserAs(this.text('discordUsers', 'none'), id);
       return as !== undefined && 'player' in as && as.player.toLowerCase() === q;
     });
@@ -931,8 +997,31 @@ export class DiscordBot {
     return `discord bot: ${this.on() ? 'on' : 'off'}, gateway ${g.state}, notes ${notesText(this.notesTo())}; ${this.stats.notes} notes, ${this.stats.sent} sent, ${this.stats.failed} failed, ${this.stats.dropped} dropped`;
   }
 
-  /** `!discord`: the state, the lists' sizes (never the ids' whole digits), the counts. */
+  /** Decision 0158: why the bot is not connected to Discord, or undefined when it is. */
+  private connWhy(): string | undefined {
+    const g = this.gw.status();
+    const t = this.tokenState();
+    if (this.d.blocked) return this.d.blocked;
+    if (!this.on()) return 'it is switched off: !set discordBot on';
+    if (t.state !== 'set') return 'no working token is set: docs/discord.md "Set-up from nothing"';
+    if (g.state === 'ready') return undefined;
+    return g.state === 'stopped' && g.why ? g.why : 'it is connecting; if this lasts, !discord setup says what is missing';
+  }
+
+  /** `2 people (1 owner, 1 member)`: who the bot knows on Discord, by role. */
+  private knownText(): string {
+    const ids = [...this.users()];
+    if (!ids.length) return 'nobody yet (an owner adds people: !discord add <id or @name>; a player links: /link <gamertag> in Discord)';
+    const by = { owner: 0, member: 0, guest: 0 };
+    for (const id of ids) by[this.whoIs(id).role]++;
+    const parts = [by.owner ? `${by.owner} owner${by.owner === 1 ? '' : 's'}` : '', by.member ? `${by.member} member${by.member === 1 ? '' : 's'}` : '', by.guest ? `${by.guest} with no role` : ''].filter(Boolean);
+    return `${ids.length} ${ids.length === 1 ? 'person' : 'people'} (${parts.join(', ')}; !discord people lists them)`;
+  }
+
+  /** `!discord`: connected or not and who it knows (plainly), then the state, the lists' sizes (never the ids' whole digits), the counts. */
   statusLines(): string[] {
+    const why = this.connWhy();
+    const plain = `discord: ${why ? `not connected (${why})` : 'connected'}; knows ${this.knownText()}`;
     const g = this.gw.status();
     const t = this.tokenState();
     const state = g.state === 'ready' ? `ready for ${durationText((this.now() - g.since) / 1000)}` : g.state === 'stopped' && g.why ? `stopped: ${g.why}` : g.state;
@@ -942,7 +1031,7 @@ export class DiscordBot {
     const chans = this.channels().size;
     const lists = `discord bot: ${users} user${users === 1 ? '' : 's'}${users === 0 ? ' (nobody may command it: !set discordUsers <your Discord user id>)' : ''}, ${chans} channel${chans === 1 ? '' : 's'}, notes ${notesText(this.notesTo())}; in: ${this.stats.run} run, ${this.stats.presses} presses, ${this.stats.refused} refused, ${this.stats.limited} rate-limited, ${this.ignored.total} ignored; out: ${this.stats.sent} sent, ${this.stats.failed} failed${this.lastFail ? ` (last: ${this.lastFail})` : ''}, ${this.rest.waiting()} waiting`;
     const slash = `discord bot: text commands ${this.textOn() ? 'on' : 'off (slash commands only, no intent asked for)'}; slash commands ${slashText(this.slash.status())}; ${this.stats.slash} run, ${this.stats.autocomplete} autocompletes`;
-    return [this.scrub(head), this.scrub(lists), this.scrub(slash)];
+    return [this.scrub(plain), this.scrub(head), this.scrub(lists), this.scrub(slash)];
   }
 
   /** `!discord setup`: every set-up step with its state and fix (discord-setup.ts), the invite link last. */
@@ -996,5 +1085,274 @@ export class DiscordBot {
     if (t.state === 'refused') return `discordBot: the token is ${tokenText(t)}, so nothing connects (docs/discord.md)`;
     const users = this.text('discordUsers', 'none');
     return `discordBot: token ${tokenText(t)}; connecting (!discord says when it is ready); users ${idsText(users)}${idSet(users).size === 0 ? ': nobody may command it yet (!set discordUsers <your Discord user id>)' : ''}`;
+  }
+
+  // ---- decision 0158: people, links and the Discord roles ------------------------------------------------------------
+
+  /** A Discord user's names as Discord showed them (their display name first), kept for `!discord people` and look-ups. */
+  private remember(id: string, u: { username?: unknown; global_name?: unknown } | undefined, nick?: unknown): void {
+    if (!SNOWFLAKE_RE.test(id) || !u) return;
+    // eslint-disable-next-line no-control-regex
+    const clean = (v: unknown): string => (typeof v === 'string' ? stripFormatting(`${v} `).replace(/[\u0000-\u001f\u007f@`]/g, '').trim().slice(0, 32) : ''); // a name goes into a whisper: no colour code, no mention
+    const all = [clean(u.global_name), clean(u.username), clean(nick)].filter(Boolean);
+    if (!all.length) return;
+    const old = this.names.get(id);
+    this.names.delete(id);
+    this.names.set(id, { name: all[0]!, keys: [...new Set([...all.map((n) => n.toLowerCase()), ...(old?.keys ?? [])])].slice(0, 6) });
+    if (this.names.size > 200) this.names.delete(this.names.keys().next().value!);
+  }
+
+  /** The names of these users, asked of Discord for the ones not seen yet (GET /users/<id>: no intent needed). */
+  private async fillNames(ids: readonly string[]): Promise<void> {
+    if (this.connWhy() !== undefined) return;
+    for (const id of ids.filter((x) => !this.names.has(x)).slice(0, 10)) {
+      const r = await outsideScope(() => this.rest.call('GET', `/users/${id}`));
+      if (r.ok) this.remember(id, r.body as { username?: unknown; global_name?: unknown });
+    }
+  }
+
+  /** `!link <gamertag>` / `!link <code>` typed as a message (a direct message, or `!link` in a listed channel): its argument, else undefined. */
+  private textLink(m: { guild_id?: unknown; author?: { bot?: unknown; system?: unknown }; webhook_id?: unknown; type?: unknown; content?: unknown }, channel: string, author: string): string | undefined {
+    if (typeof m.webhook_id === 'string' || m.author?.bot === true || m.author?.system === true || !SNOWFLAKE_RE.test(author) || author === this.gw.status().self) return undefined;
+    const type = typeof m.type === 'number' ? m.type : 0;
+    if (type !== 0 && type !== 19) return undefined;
+    const dm = typeof m.guild_id !== 'string';
+    if (!dm && !this.channels().has(channel)) return undefined;
+    const first = (typeof m.content === 'string' ? m.content : '').split(/\r?\n/).find((l) => l.trim() !== '')?.trim() ?? '';
+    const p = this.d.chat.prefix;
+    const body = first.startsWith(p) ? first.slice(p.length) : dm ? first : undefined;
+    const mm = body === undefined ? null : /^link(?:\s+(.*))?$/i.exec(body.trim());
+    return mm ? (mm[1] ?? '').trim().slice(0, 40) : undefined;
+  }
+
+  /**
+   * `/link <gamertag>`: a code whispered to that player in the game (never shown on Discord); `/link <code>`: the
+   * Discord account acts as that player from now on (`<id>=<gamertag>` in discordUsers), with the player's role. Anyone
+   * may ask, a stranger too: only the player who reads the whisper can finish it. `answer` goes to that user alone.
+   */
+  private onLink(user: string, arg: string, answer: (line: string) => void): void {
+    const p = this.d.chat.prefix;
+    try {
+      const lim = this.limiter.take(user, this.now());
+      if (lim !== 'ok') {
+        this.stats.limited++;
+        if (lim === 'over') answer(`Slow down: at most ${USER_RATE.max} commands in ${USER_RATE.windowMs / 1000} s.`);
+        return;
+      }
+      const a = arg.trim();
+      if (!a) {
+        answer(`/link <your gamertag> (or ${p}link <your gamertag>): the bot whispers you a code in the game; then /link <that code> here, and your Discord account acts as your player, with your player's role.`);
+        return;
+      }
+      if (/^\d{6}$/.test(a)) {
+        this.finishLink(user, a, answer);
+        return;
+      }
+      if (!/^[A-Za-z][A-Za-z0-9 _.-]{0,31}$/.test(a)) {
+        answer('That is not a gamertag: /link <your gamertag>, as the game shows it.');
+        return;
+      }
+      const online = this.d.players?.find(a);
+      const self = this.botName();
+      if (!online || online.toLowerCase() === self?.toLowerCase()) {
+        answer(`No player named ${a} is in the game now: join the game with that gamertag, then /link ${a} again.`);
+        return;
+      }
+      if (!this.d.whisper) {
+        answer(`This bot cannot whisper in the game: ask its owner to add you (${p}discord add).`);
+        return;
+      }
+      const r = this.links.start(user, online);
+      if (!r.ok) {
+        answer(`Not now: ${r.why}.`);
+        return;
+      }
+      const who = this.names.get(user)?.name ?? `user ${last4(user)}`;
+      const why = this.d.whisper(online, `${who} on Discord asks to act as you with the bot. If that is you, send the bot on Discord: /link ${r.code} (5 min, once). If not, ignore this and never give the code to anyone.`);
+      if (why) {
+        answer(`The code could not be whispered to ${online}: ${why}.`);
+        return;
+      }
+      this.stats.links++;
+      this.d.log.info(`discord: a link code went to ${online} by whisper, for user ${last4(user)}`);
+      answer(`A code went to ${online} in the game as a whisper (only they see it). Type it here within 5 minutes: /link <the code> (or ${p}link <the code>).`);
+    } catch (e) {
+      this.d.log.warn(this.scrub(`discord: a link failed: ${e instanceof Error ? e.message : String(e)}`));
+    }
+  }
+
+  private finishLink(user: string, code: string, answer: (line: string) => void): void {
+    const r = this.links.finish(user, code);
+    if (!r.ok) {
+      answer(`Not linked: ${r.why}.`);
+      return;
+    }
+    const s = this.d.settings;
+    try {
+      if (!s?.set) throw new Error('the settings cannot be changed here');
+      s.set('discordUsers', withUser(this.text('discordUsers', 'none'), user, r.gamertag));
+    } catch (e) {
+      answer(`Not linked: ${e instanceof Error ? e.message : String(e)}.`);
+      return;
+    }
+    const who = this.whoIs(user);
+    const name = this.names.get(user)?.name ?? `user ${last4(user)}`;
+    this.d.log.info(`discord: user ${last4(user)} linked to ${r.gamertag} (${aRole(who.role)})`);
+    this.d.whisper?.(r.gamertag, `Linked: ${name} on Discord now acts as you with the bot (the owner can undo it: ${this.d.chat.prefix}discord remove).`);
+    const may = who.role === 'guest' ? `you may use ${roleWords('guest', this.d.chat.prefix)}; the owner can make ${r.gamertag} a member` : `you may use ${roleWords(who.role, this.d.chat.prefix)}`;
+    answer(`Linked: on Discord you act as ${r.gamertag} now, ${roleText(who.role)}: ${may}. Send commands in a direct message to the bot${this.channels().size ? ' or in its channel' : ''}.`);
+  }
+
+  /** A Discord user named in a command: an id or @mention as it is, else a name looked up (case-insensitive) in the bot's servers. */
+  private async findUser(q: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
+    const id = mentionId(q);
+    if (id) return { ok: true, id };
+    const name = q.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[^\s@#:<>]{2,32}$/.test(name)) return { ok: false, why: `"${q.slice(0, 32)}" is not a Discord id, an @mention or a name` };
+    const ids = new Set<string>();
+    for (const [i, n] of this.names) if (n.keys.includes(name)) ids.add(i);
+    const g = this.gw.status();
+    let refused = false;
+    if (this.connWhy() === undefined && g.guilds?.length) {
+      for (const guild of g.guilds.slice(0, 5)) {
+        const r = await outsideScope(() => this.rest.call('GET', `/guilds/${guild}/members/search?query=${encodeURIComponent(name)}&limit=10`));
+        if (!r.ok) {
+          if (r.status === 403) refused = true;
+          continue;
+        }
+        for (const m of (Array.isArray(r.body) ? r.body : []) as { user?: { id?: unknown; username?: unknown; global_name?: unknown }; nick?: unknown }[]) {
+          const uid = typeof m.user?.id === 'string' ? m.user.id : '';
+          if (!SNOWFLAKE_RE.test(uid)) continue;
+          this.remember(uid, m.user, m.nick);
+          if ([m.user?.username, m.user?.global_name, m.nick].some((v) => typeof v === 'string' && v.toLowerCase() === name)) ids.add(uid);
+        }
+      }
+    } else if (!ids.size) {
+      return { ok: false, why: `the bot is not connected to Discord, so it cannot look "${q}" up: give the Discord id instead (Developer Mode, then right-click the name > Copy User ID)` };
+    }
+    if (ids.size === 1) return { ok: true, id: [...ids][0]! };
+    if (ids.size > 1) return { ok: false, why: `${ids.size} people are called "${q}": give the Discord id or an @mention instead` };
+    return { ok: false, why: `nobody called "${q}" is in the bot's servers${refused ? ' (Discord refused the name search: switch on the Server Members Intent, docs/discord.md "People")' : ''}: give the Discord id (Developer Mode, then right-click the name > Copy User ID) or an @mention` };
+  }
+
+  /** `Alice (...1234)` or `user ...1234`. */
+  private personText(id: string): string {
+    const n = this.names.get(id)?.name;
+    return n ? `${n} (${last4(id)})` : `user ${last4(id)}`;
+  }
+
+  /** `!discord add <who> [member|owner|<gamertag>]`: the person written into discordUsers (the owner's). */
+  private async addCmd(args: readonly string[]): Promise<string> {
+    const p = this.d.chat.prefix;
+    const usage = `usage: ${p}discord add <Discord id, @mention or name> [member|owner|<gamertag>] (member when left out)`;
+    if (!args[0]) return usage;
+    const as = asWord(args.slice(1).join(' '));
+    if (!as) return `${usage}; "${args.slice(1).join(' ').slice(0, 32)}" is none of these`;
+    const f = await this.findUser(args[0]);
+    if (!f.ok) return `discord add: ${f.why}`;
+    const s = this.d.settings;
+    if (!s?.set) return 'discord add: the settings cannot be changed here';
+    await this.fillNames([f.id]);
+    const listed = this.users().has(f.id);
+    const before = this.whoIs(f.id).role;
+    s.set('discordUsers', withUser(this.text('discordUsers', 'none'), f.id, as)); // a SettingError (a full list) is the reply
+    const now = this.whoIs(f.id);
+    const what = now.player ? `acting as ${now.player}, ${roleText(now.role)}` : roleText(now.role);
+    this.d.log.info(`discord: ${listed ? 'changed' : 'added'} user ${last4(f.id)}: ${what}`);
+    return listed ? `discord: ${this.personText(f.id)} is now ${what} (was ${roleText(before)})` : `discord: added ${this.personText(f.id)}, ${what}: they may command the bot from Discord and get a panel sign-in code by Discord`;
+  }
+
+  /** `!discord remove <who>` (an id, an @mention, the last 4 digits, a name or the gamertag a person acts as). */
+  private removeCmd(args: readonly string[]): string {
+    const p = this.d.chat.prefix;
+    const q = args.join(' ').trim();
+    if (!q) return `usage: ${p}discord remove <Discord id, @mention, name or the last 4 digits> (${p}discord people lists them)`;
+    const entries = userEntries(this.text('discordUsers', 'none'));
+    const id = mentionId(q);
+    const ql = q.replace(/^\.{3}/, '').replace(/^@/, '').toLowerCase();
+    const hits = entries.filter((e) => (id ? e.id === id : (/^\d{4}$/.test(ql) && e.id.endsWith(ql)) || (e.as !== '' && !/^(owner|member)$/i.test(e.as) && e.as.toLowerCase() === ql) || this.names.get(e.id)?.keys.includes(ql) === true));
+    if (hits.length === 0) return `discord remove: "${q.slice(0, 32)}" is not one of the bot's Discord people (${p}discord people lists them)`;
+    if (hits.length > 1) return `discord remove: ${hits.length} people match "${q.slice(0, 32)}": give the Discord id or the last 4 digits`;
+    const s = this.d.settings;
+    if (!s?.set) return 'discord remove: the settings cannot be changed here';
+    const who = hits[0]!.id;
+    const name = this.personText(who);
+    s.set('discordUsers', withoutUser(this.text('discordUsers', 'none'), who));
+    this.d.log.info(`discord: removed user ${last4(who)}`);
+    return `discord: removed ${name}: they may no longer command the bot from Discord, and their panel devices are signed out`;
+  }
+
+  /** `!discord people`: each person with their Discord name, role and gamertag, a few to a line. */
+  private async peopleLines(): Promise<string[]> {
+    const p = this.d.chat.prefix;
+    const entries = userEntries(this.text('discordUsers', 'none'));
+    if (!entries.length) return [`discord people: nobody yet: ${p}discord add <Discord id, @mention or name> [member|owner], or a player types /link <gamertag> in Discord`];
+    await this.fillNames(entries.map((e) => e.id));
+    const lines: string[] = [];
+    let cur = `discord people (${entries.length} of ${IDS_MAX}): `;
+    let first = true;
+    for (const e of entries) {
+      const w = this.whoIs(e.id);
+      const part = `${this.personText(e.id)}: ${w.player ? `${w.player}, ` : ''}${roleText(w.role)}`;
+      if (!first && cur.length + part.length > 230) {
+        lines.push(cur);
+        cur = '';
+        first = true;
+      }
+      cur += first ? part : `; ${part}`;
+      first = false;
+    }
+    lines.push(cur);
+    return lines.map((l) => this.scrub(l));
+  }
+
+  /** The panel's Access list (GET /api/discord/people, the owner's): each person, and why the names may be missing. */
+  async people(): Promise<{ people: { id: string; name: string | null; role: Role; player: string | null }[]; why?: string }> {
+    const entries = userEntries(this.text('discordUsers', 'none'));
+    await this.fillNames(entries.map((e) => e.id));
+    const why = this.connWhy();
+    return { people: entries.map((e) => ({ id: e.id, name: this.names.get(e.id)?.name ?? null, role: this.whoIs(e.id).role, player: this.whoIs(e.id).player ?? null })), ...(why ? { why: 'the names show once the bot is connected to Discord' } : {}) };
+  }
+
+  /** The Discord roles and nicknames in step once (discord-people.ts syncRoles); its lines. `auto`: a scheduled run (logs only changes). */
+  runSync(auto: boolean): Promise<string[]> {
+    const run = this.syncRun.then(() =>
+      outsideScope(async () => {
+        const g = this.gw.status();
+        const ready = this.connWhy() === undefined;
+        const people = userEntries(this.text('discordUsers', 'none')).map((e) => {
+          const w = this.whoIs(e.id);
+          return { id: e.id, role: w.role, gamertag: w.player };
+        });
+        const name = (k: 'discordOwnerRole' | 'discordMemberRole', d: string): string => {
+          const v = this.setting(k);
+          return typeof v === 'string' ? v : d;
+        };
+        const r = await syncRoles({ call: (m, path, b) => this.rest.call(m, path, b), self: ready ? g.self : null, guilds: ready ? g.guilds : null, people, names: { owner: name('discordOwnerRole', 'Bot owner'), member: name('discordMemberRole', 'Bot member') }, nicknames: this.setting('discordNicknames') === true, state: this.syncStore.state, app: this.appId() });
+        this.syncStore.save();
+        const lines = r.lines.map((l) => this.scrub(l));
+        if (auto) {
+          const notes = lines.filter((l) => !l.startsWith('discord sync: ')).join('\n');
+          if (r.changed) for (const l of lines.filter((x) => x.startsWith('discord sync: '))) this.d.log.info(l);
+          if (notes !== this.lastSyncNotes) for (const l of notes.split('\n').filter(Boolean)) this.d.log.warn(`discord sync: ${l}`);
+          this.lastSyncNotes = notes;
+        } else if (this.setting('discordSync') !== true) lines.push('discordSync is off, so this ran once: !set discordSync on keeps the Discord roles in step by themselves');
+        return lines;
+      }),
+    );
+    this.syncRun = run.catch(() => undefined);
+    return run;
+  }
+
+  /** With discordSync on: a sync soon (after a change, a READY, every hour). */
+  private scheduleSync(ms = SYNC_DELAY_MS): void {
+    if (!this.started || this.syncTimer || this.setting('discordSync') !== true || !this.on()) return;
+    this.syncTimer = outsideScope(() =>
+      setTimeout(() => {
+        this.syncTimer = undefined;
+        void this.runSync(true).catch(() => undefined);
+      }, ms),
+    );
+    this.syncTimer.unref?.();
   }
 }

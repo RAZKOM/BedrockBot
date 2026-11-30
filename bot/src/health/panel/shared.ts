@@ -101,6 +101,8 @@ export const PHONE_MAX_PX = 799;
 /** Who is signed in ({ role, name, device }; 401: not signed in, decision 0155) and the signed-in devices. */
 export const ME_PATH = '/api/me';
 export const DEVICES_PATH = '/api/devices';
+/** Decision 0158: the Discord people the bot knows (the owner's; Access's Discord list). */
+export const DISCORD_PEOPLE_PATH = '/api/discord/people';
 /** localStorage key: the theme. */
 export const THEME_KEY = 'bbpanel-theme';
 

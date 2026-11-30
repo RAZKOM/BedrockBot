@@ -11,7 +11,7 @@ import { argSuggestions, barCommand } from '../../../src/health/panel/client/com
 import { codeOf, devicesOf } from '../../../src/health/panel/client/access.ts';
 import { COMMAND_ROLES, queuedLineRefusal, requiredRole, roleAllows } from '../../../src/chat/roles.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { DEVICES_PATH, ME_PATH, PHONE_MAX_PX, type QueueView } from '../../../src/health/panel/shared.ts';
+import { DEVICES_PATH, DISCORD_PEOPLE_PATH, ME_PATH, PHONE_MAX_PX, type QueueView } from '../../../src/health/panel/shared.ts';
 import { liteState } from '../../../src/health/panel/state.ts';
 import { brakeOf } from '../../../src/tasks/brake.ts';
 import { QUEUE_REFUSE } from '../../../src/tasks/queue.ts';
@@ -137,7 +137,7 @@ describe('the preview rules', () => {
   });
 
   it('the preview says what the command dispatch says: every command of chat/roles.ts, for a member and a guest (a guard)', () => {
-    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos']];
+    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos'], ['remove', 'x'], ['people'], ['sync'], ['setup']];
     for (const name of Object.keys(COMMAND_ROLES)) {
       for (const args of samples) {
         for (const role of ['member', 'guest'] as const) {
@@ -351,6 +351,25 @@ describe('who is signed in, and the devices', () => {
     expect(codeOf(' 123-456 ')).toBe('123456');
     expect(devicesOf([{ name: 'x' }])).toEqual([{ name: 'x', id: 'x' }]);
     expect(devicesOf({ nope: 1 })).toEqual([]);
+  });
+
+  it('Advanced, Access: the Discord people with Remove, and Add with a role, each through the preview (decision 0158)', async () => {
+    const people = { people: [{ id: '111111111111111111', name: 'Alex', role: 'member', player: 'Steve' }, { id: '121212121212121212', name: null, role: 'owner', player: null }] };
+    const h = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === DEVICES_PATH ? answer({ devices: [] }) : u === DISCORD_PEOPLE_PATH ? answer(people) : undefined) });
+    h.tap('tb-more');
+    h.tap('dt-advanced');
+    h.tap('sub-access');
+    await flush();
+    expect(h.fetched).toContain(DISCORD_PEOPLE_PATH);
+    const rows = h.els.get('ac-dc')!.children;
+    expect(rows.map((r) => r.children.slice(0, 3).map((c) => c.textContent))).toEqual([['Alex (...1111)', 'Steve', 'member'], ['...1212', '-', 'owner']]);
+    rows[0]!.children[3]!.children[0]!.fire('click');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!discord remove 111111111111111111');
+    h.tap('pv-cancel');
+    h.els.get('ac-dwho')!.value = ' alex ';
+    h.els.get('ac-drole')!.value = 'owner';
+    h.tap('ac-dadd');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!discord add alex owner');
   });
 
   it('a refused approval says why and shows no Confirm; another code needs its own preview', async () => {

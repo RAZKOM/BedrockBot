@@ -62,8 +62,11 @@ things from time to time.
 7. **Test it.** `!discord` says whether it is connected (`discord bot: on, token set (discord-bot.token); gateway ready
    for 5 s (1 session, ...)`). `!discord test` sends one test note to where notes go. Then, in the listed channel, send
    `!pos`: the reply comes back as a reply to your message. In a direct message to the bot the `!` may be left out.
-   Type `/` in the channel: the bot's six slash commands are listed (they can take a minute to show the first time).
+   Type `/` in the channel: the bot's ten slash commands are listed (they can take a minute to show the first time).
    `!discord setup` checks every step above and says what is missing ("The set-up check" below).
+
+8. **Add the other people** who may command the bot: `!discord add @name member` (or `owner`), or let each player
+   link their own account with `/link <gamertag>` ("People" and "Linking a gamertag" below).
 
 **What to keep safe.** Anyone who can log in as a listed Discord user can command the bot as its owner. Use
 two-factor login on that account. If the token leaks, Reset Token in the portal and put the new one in place
@@ -79,16 +82,27 @@ two-factor login on that account. If the token leaks, Reset Token in the portal 
 | `discordNotes` | dm | where notes go: `dm` (a direct message to each listed user), a channel id, or `none` |
 | `discordText` | on | commands typed as messages too; off: slash commands only, and the Message Content intent is not needed |
 | `verboseDiscord` | normal | how much of a command's talk follows into Discord ("How much follows" below) |
+| `discordSync` | off | give each person the bot knows a Discord role for their bot role ("Roles and nicknames in Discord") |
+| `discordOwnerRole` | Bot owner | the name of the role the owners get (`none`: no role for owners) |
+| `discordMemberRole` | Bot member | the name of the role the members get (`none`: no role for members) |
+| `discordNicknames` | off | with `discordSync`: each person linked to a gamertag gets that gamertag as their nickname in the server |
 
 `!set` shows the lists as `2 ids (...1111 member, ...2222)`. The panel's settings editor holds the whole value it
-edits (the panel needs a signed-in device of its own). These five `discord*` settings, `members` and
-`panelTokenLogin` can be changed in the game, the panel or `settings.json`, never from Discord itself.
+edits (the panel needs a signed-in device of its own). The first five `discord*` settings, `members` and
+`panelTokenLogin` can be changed in the game, the panel or `settings.json`, never with `!set` from Discord itself;
+an owner changes `discordUsers` from Discord only through `!discord add` and `!discord remove` (and `/add`,
+`/remove`), and a player only through `/link` with the code the game whispers them.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `!discord` (or `!discord status`) | three lines: connected or not, the lists and the counts, text and slash commands |
+| `!discord` (or `!discord status`) | connected or not and how many people it knows, then the lists and the counts, text and slash commands |
+| `!discord people` | who may command the bot from Discord: their Discord name, role and gamertag (the owner's) |
+| `!discord add <who> [member\|owner\|<gamertag>]` | lets that Discord user command the bot (member when left out); `<who>` is an @mention, an id, or a name ("People") |
+| `!discord remove <who>` | takes that person off (an id, an @mention, the last 4 digits, their name or gamertag); their panel devices are signed out |
+| `!discord sync` | puts the Discord roles and nicknames in step once and says what is missing ("Roles and nicknames in Discord") |
+| `!link <gamertag>` / `!link <code>` | in a direct message to the bot (or `/link`): links your Discord account to your player ("Linking a gamertag") |
 | `!discord test` | sends one test note to where notes go and says what happened |
 | `!discord setup` (or `check`) | checks each set-up step and says what is missing ("The set-up check") |
 | `!discord commands` | the slash commands' registration |
@@ -99,9 +113,10 @@ edits (the panel needs a signed-in device of its own). These five `discord*` set
 `!discord`, when all is well:
 
 ```
+discord: connected; knows 2 people (1 owner, 1 member; !discord people lists them)
 discord bot: on, token set (BEDROCKBOT_DISCORD_TOKEN); gateway ready for 3 min 2 s (1 session, 1 resumed, 1 reconnects, heartbeat 48 ms)
 discord bot: 1 user, 1 channel, notes dm; in: 4 run, 1 presses, 1 refused, 0 rate-limited, 3 ignored; out: 9 sent, 0 failed, 0 waiting
-discord bot: text commands on; slash commands 6 for DMs and 1 server; 2 run, 5 autocompletes
+discord bot: text commands on; slash commands 10 for DMs and 1 server; 2 run, 5 autocompletes
 ```
 
 `!discord test`: `discord bot: test sent to 1 of 1 channel (channel ...3333)`. Both read the token again. `!notify`
@@ -109,7 +124,7 @@ carries a short line too (`discord bot: on, gateway ready, notes dm; 2 notes, 9 
 
 ## Slash commands
 
-Six commands, put in place by the bot itself. Each option offers suggestions as you type.
+Ten commands, put in place by the bot itself. The first six offer suggestions as you type.
 
 | Command | Runs | Why it is its own command |
 |---|---|---|
@@ -119,12 +134,85 @@ Six commands, put in place by the bot itself. Each option offers suggestions as 
 | `/goto place:` | `!goto <place>` | the place is offered as you type, from the bot's waypoints |
 | `/queue do:` | `!queue [<do>]` | empty shows the queue; `add <command>`, `pause`, `resume`, `clear`, `retry <id>` offered |
 | `/run line:` | `!<line>` | every other command; the command names, then their words and waypoints, offered as you type |
+| `/add user: as:` | `!discord add <user> [<as>]` | Discord's own user picker; the owner's |
+| `/remove user:` | `!discord remove <user>` | the same picker; the owner's |
+| `/people` | `!discord people` | the owner's list, one tap |
+| `/link gamertag_or_code:` | `!link ...` | anyone, a stranger too: your gamertag, then the code the game whispers you |
 
 `/run` reaches every command the bot has (the same line as typed after `!`: `/run line:get wood 16` is `!get wood 16`), so a new command needs nothing on
-Discord's side. A command Discord may not run (`!quit`, `!test`, `!learn`) is never offered. In a server the six show
+Discord's side. A command Discord may not run (`!quit`, `!test`, `!learn`) is never offered. In a server the ten show
 at once; in a direct message they can take a while the first time. They work in a listed channel and in a direct
-message with the bot, for listed users only, under the same rules as a typed command. A refusal or a stranger gets an
-answer only that user sees.
+message with the bot, for listed users only, under the same rules as a typed command (`/link` works for anyone,
+anywhere it shows). A refusal or a stranger gets an answer only that user sees.
+
+## People
+
+The people who may command the bot from Discord are the `discordUsers` setting; these commands change it for you
+(the owner's, in the game, the panel, or Discord):
+
+```
+!discord add @Alex                      Alex may command the bot as a member
+!discord add Alex owner                 the same, as an owner (a name is looked up in the bot's servers)
+!discord add 111111111111111111 Steve   that user acts as the player Steve, with Steve's role
+!discord people                         who is on the list
+!discord remove Alex
+```
+
+`<who>` is an @mention (in Discord), a Discord user id, or a name. A name is matched, ignoring case, to the username,
+display name or server nickname of the people in the servers the bot is in; when two people match, the bot asks for
+the id or an @mention. Looking names up needs the **Server Members Intent** (Developer Portal, the application, Bot,
+Privileged Gateway Intents); without it give the id or an @mention. The list holds at most 10 people.
+
+An added person may also get a panel sign-in code by Discord ([panel.md](panel.md) "Sign-in"). Removing a person
+signs out the panel devices they signed in. The panel's Advanced, Access has the same list with Remove and Add.
+
+## Linking a gamertag
+
+A player can link their own Discord account, with no owner needed:
+
+1. Be in the game with that gamertag.
+2. In Discord, type `/link <your gamertag>` (anywhere the bot's commands show), or send `!link <your gamertag>` in a
+   direct message to the bot.
+3. The bot whispers you a 6-digit code in the game. Nobody else sees it, and it is never shown on Discord.
+4. Type `/link <the code>` in Discord within 5 minutes. Your Discord account now acts as your player, with your
+   player's role (an owner, a member, or neither: then only the read-only commands); the game whispers you that it
+   is linked.
+
+A code works once, for 5 minutes, and only for the Discord account that asked for it. Five wrong codes lock that
+account out of linking for 5 minutes; at most 5 codes are whispered in 10 minutes in all, and one waits per gamertag
+at a time. If the whisper names a Discord user you do not know, ignore it and never give the code to anyone. The owner
+undoes a link with `!discord remove`.
+
+## Roles and nicknames in Discord
+
+With `discordSync` on, the bot gives each person it knows a role in your Discord server: `Bot owner` for the owners,
+`Bot member` for the members (the names are `discordOwnerRole` and `discordMemberRole`), and takes it away when their
+role changes or they are removed. With `discordNicknames` on too, each person linked to a gamertag gets it as their
+nickname there. It runs when the bot connects, a few seconds after a change, and every hour; `!discord sync` runs it
+once now and says what is missing.
+
+The bot makes the two roles itself, with no permissions, and only ever gives, takes or renames the roles it made. A
+role of the same name it did not make is left alone (rename one of the two). It never changes the server owner's
+nickname: Discord lets no bot do that, so set it yourself.
+
+What the owner does in Discord, once:
+
+1. **Give the bot Manage Roles** (and **Manage Nicknames** for the nicknames): Server Settings, Roles, the bot's role
+   (named after the bot), Permissions, switch them on, Save. Or invite the bot again with the link `!discord sync`
+   prints when they are missing (it carries the two permissions; nothing else changes).
+2. **Put the bot's role above the roles it gives**: Server Settings, Roles, drag the bot's role above `Bot owner` and
+   `Bot member`. For nicknames it must also be above the highest role of each person it renames.
+3. `!set discordSync on` (and `!set discordNicknames on`), then `!discord sync`. Each line says what was done, or what
+   is still missing and where to fix it:
+
+```
+discord sync: server ...4444: roles Bot owner, Bot member (made 2); gave 2, took 0 away
+missing Manage Roles in server ...4444: Server Settings > Roles > "MyBot" > Permissions: switch on Manage Roles (or invite the bot again with https://...)
+missing: in server ...4444 "MyBot" sits below "Bot member", so the bot cannot give it: Server Settings > Roles: drag "MyBot" above "Bot member"
+skipped: the nickname of the server owner (...1111): Discord lets no bot change it; set it yourself
+```
+
+The roles the bot made and the nicknames it set are kept in `discord-roles.json` next to `config.json` (ids only).
 
 When `discordBot` goes off the commands stay in Discord's list but do nothing (Discord shows "The application did not
 respond"); `!discord commands remove` takes them out for good.
@@ -287,7 +375,9 @@ the rest is for `!discord setup`.
 | `disallowed intents (4014): switch on the Message Content intent ...` | switch it on (step 2), or `!set discordText off` for slash commands only: the bot then connects again by itself |
 | `gateway waiting (..., last: 4000 ...)` | Discord or the network is away; it tries again by itself, waiting up to 5 minutes between tries |
 | no reply at all to a message | you or the channel is not listed, or you typed in a channel the bot does not take: `!discord setup` in the game |
-| `Only the users this bot was told to take commands from may use it.` | your id is not in `discordUsers` |
+| `Only the users this bot was told to take commands from may use it. ...` | your id is not in `discordUsers`: ask the owner (`!discord add`), or link your player with `/link <gamertag>` |
+| `No player named ... is in the game now` (after `/link`) | join the game with that gamertag first, then `/link` again |
+| `discord add: nobody called "..." is in the bot's servers` | give the id or an @mention, or switch on the Server Members Intent ("People") |
 | `Not taken in this channel: use a channel the bot was given, or a direct message to the bot.` | add the channel to `discordChannels`, or send a direct message |
 | `!quit is not taken from Discord: it ends the bot, and nothing on Discord can start it again` | type it in the game or the panel |
 | `Discord may not change its own door (...)` | change the `discord*` settings in the game, the panel or `settings.json` |

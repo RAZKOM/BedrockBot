@@ -20,10 +20,11 @@ phone layout and the scopes, the slash commands), [0116](../decisions/0116-away-
 | `bot/src/health/notify/discord-bot.ts` | `DiscordBot`: the wiring (messages and slash commands to commands, replies, notes, buttons (`askButtons`), `!discord`) |
 | `bot/src/health/notify/discord-slash.ts` | the slash commands, pure (`SLASH_DEFS`, `slashPayload`, `slashLine`, `autocomplete`) and their registration (`SlashRegistry`, the hash file) |
 | `bot/src/health/notify/discord-setup.ts` | `!discord setup` (`setupCheck`, `setupLines`, `channelPermissions`) |
+| `bot/src/health/notify/discord-people.ts` | decision 0158, pure: the `discordUsers` edits (`withUser`, `withoutUser`, `asWord`), the link codes (`LinkBook`), the players in the game (`OnlinePlayers`), the role sync (`syncRoles`, `SyncStore`, `discord-roles.json`) |
 | `bot/src/health/panel/away.ts` | `NoteSink`: away mode's notes to each sink that is on |
 | `bot/src/events/actor.ts` | `viaDiscord`, `sourceOf`: a command's source `discord` |
-| `bot/test/unit/health/discord-access.test.ts`, `discord-bot.test.ts`, `discord-messages.test.ts`, `discord-slash.test.ts`, `discord-setup.test.ts`, `fake-discord.ts` | the rules; the gateway and REST against fakes; the whole bot against a local fake Discord; every message as JSON; the slash commands' bodies, lines, suggestions and hash; the set-up check's verdicts |
-| `bot/test/e2e/discord-bot.test.ts` | on bds-core: a real bot process against the local fake Discord |
+| `bot/test/unit/health/discord-access.test.ts`, `discord-bot.test.ts`, `discord-messages.test.ts`, `discord-slash.test.ts`, `discord-setup.test.ts`, `discord-people.test.ts`, `fake-discord.ts` | the rules; the gateway and REST against fakes; the whole bot against a local fake Discord; every message as JSON; the slash commands' bodies, lines, suggestions and hash; the set-up check's verdicts; the people, the link codes and the role sync against a table of answers |
+| `bot/test/e2e/discord-bot.test.ts`, `discord-link.test.ts` | on a test server: a real bot process against the local fake Discord; `/link` with two players connected |
 
 ## The door
 
@@ -56,6 +57,45 @@ reason):
   token-shaped strings; it goes only to `https://discord.com/api/v10` and to a gateway URL that is `wss://` on a
   `discord.gg` host.
 - **Nothing listens**: an outbound websocket and outbound https only.
+- **`/link` before the door** (decision 0158): `/link` (any user, anywhere it shows) and `!link` in a direct message
+  are taken before `gate` and `interactionGate`, so a stranger can link; they run nothing but the link and pass the
+  per-user limit. `!link` typed in a listed channel only answers with a pointer to the private ways.
+- **`discordUsers` from Discord** only through `!discord add|remove` (an owner's in `COMMAND_ROLES`, which the
+  dispatch checks) and a finished `/link`; `!set discordUsers` from Discord stays refused.
+
+## People and links
+
+`!discord add <who> [member|owner|<gamertag>]`, `!discord remove <who>` and `!discord people` are the owner's
+(`chat/roles.ts`); they write `discordUsers` through `RuntimeSettings.set`, as `!set` does, so the settings file, the
+change events and the panel see the same value. `<who>` is `mentionId` (an @mention or an id) or a name: the names the
+bot has seen (messages, interactions, `GET /users/<id>`) first, then `GET /guilds/<g>/members/search?query=` in up to 5
+of its servers (needs the Server Members intent: a 403 is named in the reply), an exact match on username, display
+name or nickname, ignoring case; two matches are refused.
+
+`/link <gamertag>` (`onLink`): the gamertag must be in the game now (`OnlinePlayers`, from `player_list`) and is not
+the bot; `LinkBook.start` gives a 6-digit code (`code6` of `panel/devices.ts`), one per Discord user and one per
+gamertag, at most `LINK_MAX` (5) in 10 minutes in all; `Chat.whisperSecret` sends it with `/tell` to that player alone:
+not a said line (no listener, so not the panel's chat, Discord or the events), not tracked (a refused `/tell` pauses
+no whisper and is never resent to the chat), its text never logged. `/link <code>` (`LinkBook.finish`): the code is
+the asker's, single use, 5 minutes; a wrong code counts in the panel's `Tries` rules (5 from one account lock it 5
+minutes, 15 from all lock every link). Success writes `<id>=<gamertag>` and whispers the player that it is linked.
+`hideSignInCode` hides `link <6 digits>` in the events and logs too.
+
+## The role sync
+
+`syncRoles` (`!discord sync` once; with `discordSync` on, 3 s after a change of `discordUsers`, `members` or the four
+sync settings, after each READY and every hour). Per server: `GET /guilds/<g>` (the roles and the owner) and the bot's
+member; its permissions from its roles (`channelPermissions` with no overwrites). Without Manage Roles it changes
+nothing and says where to switch it on, with the invite link carrying `MANAGE_ROLES` (and `MANAGE_NICKNAMES` when
+`discordNicknames` is on). The two roles are made with `POST /guilds/<g>/roles` (no permissions, not hoisted, not
+mentionable; Discord puts a new role at the bottom) and their ids kept in `discord-roles.json`; a role of the wanted
+name the bot did not make is never used (a note says so), and a made role that sits at or above the bot's top role is
+not given (a note says to drag the bot's role higher). Each known person, each person the bot gave a role and each it
+renamed: `GET` the member (404: not in that server), `PUT` or `DELETE` `/guilds/<g>/members/<u>/roles/<r>` for the
+bot's own roles only; nicknames by `PATCH` the member, never the server owner (Discord refuses every bot), never one
+whose top role is at or above the bot's, and a nickname the bot set is taken back when the link goes, only while it is
+still the one it set. Scheduled runs log their summary only when something changed and their notes only when they
+differ from the last run's.
 
 ## The connection
 
@@ -212,8 +252,10 @@ The colour codes are always taken out.
 
 ## Slash commands
 
-Six commands (`SLASH_DEFS`): `/status`, `/stop`, `/come`, `/goto place:`, `/queue do:`, `/run line:` (the table is
-in the user guide). Why six and not one per command: Discord shows every command in its `/` list, a long list is hard
+Ten commands (`SLASH_DEFS`): `/status`, `/stop`, `/come`, `/goto place:`, `/queue do:`, `/run line:`, and (decision
+0158) `/add user: as:`, `/remove user:`, `/people` and `/link gamertag_or_code:` (the table is in the user guide). The
+last four are their own because `/add` and `/remove` use Discord's user picker (option type 6: its value is the id)
+and `/link` must reach a stranger. Why not one per command: Discord shows every command in its `/` list, a long list is hard
 to read on a phone, and a command added to the bot would need a new registration. The five that stand alone are the
 ones used most from away; `/run` reaches every command the bot has, and its suggestions (`autocomplete`) come from the
 bot's own command list and help, so it never goes stale. Every option is a string with suggestions: waypoints for
@@ -297,7 +339,8 @@ uses and a websocket (HELLO, IDENTIFY, RESUME, heartbeats, dispatches) on the sa
 through `BEDROCKBOT_DISCORD_TEST_ORIGIN=http://127.0.0.1:<port>`, which takes only `http://127.0.0.1` or `localhost`
 with a port (anything else: the bot logs it and connects nowhere), and the gateway URL the fake hands out must be on
 the same host and port. The unit tests take a free port from the system (`ports: [0, 0]`, so two runs on one host
-never collide); the e2e has the panel on 10140 to 10144 and the fake on 10145 to 10149. The fake also keeps
+never collide); the e2e `discord-bot` has the panel on 10140 to 10144 and the fake on 10145 to 10149, `discord-link`
+the panel on 10650 to 10654 and the fake on 10655 to 10659. The fake also keeps
 application commands (`registered`, `puts`), sends slash commands and suggestions (`slash()`, `autocomplete()`),
 takes follow-ups without the bot token (`followups`) and answers the set-up check's reads from tables (`channels`,
 `guildData`, `members`; a status 403 or 404 for a channel the bot cannot see):

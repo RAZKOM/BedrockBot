@@ -294,4 +294,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0153](decisions/0153-retries-and-resume.md): Queued jobs are tried again after a restart, a death or a passing fault, and go on from what they had done
 - [0155](decisions/0155-roles-and-panel-sign-in.md): Three roles checked in the command dispatch, and the panel signs in each device with a code
 - [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
+- [0158](decisions/0158-discord-people-links-and-roles.md): Discord people by command, linking a gamertag by a whispered code, and Discord roles in step
 <!-- decisions:end -->

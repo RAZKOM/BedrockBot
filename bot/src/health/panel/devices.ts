@@ -105,7 +105,8 @@ export interface DeviceBookOptions {
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const secret = (): string => randomBytes(32).toString('base64url');
-const code6 = (): string => String(randomInt(0, 1_000_000)).padStart(6, '0');
+/** A six-digit code (the panel's sign-in codes, and the Discord link codes of health/notify/discord-people.ts). */
+export const code6 = (): string => String(randomInt(0, 1_000_000)).padStart(6, '0');
 
 /** `Mozilla/5.0 (Windows NT 10.0; ...) Chrome/...` -> `Chrome on Windows`. */
 export function deviceLabel(ua: string | undefined): string {

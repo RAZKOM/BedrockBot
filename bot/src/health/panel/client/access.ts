@@ -2,8 +2,9 @@
 // /api/devices: every device for an owner, a member's own) with Sign out (POST /api/devices/revoke), and Approve: a
 // device that shows a sign-in code is signed in from here (POST /api/devices/approve). Approving is two steps, as in the
 // game: the code first shows what it would sign in (the browser, its address, when it asked, the role), and Confirm
-// sends the same code again within 2 minutes. Read while Access shows.
-import { DEVICES_PATH } from '../shared.ts';
+// sends the same code again within 2 minutes. Read while Access shows. Decision 0158: the owner's Discord list (GET
+// /api/discord/people) with Remove, and Add with a role; both go through the preview as `!discord add|remove`.
+import { DEVICES_PATH, DISCORD_PEOPLE_PATH } from '../shared.ts';
 import { dur, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
 import type { Views } from './views.ts';
@@ -23,6 +24,20 @@ export interface DeviceRow {
 export const devicesOf = (v: unknown): DeviceRow[] => {
   const list = Array.isArray(v) ? v : Array.isArray((v as { devices?: unknown })?.devices) ? (v as { devices: unknown[] }).devices : [];
   return list.filter((d): d is DeviceRow => typeof (d as DeviceRow)?.id === 'string' || typeof (d as DeviceRow)?.name === 'string').map((d) => ({ ...d, id: d.id ?? d.name ?? '' }));
+};
+
+/** A Discord person of GET /api/discord/people. */
+export interface PersonRow {
+  id: string;
+  name?: string | null;
+  role?: string;
+  player?: string | null;
+}
+
+/** GET /api/discord/people answers `{ people: [...] }`. */
+export const peopleOf = (v: unknown): PersonRow[] => {
+  const list = (v as { people?: unknown })?.people;
+  return Array.isArray(list) ? list.filter((p): p is PersonRow => typeof (p as PersonRow)?.id === 'string') : [];
 };
 
 /** A code as typed (`123 456`, `123-456`): its digits. */
@@ -45,6 +60,9 @@ export function setupAccess(page: Page, views: Views): void {
   const approve = ui.need('ac-approve');
   const confirm = ui.need('ac-confirm');
   const roleSel = ui.$('ac-role');
+  const dc = ui.need('ac-dc');
+  const dwho = ui.need('ac-dwho');
+  const drole = ui.need('ac-drole');
   let shown = false;
   /** The code whose preview shows (Confirm sends it again), else null. */
   let pending: string | null = null;
@@ -99,6 +117,39 @@ export function setupAccess(page: Page, views: Views): void {
       })
       .catch((e: unknown) => ui.text('ac-reply', `the devices did not load (${why(e)})`));
   }
+  // decision 0158: the Discord people, the owner's (a member's page has no such list: 403)
+  function loadPeople(): void {
+    void env
+      .fetch(DISCORD_PEOPLE_PATH, { cache: 'no-store', credentials: 'same-origin' })
+      .then(async (r) => {
+        if (!r.ok) return;
+        ui.clear(dc);
+        const list = peopleOf(await r.json());
+        for (const p of list) {
+          const tr = ui.el('tr');
+          for (const t of [p.name ? `${p.name} (...${p.id.slice(-4)})` : `...${p.id.slice(-4)}`, p.player ?? '-', p.role ?? '-']) tr.appendChild(ui.el('td', '', t));
+          const td = ui.el('td');
+          const b = ui.el('button', 'btn small', 'Remove');
+          b.type = 'button';
+          b.addEventListener('click', () => {
+            page.preview({ title: 'Take this person off the bot on Discord', cmd: `!discord remove ${p.id}`, checks: [['info', 'They may no longer command the bot from Discord; their panel devices are signed out.']] });
+            env.setTimeout(loadPeople, 4000);
+          });
+          td.appendChild(b);
+          tr.appendChild(td);
+          dc.appendChild(tr);
+        }
+        if (!list.length) dc.appendChild(ui.el('tr', 'muted', 'nobody yet: add someone below, or a player types /link <gamertag> in Discord'));
+      })
+      .catch(() => undefined);
+  }
+  ui.need('ac-dadd').addEventListener('click', () => {
+    const who = dwho.value.trim().replace(/\s+/g, '');
+    if (!who) return;
+    const role = drole.value === 'owner' ? 'owner' : 'member';
+    page.preview({ title: 'Let a Discord user command the bot', cmd: `!discord add ${who} ${role}`, checks: [['info', `They may command the bot from Discord as ${role === 'owner' ? 'an owner' : 'a member'} and get a panel sign-in code by Discord.`]] });
+    env.setTimeout(loadPeople, 4000);
+  });
   const setPending = (c: string | null): void => {
     pending = c;
     confirm.hidden = c === null;
@@ -140,7 +191,10 @@ export function setupAccess(page: Page, views: Views): void {
   setPending(null);
   views.on(() => {
     const now = views.shows('advanced') && ui.doc.documentElement.dataset.sub === 'access';
-    if (now && !shown) load();
+    if (now && !shown) {
+      load();
+      loadPeople();
+    }
     shown = now;
   });
 }

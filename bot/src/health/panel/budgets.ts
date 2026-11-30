@@ -56,8 +56,10 @@ export const PANEL_BUDGETS = {
    * from 178 305 to 188 493 on the same fixture: raised to 190 000.
    * Decision 0155's `members` and `panelTokenLogin` rows, the longer `discordUsers` description and Access's role
    * choice and Confirm took it from 188 493 to 190 351 on the same fixture: raised to 191 000.
+   * Decision 0158's `discordSync`, `discordOwnerRole`, `discordMemberRole` and `discordNicknames` rows and Access's
+   * Discord list with its Add took it from 190 351 to 193 517 on the same fixture: raised to 194 500.
    */
-  html: 191_000,
+  html: 194_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -78,10 +80,15 @@ export const PANEL_BUDGETS = {
    * Decision 0155: Access's two-step approve (access.ts 6 250), the role rules as the dispatch has them and the line
    * about the running work (preview.ts 8 973), who is signed in (shell.ts 10 486) and the sign-in on a 401 (main.ts)
    * took it from 265 016 to 270 542 (90 794 gzip): raised to 272 000.
+   * Decision 0158: Access's Discord list with Remove and Add (access.ts 6 250 -> 8 801) took it from 270 542 to
+   * 273 290 (91 522 gzip): raised to 274 000.
    */
-  modules: 272_000,
-  /** A state snapshot on the stream (= the lite poll; worst case 19.5 KB). */
-  snapshot: 24_000,
+  modules: 274_000,
+  /**
+   * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
+   * it from 23 818 to 24 089: raised from 24 000.
+   */
+  snapshot: 24_200,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

@@ -234,7 +234,7 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
   it('!panel prints the loopback URL; 5 commands per second', async () => {
     await sleep(1100); // past the rate-limit window of the previous test
     const r = await cmd('!panel');
-    expect(r.body.replies[0]).toBe(`panel: http://127.0.0.1:${PORT}/ (the page shows a code: whisper it to me with !panel login <code>)`); // decision 0155
+    expect(r.body.replies[0]).toBe(`panel: http://127.0.0.1:${PORT}/ (the page shows a code: whisper it to me with !panel login <code>, or get it by Discord once your Discord account is added)`); // decision 0155
     expect(r.body.replies[0]).not.toContain(TOKEN);
     await sleep(1100);
     const codes = await Promise.all(Array.from({ length: 7 }, () => cmd('!pos', true).then((x) => x.status)));

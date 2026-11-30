@@ -26,6 +26,7 @@
 //   POST /api/devices/approve    { code } -> what it would sign in (`message`); the same { code } again from the same
 //                                device within 2 min, or { code, confirm: true, role? } -> signed in
 //   POST /api/devices/revoke     { id } or { name } -> signed out (an owner: any; a member: their own)
+//   GET  /api/discord/people     { people: [{ id, name, role, player }], why? } (an owner's: Access's Discord list, decision 0158)
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -261,6 +262,8 @@ export interface DiscordCodeSender {
   sendLoginCode(query: string, text: (u: { id: string; role: Role }) => string): Promise<{ ok: true; id: string; role: Role } | { ok: false; why: string }>;
   /** It can send one now (on, a token, a user listed). */
   loginAvailable(): boolean;
+  /** Decision 0158: the Discord people the bot knows (Access's Discord list). */
+  people?(): Promise<{ people: { id: string; name: string | null; role: Role; player: string | null }[]; why?: string }>;
 }
 
 export interface SignInDeps {
@@ -442,6 +445,17 @@ export function signInRoutes(d: SignInDeps): (path: string, req: IncomingMessage
         book.grant(r.pending, { role, subject: who.device?.subject ?? { kind: 'token' }, by: `approved by ${who.name}` });
         send(res, 200, { ok: true, confirmed: true, device: { label: r.pending.label }, role, message: `signed in: ${r.pending.label} opens the panel as ${as} for 90 days` });
       });
+      return true;
+    }
+    if (path === '/api/discord/people') {
+      const who = principalOf(req);
+      if (who?.role !== 'owner') send(res, who ? 403 : 401, { error: who ? 'only the owner sees who may command the bot from Discord' : 'sign in first' });
+      else if (!d.discord?.people) send(res, 200, { people: [] });
+      else
+        d.discord.people().then(
+          (b) => send(res, 200, b),
+          (e: unknown) => send(res, 500, { error: e instanceof Error ? e.message : String(e) }),
+        );
       return true;
     }
     if (path === '/api/devices/revoke') {
