@@ -1,4 +1,4 @@
-// Try the natural-language front end without a bot (PLAN.md 7.18; docs/natural-language.md):
+// Try the natural-language front end without a bot (docs/natural-language.md):
 //
 //   node scripts/nl-try.ts "walk home then guard"
 //   node scripts/nl-try.ts --waypoints home,base,mine "go to the mine and get 10 iron"

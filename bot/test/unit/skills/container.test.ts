@@ -1,4 +1,4 @@
-// Containers (world/containers.ts) and the chest skill (skills/container/chest.ts), PLAN.md task 4.5,
+// Containers (world/containers.ts) and the chest skill (skills/container/chest.ts),
 // against a fake packet source: window tracking, item_stack_request prediction / reconciliation /
 // rollback, the exact packet shapes (serialised with the real 1.26.60 serializer), open / deposit /
 // close.

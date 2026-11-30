@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dev BDS helper (PLAN.md task 0.2). Touches only the container of the selected profile; the
+// Dev BDS helper. Touches only the container of the selected profile; the
 // default profile is `bds-dev` (docker/compose.dev.yml, udp/19132).
 //   node scripts/bds.mjs up      start docker/compose.dev.yml and wait for "Server started."
 //   node scripts/bds.mjs down    stop and remove bds-dev (data in docker/data/dev is kept)
@@ -9,7 +9,7 @@
 //   node scripts/bds.mjs cmd ... run a console command, e.g. `cmd say hi`
 //   node scripts/bds.mjs logs    follow the server log
 //   node scripts/bds.mjs pack    deploy the truth pack (packs/truth) into the profile's data dir and restart
-// Profiles (PLAN.md tasks 1.4 and 1.5), chosen with `--profile <name>` anywhere on the command line
+// Profiles, chosen with `--profile <name>` anywhere on the command line
 // or with env BDS_CONTAINER=<container> (the e2e suite sets it). Default game version 1.26.60 since
 // 2026-10-28; BDS 1.26.65.1 (the same protocol, 2225) since 2026-11-16 (docs/versions.md):
 //   dev    bds-dev    docker/compose.dev.yml            BDS 1.26.65.1, RakNet    udp/19132 (default)
@@ -21,7 +21,6 @@
 //   wood   bds-wood   docker/compose.wood.yml           BDS 1.26.65.1, RakNet    udp/19150 (wood-* e2e)
 //   hard   bds-hard   docker/compose.hard.yml           BDS 1.26.65.1, RakNet    udp/19154 (hard-* e2e: death, night)
 //   soak   bds-soak   docker/compose.soak.yml           BDS 1.26.65.1, RakNet    udp/19152 (8 h AFK soak only)
-//   rl     bds-rl     docker/compose.rl.yml             BDS 1.26.65.1, RakNet    udp/19156 (RL env: rl-* e2e, rl/ contract test)
 //   pve    bds-pve    docker/compose.pve.yml            BDS 1.26.65.1, RakNet    udp/19144 (pve-* e2e: combat, guard, follow; difficulty normal)
 //   surv   bds-surv   docker/compose.surv.yml           BDS 1.26.65.1, RakNet    udp/19182 (surv-* e2e: eating, armour, keeper, avoidance; difficulty normal)
 //   core   bds-core   docker/compose.core.yml           BDS 1.26.65.1, RakNet    udp/19180 (core-* e2e: process manager, settings; difficulty normal)
@@ -54,7 +53,6 @@ const PROFILES = {
   wood: { container: 'bds-wood', compose: 'compose.wood.yml', data: 'wood', port: 'udp/19150' },
   hard: { container: 'bds-hard', compose: 'compose.hard.yml', data: 'hard', port: 'udp/19154' },
   soak: { container: 'bds-soak', compose: 'compose.soak.yml', data: 'soak', port: 'udp/19152' },
-  rl: { container: 'bds-rl', compose: 'compose.rl.yml', data: 'rl', port: 'udp/19156' },
   pve: { container: 'bds-pve', compose: 'compose.pve.yml', data: 'pve', port: 'udp/19144' },
   surv: { container: 'bds-surv', compose: 'compose.surv.yml', data: 'surv', port: 'udp/19182' },
   core: { container: 'bds-core', compose: 'compose.core.yml', data: 'core', port: 'udp/19180' }, // process manager, settings (difficulty normal)

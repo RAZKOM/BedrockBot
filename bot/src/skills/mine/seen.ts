@@ -1,4 +1,4 @@
-// Ore memory for legit mining (PLAN.md task 7.14, docs/mining.md). BDS sends every block of a loaded
+// Ore memory for legit mining (docs/mining.md). BDS sends every block of a loaded
 // chunk, buried ores included (no anti-xray), so "legit" is a rule the bot keeps itself:
 //
 //   exposure  a block is SEEN when at least one of its 6 neighbours is loaded and open (no collision

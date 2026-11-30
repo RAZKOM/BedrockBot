@@ -1,4 +1,4 @@
-// PvE / follow chat commands (PLAN.md tasks 7.4 to 7.6, docs/pve.md), owner-only like every command:
+// PvE / follow chat commands (docs/pve.md), owner-only like every command:
 //   !follow [name] [now]    follow a player (default: whoever sent the command)
 //   !come [name] [now]      walk to within 2 blocks of the player (default: the sender)
 //   !stop                   cancel every command (follow / come / kill / goto / gather) and a pending home

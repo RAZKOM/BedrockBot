@@ -1,4 +1,4 @@
-// collect(radius, timeoutTicks) (PLAN.md task 4.4): walk over item entities (drops) near the bot
+// collect(radius, timeoutTicks): walk over item entities (drops) near the bot
 // until none is left that can be picked up. Pickup itself is the server's: it hands an item to a
 // player whose box (expanded by about 1 block horizontally) touches it, then sends
 // take_item_entity (the EntityTracker removes the actor) and the inventory update.

@@ -1,4 +1,4 @@
-// Path following (PLAN.md tasks 3.3 / 3.4): turns a node path into per-tick MoveCommands.
+// Path following: turns a node path into per-tick MoveCommands.
 //
 // - Steering: aim at the farthest node (up to 6 ahead) that can be reached in a straight line on the
 //   same feet height (every sample of the body's footprint along the line is standable at that

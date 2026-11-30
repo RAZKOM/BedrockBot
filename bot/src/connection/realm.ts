@@ -1,4 +1,4 @@
-// Realm target (PLAN.md task 1.6): option assembly and guard rails for joining a Realm with
+// Realm target: option assembly and guard rails for joining a Realm with
 // bedrock-protocol. Nothing here signs in or connects; it only builds the createClient options.
 // The human runs the device-code sign-in once (docs/runbook.md, "Realm join"); the token cache lives
 // in `profilesFolder`, outside the repository, and the bot never sees a password.

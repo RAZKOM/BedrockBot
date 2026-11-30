@@ -1,4 +1,4 @@
-# BDS for the 8 h AFK soak (PLAN.md task 5.4, Track I). Nothing but the soak bot ever connects to
+# BDS for the 8 h AFK soak (Track I). Nothing but the soak bot ever connects to
 # it, so reconnect tests (which restart bds-dev) cannot disturb the soak. Same settings as
 # compose.dig.yml plus TICK_DISTANCE 10; container bds-soak on udp/19152, data in docker/data/soak.
 #   node scripts/bds.mjs --profile soak up

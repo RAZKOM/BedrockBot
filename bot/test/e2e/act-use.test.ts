@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 7.3, using blocks (skills.useBlock / UseSkill) on bds-act:
+// e2e (tag @bds) for using blocks (skills.useBlock / UseSkill) on bds-act:
 //   - a door opened, then closed (`want`), the state read from the lower half; the upper half
 //     reports the same; a second 'open' does not click
 //   - a fence gate opened, walked through with goto (an open gate has no collision box), closed behind

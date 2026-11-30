@@ -1,4 +1,4 @@
-// `!mine <block> [n]` as a user process of the afk task (PLAN.md 7.14 + 7.8; docs/mining.md
+// `!mine <block> [n]` as a user process of the afk task (docs/mining.md
 // "As a process"). Pre-empted (guard, flee, night, a newer command, `!pause`) = MineTask.pause() (the
 // running goto / dig is cancelled; a cancelled dig is not counted as a failure); resumed =
 // MineTask.resume() (a fresh scan picks the nearest target again). It ends by itself (n mined, no

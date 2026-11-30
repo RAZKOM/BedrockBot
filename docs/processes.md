@@ -1,4 +1,4 @@
-# Process manager and runtime settings (PLAN.md tasks 7.8 and 7.9)
+# Process manager and runtime settings
 
 Everything that moves the bot on the AFK task is a **process**, and one **ProcessManager** gives
 control to exactly one of them at a time. The knobs those processes read (guard radius, flee health,

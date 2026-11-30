@@ -1,4 +1,4 @@
-// PLAN.md task 7.11 on bds-surv (difficulty normal): the survival kit of the afk task eats when the
+// On bds-surv (difficulty normal): the survival kit of the afk task eats when the
 // food is lowered (bread fetched from the main inventory; food and saturation read by the truth pack,
 // the server's item use log shows start -> complete), puts on iron armour given into the inventory
 // (truth reads the equipment), and a zombie's hits do less damage with it than without. Also the

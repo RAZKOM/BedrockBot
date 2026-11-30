@@ -1,4 +1,4 @@
-// Hotbar slot selection (PLAN.md task 4.2). The client announces a slot change with `mob_equipment`
+// Hotbar slot selection. The client announces a slot change with `mob_equipment`
 // (own runtime id, the item in the new slot, slot = selected_slot = 0..8, window 'inventory'); BDS
 // 1.26.51 takes it as is (verified with truth:pos selectedSlot, docs/digging.md). The packet must
 // carry the item exactly as the server sent it, so this class keeps the raw wire items of hotbar

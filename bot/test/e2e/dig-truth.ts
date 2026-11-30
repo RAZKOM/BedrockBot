@@ -1,4 +1,4 @@
-// Shared setup for the digging e2e tests (PLAN.md 4.1 / 4.2): a bot with World, InputLoop, Hotbar
+// Shared setup for the digging e2e tests: a bot with World, InputLoop, Hotbar
 // and Digger on the bds-dig container (udp/19148, flat world, truth pack; docker/compose.dig.yml).
 // Override with DIG_BDS_HOST / DIG_BDS_PORT / DIG_BDS_CONTAINER; game version and transport follow
 // env.ts (BOT_VERSION, BDS_TRANSPORT).

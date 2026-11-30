@@ -1,4 +1,4 @@
-// PvE / follow commands (PLAN.md tasks 7.4 and 7.5, docs/pve.md): summon and list mobs, read and
+// PvE / follow commands (docs/pve.md): summon and list mobs, read and
 // set health, move a mob, apply effects, and a server-side log of every hurt event so tests can count
 // which of the bot's attacks the server accepted. Stable @minecraft/server 2.10.0 only. Registered
 // by main.ts through `pveHandlers(deps)`; see ../README.md ("PvE commands").

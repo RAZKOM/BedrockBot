@@ -1,4 +1,4 @@
-// Config file (PLAN.md task 5.5): bot settings, including the Realm target fields, live in a JSON file
+// Config file: bot settings, including the Realm target fields, live in a JSON file
 // outside the repository so nobody types them on a command line and nothing private is committed.
 //
 //   path: --config <file>, else env BEDROCKBOT_CONFIG, else %LOCALAPPDATA%\bedrockbot\config.json

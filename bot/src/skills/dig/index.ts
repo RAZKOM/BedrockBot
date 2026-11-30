@@ -1,4 +1,4 @@
-// Digging (PLAN.md Phase 4 tasks 4.1 and 4.2); see docs/digging.md.
+// Digging; see docs/digging.md.
 export { Digger, BREAK_COOLDOWN_TICKS, TIMEOUT_FACTOR, MIN_TIMEOUT_SLACK } from './digger.ts';
 export type { DigLoop, DigWorld, DigOptions, DigResult, SlotSelector } from './digger.ts';
 export { estimateBreak, breakTicks, canHarvest, isEffective, MODIFIERS } from './breakTime.ts';

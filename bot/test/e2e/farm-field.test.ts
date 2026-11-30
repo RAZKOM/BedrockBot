@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 7.13 (farming) on bds-farm (BDS_E2E=1; docker/compose.farm.yml,
+// e2e (tag @bds) for farming on bds-farm (BDS_E2E=1; docker/compose.farm.yml,
 // truth pack deployed with `node scripts/bds.mjs --profile farm pack`):
 //   cycle 1  a 9 x 9 field of mature wheat (truth:field) is harvested and replanted: 81 harvests,
 //            81 plantings, every cell wheat at growth 0 again, all 81 farmland intact (no trampling),

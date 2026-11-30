@@ -1,4 +1,4 @@
-// Felling (PLAN.md task 4.3): break every log of a tree from the bottom up. When the next log is
+// Felling: break every log of a tree from the bottom up. When the next log is
 // out of reach, re-path: walk to the best standable cell from which it is in reach (most remaining
 // logs in reach, close to the tree, close to the bot). Trees up to 7 logs are fully reachable from the
 // ground next to the trunk (docs/wood.md "Reach").

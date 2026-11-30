@@ -1,4 +1,4 @@
-# Survival kit: eating, armour, tool wear, inventory keeping, avoidance (PLAN.md task 7.11)
+# Survival kit: eating, armour, tool wear, inventory keeping, avoidance
 
 Track S, wave 6. Everything below was measured on **BDS 1.26.60.6** (`bds-surv`, udp/19182, RakNet,
 offline, flat world, **difficulty normal**, truth pack) with bedrock-protocol `c9e1fbf2` /

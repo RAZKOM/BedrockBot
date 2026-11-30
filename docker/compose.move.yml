@@ -1,4 +1,4 @@
-# Movement / pathfinding BDS (PLAN.md Phase 3 tasks 3.3 to 3.6, Track D). Same settings as bds-dev /
+# Movement / pathfinding BDS (Track D). Same settings as bds-dev /
 # bds-phys (offline, RakNet, flat, peaceful, operator), own name, port and data dir so the nav e2e
 # tests never share a server with other tracks.
 #   docker compose -f docker/compose.move.yml up -d

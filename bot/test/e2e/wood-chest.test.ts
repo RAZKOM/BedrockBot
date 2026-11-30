@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 4.5 (chest: open via inventory_transaction, move stacks via
+// e2e (tag @bds) for the chest skill (open via inventory_transaction, move stacks via
 // item_stack_request, close) on bds-wood, in the `chest-room` layout (wood-worlds.ts):
 //   - 10 logs from a hotbar slot end in the chest per the truth pack (truth:container), the
 //     inventory has none left (model and truth:inv), dirt (filtered out) stays

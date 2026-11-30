@@ -1,4 +1,4 @@
-// collect() (PLAN.md task 4.4) against fakes: nearest item first, pickup on arrival, inventory-full
+// collect() against fakes: nearest item first, pickup on arrival, inventory-full
 // detection, unreachable items, filter, cancel and timeout.
 import { describe, expect, it } from 'vitest';
 import { collectItems, type CollectDeps } from '../../../src/skills/collect/collect.ts';

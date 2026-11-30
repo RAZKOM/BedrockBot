@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 7.3, placing (skills.place / PlaceSkill) on bds-act:
+// e2e (tag @bds) for placing (skills.place / PlaceSkill) on bds-act:
 //   - 16 blocks placed at the requested cells and faces (every face kind: up, down, the four sides;
 //     on the floor, against posts, at head height, on top of placed blocks), each verified with
 //     truth:block and the truth pack's playerPlaceBlock event; ticks from the call to the block

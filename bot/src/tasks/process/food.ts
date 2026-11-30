@@ -1,4 +1,4 @@
-// Food gathering as processes (PLAN.md task 7.16, docs/food.md).
+// Food gathering as processes (docs/food.md).
 //
 // - `!food [n]` is a user process (priority 40): hunt passive food mobs until n food items were
 //   picked up or none is left (never below `foodLeave` adults of a kind within 48 blocks), then cook

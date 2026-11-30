@@ -1,4 +1,4 @@
-// Goals (PLAN.md section 4.3, task 7.10) as pathfinder predicates and heuristics. See
+// Goals as pathfinder predicates and heuristics. See
 // docs/pathfinding.md "Goals".
 //
 //   block       stand in the cell                       near     feet within r of a point
@@ -9,7 +9,7 @@
 //   twoBlocks   feet in cell p or the cell below it (the shape of Baritone GoalTwoBlocks; done test ported in baritone/goals.ts)
 //   threeBlocks twoBlocks plus the cell two below p (the shape of Baritone MineProcess.GoalThreeBlocks; baritone/goals.ts)
 //
-// `Goal` stays the three basic goals of PLAN.md 4.3 (callers that switch over it stay exhaustive);
+// `Goal` stays the three basic goals block, near and xz (callers that switch over it stay exhaustive);
 // `NavGoal` is everything `Navigator.goto` accepts.
 import type { Vec3 } from '../../world/types.ts';
 import { checkReach, EYE_HEIGHT } from '../dig/look.ts';

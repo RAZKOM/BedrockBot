@@ -1,4 +1,4 @@
-// Navigation v2 (PLAN.md tasks 7.1 / 7.2, planner side) without a server: tick costs, the surface
+// Navigation v2 (planner side) without a server: tick costs, the surface
 // preference (cave mouths, pits), segment planning with plan-ahead, sliced searches, unloaded world
 // ending a segment, per-move timeouts, retreat to the last safe node, and the dig-through,
 // pillar-up and door moves with fake actions that change the generated world.

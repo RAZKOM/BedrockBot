@@ -1,4 +1,4 @@
-// Survival-kit chat commands and wiring (PLAN.md task 7.11, docs/survival.md), owner-only:
+// Survival-kit chat commands and wiring (docs/survival.md), owner-only:
 //   !eat                 eat the best food now (the server refuses at food 20)
 //   !equip               put on the best armour from the inventory now (forgets the manual choices)
 //   !equip slot <0..35>  wear exactly that piece or the elytra, even a worse one (the panel's "Wear

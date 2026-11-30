@@ -1,4 +1,4 @@
-// Tree model (PLAN.md task 4.3): detection from any log, felling order, touching trees, refusals.
+// Tree model: detection from any log, felling order, touching trees, refusals.
 import { describe, expect, it } from 'vitest';
 import { treeShape } from '../../../../packs/truth/src/woodShapes.ts';
 import { detectTree, isLeaves, isLog, logKind, remainingLogs, treesFrom } from '../../../src/skills/tree/tree.ts';

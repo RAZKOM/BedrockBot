@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.10 on bds-move: the goal types and the failure blacklist.
+// e2e (tag @bds) on bds-move: the goal types and the failure blacklist.
 //   any         over 10 log columns: reaches the nearest, the report names it
 //   getToBlock  stands adjacent, in reach, with a visible face (not the diagonal that sees only glass)
 //   yLevel      up a staircase to feet -57

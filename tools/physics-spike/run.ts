@@ -1,4 +1,4 @@
-// PLAN.md task 3.2: own movement model vs bedboo's engine on three courses on bds-phys.
+// Own movement model vs bedboo's engine on three courses on bds-phys.
 //
 //   node fetch.mjs                  # once: bedboo source into .work/ (pinned commit)
 //   node run.ts --offline           # both engines on the courses without a server: trajectory divergence

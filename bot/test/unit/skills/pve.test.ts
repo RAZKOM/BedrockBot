@@ -1,4 +1,4 @@
-// PvE behaviour units (PLAN.md tasks 7.4 to 7.6, docs/pve.md) on fakes: guard (fight, pick up,
+// PvE behaviour units (docs/pve.md) on fakes: guard (fight, pick up,
 // return home), what guard ignores (players, passive mobs, mobs outside the radius), flee to the
 // shelter, the night-shelter rules, the resumable goto, follow resumed after a fight, !kill (players
 // refused), the chat commands and the option parsing.

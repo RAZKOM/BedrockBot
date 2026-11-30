@@ -1,4 +1,4 @@
-// Minimal Bedrock player movement model (PLAN.md task 3.1). Own implementation of the vanilla rules
+// Minimal Bedrock player movement model. Own implementation of the vanilla rules
 // the BDS 1.26.51 server simulates from player_auth_input: ground walking with friction, air
 // inertia, gravity with drag, jumping, full-cube collisions with auto-step. See docs/movement.md.
 //

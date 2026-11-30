@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.12: the persistent world cache on bds-cache (generated world, seed 7).
+// e2e (tag @bds): the persistent world cache on bds-cache (generated world, seed 7).
 //   loop     the bot goes round a 200 x 200 block square (teleport hops every 100 blocks, so columns
 //            load behind and ahead and unload far away); the region files exist afterwards and a fresh
 //            process (node src/world/cache/cli.ts checksum) reads every chunk with the same checksum as

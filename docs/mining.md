@@ -1,6 +1,6 @@
 # Legit mining: `!mine <block> [n]` (`bot/src/skills/mine`)
 
-PLAN.md Phase 7 task 7.14 (Track U). Decision record: [decisions/0016-farming-and-mining.md](decisions/0016-farming-and-mining.md).
+Track U. Decision record: [decisions/0016-farming-and-mining.md](decisions/0016-farming-and-mining.md).
 Everything below was measured on **BDS 1.26.60.6** (container `bds-farm`, udp/19186, RakNet, offline,
 flat world, peaceful, survival, operator, `server-authoritative-block-breaking` on, TICK_DISTANCE 10)
 with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 + the 1.26.60 patch on 2026-10-29. Digging

@@ -1,4 +1,4 @@
-// PLAN.md task 7.4 on bds-pve (difficulty normal): the combat skill kills 3 summoned zombies one after
+// On bds-pve (difficulty normal): the combat skill kills 3 summoned zombies one after
 // another, a skeleton, and handles a creeper without explosion damage; guard mode fights a zombie
 // summoned 10 blocks from home and walks back home; flee runs to the shelter when the health is set
 // low with a hostile alive; `!kill player` is refused. Every hit is checked on the server side

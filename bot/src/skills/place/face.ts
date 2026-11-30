@@ -1,4 +1,4 @@
-// Block faces for placing and using blocks (PLAN.md task 7.3). The protocol numbers faces 0..5
+// Block faces for placing and using blocks. The protocol numbers faces 0..5
 // (`inventory_transaction.transaction_data.face`, `player_auth_input.block_action[].face`):
 // 0 down (-y), 1 up (+y), 2 north (-z), 3 south (+z), 4 west (-x), 5 east (+x), the same numbering
 // as skills/dig/look.ts FACE. A click on face F of block S puts a new block at S + offset(F).

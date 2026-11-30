@@ -1,4 +1,4 @@
-// Wood gathering as a process of the AFK task (PLAN.md 7.6 / 7.8; docs/processes.md):
+// Wood gathering as a process of the AFK task (docs/processes.md):
 // `!gather N [x y z]` and `--chest x,y,z` on the afk task run GatherWoodTask (tasks/gatherWood.ts)
 // as a user process. Pre-empted (guard, flee, night, a newer command) = GatherWoodTask.pause() (the
 // running skill is cancelled, counters kept); resumed = GatherWoodTask.resume() (it goes on from

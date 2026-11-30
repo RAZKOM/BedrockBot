@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 7.3: the server's click range for placing and using, measured with
+// e2e (tag @bds): the server's click range for placing and using, measured with
 // raw click transactions (the skills refuse beyond SERVER_CLICK_REACH before sending anything).
 // The bot stands at a chosen distance from the clicked block (eye to the block's min corner, the
 // measure that fits every geometry, see docs/interaction.md) and clicks:

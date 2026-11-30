@@ -1,4 +1,4 @@
-// Walking as a process (PLAN.md 7.8; docs/processes.md): `!goto x y z`, `!home go`, the
+// Walking as a process (docs/processes.md): `!goto x y z`, `!home go`, the
 // return home after a guard fight / at dawn / after a respawn. Pre-empted = the navigator is
 // cancelled and the goal kept; resumed = the same goal is planned again from where the bot stands.
 // The caller's promise resolves once, when the walk really ends (or is stopped: `interrupted`).

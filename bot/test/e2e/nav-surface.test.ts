@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.1: the surface preference on bds-move. A stepped hill with a 1-wide
+// e2e (tag @bds): the surface preference on bds-move. A stepped hill with a 1-wide
 // tunnel on the straight line (the cave mouth): the path stays on the surface. A 3-deep pit on the
 // straight line: never entered. Each run builds in its own random area (nav-worlds.ts privateOrigin).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

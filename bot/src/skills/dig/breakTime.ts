@@ -1,4 +1,4 @@
-// Break-time table (PLAN.md task 4.1). Pure functions over bot/src/data/mining.ts.
+// Break-time table. Pure functions over bot/src/data/mining.ts.
 //
 //   damage per tick = speed / hardness / (canHarvest ? 30 : 100)
 //   ticks           = ceil(1 / damage)            (0 when hardness is 0: instant)

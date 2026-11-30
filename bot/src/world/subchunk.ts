@@ -1,7 +1,7 @@
 // Network subchunk decoder (runtime-id paletted storage, versions 1, 8 and 9) and the compact
 // in-memory section format the chunk store keeps.
 //
-// Why not prismarine-chunk's 1.18 decoder: 1.41.0 has no 1.26 table entry (PLAN fact 3b), throws on
+// Why not prismarine-chunk's 1.18 decoder: 1.41.0 has no 1.26 table entry, throws on
 // a runtime id the registry does not know (blocks newer than the 1.26.30 block data), and its
 // 0-bits-per-block path decodes the single runtime id with `readVarInt() >> 1` and then treats it as
 // a state id, which is wrong for hashed ids. The unit tests cross-check this decoder against

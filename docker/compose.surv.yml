@@ -1,4 +1,4 @@
-# BDS for the survival-kit e2e tests (PLAN.md task 7.11; docs/survival.md): eating, armour, tool wear,
+# BDS for the survival-kit e2e tests (docs/survival.md): eating, armour, tool wear,
 # inventory keeping, mob / spawner avoidance. Same settings as compose.pve.yml (difficulty NORMAL, the
 # Realm's: hunger and mob damage matter), own project name, container bds-surv on udp/19182, data in
 # docker/data/surv. The tests switch natural spawning off and summon mobs explicitly.

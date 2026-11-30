@@ -1,4 +1,4 @@
-// Runtime settings (PLAN.md task 7.9; docs/processes.md "Settings"): a typed registry of the
+// Runtime settings (docs/processes.md "Settings"): a typed registry of the
 // knobs the processes read while the bot runs, changeable from chat with `!set` and persisted.
 //
 //   const s = RuntimeSettings.open(file, { log });   // defaults, then <config dir>/settings.json

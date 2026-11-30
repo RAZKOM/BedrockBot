@@ -1,4 +1,4 @@
-// Health endpoint (PLAN.md task 5.4): a tiny HTTP server on 127.0.0.1 only.
+// Health endpoint: a tiny HTTP server on 127.0.0.1 only.
 //   GET /healthz  200 {"ok":true,...} while the bot is spawned, 503 otherwise (connecting, dead,
 //                 closed). A dead bot (death screen) counts as unhealthy until it respawns.
 //   GET /metrics  200 JSON: the metrics.json snapshot plus a `summary` block with the numbers an

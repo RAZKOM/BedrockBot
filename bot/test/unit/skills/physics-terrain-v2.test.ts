@@ -1,4 +1,4 @@
-// Navigation v2 terrain (PLAN.md 7.1 / 7.3 planner side): door shapes from the block state, fence and
+// Navigation v2 terrain (planner side): door shapes from the block state, fence and
 // pane arms towards their neighbours, door / gate / trapdoor classification, crossing a doorway, the
 // sky column cache, and the physics against connected fences.
 import { describe, expect, it } from 'vitest';

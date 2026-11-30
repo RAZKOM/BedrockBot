@@ -1,4 +1,4 @@
-// e2e (tag @bds) for PLAN.md task 4.6: the GatherWood task started from the CLI
+// e2e (tag @bds): the GatherWood task started from the CLI
 //   node src/index.ts --task gather --target-logs 64 --chest x,y,z --exit-when-done
 // puts 64 logs into the chest of the `gather-forest` layout (24 trees, wood-worlds.ts) in under
 // 15 minutes, unattended. An observer bot builds the forest, teleports the CLI bot into it, then

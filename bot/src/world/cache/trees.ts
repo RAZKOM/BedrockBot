@@ -1,4 +1,4 @@
-// Trees remembered by the world cache (PLAN.md task 7.12): logs of unloaded columns come back from
+// Trees remembered by the world cache: logs of unloaded columns come back from
 // World.find flagged `cached`; this groups them into trees with the tree model of the wood skills
 // (skills/tree/tree.ts) over a lookup that reads loaded blocks first, then the cached marks (logs by
 // name), then the cache's stand-ins (solid cells above a column's roof read as leaves). Cached trees

@@ -1,5 +1,5 @@
 // Built-in defaults shared by the CLI, the config file loader and the update notifier.
-// The game version and the BDS build move together (PLAN.md section 7, docs/versions.md); change
+// The game version and the BDS build move together (docs/versions.md "Pins and upgrades"); change
 // them only through the version-bump playbook (tools/bump-version/playbook.md).
 
 /**

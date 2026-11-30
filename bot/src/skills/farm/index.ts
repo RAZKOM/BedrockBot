@@ -1,4 +1,4 @@
-// Farming and legit mining wired onto the bot's movement stack (PLAN.md tasks 7.13 and 7.14):
+// Farming and legit mining wired onto the bot's movement stack:
 // `createFarmer` / `createMiner` build the tasks from BotSkills, the World, the InputLoop and the
 // Hotbar / Containers, the way the chat commands (chat/commands-farm.ts) and the e2e tests use them.
 import type { Logger } from '../../log.ts';

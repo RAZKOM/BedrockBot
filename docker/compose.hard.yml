@@ -1,4 +1,4 @@
-# BDS for the Phase 5 hardening e2e tests (PLAN.md tasks 5.1 death/respawn and 5.2 night safety,
+# BDS for the hardening e2e tests (death/respawn and night safety,
 # Track I). Same settings as compose.dig.yml plus TICK_DISTANCE 10; own project name, container
 # bds-hard on udp/19154, data in docker/data/hard.
 #   node scripts/bds.mjs --profile hard up

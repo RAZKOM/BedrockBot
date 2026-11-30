@@ -1,4 +1,4 @@
-// World facade (PLAN.md section 4.2): wires a packet source (Connection or a replay) to the registry
+// World facade: wires a packet source (Connection or a replay) to the registry
 // shim, chunk store, block updates, entities, inventory and self state.
 import { createLogger, type Logger } from '../log.ts';
 import { boxChecksum } from './checksum.ts';

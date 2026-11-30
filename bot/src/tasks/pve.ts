@@ -1,8 +1,8 @@
-// PvE behaviours on the AFK task (PLAN.md tasks 7.4 to 7.6, docs/pve.md): guard, flee, follow, come,
+// PvE behaviours on the AFK task (docs/pve.md): guard, flee, follow, come,
 // kill, and a resumable goto. PvE ONLY: nothing here ever targets a player (the combat skill refuses
 // players itself, and every target list below skips them).
 //
-// Every behaviour (PLAN.md 7.8) is a process of the ProcessManager
+// Every behaviour is a process of the ProcessManager
 // (tasks/process/manager.ts, docs/processes.md), which gives control to one of them at a time:
 //   flee (100) > guard fighting in place (85) > night shelter (80) > guard fight (60)
 //   > the owner's command: goto / follow / come / kill / gather (40, newest on top) > home return (20)

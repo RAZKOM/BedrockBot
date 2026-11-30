@@ -1,4 +1,4 @@
-// Food chat commands (PLAN.md task 7.16, docs/food.md), owner-only like every command:
+// Food chat commands (docs/food.md), owner-only like every command:
 //   !food [n]        hunt passive food mobs (cow, pig, sheep, chicken, rabbit, mooshroom) within 48
 //                    blocks until n food items (default 8, 1..64) were picked up or none is left
 //                    (never below `foodLeave` adults of a kind), then cook them when a furnace or smoker

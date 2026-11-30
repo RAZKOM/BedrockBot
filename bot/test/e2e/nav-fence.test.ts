@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md tasks 7.1 / 7.3 (planner side): a connected oak fence line on bds-move.
+// e2e (tag @bds) (planner side): a connected oak fence line on bds-move.
 // The physics now gives fences their arms towards neighbouring fences (terrain/shapes.ts), so the
 // body walking along the line, around its corner and through its gap never collides with it.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

@@ -1,4 +1,4 @@
-// Natural-language front end (PLAN.md 7.18; docs/natural-language.md): the model provider
+// Natural-language front end (docs/natural-language.md): the model provider
 // interface and the `nl` config block.
 //
 // A provider turns one request (system prompt, user text, JSON schema of the answer) into the model's

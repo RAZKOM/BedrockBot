@@ -1,4 +1,4 @@
-// place(p) (PLAN.md task 7.3): put a block into cell `p` by clicking a face of a neighbouring block,
+// place(p): put a block into cell `p` by clicking a face of a neighbouring block,
 // the way the vanilla client does it, verified on BDS 1.26.60 (docs/interaction.md):
 //
 //   item     pick the slot (opts.item, else the held block item, else any block item); a stack in the

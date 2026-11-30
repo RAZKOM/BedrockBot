@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 2.2: the chunk store agrees with the truth pack.
+// e2e (tag @bds): the chunk store agrees with the truth pack.
 // Needs the bds-world container (udp/19142, flat world, truth pack deployed) and BDS_E2E=1:
 //   BDS_E2E=1 pnpm --filter bot test:e2e
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

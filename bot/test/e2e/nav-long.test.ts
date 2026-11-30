@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 3.5: a 100-block goal over hills reached in under 60 s, on the "long"
+// e2e (tag @bds): a 100-block goal over hills reached in under 60 s, on the "long"
 // layout (nav-worlds.ts: 1-block steps, slab stairs, 3-block drops, a water ditch with a 1-wide
 // bridge, a wall with a gap, a stepped mound, two trees) on bds-move.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

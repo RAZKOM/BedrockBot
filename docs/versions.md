@@ -1,6 +1,6 @@
 # Game versions and transports
 
-State on 2026-11-16 (PLAN.md tasks 1.4 and 1.5). **The default everywhere is game version 1.26.60
+State on 2026-11-16. **The default everywhere is game version 1.26.60
 (protocol 2225) over RakNet** since the flip on 2026-10-28 (section "Default flipped to 1.26.60" below).
 The test servers run BDS 1.26.65.1, which speaks the same protocol, since 2026-11-16 (section "1.26.65 and
 the npm releases" below). NetherNet is selectable and verified. 1.26.51 stays runnable as the rollback
@@ -42,6 +42,56 @@ fresh one, see below). `bds-phys` (udp/19144, `docker run`, 1.26.51.1) is stoppe
 default e2e target (skills-input defaults to bds-move).
 
 How to start them and run the suites: docs/runbook.md ("Server", "Tests").
+
+## Protocol facts
+
+Checked on 2026-10-28 against BDS 1.26.51.1 and 1.26.60.6 with bedrock-protocol 3.60.1, before the bot existed;
+the measured ones still hold for the code that grew from them.
+
+- **Version names.** Mojang brands releases "26.xx" (26.60); the protocol, BDS and this repository say `1.26.xx`
+  (1.26.60, protocol 2225).
+- **Transports.** Realms are NetherNet (WebRTC) only since 26.10; BDS defaults to NetherNet since 26.50 and
+  deprecates RakNet, which it still accepts (the banner above). bedrock-protocol's NetherNet client (3.60.0 on)
+  joined a NetherNet BDS in Docker with LAN signalling (discovery on udp/7551) and spawned in 2.9 s. Of its RakNet
+  backends `raknet-native` works (prebuilt binaries, Node 24); the pure-JS `jsp-raknet` timed out against BDS.
+- **Spawn handshake.** bedrock-protocol has no physics, no position tracking and no spawn handshake: it sends only
+  `set_local_player_as_initialized`. The client must answer `respawn` state 1 with state 2 (and its runtime id) and
+  send `serverbound_loading_screen` types 1 and 2 on `play_status: player_spawn`; without them the server ignores
+  every `player_auth_input` (measured). The Connection does both (`bot/src/connection/connection.ts`).
+- **Upstream lag.** bedrock-protocol supported each of the 11 game releases up to 1.26.51 1 to 11 days after it
+  (median about 4). minecraft-data's `bedrock-version-bump` workflow generated 1.26.60's `protocol.json` one day
+  after that release. An update that changes only packet shapes is a data bump: bedrock-protocol 3.60.1 with that
+  file patched in logged in to BDS 1.26.60.6, spawned, decoded chunks and walked. One that changes the login, auth
+  or encryption code (1.26.10 and 1.26.40 did) needs library work. The steps: tools/bump-version/playbook.md.
+- **BDS in Docker.** The `itzg/minecraft-bedrock-server` image on Docker Desktop (WSL2) passes RakNet and NetherNet
+  through its NAT; one idle server took about 350 MB of RAM and 1.6 % of one core. BDS refuses to start with
+  `allow-list=true` and `online-mode=false`. Its own `player-idle-timeout` default is 30 minutes (0 turns it off;
+  the compose files set 0).
+- **Script API.** The stable `@minecraft/server` and `@minecraft/server-ui` need no experiment; `server-gametest`,
+  `server-net`, `server-admin`, `debug-utilities` and `diagnostics` are beta only. `chatSend` events are beta
+  only: `/scriptevent ns:id msg` from the console or an operator, received through
+  `system.afterEvents.scriptEventReceive`, is the stable route the truth pack uses, and `world.sendMessage`
+  reaches a client as a `text` packet of type `json`. `server-net` (BDS only) can make outbound HTTP and WebSocket
+  requests but has no listener. BDS runs at 20 ticks a second of wall clock and nothing changes that (`/tick` is
+  Java only). SimulatedPlayer (`server-gametest`) works on BDS with no client once `level.dat` turns on
+  `experiments.gametest` (measured: spawn, an 11-node `navigateToLocation`, `breakBlock`); the bot does not use it.
+- **References.** Mojang's protocol docs (https://mojang.github.io/bedrock-protocol-docs/: the movement,
+  block-breaking and anti-cheat guides), GeyserMC's translators (`BedrockPlayerAuthInputTranslator`,
+  `BlockBreakHandler`), df-mc/dragonfly (a Go server: break times, transactions), oomph-ac/oomph (server-side
+  movement simulation), Sandertv/gophertunnel (login code for a new version), NhanAZ/BedrockDebugProxy (packet
+  capture), LiteLDev/bedboo (Bedrock physics, [decision 0003](decisions/0003-physics.md)).
+
+### Pins and upgrades
+
+Every piece of the protocol stack is pinned to an exact version and moves as one set: the BDS build in every
+compose file (never `LATEST`; it must speak the bot's default game version), bedrock-protocol, minecraft-data and
+the prismarine packages with the lockfile committed (one minecraft-data for the whole workspace through
+`pnpm-workspace.yaml`'s override), the truth pack's `@minecraft/server` at what the pinned BDS loads, the Docker
+image by tag, Node by `.nvmrc` (raknet-native's prebuilds). A breaking update shows three ways: `pnpm update:check`
+(docs/runbook.md "Update check") sees a newer game version or BDS build, the version gate refuses an unknown server
+protocol, and the fixture replay tests fail on a changed packet schema. An upgrade: bump the set on a branch, pull
+the new BDS, re-record the fixtures, run the unit and e2e suites on both transports and a 30-minute soak, merge,
+and only then join the Realm with it. Keep the previous BDS build runnable to bisect (`bds-dev51`).
 
 ## 1.26.65 and the npm releases (Track U1, 2026-11-16)
 
@@ -346,7 +396,7 @@ ran every listed suite through `bot/scripts/e2e-profile.ts`, all suites against 
 | world-chunks: 200 random blocks = truth, 100 % | n/a² | pass 994 | pass 927 |
 | world-chunks: unloaded columns undefined | n/a² | pass 0 | pass 0 |
 | skills-input (a) idle 60 ticks | n/a² | pass 3952 | pass 3939 |
-| skills-input spike C 6-tick walk | n/a² | pass 3136 | pass 3050 |
+| skills-input 6-tick walk | n/a² | pass 3136 | pass 3050 |
 | skills-input (b) walk 100 ticks, truth within 0.05 | n/a² | pass 7802 | pass 7750 |
 | skills-input (c) turn and walk | n/a² | pass 5453 | pass 5400 |
 | skills-input (d) 3-block jump corrected once | n/a² | pass 3904 | pass 3799 |
@@ -509,10 +559,9 @@ The list below was written before the flip ("currently" means 1.26.51 at that ti
    (`bot/test/e2e/dig-truth.ts`, `move-truth.ts`, `nav-*`): import `E2E_VERSION` / `bdsTarget`
    from `bot/test/e2e/env.ts` so they follow the default.
 8. `bot/scripts/record-fixture.ts` defaults (`version`, `bds`).
-9. Docs: docs/runbook.md ("BDS 1.26.51.1" mentions, chat `!status` example), PLAN.md section 7
-   (BDS pin row), this file.
+9. Docs: docs/runbook.md ("BDS 1.26.51.1" mentions, chat `!status` example), this file.
 10. Run `pnpm -r test`, `pnpm lint`, the default e2e suite on bds-dev, `pnpm e2e:nn`, and a 30 min
-    soak before using it on the Realm (PLAN.md section 7).
+    soak before using it on the Realm ("Pins and upgrades" above).
 
 Unit tests that use `'1.26.51'` as sample data (connection fakes, chat, metrics, versionGate,
 realm) do not need to change.

@@ -1,4 +1,4 @@
-// PLAN.md task 7.9 on bds-core (docs/processes.md "Settings"): runtime settings from chat.
+// On bds-core (docs/processes.md "Settings"): runtime settings from chat.
 //   1. `!set guardRadius 8` changes the guard live: a zombie 12 blocks from home is left alone, and
 //      fought as soon as `!set guardRadius 16` widens the radius again;
 //   2. the value survives a restart of the bot PROCESS: CLI run 1 (`--settings <tmp file>`) takes

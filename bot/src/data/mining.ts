@@ -1,4 +1,4 @@
-// Mining data (PLAN.md task 4.1): block hardness, effective tool and harvest tier from minecraft-data,
+// Mining data: block hardness, effective tool and harvest tier from minecraft-data,
 // plus tool tiers parsed from item names. See docs/digging.md for sources and how the values were
 // checked against BDS.
 //

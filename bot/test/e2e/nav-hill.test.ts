@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 3.4 on the "hill" layout (nav-worlds.ts) on bds-move: climb a 10-high
+// e2e (tag @bds) on the "hill" layout (nav-worlds.ts) on bds-move: climb a 10-high
 // staircase, descend 3-block drops, walk up bottom slabs without jumping, refuse water and lava.
 // Plus the movement rules folded into Phase 3: buoyancy after falling into water, fall damage in the
 // skills status. Target: 0 corrections on the staircase and the drops (at most 2 accepted).

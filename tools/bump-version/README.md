@@ -91,11 +91,11 @@ pointing at files the 3.117.0 tarball does not ship). The JSON output lists that
 (e.g. a new `bedrock/<ver>/blocks.json`), it is fetched and validated too. The output also compares
 the new entry with the previous version's entry (`sameAsBase`, `differsFromBase`) so you can see
 whether blocks or items data moved. For 1.26.60 everything except protocol and version is the same
-as 1.26.51; blocks, items and collision shapes still point at 1.26.30 (PLAN.md row 3a).
+as 1.26.51; blocks, items and collision shapes still point at 1.26.30 (docs/versions.md "minecraft-data 3.119.0" for the move off it).
 
 A self-check then loads the patched package in a fresh process (`minecraft-data('bedrock_<ver>')`).
 Rerunning with the same inputs reports `"idempotentNoop": true`. The result for 1.26.60 is
-identical (ignoring CRLF) to the hand-patched package from spike E, apart from the merged common
+identical (ignoring CRLF) to the first hand-patched 1.26.60 package, apart from the merged common
 files.
 
 ### Why a sandbox and not `node_modules/minecraft-data`
@@ -158,7 +158,7 @@ Patch files are byte-exact. `.editorconfig` here stops editors from trimming whi
 
 ## verify.mjs details
 
-The spawn handshake is copied from spike E: answer `respawn` state 1 with state 2 and the runtime id; on
+The spawn handshake is the Connection's (docs/versions.md "Protocol facts"): answer `respawn` state 1 with state 2 and the runtime id; on
 `play_status: player_spawn` send `serverbound_loading_screen` types 1 and 2. For the registry, it
 calls `prismarine-registry('bedrock_<ver>').handleStartGame({ ...start_game, itemstates })` once both
 `start_game` and `item_registry` have arrived. In 1.26.x `item_registry` arrives after `start_game`:
@@ -171,8 +171,8 @@ then 30 idle ticks to catch late corrections. The run fails on any `correct_play
 Positions follow Bedrock ground-walking physics by default (`--walk physics`): each tick
 `v += 0.098; z += v; v *= 0.546`, which settles at 0.2159 blocks/tick and coasts after release.
 **A constant 0.2 blocks/tick (`--walk constant`) is corrected by BDS over 20 ticks:** 2 corrections
-on both 1.26.51.1 and 1.26.60.6, with the server at z = 4.539 against the client's 4.3. Spike C's
-6-tick walk at 0.2 passed only because the drift stayed under the 0.5-block acceptance threshold.
+on both 1.26.51.1 and 1.26.60.6, with the server at z = 4.539 against the client's 4.3. A
+6-tick walk at 0.2 passes only because the drift stayed under the 0.5-block acceptance threshold.
 
 Decode errors (packets the schema cannot parse) are collected with packet id and name. By default
 they fail the run (`stage: "decode"`); `--allow-decode-errors` downgrades them to a report entry.

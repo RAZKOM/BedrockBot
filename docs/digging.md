@@ -1,6 +1,6 @@
 # Digging: break times, `dig()`, tool selection (`bot/src/skills/dig`)
 
-PLAN.md Phase 4 tasks 4.1 and 4.2. Everything below was measured on **BDS 1.26.51.1** (itzg image
+Everything below was measured on **BDS 1.26.51.1** (itzg image
 2026.10.2, RakNet, offline, flat world, survival, `server-authoritative-block-breaking` on, as
 `start_game.server_authoritative_block_breaking = true` reports) with bedrock-protocol 3.60.1 /
 minecraft-data 3.117.0 on 2026-10-28. Test server: container `bds-dig`, udp/19148,
@@ -43,7 +43,7 @@ speed           = 1 by hand or with a tool that is not effective on the block,
 ```
 
 Sources: formula and multipliers from the Minecraft Wiki "Breaking" page (fetched 2026-10-28;
-PLAN.md fact 7b). Hardness, effective tool (`material`, e.g. `mineable/axe`) and harvest
+oak_log: hand 60, wooden axe 30, stone 15, copper 12, iron 10, diamond 8, netherite 7, golden 5 ticks). Hardness, effective tool (`material`, e.g. `mineable/axe`) and harvest
 requirement (`harvestTools`) from the bot's block data, minecraft-data 3.119.0's `bedrock_1.26.60`
 (`data/blockData.ts`, [decision 0094](decisions/0094-one-block-data-key.md); up to 3.118.0 the `bedrock/1.26.30`
 data). The `harvestTools` keys are item ids of the same version's item table (iron_pickaxe 299, shears 424);

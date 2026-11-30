@@ -1,5 +1,4 @@
-// Append-only jsonl log of every session end (PLAN.md task 1.1, Realm checklist item 4: "log every
-// kick reason"). One line per close: kicks, transport errors, restarts, our own disconnects.
+// Append-only jsonl log of every session end, so every kick reason is kept. One line per close: kicks, transport errors, restarts, our own disconnects.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Connection } from './connection.ts';

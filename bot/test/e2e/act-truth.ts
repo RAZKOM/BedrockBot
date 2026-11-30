@@ -1,4 +1,4 @@
-// Shared setup for the interaction e2e tests (PLAN.md task 7.3, placing blocks, using doors,
+// Shared setup for the interaction e2e tests (placing blocks, using doors,
 // gates, trapdoors, buttons, levers): the full bot stack (Connection -> World -> InputLoop -> Hotbar /
 // Containers -> BotSkills) on the bds-act container (udp/19158, flat world, peaceful, truth pack with
 // the interaction commands; docker/compose.act.yml).

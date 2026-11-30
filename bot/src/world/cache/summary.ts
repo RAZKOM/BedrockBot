@@ -1,4 +1,4 @@
-// One chunk column of the persistent world cache (PLAN.md task 7.12): per cell a 2-bit class over the
+// One chunk column of the persistent world cache: per cell a 2-bit class over the
 // column's y range, per column the top solid y and the highest roof block, and the list of marks
 // (interesting blocks by name). Built from a loaded `Column`, kept current by block updates, encoded
 // as a small little-endian record and deflated (raw deflate) into a region file. See docs/world-cache.md.

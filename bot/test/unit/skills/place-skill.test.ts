@@ -1,4 +1,4 @@
-// PlaceSkill (skills/place/place.ts) and the face helpers (skills/place/face.ts), PLAN.md task 7.3,
+// PlaceSkill (skills/place/place.ts) and the face helpers (skills/place/face.ts),
 // against a fake world, loop and server: face choice, refusals without a click, the exact click
 // transaction (serialised with the real 1.26.60 serializer), accepted / rejected / timeout verdicts,
 // the movement-model prediction, pillar-up (jump, click above the cell, land on the block), fetching

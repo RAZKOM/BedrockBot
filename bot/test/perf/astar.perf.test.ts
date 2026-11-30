@@ -1,12 +1,12 @@
 // The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): wall-clock bounds that
 // measure the machine as well as the code, so they run on an idle machine only and never in the default unit run.
-// These are astar.test.ts's former performance cases with their bounds as they were (PLAN.md 3.5: 1000 random paths
+// These are astar.test.ts's former performance cases with their bounds as they were (1000 random paths
 // under 50 ms each); the unit run keeps their work side (statuses and nodes expanded, astar.test.ts).
 import { describe, expect, it } from 'vitest';
 import { findPath, NavGrid } from '../../src/skills/nav/index.ts';
 import { hillyGen, rng, surfaceFeet } from '../unit/skills/genworld.ts';
 
-describe('findPath performance (PLAN.md 3.5: 1000 random paths under 50 ms each)', () => {
+describe('findPath performance (1000 random paths under 50 ms each)', () => {
   it('plans 1000 random paths on a generated 128 x 128 hilly world', () => {
     const w = hillyGen(42);
     const r = rng(1234);

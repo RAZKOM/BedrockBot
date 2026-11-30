@@ -1,4 +1,4 @@
-// Entities (PLAN.md task 2.4) and inventory (2.5) on synthetic packets.
+// Entities and inventory on synthetic packets.
 import { describe, expect, it } from 'vitest';
 import { silentLogger } from '../../../src/log.ts';
 import { World } from '../../../src/world/index.ts';

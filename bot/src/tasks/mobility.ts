@@ -68,7 +68,7 @@ export interface HomeHookOptions {
   timeoutTicks?: number;
 }
 
-/** After-respawn hook: walk back to the home point (PLAN.md task 5.1 "return to the chest"). */
+/** After-respawn hook: walk back to the home point. */
 export function homeHook(o: HomeHookOptions): RespawnHook {
   const log = o.log ?? silentLogger;
   return async (_feet, death, signal) => {

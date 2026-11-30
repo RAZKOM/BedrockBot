@@ -1,4 +1,4 @@
-// Use a held item on a block that is not a placement (PLAN.md task 7.13): bone meal on a crop, the
+// Use a held item on a block that is not a placement: bone meal on a crop, the
 // empty hand on a sweet berry bush. Same packet as placing and using doors (docs/interaction.md):
 // inventory_transaction item_use / click_block on the block itself, with the item in the selected
 // hotbar slot as `held_item`. Verified on BDS 1.26.60.6 (docs/farming.md): bone meal on wheat is

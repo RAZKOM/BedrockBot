@@ -2,8 +2,8 @@
 // To add one: write `tasks/<name>.ts` exporting a TaskDefinition (or a factory) and register it, either
 // here with `registerTask(...)` at the bottom, or from bot/src/index.ts's "task registrations" block.
 //
-// The afk task (with walking) runs every behaviour as a process of one ProcessManager (PLAN.md 7.8,
-// tasks/process/manager.ts, docs/processes.md): flee, guard, night shelter, the owner's commands
+// The afk task (with walking) runs every behaviour as a process of one ProcessManager
+// (tasks/process/manager.ts, docs/processes.md): flee, guard, night shelter, the owner's commands
 // (goto, follow, come, kill, gather) and the home return. The keepalive nudge stays outside it and
 // waits while a process moves the bot. Runtime settings (`!set`, config/settings.ts) come from the CLI
 // through `values.$settings`, or are created in memory.

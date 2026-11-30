@@ -1,4 +1,4 @@
-// The 5 x 5 forest world of find.test.ts (PLAN.md task 2.6), shared with test/perf/find.perf.test.ts.
+// The 5 x 5 forest world of find.test.ts, shared with test/perf/find.perf.test.ts.
 import { silentLogger } from '../../../src/log.ts';
 import { World } from '../../../src/world/index.ts';
 import { encodeSubChunk, fillSection, readyRegistry, recordedLogin, ReplaySource } from './helpers.ts';

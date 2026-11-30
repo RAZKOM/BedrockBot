@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.7, docs/pathfinding.md "Movement variety": swimming on
+// e2e (tag @bds), docs/pathfinding.md "Movement variety": swimming on
 // bds-move. A 6-wide, 3-deep river with walls at both ends (no way around): the bot walks in, swims
 // across on the surface (forward + jump held) and climbs out onto the far bank, with 0 corrections and
 // no damage (health from the server's attribute updates every tick and truth:pos at the end). An

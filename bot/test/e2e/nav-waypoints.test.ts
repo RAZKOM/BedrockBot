@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.10 on bds-move: waypoints and `!top` through chat on the real CLI
+// e2e (tag @bds) on bds-move: waypoints and `!top` through chat on the real CLI
 // (`node src/index.ts --task afk --walk`), owner = the server console (`tell <bot> !...`):
 //   !wp set (coordinates and the feet), !goto <waypoint>, the automatic spawn and death waypoints,
 //   !top out of a 4-deep shaft (cobblestone in the inventory), and the waypoints surviving a restart

@@ -1,4 +1,4 @@
-# BDS for the food-gathering e2e tests (PLAN.md Phase 7 task 7.16, Track X; docs/food.md). Same
+# BDS for the food-gathering e2e tests (Track X; docs/food.md). Same
 # settings as compose.pve.yml (offline, RakNet, flat, operator, TICK_DISTANCE 10) but on difficulty
 # EASY (passive mobs behave normally, hostiles stay rare), own name, port and data dir:
 #   node scripts/bds.mjs --profile food up

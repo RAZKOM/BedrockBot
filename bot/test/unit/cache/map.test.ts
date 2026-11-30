@@ -1,4 +1,4 @@
-// Debug map (PLAN.md task 7.15): /map.json against its zod schema, tiles, incremental
+// Debug map: /map.json against its zod schema, tiles, incremental
 // updates (since / win), status shapes (path, goal, home, waypoints), and the routes on the health server.
 import { afterEach, describe, expect, it } from 'vitest';
 import { HealthServer } from '../../../src/connection/health.ts';

@@ -1,4 +1,4 @@
-// The natural-language front end's executor (PLAN.md 7.18; docs/natural-language.md):
+// The natural-language front end's executor (docs/natural-language.md):
 //   request(text)  -> prompt the provider -> parse + validate the plan (nl/plan.ts) -> check it against
 //                     what the owner said (waypoints known, numbers said, commands registered)
 //                  -> a question / `not available: x` / the plan line and wait for !yes (nlConfirm)

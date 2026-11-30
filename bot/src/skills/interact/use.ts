@@ -1,4 +1,4 @@
-// useBlock(p) (PLAN.md task 7.3): open / close doors, fence gates and trapdoors, press buttons, flip
+// useBlock(p): open / close doors, fence gates and trapdoors, press buttons, flip
 // levers. Same packet as placing (docs/interaction.md): inventory_transaction item_use / click_block
 // on the block itself, with whatever the hand holds (a held block is not placed: the door, gate ...
 // takes the click), face = the face seen from the eye, click_pos = its centre. The result is the

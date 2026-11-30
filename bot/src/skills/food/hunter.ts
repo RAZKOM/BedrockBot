@@ -1,4 +1,4 @@
-// Hunting for food (PLAN.md task 7.16, docs/food.md): pick the next passive food mob
+// Hunting for food (docs/food.md): pick the next passive food mob
 // (finder.ts: adults only, never below `leave` of a kind within the radius), walk to it with a `near`
 // goal, kill it with the combat skill (which refuses players on its own) and pick up the drops with
 // the collect skill. Stops after `want` food items, when no target is left, or when cancelled.

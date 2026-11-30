@@ -1,5 +1,5 @@
-// UseSkill (skills/interact/use.ts) and the measured door shapes (skills/interact/shapes.ts), PLAN.md
-// task 7.3, against a fake world, loop and server: kinds and states (the door's state in its lower
+// UseSkill (skills/interact/use.ts) and the measured door shapes (skills/interact/shapes.ts),
+// against a fake world, loop and server: kinds and states (the door's state in its lower
 // half), want open / closed / toggle, refusals without a click, the click transaction, verdicts.
 import { describe, expect, it } from 'vitest';
 import { doorBoxes, doorEdge, doorPassable, edgeBox } from '../../../src/skills/interact/shapes.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.15 (and the CLI wiring of 7.12): the real CLI (`node src/index.ts
+// e2e (tag @bds), the debug map and the world cache's CLI wiring: the real CLI (`node src/index.ts
 // --task afk --walk --health-port <953x>`) on bds-cache with a temporary cache root
 // (BEDROCKBOT_CACHE_DIR). GET /map.json validates against the zod schema (live tiles around the bot,
 // the bot, the cache block), an incremental request sends fewer tiles, GET /map returns the page, and

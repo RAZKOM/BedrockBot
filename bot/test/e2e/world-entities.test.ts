@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md tasks 2.4 and 2.5: item drops from truth:spawnitem appear in the entity map
+// e2e (tag @bds): item drops from truth:spawnitem appear in the entity map
 // at the truth location, and truth:give shows up in the inventory model. Needs bds-world and BDS_E2E=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Connection } from '../../src/connection/connection.ts';

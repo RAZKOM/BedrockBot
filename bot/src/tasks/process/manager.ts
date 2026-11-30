@@ -1,4 +1,4 @@
-// Process manager (PLAN.md task 7.8; docs/processes.md). One process controls the bot at a
+// Process manager (docs/processes.md). One process controls the bot at a
 // time: every tick the manager asks each registered process whether it wants control (`wants()`),
 // gives control to the one with the highest priority, pauses (does not stop) the one it replaces and
 // resumes it when the higher one is done. Modelled on Baritone's PathingControlManager.

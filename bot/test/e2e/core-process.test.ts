@@ -1,4 +1,4 @@
-// PLAN.md task 7.8 on bds-core (difficulty normal, docs/processes.md): the process manager
+// On bds-core (difficulty normal, docs/processes.md): the process manager
 // on the real afk task.
 //   1. a guard fight interrupts a running `!gather` (trees placed with truth:tree outside the base:
 //      findTrees never lists a tree with a log within protectRadius of home, docs/wood.md "Not trees");

@@ -1,4 +1,4 @@
-// PLAN.md task 5.2 on bds-hard: the afk task with --shelter/--home tracks the world time
+// On bds-hard: the afk task with --shelter/--home tracks the world time
 // (sync_world_clocks), walks into the shelter after `truth:time night` (within 60 s, checked with
 // truth:pos), leaves at sunrise back home, and with an unreachable (sealed) shelter logs, stays put and
 // does not retry before its retry delay. HARD_EASY=1 adds a run on difficulty easy with zombies

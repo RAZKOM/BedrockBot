@@ -1,4 +1,4 @@
-// Chunk store (PLAN.md task 2.2): tracks `level_chunk`, requests the column's subchunks with
+// Chunk store: tracks `level_chunk`, requests the column's subchunks with
 // batched `subchunk_request`s (capped outstanding), decodes `subchunk` entries, caches columns and
 // unloads columns far from the player.
 import { createLogger, type Logger } from '../log.ts';

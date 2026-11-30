@@ -1,4 +1,4 @@
-// In-bot update timer (PLAN.md task 5.3): runs the update check at start and then every N hours,
+// In-bot update timer: runs the update check at start and then every N hours,
 // logs the result, publishes it in the metrics (`updateCheck`), and whispers the owners once per new
 // finding (`/tell <owner> ...`). Never changes a pin.
 import type { Metrics } from '../connection/metrics.ts';

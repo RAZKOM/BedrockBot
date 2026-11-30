@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 7.12: a goto 300 blocks into terrain the bot has seen but that is no
+// e2e (tag @bds): a goto 300 blocks into terrain the bot has seen but that is no
 // longer loaded (bds-cache, generated world, seed 7). The bot first hops along the line (so the columns
 // load and the cache remembers them), then stands at the start, 300 blocks from the goal: the columns
 // near the goal are unloaded and only cached. Gates: the first plan, made before any new column

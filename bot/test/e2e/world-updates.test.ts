@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 2.3: block updates reach the model within 2 ticks, and a box
+// e2e (tag @bds): block updates reach the model within 2 ticks, and a box
 // checksum computed from the model equals truth:checksum. Needs bds-world (udp/19142) and BDS_E2E=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Connection } from '../../src/connection/connection.ts';

@@ -1,4 +1,4 @@
-// Armour (PLAN.md task 7.11, docs/survival.md): wear the best piece per slot from the
+// Armour (docs/survival.md): wear the best piece per slot from the
 // inventory. Verified on BDS 1.26.60.6 (truth:inv / truth:durability read the equipment through the
 // Script API):
 //

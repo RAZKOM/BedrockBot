@@ -1,4 +1,4 @@
-// goto (PLAN.md tasks 3.5, 3.6, 7.1, 7.2): plans with A* in segments, drives the InputLoop with a
+// goto: plans with A* in segments, drives the InputLoop with a
 // PathFollower, and runs the world-changing moves (dig-through, pillar-up, doors) through injected
 // actions. See docs/pathfinding.md.
 //

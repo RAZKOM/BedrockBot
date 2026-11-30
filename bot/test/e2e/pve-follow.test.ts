@@ -1,4 +1,4 @@
-// PLAN.md tasks 7.5 and 7.6 on bds-pve: the bot follows a summoned pig that is teleported 3 blocks
+// On bds-pve: the bot follows a summoned pig that is teleported 3 blocks
 // every 2 s for about 100 blocks and stays within 4 blocks; a second client (a real player, the
 // owner) types `!come` and the bot reaches it; `!follow` keeps it within 4 blocks while the owner
 // moves, survives the owner leaving view (last known position, then waiting), `!status` names the

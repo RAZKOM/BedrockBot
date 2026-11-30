@@ -1,4 +1,4 @@
-// Automatic waypoints (PLAN.md task 7.10, docs/waypoints.md):
+// Automatic waypoints (docs/waypoints.md):
 //   death   the feet block where the bot died (tasks/respawn.ts death event, its last known position)
 //   spawn   from `set_spawn_position`: the player's spawn point (a bed, /spawnpoint) when the server
 //           names one, else the world spawn. BDS 1.26.60 sends it at the join with no position at all

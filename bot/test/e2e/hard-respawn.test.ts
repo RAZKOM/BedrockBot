@@ -1,4 +1,4 @@
-// PLAN.md task 5.1 on bds-hard: `truth:kill`; the afk task (with --home) sees the death and its cause,
+// On bds-hard: `truth:kill`; the afk task (with --home) sees the death and its cause,
 // presses respawn, the server respawns it (world spawn, spawnRadius 10), and it walks back home.
 // Deaths are counted in the metrics. Needs BDS_E2E=1 and bds-hard with the truth pack
 // (`node scripts/bds.mjs --profile hard up` and `... pack`).

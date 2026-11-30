@@ -1,4 +1,4 @@
-// Eating (PLAN.md task 7.11, docs/survival.md). Verified on BDS 1.26.60.6 with the truth
+// Eating (docs/survival.md). Verified on BDS 1.26.60.6 with the truth
 // pack's food reading and item use log:
 //
 //   select   mob_equipment (Hotbar.select) when the food is not held; a stack in the main inventory is

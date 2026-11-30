@@ -1,4 +1,4 @@
-// Break-time table and mining data (PLAN.md 4.1). Expected values: Minecraft Wiki "Breaking"
+// Break-time table and mining data. Expected values: Minecraft Wiki "Breaking"
 // (Bedrock), checked 2026-10-28, and the BDS 1.26.51 measurements in docs/digging.md.
 import { describe, expect, it } from 'vitest';
 import { blockMining, toolOf } from '../../../src/data/mining.ts';
@@ -57,7 +57,7 @@ describe('blockMining (the block data key, minecraft-data 3.119.0 bedrock 1.26.6
 });
 
 describe('break ticks', () => {
-  it('oak_log: hand 60, wooden 30, stone 15, iron 10, diamond 8, netherite 7, golden 5 (PLAN.md 7b)', () => {
+  it('oak_log: hand 60, wooden 30, stone 15, iron 10, diamond 8, netherite 7, golden 5 (docs/digging.md)', () => {
     const got = Object.fromEntries(
       [null, 'wooden_axe', 'stone_axe', 'copper_axe', 'iron_axe', 'diamond_axe', 'netherite_axe', 'golden_axe'].map((t) => [t ?? 'hand', breakTicks('oak_log', t)]),
     );

@@ -1,6 +1,6 @@
 # World model (`bot/src/world`)
 
-PLAN.md section 4.2 and Phase 2 (tasks 2.1 to 2.6). The world model turns inbound packets into a
+The world model turns inbound packets into a
 queryable view of blocks, entities, inventory and the bot's own state. It sits on top of the
 Connection layer and only needs a small `PacketSource` (`on`, `queue`, optional `onTick`), so the
 same code runs live and in offline fixture replays.
@@ -70,7 +70,8 @@ are sent in the same server tick; the reply happens to arrive first).
 1. **Registry.** `prismarine-registry('bedrock_1.26.60')` (the bot's one block data key, `data/blockData.ts`,
    [decision 0094](decisions/0094-one-block-data-key.md)), then
    `handleStartGame({ ...start_game, itemstates })` with the item states from `item_registry`
-   (PLAN fact 3c). With `block_network_ids_are_hashes` the runtime id of a block state is
+   (prismarine-registry expects them inside `start_game`; since 1.26 they come in their own packet). With
+   `block_network_ids_are_hashes` the runtime id of a block state is
    FNV-1a 32 over the little-endian NBT `{ name: "minecraft:<name>", states: { sorted } }`
    (`blockHash()` reproduces prismarine-block's `getHash`). `BlockRegistry` copies the result into a
    `Map<runtimeId, stateId>` and an `Int32Array` for the reverse direction (23 960 block data states,
@@ -113,7 +114,7 @@ are sent in the same server tick; the reply happens to arrive first).
    All-air sections are `null` and cost nothing. `BlockInfo` objects are frozen and cached per
    state id.
 
-**Why not prismarine-chunk's decoder.** 1.41.0 has no 1.26 entry (PLAN fact 3b) and the documented
+**Why not prismarine-chunk's decoder.** 1.41.0 has no 1.26 entry and the documented
 bypass (`prismarine-chunk/src/bedrock/1.18/chunk`) works for the flat test world, but it (a) throws a
 `TypeError` on any runtime id the registry does not know, which is exactly what blocks newer than the
 1.26.30 block data produce; and (b) decodes the 0-bit single-value layer with
@@ -125,7 +126,7 @@ registry still comes from prismarine.
 
 ## Known gaps
 
-- **Block data is minecraft-data 3.119.0's 1.26.60** (decision 0094; 1.26.30's up to 3.118.0, PLAN fact 3a) for
+- **Block data is minecraft-data 3.119.0's 1.26.60** (decision 0094; 1.26.30's up to 3.118.0) for
   hardness, shapes, mining data, stack sizes and item names, whatever version the bot speaks. Ids the registry cannot resolve decode as
   `{ name: 'unknown', stateId: -1, solid: true, boxes: [full cube], states: { runtime_id } }` (safe for
   pathfinding), are logged once per id at warn level, and are counted in

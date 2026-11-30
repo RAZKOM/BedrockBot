@@ -1,4 +1,4 @@
-// e2e (tag @bds), PLAN.md task 3.3: flat-ground walking, turning and sprinting through goto on
+// e2e (tag @bds): flat-ground walking, turning and sprinting through goto on
 // bds-move. Done when: 10 random points within 30 blocks reached, mean corrections under 0.1 per
 // block. Runs once with sprinting allowed (the default) and once without. Needs BDS_E2E=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

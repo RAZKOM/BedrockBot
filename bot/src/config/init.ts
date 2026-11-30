@@ -1,4 +1,4 @@
-// `pnpm config:init [--path <file>] [--force]` (PLAN.md task 5.5): writes a commented example config
+// `pnpm config:init [--path <file>] [--force]`: writes a commented example config
 // to the default location (%LOCALAPPDATA%\bedrockbot\config.json on Windows, ~/.bedrockbot/config.json
 // elsewhere), or to --path / BEDROCKBOT_CONFIG. Never overwrites without --force. Refuses a path
 // inside the repository (the file may hold your Realm's name and your gamertag).

@@ -1,4 +1,4 @@
-// Input loop and movement model types (PLAN.md section 4.3, task 3.1).
+// Input loop and movement model types.
 import type { Vec3 } from '../../connection/types.ts';
 
 export type { Vec3 };
@@ -6,7 +6,7 @@ export type { Vec3 };
 /**
  * The minimum the movement model needs from a world model: is the block at integer (x, y, z) a full
  * solid cube? `undefined` = not known (chunk not loaded); the loop then does not simulate.
- * The world model's `World` (PLAN.md 4.2) can be adapted with `p => world.blockAt(p)?.solid`.
+ * The world model's `World` can be adapted with `p => world.blockAt(p)?.solid`.
  */
 export interface BlockQuery {
   solidAt(x: number, y: number, z: number): boolean | undefined;

@@ -58,27 +58,23 @@ missing from this page.
 - [world-model.md](world-model.md): chunks, blocks, entities and inventory from the packets
 - [world-cache.md](world-cache.md): the persistent world cache and the debug map
 - [flight-envelope.md](flight-envelope.md): what the server allows for the elytra, measured
-- [rl.md](rl.md): the reinforcement-learning bridge and environment (frozen)
 
 ## Contributing
 
 - [chat-style.md](chat-style.md): read before printing more than one line, adding a colour, a command or a setting
 - [testing.md](testing.md): the default unit run, the perf project (`pnpm test:perf`), what CI runs, and the rules that keep the unit run green under load
 - [benchmarks.md](benchmarks.md): the common jobs benchmarked on generated ground (one e2e suite, one row a run), the before / after table, how to measure a change
-- [../PLAN.md](../PLAN.md): the plan, the verified facts, the phases and the risks
 - [../tools/bump-version/playbook.md](../tools/bump-version/playbook.md): moving to a new game version
 - [../tools/bump-version/README.md](../tools/bump-version/README.md): the version-bump tooling
 - [../packs/truth/README.md](../packs/truth/README.md): the behaviour pack the tests use for ground truth
 - [../deploy/README.md](../deploy/README.md): running the bot as a service on a server machine
-- [../rl/README.md](../rl/README.md): the Python environment
-- [../spikes/README.md](../spikes/README.md): throwaway feasibility experiments
 - [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md): third-party material and its licences
 
 ### Repository layout
 
 ```
 package.json        pnpm workspace root: bds:*, bot:afk, bot:realm, bot:check, bot:signout, config:init, update:check, test, test:perf, lint
-bot/src/index.ts    the command line: --task afk|echo|gather|rl, --target bds|realm (runbook "Bot")
+bot/src/index.ts    the command line: --task afk|echo|gather, --target bds|realm (runbook "Bot")
 bot/src/config/     the config file, settings, config:init, the command line's flags (cli-options.ts, shared with bot:check)
 bot/src/doctor/     pnpm bot:check, the first-run check; pnpm bot:signout
 bot/src/connection/ the client, the version gate, reconnects, the Realm options, the health endpoint
@@ -100,7 +96,6 @@ fixtures/           recorded packet captures per game version
 tools/              the version-bump playbook, the physics spike
 deploy/             service units for a server machine
 .github/workflows/  CI: lint, the unit tests, the docs index, the doctor without a config (testing.md "CI")
-rl/                 the Python Gymnasium environment
 ```
 
 ## Media

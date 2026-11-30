@@ -1,4 +1,4 @@
-// The afk task's behaviours as processes (PLAN.md 7.8 / 7.9; docs/processes.md) on fakes:
+// The afk task's behaviours as processes (docs/processes.md) on fakes:
 // a guard fight interrupts a gather that resumes and finishes, !pause / !resume / !stop during a
 // walk, flee pre-empts a fight, guardRadius changes the guard live, night shelter pre-empts a command
 // and a fight in place pre-empts the night, and the afk task wires it all (registrations, nudge).

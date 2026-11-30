@@ -1,4 +1,4 @@
-// PLAN.md task 7.11 on bds-surv: tool wear (a pickaxe with 5 uses left is not chosen while a fresh one
+// On bds-surv: tool wear (a pickaxe with 5 uses left is not chosen while a fresh one
 // exists; a nearly broken sword is not the weapon), and the inventory keeper (cobblestone from the main
 // inventory into the hotbar; rotten flesh dropped when the inventory is full, the item entity read by
 // the truth pack; `!drop`). Needs BDS_E2E=1 and bds-surv with the truth pack.

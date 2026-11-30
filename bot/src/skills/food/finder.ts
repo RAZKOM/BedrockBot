@@ -1,4 +1,4 @@
-// Food knowledge for gathering (PLAN.md task 7.16, docs/food.md): which mobs give food, what a
+// Food knowledge for gathering (docs/food.md): which mobs give food, what a
 // raw food cooks into, what burns in a furnace, how much food the inventory carries, baby detection,
 // target choice with the "leave some of each kind" rule, and the furnace finder. Pure functions plus
 // one small packet listener (BabyTracker); the hunt and cook loops live in hunter.ts and cook.ts.

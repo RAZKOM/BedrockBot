@@ -71,7 +71,7 @@ const entryPaths = (text) => Object.fromEntries([...text.matchAll(/^ {6}(?:get )
 // Merge mode (default): keep the package's own dataPaths.json / protocolVersions.json and only add or
 // replace the entry for `ver`, so the package stays self-consistent (upstream master also carries
 // unrelated edits for other versions that reference files this npm release does not ship).
-// Replace mode (--replace-common): take upstream's files verbatim, as spike E did.
+// Replace mode (--replace-common): take upstream's files verbatim, as the first hand patch did.
 export function mergeDataPaths (localText, upstream, ver) {
   const local = JSON.parse(localText)
   const nl = localText.endsWith('\n') ? '\n' : ''

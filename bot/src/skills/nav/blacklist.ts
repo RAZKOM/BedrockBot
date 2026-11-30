@@ -1,4 +1,4 @@
-// Failure blacklist (PLAN.md task 7.10, Baritone's "blacklist"): a goal, a member of an `any` goal,
+// Failure blacklist (Baritone's "blacklist"): a goal, a member of an `any` goal,
 // or an action cell (a block a dig failed on, a cell a pillar block could not be placed in, a door
 // that did not open) that failed `failures` times (default 3) is skipped for `ticks` (default 6000,
 // 5 minutes) and then forgotten. The Navigator consults it when planning (and reports what it

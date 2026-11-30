@@ -1,4 +1,4 @@
-// The one object every chat-command registration of the AFK task receives (PLAN.md 7.8).
+// The one object every chat-command registration of the AFK task receives.
 // Built once in tasks/registry.ts (afk task) and handed to each `register...(deps)` in the list
 // marked "command registrations" there. A new command group adds one import and one list entry:
 //   registerNavCommands(deps)       goals, waypoints
