@@ -10,6 +10,7 @@ import { FoodJob, type FoodDeps } from '../../src/tasks/process/food.ts';
 import type { ProcessManager } from '../../src/tasks/process/manager.ts';
 import { MineProcess } from '../../src/tasks/process/mine.ts';
 import type { ItemStack } from '../../src/world/types.ts';
+import { loadedView } from '../../src/world/seen.ts';
 
 const flush = async (n = 5) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
@@ -122,6 +123,7 @@ describe('food job: the stash step before the hunt', () => {
       } as unknown as Hunter,
       cooker: {} as FoodDeps['cooker'],
       position: () => ({ x: 0, y: -60, z: 0 }),
+      view: loadedView(() => ({ x: 0, y: -60, z: 0 })),
       inventory: { slots: [] },
       isDay: () => true,
       cancel: () => undefined,

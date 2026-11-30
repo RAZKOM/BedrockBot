@@ -104,7 +104,32 @@ ran ended `failed` after 5.4 s with `no waypoint "zzqxtest" (!wp list)`.
 **Consequences.** A job's end line is always something the job said. A line its work says outside the scope (an
 automatic process such as a flee, or a reconnect) no longer reaches the job's watch; the process results still do.
 
+## Addendum (2026-11-30): "none here" only for an area seen
+
+**Context.** The goal case of panel-queue failed in about half of the full runs of one merge: the milk chore looked for
+a cow before its view reached home, found none, decided "no cow within 24 blocks of home" and waited 10 minutes, so the
+goal never ran in the test's window. The same shape was in the food chore (nothing to hunt round a bot that had just
+spawned or been moved), the breeding chore (a pen within the loaded columns but beyond the mobs the server sends
+counted as `no animals in the pen`), the food stock (nothing to hunt within 48 of a home the bot at work could not
+see) and the home chore's session scan (containers searched in half-loaded columns ended the session's search).
+
+**Decision.** A "none in an area" verdict holds only for an area the bot has seen (`world/seen.ts`,
+[../world-model.md](../world-model.md) "Seen areas"): for mobs, the area's columns loaded and all of it within 64
+blocks of the bot, both for 2 s without a break; for blocks, the columns loaded. A chore that finds none in an area it
+has not seen does not back off: it looks again at its next check, or walks there first (the breeding chore with no
+herd remembered at the pen). With the area seen and nothing there it keeps its back-off and says it in one line at the
+normal level. Something found counts at once. A guard test lists every chore of `tasks/` as one that judges an area
+(and looks through the rule) or one that judges none.
+
+**Evidence.** Unit: the rule (`test/unit/world/seen.test.ts`), each chore's wait and its back-off once seen (milk,
+food, breeding, the food stock, the home chore's scan), the guard. e2e on bds-core: see "Measured: a chore between two
+jobs".
+
 ## Measured: a chore between two jobs
 
 On bds-core (n = 3): the milk chore started 0.0 to 0.3 s after a queued walk ended and ran 1.6 to 3.0 s. The next
 job started 6.8 to 8.3 s after the chore ended (docs/processes.md "Chores and the queue").
+
+With the seen-area rule (2026-11-30, on bds-core): the goal case alone 5 of 5 and the full suite 2 of 2 (11 of 11
+each). The chore started -0.1 to 0.7 s after the walk ended and ran 1.0 to 3.7 s; the next job started 6.2 to 8.4 s
+after it; the cow was in view at every check, so no run waited for the area, and no run said a 10-minute back-off.

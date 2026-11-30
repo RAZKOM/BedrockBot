@@ -26,6 +26,7 @@ import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
 import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
+import { blocksSeen } from '../world/seen.ts';
 import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
@@ -206,6 +207,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     new HomeChore({
       runner,
       atHome: () => logistics.atHome(),
+      homeSeen: () => blocksSeen({ position: () => mob.position(), isLoaded: (cx, cz) => world.isLoaded(cx, cz) }, home(), d.settings.get('homeChestRadius')),
       // (not while a !test series runs: between its runs the chore took over a trip started at home on the Realm, 2026-11-09)
       idle: () => processes.userProcesses().length === 0 && !respawnClaimed(d.task),
       autoUnload: () => d.settings.get('autoUnload'),

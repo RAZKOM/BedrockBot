@@ -161,6 +161,8 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     hunter,
     cooker,
     position: () => mobility.loop.state.pos,
+    view: { position: () => (mobility.loop.state.ready ? mobility.loop.state.pos : undefined), isLoaded: (cx, cz) => world.isLoaded(cx, cz) },
+    say: (line) => d.chat.say(line, { level: 'normal', topic: 'food' }),
     inventory: world.inventory,
     isDay: () => isChoreTime(extra.clock?.time),
     cancel: () => {

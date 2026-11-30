@@ -9,8 +9,9 @@
 //   flee pre-empt it like any command and it plans again afterwards.
 // - MilkChore (auto, PRIORITY.chore, `autoMilk`, default off): by day, no user process, the bot within MILK_HOME of home
 //   and no hostile within MILK_THREAT, with fewer than `milkKeep` milk buckets: the same pass around home. An attempt that
-//   gained nothing (no cow near, no bucket and no iron) waits 10 minutes; one that gained milk 30 s. After it the home
-//   return walks home.
+//   gained nothing (no cow near, no bucket and no iron) waits 10 minutes; one that gained milk 30 s. "No cow near home"
+//   counts only once the bot has seen home's area (world/seen.ts): before that it looks again each second. After it
+//   the home return walks home.
 // - The trip readiness (tasks/pve.ts tripStocks, wired by chat/commands-milk.ts): before a long trip, the same pass with no
 //   cows and no craft (milk out of the boxes, and out of the chests when at home).
 // - `!milk far` (a MilkProcess with `far`): the mobs within `milkRange` of the bot, in view or seen, walked to by
@@ -20,6 +21,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { BUCKET, bucketCounts, candidateLine, kindsLine, MILK, MILK_RADIUS, MILK_RANGE_MAX, planMilk, type FarCandidate, type MilkResult, type MilkStep, type MilkStockInput } from '../../skills/food/milk.ts';
+import { AreaWatch, type ViewSource } from '../../world/seen.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
@@ -58,6 +60,10 @@ export interface MilkDeps {
   /** Feet. */
   position(): Vec3;
   home(): Vec3 | undefined;
+  /** What the bot sees (world/seen.ts): the chore's "no cow near home" waits until home's area is seen. */
+  view: ViewSource;
+  /** A line for the owner at the normal level (the chore's back-off on a real absence). */
+  say?(line: string): void;
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   /** Day (the chore runs by day only). */
   isDay(): boolean;
@@ -345,12 +351,15 @@ export class MilkChore extends BaseProcess {
   lastWhy = '';
   private readonly now: () => number;
   private readonly d: MilkDeps;
+  /** home's area, seen before "no cow near home" counts. */
+  private readonly watch: AreaWatch;
 
   constructor(d: MilkDeps) {
     super();
     this.d = d;
     this.persistent = true;
     this.now = d.now ?? (() => performance.now());
+    this.watch = new AreaWatch(d.view, { now: this.now });
   }
 
   get priority(): number {
@@ -379,11 +388,12 @@ export class MilkChore extends BaseProcess {
     if (Math.hypot(me.x - home.x, me.z - home.z) > MILK_HOME || d.threat()) return false;
     if (bucketCounts(d.inventory.slots).milk >= keep) return false;
     this.stats.checks++;
-    const skip = (why: string): boolean => {
+    const skip = (why: string, say?: string): boolean => {
       this.lastWhy = why;
       this.stats.skipped++;
       this.nextTry = now + MILK_BACKOFF_MS;
       d.log?.info(`milk chore: ${why}; next look in 10 min`);
+      if (say) d.say?.(say);
       return false;
     };
     const plan = planMilk(d.source.input(keep), { cows: true });
@@ -391,7 +401,20 @@ export class MilkChore extends BaseProcess {
     const storage = plan.steps.some((s) => s.kind !== 'cows');
     // within milkRange of home (default 24, MILK_RADIUS: as before)
     const range = milkRange(d.settings);
-    if (!storage && d.milker.targets(home, range).length === 0) return skip(`no cow, mooshroom or goat within ${range} blocks of home`);
+    if (plan.steps.some((s) => s.kind === 'cows') && d.milker.targets(home, range).length === 0) {
+      // none in view: a verdict only once home's area has been seen (world/seen.ts); before that the next check looks
+      // again (also with a step from storage: the pass would end on "no cow" and wait 10 minutes)
+      const look = this.watch.look(home, range);
+      if (!look.seen) {
+        const why = `looking for a cow near home (${look.why})`;
+        const line = this.watch.waitLine(why);
+        if (line) d.log?.info(`milk chore: ${line}`);
+        this.lastWhy = why;
+        return false;
+      }
+      const none = `no cow, mooshroom or goat within ${range} blocks of home`;
+      if (!storage) return skip(none, `milk: ${none}; I look again in 10 min (bring one near home, or !milk far)`);
+    }
     this.job = new MilkJob({ keep, cows: true, center: () => home, radius: range });
     this.stats.started++;
     this.lastWhy = '';

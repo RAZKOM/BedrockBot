@@ -152,6 +152,8 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     },
     position: () => mobility.loop.state.pos,
     home: () => task.home?.get(),
+    view: { position: () => (mobility.loop.state.ready ? mobility.loop.state.pos : undefined), isLoaded: (cx, cz) => world.isLoaded(cx, cz) },
+    say: (line) => d.chat.say(line, { level: 'normal', topic: 'milk' }),
     inventory: world.inventory,
     isDay: () => isChoreTime(extra.clock?.time),
     threat,

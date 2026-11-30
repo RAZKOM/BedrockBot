@@ -161,7 +161,11 @@ resumes after); a `!food` / `!cook` replaces it. A hunt still under way at 11500
 and the bot walks home; a cook under way then goes on to its end (the raw food is in the furnace: cut off, it stayed
 there and the food carried did not count it). When an attempt found nothing (no target at the check, or 0 items
 gained) the next look is **10 minutes** later; after an attempt that gained food, 30 s. `!food status` shows the
-check, the last chore and its reason.
+check, the last chore and its reason. "No target at the check" is a verdict only once the 48 blocks round the bot have
+been seen ([../world-model.md](../world-model.md) "Seen areas": in view, loaded, 2 s without a break); before that
+the check comes again each second (`looking round before a hunt (in view for 0.0 s, still looking)`). The back-off is
+said once at the normal level. The food stock's "nothing to hunt within 48 of home" follows the same rule for home's
+area: at work farther out than 16 blocks from home it is not judged, and the stock looks again at its next check.
 
 ### When a hunt may start
 
@@ -296,7 +300,11 @@ Only cows (wheat) were bred in the tests; the other kinds' foods are vanilla fac
 once per **10 minutes** (`BREED_PERIOD_MS`): a kind in the pen has fewer than **8 adults** (`BREED_TARGET`), at least 2
 ready ones, and the bot carries 2+ of its food. It walks to the pen (a `near` goal of 3 blocks when farther than 8),
 feeds `min(ready / 2, 8 - adults, food / 2)` pairs, and leaves the pen closing the gate. A pen out of view is judged by
-its herd mark (its penned counts). At the pen the chore only feeds that pen's animals; when `chorePen` finds no fenced
+its herd mark (its penned counts). The tracker's count of the pen (16 blocks round `chorePen`) counts only once the
+pen has been seen ([../world-model.md](../world-model.md) "Seen areas"): in view and its animals still coming, the
+chore looks again at its next check; out of view with no herd mark, it walks there to look (it used to say `no animals
+in the pen` for a pen whose animals had not reached it, and wait 10 minutes). At the pen it waits up to 5 s for the pen
+to be seen; a pass that still cannot see it looks again after 30 s, not 10 minutes. At the pen the chore only feeds that pen's animals; when `chorePen` finds no fenced
 pen there (a ground block two below, a pen bigger than 25 x 25, a gap in the fence) it feeds nothing and says `no
 fenced pen at chorePen ...`. Every check that finds nothing says why in `!food status` and `!breed status` (`chorePen
 ... (cow 8 adults (8 wanted))`, `no wheat for the cows`, `the pen is 260 blocks away (more than 200)`).

@@ -18,10 +18,13 @@
 //   hunt    still under the stock: a hunt by day with time to come back, from home within HUNT_HOME_START and with
 //           walks to herds within HUNT_HOME_RADIUS of home (the chore's rules), then a cook where it can.
 // A refill that leaves the stock short (nothing at home, night, nothing to hunt) is not tried again for STOCK_RETRY_MS;
-// the job goes on, and the eater eats what is carried. A hunt still under way at the end of the chore's day stops.
+// the job goes on, and the eater eats what is carried. "Nothing to hunt" near home counts only for an area the bot has
+// seen (world/seen.ts): with home's area not seen the stock looks again at its next check instead. A hunt still under
+// way at the end of the chore's day stops.
 import { silentLogger, type Logger } from '../../log.ts';
 import { rawFoodCounts } from '../../skills/food/finder.ts';
 import { huntRefusal, LONG_JOB_MS, STOCK_AGAIN_MS, STOCK_FILL, STOCK_HOME_NEAR, STOCK_RETRY_MS, stockTakes, type StockTake } from '../../skills/food/stock.ts';
+import { AreaWatch } from '../../world/seen.ts';
 import { choreTrip, COOK_NEAR, FOOD_RADIUS, FoodJob, type FoodDeps } from './food.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 
@@ -79,6 +82,8 @@ export class FoodStockProcess extends BaseProcess {
   private readonly d: FoodStockDeps;
   private readonly log: Logger;
   private readonly now: () => number;
+  /** the hunt's area (home's, or round the bot), seen before "nothing to hunt" counts. */
+  private readonly watch: AreaWatch;
 
   constructor(d: FoodStockDeps) {
     super();
@@ -86,6 +91,7 @@ export class FoodStockProcess extends BaseProcess {
     this.persistent = true;
     this.log = d.log ?? d.food.log ?? silentLogger;
     this.now = d.now ?? d.food.now ?? (() => performance.now());
+    this.watch = new AreaWatch(d.food.view, { now: this.now });
   }
 
   get priority(): number {
@@ -133,6 +139,9 @@ export class FoodStockProcess extends BaseProcess {
     const centre = home ?? me;
     const hunt = !refused && (f.hunter.peek({ center: centre, radius: FOOD_RADIUS, leave: () => leave }) !== undefined || ((m) => m !== undefined && choreTrip(f)(m, me))(f.herds?.next(me, { leave })));
     if (takes.length === 0 && !cook && !hunt) {
+      // nothing in view to hunt: a verdict only for an area seen (the bot at work far from home has not seen home's)
+      const look = refused ? undefined : this.watch.look(centre, FOOD_RADIUS, { id: home ? 'home' : 'round me' });
+      if (look && !look.seen) return { why: `${points} food points carried (< foodStock ${stock}): nothing at home or to cook, and ${home ? 'home' : 'the area round me'} not seen yet for a hunt (${look.why})` };
       const parts = [home ? (nearHome ? 'the chests at home hold no food (by the chest memory)' : `home is farther than ${STOCK_HOME_NEAR}`) : 'no home', 'no raw food with a furnace near', refused ?? `nothing to hunt within ${FOOD_RADIUS} of ${home ? 'home' : 'me'}`];
       return { why: `${points} food points carried (< foodStock ${stock}) and nothing to refill from: ${parts.join('; ')}`, short: true };
     }
@@ -164,6 +173,7 @@ export class FoodStockProcess extends BaseProcess {
     if ('why' in p) {
       if (p.short) {
         this.log.info(`food stock: ${p.why}; next look in ${STOCK_RETRY_MS / 60_000} min`);
+        this.d.food.say?.(`food stock: ${p.why}; I look again in ${STOCK_RETRY_MS / 60_000} min`);
         this.nextTry = now + STOCK_RETRY_MS;
         this.stats.short++;
       }

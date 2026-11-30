@@ -13,6 +13,7 @@ import type { PathResult } from '../../../src/skills/nav/astar.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { displayOf, fakeHome, item, namedBox, nbt } from './home-fakes.ts'; // shared with supply.test.ts
 import { AUTO_UNLOAD_STACKS, SPARES_BACKOFF_MS, TIDY_BACKOFF_MS, HomeChore, HomeJobProcess, sparesKeptLine, sparesWanted, type HomeChoreDeps, type HomeRunner } from '../../../src/tasks/process/unload.ts';
+import { blocksSeen } from '../../../src/world/seen.ts';
 
 const never = () => false;
 
@@ -884,6 +885,7 @@ describe('home processes', () => {
     const c = new HomeChore({
       runner,
       atHome: () => state.atHome,
+      homeSeen: () => ({ seen: true }),
       idle: () => state.idle,
       autoUnload: () => state.auto,
       load: () => ({ stacks: state.stacks, fullBoxes: state.full }),
@@ -934,6 +936,27 @@ describe('home processes', () => {
     h.advance(2000);
     pm.tick();
     expect(h.runner.calls).toEqual(['scan', 'unload']);
+  });
+
+  it('HomeChore: the session scan waits until the columns round home are loaded (else it would end the search on what it has not seen)', async () => {
+    let loaded = false;
+    const view = { position: () => ({ x: 2, y: 64, z: 2 }), isLoaded: () => loaded };
+    const h = chore({ homeSeen: () => blocksSeen(view, { x: 0, y: 64, z: 0 }, 16) });
+    const pm = new ProcessManager();
+    pm.add(h.c);
+    for (let i = 0; i < 3; i++) {
+      h.advance(2000);
+      pm.tick();
+    }
+    expect(h.runner.calls).toEqual([]);
+    expect(h.c.sessionScan).toBe(true);
+    loaded = true;
+    h.advance(2000);
+    pm.tick();
+    expect(h.runner.calls).toEqual(['scan']);
+    h.runner.finish();
+    await tick();
+    expect(h.c.sessionScan).toBe(false);
   });
 
   it('HomeChore, Track T3 follow-up: while a !test inv save waits no unload, spares or tidy job starts and unloadDue is false; scans still run', async () => {

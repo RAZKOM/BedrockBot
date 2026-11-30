@@ -24,6 +24,7 @@ import type { BlockInfo, ContainerView, EntityInfo, ItemStack, Vec3 } from '../.
 import { COOK_NEAR, FoodChore, FoodController, FoodJob, NOTHING_FOUND_BACKOFF_MS, type FoodDeps } from '../../../src/tasks/process/food.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../../../src/tasks/process/manager.ts';
 import { cookReply, foodReply, isChoreTime } from '../../../src/chat/commands-food.ts';
+import { loadedView, SEEN_SETTLE_MS } from '../../../src/world/seen.ts';
 
 const item = (name: string, count: number, stackId?: number): ItemStack => ({ name, networkId: 1, count, metadata: 0, ...(stackId !== undefined ? { stackId } : {}) });
 
@@ -491,6 +492,7 @@ function choreRig(opts: { points?: number; day?: boolean; targets?: number; auto
     hunter: h.hunter,
     cooker: fakeCooker,
     position: () => ({ x: 0, y: -60, z: 0 }),
+    view: loadedView(() => ({ x: 0, y: -60, z: 0 })),
     inventory: { slots: h.slots },
     isDay: () => day,
     cancel: () => undefined,
@@ -631,11 +633,22 @@ describe('food chore (auto trigger)', () => {
     expect(busy.pm.active?.name).toBe('food');
   });
 
-  it('nothing to hunt: waits 10 minutes before looking again', () => {
+  it('nothing to hunt: waits 10 minutes before looking again, once the area round the bot has been seen', () => {
     const r = choreRig({ targets: 2 });
+    const said: string[] = [];
+    r.deps.say = (l) => said.push(l);
     r.pm.tick();
+    // the first looks: the area has just come into view (world/seen.ts), so no verdict yet and no back-off
     expect(r.pm.active).toBeUndefined();
+    expect(r.food.chore.stats.nothingFound).toBe(0);
+    expect(r.food.chore.lastWhy).toMatch(/^looking round before a hunt \(in view for 0\.0 s/);
+    expect(r.food.chore.nextTry).toBe(-Infinity);
+    for (let i = 0; i < SEEN_SETTLE_MS / 1000; i++) {
+      r.advance(1000);
+      r.pm.tick();
+    }
     expect(r.food.chore.stats.nothingFound).toBe(1);
+    expect(said).toEqual(['food: 0 food points carried and nothing to hunt within 48 blocks; I look again in 10 min (put food in a home chest, or !breed in a pen)']);
     r.h.entities.set(10n, ent(10, 'cow', 4, 0));
     r.advance(NOTHING_FOUND_BACKOFF_MS - 1000);
     r.pm.tick();
@@ -643,6 +656,17 @@ describe('food chore (auto trigger)', () => {
     r.advance(1000);
     r.pm.tick();
     expect(r.pm.active?.name).toBe('food');
+  });
+
+  it('a cow that comes into view while it looks is hunted: nothing unseen is judged absent', () => {
+    const r = choreRig({ targets: 2 });
+    r.pm.tick();
+    expect(r.food.chore.stats.nothingFound).toBe(0);
+    r.h.entities.set(10n, ent(10, 'cow', 4, 0)); // the server sends the mob of a column just in view
+    r.advance(1000);
+    r.pm.tick();
+    expect(r.pm.active?.name).toBe('food');
+    expect(r.food.chore.stats.nothingFound).toBe(0);
   });
 
   it('a user command pre-empts the chore, which goes on afterwards; the end of the day stops it and sends the bot home (Track K8)', async () => {

@@ -8,7 +8,8 @@
 // - The chore (auto, PRIORITY.chore 30, between user commands and the home return): when `autoFood`
 //   is on, no user process exists, it is day, and the food carried totals fewer than `foodMin`
 //   hunger points, the same hunt (+ cook) runs by itself. When an attempt found nothing it waits 10
-//   minutes before the next one. At night it pauses (wants() is false) and goes on the next day.
+//   minutes before the next one; "nothing to hunt near" counts only for an area the bot has seen (world/seen.ts).
+//   At night it pauses (wants() is false) and goes on the next day.
 // After a job the bot walks home (the home-return process) when a home is set and nothing is queued.
 //
 // food v2, docs/food.md, decision 0027: 
@@ -37,6 +38,7 @@ import { cellKey, HERD_RANGE, type HerdMemory } from '../../skills/food/herds.ts
 import type { Pen } from '../../skills/food/pen.ts';
 import type { HerdMark } from '../../world/cache/herds.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
+import { AreaWatch, type AreaLook, type ViewSource } from '../../world/seen.ts';
 import { stashFor } from '../../skills/container/stash.ts';
 import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
@@ -68,6 +70,14 @@ export const MAX_TRIPS = 4;
 /** the breeding chore's period (ms) and its target size (adults of a kind in the pen). */
 export const BREED_PERIOD_MS = 10 * 60_000;
 export const BREED_TARGET = 8;
+/** The breeding chore looks at the pen's animals within this of the pen's point (blocks). */
+const BREED_LOOK = 16;
+/** Within this of the pen the chore does not walk there first (blocks). */
+const BREED_NEAR = 8;
+/** At the pen: looks (half a second apart) for the pen to be seen before the pass gives up for now. */
+const BREED_LOOK_WAITS = 10;
+/** The breeding chore's verdict on a pen it has seen with none of its animals in it. */
+const NO_ANIMALS = 'no animals in the pen';
 /** `!breed` looks for adults within this many blocks of the bot. */
 export const BREED_RADIUS = 16;
 
@@ -92,6 +102,10 @@ export interface FoodDeps {
   cooker: Cooker;
   /** Feet. */
   position(): Vec3;
+  /** What the bot sees (world/seen.ts): "nothing to hunt" and "no animals in the pen" wait until the area is seen. */
+  view: ViewSource;
+  /** A line for the owner at the normal level (a chore's back-off on a real absence). */
+  say?(line: string): void;
   inventory: { readonly slots: readonly (ItemStack | null)[] };
   /** Day (the chore runs by day only). */
   isDay(): boolean;
@@ -379,12 +393,15 @@ export class FoodChore extends BaseProcess {
   last: FoodJobResult | undefined;
   private readonly now: () => number;
   private readonly d: FoodDeps;
+  /** the hunt's area round the bot, seen before "nothing to hunt" counts. */
+  private readonly watch: AreaWatch;
 
   constructor(d: FoodDeps) {
     super();
     this.d = d;
     this.persistent = true;
     this.now = d.now ?? (() => performance.now());
+    this.watch = new AreaWatch(d.view, { now: this.now });
   }
 
   get priority(): number {
@@ -442,9 +459,19 @@ export class FoodChore extends BaseProcess {
     const found = inRange ? undefined : this.d.herds?.next(center, { leave, penAllowed: markPenRule(this.d, false) });
     const mark = found && trip(found, center) ? found : undefined;
     if (!inRange && !mark) {
+      // a verdict only once the area round the bot has been seen (world/seen.ts): else the next check looks again
+      const look = this.watch.look(center, FOOD_RADIUS, { id: 'round me' });
+      if (!look.seen) {
+        const why = `looking round before a hunt (${look.why})`;
+        const line = this.watch.waitLine(why);
+        if (line) this.d.log?.info(`food chore: ${line}`);
+        this.lastWhy = why;
+        return false;
+      }
       this.nextTry = now + NOTHING_FOUND_BACKOFF_MS;
       this.stats.nothingFound++;
       this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), nothing to hunt within ${FOOD_RADIUS} blocks (${this.d.hunter.herdLine(center, FOOD_RADIUS)}; keeping ${leave} of each) and no herd remembered within ${HERD_RANGE}; next look in 10 min`);
+      this.d.say?.(`food: ${c.points} food points carried and nothing to hunt within ${FOOD_RADIUS} blocks; I look again in 10 min (put food in a home chest, or !breed in a pen)`);
       return false;
     }
     // aim at twice the minimum (raw beef is 3 points)
@@ -680,6 +707,10 @@ export class BreedChore extends BaseProcess {
   private readonly now: () => number;
   private readonly d: FoodDeps;
   private readonly food: FoodChore;
+  /** the pen's area, seen before "no animals in the pen" counts. */
+  private readonly watch: AreaWatch;
+  /** the last pass ended without the pen seen (it looks again soon, not in 10 minutes). */
+  private unseenEnd = false;
 
   constructor(d: FoodDeps, food: FoodChore) {
     super();
@@ -687,6 +718,7 @@ export class BreedChore extends BaseProcess {
     this.food = food;
     this.persistent = true;
     this.now = d.now ?? (() => performance.now());
+    this.watch = new AreaWatch(d.view, { now: this.now });
   }
 
   get priority(): number {
@@ -697,15 +729,23 @@ export class BreedChore extends BaseProcess {
     return this.job !== undefined;
   }
 
-  /** What the pen offers now (loaded pen: the tracker; else the herd mark of its cell), or why nothing. */
-  plan(pos: Vec3): BreedPlan | string {
+  /** The pen's area as the bot sees it now (world/seen.ts). */
+  lookAtPen(pos: Vec3): AreaLook {
+    return this.watch.look(pos, BREED_LOOK);
+  }
+
+  /**
+   * What the pen offers now (the pen seen: the tracker; else the herd mark of its cell), or why nothing; undefined:
+   * the pen is not seen and no herd is remembered there, so nothing can be said before the bot looks.
+   */
+  plan(pos: Vec3, seen = true): BreedPlan | string | undefined {
     const d = this.d;
     const breeder = d.breeder;
     if (!breeder) return 'no breeder';
     const slots = d.inventory.slots;
     const pen = d.chorePen?.();
     const counts = new Map<string, { adults: number; breedable: number }>();
-    if (pen && d.entities) {
+    if (pen && d.entities && seen) {
       for (const [k, list] of breeder.candidates({ center: pos, radius: 16, pen })) counts.set(k, { adults: 0, breedable: list.length });
       for (const e of d.entities().values()) {
         const k = foodKindOf(e.type);
@@ -717,7 +757,7 @@ export class BreedChore extends BaseProcess {
       }
     } else {
       const m = d.herds?.store.get(Math.floor(pos.x) >> 4, Math.floor(pos.z) >> 4);
-      if (!m) return 'the pen is not in view and no herd is remembered there';
+      if (!m) return seen ? 'the pen is not in view and no herd is remembered there' : undefined;
       for (const [k, c] of Object.entries(m.penned)) counts.set(k, { adults: c.adults, breedable: c.adults });
     }
     let best: BreedPlan | undefined;
@@ -732,7 +772,7 @@ export class BreedChore extends BaseProcess {
         if (!best || c.adults < best.adults) best = { kind, adults: c.adults, breedable: c.breedable, pairs };
       }
     }
-    return best ?? (why.length ? why.join(', ') : 'no animals in the pen');
+    return best ?? (why.length ? why.join(', ') : NO_ANIMALS);
   }
 
   override wants(): boolean {
@@ -756,8 +796,28 @@ export class BreedChore extends BaseProcess {
       return false;
     };
     if (far > HERD_RANGE) return skip(`the pen is ${Math.round(far)} blocks away (more than ${HERD_RANGE})`);
-    const p = this.plan(pos);
-    if (typeof p === 'string') return skip(p);
+    const look = this.lookAtPen(pos);
+    // "no animals in the pen" only for a pen the bot has seen (world/seen.ts); the herd mark of its cell else
+    const p = this.plan(pos, look.seen);
+    if (p === undefined || (typeof p === 'string' && !look.seen && look.settling)) {
+      const why = look.seen ? '' : look.why;
+      // in view and its animals still coming, or near: look again at the next check; away and nothing known: walk there
+      if ((!look.seen && look.settling) || far <= BREED_NEAR) {
+        const line = this.watch.waitLine(`looking at the pen (${why})`);
+        if (line) d.log?.info(`breed chore: ${line}`);
+        this.lastWhy = `looking at the pen (${why})`;
+        return false;
+      }
+      this.job = { pos };
+      this.stats.started++;
+      this.lastWhy = '';
+      d.log?.info(`breed chore: the pen is not seen (${why}) and no herd is remembered there: walking there to look`);
+      return true;
+    }
+    if (typeof p === 'string') {
+      if (p === NO_ANIMALS) d.say?.(`breed: no animals in the pen at ${d.settings.get('chorePen')}; I look again in 10 min (lead two of a kind into it)`);
+      return skip(p);
+    }
     this.job = { pos };
     this.stats.started++;
     this.lastWhy = '';
@@ -777,15 +837,23 @@ export class BreedChore extends BaseProcess {
     const job = this.job;
     if (!job) return;
     const cancelled = (): boolean => t !== this.token || this.job !== job;
+    this.unseenEnd = false;
     const go = async (): Promise<BreedResult | undefined> => {
       const d = this.d;
       const me = d.position();
       const far = Math.hypot(job.pos.x - me.x, job.pos.z - me.z);
-      if (far > 8) {
+      if (far > BREED_NEAR) {
         await d.hunter.walkTo(job.pos, 3, Math.max(600, Math.ceil(far * 15)));
         if (cancelled()) return undefined;
         await d.waitTicks?.(20);
         if (cancelled()) return undefined;
+      }
+      // the pen seen before its count says anything (the tracker catches up after the walk)
+      let look = this.lookAtPen(job.pos);
+      for (let i = 0; !look.seen && i < BREED_LOOK_WAITS && d.waitTicks; i++) {
+        await d.waitTicks(10);
+        if (cancelled()) return undefined;
+        look = this.lookAtPen(job.pos);
       }
       // at the pen: only its own animals (a chorePen that finds no fenced pen breeds nothing: it used to feed
       // whatever stood near the point, wild animals included)
@@ -794,7 +862,12 @@ export class BreedChore extends BaseProcess {
         this.lastWhy = noPenLine(d.settings.get('chorePen'));
         return { ...NO_BREED, ok: false, reason: 'no_pair' };
       }
-      const p = this.plan(job.pos);
+      const p = this.plan(job.pos, look.seen);
+      if (p === undefined || (typeof p === 'string' && !look.seen)) {
+        this.unseenEnd = true;
+        this.lastWhy = `the pen is not seen yet (${look.seen ? 'no herd remembered' : look.why})`;
+        return { ...NO_BREED, ok: false, reason: 'no_pair' };
+      }
       if (typeof p === 'string') {
         this.lastWhy = p;
         return { ...NO_BREED, ok: false, reason: 'no_pair' };
@@ -817,7 +890,9 @@ export class BreedChore extends BaseProcess {
     this.job = undefined;
     this.last = r;
     this.stats.finished++;
-    this.nextTry = this.now() + BREED_PERIOD_MS;
+    // a pass that could not see the pen says nothing about it: the next look comes soon
+    this.nextTry = this.now() + (this.unseenEnd ? RETRY_MS : BREED_PERIOD_MS);
+    this.unseenEnd = false;
     this.d.log?.info(`breed chore: done, ${r ? `${r.pairs} pair(s), ${r.babies} baby(ies) (${r.reason})` : 'error'}`);
     this.d.afterJob?.();
   }
