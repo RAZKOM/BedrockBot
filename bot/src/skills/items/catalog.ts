@@ -9,6 +9,8 @@
 //   farm     a crop: the farm process (`!farm`) for one round of the field around the bot, or until n
 //            of that crop were harvested
 //   unknown  everything else: the reply lists the categories
+import { NETHER, OVERWORLD, THE_END } from '../../world/dimension.ts';
+
 export type Strategy = 'gather' | 'mine' | 'hunt' | 'farm' | 'unknown';
 
 export interface CatalogEntry {
@@ -269,6 +271,49 @@ export function categories(): string {
 
 export function unknownReply(name: string): string {
   return `get: I do not know how to get ${name}; I can get: ${categories()}`;
+}
+
+/**
+ * Track B20 (decision 0149): the blocks the mine digs that the game generates in one dimension only (the server's world
+ * generation: nether quartz ore and netherrack only in the nether, end stone only in the end). A block missing here is
+ * taken as found in the overworld. On the Realm a round of a build in the overworld planned andesite stairs from andesite
+ * from diorite from quartz and stopped `!get quartz 4 changed nothing` twice, with stone and andesite round the bot.
+ */
+const ONLY_IN: Readonly<Record<string, number>> = {
+  quartz_ore: NETHER,
+  nether_quartz_ore: NETHER,
+  nether_gold_ore: NETHER,
+  ancient_debris: NETHER,
+  netherrack: NETHER,
+  soul_sand: NETHER,
+  soul_soil: NETHER,
+  basalt: NETHER,
+  blackstone: NETHER,
+  glowstone: NETHER,
+  end_stone: THE_END,
+};
+
+/** `the nether`, `the overworld`, `the end` (a reply's words). */
+const inWords = (d: number): string => (d === NETHER ? 'the nether' : d === THE_END ? 'the end' : d === OVERWORLD ? 'the overworld' : `dimension ${d}`);
+
+/**
+ * Track B20: the dimension `!get <item>` must be in to mine it (an item whose mined block is generated in one dimension
+ * only), or undefined (gathered, hunted, or a block of the overworld).
+ */
+export function minedOnlyIn(item: string): number | undefined {
+  const e = entryFor(item);
+  if (e?.strategy !== 'mine' || !e.target) return undefined;
+  return ONLY_IN[e.target];
+}
+
+/**
+ * Track B20: why `!get <item>` gets none in dimension `d` (`quartz is mined in the nether only, and I am in the
+ * overworld`), or undefined when it may (any other item: the mine itself says when none is found).
+ */
+export function notGotIn(item: string, d: number | undefined): string | undefined {
+  const only = minedOnlyIn(item);
+  if (d === undefined || only === undefined || only === d) return undefined;
+  return `${item} is mined in ${inWords(only)} only, and I am in ${inWords(d)}`;
 }
 
 /** The item a mined block drops (`coal_ore` / `deepslate_coal_ore` -> coal, `stone` -> cobblestone); the block itself otherwise. */

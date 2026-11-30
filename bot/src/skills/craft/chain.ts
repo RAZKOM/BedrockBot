@@ -73,6 +73,12 @@ export interface ChainOptions extends PlanOptions {
    * Default: every material counts.
    */
   raw?: (item: string) => boolean;
+  /**
+   * Track B20 (decision 0149): items the caller gets as they are (a block the mine digs that drops itself: andesite,
+   * diorite). Such an item is got, not crafted, when its recipe needs raw materials that must be got too (andesite from
+   * diorite and cobblestone, diorite from quartz). Default none.
+   */
+  got?: (item: string) => boolean;
 }
 
 type Index = Pick<RecipeIndex, 'byOutput'> & Partial<Pick<RecipeIndex, 'outputs2'>>;
@@ -243,7 +249,10 @@ function need(index: Index, s: State, item: string, count: number, depth: number
     }
     if (key[0] === 0 && key[1] === 0 && key[2] === missingTotal(s) && key[3] <= 0) break; // a clean plain recipe: good enough
   }
-  if (best && bestKey?.[0] === 0) {
+  // Track B20 (decision 0149): an item the caller gets itself (raw) is got, not crafted from raw materials that must be
+  // got too: on the Realm a round crafted andesite stairs' andesite from diorite and the diorite from quartz, and in the
+  // overworld `!get quartz` brought none, twice, with andesite in the ground round the bot
+  if (best && bestKey?.[0] === 0 && !(o.got?.(item) && missingTotal(best) > missingTotal(s))) {
     Object.assign(s, best);
     return;
   }

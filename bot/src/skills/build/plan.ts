@@ -128,6 +128,12 @@ export interface Plan {
    * throwaway block and digs again, and the ones it cannot reach (left, never in `skipped`: they are no build cells).
    */
   drain?: { filled: number; left: Skip[] };
+  /**
+   * Track B20 (decision 0149): of `skipped`, the cells no walk of the plan reached a stand for (NO_STAND_REACHED, or a
+   * plain cell out of reach with no stand reached near it), each with a stand that would place it if the bot stood there
+   * (any free stand in reach, walked to or not). A job walks there by the navigator and plans again (BuildJob).
+   */
+  unreached?: { pos: Cell; stand: Cell }[];
 }
 
 /** A turned view costs this much more than walking a block further (Planner.standFor `penalty`). */
@@ -378,6 +384,29 @@ class Planner {
       if (best && fresh) return best;
     }
     return found;
+  }
+
+  /**
+   * Track B20 (decision 0149): a stand from which `ok(f)` holds, reached by a walk of the plan or not (the plan's walks
+   * stay in its area and climb no step higher than one: a navigator's walk may still get there): the one nearest `t`.
+   */
+  anyStand(t: Cell, ok: (f: Cell) => boolean): Cell | undefined {
+    const rules = { isBlocked: (p: Cell) => this.sim.isBlocked(p) };
+    const r = Math.ceil(LAST_REACH);
+    let best: Cell | undefined;
+    let bestD = Infinity;
+    for (let dy = -r - 1; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          const f = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
+          const d = centreDistance(f, t);
+          if (d >= bestD || !canStand(this.sim, f, rules) || !this.safe(f) || !ok(f)) continue;
+          bestD = d;
+          best = f;
+        }
+      }
+    }
+    return best;
   }
 
   placeStand(t: Cell, cover?: (f: Cell) => number): Cell | undefined {
@@ -1490,6 +1519,11 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         done();
         return;
       }
+      // Track B20 (decision 0149): no walk of the plan went near it, and a stand there would place it: the job walks there
+      if (cutOff(t, (f) => canPlaceFrom(p.sim, f, t, p.o.reach)) || cutOff(t, far)) {
+        plan.skipped.push({ pos: t, reason: NO_STAND_REACHED });
+        return;
+      }
       plan.skipped.push({ pos: t, reason: 'out of reach' });
       return;
     }
@@ -1550,6 +1584,17 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
    * where it must be, a natural view first (a turned one costs TURN_PENALTY); a door's hinge arranged with scaffold
    * blocks beside it for the click; its second cells filled with it.
    */
+  /**
+   * Track B20 (decision 0149): a cell no walk of the plan comes near (no reached stand within LAST_REACH of it) that a
+   * stand there would serve (`ok`): noted in Plan.unreached with that stand (the job walks there and plans again); true.
+   */
+  function cutOff(t: Cell, ok: (f: Cell) => boolean): boolean {
+    if (p.standFor(t, (f) => centreDistance(f, t) <= LAST_REACH)) return false;
+    const stand = p.anyStand(t, ok);
+    if (stand) (plan.unreached ??= []).push({ pos: t, stand });
+    return !!stand;
+  }
+
   function placeStateful(it: Item): void {
     const { b, pl } = it;
     const t = b.pos;
@@ -1618,7 +1663,11 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
         // Track B14 (decision 0140): its face is a cell the build fills later, which waits for this one in turn (two
         // end rods that point at each other): a block there for the click, dug right after, then the other one
         temps = clickTemp(it);
-        if (!temps) return void skip('no support');
+        if (!temps) {
+          // (Track B20: from where no walk of the plan went; a stand near it may hold the chain)
+          cutOff(t, (f) => centreDistance(f, t) <= p.o.reach);
+          return void skip('no support');
+        }
       }
     }
     const mine = temps !== undefined;
@@ -1687,6 +1736,10 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
           // Track B19 (decision 0148): said apart from no stand at all: the house's cells of this kind were planned from a
           // place no walk joins to their stands (150 of 150 last blocks of a finished house from a start outside it)
           const any = p.standFor(t, (f) => centreDistance(f, t) <= LAST_REACH);
+          // Track B20 (decision 0149): no walk of the plan went near it, and a stand there gives the states: the job walks
+          // there and plans again (on the Realm a house's pond, 98 cells, and the logs of one wall's floor were skipped
+          // `no stand that gives its states` from a plan made while the bot stood outside the house)
+          if (!any && !cutOff(t, (f) => !!can(f, use))) cutOff(t, canFar);
           skip(any ? 'no stand that gives its states' : NO_STAND_REACHED);
         }
       } else {

@@ -196,6 +196,22 @@ Snow (Track B17, docs/build.md "Layered blocks") needs no recipe of the bot's ow
 hand's grid makes it, and `minecraft:snow_layer` is 3 snow blocks in a row for 6 layers, at a table. A build's 8
 layers are 2 crafts of 6, so 6 snow blocks and 24 snowballs; the snowballs are got with `!get snowball` (docs/get.md).
 
+Track B20 (docs/build.md "Cells no walk of the plan reaches", decision 0149): a chain no longer crafts what it can get
+as it is from raw materials it must get too. `ChainOptions.got` names the items the caller gets as they are; such an
+item whose best recipe needs more raw materials than the pool holds is left missing, so the caller gets it. The bill
+sets it to the blocks `!get` mines that drop themselves (andesite, diorite, granite, tuff, calcite, obsidian and the
+like), and the obtain planner of `!craft` to the blocks the mine digs as they are (`minedBlockFor(n) === n`). An item
+whose recipe the pool covers is still crafted. The bill also takes the bot's dimension (`BillInput.dimension`): an
+item whose mined block the game generates in one dimension only (catalog.ts `minedOnlyIn`: nether quartz ore,
+netherrack, soul sand and the like in the nether, end stone in the end) is no raw material in another one, and a short
+one says why (`cannot get 4 quartz (quartz is mined in the nether only, and I am in the overworld)`). And within one
+fetch, an item a `!get` brought none of is no raw material of a craft (`BillInput.failed`), and neither is any item
+got the same way (a gather that found no tree for oak logs finds none for acacia logs either): the chain takes another
+recipe where one has raw materials that can be got; the item itself is still got when the build places it. Where no
+other recipe has them, a failed get makes nothing a cannot: the bill is the one made as if no get had failed. On the
+Realm a round made andesite stairs' andesite from diorite and the diorite from quartz, and stopped `!get quartz 4
+changed nothing` in the overworld with andesite in the ground.
+
 ## The crafter
 
 1. Plan; nothing possible -> `missing` with the shortfall, no packet. A recipe whose ingredient the

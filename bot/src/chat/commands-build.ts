@@ -137,6 +137,8 @@ export interface BillContext {
    * model, outside the base's protectRadius), not a cell `skip` names (the build's own).
    */
   snowNear?(skip: (c: Cell) => boolean): boolean;
+  /** Track B20 (decision 0149): the dimension the bot is in (a block of another one is not mined: catalog.ts notGotIn). */
+  dimension?(): number;
 }
 
 /** What the controller needs from the bot (faked in the unit tests). */
@@ -596,6 +598,11 @@ export class BuildController {
   private fetching: Fetching | undefined;
   /** Track B18 (decision 0147): the last bill's throwaway count (what a get of cobblestone is for), said with a get step. */
   private throwawayWhy: string | undefined;
+  /**
+   * Track B20 (decision 0149): the items a `!get` of the running fetch brought none of (no raw material of its crafts
+   * for the rest of it: the bill's `failed`); emptied when a fetch begins.
+   */
+  private readonly failedGets = new Set<string>();
   /** Track B3: a large build running (between its processes and rounds too). */
   private jobRun: JobRun | undefined;
   /** Every build's end line, newest last (tests, status). */
@@ -840,6 +847,11 @@ export class BuildController {
     if (parsed.spec.kind === 'file' && hasDrain(this.h.world, parsed.spec.places)) return this.startJob(ctx, parsed.spec, reply);
     const plan = await this.plan(parsed.spec, reply);
     if (!plan) return;
+    // Track B20 (decision 0149): cells no walk of the plan reaches from here: a job, which walks to them and plans again
+    if (plan.unreached?.length && this.h.approach) {
+      this.h.log.info(`build: ${plan.unreached.length} cells no walk from here gets to: run as a job (it walks there and plans again)`);
+      return this.startJob(ctx, parsed.spec, reply);
+    }
     const m = this.materialsFor(plan);
     if (!m.ok) {
       if (!parsed.fetch) return say(this.refusedFor(plan, m, plan.scaffolds, 'first'));
@@ -978,6 +990,8 @@ export class BuildController {
       reserve: { kinds: THROWAWAY_BLOCKS, short: reserveShort },
       silk: carriesSilkTouch(this.h.slots?.().slice(0, 36) ?? []), // Track B11
       ...(noSnow ? { noSnow } : {}), // Track B17
+      ...(ctx?.dimension ? { dimension: ctx.dimension() } : {}), // Track B20
+      ...(this.failedGets.size ? { failed: this.failedGets } : {}), // Track B20
     });
     // Track F23: what is carried of a build item but kept (the fireworks box, a box that holds items) is said with it
     const kept = this.h.kept?.() ?? [];
@@ -1433,6 +1447,7 @@ export class BuildController {
    * again after each, until nothing is missing. `cancelled`, the reason it stopped, or undefined (done).
    */
   private async fetchLoop(line: ChatLine, f: Fetching, billNow: () => Bill): Promise<string | undefined> {
+    this.failedGets.clear(); // Track B20
     let bill = billNow();
     if (f.round && !f.had0) f.had0 = new Map(bill.items.map((i) => [i.item, i.loose + i.boxed])); // Track B15
     const tries = new Map<string, number>();
@@ -1479,7 +1494,7 @@ export class BuildController {
         // Track B6: what cannot be got may be in a home chest the memory read before it changed: read them again once
         if (bill.cannot.length && !rescanned && this.h.rescan) {
           rescanned = true;
-          const r = await this.h.rescan();
+          const r = await this.readHomeAgain(cannotText(bill.cannot)); // (Track B20: at home when out of reach)
           if (f.cancelled || this.fetching !== f) return 'cancelled';
           const drop = await dropped(); // Track B16
           if (f.cancelled || this.fetching !== f) return 'cancelled';
@@ -1598,10 +1613,30 @@ export class BuildController {
       // Track B6: a stow that moved nothing is not asked again at this fill (the fetch goes on with the next step)
       if (next.kind === 'stow' && (f.stowed ?? 0) === stowed0) noStowAt = freeSlotsOf(this.fetchNow().slots);
       if (next.kind === 'park' && (f.parked ?? 0) === parked0) noParkAt = freeSlotsOf(this.fetchNow().slots); // Track B9
-      if (forWhat && target && hadOf(target) <= had0) nothing.set(forWhat, (nothing.get(forWhat) ?? 0) + 1); // Track B11
+      const none = !!forWhat && !!target && hadOf(target) <= had0;
+      if (none) nothing.set(forWhat, (nothing.get(forWhat) ?? 0) + 1); // Track B11
+      // Track B20 (decision 0149): a get that brought none is no raw material of a craft for the rest of this fetch (the
+      // bill chooses a recipe whose raw can be got), and a get or a take from home that brought none reads the home
+      // containers again once before anything says it cannot be got: a player may have put it in a chest since the scan
+      if (none && next.kind === 'run' && next.command.startsWith('get ')) this.failedGets.add(target);
+      const took = next.kind === 'home' || (next.kind === 'run' && /^(get|bring) /.test(next.command));
+      if (took && !rescanned && this.h.rescan && (none || (next.kind === 'home' && this.invSignature() === sig.slice(command.length + 1)))) {
+        rescanned = true;
+        const r = await this.readHomeAgain(`${command} brought none`);
+        if (f.cancelled || this.fetching !== f) return 'cancelled';
+        if (this.lostSince(s0)) {
+          const back = await dropped();
+          if (f.cancelled || this.fetching !== f) return 'cancelled';
+          if (back === 'lost') {
+            stopped = lostWhy('while the home chests were read again');
+            break;
+          }
+        } else if (r !== undefined) this.h.log.info(`build: fetch for ${f.label}: ${command} brought none: the home chests read again (${r})`);
+      }
       bill = billNow();
     }
     this.fetching = undefined;
+    this.failedGets.clear(); // Track B20
     return stopped;
   }
 
@@ -1893,6 +1928,23 @@ export class BuildController {
     return this.travel(h, `home (${why})`);
   }
 
+  /**
+   * Track B20 (decision 0149): the home containers read again (BuildHost.rescan: forced, the nearest first), at home
+   * first when they are out of reach. On the Realm a round short of an item a player had put in a home chest after the
+   * last scan stopped `cannot get` while the bot stood at the build (the rescan read nothing out of reach). The scan's
+   * line, or undefined (no home, or not there).
+   */
+  private async readHomeAgain(why: string): Promise<string | undefined> {
+    if (!this.h.rescan) return undefined;
+    const r = await this.h.rescan();
+    if (r !== undefined) return r;
+    const h = this.h.home?.();
+    if (!h || !this.h.approach) return undefined;
+    this.h.log.info(`build: ${why}: the home chests are out of reach to read again: going home to read them`);
+    await this.travel(h, 'home (to read the chests again)');
+    return this.h.rescan();
+  }
+
   /** Track B6: before a step done at home, the trip there when it is farther than flyMin (the step would walk it). */
   private async toHomeFor(why: string): Promise<void> {
     const h = this.h.home?.();
@@ -1915,12 +1967,12 @@ export class BuildController {
    * approach, which flies a trip farther than flyMin when it can. A goal at the build is flown to a cell LAND_MARGIN
    * outside its box on the side the bot comes from, so the flight never lands on the build or a scaffold column.
    */
-  private travel(c: Cell, why: string): Promise<boolean> {
+  private travel(c: Cell, why: string, r?: number): Promise<boolean> {
     if (!this.h.approach) return Promise.resolve(false);
     const box = this.buildBox();
     const me = this.h.position();
     const land = box && me ? landOff(box, c, me, this.h.world) : undefined;
-    return this.h.approach(c, { why, ...(land ? { land } : {}) });
+    return this.h.approach(c, { why, ...(land ? { land } : {}), ...(r !== undefined ? { r } : {}) });
   }
 
   /**
@@ -1999,7 +2051,7 @@ export class BuildController {
    * Track B6: the bill, and when it says something cannot be got, the home chests read again once (when in reach) and
    * the bill made again: the memory may be older than what a chest holds now.
    */
-  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials, session?: number): Promise<Bill | 'lost'> {
+  private async billChecked(plan: Pick<Plan, 'materials' | 'scaffoldPeak'>, m: Materials, session?: number, resumed = false): Promise<Bill | 'lost'> {
     // Track B16 (decision 0145): the connection dropped since the command (the box pickup, the plan): back in the world
     // and the chests read again first, else no bill from a half-read world
     if (this.lostSince(session)) return (await this.backInWorld('before the bill')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
@@ -2013,7 +2065,8 @@ export class BuildController {
     const s0 = this.h.session?.();
     const bill = this.billFor(plan, m);
     if (!bill.cannot.length || !this.h.rescan) return bill;
-    const r = await this.h.rescan();
+    // (Track B20, decision 0149: a resume goes home to read them when they are out of reach)
+    const r = resumed ? await this.readHomeAgain(cannotText(bill.cannot)) : await this.h.rescan();
     // Track B16: dropped while the chests were read again: what the scan read after the close is no count
     if (this.lostSince(s0)) return (await this.backInWorld('while the home chests were read again')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
     if (r === undefined) {
@@ -2117,7 +2170,7 @@ export class BuildController {
       ...(ctx.fetch ? { canFetch: (items: readonly string[]) => (this.jobRun?.job.rounds ?? 0) < MAX_ROUNDS && (!items.includes(SCAFFOLD_PICK) || this.toolGettable()) } : {}),
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
       scaffoldHave: () => Math.max(0, THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k) + (this.h.boxed?.(k) ?? 0), 0) - this.h.throwawayMin()),
-      ...(this.h.approach ? { approach: (c: Cell) => this.travel(c, 'back to the build') } : {}), // Track B6: flown when far
+      ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number }) => this.travel(c, o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build', o?.r) } : {}), // Track B6: flown when far (Track B20: `r`)
       // Track B4: the boxes a stop, a death or a restart left out, picked up before anything is built
       ...(this.h.boxes ? { boxesFirst: (cancelled: () => boolean) => this.boxesFirst(cancelled) } : {}),
       ...(this.h.cancel ? { cancel: () => this.h.cancel!() } : {}),
@@ -2172,7 +2225,7 @@ export class BuildController {
         for (const l of this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes')) reply(l);
         return;
       }
-      const b0 = await this.billChecked(whole, m, ctx.session); // Track B6: the home chests read again before a cannot
+      const b0 = await this.billChecked(whole, m, ctx.session, !!resumed); // Track B6: the home chests read again before a cannot
       if (b0 === 'lost') return reply(lostLine(label, 'reading the home chests for the bill', !!resumed)); // Track B16
       let bill = b0;
       m = this.materialsFor(whole); // (Track B16: as the bill counted it, after a drop too)
@@ -2658,6 +2711,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         ...(craft ? { recipes: craft.recipes, chain: craft.chainOptions() } : {}),
         furnaceNear: () => (smeltControlOf(d.task)?.furnaces().length ?? 0) > 0 || furnacesCarried(world.inventory.slots) > 0,
         home: () => homeCounts(d.task),
+        dimension: () => world.self.dimension, // Track B20
         // Track B17: what `!mine snow` would dig (its scan radius round the bot; never in the base, protectRadius)
         snowNear: (skip: (c: Cell) => boolean) => {
           const me = mob.position();
