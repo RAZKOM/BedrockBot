@@ -41,8 +41,11 @@ token once:
 It refuses a path inside the repository, because the file names your account and holds the panel token. Edit
 two things in it:
 
-1. **`owners`**: your gamertag (or `"xuid:<id>"`). Only owners' chat commands run; the server console counts as
-   an owner unless `"consoleOwner": false`. The example's `YourGamertag` matches nobody.
+1. **`owners`**: your gamertag (or `"xuid:<id>"`). Owners may use every command; the server console counts as
+   an owner unless `"consoleOwner": false`. The example's `YourGamertag` matches nobody. Friends you let command the
+   bot go in the `members` setting later (`!set members Alex, Sam`): they may use everything but the settings and a
+   few owner's commands; everyone else only `!help`, `!status` and the other read-only commands
+   ([commands.md](commands.md) "Who may do what").
 2. **`host` / `port`**, if the server is not the local test server on `127.0.0.1:19132`.
 
 `"walk": true` is already in the example: it turns on the movement stack. Without it the bot stands where it
@@ -235,13 +238,16 @@ game is always current.
 ## The control panel
 
 With a health port (`--health-port 9464` or `"healthPort": 9464`) the bot serves a control panel: a map,
-what the bot is doing and what happened, the jobs queue, the inventory and storage, and the settings. Open `http://127.0.0.1:9464/?token=<token>` once on the
-same machine (the token `pnpm config:init` printed, also `panel.token` in the config file); the page keeps a
-cookie and the address without the token works from then on.
+what the bot is doing and what happened, the jobs queue, the inventory and storage, and the settings. Open
+`http://127.0.0.1:9464/`: the page shows a six-digit code. Whisper it to the bot from the game,
+`/tell <bot's name> !panel login 123456`; the bot whispers back what it would sign in (the browser, its address,
+when it asked), and `!panel login yes` lets the page in. The device stays signed in for 90 days with your role;
+`!panel devices` lists the devices and `!panel revoke <name>` signs one out. With the Discord bot on, the page can
+also send the code to you by Discord ([discord.md](discord.md)).
 
-To open it from a phone on your network, set `"panel": { "host": "0.0.0.0", "token": "..." }`. The bot refuses
-a network address without a token. **Never forward the port to the internet**: the panel can make the bot
-walk, dig and drop items. Details: [panel.md](panel.md).
+To open it from a phone on your network, set `"panel": { "host": "0.0.0.0" }` and sign the phone in the same way.
+**Never forward the port to the internet**: the panel can make the bot walk, dig and drop items. Details:
+[panel.md](panel.md) "Sign-in".
 
 ![The panel's map: the home, waypoints, chests, the farm and the bot's trail in a test world](media/panel-map.webp)
 
@@ -258,7 +264,7 @@ walk, dig and drop items. Details: [panel.md](panel.md).
 | replies come a few seconds late, joined with ` \| ` | more than 8 lines in 10 s: they wait their turn | nothing; `(N lines dropped: too fast)` means over 16 waited |
 | `come needs a task that can walk` | walking is off | `"walk": true` in the config, or `--walk` |
 | `EADDRINUSE` on the health port | another bot or program uses it | another `--health-port` |
-| the panel asks for a token | the page has no cookie yet | open `/?token=<token>` once |
+| the panel shows a six-digit code | this browser is not signed in yet | whisper `!panel login <code>` to the bot, then `!panel login yes` |
 
 ## Next
 

@@ -322,7 +322,7 @@ async function main(argv: string[]): Promise<number> {
   if (tokNow.state !== 'unset') healthLog[tokNow.state === 'set' ? 'info' : 'warn'](`discord bot: token ${tokenText(tokNow)}`);
   if (tokNow.state === 'set' && tokNow.source === 'file' && loaded?.path && isInside(loaded.path, REPO_ROOT)) healthLog.warn('discord bot: the token file is inside the repository; keep it next to a config file outside it');
   const dBot = (discordBot = new DiscordBot({ chat, settings: runtime, tokens, log: healthLog, bot: () => conn.username, waypoints: () => waypointStoreOf(runningTask)?.list().map((w) => w.name) ?? [], stateDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()), ...(origin ? { origin } : {}), ...(rawOrigin && !origin ? { blocked: `${DISCORD_TEST_ORIGIN_ENV} is not a loopback origin: nothing connects` } : {}) }));
-  const panel = setupPanel({ settings, conn, metrics, chat, built, runningTask, runtime, worldCache, log: healthLog, discord, noteSinks: [dBot] }); // discord; the bot
+  const panel = setupPanel({ settings, conn, metrics, chat, built, runningTask, runtime, worldCache, log: healthLog, discord, noteSinks: [dBot], discordLogin: dBot }); // discord; the bot; decision 0155: sign-in codes by Discord
   if (settings.healthPort !== undefined) {
     // GET /map and /map.json (health/map)
     const mob = built.mobility;

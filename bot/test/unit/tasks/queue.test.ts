@@ -305,26 +305,68 @@ describe('the queue', () => {
     expect(h.q.get(1)).toMatchObject({ state: 'done', end: 'get iron_pickaxe: done in 10 s, 5 steps', how: 'job' });
   });
 
-  it('a typed command that does work pauses the queue and says so; the running job is watched to its end', async () => {
+  it('a command typed meanwhile (Run now) holds the queue while its work runs; then the queue goes on by itself, in one line', async () => {
     const h = harness({ goto: walkFor(4000) });
     h.q.add('!goto 1 2 3', 'Steve', 'chat');
     h.q.add('!goto 4 5 6', 'Steve', 'chat');
     await run(h, GAP_MS + 500);
     h.q.onTyped('status', []);
-    expect(h.q.paused).toBe(false);
+    expect(h.q.heldBy()).toBeUndefined();
+    const n = h.said.length;
     h.q.onTyped('goto', ['7', '8', '9']);
     const typed = h.start('goto'); // the owner's own goto stacks over the job's
-    expect(h.q.paused).toBe(true);
-    expect(h.said.at(-1)).toMatch(/^queue: paused: !goto was typed; #1 !goto 1 2 3 is left to it; !queue resume goes on with #2 !goto 4 5 6/);
+    expect(h.q.paused).toBe(false); // never paused: held
+    expect(h.q.heldBy()).toBe('!goto');
+    expect(h.said.length).toBe(n); // nothing said yet: one line when it goes on
     await run(h, 4000 + SETTLE_MS + 1000);
-    expect(h.q.get(1)?.state).toBe('done');
-    expect(h.q.view().waiting.length).toBe(1);
-    typed.end({ ok: true });
+    expect(h.q.get(1)?.state).toBe('done'); // the running job watched to its end
     await run(h, GAP_MS * 2);
-    expect(h.q.get(2)?.state).toBe('waiting'); // paused: nothing starts
-    h.q.resume();
+    expect(h.q.get(2)?.state).toBe('waiting'); // the typed walk still runs
+    expect(h.q.view().hold).toBe('!goto runs: the queue goes on when it ends');
+    typed.end({ ok: true });
+    await run(h, SETTLE_MS + 500);
+    expect(h.q.heldBy()).toBeUndefined();
+    expect(h.said.slice(n).filter((l) => l.startsWith('queue:'))).toEqual(['queue: !goto has ended, so the queue goes on (next #2 !goto 4 5 6)']);
     await run(h, GAP_MS + 500);
     expect(h.q.get(2)?.state).toBe('running');
+  });
+
+  it('a typed command that starts no work holds the queue a few seconds only; !queue resume ends a hold at once', async () => {
+    const h = harness({ goto: walkFor(4000) });
+    h.q.add('!goto 1 2 3', 'Steve', 'chat');
+    h.q.onTyped('craft', ['nothing']); // refused, say: no process comes
+    expect(h.q.heldBy()).toBe('!craft');
+    await run(h, 5000 + 500);
+    expect(h.q.heldBy()).toBeUndefined();
+    expect(h.said.at(-1)).toBe('queue: !craft has ended, so the queue goes on (next #1 !goto 1 2 3)');
+    await run(h, GAP_MS + 500);
+    expect(h.q.get(1)?.state).toBe('running');
+    const g = harness({ goto: walkFor(4000) });
+    g.q.add('!goto 1 2 3', 'Steve', 'chat');
+    g.q.onTyped('goto', ['7', '8', '9']);
+    g.start('goto');
+    expect(g.q.resume()).toBe('queue: goes on now; next #1 !goto 1 2 3');
+    expect(g.q.heldBy()).toBeUndefined();
+  });
+
+  it('a typed !stop pauses the queue (the owner wants the bot still), and says so', () => {
+    const h = harness({ goto: walkFor(4000) });
+    h.q.add('!goto 1 2 3', 'Steve', 'chat');
+    h.q.onTyped('stop', []);
+    expect(h.q.paused).toBe(true);
+    expect(h.q.heldBy()).toBeUndefined();
+    expect(h.said.at(-1)).toBe('queue: paused: !stop was typed; !queue resume goes on with #1 !goto 1 2 3');
+  });
+
+  it('a job keeps the role of whoever queued it; its scope carries it (decision 0155)', async () => {
+    let role: string | undefined;
+    const h = harness({ pos: () => void (role = currentScope()?.role) });
+    expect(h.q.add('!pos', 'Alex', 'chat', false, 'member')).toMatchObject({ ok: true, job: { role: 'member' } });
+    const own = h.q.add('!pos', 'Steve', 'chat');
+    expect(own.ok && own.job.role).toBeUndefined(); // an owner's job: no role kept (the default)
+    await run(h, GAP_MS + 500);
+    expect(role).toBe('member');
+    expect(h.q.snapshot().jobs[0]).toMatchObject({ role: 'member' }); // kept in the file
   });
 
   it('a typed !stop ends the running job as cancelled, not failed', async () => {
@@ -619,7 +661,7 @@ describe('a failed job asks the owner', () => {
     a.h.q.onTyped('yes', []);
     expect(a.h.q.paused).toBe(false);
     a.h.q.onTyped('goto', ['7', '8', '9']);
-    expect(a.h.q.paused).toBe(true); // work typed: paused as always
+    expect(a.h.q.heldBy()).toBe('!goto'); // work typed: held until it ends
     a.box.dispose();
   });
 });

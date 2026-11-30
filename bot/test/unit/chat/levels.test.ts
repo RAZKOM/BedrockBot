@@ -264,6 +264,32 @@ describe('Chat: levels per channel and whispered replies', () => {
     await vi.advanceTimersByTimeAsync(11_000);
     expect(await sent()).toEqual(['tell Steve: line 1', 'tell Steve: line 2', 'tell Steve: line 3 | line 4']);
   });
+
+  it('a line for the asker alone (to: asker, decision 0155): whispered even with replyTo chat, never resent to the chat, no game copy for a console or panel asker', async () => {
+    await start();
+    chat.register({ name: 'secret', help: '(test)', run: ({ reply }) => reply('for you alone', { level: 'quiet', to: 'asker' }) });
+    settings.set('replyTo', 'chat');
+    client.receive('text', steveSays('!secret'));
+    expect(await sent()).toEqual(['tell Steve: for you alone']);
+    expect(said.at(-1)).toMatchObject({ channel: 'whisper', to: 'Steve', private: true, sent: true });
+    // the server refuses the /tell: the line is not resent to the chat
+    const uuid = (client.sent.find((s) => s.name === 'command_request')!.params.origin as { uuid: string }).uuid;
+    client.sent.length = 0;
+    client.receive('command_output', { origin: { uuid }, success_count: 0, output: [{ message_id: 'commands.generic.error.permissions' }] });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(wire()).toEqual([]);
+    // a console asker, a panel asker: nothing in the game
+    client.receive('text', consoleTells('!secret'));
+    const { viaPanel } = await import('../../../src/events/actor.ts');
+    viaPanel(() => chat.handle({ type: 'chat', source: 'Steve', message: '!secret', body: '!secret', xuid: '', truth: false } as never, true));
+    expect(await sent()).toEqual([]);
+    expect(said.slice(-2).map((l) => `${String(l.private)} ${String(l.sent)} ${l.to ?? '-'}`)).toEqual(['true false -', 'true false -']);
+    // `to: chat` (a `!say` text): the public chat, whatever the asker
+    chat.register({ name: 'shout', help: '(test)', run: ({ reply }) => reply('hello all', { level: 'quiet', to: 'chat' }) });
+    settings.set('replyTo', 'whisper');
+    client.receive('text', steveSays('!shout'));
+    expect(await sent()).toEqual(['chat: hello all']);
+  });
 });
 
 describe('guard: a wrapper of chat.say passes the level on', () => {

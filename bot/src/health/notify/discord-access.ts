@@ -21,7 +21,7 @@ export const IDS_MAX = 10;
 /** A Discord id (a snowflake): 17 to 20 digits. */
 export const SNOWFLAKE_RE = /^\d{17,20}$/;
 /** The settings that are Discord's own door: never changed from Discord. */
-export const DISCORD_KEYS: readonly string[] = ['discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText']; // discordText (which way commands come in)
+export const DISCORD_KEYS: readonly string[] = ['discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'members', 'panelTokenLogin']; // discordText (which way commands come in); members, panelTokenLogin: who may command the bot (decision 0155)
 /** A command line from Discord at most (characters; the game chat's own limit is 256 for a reply). */
 export const COMMAND_MAX = 400;
 /** Commands per user per window (button presses included). */
@@ -44,16 +44,68 @@ export function parseIdList(raw: string, key: string): string {
   return uniq.join(',');
 }
 
-/** The ids of a list setting's value. */
+/** The ids of a list setting's value (a `discordUsers` entry's `=<as>` left off). */
 export function idSet(text: string): Set<string> {
-  return new Set(text === 'none' || !text ? [] : text.split(',').filter((s) => SNOWFLAKE_RE.test(s)));
+  return new Set(text === 'none' || !text ? [] : text.split(',').map((s) => s.split('=')[0]!.trim()).filter((s) => SNOWFLAKE_RE.test(s)));
 }
 
-/** `none` or `2 ids (...1234, ...5678)`: what every output shows of a list (the last 4 digits, never the whole id). */
+/** `none` or `2 ids (...1234, ...5678 member)`: what every output shows of a list (the last 4 digits, never the whole id). */
 export function idsText(text: string): string {
   const ids = [...idSet(text)];
   if (!ids.length) return 'none';
-  return `${ids.length} id${ids.length === 1 ? '' : 's'} (${ids.map((i) => `...${i.slice(-4)}`).join(', ')})`;
+  const as = userAsMap(text);
+  return `${ids.length} id${ids.length === 1 ? '' : 's'} (${ids.map((i) => `...${i.slice(-4)}${as.get(i) ? ` ${as.get(i)}` : ''}`).join(', ')})`;
+}
+
+// ---- who a Discord user is (decision 0155) ----------------------------------------------------------------------------
+
+/** A `discordUsers` entry's `=<as>`: a role, or a gamertag whose role (and name) the user's commands take. */
+const AS_RE = /^[A-Za-z0-9_ .-]{1,32}$/;
+
+/**
+ * `discordUsers`: `111..., 222...=member, 333...=Steve` / `none` -> normalised (the setting's parse; throws SettingError).
+ * A bare id is an owner (as before roles); `=owner` / `=member` gives that role; `=<gamertag>` that player's role, and
+ * the user's commands run as that player.
+ */
+export function parseUserList(raw: string): string {
+  const s = raw.trim();
+  if (s === '' || s.toLowerCase() === 'none') return 'none';
+  const out = new Map<string, string>();
+  for (const part of s.split(',').map((p) => p.trim()).filter(Boolean)) {
+    const eq = part.indexOf('=');
+    // an entry without `=` may hold several ids separated by spaces (the form before roles)
+    const entries = eq < 0 ? part.split(/\s+/).map((id) => [id, ''] as const) : [[part.slice(0, eq).trim(), part.slice(eq + 1).trim()] as const];
+    for (const [id, as] of entries) {
+      if (!SNOWFLAKE_RE.test(id)) throw new SettingError(`discordUsers must be Discord ids (17 to 20 digits) separated by commas, each with =member, =owner or =<gamertag> if wanted, or none; "${id.length > 24 ? `${id.slice(0, 24)}...` : id}" is not one`);
+      if (as !== '' && !AS_RE.test(as)) throw new SettingError(`discordUsers: after = comes owner, member or a gamertag, got "${as.slice(0, 32)}"`);
+      const low = as.toLowerCase();
+      out.set(id, low === 'owner' || low === 'member' ? low : as);
+    }
+  }
+  if (out.size > IDS_MAX) throw new SettingError(`discordUsers holds at most ${IDS_MAX} ids, got ${out.size}`);
+  return [...out].map(([id, as]) => (as ? `${id}=${as}` : id)).join(',');
+}
+
+/** id -> its `=<as>` ('' for a bare id). */
+function userAsMap(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!text || text === 'none') return out;
+  for (const part of text.split(',')) {
+    const eq = part.indexOf('=');
+    const id = (eq < 0 ? part : part.slice(0, eq)).trim();
+    if (SNOWFLAKE_RE.test(id)) out.set(id, eq < 0 ? '' : part.slice(eq + 1).trim());
+  }
+  return out;
+}
+
+/** Who a listed Discord user is: a role (a bare id: an owner) or a player (`=<gamertag>`); undefined when not listed. */
+export function discordUserAs(text: string, id: string): { role: 'owner' | 'member' } | { player: string } | undefined {
+  const m = userAsMap(text);
+  if (!m.has(id)) return undefined;
+  const as = m.get(id)!;
+  if (as === '' || as === 'owner') return { role: 'owner' };
+  if (as === 'member') return { role: 'member' };
+  return { player: as };
 }
 
 /** `dm`, `none` or a channel id (the `discordNotes` setting's parse). */
@@ -151,6 +203,7 @@ export function interactionGate(w: InteractionWho, r: Pick<GateRules, 'users' | 
 export const DISCORD_REFUSE: Readonly<Record<string, string>> = {
   quit: 'it ends the bot, and nothing on Discord can start it again',
   test: 'the test bench sends slash commands as an operator: type it in the game or the panel',
+  run: 'it sends a slash command as an operator: type it in the game or the panel',
   learn: 'it records a flight the owner flies in the game',
 };
 

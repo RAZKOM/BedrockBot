@@ -36,11 +36,15 @@ reason):
 - **Ignored without a reply**: strangers, other channels, other bots, webhooks, the bot itself, system messages.
   `IgnoreCounts` counts them by reason (`!discord`'s `ignored`) and logs `discord bot: 3 ignored (2 stranger, 1
   channel) in the last 10 min (docs/discord.md "Security model")` at most every 10 minutes.
-- **The same handler**: the line runs through `Chat.handle` as the first owner, in its own scope, with the source
-  `discord` (`viaDiscord`), which the command event, an answer's `how` and a queued job's `via` carry. A command line
-  from Discord is at most `COMMAND_MAX` (400) characters. A command from Discord pauses the queue as a typed one does.
-- **Refused** (`DISCORD_REFUSE`, `refusal`): `quit`, `test`, `learn`, and `!set` with a value for any key of
-  `DISCORD_KEYS` (`discordBot`, `discordUsers`, `discordChannels`, `discordNotes`, `discordText`). `!queue add` checks
+- **The same handler**: the line runs through `Chat.handle` as the first owner (or the player `discordUsers` maps
+  the user to), in its own scope, with the source `discord` (`viaDiscord`) and the user's role (`whoIs`, decision
+  0155), which the command dispatch checks as for every other door; the command event, an answer's `how` and a queued
+  job's `via` carry the source. The log says `discord: !goto home (as <owner>, an owner, from <id>)`. A command line
+  from Discord is at most `COMMAND_MAX` (400) characters. A command from Discord holds the queue until it has ended,
+  as a typed one does ([queue.md](../queue.md) "A command typed meanwhile").
+- **Refused** (`DISCORD_REFUSE`, `refusal`): `quit`, `test`, `run`, `learn`, and `!set` with a value for any key of
+  `DISCORD_KEYS` (`discordBot`, `discordUsers`, `discordChannels`, `discordNotes`, `discordText`, `members`,
+  `panelTokenLogin`). `!queue add` checks
   the line it queues by the same rule (a queued job later runs as the queue's own line, not marked `discord`). A `!do`
   plan cannot set those keys from anywhere (`nl/plan.ts` `NL_SETTING_KEYS`: its steps run past this check as copies of
   the `!do` line).
@@ -214,14 +218,14 @@ to read on a phone, and a command added to the bot would need a new registration
 ones used most from away; `/run` reaches every command the bot has, and its suggestions (`autocomplete`) come from the
 bot's own command list and help, so it never goes stale. Every option is a string with suggestions: waypoints for
 `/goto`, the queue's words for `/queue`, the command names with their phrase and then their words for `/run`. A
-refused command (`!quit`, `!test`, `!learn`) is never offered.
+refused command (`!quit`, `!test`, `!run`, `!learn`) is never offered.
 
 **The door.** A slash command arrives as an interaction on the gateway (no interactions URL, nothing listens). It is
 taken from a listed user in a listed channel or in a direct message with the bot (`interactionGate`), exactly as a
 typed command, and turned into the same line (`slashLine`: `/goto place:home` is `!goto home`): the same length check,
 refusals (`/run line:quit`, `/run line:set discordUsers ...`, `/queue do:add !quit`), the same 5 in 20 s,
 `Chat.handle` as the first owner with the source `discord` in its own scope, logged
-`discord: !goto home (a slash command, as <owner>, from <id>)`.
+`discord: !goto home (a slash command, as <owner>, an owner, from <id>)`.
 
 **Answers.** Discord wants an answer within 3 s. When the command says something at once (`/status`), that is the
 answer (callback type 4), seen by the channel; what the command says later follows as follow-up messages of the same

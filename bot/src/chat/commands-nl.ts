@@ -116,7 +116,7 @@ export function registerNlCommands(d: CommandDeps, values: Readonly<Record<strin
   const offLine = provider
     ? chat.onLine((line) => {
         const sender = senderOf(line, d.selfName());
-        if (!sender || !d.isOwner(sender)) return;
+        if (!sender || d.chat.roleOf(sender) === 'guest') return; // an owner or a member (chat/roles.ts)
         const text = addressedText(line.body, d.selfName(), chat.prefix);
         if (text) void fe.request(text, { line, sender: senderLabel(sender) });
       })

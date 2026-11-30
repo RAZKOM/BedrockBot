@@ -19,8 +19,9 @@
 //   started) has gone and stayed gone SETTLE_MS; a command that starts no work ends when its reply has come and
 //   REPLY_QUIET_MS passed (or START_MAX_MS with no reply). The state comes from the process's result (events/jobs.ts
 //   outcomeOf), the obtain job's end line, else the reply's words (lineState).
-// - A command the owner types (in the game or the panel) that does work pauses the queue and says so; the running
-//   job is left to the process manager (a newer command stacks over it or replaces it) and is watched to its end.
+// - A command the owner types (in the game, the panel or Discord) that does work holds the queue while that work runs;
+//   when it has ended the queue goes on by itself and says so in one line (a typed `!stop` pauses it instead). The
+//   running job is left to the process manager (a newer command stacks over it or replaces it) and watched to its end.
 // - A job that fails: the next one runs (onFail `next`, the default), or the queue pauses (`stop`).
 // - A restart: the job that was running is not run again (it may have half done its work): it is ended `cancelled`
 //   with the reason, and the queue goes on by its onFail rule (`!queue retry <id>` puts it back).
@@ -41,6 +42,7 @@ import { clipText } from '../events/registry.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, type CommandScope } from '../chat/scope.ts';
+import type { Role } from '../chat/roles.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
 import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, type Progress, type ResumePlan, type RetryCause, type TryEnd } from './retry.ts'; // decision 0153
 
@@ -84,6 +86,8 @@ export interface QueueJob {
   next?: string | undefined;
   /** Decision 0153: the process the next try takes over when it is there (a build that went on by itself). */
   adopt?: string | undefined;
+  /** The role of whoever queued it (chat/roles.ts): the job's commands are checked against it. Absent (an older file): an owner. */
+  role?: Role | undefined;
 }
 
 /** Decision 0153: a command typed outside the queue whose work runs (the file keeps it: a restart tells of it). */
@@ -165,7 +169,7 @@ export const QUEUE_REFUSE: Readonly<Record<string, string>> = {
 };
 
 /** Commands that, typed, never pause the queue: they only answer or switch, or (`quit`) end the bot, whose restart has its own rule. */
-export const QUEUE_REPLY_ONLY: ReadonlySet<string> = new Set(['status', 'pos', 'help', 'commands', 'health', 'inv', 'stock', 'boxes', 'set', 'wp', 'shelter', 'mode', 'colors', 'panel', 'queue', 'goals', 'pause', 'resume', 'guard', 'quit', 'answer', 'brake']);
+export const QUEUE_REPLY_ONLY: ReadonlySet<string> = new Set(['status', 'pos', 'help', 'commands', 'health', 'inv', 'stock', 'boxes', 'set', 'wp', 'shelter', 'mode', 'colors', 'panel', 'queue', 'goals', 'pause', 'resume', 'guard', 'quit', 'answer', 'brake', 'role', 'say', 'run']); // role, say, run: decision 0155
 /** First arguments that make any command only answer (`!get status`, `!sleep on`). */
 const REPLY_ARGS: ReadonlySet<string> = new Set(['status', 'list', 'show', 'help', 'on', 'off']);
 
@@ -254,6 +258,21 @@ export interface QueuePorts {
 
 /** the question's key when a queued job failed (a newer failure replaces an older question). */
 export const ASK_KEY = 'queue-fail';
+
+/**
+ * A command typed while the queue had work (a "Run now"): the queue holds until that command's work has ended, then
+ * goes on by itself (docs/queue.md "A command typed meanwhile"). Not kept across a restart.
+ */
+interface TypedHold {
+  name: string;
+  /** The typed command's scope: its processes are the ones added in it (no scopeOf: any process not the job's). */
+  scope: CommandScope | undefined;
+  t0: number;
+  /** The multi-step jobs that ran when it was typed (a new one is its work). */
+  hBefore: (object | undefined)[];
+  seen: boolean;
+  idleSince?: number | undefined;
+}
 
 /** The running job's watch: what its dispatch started and what was said meanwhile. */
 interface Watch {
@@ -355,6 +374,8 @@ export class JobQueue {
   private asking: { job: QueueJob; since: number; held: string | undefined } | undefined;
   /** Decision 0153: the typed commands whose work is followed (the newest TYPED_MAX). */
   private typedW: TypedWatch[] = [];
+  /** A command typed meanwhile whose work holds the queue (the newest). */
+  private typedHold: TypedHold | undefined;
 
   constructor(p: QueuePorts, saved?: QueueData) {
     this.p = p;
@@ -481,8 +502,11 @@ export class JobQueue {
 
   // ---- the owner's edits ----------------------------------------------------------------------------------------------
 
-  /** `!queue add <command>`: the line as typed (with or without the prefix); refused at once with the reason. */
-  add(text: string, by: string, via: JobVia, front = false): AddResult {
+  /**
+   * `!queue add <command>`: the line as typed (with or without the prefix); refused at once with the reason. `role`: the
+   * adder's (chat/roles.ts; the caller checks the line against it), the job's commands run with it.
+   */
+  add(text: string, by: string, via: JobVia, front = false, role: Role = 'owner'): AddResult {
     const pre = this.prefix;
     const t = text.trim();
     const line = t.startsWith(pre) ? t : `${pre}${t}`;
@@ -493,7 +517,7 @@ export class JobQueue {
     const why = queueRefusal(name, args, (n) => this.p.has(n));
     if (why) return { ok: false, why: `cannot queue !${name.toLowerCase()}: ${why}` };
     if (this.waiting().length >= QUEUE_MAX) return { ok: false, why: `the queue holds ${QUEUE_MAX} waiting jobs already` };
-    const job: QueueJob = { id: this.data.nextId++, command: `${pre}${[name.toLowerCase(), ...args].join(' ')}`, by, via, addedAt: this.now(), state: 'waiting' };
+    const job: QueueJob = { id: this.data.nextId++, command: `${pre}${[name.toLowerCase(), ...args].join(' ')}`, by, via, addedAt: this.now(), state: 'waiting', ...(role !== 'owner' ? { role } : {}) };
     if (front) {
       const i = this.data.jobs.findIndex((j) => j.state === 'waiting');
       if (i < 0) this.data.jobs.push(job);
@@ -573,12 +597,12 @@ export class JobQueue {
     return ended ? `queue: ${n} ended job${n === 1 ? '' : 's'} dropped` : `queue: ${n} waiting job${n === 1 ? '' : 's'} removed${this.w ? `; #${this.w.job.id} runs on (!queue remove ${this.w.job.id} stops it)` : ''}`;
   }
 
-  /** `!queue retry <id>`: an ended job again, as the next to run. */
-  retry(id: number, by: string, via: JobVia): AddResult {
+  /** `!queue retry <id>`: an ended job again, as the next to run (with the role of whoever retries it). */
+  retry(id: number, by: string, via: JobVia, role: Role = 'owner'): AddResult {
     const j = this.get(id);
     if (!j) return { ok: false, why: `queue: no job #${id}` };
     if (j.state === 'waiting' || j.state === 'running') return { ok: false, why: `queue: #${id} has not ended` };
-    return this.add(j.command, by, via, true);
+    return this.add(j.command, by, via, true, role);
   }
 
   private setPaused(on: boolean, why?: string): void {
@@ -594,9 +618,17 @@ export class JobQueue {
     return `queue: paused${this.w ? `; #${this.w.job.id} ${this.w.job.command} runs on to its end` : ''}; !queue resume goes on`;
   }
 
-  /** `!queue resume`. */
+  /** `!queue resume` (also ends the hold of a command typed meanwhile). */
   resume(): string {
+    if (!this.data.paused && this.typedHold) {
+      this.typedHold = undefined;
+      this.freeSince = undefined;
+      this.changed();
+      const n = this.waiting()[0];
+      return `queue: goes on now${n ? `; next #${n.id} ${n.command}` : ' (nothing waits)'}`;
+    }
     if (!this.data.paused) return 'queue: not paused';
+    this.typedHold = undefined;
     this.setPaused(false);
     this.freeSince = undefined;
     this.changed();
@@ -622,8 +654,10 @@ export class JobQueue {
   }
 
   /**
-   * A command the owner typed (Chat's `typed` run events, in the command's scope): work pauses the queue. Decision 0153:
-   * its work is followed (`by` who typed it, `via` where), so a restart or a death that cuts it short is told of.
+   * A command typed (Chat's `typed` run events, in the command's scope) that does work: the queue holds while that work
+   * runs and goes on by itself when it has ended (tickHold), saying so in one line; a typed `!stop` pauses it instead.
+   * Decision 0153: its work is followed (`by` who typed it, `via` where), so a restart or a death that cuts it short is
+   * told of.
    */
   onTyped(name: string, args: readonly string[], by = 'the owner', via: JobVia = 'chat'): void {
     if (this.dispatching || !typedWork(name, args) || this.p.isAnswer?.(name, args)) return;
@@ -638,11 +672,56 @@ export class JobQueue {
       if (w) this.changed();
       return;
     }
-    this.setPaused(true, `!${name} was typed`);
-    const next = this.waiting()[0];
-    this.log.info(`queue: paused: !${name} was typed${w ? ` while #${w.job.id} ran` : ''}`);
-    this.p.say(`queue: paused: !${name} was typed${w ? `; #${w.job.id} ${w.job.command} is left to it` : ''}${next ? `; !queue resume goes on with #${next.id} ${next.command}` : ''}`);
+    const n = name.toLowerCase();
+    if (n === 'stop' && args.length === 0) {
+      // the general stop: the owner wants the bot still, the queue too
+      this.typedHold = undefined;
+      this.setPaused(true, '!stop was typed');
+      const next = this.waiting()[0];
+      this.log.info(`queue: paused: !stop was typed${w ? ` while #${w.job.id} ran` : ''}`);
+      this.p.say(`queue: paused: !stop was typed${next ? `; !queue resume goes on with #${next.id} ${next.command}` : ''}`);
+      this.changed();
+      return;
+    }
+    this.typedHold = { name: n, scope: currentScope(), t0: this.now(), hBefore: this.p.holders.map((h) => h.current()), seen: false };
+    this.log.info(`queue: holds while !${n} runs${w ? ` (#${w.job.id} is left to it)` : ''}`);
     this.changed();
+  }
+
+  /**
+   * The hold of a command typed meanwhile: its work (the processes added in its scope, a multi-step job it started) has
+   * gone and stayed gone SETTLE_MS, or none came in START_WORK_MS: the queue goes on, in one line. True while it holds.
+   */
+  private tickHold(now: number): boolean {
+    const t = this.typedHold;
+    if (!t) return false;
+    const w = this.w;
+    const scoped = this.p.scopeOf !== undefined && t.scope !== undefined;
+    const procs = this.p.userProcesses().some((p) => !p.done && !w?.procs.has(p) && (!scoped || this.p.scopeOf!(p) === t.scope));
+    const jobs = this.p.holders.some((h, i) => {
+      const cur = h.current();
+      return cur !== undefined && cur !== t.hBefore[i] && !w?.owned.some((o) => o.job === cur);
+    });
+    if (procs || jobs) {
+      t.seen = true;
+      t.idleSince = undefined;
+      return true;
+    }
+    if (!t.seen) {
+      if (now - t.t0 < START_WORK_MS) return true;
+    } else {
+      t.idleSince ??= now;
+      if (now - t.idleSince < SETTLE_MS) return true;
+    }
+    this.typedHold = undefined;
+    this.freeSince = undefined;
+    if (this.data.paused) return false;
+    const next = this.waiting()[0];
+    const on = w ? `#${w.job.id} ${w.job.command} runs on` : next ? `next #${next.id} ${next.command}` : undefined;
+    this.log.info(`queue: !${t.name} has ended: going on`);
+    if (on) this.p.say(`queue: !${t.name} has ended, so the queue goes on (${on})`);
+    this.changed();
+    return false;
   }
 
   // ---- running ---------------------------------------------------------------------------------------------------------
@@ -662,8 +741,15 @@ export class JobQueue {
   /** One step: start the next job when it may, watch the running one. */
   tick(now = this.now()): void {
     this.tickTyped(now);
+    const held = this.tickHold(now);
     if (this.w) {
       this.watch(this.w, now);
+      return;
+    }
+    if (held && !this.data.paused) {
+      this.freeSince = undefined;
+      this.heldSince = undefined;
+      this.setHold(this.waiting().length ? `!${this.typedHold!.name} runs: the queue goes on when it ends` : null);
       return;
     }
     if (this.asking) {
@@ -745,7 +831,7 @@ export class JobQueue {
     job.retryAt = undefined;
     const w: Watch = {
       job,
-      scope: newScope('queue', line ?? job.command, now),
+      scope: newScope('queue', line ?? job.command, now, undefined, job.role ?? 'owner'), // the queuer's role (chat/roles.ts)
       t0: now,
       startMs: START_MS,
       before: new Set(this.p.userProcesses().filter((p) => p !== adopt)),
@@ -1312,6 +1398,11 @@ export class JobQueue {
       }
     }
     return null;
+  }
+
+  /** The command typed meanwhile that holds the queue until its work has ended (`!goto`), or undefined. */
+  heldBy(): string | undefined {
+    return this.typedHold ? `${this.prefix}${this.typedHold.name}` : undefined;
   }
 
   /** Why the next job does not start yet (null: nothing waits or it starts now). */

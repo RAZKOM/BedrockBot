@@ -1,4 +1,4 @@
-// Chat layer: parses every `text` packet, runs `!commands` from owners, and
+// Chat layer: parses every `text` packet, runs `!commands` by the sender's role (chat/roles.ts), and
 // sends replies as player chat.
 import type { Connection } from '../connection/connection.ts';
 import type { TextPacket } from '../connection/types.ts';
@@ -11,6 +11,7 @@ import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute
 import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
 import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
+import { aRole, refusalText, requiredRole, roleAllows, roleOf, type Role } from './roles.ts'; // who may do what (decision 0155)
 
 /** Longest multi-line block (visible text plus codes) say() lets through when `chatLines` is on; the wire limit is style.ts MAX_WIRE. */
 const MAX_BLOCK = 440;
@@ -38,6 +39,9 @@ export const REPLY_QUEUE_MS = 60_000;
 
 /** between waiting lines of one command merged into one message. */
 export const MERGE_SEP = ' | ';
+
+/** A guest whose command is refused is told so at most this often (a stranger's chat never turns into a stream of refusals). */
+export const GUEST_TELL_MS = 10 * 60_000;
 
 /** Who sent a chat line. The console is `say` / `tell` typed into the BDS console (or docker exec). */
 export type Sender = { kind: 'console' } | { kind: 'player'; name: string; xuid: string };
@@ -177,6 +181,8 @@ export interface SaidLine {
   to?: string;
   /** It went to the game (or waits for a slot): false when the game channel's level hides it or the chat layer dropped it. */
   sent: boolean;
+  /** Only for the one who asked (a sign-in reply, `to: 'asker'`): never in a list other people read (the panel's bot chat). */
+  private?: boolean;
 }
 
 /** After the server refused a whisper: this one line, once, says why replies come in the chat. */
@@ -224,6 +230,22 @@ export class Chat {
   /** Scopes whose handler (def.run) is running right now: an untagged line said in one is `normal` (chat/levels.ts). */
   private readonly inRun: CommandScope[] = [];
   private readonly saidListeners = new Set<(l: SaidLine) => void>();
+  /** When each guest was last told a command is not theirs (GUEST_TELL_MS). */
+  private readonly guestTold = new Map<string, number>();
+
+  /** The `members` setting's names, read live (chat/roles.ts); unset: no members. Set by the afk task's role wiring. */
+  memberSource: (() => readonly string[]) | undefined;
+
+  /** The role of `sender` now: an owner, a member, else a guest (chat/roles.ts). */
+  roleOf(sender: Sender): Role {
+    let members: readonly string[] = [];
+    try {
+      members = this.memberSource?.() ?? [];
+    } catch {
+      // the setting cannot be read: no members
+    }
+    return roleOf(sender, this.owners, members);
+  }
 
   /**
    * The levels of the channels (docs/chat-style.md "Levels and channels"), read live on every line. Set by the afk task's
@@ -426,7 +448,8 @@ export class Chat {
     const successCount = typeof p.success_count === 'number' ? p.success_count : 0;
     const told = this.whisperRoute.onOutput(uuid, successCount, id);
     if (told !== undefined) {
-      this.onWhisperRefused(told, id ?? 'no message id');
+      if (told === '') this.log.warn(`/tell refused (${id ?? 'no message id'}): a line for the asker alone was not sent`);
+      else this.onWhisperRefused(told, id ?? 'no message id');
       return;
     }
     const text = this.route.onOutput(uuid, successCount, id);
@@ -502,7 +525,7 @@ export class Chat {
    * REPLY_QUEUE_MAX of them for REPLY_QUEUE_MS, each held as its finished wire text (lines of one command merged).
    * each carries the scope it was said in.
    */
-  private readonly waiting: { message: string; until: number; scope: CommandScope | undefined; kept: boolean; to?: string; tag?: TagLike }[] = [];
+  private readonly waiting: { message: string; until: number; scope: CommandScope | undefined; kept: boolean; to?: string; priv?: boolean; tag?: TagLike }[] = [];
   private keptTimer: ReturnType<typeof setTimeout> | undefined;
   /** say() lines the full queue turned away since the last notice. */
   private droppedFast = 0;
@@ -563,7 +586,7 @@ export class Chat {
       } else {
         // the wrappers of say() (panel, Discord) saw these lines when they were said: the wire text goes straight out
         this.replyTimes.push(now);
-        this.send(k.message, k.to);
+        this.send(k.message, k.to, k.priv);
       }
       now = Date.now();
     }
@@ -609,11 +632,12 @@ export class Chat {
     const t = toTag(tag) ?? currentTag();
     const level: Level = t?.level ?? (scope !== undefined && this.inRun.includes(scope) ? 'normal' : 'verbose');
     const topic = t?.topic ?? topicOf(scope);
-    const dest = this.destination(scope);
-    const onWire = this.channelShows(dest.channel, level, topic);
-    const sent = onWire ? this.sayWire(message, dest.to) : false;
+    const priv = t?.to === 'asker';
+    const dest = priv ? this.askerOnly(scope) : t?.to === 'chat' ? { channel: 'chat' as const } : this.destination(scope);
+    const onWire = (!priv || dest.to !== undefined) && this.channelShows(dest.channel, level, topic);
+    const sent = onWire ? this.sayWire(message, dest.to, priv, t?.to === 'chat') : false;
     if (this.levelSource && this.channelShows('log', level, topic)) this.log.info(`said [${level} ${topic}] ${dest.to ? `to ${dest.to}` : dest.channel}${onWire ? '' : ' (not in the game)'}: ${message}`);
-    const said: SaidLine = { text: message, level, topic, channel: dest.channel, ...(dest.to ? { to: dest.to } : {}), sent };
+    const said: SaidLine = { text: message, level, topic, channel: dest.channel, ...(dest.to ? { to: dest.to } : {}), sent, ...(priv ? { private: true } : {}) };
     for (const fn of [...this.saidListeners]) {
       try {
         fn(said);
@@ -642,24 +666,43 @@ export class Chat {
     return whisper ? { channel: 'whisper', to: a.name } : { channel: 'whisper' };
   }
 
-  /** The game copy: at once, or waiting for a slot past the rate limit (to `to` as a whisper, else the chat). */
-  private sayWire(message: string, to?: string): boolean {
+  /**
+   * A line for the asker alone (`to: 'asker'`): a whisper to the player who typed the command, whatever `replyTo` says;
+   * none for a console, panel, Discord or queue command, or while no slash command may be sent (it never goes to the
+   * public chat).
+   */
+  private askerOnly(scope: CommandScope | undefined): { channel: Channel; to?: string } {
+    const a = scope?.asker;
+    let hold: boolean;
+    try {
+      hold = this.slashHold?.() === true;
+    } catch {
+      hold = true;
+    }
+    return a?.kind === 'player' && !hold ? { channel: 'whisper', to: a.name } : { channel: 'whisper' };
+  }
+
+  /**
+   * The game copy: at once, or waiting for a slot past the rate limit (to `to` as a whisper, else the chat). `priv`: a
+   * whisper that is never sent to the chat instead; `bare`: no next-step hint (a `!say` text).
+   */
+  private sayWire(message: string, to?: string, priv = false, bare = false): boolean {
     if (this.conn.state !== 'spawned') {
       this.log.warn(`not spawned, dropping chat: ${message}`);
       return false;
     }
     const now = Date.now();
+    const text = bare ? this.finish(message) : this.finishReply(message);
     if ((this.direct || this.waiting.length === 0) && this.slotFree(now)) {
       this.replyTimes.push(now);
-      this.send(this.finishReply(message), to);
+      this.send(text, to, priv);
       return true;
     }
     // past the limit: the line waits as its wire text, after the last waiting line of the same command in one message
     // while the bytes allow (docs/chat-style.md "The reply queue"; a multi-line block stays a message of its own)
     const scope = currentScope();
-    const text = this.finishReply(message);
     const last = this.waiting.at(-1);
-    if (last && !last.kept && scope !== undefined && last.scope === scope && last.to === to && !last.message.includes('\n') && !text.includes('\n')) {
+    if (last && !last.kept && scope !== undefined && last.scope === scope && last.to === to && (last.priv ?? false) === priv && !last.message.includes('\n') && !text.includes('\n')) {
       const joined = `${last.message}${MERGE_SEP}${text}`;
       if (wireSize(joined) <= MAX_WIRE) {
         last.message = joined;
@@ -673,7 +716,7 @@ export class Chat {
       this.flush();
       return false;
     }
-    this.waiting.push({ message: text, until: now + REPLY_QUEUE_MS, scope, kept: false, ...(to ? { to } : {}) });
+    this.waiting.push({ message: text, until: now + REPLY_QUEUE_MS, scope, kept: false, ...(to ? { to } : {}), ...(priv ? { priv } : {}) });
     this.log.info(`chat rate limit, waiting for a slot: ${message}`);
     this.flush();
     return true;
@@ -691,13 +734,18 @@ export class Chat {
    * the command stays under route.ts SLASH_MAX (a longer command makes the server drop the connection). Whatever
    * the route, the text is the same; the only commands ever sent are those three (route.ts routeCommand).
    */
-  private send(text: string, to?: string): void {
-    // a reply to the player who asked: `/tell` (a refusal comes back as command_output: resent as chat, onCommandOutput)
+  private send(text: string, to?: string, priv = false): void {
+    // a reply to the player who asked: `/tell` (a refusal comes back as command_output: resent as chat, onCommandOutput;
+    // a private one is tracked without its text, so it is never resent to the chat)
     const tell = to !== undefined ? tellCommand(to, text) : undefined;
     if (tell !== undefined) {
       const packet = commandRequestPacket(tell);
-      this.whisperRoute.track(packet.origin.uuid, text);
+      this.whisperRoute.track(packet.origin.uuid, priv ? '' : text);
       this.conn.queue('command_request', packet);
+      return;
+    }
+    if (priv) {
+      this.log.info(`not sent: a line for ${to ?? 'the asker'} alone that cannot be whispered: ${text}`);
       return;
     }
     const style = this.slashStyle();
@@ -739,7 +787,9 @@ export class Chat {
     // chat/scope.ts: a line typed (the game, the console, the panel, Discord) is a command of its own; a step
     // another command dispatches (the obtain job, the queue, a plan) stays in that command's scope
     const via = fromDiscord() ? 'discord' : fromPanel() ? 'panel' : line.type === 'announcement' ? 'console' : 'chat';
-    const s = scope ?? (typed && outer ? undefined : currentScope()) ?? newScope(via, line.body, Date.now(), via === 'chat' || via === 'console' ? askerOf(line, this.conn.username) : undefined);
+    // a new scope carries the sender's role (chat/roles.ts), so every step the command dispatches is checked as it
+    const sender = senderOf(line, this.conn.username);
+    const s = scope ?? (typed && outer ? undefined : currentScope()) ?? newScope(via, line.body, Date.now(), via === 'chat' || via === 'console' ? askerOf(line, this.conn.username) : undefined, sender ? this.roleOf(sender) : undefined);
     this.depth++;
     try {
       inScope(s, () => this.handleLine(line, typed && outer, s));
@@ -754,15 +804,25 @@ export class Chat {
     if (!sender) return;
     const cmd = parseCommand(line.body, this.prefix);
     if (!cmd) return;
-    if (!isOwner(sender, this.owners)) {
-      this.log.info(`ignoring ${this.prefix}${cmd.name} from ${senderLabel(sender)} (not an owner)`);
+    // the one role check (decision 0155): the scope's role (the panel device's, the Discord user's, the queued job's,
+    // the command's that dispatched this step), else the sender's
+    const role = scope.role ?? this.roleOf(sender);
+    const def = this.commands.get(cmd.name);
+    if (!def && role === 'guest') {
+      this.log.info(`ignoring ${this.prefix}${cmd.name} from ${senderLabel(sender)} (a guest)`);
       this.emit({ kind: 'denied', name: cmd.name, sender });
       return;
     }
-    const def = this.commands.get(cmd.name);
     if (!def) {
       this.emit({ kind: 'unknown', name: cmd.name, sender });
       this.say(`unknown command ${this.prefix}${cmd.name}; try ${this.prefix}help`, 'quiet');
+      return;
+    }
+    const need = requiredRole(cmd.name, cmd.args);
+    if (!roleAllows(role, need)) {
+      this.log.info(`refusing ${this.prefix}${cmd.name} from ${senderLabel(sender)} (${aRole(role)}; it needs ${aRole(need)})`);
+      this.emit({ kind: 'denied', name: cmd.name, sender });
+      if (role !== 'guest' || this.tellGuest(sender)) this.say(refusalText(this.prefix, cmd.name, need), 'quiet');
       return;
     }
     this.log.info(`${this.prefix}${cmd.name} from ${senderLabel(sender)}`);
@@ -776,6 +836,17 @@ export class Chat {
     } finally {
       this.inRun.splice(this.inRun.lastIndexOf(scope), 1);
     }
+  }
+
+  /** A guest is told a refusal at most every GUEST_TELL_MS. */
+  private tellGuest(sender: Sender): boolean {
+    const key = sender.kind === 'console' ? 'console' : sender.name.toLowerCase();
+    const now = Date.now();
+    const last = this.guestTold.get(key);
+    if (last !== undefined && now - last < GUEST_TELL_MS) return false;
+    if (this.guestTold.size > 256) this.guestTold.clear();
+    this.guestTold.set(key, now);
+    return true;
   }
 
   private hint(message: string): string | undefined {

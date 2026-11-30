@@ -26,30 +26,98 @@ prints the token once):
 ```jsonc
 "healthPort": 9465,
 "panel": {
-  "host": "0.0.0.0",            // default "127.0.0.1"; any other interface needs the token
+  "host": "0.0.0.0",            // default "127.0.0.1"; on any interface every device signs in ("Sign-in")
   "port": 9466,                 // default: healthPort (one server)
-  "token": "q3Xk...24 chars"    // A-Z a-z 0-9 . _ ~ -, 16..128 characters; env BEDROCKBOT_PANEL_TOKEN wins
+  "token": "q3Xk...24 chars"    // optional, the recovery path ("Sign-in"); A-Z a-z 0-9 . _ ~ -, 16..128 characters; env BEDROCKBOT_PANEL_TOKEN wins
 }
 ```
 
 | `panel.port` | What serves where |
 |---|---|
-| absent or = `healthPort` | one server on `panel.host:healthPort`: `/healthz`, `/metrics`, `/map`, the panel; with a token every path except `/healthz` needs it |
-| another port | the health server stays exactly as before (127.0.0.1, no token); the panel gets its own server on `panel.host:panel.port` with `/healthz`, `/metrics`, `/map` and the panel, behind the token |
+| absent or = `healthPort` | one server on `panel.host:healthPort`: `/healthz`, `/metrics`, `/map`, the panel; every path except `/healthz` and the sign-in page's own needs a signed-in device |
+| another port | the health server stays exactly as before (127.0.0.1, open); the panel gets its own server on `panel.host:panel.port` with `/healthz`, `/metrics`, `/map` and the panel, behind the sign-in |
 | neither port | off; `!panel` says how to turn it on |
 
-**Without a token the panel never binds anything but the loopback.** `panel.host` `0.0.0.0` (or a LAN
-address) without a token logs
-`panel: refusing to serve on 0.0.0.0 without panel.token; serving on 127.0.0.1 only (...)` and serves
-on 127.0.0.1. The bot keeps running either way; a port that is taken exits 2 like the health endpoint.
+**Every browser signs in once** ("Sign-in"): from the game, by Discord, or from a device already signed in.
+Until then the panel serves the sign-in page and nothing else, on the loopback as on any other interface, with or
+without a token (decision 0155; before it, a LAN address needed the token and the loopback needed nothing). A port
+that is taken exits 2 like the health endpoint.
 
 On start the log names the URLs: `control panel: http://192.168.1.20:9466/ http://127.0.0.1:9466/
-(token required)`. In game, `!panel` replies with the same list (the machine's LAN IPv4 addresses for
-`0.0.0.0`), never the token.
+(sign-in required; 2 device(s) signed in, kept in .../panel-devices.json)`. In game, `!panel` replies with the
+same list (the machine's LAN IPv4 addresses for `0.0.0.0`) and how to sign in, never the token.
 
 **Keep it on the LAN.** The panel can make the bot walk, fight, drop its inventory and quit. Never
-port-forward it on the router or expose it through a tunnel; if the token leaks, change it in the
-config file and restart the bot (old cookies stop working).
+port-forward it on the router or expose it through a tunnel. A lost phone: `!panel revoke <name>` signs it out; if
+the token leaks, change it in the config file and restart the bot, or turn `panelTokenLogin` off.
+
+## Sign-in
+
+Decision 0155 ([decisions/0155-roles-and-panel-sign-in.md](decisions/0155-roles-and-panel-sign-in.md)). A browser
+that is not signed in gets the sign-in page at `/` (`panel/signin.html`, one small page that reads well on a phone)
+and nothing else: no state, no map, no commands. The page asks for a six-digit code and shows it; one of three ways
+lets it in:
+
+| Way | What happens | The device's role |
+|---|---|---|
+| In the game | Whisper the code to the bot: `/tell <bot> !panel login 123456` (typed in the open chat it works too, but everyone reads the code). The bot whispers back what the code would sign in: `panel login: Chrome on Windows from 192.168.1.20, asked 40 s ago, would open the panel as an owner for 90 days. If that is your device: !panel login yes within 2 min. If not, do nothing.` Then `!panel login yes` (or `!panel login 123456 yes`) lets it in. | the player's: an owner or a member |
+| Discord | "Send a code by Discord" on the page (with the Discord bot on, [discord.md](discord.md)): the bot sends a new code by direct message to a user in `discordUsers`, named by the last 4 digits of their id or by the gamertag the list gives them (nothing to name when one user is listed); it is typed into the page. | that user's (`discordUsers`) |
+| Approval | On a device already signed in (Advanced, Access): Approve with the code shows what it would sign in (`Safari on iPhone from 192.168.1.37, asked 10 s ago, would open the panel as a member for 90 days. If that is the device you mean, approve the same code again within 2 min; if not, do nothing.`); Confirm (or the same code again) from the same device within 2 min lets it in (`POST /api/devices/approve {code}` twice, or once with `confirm: true`). | at most the approver's |
+
+The page asks `/api/me` every 2 s and opens the panel once the device is in. A device stays signed in for 90 days
+from its sign-in (use does not extend it). Its role is the lower of the role it was given and its owner's role now,
+read on every request: a player taken off `members`, or a Discord user taken off `discordUsers`, takes their devices
+with them.
+
+The owner lists and signs out devices: `!panel devices`, `!panel revoke <name>` or `!panel revoke all` in the game
+(the replies are whispered), or `GET /api/devices` and `POST /api/devices/revoke`; a member sees and signs out only
+their own. A signed-out device's open stream ends at once; its next request gets the sign-in page.
+
+**The bot never says a code.** Every reply about sign-in, approval or devices is whispered to the player who asked,
+also with `replyTo chat`: none goes to the public chat, `/me`, the panel's chat list or Discord, and one for a
+command from the console, the panel or Discord has no game copy. The events and the logs show `!panel login ******`.
+
+**The token** (`panel.token`, `BEDROCKBOT_PANEL_TOKEN`) is also **the scripts' route**, and keeps working as before
+while `panelTokenLogin` is on (the default): `Authorization: Bearer <token>` is an owner on every path, `POST /api/cmd`
+included, so a script that sends `!test cmd /time query daytime` (or any owner's command) that way runs it as the
+owner; the token in an API call's query (`/api/cmd?token=...`) is taken the same way. Neither makes a device. In a
+browser the old `?token=` link makes the browser an owner's device (the token is never kept in a cookie; an old
+`bbpanel` cookie becomes a device on the next page load and is cleared). It is the recovery path for a browser and is
+not shown on the sign-in page. `!set panelTokenLogin off` ends it for scripts and links alike; devices stay in.
+
+### Threat model
+
+Who can reach the port: anyone on the bot's machine (the loopback); anyone on the LAN or the tailnet when
+`panel.host` is not the loopback; anyone at all if the port is ever forwarded or tunnelled (never do that). The
+sign-in assumes the worst of these: reaching the port gives the sign-in page and nothing else.
+
+| Path | What it needs | What stops abuse |
+|---|---|---|
+| any panel path | a signed-in device's `bbdev` cookie (HttpOnly, SameSite=Strict, a random 256-bit id, never a role), checked on every request, the event stream included; or the token | without it: 401 and the sign-in page; on the loopback the `Host` header must name the loopback (DNS rebinding); a POST needs JSON and a same-origin `Origin` (another site's page) |
+| `/api/login/start` | nothing: it is how a page asks | 10 a minute in all, at most 20 waiting; the code is bound to the `bbpend` cookie of the browser that asked: only that browser becomes the device, whoever types the code |
+| `!panel login <code>` | an owner or a member in the game who types the code | the bot first whispers what the code would sign in (browser and system, address, how long ago) and waits for `yes`: someone who tricks the owner into typing their code ("type !panel login 4821") meets a second question the owner can leave unanswered; it works from the game chat or a whisper only, not from the console, the panel, Discord or the queue |
+| a code by Discord | a user in `discordUsers` who reads their direct messages | one code per page while it lasts, at most 5 sent in 10 minutes in all; it works only on the page that asked |
+| approval | a signed-in owner's or member's device | a preview before the confirmation; at most the approver's role |
+| guessing a code | - | 6 digits, single use, 5 minutes; 5 wrong tries from one source (a player, a page, a device) lock that source for 5 minutes, 15 from everyone lock every code for 5 minutes: someone who can reach the port can hold sign-ins off for 5 minutes at a time, never get in |
+| the token (the scripts' route) | `Authorization: Bearer`, the token in an API call's query, or the `?token=` link | an owner on every path; compared in constant time; whoever holds it has the owner's panel, so it stays in the config file (never in chat, a page or a cookie); `panelTokenLogin off` ends it |
+| a command from a device | the device's role | the one check in the command dispatch ([commands.md](commands.md) "Who may do what"), the same for every door: `!run`, `!test`, settings, roles, the brake and `!quit` are the owner's |
+
+The address shown is the connection's own (a reverse proxy in front shows its address, not the browser's); a
+forwarded header is never read, since anyone could send one. The devices file (`panel-devices.json` beside
+`settings.json`) holds each device's name, role, owner, how it signed in, browser label, address and times, and the
+sha256 of its cookie's secret, never the secret; it is written readable by its owner only (mode 0600 on macOS and
+Linux; on Windows the folder's permissions), as the token cache's folder is. Without a settings file the devices
+live in memory until the bot stops. The sign-in page is answered with status 401: a browser shows it, a script sees
+that it is not signed in.
+
+Measured on bds-core (n = 6, `test/e2e/panel-signin.test.ts`, players connected to the server): the bot whispered
+what the code would sign in 181 to 184 ms after the player's whisper, and the page was in 368 to 371 ms after it; the
+same code typed again, by a player who is neither, or in the server console signed nothing in; no packet another
+player got held the code; a member's `!set` and `!run` were refused in the game and from their own device, and their
+`!say` was said in the chat. The scripts' route (n = 4): a Bearer `POST /api/cmd` of `!test cmd /time query daytime`
+answered 200 and the bot said `run /time: ok (1): commands.time.query.daytime [1000]` 229 to 429 ms after the post;
+`/api/state`, `/api/jobs`, `/api/devices`, `/api/me` and `/metrics` answered the Bearer; the token in the query of
+`POST /api/cmd` answered 200 with no cookie; no device was made.
 
 ## The page (`GET /`)
 
@@ -233,7 +301,7 @@ Bedrock names that differ from Java's are mapped (`names.ts` `ALIASES`: `wooden_
 `snow`, `stone_stairs`, `fireworks`, `brick_block`, ...). Over the creative catalogue and the block
 palette (1772 identifiers) 604 are drawn as blocks, 596 as flat items, 572 have no icon.
 
-The route (`routes.ts`) sits behind the same token as everything else and takes `GET` / `HEAD`:
+The route (`routes.ts`) sits behind the same sign-in as everything else and takes `GET` / `HEAD`:
 `200 image/png` (`cache-control: private, max-age=86400`), `404 {"error":"no icon for this item"}`
 (`private, max-age=300`), `500` when the files cannot be read (not cached, tried again on the next
 request). The name must match `[a-z0-9_]{1,64}`; the reader only opens paths named by the package's
@@ -279,27 +347,34 @@ send at once: each is one `!set`, which the owner can set back.
   device's switch `bbpanel-notify`, what this browser can do); **Discord** (the webhook's and the
   Discord bot's status lines, read from `GET /api/away` while Diagnostics shows, every 10 s, never
   streamed); **This page** (stream or polling, the theme, the debug map `/map`).
-- **Access**: who is signed in (`GET /api/me`), the signed-in devices with Sign out (`GET
-  /api/devices`, `POST /api/devices/revoke`), and Approve for a code another device shows (`POST
-  /api/devices/approve`), with what each role may do. A bot without device sign-in answers 404 and the
-  section says so. The sign-in itself is in "Auth" below.
+- **Access**: who is signed in (`GET /api/me`: the name, the role, the device and its days left), the
+  signed-in devices (`GET /api/devices`: every device for an owner, a member's own) with Sign out (`POST
+  /api/devices/revoke`; "Sign out here" on this browser's row goes to the sign-in page), and Approve for a
+  code another device shows (`POST /api/devices/approve`, for an owner or a member). Approving is two steps,
+  as in the game: Approve shows what the code would sign in (the browser, its address, when it asked, the
+  role), and Confirm sends the same code again within 2 minutes; an owner picks the role it gets (an owner
+  or a member). The section ends with what each role may do. The sign-in itself is in "Sign-in" above.
 - **Commands**: the command registry, the modes and the settings (`GET /api/help`), fetched when
   opened.
 
 ### Roles
 
-`GET /api/me` answers `{role, name, device}`; a 404 (a bot without roles) means the owner, and a 401
-sends the browser to the sign-in page. The page sets `data-role` on the root, and its CSS hides what
-that role may not use (`data-need="member"` or `"owner"` on the control):
+The server writes the device's role on the page's root (`<html data-role="member">`, decision 0155), so
+nothing the role may not use shows even before `GET /api/me` answers `{role, name, device}`. A 401 from
+`/api/me`, or from any other API call while the page is open (signed out, expired, its person's role gone),
+sends the browser to `/`, the sign-in page (`client/main.ts` `signInOn401`). The page's CSS hides what the
+role may not use (`data-need="member"` or `"owner"` on the control):
 
 | Role | May |
 |---|---|
-| owner (and admin) | everything: every command, the settings, the roles and the brake |
-| member | every command except changing the settings, the roles and the brake (`!set`, `!mode`, `!verbose`, `!role`, `!brake release`, `!run`, `!test`) |
-| anyone else | sees the panel; runs only what answers (`!status`, `!pos`, a bare `!queue` ...) |
+| owner | everything: every command, the settings, the roles and the brake |
+| member | every command except changing the settings (`!set <key> <value>`, `!mode <mode>`, the `!verbose` levels), the roles, the brake (`!brake release`), `!run`, `!test` and `!quit` |
+| anyone else | no panel: a device whose person is neither is signed out, so the sign-in page is all it gets; in the game the read-only commands (`!help`, `!status`, `!pos`, a bare `!queue` ...) |
 
-The preview says the same when a role may not run a command, and the server checks again at
-`/api/cmd`. A member's chip shows next to the name (`<player> · member`); a tap opens Access.
+The preview says the same as the command dispatch (`client/preview.ts` `allowed` mirrors `chat/roles.ts`
+`COMMAND_ROLES`; a guard test runs every command of it for a member and a guest), and the server checks
+again at `/api/cmd`. The chip next to the bot's name shows who and the role (`<player> · member`); a tap
+opens Access.
 
 ### When the bot is not connected
 
@@ -383,12 +458,13 @@ queue** or **Cancel**. Nothing is sent before a tap.
 | the role | the signed-in role may not run it | Run now and Add to queue off |
 | the link | the bot is not in the game and the command needs it | Run now off; Add to queue works |
 | the brake | the brake is on | Run now off; Add to queue works |
-| the running work | a queue job runs: `Run now goes first: #3 !goto 1 2 3 waits and goes on after it. Add to queue puts it behind #5.`; a typed job runs: `Run now replaces get (getting 32 oak_log).` | shown |
+| the running work | a queue job runs: `Run now goes first: #3 !mine 64 iron_ore waits and goes on after it. The queue waits while it runs and goes on by itself when it has ended. Add to queue puts it behind #5.` (the same command: `#3 ... ends (this one replaces it)`; a paused queue: `The queue stays paused.`); a typed job runs: `Run now replaces get (getting 32 oak_log).`; a bare `!stop`: `!stop ends #3 !mine 64 iron_ore and pauses the queue: !queue resume goes on.` | shown |
 
 **Run now** is red when the action destroys something (a drop, a dig, a quarry, a mode, Clear, a Stop),
 which replaces the old two-tap arming. **Add to queue** sends `!queue add <command>`; it is hidden for
 what the queue refuses (`NOT_QUEUED`, the same list as `QUEUE_REFUSE` in `tasks/queue.ts`: a guard test
-keeps them equal). After a Run now the queue goes on by itself (the queue's own rule, [queue.md](queue.md)).
+keeps them equal). After a Run now the queue goes on by itself when the command has ended ([queue.md](queue.md)
+"A command typed meanwhile"); only a bare `!stop` pauses it.
 A waypoint's name is asked in the card. A command that only answers (`!status`, `!pos`, `!inv`, a bare
 `!queue`, `!wp list` ...) runs at once without the card.
 
@@ -519,7 +595,7 @@ bot is idle (the shield controller, [dev/pve.md](dev/pve.md) "Shield"); a totem 
 ## Push channel (`GET /api/stream`)
 
 Decision 0061; the hub is `health/panel/stream.ts` (`StreamHub`), one per panel. The channel is
-Server-Sent Events behind the same token and cookie as every route.
+Server-Sent Events behind the same sign-in as every route.
 
 **What a client receives:**
 
@@ -619,7 +695,7 @@ notifications) is a topic. Nothing in the panel's files changes.
 
    Topic names are `[a-z][a-z0-9-]*`. `hello`, `hb` and a name already registered throw.
 2. **Fallback route.** If the data must also reach a page that cannot stream, add it with
-   `panel.use((path, req, res) => ...)`. Routes added this way sit behind the panel's token, are
+   `panel.use((path, req, res) => ...)`. Routes added this way sit behind the panel's sign-in, are
    tried after the panel's own routes and before the modules, and work before or after `start()`.
    Only `state` has a built-in polling fallback.
 3. **Page.** In the part's module (`client/<part>.ts`, set up from `main.ts`), call
@@ -703,9 +779,9 @@ page, so a new card raises the piece it lives in. Raise a number only with the r
 
 | Piece | Budget | Worst case (unit fixture) | Live (bds-core e2e) | Enforced by |
 |---|---|---|---|---|
-| `html`: `GET /` (structure, CSS, glyphs, the embedded lite state) | 190 000 (decision 0156's layout: the Now strip, the alert slot, the preview card, the dock, the phone's tab bar and its icons, Access; the CSS 19 639 -> 23 006 bytes; 188 493 measured, 178 305 on its base; 179 000 after decision 0153's `retryMax` and `resumeTyped` rows, 178 124 measured; 177 500 after decision 0152's `stallMinutes` and `brake` rows, 176 853 measured; 176 000 after the message levels' `replyTo` and seven `verbose*` rows, 175 334 measured; 171 000 after Track E14's `farmRoute` row, 170 471 measured; 170 000 after Track K8's `foodStock` row, 169 768 measured; 169 000 after Track B3's `buildColumnMax`, `buildBurst` and `buildResume` rows, 168 395 measured; 167 000 after Track E13's `workArchers` row, 165 806 measured; 166 000 after Track D3's `discordText` row and the Away view's Discord section, 165 109 measured; 165 000 after Track E12's two setting rows, 164 302 measured on Track D3's base; 163 500 after Track D1's four Discord setting rows, 162 940 measured; 161 000 after Tracks E11 and N1's setting rows, 160 487 measured; 160 000 after Track P5's Away view, 159 144 measured; 154 000 after Track K6's two setting rows, 153 211 measured; 152 500 after Track P4, 149 000 before it, raised by the tracks after K3 with their setting rows; 120 000 before decision 0065) | 188 493 (2026-11-30, decision 0156: the worst-case fixture's CSS 23 010, embedded state 23 721, glyphs and icons 8 890, the 15 front setting rows 9 191, the other settings 89 881); 178 305 on its base; the older measures are in the decision records | 176 797 to 182 535 (bds-reg, 2026-11-30: panel-core fresh and with its loaded inventory) | `panel-budgets`, `panel-menu`, `panel-core`, `panel-actions`, `panel-stream`, `panel-map` |
+| `html`: `GET /` (structure, CSS, glyphs, the embedded lite state) | 191 000 (decision 0155's `members` and `panelTokenLogin` rows, the longer `discordUsers` description and Access's role choice and Confirm, 190 351 measured; 190 000 after decision 0156's layout: the Now strip, the alert slot, the preview card, the dock, the phone's tab bar and its icons, Access; the CSS 19 639 -> 23 006 bytes; 188 493 measured, 178 305 on its base; 179 000 after decision 0153's `retryMax` and `resumeTyped` rows, 178 124 measured; 177 500 after decision 0152's `stallMinutes` and `brake` rows, 176 853 measured; 176 000 after the message levels' `replyTo` and seven `verbose*` rows, 175 334 measured; 171 000 after Track E14's `farmRoute` row, 170 471 measured; 170 000 after Track K8's `foodStock` row, 169 768 measured; 169 000 after Track B3's `buildColumnMax`, `buildBurst` and `buildResume` rows, 168 395 measured; 167 000 after Track E13's `workArchers` row, 165 806 measured; 166 000 after Track D3's `discordText` row and the Away view's Discord section, 165 109 measured; 165 000 after Track E12's two setting rows, 164 302 measured on Track D3's base; 163 500 after Track D1's four Discord setting rows, 162 940 measured; 161 000 after Tracks E11 and N1's setting rows, 160 487 measured; 160 000 after Track P5's Away view, 159 144 measured; 154 000 after Track K6's two setting rows, 153 211 measured; 152 500 after Track P4, 149 000 before it, raised by the tracks after K3 with their setting rows; 120 000 before decision 0065) | 190 351 (2026-11-30, with decision 0155); 188 493 (2026-11-30, decision 0156: the worst-case fixture's CSS 23 010, embedded state 23 721, glyphs and icons 8 890, the 15 front setting rows 9 191, the other settings 89 881); 178 305 on its base; the older measures are in the decision records | 176 797 to 182 535 (bds-reg, 2026-11-30: panel-core fresh and with its loaded inventory) | `panel-budgets`, `panel-menu`, `panel-core`, `panel-actions`, `panel-stream`, `panel-map` |
 | `module`: one browser module, raw | 20 000 | 18 438 (2026-11-30, `mapview.ts`; `away.ts` 16 256, `paint.ts` 15 605, `mapdefs.ts` 12 117, `storage.ts` 10 015, `shell.ts` 9 610) | the same | load at startup (refuses), `panel-budgets`, `panel-stream` |
-| `modules`: all modules, raw | 270 000 (decision 0156: the strip and the alert slot `client/shell.ts` 9 610, the preview `client/preview.ts` 7 062, the devices `client/access.ts` 4 089, the notifications split out of `client/away.ts` into `client/notify.ts` 6 173, Activity's results; 240 000 before it, 120 000 before decision 0062, 170 000 before decision 0065, 200 000 before Track P5, 216 000 before Track D3, 218 500 before Track P6) | 265 016 (2026-11-30, 35 modules, 89 011 gzip; 236 171 in 31 modules on its base); 236 169 (2026-11-27, 77 878 gzip, with Track P6's overview); 217 445 (2026-11-21, with Track D3's Discord lines); 214 277 (2026-11-20, with Track P5's Away view); 195 255 (2026-11-20, with Track P4's Jobs view); 184 231 (decision 0065) | the same | `panel-budgets`, `panel-stream` |
+| `modules`: all modules, raw | 272 000 (decision 0155: Access's two-step approve `client/access.ts` 6 250, the role rules and the running-work line `client/preview.ts` 8 973, who is signed in `client/shell.ts` 10 486, the sign-in on a 401 in `client/main.ts`; 270 000 after decision 0156: the strip and the alert slot `client/shell.ts` 9 610, the preview `client/preview.ts` 7 062, the devices `client/access.ts` 4 089, the notifications split out of `client/away.ts` into `client/notify.ts` 6 173, Activity's results; 240 000 before it, 120 000 before decision 0062, 170 000 before decision 0065, 200 000 before Track P5, 216 000 before Track D3, 218 500 before Track P6) | 270 542 (2026-11-30, 35 modules, 90 794 gzip, with decision 0155); 265 016 (2026-11-30, 35 modules, 89 011 gzip; 236 171 in 31 modules on its base); 236 169 (2026-11-27, 77 878 gzip, with Track P6's overview); 217 445 (2026-11-21, with Track D3's Discord lines); 214 277 (2026-11-20, with Track P5's Away view); 195 255 (2026-11-20, with Track P4's Jobs view); 184 231 (decision 0065) | the same | `panel-budgets`, `panel-stream` |
 | `snapshot`: a state snapshot (= the lite poll) | 24 000 | 19 569 | 7.6 to 12.5 KB | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `delta`: one state delta on a busy second | 4 000 | 682 (14 ops) | 340 to 660 | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `event`: one message on the `events` topic | 2 000 | - | 242 | `panel-stream`, a log warning once at run time |
@@ -747,7 +823,14 @@ To print the worst case:
 | `GET /api/map/slice?y&cx&cz&r&pal` | decision 0062: the Y-slice: the cache class of every cell at y and the block names of loaded columns (r up to 8); 400 without a numeric y |
 | `GET /tex/<block>.png` | decision 0062: the block's 16 x 16 top face from the installed game's art (the same allowlist and cache as `/icons/`), or 404 and the map keeps the colour |
 | `GET /icons/<name>.png` | the item's icon (`image/png`, 16 x 16 or 32 x 32), or 404 `{"error":"no icon for this item"}`; `HEAD` the same without the body; 405 other methods ("Item icons") |
-| `POST /api/cmd` `{"text":"!wp set base"}` | 200 `{"command":"!wp set base","ok":true,"replies":["waypoint base set to 10 -60 20"]}`; 409 `ok:false` + `error` when there is no owner to run as; 400 bad body; 413 body over 4 KiB; 429 over 5 commands per second; 405 other methods |
+| `POST /api/cmd` `{"text":"!wp set base"}` | 200 `{"command":"!wp set base","ok":true,"replies":["waypoint base set to 10 -60 20"]}` (a command the device's role does not reach: its refusal as the reply); 409 `ok:false` + `error` when there is no owner to run as; 400 bad body; 401 not signed in; 413 body over 4 KiB; 429 over 5 commands per second; 405 other methods |
+| `GET /api/me` | decision 0155 ("Sign-in"): `{"role":"owner","name":"Steve","device":{...}}` for a signed-in device (`device` null for the token); else 401 `{"error","pending","discord"}`: `pending` is this browser's code while it waits (`{"code","expiresAt","sent"}`, `sent` once a Discord code went out), `discord` whether a code can go by Discord; the first answer after someone let the page in sets the device cookie |
+| `POST /api/login/start` `{}` | 200 `{"code":"123456","expiresAt":...,"discord":false}` and the `bbpend` cookie (a page that asks again replaces its own code); 429 over 10 a minute or 20 waiting |
+| `POST /api/login/discord` `{"user":"1234"}` | a code by Discord for this page to the user named (the last 4 digits of the id, the whole id, or the gamertag `discordUsers` gives them; nothing with one user listed): 200 `{"sent":true}`; 400 no sign-in waiting; 404 no such user, or not an owner or a member; 429 one was sent for this page, or 5 in 10 minutes; 503 the Discord bot is off |
+| `POST /api/login/finish` `{"code":"123456"}` | the Discord code typed into the page that asked: 200 as `/api/me`, with the device cookie; 401 wrong, late or locked |
+| `GET /api/devices` | `{"devices":[{"id","name","label","player","role","by","address","createdAt","expiresAt","lastSeen","current"}]}` (`id` and `name` are the same word; `player` whose it is: the player, `Discord ...1234` or `the config token`): every device for an owner, a member's own; never a secret or a hash |
+| `POST /api/devices/approve` `{"code":"123456"[,"role":"member"][,"confirm":true]}` | the first time: 200 `{"confirmed":false,"device","role","text","message"}` (what it would sign in, never the code); the same code again from the same device within 2 min, or `confirm: true`: the page is let in with the role asked for, at most the approver's, 200 `{"confirmed":true,"message"}`; 400 a wrong code (counted as a try); 401 not signed in |
+| `POST /api/devices/revoke` `{"id":"chrome-windows"}` or `{"name":...}` | signs it out (`all`: every one, an owner only); 200 `{"revoked":[...]}`; 403 a member naming another's device; 404 no such device |
 | `GET /api/events`, `/api/events/summary`, `/api/events/kinds` | decision 0059: the bot's event history (filters, the 8-hour summary, the registry); mounted from `bot/src/events/routes.ts`, documented in [dev/events.md](dev/events.md) "Query API" |
 | `GET /healthz`, `/metrics`, `/map`, `/map.json` | as before (runbook "Operations") |
 
@@ -773,7 +856,7 @@ To print the worst case:
   "conn": { "server": "127.0.0.1:19180 (raknet)", "version": "1.26.60", "state": "spawned", "uptimeS": 7380, "sessionS": 7300, "reconnects": 1, "disconnects": 1, "kicks": 0,
             "lastDisconnect": "2026-10-29T16:00:00.000Z closed: server restart" },
   "settings": [{ "key": "guardRadius", "kind": "number", "value": "16", "default": "16", "min": 2, "max": 64, "unit": "blocks", "source": "default", "description": "..." }],
-  "logs": ["2026-10-29T18:52:53.123Z INFO  [health] panel: !wp set panel (as console)", "..."],
+  "logs": ["2026-10-29T18:52:53.123Z INFO  [health] panel: !wp set panel (as console, the token, an owner)", "..."],
   "chat": [{ "ts": 1761753600000, "text": "waypoint panel set to 18304 -60 17024", "sent": true }],
   "commands": ["status", "pos", "quit", "help", "..."],
   "link": { "phase": "reconnecting", "state": "connecting", "since": 1761753597000, "retryAt": 1761753612000, "attempt": 3,
@@ -824,12 +907,14 @@ last sent the slot (the raw item is gone until the server sends it again).
 
 ## Commands from the panel
 
-`POST /api/cmd` builds a chat line and hands it to `Chat.handle`: the same parsing, owner check,
-logging (`!wp from Steve`), command events and metrics (`chat.run`) as a command typed in the game. It
-runs **as the first owner**: the first name in `owners` (so `!come` / `!follow` without a name target
-that player when online), else the first `xuid:` owner, else the server console when `consoleOwner`
-is on; with no owner at all the panel answers 409. Every panel command is logged first:
-`panel: !wp set panel (as Steve)`.
+`POST /api/cmd` builds a chat line and hands it to `Chat.handle`: the same parsing, role check, logging
+(`!wp from Steve`), command events and metrics (`chat.run`) as a command typed in the game. It runs **as the
+device's player** when a player signed the device in (so `!come` without a name targets them), else **as the first
+owner**: the first name in `owners`, else the first `xuid:` owner, else the server console when `consoleOwner` is
+on; with no owner at all the panel answers 409. Either way the line carries **the device's role** (decision 0155),
+and the dispatch checks the command against it: a member's device is refused `!set guardRadius 8` as the member is in
+the game. Every panel command is logged first: `panel: !wp set panel (as Steve, device chrome-windows, an owner)`
+(`the token` in place of the device for a script's Bearer).
 
 Replies are captured by wrapping the chat instance's `say` (everything the bot says goes through it),
 so they also go to the game chat, exactly as when the owner typed the command there. The replies said
@@ -837,26 +922,28 @@ during the call come back in the response; later ones (`arrived at`, `kill zombi
 in `chat` with the next state (pushed, or the next poll).
 
 Discord is a second door to the same path (ADR 0118, [discord.md](discord.md)): a command from an allowed Discord
-user is one chat line through `Chat.handle` as the first owner, typed, its source `discord` instead of `panel`, logged
-`discord: !goto home (as Steve, from <discord user id>)`. The replies are captured the same way and go back to Discord
-as a reply message; later lines follow for 2 min. What Discord may not run (`!quit`, `!test`, `!learn`, a change to
-its own `discord*` settings) is refused before the line reaches the handler.
+user is one chat line through `Chat.handle` with that user's role (decision 0155: a bare id in `discordUsers` an
+owner, `=member` a member, `=<gamertag>` that player's role and name; otherwise as the first owner), typed, its source
+`discord` instead of `panel`, logged `discord: !goto home (as Steve, an owner, from <discord user id>)`. The replies
+are captured the same way and go back to Discord as a reply message; later lines follow for 2 min. What Discord may
+not run (`!quit`, `!test`, `!run`, `!learn`, a change to its own door: the `discord*` settings, `members`,
+`panelTokenLogin`) is refused before the line reaches the handler.
 
 ## Auth (`panel/auth.ts`)
 
-With a token, every request except `/healthz`:
+Every request except `/healthz` and the sign-in page's own (`/api/me`, `/api/login/*`) needs one of ("Sign-in"):
 
 | How | Use |
 |---|---|
-| `Authorization: Bearer <token>` | scripts, `curl` |
-| `?token=<token>` | once in a browser: sets the `bbpanel` cookie (HttpOnly, SameSite=Strict, 30 days) and a GET is redirected (303) to the same URL without the token, so it leaves the address bar |
-| `Cookie: bbpanel=<token>` | the browser afterwards |
+| `Cookie: bbdev=<secret>` | a signed-in device (HttpOnly, SameSite=Strict, Path=/, 90 days); its role from the devices file and its owner's role now |
+| `Authorization: Bearer <token>` | the scripts' route: `curl`, the builder's scripts, the e2e (an owner on every path, `POST /api/cmd` included; no device), while `panelTokenLogin` is on |
+| `?token=<token>` | while `panelTokenLogin` is on: on an API call (`/api/...`, or any POST) the same as a Bearer; on a page load (a GET outside `/api/`) the recovery link: the browser becomes an owner's device (`bbdev`) and is redirected (303) to the same URL without the token, so it leaves the address bar |
 
-Missing or wrong: 401 (`/` shows a small token form, the API answers JSON). Tokens are compared in
-constant time (SHA-256 of both sides).
+Missing, wrong, signed out or expired: 401 (`/` serves the sign-in page, the API answers JSON; a dead `bbdev` cookie
+is cleared). Tokens are compared in constant time (SHA-256 of both sides).
 
-Without a token (loopback only) the `Host` header must be a loopback name (127.x, localhost, [::1]),
-so a web page cannot reach the panel through DNS rebinding.
+Served on the loopback, the `Host` header must be a loopback name (127.x, localhost, [::1]), so a web page cannot
+reach the panel through DNS rebinding.
 
 `POST` needs `content-type: application/json` and, when the browser sends an `Origin`, one equal to
 `http://<Host>` or (ADR 0116) `https://<Host>`, the same host behind any HTTPS front the user runs (a reverse
@@ -865,16 +952,20 @@ proxy such as Caddy or nginx, `tailscale serve`, or another). The front must pas
 server never answers. `/api/cmd` is limited to 5 commands per second (sliding window; 429 beyond).
 
 **No credentials are shown or stored by the panel.** The token lives only in the config file (or the
-environment) and the browser's cookie; the page never contains it, `!panel` never prints it, and log
-lines are redacted before the ring stores them (`token=`, `Bearer`, `"token":`, device-code sign-in
-codes become `***`). The bot account's sign-in tokens (prismarine-auth cache) are never read.
+environment); the page never contains it, `!panel` never prints it, and no cookie holds it. A device's cookie holds
+a random secret the devices file keeps only as its sha256. Log lines are redacted before the ring stores them
+(`token=`, `Bearer`, `"token":`, device-code sign-in codes become `***`; a panel sign-in code is `******` in the
+events and the logs). The bot account's sign-in tokens (prismarine-auth cache) are never read.
 
 ## Files
 
 | File | What |
 |---|---|
 | `health/panel/index.ts` | `setupPanel` (wiring, `!panel`), `planPanel` (where it serves), `panelLine` (the owner a command runs as), `panelUrls`, `ChatTap` (the bot's replies: the lines at or under `verbosePanel`, default `verbose`, chat-style.md "Levels and channels"); decision 0061: the stream hub and its `state` topic (`panel.hub`, `panel.stateTopic`), the push after a command, the route list other modules add to (`panel.use`) |
-| `health/panel/auth.ts` | `checkRequest` (token, cookie, loopback Host, POST rules), `panelAuth` (the health server hook), `RateLimiter` |
+| `health/panel/auth.ts` | `checkRequest` (the device cookie, the token as recovery, loopback Host, POST rules), `panelAuth` (the health server hook; the sign-in page on a 401 at `/`; a signed-out device's streams end), `signInRoutes` (`/api/me`, `/api/login/*`, `/api/devices*`), `RateLimiter` |
+| `health/panel/devices.ts` | decision 0155: `DeviceBook` (the pending sign-ins and their codes, the wrong-try locks, the devices, their file), `deviceLabel`, `devicesFileOf` |
+| `health/panel/signin.html` | decision 0155: the sign-in page (plain HTML, its own small script; light and dark) |
+| `chat/roles.ts` | decision 0155: the roles, `COMMAND_ROLES` (each command's required role), `roleOf`, `!role`, `!say` ([commands.md](commands.md) "Who may do what") |
 | `health/panel/routes.ts` | `/`, `/api/state` (and `?lite=1`), `/api/help`, `/api/chests`, `/api/marks` (Track AR), `/api/build` (Track B5), `/api/cmd` (`/api/stream` and `/ui/<hash>/*` are mounted next to it by `index.ts`) |
 | `health/panel/stream.ts` | decision 0061: `StreamHub` (topics, snapshots and deltas, the sequence and replay ring, heartbeats, the stream cap, slow clients, the sampler, `stats()`), `parseEventId` |
 | `health/panel/assets.ts` | decision 0061: the browser modules: `loadClientModules` (strip and check), `ClientModules` (hash, URLs, the `/ui/<hash>/` route), `clientModules()` (once per process), `ENTRY_MODULE` |
@@ -908,13 +999,14 @@ codes become `***`). The bot account's sign-in tokens (prismarine-auth cache) ar
 ## Tests
 
 ```sh
-pnpm --filter bot exec vitest run --project unit test/unit/health                       # token, cookie, rate limit, state shape, HTTP, config; Track AP: inventory, statuses, memory, payload, page markup, the script on a fake DOM
+pnpm --filter bot exec vitest run --project unit test/unit/health                       # sign-in (panel-auth, panel-devices, panel-server "panel sign-in"), rate limit, state shape, HTTP, config; Track AP: inventory, statuses, memory, payload, page markup, the script on a fake DOM
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-core --silent=false     # bds-core (~15 s)
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-actions --silent=false  # Track AR, bds-core (~20 s)
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-stream --silent=false   # decision 0061, bds-core (~28 s)
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-storage --silent=false  # decision 0065, bds-home (~22 s)
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-queue --silent=false    # decision 0115, bds-core (~13 min: order, failure, preempt, partial, restart, night, goal, stall, brake, resume, death; P4_CASE= picks)
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-away --silent=false     # ADR 0116, bds-core (~2.5 min: timeline, answer, timeout; P5_CASE= picks)
+BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e panel-signin --silent=false   # decision 0155, bds-core (~27 s: signin, member, owner; R1_CASE= picks, ports 10620..10629)
 PANEL_MEASURE=1 pnpm --filter bot exec vitest run --project unit test/unit/health/panel-budgets.test.ts  # print the worst-case budgets
 ```
 

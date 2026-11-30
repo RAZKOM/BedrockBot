@@ -34,10 +34,11 @@ import { events as globalBus, type EventBus } from '../../events/bus.ts';
 import { durationText, type BotEvent } from '../../events/registry.ts';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
-import { panelLine } from '../panel/index.ts';
+import { panelLine, playerLine } from '../panel/index.ts';
+import { aRole, hideSignInCode, type Role } from '../../chat/roles.ts';
 import type { Note } from '../panel/notes.ts';
 import { choiceShort, outcomePayload, payloadFor, type AskOutcome, type DiscordPayload } from './discord.ts';
-import { appIdFromToken, buttonId, COMMAND_MAX, cutText, gate, idSet, idsText, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, notesText, parseButtonId, refusal, scrubToken, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
+import { appIdFromToken, buttonId, COMMAND_MAX, cutText, discordUserAs, gate, idSet, idsText, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, notesText, parseButtonId, refusal, scrubToken, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
 import { replyMessages } from './discord-reply.ts';
 import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl, SLASH_ONLY_INTENTS, type GatewayState, type WsFactory } from './discord-gateway.ts';
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
@@ -68,7 +69,7 @@ const EPHEMERAL = SLASH_EPHEMERAL;
 const NO_MENTIONS = { parse: [] as [] };
 
 /** The chat parts the bot uses (`onSaid` captures the replies, as for the panel's ChatTap; `commandInfo` for autocomplete). */
-export type BotChat = Pick<Chat, 'handle' | 'owners' | 'prefix' | 'say' | 'register' | 'onSaid' | 'channelShows'> & Partial<Pick<Chat, 'commandInfo'>>;
+export type BotChat = Pick<Chat, 'handle' | 'owners' | 'prefix' | 'say' | 'register' | 'onSaid' | 'channelShows'> & Partial<Pick<Chat, 'commandInfo' | 'roleOf'>>;
 
 /**
  * where a command's reply goes. A text command: its channel, the first message a reply to the user's. A slash
@@ -505,13 +506,15 @@ export class DiscordBot {
    * the scope and the replies said in it during the call.
    */
   private runLine(text: string, from: string, how: 'text' | 'press' | 'slash'): { scope: CommandScope; lines: string[] } | undefined {
-    const line = panelLine(this.d.chat.owners, text);
+    // decision 0155: the user's role (discordUsers: a bare id an owner, =member, =<gamertag> that player's role and name)
+    const who = this.whoIs(from);
+    const line = who.player ? playerLine(who.player, text) : panelLine(this.d.chat.owners, text);
     if (!line) return undefined;
     const as = line.type === 'announcement' ? 'console' : line.source;
-    this.d.log.info(`discord: ${text} (${how === 'press' ? 'a button, ' : how === 'slash' ? 'a slash command, ' : ''}as ${as}, from ${from})`);
+    this.d.log.info(`discord: ${hideSignInCode(text)} (${how === 'press' ? 'a button, ' : how === 'slash' ? 'a slash command, ' : ''}as ${as}, ${aRole(who.role)}, from ${from})`);
     this.stats.run++;
     const prev = this.capturing;
-    const cap = { scope: newScope('discord', text, this.now()), lines: [] as string[] };
+    const cap = { scope: newScope('discord', text, this.now(), undefined, who.role), lines: [] as string[] };
     this.capturing = cap;
     try {
       viaDiscord(() => this.d.chat.handle(line, true, cap.scope));
@@ -840,20 +843,68 @@ export class DiscordBot {
     if (to !== 'dm') return [to];
     const out: string[] = [];
     for (const u of this.users()) {
-      let ch = this.dms.get(u);
-      if (!ch) {
-        const r = await this.rest.call('POST', '/users/@me/channels', { recipient_id: u });
-        const id = r.ok ? (r.body as { id?: unknown } | undefined)?.id : undefined;
-        if (typeof id !== 'string') {
-          this.count(r, `the DM to user ...${u.slice(-4)}`);
-          continue;
-        }
-        ch = id;
-        this.dms.set(u, ch);
-      }
-      out.push(ch);
+      const ch = await this.dmChannel(u);
+      if (ch) out.push(ch);
     }
     return out;
+  }
+
+  /** The DM channel with a user (opened once). */
+  private async dmChannel(u: string): Promise<string | undefined> {
+    const known = this.dms.get(u);
+    if (known) return known;
+    const r = await this.rest.call('POST', '/users/@me/channels', { recipient_id: u });
+    const id = r.ok ? (r.body as { id?: unknown } | undefined)?.id : undefined;
+    if (typeof id !== 'string') {
+      this.count(r, `the DM to user ...${u.slice(-4)}`);
+      return undefined;
+    }
+    this.dms.set(u, id);
+    return id;
+  }
+
+  /**
+   * Who a Discord user is now (decision 0155): a listed id's role (a bare id an owner, `=member`, `=<gamertag>` that
+   * player's role, and the player their commands run as); anyone else a guest.
+   */
+  whoIs(id: string): { role: Role; player?: string } {
+    const as = discordUserAs(this.text('discordUsers', 'none'), id);
+    if (!as) return { role: 'guest' };
+    if ('role' in as) return { role: as.role };
+    return { role: this.d.chat.roleOf?.({ kind: 'player', name: as.player, xuid: '' }) ?? 'guest', player: as.player };
+  }
+
+  /**
+   * Decision 0155: a panel sign-in code to a listed user by direct message (docs/panel.md "Sign-in"). `query` picks the
+   * user: the whole id, its last 4 digits, the gamertag it is mapped to, or nothing when one user is listed. `text`
+   * makes the message for the user found. Never says which users are listed.
+   */
+  /** Decision 0155: a sign-in code can go out by direct message now. */
+  loginAvailable(): boolean {
+    return !this.d.blocked && this.tokenState().state === 'set' && this.on() && this.users().size > 0;
+  }
+
+  async sendLoginCode(query: string, text: (u: { id: string; role: Role }) => string): Promise<{ ok: true; id: string; role: Role } | { ok: false; why: string }> {
+    const none = { ok: false as const, why: 'no Discord user of the bot matches that (the bot owner lists them in discordUsers)' };
+    if (this.d.blocked || this.tokenState().state !== 'set' || !this.on()) return { ok: false, why: 'the bot is not on Discord now' };
+    const q = query.trim().toLowerCase();
+    const all = [...this.users()];
+    const hits = all.filter((id) => {
+      if (q === '') return all.length === 1;
+      if (id === q || (q.length === 4 && id.endsWith(q))) return true;
+      const as = discordUserAs(this.text('discordUsers', 'none'), id);
+      return as !== undefined && 'player' in as && as.player.toLowerCase() === q;
+    });
+    if (hits.length !== 1) return none;
+    const id = hits[0]!;
+    const who = this.whoIs(id);
+    if (who.role === 'guest') return none;
+    const ch = await this.dmChannel(id);
+    if (!ch) return { ok: false, why: 'the direct message could not be sent (see the bot log)' };
+    const sent = await this.post(ch, { content: text({ id, role: who.role }), allowed_mentions: NO_MENTIONS });
+    if (!sent) return { ok: false, why: 'the direct message could not be sent (see the bot log)' };
+    this.d.log.info(`discord: a panel sign-in code went to user ...${id.slice(-4)} by direct message`);
+    return { ok: true, id, role: who.role };
   }
 
   /** `!discord test` and `!notify test`: one note now to where notes go; the outcome as a line. */

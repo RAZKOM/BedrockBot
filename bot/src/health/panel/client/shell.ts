@@ -2,14 +2,31 @@
 // doing": the link, the job in plain words with its count, bar and time left, why (the step, the queued job and who
 // added it), health, food, armour and free slots, Pause / Resume and Stop. The alert slot shows one thing at a time,
 // most urgent first, each with its own buttons: the brake (decision 0152), a question, a job the watchdog stopped
-// (stalled). Who is signed in comes from GET /api/me (a 404 before roles exist: the owner); the page hides what the
-// role may not do (CSS on `data-role`, the preview's checks).
+// (stalled). Who is signed in: the server writes the device's role into the page (`data-role` on the root) and GET
+// /api/me says it again with the name (decision 0155); the page hides what the role may not do (CSS on `data-role`,
+// the preview's checks).
 import { ME_PATH, SEEN_KEY, type QueueView } from '../shared.ts';
 import { askLeft, answerLine } from './away.ts';
 import { dur, nice, num, why, type El } from './dom.ts';
 import type { Lite, Page } from './page.ts';
 import { roleOf, type Role } from './preview.ts';
 import type { Views } from './views.ts';
+
+/** GET /api/me (decision 0155): the role, the player or device name, and the device (null for the config token). */
+export interface Me {
+  role?: string;
+  name?: string;
+  device?: { name?: string; expiresAt?: number } | null;
+}
+
+/** Access's first line: who this browser is signed in as. */
+export function meLine(me: Me, now = Date.now()): string {
+  const r = roleOf(me.role);
+  const as = `${me.name ?? 'someone'}, ${r === 'owner' ? 'an owner' : `a ${r}`}`;
+  if (!me.device) return `This browser uses the config token (${as}).`;
+  const days = typeof me.device.expiresAt === 'number' ? Math.max(0, Math.ceil((me.device.expiresAt - now) / 86_400_000)) : null;
+  return `This browser is signed in as ${as}: device ${me.device.name ?? '-'}${days !== null ? `, ${days} more day${days === 1 ? '' : 's'}` : ''}.`;
+}
 
 /** `13 / 32` in a job's line: [done, of]. */
 export function countOf(line: string | null | undefined): [number, number] | null {
@@ -60,9 +77,9 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
   const { ui } = page;
   const env = ui.env;
   const root = ui.doc.documentElement;
-  let role: Role = 'owner';
+  let role: Role = root.dataset.role ? roleOf(root.dataset.role) : 'owner';
 
-  // ---- who is signed in (the owner until roles exist)
+  // ---- who is signed in (the page's role until /api/me answers)
   const setRole = (r: Role, name: string | null): void => {
     role = r;
     root.dataset.role = r;
@@ -73,14 +90,13 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
   void env
     .fetch(ME_PATH, { cache: 'no-store', credentials: 'same-origin' })
     .then(async (r) => {
-      if (r.status === 401) env.location.href = '/';
-      if (!r.ok) return;
-      const me = (await r.json()) as { role?: string; name?: string };
+      if (!r.ok) return; // a 401 has sent the page to the sign-in already (main.ts signInOn401)
+      const me = (await r.json()) as Me;
       setRole(roleOf(me.role), typeof me.name === 'string' ? me.name : null);
-      ui.text('ac-me', `This browser is signed in as ${me.name ?? 'someone'} (${roleOf(me.role)}).`);
+      ui.text('ac-me', meLine(me));
     })
     .catch((e: unknown) => env.console.debug(`panel: me: ${why(e)}`));
-  setRole('owner', null);
+  setRole(role, null);
 
   // ---- the strip's buttons
   ui.need('btn-stop').addEventListener('click', () => void page.send('!stop', true));

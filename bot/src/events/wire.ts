@@ -12,6 +12,7 @@
 // The other kinds are one emit line at their site: combat.fight / combat.kill (skills/combat/combat.ts),
 // combat.flee (tasks/pve.ts), job.* and home.arrived (tasks/process/manager.ts via jobs.ts).
 import { senderLabel, type CommandEvent } from '../chat/chat.ts';
+import { hideSignInCode } from '../chat/roles.ts';
 import type { ChatLine } from '../chat/text.ts';
 import type { AnyPacket, CloseInfo, Vec3 } from '../connection/types.ts';
 import { bareType as bare } from '../skills/combat/hostiles.ts';
@@ -110,7 +111,7 @@ export function wireEvents(d: WireDeps): EventWiring {
         const source = sourceOf(e.sender); // discord too
         const sender = senderLabel(e.sender);
         setActor({ name: sender, source, command: e.name });
-        bus.emit('command.received', { command: e.name, text: clip((last?.body ?? `!${e.name}`).trim()), source, sender });
+        bus.emit('command.received', { command: e.name, text: clip(hideSignInCode((last?.body ?? `!${e.name}`).trim())), source, sender }); // never a sign-in code (decision 0155)
       }),
     );
   }

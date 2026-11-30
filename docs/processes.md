@@ -127,8 +127,9 @@ like this:
 - A chore or the walk home (20) that holds the body for 20 min is pre-empted by the next job, as a typed command
   pre-empts it. The flight, the flee, the blade, the defence, the night and the guard fight are never pre-empted by
   the queue: the next job waits for them.
-- A command the owner types that does work pauses the queue. Its process stacks over the job's or replaces it, by
-  the rules above.
+- A command the owner types that does work holds the queue until it has ended, then the queue goes on by itself
+  ([queue.md](queue.md) "A command typed meanwhile"; a bare `!stop` pauses it). Its process stacks over the job's or
+  replaces it, by the rules above.
 - The standing goals (`tasks/goals.ts`, `!goals`, the panel's Settings) list the chores with their settings and
   their last runs, taken from `onControl`. A chore that gives the body back to idle emits no control event, so the
   list also closes a run when the chore is no longer `active`.

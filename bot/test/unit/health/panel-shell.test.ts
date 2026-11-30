@@ -5,10 +5,11 @@
 // job); who is signed in (GET /api/me) and the devices (Advanced, Access); the phone layout's CSS.
 import { describe, expect, it } from 'vitest';
 import { boxLimit, BUILD_MAX_BLOCKS, QUARRY_MAX_ACROSS } from '../../../src/health/panel/client/mapdefs.ts';
-import { allowed, NOT_QUEUED, readOnly, roleOf, runningLine } from '../../../src/health/panel/client/preview.ts';
-import { clockOf, countOf } from '../../../src/health/panel/client/shell.ts';
+import { allowed, NOT_QUEUED, readOnly, refusedLine, roleOf, runningLine } from '../../../src/health/panel/client/preview.ts';
+import { clockOf, countOf, meLine } from '../../../src/health/panel/client/shell.ts';
 import { argSuggestions, barCommand } from '../../../src/health/panel/client/commands.ts';
-import { devicesOf } from '../../../src/health/panel/client/access.ts';
+import { codeOf, devicesOf } from '../../../src/health/panel/client/access.ts';
+import { COMMAND_ROLES, queuedLineRefusal, requiredRole, roleAllows } from '../../../src/chat/roles.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
 import { DEVICES_PATH, ME_PATH, PHONE_MAX_PX, type QueueView } from '../../../src/health/panel/shared.ts';
 import { liteState } from '../../../src/health/panel/state.ts';
@@ -59,7 +60,7 @@ const FEATURES: [string, string, string[]][] = [
   ['Away: Discord lines', 'a-diag', ['aw-discord']],
   ['the confirm of every action (now the preview)', 'pv', ['pv', 'pv-title', 'pv-cmd', 'pv-checks', 'pv-name', 'pv-run', 'pv-cancel']],
   ['new: the detail level and the filters of Earlier', 'p-activity', ['lvl-0', 'lvl-1', 'lvl-2', 'lvl-3', 'af-all', 'af-bad', 'af-job', 'af-auto']],
-  ['new: devices and approve', 'a-access', ['ac-me', 'ac-devs', 'ac-code', 'ac-approve']],
+  ['new: devices and approve', 'a-access', ['ac-me', 'ac-devs', 'ac-code', 'ac-role', 'ac-approve', 'ac-confirm']],
 ];
 
 /** The regions in page order, and the way to each. */
@@ -121,23 +122,42 @@ describe('the preview rules', () => {
     for (const c of ['!stop', '!queue clear', '!brake release', '!wp set a 1 2 3', '!goto 1 2 3', '!notify on']) expect([c, readOnly(c)]).toEqual([c, false]);
   });
 
-  it("roles: the owner sends everything; a member all but the settings, the roles, the brake, !run and !test; a viewer only what answers", () => {
-    expect(roleOf('Admin')).toBe('owner');
+  it("roles: the owner sends everything; a member all but the settings, the roles, the brake, !run, !test and !quit; a guest only what reads", () => {
     expect(roleOf('owner')).toBe('owner');
     expect(roleOf('member')).toBe('member');
-    expect(roleOf('guest')).toBe('viewer');
-    expect(roleOf(undefined)).toBe('viewer');
+    expect(roleOf('guest')).toBe('guest');
+    expect(roleOf('Admin')).toBe('guest'); // no such role
+    expect(roleOf(undefined)).toBe('guest');
     for (const c of ['!set fleeHealth 8', '!mode careful', '!brake release', '!run x', '!test cmd x']) expect([c, allowed('owner', c)]).toEqual([c, true]);
-    for (const c of ['!goto 1 2 3', '!bring diamond 4', '!queue add !get bed', '!brake', '!panel login ABC', '!stop']) expect([c, allowed('member', c)]).toEqual([c, true]);
-    for (const c of ['!set fleeHealth 8', '!mode careful', '!brake release', '!queue add !set x 1', '!panel revoke x', '!run x', '!test cmd x']) expect([c, allowed('member', c)]).toEqual([c, false]);
-    expect(allowed('viewer', '!status')).toBe(true);
-    expect(allowed('viewer', '!goto 1 2 3')).toBe(false);
+    for (const c of ['!goto 1 2 3', '!bring diamond 4', '!queue add !get bed', '!brake', '!panel login 123456', '!stop', '!set fleeHealth', '!role', '!say hi']) expect([c, allowed('member', c)]).toEqual([c, true]);
+    for (const c of ['!set fleeHealth 8', '!mode careful', '!brake release', '!queue add !set x 1', '!panel revoke x', '!run x', '!test cmd x', '!quit']) expect([c, allowed('member', c)]).toEqual([c, false]);
+    for (const c of ['!status', '!pos', '!queue', '!role']) expect([c, allowed('guest', c)]).toEqual([c, true]);
+    for (const c of ['!goto 1 2 3', '!queue add !pos', '!stock', '!say hi']) expect([c, allowed('guest', c)]).toEqual([c, false]);
+    expect(refusedLine('member')).toBe('A member may not change the settings, the roles or the brake, nor use !run, !test or !quit: the owner can.');
   });
 
-  it('the line about the running work: Run now goes first and the queue goes on after it', () => {
+  it('the preview says what the command dispatch says: every command of chat/roles.ts, for a member and a guest (a guard)', () => {
+    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos']];
+    for (const name of Object.keys(COMMAND_ROLES)) {
+      for (const args of samples) {
+        for (const role of ['member', 'guest'] as const) {
+          const server = roleAllows(role, requiredRole(name, args)) && (name !== 'queue' || args[0] !== 'add' || queuedLineRefusal(args.slice(1).join(' '), role) === undefined);
+          const line = `!${[name, ...args].join(' ')}`;
+          expect([line, role, allowed(role, line)]).toEqual([line, role, server]);
+        }
+      }
+    }
+  });
+
+  it('the line about the running work: Run now goes first and the queue goes on by itself when it has ended', () => {
     const job = (id: number, command: string) => ({ id, command, by: 'Owner', via: 'panel', state: 'waiting', addedAt: 0, startedAt: null, endedAt: null, end: null }) as never;
     const q = { paused: false, why: null, onFail: 'next', running: job(3, '!mine 64 iron_ore'), waiting: [job(4, '!get bed')], ended: [], hold: null } as unknown as QueueView;
-    expect(runningLine(q, null, '!goto 1 2 3')).toBe('Run now goes first: #3 !mine 64 iron_ore waits and goes on after it. Add to queue puts it behind #4.');
+    const on = 'The queue waits while it runs and goes on by itself when it has ended.';
+    expect(runningLine(q, null, '!goto 1 2 3')).toBe(`Run now goes first: #3 !mine 64 iron_ore waits and goes on after it. ${on} Add to queue puts it behind #4.`);
+    expect(runningLine(q, null, '!mine 8 coal_ore')).toBe(`Run now goes first: #3 !mine 64 iron_ore ends (this one replaces it). ${on} Add to queue puts it behind #4.`);
+    expect(runningLine({ ...q, paused: true }, null, '!goto 1 2 3')).toBe('Run now goes first: #3 !mine 64 iron_ore waits and goes on after it. The queue stays paused. Add to queue puts it behind #4.');
+    expect(runningLine({ ...q, running: null }, null, '!goto 1 2 3')).toBe(`${on} Add to queue puts it behind #4.`);
+    expect(runningLine(q, null, '!stop')).toBe('!stop ends #3 !mine 64 iron_ore and pauses the queue: !queue resume goes on.');
     expect(runningLine(null, { name: 'get', line: 'getting 32 oak_log' }, '!goto 1 2 3')).toBe('Run now replaces get (getting 32 oak_log).');
     expect(runningLine(null, null, '!goto 1 2 3')).toBeNull();
     expect(runningLine(q, null, '!status')).toBeNull();
@@ -228,38 +248,76 @@ describe('the strip and the alert slot', () => {
 describe('who is signed in, and the devices', () => {
   const me = (body: unknown, status = 200) => () => Promise.resolve({ status, ok: status < 300, text: () => Promise.resolve(JSON.stringify(body)), json: () => Promise.resolve(body) });
 
-  it('no roles yet (a 404): the owner, no chip; a member: the chip, owner-only controls hidden, the preview refuses a setting', async () => {
+  it('the role the server wrote into the page holds from the start; /api/me names who: the chip, owner-only controls hidden, the preview refuses a setting', async () => {
+    expect(renderPanelPage(fullState(), undefined, 'member')).toContain('<html lang="en" data-theme="dark" data-role="member">');
+    expect(renderPanelPage(fullState())).toContain('<html lang="en" data-theme="dark">');
     const h = runPage(renderPanelPage(fullState()), { stream: true });
     await flush();
     expect(h.fetched).toContain(ME_PATH);
     expect(h.root.role).toBe('owner');
     expect(h.els.get('rolechip')!.hidden).toBe(true);
-    const m = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === ME_PATH ? me({ role: 'member', name: 'Alex', device: 'd1' }) : undefined) });
+    const early = runPage(renderPanelPage(fullState(), undefined, 'member'), { stream: true, role: 'member', route: (u) => (u === ME_PATH ? () => new Promise(() => undefined) : undefined) });
+    expect(early.root.role).toBe('member'); // before /api/me answers
+    const m = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === ME_PATH ? me({ role: 'member', name: 'Alex', device: { name: 'phone', expiresAt: Date.now() + 89.5 * 86_400_000 } }) : undefined) });
     await flush();
     expect(m.root.role).toBe('member');
     expect(m.els.get('rolechip')!.hidden).toBe(false);
     expect(m.els.get('rolechip')!.textContent).toBe('Alex · member');
+    expect(m.els.get('ac-me')!.textContent).toBe('This browser is signed in as Alex, a member: device phone, 90 more days.');
     m.els.get('cmd')!.value = '!set fleeHealth 8';
     m.els.get('cmdform')!.fireWith('submit', {});
     expect(m.els.get('pv-run')!.disabled).toBe(true);
-    expect(m.els.get('pv-checks')!.children.map((c) => c.textContent)).toContain('A member may not change the settings, the roles or the brake: the owner can.');
+    expect(m.els.get('pv-checks')!.children.map((c) => c.textContent)).toContain(refusedLine('member'));
     m.tap('pv-cancel');
     m.els.get('cmd')!.value = '!goto 1 2 3';
     m.els.get('cmdform')!.fireWith('submit', {});
     expect(m.els.get('pv-run')!.disabled).toBe(false);
     // the CSS hides what a role may not do
-    expect(renderPanelPage(fullState())).toContain('[data-role="member"] [data-need="owner"],[data-role="viewer"] [data-need]{display:none!important}');
+    expect(renderPanelPage(fullState())).toContain('[data-role="member"] [data-need="owner"],[data-role="guest"] [data-need]{display:none!important}');
   });
 
-  it('not signed in (a 401): back to the sign-in page', async () => {
+  it('a guest: every control hidden, the preview sends nothing but what reads', async () => {
+    const g = runPage(renderPanelPage(fullState(), undefined, 'guest'), { stream: true, role: 'guest', route: (u) => (u === ME_PATH ? me({ role: 'guest', name: 'Sam', device: null }) : undefined) });
+    await flush();
+    expect(g.root.role).toBe('guest');
+    expect(g.els.get('rolechip')!.textContent).toBe('Sam · guest');
+    g.els.get('cmd')!.value = '!goto 1 2 3';
+    g.els.get('cmdform')!.fireWith('submit', {});
+    expect(g.els.get('pv-run')!.disabled).toBe(true);
+    expect(g.els.get('pv-queue')!.disabled).toBe(true);
+    expect(g.els.get('pv-checks')!.children.map((c) => c.textContent)).toContain(refusedLine('guest'));
+    expect(meLine({ role: 'owner', name: 'Steve', device: null })).toBe('This browser uses the config token (Steve, an owner).');
+    expect(meLine({ role: 'member', name: 'Alex', device: { name: 'phone', expiresAt: 1 + 86_400_000 } }, 1)).toBe('This browser is signed in as Alex, a member: device phone, 1 more day.');
+  });
+
+  it('not signed in (a 401 from /api/me or any other API call): back to the sign-in page', async () => {
     const h = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === ME_PATH ? me({ error: 'sign in' }, 401) : undefined) });
     await flush();
     expect((h.started.page.ui.env as unknown as { location: { href: string } }).location.href).toBe('/');
+    // signed out while the page was open: the next command answers 401
+    let out = false;
+    const c = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === '/api/cmd' && out ? me({ error: 'sign in first' }, 401) : undefined) });
+    await flush();
+    const loc = c.started.page.ui.env as unknown as { location: { href: string } };
+    loc.location.href = '/somewhere';
+    out = true;
+    c.els.get('cmd')!.value = '!goto 1 2 3';
+    c.els.get('cmdform')!.fireWith('submit', {});
+    c.tap('pv-run');
+    await flush();
+    expect(c.posted.at(-1)).toBe('!goto 1 2 3');
+    expect(loc.location.href).toBe('/');
   });
 
-  it('Advanced, Access: the devices with Sign out; Approve posts the code', async () => {
+  it('Advanced, Access: the devices with Sign out; Approve shows what the code would sign in, Confirm lets it in', async () => {
     const devices = { devices: [{ id: 'd1', name: 'phone', player: 'Alex', role: 'member', lastSeen: Date.now() - 60_000 }, { id: 'd2', name: 'this pc', player: 'Owner', role: 'owner', current: true }] };
-    const h = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u === DEVICES_PATH ? answer(devices) : u.startsWith(`${DEVICES_PATH}/`) ? answer({ ok: true }) : undefined) });
+    const preview = { ok: true, confirmed: false, role: 'owner', message: 'Safari on iPhone from 192.168.1.37, asked 10 s ago, would open the panel as an owner for 90 days. If that is the device you mean, approve the same code again within 2 min; if not, do nothing.' };
+    const granted = { ok: true, confirmed: true, role: 'owner', message: 'signed in: Safari on iPhone opens the panel as an owner for 90 days' };
+    let approvals = 0;
+    const h = runPage(renderPanelPage(fullState()), {
+      stream: true,
+      route: (u) => (u === DEVICES_PATH ? answer(devices) : u === `${DEVICES_PATH}/approve` ? answer(approvals++ % 2 === 0 ? preview : granted) : u.startsWith(`${DEVICES_PATH}/`) ? answer({ revoked: ['phone'] }) : undefined),
+    });
     h.tap('tb-more');
     h.tap('dt-advanced');
     h.tap('sub-access');
@@ -269,25 +327,47 @@ describe('who is signed in, and the devices', () => {
     expect(rows.map((r) => r.dataset.device)).toEqual(['d1', 'd2']);
     expect(rows[0]!.children.map((c) => c.textContent).slice(0, 4)).toEqual(['phone', 'Alex', 'member', '1 min ago']);
     expect(rows[1]!.children[0]!.textContent).toBe('this pc (this browser)');
+    expect(rows[1]!.children[4]!.children[0]!.textContent).toBe('Sign out here');
     rows[0]!.children[4]!.children[0]!.fire('click');
     await flush();
     expect(h.posted.at(-1)).toBe(`${DEVICES_PATH}/revoke {"id":"d1","name":"phone"}`);
-    h.els.get('ac-code')!.value = 'k7m-2qx';
+    expect(h.els.get('ac-reply')!.textContent).toBe('sign out phone: done');
+    // the first step: what the code would sign in, never a blind accept
+    expect(h.els.get('ac-confirm')!.hidden).toBe(true);
+    h.els.get('ac-code')!.value = '123 456';
     h.tap('ac-approve');
     await flush();
-    expect(h.posted.at(-1)).toBe(`${DEVICES_PATH}/approve {"code":"K7M-2QX"}`);
-    expect(h.els.get('ac-reply')!.textContent).toBe('approve K7M-2QX: done');
+    expect(h.posted.at(-1)).toBe(`${DEVICES_PATH}/approve {"code":"123456"}`);
+    expect(h.els.get('ac-reply')!.textContent).toBe(preview.message);
+    expect(h.els.get('ac-confirm')!.hidden).toBe(false);
+    expect(h.els.get('ac-code')!.value).toBe('123 456');
+    // the second: Confirm sends the same code again
+    h.tap('ac-confirm');
+    await flush();
+    expect(h.posted.at(-1)).toBe(`${DEVICES_PATH}/approve {"code":"123456","confirm":true}`);
+    expect(h.els.get('ac-reply')!.textContent).toBe(`123456: ${granted.message}`);
+    expect(h.els.get('ac-confirm')!.hidden).toBe(true);
+    expect(h.els.get('ac-code')!.value).toBe('');
+    expect(codeOf(' 123-456 ')).toBe('123456');
     expect(devicesOf([{ name: 'x' }])).toEqual([{ name: 'x', id: 'x' }]);
     expect(devicesOf({ nope: 1 })).toEqual([]);
   });
 
-  it('a bot without device sign-in (a 404) says so', async () => {
-    const h = runPage(renderPanelPage(fullState()), { stream: true });
+  it('a refused approval says why and shows no Confirm; another code needs its own preview', async () => {
+    const h = runPage(renderPanelPage(fullState()), {
+      stream: true,
+      route: (u) => (u === DEVICES_PATH ? answer({ devices: [] }) : u === `${DEVICES_PATH}/approve` ? me({ error: 'that is not a code a sign-in page shows now' }, 400) : undefined),
+    });
     h.tap('tb-more');
     h.tap('dt-advanced');
     h.tap('sub-access');
     await flush();
-    expect(h.els.get('ac-devs')!.children[0]!.textContent).toMatch(/^No device sign-in on this bot yet/);
+    expect(h.els.get('ac-devs')!.children[0]!.textContent).toBe('no device signed in');
+    h.els.get('ac-code')!.value = '111111';
+    h.tap('ac-approve');
+    await flush();
+    expect(h.els.get('ac-reply')!.textContent).toBe('111111: refused: that is not a code a sign-in page shows now');
+    expect(h.els.get('ac-confirm')!.hidden).toBe(true);
   });
 });
 

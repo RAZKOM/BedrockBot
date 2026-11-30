@@ -54,8 +54,10 @@ export const PANEL_BUDGETS = {
    * Decision 0156's layout (the Now strip, the alert slot, the preview card, the dock with Activity, Items,
    * Settings and Advanced, the phone's tab bar and its icons, the Access section; the CSS 19 639 -> 23 006) took it
    * from 178 305 to 188 493 on the same fixture: raised to 190 000.
+   * Decision 0155's `members` and `panelTokenLogin` rows, the longer `discordUsers` description and Access's role
+   * choice and Confirm took it from 188 493 to 190 351 on the same fixture: raised to 191 000.
    */
-  html: 190_000,
+  html: 191_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -73,8 +75,11 @@ export const PANEL_BUDGETS = {
    * Decision 0156: the strip and alert slot (client/shell.ts 9 610), the preview (preview.ts 7 062), the devices
    * (access.ts 4 089), the notifications split out of away.ts (notify.ts 6 173) and Activity's results took it from
    * 236 171 (31 modules) to 265 016 (35 modules, 89 011 gzip): raised to 270 000.
+   * Decision 0155: Access's two-step approve (access.ts 6 250), the role rules as the dispatch has them and the line
+   * about the running work (preview.ts 8 973), who is signed in (shell.ts 10 486) and the sign-in on a 401 (main.ts)
+   * took it from 265 016 to 270 542 (90 794 gzip): raised to 272 000.
    */
-  modules: 270_000,
+  modules: 272_000,
   /** A state snapshot on the stream (= the lite poll; worst case 19.5 KB). */
   snapshot: 24_000,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */

@@ -42,7 +42,7 @@ describe('!queue on the afk registry', () => {
     return { ...b, said, send };
   }
 
-  it('adds, refuses, lists; a typed command that works pauses it, an answer or the queue\'s own does not; the file is read back', () => {
+  it('adds, refuses, lists; a typed command that works holds it, an answer or the queue\'s own does not; the file is read back', () => {
     const b = bot();
     const q = queueOf(b.task)!;
     expect(q).toBeDefined();
@@ -58,12 +58,10 @@ describe('!queue on the afk registry', () => {
     expect(q.paused).toBe(false);
     b.send('!goto 5 5 5'); // not typed (a job's step, the plan's dispatch)
     expect(q.paused).toBe(false);
-    const kept = b.chat.keptCount;
     b.send('!goto 5 5 5', true);
-    expect(q.paused).toBe(true);
-    expect(q.snapshot().why).toBe('!goto was typed');
-    expect(b.chat.keptCount).toBe(kept + 1); // the owner's line waits for the bot to be in the game (sayKept)
-    expect(b.send('!queue resume')).toEqual(['queue: resumed; next #1 !goto 1 2 3']);
+    expect(q.paused).toBe(false); // a Run now holds the queue until its work ends, then the queue goes on by itself
+    expect(q.heldBy()).toBe('!goto');
+    expect(b.send('!queue resume')).toEqual(['queue: goes on now; next #1 !goto 1 2 3']);
     expect(b.send('!queue move 2 1')).toEqual(['queue: #2 !get kit iron is 1 of 2']);
     expect(b.send('!queue onfail stop')).toEqual(['queue: a failed job pauses the queue']);
     expect(b.send('!queue remove 1')).toEqual(['queue: removed #1 !goto 1 2 3']);

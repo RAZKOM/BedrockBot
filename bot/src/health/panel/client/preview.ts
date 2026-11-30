@@ -9,7 +9,7 @@ import { offlineOk, wpName } from './menu.ts';
 import type { Page } from './page.ts';
 
 export type CheckKind = 'ok' | 'info' | 'warn' | 'no';
-export type Role = 'owner' | 'member' | 'viewer';
+export type Role = 'owner' | 'member' | 'guest';
 
 export interface PreviewReq {
   title: string;
@@ -34,31 +34,89 @@ export function readOnly(cmd: string): boolean {
   return w === 'wp' && (a.length === 0 || a[0] === 'list');
 }
 
-/** The role from GET /api/me (`owner` and `admin`: every command; `member`; anything else watches). */
+/** The role from GET /api/me (decision 0155: `owner`, `member`; anything else is a guest, who may only read). */
 export const roleOf = (r: unknown): Role => {
   const s = typeof r === 'string' ? r.toLowerCase() : '';
-  return s === 'owner' || s === 'admin' ? 'owner' : s === 'member' ? 'member' : 'viewer';
+  return s === 'owner' ? 'owner' : s === 'member' ? 'member' : 'guest';
 };
 
-/** Decision 0156 with the owner's answer: a member may do everything except change the settings, the roles and the brake (and `!run`, `!test`). The server checks too. */
-export function allowed(role: Role, cmd: string): boolean {
-  if (role === 'owner') return true;
-  if (role === 'viewer') return readOnly(cmd);
-  const [w = '', ...a] = words(cmd);
-  if (w === 'queue' && a[0] === 'add') return allowed(role, a.slice(1).join(' '));
-  if (['set', 'mode', 'verbose', 'role', 'roles', 'run', 'test'].includes(w)) return false;
-  if (w === 'brake') return a.length === 0 || a[0] === 'status';
-  return !(w === 'panel' && a.length > 0 && a[0] !== 'login');
+/** What a guest may run (chat/roles.ts COMMAND_ROLES `guest`, a bare `!queue` besides). */
+const GUEST = ['help', 'commands', 'status', 'pos', 'health', 'inv', 'role'];
+
+/** What only the owner may run (chat/roles.ts COMMAND_ROLES; a guard test keeps the two the same). */
+function ownersOnly(w: string, a: readonly string[]): boolean {
+  const f = a[0] ?? '';
+  switch (w) {
+    case 'run':
+    case 'test':
+    case 'quit':
+      return true;
+    case 'set':
+    case 'verbose':
+      return a.length >= 2;
+    case 'mode':
+    case 'brake':
+      return a.length > 0 && f !== 'status';
+    case 'sleep':
+      return f === 'on' || f === 'off';
+    case 'guard':
+      return /^\d/.test(f);
+    case 'breed':
+      return f === 'pen';
+    case 'discord':
+      return f === 'commands' && (a[1] === 'sync' || a[1] === 'remove');
+    case 'panel':
+      return f === 'devices' || f === 'revoke';
+    default:
+      return false;
+  }
 }
 
-/** The line about the running work (the owner's answer: after a Run now the queue goes on by itself). */
+/**
+ * Decision 0155, as the command dispatch checks it (chat/roles.ts): a member may do everything except change the
+ * settings, the roles and the brake, `!run`, `!test` and `!quit`; a guest only the read-only commands. The server checks
+ * again.
+ */
+export function allowed(role: Role, cmd: string): boolean {
+  if (role === 'owner') return true;
+  const [w = '', ...a] = words(cmd);
+  if (w === 'queue') {
+    if (a.length === 0 || a[0] === 'list' || a[0] === 'status') return true;
+    return role === 'member' && (a[0] !== 'add' || allowed(role, a.slice(1).join(' ')));
+  }
+  if (role === 'guest') return GUEST.includes(w);
+  return !ownersOnly(w, a);
+}
+
+/** The preview's line when the role does not reach the command. */
+export function refusedLine(role: Role): string {
+  return role === 'member'
+    ? 'A member may not change the settings, the roles or the brake, nor use !run, !test or !quit: the owner can.'
+    : 'Only the bot\'s owners and members may send commands: ask the owner to add you to the members.';
+}
+
+/**
+ * The line about the running work (decision 0155: a command run now holds the queue while it works, and the queue goes
+ * on by itself when it has ended; a bare `!stop` pauses it).
+ */
 export function runningLine(q: QueueView | null, job: { name: string; line: string } | null, cmd: string): string | null {
   if (readOnly(cmd)) return null;
+  const [w = '', ...a] = words(cmd);
   const last = q?.waiting.at(-1) ?? q?.running;
   const behind = last ? ` Add to queue puts it behind #${last.id}.` : '';
-  if (q?.running) return `Run now goes first: #${q.running.id} ${q.running.command} waits and goes on after it.${behind}`;
-  if (job) return `Run now replaces ${job.name} (${job.line}).${behind}`;
-  return behind ? behind.trim() : null;
+  const queued = !!q && (!!q.running || q.waiting.length > 0);
+  if (w === 'stop' && a.length === 0) {
+    const what = q?.running ? `#${q.running.id} ${q.running.command}` : job ? job.name : null;
+    if (!what && !queued) return null;
+    return `${what ? `!stop ends ${what}` : '!stop ends what runs'}${queued ? ' and pauses the queue: !queue resume goes on' : ''}.`;
+  }
+  const after = !queued ? '' : q.paused ? ' The queue stays paused.' : ' The queue waits while it runs and goes on by itself when it has ended.';
+  if (q?.running) {
+    const same = words(q.running.command)[0] === w;
+    return `Run now goes first: #${q.running.id} ${q.running.command} ${same ? 'ends (this one replaces it)' : 'waits and goes on after it'}.${after}${behind}`;
+  }
+  if (job) return `Run now replaces ${job.name} (${job.line}).${after}${behind}`;
+  return queued ? `${after.trim()}${behind}` : null;
 }
 
 export interface Preview {
@@ -93,7 +151,7 @@ export function setupPreview(page: Page, ctx: { role(): Role; queue(): QueueView
     const checks: [CheckKind, string][] = [...(r.checks ?? [])];
     const role = ctx.role();
     const may = allowed(role, r.cmd);
-    if (!may) checks.push(['no', role === 'member' ? 'A member may not change the settings, the roles or the brake: the owner can.' : 'You are signed in to watch: ask the owner for the member role to send commands.']);
+    if (!may) checks.push(['no', refusedLine(role)]);
     const linkOk = page.link.commands || offlineOk(r.cmd);
     if (!linkOk) checks.push(['no', `${page.link.title || 'The bot is not in the game'}: Run now is off until the bot is back; Add to queue still works.`]);
     const brake = page.last.brake;

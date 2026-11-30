@@ -7,12 +7,14 @@
 //   await panel.start(health);                                     // mounts the routes / own server
 //
 // Where it serves (planPanel): panel.port ?? healthPort. Same port as the health server = one server
-// on panel.host; another port = the health server stays as it was (127.0.0.1, no token) and the panel
-// gets its own server on panel.host:panel.port (with /healthz, /metrics and /map too). Without a
-// token the panel never binds anything but the loopback.
+// on panel.host; another port = the health server stays as it was (127.0.0.1, no sign-in) and the panel
+// gets its own server on panel.host:panel.port (with /healthz, /metrics and /map too). Whatever it binds,
+// every path but /healthz needs a signed-in device (panel/auth.ts, decision 0155) or, while panelTokenLogin
+// is on, the config token.
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-import type { Chat, OwnerConfig } from '../../chat/chat.ts';
+import type { Chat, OwnerConfig, Sender } from '../../chat/chat.ts';
 import { senderLabel } from '../../chat/chat.ts';
+import type { TagLike } from '../../chat/levels.ts';
 import { formatStatus } from '../../chat/commands.ts';
 import type { Settings } from '../../config/resolve.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
@@ -33,7 +35,10 @@ import { mapRoutes, mapSource, type HealthRoute } from '../map/routes.ts';
 import { MapBuilder } from '../map/data.ts'; // decision 0062: the map screen
 import { MapLive } from '../map/live.ts';
 import type { BlockColours } from './icons/colours.ts';
-import { isLoopbackInterface, panelAuth, RateLimiter } from './auth.ts';
+import { isLoopbackInterface, panelAuth, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
+import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
+import { newScope, currentScope } from '../../chat/scope.ts';
+import { aRole, hideSignInCode, roleAllows, type Role } from '../../chat/roles.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
 import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type PanelState } from './state.ts'; // buildPanelHelp; decision 0061: liteState for the stream
@@ -65,21 +70,13 @@ export interface PanelPlan {
   host: string;
   port: number | undefined;
   token: string | undefined;
-  /** Set when the configured host was refused (no token): the reason, logged as an error. */
-  refused?: string;
 }
 
-/** Where the panel serves (pure; unit-tested). */
+/** Where the panel serves (pure; unit-tested). Any interface: every request needs a signed-in device (decision 0155). */
 export function planPanel(healthPort: number | undefined, panel: Settings['panel']): PanelPlan {
   const port = panel.port ?? healthPort;
-  let host = panel.host;
-  let refused: string | undefined;
-  if (!panel.token && !isLoopbackInterface(host)) {
-    refused = `panel: refusing to serve on ${host} without panel.token; serving on 127.0.0.1 only (set panel.token, \`pnpm config:init\` prints one; docs/panel.md)`;
-    host = '127.0.0.1';
-  }
   const mode = port === undefined ? 'off' : healthPort !== undefined && port === healthPort ? 'shared' : 'separate';
-  return { mode, host, port, token: panel.token, ...(refused ? { refused } : {}) };
+  return { mode, host: panel.host, port, token: panel.token };
 }
 
 /** The chat line a panel command becomes: from the first owner name, else the first owner XUID, else the console. */
@@ -90,6 +87,11 @@ export function panelLine(owners: OwnerConfig, text: string): ChatLine | undefin
   if (xuid) return { type: 'chat', source: 'panel', message: text, body: text, xuid, truth: false };
   if (owners.allowConsole) return { type: 'announcement', source: 'Server', message: `[Server] ${text}`, body: text, xuid: '', truth: false };
   return undefined;
+}
+
+/** The chat line a command becomes when it runs as a player (a device a player signed in, a Discord user mapped to one). */
+export function playerLine(name: string, text: string): ChatLine {
+  return { type: 'chat', source: name, message: text, body: text, xuid: '', truth: false };
 }
 
 /** Panel URLs for a bound host: every LAN IPv4 address for 0.0.0.0 / ::, else the host itself. */
@@ -104,7 +106,7 @@ export function panelUrls(host: string, port: number, ifaces: NodeJS.Dict<Networ
 
 /** The bot's own chat (everything Chat.say sends), newest last. */
 export class ChatTap {
-  private readonly lines: PanelChatLine[] = [];
+  private readonly lines: (PanelChatLine & { scope?: number; private?: boolean })[] = [];
   total = 0;
   private readonly capacity: number;
 
@@ -115,24 +117,27 @@ export class ChatTap {
   /** Every line the chat says, at the panel's level (`verbosePanel`, docs/chat-style.md "Levels and channels"). */
   attach(chat: Pick<Chat, 'onSaid' | 'channelShows'>): void {
     chat.onSaid((l) => {
-      if (chat.channelShows('panel', l.level, l.topic)) this.add(l.text, l.sent);
+      // decision 0155: a line for its asker alone (a sign-in reply) is kept for that command's answer, never listed
+      if (l.private || chat.channelShows('panel', l.level, l.topic)) this.add(l.text, l.sent, Date.now(), l.private ? currentScope()?.id : undefined);
     });
   }
 
-  add(text: string, sent: boolean, ts = Date.now()): void {
-    this.lines.push({ ts, text, sent });
+  /** `privateTo`: the scope whose answer alone may show it. */
+  add(text: string, sent: boolean, ts = Date.now(), privateTo?: number): void {
+    this.lines.push({ ts, text, sent, ...(privateTo !== undefined ? { scope: privateTo, private: true } : {}) });
     this.total++;
     if (this.lines.length > this.capacity) this.lines.splice(0, this.lines.length - this.capacity);
   }
 
-  /** Lines added after `total` was `mark`. */
-  since(mark: number): string[] {
+  /** Lines added after `total` was `mark` (a private one only for `scope`). */
+  since(mark: number, scope?: number): string[] {
     const n = Math.min(this.total - mark, this.lines.length);
-    return n > 0 ? this.lines.slice(-n).map((l) => l.text) : [];
+    return n > 0 ? this.lines.slice(-n).filter((l) => !l.private || (scope !== undefined && l.scope === scope)).map((l) => l.text) : [];
   }
 
+  /** The bot-chat list every signed-in device sees (no private line). */
   list(): PanelChatLine[] {
-    return [...this.lines];
+    return this.lines.filter((l) => !l.private).map(({ ts, text, sent }) => ({ ts, text, sent }));
   }
 }
 
@@ -156,6 +161,8 @@ export interface PanelDeps {
   discord?: DiscordSink;
   /** docs/discord.md: more places notes go (the Discord bot); away mode runs with them too. */
   noteSinks?: readonly NoteSink[];
+  /** Decision 0155: the Discord bot, for sign-in codes by direct message and a Discord user's role now. */
+  discordLogin?: DiscordCodeSender & { whoIs(id: string): { role: Role } };
 }
 
 export interface Panel {
@@ -167,7 +174,10 @@ export interface Panel {
   stop(): Promise<void>;
   urls(): string[];
   state(): PanelState;
-  run(text: string): CommandResult;
+  /** Run a command line as `who` (a device, the token); without one as the first owner (the bot's own callers). */
+  run(text: string, who?: PanelPrincipal): CommandResult;
+  /** Decision 0155: the signed-in devices and the codes waiting. */
+  readonly devices: DeviceBook;
   /**
    * Decision 0061: the push channel. Other modules add topics here (docs/panel.md "Add a topic"):
    * `panel.hub.topic('farm', { kind: 'event' }).publish(...)`; the page listens with `page.listen('farm', fn)`.
@@ -206,7 +216,14 @@ export function setupPanel(d: PanelDeps): Panel {
   replies.attach(chat); // every reply the bot says, also when the panel is off (cheap)
   let own: HealthServer | undefined;
   let boundPort: number | undefined;
-  const auth = panelAuth(plan.token);
+  // decision 0155: the signed-in devices (a file beside settings.json, private), checked on every request
+  const roleOfSubject = (s: Subject): Role => {
+    if (s.kind === 'token') return 'owner';
+    if (s.kind === 'player') return chat.roleOf({ kind: 'player', name: s.name, xuid: '' });
+    return d.discordLogin?.whoIs(s.id).role ?? 'guest';
+  };
+  const devices = new DeviceBook({ file: devicesFileOf(d.runtime?.file), roleOf: roleOfSubject, log });
+  const auth = panelAuth({ token: plan.token, tokenLogin: () => d.runtime?.get('panelTokenLogin') !== false, loopback: isLoopbackInterface(plan.host), book: devices });
 
   // ---- what the statuses need beyond the existing closures (passive listeners, only when the panel serves)
   const unsubs: (() => void)[] = [];
@@ -380,24 +397,86 @@ export function setupPanel(d: PanelDeps): Panel {
     pushT.unref();
   };
 
-  const run = (text: string): CommandResult => {
-    const line = panelLine(chat.owners, text);
+  const run = (text: string, who?: PanelPrincipal): CommandResult => {
+    // decision 0155: the device's player (else the first owner), with the device's role: the dispatch checks it
+    const line = who?.player ? playerLine(who.player, text) : panelLine(chat.owners, text);
     if (!line) return { ok: false, replies: [], error: 'no owner to run commands as (owners empty and consoleOwner off)' };
     const as = line.type === 'announcement' ? 'console' : line.source;
-    log.info(`panel: ${text} (as ${as})`);
+    const role = who?.role ?? 'owner';
+    log.info(`panel: ${hideSignInCode(text)} (as ${as}, ${who ? `${who.device ? `device ${who.name}` : 'the token'}, ${aRole(role)}` : 'the bot'})`);
     const mark = replies.total;
-    viaPanel(() => chat.handle(line, true)); // decision 0059: command.received source panel; typed (the queue pauses for it)
+    const scope = newScope('panel', text, Date.now(), undefined, role);
+    viaPanel(() => chat.handle(line, true, scope)); // decision 0059: command.received source panel; typed (the queue holds for it)
     pushSoon(); // decision 0061: the stream shows the effect without waiting for the sampler
-    return { ok: true, replies: replies.since(mark) };
+    return { ok: true, replies: replies.since(mark, scope.id) };
   };
 
   const urls = (): string[] => (plan.mode === 'off' || boundPort === undefined ? [] : panelUrls(plan.host, boundPort));
 
+  // decision 0155: `!panel login <code>` shows what the code would sign in; `!panel login yes` (or `<code> yes` after the
+  // preview) signs it in. Every reply about sign-in goes to the asker alone (a whisper), never with the code.
+  const previews = new Map<string, { pending: PendingDevice; until: number }>();
+  const priv = (reply: (m: string, tag?: TagLike) => void) => (m: string): void => reply(m, { level: 'quiet', to: 'asker' });
+  const login = (args: readonly string[], sender: Sender, say: (m: string) => void): void => {
+    const s = currentScope();
+    if (sender.kind !== 'player' || s?.via !== 'chat' || s.asker?.kind !== 'player') {
+      say(`${chat.prefix}panel login works from the game only: whisper /tell ${conn.username} ${chat.prefix}panel login <code> with the code the sign-in page shows`);
+      return;
+    }
+    const role = s.role ?? chat.roleOf(sender);
+    if (!roleAllows(role, 'member')) {
+      say('only the owner and the members may sign a device in to the panel');
+      return;
+    }
+    const key = sender.name.toLowerCase();
+    const now = Date.now();
+    const word = (args[0] ?? '').toLowerCase();
+    const yes = word === 'yes' || (args[1] ?? '').toLowerCase() === 'yes';
+    const code = word === 'yes' ? undefined : args[0];
+    const shown = previews.get(key);
+    if (yes && shown && now < shown.until && (code === undefined || code === shown.pending.code) && devices.waiting(shown.pending)) {
+      previews.delete(key);
+      devices.grant(shown.pending, { role, subject: { kind: 'player', name: sender.name }, by: `in game by ${sender.name}` });
+      log.info(`panel: ${sender.name} signed in ${shown.pending.label} (${addressText(shown.pending.address)}) as ${role}`);
+      say(`signed in: ${shown.pending.label} opens the panel as ${role === 'owner' ? 'an owner' : 'a member'} for 90 days (${chat.prefix}panel devices lists the devices)`);
+      return;
+    }
+    if (code === undefined) {
+      say(shown ? 'that sign-in ran out: type the code again' : `usage: ${chat.prefix}panel login <code> (the code the sign-in page shows; whisper it)`);
+      return;
+    }
+    const r = devices.check(code, `player:${key}`);
+    if (!r.ok) {
+      previews.delete(key);
+      say(`panel login: ${r.why}`);
+      return;
+    }
+    previews.set(key, { pending: r.pending, until: now + CONFIRM_MS });
+    say(`panel login: ${r.pending.label} from ${addressText(r.pending.address)}, asked ${agoText(now - r.pending.createdAt)}, would open the panel as ${role === 'owner' ? 'an owner' : 'a member'} for 90 days. If that is your device: ${chat.prefix}panel login yes within 2 min. If not, do nothing.`);
+  };
   chat.register({
     name: 'panel',
-    help: '(control panel URLs on this machine and the LAN)',
+    help: '[login <code> | devices | revoke <name>|all] (control panel URLs; login signs a device in with the code its sign-in page shows)',
     group: 'info', example: '!panel',
-    run: ({ reply, sender }) => {
+    run: ({ reply, sender, args }) => {
+      const sub = (args[0] ?? '').toLowerCase();
+      const say = priv(reply);
+      if (sub === 'login') return login(args.slice(1), sender, say);
+      if (sub === 'devices') {
+        const list = devices.list();
+        if (list.length === 0) return say(`panel: no device is signed in (open the panel and type ${chat.prefix}panel login <code> to sign one in)`);
+        const now = Date.now();
+        say(`panel devices: ${list.map((r) => `${r.name} (${devices.roleNow(r)}, ${r.by}, seen ${agoText(now - r.lastSeen)})`).join('; ')}; ${chat.prefix}panel revoke <name> signs one out`);
+        return;
+      }
+      if (sub === 'revoke') {
+        const name = (args[1] ?? '').toLowerCase();
+        if (!name) return say(`usage: ${chat.prefix}panel revoke <name>|all (${chat.prefix}panel devices lists them)`);
+        const gone = devices.revoke(name);
+        say(gone.length ? `panel: signed out ${gone.join(', ')}` : `panel: no device ${name} (${chat.prefix}panel devices lists them)`);
+        return;
+      }
+      if (sub !== '') return reply(`usage: ${chat.prefix}panel [login <code> | devices | revoke <name>]`);
       if (plan.mode === 'off') {
         reply('panel is off: set healthPort (or panel.port) in the config; see docs/panel.md');
         return;
@@ -407,8 +486,7 @@ export function setupPanel(d: PanelDeps): Panel {
         reply('panel is not serving (see the log)');
         return;
       }
-      const lan = !isLoopbackInterface(plan.host);
-      reply(`panel: ${u.join(' ')}${lan ? ' (token required: config panel.token)' : ' (this machine only; panel.host 0.0.0.0 + panel.token for the LAN)'}`);
+      reply(`panel: ${u.join(' ')} (the page shows a code: whisper it to me with ${chat.prefix}panel login <code>)`);
       log.info(`!panel from ${senderLabel(sender)}`);
     },
   });
@@ -508,6 +586,8 @@ export function setupPanel(d: PanelDeps): Panel {
     },
   });
 
+  // decision 0155: the sign-in and device routes (the auth hook lets the sign-in page's own through unsigned)
+  const signIn = signInRoutes({ book: devices, discord: d.discordLogin, botName: () => conn.username });
   const routes = panelRoutes({
     state,
     run,
@@ -526,7 +606,7 @@ export function setupPanel(d: PanelDeps): Panel {
   // decision 0061: one route list behind the token: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)
   let modulesRoute: HealthRoute | undefined;
-  const routeList: HealthRoute[] = [routes, hub.route(), ...(map ? [map.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];
+  const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];
   const allRoutes: HealthRoute = (path, req, res) => {
     for (const r of routeList) if (r(path, req, res)) return true;
     return modulesRoute?.(path, req, res) ?? false;
@@ -538,6 +618,7 @@ export function setupPanel(d: PanelDeps): Panel {
     healthOptions,
     state,
     run,
+    devices,
     urls,
     hub,
     stateTopic,
@@ -549,7 +630,6 @@ export function setupPanel(d: PanelDeps): Panel {
     },
     async start(health) {
       if (plan.mode === 'off') return true;
-      if (plan.refused) log.error(plan.refused);
       try {
         modulesRoute = clientModules().route(); // decision 0061: stripped once, kept in memory
       } catch (e) {
@@ -575,7 +655,7 @@ export function setupPanel(d: PanelDeps): Panel {
           return false;
         }
       }
-      log.info(`control panel: ${urls().join(' ')}${plan.token ? ' (token required)' : ' (loopback only, no token)'}`);
+      log.info(`control panel: ${urls().join(' ')} (sign-in required; ${devices.list().length} device(s) signed in${devices.file ? `, kept in ${devices.file}` : ', in memory only'})`);
       return true;
     },
     async stop() {

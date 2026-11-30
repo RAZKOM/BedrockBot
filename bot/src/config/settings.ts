@@ -16,8 +16,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts';
-import { idsText, notesText, parseIdList, parseNotesTarget } from '../health/notify/discord-access.ts';
+import { idsText, notesText, parseIdList, parseNotesTarget, parseUserList } from '../health/notify/discord-access.ts';
 import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (decision 0151)
+import { parseMembers } from '../chat/roles.ts'; // decision 0155: who may do what
 
 interface BoolDef {
   kind: 'boolean';
@@ -108,7 +109,7 @@ export const SETTING_DEFS = {
   notifyDiscord: { kind: 'boolean', default: false, description: 'the same notes to a Discord channel through your own webhook (its URL in env BEDROCKBOT_DISCORD_WEBHOOK or <config dir>/discord-webhook.url, never in chat; docs/away.md "Discord")' },
   // docs/discord.md, decision 0118: the bot's own Discord bot; the ids are shown by their last 4 digits only
   discordBot: { kind: 'boolean', default: false, description: 'commands, notes and question buttons through your own Discord bot (its token in env BEDROCKBOT_DISCORD_TOKEN or <config dir>/discord-bot.token, never in chat; docs/discord.md)' },
-  discordUsers: { kind: 'text', default: 'none', values: 'ids|none', parse: (raw: string) => parseIdList(raw, 'discordUsers'), show: idsText, description: 'Discord user ids that may command the bot (none: nobody)' },
+  discordUsers: { kind: 'text', default: 'none', values: 'ids[=member|owner|gamertag]|none', parse: (raw: string) => parseUserList(raw), show: idsText, description: 'Discord user ids that may command the bot; a bare id is an owner, =member a member, =<gamertag> that player (none: nobody)' },
   discordChannels: { kind: 'text', default: 'none', values: 'ids|none', parse: (raw: string) => parseIdList(raw, 'discordChannels'), show: idsText, description: 'server channels commands are taken in (DMs from allowed users always)' },
   discordNotes: { kind: 'text', default: 'dm', values: 'dm|none|channel id', parse: parseNotesTarget, show: notesText, description: 'where the Discord bot sends notes: DMs to the allowed users, a channel or none' },
   discordText: { kind: 'boolean', default: true, description: 'Discord commands as typed messages too (off: slash commands only, and the Message Content intent is not needed)' },
@@ -265,6 +266,9 @@ export const SETTING_DEFS = {
   // decision 0153 (docs/queue.md "Retries")
   retryMax: { kind: 'number', default: 2, min: 0, max: 5, integer: true, description: 'a queued job a restart, a lost connection, a death or a passing fault cut short goes on again this many times (0 = never)' },
   resumeTyped: { kind: 'boolean', default: false, description: 'a typed command a restart or a death cut short goes into the queue and on (off: the bot says how to go on)' },
+  // decision 0155 (docs/commands.md "Who may do what", docs/panel.md "Sign-in"): the members, and the panel's old token link
+  members: { kind: 'text', default: 'none', values: 'names|none', parse: (raw: string) => { try { return parseMembers(raw); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'players who may use every command except settings, roles, the brake, !run, !test and !quit (gamertags or xuid:<xuid>)' },
+  panelTokenLogin: { kind: 'boolean', default: true, description: 'the panel also takes its config token (?token= links, Bearer) as an owner sign-in; off: only signed-in devices' },
 
 } as const satisfies Record<string, SettingDef>;
 

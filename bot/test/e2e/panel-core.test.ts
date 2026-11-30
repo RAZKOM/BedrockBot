@@ -1,7 +1,7 @@
 // On bds-core (docs/panel.md, decision 0026): the LAN control panel on a real bot process.
 //   1. the CLI with --health-port (9640..9649) and a token (BEDROCKBOT_PANEL_TOKEN): GET /api/state
 //      without the token is 401, with it the status and the process stack;
-//   2. the page renders (markers, cookie flow from ?token=);
+//   2. the page renders (markers, the device cookie from the ?token= recovery link);
 //   3. POST /api/cmd `!wp set panel` creates the waypoint (reply, then `!wp panel`), `!goto` from the
 //      panel moves the bot (truth position), and the log tail shows the command lines;
 //   4. with iron armour, a sword, 20 cobblestone stacks and a shulker box holding items
@@ -85,10 +85,12 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
     expect(times[10]).toBeLessThan(250);
   });
 
-  it('the page renders (cookie from ?token=, markers, no token in the HTML)', async () => {
+  it('the page renders (a device cookie from ?token=, markers, no token in the HTML)', async () => {
     const r = await fetch(`${BASE}/?token=${TOKEN}`, { redirect: 'manual' });
     expect(r.status).toBe(303);
     const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
+    expect(cookie).toMatch(/^bbdev=/); // decision 0155: the recovery link makes an owner's device; the token is never a cookie
+    expect(cookie).not.toContain(TOKEN);
     const page = await fetch(`${BASE}/`, { headers: { cookie } });
     expect(page.status).toBe(200);
     const html = await page.text();
@@ -109,14 +111,14 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
     const show = await cmd('wp panel');
     expect(show.body.command).toBe('!wp panel');
     expect(show.body.replies[0]).toMatch(/^waypoint panel: /);
-    expect((await state()).logs.some((l) => l.includes('panel: !wp set panel (as console)'))).toBe(true);
+    expect((await state()).logs.some((l) => l.includes('panel: !wp set panel (as console, the token, an owner)'))).toBe(true);
 
     const target = { x: HOME.x + 7, y: FEET_Y, z: HOME.z + 3 };
     const t1 = Date.now();
     const go = await cmd(`!goto ${target.x} ${target.y} ${target.z}`);
     expect(go.body.replies[0]).toBe(`walking to ${target.x} ${target.y} ${target.z}`);
     const during = await state();
-    expect(during.logs.some((l) => l.includes(`panel: !goto ${target.x} ${target.y} ${target.z} (as console)`))).toBe(true);
+    expect(during.logs.some((l) => l.includes(`panel: !goto ${target.x} ${target.y} ${target.z} (as console, the token, an owner)`))).toBe(true);
     expect(during.stack.some((e) => e.kind === 'user' && e.line.includes('walking to'))).toBe(true);
     measurements.push(`stack while walking: ${JSON.stringify(during.stack)}`);
     const arrived = await until(async () => {
@@ -232,7 +234,7 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
   it('!panel prints the loopback URL; 5 commands per second', async () => {
     await sleep(1100); // past the rate-limit window of the previous test
     const r = await cmd('!panel');
-    expect(r.body.replies[0]).toBe(`panel: http://127.0.0.1:${PORT}/ (this machine only; panel.host 0.0.0.0 + panel.token for the LAN)`);
+    expect(r.body.replies[0]).toBe(`panel: http://127.0.0.1:${PORT}/ (the page shows a code: whisper it to me with !panel login <code>)`); // decision 0155
     expect(r.body.replies[0]).not.toContain(TOKEN);
     await sleep(1100);
     const codes = await Promise.all(Array.from({ length: 7 }, () => cmd('!pos', true).then((x) => x.status)));

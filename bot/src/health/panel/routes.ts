@@ -10,10 +10,11 @@
 //   GET  /tex/<block>.png  decision 0062: the block's top face (16 x 16) for the map's closest zooms; 404 = the map keeps the colour
 //   GET  /icons/<item>.png  the item's picture for the inventory cells (panel/icons/, decision 0046); 404 = the cell keeps its glyph
 //   POST /api/cmd    {"text":"!wp set panel"} -> {"ok":true,"replies":[...]}; 5 per second (429 beyond)
-// The token check runs before these (HealthServerOptions.auth, panel/auth.ts).
+// The sign-in check runs before these (HealthServerOptions.auth, panel/auth.ts); a command runs with the role of the
+// device that sent it (decision 0155).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { HealthRoute } from '../map/routes.ts';
-import { RateLimiter } from './auth.ts';
+import { principalOf, RateLimiter, type PanelPrincipal } from './auth.ts';
 import { renderPanelPage } from './page.ts';
 import { liteState, type PanelState } from './state.ts';
 
@@ -26,7 +27,8 @@ export interface CommandResult {
 
 export interface PanelRouteDeps {
   state: () => PanelState;
-  run: (text: string) => CommandResult;
+  /** `who`: the signed-in device or the token that sent it (its role is checked by the dispatch). */
+  run: (text: string, who?: PanelPrincipal) => CommandResult;
   limiter?: RateLimiter;
   /** GET /api/help (the Help tab fetches it once). */
   help?: () => unknown;
@@ -101,7 +103,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
         return true;
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' });
-      res.end(method === 'HEAD' ? undefined : renderPanelPage(deps.state()));
+      res.end(method === 'HEAD' ? undefined : renderPanelPage(deps.state(), undefined, principalOf(req)?.role));
       return true;
     }
     if (path === '/api/state') {
@@ -188,7 +190,8 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
           }
           let r: CommandResult;
           try {
-            r = deps.run(p.text);
+            const who = principalOf(req);
+            r = who ? deps.run(p.text, who) : { ok: false, replies: [], error: 'sign in first' };
           } catch (e) {
             r = { ok: false, replies: [], error: e instanceof Error ? e.message : String(e) };
           }

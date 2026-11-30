@@ -162,24 +162,33 @@ describe('Chat with built-in commands', () => {
     expect(client.sentOf('text')).toEqual([chatPacket('Bot', 'pos 0.50 -60.00 0.50')]);
   });
 
-  it('accepts owners, ignores everyone else, its own echo and truth lines', async () => {
+  it('accepts owners; everyone else gets the read-only commands and one refusal per 10 min (decision 0155); never its own echo or truth lines', async () => {
     await start();
     client.receive('text', text({ source_name: 'Steve§r', message: '!pos' }));
     expect(await replies()).toEqual(['pos 0.50 -60.00 0.50']);
     client.receive('text', text({ source_name: 'Mallory§r', message: '!quit' }));
+    client.receive('text', text({ source_name: 'Mallory§r', message: '!quit' }));
+    client.receive('text', text({ source_name: 'Mallory§r', message: '!dance' })); // unknown: silent for a guest
     client.receive('text', text({ source_name: 'Bot§r', message: '!quit' }));
     client.receive('text', text({ type: 'json', message: truthLine }));
-    expect(await replies()).toEqual([]);
-    expect(events.map((e) => `${e.kind}:${e.name}`)).toEqual(['run:pos', 'denied:quit']);
+    const told = await replies();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatch(/^!quit: only the bot's owner may do that .*ask the owner/);
+    client.receive('text', text({ source_name: 'Mallory§r', message: '!pos' }));
+    expect(await replies()).toEqual(['pos 0.50 -60.00 0.50']);
+    expect(events.map((e) => `${e.kind}:${e.name}`)).toEqual(['run:pos', 'denied:quit', 'denied:quit', 'denied:dance', 'run:pos']);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(quit).not.toHaveBeenCalled();
   });
 
-  it('ignores the console when allowConsole is off', async () => {
+  it('the console with allowConsole off is everyone else: read-only commands only', async () => {
     await start(parseOwners(['Steve'], false));
+    client.receive('text', consoleSay('!quit'));
+    expect((await replies())[0]).toMatch(/^!quit: only the bot's owner/);
     client.receive('text', consoleSay('!status'));
-    expect(await replies()).toEqual([]);
-    expect(events).toEqual([{ kind: 'denied', name: 'status', sender: { kind: 'console' } }]);
+    expect(await replies()).toHaveLength(1);
+    expect(events.map((e) => `${e.kind}:${e.name}`)).toEqual(['denied:quit', 'run:status']);
+    expect(quit).not.toHaveBeenCalled();
   });
 
   it('!quit replies first, then quits after the reply went out', async () => {

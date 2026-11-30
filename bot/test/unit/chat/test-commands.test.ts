@@ -38,16 +38,16 @@ describe('parseTestArgs', () => {
   });
 });
 
-describe('!test cmd: the slash command and the ones never sent', () => {
+describe('!run (and !test cmd): the slash command and the ones never sent', () => {
   it('one line with a leading slash, added when missing', () => {
     expect(parseSlash(['/time', 'query', 'daytime'])).toEqual({ command: '/time query daytime' });
     expect(parseSlash(['replaceitem', 'entity', '@s', 'slot.armor.chest', '0', 'elytra', '1', '392'])).toEqual({ command: '/replaceitem entity @s slot.armor.chest 0 elytra 1 392' });
     expect(parseSlash(['//give', '@s', 'bread'])).toEqual({ command: '/give @s bread' });
-    expect(JSON.stringify(parseSlash([]))).toMatch(/usage: !test cmd/);
-    expect(JSON.stringify(parseSlash(['/', '@s']))).toMatch(/usage: !test cmd/);
+    expect(JSON.stringify(parseSlash([]))).toMatch(/usage: !run/);
+    expect(JSON.stringify(parseSlash(['/', '@s']))).toMatch(/usage: !run/);
   });
   it('never a command that changes players, their rights or the server, also not behind /execute', () => {
-    for (const c of CMD_REFUSED) expect(parseSlash([`/${c}`, 'someone'])).toEqual({ error: `test cmd: /${c} is never sent (players, their rights and the server itself are the owner's)` });
+    for (const c of CMD_REFUSED) expect(parseSlash([`/${c}`, 'someone'])).toEqual({ error: `run: /${c} is never sent (who may play, their rights and the server itself are the server owner's)` });
     expect(JSON.stringify(parseSlash(['/OP', 'someone']))).toContain('/op is never sent');
     expect(JSON.stringify(parseSlash(['/execute', 'as', '@a', 'run', 'kick', '@s']))).toContain('/kick is never sent');
     expect(JSON.stringify(parseSlash(['/execute', 'as', '@s', 'run', '/deop', 'someone']))).toContain('/deop is never sent');
@@ -98,15 +98,28 @@ describe('!test on the afk registry', () => {
   it('testMode off (the default): runs refused, no command sent, the respawn not claimed', () => {
     const { chat, task, said, settings } = setup();
     expect(settings.get('testMode')).toBe(false);
-    for (const c of ['!test cave 3', '!test goto base from 0 64 0 3', '!test route r1', '!test cavestart', '!test cmd /time query daytime']) chat.handle(consoleLine(c));
+    for (const c of ['!test cave 3', '!test goto base from 0 64 0 3', '!test route r1', '!test cavestart']) chat.handle(consoleLine(c));
     expect(said.every((m) => m.startsWith('test: testMode is off'))).toBe(true);
-    expect(said).toHaveLength(5);
+    expect(said).toHaveLength(4);
     chat.handle(consoleLine('!test'));
-    expect(said[5]).toMatch(/^test: testMode off; op: not probed yet/);
+    expect(said[4]).toMatch(/^test: testMode off; op: not probed yet/);
     const ctl = testControlOf(task)!;
     expect(ctl.runner.counts).toEqual({ sent: 0, ok: 0, refused: 0, errors: 0 });
     expect(respawnClaimed(task)).toBe(false);
     expect(ctl.current()).toBeUndefined();
+  });
+
+  it('!run is the owner\'s tool without testMode; !test cmd runs the same; the never-sent list answers at once (decision 0155)', () => {
+    const { chat, said } = setup();
+    expect(chat.has('run')).toBe(true);
+    chat.handle(consoleLine('!run /op someone'));
+    chat.handle(consoleLine('!test cmd /op someone'));
+    chat.handle(consoleLine('!run'));
+    expect(said).toEqual([
+      "run: /op is never sent (who may play, their rights and the server itself are the server owner's)",
+      "run: /op is never sent (who may play, their rights and the server itself are the server owner's)",
+      'usage: !run </command ...> (a slash command the bot sends as itself, e.g. !run /time query daytime)',
+    ]);
   });
 
   it('Track T3: !test inv: status answers with testMode off, a preset and a restore are refused, nothing sent', async () => {

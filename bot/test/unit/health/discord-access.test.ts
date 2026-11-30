@@ -21,12 +21,14 @@ import {
   idSet,
   idsText,
   IgnoreCounts,
+  discordUserAs,
   loadToken,
   notesText,
   parseButtonId,
   parseIdList,
   parseNotesTarget,
   parseToken,
+  parseUserList,
   refusal,
   scrubToken,
   tokenSource,
@@ -169,6 +171,23 @@ describe('the token', () => {
 });
 
 describe('the id lists and where notes go', () => {
+  it('discordUsers (decision 0155): a bare id an owner, =member a member, =<gamertag> that player; the old space-separated form still reads', () => {
+    expect(parseUserList(`${OWNER} ${OTHER}`)).toBe(`${OWNER},${OTHER}`);
+    expect(parseUserList(` ${OWNER}=Member , ${OTHER}=Steve_99, ${OWNER}=owner`)).toBe(`${OWNER}=owner,${OTHER}=Steve_99`);
+    expect(parseUserList('none')).toBe('none');
+    expect(() => parseUserList(`${OWNER}=<b>`)).toThrow(/after = comes owner, member or a gamertag/);
+    expect(() => parseUserList('Steve')).toThrow(SettingError);
+    expect(discordUserAs(`${OWNER},${OTHER}=member`, OWNER)).toEqual({ role: 'owner' });
+    expect(discordUserAs(`${OWNER},${OTHER}=member`, OTHER)).toEqual({ role: 'member' });
+    expect(discordUserAs(`${OWNER}=Alex`, OWNER)).toEqual({ player: 'Alex' });
+    expect(discordUserAs(`${OWNER}`, OTHER)).toBeUndefined();
+    expect(idSet(`${OWNER}=member,${OTHER}`)).toEqual(new Set([OWNER, OTHER]));
+    expect(idsText(`${OWNER}=member,${OTHER}`)).toBe('2 ids (...1111 member, ...2222)');
+    expect(refusal('run', ['/time', 'set', 'day'])).toMatch(/slash command as an operator/);
+    expect(refusal('set', ['members', 'Alex'])).toMatch(/own door/);
+    expect(refusal('set', ['panelTokenLogin', 'off'])).toMatch(/own door/);
+  });
+
   it('ids only (17 to 20 digits), at most 10, none for nobody; shown by their last 4 digits', () => {
     expect(parseIdList(`${OWNER}, ${OTHER} ${OWNER}`, 'discordUsers')).toBe(`${OWNER},${OTHER}`);
     expect(parseIdList('none', 'discordUsers')).toBe('none');
