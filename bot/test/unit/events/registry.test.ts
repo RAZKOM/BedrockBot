@@ -41,6 +41,7 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'queue.finished': { id: 3, command: '!goto 10 64 -20', state: 'done', end: 'arrived at 10 64 -20', durationS: 12.4 },
   'queue.partial': { id: 5, command: '!get quartz 16', end: 'get quartz: stopped after 90 s, 3 steps: !mine got nothing', why: '!mine nether_quartz_ore 12 got nothing', durationS: 90 },
   'queue.failed': { id: 4, command: '!craft diamond_sword', end: 'craft: no diamond for diamond_sword', durationS: 2.1 },
+  'queue.retry': { id: 5, command: '!mine 64 iron_ore', try: 2, tries: 3, cause: 'restart', why: 'the bot restarted; 40 of 64 done: going on with !mine 24 iron_ore', inS: 10, next: '!mine 24 iron_ore' }, // decision 0153
   'ask.asked': { id: 2, key: 'queue-fail', text: 'job #4 !craft diamond_sword failed: retry it, go on, or pause the queue?', choices: ['retry', 'next', 'stop'], default: 'next', waitS: 120 },
   'ask.answered': { id: 2, choice: 'retry', how: 'panel', by: 'Steve', afterS: 14 },
   // decision 0152

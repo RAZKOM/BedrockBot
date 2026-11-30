@@ -260,4 +260,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0150](decisions/0150-how-a-job-ended.md): How a job ended: one result, done, partial, failed or cancelled, with why
 - [0151](decisions/0151-message-levels-and-channels.md): Message levels and channels, replies whispered to the asker, a welcome for a new owner
 - [0152](decisions/0152-watchdog-brake-alerts.md): A watchdog for stuck jobs, a brake after repeated trouble, alerts on by default
+- [0153](decisions/0153-retries-and-resume.md): Queued jobs are tried again after a restart, a death or a passing fault, and go on from what they had done
 <!-- decisions:end -->

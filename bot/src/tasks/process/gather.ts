@@ -83,6 +83,11 @@ export class GatherProcess extends BaseProcess {
     return `gathering ${this.progress()}/${this.opts.target} logs`;
   }
 
+  /** Decision 0153: the logs so far (into a chest: a resumed job asks only for the rest). */
+  jobCounts(): { got: number; wanted: number } {
+    return { got: this.progress(), wanted: this.opts.target };
+  }
+
   status(): ProcessStatus {
     const st = this.task.status();
     const state = this.controlled ? String(st.state) : this.started ? 'paused' : 'waiting';

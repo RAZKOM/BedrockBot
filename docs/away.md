@@ -125,7 +125,8 @@ working hears of it without opening the timeline. The alert-level events are:
 - the deaths, kicks and lost connections, as before.
 
 A job ended by a death, a restart or the brake makes no job note: the death, the restart or the brake has its own.
-Neither does a job the owner or a newer command stopped (it is `cancelled`, not short).
+Neither does a job the owner or a newer command stopped (it is `cancelled`, not short). A queued job that is tried
+again (decision 0153, [queue.md](queue.md) "Retries") notes only its last try's end.
 
 **One note per job's end, a summary when several end close together.** Every job's end shares one key (`job.end`), so
 the first one in a minute is a note at once (`job #4 !mine coal 16 failed`, its why as the body), and the ones within

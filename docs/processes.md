@@ -186,6 +186,10 @@ The old shapes stay readable (`events/jobs.ts` `outcomeOf`): `{ok, reason}`, a s
 text. Free text is read by its words (`lineState`); a lone reason word is a failure in plain words. A process with an
 `outcome` is read from it, never from the words.
 
+A job that counts also says how far it got while it runs: `jobCounts()`, `{got, wanted}` (`!mine`'s blocks, `!gather`'s
+logs). The queue keeps it in its file, so after a restart the next try asks only for the rest (decision
+[0153](decisions/0153-retries-and-resume.md), [queue.md](queue.md) "Resume").
+
 ## The watchdog
 
 Decision [0152](decisions/0152-watchdog-brake-alerts.md). A user process (a typed or queued command) that has the body

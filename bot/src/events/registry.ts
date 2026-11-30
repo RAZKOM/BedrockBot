@@ -234,22 +234,29 @@ export const EVENT_KINDS = {
     category: 'queue',
     severity: 'info',
     doc: 'a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why',
-    schema: z.object({ id: z.number(), command: text, state: z.enum(['done', 'cancelled', 'skipped']), end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional() }),
+    schema: z.object({ id: z.number(), command: text, state: z.enum(['done', 'cancelled', 'skipped']), end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional(), tries: z.number().optional() }),
     format: (d) => `queue #${d.id} ${d.command} ${d.state} (${durationText(d.durationS)}): ${d.end}`,
   }),
   'queue.partial': def({
     category: 'queue',
     severity: 'alert',
     doc: 'a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner',
-    schema: z.object({ id: z.number(), command: text, end: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
+    schema: z.object({ id: z.number(), command: text, end: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), tries: z.number().optional() }),
     format: (d) => `queue #${d.id} ${d.command} partly done (${durationText(d.durationS)}): ${d.why}`,
   }),
   'queue.failed': def({
     category: 'queue',
     severity: 'alert',
-    doc: 'a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake)',
-    schema: z.object({ id: z.number(), command: text, end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional() }),
+    doc: 'a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake); `tries` when it was tried more than once',
+    schema: z.object({ id: z.number(), command: text, end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional(), tries: z.number().optional() }),
     format: (d) => `queue #${d.id} ${d.command} ${d.endedBy === 'watchdog' ? 'stalled' : 'failed'} (${durationText(d.durationS)}): ${d.why ?? d.end}`,
+  }),
+  'queue.retry': def({
+    category: 'queue',
+    severity: 'notable',
+    doc: 'a try of a queued job ended short by a restart, a lost connection, a death or a passing fault: the same job goes on as its next try after `inS` (decision 0153), with the line it runs when that is not its command (`next`)',
+    schema: z.object({ id: z.number(), command: text, try: z.number(), tries: z.number(), cause: z.enum(['restart', 'disconnect', 'death', 'passing']), why: text, inS: z.number(), next: text.optional() }),
+    format: (d) => `queue #${d.id} ${d.command}: try ${d.try} of ${d.tries} in ${d.inS} s (${d.why})`,
   }),
   // ---- brake (tasks/brake.ts, decision 0152: the bot stops working after repeated trouble until the owner releases it) ---
   'brake.tripped': def({

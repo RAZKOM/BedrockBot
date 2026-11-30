@@ -1,9 +1,9 @@
 // Track P5 on bds-core (docs/away.md, docs/panel.md "Away view", ADR 0116): away mode on a real bot process, driven
 // through the panel's API as the Away view does (POST /api/cmd, GET /api/timeline, /api/away, /api/state?lite=1).
 //   timeline  a queue with a job that fails (`!craft diamond_sword` with nothing), a walk during which the bot is killed
-//             (the death fails it) and a `!pos`: GET /api/timeline since the start shows both failed jobs as their own
-//             groups, the death in the walk's group, and the summary counts 1 done, 2 failed, 1 death; with `notify` on
-//             the death is a note in the away block
+//             (decision 0153: the walk goes on after the respawn as its next try and arrives) and a `!pos`: GET
+//             /api/timeline since the start shows both jobs as their own groups, the death and the next try in the walk's
+//             group, and the summary counts 2 done, 1 failed, 1 death; with `notify` on the death is a note in the away block
 //   answer    askOwner on, askWaitS 10: a failed job asks; the question is in the away block with its choices and
 //             deadline; `!answer <id> retry` through the API puts the job back first in line (it fails again and asks
 //             again); `!answer <id> next` goes on, the next job runs
@@ -139,14 +139,16 @@ describe.skipIf(!E2E)('core: away mode (Track P5)', () => {
     await sleep(1500);
     const killedAt = Date.now();
     await coreCmd('kill', cli!.name);
-    const jw = await waitEnd(w, 30_000);
+    // decision 0153: the death ends the walk's try; it waits for its next try (back from the world spawn meanwhile)
+    await waitState(w, 'waiting', 30_000);
+    await sleep(3000);
+    await truth!.tp(cli!.name, centre(HOME), 0, 0);
+    const jw = await waitEnd(w, 120_000);
     const jp = await waitEnd(p, 60_000);
     const jf = (await job(f1))!;
     expect(jf.state).toBe('failed');
-    // the walk's process stops as interrupted on a real death; the queue sees the death on its poll and fails the job
-    // (`the bot died during it (interrupted (last: walking to ...))`, docs/queue.md "Known limits")
-    expect(jw.state, jw.end ?? '').toBe('failed');
-    expect(jw.end ?? '').toMatch(/^the bot died during it/);
+    expect(jw.state, `${jw.end ?? ''} / ${jw.why ?? ''}`).toBe('done');
+    expect(jw.try).toBe(2);
     expect(jp.state).toBe('done');
     const note1 = await until(async () => (await away()).notes.find((n) => n.kind === 'life.died' && n.ts >= killedAt), 10_000, 'the death as a note', 200);
     const t0 = Date.now();
@@ -158,16 +160,15 @@ describe.skipIf(!E2E)('core: away mode (Track P5)', () => {
     const gf = groups.find((g) => g.title.startsWith(`#${f1} `));
     const gw = groups.find((g) => g.title.startsWith(`#${w} `));
     expect(gf?.state).toBe('failed');
-    expect(gw?.state).toBe(jw.state);
+    expect(gw?.state).toBe('done');
     expect(gw!.head.some((l) => l.kind === 'life.died')).toBe(true);
-    const failed = jw.state === 'failed' ? 2 : 1;
-    const cancelled = jw.state === 'cancelled' ? 1 : 0;
-    expect(tl.counts.jobs).toEqual({ done: 1, partial: 0, failed, cancelled });
+    expect(gw!.head.some((l) => l.kind === 'queue.retry')).toBe(true); // the next try is in the same job's group
+    expect(tl.counts.jobs).toEqual({ done: 2, partial: 0, failed: 1, cancelled: 0 });
     expect(tl.counts.deaths).toBe(1);
-    expect(tl.line).toMatch(new RegExp(`^1 job done, ${failed} failed, ${cancelled ? '1 cancelled, ' : ''}1 death, \\d+ reconnects?`));
+    expect(tl.line).toMatch(/^2 jobs done, 1 failed, 1 death, \d+ reconnects?/);
     const lite = await panel.get<{ away: PanelAway }>('/api/state?lite=1');
     note(`timeline: #${f1} ${jf.state} (${jf.end}); the walk #${w} ${jw.state} after the kill (${jw.end}); #${p} ${jp.state}`);
-    note(`timeline: ${tl.line}; ${tl.groups.length} groups (${groups.map((g) => `${g.title} ${g.state}`).join('; ')}); the death in #${w}'s group: ${gw!.head.find((l) => l.kind === 'life.died')!.text}`);
+    note(`timeline: ${tl.line}; ${tl.groups.length} groups (${groups.map((g) => `${g.title} ${g.state}`).join('; ')}); the death in #${w}'s group: ${gw!.head.find((l) => l.kind === 'life.died')!.text}; its next try: ${gw!.head.find((l) => l.kind === 'queue.retry')!.text}`);
     note(`timeline: GET /api/timeline ${Buffer.byteLength(body)} bytes in ${ms} ms over ${tl.total} events; the away block ${JSON.stringify(lite.away).length} bytes in the lite state (${JSON.stringify(lite).length} in all)`);
     note(`timeline: the death's note ${s(note1.ts - killedAt)} s after the kill: ${note1.title}: ${note1.body}`);
   }, 240_000);

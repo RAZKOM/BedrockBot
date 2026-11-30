@@ -16,11 +16,13 @@ The panel's Jobs view: [panel.md](panel.md) "Jobs view". Chores and the queue in
 | `bot/src/tasks/goals.ts` | `StandingGoals`, `DEFAULT_GOALS`, `registerGoal` (a chore joins the list with one line) |
 | `bot/src/chat/commands-queue.ts` | `!queue`, `!goals`, the wiring on the afk task (the chat, the process manager, the obtain and mend jobs, the file) |
 | `bot/src/tasks/brake.ts` | the brake (decision 0152): its triggers, what it stops and holds, `!brake`, its file |
+| `bot/src/tasks/retry.ts` | decision 0153: which ends are tried again (`retryCause`, `PASSING`), the delays, what each kind keeps (`resumePlan`), the lines |
 | `bot/src/health/panel/jobs.ts` | the panel's `jobs` topic and `GET /api/jobs` |
 | `bot/src/health/panel/client/jobs.ts` | the Jobs view in the browser |
 | `bot/test/unit/tasks/queue.test.ts`, `queue-commands.test.ts`, `unit/chat/queue-afk.test.ts`, `unit/health/panel-jobs.test.ts` | the rules on fakes, the real afk registry, the topic and the view |
 | `bot/test/unit/tasks/brake.test.ts` | the brake's triggers, its hold, its release and its file |
-| `bot/test/e2e/panel-queue.test.ts` | on bds-core through the panel's API: order, failure, pre-emption, partial, restart, night, a goal, a stall, the brake |
+| `bot/test/unit/tasks/retry.test.ts` | the retry rules, the delays, each kind's resume, the queue's tries, a typed command cut short |
+| `bot/test/e2e/panel-queue.test.ts` | on bds-core through the panel's API: order, failure, pre-emption, partial, restart, night, a goal, a stall, the brake, a resumed mine, a death |
 
 ## Commands
 
@@ -132,6 +134,8 @@ a failure. No new job starts during the night while that job waits. A short job 
 
 ### A failed job
 
+A job is tried again first when its end passes by itself (below, "Retries"); what follows is for its last try.
+
 `onfail next` (the default): the next job runs. `onfail stop`: the queue pauses, `queue: paused: #4 !craft
 diamond_sword failed (craft: no oak_log ...); !queue resume goes on`. The choice is kept in the queue's file.
 
@@ -151,7 +155,8 @@ go on with the next, or pause the queue? !answer 2 retry|next|stop (!yes retry, 
   queue did without it, only later.
 - With `onfail stop` the pause is made and saved when the job fails. A restart while the question waits leaves the
   queue paused, as without the question. An answer of retry or next takes that pause back.
-- Only `failed` and `partial` jobs ask. `skipped` (no owner) and jobs ended by a restart do not.
+- Only `failed` and `partial` jobs ask, and only once their tries are spent. `skipped` (no owner) and jobs ended by a
+  restart do not.
 - `!answer`, and `!yes` / `!no` when they answer a question, do not pause the queue. They are not work typed.
 
 Measured on bds-core (n3, `askWaitS` 10): the question was in the away block 0.0 s after the failure; after
@@ -163,12 +168,82 @@ failure; with `onfail stop` the queue was still paused after the wait (`#9 faile
 The queue is kept in `<config dir>/queue/<server>.json` (the server as for the waypoints), or `BEDROCKBOT_QUEUE_DIR`
 when it is set. With `--no-config` and no `BEDROCKBOT_QUEUE_DIR` it is kept in memory only. It is written atomically
 (a temporary file, then a rename) on each change, and the log names it (`queue: kept in ... (1 waiting, not paused)`).
+While a counting job runs (`!mine`, `!gather`) the file also gets its count each time it changes, so a restart knows
+how far it got.
 
-At the next start, a job that was running is **not run again**: it may have half done its work (half a trip, items
+At the next start, a job that was running **goes on as its next try** when its kind resumes (below, "Resume") and it
+has tries left: `queue: #4 !mine 64 iron_ore: try 2 of 3 in 10 s (the bot restarted; 40 of 64 done: going on with !mine
+24 iron_ore)`. Any other job that was running is not run again: it may have half done its work (half a quarry, items
 taken out of a chest, a furnace loaded). It is ended `failed`, ended by the restart (not the owner's stop, so not
-`cancelled`; it does not ask the owner), `stopped by a restart (started 3 s before); not
-run again (!queue retry 1 puts it back)`, and the queue goes on by its `onfail` rule. The waiting jobs, the pause and
-the `onfail` choice are kept as they were.
+`cancelled`; it does not ask the owner), `stopped by a restart (started 3 s before); not run again (!queue retry 1 puts
+it back)`, and the queue goes on by its `onfail` rule. With `retryMax` 0 every job that was running ends so. The
+waiting jobs, the pause and the `onfail` choice are kept as they were.
+
+### Retries
+
+Decision [0153](decisions/0153-retries-and-resume.md), `tasks/retry.ts`. A try of a queued job that ended without its
+goal for a reason that passes by itself is tried again, at most `retryMax` times (2; 0 = never), as **the same job
+going on**: the same id and place (first in line), `try 2 of 3` in `!queue` and the panel, one `queue.started` and one
+end event for all its tries.
+
+| A try ended by | Tried again |
+|---|---|
+| a restart (`endedBy` restart) | yes, at the start (the file says it was running) |
+| a lost connection: the try failed while the connection was down, or within 30 s of it (`endedBy` disconnect) | yes |
+| a death (`endedBy` death: the process's result, the queue seeing the bot dead, a `!get` end line `stopped by a death`) | yes, once the bot is back in the game and free: the walk home after the respawn and a `!get` job's own walk back for its drops (`deathReturn`) come first |
+| a fault that passes (`PASSING`): a chunk not loaded yet (`unloaded: the goal is in unloaded world`, `the world past here is not loaded`, `the box is not loaded`, `waiting for chunks`), the server not answering in time (a chest that did not open or an item move not answered: `it took too long`, `timed out`; `no answer to the craft`) | yes |
+| the owner (`!queue remove`, `!stop`) or a newer command | never: it was cancelled |
+| the brake, the watchdog, the 3 h limit | never |
+| a refusal for usage or permission (`usage:`, `unknown command`, `not an owner`, `permission`) | never: a new try gets the same answer |
+| an explicit shortfall a new try would not change (`only 8 were in the chests I know`, `; short: bed`, `short of`) | never |
+| any other failure (`world: no walk, swim or dig gets there`, `no diamond for diamond_sword` ...) | never |
+
+The next try waits 10 s after the try before ended (the second retry 60 s, then 6 min, at most 10 min) and the usual
+gap between jobs. Meanwhile the queue's hold says so (`next when free: the next try of #4 in 7 s (try 2 of 3)`). Each
+retry is one line at the `normal` level (in the panel, in whispers and on Discord; the public chat shows only `quiet`
+lines by default): `queue: #2 !goto 120 64 -40: try 2 of 3 in 10 s (the bot died)`. It is the event `queue.retry`
+(notable), in the job's group on the away timeline. A try that is not the last makes no `queue.failed` or
+`queue.partial` event: the brake counts the job once, at its last try; `askOwner` asks and `onfail stop` pauses only
+after it. Its last end says the tries: the end line gets `(3 tries, 64 of 64 in all)`, the why `(after 3 tries)`, and
+the queue says one quiet line, `queue: #4 !mine 64 iron_ore done after 2 tries (64 of 64)` or `queue: #2 !goto 120 64
+-40 failed after 3 tries: unloaded: the goal is in unloaded world, walk closer`. A job removed or cleared while it waits
+for its next try ends `cancelled`, by the owner.
+
+### Resume
+
+A next try goes on from what the tries before had done. The kinds below resume; every other kind is not tried again
+after a restart, a lost connection, a death or a fault that passes, since it may have half done its work: `!quarry`
+and `!tunnel` dig from where the bot stands, so a new try would dig a second box; `!smelt`, `!farm new`, `!craft`,
+`!kill` ... end as before.
+
+| Kind | What the next try keeps |
+|---|---|
+| `!goto`, `!home go` | the goal: the same line |
+| `!bring`, `!get` | what is still missing: the same line, and what the bot carries counts (`!get` counts the items carried, `!bring` withdraws only the rest) |
+| `!unload`, `!chests scan` | nothing to keep: the same line |
+| `!mine <n> <block>` (one kind) | the count still wanted: `!mine 24 iron_ore` after 40 of 64. After a death the whole count again, since what it carried was dropped (`from the start: what I carried was dropped`). The job's count is the sum of its tries |
+| `!mine` with several kinds | the same line from the top (the counts of each kind are not kept) |
+| `!gather <n> x y z` (into a chest) | the logs still wanted, after a death too (they are in the chest): `!gather 44 10 64 -5` after 20 of 64 |
+| `!gather <n>` | the same line: the logs it carries count (none after a death) |
+| `!build ...` | the build's own progress: the next try is `!build resume`. When the build went on by itself after the restart (`buildResume`, [build.md](build.md) "Resume"), the next try takes that build over instead of starting one |
+
+A try whose tries before had got all of it (a restart right after the last block) ends `done`.
+
+### A typed command cut short
+
+A command typed outside the queue (in the game, the panel or Discord) that does work is followed too, and kept in the
+queue's file while its work runs (with its count for `!mine` and `!gather`). When a restart or a death cuts it short
+the bot says once what it was doing and the command that goes on, and does not run it by itself:
+
+- `before the restart I was running !mine 64 iron_ore (40 of 64 done): !mine 24 iron_ore finishes it`
+- `the death stopped !goto 120 64 -40: !goto 120 64 -40 runs it again`
+- a kind that does not resume: `before the restart I was running !quarry 5 5 5 here; !quarry is not run again by
+  itself: it may have half done its work`
+
+With `resumeTyped` on (off by default) it goes into the queue first in line as its try 2 and on, as a queued job would:
+`... : it goes on as queued job #7 (try 2 of 3)` (a queue that was paused stays paused, and the line says so). Work
+that ends by itself, is stopped or is replaced by a newer command leaves no line. At most the newest 3 typed commands
+are followed.
 
 ### The brake
 
@@ -179,7 +254,7 @@ all night. It trips on any of:
 | Trigger | When |
 |---|---|
 | deaths | 3 deaths within 30 min |
-| failures | 3 queued jobs in a row that ended `failed` or `partial`. A `done` job sets the count back; a `cancelled` or `skipped` one leaves it; one ended by the brake or a restart does not count |
+| failures | 3 queued jobs in a row that ended `failed` or `partial`. A `done` job sets the count back; a `cancelled` or `skipped` one leaves it; one ended by the brake or a restart does not count; a job tried again counts once, at its last try (decision 0153) |
 | reconnects | 6 reconnects within 10 min |
 
 Tripped, it:
@@ -272,11 +347,28 @@ Three runs, 6 of 6 cases each (2026-11-20):
 | order | four jobs (`!goto`, `!wp set`, `!goto`, `!pos`) `done` in order, each with its end line (`arrived at ...`, `waypoint p4q set to ...`, `pos ...`). The gap from a job's end to the next start was 7.7 to 7.9 s after a walk (the 2 s settle, then the 5 s gap) and 5.4 to 5.5 s after an answer. 36.5 to 36.7 s for all four |
 | failure | a walk to a cell sealed in bedrock `failed` in 2.3 to 2.5 s (`goto: stopped short (6.1 blocks from the goal's cell ...)`), then a `!craft` with no materials `failed`, then `!pos` `done`. With `onfail stop` the failure paused the queue (`#8 failed`), the next job waited 8 s, and after `!queue resume` it ran (13.3 to 13.4 s after the failure) |
 | preempt | a `!goto` typed in the panel during a queued walk: the queue paused and said so; the queued walk ended `cancelled` (`!goto was typed (last: walking to ...)`); the typed walk arrived 3.2 to 3.3 s later; the next job waited 8 s and ran after `!queue resume` |
-| restart | `!quit` during a queued walk, the CLI started again on the same queue file. Back online 3.4 to 3.8 s after `!quit`. The walk was `cancelled` (`stopped by a restart (started 3 s before); not run again (!queue retry 12 puts it back)`), the bot did not walk on, and the next job ran 4.8 to 5.1 s after the panel answered |
+| restart | `!quit` during a queued walk, the CLI started again on the same queue file (before decision 0153: the walk was ended and not run again). Back online 3.4 to 4.0 s after `!quit` |
 | night | `!get iron_chestplate` queued with `jobDusk` on and a shelter 6 off. Dusk came after the first ore: `paused for the night at step 1 (mine iron_ore 8: 1 of 8), at the shelter ...`, 9.5 to 10.1 s after the add. Through the night the job stayed `running`, the second job waited and the queue was not paused. At dawn the job went on and ended `done` 108 to 111 s after the clock was set to dawn (`done in 127 to 131 s, 6 steps; paused for 1 night; ...`); the second job ran 7.8 s after it |
 | goal | `!set autoMilk on` from the panel, a cow by home, an empty bucket. A queued walk home ended, and the milk chore started 0.0 to 0.3 s after the walk's end and ran 1.6 to 3.0 s. The second job started 6.8 to 8.3 s after the chore ended; 1 milk bucket carried |
 
 `GET /api/jobs` (the `jobs` snapshot) was 2 436 bytes with 4 ended jobs and 8 goals.
+
+Retries and resume (decision 0153; 2026-11-30, the cases `restart`, `resume` and `death`, and panel-away's
+`timeline`; n as given):
+
+- restart (n = 4): after the start the walk was `waiting` as its try 2 of 3, the line `queue: #15 !goto ...: try 2 of
+  3 in 10 s (the bot restarted)` was in the panel's chat, the walk arrived and ended `done` (`arrived at ... (2
+  tries)`) 17.1 to 17.4 s after `!quit`, and the next job ran 7.8 s after it.
+- resume (n = 3): a queued `!mine 16 iron_ore` on a 4 x 4 patch: the queue file said 5 of 16 while it ran and at the
+  `!quit`. The next try said `try 2 of 3 in 10 s (the bot restarted; 5 of 16 done: going on with !mine 11 iron_ore)`,
+  ran `!mine 11 iron_ore`, and the job ended `done`, `16 of 16 in all` over 2 tries, 30.4 to 33.2 s after the
+  `!quit` (`queue: #25 !mine 16 iron_ore done after 2 tries (16 of 16)`). This server takes a rejoined bot for a new
+  player (the world spawn, an empty inventory), so the case gives the pickaxe again; a server that keeps the player's
+  data needs no such step.
+- death (n = 3): `/kill` during a queued walk; 2.7 s later the job was `waiting` (`try 2 of 3 in 10 s (the bot
+  died)`), and after the respawn it arrived, `done` 17.2 s after the kill, the next job after it.
+- the away timeline (n = 1): the walk killed half way ended `done` after 2 tries; its group held the death and the
+  `queue.retry` line; the summary counted 2 done, 1 failed, 1 death.
 
 The brake (2026-11-30, the case `brake`, n = 2): 3 deaths by `/kill` within 18.2 and 18.3 s, the last while a queued
 walk ran. The walk ended failed, ended by the brake; the chat line came once; the note was in the away block 1.2 s
@@ -299,5 +391,12 @@ done 5.6 s later and `!brake` said off with every count at 0.
   and a failure of it does not count. A queue paused before the brake stays paused after `!brake release`.
 - A death during a queued walk stops the walk as `interrupted`, not with the process manager's `death` reason (Track
   P5's e2e: 3 of 3). The queue notes a death on its poll while a job runs, and a job whose process ended `stopped`
-  after one, or whose result says a death ended it, fails, ended by the death: `the bot died during it (interrupted (last: walking to ...))`, so `onfail stop` and `askOwner`
-  act on it. A typed command still makes the job `cancelled`, a death or not.
+  after one, or whose result says a death ended it, fails, ended by the death: `the bot died during it (interrupted
+  (last: walking to ...))`. Such a try is tried again (decision 0153); its last try's failure makes `onfail stop` and
+  `askOwner` act. A typed command still makes the job `cancelled`, a death or not.
+- A lost connection is known by the try failing while the connection is down or within 30 s of it. A try whose work
+  only paused while it was down (a walk, a mine) goes on by itself after the reconnect and is not a retry.
+- The passing faults are known by their words (`PASSING`). A walk that timed out (`it took too long`) is tried again
+  though it may be stuck for good: `retryMax` bounds it (2 more tries, 10 s and 60 s apart).
+- A typed command's count is known only for `!mine` and `!gather` (`jobCounts()`); a `!get` cut short by a restart is
+  noted by its line (its own steps count what is carried).

@@ -30,6 +30,10 @@
 // - Track D2 (ADR 0115 addendum): a job runs in its own command scope (chat/scope.ts), and only the lines said in it
 //   (its replies, its processes', its multi-step job's) are the job's: a reply to a command typed meanwhile in the game,
 //   the panel or Discord is never a job's end line.
+// - Decision 0153 (tasks/retry.ts): a try that a restart, a lost connection, a death or a failure that passes by itself
+//   ended is tried again (at most retryMax times, 10 s then 60 s apart), as the same job going on from what it had done
+//   (`try 2 of 3`); the counts of a counting job are kept in the file while it runs, so a restart reads them. A command
+//   typed outside the queue that a restart or a death cut short is told of once (resumeTyped: queued and resumed).
 import { events } from '../events/bus.ts';
 import { resultPromise } from '../events/jobs.ts';
 import { done as doneResult, failed as failedResult, lineResult, lineState, stateWord, type EndedBy, type JobResult } from './process/result.ts'; // decision 0150
@@ -38,6 +42,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, type CommandScope } from '../chat/scope.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
+import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, type Progress, type ResumePlan, type RetryCause, type TryEnd } from './retry.ts'; // decision 0153
 
 /** Decision 0150: `partial` = ended by itself short of its goal (it counts as a failure for onfail and askOwner). */
 export type JobState = 'waiting' | 'running' | 'done' | 'partial' | 'failed' | 'skipped' | 'cancelled';
@@ -64,7 +69,29 @@ export interface QueueJob {
   why?: string | undefined;
   /** Who or what ended it when it did not end by itself (the owner, a newer command, a death, a restart, the limit). */
   endedBy?: EndedBy | undefined;
-  /** What it got of what it was asked for, when the job counts. */
+  /** What it got of what it was asked for, when the job counts (decision 0153: kept while it runs, all its tries). */
+  got?: number | undefined;
+  wanted?: number | undefined;
+  /** Decision 0153: the try that runs or comes next (absent: the first). */
+  try?: number | undefined;
+  /** Decision 0153: the most tries it gets (1 + retryMax when it was first tried again). */
+  tries?: number | undefined;
+  /** Decision 0153: a waiting try starts no sooner than this. */
+  retryAt?: number | undefined;
+  /** Decision 0153: what the tries before had got (a counting kind): the running try's count is added to it. */
+  base?: number | undefined;
+  /** Decision 0153: the line the next try runs when it is not the command (`!mine 24 iron_ore`, `!build resume`). */
+  next?: string | undefined;
+  /** Decision 0153: the process the next try takes over when it is there (a build that went on by itself). */
+  adopt?: string | undefined;
+}
+
+/** Decision 0153: a command typed outside the queue whose work runs (the file keeps it: a restart tells of it). */
+export interface TypedRecord {
+  command: string;
+  by: string;
+  via: JobVia;
+  at: number;
   got?: number | undefined;
   wanted?: number | undefined;
 }
@@ -77,6 +104,8 @@ export interface QueueData {
   onFail: OnFail;
   nextId: number;
   jobs: QueueJob[];
+  /** Decision 0153: typed commands whose work was running. */
+  typed?: TypedRecord[] | undefined;
 }
 
 /** Waiting jobs at most. */
@@ -105,6 +134,14 @@ export const JOB_MAX_MS = 3 * 3600_000;
 export const POLL_MS = 250;
 /** End lines are cut to this length. */
 export const LINE_MAX = 200;
+/** Decision 0153: a try that fails within this long of the connection being down was ended by the lost connection. */
+export const DROP_RECENT_MS = 30_000;
+/** Decision 0153: typed commands followed at once (the newest). */
+export const TYPED_MAX = 3;
+/** Decision 0153: a multi-step job (the obtain job) that starts this soon after a typed command is that command's. */
+export const TYPED_OWN_MS = 2000;
+/** Decision 0153: a multi-step job's end line that says a death ended it (the obtain job's `stopped by a death`). */
+const DEATH_RE = /\bstopped by a death\b|\bthe bot died\b/i;
 
 /**
  * Commands the queue never holds, and why (refused at `!queue add`). Each either never ends by itself, acts on the
@@ -190,8 +227,16 @@ export interface QueuePorts {
   ready(): boolean;
   /** The bot is dead now (a death while a job runs fails a job its process ended as interrupted). */
   dead?(): boolean;
-  /** One line to the owner (past the chat's rate limit). */
-  say(m: string): void;
+  /** Decision 0153: connected and in the game, dead or alive (false while the connection is down). */
+  online?(): boolean;
+  /** Decision 0153: the most times a job is tried again (the retryMax setting); absent: never (each try is final). */
+  retryMax?(): number;
+  /** Decision 0153: a typed command a restart or a death cut short goes into the queue and on (the resumeTyped setting). */
+  resumeTyped?(): boolean;
+  /** Decision 0153: the command scope a user process was added in (a typed command's own work). */
+  scopeOf?(p: Process): CommandScope | undefined;
+  /** One line to the owner (past the chat's rate limit); `level` (ADR 0151) quiet unless given. */
+  say(m: string, level?: 'quiet' | 'normal'): void;
   now?(): number;
   /** Keep the data (the file); called after every change. */
   save?(d: QueueData): void;
@@ -238,6 +283,22 @@ interface Watch {
   died?: boolean;
   /** Decision 0152: the brake stopped it (the brake's why). */
   brake?: string | undefined;
+  /** Decision 0153: when the connection was last seen down while the job ran. */
+  offlineAt?: number | undefined;
+}
+
+/** Decision 0153: a typed command's work, followed until it ends (a restart or a death that cuts it is told of). */
+interface TypedWatch {
+  rec: TypedRecord;
+  scope: CommandScope | undefined;
+  t0: number;
+  procs: Map<Process, { outcome?: JobResult }>;
+  owned: { h: JobHolder; job: object; end?: string }[];
+  hBefore: (object | undefined)[];
+  /** Its work was seen (only then is it kept in the file). */
+  seen: boolean;
+  idleSince?: number | undefined;
+  died: boolean;
 }
 
 export interface QueueJobView {
@@ -253,6 +314,9 @@ export interface QueueJobView {
   /** Decision 0150: why it ended so (null: done with nothing to add, or not ended). */
   why: string | null;
   endedBy: EndedBy | null;
+  /** Decision 0153: the try (2 or more) and the most tries, once it was tried again. */
+  try?: number;
+  tries?: number;
 }
 
 /** What the panel and `!queue` show. */
@@ -270,7 +334,10 @@ export interface QueueView {
 
 export type AddResult = { ok: true; job: QueueJob; pos: number } | { ok: false; why: string };
 
-const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: j.command, by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null });
+const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: j.command, by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
+
+/** Decision 0153: `try 2 of 3`. */
+export const tryText = (j: Pick<QueueJob, 'try' | 'tries'>): string => `try ${j.try ?? 1} of ${j.tries ?? j.try ?? 1}`;
 
 export class JobQueue {
   private readonly p: QueuePorts;
@@ -286,6 +353,8 @@ export class JobQueue {
   private readonly listeners = new Set<() => void>();
   /** Track P5: a failed job's question to the owner is open: no job starts until it is answered or its wait ran out. */
   private asking: { job: QueueJob; since: number; held: string | undefined } | undefined;
+  /** Decision 0153: the typed commands whose work is followed (the newest TYPED_MAX). */
+  private typedW: TypedWatch[] = [];
 
   constructor(p: QueuePorts, saved?: QueueData) {
     this.p = p;
@@ -301,25 +370,57 @@ export class JobQueue {
     return this.p.prefix ?? '!';
   }
 
-  /** Read a saved queue (a restart): a job that was running is not run again. */
+  /** Decision 0153: the most times a job is tried again now (0: never). */
+  private retryMax(): number {
+    const n = Number(this.p.retryMax?.() ?? 0);
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  }
+
+  /**
+   * Read a saved queue (a restart): a job that was running goes on as its next try when its kind resumes and tries are
+   * left (decision 0153), else it is not run again; a typed command that was running is told of (or queued: resumeTyped).
+   */
   private load(d: QueueData): void {
     const jobs = Array.isArray(d.jobs) ? d.jobs.filter((j) => j && typeof j.id === 'number' && typeof j.command === 'string') : [];
     this.data = { v: 1, paused: d.paused === true, why: d.why, onFail: d.onFail === 'stop' ? 'stop' : 'next', nextId: Math.max(Number(d.nextId) || 1, ...jobs.map((j) => j.id + 1)), jobs };
     const now = this.now();
+    let moved = false;
     for (const j of jobs) {
       if (j.state !== 'running') continue;
       const s = j.startedAt !== undefined ? Math.max(0, Math.round((now - j.startedAt) / 1000)) : undefined;
+      // decision 0153: the same job goes on (its counts were kept in the file while it ran)
+      const max = this.retryMax();
+      const t = j.try ?? 1;
+      const plan = max > 0 && t < 1 + max ? resumePlan(j.command, this.prefix, 'restart', { got: j.got, wanted: j.wanted }) : undefined;
+      if (plan && !('not' in plan)) {
+        moved = true;
+        if (plan.finished) {
+          this.finishedBefore(j, now);
+          continue;
+        }
+        this.schedule(j, 'restart', plan, undefined, now, 1 + max);
+        continue;
+      }
       // decision 0150: a restart is not the owner stopping it: the job did not finish (failed, ended by the restart)
       j.state = 'failed';
       j.how = 'restart';
       j.endedBy = 'restart';
       j.endedAt = now;
-      j.end = `stopped by a restart${s !== undefined ? ` (started ${s} s before)` : ''}; not run again (!queue retry ${j.id} puts it back)`;
-      j.why = `the bot restarted while it ran: !queue retry ${j.id} runs it again`;
+      const tries = t > 1 ? ` (${tryText(j)})` : '';
+      j.end = `stopped by a restart${s !== undefined ? ` (started ${s} s before)` : ''}${tries}; not run again (!queue retry ${j.id} puts it back)`;
+      j.why = plan && 'not' in plan ? `the bot restarted while it ran; it may have half done its work, so it is not run again by itself: !queue retry ${j.id} runs it again` : `the bot restarted while it ran${tries}: !queue retry ${j.id} runs it again`;
+      this.clearRetry(j);
       this.log.info(`queue: #${j.id} ${j.command} was running at the restart: not run again`);
       if (this.data.onFail === 'stop') this.setPaused(true, `a restart stopped #${j.id}`);
     }
+    // decision 0153: typed commands a restart cut short
+    const typed = Array.isArray(d.typed) ? d.typed.filter((r) => r && typeof r.command === 'string' && r.command.startsWith(this.prefix)).slice(-TYPED_MAX) : [];
+    for (const rec of typed) {
+      moved = true;
+      this.typedCut(rec, 'restart', now);
+    }
     this.trim();
+    if (moved) this.saveOnly();
   }
 
   /** The data as the file keeps it (a copy). */
@@ -334,12 +435,17 @@ export class JobQueue {
     };
   }
 
-  private changed(): void {
+  /** The file only (a running job's counts: the panel follows the running job by its own sampler). */
+  private saveOnly(): void {
     try {
       this.p.save?.(this.snapshot());
     } catch (e) {
       this.log.warn(`queue: saving failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  private changed(): void {
+    this.saveOnly();
     for (const fn of [...this.listeners]) {
       try {
         fn();
@@ -403,6 +509,10 @@ export class JobQueue {
   remove(id: number, by = 'the owner'): string {
     const j = this.get(id);
     if (!j) return `queue: no job #${id}`;
+    if (j.state === 'waiting' && j.startedAt !== undefined) {
+      this.dropRetry(j, `!queue remove by ${by}`); // decision 0153: a job that waits for its next try ends (its start was an event)
+      return `queue: removed #${id} ${j.command}`;
+    }
     if (j.state === 'waiting') {
       this.data.jobs.splice(this.data.jobs.indexOf(j), 1);
       this.changed();
@@ -450,8 +560,15 @@ export class JobQueue {
   /** `!queue clear [ended]`: the waiting jobs go (the running one goes on); `ended`: the history goes. */
   clear(ended = false): string {
     const before = this.data.jobs.length;
+    let dropped = 0;
+    if (!ended) {
+      for (const j of this.waiting().filter((x) => x.startedAt !== undefined)) {
+        this.dropRetry(j, '!queue clear');
+        dropped++;
+      }
+    }
     this.data.jobs = this.data.jobs.filter((j) => (ended ? j.state === 'waiting' || j.state === 'running' : j.state !== 'waiting'));
-    const n = before - this.data.jobs.length;
+    const n = before - this.data.jobs.length + dropped;
     this.changed();
     return ended ? `queue: ${n} ended job${n === 1 ? '' : 's'} dropped` : `queue: ${n} waiting job${n === 1 ? '' : 's'} removed${this.w ? `; #${this.w.job.id} runs on (!queue remove ${this.w.job.id} stops it)` : ''}`;
   }
@@ -504,9 +621,13 @@ export class JobQueue {
     if (w.replies.length > 20) w.replies.shift();
   }
 
-  /** A command the owner typed (Chat's `typed` run events): work pauses the queue. */
-  onTyped(name: string, args: readonly string[]): void {
+  /**
+   * A command the owner typed (Chat's `typed` run events, in the command's scope): work pauses the queue. Decision 0153:
+   * its work is followed (`by` who typed it, `via` where), so a restart or a death that cuts it short is told of.
+   */
+  onTyped(name: string, args: readonly string[], by = 'the owner', via: JobVia = 'chat'): void {
     if (this.dispatching || !typedWork(name, args) || this.p.isAnswer?.(name, args)) return;
+    this.followTyped(name, args, by, via);
     const w = this.w;
     if (w) {
       w.frozen = true;
@@ -540,6 +661,7 @@ export class JobQueue {
 
   /** One step: start the next job when it may, watch the running one. */
   tick(now = this.now()): void {
+    this.tickTyped(now);
     if (this.w) {
       this.watch(this.w, now);
       return;
@@ -568,6 +690,13 @@ export class JobQueue {
       this.setHold('the bot is not in the game, or dead');
       return;
     }
+    // decision 0153: a next try that takes over work that went on by itself (a build's own resume after the restart)
+    const adopt = next.adopt;
+    const own = adopt ? this.p.userProcesses().find((x) => !x.done && (x.name === adopt || x.name.startsWith(`${adopt}-`))) : undefined;
+    if (own) {
+      this.start(next, now, own);
+      return;
+    }
     const b = this.busy();
     if (b) {
       this.freeSince = undefined;
@@ -590,6 +719,11 @@ export class JobQueue {
         return;
       }
     }
+    // decision 0153: a next try waits out its delay (the bot free meanwhile: it starts as soon as the delay is over)
+    if (next.retryAt !== undefined && now < next.retryAt) {
+      this.setHold(`the next try of #${next.id} in ${Math.ceil((next.retryAt - now) / 1000)} s (${tryText(next)})`);
+      return;
+    }
     this.start(next, now);
   }
 
@@ -597,19 +731,24 @@ export class JobQueue {
     if (this.holdWhy === why) return;
     const was = this.holdWhy;
     this.holdWhy = why;
-    // the countdown changes every second: the panel's sampler picks it up; a real change is pushed at once
-    if (!(was?.startsWith('the gap') && why?.startsWith('the gap'))) for (const fn of [...this.listeners]) fn();
+    // the countdowns change every second: the panel's sampler picks them up; a real change is pushed at once
+    const countdown = (s: string | null | undefined): string | undefined => (s?.startsWith('the gap') ? 'gap' : s?.startsWith('the next try') ? s.replace(/ in \d+ s/, '') : undefined);
+    if (!(countdown(was) !== undefined && countdown(was) === countdown(why))) for (const fn of [...this.listeners]) fn();
   }
 
-  private start(job: QueueJob, now: number): void {
+  /** `adopt`: the next try takes over this process instead of running a line (decision 0153). */
+  private start(job: QueueJob, now: number, adopt?: Process): void {
+    const first = job.startedAt === undefined;
+    const line = adopt ? undefined : (job.next ?? job.command);
     job.state = 'running';
-    job.startedAt = now;
+    job.startedAt ??= now; // decision 0153: the job's start (its first try's)
+    job.retryAt = undefined;
     const w: Watch = {
       job,
-      scope: newScope('queue', job.command, now),
+      scope: newScope('queue', line ?? job.command, now),
       t0: now,
       startMs: START_MS,
-      before: new Set(this.p.userProcesses()),
+      before: new Set(this.p.userProcesses().filter((p) => p !== adopt)),
       hBefore: this.p.holders.map((h) => h.current()),
       procs: new Map(),
       owned: [],
@@ -617,21 +756,25 @@ export class JobQueue {
       seenWork: false,
       frozen: false,
     };
-    const [name, ...args] = job.command.slice(this.prefix.length).split(/\s+/);
+    const [name, ...args] = (line ?? job.command).slice(this.prefix.length).split(/\s+/);
     if (typedWork(name ?? '', args)) w.startMs = START_WORK_MS;
     this.w = w;
     this.freeSince = undefined;
     this.heldSince = undefined;
     this.holdWhy = null;
-    this.log.info(`queue: #${job.id} ${job.command} starts`);
-    events.emit('queue.started', { id: job.id, command: job.command, by: clipText(job.by, 60) }); // Track P5
+    this.log.info(`queue: #${job.id} ${job.command} starts${(job.try ?? 1) > 1 ? ` (${tryText(job)}${adopt ? `: going on with the ${adopt.name} that runs` : line !== job.command ? `: ${line}` : ''})` : ''}`);
+    if (first) events.emit('queue.started', { id: job.id, command: job.command, by: clipText(job.by, 60) }); // Track P5; decision 0153: a next try is the same job
     this.changed();
+    if (!line) {
+      this.attach(w);
+      return;
+    }
     let ran: boolean;
     this.dispatching = true;
     try {
-      ran = inScope(w.scope, () => this.p.run(job.command)); // Track D2: the dispatch (not typed) takes this scope
+      ran = inScope(w.scope, () => this.p.run(line)); // Track D2: the dispatch (not typed) takes this scope
     } catch (e) {
-      w.replies.push({ m: `${job.command} failed: ${e instanceof Error ? e.message : String(e)}`, at: this.now() });
+      w.replies.push({ m: `${line} failed: ${e instanceof Error ? e.message : String(e)}`, at: this.now() });
       ran = true;
     } finally {
       this.dispatching = false;
@@ -705,6 +848,8 @@ export class JobQueue {
       w.died = true;
       this.log.info(`queue: #${w.job.id} ${w.job.command}: the bot died while it ran`);
     }
+    if (this.p.online?.() === false) w.offlineAt = now; // decision 0153: a try that fails now was ended by the lost connection
+    this.track(w);
     if (now - w.t0 > JOB_MAX_MS && !w.limit) {
       w.limit = true;
       w.frozen = true;
@@ -799,21 +944,58 @@ export class JobQueue {
       end = `${w.preempted} was typed: ${end}`;
       why = `${w.preempted} was typed while it ran`;
     }
+    const short = state === 'failed' || state === 'partial';
+    // decision 0153: a multi-step job a death ended (its end line says so), as a process is
+    if (short && endedBy === undefined && how === 'job' && !w.preempted && (w.died || DEATH_RE.test(end))) endedBy = 'death';
+    // decision 0153: a try that ended short while the connection was down (or just after) was ended by the lost connection
+    if (short && endedBy === undefined && w.offlineAt !== undefined && this.now() - w.offlineAt <= DROP_RECENT_MS) endedBy = 'disconnect';
+    // decision 0153: the job's counts over its tries (a resumed try asked only for the rest); none: the running counts
+    let got = r.got;
+    let wanted = r.wanted;
+    if (r.got === undefined) {
+      got = job.got;
+      wanted = job.wanted;
+    } else if (job.base !== undefined) {
+      got = job.base + r.got;
+      wanted = job.wanted ?? (r.wanted !== undefined ? job.base + r.wanted : undefined);
+      if (why && r.wanted !== undefined && wanted !== undefined) why = why.replace(`got ${r.got} of ${r.wanted}`, `got ${got} of ${wanted}`);
+      if (state === 'partial' && wanted !== undefined && got >= wanted) state = 'done';
+    }
     job.why = why === end ? undefined : why;
     job.endedBy = state === 'done' ? undefined : endedBy;
-    job.got = r.got;
-    job.wanted = r.wanted;
-    this.end(job, state, end, how, w.cancel || w.limit || w.brake ? undefined : w.workEnd);
+    job.got = got;
+    job.wanted = wanted;
+    const at = w.cancel || w.limit || w.brake ? undefined : w.workEnd;
+    const next = this.retryAfter(job, { state, endedBy, why, end }, this.now());
+    if (next === 'retry') {
+      this.changed();
+      return;
+    }
+    if (next === 'finished') {
+      state = 'done';
+      job.endedBy = undefined;
+      job.why = undefined;
+    }
+    this.end(job, state, end, how, at);
   }
 
   /** `at`: when the work ended (before the settle that confirmed it), else now. */
   private end(job: QueueJob, state: JobState, end: string, how: JobEndHow, at?: number): void {
     const now = at ?? this.now();
+    // decision 0153: a job tried more than once says so, with its count over all its tries
+    const t = job.try ?? 1;
+    const counts = job.got !== undefined && job.wanted !== undefined ? `${job.got} of ${job.wanted}` : undefined;
+    if (t > 1) {
+      end = `${end} (${t} tries${counts ? `, ${counts} in all` : ''})`;
+      if (job.why) job.why = `${job.why} (after ${t} tries)`;
+    }
+    this.clearRetry(job);
     job.state = state;
     job.endedAt = now;
     job.end = clip(end);
     job.how = how;
     if (job.why) job.why = clip(job.why);
+    if (t > 1 && (state === 'done' || state === 'partial' || state === 'failed')) this.p.say(`queue: #${job.id} ${job.command} ${stateWord(state)} after ${t} tries${counts ? ` (${counts})` : ''}${job.why ? `: ${job.why.replace(/ \(after \d+ tries\)$/, '')}` : ''}`);
     if (state === 'done') this.run.done++;
     else if (state === 'partial') this.run.partial++;
     else if (state === 'failed') this.run.failed++;
@@ -821,9 +1003,10 @@ export class JobQueue {
     const s = job.startedAt !== undefined ? Math.round((now - job.startedAt) / 100) / 10 : 0;
     this.log.info(`queue: #${job.id} ${job.command} ${state} after ${s} s (${how}): ${job.end}${job.why ? ` [${job.why}]` : ''}`);
     // Track P5: one event per end (the away timeline's job groups); decision 0150: with why and who ended it
-    const extra = { ...(job.why ? { why: job.why } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}) };
+    const tries = t > 1 ? { tries: t } : {}; // decision 0153
+    const extra = { ...(job.why ? { why: job.why } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}), ...tries };
     if (state === 'failed') events.emit('queue.failed', { id: job.id, command: job.command, end: job.end, durationS: s, ...extra });
-    else if (state === 'partial') events.emit('queue.partial', { id: job.id, command: job.command, end: job.end, why: job.why ?? job.end, durationS: s, ...(job.got !== undefined && job.wanted !== undefined ? { got: job.got, wanted: job.wanted } : {}) });
+    else if (state === 'partial') events.emit('queue.partial', { id: job.id, command: job.command, end: job.end, why: job.why ?? job.end, durationS: s, ...(job.got !== undefined && job.wanted !== undefined ? { got: job.got, wanted: job.wanted } : {}), ...tries });
     else if (state === 'done' || state === 'cancelled' || state === 'skipped') events.emit('queue.finished', { id: job.id, command: job.command, state, end: job.end, durationS: s, ...extra });
     // decision 0150: partly done counts as a failure for the onfail rule and the owner's question
     const failed = state === 'failed' || state === 'partial' || state === 'skipped';
@@ -911,6 +1094,201 @@ export class JobQueue {
     return this.asking?.job;
   }
 
+  // ---- decision 0153: retries, resume, typed commands -------------------------------------------------------------------
+
+  /**
+   * After a try that did not reach its goal: the job waits for its next try when the try's end passes by itself
+   * (tasks/retry.ts retryCause), tries are left and its kind goes on safely (resumePlan). `finished`: the tries before
+   * had got all of it. Undefined: this end is the job's end.
+   */
+  private retryAfter(job: QueueJob, e: TryEnd, now: number): 'retry' | 'finished' | undefined {
+    const max = this.retryMax();
+    if (max === 0 || (e.state !== 'failed' && e.state !== 'partial')) return undefined;
+    const c = retryCause(e);
+    if (!('cause' in c)) {
+      this.log.info(`queue: #${job.id} not tried again (${c.never})`);
+      return undefined;
+    }
+    const tries = 1 + max;
+    if ((job.try ?? 1) >= tries) return undefined;
+    const plan = resumePlan(job.command, this.prefix, c.cause, { got: job.got, wanted: job.wanted });
+    if ('not' in plan) {
+      this.log.info(`queue: #${job.id} not tried again: ${plan.not}`);
+      return undefined;
+    }
+    if (plan.finished) return 'finished';
+    this.schedule(job, c.cause, plan, e.why ?? e.end, now, tries);
+    return 'retry';
+  }
+
+  /** The job waits for its next try (it keeps its place: first in line); one `normal` line unless `silent`. */
+  private schedule(job: QueueJob, cause: RetryCause, plan: Exclude<ResumePlan, { not: string }>, why: string | undefined, now: number, tries: number, silent = false): void {
+    const t = job.try ?? 1;
+    const delay = retryDelayMs(t);
+    const prog: Progress = { got: job.got, wanted: job.wanted };
+    job.state = 'waiting';
+    job.try = t + 1;
+    job.tries = tries;
+    job.retryAt = now + delay;
+    job.base = plan.base;
+    if (plan.base !== undefined) job.got = plan.base;
+    job.next = plan.line !== job.command ? plan.line : undefined;
+    job.adopt = plan.adopt;
+    job.endedAt = undefined;
+    job.end = undefined;
+    job.how = undefined;
+    job.endedBy = undefined;
+    const keeps = keepsText(job.command, plan, cause, prog);
+    job.why = clip(`${causeText(cause, why)}${keeps ? `; ${keeps}` : ''}`);
+    const inS = Math.round(delay / 1000);
+    this.log.info(`queue: #${job.id} ${job.command}: ${tryText(job)} in ${inS} s (${cause}${job.next ? `: ${job.next}` : ''})`);
+    events.emit('queue.retry', { id: job.id, command: job.command, try: job.try, tries, cause, why: job.why, inS, ...(job.next ? { next: job.next } : {}) });
+    if (!silent) this.p.say(`queue: #${job.id} ${job.command}: ${tryText(job)} in ${inS} s (${job.why})`, 'normal');
+  }
+
+  /** A job that waits for its next try, removed: it ends cancelled by the owner after the tries it had. */
+  private dropRetry(job: QueueJob, by: string): void {
+    job.try = Math.max(1, (job.try ?? 2) - 1);
+    job.endedBy = 'owner';
+    job.why = `stopped by ${by} while it waited for its next try`;
+    this.end(job, 'cancelled', job.why, 'removed');
+  }
+
+  /** A job's retry fields go when it ends (its try and tries stay: the view says how many it took). */
+  private clearRetry(job: QueueJob): void {
+    job.retryAt = undefined;
+    job.base = undefined;
+    job.next = undefined;
+    job.adopt = undefined;
+  }
+
+  /** A job whose tries had got all of it before it ended (a restart just after its last block): done. */
+  private finishedBefore(job: QueueJob, now: number): void {
+    job.state = 'done';
+    job.endedAt = now;
+    job.how = 'restart';
+    job.endedBy = undefined;
+    job.why = undefined;
+    job.end = `it had got all of it${job.got !== undefined && job.wanted !== undefined ? ` (${job.got} of ${job.wanted})` : ''}`;
+    this.clearRetry(job);
+    this.log.info(`queue: #${job.id} ${job.command}: ${job.end}`);
+  }
+
+  /** A typed command's work a restart or a death cut short: said once, or queued and resumed (resumeTyped). */
+  private typedCut(rec: TypedRecord, cause: 'restart' | 'death', now: number): void {
+    const prog: Progress = { got: rec.got, wanted: rec.wanted };
+    const plan = resumePlan(rec.command, this.prefix, cause, prog);
+    let queued: { id: number; tryText: string; paused: boolean } | undefined;
+    if (this.p.resumeTyped?.() === true && !('not' in plan) && !plan.finished && this.waiting().length < QUEUE_MAX) {
+      const job: QueueJob = { id: this.data.nextId++, command: rec.command, by: rec.by, via: rec.via, addedAt: now, state: 'waiting', got: rec.got, wanted: rec.wanted };
+      const i = this.data.jobs.findIndex((j) => j.state === 'waiting');
+      if (i < 0) this.data.jobs.push(job);
+      else this.data.jobs.splice(i, 0, job);
+      this.schedule(job, cause, plan, undefined, now, Math.max(2, 1 + this.retryMax()), true);
+      queued = { id: job.id, tryText: tryText(job), paused: this.data.paused };
+    }
+    const note = typedNote({ command: rec.command, cause, plan, prog, ...(queued ? { queued } : {}) });
+    this.log.info(`queue: typed ${rec.command} cut short by ${cause === 'restart' ? 'a restart' : 'a death'}${queued ? `: queued as #${queued.id}` : ''}`);
+    this.p.say(note);
+    if (queued) this.changed();
+  }
+
+  /** A command typed outside the queue that may be cut short: its work is followed (the scope it runs in). */
+  private followTyped(name: string, args: readonly string[], by: string, via: JobVia): void {
+    if (!this.p.scopeOf || queueRefusal(name, args, (n) => this.p.has(n))) return;
+    const command = `${this.prefix}${[name.toLowerCase(), ...args].join(' ')}`;
+    if (command.length > COMMAND_MAX) return;
+    const now = this.now();
+    this.typedW.push({ rec: { command, by, via, at: now }, scope: currentScope(), t0: now, procs: new Map(), owned: [], hBefore: this.p.holders.map((h) => h.current()), seen: false, died: false });
+    while (this.typedW.length > TYPED_MAX) this.typedW.shift();
+  }
+
+  /** Every tick: the typed commands' work; one that ended goes (a death that cut it is told of). */
+  private tickTyped(now: number): void {
+    if (this.typedW.length === 0) return;
+    const users = this.p.userProcesses();
+    const live = new Set(users);
+    let dirty = false;
+    for (const tw of [...this.typedW]) {
+      for (const p of users) {
+        if (tw.procs.has(p) || tw.scope === undefined || this.p.scopeOf?.(p) !== tw.scope || this.w?.procs.has(p)) continue;
+        const rec: { outcome?: JobResult } = {};
+        tw.procs.set(p, rec);
+        resultPromise(p)?.then(
+          (v) => {
+            rec.outcome = v;
+          },
+          () => undefined,
+        );
+      }
+      this.p.holders.forEach((h, i) => {
+        const cur = h.current();
+        if (!cur || cur === tw.hBefore[i] || now - tw.t0 > TYPED_OWN_MS || tw.owned.some((o) => o.job === cur) || this.w?.owned.some((o) => o.job === cur)) return;
+        const o: { h: JobHolder; job: object; end?: string } = { h, job: cur };
+        tw.owned.push(o);
+        h.end?.(cur)?.then(
+          (line) => {
+            o.end = line;
+          },
+          () => undefined,
+        );
+      });
+      const running = [...tw.procs.keys()].filter((p) => !p.done && live.has(p));
+      const on = running.length > 0 || tw.owned.some((o) => o.h.current() === o.job);
+      if (on) {
+        tw.idleSince = undefined;
+        if (this.p.dead?.() === true) tw.died = true;
+        if (!tw.seen) {
+          tw.seen = true;
+          dirty = true;
+        }
+        for (const p of running) {
+          const c = p.jobCounts?.();
+          if (c && (c.got !== tw.rec.got || c.wanted !== tw.rec.wanted)) {
+            tw.rec.got = c.got;
+            tw.rec.wanted = c.wanted;
+            dirty = true;
+          }
+        }
+        continue;
+      }
+      if (!tw.seen) {
+        // no work seen: a command that only answered, or one that refused
+        if (now - tw.t0 > START_MAX_MS) this.typedW.splice(this.typedW.indexOf(tw), 1);
+        continue;
+      }
+      tw.idleSince ??= now;
+      if (now - tw.idleSince < SETTLE_MS) continue;
+      this.typedW.splice(this.typedW.indexOf(tw), 1);
+      dirty = true;
+      const outs = [...tw.procs.values()].map((x) => x.outcome).filter((x): x is JobResult => x !== undefined);
+      const byDeath =
+        tw.owned.length > 0 ? tw.owned.some((o) => o.end !== undefined && DEATH_RE.test(o.end))
+        : outs.some((o) => o.by === 'death') || (tw.died && !outs.some((o) => o.state === 'done' || o.by === 'owner' || o.by === 'newer command'));
+      if (byDeath) this.typedCut(tw.rec, 'death', now);
+    }
+    if (dirty) {
+      const seen = this.typedW.filter((t) => t.seen).map((t) => t.rec);
+      this.data.typed = seen.length ? seen : undefined;
+      this.saveOnly();
+    }
+  }
+
+  /** The running try's counts (a counting kind) as the job's, kept in the file (a restart reads them). */
+  private track(w: Watch): void {
+    const users = new Set(this.p.userProcesses());
+    let c: { got: number; wanted: number } | undefined;
+    for (const p of w.procs.keys()) if (!p.done && users.has(p)) c = p.jobCounts?.() ?? c;
+    if (!c) return;
+    const j = w.job;
+    const got = (j.base ?? 0) + c.got;
+    const wanted = j.base !== undefined ? (j.wanted ?? j.base + c.wanted) : c.wanted;
+    if (got === j.got && wanted === j.wanted) return;
+    j.got = got;
+    j.wanted = wanted;
+    this.saveOnly();
+  }
+
   /** The newest HISTORY_KEEP ended jobs stay. */
   private trim(): void {
     const ended = this.data.jobs.filter((j) => j.state !== 'waiting' && j.state !== 'running');
@@ -960,12 +1338,17 @@ export class JobQueue {
     const v = this.view(3);
     const head = `queue${v.paused ? ` (paused: ${v.why ?? 'paused'})` : ''}${v.onFail === 'stop' ? ' (a failure pauses it)' : ''}:`;
     const parts: string[] = [];
-    if (v.running) parts.push(`running #${v.running.id} ${v.running.command}${v.running.line ? ` (${v.running.line})` : ''}`);
-    if (v.waiting.length) parts.push(`waiting ${v.waiting.map((j) => `#${j.id} ${j.command}`).join(', ')}`);
+    // decision 0153: a job tried again says which try it is
+    const tried = (j: QueueJobView): string => (j.try !== undefined ? tryText(j) : '');
+    if (v.running) {
+      const inner = [tried(v.running), v.running.line ?? ''].filter(Boolean).join('; ');
+      parts.push(`running #${v.running.id} ${v.running.command}${inner ? ` (${inner})` : ''}`);
+    }
+    if (v.waiting.length) parts.push(`waiting ${v.waiting.map((j) => `#${j.id} ${j.command}${j.try !== undefined ? ` (${tried(j)})` : ''}`).join(', ')}`);
     else if (!v.running) parts.push('nothing waits');
     if (!v.running && v.hold && v.waiting.length) parts.push(`next when free: ${v.hold}`);
     const out = [`${head} ${parts.join('; ')}`];
-    if (v.ended.length) out.push(`ended: ${[...v.ended].reverse().map((j) => `#${j.id} ${j.command} ${stateWord(j.state)}${(j.why ?? j.end) ? ` (${(j.why ?? j.end)!.slice(0, 60)})` : ''}`).join('; ')}`);
+    if (v.ended.length) out.push(`ended: ${[...v.ended].reverse().map((j) => `#${j.id} ${j.command} ${stateWord(j.state)}${j.try !== undefined ? ` after ${j.try} tries` : ''}${(j.why ?? j.end) ? ` (${(j.why ?? j.end)!.replace(/ \(after \d+ tries\)$/, '').slice(0, 60)})` : ''}`).join('; ')}`);
     return out;
   }
 }
