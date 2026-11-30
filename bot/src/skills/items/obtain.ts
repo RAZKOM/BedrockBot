@@ -218,7 +218,8 @@ const rawRule = (n: string): boolean => leafAction({ item: n, n: 1 }).kind !== '
 export function noDyeRecipe(r: Recipe): boolean {
   return !r.input.some((i) => !!i && ((i.name !== undefined && /_dye$|^ink_sac$|^bone_meal$|^cocoa_beans$|^lapis_lazuli$/.test(i.name)) || (i.tag?.includes('dye') ?? false)));
 }
-const chainOpts = (o: ObtainOptions): ChainOptions => ({ ...o, raw: rawRule, recipe: o.recipe ? (r) => o.recipe!(r) && noDyeRecipe(r) : noDyeRecipe });
+// (Track B20: a block mined as it is, andesite, is mined, not crafted from raw materials that must be got too)
+const chainOpts = (o: ObtainOptions): ChainOptions => ({ ...o, raw: rawRule, got: (n) => minedBlockFor(n) === n, recipe: o.recipe ? (r) => o.recipe!(r) && noDyeRecipe(r) : noDyeRecipe });
 
 /** The inventory as it would be with every smelt leaf's input smelted (the wood and fuel the crafts leave). */
 function smelted(slots: Slots, leaves: readonly ChainLeaf[]): (ItemStack | null)[] {

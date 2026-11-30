@@ -1271,6 +1271,35 @@ describe('carried shulker boxes (Track B4)', () => {
       expect((await cmd(new BuildController(t2.h), 'file hut 2 -60 5 fetch'))[0]).toMatch(/^build: nothing fetched: cannot get 2 end_stone/);
     });
 
+    it('Track B20: a get that brought none reads the home chests again once (at home when out of reach) before anything says it cannot be got', async () => {
+      const S1: Structure = { name: 'hut', size: { x: 2, y: 1, z: 1 }, blocks: ['diorite', 'diorite'].map((name, i) => ({ pos: { x: i, y: 0, z: 0 }, name })) };
+      const t = fetchHost({ dirt: 16 }, {}, S1);
+      let atHome = false;
+      const scans: string[] = [];
+      const trips: string[] = [];
+      t.h.home = () => ({ x: 60, y: -60, z: 60 });
+      t.h.approach = (c, o) => {
+        trips.push(`${c.x} ${c.y} ${c.z} ${o?.why ?? ''}`);
+        atHome = c.x === 60;
+        return Promise.resolve(true);
+      };
+      // a player put 2 diorite in a home chest after the last scan; the chests are out of reach from the build
+      t.h.rescan = () => {
+        scans.push(atHome ? 'read' : 'out of reach');
+        if (!atHome) return Promise.resolve(undefined);
+        t.homeLeft.set('diorite', 2);
+        return Promise.resolve('1 read, 0 failed');
+      };
+      const logs: string[] = [];
+      t.h.log = { ...silentLogger, info: (m: string) => void logs.push(m) };
+      const r = await cmd(new BuildController(t.h), 'file hut 2 -60 5 fetch');
+      expect(t.dispatched).toEqual(['get diorite 2', 'bring diorite 2 home']);
+      expect(scans).toEqual(['out of reach', 'read']);
+      expect(trips[0]).toBe('60 -60 60 home (to read the chests again)');
+      expect(r.at(-1)).toBe('building file hut at 2 -60 5: 2 to place');
+      expect(logs.some((l) => l.includes('get diorite 2 brought none: the home chests read again (1 read, 0 failed)'))).toBe(true);
+    });
+
     it('item 7: an empty dyed box in a home chest is that item for the bill; !bring resolves it by its name', () => {
       const bill = billOf({ need: new Map([['red_shulker_box', 6]]), loose: new Map(), home: new Map([['red_shulker_box', 6]]) });
       expect(bill.cannot).toEqual([]);

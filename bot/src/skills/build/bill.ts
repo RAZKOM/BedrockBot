@@ -20,7 +20,7 @@ import { planChain, TAG_DEFAULT, type ChainOptions, type ChainStep } from '../cr
 import { TAGS, usablePool, type RecipeIndex } from '../craft/recipes.ts';
 import { fuelRank, fuelValue } from '../food/finder.ts';
 import { PLANNED_SMELTS, SMELTS } from '../food/smelt.ts';
-import { lookup } from '../items/catalog.ts';
+import { lookup, notGotIn } from '../items/catalog.ts';
 import { maxStackOf } from '../container/chest.ts';
 import type { ItemStack } from '../../world/types.ts';
 
@@ -188,6 +188,17 @@ export interface BillInput {
    * then no raw material and a short snow item says this. Undefined: snow can be got.
    */
   noSnow?: string;
+  /**
+   * Track B20 (decision 0149): the dimension the bot is in (catalog.ts OVERWORLD, NETHER, THE_END): an item whose mined
+   * block is generated in another one only (quartz in the overworld) is no raw material, and a short one says so.
+   */
+  dimension?: number;
+  /**
+   * Track B20: items a `!get` of this round brought none of: no raw material of a craft for the rest of the round, so the
+   * chain picks a recipe whose raw can be got (andesite mined, not made from diorite made from quartz). An item the
+   * build places itself is still got (the fetch's own checks stop a get that brings none again).
+   */
+  failed?: ReadonlySet<string>;
 }
 
 const add = (m: Map<string, number>, k: string, n: number): void => {
@@ -269,11 +280,33 @@ export function planksOf(log: string): string | undefined {
 /** The bill of materials (see the header). */
 export function billOf(input: BillInput): Bill {
   const base = input.get ?? ((item: string) => getHow(item, { silk: input.silk ?? false }));
-  const getOf = (item: string): GetHow | undefined => (item === 'snowball' && input.noSnow ? undefined : base(item)); // Track B17
-  const pass = (withFurnace: boolean) => planBill(input, getOf, withFurnace);
-  const first = pass(false);
-  if (first.smeltCount > 0 && !input.furnaceNear) return pass(true).bill;
-  return first.bill;
+  // (Track B17: no snowball without snow; Track B20: none of a block of another dimension)
+  const getOf = (item: string): GetHow | undefined => (notGot(input, item) !== undefined ? undefined : base(item));
+  const pass = (inp: BillInput, withFurnace: boolean) => planBill(inp, getOf, withFurnace);
+  const bill = (inp: BillInput) => {
+    const first = pass(inp, false);
+    return first.smeltCount > 0 && !inp.furnaceNear ? pass(inp, true).bill : first.bill;
+  };
+  const b = bill(input);
+  if (!input.failed?.size) return b;
+  // Track B20: a failed get only steers the choice of recipe; it never makes an item one the bill cannot get (the
+  // fetch's own checks stop a get that brings none again): with no other way, the bill as if no get had failed (e2e
+  // build-layers: a table's oak log brought none, and the craft of the snow layers it was for went ahead without it)
+  const plain = bill({ ...input, failed: undefined });
+  const known = new Set(plain.cannot.map((c) => c.item));
+  return b.cannot.some((c) => !known.has(c.item)) ? plain : b;
+}
+
+/** Track B20: how `!get` gets an item (`mine:andesite`, `gather:` for any log kind), the items a failed get rules out. */
+function getWay(item: string): string {
+  const l = lookup(item);
+  return l.strategy === 'unknown' ? `item:${item}` : `${l.strategy}:${l.strategy === 'gather' ? '' : (l.target ?? l.item)}`;
+}
+
+/** Track B17 / B20: why `!get <item>` gets none now though it knows the item (no snow, another dimension), or undefined. */
+function notGot(input: BillInput, item: string): string | undefined {
+  if (item === 'snowball' && input.noSnow) return input.noSnow;
+  return notGotIn(item, input.dimension);
 }
 
 function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined, withFurnace: boolean): { bill: Bill; smeltCount: number } {
@@ -300,7 +333,10 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
   const targets = [...short];
   if (withFurnace) targets.push({ item: 'furnace', n: 1 });
   const smeltable = (i: string) => SMELT_INPUTS.has(i);
-  const raw = (i: string) => getOf(i) !== undefined || smeltable(i);
+  // (Track B20: a get that brought none this round is no raw material of a craft, nor is any item got the same way: a
+  // gather of oak logs that found no tree is a gather of acacia logs too)
+  const failedWays = new Set([...(input.failed ?? [])].map(getWay));
+  const raw = (i: string) => (getOf(i) !== undefined && !failedWays.has(getWay(i))) || smeltable(i);
   let crafts: ChainStep[] = [];
   let pool = new Map(pool0);
   const missing: { item: string; n: number }[] = [];
@@ -309,7 +345,9 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     const rel = closure(input.recipes, targets.map((t) => t.item), pool0);
     const slots = poolSlots(pool0, (n) => rel.has(n));
     // the chain counts a target already carried: none is (the build items were taken out above), but the furnace may be
-    const plan = planChain(input.recipes, targets.map((t) => ({ item: t.item, n: t.n })), slots, { ...input.chain, raw });
+    // (Track B20: a block the mine digs as it is is got, not crafted from raw materials that must be got too)
+    const got = (i: string): boolean => raw(i) && lookup(i).strategy === 'mine';
+    const plan = planChain(input.recipes, targets.map((t) => ({ item: t.item, n: t.n })), slots, { ...input.chain, raw, got });
     crafts = plan.steps.filter((s) => s.item !== 'furnace');
     for (const s of plan.steps) crafted.add(s.item);
     // the pool after the crafts: only what the chain was given can have been used (Track B4: an item it keeps, such as
@@ -371,7 +409,7 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     }
     // (Track B17: snow, snow layers and snowballs say why no snowball can be got)
     const snow = SNOW_ITEMS.has(item) && input.noSnow ? input.noSnow : undefined;
-    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: snow ?? (input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet') });
+    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: snow ?? notGot(input, item) ?? (input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet') });
   };
   const addSmelt = (i: string, o: string, n: number, depth: number): void => {
     const k = `${i}>${o}`;

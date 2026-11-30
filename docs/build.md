@@ -45,6 +45,7 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/water.ts`, `bucket.ts` | Track B14: a file's water (`isSource`, `bucketsFor`, `fillsBySelf`, `comesBack`), the empty buckets filled at the world's water (`fillAtWorldWater`) |
 | `bot/src/skills/build/drain.ts` | Track B19: the liquid in the cells a structure file leaves empty (`drainCells`: bodies closed in and at most `DRAIN_MAX`, `hasDrain`); the drain's plan is plan.ts `planDrain` |
 | `bot/test/unit/skills/build-b19.test.ts`, `bot/test/e2e/build-changed.test.ts` | Track B19: liquid cells placed into or drained, cells undone since placed, the end line's counts, the resume's examples (`BUILD_CHANGED=1`) |
+| `bot/test/unit/skills/build-b20.test.ts`, `bot/test/e2e/build-water.test.ts` | Track B20: cells no walk of the plan reaches walked to and planned again, a block got as it is not crafted from raw materials to get, a block of another dimension, the home containers read again after a get or take that brought none (`BUILD_WATER=1`) |
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
@@ -1953,6 +1954,97 @@ build-boxes 1 of 1, build-java 1 of 1 and build-kit 1 of 1.
   that comes back after `done` is not read again.
 - The cause of the Realm wall's skips is narrowed down, not proved.
 - None of this has run on the Realm.
+
+## Cells no walk of the plan reaches (Track B20, decision [0149](decisions/0149-cells-no-walk-of-the-plan-reaches.md))
+
+A plan holds from where it is made. Its walks stay inside the section's area, climb at most one block and cross no
+liquid ("Reachability"), so a section planned while the bot stands outside a closed part of the build (a raised,
+hedged platform, a walled courtyard, an island) reaches none of the stands inside it. On the Realm a hands-off rebuild
+of a house ended `done` with its pond (98 water cells) and 6 bubble columns skipped `water: no stand that gives its
+states`, the logs of one wall's floor `pillar: no stand that gives its states` and 4 snow layers. Offline, the house's
+5 sections planned on a flat world with an ideal runner skip none of them from stands inside the house; planned while
+the bot stands outside (where a round's trip home brings it back), every cell of the two last sections (the snow, coral
+fans, vines and observers; the pond and the columns) is skipped, and so are the wall's logs. Fixed in general, each
+with a unit test (bot/test/unit/skills/build-b20.test.ts):
+
+- **The plan says which cells it did not reach.** A cell skipped as `no stand in reach (no walk from where I stood gets
+  to one)`, a plain cell out of reach with no reached stand within `LAST_REACH` of it, and a cell with no support for
+  that reason are listed in `Plan.unreached`, each with a free stand that would place it, walked to by the plan or not
+  (`Planner.anyStand`, the nearest to the cell). A reached stand that gives no states is still `no stand that gives its
+  states`: walking does not help there.
+- **The job walks there and plans again.** Before a section runs, while its plan has unreached cells, the job walks by
+  the navigator to the nearest such stand (`JobDeps.approach`, within 1 block) and plans the section again from where
+  the bot then stands. It stops after `WALK_IN_TRIES` (3) walks, after a walk that did not move the bot, or when a plan
+  reaches no more cells than the one before; the plan from where the bot stands last is the one that runs. The log
+  says each: `build: section 5 of 5: 92 cells no walk from x y z gets to (first at x y z): walking to x y z and planning
+  again`, `build: section 5 planned again from x y z: 0 cells no walk gets to (92 before), 0 skipped (104 before)`. A
+  plain build whose plan has unreached cells runs as a job. A pause on the way counts nothing of the plan; it is made
+  again when the job goes on.
+- **A block got as it is is not crafted from raw materials that must be got too.** On the Realm a round made andesite
+  stairs' andesite from diorite and the diorite from quartz, and stopped `!get quartz 4 changed nothing` in the
+  overworld with andesite in the ground. The chain now leaves such an item missing, so the bill gets it
+  (`ChainOptions.got`: the blocks `!get` mines that drop themselves); a recipe whose inputs are carried, boxed or at home
+  is still used. The bill also knows the bot's dimension: a block the game generates in one dimension only (catalog.ts
+  `minedOnlyIn`: nether quartz ore, netherrack, soul sand and the like; end stone) is no raw material in another, and a
+  short one says `quartz is mined in the nether only, and I am in the overworld`. Within one fetch, an item a `!get`
+  brought none of is no raw material of a craft, nor is an item got the same way (no tree for oak logs is no tree for
+  any log): the chain takes another recipe where it can, and the build's own item is still got. With no other recipe
+  a failed get makes nothing a cannot: the bill is made as if it had not failed (a snow round's table asked an oak
+  log that found no tree, and its craft went ahead without it). docs/crafting.md has the chain's side.
+- **A take or a get that brings none reads the home containers again.** Once a fetch (the start's or a round's), a
+  `!get` or a take from home that brought none of its item, or a bill stuck on what cannot be got, reads the home
+  containers again (forced, the nearest first) before anything says `cannot get`. When they are out of reach the bot
+  goes home to read them (`readHomeAgain`): `build: <why>: the home chests are out of reach to read again: going home
+  to read them`. A resume whose bill comes up short does the same; a new build's start still reads them only in reach.
+
+The wall's 3 cells on the Realm (two stripped oak logs along x and a stripped spruce log along z) each need a click on
+the face of the log beside them along their axis; from a stand inside the house each is placed, from outside none.
+Their cause is the same cut-off.
+
+### Measured (Track B20)
+
+Offline, the house of Track B16 (9 573 cells) planned on a flat world section by section with an ideal runner, each
+section from the same stand outside the house: without the walk-in its two last sections planned 0 of 46 and 0 of 104
+cells (all skipped); with the walk-in each walked once and planned all of them (46 of 46, 104 of 104), 3 cells skipped
+in the whole house (two end rods with no support, a grindstone with nothing to hang on: the same from inside). The
+search for the stands added under 10 ms a section; the pond section's plan took 3.5 s from outside and 0.4 s from
+inside.
+
+On bds-build (flat, peaceful, BDS 1.26.60.6), the e2e build-water (gated `BUILD_WATER`, `BUILD_WATER_ONLY` picks cases):
+
+- **water:** a file of 198 cells on an island in a moat 2 wide (4 blocks round the file's box: the planner walks
+  through no water, the navigator wades): a basin with 25 sources, two bubble columns 3 high in glass over soul sand
+  and over magma, and a trough of 3 sources on a wall 4 high; 2 empty buckets carried, the bot outside the moat. The
+  plan from there placed nothing (198 skipped, 100 with a stand that would place them), so the build ran as a job;
+  its first section walked in once and planned all 164 of its cells from the island. Done, 198 of 198, 0 skipped, in
+  69 to 73 s over 3 runs; blocksdiff 0 of 560 with the states (water `liquid_depth` 0, `drag_down` of each column); the 2 buckets filled
+  at the moat 7 blocks off (no source of the build comes back before the pond has two), and carried at the end. The
+  water cells then set to air and the same file built again from outside the moat: the plan placed none of the 13 to
+  23 still empty (the rest flowed full again first), the water section walked in once, done, all of them, 0 skipped,
+  in 16 to 19 s, buckets filled at the moat 3 blocks off, blocksdiff 0 of 560, both buckets carried.
+- **craft:** 4 andesite stairs with `fetch`, cobblestone carried, andesite and stone in the ground past the base and no
+  quartz: `!get andesite 6` (mined), `!craft andesite_stairs 4`, done, 4 of 4, blocksdiff 0; no `!get quartz` or
+  `!get diorite`.
+- **home:** a job of 20 stone, 6 sea lanterns and a snow layer 40 blocks from home; once it had started the bot's 6
+  lanterns were taken and put in a home chest, after the last scan. Its round (`out of sea_lantern`) went home to read
+  the chests (`the home chests are out of reach to read again: going home to read them`, `1 read`), took the 6 and the
+  build ended done, 27 of 27, 0 skipped, blocksdiff 0 of 100, with no `!chests scan`.
+
+In e2e build-layers a snow round's table asked an oak log with no tree near (`!get oak_log 1` brought none); with
+the failed get counted as no raw at all the round stopped `cannot get 8 snow_layer`; made as if it had not failed, the
+round went on to `!craft snow_layer 8` and the build ended done, 2 of 2.
+
+The runner's hot path is not changed (the walk-in is in the job before a section runs, the reads in the fetch), so the
+house's speed was not measured again.
+
+### Still missing
+
+- None of this has run on the Realm.
+- A cell the navigator cannot get to either (no path: a gap only a scaffold bridges) is skipped as before, after one
+  walk that does not move the bot; the plan builds no way in.
+- The dimension list covers the blocks the mine digs; a gathered or hunted item is taken as found anywhere.
+- A plan made from outside a large closed part costs as much as one from inside, made twice (a section of 104 water
+  cells: 3.5 s from outside, 0.4 s from inside, offline).
 
 ## Formats
 

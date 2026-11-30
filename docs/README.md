@@ -256,6 +256,7 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0146](decisions/0146-layered-blocks.md): Layered blocks counted by layer, topped up, got and kept (Track B17)
 - [0147](decisions/0147-a-round-never-undoes-itself.md): A round never undoes itself; a craft's room; a mine near home stays quiet (Track B18)
 - [0148](decisions/0148-what-changes-under-a-build.md): What changes under a build: liquid in its cells, cells undone since placed, an end line that keeps its counts (Track B19)
+- [0149](decisions/0149-cells-no-walk-of-the-plan-reaches.md): Cells no walk of the plan reaches, a raw material that cannot be got, a chest changed since the scan (Track B20)
 - [0150](decisions/0150-how-a-job-ended.md): How a job ended: one result, done, partial, failed or cancelled, with why
 - [0151](decisions/0151-message-levels-and-channels.md): Message levels and channels, replies whispered to the asker, a welcome for a new owner
 - [0152](decisions/0152-watchdog-brake-alerts.md): A watchdog for stuck jobs, a brake after repeated trouble, alerts on by default

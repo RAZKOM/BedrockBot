@@ -36,6 +36,8 @@ export const BACK_FAR = 16;
 export const AWAY_MAX = 48;
 /** Track B13: plans made again from different cells with no work done between, at most (BuildJob.mayPlanAgain). */
 export const AGAIN_CELLS = 3;
+/** Track B20 (decision 0149): walks to the stands of cells a section's plan could not reach, at most, before it runs. */
+export const WALK_IN_TRIES = 3;
 /** Track B10: [again] sections a job makes for cells dug to get out (one after each section that dug some), at most. */
 export const UNDONE_ROUNDS = 4;
 /**
@@ -93,8 +95,8 @@ export interface JobDeps {
   have?(item: string): number;
   /** Throwaway blocks that can go into scaffolds now (beyond the reserve). */
   scaffoldHave?(): number;
-  /** Walk near a cell (after a fetch round). */
-  approach?(c: Cell): Promise<boolean>;
+  /** Walk near a cell (after a fetch round; Track B20: `r` how near, default the host's). */
+  approach?(c: Cell, o?: { r?: number }): Promise<boolean>;
   /**
    * Track B4 (decision 0129): the shulker boxes a stop, a death or a restart left in the world (the progress file's),
    * walked to and picked up before anything is built; `cancelled` is the job's pause.
@@ -934,6 +936,7 @@ export class BuildJob implements BuildWork {
           if (epoch !== this.epoch) return { state: 'paused' };
           if (far > AWAY_MAX) return this.away(far);
           const plan = await this.planSection(s);
+          if (plan === 'paused') return { state: 'paused' }; // (Track B20: paused on a walk to cells the plan did not reach)
           if (!plan) {
             this.index++;
             continue;
@@ -1294,7 +1297,7 @@ export class BuildJob implements BuildWork {
     this.runner = undefined;
   }
 
-  private async planSection(s: JobSection): Promise<Plan | undefined> {
+  private async planSection(s: JobSection): Promise<Plan | 'paused' | undefined> {
     const start = this.d.position() ?? s.area.min;
     const t0 = performance.now();
     if (s.drain) {
@@ -1319,8 +1322,12 @@ export class BuildJob implements BuildWork {
       // Track B13: a plan is made from this cell: cut off at it, the same plan is not made again (mayPlanAgain)
       if (!s.cleanup) this.planFrom = { cell: key({ x: Math.floor(start.x), y: Math.floor(start.y + 1e-3), z: Math.floor(start.z) }), done: this.doneOf(this.agg) };
       const ours = left.length ? { ours: new Set(left.map(key)) } : {};
-      const plan = await this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours });
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours });
+      // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
+      const epoch = this.epoch;
+      const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);
       this.planMs += performance.now() - t0;
+      if (epoch !== this.epoch) return 'paused'; // (nothing of it counted: planned again when the job goes on)
       // (Track B11: a section planned again: what its runner before did is its work too, not `already`)
       const before = s.before ?? 0;
       s.work = plan.work + before;
@@ -1458,6 +1465,50 @@ export class BuildJob implements BuildWork {
       w.diff = diff;
       return true;
     });
+  }
+
+  /**
+   * Track B20 (decision 0149): a section's plan holds from where the bot stood, and its walks stay inside the section's
+   * area and climb no more than a block: cells whose stands no such walk reaches are skipped (`no stand in reach`),
+   * where the navigator would get there (round the area, up a stair the plan does not climb, through a gap). On the
+   * Realm a house's last section, its pond of 98 water cells, was planned while the bot stood outside the finished house
+   * after a round at home, and every cell was skipped; the cells of one wall's log floor too. Here the bot walks to the
+   * nearest stand that would place one of them (Plan.unreached) and the section is planned again from there, while each
+   * walk moves the bot and each plan reaches more (at most WALK_IN_TRIES walks). The plan from where the bot stands last
+   * is the section's (a plan holds from where it was made).
+   */
+  private async walkIn(plan: Plan, again: (from: Cell) => Promise<Plan>): Promise<Plan> {
+    if (!this.d.approach) return plan;
+    let cur = plan;
+    const tried = new Set<string>();
+    const epoch = this.epoch;
+    for (let i = 0; i < WALK_IN_TRIES && cur.unreached?.length && epoch === this.epoch; i++) {
+      const me = this.feetCell();
+      if (!me) break;
+      const to = cur.unreached
+        .map((u) => u.stand)
+        .filter((c) => !tried.has(key(c)))
+        .sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y, a.z - me.z) - Math.hypot(b.x - me.x, b.y - me.y, b.z - me.z))[0];
+      if (!to) break;
+      tried.add(key(to));
+      const n = cur.unreached.length;
+      const first = cur.unreached[0]!.pos;
+      this.log.info(`build: section ${this.index + 1} of ${this.sections.length}: ${n} cell${n === 1 ? '' : 's'} no walk from ${me.x} ${me.y} ${me.z} gets to (first at ${first.x} ${first.y} ${first.z}): walking to ${to.x} ${to.y} ${to.z} and planning again`);
+      await this.d.approach(to, { r: 1 }).catch(() => false);
+      if (epoch !== this.epoch) break; // (paused on the way: the caller says so)
+      const at = this.feetCell();
+      if (!at || key(at) === key(me)) {
+        this.log.info(`build: the walk to ${to.x} ${to.y} ${to.z} did not move me: the section's plan from ${me.x} ${me.y} ${me.z} stays`);
+        break;
+      }
+      const next = await again(at);
+      this.planFrom = { cell: key(at), done: this.doneOf(this.agg) };
+      this.log.info(`build: section ${this.index + 1} planned again from ${at.x} ${at.y} ${at.z}: ${next.unreached?.length ?? 0} cells no walk gets to (${n} before), ${next.skipped.length} skipped (${cur.skipped.length} before)`);
+      const better = (next.unreached?.length ?? 0) < n;
+      cur = next;
+      if (!better) break;
+    }
+    return cur;
   }
 
   /** Far from a section before planning it (a resume after a restart elsewhere): walk near it first. */
