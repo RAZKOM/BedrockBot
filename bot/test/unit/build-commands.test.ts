@@ -274,7 +274,8 @@ describe('!build', () => {
     await until(() => said.join(' ').includes('refused'));
     const end = said.join(' ');
     expect(end).toMatch(/^build file hut at 2 -60 2: done, 6 \/ 6 placed, 0 skipped in \d+ s/);
-    expect(end).toContain('; missing: 2 brain_coral_fan, 1 lava, 1 wall_banner; 2 banners plain (a pattern is not placed)');
+    // (Track B19: the counts before the lists)
+    expect(end).toContain('; 2 banners plain (a pattern is not placed); missing: 2 brain_coral_fan, 1 lava, 1 wall_banner');
   });
 
   it('usage and errors', async () => {

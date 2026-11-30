@@ -532,6 +532,15 @@ export function replaceable(b: BlockLike | undefined): boolean {
   return !!b && REPLACEABLE.has(b.name) && !(b.name.includes('lava') || b.name.includes('water'));
 }
 
+/**
+ * Track B19 (decision 0148): a cell a build's block goes into: a replaceable one, or one of water or lava, a source or
+ * flowing (the block takes the liquid's place, as a player's click does). Left as `occupied`, a build cell a river or a
+ * lake had reached was never placed.
+ */
+export function placeInto(b: BlockLike | undefined): boolean {
+  return replaceable(b) || isLiquid(b);
+}
+
 const SIDES: readonly Cell[] = [
   { x: 1, y: 0, z: 0 },
   { x: -1, y: 0, z: 0 },

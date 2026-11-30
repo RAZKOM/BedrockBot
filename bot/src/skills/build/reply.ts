@@ -290,3 +290,28 @@ export function missingKinds(names: readonly string[]): string[] {
   for (const n of names) by.set(n, (by.get(n) ?? 0) + 1);
   return [...by.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${n} ${k}`);
 }
+
+/** Track B19 (decision 0148): a part of an end line that lists cells, and what stays of it when it is cut (its count). */
+export interface EndPart {
+  full: string;
+  short?: string;
+}
+
+/**
+ * Track B19 (decision 0148): an end line that keeps its counts whole. `head` holds the counts (placed, skipped, the
+ * layers', the drain's and the undone cells' notes); the `parts` follow as long as the line fits in `n` lines of `max`
+ * bytes, cut from the last one: a part cut gives its `short` (its count) or nothing, and the line says where the rest is
+ * (`(all: !build more)`). In build-layers a long list of cells came before the melt count and the chat's cut took the
+ * count. `cut`: something was left out (the full text is kept for `!build more`).
+ */
+export function endLine(head: string, parts: readonly EndPart[], n = REPLY_LINES, max = LINE_BYTES, more = MORE): { line: string; cut: boolean } {
+  const all = ` (all: ${more})`;
+  for (let k = parts.length; k >= 0; k--) {
+    const cut = k < parts.length;
+    const shown = parts.slice(0, k).map((x) => x.full);
+    const rest = parts.slice(k).map((x) => x.short ?? '');
+    const line = `${head}${shown.join('')}${rest.join('')}${cut ? all : ''}`;
+    if (k === 0 || wrapLine(line, max).length <= n) return { line, cut };
+  }
+  return { line: head, cut: true };
+}
