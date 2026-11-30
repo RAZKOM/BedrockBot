@@ -50,6 +50,11 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
     case 'run':
     case 'test':
     case 'quit':
+    case 'fill':
+    case 'empty':
+    case 'clone':
+    case 'structure':
+    case 'undo':
       return true;
     case 'set':
     case 'verbose':
@@ -91,7 +96,7 @@ export function allowed(role: Role, cmd: string): boolean {
 /** The preview's line when the role does not reach the command. */
 export function refusedLine(role: Role): string {
   return role === 'member'
-    ? 'A member may not change the settings, the roles or the brake, nor use !run, !test or !quit: the owner can.'
+    ? 'A member may not change the settings, the roles or the brake, nor use !run, !test, !quit or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.'
     : 'Only the bot\'s owners and members may send commands: ask the owner to add you to the members.';
 }
 
@@ -119,6 +124,13 @@ export function runningLine(q: QueueView | null, job: { name: string; line: stri
   return queued ? `${after.trim()}${behind}` : null;
 }
 
+/** Decision 0157: an operator command the bot previews itself (it reads the world); Run now sends it with `yes`. */
+export function asksBot(cmd: string): boolean {
+  const [w = '', ...a] = words(cmd);
+  if (['yes', 'no', 'list'].includes(a.at(-1) ?? '')) return false;
+  return ['fill', 'empty', 'clone', 'undo'].includes(w) || (w === 'structure' && a[0] === 'load');
+}
+
 export interface Preview {
   open(r: PreviewReq): void;
   close(): void;
@@ -135,10 +147,12 @@ export function setupPreview(page: Page, ctx: { role(): Role; queue(): QueueView
   const run = el('pv-run');
   const queue = el('pv-queue');
   let req: PreviewReq | null = null;
+  /** The bot's own preview of an operator command (null while asked). */
+  let bot: { ok: boolean; lines: string[] } | null = null;
 
   const resolved = (): string | null => {
     if (!req) return null;
-    if (!req.name) return req.cmd;
+    if (!req.name) return asksBot(req.cmd) ? `${req.cmd} yes` : req.cmd;
     const n = wpName(nameIn.value);
     return n ? req.cmd.replace('{name}', n) : null;
   };
@@ -149,8 +163,10 @@ export function setupPreview(page: Page, ctx: { role(): Role; queue(): QueueView
     ui.text('pv-title', r.title);
     ui.text('pv-cmd', c ?? r.cmd.replace('{name}', '<name>'));
     const checks: [CheckKind, string][] = [...(r.checks ?? [])];
+    const op = asksBot(r.cmd);
+    if (op) for (const l of bot?.lines ?? ['Asking the bot what it would change...']) checks.push([!bot ? 'info' : !bot.ok ? 'no' : l.includes(' careful: ') ? 'warn' : 'info', l]);
     const role = ctx.role();
-    const may = allowed(role, r.cmd);
+    const may = allowed(role, r.cmd) && (!op || !!bot?.ok);
     if (!may) checks.push(['no', refusedLine(role)]);
     const linkOk = page.link.commands || offlineOk(r.cmd);
     if (!linkOk) checks.push(['no', `${page.link.title || 'The bot is not in the game'}: Run now is off until the bot is back; Add to queue still works.`]);
@@ -164,7 +180,7 @@ export function setupPreview(page: Page, ctx: { role(): Role; queue(): QueueView
     const list = el('pv-checks');
     ui.clear(list);
     for (const [k, t] of checks) list.appendChild(ui.el('li', k, t));
-    run.className = r.danger ? 'btn danger' : 'btn primary';
+    run.className = r.danger || op ? 'btn danger' : 'btn primary';
     run.disabled = !may || !linkOk || !!brake || c === null;
     queue.hidden = !canQueue;
     queue.disabled = !may || c === null;
@@ -196,6 +212,17 @@ export function setupPreview(page: Page, ctx: { role(): Role; queue(): QueueView
         return;
       }
       req = r;
+      bot = null;
+      if (asksBot(r.cmd))
+        void ui.env
+          .fetch(`/api/preview?cmd=${encodeURIComponent(r.cmd)}`, { cache: 'no-store', credentials: 'same-origin' })
+          .then((res) => res.json())
+          .then((j) => j as { ok: boolean; lines: string[] }, () => ({ ok: false, lines: ['The bot did not answer: try again.'] }))
+          .then((j) => {
+            if (req !== r) return;
+            bot = { ok: !!j.ok, lines: Array.isArray(j.lines) ? j.lines : [] };
+            render();
+          });
       nameIn.hidden = !r.name;
       if (r.name) {
         nameIn.value = '';

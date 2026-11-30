@@ -60,6 +60,7 @@ import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
 import { brakeOf } from '../../tasks/brake.ts';
 import { homeControlOf } from '../../chat/commands-home.ts';
 import { buildControllerOf } from '../../chat/commands-build.ts'; // GET /api/build
+import { operatorOf } from '../../chat/commands-operator.ts'; // GET /api/preview (decision 0157)
 import { AwayLive, type NoteSink } from './away.ts'; // away mode; NoteSink
 import { askBoxOf } from '../../chat/commands-ask.ts';
 import { settingNotes } from '../../chat/commands.ts';
@@ -602,6 +603,7 @@ export function setupPanel(d: PanelDeps): Panel {
     ...(icons ? { icon: (name: string) => icons.png(name) } : {}), // decision 0046
     ...(colours && typeof colours.texture === 'function' ? { tex: (name: string) => colours.texture(name) } : {}), // decision 0062
     build: () => ({ texts: buildControllerOf(runningTask)?.texts() ?? [] }), // the full texts of the build replies
+    preview: (cmd) => operatorOf(runningTask)?.preview(cmd), // decision 0157: an operator command's preview
   });
   // decision 0061: one route list behind the token: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)

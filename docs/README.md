@@ -27,6 +27,7 @@ anywhere in the repository names a heading that is not there.
 - [food.md](food.md): hunting, cooking and the food chore
 - [crafting.md](crafting.md): `!craft`, `!compact` and compaction when a chest is full
 - [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks
+- [operator.md](operator.md): `!fill`, `!empty`, `!clone`, `!structure`, `!undo`: the owner's box changes at once with the game's commands on a world where the bot is op'd, shown first and undone
 - [home.md](home.md): the chests around home, `!unload`, `!bring`, spare shulker boxes
 - [inventory.md](inventory.md): how the bot keeps room in its inventory
 - [pathfinding.md](pathfinding.md): `!goto`, `!come` and getting places on foot
@@ -71,6 +72,7 @@ the bot works a field: [map-farm.webp](media/map-farm.webp).
 - [dev/farming.md](dev/farming.md): the field, its route, planting and new fields
 - [dev/food.md](dev/food.md): hunting, cooking, fuel and the food chore
 - [dev/home.md](dev/home.md): home logistics: the chest memory, unloading, boxing, supply and the trip home
+- [dev/operator.md](dev/operator.md): operator mode: the commands sent, the parts, the preview's count and checks, the job and the undo book
 - [dev/inventory.md](dev/inventory.md): room in the inventory and the junk rule
 - [dev/pathfinding.md](dev/pathfinding.md): the planner, goals, path following, the moves it knows, water, reachability
 - [dev/pve.md](dev/pve.md): the fight loop, the reflex, the flee and the cases measured against each mob
@@ -294,5 +296,6 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0153](decisions/0153-retries-and-resume.md): Queued jobs are tried again after a restart, a death or a passing fault, and go on from what they had done
 - [0155](decisions/0155-roles-and-panel-sign-in.md): Three roles checked in the command dispatch, and the panel signs in each device with a code
 - [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
+- [0157](decisions/0157-operator-mode.md): Operator mode: the owner's box changes with the game's commands, previewed first and undone from saves
 - [0158](decisions/0158-discord-people-links-and-roles.md): Discord people by command, linking a gamertag by a whispered code, and Discord roles in step
 <!-- decisions:end -->

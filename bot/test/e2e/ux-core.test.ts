@@ -68,7 +68,8 @@ describe.skipIf(!E2E)('core: UX (wave 9 Track AM)', () => {
     for (const l of help) expect(l.length).toBeLessThanOrEqual(256);
     expect(help[0]).toMatch(/^front door: /);
     expect(help.at(-1)).toMatch(/!help all, !help <command>$/);
-    const named = new Set([...help.join(' ').matchAll(/!([a-z]+) \(/g)].map((m) => m[1]!));
+    // the footer (from "more: ", checked above) is no front door: it names !panel with a note since decision 0158
+    const named = new Set([...help.join(' ').replace(/more: .*$/, '').matchAll(/!([a-z]+) \(/g)].map((m) => m[1]!));
     const present = FRONT_DOOR.filter((c) => b.chat.has(c));
     expect([...named].sort()).toEqual([...present].sort());
     expect(present.length).toBe(FRONT_DOOR.length);
