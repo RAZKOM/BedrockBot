@@ -1,4 +1,4 @@
-// docs/early-game.md "From nothing": the obtain planner's next command, and a whole day-one kit from an
+// docs/dev/early-game.md "From nothing": the obtain planner's next command, and a whole day-one kit from an
 // empty inventory on a simulated inventory (gathering adds logs, mining adds its drop when a carried tool harvests
 // the block, crafting runs the chain on the recorded early-game recipes).
 import { readFileSync } from 'node:fs';

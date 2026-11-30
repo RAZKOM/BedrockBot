@@ -1,4 +1,4 @@
-// docs/flight.md "Corridor flight", decision 0067: the corridor executor. It asks the coarse layer
+// docs/dev/flight-routes.md "Corridor flight", decision 0067: the corridor executor. It asks the coarse layer
 // (CorridorProvider: the real CoarseLayer, or the stub) for a corridor to the goal and follows its legs:
 //  - walk / mine legs: the walk navigator (`walk`, its public API through the port);
 //  - fly legs, cut into stretches (stretches.ts): a sky stretch is a cruise (FlyProcess, decision 0055) to the cell

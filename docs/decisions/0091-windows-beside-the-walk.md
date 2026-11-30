@@ -229,3 +229,265 @@ Consequences:
 - What would fly the passage: about 50 blocks of straight line before the landing's stage (the passage gives at most
   44 of window), or a plan that holds every burn between the ends at the live budget (Track F18: none at 2 s, 1 of 9
   at 30 s).
+
+## Measured
+
+How it works: [../dev/flight-routes.md](../dev/flight-routes.md) "Windows beside the walk". On a recorded Realm cave
+(five goals) the landings were 38 to 78 blocks from their goals in a straight line: three were never watched by the
+walk's re-check; three goals have no hop anywhere.
+
+### Each kind of stretch, measured
+
+- The corridor world's 3 x 3 bore with `flyCaveWindows`: 11 and 12 windows in 10 trips, 6 (crafted rockets) and 10
+  (plain) on their landing; the hook cave 14 and 20, 12 and 18; none hurt. Its bend of 90 degrees was flown in 13 of 19
+  windows when the bend rule allowed it.
+- `!fly`'s corridor windows in the same bore: the first window bails out short on 5 or 6 of 8 burns, the window into
+  the bend on 8 of 8.
+- The recorded cave's tall passage: the proofs said 0.20 to 0.28 of the walls (the takeoff's; 0.41 to 0.65 after it,
+  and a rocket still burns at every landing); taken by the corridor's rule they bail out (47 of 50, damage up to 5.0).
+
+### The bore (`bore-bench.ts`, 8 burns, the executor from 3 blocks inside the mouth)
+
+The first window landed on 2 and 3 of 8 burns without `refClear` (two runs), 7 of 8 with it; 7 and 8 of 8 trips
+arrived; no damage either way. The bend window bails out as before. Over the generator's twelve caves
+(`cave-gen-bench.ts --style on,refclear`, 96 trips a side, `!fly`'s corridor windows) the rule landed as many windows
+(43 and 44 of 242 and 249) and one wide cave took more damage with it in two runs of two (means 0.39 and 0.10 without,
+1.29 and 2.79 with, n 8).
+
+### Offline (`scripts/way-window-bench.ts`, n 10 a case)
+
+On the test host under the live bot's CPU policy (`mac-run.mjs --as-live`, one bench worker):
+
+| case | before (s) | after p50 (min to max) | windows (on their landing) | damage |
+|---|---|---|---|---|
+| the corridor world, crafted rockets (19 to 31) | 51.3 | 36.9 (30.1 to 40.4) | 11 (6) | 0 |
+| the corridor world, plain rockets (9 to 21) | 51.3 | 36.6 (28.2 to 36.7) | 12 (10) | 0 |
+| the hook cave's centre line, crafted | 44.1 | 32.2 (23.4 to 35.2) | 14 (12) | 0 |
+| the hook cave's centre line, plain | 44.1 | 21.8 (21.1 to 28.1) | 20 (18) | 0 |
+| the hook cave's side rows, crafted | 42.9 | 32.7 (31.8 to 42.9) | 6 (5) | 0 |
+| the hook cave's side rows, plain | 42.9 | 30.4 (30.1 to 36.8) | 10 (8) | 0 |
+
+On the PC (two bench workers) the same within a second but the hook's centre line with crafted rockets (27.6 against
+32.2: on the test host the proofs run out of their 2 s more often). The recorded cave (the PC, five goals, either kit,
+10 runs each): 30.8 to 62.4 s before, the same after, no window taken. Taken by the corridor's proof rule (0.15,
+`--clear corridor`): 50 windows on three goals, 5 on their landing, 47 bailed out, damage up to 5.0 (crafted rockets),
+the runs 0 to 20 % faster for all that. Without `refClear` the windows beside the walk fly the same now that they land
+before a bend (the corridor world: 6 and 10 on their landing either way).
+
+How the rules came to be (the PC, n 10 a kit):
+
+- `wayLandsUnpowered`: on the hook cave before it, plain rockets, 6 of 10 windows bailed out, 3 into the wall (1.1 to
+  2.9 of damage; the test host: 2.4 and 2.9), every one with a burn left at its landing stage; with it, none hurt.
+- `wayTurns` (the trip's p50 at 60 / 120 / 180 degrees): the hook's side rows, crafted 32.7 / 42.9 / 42.9, plain 30.4
+  / 42.9 / 33.1; the corridor world, crafted 36.6 / 36.2 / 36.2, plain 36.6 / 26.1 / 26.1.
+- `wayMiddle`: on the hook's side rows before it, every proof from a side-row cell came back `every primitive from
+  every reached state hits` (no window); with the takeoff alone in the middle the crafted kit's proofs came back not
+  robust; with the via points and the end too, as the table.
+- The proof's budget: 5 s against 2 s took no more windows (the side rows: plain 8 of 10 on their landing either way,
+  crafted 1 window against 5).
+
+### On the server (`test/e2e/fly-cave-way.test.ts`, `bds-fly`, BDS 1.26.60.6)
+
+Every trip flies over the mesa, lands at the mouth 0.01 to 0.02 from its cell and walks the probe's way (153 nodes, 152
+blocks).
+
+| rockets | side | arrived (in the chamber) | seconds p50 (min to max) | windows (on their landing) | damage |
+|---|---|---|---|---|---|
+| plain | off | 3 of 3 | 45.8 (45.1 to 49.0) | 0 | 0 |
+| plain | on | 3 of 3 | 39.5 (39.4 to 41.7) | 3 (3) | 0 |
+| crafted (`FLY_ROCKETS=crafted`) | off | 3 of 3 | 45.8 (45.3 to 46.3) | 0 | 0 |
+| crafted | on | 3 of 3 | 39.6 (39.4 to 40.0) | 3 (3) | 0 |
+
+On every `on` trip 6 or 7 windows were proven; the one taken starts 23 blocks along the way in the 3 x 3 bore and lands
+64 blocks on, before its far bend (`the walk 15.6 s, the window 4.8 s (2.8 s of flight, 2.0 s more): saves 10.9 s`),
+flown in 53 to 58 ticks on 1 rocket. The others came back partial at the 2 s budget, not robust, or with a burn left at
+their landing, and were walked. Plain rockets again on the final tree, beside another e2e on the PC: off 47.8 (45.6 to
+47.9), on 40.1 (39.5 to 41.9), 3 of 3 windows on their landing, no damage. Five more `on` trips with plain rockets
+before the last tidying: 3 windows on their landing, 2 ended on the floor 1 or 2 goals in (a rocket burning past the
+plan, `the body's forecast on its best control collides 5 ticks ahead at 1.49 a tick: bailing out`), no damage, the
+trips 41.5 to 43.1 s. Before `wayMiddle` every proof from the probe's way (the bore's side row) hit at its 13th node and
+no window was taken (45.4 s); with the middle and windows still running round the far bend, the proofs of the long
+windows ran out of their 2 s 3 to 5 goals in (46.4 and 47.9 s), and the one taken once ran round the bend and ended on
+the floor at its corner.
+
+### The cost
+
+On the test host under the live bot's CPU policy (10 walks a case): the corridor world 4.4 to 4.9 proofs a walk, p50
+129 to 209 ms, at most 2.08 s; the hook cave 4 to 9.5 a walk, p50 72 ms (plain rockets) to 2.0 s (crafted: most run out
+of their budget), at most 2.13 s; on the PC the recorded cave 3 to 4 a walk on four goals (none on the fifth), p50 149
+ms to 2.0 s. Over the generator's twelve caves the worst tick of a trip was 5.4 to 9.4 ms with `refClear` and 5.5 to
+24.8 ms without (96 trips a side; the 24.8 one tick of one cave).
+
+## Open points
+
+- The recorded cave is walked: its tall passage's windows are proven within the margin of its walls at the takeoff and
+  land under a burn ("Measured: a passage one burn long").
+- A fast window into a bend bails out on its forecast; the windows beside the walk land before a bend of more than 60
+  degrees and walk it (the corridor world's plain kit loses about 10 s by it).
+- On the hook cave a straight window ended on the floor 1 or 2 goals in on 2 of 11 takeoffs with plain rockets (0 of 3
+  crafted) (a rocket burning past the plan, the forecast colliding: the brake, then the sink); none hurt, and those
+  trips were still faster than the walk. The proof is robust to the burn's two ends only.
+- In a 3 x 3 bore an 80-block window's proof often runs out of its 2 s 3 to 5 goals in with crafted rockets; a longer
+  budget did not help.
+- On the Realm, cave goals from the open with the setting on: the `fly: the window from` lines say what was proven and
+  why it was walked, `fly: window N of the walk` what was flown and how it ended (the series is in "Consequences").
+- Hostiles on the way were not run on a server with mobs: the rules are unit tests.
+- The hop is not asked within 48 blocks of the goal: two of the recorded goals have a whole hop there that is not flown
+  (a hop of 201 to 248 blocks of line for 32 to 73 cells of walk).
+
+## Measured: a passage one burn long
+
+How it works: [../dev/flight-routes.md](../dev/flight-routes.md) "Windows in a passage one burn long". The fixture is
+the recorded cave (the PC; the searches are the Realm's: the same starts and the same nodes expanded to the node, e.g.
+515 in 109 ms there and here).
+
+- Proofs: every proof that completes (25 to 38 blocks, either kit) burns into its landing; the rest run out of their
+  budget 0 to 2 goals in (4 200 to 9 300 expanded at 2 s on the PC; on the Realm the nodes budget, 5 000 to 7 800
+  expanded in 1.2 to 1.4 s). The Realm's `clearance 0.20, under the window's margin 0.30` was 12 of its 30 refusals.
+- Flown anyway: every complete, robust proof on three of the goals (5 windows), flown on the physics engine by the
+  windows' trackers (`cave/bench.ts flyWindow`, `refClear` on) at each burn of the crafted kit's 19 to 31 (65 flights,
+  `probe-burns`): 3 on their landing (burns 24 and 25), 62 bailed out, 3 with a wall hit (6.6 of damage at a burn of 20
+  on two windows, 1.1 at 30).
+- The end-of-burn check: at 25, 2 of 5 land with it; with that check and the controller's end checks switched off (a
+  scratch switch), 4 of 5, and 5 of 65 in all with 4 wall hits (11.4). On the made-up caves the same switch changed
+  nothing (the corridor world crafted 36.8 s p50 with the checks, 37.0 without; the hook cave 31.1 and 31.0).
+- midBurns: on the recorded passage at the live 2 s no proof completes; at 30 s, 1 of 9 did, and flown at each burn it
+  landed at 25 alone. On the test host under the live bot's CPU policy (crafted rockets, n 10): the hook cave 13
+  proofs a walk, 100 of 130 at the 2 s budget, no window (44.1 s, the walk; without midBurns 31.1 s, 12 windows); the
+  corridor world 4.9 a walk, 10 windows against 12, 37.0 against 36.9 s.
+- A tube of plans from the burn's end (the plan's controls flown at each burn to 2 ticks past its end, then a plan with
+  no rocket on to the landing): 3 of the 13 burns have one at 200 ms, 4 of 13 at 5 s and 400 000 nodes.
+- Every burn open loop (`burnsHold`, `--clear burns`): refuses every window on the recorded cave, and every window on
+  the made-up caves too at a margin of 0, 0.15 or the window's 0.30, where the tracker lands 10 to 19 a case.
+- The margin judged after the takeoff (`--clear takeoff`, the PC, n 10 a kit): the recorded cave and the corridor world
+  unchanged; the hook cave's centre line faster (crafted p50 31.1 to 26.6 s, 18 windows against 12, 6 of them bailed
+  out; plain 21.6 to 20.6, 19 of 20 on their landing), its side rows slower with crafted rockets (30.5 to 32.6 s, 5 of
+  10 on their landing against 8, 6 bailed out; plain 30.5 to 29.2), no damage anywhere.
+- The bench on a copy of each proof (the PC, n 10, the live rule; the bench before, then after): the corridor world
+  crafted 36.8 and 36.8 s p50, plain 36.6 and 36.5; the hook cave's centre line crafted 29.9 and 31.1 (15 windows, 7
+  bailed out; 12, 3), plain 21.6 and 21.6; its side rows crafted 34.5 and 30.5 (7 windows, 6 bailed out; 10, 3), plain
+  30.5 and 30.5; no damage.
+- On the Realm one window was laid in the dropping stretch (28 blocks, two goals) and both its proofs came back `no
+  route: ... every primitive from every reached state hits` in 6 to 18 ms.
+
+Offline, the recorded cave (`scripts/way-window-bench.ts`, the PC, n 10 a kit):
+
+| goal | before | after | proofs a walk, p50 ms (crafted / plain) | windows |
+|---|---|---|---|---|
+| cave_8 | 57.5 s | 57.5 s | 3, 191 / 417 | 0 |
+| cave_9 | 62.4 s | 62.4 s | 4, 235 / 740 | 0 |
+| cave_16 | 42.5 s | 42.5 s | 3, 1 699 / 1 813 | 0 |
+| cave_17 | 30.8 s | 30.8 s | 0 | 0 |
+| cave_19 | 50.1 s | 50.1 s | 4, 2 017 / 2 012 | 0 |
+
+Either kit, every run: no window, no damage, no rocket. Every complete proof's reason is the landing's (`clearance 0.20
+at the takeoff, 0.41 to 0.65 after it, but a rocket still burns where its landing begins`; from one start `clearance
+0.42 at the takeoff, 0.52 to 0.61 after it`), the rest partial at the budget.
+
+The cost at the live budgets: on the test host under the live bot's CPU policy (one bench worker, crafted rockets, n
+10 a case) the hook cave 6.1 proofs a walk, p50 2.0 s, 36 of 61 at the 2 s budget; the corridor world 4.1 a walk, p50
+2.0 s, 29 of 41 at the budget; with midBurns 13.0 and 4.9 a walk, 100 of 130 and 39 of 49 at the budget. The live bot
+on the recorded cave (the Realm series): complete proofs 109 to 578 ms (229 to 2 683 expanded), partial ones 1.2 to 1.4
+s (5 000 to 7 800 expanded), `no route` 6 to 18 ms; 3 or 4 proofs a walk. A proof cache would spare up to 1.4 s a proof
+of the worker's time. The words of the refusals are the only live change, so no server replica was built.
+
+Regressions on the final tree (the PC's test servers, BDS 1.26.60.6), passed: `fly-cave-way` on `bds-fly` (1 test);
+`fly-corridor` on `bds-fly3` (5); `fly-cave-refill` on `bds-fly` (4); `fly-cave` on `bds-fly2` (8, 2 skipped without the
+recordings; the standing replica, `FLY_CAVE_REUSE=surroundings`). The unit suite passed three runs of three on the test
+host (3 125 each).
+
+## Open points: a passage one burn long
+
+- The tall passage is walked. A window there needs a plan that holds every burn of a crafted rocket fired at the
+  takeoff, and the windows are as long as the burn: the next lever is the energy, not the margin.
+- A glide down the dropping stretch before the tall passage (27 blocks of way, 13 down, its line 20 blocks, up to 6.1 s)
+  and the last 31 blocks of one goal's way (up to 6.5 s): both under `UNDER_FLY_MIN`; a window beside the walk could
+  take a shorter minimum of its own when it fires no rocket. Not built.
+- The tracker's end check at the nominal burn costs a landing in two at 25 on the recorded cave and nothing on the
+  made-up caves; a check that trusts a plan proven at that end is untried (tried in "Measured: windows that do not
+  start under a full burn": not kept).
+- The hop near the goal was not looked at again (on two goals a hop of 201 to 248 blocks of line for 32 to 73 cells of
+  walk).
+- The Realm: the `fly: the window from` lines now carry the landing's reason and the clearance after the takeoff.
+
+## Measured: windows that do not start under a full burn
+
+How it works: [../dev/flight-routes.md](../dev/flight-routes.md) "Windows that do not start under a full burn". The
+probe (`scripts/way-burn-probe.ts`) on the PC; 13 flights a window (every burn of the kit's range).
+
+- A glide window (no rocket; windows of 12 blocks and up from every second node): 108 windows, 0 complete. 57 refuse at
+  once with `the goal is above what the rockets in the hand can buy`, 51 end in `no route: ... every primitive from
+  every reached state hits` in 3 to 20 ms. The one stretch that drops (20 blocks of line, 14 down, on three of the
+  ways) is 1 wide (its margin 0.12): no glide there even at a margin of 0; the proof with rockets there has no route
+  either at its margin, and at a margin of 0 one completes 0.03 from the wall.
+- A rocket fired later (`RouteRequest.landUnpowered`; windows of 24 blocks and up from every third node: 22 windows on
+  four ways, the fifth lays none):
+
+  | kit | the live proofs: complete, proven | with the rule: complete, proven | the rule's complete ones flown at every burn |
+  |---|---|---|---|
+  | crafted | 12, 0 (each burns into its landing) | 0, 0 | none to fly |
+  | plain | 12, 0 (each burns into its landing) | 1, 0 (not robust) | 13 flights: 1 landed, 1 hit (7.6) |
+
+  The rest run out of the 2 s budget 0 goals in; at 10 s, 0 of 2 goals (30 720 expanded). On the made-up caves the rule
+  proves a few more windows (crafted: the hook cave's centre line 5 to 8 of 26, its side rows 5 to 7 of 25, the
+  corridor world 27 to 28 of 41; plain 9 to 9, 9 to 10, 29 to 29; flown at every burn none hit, against one of 0.5
+  without), but the walk with the scout is the same run for run with it and without (`way-window-bench.ts --late`, n 10
+  a case, both kits, the three walks): the windows the scout lays there are 52 to 70 blocks, and their proofs land
+  unpowered already.
+- The plan trusted at the end of the burn (a scratch switch), the fixture's 12 complete live windows a kit at every
+  burn:
+
+  | kit | at the burns the plan was proven at (its ends and nominal) | at the burns between |
+  |---|---|---|
+  | crafted, as the bot flies | 11 of 36 landed, none hit | 2 of 120 landed, 6 hit (4.8 at the most) |
+  | crafted, the plan trusted | 13 of 36 landed, none hit | 0 of 120 landed, 7 hit (6.0) |
+  | plain, as the bot flies | 10 of 36 landed, none hit | 9 of 120 landed, 14 hit (7.8) |
+  | plain, the plan trusted | 15 of 36 landed, none hit | 10 of 120 landed, 17 hit (7.5) |
+
+  From the plan's state 2 ticks after each crafted burn's end, an unpowered plan to the window's landing or to any
+  standable node of the way within 30 nodes ahead (300 ms each) exists for 4 of the 13 burns on one window and 1 of 13
+  on another (3 or 4 of 13 at 5 s, "Measured: a passage one burn long").
+- The bench's start cache: on one run of the bench the crafted hook cave's proof from one start stalled (64 expanded in
+  2 033 ms, where the same search finishes in well under a second) and the cache replayed that partial in 9 of 10 seeds:
+  p50 31.0 s against 23.5 s on two reruns.
+
+Offline, before and after (`scripts/way-window-bench.ts`, the PC, n 10 a case):
+
+| walk | kit | before | after |
+|---|---|---|---|
+| the recorded cave, five goals | either | 30.8 to 62.4 s, no window, no damage | the same, run for run |
+| the corridor world | crafted / plain | 36.6 / 36.5 s p50 | 36.6 / 36.5 |
+| the hook cave's centre line | crafted / plain | 23.5 / 21.6 (one run 31.0, above) | 23.5 / 21.6 |
+| its side rows | crafted / plain | 30.5 / 30.4 | 30.5 / 30.4 |
+
+No damage in any case. With the switches off, the search, the trackers and the scout fly as before, run for run.
+
+The cost at the live budgets (the test host under the live bot's CPU policy, `mac-run.mjs --as-live`, one bench worker,
+n 10 a case):
+
+| walk | kit | proofs a walk | p50 | at the 2 s budget | the walk, p50 |
+|---|---|---|---|---|---|
+| the hook cave's centre line | crafted / plain | 6.1 / 4.0 | 2.0 s / 44 ms | 36 of 61 / 9 of 40 | 31.0 / 21.7 s |
+| its side rows | crafted / plain | 7.0 / 7.0 | 2.0 s / 43 ms | 40 of 70 / 20 of 70 | 30.5 / 30.4 s |
+| the corridor world | crafted / plain | 4.0 / 4.4 | 2.0 s / 0.5 s | 27 of 40 / 9 of 44 | 36.6 / 36.5 s |
+
+The same as before the switches (the hook cave 6.1 proofs a walk and 36 of 61 at the budget, the corridor world 4.1 and
+29 of 41). On the test host the crafted hook cave reads 31.0 s on both runs (31.1 before): the proof from the start
+that stalled once on the PC does not finish inside 2 s on that CPU.
+
+Regressions on the final tree (the PC's test servers, BDS 1.26.60.6), passed: `fly-cave-way` on `bds-fly` (1 test; its
+refusals read `clearance 0.42 at the takeoff, 0.43 after it, but a rocket still burns where its landing begins`);
+`fly-corridor` on `bds-fly3` (5); `fly-cave-refill` on `bds-fly` (4); `fly-cave` on `bds-fly2` (8, 2 skipped without the
+recordings; `FLY_CAVE_REUSE=surroundings`). The unit suite passed on the PC and three runs of three on the test host
+(3 154 each).
+
+## Open points: windows that do not start under a full burn
+
+- The tall passage is walked, and with these rockets that is right. A window there must either fly about 50 blocks of
+  straight line before its landing (the passage gives at most 44 of window), or land under the burn, braking on the
+  rocket, with a plan that holds every burn between the ends (none at the 2 s budget, 1 of 9 at 30 s). A search an
+  order of magnitude faster at that, or a passage of 57 blocks or more, is what would fly it.
+- The hop within 48 of the goal and windows on other caves with longer straight stretches are where a window beside the
+  walk can save time; neither was looked at.
+- The bench's start cache replays a stalled proof for every seed; a bench that proved a budget-bound start again each
+  seed would not.

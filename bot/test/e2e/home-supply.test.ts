@@ -1,4 +1,4 @@
-// e2e (tag @bds), decision 0052, docs/home.md "Supply": the shulker-aware jobs on bds-home
+// e2e (tag @bds), decision 0052, docs/dev/home.md "Supply": the shulker-aware jobs on bds-home
 // (flat, peaceful, truth pack). One afk-task bot (walking, the CLI's wiring, settings in memory) in its own
 // random area and a home of 3 chests built by truth; the full boxes are filled by truth as blocks, broken
 // and picked up by the bot (a box item with its NBT `Items`) and stored by it:

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// docs/home.md "Bring": the pure part of `!bring` (skills/home/bring.ts: the word ->
+// docs/dev/home.md "Bring": the pure part of `!bring` (skills/home/bring.ts: the word ->
 // item names, the arguments, the plan, the reply words) and the withdrawal job of the home logistics
 // (logistics.ts `withdraw`) on a fake home: nearest chest first, what is carried counts first, the
 // memory counts down at once, a stale memory sends the bot on, whole shulker boxes only as the last

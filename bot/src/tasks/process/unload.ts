@@ -1,4 +1,4 @@
-// docs/home.md "Processes": home logistics as processes of the afk task.
+// docs/dev/home.md "Processes": home logistics as processes of the afk task.
 //
 //   HomeJobProcess (user, PRIORITY.user 40)   `!unload [all]` and `!chests scan`: the job runs now; a
 //                                             pre-emption (flee, guard, night, a newer command, !pause)

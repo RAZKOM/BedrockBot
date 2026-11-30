@@ -70,3 +70,21 @@ A newcomer's `!status` and panel card carried `rockets 0/64 (no gunpowder; ...)`
     readiness's `canFly`) or `autoRockets` is on (`RocketsController.shown`). `!rockets status` says everything as
     before. The panel hides the row (and its label) instead of showing `-`; the `elytra` row likewise when no elytra is
     carried, boxed or at home (its `!status` part was already absent then).
+
+## Measured
+
+The rules are in [../dev/flight-kit.md](../dev/flight-kit.md) "Rockets on hand".
+
+On bds-home (`test/e2e/home-rockets.test.ts`, BDS 1.26.60.6, 3 runs, 3 of 3 each):
+
+| case | set-up | result |
+|---|---|---|
+| the chore | 20 paper and 20 gunpowder in the home chest, a fireworks box of 4 carried, `autoRockets` on | both taken out of the chest, 60 rockets crafted in one batch in the inventory's grid (0.4 s, 2 requests) and put into the box: 64 in the box, none loose, the chest empty; 7.0 to 8.6 s from the setting to `rockets chore: done` |
+| from sugar cane | 6 sugar cane and 2 gunpowder in the home chest, a crafting table near, no paper | `!rockets 6`: 3 cane and 2 gunpowder taken, 3 paper made at the table, 6 rockets crafted, the model's stack flight duration 1; 1 paper left, 3 cane left in the chest; 3.2 s |
+| no gunpowder | 30 paper in the home chest | `!rockets` at once: `rockets: 0 of 64 carried; 64 short: no gunpowder (carried, in the boxes or at home)`; `!status` has `rockets 0/64 (no gunpowder)`; no process started |
+
+The crafted kit flown (bds-fly3, `fly-open` flat400, `FLY_ROCKETS=crafted`, the kit crafted by `!craft` and flown
+without the harness's earlier "use once on the ground"): the model read flight duration 1 with the NBT on the wire item
+straight after the craft, the first rocket fired at tick 10 in 3 of 3 flights (no `fired nothing`), all 3 landed within
+0.11 of their cell with no damage (1 or 2 rockets, 380 to 651 ticks). Again on the final code: 3 of 3 landed 0.02 to
+0.07 off their cell, no damage, 1, 2 and 1 rockets, 385 to 634 ticks, no `fired nothing`.

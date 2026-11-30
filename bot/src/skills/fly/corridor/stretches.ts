@@ -1,4 +1,4 @@
-// docs/flight.md "Corridor flight": a fly leg of a coarse corridor cut into what the flight
+// docs/dev/flight-routes.md "Corridor flight": a fly leg of a coarse corridor cut into what the flight
 // does with it. A leg runs through sky volumes (the cruise flies there: FlyProcess, decision 0055) and through
 // volumes underground (caves, tunnels, overhangs: the route planner flies there from standing, a window
 // at a time, decision 0058). Where the two meet the flight changes how it flies:

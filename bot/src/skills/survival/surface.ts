@@ -1,4 +1,4 @@
-// Underwater recovery (docs/flight.md "Landing v3", docs/survival.md): a body under
+// Underwater recovery (docs/dev/flight-landing.md "Choosing a landing near a goal", docs/survival.md): a body under
 // water with no start node for the planner (the planner swims on the surface only: nav/grid.ts swim
 // wants two free cells over the water) swims straight up with the jump key held until its head is out
 // of the water, then the walk can plan. The Realm, 2026-10-30: a flight's emergency landing put the

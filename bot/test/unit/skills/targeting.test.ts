@@ -1,4 +1,4 @@
-// docs/pve.md "Targeting", on fakes: reachability (within reach now, or standing on /
+// docs/dev/pve.md "Targeting", on fakes: reachability (within reach now, or standing on /
 // at most 1.5 above a standable cell), flying mobs fought only within reach and ignored for 10 s after
 // hitting us out of reach, the creeper rank, creepers not engaged below health 10 (wantsFlee), the
 // ignore rules after a fight, and the guard process picking the reachable zombie over an unreachable

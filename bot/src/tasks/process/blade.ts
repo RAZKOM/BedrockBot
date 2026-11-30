@@ -1,4 +1,4 @@
-// docs/pve.md "losing a following archer", decision 0079: a blade crafted when an archer is in sight and
+// docs/dev/pve.md "losing a following archer", decision 0079: a blade crafted when an archer is in sight and
 // none is carried (PveRules `craftBlade`, off by default: the craft places a crafting table and digs it up again).
 //
 // A bot with no blade runs from an archer at any health (`bareArcher`), and a pillager follows such a flight for

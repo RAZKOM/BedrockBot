@@ -9,7 +9,7 @@
 //   close    container_close { window_id, window_type: 'container', server: false }; wait for the
 //            server's container_close
 //
-// Verified on BDS 1.26.60.6 (docs/wood.md "Packet shapes"). The server does not check the view, but
+// Verified on BDS 1.26.60.6 (docs/dev/wood.md "Packet shapes"). The server does not check the view, but
 // it does check the interaction distance, so callers walk next to the chest first.
 //
 // docs/home.md: every container opens as window_type `container`, but the slots of
@@ -42,7 +42,7 @@ export const CONTAINER_BLOCKS = new Set(['chest', 'trapped_chest', 'barrel', ...
 export const CHEST_SLOT_TYPE = 'container';
 /** Shulker box windows (ContainerSlotType 30); `container` and `shulker_box` are refused with status 50. */
 export const SHULKER_SLOT_TYPE = 'shulker';
-/** Barrel windows (ContainerSlotType 58); docs/home.md "Slot types". */
+/** Barrel windows (ContainerSlotType 58); docs/dev/home.md "Slot types". */
 export const BARREL_SLOT_TYPE = 'barrel';
 
 /** The slot type of a container block's window. */

@@ -1,4 +1,4 @@
-// The Discord gateway for the bot (decision 0118, docs/discord.md "The connection"): one outbound websocket over
+// The Discord gateway for the bot (decision 0118, docs/dev/discord.md "The connection"): one outbound websocket over
 // Node's own WebSocket (no package), API v10, JSON, no compression. It receives the messages and the button presses;
 // everything the bot sends goes over REST (discord-rest.ts).
 //

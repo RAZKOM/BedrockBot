@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Landing v3": flights end where the bot can walk to
+// e2e (tag @bds), docs/dev/flight-landing.md "Choosing a landing near a goal": flights end where the bot can walk to
 // the goal, never in water; on bds-fly (flat, peaceful, fall damage ON, truth pack). One afk-task bot:
 //   farm      the Realm's mob farm as a truth-built replica 300 blocks away: a 9 x 7 platform 70 over the
 //             ground under a wide spawning box that overhangs it (12 blocks of headroom), a 4 x 4 shaft up
@@ -9,7 +9,7 @@
 //   water     a goal in the middle of a pond: never lands in the water (lands on the shore)
 //   seabed    the bot on the floor of a 10-deep pond: `!goto` to dry land swims up first (no start node
 //             under water) and arrives; idle on the floor, the surface process swims up and walks out
-//   sneak     the sneak measurements (docs/flight.md "Sneak at the touchdown"): sneak held while gliding
+//   sneak     the sneak measurements (docs/dev/flight-landing.md "Sneak at the touchdown"): sneak held while gliding
 //             (does the glide end, corrections?), landings on a 3 x 3 pillar with and without sneak
 // Every flight's go-arounds and rockets are noted (deliverable F: before / after); FLY_BF_SKIP=farm,roof
 // skips cases. Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts), FLY_AREA, FLY_VERBOSE=1.

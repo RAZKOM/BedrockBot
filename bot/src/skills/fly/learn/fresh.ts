@@ -1,4 +1,4 @@
-// docs/flight.md "Learned entries", "The cave changes": is a cave fixture as new as the recordings
+// docs/dev/flight-cave-learning.md "Flying in along a learned line", "When the cave changes between flights": is a cave fixture as new as the recordings
 // that are flown in it?
 //
 // A recorded flight is flown through the cave as it was when it was recorded. A fixture exported before that (the world

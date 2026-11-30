@@ -11,7 +11,7 @@
 // followDistance, sprint, allowBreak, ...) are read live from RuntimeSettings (config/settings.ts).
 //
 // Rules (evaluated every tick by the manager through the processes' wants()):
-// - flee (v2, docs/pve.md "Flee"): health below `fleeHealth` (default 8) with a
+// - flee (v2, docs/dev/pve.md "The flight on foot"): health below `fleeHealth` (default 8) with a
 //   hostile alive within 16 blocks, or a creeper within 6 with health below 10 -> first the runAway
 //   goal to 12 blocks from every threat; then the shelter (else home) only when no threat is between
 //   (its bearing more than 60 degrees off the home bearing, or it is farther than home); otherwise on
@@ -161,7 +161,7 @@ export const FLEE_EAT_CLEAR = 8;
 export const FLEE_CREEPER_RANGE = 8; // merge: same radius as targeting.wantsFlee (CREEPER_AVOID_RANGE)
 export const FLEE_CREEPER_HEALTH = 10;
 /**
- * `creeperReach`, docs/pve.md "A creeper in reach": a creeper's blast hurts within this of the feet (3D):
+ * `creeperReach`, docs/dev/pve.md "A creeper in reach": a creeper's blast hurts within this of the feet (3D):
  * measured 8.6 at 4 blocks and 2.0 at 5.5, no armour.
  */
 export const CREEPER_BLAST_REACH = 6;
@@ -209,7 +209,7 @@ const FLEE_SAFE_MS = 2000;
 export const FLEE_CAUGHT_RANGE = 2.5;
 export const FLEE_CAUGHT_MS = 3000;
 
-// ---- the floors (docs/pve.md "Never die to common mobs", decision 0079) ----
+// ---- the floors (docs/dev/pve.md "Never die to common mobs", decision 0079) ----
 /** Health at or below this with a melee mob within FLOOR_CRITICAL_RANGE: running is not working; the next floor. */
 export const FLOOR_CRITICAL = 4;
 export const FLOOR_CRITICAL_RANGE = 3;
@@ -230,8 +230,8 @@ export const FLOOR_RETRY_MS = 30_000;
  */
 export const FLY_FIRST_HEALTH = 6;
 /**
- * docs/flight.md "The landing looks at hostile mobs": the reflex's reach (eye to box) while a flight comes down
- * onto its landing. The server takes a hit up to 6.2 (docs/pve.md "Server rules"); on the ground the reflex strikes at 3.9
+ * docs/dev/flight-landing.md "Hostile mobs at the landing": the reflex's reach (eye to box) while a flight comes down
+ * onto its landing. The server takes a hit up to 6.2 (docs/dev/pve.md "Server rules"); on the ground the reflex strikes at 3.9
  * because a strike there pushes the mob away. A body that sinks onto a mob pushes nothing aside (the knockback goes along
  * the line from the body, here straight down): what counts is the strikes that land before the mob can reach up, and a
  * zombie hit a body whose feet were 2 to 3 blocks over its own. From 5.5 a body sinking a fifth of a block a tick strikes
@@ -273,7 +273,7 @@ export const WITCH_THROW_NEAR = 2.5;
 /** After her throw the next is 61 ticks (3 s) away: she is fought first at any health within WITCH_FIRST_RANGE for this (ms). */
 export const WITCH_WINDOW_MS = 2000;
 /**
- * `workGuard`, docs/early-game.md "The mine's dangers", decision 0119: with guard off, an archer within
+ * `workGuard`, docs/dev/early-game.md "The mine's dangers", decision 0119: with guard off, an archer within
  * this (feet, 3D) with a line on a bot at work that aims at it or hit it in the last 10 s is fought by guard's fight.
  */
 export const WORK_ARCHER_RANGE = 16;
@@ -287,7 +287,7 @@ export const WORK_ARCHERS_MAX = 1;
 /** a fight for the work on an archer starts only at this health or more (an approach from 16 costs 4 to 8). */
 export const WORK_ARCHER_HEALTH = 14;
 /**
- * `workGuard`, docs/pve.md "workGuard": a witch a fight for the work went for and did not kill is held: the work
+ * `workGuard`, docs/dev/pve.md "Shooters at the work": a witch a fight for the work went for and did not kill is held: the work
  * waits and she is fought again (not ignored for the fight's 30 s) while she is alive and within this (feet, 3D) or aiming
  * at the bot. On the Realm (2026-11-22) the fight's approach failed at once, she was ignored 30 s, and the job walked off
  * exploring with her following and throwing (13 damage).
@@ -307,7 +307,7 @@ export const WORK_WITCH_UNREACHABLE_MAX = 2;
 export const DODGE_RANGE = 16;
 export const DODGE_MELEE = 6;
 
-// ---- hold the ground against what a fist keeps out (docs/pve.md "Track M2") ----
+// ---- hold the ground against what a fist keeps out (docs/dev/pve.md "Judging the reflex on real ground") ----
 /** At most this many melee mobs within HOLD_RANGE are held off by the reflex (it strikes 3 a tick, each every 10 ticks). */
 export const HOLD_MAX = 3;
 export const HOLD_RANGE = 8;
@@ -340,7 +340,7 @@ export function holdGround(i: HoldInput): boolean {
   return i.reflex && i.melee >= 1 && i.melee <= HOLD_MAX && !i.other && i.meleeHits < 2;
 }
 
-// ---- early-game kits (docs/pve.md "Track M4", decision 0079 addendum) ----
+// ---- early-game kits (docs/dev/pve.md "Early-game kits", decision 0079 addendum) ----
 /**
  * the early-kit rules, each a switch the gauntlet can turn off to measure it (test/e2e/gaunt-mobs.test.ts
  * MOBS_RULES, MOBS_AB_RULE). Not settings: they only change choices the guard and the flight on foot already make.
@@ -442,13 +442,13 @@ export interface PveRules {
    */
   followHome: boolean;
   /**
-   * docs/pve.md "The blade strike": the reflex strikes with the hotbar's blade when the hand holds a block, a
+   * docs/dev/pve.md "The blade strike": the reflex strikes with the hotbar's blade when the hand holds a block, a
    * digging tool between digs or nothing, and the hand goes back in the same tick (combat.ts swapHandOk). A pillar holds
    * its block: 0.9 a strike against a stone sword's 5.
    */
   bladeStrike: boolean;
   /**
-   * docs/pve.md "A creeper in reach", decision 0079 decisions 70 and 71, decision 0104: with guard off (nothing fights
+   * docs/dev/pve.md "A creeper in reach", decision 0079 decisions 70 and 71, decision 0104: with guard off (nothing fights
    * the creeper: guard's own hit and run does when it is on), the body leaves a creeper that the reflex's strikes do not
    * deal with (the flight on foot, `creeper`, whatever the health): one within CREEPER_BLAST_REACH whose fuse has burned
    * CREEPER_LIT_BACKOFF ticks, or one within CREEPER_BACKOFF_RANGE while the strike in hand is too weak to keep it off
@@ -460,7 +460,7 @@ export interface PveRules {
    */
   creeperReach: boolean;
   /**
-   * docs/pve.md "After a flee: home to heal", decision 0139: after a flee (on foot or by elytra), while the health is
+   * docs/dev/pve.md "Healing at home after a flee", decision 0139: after a flee (on foot or by elytra), while the health is
    * under fleeHealth + FLEE_RECOVER, the body goes to the nearer of the shelter and home within HEAL_FAR (400) when
    * backHomeBlock is clear and holds there to heal (tasks/heal-home.ts); jobs and chores wait, a command after the flee
    * disarms it. The flee also eats under that mark with food under 18 (a bite's clearance holding).
@@ -732,7 +732,7 @@ export class PveController {
   /** this track's rules (PveRules), all on; the gauntlet turns one off to measure it. */
   readonly rules: PveRules = { ...PVE_RULES_DEFAULT };
   /**
-   * docs/pve.md "The elytra flee": the elytra flee as a flight mode, wired by chat/commands-pve.ts from the
+   * docs/dev/pve.md "The elytra flee": the elytra flee as a flight mode, wired by chat/commands-pve.ts from the
    * flight's own entry point (chat/commands-fly.ts `flee`). `ready`: a flee can take off where the body stands now (the
    * elytra and the rockets at hand, open sky over it, no flight in the air); `go`: take off and land on safe ground far
    * from the hostiles, resolving with what happened (at once when no takeoff was made); `cancel`: drop it on the ground,
@@ -754,7 +754,7 @@ export class PveController {
   /** an elytra flee was asked for and has not answered yet. */
   flyAsked = false;
   /**
-   * docs/flight.md "The landing looks at hostile mobs": the reflex may strike under a flight right now (the
+   * docs/dev/flight-landing.md "Hostile mobs at the landing": the reflex may strike under a flight right now (the
    * body is coming down onto its landing, or settling on it; wired by chat/commands-fly.ts with `flyLandMobs` on).
    */
   flightStrike: (() => boolean) | undefined;
@@ -1386,7 +1386,7 @@ export class PveController {
   }
 
   /**
-   * decision 0137, docs/inventory.md "Junk": the collect after a fight leaves on the ground what it would only throw
+   * decision 0137, docs/dev/inventory.md "The junk rule": the collect after a fight leaves on the ground what it would only throw
    * away again (skills/inventory/junk.ts junkPickup: rotten flesh, mob gear no better than what the bot has, arrows over
    * the cap), judged against the inventory and the armour worn when the collect starts.
    */
@@ -2543,7 +2543,7 @@ export class PveController {
 // ---- processes ------------------------------------------------------------------------------------
 
 /**
- * Flee v2 (priority 100, docs/pve.md "Flee"). Every 5 ticks while active:
+ * Flee v2 (priority 100, docs/dev/pve.md "The flight on foot"). Every 5 ticks while active:
  *   away  runAway to FLEE_AWAY (12) from every threat within 24
  *   home  the shelter (else home) once 12 clear and no threat is between (bearing > 60 degrees off the
  *         home bearing, or farther than home)

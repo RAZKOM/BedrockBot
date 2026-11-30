@@ -1,4 +1,4 @@
-// docs/pve.md "Track M2": the elytra flee (setting `fleeFly`, tasks/pve.ts FleeProcess.flyNow: `!fly home` as the
+// docs/dev/pve.md "Judging the reflex on real ground": the elytra flee (setting `fleeFly`, tasks/pve.ts FleeProcess.flyNow: `!fly home` as the
 // owner's command through the flight skill's own entry point) on a test server for the first time. On bds-gaunt (flat world,
 // midnight, no natural spawns): the bot bare-handed with the flight kit (an elytra in the inventory, 64 rockets in the
 // hotbar, 8 bread), health FLEEFLY_HEALTH (default 10), guard on (radius 16), `fleeFly` on, home FLEEFLY_HOME blocks east

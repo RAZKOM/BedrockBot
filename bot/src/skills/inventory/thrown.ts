@@ -1,4 +1,4 @@
-// decision 0090 decision 13, docs/inventory.md "A drop stays dropped": what the bot throws away
+// decision 0090 decision 13, docs/dev/inventory.md "A drop stays dropped": what the bot throws away
 // stays on the ground.
 //
 // On the Realm (2026-11-16) the room chore dropped 434 cobblestone at its feet three times in 12 s: the bot stood still,

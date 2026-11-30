@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", its W3 part "When the plain walk finds no way";
+// docs/dev/pathfinding.md "Water", its W3 part "When the plain walk finds no way";
 // decisions/0070-water-travel.md "W3": what a walk does when the plain search finds no way at all. The owner's
 // requirement: a walk through the waypoints they set must get there, and unhurt. A goto plans in levels, each only
 // after the one before it found no way (an exhaustive `none`, or a search that went nowhere):
@@ -30,7 +30,7 @@ import type { PathOptions } from './astar.ts';
 /** Blocks the dig way may dig in one goto (all its plans together). */
 export const DIG_WAY_MAX_BLOCKS = 12;
 /**
- * docs/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md: blocks the dig way may dig in one
+ * docs/dev/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md: blocks the dig way may dig in one
  * goto whose body is shut in: every level's search ended in an exhaustive `none` that touched no unloaded world (the
  * cells the body can walk, swim or drop to are a closed pocket: the foot of a shaft a mining walk dug down, a pit it
  * fell into), so nothing but digging leaves the place. Enough for a stair from the ore levels to the surface (2
@@ -48,7 +48,7 @@ export const DIG_WAY_PRICE = 60;
 export const DIG_WAY_HP_COST = 400;
 
 /**
- * docs/pathfinding.md "Long dig ways": the long dig search, for a goto that digs anyway
+ * docs/dev/pathfinding.md "Long dig ways": the long dig search, for a goto that digs anyway
  * (`allowBreak`) whose plain search and its BIG_SEARCH retry were cut with no progress: a dug way of tens of blocks (a
  * stair down a ravine's wall and up the other) costs thousands of ticks at any dig price above the break time, and
  * an A* whose heuristic prices a block at a walk's 3.6 ticks has to expand every node cheaper than that first (the

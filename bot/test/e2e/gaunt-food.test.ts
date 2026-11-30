@@ -1,4 +1,4 @@
-// docs/food.md "A job's food stock", docs/survival.md "Rotten flesh", docs/pve.md "After a flee: home to
+// docs/dev/food.md "A job's food stock", docs/dev/survival.md "Rotten flesh", docs/pve.md "After a flee: home to
 // heal", decision 0139: a long job through a night with mobs on, on a gaunt-like server (normal difficulty, the clock
 // running, mob spawning on). One afk-task bot (the CLI's wiring), in its own random area:
 //   hunger   the Hunger effect's drain as the server applies it (truth:food exhaustion over 20 s at food 20, no
@@ -28,7 +28,7 @@ const runs = (c: string): boolean => !ONLY || ONLY === c;
 const HOME_LEASH = 80;
 /**
  * The job case: no hit takes the health under this. A witch's poison is left out: it stops at 1 and never kills (on
- * the second run a natural witch's potion and its poison took the bot from 10 to 1.2, docs/pve.md "milkCure").
+ * the second run a natural witch's potion and its poison took the bot from 10 to 1.2, docs/dev/pve.md "The witch rush and the milk cure").
  */
 const SAFE_HEALTH = 3;
 const F = FEET_Y;

@@ -1,4 +1,4 @@
-# The flight and nav e2e servers on the test host (Track I1, docs/runbook.md "Tests on the Mac (Track I1)"): the same
+# The flight and nav e2e servers on the test host (Track I1, docs/dev/runbook.md "Tests on the Mac"): the same
 # three containers as on the dev machine (docker/compose.fly.yml and the fly2 / fly3 compose files kept outside the
 # repository), same names, ports and settings, so the suites' defaults (127.0.0.1, FLY_BDS_PORT, ...) work unchanged
 # there. Data in $BEDROCKBOT_TEST_DATA/<fly|fly2|fly3> on the test host, never in a checkout. Started by

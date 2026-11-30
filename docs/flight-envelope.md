@@ -1,4 +1,4 @@
-# The flight envelope (flight v2, Track F0)
+# The flight envelope
 
 What BDS 1.26.60.6 does for the elytra manoeuvres of flight v2, measured on `bds-fly` (udp/19204, FLAT,
 peaceful, fall damage on, strict movement, the truth pack) and set against the bot's flight model. Every
@@ -348,7 +348,8 @@ bottom above the hole's floor on the last tick before its front reaches the wall
 
 ## What this means for manoeuvres
 
-For Track F1 (the manoeuvres and the brake landings) and Track F2 (the planner):
+For the manoeuvres and the brake landings ([decisions/0057-flight-manoeuvres.md](decisions/0057-flight-manoeuvres.md)) and
+the route planner ([decisions/0058-flight-planner.md](decisions/0058-flight-planner.md)):
 
 - **Snap the yaw freely.** Any step in one tick is accepted. The 180 brake stops a 1.55 glide in 8 ticks
   over 4.7 blocks at pitch 0 (losing 1.2 of height), in 10 ticks over 5.2 at pitch -30 (gaining 2.5); -15
@@ -391,7 +392,7 @@ For Track F1 (the manoeuvres and the brake landings) and Track F2 (the planner):
   on the tick before the wall; under that the lip catches (the glide ends, half the speed lost) or the wall
   below hits (12 damage at 1.5). The model's sweep is exact, so simulate the pass rather than aim it.
 
-## Model changes (Track F0)
+## Model changes
 
 | Change | Before | Now | Tests |
 |---|---|---|---|
@@ -407,16 +408,7 @@ For Track F1 (the manoeuvres and the brake landings) and Track F2 (the planner):
 Not changed: the soft blocks (above); the glide start's first tick (the server's first gliding tick is
 0.067 off the model's, never a correction).
 
-## Open points
+## Still open
 
-- The removal's lag is measured on a local BDS (2 inputs). On a Realm it is longer: the loop then keeps
-  boosting a tick or two after the real end and the correction 30 ticks after the fire grows by about 0.02
-  a tick of extra lag. `endBoost(agoTicks)` takes the lag; a measured value from the Realm would replace
-  the default.
-- `GLIDE.confirmTicks` (10) is a guess for a Realm's latency (1 input on the local BDS). Too short would
-  take back a glide the server was about to confirm.
-- The soft blocks are not in the model (no block query for them while gliding).
-- A teleport into the air: the model has the body airborne, the server on the ground for 2 samples (a
-  glide request there jumps it). Not modelled; the bot does not teleport in flight. A gliding body
-  teleported is most likely the same (a ground sample ends the glide), not flown.
-- The headroom a jump takeoff needs (more than 2, enough at 3 by the model) is not flown.
+The removal's lag and `GLIDE.confirmTicks` on a Realm, the soft blocks, a teleport into the air and the headroom a jump
+takeoff needs: [decisions/0056-flight-envelope.md](decisions/0056-flight-envelope.md) "Open points".

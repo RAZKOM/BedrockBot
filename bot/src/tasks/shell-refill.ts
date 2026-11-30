@@ -1,4 +1,4 @@
-// The shell's blocks as processes (docs/early-game.md "The shell's blocks", decision 0104), with `shellBlocks` on:
+// The shell's blocks as processes (docs/dev/early-game.md "The shell's blocks", decision 0104), with `shellBlocks` on:
 //   - `blocks` (a user process, priority 40: the flee, a guard fight and the night rule pre-empt it, a resume digs what
 //     is still short): the dig of skills/survival/shell-blocks.ts for the obtain job (before dusk, after a death it goes
 //     on from, at its end);

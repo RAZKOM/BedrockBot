@@ -1,4 +1,4 @@
-// docs/pve.md "Weapon pull": the hotbar puller with a full inventory. With no free main-inventory slot
+// docs/dev/pve.md "Weapon pull": the hotbar puller with a full inventory. With no free main-inventory slot
 // the wanted item and the hotbar item the pull would have parked exchange places by one `swap` (the survival kit's
 // `exchange`, under the screen the pull holds), for a weapon, a dig tool and a breeding item; the item given up is chosen as
 // for parking (never a candidate of the job, never `keep`, the held slot last); a refused exchange leaves the slots as they

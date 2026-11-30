@@ -1,4 +1,4 @@
-// docs/early-game.md "The way home and the morning after", decision 0111: the morning rule's pure part
+// docs/dev/early-game.md "The way home and the morning after", decision 0111: the morning rule's pure part
 // (chat/kit-morning.ts): when a job that waited out the night may go on, on the mornings the
 // fresh-world runs measured.
 import { readFileSync } from 'node:fs';
@@ -77,10 +77,10 @@ describe('Track E11: the walk out after the night (`morningWay`, kit-morning.ts 
 describe('Track E11 guards (decision 0117)', () => {
   it('the setting is off, and the guide and the decision record name the rules and their numbers', () => {
     const SETTINGS = readFileSync(new URL('../../../src/config/settings.ts', import.meta.url), 'utf8');
-    const DOC = readFileSync(new URL('../../../../docs/early-game.md', import.meta.url), 'utf8');
+    const DOC = readFileSync(new URL('../../../../docs/dev/early-game.md', import.meta.url), 'utf8');
     const ADR = readFileSync(new URL('../../../../docs/decisions/0117-early-leftovers-round-two.md', import.meta.url), 'utf8');
     expect(SETTINGS).toMatch(/morningWay: \{ kind: 'boolean', default: false,/);
-    const from = DOC.indexOf('\n## Early-game leftovers, round two (Track E11)\n');
+    const from = DOC.indexOf('\n## The walk out, a paused gather and the cook retried\n');
     expect(from).toBeGreaterThan(0);
     const part = DOC.slice(from);
     for (const [k, v] of [['MORNING_WAY_RADIUS', MORNING_WAY_RADIUS], ['MORNING_WAY_MS', MORNING_WAY_MS]] as const) expect(part).toContain(`\`${k}\` ${v}`);
@@ -94,10 +94,10 @@ describe('Track E11 guards (decision 0117)', () => {
 describe('Track E9 guards (decision 0111)', () => {
   it('the setting, the guide and the decision record name the rule and its numbers', () => {
     const SETTINGS = readFileSync(new URL('../../../src/config/settings.ts', import.meta.url), 'utf8');
-    const DOC = readFileSync(new URL('../../../../docs/early-game.md', import.meta.url), 'utf8');
+    const DOC = readFileSync(new URL('../../../../docs/dev/early-game.md', import.meta.url), 'utf8');
     const ADR = readFileSync(new URL('../../../../docs/decisions/0111-way-home-and-morning.md', import.meta.url), 'utf8');
     expect(SETTINGS).toMatch(/jobMorning: \{ kind: 'boolean', default: (true|false),/);
-    const from = DOC.indexOf('\n## The way home and the morning after (Track E9)\n');
+    const from = DOC.indexOf('\n## The way home and the morning after\n');
     expect(from).toBeGreaterThan(0);
     const part = DOC.slice(from);
     for (const [k, v] of [['MORNING_SUN', MORNING_SUN], ['MORNING_BURN', MORNING_BURN], ['MORNING_NEAR', MORNING_NEAR], ['MORNING_MAX', MORNING_MAX]] as const) expect(part).toContain(`\`${k}\` ${v}`);

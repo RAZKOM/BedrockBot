@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark", decisions/0068: a real cave rebuilt on the server
+// docs/dev/flight-caves.md "Real-cave benchmark", decisions/0068: a real cave rebuilt on the server
 // from the bot's world cache. The cells come with the build (cave-layout.ts: stone everywhere, then the boxes of air
 // and water), never from the pack: the cave is private data. A build is a session of messages:
 //

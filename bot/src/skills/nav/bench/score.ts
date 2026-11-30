@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's scoring: one record per pair (the oracle's verdict, the navigator's run), the cause-class agreement, and
 // the per-class tables.
 import type { Vec3 } from '../../../world/types.ts';

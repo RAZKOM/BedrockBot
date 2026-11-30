@@ -66,7 +66,7 @@ export class MineProcess extends BaseProcess {
   private readonly stash = new StashStep();
 
   /**
-   * docs/get.md "Stash": every tick in control, when fewer than 2 inventory slots are free
+   * docs/dev/get.md "Stash": every tick in control, when fewer than 2 inventory slots are free
    * (also right at the start), pause the task, run the stash step (chest, shulker box, drop junk) and
    * resume; still full: a trip home and back (skills/home/trip.ts), then on; no home or no room there: the job ends
    * with why. A pre-emption cancels the step (the manager's

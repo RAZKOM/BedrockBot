@@ -1,4 +1,4 @@
-// decision 0110, docs/survival.md "Mending": which hostiles stop a Mending hold (tasks/mend-threat.ts).
+// decision 0110, docs/dev/survival.md "Mending": which hostiles stop a Mending hold (tasks/mend-threat.ts).
 // A hostile within 16 used to stop every hold; at a home by a lake that was every hour. Now only one that can hurt the
 // bot during the hold does: a hit, strike reach, a lit creeper, a shooter with a line, a walker with a path within what it
 // walks in the hold. On fakes: a real MobTracker over no packets, a grid with walls, a path probe that answers as told.

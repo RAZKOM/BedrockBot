@@ -1,4 +1,4 @@
-// docs/flight.md "Manoeuvres (flight v2)", the planner's edges: the
+// docs/dev/flight.md "Manoeuvres", the planner's edges: the
 // manoeuvre library as route-planner edges (maneuvers-route.ts). An edge is flown here the way
 // route/primitives.ts edgeOf flies one: applies, then control(s, now, i) / step / done(s, now, i) tick by
 // tick on the glide formula, the boost on the nominal burn, a landing goal ending the edge on a soft

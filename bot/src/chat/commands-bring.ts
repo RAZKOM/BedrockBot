@@ -1,4 +1,4 @@
-// `!bring` (docs/home.md "Bring", decision 0040), owner-only like every command: the
+// `!bring` (docs/dev/home.md "Bring", decision 0040), owner-only like every command: the
 // second verb next to `!get`. `!get` makes new things and ends at home (`!unload`); `!bring` takes
 // things already stored in the chests at home (by the chest memory, `!stock`) and carries them to the
 // owner.

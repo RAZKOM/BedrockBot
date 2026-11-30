@@ -1,4 +1,4 @@
-// Cooking in a furnace or smoker (docs/food.md "Furnace packets").
+// Cooking in a furnace or smoker (docs/dev/food.md "Furnace packets").
 // Verified on BDS 1.26.60.6 (bds-food, probe and e2e):
 //
 //   open    look at the block, inventory_transaction item_use / click_block on it (the chest click of
@@ -465,7 +465,7 @@ export class Cooker {
       if (n === 0) break;
       if (view()[FURNACE_FUEL]) lastFuel = this.tick();
       else {
-        // docs/food.md "Fuel for the whole batch": the fuel slot empty with input left. The slot takes one
+        // docs/dev/food.md "Fuel for the whole batch": the fuel slot empty with input left. The slot takes one
         // kind, so the first kind ran out: once the furnace has gone out (unlit a second after the slot emptied) or
         // nothing has cooked for an item's time, a second fuelling for what is left, of another kind
         const out = (!this.burning(w) && this.tick() - lastFuel > 20) || this.tick() - lastChange > per + 20;

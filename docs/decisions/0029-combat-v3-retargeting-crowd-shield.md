@@ -78,3 +78,49 @@ shield, Bedrock's main defence against skeletons, was ignored.
   crowd rule on both sides (both used by the e2e comparisons).
 - Truth pack: `stance` and `blocklog` (packs/truth/src/shield.ts) give tests the server's view of
   sneaking, the offhand and blocked hits.
+
+## Measured: re-targeting
+
+On bds-pve (iron sword, no armour, zombies with resistance II so a kill takes 5 hits; runs alternating on / off, 5 each;
+`pve-combat` e2e):
+
+| Layout | Re-targeting on | Single target (old) |
+|---|---|---|
+| Two zombies 2 blocks apart, the bot between them | 14 hits taken over 10 runs (two gate runs: 4 and 10), 2 to 4 switches per run, about 100 ticks per pair | 9 hits (3 and 6), about 100 ticks per pair |
+| Sent at a zombie 8 blocks away (held in place), another 1.5 blocks behind the bot | 1 hit over 10 runs (1 and 0), 1 switch per run (to the zombie behind), about 145 ticks | 6 hits (4 and 2), about 140 ticks |
+
+Next to the bot re-targeting is slightly worse (0 to 4 hits per run against 0 to 2). An earlier version that switched at
+once on every knockback and turned 40 degrees per tick took 13 hits against 5 (it alternated between the two, spreading its
+damage and standing still while turning).
+
+## Measured: the crowd rule
+
+On bds-pve (`pve-crowd` e2e): guard on, health 10, a zombie fought and 3 more summoned around the bot: the fight ended
+`crowded` 572 to 594 ms after the summons and the flight started in the same evaluation. Iron armour, iron sword, 3 zombies
+at health 11, 45 s per run (two gate runs of 3 runs each):
+
+| Crowd rule | Damage per run | Deaths | Zombies killed | Flights |
+|---|---|---|---|---|
+| on | 5.5, 2.8, 5.5, 8.6, 12.4, 2.8 (mean 6.3; lowest health 3.6) | 0 | 8 of 18 | 9 |
+| off | 4.1, 1.4, 2.8, 9.7, 4.1, 4.1 (mean 4.4; lowest health 5.8) | 0 | 9 of 18 | 7 |
+
+Over all 6 suite runs (18 runs each) the mean damage was 5.2 with the rule and 5.3 without, no death either way.
+
+## Measured: the shield
+
+`pve-crowd` e2e, skeleton duels at 10 blocks, skeletons with resistance III so the duel lasts 8 hits, 5 duels with and 5
+without the shield per suite run, alternating:
+
+| Suite run | With shield: arrows reaching / hurting (damage) | Without: reaching / hurting (damage) | Shield up |
+|---|---|---|---|
+| no armour | 9 / 6 (25.0) | 11 / 11 (45.0) | 103 ticks |
+| iron armour | 10 / 8 (16.0) | 9 / 9 (18.5) | 80 ticks |
+| iron armour | 9 / 6 (10.4) | 9 / 9 (16.2) | 86 ticks |
+| iron armour | 10 / 9 (19.0) | 11 / 11 (22.3) | 72 ticks |
+| iron armour | 10 / 7 (14.1) | 8 / 8 (15.9) | 113 ticks |
+
+12 of 48 arrows blocked over 25 duels; arrows that hurt 36 with the shield against 48 without. Without armour one duel
+without the shield killed the bot (4 arrows of 6), hence the armour in the suite. The duels with the shield are a little
+slower (sneaking slows the approach). Creeper duels with the shield, 3 per suite run, 9 in all: all killed in 110 to 120
+ticks with 3 strikes, the shield up 10 or 20 ticks (one or two fuses), 0 explosion damage, 0 damage. Facing a zombie with
+the shield up for 8 s: 5 swings, 0 damage, 20 durability (the same in 4 suite runs); down: 7 swings, 7 hits, 21 damage.

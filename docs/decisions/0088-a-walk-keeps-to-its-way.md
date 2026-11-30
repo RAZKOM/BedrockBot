@@ -2,7 +2,7 @@
 
 Date: 2026-11-15. Status: accepted; no setting (see decision 9). Builds on [0066](0066-coarse-layer.md) (the coarse
 layer and its corridor), [0072](0072-reachability.md) (the walk's reach and its probes) and the landing search that
-prices a landing by the probe of its walk (docs/flight.md "L2: the walk priced by its path, probes that finish"). It is
+prices a landing by the probe of its walk (docs/dev/flight-landing.md "The walk priced by its path"). It is
 a new record, not an addendum to 0066 or 0072: neither the corridor nor the reach rules change. The navigator gains a
 way that it keeps across re-plans, and the flight hands it one. Details and numbers:
 [../pathfinding.md](../pathfinding.md) "A walk keeps to its way (Track W2 way, decision 0088)", and
@@ -95,3 +95,82 @@ live walking settings and the worker's budgets):
 - Not done:
   - a way from anything but the landing probe (a learned path, a corridor's) is not handed;
   - a hostile does not make a kept way give way.
+
+## Measured
+
+Rules: docs/dev/pathfinding.md "A walk keeps to its way".
+
+The Realm walks that started it (2026-11-14 and 15): 17 walks from a flight's landing at a cave's mouth to five goals
+deep in a cave under a mountain; the landing probe had found the whole walk (76 to 166 blocks of path). The end lines
+said 141 to 214 blocks for probed paths of 112 to 167; twice the walk turned back to its landing; once it wandered for
+355 s where three repeats took 101 to 154 s. Offline with one zombie on the probed way at 0.3 and one at 0.6 of it,
+walking towards the body: on cave_8, 342 blocks of path for a probed 149, in every run; on cave_19, 314 for 134 in 2 runs of 10
+(the search's budget decides); 36 turns back in 12 of those 20 runs.
+
+The closed loop over the cave's extract (this PC, 2026-11-15, 10 runs per goal and case, every run arrived, no damage;
+blocks of path walked against the probe's, in the probe's unit, p50 / max):
+
+| case | cave_17 | cave_16 | cave_19 | cave_8 | cave_9 | turns back |
+|---|---|---|---|---|---|---|
+| before, nothing in the way | 0.966 | 0.986 | 0.985 | 0.933 | 0.983 | 0 |
+| before, two zombies on the way | 1.099 | 1.064 | 1.015 / 2.352 | 2.292 | 1.019 | 36 in 12 runs |
+| after, the probe's way handed | 1.018 | 1.013 | 1.010 | 1.007 | 1.009 | 0 |
+| after, two zombies on the way | 1.018 | 1.013 | 1.010 | 1.007 | 1.009 | 0 |
+| after, no way handed (a plain `!goto`) | 0.966 | 0.986 | 0.985 | 0.933 | 0.983 | 0 |
+| before, the walk interrupted and resumed | 0.979 | 0.985 | 0.985 | (not interrupted) | 0.984 | 0 |
+| after, the walk interrupted and resumed | 1.031 | 1.012 | 1.010 | (not interrupted) | 0.991 | 0 |
+
+The interrupted walk: a zombie 5 blocks beside the probed way at 0.3 of it. Once the body is within 8 blocks of it, the
+goto is cancelled. The body walks to the zombie, stands 40 ticks, the zombie is gone, and the goto is asked again with
+`resume`. On cave_8 no standable cell lies 5 off the way there, so that walk was not interrupted. After the resume, the
+walk rejoined its way in 4 to 6 nodes (a search of 6 to 34 nodes, 0.6 to 7.5 ms on this PC). No damage. Before
+`WAY_ON_V` was 0.6, the resumed walk took 1 HP in every run.
+
+- Seconds, before against after, nothing in the way: cave_17 30.3 against 31.0; cave_16 40.8 against 41.3; cave_19
+  48.1 against 51.5; cave_8 52.6 against 57.9; cave_9 57.6 against 62.3. The probe's way is a little slower: it takes
+  no long falls (on cave_8 a stair of drops beside lava, against the walk's own fall).
+- With the zombies, before against after: cave_8 106 s against 57.9 s; cave_19 53.4 s (95.4 in the 2 runs that went
+  down the side passage) against 51.0 s.
+- Plans a walk, after: 2 or 3 (the way, the search beside it, and on cave_9 a plan-ahead from the way's partial end).
+  Before: 2 to 4, and 4 to 6 with the zombies.
+- A plain `!goto` (no way handed) walks tick for tick as before.
+
+On a server (`test/e2e/nav-way.test.ts`, the cave's extract rebuilt round the five walks, a box of 171 x 198 x 162,
+this PC, 2026-11-15, 10 runs a goal and side, every run arrived, no damage, no turn back):
+
+| side | cave_17 | cave_16 | cave_19 | cave_8 | cave_9 |
+|---|---|---|---|---|---|
+| before: blocks against the probe's / s | 0.966 / 28.3 | 0.986 / 40.6 | 0.988 / 47.0 | 0.941 / 51.3 | 0.991 / 56.7 |
+| after: blocks against the probe's / s | 1.018 / 32.1 | 1.013 / 42.3 | 1.010 / 48.3 | 1.007 / 54.9 | 1.008 / 58.6 |
+
+The probes found the same paths as offline (to 0.1 blocks), so the rebuilt cave is the extract's. The same walks
+interrupted on the server (`NAV_WAY_GUARD=1`, 10 runs a goal and side; bds-cache is peaceful, so the guard's fight is
+stood in for: at 0.3 of the way the goto is cancelled, the body walks to a cell 5 off the way, stands 40 ticks, and the
+goto is asked again with `resume`; on cave_8 no such cell): every run arrived, no damage, no turn back; before 0.986 to
+1.031 of the probe, after 1.008 to 1.074; every resumed walk took its way up again (it stood on the way, or rejoined it
+a few nodes on); after took 0 to 3.9 s longer than before (a fresh plan from the side cell is a little shorter than
+going back onto the way, but not by 20 %, so the way is kept).
+
+On the test host under the live bot's CPU policy (`--as-live`, `--speed 1`, 2026-11-15, the same cases, 10 runs each):
+after 1.007 to 1.031 of the probe's blocks, interrupted or not, with no turn back and no damage; before, with the
+zombies, the walk went down the side passage on cave_19 in every run (2.39 of the probe, 30 turns back in 10 runs), on
+cave_8 0.98; the search beside the way took 0.46 to 2.0 s in the worker while the body walked (the walk's own first
+search before: 0.5 to 2.0 s); a rejoin 2 to 33 ms in-thread; 7 of 262 probes ran out of their budget in a job's first,
+cold run (then no way is handed, and the walk plans as before).
+
+The reach bench at the live settings (`--config live --place off --speed 1`, worlds 1 to 10 of every class, the test
+host, 2026-11-15), main against this change, pair by pair: 1262 pairs each, 1260 with the same outcome and the same
+damage; ticks over the 1221 pairs both arrived at +0.54 %; caves:1:0 arrived with 1 HP of damage against 0 on main
+(main does the same on this PC in 2 of 3 reruns); lava:7:10 arrived where main died (main arrives on this PC in 2 of 2
+reruns): both the wall-clock budgets' run-to-run spread, not this change. False unreachable 2 against 3, deaths 0
+against 1. One bench worker ran out of its 6 GB heap in both runs (main's worker reaches 6.1 GB on long:1 on this PC
+too: the bench's, not this change's); no pair was lost to it.
+
+On the Realm (2026-11-15, deployed; 10 night trips to the five goals, the guard fighting on the way): nine walks were
+handed the probe's way (76 to 166 blocks; the tenth landing had no probe of its own cell and planned as before). All
+arrived; none turned back to its landing and none wandered. Eight of the ten walks were interrupted by the guard at
+least once: each went on along its way from the node the body stood on (`walking the handed way from node k`,
+`walking the resumed way`), and once, 3.9 blocks off it, a rejoin of 8 nodes (3 ms) took the body back. The end lines'
+blocks, which count the body's motion, read 1.29 to 1.42 of the probe's (1.26 to 1.37 is the unit alone; the rest is
+the fights). The trips took what they took before or less (76 to 120 s to four of the goals; 117 and 148 s to the
+fifth, the longer one with a landing moved for a creeper and a second flight to another mouth).

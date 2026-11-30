@@ -1,9 +1,9 @@
-// Fire and lava reactions (docs/nether.md "Fire"): when the bot burns (its own
+// Fire and lava reactions (docs/dev/nether.md "Fire"): when the bot burns (its own
 // `set_entity_data` flag `onfire`, or the body touches lava / fire) and loses health, it walks to the
 // nearest cell that is not burning and not next to fire or lava, then eats (tasks/process/portal.ts
 // FireProcess runs it as a process above flee). No water bucket: it would evaporate in the Nether and the
 // bot carries none on purpose.
-// docs/survival.md "The fire escape": fireOuts ranks every way out (clear cells, water, powder
+// docs/dev/survival.md "The fire escape": fireOuts ranks every way out (clear cells, water, powder
 // snow), fireToPutOut lists the fire to strike out (the own cell, the straight line to a way out), straightWalk says
 // whether a straight walk through fire has floor and room; BurnWatch also reads the bot's fire resistance.
 //
@@ -14,7 +14,7 @@ import type { PacketSource, Vec3 } from '../../world/types.ts';
 /** Blocks that set the body on fire or hurt it by heat (the planner already never stands in or on them). */
 export const HOT_BLOCKS: ReadonlySet<string> = new Set(['fire', 'soul_fire', 'lava', 'flowing_lava', 'magma', 'campfire', 'soul_campfire', 'lava_cauldron']);
 
-/** the fire blocks a strike puts out (start_break on the fire block: gone at once; measured on BDS 1.26, docs/survival.md "The fire escape"). */
+/** the fire blocks a strike puts out (start_break on the fire block: gone at once; measured on BDS 1.26, docs/dev/survival.md "The fire escape"). */
 export const FIRE_BLOCKS: ReadonlySet<string> = new Set(['fire', 'soul_fire']);
 
 /** What fireEscape reads (NavGrid satisfies it). */

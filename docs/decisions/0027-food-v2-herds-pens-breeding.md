@@ -76,3 +76,36 @@ and the farm to grow back.
   fill needs the real block (fence, gate, height), and animals near the bot are in loaded chunks anyway.
 - **Breeding as part of the food chore**: different trigger (a pen and its food, not hunger), different
   period, and it must not delay eating; a separate process at the same priority stays simple.
+
+## Measured
+
+e2e on bds-food (BDS 1.26.60.6, difficulty easy), `food-herds` (2 tests) and `food-breed` (3 tests); the two gate runs
+of all `food-` suites: 8/8 green in 242.3 s and 226.2 s:
+
+| What | Results |
+|---|---|
+| herd mark | 4 cows summoned 120 blocks east, the bot 6 blocks from them: one mark `{"cow":{"adults":4}}` in their cell within 1 s |
+| entity tracker range | walking away, the cows stayed in the tracker up to 75.0 to 81.0 blocks; at home (112 blocks) none |
+| `!food 4` from 112 blocks, `foodLeave 0` | the walk back to the mark (121 blocks) and the hunt: done in 28.3 to 34.7 s, 2 to 3 kills, 4 to 6 beef (truth inventory), `(1 walk to remembered herds)` |
+| `!food 6`, 2 cows in a 7 x 7 pen, 2 free, `foodLeave 0` | the 2 free cows killed in 5.8 to 8.0 s, the pen untouched (truth: 2 in the pen, 0 outside), no walk to the stale mark of the cows just killed |
+| `!breed cow 1`, 2 cows in a pen, 16 wheat | both fed 2.6 to 6.6 s after the command (walk 7 to 15 blocks, each feed taken in 2 to 3 ticks), calf 3.1 to 3.4 s after the second feed (5.6 to 10.0 s after the command); 14 wheat left; gate closed |
+| `autoBreed on`, 4 adults in the chorePen (2 just bred) | the chore started 0.8 to 1.0 s after the `!set`, walked 13 blocks into the pen, fed the 2 ready cows, calf; next look 10 min later |
+| `autoBreed off` | 8 s with a chorePen, wheat and 2 cows: no check, no process, no wheat used |
+| `!food 6 pen` (food-gather test 1 with the new rules) | 2 of 4 penned cows killed, 2 adults and the calf left, gate closed afterwards |
+| gates | open 1.1 s while the bot entered, 1.0 s while it left; truth `open_bit` false after every run |
+| `HerdMemory.observe` | 0.15 ms mean, 1.2 ms max |
+
+## Open points
+
+- Pens are found on the mob's own level with a 12-block fill. A pen larger than 25 x 25, a pen on a slope whose fence
+  steps up, or a pen in a chunk that is not fully loaded reads as no pen (its animals count as wild and follow
+  `foodLeave`); raise `foodLeave` near such farms. A barn of two-high walls without any fence, wall or gate is not a
+  pen either.
+- The home return after a job walks with the owner's `closeDoors` setting; the hunt and the breeder already left the
+  pen and closed its gate, so only other doors on the way are affected.
+- Herd marks record what the tracker sees; a herd that moved is found again only when the bot passes within about 80
+  blocks. Marks are not shared between bots.
+- Breeding was verified with cows (wheat); the other kinds' foods are vanilla facts, not measured here. No sheep
+  shearing, no egg collection.
+- The chore hunts within 48 blocks first, then walks to remembered herds within 200 blocks; with nothing in range and
+  no herd remembered it looks again every 10 minutes.

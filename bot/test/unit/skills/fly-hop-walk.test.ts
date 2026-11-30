@@ -1,4 +1,4 @@
-// docs/flight.md "The hop asked from a walk"; decisions/0082 addendum 2: the hop under one roof
+// docs/dev/flight-lines.md "A flight under a roof is decided standing"; decisions/0082 addendum 2: the hop under one roof
 // asked from a walk. Two faults of the Realm, each reproduced here and guarded:
 //
 //   1 the proof goes stale while the body walks on: a decision made standing (learn/standing.ts), the stand itself

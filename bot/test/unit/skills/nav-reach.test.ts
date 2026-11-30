@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability", decisions/0072-reachability.md: the "why unreachable" parts
+// docs/dev/pathfinding.md "Reachability", decisions/0072-reachability.md: the "why unreachable" parts
 // (nav/reach.ts: the relaxed options, the rules read off a path, the sealed pocket, the cause words), the frontier end
 // for a goal in unloaded world (nav/astar.ts PathOptions.frontier), the planner never standing on a cell its own path
 // dug, and the guide's section.
@@ -175,9 +175,9 @@ describe('Track R1: a path never stands on a cell it dug (nav/astar.ts dugOnTheW
   }, 60_000);
 });
 
-describe('Track R1: the guide (docs/pathfinding.md "Reachability (Track R1)")', () => {
-  const doc = readFileSync(new URL('../../../../docs/pathfinding.md', import.meta.url), 'utf8');
-  const at = doc.indexOf('\n## Reachability (Track R1)\n');
+describe('Track R1: the guide (docs/dev/pathfinding.md "Reachability")', () => {
+  const doc = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
+  const at = doc.indexOf('\n## Reachability\n');
   const s = doc.slice(at, doc.indexOf('\n## ', at + 4));
 
   it('has the section, links the decision, names every rule, station and constant with its value', () => {

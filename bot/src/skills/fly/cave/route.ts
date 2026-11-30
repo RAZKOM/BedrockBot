@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight": a waypoint route as a corridor. `!fly via <wp> ...` and
+// docs/dev/flight-caves.md "Cave flight": a waypoint route as a corridor. `!fly via <wp> ...` and
 // `!fly route <prefix>` hand the corridor executor (corridor/executor.ts) a provider whose corridor is the
 // owner's waypoints in order: the waypoints are hints, the corridor's windows (stretches.ts nextWindow, the via
 // anchors and the bend points between them) are the plan, and everything else is the executor's: the cruise

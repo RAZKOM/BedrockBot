@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "Early-game leftovers", decision 0112, on a flat, peaceful server
+// e2e (tag @bds), docs/decisions/0112-early-leftovers.md "Measured", decision 0112, on a flat, peaceful server
 // with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another). One afk-task bot.
 //   step    the night shell on a step down: the ground one lower along one side of the shelter (a river bank's measured
 //           case); 16 cobblestone, `nightShell` on, the clock to dusk: every cell of the shell solid (the cell under that

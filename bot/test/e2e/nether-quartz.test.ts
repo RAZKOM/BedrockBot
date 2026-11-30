@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/survival.md "Mending, part two", "Quartz and the Nether": what a `!mend` quartz
+// e2e (tag @bds), docs/dev/survival.md "Mending", docs/dev/nether.md "Quartz for experience": what a `!mend` quartz
 // trip would find, on bds-nether (a generated default world, seed 7; nether-truth.ts). A measurement only (NETHER_PROBE=quartz).
 // For NETHER_SITES random sites of the Nether (default 8; x, z within the area of nether-truth's privateArea / 8): the
 // first standable cell near y 64 (solid under, two air cells, no lava within 2) stands in for a portal's arrival; the

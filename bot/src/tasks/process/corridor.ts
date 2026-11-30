@@ -1,11 +1,11 @@
-// docs/flight.md "Corridor flight", skills/fly/corridor/: an underground window of a corridor as a process of its own
+// docs/dev/flight-routes.md "Corridor flight", skills/fly/corridor/: an underground window of a corridor as a process of its own
 // (docs/processes.md). A user process (`fly`, like the cruise's FlyProcess) for the ground work: the elytra on
 // and rockets into the hotbar, then the window flown from standing on the chain of trackers (drive.ts
 // flyStretch). While the body is in the air its priority is FLIGHT_PRIORITY (above flee, as the FlightProcess
 // holds the cruise's flight), so nothing pre-empts a body gliding through a bore; on the ground it is a user
 // command again. The elytra stays on after the window (the next window takes off again; the corridor trip
 // puts the chestplate back on at its end, chat/commands-corridor.ts).
-// docs/flight.md "A window under a roof refills from the box": a window the trip says must refill
+// docs/dev/flight-routes.md "A window refills its rockets from the box": a window the trip says must refill
 // (`refill`: its loose rockets fewer than its proof needs) refills from the fireworks box first, on a cell the cave rules
 // allow (kitops.ts caveBoxSpots), never with a hostile in reach, and never flies away from a box it did not carry again.
 import { silentLogger, type Logger } from '../../log.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "The iron age": `!get` of iron items through the obtain job, on a flat,
+// e2e (tag @bds), docs/dev/early-game.md "The iron age": `!get` of iron items through the obtain job, on a flat,
 // peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another).
 // One afk-task bot in its own area; iron ore set into the floor, an oak tree.
 //   pickaxe  a stone pickaxe, 8 cobblestone and 3 logs carried, 3 iron ore in the floor: `!get iron_pickaxe` mines the

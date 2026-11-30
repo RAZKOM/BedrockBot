@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "The first night", decision 0098: the night shell on a flat, peaceful
+// e2e (tag @bds), docs/dev/early-game.md "The first night", decision 0098: the night shell on a flat, peaceful
 // server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another one).
 // One afk-task bot with 16 cobblestone, the shelter at its feet under the open sky and home 6 blocks away.
 //   on   nightShell on, the clock to 13000: inside the shelter it walls itself in (the 8 cells round the feet and the

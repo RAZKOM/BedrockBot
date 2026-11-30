@@ -1,4 +1,4 @@
-// The debug map's copy of the shared map painting (decision 0062, docs/map.md "Painting"). The painting
+// The debug map's copy of the shared map painting (decision 0062, docs/dev/map.md "Painting"). The painting
 // is ONE module, health/panel/client/paint.ts: the panel's map screen imports it as a browser module and
 // the server / tests import it directly. The /map page is a classic inline script on the plain health
 // server (no panel, no /ui/ route), so it embeds the same module as text: PAINT_JS is that file with its

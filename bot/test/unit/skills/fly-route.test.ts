@@ -1,4 +1,4 @@
-// docs/flight.md "Route planner"; decisions/0058: the kinodynamic flight planner offline: the swept
+// docs/dev/flight-routes.md "The route planner"; decisions/0058: the kinodynamic flight planner offline: the swept
 // collision, the primitives against stepBody, the heuristic's energy bound, the search on tunnels, the burn
 // robustness, the tracker on stepBody with random burns and newly loaded chunks, the worker, the benchmark set.
 import { afterAll, describe, expect, it } from 'vitest';
@@ -257,7 +257,7 @@ describe('route worker', () => {
   }, 20_000);
 });
 
-describe('route benchmark (the standard set, docs/flight.md "Benchmark")', () => {
+describe('route benchmark (the standard set, docs/dev/flight-routes.md "Benchmark")', () => {
   const lines: string[] = [];
   afterAll(() => {
     console.log(`[fly-route benchmark]\n  ${lines.join('\n  ')}`);

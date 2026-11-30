@@ -1,10 +1,10 @@
 // Built-in defaults shared by the CLI, the config file loader and the update notifier.
-// The game version and the BDS build move together (docs/versions.md "Pins and upgrades"); change
+// The game version and the BDS build move together (docs/dev/versions.md "Pins and upgrades"); change
 // them only through the version-bump playbook (tools/bump-version/playbook.md).
 
 /**
  * Game version the bot prefers: protocol 2225 (bedrock-protocol 3.61.0, minecraft-data 3.119.0). BDS and clients
- * 1.26.60 to 1.26.65 all speak 2225; bedrock-protocol checks only the number (docs/versions.md "1.26.65"). With no
+ * 1.26.60 to 1.26.65 all speak 2225; bedrock-protocol checks only the number (docs/dev/versions.md "1.26.65 and the npm releases"). With no
  * pinned version it is the first candidate of `auto` (config/resolve.ts autoVersions; docs/versions.md "One build,
  * two protocols"), the one a Realm is tried with before any version has spawned.
  */

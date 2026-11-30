@@ -1,4 +1,4 @@
-// Learned flight paths (`!learn`, docs/flight.md "Learned paths"): the owner flies a path (through a cave mouth, from the
+// Learned flight paths (`!learn`, docs/dev/flight-lines.md "Learned paths"): the owner flies a path (through a cave mouth, from the
 // xp farm home) while the bot watches; the bot records what the server tells it about that player (move_player: the eye
 // position, the look, on-ground; add_entity: the rockets fired next to them) and keeps it as a named path. The path is a
 // demonstration of a line that works, not a script: later flights recognise it and steer along it where it helps.

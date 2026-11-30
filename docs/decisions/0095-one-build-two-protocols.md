@@ -45,3 +45,41 @@ before it logs in. No minecraft-data release has 1.26.70 yet.
 - When a minecraft-data release ships 1.26.70: drop the recipe, its patch entry and the beta hunk in one change
   (tools/bump-version playbook, "A preview's protocol").
 - Rollback: pin `--version 1.26.60` (no code change), or revert the change and `pnpm install`.
+
+## Measured
+
+Local BDS, 2026-11-16:
+
+| Case | Result |
+|---|---|
+| `auto` against BDS 1.26.65.1 (RakNet) and BDS 1.26.70.24 (NetherNet) | spawned on 1.26.60 and on 1.26.70; 0 unknown runtime ids; chat came back |
+| `auto` with the ping protocol removed (a Realm's case): BDS 1.26.70.24 | refused 1.26.60 (`outdated_client`), spawned on 1.26.70 about 2.3 s later |
+| the same against BDS 1.26.65.1 | spawned on 1.26.60 at once |
+| `auto` against `--version 1.26.60` on BDS 1.26.65.1, the packets the bot sends | the same 13 packets in the same order; the only difference was the runtime id the server assigned (inputs compared with their varying fields masked) |
+| the CLI (`node src/index.ts --no-config`, no `--version`) against both servers | exit 0 |
+
+## Measured: the 1.26.70 preview
+
+BDS 1.26.70.24 (NetherNet LAN, flat world, truth pack; the bot on 1.26.70 through `e2e-profile.ts custom`):
+
+| Check | Result |
+|---|---|
+| `verify.mjs 1.26.70 --deps self --transport nethernet --chunk 3,3` | pass: login 2.0 s, spawn 3.1 s, subchunk, 20-tick walk with 0 corrections, 0 decode errors; the server lists 2109 items (BDS 1.26.65.1: 2080) |
+| e2e echo, chat, keepalive, world-chunks, world-updates, world-entities, skills-input | passed |
+| e2e world-registry: one of every block type the server registers, and the strip | 0 unknown runtime ids (the strip skips disc_press, which 1.26.70 removed) |
+| e2e nav-stairs, nav-fence, nav-water, nav-ladder, nav-flat | 31 of 31 |
+| e2e dig: the earlier cases and the 7 blocks whose data changed | all passed; obsidian 131 ticks, white wool slab 23, white concrete slab 26, poplar log 14, stone 22, iron ore 22 (the table's 132, 24, 27, 15, 23, 23) |
+| e2e data-truth: stack sizes | 1651 item types compared, 0 differ (2 before `NEWER_ITEM_STACKS`) |
+| e2e data-truth: standing heights | 24 of 24: the 14 of 1.26.65.1, and 10 new blocks (snow_bricks, brittle_ice, polished_calcite, calcite_pillar, chiseled_soulshale, chiseled_packed_ice 1; calcite_wall and polished_calcite_brick_wall 1.5; packed_ice_brick_slab 0.5; snow_brick_stairs 1) |
+| e2e pve-combat, the zombie fight | 2 of 2 |
+| e2e read-errors with both boxes named (`P1_BOTHNAMED=1`) | 2 of 2, no unreadable packet |
+| e2e test-inv | 13 of 13 |
+| e2e reconnect | the bot came back after `docker restart` (30 s) and after a kick (3.3 to 3.5 s), and the refusal case passed. The tick count of the duplicate check read 43 or 44 against a limit of 42 in 2 runs, the same as on BDS 1.26.65.1 (decision 0094 "Measured") |
+
+## Open points
+
+What is not proven on 2259: the music and data store packets (none seen); a Realm on 1.26.70; NetherNet with
+services signalling (the Realm path) on 2259; an ack for the type-3 discovery packets (none of four tried stopped the
+copies; a spawn works without one). The release may change the protocol number: then the 1.26.70 attempt is refused
+too, and the data is derived again for the release or taken from minecraft-data's branch (tools/bump-version
+playbook, "A preview's protocol").

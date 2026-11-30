@@ -1,4 +1,4 @@
-// docs/farming.md "Water for the plot", decision 0105: the starter plot's water: surface sources only, pools
+// docs/dev/farming.md "Water for the plot", decision 0105: the starter plot's water: surface sources only, pools
 // tried nearest first, water remembered by the world cache, the bounded search walk, and the reply's reason.
 import { describe, expect, it } from 'vitest';
 import { checkSite, type PlotSite } from '../../../src/skills/farm/plot.ts';

@@ -130,3 +130,48 @@ Consequences:
   choices; the token in none of the bot's output, the state, the help, the away block, the events or the replies.
 - Not measured: Discord itself (no test may call it); its limits are the documented ones.
 - Decision 5 made general: https is the user's choice of front; `tailscale serve` is one example among others.
+
+## Measured
+
+On bds-core (`panel-away` e2e, n3, `askWaitS` 10, through the panel's API):
+
+| Case | What was measured |
+|---|---|
+| timeline | a queue of `!craft diamond_sword` with no materials (failed), a `!goto` about 31 blocks off during which the bot was killed, and `!pos` (done). `GET /api/timeline` since the start: 4 groups, the death in the walk's group as a head line (`died (generic) at ...`), the line `1 job done, 1 failed, 1 cancelled, 1 death, 0 reconnects`. The walk ended `cancelled` (`interrupted (last: walking to ...)`, [../queue.md](../queue.md) "Known limits"). 1 879 bytes over 16 events, answered in 1 to 2 ms. The away block was 302 bytes of a 15 762-byte lite state. With `notify` on, the death's note was in the block 1.1 to 1.2 s after the kill |
+| answer | `askOwner` on: the question was in the away block 0.0 s after the failure, with `retry`, `next`, `stop`, default `next`, a 10 s deadline. The queue's hold line named it, and the next job waited. `!answer <id> retry` put the job back first in line; it failed again and asked again. `!answer <id> next`: the next job started 5.3 s after the answer and ended `done`. Both answers were `ask.answered` events with `how: panel`, and both questions were notes |
+| timeout | left alone with `onfail next`: the next job started 15.3 to 15.4 s after the failure (`question #N unanswered after 10 s: next (the default)`). With `onfail stop`: the queue was paused from the failure (`#N failed: the owner is asked`) and still paused after the wait (`#N failed (unanswered: the onfail rule)`), the next job waiting |
+
+On bds-core (`panel-discord` e2e, n3, a fake webhook on the loopback, `notify` off so Discord alone made the notes,
+the URL from `BEDROCKBOT_DISCORD_WEBHOOK`):
+
+| Case | What was measured |
+|---|---|
+| test | `!notify test` through the panel's API: one POST 0.23 to 0.24 s after the command, the reply `discord: sent (204)` |
+| death | the bot killed by the server: one POST 1.15 to 1.20 s after the kill, none more in the next 5 s |
+| question | `askOwner` on, a queued `!craft diamond_sword` with nothing: one POST 0.01 s after the question was asked, with the choices `1 retry (retry it (next in line)), 2 next (go on with the next), 3 stop (pause the queue)`, `in 30 s: next (the default)` and how to answer; none more after `!answer <id> next` |
+| secret | the token in none of the bot's whole output (about 10 000 characters), `/api/state`, `/api/state?lite=1`, `/api/help`, `/api/away`, `/api/events`, the event store's files, and the replies of `!set`, `!set notifyDiscord`, `!notify` |
+
+Unit worst cases: the away block 4 738 bytes (4 questions of 6 choices, 3 notes, every text at its limit); a timeline
+of 48 job groups with full head lines 149 313 bytes (`health/panel/budgets.ts` `away`, `timeline`).
+
+Secure contexts, headless Edge on the PC, n=1 per origin: `http://127.0.0.1:<port>` and `http://localhost:<port>`
+secure (`Notification.permission` `default`, a service worker and `PushManager`), `http://<LAN address>:<port>` not
+(`denied`, no service worker); the table is in [../dev/away.md](../dev/away.md) "What reaches the owner". The
+headless browser left the service worker's registration pending, so a notification on Chrome for Android through
+`/sw.js` was not measured.
+
+## Open points
+
+- A closed page gets nothing except through Discord (`notifyDiscord` and a webhook, or the Discord bot of decision
+  0118). Web Push needs https and a vendor push service; other outbound channels need their own account. Neither is
+  built ([../dev/away.md](../dev/away.md) "Web Push (not built)").
+- The webhook is one way. An answer goes back through `!answer` in the game or the panel, or the Discord bot's
+  buttons.
+- Discord itself was never called by a test. The limits and status codes are Discord's documented ones. The fake
+  server answers 204; the unit tests feed 429, 401, 404, 5xx and requests that never answer.
+- Over plain http on the LAN or VPN, an open page has a tone, the banner and the title, not a system notification.
+- A notification on Chrome for Android through `/sw.js` was not measured on a phone.
+- Only a failed queued job asks. Other places that could ask (a death far from home, a trip refused for wear) need
+  their own question and default.
+- A death during a queued walk ends it `cancelled`, so it does not ask ([../queue.md](../queue.md) "Known limits").
+- The timeline reads at most 5 000 events. A longer window says `truncated`.

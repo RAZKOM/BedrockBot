@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Long falls": why a goto that ended `unreachable` did not take a long fall.
+// docs/dev/pathfinding.md "Long falls": why a goto that ended `unreachable` did not take a long fall.
 // One more plan with the damage budget lifted (in-thread, at most EXPLAIN_MS / EXPLAIN_NODES: a courtesy,
 // not a search the tick waits long for): when it finds the goal over a drop deeper than maxDrop, the note
 // names the drop, its damage and why the live policy refused it (health and the margin, burning, a hostile

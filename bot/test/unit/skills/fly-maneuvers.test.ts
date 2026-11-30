@@ -1,4 +1,4 @@
-// Flight v2 (docs/flight.md "Manoeuvres (flight v2)", decisions/0057): the manoeuvre
+// Flight v2 (docs/dev/flight.md "Manoeuvres", decisions/0057): the manoeuvre
 // library. Every manoeuvre's law is flown on the physics engine (stepBody, with the world's collisions)
 // and must do what its characterisation says; its rollout on the planners' model (runManeuver on plan.ts
 // glideRollout) must predict that flight (the same glide formula: the end state within a few hundredths);

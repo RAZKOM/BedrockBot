@@ -58,3 +58,36 @@ flat world, difficulty normal, truth pack). Details and numbers: [../survival.md
   would become unreachable.
 - Editing world/containers.ts for armour and drops: a shared file with its own request id space; the
   kit's sender is 100 lines and does not change anybody else's behaviour.
+
+## Measured
+
+e2e on bds-surv (BDS 1.26.60.6, difficulty normal): two full runs of the three suites (surv-eat, surv-keep,
+surv-avoid; 11 tests each, 95.6 s and 96.8 s).
+
+| What | Result |
+|---|---|
+| Food set to 10, bread only in the main inventory | eaten 2.4 to 2.5 s after the truth `setfood` (fetch into hotbar slot 8, select, click, 31 ticks start -> complete), food 10 -> 15, saturation 0 -> 6, the sword selected again |
+| Food set to 4 with rotten flesh in slot 0 and bread in slot 1 | 3 breads (4 -> 19), rotten flesh untouched |
+| Full iron armour given into the hotbar and main inventory | all four worn 2.1 to 2.6 s after the first piece arrived (two screens: head + chest, then legs + feet as they arrive) |
+| Zombie hits on normal (truth hurt log, health reset between hits) | health lost 3, 3, 3 without armour; 1.38, 1.38, 1.38 with full iron |
+| Pickaxe with 5 uses left in slot 0 (selected) and a fresh one in slot 1 | stone dug with slot 1 in 7 to 8 ticks (its damage 0 -> 1, seen in the model), slot 0 still 245 |
+| Worn diamond sword (5 left) and a stone sword | the combat skill picks the stone sword; with `toolWearLimit` 2 the diamond one |
+| 40 cobblestone in slot 20, slot 8 free | in slot 8 after 0.25 to 0.55 s |
+| Full inventory with 20 rotten flesh in slot 35 | dropped after 0.7 to 0.9 s (one item entity of 20 next to the bot), bones, stone, cobblestone, pickaxe kept |
+| `!drop stone 10` | `dropped 10 stone`, one item entity of 10, 20 left |
+| goto 32 blocks with a spawner on the straight line | closest approach 8.88 blocks (control with radius 0: 0.88), 149 instead of 128 ticks, 0 corrections, plan 3.5 ms / 202 nodes expanded |
+| goto 32 blocks past a zombie in a glass box | closest approach 4.84 blocks (control: 1.89), 133 instead of 128 ticks, 0 corrections |
+
+## Open points
+
+- Eating while walking is avoided, not fixed: the input loop could apply the item-use slowdown so a walking bite
+  costs no corrections.
+- The armour response logs a harmless warning in world/containers.ts (unknown slot of the screen window); armour and
+  drops bypass `Containers.move`.
+- Two Containers in one process would share request ids from -1 down; the kit creates the afk task's Containers (none
+  existed). A task that already has one should pass it instead (`createSurvivalKit`).
+- Avoidance does not look at mobs beyond 96 blocks or spawners beyond 48 (re-plans pick them up on the way);
+  plan-ahead segments reuse the main plan's snapshot of moving mobs.
+- The worn-tool rule treats a worn tool as an empty hand: with nothing else at hand the selected worn tool may still
+  be used (the server breaks with what is held).
+- Not tested on a Realm.

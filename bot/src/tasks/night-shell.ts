@@ -1,4 +1,4 @@
-// The night shell (docs/early-game.md "The first night", decision 0098): a shelter under the open sky is no
+// The night shell (docs/dev/early-game.md "The first night", decision 0098): a shelter under the open sky is no
 // shelter. With `nightShell` on (default off), once the night rule has the bot inside its shelter after dusk and
 // the sky is open over it, the bot walls itself in there with throwaway blocks: the seal-in shell (skills/survival/
 // seal.ts: the four cells round the feet, the four round the head, the one over the head; a solid cell is left as
@@ -76,7 +76,7 @@ export const ENCLOSED_RADIUS = 12;
 export const ENCLOSED_DY = 8;
 
 /**
- * docs/early-game.md "Dusk": the nearest cell the body can walk to from `near` where it stands enclosed: a
+ * docs/dev/early-game.md "Dusk": the nearest cell the body can walk to from `near` where it stands enclosed: a
  * full floor, the feet and the head cells free, a roof that is no tree within ENCLOSED_ROOF over the head, and at most
  * ENCLOSED_OPEN_MAX of the 8 cells round the feet and the head open (a tunnel's end, a cave's niche, a hut with a door
  * gap). The search floods from the cell under `near` over cells a body stands in (a step up or down a cell at a time), so

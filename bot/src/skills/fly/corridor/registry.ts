@@ -1,4 +1,4 @@
-// docs/flight.md "Corridor flight": where a task's coarse layer is found by the flight: a provider
+// docs/dev/flight-routes.md "Corridor flight": where a task's coarse layer is found by the flight: a provider
 // registered for the task (`setCorridorProvider(task, p)`: the e2e's stub), else the navigator's coarse layer
 // (`skills.nav.coarseLayer`); the flight's costs go to it once (`setCost('fly', new FlightCost())`). `!fly` asks `corridorWanted`
 // before its own takeoff: with the setting `flyCorridor auto`, a provider, a goal farther than CORRIDOR_MIN and

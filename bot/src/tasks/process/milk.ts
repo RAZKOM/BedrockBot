@@ -1,4 +1,4 @@
-// decision 0096, docs/pve.md "Milk on hand": milk on hand for `milkCure` (tasks/pve.ts), as processes:
+// decision 0096, docs/dev/pve.md "Milk on hand": milk on hand for `milkCure` (tasks/pve.ts), as processes:
 //
 // - MilkJob: one pass of the stock rule (skills/food/milk.ts planMilk) through the existing machinery: milk and empty
 //   buckets out of the carried boxes (Supply.ensure), out of the chests at home when the bot is there (Supply.ensure's

@@ -1,4 +1,4 @@
-// decision 0110, docs/survival.md "Mending": the bot mends what it can, owner-only like every command:
+// decision 0110, docs/dev/survival.md "Mending": the bot mends what it can, owner-only like every command:
 //   !mend [status]       which pieces have Mending and their wear, which do not (a worn-out piece without it cannot be mended)
 //   !mend [<piece>] [min] experience gathered on purpose until every damaged Mending piece is mended (worst first) or the
 //                        one piece named is, the time bound (default 15 min) or no source left (tasks/process/mend.ts)

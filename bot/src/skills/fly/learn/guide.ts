@@ -1,4 +1,4 @@
-// docs/flight.md "Learned exits"; decisions/0078-learned-exits.md: a recorded path as a line
+// docs/dev/flight-cave-learning.md "Flying out along a learned line"; decisions/0078-learned-exits.md: a recorded path as a line
 // to fly along. A recording (`recorder.ts`) is what the server said about a player about 20 times a second; a GUIDE is
 // one flight out of it (from where the player left the ground to where they stood again, or to the end of what was
 // seen) as a line of points a block apart, with the time each was passed and the rockets fired on it. It is geometry

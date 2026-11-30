@@ -1,4 +1,4 @@
-// docs/pve.md "The elytra flee", decisions/0086: the elytra flee as a flight mode. The pure choices
+// docs/dev/pve.md "The elytra flee", decisions/0086: the elytra flee as a flight mode. The pure choices
 // (skills/fly/flee.ts), the floors' order with it (tasks/pve.ts pveFloor, the flee process asking for it and going on
 // when it is refused), and the flight's entry point on a fake world (chat/commands-fly.ts `flee`, `fleeReady`,
 // `cancelFlee`): where it can take off, where it goes, what its trip is.
@@ -240,7 +240,7 @@ describe('the guard asks for the elytra flee (tasks/pve.ts)', () => {
     expect(d.enabled()).toBe(true);
     expect(d.reach?.()).toBe(FLIGHT_STRIKE_REACH);
     expect(FLIGHT_STRIKE_REACH).toBe(5.5);
-    expect(FLIGHT_STRIKE_REACH).toBeLessThan(6.2); // the server takes a hit up to 6.2 (docs/pve.md "Server rules")
+    expect(FLIGHT_STRIKE_REACH).toBeLessThan(6.2); // the server takes a hit up to 6.2 (docs/dev/pve.md "Server rules")
   });
 
   it("the owner's !stop cancels an elytra flee", () => {

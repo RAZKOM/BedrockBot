@@ -5,7 +5,7 @@ import { start } from './main.ts';
 
 const w = globalThis as unknown as Env & { window: Env['window'] };
 
-// docs/away.md "Notifications": the Notification API exists only in a secure context (https, localhost);
+// docs/dev/away.md "Notifications": the Notification API exists only in a secure context (https, localhost);
 // Chrome on Android shows one only through a service worker, which is registered on a secure origin only.
 type NotificationCtor = (new (title: string, o: { body: string; tag: string }) => unknown) & { permission: string; requestPermission(): Promise<string> | void };
 interface SwReg {

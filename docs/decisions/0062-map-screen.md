@@ -135,3 +135,25 @@ The budgets gain `mapMessage` (96 KB: a row of 21 worst-case tiles is 75 KB), `m
   defaults to the cards view so the card tests keep working.
 - **Generated-world e2e.** The e2e runs on a generated world (bds-cache). `CORE_FEET_Y` lets the
   flat-world panel e2e suites run there too.
+
+## Measured
+
+`/map.json` against `/api/map/tiles` for the same window on bds-cache's generated terrain (the panel-map e2e's
+measurement lines; gzip is `gzipSync` level 6). Two random areas: land with forest, and open ocean. At r=12 the window
+held 399 tiles, the chunks the bot had seen. Sizes in bytes.
+
+| Window | Area | `/map.json` raw | `/map.json` gzip | `/api/map/tiles` raw | `/api/map/tiles` gzip |
+|---|---|---|---|---|---|
+| r=4 (81 tiles) | land | 173 849 | 30 408 | 119 668 (-31 %) | 23 793 (-22 %) |
+| r=4 (81 tiles) | ocean | 156 340 | 10 265 | 128 608 (-18 %) | 9 588 (-7 %) |
+| r=12 (399 tiles) | land | 825 256 | 146 786 | 558 779 (-32 %) | 110 639 (-25 %) |
+| r=12 (399 tiles) | ocean | 767 670 | 42 994 | 634 715 (-17 %) | 41 246 (-4 %) |
+
+After the first load the stream moves only the tiles that changed: about 1.4 KB per tile on generated terrain. The
+first message after a client registers was 25 tiles, 35.7 KB; one changed block was 1 tile, 1.0 KB.
+
+The open page over 10 s (r=4, the bot standing): the `map` topic sent 12 messages, 14 711 B raw (2 379 B gzip) on
+land, and 12 messages, 37 445 B raw (2 830 B gzip) over ocean. The old page's poll, five `/map.json?since=&win=`
+calls, would have moved 22 005 B raw (7 074 B gzip) on land and 39 959 B raw (6 402 B gzip) over ocean, because each
+answer repeats the overlays and the palette. The overlays come once a second as `map-live` deltas, which these counts
+do not include; the unit budget test measures a busy delta at 1 276 B.

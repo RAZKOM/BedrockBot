@@ -8,7 +8,7 @@
 // WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 // See the GNU Lesser General Public License (./LICENSE) for more details.
 //
-// partial-path selection (docs/pathfinding.md "Segments, re-planning and stuck handling"):
+// partial-path selection (docs/dev/pathfinding.md "Segments, re-planning and stuck handling"):
 // the node a partial path (search limit hit, or unloaded world touched) ends at. Instead of the one
 // node with the lowest straight-line distance to the goal, 7 bests are kept, best i scored
 // `h + g / COEFFICIENTS[i]` (plus our `trap`, the accumulated irreversible-drop penalty, so a partial

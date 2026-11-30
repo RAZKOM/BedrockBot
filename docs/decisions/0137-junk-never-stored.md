@@ -42,3 +42,20 @@ chests filled, and the build's crafts found no room for their output.
   then worn, not thrown, and not counted.
 - A build's own pickups (`skills/build/runner.ts`) pass the same filter (`buildPickupFilter`, the build's items
   protected), added after this track.
+
+## Measured
+
+e2e `home-junk` on a flat, peaceful test server, 2026-11-26, 3 runs in a row of 3 cases each, all green; the counts of
+one run:
+
+| Case | Seen |
+|---|---|
+| a pig killed by `!kill pig 1` beside a mob's loot (a plain iron sword, a leather chestplate, 5 rotten flesh, 6 arrows, coal, bones, gunpowder); a diamond sword carried, no armour worn | the coal, bones, gunpowder, porkchop and the leather chestplate (put on) taken; the junk picked up with them thrown away again (`picked up junk with the drops (1 iron_sword, 5 rotten_flesh, 6 arrow)` in 2 runs, without the arrows in the third); on the ground after: the iron sword, the 5 rotten flesh, the 6 arrows, none carried; the kill done in 9 to 10 s |
+| `!unload` at home with a diamond sword, a plain and a Mending iron sword, 20 rotten flesh, 5 string, 30 arrows (no bow), 12 membranes, coal, bones | the chests gained 16 coal, 6 bones, 8 membranes and the Mending sword only; `threw away 1 iron_sword, 20 rotten_flesh, 5 string, 30 arrow, 4 phantom_membrane (junk)`, all of it on the ground, none carried; 8.8 s |
+| `!unload junk` with 128 rotten flesh, a plain iron sword, 12 string, a leather and a golden chestplate (an iron one worn) and 12 more membranes in 3 chests | `threw away 12 string, 1 leather_chestplate, 1 golden_chestplate, 128 rotten_flesh, 1 iron_sword, 12 phantom_membrane (from 3 chests), 155 in all`; left in the chests: the Mending sword, 8 membranes, the coal and bones; 14.2 s |
+
+Before the throw after the collect, the iron sword and the rotten flesh were carried after the kill; with the throw
+judged by the collect's own count (what it gained) 3 of 3 runs still carried some, because the bot had picked them up
+during the fight: in each passing run the collect's count held none of the junk (in one, nothing at all). The first
+clean-up, with no chestplate worn, took the leather chestplate out and the bot put it on (better than none), so it was
+neither thrown nor counted.

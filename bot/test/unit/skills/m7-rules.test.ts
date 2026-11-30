@@ -1,4 +1,4 @@
-// docs/pve.md "Track M7", decision 0079 addendum: the live kit's margin. The rush on a witch (FightOptions.rush,
+// docs/dev/pve.md "The live kit's margin", decision 0079 addendum: the live kit's margin. The rush on a witch (FightOptions.rush,
 // PveController.witchRushes) and the guard tests for these rules.
 import { describe, expect, it } from 'vitest';
 import { CombatController, RUSH_CREEPER_NEAR } from '../../../src/skills/combat/combat.ts';

@@ -125,7 +125,7 @@ and stalled on its upper floor at 7 818 placed and 1 136 skipped, 6 h after a re
 
 The house builds to the end with that kit through a stop, a resume and a restart: `done`, 0 skipped, blocksdiff 0 of
 42 228, 6 566 s from the command (5 151 blocks an hour), 4 fetch rounds of 35 commands, the upper floor's 3 218 cells
-in 2 480 s; smooth quartz 2 297 at the start, the restart and the end. See docs/build.md "Measured (Track B11)" and,
+in 2 480 s; smooth quartz 2 297 at the start, the restart and the end. See docs/build.md "Measured (Track B11, e2e build-house, 2026-11-27, BDS 1.26.60.6, flat, peaceful)" and,
 for what is still open, its "Limits" (a walk that does not begin from one cell of a furnished room, a section's first
 plan over its own area, the pickup's own walks). Unit guards: `build-b11.test.ts` (the proof, the waits, the column climbed
 again, the load rule, the round's rules, the job's rounds of skips, the planner's last tries, the carpet, the

@@ -1,4 +1,4 @@
-// The smelt shell (docs/early-game.md "The furnace wait", decision 0100): a smelt that will not end before dusk,
+// The smelt shell (docs/dev/early-game.md "The furnace wait", decision 0100): a smelt that will not end before dusk,
 // or one started by night, waits inside a shell instead of in the open. With `smeltShell` on (default off: it builds and
 // digs), and no shelter or home within SMELT_SHELL_SHELTER of the furnace (with one, the night rule takes the bot there
 // and the smelt goes on from where it was left), the bot steps onto a cell next to the furnace (a cardinal neighbour at

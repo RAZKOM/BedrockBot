@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight": the offline cave bench. A cave trip is flown the way the
+// docs/dev/flight-caves.md "Cave flight": the offline cave bench. A cave trip is flown the way the
 // bot flies it: the corridor executor (corridor/executor.ts) over the coarse layer's own corridor through the
 // cave (the layer over the cave's TerrainSource, FlightCost registered: no waypoints given) or over a waypoint
 // route (cave/route.ts WaypointProvider: the owner's waypoints as hints), each underground window flown from

@@ -1,4 +1,4 @@
-// decision 0090, docs/inventory.md "A full inventory and the hotbar": the two silent full-inventory faults. The farm's
+// decision 0090, docs/dev/inventory.md "A full inventory and the hotbar": the two silent full-inventory faults. The farm's
 // click (and the place skill's selectItem, in place-skill.test.ts) brings an item from the main inventory into a full
 // hotbar by parking a hotbar item in a free main slot; with 36 of 36 there is none, and the fetch failed with
 // `move_failed` and said nothing. Now the wanted item and the hotbar item that would have been parked exchange places by

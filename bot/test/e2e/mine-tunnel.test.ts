@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/mining.md "Direct tunnels", decision 0038, on bds-dig (flat
+// e2e (tag @bds), docs/dev/mining.md "Direct tunnels", decision 0038, on bds-dig (flat
 // world, truth pack; DIG_BDS_HOST / DIG_BDS_PORT / DIG_BDS_CONTAINER). Every case builds its own stone
 // shapes (truth fills) in a private area (x, z from 70 000, a random 128-block cell; one 40-block row per
 // case) and runs a MineTask wired like the chat command (`createMinerFor`, mineSeenOnly off, mineDirect on):

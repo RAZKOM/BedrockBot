@@ -1,39 +1,44 @@
 # Documentation
 
-Every guide, one line each, grouped by what you want to do. New here: start with
-[getting-started.md](getting-started.md). The design decisions (ADRs) are listed at the end; that list is made
-from the files by `node scripts/docs-index.mjs --write`, and a unit test fails when a guide or a decision is
-missing from this page.
+Every guide, one line each, in two parts. **Using the bot** is for playing with it: what to type, what you see,
+the settings and what to do when something fails. **Inside** is for changing it: how each part works, its rules
+and its numbers, and the design decisions. New here: start with [getting-started.md](getting-started.md). The
+decisions list at the end is made from the files by `node scripts/docs-index.mjs --write`; the same script's
+`--check` fails when a guide or a decision is missing from this page or a `docs/<guide>.md "<heading>"` pointer
+anywhere in the repository names a heading that is not there.
 
-## Getting started
+## Using the bot
+
+### Getting started
 
 - [getting-started.md](getting-started.md): from a fresh clone to the first commands; which servers work; what to do when a step fails
 - [commands.md](commands.md): every chat command with what it does
 - [ux.md](ux.md): the help, the front-door commands, modes, the welcome and hints
-- [runbook.md](runbook.md): every flag, the test servers, the Realm join, operations, the tests
-- [versions.md](versions.md): game versions, protocols and transports the bot speaks, and what a mismatch looks like
+- [runbook.md](runbook.md): running the bot: the flags, the config file, the Realm join, day-to-day operation
+- [versions.md](versions.md): the game versions the bot speaks and what a mismatch looks like
 
-## Playing
+### Playing
 
 - [early-game.md](early-game.md): a fresh survival world from an empty inventory: the first day, the iron age, nights and mornings
-- [get.md](get.md): `!get`, the one front door for work, and the stash step when the inventory fills
+- [get.md](get.md): `!get`, the one front door for work, and what happens when the inventory fills
 - [wood.md](wood.md): finding and felling trees, collecting drops, chests
 - [mining.md](mining.md): `!mine`, branch mining, quarries and tunnels
-- [farming.md](farming.md): `!farm`: harvest, replant, bone meal
+- [farming.md](farming.md): `!farm`: harvest, replant, bone meal, new fields
 - [food.md](food.md): hunting, cooking and the food chore
 - [crafting.md](crafting.md): `!craft`, `!compact` and compaction when a chest is full
 - [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks
 - [home.md](home.md): the chests around home, `!unload`, `!bring`, spare shulker boxes
 - [inventory.md](inventory.md): how the bot keeps room in its inventory
+- [pathfinding.md](pathfinding.md): `!goto`, `!come` and getting places on foot
 - [waypoints.md](waypoints.md): waypoints, `!goto <waypoint>` and `!top`
 - [explore.md](explore.md): `!explore`, walking the land it has not seen
 - [pve.md](pve.md): fighting mobs, guard, follow; never players
-- [survival.md](survival.md): eating, armour, tool wear, mending, keeping away from mobs and spawners
+- [survival.md](survival.md): eating, armour, tool wear, mending, sleeping, keeping away from mobs and spawners
 - [flight.md](flight.md): elytra flight, rockets, landings and the flight kit
 - [nether.md](nether.md): portals, the Nether and the End
 - [natural-language.md](natural-language.md): `!do` in plain words through a local model
 
-## The panel and away mode
+### The panel and away mode
 
 - [panel.md](panel.md): the LAN control panel: views, the token, the API, the budgets
 - [map.md](map.md): the panel's map screen
@@ -42,28 +47,67 @@ missing from this page.
 - [away.md](away.md): away mode: the timeline, notifications, questions the bot asks you, the Discord webhook
 - [events.md](events.md): the event history the timeline and the panel read
 
-## Discord
+### Discord
 
 - [discord.md](discord.md): command the bot and answer its questions from Discord with your own Discord bot
 - [away.md](away.md) "Discord": notes to your own Discord webhook
 
+### Screenshots
+
+Screenshots of the panel in a test world (headless browser; the item cells show the panel's drawn glyphs):
+[map](media/panel-map.webp), [inventory and status](media/panel-cards.webp), [storage](media/panel-storage.webp),
+[jobs](media/panel-jobs.webp), [away](media/panel-away.webp); on a phone: [map](media/phone-map.webp),
+[inventory](media/phone-cards.webp), [jobs](media/phone-jobs.webp), [away](media/phone-away.webp); the map while
+the bot works a field: [map-farm.webp](media/map-farm.webp).
+
 ## Inside
 
+### How each feature works
+
+- [dev/early-game.md](dev/early-game.md): the early game: craft chains, the iron age, the bed, dusk and the night shell, the morning after
+- [dev/get.md](dev/get.md): `!get`: the item catalog, the plan and the stash step
+- [dev/wood.md](dev/wood.md): trees, felling, drops and chests
+- [dev/mining.md](dev/mining.md): the mine loop, branch mining, quarries and tunnels
+- [dev/farming.md](dev/farming.md): the field, its route, planting and new fields
+- [dev/food.md](dev/food.md): hunting, cooking, fuel and the food chore
+- [dev/home.md](dev/home.md): home logistics: the chest memory, unloading, boxing, supply and the trip home
+- [dev/inventory.md](dev/inventory.md): room in the inventory and the junk rule
+- [dev/pathfinding.md](dev/pathfinding.md): the planner, goals, path following, the moves it knows, water, reachability
+- [dev/pve.md](dev/pve.md): the fight loop, the reflex, the flee and the cases measured against each mob
+- [dev/survival.md](dev/survival.md): eating, armour, wear, mending, sleeping and the fire escape
+- [dev/nether.md](dev/nether.md): portals, the Nether and the End
+- [dev/flight.md](dev/flight.md): elytra flight: the controller, manoeuvres, the descent, and the map of the other flight guides
+- [dev/flight-kit.md](dev/flight-kit.md): rockets and the elytra: the kit, rocket counts, wear and renewal
+- [dev/flight-routes.md](dev/flight-routes.md): the route planner and the standard courses
+- [dev/flight-landing.md](dev/flight-landing.md): choosing and checking a landing spot
+- [dev/flight-caves.md](dev/flight-caves.md): flight under a roof and through caves
+- [dev/flight-cave-learning.md](dev/flight-cave-learning.md): learned cave exits and entries
+- [dev/flight-lines.md](dev/flight-lines.md): drawn lines and learned paths
+- [dev/natural-language.md](dev/natural-language.md): `!do`: the model, the plan check and the commands it may run
+- [dev/map.md](dev/map.md): the map screen: tiles, layers and the data it reads
+- [dev/storage.md](dev/storage.md): the storage view: what it counts and from where
+- [dev/away.md](dev/away.md): away mode: the timeline, notes, questions and the webhook
+- [dev/events.md](dev/events.md): the event history: kinds, the file and its readers
+- [dev/discord.md](dev/discord.md): the Discord bot: the gateway, the security model, commands and replies
+- [dev/runbook.md](dev/runbook.md): the test servers, the end-to-end suites, tests on the Mac, development
+- [dev/versions.md](dev/versions.md): protocols, transports, pins and moving to a new game version
+
+### The core
+
 - [movement.md](movement.md): the input loop and the bot's Bedrock physics
-- [pathfinding.md](pathfinding.md): the planner, goals, path following and the moves it knows
-- [coarse.md](coarse.md): the long-range coarse layer every mover shares
 - [digging.md](digging.md): break times, tool choice and `dig()`
+- [coarse.md](coarse.md): the long-range coarse layer every mover shares
 - [interaction.md](interaction.md): placing blocks; doors, gates, trapdoors, buttons and levers
 - [processes.md](processes.md): the process manager and the runtime settings
 - [world-model.md](world-model.md): chunks, blocks, entities and inventory from the packets
 - [world-cache.md](world-cache.md): the persistent world cache and the debug map
 - [flight-envelope.md](flight-envelope.md): what the server allows for the elytra, measured
 
-## Contributing
+### Contributing
 
 - [chat-style.md](chat-style.md): read before printing more than one line, adding a colour, a command or a setting
 - [testing.md](testing.md): the default unit run, the perf project (`pnpm test:perf`), what CI runs, and the rules that keep the unit run green under load
-- [benchmarks.md](benchmarks.md): the common jobs benchmarked on generated ground (one e2e suite, one row a run), the before / after table, how to measure a change
+- [benchmarks.md](benchmarks.md): the common jobs benchmarked on generated ground (one e2e suite, one row a run), the before / after table, how to measure a change, the test host, break times
 - [../tools/bump-version/playbook.md](../tools/bump-version/playbook.md): moving to a new game version
 - [../tools/bump-version/README.md](../tools/bump-version/README.md): the version-bump tooling
 - [../packs/truth/README.md](../packs/truth/README.md): the behaviour pack the tests use for ground truth
@@ -98,15 +142,7 @@ deploy/             service units for a server machine
 .github/workflows/  CI: lint, the unit tests, the docs index, the doctor without a config (testing.md "CI")
 ```
 
-## Media
-
-Screenshots of the panel in a test world (headless browser; the item cells show the panel's drawn glyphs):
-[map](media/panel-map.webp), [inventory and status](media/panel-cards.webp), [storage](media/panel-storage.webp),
-[jobs](media/panel-jobs.webp), [away](media/panel-away.webp); on a phone: [map](media/phone-map.webp),
-[inventory](media/phone-cards.webp), [jobs](media/phone-jobs.webp), [away](media/phone-away.webp); the map while
-the bot works a field: [map-farm.webp](media/map-farm.webp).
-
-## Decisions
+### Decisions
 
 One line each, by number; the file holds the context, the decision and its consequences.
 

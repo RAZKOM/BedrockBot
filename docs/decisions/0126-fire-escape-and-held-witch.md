@@ -6,7 +6,7 @@ and not dead (Track M11)", [../pathfinding.md](../pathfinding.md) "The body insi
 
 ## Context
 
-- **The fire escape.** Track N2 (survival.md "The Nether for experience (Track N2)") watched the iron-kit bot die
+- **The fire escape.** Track N2 (../dev/nether.md "Mob hazards measured in the Nether") watched the iron-kit bot die
   twice standing in fire on a netherrack ledge: `FireProcess` walked to the nearest cell clear of fire (`fireEscape`)
   and did not look at the walk's result, so every burn picked the same cell, two blocks down, 3 and 5 times in a
   row. Rebuilt on a test server (test/e2e/pve-fire.test.ts) with the bot's own rules and the live kit, the ledge was a
@@ -66,3 +66,61 @@ and not dead (Track M11)", [../pathfinding.md](../pathfinding.md) "The body insi
   never rose in lava, 3 deaths of 3. Digging out through a wall is not built.
 - Not proven: the hand walk through fire and a climb out of lava 2 deep on a server (unit tests only); the hold on a
   server; the Realm; soul fire; a ghast's fire in a real Nether stay; a body inside a block with lava beside it.
+
+## Measured: the fire escape
+
+test/e2e/pve-fire.test.ts on bds-pve, BDS 1.26.65. The live kit (netherite armour, a shield, cooked beef), full health
+and food, difficulty normal, the clock frozen at noon, no natural spawns, fire tick on; a run ends at death or 3 s
+clear of fire and not burning, at most 45 s; n10 a case:
+
+- **ledge** (the Nether stays' scene): a netherrack ledge one wide, bedrock beside it, the only clear cell within reach
+  a closed pocket 2 below, fire in the bot's cell and both cells beside it along the ledge.
+- **wood**: a 7 x 7 oak floor, fire set over 5 x 5 round the bot (it spreads and burns the planks away).
+- **lava**: lava's fire beside a pool: planks under the bot and east of it, fire in the bot's cell and north, south
+  and east; lava poured west of it as the fire is lit (a burnt plank opens a hole the lava flows into).
+
+| case | arm | deaths | damage per run | lowest health | out of the fire (s) | escapes a run |
+|---|---|---|---|---|---|---|
+| ledge | before | 10 of 10 | 20 to 22 | 0 | never | 5 to 7 (all to the same cell) |
+| ledge | after | 0 of 10 | 8 | 13 | 0.3 | 1 |
+| wood | before | 8 of 10 | 8 to 22 | 0 (13 and 2 for the two that lived) | 0.3 to 10.1 (5 runs never) | 3 to 47 |
+| wood | after | 0 of 10 | 8 to 11 | 11 to 13 | 0.3 | 1 to 2 |
+| lava | before | 9 of 10 | 11 to 22 (lava 21.4 of all) | 0 (11 for the one that lived) | 1.7 to 7.1 (7 runs never) | 2 to 9 |
+| lava | after | 0 of 10 | 8 to 15 | 7 to 13 | 0.3 to 3.0 | 1 to 2 |
+
+Before, the damage was the burning itself (`fireTick` 180 to 210 of a case's 10 runs, fire 3 to 5) and, in the lava
+case, the lava. After, the 8 of each run is the burning after the fire is out (about 8 s): 2 to 5 strikes a run, 1 to
+4 walks. The lava case's first batch with the new rule had 2 deaths in 9: the plank under the bot burnt, the body
+dropped into the lava a block deep, and no step worked from there (no start node; the pillar was not tried): hence the
+climb (it ran in 1 run of the final 10, out after 3.0 s with 5.4 lava damage). A first wood batch (before the final
+code) gave 0 deaths in 10, 8 to 14 damage.
+
+The last resorts (`FIRE_CASE=pit`: lava in the feet cell of a 1 x 1 pit with cobblestone walls 3 high: no way out
+within reach, nothing a strike puts out; n3 an arm): without a potion the pillar was tried 7 times a run and never rose
+(in lava the jump key lifts the body about 0.04 a tick, not a jump): 3 deaths of 3 (22 damage, lava 19.6). With a fire
+resistance potion carried: drunk 1.9 s into the escape, 4 damage (lava 3.4), the lowest 16, no death in 3; the bot then
+stands in the lava with the effect on (the escape does not run while it lasts, 3 minutes for this potion).
+
+## Open points: the fire escape
+
+- A way out of a closed lava pit without a potion (digging out through the wall: not built; the dig way's rule leaves
+  a block with lava beside it alone); leaving lava while fire resistance lasts; the ghast rule (decision 0041 "Open
+  points: a Nether trip for experience", item 1).
+- Not proven: the hand walk through fire on a server (none of the scenes needed it); the climb out of lava 2 deep
+  (unit tests only; 1 deep ran in 1 of the final lava runs); water and powder snow as ways out on a server; soul fire;
+  a ghast's fire in a real Nether stay (the ledge is the scene the stays died in, rebuilt with set fire, not
+  fireballs); lava over the head; the iron kit (all runs wore netherite); the Realm.
+
+## Measured: the witch held
+
+The rules: [../dev/pve.md](../dev/pve.md) "A witch held for the work". On the Realm (the live kit: netherite armour, a
+netherite sword and pickaxe, a shield; guard off, `workGuard` on, `!mine` at a patch a scene laid round the bot, a witch
+summoned 8 off) the fight on her ended 3 s after it began with her alive and the job walked off with her throwing: 13
+damage; the server pushed the body out of the ore after about 12 s there. The replica (`early-mine.test.ts` `witchlive`,
+bds-pve, BDS 1.26.65; the live kit, guard off, `workGuard` on, difficulty normal, the patch filled round the standing bot so
+its feet are inside an ore block, a witch 8 off; a run ends at a death, her death, or 60 s; n10 a side):
+
+| arm | deaths | damage a run | lowest health | fights | she died | mined in the run | what happened |
+|---|---|---|---|---|---|---|---|
+| before | 10 of 10 | 24 in all 10 (her potions 17, the poison's magic 7) | 0 | 1 a run, ended at once (`unreachable`) | in none | 0 | the body stayed inside the ore; no walk, no fight; the mine stopped at 0 of 24 on `health low` after 11.6 to 11.9 s in 8 runs; dead after 12.7 to 13.2 s |
+| after | 0 of 10 | 0 in all 10 | 20 | 1 a run | in all 10, 2.9 to 3.9 s after she came (3 strikes) | 3 or 4 | the goto dug the body out of the ore at once (1 block a run), the fight went to her and the reflex killed her before her first throw |

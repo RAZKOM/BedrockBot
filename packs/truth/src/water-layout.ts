@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
+// docs/dev/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
 // walking and following tests as pure data. No @minecraft/server imports: the pack builds a station with
 // `truth:water` (water.ts), the bot's unit tests build the very same geometry in a generated world
 // (bot/test/unit/skills/nav-water.test.ts) and the e2e walks it on the server (bot/test/e2e/nav-water.test.ts).
@@ -18,14 +18,14 @@
 //   tunnel     a sump: two dry rooms joined by a 1-wide water passage 3 blocks long under a roof, a well at each
 //              end (the only way through dives under the roof)
 //
-// docs/pathfinding.md "Digging out of water": pools with no swim exit, the start in the water,
+// docs/dev/pathfinding.md "Digging out of water": pools with no swim exit, the start in the water,
 // the goal on dry ground (DIG_OUT_STATIONS):
 //   lipDirt    the lip pit without its step: the rim is the ground's grass (dug by hand)
 //   lipStone   the same pit in a stone block 7 x 7 x 3: the rim is stone (a pickaxe; with none the bot is trapped)
 //   bank3      the pit in a dirt mound 2 high on the ground: the bank 3 blocks above the water's top cell (a stair cut)
 //   lipBuilt   the lip pit with a stone-brick rim (a built block: never dug; the bot reports it is trapped)
 //
-// docs/pathfinding.md "Water", its W3 part: a walk through waypoints a player set, where the
+// docs/dev/pathfinding.md "Water", its W3 part: a walk through waypoints a player set, where the
 // plain walk finds no way (W3_STATIONS; the bot starts on dry ground):
 //   step2      a stone block 2 high (7 x 9): the goal on its top (a step too high to jump: one block dug)
 //   step3      the same block of dirt 3 high (a stair cut into its face: three blocks dug)
@@ -34,7 +34,7 @@
 //   wetGoal    a 1-deep water floor (5 x 9) flush with the ground: the goal cell is a water cell on that floor (a
 //              waypoint set standing in shallow water)
 //
-// docs/pathfinding.md "Reachability": a station for each failure class the reachability bench
+// docs/dev/pathfinding.md "Reachability": a station for each failure class the reachability bench
 // (bot/scripts/reach-bench.ts) found and fixed, and for the "why unreachable" answers (R1_STATIONS; not in
 // WATER_STATIONS: the water e2e builds those, bot/test/e2e/nav-reach.test.ts these):
 //   lavaRun    a 1-wide grass path through a lava floor (flush with the ground) with two corners: the follower cut a

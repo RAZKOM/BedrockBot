@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "Other ground", decision 0103: branch mining never digs inside the base round
+// e2e (tag @bds), docs/dev/early-game.md "Other ground", decision 0103: branch mining never digs inside the base round
 // home. On a flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER
 // point it at another). One afk-task bot in its own area, `protectRadius 8`, `mineBranchY -63` (the flat world's
 // dirt), `mineTunnelLen 6`; `!home set` where the bot stands, then `!mine iron_ore 1` with no iron in the world: the

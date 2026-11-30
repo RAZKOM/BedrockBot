@@ -1,4 +1,4 @@
-// Food v2 on bds-food (difficulty easy; docs/food.md "Breeding"): breeding on the real afk task.
+// Food v2 on bds-food (difficulty easy; docs/dev/food.md "Breeding"): breeding on the real afk task.
 //   1. the breeding chore does not run while `autoBreed` is off (chorePen set, wheat carried, 2 cows in the pen);
 //   2. `!breed cow 1` with 2 adult cows in a fenced pen and wheat in the inventory: a calf within 10 s
 //      (truth `herd` shows baby: true), 2 wheat used, the bot's tracker saw both parents in love;

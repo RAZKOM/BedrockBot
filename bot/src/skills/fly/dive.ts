@@ -1,4 +1,4 @@
-// deliverable 6 (docs/flight.md "The dive descent", decisions/0055): from high above the
+// deliverable 6 (docs/dev/flight.md "Dive descent", decisions/0055): from high above the
 // approach entry, dive steeply at the target, pull out above the entry and bleed the speed, then hand over
 // to the ApproachPlanner, instead of the descent circle that sinks 0.15 to 0.2 blocks a tick. Measured on
 // glideVelocity (the formula the server matches within 0.002 a tick): a dive at pitch 75 to 85 falls 2 to

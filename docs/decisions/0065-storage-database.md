@@ -132,3 +132,25 @@ follow-up.
 - `!stock` and the bring and unload planners behave exactly as before.
 - Out of scope: the job queue (step 4), the timeline and notifications (step 5), and choosing the source
   of a bring.
+
+## Measured
+
+Unit worst case: 512 containers, every slot a different registry item, a box in each (`PANEL_MEASURE=1 pnpm --filter
+bot exec vitest run --project unit test/unit/health/panel-storage.test.ts --silent=false`). Sizes in bytes:
+
+| Piece | Budget | Worst case | Live (bds-home, 2 chests) |
+|---|---|---|---|
+| `storage` snapshot | 8 000 | 2 785 | 793 |
+| `storage` delta after a deposit | 3 000 | 1 807 | 284 and 448 |
+| a search answer | 32 000 | 23 103 (`o`: 12 items, 8 places each) | 637 (`diamonds`) |
+| `GET /api/storage` | 160 000 | 120 457 | 1 037 |
+
+Live on bds-home (panel.md "Measured (decision 0065)"): `!chests scan` to both chests indexed 4.3 s; `!unload` to the
+deposit on the topic 0.9 s; `!bring diamond 2` to the player 4.5 to 4.7 s.
+
+## Open points
+
+- **Bring from a chosen chest.** `!bring` picks its own source. A `from x y z` argument for `!bring` (a planner change)
+  would let the map's chest sheet and the view's container lines take from that container.
+- The job queue (panel step 4) and the timeline and notifications (step 5) are out of scope here.
+- Home has no dimension, so it is taken as the overworld. A home in the nether would show distances only from the bot.

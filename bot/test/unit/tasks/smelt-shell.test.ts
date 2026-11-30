@@ -1,4 +1,4 @@
-// docs/early-game.md "The furnace wait", decision 0100: a smelt that outlasts the day, or one by night, waits in a
+// docs/dev/early-game.md "The furnace wait", decision 0100: a smelt that outlasts the day, or one by night, waits in a
 // shell next to the furnace (smeltShell, default off). On a fresh world the bot died at its furnace at dusk 186 s into a
 // 33-item smelt (arrows, a witch's poison, a creeper).
 import { describe, expect, it } from 'vitest';

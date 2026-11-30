@@ -1,4 +1,4 @@
-// `!quarry` / `!tunnel` as a user process of the afk task (docs/mining.md "Quarry and tunnel").
+// `!quarry` / `!tunnel` as a user process of the afk task (docs/dev/mining.md "Quarry and tunnel").
 // Pre-empted (guard, flee, night, eating, a newer command, `!pause`) = QuarryJob.pause() (the runner's
 // skill is cancelled); resumed = QuarryJob.resume() (the current slice is planned again from where the
 // bot stands, after walking back to the job when it is far). The stash step runs like mine's

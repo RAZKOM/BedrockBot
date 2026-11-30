@@ -3,7 +3,10 @@
 The world model turns inbound packets into a
 queryable view of blocks, entities, inventory and the bot's own state. It sits on top of the
 Connection layer and only needs a small `PacketSource` (`on`, `queue`, optional `onTick`), so the
-same code runs live and in offline fixture replays.
+same code runs live and in offline fixture replays. Decision records: the block registry from a BDS palette
+[decisions/0024-block-registry-from-bds-palette.md](decisions/0024-block-registry-from-bds-palette.md), one block
+data key [decisions/0094-one-block-data-key.md](decisions/0094-one-block-data-key.md), the persistent cache
+[decisions/0015-world-cache.md](decisions/0015-world-cache.md).
 
 ```ts
 import { World } from './world/index.ts';
@@ -33,7 +36,7 @@ world.checksum(a, b);                                       // same rule as trut
 | `inventory.ts` | `Inventory`: windows, hotbar selection |
 | `find.ts` | `BlockFinder`: `find()` with a per-section index for `log`, `leaves`, `chest` |
 | `checksum.ts` | FNV-1a box checksum over typeIds (truth-pack compatible) |
-| `cache/` | persistent world cache (task 7.12): summaries, region files, stand-ins, cached marks ([world-cache.md](world-cache.md)) |
+| `cache/` | persistent world cache: summaries, region files, stand-ins, cached marks ([world-cache.md](world-cache.md)) |
 
 ## Packet flow (BDS 1.26.51.1)
 
@@ -57,7 +60,7 @@ inventory_content / inventory_slot / inventory_transaction (clientbound, 'normal
 respawn (state 1) / move_player (self) / correct_player_move_prediction / set_health
   / update_attributes (self) / set_player_game_type / set_entity_motion (self) ─> self, onCorrection
 change_dimension ─> clear chunks and entities, self.pos = position (feet); world.dimensions (dimension.ts)
-player_action dimension_change_ack (from the server) ─> the same action back (Track AT, docs/nether.md)
+player_action dimension_change_ack (from the server) ─> the same action back (docs/nether.md)
 ```
 
 Measured on bds-world (flat world, view distance 10): the server sends 369 columns; the store asks for
@@ -77,10 +80,10 @@ are sent in the same server tick; the reply happens to arrive first).
    `Map<runtimeId, stateId>` and an `Int32Array` for the reverse direction (23 960 block data states,
    about 70 to 150 ms).
 
-   **Block palette (wave 8, Track AC, [decision 0024](decisions/0024-block-registry-from-bds-palette.md)).**
+   **Block palette ([decision 0024](decisions/0024-block-registry-from-bds-palette.md)).**
    Up to minecraft-data 3.118.0 the bedrock block states stopped at 1.26.30, so on 1.26.60 every stairs block (new
    `minecraft:corner`), fence, pane, bars, fire and redstone wire (new connection states) and all 124
-   new block types were unknown ids. Since decision 0094 the block data holds every 1.26.60 state; the palette
+   new block types were unknown ids. The block data now holds every 1.26.60 state (decision 0094); the palette
    matters for versions whose states differ from it (1.26.70, 1.26.51). When the version shim names a palette (`blockPalette: '1.26.60'`),
    the registry loads `bot/data/block-palette/1.26.60.json` (every block state as BDS 1.26.60.6 hashes
    it, dumped through the truth pack by `tools/bump-version/dump-palette.mjs`) and hashes each state
@@ -152,15 +155,15 @@ registry still comes from prismarine.
   `inventory_transaction` (type `normal`, `container` actions with `window_id` 0 and the new item),
   not as `inventory_slot`; both are handled. `container_open` / `container_close`,
   `item_stack_response` and the per-window contents are handled by `bot/src/world/containers.ts`
-  (Phase 4.5, constructed separately like `Hotbar` and attached to the skills; see docs/wood.md).
+  (constructed separately like `Hotbar` and attached to the skills; see docs/wood.md).
 - **Self state** is what the server reports (start_game, respawn, own move_player, corrections,
-  set_entity_motion, health and hunger attributes). The input loop (Track C) owns prediction; it can
+  set_entity_motion, health and hunger attributes). The input loop (docs/movement.md) owns prediction; it can
   overwrite `world.self.pos` / `vel` directly.
 - **Shared minecraft-data.** prismarine-registry mutates the minecraft-data object it was built
   from, so several `World`s in one process share item tables. That is harmless while they speak the
   same version; mixing versions in one process is not supported.
 
-## Connection API gaps (for Track A)
+## Connection API gaps
 
 The world model uses only `Connection.on(name: string, ...)` (the untyped overload),
 `Connection.queue(name, params)` and `Connection.onTick`. It did not need any change to
@@ -183,36 +186,10 @@ The world model uses only `Connection.on(name: string, ...)` (the untyped overlo
   helpers wait 300 ms after `disconnect()` and use per-run names; a `disconnect()` that returns a
   promise resolved once RakNet has flushed would be cleaner.
 - Inventory sync and item pickup only run while the server ticks the player, which needs a
-  `player_auth_input` every tick (the e2e helper `standStill()` in `test/e2e/world-truth.ts` is a
-  stand-in until the input loop exists).
+  `player_auth_input` every tick: the input loop sends them; the world e2e tests, which run without it, use
+  the helper `standStill()` in `test/e2e/world-truth.ts`.
 
-## Tests
-
-| Test | What |
-|---|---|
-| `test/unit/world/registry.test.ts` | known hashes (air, bedrock, dirt, grass_block, oak_log, stone, read from the capture) resolve; `blockHash` equals prismarine; oak_log round trip; either packet order; unknown-id counting |
-| `test/unit/world/subchunk.test.ts` | every bits-per-block width, 0-bit negative ids, two layers, v8/v9, block entity NBT, malformed input, and agreement with prismarine-chunk on every recorded subchunk |
-| `test/unit/world/chunks.test.ts` | request batching and cap, results, retry, unload, registry deferral, dimension change, legacy payloads, updates, block entities, checksum |
-| `test/unit/world/entities-inventory.test.ts` | entity add/move/remove (both move_entity_delta shapes), self state, corrections, inventory packets |
-| `test/unit/world/find.test.ts` | class index vs full scan, index maintenance, perf (102 400-block scan median about 1 ms, budget 5 ms) |
-| `test/unit/world/world-replay.test.ts` | replays `fixtures/<FIXTURE_VERSION>/world-chunks.jsonl.gz` (default 1.26.60; `FIXTURE_VERSION=1.26.51` for the old one) offline and compares the model with every truth reply recorded inside it |
-| `test/e2e/world-chunks.test.ts` | flat layers in every column within 48 blocks; 200 random positions (and all 20 000 blocks of 5 random 20 x 10 x 20 boxes) vs `truth:blocks`, 100 % |
-| `test/e2e/world-updates.test.ts` | 20 `truth:set` blocks seen within 2 ticks, chest block entities, 5 x 5 x 5 `truth:fill`, model checksum = `truth:checksum` |
-| `test/e2e/world-entities.test.ts` | `truth:spawnitem` drop within 0.5 blocks of truth, then resting and removal; `truth:give` matches `truth:inv` slot for slot |
-| `test/e2e/world-record.test.ts` | opt-in (`WORLD_RECORD=1`): re-records the fixture |
-
-The e2e tests target the `bds-world` container on udp/19142 (override with `BDS_WORLD_CONTAINER`,
-`BDS_WORLD_HOST`, `BDS_WORLD_PORT`; `WORLD_SEED` changes the random positions). Since 2026-10-28 it is
-`docker/compose.world.yml` (BDS 1.26.60.6; same settings as the earlier `docker run` at 1.26.51.1):
-
-```sh
-node scripts/bds.mjs --profile world up     # = docker compose -f docker/compose.world.yml up -d, then wait
-node scripts/bds.mjs --profile world pack   # deploy the truth pack into docker/data/world and restart
-BDS_E2E=1 pnpm --filter bot test:e2e
-BDS_E2E=1 WORLD_RECORD=1 pnpm --filter bot test:e2e -- world-record     # re-record the fixture
-```
-
-## Persistent world cache (`world/cache`, task 7.12)
+## Persistent world cache (`world/cache`)
 
 `openWorldCache(world, { server })` (the CLI does it for walking tasks) attaches a `WorldCache`:
 `World.cache` is set and the model gains memory beyond the loaded area. Hooks, all on existing
@@ -247,3 +224,29 @@ measurements: [world-cache.md](world-cache.md).
    (`WORLD_RECORD=1`, after pointing the recorder's output path and version at it), make
    `world-replay.test.ts` and `registry.test.ts` run for it, and run the world e2e suite. A
    non-empty `unknownRuntimeIds` after the chunk test is the signal that the block data lags.
+
+## Tests
+
+| Test | What |
+|---|---|
+| `test/unit/world/registry.test.ts` | known hashes (air, bedrock, dirt, grass_block, oak_log, stone, read from the capture) resolve; `blockHash` equals prismarine; oak_log round trip; either packet order; unknown-id counting |
+| `test/unit/world/subchunk.test.ts` | every bits-per-block width, 0-bit negative ids, two layers, v8/v9, block entity NBT, malformed input, and agreement with prismarine-chunk on every recorded subchunk |
+| `test/unit/world/chunks.test.ts` | request batching and cap, results, retry, unload, registry deferral, dimension change, legacy payloads, updates, block entities, checksum |
+| `test/unit/world/entities-inventory.test.ts` | entity add/move/remove (both move_entity_delta shapes), self state, corrections, inventory packets |
+| `test/unit/world/find.test.ts` | class index vs full scan, index maintenance, perf (102 400-block scan median about 1 ms, budget 5 ms) |
+| `test/unit/world/world-replay.test.ts` | replays `fixtures/<FIXTURE_VERSION>/world-chunks.jsonl.gz` (default 1.26.60; `FIXTURE_VERSION=1.26.51` for the old one) offline and compares the model with every truth reply recorded inside it |
+| `test/e2e/world-chunks.test.ts` | flat layers in every column within 48 blocks; 200 random positions (and all 20 000 blocks of 5 random 20 x 10 x 20 boxes) vs `truth:blocks`, 100 % |
+| `test/e2e/world-updates.test.ts` | 20 `truth:set` blocks seen within 2 ticks, chest block entities, 5 x 5 x 5 `truth:fill`, model checksum = `truth:checksum` |
+| `test/e2e/world-entities.test.ts` | `truth:spawnitem` drop within 0.5 blocks of truth, then resting and removal; `truth:give` matches `truth:inv` slot for slot |
+| `test/e2e/world-record.test.ts` | opt-in (`WORLD_RECORD=1`): re-records the fixture |
+
+The e2e tests target the `bds-world` container on udp/19142 (override with `BDS_WORLD_CONTAINER`,
+`BDS_WORLD_HOST`, `BDS_WORLD_PORT`; `WORLD_SEED` changes the random positions), defined in
+`docker/compose.world.yml` (BDS 1.26.60.6; the same settings as the earlier `docker run` at 1.26.51.1):
+
+```sh
+node scripts/bds.mjs --profile world up     # = docker compose -f docker/compose.world.yml up -d, then wait
+node scripts/bds.mjs --profile world pack   # deploy the truth pack into docker/data/world and restart
+BDS_E2E=1 pnpm --filter bot test:e2e
+BDS_E2E=1 WORLD_RECORD=1 pnpm --filter bot test:e2e -- world-record     # re-record the fixture
+```

@@ -1,4 +1,4 @@
-// Decision 0065 (docs/storage.md "The index"): the counting both `!stock` and the storage index
+// Decision 0065 (docs/dev/storage.md "The index"): the counting both `!stock` and the storage index
 // (storage.ts) use, so the chat reply and the panel never disagree. Pure, and it imports only the chest
 // memory's types and the shulker box names: memory.ts re-exports it (bring.ts and the tests import these
 // names from there), and storage.ts builds on it without an import cycle through categories.ts.

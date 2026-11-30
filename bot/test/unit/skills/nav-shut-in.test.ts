@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md: a walk that starts where a mining
+// docs/dev/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md: a walk that starts where a mining
 // walk left the body. The replicas are the places fresh-world runs refused the walk home from, as the
 // planner saw them (their world caches asked offline): the foot of a one-wide shaft dug straight down from the
 // surface with the body on its own cobblestone pillar part of the way up (plains: `no move from the start`, 1 node
@@ -309,9 +309,9 @@ describe('Track E9: a refused walk says why', () => {
 
 describe('Track E9 guards (decision 0111)', () => {
   it('the guide has the "Shut in" part naming the constant with its value; the decision record exists', () => {
-    const DOC = readFileSync(new URL('../../../../docs/pathfinding.md', import.meta.url), 'utf8');
+    const DOC = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
     const ADR = readFileSync(new URL('../../../../docs/decisions/0111-way-home-and-morning.md', import.meta.url), 'utf8');
-    const at = DOC.indexOf('\n### Shut in (Track E9)\n');
+    const at = DOC.indexOf('\n### Shut in\n');
     expect(at).toBeGreaterThan(0);
     const next = DOC.indexOf('\n## ', at + 4);
     const part = DOC.slice(at, next < 0 ? undefined : next);

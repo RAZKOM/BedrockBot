@@ -1,4 +1,4 @@
-// A furnace set down where the cooker and the smelter use it (docs/early-game.md "The iron age").
+// A furnace set down where the cooker and the smelter use it (docs/dev/early-game.md "The iron age").
 //
 // The cooker (cook.ts) looks for furnaces within 16 blocks of home, or of the bot without a home; so a furnace the bot
 // places goes there: with a home it walks to the home point first, without one it stays where it stands. The cell is

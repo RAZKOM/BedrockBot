@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Segments, re-planning and stuck handling": partial-path selection
+// docs/dev/pathfinding.md "Segments, re-planning and stuck handling": partial-path selection
 // ported from Baritone's AbstractNodeCostSearch (nav/baritone/bestSoFar.ts). The module's bookkeeping;
 // where a node-limited search ends next to a U wall, in a dead-end corridor and on open ground; the
 // `no_progress` answer; and closed loops that walk out of a U wall and a cup with tiny node budgets.

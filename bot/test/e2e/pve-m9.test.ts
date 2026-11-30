@@ -1,4 +1,4 @@
-// docs/pve.md "losing a following archer", decision 0079 addendum, on bds-pve: what the shipped rule stands on.
+// docs/dev/pve.md "losing a following archer", decision 0079 addendum, on bds-pve: what the shipped rule stands on.
 //   follow   no blade (16 bread only), a pillager summoned 7 off, guard on, resistance (the case is about the choices, not the
 //            bolts), until the second flight starts (at most 75 s) a side: with `followRun` the far legs run past FLEE_FAR
 //            (followRunRadius: the leg key `far:long`), no home leg while the pillager is within 24, and the flight that gives up

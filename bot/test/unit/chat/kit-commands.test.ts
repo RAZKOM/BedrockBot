@@ -1,4 +1,4 @@
-// docs/early-game.md "From nothing", decision 0098: the obtain job's controller with a fake host: it runs the
+// docs/dev/early-game.md "From nothing", decision 0098: the obtain job's controller with a fake host: it runs the
 // planner's commands as the owner one after the other, waits for each process, ends on done, on a step that got
 // nothing, on `!get stop` and on an owner command that moves the bot.
 import { readFileSync } from 'node:fs';

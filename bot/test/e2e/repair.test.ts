@@ -4,7 +4,7 @@
 // the base), a refusal for too few levels, the penalty after four renewals and a refusal as too expensive (40 levels).
 // REPAIR_PROBE=wire: the anvil over the protocol, one variant a run (REPAIR_WIRE), every packet the anvil touches logged to
 // REPAIR_OUT. REPAIR_PROBE=ops: runs of operations (REPAIR_RUNS `setup|ops|levels|label;...`, see the probe) with the levels
-// paid and the server's item after each (the measurements of docs/flight.md "Renewing an elytra at an anvil").
+// paid and the server's item after each (the measurements of docs/dev/flight-kit.md "Renewing an elytra at an anvil").
 // Env: CRAFT_BDS_HOST / CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER (craft-truth.ts), CRAFT_VERBOSE=1, REPAIR_OUT=<file>.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

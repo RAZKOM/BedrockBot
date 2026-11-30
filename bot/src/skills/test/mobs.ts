@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", docs/runbook.md, decision 0079: `!test mobs`, a series of mob
+// docs/dev/pve.md "Never die to common mobs", docs/runbook.md, decision 0079: `!test mobs`, a series of mob
 // runs in the Realm test harness. Each run:
 //   restore   recovery.ts Harness.restore: health, food and the kit back, /tp to the run's start (where the series began)
 //   summon    the set's mobs in a ring 7 blocks round the bot (flying ones 10 up), each with the series' name tag, by
@@ -11,7 +11,7 @@
 //   record    one MobRecord per run (a JSONL line), a chat line per run and a summary at the end
 // The series refuses to start closer than MOBS_MIN_HOME (150) blocks to home, and the runs never touch anything but the
 // mobs they summoned.
-// docs/pve.md "Track M2": before the first run it asks the server for two game rules (`/gamerule keepinventory`,
+// docs/dev/pve.md "Judging the reflex on real ground": before the first run it asks the server for two game rules (`/gamerule keepinventory`,
 // `/gamerule mobgriefing`; the bot is op there) and looks at the ground of the ring, says all three in its first line, and
 // refuses (preflightRefusal): keepInventory off or unread (a death would drop the kit in the owner's world); a set with a
 // creeper while mobGriefing is on or unread (its blast digs the owner's ground) unless the command says `force`; a ring of 7

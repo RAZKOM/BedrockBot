@@ -1,4 +1,4 @@
-// `workArchers`, docs/early-game.md "Two archers at the work", decision 0120: two archers or more
+// `workArchers`, docs/dev/early-game.md "Two archers at the work", decision 0120: two archers or more
 // shooting at a job at work: wall in, eat, open once fewer than two are within range (tasks/work-archers.ts).
 import { describe, expect, it, vi } from 'vitest';
 import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../../src/tasks/process/manager.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Glide down", "Ledge takeoff", "Prone after a glide": 
+// e2e (tag @bds), docs/dev/flight.md "Glide down", "Ledge takeoff", "Prone after a glide": 
 // on bds-fly (flat, peaceful, fall damage ON, truth pack). One afk-task bot:
 //   pillar    a bedrock 3 x 3 pillar 40 high, the goal on the ground 60 blocks away (under flyMin), no
 //             rockets: the walk finds no way, the bot glides down from an edge of the pillar and walks on

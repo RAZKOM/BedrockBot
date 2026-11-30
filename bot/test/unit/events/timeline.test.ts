@@ -1,4 +1,4 @@
-// the away timeline's grouping and summary (events/timeline.ts; decision 0116, docs/away.md "The timeline").
+// the away timeline's grouping and summary (events/timeline.ts; decision 0116, docs/dev/away.md "The timeline").
 import { describe, expect, it } from 'vitest';
 import { EVENT_KINDS, type BotEvent, type EventData, type EventKind } from '../../../src/events/registry.ts';
 import { awayLine, buildTimeline, GROUPS_MAX, HEAD_MAX, hourStart } from '../../../src/events/timeline.ts';

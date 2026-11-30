@@ -1,4 +1,4 @@
-// docs/early-game.md "Craft chains": the chain planner on the early-game recipes recorded from BDS
+// docs/dev/early-game.md "Craft chains": the chain planner on the early-game recipes recorded from BDS
 // 1.26.60.6: what is crafted first (planks, sticks, the table) and which raw materials are missing.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

@@ -1,4 +1,4 @@
-// The map screen's textures (decision 0062, docs/map.md "Textures"): at the closest zooms each column
+// The map screen's textures (decision 0062, docs/dev/map.md "Textures"): at the closest zooms each column
 // shows its block's top face (GET /tex/<block>.png, 16 x 16, made by the server from the minecraft-assets
 // package with the colours' tints; nothing from the art is in git). One <img> per block name; a 404 keeps
 // the column's colour. Each tile gets a 256 x 256 canvas: the textures, darkened or lightened by the same

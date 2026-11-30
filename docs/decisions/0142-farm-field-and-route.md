@@ -59,3 +59,43 @@ was in view, with no plan for the field.
 - A far separate field (more than 2 columns of other ground away) is not part of the field `!farm` means; farmland of
   it within the radius is (it is filled too). The greedy mode still follows by scan edges.
 - `farmRoute` is a fallback switch and the e2e's comparison; it is not expected to be turned off.
+
+## Measured
+
+e2e `farm-route` (gate `FARM_ROUTE=1`), a flat test world, crops' random ticks off, the real afk task. Times from
+`!farm` to its end line; blocks walked sampled every 100 ms; trampled = farmland turned to dirt, read by the truth pack;
+dug = a hash of the strips round the field before and after. The rules: docs/dev/farming.md "The field and its route".
+
+| Case | Result |
+|---|---|
+| rim: 9 x 9 round a 2-deep water hole, a fence on two sides, inventory full (30 stacks of carrots, 6 of cobblestone), chest 3 off | the field line, then `inventory full, storing 256 carrot ... first (keeping 1 664 carrot to plant)`, then `route of 2 stands, about 30 s`; first planting 4.9 s after the command, 80 of 80 planted in 25 s, 19 blocks walked, 2 stands (both on the farmland beside the hole), none in the hole, 0 trampled, nothing dug (every run) |
+| take: 9 x 9, 16 carrots carried, 128 in the chest | 16 planted, `out of carrot with 64 empty farmland left: taking up to 64 from the chest`, `took 64 carrot`, 80 of 80 planted in 27 s |
+| none: 9 x 9, 10 carrots, none in the chest, no home | `farm: out of carrot: 70 empty farmland left (none in the chest, no home set)` in 7 s |
+
+The large field: 100 x 15 with a water line along it (one row) and a path across (one column), 1 386 cells; the bot by
+the chest at its west end, the server's chunk radius 5 (asked 3), so 270 of its 1 500 columns are out of view at the
+start; 18 stacks of carrots carried and 18 of cobblestone (inventory full), 6 stacks in the chest. The same field is
+built again for each mode:
+
+| | route (`farmRoute` on) | greedy (off) |
+|---|---|---|
+| planted | 1 386 of 1 386 | 944 (the follow range, 64 from the start, ends it) |
+| time | 470 s (0.34 s a cell) | 439 s (0.47 s a cell) |
+| blocks walked | 543 (0.39 a cell) | 684 (0.72 a cell) |
+| stands | 44 (64 planned in 2 passes: the field grew by 252 cells as its far end loaded) | 28 (31 walks refused by the jump rule: across the water line) |
+| deposits and takes | 60 carrot stored (inventory full), 294 taken back from the chest in 1 trip | 183 stored |
+| trampled / dug | 0 / 0 | 1 (in a pickup walk) / 0 |
+
+Earlier runs of the same case on the way to the final code: the route first trampled 2 cells (walks across the water
+line, `swimOut`: fixed by the jump rule) and then 5 (pickups walking across the line: the farmer's collect now passes
+`avoidFarmlandDrops`); the greedy way trampled 2 or 3 cells in each run before those fixes and 1 after (the previous run
+of the final code: route 476 s, 569 blocks, 0 trampled; greedy 423 s, 952 planted, 1 trampled). A 56 x 21 field fully
+in view: route 323 to 354 s, 201 to 328 blocks walked, 32 or 33 stands; greedy 455 to 460 s, 588 to 663 blocks, 28 or
+29 stands, 2 or 3 trampled; both planted every cell.
+
+## Open points
+
+- The route's time estimate held on the large field (`about 8 min` for the part in view, 476 s for all of it) but is
+  not measured on others.
+- The deposit's wants count only the field read so far (a field that grows past them may need a take-back).
+- The remembered surface of an unloaded column counts only when the cache's map layer names farmland or a crop there.

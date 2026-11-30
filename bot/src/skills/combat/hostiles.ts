@@ -4,7 +4,7 @@
 // the mob's target (`set_entity_data` `target_eid` = the target's UNIQUE id), hurt and death
 // animations (`entity_event`). From the bot's own health drops it keeps a `lastHitBy` guess.
 //
-// Verified on BDS 1.26.60.6 (docs/pve.md "Packets"): a zombie's health arrives in `update_attributes`
+// Verified on BDS 1.26.60.6 (docs/dev/pve.md "Packets"): a zombie's health arrives in `update_attributes`
 // (`minecraft:health`, current) after every hit; `entity_event hurt_animation` carries data 2 for a
 // melee hit and 7 for fire; `target_eid` is set when the mob starts chasing a player.
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
@@ -119,10 +119,10 @@ export const ITEM_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Archers (docs/pve.md "Ranged mobs"): sprint straight in when fighting one; break line of sight
+ * Archers (docs/dev/pve.md "Ranged mobs"): sprint straight in when fighting one; break line of sight
  * below health 10. A drowned counts only while it holds an item (a trident; see `isArcher`).
  *
- * docs/pve.md "One archer list": the one list of archer types. Every rule that asks "is this an
+ * docs/dev/pve.md "One archer list": the one list of archer types. Every rule that asks "is this an
  * archer" by type uses it (pve.ts DUEL_ARCHERS is this set; the shooters of mend-threat.ts and RANGED_TYPES are built
  * from it), and a guard test holds it against the game's own mob list and against copies elsewhere: the parched (the
  * desert's skeleton) was here but missing from pve's list, so no pve rule treated it as an archer.
@@ -140,7 +140,7 @@ export const SHOOTER_TYPES: ReadonlySet<string> = new Set(['witch', 'blaze', 'gh
 export const RANGED_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, ...SHOOTER_TYPES]);
 
 /**
- * docs/pve.md "Targeting": mobs that fly. They are fought only while within reach
+ * docs/dev/pve.md "Targeting": mobs that fly. They are fought only while within reach
  * and never chased (the Realm bot locked onto an unreachable phantom while a creeper walked up).
  */
 export const FLYING_TYPES: ReadonlySet<string> = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee', 'allay', 'parrot', 'bat', 'happy_ghast']);

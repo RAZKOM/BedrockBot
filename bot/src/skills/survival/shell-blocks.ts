@@ -1,4 +1,4 @@
-// The shell's blocks (docs/early-game.md "The shell's blocks", decision 0104). The night shell (tasks/night-shell.ts)
+// The shell's blocks (docs/dev/early-game.md "The shell's blocks", decision 0104). The night shell (tasks/night-shell.ts)
 // walls the bot in with throwaway blocks, 10 on open ground (the 9 cells and the roof's support), and with fewer it stands
 // in the open. A death drops every block: on five fresh worlds the shell had nothing to build with in 5 nights of 10.
 //

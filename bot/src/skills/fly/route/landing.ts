@@ -1,4 +1,4 @@
-// docs/flight.md "Route landings and takeoffs", decisions/0064: the route landing.
+// docs/dev/flight-routes.md "Route landings and takeoffs", decisions/0064: the route landing.
 // A cell the flare and the brake families refuse or fly badly (a cell under a roof 2 above: the inner platform
 // of a stack, a hole in the ground, the floor of a 1 x 1 shaft, a pocket in a cliff face) is handed to the
 // route planner: `planLandingRoute` searches a plan from the entry the brain hands over at (ROUTE_ENTRY_OUT

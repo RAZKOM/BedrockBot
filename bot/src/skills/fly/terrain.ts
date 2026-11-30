@@ -1,4 +1,4 @@
-// docs/flight.md "Terrain-safe cruise", decisions/0055: the terrain under and ahead of a flight.
+// docs/dev/flight.md "Terrain-safe cruise", decisions/0055: the terrain under and ahead of a flight.
 // The Realm crashes of 2026-10-31 (roof / lost / landed_off 250 to 340 blocks from home, in the mountains
 // north of it) had one cause: the cruise's rocket economy let the body sink along the glide line towards the
 // approach entry, and that line ignored the terrain between. The cruise now keeps above a terrain floor:
@@ -128,7 +128,7 @@ export const HIGH_AUTO_SLACK = 40;
  * flyHighCruise: fly the high cruise? `always`; never with `off`; `auto` for a long trip
  * (HIGH_AUTO_MIN) over terrain the bot has never seen (unknown columns under the line, neither live nor in
  * the cache) whose glide needs within HIGH_AUTO_SLACK of the high cruise's height anyway. Measured offline
- * (docs/flight.md "High cruise"): 2300 blocks from y 70 cost 19 rockets high against 6 on the economy, so
+ * (docs/dev/flight.md "High cruise"): 2300 blocks from y 70 cost 19 rockets high against 6 on the economy, so
  * the economy with the terrain floor stays the default wherever the terrain is known.
  */
 export function highCruiseWanted(mode: string, o: { distance: number; needed: number; unknown: number }): boolean {

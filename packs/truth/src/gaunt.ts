@@ -1,5 +1,5 @@
 // Survival-policy commands (flee v2, trip readiness, sleeping; docs/survival.md
-// "Sleep", docs/pve.md "Flee"). Stable @minecraft/server 2.10.0 only. Registered by main.ts through
+// "Sleep", docs/dev/pve.md "The flight on foot"). Stable @minecraft/server 2.10.0 only. Registered by main.ts through
 // `gauntHandlers(deps)`.
 //
 //   bed x y z direction       both halves of a bed: the foot at (x, y, z), the head one block towards

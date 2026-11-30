@@ -1,4 +1,4 @@
-// A starter farm's plot (docs/farming.md "A starter farm", decision 0102): where `!farm new` tills, pure over a block
+// A starter farm's plot (docs/dev/farming.md "A starter farm", decision 0102): where `!farm new` tills, pure over a block
 // lookup so the unit tests need no server. The rules, for any world:
 //
 //   size      n x n soil cells (n odd, 3 to 9) round one water cell in the middle: one water source keeps farmland moist

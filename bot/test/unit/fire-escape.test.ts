@@ -1,4 +1,4 @@
-// docs/survival.md "The fire escape", decision 0126, on fakes: the ways out ranked (water and powder snow
+// docs/dev/survival.md "The fire escape", decision 0126, on fakes: the ways out ranked (water and powder snow
 // count), the fire to put out on the way, the straight walk through fire, and FireProcess: the Nether ledge (the nearest cell
 // no walk reaches dropped, the fire it stands in put out), a failed walk dropping its cell, the hand walk with no start node,
 // the potion and the pillar when nothing else is left, BurnWatch's fire resistance.

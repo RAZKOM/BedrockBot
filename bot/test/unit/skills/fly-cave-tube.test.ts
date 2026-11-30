@@ -1,4 +1,4 @@
-// docs/flight.md "Tight passages", decisions/0073: the guard tests. The tube controller on the
+// docs/dev/flight-caves.md "The tube controller", decisions/0073: the guard tests. The tube controller on the
 // tracker (the body matched to the plan by position, the forecast bail-out, the sink onto a dry floor), the burn
 // branches carried across the search's pieces, the bench's rockets in the burn's tail, and the style's numbers.
 import { describe, expect, it } from 'vitest';

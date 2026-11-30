@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: the work blocks the bot set down itself, remembered.
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: the work blocks the bot set down itself, remembered.
 //
 // The cooker looks for a furnace within 16 blocks of home, or of the bot when no home is set (skills/food/cook.ts). With
 // no home, a furnace the bot set down and walked away from (a mine step) fell out of that circle, and the next smelt

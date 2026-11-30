@@ -1,4 +1,4 @@
-// docs/pve.md "Path-reachable targets", decision 0036, on fakes and a generated flat
+// docs/dev/pve.md "Path-reachable targets", decision 0036, on fakes and a generated flat
 // world: the line of sight for "within reach", the probe plan to a mob (pathReach.ts: a glass box, a
 // long wall with a detour, the open), the guard pick with the path rule (ignored for 30 s with a
 // reason, the next candidate in the same evaluation, waiting while a better one is probed, one probe

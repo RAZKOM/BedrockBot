@@ -372,7 +372,7 @@ const floorCell = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y + 
  * Escape from fire / lava damage (priority above flee: lava kills in seconds). put out the fire the body stands
  * in, walk to the nearest way out the planner plans (a failed walk drops that cell, the next is tried at once), in lava
  * swim and climb out by hand, else put out the fire on the straight line to a way out, else walk it by hand through the
- * fire, else drink a fire resistance potion, else pillar up one (docs/survival.md "The fire escape").
+ * fire, else drink a fire resistance potion, else pillar up one (docs/dev/survival.md "The fire escape").
  */
 export class FireProcess extends BaseProcess {
   readonly name = 'fire';

@@ -72,3 +72,86 @@ Track E2 (ADR 0099) measured `!get kit iron` on a fresh world and left three dea
   found, and the job stops as before (`!kill sheep 3 got nothing`).
 - Not covered: the shaft's other two ways (stop climbing, block the top); a shell that also covers a second furnace;
   wool from shears; a bed carried on trips (`!trip`); a bed near the furnace when home is far.
+
+## Measured
+
+The rules: [../dev/early-game.md](../dev/early-game.md) "A mob at the top of a shaft", "The furnace wait", "A bed".
+
+**The shaft.** On the replica (a one-wide shaft 10 high, a zombie 6 over the bot's feet once they are 2 up, the stone
+kit, guard off), 5 runs a side, 0 deaths either way:
+
+| Walls | Rule | Reached the top | Damage a run | Strikes |
+|---|---|---|---|---|
+| stone (the walk can dig round) | off | 5 of 5, 16.6 to 17.0 s | 0, 6, 3, 0, 0 | 9 to 11 |
+| stone | on | 5 of 5, 16.7 to 18.1 s | 0 | 3 to 4 |
+| obsidian (only up) | off | 0 of 5 in 60 s | 9, 3, 0, 0, 0 | 21 to 40 |
+| obsidian | on | 5 of 5, 7.2 to 8.3 s | 0 | 3 to 4 |
+
+The flat case does not kill the bot with the rule off (on the fresh world the hits kept the body in the air and the
+walk stood still); the gauntlet's live-kit rows (a sword held) are unchanged, 15 runs a side (docs/pve.md).
+
+**The furnace wait** (`test/e2e/early-smelt.test.ts`, the flat test world at normal difficulty, the daylight cycle on):
+a furnace next to the bot, 8 raw iron, 1 coal, 32 cobblestone, a stone sword, bread; `!smelt` at 21000 (100 s before
+dawn), two zombies and a skeleton summoned 9 to 11 blocks off 3 s later. For the leave way the shelter and home are 10
+blocks from the furnace with the night shell on, `!smelt` at 11500 (the furnace loaded by day), the clock moved to 21000
+once the bot is walled in at the shelter, then the same mobs. 5 runs each:
+
+| Way | Deaths | Damage a run | Lowest health | Ingots | Seconds |
+|---|---|---|---|---|---|
+| none (the bot waits by the furnace in the open) | 2 | 35, 23, 29, 24, 27 (arrows) | 0, 2, 1, 4, 0 | 5, 8, 8, 8, 1 | 38 to 107 (the runs that died ended there) |
+| the smelt shell (`smeltShell` on) | 0 | 0 | 20 | 8 each | 120 to 163 (out at dawn, 3 runs waited for a mob to go) |
+| leave (the night rule to the shelter, the night shell on there; after the dawn fix) | 0 | 0 | 20 | 8 each (taken at the furnace after dawn) | 153 to 189 (2 runs waited 30 and 36 s at dawn for a mob to go) |
+
+In the open the flight started at least twice in every run and all the damage was the skeleton's arrows; walled in,
+nothing reached the bot. The dawn fix: the night process let go of the bot while the night shell was still shut, the
+smelt planned its walk from inside the shell (`cook: furnace ... unreachable`), and the job ended with the ingots in
+the furnace; `NightSafety.wantsControl` keeps control while the shell is shut.
+
+**The bed.** A fresh world (seed 7, the stone kit first, `!home set` where the kit ended, then `!get bed`, then two
+nights, the clock set to 12000 each, the bot alone):
+
+| Run | `!get bed` | Steps | Night 1 | Night 2 | Deaths |
+|---|---|---|---|---|---|
+| before the herd walk | stopped: `!kill sheep 3 got nothing (... no more within 32 blocks)` | 1 | awake 601 s, lowest 9 | awake 607 s, lowest 3, died (an arrow) | 1 |
+| 1 | done in 146 s | 8 (two herd walks) | asleep after 48 s (woken twice by a skeleton, a flee between), skipped at 104 s, lowest 5 | asleep after 30 s, skipped at 34 s, lowest 13 | 0 |
+| 2 | done in 108 s | 6 (one herd walk) | asleep after 28 s, skipped at 36 s, lowest 20 | asleep after 28 s, skipped at 34 s, lowest 20 | 0 |
+| 3 | done in 83 s | 4 | asleep after 28 s, skipped at 38 s, lowest 20 | asleep after 28 s, skipped at 36 s, lowest 20 | 0 |
+| 4 (after the dye rule; one night) | done in 54 s | 8 (two herd walks) | asleep after 28 s, skipped at 34 s, lowest 20 | - | 0 |
+
+A night without a bed, the same world (the first row and one more run with no bed): 3 nights, 2 deaths (arrows), lowest
+health 3 to 9; with the bed, 7 nights, 0 deaths, every night skipped, asleep as soon as the bed took a sleeper (28 s
+after 12000) unless a mob was near. The food hunt of the stone kit took no sheep in these runs; the wool was short
+because none stood within 32.
+
+The dye rule (`noDyeRecipe`): in runs 1 to 3 the job stood still 17 to 20 s before each step while the wool was
+missing, and in the iron kit's e2e 15 to 53 s before each of its last three steps (the kit 347 s against 271 without
+the bed), the chain planner trying every re-dye recipe with the event loop blocked. After it `!get bed` took 54 s with
+two herd walks, and the iron kit's e2e 284 s (the bed's own steps 11 s), with no gap between steps.
+
+## Open points
+
+- The bed: shears; a flock the bot has never seen (decision 0112 added a search walk); a bed taken along on a trip.
+- The shaft: the reflex strikes with the blade now; the walk still climbs on with a mob over it, and a bot with no blade
+  in the hotbar strikes with what it holds.
+- The furnace wait: the smelt stands 5.5 minutes in the open when no home or shelter is set and `smeltShell` is off.
+- Not proven: the smelt shell on real terrain (slopes, a furnace against a wall, water), against a creeper, or with a
+  smelt longer than the case's 8; the leave way on the fresh world (the flat case only); the bed on other seeds and
+  biomes, a bed spot on a slope, colours other than white; the herd walk to a flock out of view; the blade strike with
+  an axe as the blade, and in a real shaft on the fresh world (the replica only). Anything on the Realm.
+
+## Measured: the blade strike and the live kit
+
+The rule: [../dev/pve.md](../dev/pve.md) "The blade strike". In the shaft replica with obsidian walls and the rule off the
+21 to 40 strikes took 0.9 to 1.4 each (the cobblestone in the hand). The live kit (a sword held) is not changed by it: the
+gauntlet's `live` rows with `MOBS_AB_RULE=bladeStrike`, 15 runs a side, bds-dig and bds-reg (BDS 1.26.60.6), from rest:
+
+| cell | rule | deaths | damage a run | lowest health (median) | reflex strikes a run |
+|---|---|---|---|---|---|
+| mixed-8 | off | 0 | 4.5 | 18.4 | 18.2 |
+| mixed-8 | on | 0 | 5.7 | 18.4 | 18.1 |
+| witch-1 | off | 0 | 0.0 | 20 | 3.3 |
+| witch-1 | on | 0 | 0.0 | 20 | 3.0 |
+| witch-2 | off | 0 | 1.9 | 19.0 | 6.1 |
+| witch-2 | on | 0 | 1.9 | 19.0 | 6.1 |
+
+`mixed-8`'s gap is one run (28.6 on, the highest off 12.7); the medians are 1.6 off and 1.9 on.

@@ -1,4 +1,4 @@
-// decision 0136, docs/build.md "Cells that wait": a column's load sized to the room and the rest
+// decision 0136, docs/build.md "The upper floor with a real kit": a column's load sized to the room and the rest
 // placed on a climb after a refill, cells that wait for the cell under or beside them, the reach proof (sim.ts walkReach)
 // that spares a walk no goto can make, [again] sections that try their own skips while they place something, the room
 // made for a block by the kinds placed last, and no stow in a round that has nothing left needing the room.

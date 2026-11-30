@@ -1,4 +1,4 @@
-// `workGuard`, docs/early-game.md "The mine's dangers", decision 0119: with guard off, a job at work
+// `workGuard`, docs/dev/early-game.md "The mine's dangers", decision 0119: with guard off, a job at work
 // has guard's fight take the archer that shoots at it and the witch near it. On by default (decision 0119 addendum). 
 // a witch fought for the work and not killed is held (fought again, the work standing still) while she is within 16.
 import { describe, expect, it, vi } from 'vitest';

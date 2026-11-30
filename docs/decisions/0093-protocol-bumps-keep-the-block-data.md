@@ -42,3 +42,25 @@ bot's git pin plus the 1.26.60 entry. The two minecraft-data releases differ:
   block data move first; the guard test tells which tables changed.
 - Rollback: the previous pins (bedrock-protocol git `c9e1fbf2`, minecraft-data 3.117.0 with its 1.26.60 patch) and
   BDS 1.26.60.6 in the compose files. The bot behaves the same on either.
+
+## Measured
+
+What the bot ran, before and after the bump (local BDS, RakNet, offline, one container per build: 1.26.65.1 and
+1.26.60.6, flat world, cheats, operator, truth pack):
+
+| Check | main (git pin, 3.117.0 + patch) on 1.26.65.1 | on 1.26.60.6 | bump (3.61.0, 3.118.0 + fix) on 1.26.65.1 | on 1.26.60.6 |
+|---|---|---|---|---|
+| `verify.mjs 1.26.60 --deps self`: login, spawn, registry (16 913 states, 2080 items), subchunk, 20-tick walk | ok, 0 corrections | ok, 0 corrections | ok, 0 corrections, 0 decode errors | ok, 0 corrections, 0 decode errors |
+| e2e echo, chat, chat-style, reconnect, keepalive, world-chunks, world-updates, world-entities, skills-input (37 tests) | 32 passed, 3 failed: 2 version assertions (fixed), the tick window | 32 passed, 3 failed: the tick window, echo's first tick | 34 passed, 1 failed: the tick window | 32 passed, 3 failed: the tick window, echo's first tick |
+| e2e read-errors with both boxes named (`P1_BOTHNAMED=1`): every swap answered, no packet unreadable; the injected loss resynced | 2 of 2 | 2 of 2 | 2 of 2 | 2 of 2 |
+| e2e pve-combat: 3 summoned zombies killed with an iron sword, no death | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
+| e2e test-inv (presets, restores, the boxes, the refusals) | 13 of 13 | 13 of 13 | 13 of 13 | 13 of 13 |
+
+The failures that are not versions: reconnect's `assertNoDuplicates` counts 43 or 44 ticks in a 2 s window where
+it allows 36 to 42, and echo reads `conn.tick` 0 right after the spawn. Both fail on the PC with either stack on
+either build (with the bump also with the two files run alone: reconnect each time, echo once), so they are not
+version effects.
+
+## Open points
+
+- The two test-timing failures above (reconnect's tick window, echo's first tick) stay open as test timing.

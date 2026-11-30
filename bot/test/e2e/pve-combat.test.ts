@@ -566,7 +566,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
       console.log(line);
       measurements.push(line);
       expect(sum.on.retargets).toBeGreaterThanOrEqual(1);
-      // flank: no reduction measured (docs/pve.md "Targeting": knockback keeps both zombies off either way); not worse beyond noise.
+      // flank: no reduction measured (docs/dev/pve.md "Targeting": knockback keeps both zombies off either way); not worse beyond noise.
       // far: the two sides overlap run by run (10 runs each: on 0 or 1 hit a run, 7 in all; off 1 or 2, 14 in all; Track
       // M1 saw 7 against 5 over 5), so a sum compared with no margin fails by chance; the bar is the same as flank's
       expect(sum.on.hits).toBeLessThanOrEqual(sum.off.hits + RETARGET_RUNS);

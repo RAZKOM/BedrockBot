@@ -1,4 +1,4 @@
-// Target choice for guard mode and flee (docs/pve.md "Targeting"). Moved out of
+// Target choice for guard mode and flee (docs/dev/pve.md "Targeting"). Moved out of
 // tasks/pve.ts (`isThreat`, `nearestHostile`, `pickThreat`), which keeps one-line calls, and made
 // reachability-aware after the Realm deaths of 2026-10-29 (a guard fight locked on an unreachable
 // phantom while a creeper walked up):
@@ -15,7 +15,7 @@
 //   `creeper_avoided` / `interrupted` not at all, anything else 30 s. The next target
 //   is picked on the next manager tick (the ignore never blocks another mob).
 //
-// combat v3, docs/pve.md "Targeting", decision 0029: 
+// combat v3, docs/dev/pve.md "Targeting", decision 0029: 
 // - inside a fight the target is re-picked among the threats within reach (eye to box <= 3.2) on
 //   every strike cycle (`pickInReach`): the mob that hit us in the last 10 s first, then a creeper,
 //   then the nearest; the current target keeps a 0.3-block bonus so two equidistant mobs do not
@@ -23,7 +23,7 @@
 // - crowd rule (`crowdOf`, `crowded`): 3 or more melee threats within 4 blocks and health below 12:
 //   the fight ends `crowded` and `wantsFlee` is true for them (the flee trigger, like a creeper).
 //
-// docs/pve.md "Path-reachable targets", decision 0036: "it gets stuck trying to
+// docs/dev/pve.md "Path-reachable targets", decision 0036: "it gets stuck trying to
 // fight mobs behind walls when on its way to places".
 // - within reach now also needs a line of sight (eye to the mob's upper body or head, no solid cell
 //   between: a zombie pressed against a glass wall is in reach but cannot be hit nor hit back);
@@ -504,7 +504,7 @@ export function inReach(entities: Iterable<EntityInfo>, mobs: MobTracker, eye: V
  * creeper, then the nearest (eye to box); `current` gets RETARGET_BONUS. Every mob that hit us within
  * the 10 s ranks the same (not only the very last one): two zombies taking turns must not make the
  * bot alternate between them on every strike cycle, which spreads its damage and keeps both alive
- * longer (docs/pve.md "Targeting", measured). undefined = no candidate.
+ * longer (docs/dev/pve.md "Targeting", measured). undefined = no candidate.
  */
 export function pickInReach(cands: readonly ReachCandidate[], current: bigint | undefined): ReachCandidate | undefined {
   let best: { c: ReachCandidate; score: number } | undefined;

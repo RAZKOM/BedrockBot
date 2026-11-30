@@ -1,4 +1,4 @@
-// Ollama provider (docs/natural-language.md "Ollama request and response").
+// Ollama provider (docs/dev/natural-language.md "Ollama request and response").
 //
 // One non-streaming POST <url>/api/chat with `format` set to the plan's JSON schema (structured
 // outputs: the server constrains the sampling to the schema) and temperature 0:

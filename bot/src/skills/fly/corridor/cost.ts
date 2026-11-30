@@ -1,4 +1,4 @@
-// docs/flight.md "Corridor flight", decision 0067: flight's prices on the coarse graph. FlightCost
+// docs/dev/flight-routes.md "Corridor flight", decision 0067: flight's prices on the coarse graph. FlightCost
 // implements the coarse layer's CoarseCost (coarse-port.ts mirrors skills/coarse/types.ts), registered as
 // `layer.setCost('fly', new FlightCost())`. Every price is in ticks, so the layer compares a fly leg with
 // a walk leg directly (walking is about 4.6 ticks a block at 4.3 blocks a second).

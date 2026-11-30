@@ -159,7 +159,7 @@ export interface Env {
   notify?: NotifyLike;
 }
 
-/** docs/away.md "Notifications": what boot.ts finds of the Notification API, the secure context and sound. */
+/** docs/dev/away.md "Notifications": what boot.ts finds of the Notification API, the secure context and sound. */
 export interface NotifyLike {
   /** window.isSecureContext: https, or http on localhost / 127.0.0.1; a LAN or VPN address over http is not. */
   secure: boolean;

@@ -1,4 +1,4 @@
-// The trip home of a long job whose inventory fills (docs/home.md "A full inventory is a trip home"). A quarry, a
+// The trip home of a long job whose inventory fills (docs/dev/home.md "The trip home"). A quarry, a
 // tunnel, a mine, a gather or a farm that has no room left after the stash step (skills/container/stash.ts: the
 // stash chest, a carried shulker box, junk dropped) does not end there: it walks home, unloads by the unloader's
 // rules (logistics.ts unload: the kit, tools, food, rockets, the throwaway, food and seed reserves and one empty

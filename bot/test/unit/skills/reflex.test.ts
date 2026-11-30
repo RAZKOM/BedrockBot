@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the reflex's guard tests on fakes.
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the reflex's guard tests on fakes.
 // Who it may strike (never a player, a pet, a villager, a golem, a neutral mob the server does not say
 // targets the bot, the warden), the order (a lit creeper, a mob that just hit us, then the one that can
 // hit soonest), the hurt time (10 ticks per mob, a hurt from another strike), the line of sight, and the

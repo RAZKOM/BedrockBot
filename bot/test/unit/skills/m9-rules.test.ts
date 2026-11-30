@@ -1,4 +1,4 @@
-// docs/pve.md "losing a following archer", decision 0079 addendum: the guard tests for its rules.
+// docs/dev/pve.md "losing a following archer", decision 0079 addendum: the guard tests for its rules.
 import { describe, expect, it, vi } from 'vitest';
 import { SPRINT_JUMP_AIM, SPRINT_JUMP_ERR, sprintJumpOk } from '../../../src/skills/nav/follower.ts';
 import { FLEE_AWAY, FLEE_FAR, FOLLOW_RUN, followRunRadius, PveController, PVE_RULES_DEFAULT, SPRINT_JUMP_FOOD } from '../../../src/tasks/pve.ts';

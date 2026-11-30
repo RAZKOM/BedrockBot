@@ -1,4 +1,4 @@
-// docs/food.md "A job's food stock" and "When a hunt may start", decision 0139: the pure rules of the food a long
+// docs/dev/food.md "A job's food stock" and "When a hunt may start", decision 0139: the pure rules of the food a long
 // job keeps and of when a hunt for food may start. The process that uses them is tasks/process/food-stock.ts; the food
 // chore (tasks/process/food.ts) takes the hunt window and the home radius from here too.
 //

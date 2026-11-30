@@ -1,4 +1,4 @@
-// Flight v2 docs/flight.md "The flight comes down where it planned to", decisions/0084: a flight that arrives
+// Flight v2 docs/dev/flight-landing.md "Coming down on the chosen landing", decisions/0084: a flight that arrives
 // high over a landing ringed by taller things comes down ON the landing. Offline on synthetic worlds and the physics
 // engine (stepBody): the descent circle's floor (plan.ts spiralTops / spiralFloor), the landing flown in over what stands
 // round it (the rim's reach, touchdownCheck), whole trips onto a yard between roofs with the descent as it is and as it

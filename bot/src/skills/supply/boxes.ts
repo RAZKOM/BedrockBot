@@ -1,4 +1,4 @@
-// decision 0052, docs/home.md "Supply": the carried shulker box next to the bot, the
+// decision 0052, docs/dev/home.md "Supply": the carried shulker box next to the bot, the
 // one routine every job uses. Moved here out of the home logistics (logistics.ts), where the
 // unload's box, fill and empty steps grew it; `!bring`'s extract and the build's refill (supply.ts) use it
 // too, so there is one copy of each step:

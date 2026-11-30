@@ -1,4 +1,4 @@
-// Ask the owner (decision 0116, docs/away.md "Ask the owner"): a running job or the bot asks a question with a
+// Ask the owner (decision 0116, docs/dev/away.md "Ask the owner"): a running job or the bot asks a question with a
 // few choices and waits a bounded time for the answer. The answer comes from the panel (a card with the choices and a
 // countdown: `!answer <id> <choice>` through POST /api/cmd) or from the game chat (`!answer [id] <choice|n>`, and
 // `!yes` / `!no` when the question has those words); unanswered, the default is taken when the wait runs out. The
@@ -49,7 +49,7 @@ export interface AskSpec {
 }
 
 /**
- * docs/discord.md "What the messages look like": the words a message card uses, kept out of AskView (the
+ * docs/dev/discord.md "What the messages look like": the words a message card uses, kept out of AskView (the
  * panel's state carries the views; the card goes only to the note sinks).
  */
 export interface AskCard {

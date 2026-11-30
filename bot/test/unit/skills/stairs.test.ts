@@ -1,4 +1,4 @@
-// Stairs and partial blocks (docs/pathfinding.md "Stairs and partial blocks"): the classifier
+// Stairs and partial blocks (docs/dev/pathfinding.md "Stairs and partial blocks"): the classifier
 // (stairs per direction, upside down, corners, the 1.26.60 `minecraft:corner` runtime ids, slabs,
 // snow layers, carpets, farmland, dirt paths), the planner's stairs walks, `locateNode` on fractional
 // feet heights, closed-loop staircases without a jump, and the "unreachable without a segment" line.

@@ -1,7 +1,7 @@
 // Run the whole e2e suite against ONE container profile, by setting every suite's env vars
 // (chat-helpers BDS_*, world-truth BDS_WORLD_*, skills-input PHYS_BDS_*, move-truth MOVE_BDS_*,
 // dig-truth DIG_BDS_*, wood-truth WOOD_BDS_*, hard-truth HARD_BDS_*, act-truth ACT_BDS_*, pve-truth PVE_BDS_*, surv-truth SURV_BDS_*, core-truth CORE_BDS_*, cache-truth CACHE_BDS_*, env.ts BOT_VERSION / BDS_TRANSPORT). The default suite (no profile) targets
-// bds-dev, bds-world, bds-move and bds-dig at 1.26.60 over RakNet (docs/runbook.md, "Tests").
+// bds-dev, bds-world, bds-move and bds-dig at 1.26.60 over RakNet (docs/dev/runbook.md, "End-to-end suites").
 //   node scripts/e2e-profile.ts dev51 [vitest args...]   BDS 1.26.51.1 (bds-dev51, udp/19134), game version 1.26.51, RakNet:
 //                                                        the previous version, kept as the rollback path
 //   node scripts/e2e-profile.ts nn [vitest args...]      BDS 1.26.65.1 (bds-nn, 19140), NetherNet LAN signalling

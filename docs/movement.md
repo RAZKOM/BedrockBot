@@ -1,7 +1,9 @@
 # Movement: input loop and physics (`bot/src/skills/input`)
 
 The input loop and the movement model; the physics engine choice is
-[decisions/0003-physics.md](decisions/0003-physics.md). BDS 1.26.51 moves players
+[decisions/0003-physics.md](decisions/0003-physics.md), the movement variety (swimming, climbing, gaps, edges)
+[decisions/0032-movement-variety.md](decisions/0032-movement-variety.md), long falls and the clutch
+[decisions/0049-long-falls-and-clutch.md](decisions/0049-long-falls-and-clutch.md). BDS 1.26.51 moves players
 server-authoritatively with rewind: the client sends one `player_auth_input` per tick with its input
 flags and predicted position, the server simulates the same inputs, and when the results differ it
 sends `correct_player_move_prediction`. The input loop is the bot's half of that contract.
@@ -40,6 +42,7 @@ Path planning and following on top of the loop (`goto`, `lookAt`) are in [pathfi
 | `sprint.ts` | BDS's own sprint rules: sticky sprint and the forward double tap (`stepSprint`) |
 | `inputLoop.ts` | `InputLoop`: the per-tick driver on top of `Connection.onTick` |
 | `world.ts` | `flatWorld()` and `withBoxes()`: BlockQueries for terrain known by construction (tests, spike courses) |
+| `bot/src/skills/fall/` | falls: `damage.ts`, `waterlog.ts`, `policy.ts`, `plan.ts`, `explain.ts`, `clutch.ts` ("Falls and the water bucket clutch") |
 
 ## Inputs
 
@@ -120,32 +123,66 @@ One tick, in this order (vanilla order; bedboo's recorded BDS traces confirm it 
 
 Jump in place: apex 1.2522 blocks, back on the ground after 12 ticks.
 
-**Auto-step under an overhang** (Track AX, 2026-10-30): `moveBody` tries a second step candidate, lifted
-only as far as the box swept along the move fits under what is overhead (Java's step: the lift clipped
-by `box.expandTowards(move)`), and keeps whichever goes further. From a dirt path (feet 0.0625 below
-the next floor) into a 2-high doorway the full 0.5625 lift put the head into the lintel and the body
-stopped at the door; with the clipped lift it steps in. bds-dig, 2026-10-30 (`test/e2e/nav-start.test.ts`):
-0 corrections on that walk, twice.
+### Auto-step under an overhang
 
-**Stairs and partial blocks** (measured on BDS 1.26.60.6, 2026-10-29, docs/pathfinding.md "Stairs and
-partial blocks"): the step height 0.5625 is unchanged; a stairs block is climbed from its low side by
-two auto-steps of 0.5 (4.6 ticks per step on a 6-step staircase, against 9.0 for a jump onto full
-blocks), with 0 corrections. Server feet heights: slab 0.5, carpet 0.0625, farmland and dirt path
-0.9375, snow layers `height` n: n / 8 (one layer, height 0: no collision), stairs 0.5 on the low half
-and 1 on the high half, upside-down stairs 1. On 1.26.60 stairs arrive as runtime ids the registry
-does not know (the new `minecraft:corner` state); before terrain/shapes.ts resolved them the physics
+`moveBody` tries a second step candidate, lifted only as far as the box swept along the move fits under what is
+overhead (Java's step: the lift clipped by `box.expandTowards(move)`), and keeps whichever goes further. From a dirt
+path (feet 0.0625 below the next floor) into a 2-high doorway the full 0.5625 lift puts the head into the lintel and
+the body stops at the door; with the clipped lift it steps in (bds-dig, `test/e2e/nav-start.test.ts`: 0 corrections
+on that walk, twice).
+
+### Stairs and partial blocks
+
+Measured on BDS 1.26.60.6 (docs/dev/pathfinding.md "Stairs and partial blocks", decision 0022): the step height 0.5625
+is unchanged; a stairs block is climbed from its low side by two auto-steps of 0.5 (4.6 ticks per step on a 6-step
+staircase, against 9.0 for a jump onto full blocks), with 0 corrections. Server feet heights: slab 0.5, carpet
+0.0625, farmland and dirt path 0.9375, snow layers `height` n: n / 8 (one layer, height 0: no collision), stairs 0.5
+on the low half and 1 on the high half, upside-down stairs 1. On 1.26.60 stairs arrive as runtime ids the old
+registry did not know (the new `minecraft:corner` state); terrain/shapes.ts resolves them. Without that the physics
 saw a 1.5-high box there and the local body disagreed with the server by up to 0.77 blocks.
 
-**Liquids** (Track AJ, 2026-10-30: water physics applies while the body box shrunk by 0.4 at the feet and the head reaches into a water cell, the liquid height ignored; above that the body moves with air physics; the climb-out lift needs the moved box free of liquid as well as of collisions; `state.inWater` now means "moving with water physics". Older measurements below): water acceleration
-0.02, then after the move velocity x 0.8 on all axes and gravity 0.005 (terminal sink 0.025 per
-tick), jump key +0.04 per tick, +0.3 upwards when pushing against a wall with free space 0.6 above
-the moved box; lava drag 0.5 and gravity 0.02; no flow push. Measured: a body that fell 3 blocks into
-2-deep still water floats 60 ticks with 0 corrections (strict mode: error 0); swimming out with jump
-+ forward costs 2 to 3 corrections. `state.inWater` / `inLava` report it.
+### Liquids
 
-Modelled since Track AJ (docs/pathfinding.md "Movement variety", decision 0032): climbables (ladder, vine, twisting / weeping / cave vines: fall clamped to 0.2, sneak holds, jump sets vy 0.2, a wall hit sets vy 0.2 after gravity, no horizontal clamp; scaffolding does not climb), surface swimming (8.55 ticks per block) and climbing out, 1- and 2-block gap jumps with a sprint run-up, sneaking along deep edges (0.05 back-off steps, 0.025 inset; BDS keeps the sneak speed one tick after release), and a float32 contact tolerance far from the origin (2^-21 x max(|x|, |z|) on the move axis).
+Water physics applies while the body box shrunk by 0.4 at the feet and the head reaches into a water cell, the
+liquid height ignored; above that the body moves with air physics; the climb-out lift needs the moved box free of
+liquid as well as of collisions; `state.inWater` means "moving with water physics". Water acceleration 0.02, then
+after the move velocity x 0.8 on all axes and gravity 0.005 (terminal sink 0.025 per tick), jump key +0.04 per tick,
++0.3 upwards when pushing against a wall with free space 0.6 above the moved box; lava drag 0.5 and gravity 0.02; no
+flow push. A body that fell 3 blocks into 2-deep still water floats 60 ticks with 0 corrections (strict mode: error
+0); swimming out with jump + forward costs 2 to 3 corrections. `state.inWater` / `inLava` report it.
 
-Not modelled yet: cobweb / powder snow / soul sand / honey speed factors, slime bounce, effects and the movement-speed attribute, flow push, underwater travel and sprint swimming, flight, gliding, riding.
+### Climbing, swimming, gaps and edges
+
+Decision 0032 (docs/dev/pathfinding.md "Movement variety"): climbables (ladder, vine, twisting / weeping / cave vines:
+fall clamped to 0.2, sneak holds, jump sets vy 0.2, a wall hit sets vy 0.2 after gravity, no horizontal clamp;
+scaffolding does not climb), surface swimming (8.55 ticks per block) and climbing out, 1- and 2-block gap jumps with
+a sprint run-up, sneaking along deep edges (0.05 back-off steps, 0.025 inset; BDS keeps the sneak speed one tick
+after release), and a float32 contact tolerance far from the origin (2^-21 x max(|x|, |z|) on the move axis).
+
+### What the model does not cover
+
+Cobweb / powder snow / soul sand / honey speed factors, slime bounce, effects and the movement-speed attribute, flow
+push, underwater travel and sprint swimming, creative flight, riding. (The elytra glide is modelled: "Gliding".)
+
+## Gliding
+
+The elytra glide is a third mode of the body in `stepBody` (`state.gliding`), beside walking and
+swimming: `cmd.glide` asks for it, the body glides from the first airborne tick on and keeps gliding
+until it touches the ground or water (BDS ignores a voluntary `stop_gliding` in the air: measured on
+bds-fly), and `glideVelocity` applies the vanilla fall-flying formula bit for bit in float32 (the
+constants in `GLIDE`: gravity 0.08 with the lift `cos² · 0.75`, the dive term 0.1, the pull term 0.04
+with 3.2 of lift, the heading alignment 0.1, the drag 0.99 / 0.98, a 0.6-high box), with the firework
+boost (`v += l · 0.1 + (l · 1.5 − v) · 0.5` per tick while the rocket lives) applied inside the step
+after the lift and before the drag. The flags: `start_gliding` only counts together with a jump press
+(`GLIDE_START_FLAGS` in flags.ts), `stop_gliding` goes out on the tick the glide ends; the server
+confirms with the own `gliding` actor flag, which the loop also uses to end a glide it still
+predicted (`GlideEvent`).
+
+Accuracy on the strict server (decision 0042): level flight sinks 0.15 to 0.17 blocks a tick at 1.3 to 1.5 blocks a
+tick with 0 corrections over 220 ticks, a pitched glide stays within 0.0001 of the server, a 40-degree turn in one
+tick costs about 6 corrections of at most 0.004; the one real mismatch is the rocket's life (12 to 18 ticks, the
+model assumes 15 and `endBoost` re-simulates when `remove_entity` arrives), worth a correction of 0.05 to 0.35 per
+rocket. The flight controller, the landing method and the measurements are in [flight.md](flight.md).
 
 ## Corrections and teleports
 
@@ -161,15 +198,112 @@ Not modelled yet: cobweb / powder snow / soul sand / honey speed factors, slime 
   flight; the server takes the teleport state for the first of them without simulating it, so the
   loop re-simulates the rest from there. With nothing in flight the next input is sent without
   simulating.
-- Observed: an input that was in flight when a teleport happened (it still carries the old position)
+- An input that was in flight when a teleport happened (it still carries the old position)
   gets one correction with error 0 at the teleport target. Tests count corrections only after a
   teleport has settled.
 - **`set_entity_motion`** for the own runtime id (knockback, explosions): the velocity replaces the
   body's velocity after the input with the packet's `tick`, and every later input is re-simulated
   (`applyMotion`); without a matching history entry it replaces the current velocity. The ground
   state is kept: BDS's first tick after the push still uses the previous ground friction (a TNT push
-  moved 0.546 x on the second tick). Emits a `motion` event, counted in `state.motions`. Measured:
-  TNT next to the bot, 0 corrections (strict mode: error 0).
+  moved 0.546 x on the second tick). Emits a `motion` event, counted in `state.motions`. TNT next to
+  the bot: 0 corrections (strict mode: error 0).
+
+## Falls and the water bucket clutch
+
+`bot/src/skills/fall/`: the Bedrock fall damage model (`damage.ts`), what a water bucket does to each
+block (`waterlog.ts`), the planner's long-fall policy (`policy.ts`, `plan.ts`; the planner side is in
+[pathfinding.md](pathfinding.md) "Long falls"), the note on a refused fall (`explain.ts`) and the
+`FallGuard` (`clutch.ts`), which `BotSkills` builds for every bot (`skills.falls`). Decision record:
+[decisions/0049-long-falls-and-clutch.md](decisions/0049-long-falls-and-clutch.md); the e2e numbers are in its
+"Measured".
+
+```ts
+skills.falls.policy();          // { hpBudget, factor, clutch, ... } or undefined (longFalls off): read before every plan
+skills.falls.last;              // the last clutch: predicted HP, target, click tick and reach, placed, recovered, reason
+skills.falls.stats;             // { clutches, placed, recovered, refused, waterLeft }
+fallDamage(12);                 // 8 (damage.ts); fallDamage(22, 'hay_block') 2; fallDamage(12, 'stone', epfFactor(12)) 4.16
+```
+
+### The damage model (measured on BDS 1.26.60.6, bds-gaunt, truth:hurtlog)
+
+| What | Rule | Measured |
+|---|---|---|
+| counted distance | the drop up to the tick BEFORE the landing tick (the landing tick's clipped move does not count); from rest the body is at D(t) = sum of (v - 0.08) x 0.98 after t ticks and lands on the first tick with D(t) >= h | 12 blocks: D(18) = 12.002 lands, D(17) = 10.807 counts |
+| damage | ceil(counted x landing factor - 3) | walking off stone pillars, each height twice: 4 -> 1, 5 -> 2, 6 -> 3, 7 -> 4, 8 -> 5, 9 -> 6, 10 -> 7, 11 -> 8, **12 -> 8**, 13 -> 10, 14 -> 11, 16 -> 13, 18 -> 15, **20 -> 16**, 22 -> 19; teleported: 3.25 -> 0, 3.5 -> 1, 4.5 -> 2, 15 -> 12 (ceil(h - 3) is wrong at 12 and 20, the counted distance is right everywhere) |
+| landing factor (on the distance) | hay_block 0.2, honey_block 0.5, beds 0.5 (and a bounce), water (any depth), slime, powder snow 0; slabs, leaves and every other floor 1 | hay 6 / 12 / 22 -> 0 / 0 / 2; honey 6 / 12 / 22 -> 0 / 3 / 8; bed 22 -> 8 + 1 (bounce); water, slime, powder snow 0 at 6, 12, 22; slabs and leaves like stone. Cobwebs and scaffolding gave 0 or the full damage depending on whether the tick ended inside them: counted as 1 |
+| armour | no reduction from armour points; EPF = 3 x Feather Falling (boots) + the Protection levels of every worn piece, at most 20; damage x (1 - 0.04 x EPF), fractional (health is a float) | diamond boots: 5 / 8 / 19 (none); FF IV 2.6 / 4.16 / 9.88 (x 0.52); FF I x 0.88; Protection IV boots x 0.84; FF IV + P IV x 0.36; FF IV + 4 x P IV 1 / 1.6 / 3.8 (x 0.2, the cap) |
+| health after | health + absorption - damage | |
+
+Enchantments come from the item NBT (`ench`: id 0 protection, 2 feather falling; `world/inventory.ts`
+`itemEnchants` -> `ItemStack.enchants`); absorption and "health known" from the attributes
+(`World.self.absorption`, `healthKnown`).
+
+### Water bucket clutch (`FallGuard`)
+
+Every tick the body falls (not gliding, not in water), the rest of the fall is simulated with the
+movement model (`loop.engine` over the live blocks, the current command) to the landing tick; the
+counted fall (this fall so far, the server's way, plus the predicted ticks before the landing) gives
+the damage on the landing block.
+
+**When it clutches** (`policy.ts shouldClutch`): the fall would kill, leave less than `fallMargin`, or cost more than
+half of what is above the margin (health + absorption - margin); never in creative or spectator; inside home's
+`protectRadius` and in a fight (the combat controller busy, or something hurt the bot in the last 3 s outside a fall
+landing) only when the fall would kill, so the weapon stays in hand otherwise. Landings that do no damage (water,
+slime, powder snow, hay up to 12 blocks) are never clutched.
+
+**Nothing is armed while the fall is slowed** where the model sees no landing: a ladder or vine in the feet cell
+(`onClimbable`, as the physics and the server count it: a vine wall beside the fall slows nothing), a cobweb,
+scaffolding, powder snow or a berry bush in the body's cells, a honey block beside it (the wall slide), Slow Falling
+(`mob_effect` id 27 for the own runtime id); they also end the counted fall, as a teleport and a body that is not
+ready do.
+
+**The click.** When it clutches and a water bucket is in the hotbar (`clutch` setting on, not in the Nether:
+`waterWorks`), and the landing block takes a clutch (`waterlog.ts` `clutchTarget`), the bucket is selected
+and the view turned down; the landing is predicted again every
+tick (a walk's follower lets go of forward in the air and the landing column moves) and the click goes
+out on the first tick the landing block's top corner is within 6.5 of the eye (BDS accepts up to 7.19;
+or within 7.14 when the landing is 2 ticks away): `item_use / click_block` on its top face, queued
+before that tick's `player_auth_input`, so the server places the water before it moves the body into
+it. The water is predicted in the movement model until the `update_block` shows it. Scripted clicks 1, 2 or 3 ticks
+before the landing all work; 4 ticks ahead (8.1 from the corner) is refused by the server.
+
+**The pickup.** Once the body is down, the empty bucket clicks the cell holding the water (face up, only within
+reach: 5 to the closest point, 7.19 to the corner) until the `update_block` shows it gone (at most 6 clicks, 5 ticks
+apart; 18 inside the base); the navigator's follower holds still meanwhile (`Navigator.pauseFollow`), the previous
+hotbar slot and pitch come back, and the navigator's re-plans wait until 16 ticks after the pickup
+(`Navigator.holdPlans`: a plan from inside the flow found no move, the cells around were flowing water).
+The landed phase is bounded (100 ticks, 300 inside the base): a bucket that never empties, a
+cell out of reach or a lost update ends it, logged and counted as water left (`stats.waterLeft`), as an
+unloaded water cell is. An exception in the guard or a dispose mid-clutch runs the same finish (slot,
+pitch, the water counted).
+
+### Where the water goes
+
+`waterlog.ts`, measured: the bot clicked the top face of each block, the `update_block` packets and truth:block
+showed the water.
+
+| Block clicked | Water | Breaks a fall onto it (8 and 12 blocks) |
+|---|---|---|
+| stone, glass, hay, dirt, any full block that takes no water | a source in the cell above | yes (0) |
+| soul sand | a bubble column above | (not tried) |
+| bottom slab | inside the slab (layer 1); the feet end inside its cell | yes (0) |
+| top slab, stairs (either way up), fences, walls, panes, iron bars, leaves, copper grate, mangrove roots, lantern, scaffolding, ladder, campfire (put out) | inside the block (layer 1), nothing above | no: top slab 4 / 8, stairs 5 / 8, fence 5 / 8, leaves, pane, grate 5 / 8 (the full damage) |
+| chest, trapdoor, standing / hanging sign | none: the click used the block (the trapdoor opened, the sign's editor) | |
+| snow layer, moss carpet | washed away (flowing water in its cell, the source above) | |
+
+So the clutch target is a full cube that is not waterloggable and not interactive, with air above it
+(the source goes there), or a bottom slab (waterlogged); anything else is refused with the reason
+(`skills.falls.last.reason`, e.g. `would take the water inside`), and the fall is taken as it comes. Picking the water
+up: `click_block` on the cell that holds it (the source, or the waterlogged slab itself), face 1, with the empty
+bucket.
+
+### Fall tests
+
+`test/unit/skills/fall.test.ts` (the model, the table, the policy, the planner's long drops, the
+note, the clutch in a closed loop with a fake server), `test/unit/skills/nav-worker.test.ts` (long drops
+in the worker), `test/e2e/fall-model.test.ts`, `fall-long.test.ts`, `fall-clutch.test.ts` on bds-gaunt
+(`FALL_BDS_PORT` 19188, `FALL_BDS_CONTAINER`; or bds-surv on 19182; `FALL_OUT=<file>` appends the
+summaries).
 
 ## Testing
 
@@ -178,7 +312,7 @@ Not modelled yet: cobweb / powder snow / soul sand / honey speed factors, slime 
   correction replay and teleport handling, and the loop against a fake connection.
 - Unit: also `physics-terrain.test.ts` (shapes, ice, water, sprint rules, knockback).
 - e2e (`bot/test/e2e/skills-input.test.ts`): runs on `bds-move` (udp/19146, see pathfinding.md) by
-  default since Phase 3.3; `BDS_E2E=1` (`BDS_E2E=1 pnpm --filter bot test:e2e`). Target overrides:
+  default; `BDS_E2E=1` (`BDS_E2E=1 pnpm --filter bot test:e2e`). Target overrides:
   `PHYS_BDS_HOST`, `PHYS_BDS_PORT`, `PHYS_BDS_CONTAINER` (e.g. 19144 / `bds-phys`) or `MOVE_BDS_*`;
   `PHYS_VERBOSE=1` logs every correction and teleport. The nav e2e tests (`nav-*.test.ts`) are
   described in pathfinding.md.
@@ -214,119 +348,3 @@ node run.ts --label live-strict    # same, after setting server-authoritative-mo
 Courses (`courses.ts`, built with `truth:fill`): `flat-100`, `stairs-10`, `drop-3`, plus
 `sprint-jump-diag`, `stairs-diag` and `sneak-edge` to find rules that differ. Both engines run in the
 same `InputLoop`; only `loop.engine` changes. Results: `tools/physics-spike/results/*.json`.
-
-## Gliding (Track AU, wave 11)
-
-The elytra glide is a third mode of the body in `stepBody` (`state.gliding`), beside walking and
-swimming: `cmd.glide` asks for it, the body glides from the first airborne tick on and keeps gliding
-until it touches the ground or water (BDS ignores a voluntary `stop_gliding` in the air: measured on
-bds-fly), and `glideVelocity` applies the vanilla fall-flying formula bit for bit in float32 (the
-constants in `GLIDE`: gravity 0.08 with the lift `cos² · 0.75`, the dive term 0.1, the pull term 0.04
-with 3.2 of lift, the heading alignment 0.1, the drag 0.99 / 0.98, a 0.6-high box), with the firework
-boost (`v += l · 0.1 + (l · 1.5 − v) · 0.5` per tick while the rocket lives) applied inside the step
-after the lift and before the drag. The flags: `start_gliding` only counts together with a jump press
-(`GLIDE_START_FLAGS` in flags.ts), `stop_gliding` goes out on the tick the glide ends; the server
-confirms with the own `gliding` actor flag, which the loop also uses to end a glide it still
-predicted (`GlideEvent`). Measured on the strict server: level flight sinks 0.15 to 0.17 blocks a tick
-at 1.3 to 1.5 blocks a tick with 0 corrections over 220 ticks, a pitched glide stays within 0.0001 of
-the server, a 40-degree turn in one tick costs about 6 corrections of at most 0.004; the one real
-mismatch is the rocket's life (12 to 18 ticks, the model assumes 15 and `endBoost` re-simulates when
-`remove_entity` arrives), worth a correction of 0.05 to 0.35 per rocket. The flight controller, the
-landing method and the measurements are in [flight.md](flight.md).
-
-## Falls and the water bucket clutch (Track BI, wave 11)
-
-`bot/src/skills/fall/`: the Bedrock fall damage model (`damage.ts`), what a water bucket does to each
-block (`waterlog.ts`), the planner's long-fall policy (`policy.ts`, `plan.ts`; the planner side is in
-[pathfinding.md](pathfinding.md) "Long falls"), the note on a refused fall (`explain.ts`) and the
-`FallGuard` (`clutch.ts`), which `BotSkills` builds for every bot (`skills.falls`). Decision record:
-[decisions/0049-long-falls-and-clutch.md](decisions/0049-long-falls-and-clutch.md).
-
-```ts
-skills.falls.policy();          // { hpBudget, factor, clutch, ... } or undefined (longFalls off): read before every plan
-skills.falls.last;              // the last clutch: predicted HP, target, click tick and reach, placed, recovered, reason
-skills.falls.stats;             // { clutches, placed, recovered, refused, waterLeft }
-fallDamage(12);                 // 8 (damage.ts); fallDamage(22, 'hay_block') 2; fallDamage(12, 'stone', epfFactor(12)) 4.16
-```
-
-### The damage model (measured on BDS 1.26.60.6, bds-gaunt, truth:hurtlog)
-
-| What | Rule | Measured |
-|---|---|---|
-| counted distance | the drop up to the tick BEFORE the landing tick (the landing tick's clipped move does not count); from rest the body is at D(t) = sum of (v - 0.08) x 0.98 after t ticks and lands on the first tick with D(t) >= h | 12 blocks: D(18) = 12.002 lands, D(17) = 10.807 counts |
-| damage | ceil(counted x landing factor - 3) | walking off stone pillars, each height twice: 4 -> 1, 5 -> 2, 6 -> 3, 7 -> 4, 8 -> 5, 9 -> 6, 10 -> 7, 11 -> 8, **12 -> 8**, 13 -> 10, 14 -> 11, 16 -> 13, 18 -> 15, **20 -> 16**, 22 -> 19; teleported: 3.25 -> 0, 3.5 -> 1, 4.5 -> 2, 15 -> 12 (ceil(h - 3) is wrong at 12 and 20, the counted distance is right everywhere) |
-| landing factor (on the distance) | hay_block 0.2, honey_block 0.5, beds 0.5 (and a bounce), water (any depth), slime, powder snow 0; slabs, leaves and every other floor 1 | hay 6 / 12 / 22 -> 0 / 0 / 2; honey 6 / 12 / 22 -> 0 / 3 / 8; bed 22 -> 8 + 1 (bounce); water, slime, powder snow 0 at 6, 12, 22; slabs and leaves like stone. Cobwebs and scaffolding gave 0 or the full damage depending on whether the tick ended inside them: counted as 1 |
-| armour | no reduction from armour points; EPF = 3 x Feather Falling (boots) + the Protection levels of every worn piece, at most 20; damage x (1 - 0.04 x EPF), fractional (health is a float) | diamond boots: 5 / 8 / 19 (none); FF IV 2.6 / 4.16 / 9.88 (x 0.52); FF I x 0.88; Protection IV boots x 0.84; FF IV + P IV x 0.36; FF IV + 4 x P IV 1 / 1.6 / 3.8 (x 0.2, the cap) |
-| health after | health + absorption - damage | |
-
-Enchantments come from the item NBT (`ench`: id 0 protection, 2 feather falling; `world/inventory.ts`
-`itemEnchants` -> `ItemStack.enchants`); absorption and "health known" from the attributes
-(`World.self.absorption`, `healthKnown`).
-
-### The water bucket clutch (`FallGuard`)
-
-Every tick the body falls (not gliding, not in water), the rest of the fall is simulated with the
-movement model (`loop.engine` over the live blocks, the current command) to the landing tick; the
-counted fall (this fall so far, the server's way, plus the predicted ticks before the landing) gives
-the damage on the landing block. It clutches only when that matters (`policy.ts shouldClutch`, review
-B4): the fall would kill, leave less than `fallMargin`, or cost more than half of what is above the margin
-(health + absorption - margin); never in creative or spectator; inside home's `protectRadius` and in a fight
-(the combat controller busy, or something hurt the bot in the last 3 s outside a fall landing) only when the
-fall would kill, so the weapon stays in hand otherwise. Nothing is armed while the fall is slowed where the
-model sees no landing (review B3): a ladder or vine in the feet cell (`onClimbable`, as the physics and the server count it: a vine wall beside the fall slows nothing, review M2), a cobweb, scaffolding,
-powder snow or a berry bush in the body's cells, a honey block beside it (the wall slide), Slow Falling
-(`mob_effect` id 27 for the own runtime id); they also end the counted fall, as a teleport and a body that is
-not ready do. When it clutches and a water bucket is in the hotbar (`clutch` setting on, not in the Nether:
-`waterWorks`), and the landing block takes a clutch (`waterlog.ts` `clutchTarget`), the bucket is selected
-and the view turned down; the landing is predicted again every
-tick (a walk's follower lets go of forward in the air and the landing column moves) and the click goes
-out on the first tick the landing block's top corner is within 6.5 of the eye (BDS accepts up to 7.19;
-or within 7.14 when the landing is 2 ticks away): `item_use / click_block` on its top face, queued
-before that tick's `player_auth_input`, so the server places the water before it moves the body into
-it. The water is predicted in the movement model until the `update_block` shows it. Once the body is
-down, the empty bucket clicks the cell holding the water (face up, only within reach: 5 to the closest
-point, 7.19 to the corner) until the `update_block` shows it gone (at most 6 clicks, 5 ticks apart; 18
-inside the base); the navigator's follower holds still meanwhile (`Navigator.pauseFollow`), the previous
-hotbar slot and pitch come back, and the navigator's re-plans wait until 16 ticks after the pickup
-(`Navigator.holdPlans`: a plan from inside the flow found no move, the cells around were flowing water).
-The landed phase is bounded (review H1: 100 ticks, 300 inside the base): a bucket that never empties, a
-cell out of reach or a lost update ends it, logged and counted as water left (`stats.waterLeft`), as an
-unloaded water cell is. An exception in the guard or a dispose mid-clutch runs the same finish (slot,
-pitch, the water counted).
-
-Where the water goes (`waterlog.ts`, measured: the bot clicked the top face of each block, the
-`update_block` packets and truth:block showed the water):
-
-| Block clicked | Water | Breaks a fall onto it (8 and 12 blocks) |
-|---|---|---|
-| stone, glass, hay, dirt, any full block that takes no water | a source in the cell above | yes (0) |
-| soul sand | a bubble column above | (not tried) |
-| bottom slab | inside the slab (layer 1); the feet end inside its cell | yes (0) |
-| top slab, stairs (either way up), fences, walls, panes, iron bars, leaves, copper grate, mangrove roots, lantern, scaffolding, ladder, campfire (put out) | inside the block (layer 1), nothing above | no: top slab 4 / 8, stairs 5 / 8, fence 5 / 8, leaves, pane, grate 5 / 8 (the full damage) |
-| chest, trapdoor, standing / hanging sign | none: the click used the block (the trapdoor opened, the sign's editor) | |
-| snow layer, moss carpet | washed away (flowing water in its cell, the source above) | |
-
-So the clutch target is a full cube that is not waterloggable and not interactive, with air above it
-(the source goes there), or a bottom slab (waterlogged); anything else is refused with the reason
-(`skills.falls.last.reason`), and the fall is taken as it comes. Picking the water up: `click_block`
-on the cell that holds it (the source, or the waterlogged slab itself), face 1, with the empty bucket.
-Landings that do no damage (water, slime, powder snow, hay up to 12 blocks) are never clutched.
-
-Measured (e2e, each case twice, all 0 fall damage, the bucket back, no water left):
-
-| Case | Click | Landing |
-|---|---|---|
-| click lead time (scripted clicks, 20-block fall, 1.4 to 1.5 blocks a tick) | 1, 2 or 3 ticks before the landing (eye 3.9 / 5.4 / 6.8 from the block's corner): 0 damage each; 4 ticks (8.1): refused by the server, 16 damage | |
-| planned 30-block drop (`goto`, first version, with Health Boost) | eye 5.90 from the corner, 2 ticks before the landing | 1 pickup click; the goto arrives. Since review B1 a drop beyond the budget is no longer plannable at health 20: the refused 20-block case below |
-| planned 15-block drop at health 20, no Health Boost (12 HP within the budget, clutched; after review B1 / B4) | 5.72, 3 ticks before the landing | 1 pickup; the goto arrives (bds-gaunt twice x 2 runs, bds-surv twice) |
-| planned 20-block drop (16 HP) with a bucket at health 20 | refused: `unreachable` with the note (`... 20-block drop (16 HP), refused: it would leave 4 HP, the margin is 8`), still on top, 0 damage | |
-| reactive, walking off 20 blocks (health 20 since the review: 16 HP) | 5.37, 2 ticks | 1 pickup |
-| reactive, walking off 50 blocks (about 3 blocks a tick at the end) | 6.67, 2 ticks | 1 pickup |
-| reactive onto a strip of bottom slabs, 20 blocks | 5.77, 3 ticks | the slab waterlogged, 1 pickup from the slab |
-| reactive onto top slabs, 12 blocks | refused (`would take the water inside`) | 8 HP, as the model says |
-
-Tests: `test/unit/skills/fall.test.ts` (the model, the table, the policy, the planner's long drops, the
-note, the clutch in a closed loop with a fake server), `test/unit/skills/nav-worker.test.ts` (long drops
-in the worker), `test/e2e/fall-model.test.ts`, `fall-long.test.ts`, `fall-clutch.test.ts` on bds-gaunt
-(`FALL_BDS_PORT` 19188, `FALL_BDS_CONTAINER`; or bds-surv on 19182; `FALL_OUT=<file>` appends the
-summaries).

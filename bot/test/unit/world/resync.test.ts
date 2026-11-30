@@ -1,4 +1,4 @@
-// world/resync.ts, docs/versions.md "Packets the bot cannot read": the inventory model after a packet the
+// world/resync.ts, docs/dev/versions.md "Packets the bot cannot read": the inventory model after a packet the
 // bot could not read. A lost inventory packet marks the model unsure and asks the server for the whole inventory (an
 // inventory_mismatch transaction); the next full inventory_content makes it sure; stack requests wait for that, and a
 // request that got no response after a loss is answered `lost`, and the server's inventory is asked for again after the

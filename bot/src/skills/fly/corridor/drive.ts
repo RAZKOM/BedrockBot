@@ -1,4 +1,4 @@
-// docs/flight.md "Corridor flight": the underground stretch of a corridor flown on the route
+// docs/dev/flight-routes.md "Corridor flight": the underground stretch of a corridor flown on the route
 // planner (decision 0058) from standing, a chain of trackers along it.
 //
 // One RouteTracker plans every request through all its goals to the last, so a stretch of 150 blocks

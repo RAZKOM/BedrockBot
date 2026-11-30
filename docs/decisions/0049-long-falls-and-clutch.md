@@ -72,3 +72,26 @@ B (the elytra glide down) went to another track (BF, the flight rewrite) and is 
   side face when the landing block takes the water inside, a bucket in the main inventory (it must be in
   the hotbar), cobwebs / scaffolding / beds as landings (unreliable or bouncing: counted as full damage or
   refused), the elytra glide down (Track BF).
+
+## Measured
+
+The clutch, e2e (`fall-clutch.test.ts` on bds-gaunt, BDS 1.26.60.6; each case twice, all 0 fall damage, the bucket
+back, no water left; the rules: docs/movement.md "Water bucket clutch"):
+
+| Case | Click | Landing |
+|---|---|---|
+| click lead time (scripted clicks, 20-block fall, 1.4 to 1.5 blocks a tick) | 1, 2 or 3 ticks before the landing (eye 3.9 / 5.4 / 6.8 from the block's corner): 0 damage each; 4 ticks (8.1): refused by the server, 16 damage | |
+| planned 30-block drop (`goto`, first version, with Health Boost) | eye 5.90 from the corner, 2 ticks before the landing | 1 pickup click; the goto arrives. Since review B1 a drop beyond the budget is no longer plannable at health 20: the refused 20-block case below |
+| planned 15-block drop at health 20, no Health Boost (12 HP within the budget, clutched; after review B1 / B4) | 5.72, 3 ticks before the landing | 1 pickup; the goto arrives (bds-gaunt twice x 2 runs, bds-surv twice) |
+| planned 20-block drop (16 HP) with a bucket at health 20 | refused: `unreachable` with the note (`... 20-block drop (16 HP), refused: it would leave 4 HP, the margin is 8`), still on top, 0 damage | |
+| reactive, walking off 20 blocks (health 20 since the review: 16 HP) | 5.37, 2 ticks | 1 pickup |
+| reactive, walking off 50 blocks (about 3 blocks a tick at the end) | 6.67, 2 ticks | 1 pickup |
+| reactive onto a strip of bottom slabs, 20 blocks | 5.77, 3 ticks | the slab waterlogged, 1 pickup from the slab |
+| reactive onto top slabs, 12 blocks | refused (`would take the water inside`) | 8 HP, as the model says |
+
+## Measured: long drops in the planner
+
+bds-gaunt (`test/e2e/fall-long.test.ts`, twice): the 12-block tower walked in 85 ticks, 8 HP (the model's), 0
+corrections; at health 12 the note (`the way down is a 12-block drop (8 HP), refused: it would leave 4 HP, the margin is
+8`), the body still on top. The planner cost of the scan: 300 random paths on the hilly test world, p50 2.44 / p99
+18.3 ms without, 2.52 / 18.8 ms with the policy. Rules: docs/dev/pathfinding.md "Long falls".

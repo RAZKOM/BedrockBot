@@ -73,3 +73,9 @@ cell): a jump (9 ticks), while the body climbs it by two 0.5 auto-steps.
 - Block-goal heuristics still ignore y, so a goal in the start's column (stairs to another floor)
   ties at 0 with the start; with stairs walkable the search finds the way, and the WARN line now
   says so when it does not.
+
+## Open points
+
+- The partial-blocks lane of `nav-stairs` (snow, slab, then grass) gave 1 correction of 0.417 in 3 of 3 runs after
+  stepping off the last slab (the server one tick of falling behind); a plain slab, two slabs and snow + slab walked
+  off 3 times each gave 0. Not investigated further.

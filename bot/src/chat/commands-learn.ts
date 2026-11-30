@@ -1,4 +1,4 @@
-// `!learn` (docs/flight.md "Learned paths"): record a flight path the owner flies while the bot watches, and keep it by
+// `!learn` (docs/dev/flight-lines.md "Learned paths"): record a flight path the owner flies while the bot watches, and keep it by
 // name in <config dir>/paths/<name>.json (the owner's coordinates: never in the repository).
 //
 //   !learn <name> [player]   start recording that player (the sender by default; from the panel, the one player in view)

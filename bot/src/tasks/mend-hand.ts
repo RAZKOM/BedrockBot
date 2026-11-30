@@ -1,4 +1,4 @@
-// decision 0110, docs/survival.md "Mending": the hand that holds a damaged Mending piece the bot only
+// decision 0110, docs/dev/survival.md "Mending": the hand that holds a damaged Mending piece the bot only
 // carries while experience comes in, and gives the hand back after. Mending repairs only what is worn or held when the
 // orbs are picked up (skills/survival/mend.ts), and the elytra, a spare tool or a trident are carried between uses; the
 // main hand takes any item (the offhand refuses an elytra), so the piece goes there for that moment.
@@ -255,7 +255,7 @@ export class MendHand {
   /**
    * the `!mend` ore hold: the digger's onPredict hook, the input with the ore's break gone out: the staged piece
    * into the hand now, before the server's answer (the ore's orbs fly 3 to 4 blocks to the body and were picked up as the
-   * hold began: measured in docs/survival.md "Every point accounted"). The hold that follows (afterOre) keeps it and
+   * hold began: measured in docs/dev/survival.md "Every point accounted"). The hold that follows (afterOre) keeps it and
    * gives back the slot held before; unclaimed for PRESELECT_MS (a dig that failed) it goes back by itself. Only in a job,
    * with the piece staged and no hostile that can hurt the bot.
    */

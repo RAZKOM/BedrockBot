@@ -1,4 +1,4 @@
-// Low-resource warnings (decision 0059, docs/events.md "resource.low"). The bot has no single place
+// Low-resource warnings (decision 0059, docs/dev/events.md "resource.low"). The bot has no single place
 // that warns about running low (each skill refuses in its own words when it is out), so the warning
 // is derived here from the inventory, against the settings the skills already use:
 //

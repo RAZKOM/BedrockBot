@@ -1,4 +1,4 @@
-// The Discord REST API for the bot (decision 0118, docs/discord.md "Limits"): outbound https only, with
+// The Discord REST API for the bot (decision 0118, docs/dev/discord.md "Limits"): outbound https only, with
 // Discord's rate limits honoured and the bot's own on top, so the Minecraft bot is never slowed or thrown into.
 //
 //   const rest = new DiscordRest({ token: () => tokens.get(), log });

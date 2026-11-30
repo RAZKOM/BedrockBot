@@ -1,4 +1,4 @@
-// Home logistics commands (docs/home.md "Truth commands"): fill a container block
+// Home logistics commands (docs/dev/home.md "Truth commands"): fill a container block
 // with items in one request (the e2e builds a home of chests holding coal, logs, empty shulker boxes,
 // and fills chests to the brim). Reading a container is truth:container (wood.ts). Stable
 // @minecraft/server 2.10.0 only. Registered by main.ts through `homeHandlers(deps)`.

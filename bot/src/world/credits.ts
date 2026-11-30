@@ -1,4 +1,4 @@
-// The end credits (docs/nether.md "The end credits"): the client side of `show_credits`.
+// The end credits (docs/dev/nether.md "The end credits"): the client side of `show_credits`.
 //
 // When a player walks into the End's exit portal (the fountain at 0 ~63 0 once the dragon is dead) the server
 // plays the credits and parks the player until the client says they are over:

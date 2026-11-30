@@ -1,4 +1,4 @@
-// docs/home.md "Decision table": where each carried stack goes when the bot unloads
+// docs/dev/home.md "Decision table": where each carried stack goes when the bot unloads
 // at home. Pure: the inventory and the chest memory in, a list of (slot, count, chest) moves out; the
 // home logistics (logistics.ts) walks, opens and deposits, then plans again with what it saw.
 //
@@ -15,7 +15,7 @@
 // box (the stash step's). Further empty boxes go to the box chest (the chest holding the most boxes);
 // full boxes (NBT `Items` not empty) go there too, or with `all` are listed for emptying.
 //
-// docs/home.md "Boxing at the chests": boxes named `keepBoxName` (bot_loot) are kept and, when
+// docs/dev/home.md "Boxing": boxes named `keepBoxName` (bot_loot) are kept and, when
 // they hold items, listed for emptying (`emptyNamed`); with a named box carried no unnamed box is held back
 // for the stash step. Rule 1 also counts what a chest's full boxes hold. When the chests holding an item
 // cannot take what the bot carries of it and a spare empty box is known (carried, or in a chest), the plan
@@ -24,13 +24,13 @@
 // their room before the label / emptiest rules. The compaction (`compact`, crafting into blocks) is
 // filled by its `compactPlanner` at the end and run by its `compactRunner` (logistics.ts doUnload).
 //
-// Fill steps (docs/home.md "Full boxes from what the bot carries"): per stackable kind, what the bot has in all (loose,
+// Fill steps (docs/dev/home.md "Full boxes from what the bot carries"): per stackable kind, what the bot has in all (loose,
 // plus inside its bot_loot boxes; with `all` inside its other full boxes too, never the fireworks box), the reserve held
 // back; every full box's worth (27 x maxStack) becomes a `fill` step: a spare filled with it and stored by the rules
 // above (the chest holding the item, else labelled, else the emptiest one without spares; one free slot for the box).
 // They come before the box steps; the remainder unloads loose.
 //
-// Tidy steps (`tidy`, docs/home.md "Full boxes out of the chests"; the owner asked that a chest holding enough of one
+// Tidy steps (`tidy`, docs/dev/home.md "Full boxes out of the chests"; the owner asked that a chest holding enough of one
 // item to fill a shulker box get that box filled): a home chest holding 27 full stacks or more of one stackable item
 // loose gets `box` steps with `tidy` set: 27 of its stacks into a spare, the full box back into that chest. Never a
 // shulker box block, never the chest of spares (or one labelled for boxes); planned only on request (after the
@@ -43,19 +43,19 @@
 // first; their surplus is unloaded like loot. Of each item the farm replants (wheat_seeds, beetroot_seeds, carrot,
 // potato; farm/crops.ts SEEDS) `seedReserve` (default 32) stays for `!farm`; the rest of the seeds goes too.
 //
-// decision 0096, docs/pve.md "Milk on hand": `milkKeep` (default 2) milk buckets stay (milkReserve, keep reason
+// decision 0096, docs/dev/pve.md "Milk on hand": `milkKeep` (default 2) milk buckets stay (milkReserve, keep reason
 // `milk_reserve`), and with fewer than that carried, the empty buckets that would refill the rest; further milk and
 // empty buckets are unloaded like loot, so the unload and the milk stock never undo each other.
 //
-// decision 0097, docs/flight.md "Rockets on hand": the rockets are kept whole already (keepOnDropItems); of the
+// decision 0097, docs/dev/flight-kit.md "Rockets on hand": the rockets are kept whole already (keepOnDropItems); of the
 // materials one craft round to `fireworksKeep` (default 64) stays (materialsReserve, keep reason `rocket_reserve`):
 // ceil(keep / 3) paper and gunpowder, and sugar cane for the paper that round lacks; the rest is unloaded like loot.
 //
-// decision 0108, docs/flight.md "An elytra on hand": an elytra is gear and stays, but a low spare (UnloadSlot.store,
+// decision 0108, docs/dev/flight-kit.md "An elytra on hand": an elytra is gear and stays, but a low spare (UnloadSlot.store,
 // skills/supply/elytra.ts elytraToStore: not the one with the most uses, under 100 uses over its worn limit, no Mending)
 // is unloaded like loot, so the elytra the stock rule swaps out do not fill the inventory; the best one never is.
 //
-// decision 0137, docs/home.md "Junk is never stored": junk (skills/inventory/junk.ts junkOf: the keeper's junk
+// decision 0137, docs/dev/home.md "Junk is never stored": junk (skills/inventory/junk.ts junkOf: the keeper's junk
 // list, mob gear no better than what the bot has and with no enchantment the kit uses, arrows and phantom membranes over
 // their caps, what the chests hold counted first) is never moved, boxed or kept: it is listed in `junk` and the
 // logistics drops it at the end of the unload.
@@ -874,7 +874,7 @@ export interface RoomChoice {
 }
 
 /**
- * decision 0096 decision 12, docs/home.md "Room for a take": the room a take from the home chests needs, by the
+ * decision 0096 decision 12, docs/dev/home.md "Making room for a take": the room a take from the home chests needs, by the
  * unloader's own rules. `plan` is an unload plan without box or fill steps (`planUnload(..., { boxing: false })`): what it
  * keeps (the keep reasons: the kit, the gear, the reserves, milk_reserve, rocket_reserve) never goes. Of what it moves,
  * only a slot moved whole into one chest frees a slot (a stack whose reserve stays does not), never a shulker box (an

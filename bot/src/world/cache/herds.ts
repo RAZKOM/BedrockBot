@@ -1,4 +1,4 @@
-// docs/food.md "Herd memory", docs/decisions/0027: herd marks, the one mark kind
+// docs/dev/food.md "Herd memory", docs/decisions/0027: herd marks, the one mark kind
 // of the world cache that is not a block. Every passive food mob the bot sees is recorded per 16-block
 // cell (= chunk column) of its dimension: where the group stood (mean feet position), how many adults
 // and babies of each kind, wild or inside a pen, and when it was seen. The food finder walks to the

@@ -1,4 +1,4 @@
-// docs/flight.md "Learned entries": the way INTO the owner's cave along a recorded flight, offline,
+// docs/dev/flight-cave-learning.md "Flying in along a learned line": the way INTO the owner's cave along a recorded flight, offline,
 // from the command line, on the private cave fixture. Prints counts, times and positions relative to the goal only,
 // never a coordinate of the fixture.
 //

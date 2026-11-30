@@ -1,4 +1,4 @@
-// Flight kit operations (docs/flight.md "The kit"): what a flight does on the
+// Flight kit operations (docs/dev/flight-kit.md "The kit"): what a flight does on the
 // ground before the takeoff and after the landing, never in the air:
 //
 //   wearElytra        the chestplate comes off into the inventory and the elytra goes into the chest
@@ -81,7 +81,7 @@ export function refillRoom(slots: readonly (ItemStack | null)[], boxSlot: number
 }
 
 /**
- * docs/flight.md "A flight from the box alone": the line for a fireworks box the refill did not
+ * docs/dev/flight.md "A flight from the box alone": the line for a fireworks box the refill did not
  * carry again, with where it is, so that the owner knows the kit is on the ground (a flight never leaves it behind).
  */
 export function boxLeftLine(r: Pick<RefillResult, 'where' | 'left' | 'reason'>): string {
@@ -120,7 +120,7 @@ const passable = (b: BlockInfo | undefined): boolean => !!b && b.name !== 'unkno
 const SIDES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /**
- * docs/flight.md "A window under a roof refills from the box": why the free cell `p` beside the
+ * docs/dev/flight-routes.md "A window refills its rockets from the box": why the free cell `p` beside the
  * feet cell `f` (a `boxSpots` cell: empty, the lid free, a full top under it) is no place for the box under a roof, else
  * undefined. The box is broken there and its item drops into the cell with a little speed: every side of the cell must
  * hold the item (a solid, or a floor at the cell's height; an open side over a drop is a ledge the item can slide off),

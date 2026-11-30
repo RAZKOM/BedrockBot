@@ -1,4 +1,4 @@
-// docs/home.md "Chest memory": what the bot knows about the containers at home.
+// docs/dev/home.md "Chest memory": what the bot knows about the containers at home.
 // One record per container block the bot has found (chest, trapped chest, barrel, shulker box): its
 // position and kind, what it held when the bot last looked inside (items by name, free slots, room on
 // partial stacks, empty and full shulker boxes), whether it is a double chest (and its other half),

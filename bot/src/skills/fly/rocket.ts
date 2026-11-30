@@ -1,4 +1,4 @@
-// docs/flight.md "Route landings and takeoffs", the integration hygiene: the rocket plumbing the
+// docs/dev/flight-routes.md "Route landings and takeoffs", the integration hygiene: the rocket plumbing the
 // FlightController (controller.ts) and the route driver (route/live.ts) share, lifted out of the two copies
 // there were. A rocket is used as a vanilla client uses it (the item-use transaction of the firework in the
 // selected hotbar slot, eat.ts useItemTransaction), the loop predicts the boost (`loop.boost()`: until the
@@ -9,7 +9,7 @@
 // removal, never while a newer use still waits for its entity); a use with no add_entity within
 // ROCKET_ADD_WITHIN ticks did nothing (the server ignores a rocket before the glide's first input) and its
 // boost is taken back (`loop.endBoost(ticks since the use)`); and the loop's own refusal of a glide request
-// is no glide end. Packet facts measured on BDS 1.26.60.6 (docs/flight.md "Packets").
+// is no glide end. Packet facts measured on BDS 1.26.60.6 (docs/dev/flight.md "Packets").
 import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
@@ -34,7 +34,7 @@ export const ROCKET_LATE = 20;
 export const ROCKET_ADD_WITHIN = 5;
 
 /**
- * docs/flight.md "The hop asked from a walk": how late this connection's rockets are seen. The
+ * docs/dev/flight-lines.md "A flight under a roof is decided standing": how late this connection's rockets are seen. The
  * loop learns of a burn's end from the rocket's removal, which reaches it a round trip after the server's body flew its
  * first input without the boost; until then its own body flies on boosted, and a follower's looks are chosen for that
  * body. The removal's lag cannot be measured (nobody knows when the burn ended on the server), the rocket entity's

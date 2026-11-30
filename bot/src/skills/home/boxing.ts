@@ -1,4 +1,4 @@
-// docs/home.md "Boxing at the chests", decisions/0044-boxing.md: the owner's named
+// docs/dev/home.md "Boxing", decisions/0044-boxing.md: the owner's named
 // shulker boxes and the spare empty boxes. Pure helpers over the inventory model and the chest memory.
 //
 // The owner names the bot's own shulker boxes `bot_loot`, and the bot keeps those. A shulker box whose

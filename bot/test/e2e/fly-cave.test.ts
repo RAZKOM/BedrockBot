@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Real-cave benchmark", decisions/0068: a real cave from the
+// e2e (tag @bds), docs/dev/flight-caves.md "Real-cave benchmark", decisions/0068: a real cave from the
 // bot's world cache rebuilt on bds-fly2 (udp/19210, FLAT, peaceful, fall damage ON, truth pack) and travelled the
 // three ways the owner's waypoints name. The cave is PRIVATE data: the extract and the waypoints come from the private
 // fixture (bot/fixtures-private/cave, CAVE_FIXTURE_DIR; git-ignored) and this suite skips without it. Nothing of the
@@ -684,7 +684,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   }, 7_200_000);
 
   /**
-   * docs/flight.md "The hop asked from a walk": one trip under the roof asked FROM A WALK, as the
+   * docs/dev/flight-lines.md "A flight under a roof is decided standing": one trip under the roof asked FROM A WALK, as the
    * Realm met it: an older command walks the body (`!goto` to the next waypoint of the route), and a second later the
    * trip itself is asked for (`!goto` to the far waypoint) with the Realm's settings and `flyCaveHop` on. Before the
    * track the hop's decision ran while the older walk went on, and its answer was for a place the body had left (`not

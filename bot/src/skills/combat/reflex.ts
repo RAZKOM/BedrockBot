@@ -1,4 +1,4 @@
-// The mob reflex (docs/pve.md "Never die to common mobs", decision 0079): an always-on
+// The mob reflex (docs/dev/pve.md "Never die to common mobs", decision 0079): an always-on
 // layer under every activity. On every tick it strikes the hostiles within reach whose hurt time is over,
 // the one that will reach the bot soonest first, without turning and without touching the movement keys,
 // so a walk, a dig, a bite or a fight goes on as it was.
@@ -17,7 +17,7 @@
 //   the lowered shield: a lit creeper within its blast (CREEPER_STRIKE_RANGE) and a melee mob about to land a hit from
 //   outside the shield's arc (the shield blocks 0 to 90 degrees off the view, measured: one in front is blocked anyway).
 //
-// docs/pve.md "The blade strike", decision 0100: a strike is made with whatever the hand holds, and a pillar holds
+// docs/dev/pve.md "The blade strike", decision 0100: a strike is made with whatever the hand holds, and a pillar holds
 // its block. In a one-wide shaft a zombie came down onto a bot pillaring up a mine step's way out: 14 strikes with the
 // cobblestone (0.9 each, measured; the zombie has 20) and the bot died, 20 to 0 in 6 s. With the hotbar's blade for the
 // strike and the hand back in the same tick (a stone sword about 5, a stone pickaxe 3.9) the zombie dies in 4 or 5.

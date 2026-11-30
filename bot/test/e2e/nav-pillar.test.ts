@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
+// e2e (tag @bds), docs/dev/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
 // "R2": the owner's walking settings with allowPlace on (allowBreak and allowPlace on, digPenalty 500, sprint; live
 // until 2026-11-09, allowPlace off since: these scenarios need a pillar, so they keep it on) where only a pillar
 // climbs, on bds-fly (udp 19204; REACH_BDS_PORT / REACH_BDS_CONTAINER move it). Built with truth:fill on the flat world at a private origin (MOVE_AREA pins it):

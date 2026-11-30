@@ -43,3 +43,22 @@ The bot is left working for hours with nobody watching:
   luck (3 creeper deaths) stops it too: that is the intent.
 - With `askOwner` on, a failed queued job gives two notes: the failure and the question.
 - An owner who keeps no panel open sees no change from `notify`; Discord stays opt-in.
+
+## Measured
+
+On bds-core (the panel-queue e2e case `stall`, n = 2): with `stallMinutes` 1, a queued `!goto` 20 blocks off that the
+test put back at its start about 400 times (as a server that rubber-bands a stuck client) was stopped 60.3 and 60.5 s
+after it started, failed, ended by the watchdog; the half-way line was logged at 30 s, the note was in the away block
+at once, and the next job ran 7.8 s later.
+
+No false stall at the default 10 min: in farm-process the farm's longest still stretch was 2.3 s (the body signal;
+1.1 s waited for the crops); in panel-queue's other seven cases (among them the night case's `!get
+iron_chestplate`: mining, a furnace, smelting and crafting over 129 s with a night between) no process had a still
+stretch of 30 s (no line in the log); core-process 4 of 4 and panel-away 3 of 3 passed. The early-game suites
+(early-*, dayone-*) all run on bds-craft, not on bds-core, so none was run for this.
+
+## Open points
+
+- The watchdog sees only the processes' own signals, the body and the inventory: a process whose work shows in none
+  of them (a long still wait it does not mark with `waitingFor()`) is stopped as stalled.
+- Between the steps of a `!get` or `!mend` job no process has the body, so nothing is watched there.

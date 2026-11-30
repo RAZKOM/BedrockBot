@@ -42,3 +42,21 @@ and [0138](0138-rounds-for-a-furnished-part.md). There is no new setting and no 
 - A flight can go with fewer rockets than `fireworksMin`, and lands with fewer still; the owner is asked for more and the
   margin of two covers the model's error measured so far (1 490 blocks: 9 to 10 fired, 8 estimated).
 - A box in a home chest that holds items is still counted by the chest memory as a box of its colour.
+
+## Measured: rockets by need
+
+The rules are in [../dev/flight-kit.md](../dev/flight-kit.md) "Rockets by need" and "No silent walk".
+
+On the Realm before the rule: a `!goto` 600 blocks off walked the whole way with 30 rockets loose and `fireworksMin` at
+32; set back to 16, the same goto flew in 20 s on 1 rocket. A flight of 1 490 blocks fires 9 to 10.
+
+e2e fly-need (`KIT_KEPT=1`, bds-fly2, 4 runs): 20 rockets loose, no box, `fireworksMin` 32, `!goto` 300 blocks off:
+`flying (300 blocks; walking would be ~1 min)`, landed 0.15 to 0.29 from the cell with 1 or 2 rockets, there in 21 to
+24 s; `fireworks low: 20 rockets left ...` at the takeoff and once more with the new count after the landing. Before,
+the rule `rockets < fireworksMin and no box` refused this flight in silence.
+
+## Measured: no silent walk
+
+e2e fly-need, 3 runs: 64 rockets and no elytra, `!goto` 303 blocks off: `walking to <goal> (303 blocks), not flying: no
+elytra (I need one in the inventory or on my back)` once in 10 s of the walk, in the log as well, no glide, 74 to 76
+blocks walked. fly-wear's 99 km trip with an elytra of 58 uses and 64 rockets says the elytra's line.

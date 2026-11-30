@@ -1,4 +1,4 @@
-// The stash step (docs/get.md "Stash"): the work processes (mine, food, gather)
+// The stash step (docs/dev/get.md "Stash"): the work processes (mine, food, gather)
 // call `await stash.ifFull(job)` where their inventory fills. When fewer than 2 slots are free:
 //
 //   (a) chest    the `stashChest` setting (x y z), else the job's own deposit chest: walk there, open
@@ -26,7 +26,7 @@
 // on the task's shared Containers (one instance per bot). A pre-emption (guard, flee, night, !stop)
 // cancels the step (`cancel()`); ifFull() then answers true and the job, once resumed, checks again.
 //
-// Verified on BDS 1.26.60.6 (docs/get.md "Packet facts"): a placed shulker box opens with
+// Verified on BDS 1.26.60.6 (docs/dev/get.md "Packet facts"): a placed shulker box opens with
 // container_open window_type `container` and 27 slots, but item_stack_request must address its slots
 // as container_id `shulker` (ContainerSlotType 30); `container` and `shulker_box` are refused with
 // status 50. The picked-up item carries its contents as NBT `Items` in the inventory packets.

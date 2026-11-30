@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: the obtain job's controller with a fake host through
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: the obtain job's controller with a fake host through
 // wear and setbacks: a pickaxe that wears out in a mine step is replaced and the rest mined (the material is not
 // capped); the job's crafting table stands between its crafts, counts as carried (no second one) and is picked up
 // before a step that walks off and at the end; a death ends the job with `deathReturn` off, and with it on the job

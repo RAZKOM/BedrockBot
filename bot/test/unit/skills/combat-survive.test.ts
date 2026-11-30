@@ -1,4 +1,4 @@
-// docs/pve.md "Creepers", "Ranged mobs", "Weapon pull", on fakes: the creeper hit and
+// docs/dev/pve.md "Creepers", "Ranged mobs", "Weapon pull", on fakes: the creeper hit and
 // run, creepers not engaged below health 10 (`creeper_avoided`), a creeper coming close fought first and
 // the fight going back to its target, flying targets never chased, arrow hits counted, the weapon moved
 // from the main inventory before the first strike, and cover from an archer below health 10.

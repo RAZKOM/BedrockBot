@@ -270,7 +270,7 @@ describe('coarse layer: unknown space, stable ids, feedback, fly', () => {
   });
 });
 
-describe('coarse layer: water (Track W1, docs/pathfinding.md "Water (Track W1)")', () => {
+describe('coarse layer: water (Track W1, docs/dev/pathfinding.md "Water")', () => {
   /** The cave world with its tunnel flooded over x 50..57 (water from the floor up `high` cells, stone above). */
   function floodedCave(high: number): GenWorld {
     const gen = caveWorld();

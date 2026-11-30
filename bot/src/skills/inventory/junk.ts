@@ -1,4 +1,4 @@
-// decision 0137, docs/inventory.md "Junk": the one rule for what the bot throws away. A long build at a site
+// decision 0137, docs/dev/inventory.md "The junk rule": the one rule for what the bot throws away. A long build at a site
 // with home chests filled its inventory and the site chests twice with what the fight reflex's kills dropped and the
 // collect after each fight picked up: damaged bows, iron and leather armour, iron swords, rotten flesh, arrows, phantom
 // membranes. The room chore, the unload, the collect after a fight and `!unload junk` all ask this module.

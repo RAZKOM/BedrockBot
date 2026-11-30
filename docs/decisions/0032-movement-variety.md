@@ -56,3 +56,26 @@ model gets wrong is a correction, so every new move needed the server's own rule
   measurable gain there; it is kept as a safety net.
 - Not covered: scaffolding, underwater routes, flowing water, diagonal or rising parkour, jumping
   off a ladder, twisting / weeping / cave vine courses in e2e.
+
+## Measured
+
+bds-move (BDS 1.26.60.6, 2026-10-30; `nav-swim`, `nav-ladder`, `nav-parkour`):
+
+| What | Result |
+|---|---|
+| 6-wide, 3-deep river (walls at both ends) | crossed in 105 ticks (37 in the water), 0 corrections, health 20 throughout (server attribute updates every tick, truth:pos at the end) |
+| 18-block swimming lane | 8.55 ticks per block on the surface (steady part; 143 ticks in the water for 18 blocks); `swim` = 8.6 |
+| 1-deep ditch (wading) | 65 ticks, 0 corrections |
+| 10-block ladder in a 1 x 1 shaft, up and out onto the block behind | 96 ticks, 5.00 ticks per block, 0 corrections |
+| the same ladder down from the top edge and out of the shaft | 112 ticks, 5.00 ticks per block, 0 corrections (holding the column 0.1 off the ladder: 0.15 touched the opposite wall of the shaft and climbed, 2 to 3 corrections) |
+| 10-high vine wall, up onto the top | 96 ticks, 5.00 ticks per block, 0 corrections |
+| 1-block gap over a 4-deep pit with water at the bottom, 20 crossings | 20 of 20 landed, 0 falls, 0 corrections; goto 72 ticks for 13.5 blocks |
+| 2-block gap (sprinted run-up), 20 crossings | 20 of 20, 0 falls, 0 corrections; 108 ticks (the body arrives walking and backs up 2 blocks for the run-up) |
+| 2-block gap landing 1 lower, 20 crossings | 20 of 20, 0 falls, 0 corrections; 108 ticks |
+| 1-wide, 20-long bridge with a right-angle turn 7 above the ground, starting 0.22 from an edge, 5 walks each | edge sneaking off: 5 of 5, 0 falls, 0 corrections, 87 ticks; on: 5 of 5, 0 falls, 0 corrections, 72 sneak ticks per walk, 145 ticks |
+
+Both parkour moves landed 20 of 20 and stay enabled. Edge sneaking changed nothing measurable on the bridge (the
+follower already holds the lane: 0 falls and 0 corrections either way) and costs time; it stays on as the safety net.
+It cost 1 correction per walk until the model learned that BDS keeps the sneak speed for one tick after the release.
+In the first nav-swim runs the contact tolerance cost 1 correction of 0.77 per exit from the river (fixed by
+`contactEpsilon`).

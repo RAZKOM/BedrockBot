@@ -1,4 +1,4 @@
-// How the map screen paints its overview (decision 0141, docs/map.md "Overview"): the squares of
+// How the map screen paints its overview (decision 0141, docs/dev/map.md "Overview"): the squares of
 // GET /api/map/overview decoded and turned into pixels with paint.ts's rules (the colours, the relief
 // against the pixel to the north, liquids by depth, the class view, the freshness fade), so a square looks
 // like the tiles it stands for, only coarser. Pure like paint.ts: no imports but paint.ts, no globals.

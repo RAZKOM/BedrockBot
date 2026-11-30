@@ -1,4 +1,4 @@
-// docs/pve.md "Track M2", decision 0079 addendum: the dodge (skills/combat/dodge.ts, setting `mobDodge`) on real ground,
+// docs/dev/pve.md "Judging the reflex on real ground", decision 0079 addendum: the dodge (skills/combat/dodge.ts, setting `mobDodge`) on real ground,
 // so it can be judged for on by default for a bot with no blade. On bds-gaunt (flat world), each cell built with the truth
 // pack's fill round a fresh spot (nothing of any real world): trees, a slope, a cliff edge, water, a lava pool, a cave mouth,
 // a narrow ledge. The bot bare-handed (no weapon, no armour, 8 bread), guard on (radius 16), `mobDodge` on, one or two
@@ -11,7 +11,7 @@
 // MOBS_OUT, MOBS_LABEL. About 1 min a run.
 // DODGE_KIT: `live` (the default: the hillside cells, a witch, a spider or a skeleton below or above a bot with the netherite
 // kit; none written off as unreachable, no fall: decision 0079 decision 20) or `bare` (the dodge's cells above: a measurement, its
-// bar is not met yet, the falls at a cliff and a cave mouth, docs/pve.md "Track M2"; `mobDodge` ships off).
+// bar is not met yet, the falls at a cliff and a cave mouth, docs/dev/pve.md "Judging the reflex on real ground"; `mobDodge` ships off).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync } from 'node:fs';
 import type { Vec3 } from '../../src/connection/types.ts';

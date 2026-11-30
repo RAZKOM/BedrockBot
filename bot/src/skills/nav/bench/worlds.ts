@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's world generator. Every world comes from (class, seed) alone: the same pair gives the same blocks and the
 // same start / goal pairs. Classes: hills and cliffs, ravines, worm caves, water (lakes, rivers, flooded caves),
 // lava, builds (walls, fenced fields, houses with doors, the protected base), pits and towers, unknown (goals

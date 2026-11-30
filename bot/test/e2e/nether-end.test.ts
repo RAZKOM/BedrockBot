@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/nether.md "The End": the End is read-only this track. One
+// e2e (tag @bds), docs/dev/nether.md "The End": the End is read-only this track. One
 // afk-task bot teleported (truth:dimtp) to the End, onto a 10 x 10 end stone platform built in the void
 // east of the main island (x 300, y 60; the dragon is removed with /kill so it does not interfere):
 //   void   from the east edge, `!goto` to a point 6 blocks out over the void: the walk ends with the

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: why a goto is unreachable.
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: why a goto is unreachable.
 // A `!goto` says "unreachable" only with its cause, one of four classes:
 //
 //   (a) world     the world closes the way: no walk, swim or dig gets there even with every owner's rule lifted

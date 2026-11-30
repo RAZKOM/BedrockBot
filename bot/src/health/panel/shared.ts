@@ -32,7 +32,7 @@ export const TEX_PREFIX = '/tex/';
 /** localStorage keys: the view (map / cards), the map's overlays and layer. */
 export const VIEW_KEY = 'bbpanel-view';
 export const MAP_PREFS_KEY = 'bbpanel-map';
-// ---- the map's overview and the kept tiles (docs/map.md "Overview", decision 0141) ---------------
+// ---- the map's overview and the kept tiles (docs/dev/map.md "Overview", decision 0141) ---------------
 /** GET ?lvl=&rect=rx0,rz0,rx1,rz1[&sq=rx,rz,ver;...][&pal=]: coarse squares (regions of 32 x 32 chunks) of every chunk the cache holds. */
 export const MAP_OVERVIEW_PATH = '/api/map/overview';
 /** Overview levels in blocks per pixel: 4 (a square is 128 x 128 pixels) and 16 (one pixel a chunk: 32 x 32). */

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// docs/flight.md "A window under a roof refills from the box": a corridor window under a roof
+// docs/dev/flight-routes.md "A window refills its rockets from the box": a corridor window under a roof
 // refills from the fireworks box before it flies when its loose rockets are low. The rules (kit.ts rocketsForWindow,
 // windowRefillWanted; kitops.ts unsafeBoxCell, caveBoxSpots, refillCheck `under`; tasks/process/corridor.ts
 // UnderFlyProcess; chat/commands-corridor.ts), and the trip offline: the corridor world's bore from 3 blocks inside the

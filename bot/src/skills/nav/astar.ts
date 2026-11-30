@@ -15,7 +15,7 @@
 //   downward     - MovementDownward: the block under the feet is dug and the body drops one; only under the
 //                  shaft rules (mine/tunnel.ts `shaftRule`) and with pillar-up planned as the way back.
 //   pillar + dig - MovementPillar: the cell above the head is broken before the jump.
-// movement variety (`moves`, docs/pathfinding.md "Movement variety"):
+// movement variety (`moves`, docs/dev/pathfinding.md "Movement variety"):
 //   swim     - into still water (walk in, or drop up to 3 onto the surface), between surface cells
 //              (8 neighbours), never under water.
 //   swimOut  - from the surface onto a bank at the water level up to 1 block higher; from under
@@ -24,7 +24,7 @@
 //              `digOut`, nav/digout.ts: from a surface node onto the block at the water's level after
 //              breaking the lip (and the head room over it), then up a taller bank by jumps with breaks (`ascend`)
 //              from the cut's nodes only, even without `allowBreak`; priced so a swim exit wins unless far longer.
-// under water (`moves.dive`, docs/pathfinding.md "Water", nav/water.ts):
+// under water (`moves.dive`, docs/dev/pathfinding.md "Water", nav/water.ts):
 //   dive     - into a dive node (NavGrid.dive: the body's cells water, not a surface node): down from the
 //              surface or a dive node (sneak), up a column or a waterfall (jump), across under water (8
 //              neighbours), in from a floor at the feet level or a drop. Up from a dive node onto the
@@ -150,7 +150,7 @@ export interface PathOptions {
   /** Search-time budget in ms (summed over slices; checked every 64 expansions). Default 250. */
   maxMs?: number;
   /**
-   * decision 0127, docs/pathfinding.md "A near walk has a bound": nodes whose cost from the start is above
+   * decision 0127, docs/dev/pathfinding.md "A near walk has a bound": nodes whose cost from the start is above
    * this (ticks) are not expanded. Within the bound the search is exhaustive: a way costlier than it is no way (`none`
    * with nothing unloaded inside it), at once instead of a search of the whole loaded world. Default none.
    */
@@ -184,7 +184,7 @@ export interface PathOptions {
   falls?: FallPolicy;
   /**
    * Extra ticks for a move that falls more than FARMLAND_SAFE_FALL onto farmland (it can trample it;
-   * docs/farming.md "Trampling"): the farmer's routes take the paths and steps around a terraced field
+   * docs/dev/farming.md "Trampling"): the farmer's routes take the paths and steps around a terraced field
    * instead of dropping a terrace onto the crops. Default 0 (off).
    */
   farmlandDropCost?: number;
@@ -1206,7 +1206,7 @@ export class PathSearch {
     }
   }
 
-  // ---- the moves that dig (baritone/moves.ts; docs/pathfinding.md "Nodes and moves") -------
+  // ---- the moves that dig (baritone/moves.ts; docs/dev/pathfinding.md "Nodes and moves") -------
 
   /** Records a move's unloaded-cell flag as `sawUnknown`. */
   private takeUnknown(): void {
@@ -1302,7 +1302,7 @@ export class PathSearch {
     this.relax(cur, nx, cy + 1, nz, cy + 1, this.costs.swimOut, M_SWIM_OUT, step.extra, 0, { dig: step.dig }, F_CUT, 1);
   }
 
-  // ---- movement variety (docs/pathfinding.md "Movement variety") -------------------------
+  // ---- movement variety (docs/dev/pathfinding.md "Movement variety") -------------------------
 
   /** The grid has classified a cell of kind `bit` (NavGrid.variety) and the move is enabled. */
   private varietyOn(bit: number, move: keyof MoveSet): boolean {
@@ -1410,7 +1410,7 @@ export class PathSearch {
   }
 
   /**
-   * moves of a dive node (the body under water, docs/pathfinding.md "Water"): up into the
+   * moves of a dive node (the body under water, docs/dev/pathfinding.md "Water"): up into the
    * surface node or the dive node above (jump held), down into the dive node below (sneak), across into the 8
    * neighbouring water nodes at the same level (diagonals with both side cells water), out onto a floor beside
    * at the feet level or 1 higher (`swimOut`; the cell over the body water or free for the rise).
@@ -1635,7 +1635,7 @@ export class PathSearch {
         }
       }
       // out: a bank from the water level up to 1 block higher. never over a 1-block lip (a bank 2 above the
-      // top water cell): on BDS 1.26.60 forward + jump against it only bobs the body (docs/pathfinding.md "Water")
+      // top water cell): on BDS 1.26.60 forward + jump against it only bobs the body (docs/dev/pathfinding.md "Water")
       let bank = false; // a floor to climb out onto (or not loaded): no step to dig
       for (let ny = cy; ny <= cy + 1; ny++) {
         const f1 = grid.stand(nx, ny, nz);

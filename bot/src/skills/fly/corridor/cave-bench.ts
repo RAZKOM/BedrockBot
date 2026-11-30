@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark", decision 0068: the offline cave benchmark. A real cave
+// docs/dev/flight-caves.md "Real-cave benchmark", decision 0068: the offline cave benchmark. A real cave
 // (cave.ts: the world cache's extract and the waypoints of a route walked through it) flown on stepBody by the
 // underground flight as it is in the code, so a change to it is measured on the cave that killed it.
 //

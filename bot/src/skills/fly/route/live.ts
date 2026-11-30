@@ -1,4 +1,4 @@
-// the tracker on the real body (docs/flight.md "Route planner", "On the server"): `flyRoute` binds a
+// the tracker on the real body (docs/dev/flight-routes.md "The route planner", docs/decisions/0082-drawn-entries-and-hops.md "Measured"): `flyRoute` binds a
 // RouteTracker to the InputLoop for one route, the way FlightController flies the FlightBrain. Every tick
 // (loop.onBeforeStep) the loop's state is the tracker's body, the tracker's control becomes the loop's
 // command (yaw, pitch, the jump key for a takeoff, the glide wanted throughout) and a rocket is used as the

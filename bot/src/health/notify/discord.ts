@@ -22,7 +22,7 @@
 // - 401, 403 and 404 (a wrong token, a deleted webhook) stop the sink until the URL changes or `!notify test`;
 // - failures are logged at most once per FAIL_LOG_MS; nothing is ever thrown into the bot.
 //
-// The messages (decision 0118 addendum, docs/discord.md "What the messages look like"), shared with the Discord
+// The messages (decision 0118 addendum, docs/dev/discord.md "What the messages look like"), shared with the Discord
 // bot: payloadFor (a note: the push line says the matter and its cause, the title the matter, one cause line, the time
 // as the embed's timestamp, the bot's name as the footer), questionPayload (the default once as a Discord timestamp;
 // one line of how to answer without buttons), outcomePayload (the question's message once it has ended),
@@ -174,7 +174,7 @@ export interface DiscordPayload {
   allowed_mentions: { parse: [] };
 }
 
-// ---- the message builders (docs/discord.md "What the messages look like") -----------------------------------
+// ---- the message builders (docs/dev/discord.md "What the messages look like") -----------------------------------
 // One rule set for every note, on both paths (the webhook here, the bot in discord-bot.ts): the content line is what a
 // phone's push shows, so it says the matter and its cause; the embed's title is the matter, its description the cause in
 // one line; the time is the embed's timestamp (Discord shows it in the reader's own clock) and a deadline a relative

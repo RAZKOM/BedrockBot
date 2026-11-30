@@ -112,3 +112,87 @@ cave the planner cannot prove safe counts as arrived when the bot lands and walk
 - The server replica runs (fly-cave e2e on bds-fly2 / bds-fly3): F5a's tooling.
 - The GPU rollouts the brief offered: not needed; the bench runs 108 trips in about 3 minutes on 12 worker threads.
 - `extend(goals)` on the tracker: the chain's shadow trackers and the proven whole-window plan made it unnecessary here.
+
+## Measured
+
+How the style and the benches work: [../dev/flight-caves.md](../dev/flight-caves.md) "Cave flight", "Real-cave benchmark".
+
+**The cave set, the layer's corridor, no waypoints** (`scripts/cave-gen-bench.ts --mode corridor`): every trip from the
+mouth cell to the goal cell, the windows on stepBody with the worker's latency, 600 ms / 40 000 nodes in flight, the proof
+at 2 s / 80 000. "legs" are the windows flown; "bands" the trips per damage band 0, (0, 1], (1, 3], (3, 6], (6, 10],
+(10, 20], over 20. `rules0` is the corridor flight of decision 0067 with `underFly` on: no proof, no rules, 320-block
+windows (what the Realm died on).
+
+| variant | trips | arrived | fatal | legs clean | damage a trip (mean) | worst single hit | bands 0 / 1 / 3 / 6 / 10 / 20 / over | bail-outs | rockets a trip | flown / walked blocks a trip |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **on** (the style: the proof, the rules, 8 burns a cave) | 96 | 96 (100 %) | 0 | 114 / 143 (80 %) | 1.26 | 10.7 | 75 2 5 5 4 5 0 | 95 | 1.6 | 51 / 126 |
+| partialok (the style without `completeOnly`) | 96 | 95 (99 %) | 0 | 159 / 196 (81 %) | 1.28 | 10.7 | 69 4 7 7 7 2 0 | 120 | 2.1 | 73 / 110 |
+| rules0 (6 burns a cave) | 72 | 72 (100 %) | **9** | 94 / 165 (57 %) | 8.19 | 13.4 | 30 0 3 6 9 15 9 | 0 | 4.2 | 174 / 48 |
+| off (the hotfix: everything underground walked) | 36 | 36 (100 %) | 0 | - | 0 | 0 | 36 0 0 0 0 0 0 | 0 | 0 | 0 / 147 |
+
+Earlier variants on 3 random burns a cave (36 trips each), before the proof and the latency were in: the rocket refusals
+(34 / 36 arrived, 2 fatal, 69 % clean, damage 6.5), fewer goals a tracker, a wider margin, a risk weight of 0.5 or 4: none
+moved the clean share above 71 %. The proof before the takeoff and `replanLead` moved it; the bail-outs took the fatal
+trips away.
+
+Per cave, the style on:
+
+| cave | arrived | legs clean | damage mean | worst hit | bands | bail-outs | rockets | flown / walked |
+|---|---|---|---|---|---|---|---|---|
+| tight-101 | 8 / 8 | walked (no window proven) | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 129 |
+| medium-102 | 8 / 8 | walked | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 144 |
+| wide-103 | 8 / 8 | 33 / 42 (79 %) | 5.59 | 10.7 | 1 1 1 3 0 2 0 | 27 | 4.8 | 147 / 72 |
+| tight-104 | 8 / 8 | walked | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 177 |
+| medium-105 | 8 / 8 | walked | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 125 |
+| wide-106 | 8 / 8 | walked (the layer's corridor walks it) | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 138 |
+| tight-107 | 8 / 8 | walked | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 154 |
+| medium-108 | 8 / 8 | 12 / 13 (92 %) | 0.76 | 6.1 | 7 0 0 0 1 0 0 | 7 | 1.9 | 82 / 112 |
+| wide-109 | 8 / 8 | 14 / 17 (82 %) | 0.32 | 1.1 | 5 1 2 0 0 0 0 | 12 | 2.3 | 72 / 64 |
+| tight-110 | 8 / 8 | walked | 0 | 0 | 8 0 0 0 0 0 0 | 0 | 0 | 0 / 141 |
+| medium-111 | 8 / 8 | 27 / 38 (71 %) | 4.99 | 7.6 | 2 0 1 1 3 1 0 | 27 | 5.9 | 156 / 178 |
+| wide-112 | 8 / 8 | 28 / 33 (85 %) | 3.41 | 10.3 | 4 0 1 1 0 2 0 | 22 | 4.1 | 154 / 77 |
+
+The same set with the generator's floor cells every 20 blocks as waypoint hints (`--mode waypoints`, 3 random burns a
+cave): 36 / 36 arrived, 0 fatal, 37 / 51 legs clean (73 %), damage 1.85 a trip, worst hit 10.9, 27 bail-outs, 56 flown /
+102 walked blocks a trip: the hints neither help nor hurt; the windows are the same windows.
+
+In short: every trip arrives, none is fatal; the style's damage a trip is a sixth of `rules0`'s; 95 of the 143 windows end
+in a bail-out (0 damage in most); the 95 % clean-legs bar is not met (80 %); the worst single hit is still 10.7 (wide-103,
+wide-112): half the health.
+
+**The owner's cave** (`scripts/cave-real-bench.ts`, the fixture of decision 0068, the burns 9, 15 and 21, the live budget
+in flight, the proof at 2 s; the walks are stubs):
+
+| run | style | arrived | legs clean | damage a trip | worst hit | bail-outs | water | flown / walked blocks |
+|---|---|---|---|---|---|---|---|---|
+| **cave_start to cave_end, the layer's corridor, no waypoints** | on | 3 / 3 | 3 / 4 | 0.99 | 3.0 | 3 | 0 | 39 / 172 |
+| the same | rules0 | 3 / 3 | 14 / 14 | 0 | 0 | 0 | 4 | 124 / 53 |
+| route A, every waypoint a hint | on | 3 / 3 | 6 / 6 | 0 | 0 | 3 | 1 | 34 / 147 |
+| route A, every waypoint a hint | rules0 | 2 / 3 | 24 / 27 | 1.66 | 1.9 | 0 | 3 | 222 / 29 |
+| route A leg by leg (22 legs x 3 burns) | on | 66 / 66 | 6 / 6 (two legs flown, the rest under 24 blocks: walked) | 0 | 0 | 4 | 0 | 3 / 22 |
+| route B (cave_4, cave_5, cave_shortcut, cave_end as hints) | on | 3 / 3 | no window proven: walked | 0 | 0 | 0 | 0 | 0 / 43 |
+| route B | rules0 | 3 / 3 | 9 / 9 | 0 | 0 | 0 | 0 | 0 / 42 (its windows end on the floor they took off from) |
+| trip C (home, cave_2, cave_start) | on / rules0 | 3 / 3 | the cruise to the entrance (a stub offline), 54 blocks walked in | 0 | 0 | 0 | 0 | 0 / 54 |
+| **the shortcut proof** (cave_5 through cave_shortcut to cave_end, flown on the model) | | **not proven**: at burn 15 the first window stops and sinks 13.6 blocks short of its landing with no hit (11 plans, all partial); `!fly route cave` flies the full route | | | | | | |
+
+The style flies the two clean pieces the corridor proves (about 40 blocks of the 186) and walks the rest with 0 to 3 of
+damage; `rules0` flies 124 blocks with 0 damage on these burns but ends four windows in the water floors, and on route A
+takes 1.7 to 1.9 and misses one trip. The raw flight leg by leg (decision 0068) hit 13 of 13 on the shortcut for about 110
+of damage; here the shortcut is never flown because it is never proven. Route A leg by leg is mostly under 24 blocks a leg
+(`UNDER_FLY_MIN`): walked by construction.
+
+**The shortcut proof, offline**: a straight 3 x 3 bore of 31 from standing is proven (burn 9 and 15 land on the cell, 21
+stops 6 short); a 2-high bore is refused.
+
+## Open points
+
+- The 95 % clean-legs bar: the hits left are drift off a proven plan in wide irregular passages (1 to 1.5 blocks at 1.3 to
+  1.6 a tick, under a burn other than the plan's nominal) before `bailError` fires; a lower threshold stops more flights, a
+  tracker that keeps the burn branches as alternative references would track better (decisions 0071, 0073 took this up).
+- Tight caves (3 to 5 across) are walked: the proof finds no complete plan from standing there in 2 s; a takeoff into a
+  3-high passage is at the planner's edge (decision 0071's search in pieces opened them).
+- The coarse layer's walk cost finds no corridor at all through wide-103 (a 7-block drop) and refuses most fly-only
+  corridors through caves with a 2-high pinch; the mixed search then walks whole caves whose middle is 2 high at one spot.
+  The flight should be able to land before a pinch, walk it and take off again (today the cost of two switches makes the
+  walk cheaper; the layer's costs are decision 0066's).
+- The bench's walks and cruises are stubs (a walk stands on its cell at once); the walked blocks are reported, not timed.

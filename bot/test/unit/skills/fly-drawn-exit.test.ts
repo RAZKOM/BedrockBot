@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines", decisions/0081-drawn-lines.md: the way out of a cave nobody
+// docs/dev/flight-lines.md "The drawn way out", decisions/0081-drawn-lines.md: the way out of a cave nobody
 // recorded. Guarded here on synthetic caves (nothing of anybody's world): the flood to the sky and the line drawn from it
 // (learn/draw.ts), proven as a recorded line is and flown by the same follower (route/takeoff.ts, glide.ts routeTakeoff,
 // brain.ts guideTakeoff): a straight passage, a passage with a bend, a shaft straight up, a hall with two exits (the

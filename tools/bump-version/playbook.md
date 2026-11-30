@@ -2,7 +2,7 @@
 
 Goal: the bot plays the new Bedrock version before bedrock-protocol and minecraft-data publish npm
 releases for it. Upstream normally ships them 1 to 11 days after the game release (median about 4;
-docs/versions.md "Protocol facts"). The path below took 1.26.51 to 1.26.60 on 2026-10-28, the day after the game release.
+docs/dev/versions.md "Protocol facts"). The path below took 1.26.51 to 1.26.60 on 2026-10-28, the day after the game release.
 
 All commands run in `tools/bump-version/`. Example values: old version 1.26.51 (BDS 1.26.51.1, container
 `bds51`, UDP 19138), new version 1.26.60 (BDS 1.26.60.6, container `bds60`, UDP 19134). Use only
@@ -41,11 +41,11 @@ node bump.mjs --list          # bedrock/ folders + top of protocolVersions.json 
 
   With the same protocol there is nothing to bump: the bot keeps speaking the version name minecraft-data
   knows (bedrock-protocol checks only the protocol number), and `!status` shows the server's own version.
-  Moving the test servers to the new build is optional (docs/versions.md "1.26.65").
+  Moving the test servers to the new build is optional (docs/dev/versions.md "1.26.65 and the npm releases").
 - **Upstream data.** Look for `data/bedrock/<ver>/` in `bump.mjs --list`. If present, go to step 2. If not,
   go to step 1.
 
-## 1. If minecraft-data has no `bedrock/<ver>` folder yet
+## 1. Protocol folder missing: minecraft-data has no `bedrock/<ver>` folder yet
 
 Check in this order:
 
@@ -125,14 +125,14 @@ packet and type whose schema changed and flags the ones each stage depends on (`
 | `setup` | "do not know <ver>" | bump not applied to the deps you loaded | run `bump.mjs`, or pass the right `--deps` |
 | `ping` | no RakNet answer | container down, still downloading, `TRANSPORT` not raknet, or RakNet removed from BDS | `docker logs <name>`. RakNet is deprecated since 26.50 and BDS 1.26.60 prints a "TRANSPORT TYPE ERROR" banner but still accepts it. The 1.26.70 previews have none: run `verify.mjs --transport nethernet` (see "NetherNet-only servers") |
 | `login` | "server advertises X protocol P" | wrong BDS build or version argument | match `run-bds` build and `verify` version |
-| `login` | kick or `play_status` `failed_client`/`failed_spawn`/`outdated_*`, error before `login_success`, or a decode error in `network_settings`, `server_to_client_handshake`, `resource_packs_info` or `start_game` | **login, auth or encryption flow changed** (it happened in 1.26.10 and 1.26.40) or those packets' schemas | not fixable with data alone: needs bedrock-protocol code (`src/client.js`, `src/handshake/*`, `src/client/auth.js`). Check bedrock-protocol master and open PRs first, then gophertunnel's login code for the new version. Pin a fixed commit (docs/versions.md "Pins and upgrades") |
+| `login` | kick or `play_status` `failed_client`/`failed_spawn`/`outdated_*`, error before `login_success`, or a decode error in `network_settings`, `server_to_client_handshake`, `resource_packs_info` or `start_game` | **login, auth or encryption flow changed** (it happened in 1.26.10 and 1.26.40) or those packets' schemas | not fixable with data alone: needs bedrock-protocol code (`src/client.js`, `src/handshake/*`, `src/client/auth.js`). Check bedrock-protocol master and open PRs first, then gophertunnel's login code for the new version. Pin a fixed commit (docs/dev/versions.md "Pins and upgrades") |
 | `spawn` | timeout after `login_success` | spawn handshake changed: `respawn` states, `serverbound_loading_screen`, `set_local_player_as_initialized`, or a new required ack | `schema-diff --show packet_respawn` and the other `watched.spawn` packets. Compare with gophertunnel or Geyser's join sequence. Update the handshake in the bot's Connection layer and in `verify.mjs` |
 | `chunk` | `registry.handleStartGame failed` | block palette or `start_game`/`item_registry` shape changed | prismarine-registry may need a shim (as with `item_registry` in 1.26). Fix it in the bot's per-version registry shim module (docs/world-model.md "Adding a version shim") |
 | `chunk` | `Cannot read properties of undefined` in prismarine-chunk's `addToPalette` | the subchunk has a storage layer with a single palette entry (a second layer left all air after water), which prismarine-chunk 1.41.0 reads as a state id, not a hashed runtime id | world state, not the protocol: `verify.mjs --chunk 3,3` (an untouched column); the bot's own decoder is not affected |
 | `chunk` | wrong block name, decode throws, or `subchunkResult` not `success` | subchunk wire format (prismarine-chunk), hashed block ids or block states data | check that `dataPaths.bedrock[<ver>].blockStates` exists (a derived version points at its base's, so verify's registry counts the base's states; 1.26.70: 23 960). verify only checks one grass block. The bot's world model takes the version's states from a palette dump (`dump-palette.mjs`, `bot/data/block-palette/<ver>.json`, decision 0094), not from minecraft-data. For a format change, the prismarine-chunk 1.18 bypass needs a new implementation: watch prismarine-chunk PR #338 and its successors |
 | `movement` | `correct_player_move_prediction` | `player_auth_input` fields or `InputFlag` values changed, or the movement physics or server thresholds changed | `schema-diff --show packet_player_auth_input` and `--show InputFlag`. If the schema is unchanged, compare `--walk constant` with `--walk physics` and check `server.properties` for new movement keys. Fix it in the bot's input or physics layer |
 | `decode` | `unknownPackets` listed | `protocol.json` is wrong for those packets (often a field added at the end, like `level_chunk.client_biome_update` in 1.26.60) | fix `proto.yml` upstream (step 1) and re-bump; `--allow-decode-errors` gets past packets the bot does not use |
-| (live) | the bot logs `unreadable packet <id> <name> ... bytes saved to <logs>/read-errors/read-error-*.json` | a packet on a live server that the pinned protocol data cannot parse (the server may run a newer patch: the file's `serverVersion` is start_game's) | decode the file's base64 `bytes` against `protocol.json` by hand (the error names the field the parser ran out on), compare with `schema-diff` of the next version, then fix `proto.yml` or patch bedrock-protocol (`patches/bedrock-protocol.patch`); a fix of the protocol data that upstream lacks goes into `make-patch.mjs` `localFixes` so every regenerated patch keeps it (one so far: item_stack_response's `filtered_custom_name` is an optional string, 2026-11-16). The bot re-reads its inventory after an inventory packet is lost (docs/versions.md "Packets the bot cannot read") |
+| (live) | the bot logs `unreadable packet <id> <name> ... bytes saved to <logs>/read-errors/read-error-*.json` | a packet on a live server that the pinned protocol data cannot parse (the server may run a newer patch: the file's `serverVersion` is start_game's) | decode the file's base64 `bytes` against `protocol.json` by hand (the error names the field the parser ran out on), compare with `schema-diff` of the next version, then fix `proto.yml` or patch bedrock-protocol (`patches/bedrock-protocol.patch`); a fix of the protocol data that upstream lacks goes into `make-patch.mjs` `localFixes` so every regenerated patch keeps it (one so far: item_stack_response's `filtered_custom_name` is an optional string, 2026-11-16). The bot re-reads its inventory after an inventory packet is lost (docs/dev/versions.md "Packets the bot cannot read") |
 
 ## 4. Make it persistent for the bot
 
@@ -159,8 +159,8 @@ Then, on a branch in the main repo:
    Flip the default as one change set: docs/versions.md lists every file (done for 1.26.60 on 2026-10-28;
    the previous version keeps a rollback server, `pnpm e2e:51`).
 4. Run `@minecraft/server` against the new BDS. The truth pack's module version may need to change
-   (docs/versions.md "Pins and upgrades").
-5. Re-record fixtures, run unit and e2e tests on both transports, then a 30-minute soak (docs/versions.md "Pins and upgrades"). Only
+   (docs/dev/versions.md "Pins and upgrades").
+5. Re-record fixtures, run unit and e2e tests on both transports, then a 30-minute soak (docs/dev/versions.md "Pins and upgrades"). Only
    then use the bump on the Realm (a human does this).
 6. When npm ships a minecraft-data release containing the version: bump the dependency and replace the patch
    in the same change (pnpm refuses unused patch entries). While `localFixes` has entries the patch stays,
@@ -215,7 +215,7 @@ the release:
   blocks to `NEWER_STAND_CASES` and new items with a stack size other than 64 to `NEWER_ITEM_STACKS`.
 - The bot picks the version per session: with no pinned version it speaks the one whose protocol the server
   advertises, and on a Realm (no ping) it tries the next version after a terminal refusal
-  (docs/versions.md "One build, two protocols").
+  (docs/dev/versions.md "One build, two protocols").
 
 On release day:
 

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Route planner", "On the server": the route planner's tracker on
+// e2e (tag @bds), docs/dev/flight-routes.md "The route planner", docs/decisions/0082-drawn-entries-and-hops.md "Measured": the route planner's tracker on
 // the real body, on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). The truth pack builds a
 // course of the offline benchmark in the private area (the same fills the model carved), the bot stands in its
 // bore with an elytra on and rockets in the hand, and `flyRoute` takes off, flies the bore's waypoints and
@@ -225,7 +225,7 @@ describe.skipIf(!E2E)('@bds fly: the route planner on the server (Track F2)', ()
       }
       for (const r of runs) {
         if (name === 'sbend') {
-          // the 2 x 2 S-bend from the open air is recorded, not gated (docs/flight.md "Measurements": the
+          // the 2 x 2 S-bend from the open air is recorded, not gated (docs/decisions/0042-elytra-flight.md "Measured": the
           // open-air approach exhausts the search budget and the bore is at the edge of the envelope: 1 of 2 in run 6)
           expect(r.report.ticks).toBeGreaterThan(0);
         } else {

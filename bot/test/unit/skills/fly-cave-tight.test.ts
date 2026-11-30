@@ -1,4 +1,4 @@
-// docs/flight.md "Tight cave flight", decisions/0071: the guard tests. The search in pieces, the
+// docs/dev/flight-caves.md "The search in pieces", decisions/0071: the guard tests. The search in pieces, the
 // geodesic distance field (kept, off in the style), the tracker's re-timed reference under a burn other than the
 // plan's nominal, and the style's numbers.
 import { describe, expect, it } from 'vitest';

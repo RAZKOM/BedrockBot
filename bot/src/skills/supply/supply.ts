@@ -1,4 +1,4 @@
-// decision 0052, docs/home.md "Supply": one answer to "how many of this do I have, and
+// decision 0052, docs/dev/home.md "Supply": one answer to "how many of this do I have, and
 // get me n of it loose" for every job, so no feature hand-rolls its own shulker logic. The owner noticed that
 // the smart shulker box features were not applied to every feature.
 //

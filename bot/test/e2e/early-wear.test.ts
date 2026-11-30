@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "Wear and setbacks", decision 0101: the obtain job through wear and
+// e2e (tag @bds), docs/dev/early-game.md "Wear and setbacks", decision 0101: the obtain job through wear and
 // setbacks, on a flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER
 // point it at another). One afk-task bot in its own area, no home set.
 //   wear     a stone pickaxe with 13 uses left (the limit is 10), 5 iron ore in the floor: `!get iron_helmet` mines

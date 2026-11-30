@@ -1,4 +1,4 @@
-// Flight planning (docs/flight.md "The landing"): pure geometry over the glide
+// Flight planning (docs/dev/flight.md "The flare landing profile"): pure geometry over the glide
 // model of skills/input/physics.ts (GLIDE, glideVelocity). The cruise height from the columns under
 // the straight line, the approach entry, and the landing: a model-predictive choice of a three-segment
 // approach profile, re-optimised every tick from the body's real state and flown with the same pitch
@@ -17,7 +17,7 @@
 // four parameters; a coarse grid when it has no plan that lands) and flies the first tick of the best.
 // No teleports, nothing a vanilla client could not do: yaw, pitch and the rocket are the only controls.
 //
-// docs/flight.md "Manoeuvres", decisions/0057: `glideRollout` is the one formula-level
+// docs/dev/flight.md "Manoeuvres", decisions/0057: `glideRollout` is the one formula-level
 // rollout every planner here runs on (the path ahead, the flare profiles, the dive, the brake / elevator
 // landings of brake.ts and the manoeuvre library of maneuvers.ts), and `ProfilePlanner` the one profile
 // search (the flare family below, the brake family of brake.ts).
@@ -37,7 +37,7 @@ export interface LandingTarget {
   /** Feet height of the ground around the platform (a glide ending there is short); default top - 24. */
   ground?: number;
   /**
-   * a landing for a walk (fly then walk, docs/flight.md "Landing v3"): the cells (`columnKey`)
+   * a landing for a walk (fly then walk, docs/dev/flight-landing.md "Choosing a landing near a goal"): the cells (`columnKey`)
    * a touchdown may end in, every one of them with a confirmed walking path to the goal (the landing
    * cell's flat, dry neighbourhood); the planner scores by safety and slide room, not by the distance
    * from the centre (an off-centre touchdown in the set is as good as the centre: no go-around for it).
@@ -78,21 +78,21 @@ export interface LandingTarget {
    */
   precise?: boolean;
   /**
-   * docs/flight.md "Route landings and takeoffs": a cell the flare and the brake refuse (a cell under
+   * docs/dev/flight-routes.md "Route landings and takeoffs": a cell the flare and the brake refuse (a cell under
    * a roof 2 above, a hole, a 1 x 1 shaft) that the route planner found a plan onto from an entry along
    * `bearing`: the brain flies the cruise to that corridor's entry and hands the last ROUTE_HANDOVER blocks to
    * the RouteTracker (brain.ts `route`), which lands it from the real state with the planner's edges.
    */
   route?: RouteHandoff;
   /**
-   * docs/flight.md "Learned entries": the flight ends along a recorded way in to a goal under a
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line": the flight ends along a recorded way in to a goal under a
    * roof (learn/entry.ts). `x`, `z`, `top` and `bearing` are then where the cruise is brought onto the line's lead-in in
    * the open air, not a place to land: the brain gives the body to the entry's flier there (brain.ts `entry`), which
    * flies the line under the roof and stands on `entry.goal`.
    */
   entry?: EntryHandoff;
   /**
-   * docs/flight.md "Landing by time": the price of this landing, the walk from it to the goal in seconds
+   * docs/dev/flight-landing.md "Landing by time": the price of this landing, the walk from it to the goal in seconds
    * (landprice.ts walkSeconds: the probe's path where known, else the estimate with its risk; 0 = the goal itself),
    * and whether a probe confirmed that walk. Absent: an exact landing the caller asked for (nothing else is priced).
    */
@@ -151,12 +151,12 @@ export const SINK_RATIO = 0.12;
 /**
  * the glide ratio the energy model plans with: blocks of level flight per block of height.
  * The formula's steady level glide is 10.06 (1.51 blocks a tick, sinking 0.15), and the server's
- * glide matches the formula within 0.002 a tick (docs/flight.md "Physics"; the 8.5 of the first
+ * glide matches the formula within 0.002 a tick (docs/dev/flight.md "Physics"; the 8.5 of the first
  * notes came from unsettled samples). Arriving a little high is absorbed by the approach planner and
  * the descent geometry; arriving low costs a rocket, which the margin (`glideMargin`) guards against.
  */
 export const GLIDE_RATIO = 10;
-/** Blocks of height one rocket buys in a back-to-back climb at the climb pitch (-38): 15.7 while it burns, the last one's momentum on top (docs/flight.md "Rocket economy"). */
+/** Blocks of height one rocket buys in a back-to-back climb at the climb pitch (-38): 15.7 while it burns, the last one's momentum on top (docs/dev/flight-kit.md "Rocket economy"). */
 export const ROCKET_CLIMB = 18;
 /** Blocks of height one rocket fired from a level glide buys at the climb pitch, its momentum included (measured 31 on the formula; 24 at -30, 14 at -20, 6 at -10). */
 export const ROCKET_CRUISE_CLIMB = 31;
@@ -219,7 +219,7 @@ export function columnsAlong(a: { x: number; z: number }, b: { x: number; z: num
 }
 
 /**
- * The cruise height (the energy model of docs/flight.md "Rocket economy"): what a glide at
+ * The cruise height (the energy model of docs/dev/flight-kit.md "Rocket economy"): what a glide at
  * GLIDE_RATIO from the top of the climb down to the approach entry needs, with the glide margin to
  * spare (`glideMargin`) and the distance the climb itself covers taken off (about CLIMB_RUN blocks per
  * block climbed; two rounds settle the circular estimate), capped at `maxClimb` above the start (a
@@ -319,7 +319,7 @@ export type CellQuery = (x: number, y: number, z: number) => boolean | undefined
 export type SkyCheck = { ok: true; yaw: number } | { ok: false; roofY: number; above: number; ahead: number; line: string };
 
 /**
- * Open sky over the takeoff (docs/flight.md "Takeoff and roofs"): the start's column must be
+ * Open sky over the takeoff (docs/dev/flight.md "Takeoff and roofs"): the start's column must be
  * free from the head up to `cruiseY`, its eight neighbours from two above the head (a trunk beside the
  * bot is no roof), and the columns of the first `run` blocks along the heading above the climb cone
  * (TAKEOFF_CONE: the feet's height less 2 for the first 3 blocks, then rising 0.6 per block, the
@@ -486,7 +486,7 @@ export interface SpiralFit {
 }
 
 /**
- * docs/flight.md "The flight comes down where it planned to": how low a descent circle is flown. `spiralFit`
+ * docs/dev/flight-landing.md "Coming down on the chosen landing": how low a descent circle is flown. `spiralFit`
  * asks only that the columns under the circle are lower than the height the circle BEGINS at (the exit height less 3),
  * and the circle was flown on to 10 under its exit height, which for a circle round the target is 6 over the target's
  * floor: roofs, fence lines and trees 3 to 11 over the floor under the circle were flown into (the Realm, 2026-11-13: 10
@@ -541,7 +541,7 @@ export function rimReach(target: Pick<LandingTarget, 'x' | 'z' | 'half' | 'cells
 }
 
 /**
- * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing with
+ * docs/dev/flight-landing.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing with
  * something standing round it is flown in over that and straight down from the start, as the bot flies one whose
  * descent circle was left over roofs: the highest column within `reach` blocks of its centre is its rim.
  *
@@ -627,7 +627,7 @@ export function spiralFloor(tops: SpiralTops, radius: number, inward: boolean, f
 }
 
 /**
- * The descent geometry (docs/flight.md "Descent geometry"): the largest circle of radius
+ * The descent geometry (docs/dev/flight.md "Descent geometry"): the largest circle of radius
  * SPIRAL_RADII.min to .max around `centre` whose columns (out to the radius plus the berth) are all
  * lower than `below` (the height the body will come down to in the circle, minus a margin), from the
  * world model's column tops (`skyTop`: the highest solid block, undefined = unknown, which blocks).
@@ -689,7 +689,7 @@ export interface Touchdown {
 /**
  * The approach profile (see the file comment): two approach segments (the first bleeds speed or
  * loses height, the second brings the body to the flare point), the flare and the settle. Measured
- * on the glide formula (docs/flight.md "Landing"): the zoom climb of the flare grows with the square
+ * on the glide formula (docs/dev/flight-landing.md "Choosing a landing near a goal"): the zoom climb of the flare grows with the square
  * of the speed (from 0.9 blocks/tick a -60 flare climbs 0.4 blocks, from 1.2 about 7, from 1.6 about
  * 20), so a landing bleeds the speed to about 0.9 before the flare and settles from under a block up.
  */
@@ -862,7 +862,7 @@ export function onTarget(target: LandingTarget, at: { x: number; z: number }): b
 
 /** the server's body slides this much further after the glide ends than the model's (measured 0.6 to 0.8). */
 export const SERVER_SLIDE = 0.8;
-/** the touchdown speed of the flared landings SERVER_SLIDE was measured after (0.27 to 0.35, docs/flight.md "Measurements"). */
+/** the touchdown speed of the flared landings SERVER_SLIDE was measured after (0.27 to 0.35, docs/decisions/0042-elytra-flight.md "Measured"). */
 export const FLARE_TOUCHDOWN_H = 0.33;
 /** a walk landing's touchdown speed above which the slide counts (the cells give room). */
 export const WALK_TOUCHDOWN_H = 0.5;

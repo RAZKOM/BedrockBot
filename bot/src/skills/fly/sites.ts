@@ -1,4 +1,4 @@
-// docs/flight.md "Takeoff sites" and "Flight re-check on long walks"; decisions/0055-terrain-safe-cruise.md: 
+// docs/dev/flight.md "Takeoff sites" and "Flight re-check on long walks"; decisions/0055-terrain-safe-cruise.md: 
 //
 //   - the takeoff-site search: when the takeoff from here is refused (a roof, trees, a valley) the cells
 //     within flySiteSearch blocks in any direction that stand on their column's top under open sky are

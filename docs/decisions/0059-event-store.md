@@ -73,3 +73,11 @@ restart (`Metrics`, the pve stats, the panel's Combat card).
 - Flight details beyond the job result need hooks in `skills/fly` (left to the flight session).
 - `resource.low` is derived from the inventory and the existing settings (`toolWearLimit`,
   `fireworksMin`); refusals inside skills show up as job failure reasons.
+
+## Open points
+
+- Flight details (rockets used, go-arounds) are in the `job.finished` / `job.failed` of `fly` only as the result's
+  numbers; richer flight events need hooks in `skills/fly`.
+- `resource.low` is derived from the inventory; a skill that refuses for lack of something (`eat: no food`, `no
+  rockets in the hotbar`) records it as the job's failure reason ([../dev/events.md](../dev/events.md)
+  "resource.low: running low").

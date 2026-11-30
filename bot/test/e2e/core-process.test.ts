@@ -1,7 +1,7 @@
 // On bds-core (difficulty normal, docs/processes.md): the process manager
 // on the real afk task.
 //   1. a guard fight interrupts a running `!gather` (trees placed with truth:tree outside the base:
-//      findTrees never lists a tree with a log within protectRadius of home, docs/wood.md "Not trees");
+//      findTrees never lists a tree with a log within protectRadius of home, docs/dev/wood.md "Not trees");
 //      the gather is paused, resumes on its own afterwards and finishes;
 //   2. `!goto` with `!status` (the process stack and an ETA, checked against the real arrival), then
 //      `!pause` (the bot stands), `!resume` (walks again), `!stop` (ends it) on a second goto;

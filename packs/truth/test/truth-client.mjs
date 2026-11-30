@@ -10,7 +10,7 @@ const bedrock = require('bedrock-protocol');
 
 /**
  * Connects an offline RakNet client and resolves once the server simulates it (after the
- * respawn state 2 answer and the loading-screen acks, see docs/versions.md "Protocol facts").
+ * respawn state 2 answer and the loading-screen acks, see docs/dev/versions.md "Protocol facts").
  * `onClient(client)` is called right after creation, before any packet is handled.
  */
 export function connectBot({ host = '127.0.0.1', port = 19136, username = 'TruthBot', timeoutMs = 30000, onClient } = {}) {

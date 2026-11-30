@@ -1,5 +1,5 @@
 // Task 7.10: the tree finder and the feller consult the navigator's failure blacklist, so a gather
-// never loops on a log it cannot get to (docs/wood.md, docs/pathfinding.md "Blacklist").
+// never loops on a log it cannot get to (docs/wood.md, docs/dev/pathfinding.md "Blacklist").
 import { describe, expect, it } from 'vitest';
 import { treeShape } from '../../../../packs/truth/src/woodShapes.ts';
 import { NavBlacklist } from '../../../src/skills/nav/blacklist.ts';

@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark", "No flight from water"; decision 0068: no takeoff from
+// docs/dev/flight-caves.md "Real-cave benchmark", "No flight from water"; decision 0068: no takeoff from
 // water. On the Realm (2026-11-06) a route takeoff was planned and flown from a body standing in a cave's water:
 // the local model glided where the server would not (a body with its feet less than 0.4 under the surface moves
 // with air physics locally, physics.ts LIQUID.waterInset, while the server ends a glide in water), so the climb

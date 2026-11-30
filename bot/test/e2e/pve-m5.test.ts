@@ -1,4 +1,4 @@
-// docs/pve.md "witches and arrows under poison", decision 0079 addendum, on bds-pve: what the rules stand on.
+// docs/dev/pve.md "witches and arrows under poison", decision 0079 addendum, on bds-pve: what the rules stand on.
 //   way        the stone kit at 3 health 40 blocks from home, a zombie 13 off to the side starting the flight on foot, a
 //              skeleton 27 off beside the way home (farther than the flight looks for threats, and farther than 16 from
 //              home): with `shooterWay` the bot does not take the leg home; off, it walks home past the skeleton

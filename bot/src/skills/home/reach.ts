@@ -1,4 +1,4 @@
-// docs/home.md "Walking distance": which containers near home the bot can walk to,
+// docs/dev/home.md "Walking distance": which containers near home the bot can walk to,
 // and how far. Every candidate within `homeChestRadius` gets a cheap bounded probe plan (the miner's
 // pattern, skills/mine/wire.ts: a plan only, no walking) from home, or from the bot when it stands at
 // home; its path length in blocks is the container's walking distance. The probe runs on the main

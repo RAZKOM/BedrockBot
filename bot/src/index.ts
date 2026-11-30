@@ -200,7 +200,7 @@ async function main(argv: string[]): Promise<number> {
     username,
     logger: log,
     recorder,
-    // the bytes of a packet that fails to parse (docs/versions.md "Packets the bot cannot read")
+    // the bytes of a packet that fails to parse (docs/dev/versions.md "Packets the bot cannot read")
     readErrors: new ReadErrorCapture({ dir: join(settings.logDir, 'read-errors') }),
     reconnect: settings.reconnect,
   });

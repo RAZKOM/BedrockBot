@@ -55,3 +55,20 @@ which both readings take as nothing.
   bedrock-protocol patch: every packet that reads that type is fixed at once.
 - The Realm answered `inventory_mismatch` (86 and 103 ms), so the resync works there as on BDS.
 - The Realm sends `*` as start_game's `game_version`.
+
+## Measured
+
+- **The Realm (2026-11-16, three cases)**: the read error came 0 to 160 ms after the bot asked to swap two shulker
+  boxes; 2 s later (the 40-tick timeout) the swap was "refused (timeout)". Rocket deposits in the same sessions worked.
+  The captured packet was 79 bytes.
+- **The test servers did not reproduce it**: BDS 1.26.60.6 over RakNet, 1.26.60.6 and 1.26.63.1 over NetherNet
+  (WebRTC, as on a Realm), and the Realm's boxes rebuilt with a structure (a box named `bot_loot` of mixed loot with
+  enchanted and damaged gear, a box of rockets of Flight 1 to 3 with explosions, two boxes both named, the third
+  case's slots: main 17 and hotbar 3). Across 34 swaps every response was read and every swap answered. BDS answers a
+  swap of two boxes in 39 to 51 bytes; the Realm's error needed at least 70 bytes left in the packet. The protocol data
+  is the same in minecraft-data 3.117.0 (patched) and 3.119.0, and bedrock-protocol 3.61.0 changes nothing in this
+  packet.
+- **The resync** (e2e `read-errors`, an injected parse failure of the swap's response): without the rule the swap was
+  "refused (timeout)" after 2.2 s and the model still disagreed with the server 6 s later; with it the swap was ok in
+  473 ms (RakNet) and 303 ms (NetherNet), and the model matched the server 657 ms and 499 ms after the request. BDS
+  answers the `inventory_mismatch` request within one tick (90 ms on RakNet, 64 ms on NetherNet).

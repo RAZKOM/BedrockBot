@@ -1,4 +1,4 @@
-// e2e (tag @bds), decision 0141, docs/map.md "Overview": the map's overview on a real bot
+// e2e (tag @bds), decision 0141, docs/dev/map.md "Overview": the map's overview on a real bot
 // process with a cache of thousands of chunks it saw itself. The CLI (`--walk`, the panel on) is teleported
 // over a grid of hops (OVERVIEW_HOPS x OVERVIEW_HOPS, 20 chunks apart, so each hop's view of 21 x 21
 // chunks meets the next), then the overview of the whole area is fetched as the page does it zoomed out:

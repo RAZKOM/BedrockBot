@@ -1,4 +1,4 @@
-// Branch mining (docs/mining.md "Branch mining"): the Y table, the layout geometry,
+// Branch mining (docs/dev/mining.md "Branch mining"): the Y table, the layout geometry,
 // and BranchRun / branchMore on a fake voxel world (stone everywhere unless set): the staircase to the
 // ore's Y, the tunnel and branches, turns at water, the stop rules, the ore left to the miner, the
 // return to the surface.

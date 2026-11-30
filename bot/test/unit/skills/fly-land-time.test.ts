@@ -1,4 +1,4 @@
-// docs/flight.md "Landing by time", decisions/0076-land-by-time.md: the landing decided by time.
+// docs/dev/flight-landing.md "Landing by time", decisions/0076-land-by-time.md: the landing decided by time.
 // The price (landprice.ts): a cheap walk beats a go-around, a long one does not, a repeat miss is not flown again; the
 // landing search (landing.ts): a covered goal's candidates by the walk flood (the tunnel's mouth, not the hill over
 // it), an open cell whose approach the simulation does not land is not taken (a pit), a hazard is never a landing or an

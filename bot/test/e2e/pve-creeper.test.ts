@@ -1,4 +1,4 @@
-// docs/pve.md "Creepers", on bds-pve (difficulty normal): the real creeper fuse
+// docs/dev/pve.md "Creepers", on bds-pve (difficulty normal): the real creeper fuse
 // distance and explosion damage measured with the truth pack (truth:combatlog creeper triggers and
 // explosions, truth:hurtlog damage), then 5 creeper duels at full health without armour that the bot
 // must survive (damage and explosions reported per run; zero explosions is the target), and the

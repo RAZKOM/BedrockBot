@@ -3,7 +3,7 @@ packages:
   - packs/*
   - tools/*
 
-# Keep the whole protocol stack on one minecraft-data version (docs/versions.md "Pins and upgrades").
+# Keep the whole protocol stack on one minecraft-data version (docs/dev/versions.md "Pins and upgrades").
 overrides:
   minecraft-data: 3.119.0
 

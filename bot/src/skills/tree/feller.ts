@@ -1,9 +1,9 @@
 // Felling: break every log of a tree from the bottom up. When the next log is
 // out of reach, re-path: walk to the best standable cell from which it is in reach (most remaining
 // logs in reach, close to the tree, close to the bot). Trees up to 7 logs are fully reachable from the
-// ground next to the trunk (docs/wood.md "Reach").
+// ground next to the trunk (docs/dev/wood.md "Reach").
 //
-// Pillar-up (docs/wood.md "Pillar-up", decision 0051): when no stand cell reaches the next log and the bot
+// Pillar-up (docs/dev/wood.md "Pillar-up", decision 0051): when no stand cell reaches the next log and the bot
 // carries throwaway blocks, it walks to the foot of a column next to (or under) the log, pillars up in it
 // (the PlaceSkill: jump, place under the feet) until the log is in reach, digging leaves and the tree's own
 // logs that are in the way of the head, and fells on from there, extending the pillar while the next log is

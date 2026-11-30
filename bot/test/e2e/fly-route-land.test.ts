@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 docs/flight.md "Route landings and takeoffs", decisions/0064: 
+// e2e (tag @bds), flight v2 docs/dev/flight-routes.md "Route landings and takeoffs", decisions/0064: 
 // the route landings and takeoffs on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). One
 // afk-task bot flies `!fly x y z` (an exact goal) from its start to truth-built cells 150 blocks out that the
 // flare and the brake families refuse or fly badly, RUNS times each (default 2), then `!fly` back to the start

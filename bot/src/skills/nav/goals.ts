@@ -1,5 +1,5 @@
 // Goals as pathfinder predicates and heuristics. See
-// docs/pathfinding.md "Goals".
+// docs/dev/pathfinding.md "Goals".
 //
 //   block       stand in the cell                       near     feet within r of a point
 //   xz          any cell of the column                  any      the first of several goals (OR)

@@ -1,4 +1,4 @@
-// decision 0096, docs/pve.md "Milk on hand": milk on hand for the `milkCure` rule, owner-only like every command:
+// decision 0096, docs/dev/pve.md "Milk on hand": milk on hand for the `milkCure` rule, owner-only like every command:
 //   !milk [n]       fill every empty bucket carried at the cows, mooshrooms and goats within 24 blocks, and stock up to
 //                   milkKeep (or n) milk buckets: out of the carried boxes, the chests at home when the bot is there, a
 //                   bucket crafted from 3 iron ingots with none anywhere (milkCraft); the reply says what it got

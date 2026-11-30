@@ -72,3 +72,39 @@ reconnect may speak another version than the first join.
 - Rollback: revert the change (minecraft-data 3.118.0 with `patches/minecraft-data@3.118.0.patch`, the shims
   naming their keys again) and `pnpm install`. Nothing on disk depends on state ids: the world cache stores a 2-bit
   class per cell and blocks by name (`world/cache/summary.ts`), recordings store the server's runtime ids.
+
+## Measured
+
+What 3.119.0 changes for the bot (3.118.0 against 3.119.0, the 23 941 states and 2080 items BDS 1.26.65.1 sends):
+
+| | 3.118.0 | 3.119.0 |
+|---|---|---|
+| palette states that are block data states | 16 277 (7 664 palette-only, borrowing a relative) | 23 941 (0 palette-only) |
+| block data states BDS never sends | 0 | 19 (chalkboard directions 4 to 15, a sculk sensor phase, a creaking heart state) |
+| server items the item table knows | 1933 of 2080 | 2080 of 2080 |
+| collision boxes | | 64 blocks differ: fences, panes and bars per arm (the terrain layer draws their arms itself, `connectedBoxes`); end portal frame with an eye 1 -> 0.8125; straw_bed 0.5625 -> 0.25; icicle, ice_crystal, red_shrub, shelf_mushroom own shapes instead of full cubes |
+| terrain class | | 7 blocks: the six above and chorus_plant with an up arm (0.875 -> 1) |
+| hardness | | 158 blocks: obsidian and crying obsidian 50 -> 35; wool stairs and slabs 2 -> 0.8 and concrete ones 2 -> 1.8 (they borrowed oak's); the poplar set its own; air 0 -> -1 and unknown -1 -> 0 (kept at 0 and -1, `HARDNESS_FIXES`); education and legacy blocks |
+| break ticks | | 182 blocks (2633 states) |
+| harvest tools | keys were Java-style ids from 939, decoded by arithmetic | keys are the version's own item ids (iron_pickaxe 299): decoded by item name; the same requirements |
+| stack sizes | | 3 items a player holds: armor_stand 16 -> 64, board and ice_bomb 1 -> 16; 428 block-only names (lit furnaces, wall signs, double slabs) 1 -> 64; 23 items the old table lacked (cushions 16, poplar boats 1, ...) |
+| display names | 1058 of the 1126 items found in BDS's `en_US.lang` match it | 1235 of 1249 match; 260 names changed ("Unlit Redstone Torch" -> "Redstone Torch", "Lime Candle Cake" -> "Cake with Lime Candle"), 147 items named for the first time |
+
+Checked on BDS 1.26.65.1 (RakNet, flat world, truth pack; the bot on 1.26.60):
+
+| Check | Result |
+|---|---|
+| e2e dig, the changed blocks against the table: obsidian and crying obsidian with a diamond pickaxe, white wool slab by hand, white concrete slab with a wooden pickaxe, poplar log with a stone axe, stone with a wooden pickaxe, iron ore with a stone pickaxe | 132 / 131, 24, 26, 14, 23, 23 ticks against 132, 132, 24, 27, 15, 23, 23: all within the suite's -1 / +2. Obsidian is 35 (it would be 188 ticks at 50) |
+| e2e dig, the 20 earlier cases (grass, dirt, oak log by hand and each axe, tool choice) | 20 of 20 |
+| e2e data-truth: stack sizes, `truth:itemmax` for every item type the server registers | 1623 compared, 0 differ (armor_stand is 64) |
+| e2e data-truth: standing heights, an armor stand dropped on each block whose class changed and on controls | 14 of 14 at the bot's height: end portal frame 0.8125 with and without the eye, straw_bed 0.25, ice_crystal 0.4375, icicle 0.6875, shelf_mushroom 0.6875, red_shrub 0 (no collision), stone 1, wool slab 0.5, oak fence 1.5, bed 0.5625, ladder 0 under the stand, chorus plant 0.875 (the server recomputes its arms from the neighbours, so an up arm cannot be stood on) |
+| e2e world-registry: every block type placed, and the strip | 0 unknown runtime ids |
+| `verify.mjs 1.26.60 --deps self` | pass: login, spawn, subchunk, 20-tick walk with 0 corrections, 0 decode errors |
+| e2e nav-stairs, nav-fence, nav-water, nav-ladder, nav-flat | 31 of 31 |
+| e2e chat, keepalive, world-chunks, world-entities, world-updates | passed |
+| e2e reconnect | passed in 1 run of 3; without the change's connection edits, 1 run failed the same way. The failures are all one check: the ticks counted around a console say read 43 against a limit of 42. The window is 2 s plus the `docker exec` that sends the say (about 165 ms on the PC, which blocks the event loop), so 43 is the expected count. The reconnects themselves came back each time |
+| e2e echo | its first case failed in 2 of 5 runs; without the change's connection edits it failed in 3 of 4 on the same server. The case reads `conn.tick` as soon as the chat line arrives, and that is 0 when the packet is handled before the first 50 ms tick (the `docker exec` that sends the say blocks the event loop) |
+| e2e pve-combat, the zombie fight | 2 of 2 |
+| e2e read-errors with both boxes named (`P1_BOTHNAMED=1`) | 2 of 2, no unreadable packet |
+| e2e test-inv | 13 of 13 |
+| display names against `resource_packs/vanilla/texts/en_US.lang` of the same server | the table above; the 14 that differ are aggregate names (`planks`, `fence`, `stonebrick`, `monster_egg`, ...) |

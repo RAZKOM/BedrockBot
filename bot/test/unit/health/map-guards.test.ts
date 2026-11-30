@@ -1,4 +1,4 @@
-// Decision 0062 guards (docs/map.md "Reviewer checklist"): every map action's command is a registered
+// Decision 0062 guards (docs/dev/map.md "Reviewer checklist"): every map action's command is a registered
 // chat command (from the action registry's metadata, against the real afk registry), every action,
 // overlay and layer is documented in docs/map.md, every overlay is drawn by overlays.ts, and the action
 // commands the sheet shows are plain chat commands within the chat limit.

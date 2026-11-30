@@ -93,3 +93,17 @@ digs follow what hangs on a cell too. The stair head prefers an open side and is
   broken stair; supports of built blocks and of hard non-cube blocks stay as pillars.
 - The planner's stands come from the builder's simple stand model (full-block tops, 1-block steps); a
   ledge it misjudges costs a failed walk and a retry, then the cell is skipped and reported.
+
+## Measured
+
+`quarry.test.ts`, bds-dig, BDS 1.26.60.6, diamond pickaxe, stone platform:
+
+| Case | First runs | After the review fixes (third round) |
+|---|---|---|
+| `!quarry here 8 8 4 east` | 253 stone dug in 241 s (63 blocks/min), all 253 cobblestone picked up, the 3 treads left, the bot back on the platform | 253 dug in 246 s, blocksdiff 0 |
+| a 6x3x6 quarry with a water source in its top layer | 91 dug, 15 left (10 stopped column, 4 next_to_liquid, 1 liquid), the water did not move, 82 s | |
+| water behind the far wall | | 104 dug, 2 left (1 next_to_liquid, 1 stopped column), treads walkable, the bot out, 94 s |
+| a plank wall with a wall torch, a door and a torch on the box | | all kept, 103 dug, 3 left (supports a block), 91 s |
+| a 2x2x6 spiral | | 19 dug, 5 treads walkable, the bot back on top, 30 s |
+| `!stop` after 20 blocks | the process gone, 20 cells open 1.5 s and 5.5 s later | 20 open, nothing after |
+| `!tunnel east 20` (3x3) | 180 dug in 113 s, the floor intact | 180 in 115 s |

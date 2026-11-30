@@ -1,9 +1,9 @@
-// The flight controller (docs/flight.md "The controller"): flies one flight of the
+// The flight controller (docs/dev/flight.md "The controller"): flies one flight of the
 // FlightBrain on the real body. Every tick (InputLoop.onBeforeStep) it reads the loop's state, asks
 // the brain for the controls and applies them as a vanilla client would: yaw and pitch, the jump key,
 // the glide request (`cmd.glide`: start_gliding goes out with a jump press, see flags.ts) and the
 // rocket (an `inventory_transaction` item use of the firework in the hotbar, like eating: eat.ts
-// useItemTransaction). Packet facts measured on BDS 1.26.60.6 (docs/flight.md "Packets"):
+// useItemTransaction). Packet facts measured on BDS 1.26.60.6 (docs/dev/flight.md "Packets"):
 //
 //   - the rocket's `add_entity` (minecraft:fireworks_rocket) arrives 1 to 3 ticks after the use, at the
 //     body; the boost lasts until its `remove_entity` (9 to 21 ticks of burn for the plain rocket, ten more
@@ -40,7 +40,7 @@ export const TAKEOFF_TIMEOUT = 120;
  */
 export const SETTLE_TICKS = 10;
 /**
- * docs/flight.md "Cave exit", the first rocket: no rocket goes while the server has not confirmed the glide
+ * docs/dev/flight-caves.md "Cave exit", the first rocket: no rocket goes while the server has not confirmed the glide
  * (its own `gliding` flag for the body: the loop's GlideEvent), in every takeoff. The server ignores a rocket used before
  * it has taken the glide and the loop only predicts that it has: at a takeoff the rocket then fires nothing and
  * the body drops back. The wait ends after this many predicted gliding ticks without the flag (a flag that is late by
@@ -50,7 +50,7 @@ export const ROCKET_GLIDE_WAIT = 6;
 /** sneak goes on this far above the landing cell in the approach / land phase (FlightDeps.sneakLanding). */
 export const SNEAK_ABOVE = 2.5;
 /**
- * docs/flight.md "The landing looks at hostile mobs": the reflex may strike under a flight while the body is
+ * docs/dev/flight-landing.md "Hostile mobs at the landing": the reflex may strike under a flight while the body is
  * coming down onto its landing: within this many blocks over the landing's top and no faster than STRIKE_SPEED (the
  * brake's station keeping and the elevator: brake.ts BRAKE_FAST), and through the settle after the touchdown. Not in a
  * flare's run in: a strike knocks the mob 1.3 to 1.7 blocks along the line from the body, which for a body flying in
@@ -525,7 +525,7 @@ export class FlightController {
       this.log.info(`flight: retargeted to ${describeTarget(brain.target)} (${gaveUp ? 'the learned entry given up' : (brain.targetWhy ?? 'an alternative landing instead of a go-around')})`);
       brain.targetWhy = undefined;
     }
-    // sneak through the touchdown (docs/flight.md "Sneak at the touchdown")
+    // sneak through the touchdown (docs/dev/flight-landing.md "Sneak at the touchdown")
     const low = this.target !== undefined && state.pos.y - this.target.top < SNEAK_ABOVE && (brain.phase === 'land' || brain.phase === 'approach' || brain.phase === 'done');
     if (low && this.d.sneakLanding?.() === true) this.sneaked = true;
     // (the ledge takeoff walks to the edge sneaking and steps off: `forward`, `sneak` from the brain)

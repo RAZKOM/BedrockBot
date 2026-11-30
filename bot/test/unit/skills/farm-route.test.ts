@@ -1,4 +1,4 @@
-// decision 0142, docs/farming.md "The field and its route": the field found whole and worked along one
+// decision 0142, docs/dev/farming.md "The field and its route": the field found whole and worked along one
 // planned route, a deposit that keeps the seeds the field wants, the seed taken back, stands a walk reaches cheaply
 // (never a partial plan, never digging, never a hole in the field while a level stand reaches the cells), what the farm
 // says, and the end line. A fake world and fake skills, as farm.test.ts.

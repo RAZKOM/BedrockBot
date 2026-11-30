@@ -1,4 +1,4 @@
-// Inventory diffs (decision 0059, docs/events.md "Batching"): items.changed per job / per minute,
+// Inventory diffs (decision 0059, docs/dev/events.md "Batching"): items.changed per job / per minute,
 // container deposit / withdraw per open, the settle window after a spawn, resource.low edges.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EventBus } from '../../../src/events/bus.ts';

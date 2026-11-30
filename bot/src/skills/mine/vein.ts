@@ -1,4 +1,4 @@
-// Vein mining (docs/mining.md "Veins", docs/decisions/0038): after the first block of a
+// Vein mining (docs/dev/mining.md "Veins", docs/decisions/0038): after the first block of a
 // vein the miner takes the whole group from where it stands. The group is the flood fill of the same ore
 // kind through face and edge neighbours (18-connected; deepslate and normal variants, lit redstone, are
 // one kind), at most VEIN_MAX blocks. Pure functions over a block lookup (the world model, the unit

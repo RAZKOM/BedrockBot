@@ -1,4 +1,4 @@
-// Elytra flight as processes (docs/flight.md "Processes"):
+// Elytra flight as processes (docs/dev/flight.md "Processes"):
 //
 //   FlyProcess (user, `fly`)   one trip: on the ground it readies the kit (refill from the fireworks
 //                              box when the hotbar is low, rockets into the hotbar, the elytra on in
@@ -124,7 +124,7 @@ export const MOB_LOOK_EVERY = 20;
 export interface LandingHint {
   rim?: number;
   /**
-   * docs/flight.md "Landing by time": the hold's look: a confirmed landing on the loaded part of a partly loaded
+   * docs/dev/flight-landing.md "Landing by time": the hold's look: a confirmed landing on the loaded part of a partly loaded
    * window counts (landing.ts `partial`), taken when no unloaded column could save more walk than the next look's wait.
    */
   partial?: boolean;
@@ -185,19 +185,19 @@ export interface FlyDeps {
   /** the route planner in flight (the grid over the live model, the worker's search): the route landings and takeoffs; absent (flyRoute off): none. */
   route?: BrainOptions['route'];
   /**
-   * docs/flight.md "Learned entries": the learned entry for a goal under a roof (commands-fly.ts
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line": the learned entry for a goal under a roof (commands-fly.ts
    * entryFor: the recorded ways in matched, the best proven), asked once the flight is in the air; undefined: none (no
    * recording, the setting off, every proof refused: the landing as before).
    */
   entry?: (goal: Vec3, label: string) => Promise<EntryOffer | undefined>;
   /**
-   * docs/flight.md "The open-air flight on the burn of the rockets at hand": the burn the flight in the open
+   * docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": the burn the flight in the open
    * plans with: the kit's where it is not the plain rocket's and `flyKitBurn` is on (commands-fly.ts openBurn), else
    * undefined (9 to 21, as before). Read when the flight takes off.
    */
   burn?: () => BurnRange | undefined;
   /**
-   * docs/flight.md "The landing looks at hostile mobs": the hostiles known round a place (landmobs.ts
+   * docs/dev/flight-landing.md "Hostile mobs at the landing": the hostiles known round a place (landmobs.ts
    * landMobsNear over the world's entities). With `flyLandMobs` on (and in every elytra flee) the chosen landing cell is
    * asked against them every 10 ticks of the flight and searched again when a creeper stands inside its refusal range,
    * and the brain looks at them in the approach and the elevator. Absent, or the setting off: no look.
@@ -261,7 +261,7 @@ export class FlyProcess extends BaseProcess {
   /** `adopt`: the flight in the air flies to this trip's target now (false: it lands where it was going first). */
   retargeted = false;
   /**
-   * docs/pve.md "The elytra flee": this trip is the elytra flee. It never lands for low health (the health is
+   * docs/dev/pve.md "The elytra flee": this trip is the elytra flee. It never lands for low health (the health is
    * why it flies), looks at the hostiles round its landing whatever `flyLandMobs` says, and places no fireworks box.
    */
   readonly flee: boolean;
@@ -404,7 +404,7 @@ export class FlyProcess extends BaseProcess {
       this.notes.push(`rockets out of a carried box: ${ok ? 'yes' : 'none'}`);
       kit = this.kit();
     }
-    // docs/flight.md "An elytra on hand": a better elytra to hand first when this one does not cover the trip
+    // docs/dev/flight-kit.md "An elytra on hand": a better elytra to hand first when this one does not cover the trip
     let spare = '';
     if (!this.flee && this.d.elytra) {
       spare = await this.d.elytra(this.distance, this.target.hold === true);
@@ -417,7 +417,7 @@ export class FlyProcess extends BaseProcess {
       this.end({ ok: false, reason: `${ready.line}${ready.reason === 'no_rockets' ? '' : spare}` });
       return;
     }
-    // docs/flight.md "A flight never outlasts its elytra": the takeoff asks whether the elytra covers
+    // docs/dev/flight-kit.md "A flight never outlasts its elytra": the takeoff asks whether the elytra covers
     // the trip, before anything is moved (the count the model has; asked again below once the elytra is on the back)
     const early = tripCover(kit.elytraLeft, elytraWornLimit(wear, kit), this.distance, { hold: this.target.hold === true }, kit.elytraUnbreaking ?? 0);
     if (!early.ok) {
@@ -602,7 +602,7 @@ export class FlyProcess extends BaseProcess {
   }
 
   /**
-   * docs/flight.md "Learned entries": the flight's end along a recorded way in. Asked once the
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line": the flight's end along a recorded way in. Asked once the
    * flight is in the air (matching and proving take a second or two, and the takeoff does not wait for them): a proven
    * entry becomes the flight's target while the body is still ENTRY_TAKE_MIN from where it comes onto the line, with the
    * landing the flight had as the entry's fallback. A proof that read the world cache is then held against the live
@@ -647,7 +647,7 @@ export class FlyProcess extends BaseProcess {
   }
 
   /**
-   * docs/flight.md "Landing v3": the landing of a flight that ends in a walk is only ever a
+   * docs/dev/flight-landing.md "Choosing a landing near a goal": the landing of a flight that ends in a walk is only ever a
    * cell of the live world model with a confirmed walking path to the goal. While the target holds
    * (the goal's ground is not loaded, or nothing near it is known) the landing is looked for every
    * LOOK_EVERY ticks from RETARGET_WITHIN blocks out, and the flight retargeted once there is one (a

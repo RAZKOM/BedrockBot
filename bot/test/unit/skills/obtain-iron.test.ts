@@ -1,4 +1,4 @@
-// docs/early-game.md "The iron age": the obtain planner's iron steps on a simulated inventory and the
+// docs/dev/early-game.md "The iron age": the obtain planner's iron steps on a simulated inventory and the
 // recorded iron-age recipes (BDS 1.26.60.6): raw ore mined, a furnace crafted and set down, the fuel rule (what the
 // crafts leave, coal near, planks from logs, logs), the smelt, the crafts; the iron kit's soft armour against a short
 // mine step; worn armour and the offhand's shield counted; raw food cooked once a furnace stands.

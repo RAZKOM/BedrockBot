@@ -1,10 +1,10 @@
-// The landing's look at hostile mobs (docs/flight.md "The landing looks at hostile mobs",
+// The landing's look at hostile mobs (docs/dev/flight-landing.md "Hostile mobs at the landing",
 // decisions/0086-landing-looks-at-mobs.md; the setting `flyLandMobs`, default off).
 //
 // A flight's last seconds are the ones in which the body cannot defend itself: the brake and the elevator hold it
 // nearly still over one cell for 2 to 8 s, the guard is paused under the flight, and a body that sinks 0.15 to 0.3 a
 // tick cannot step aside. A creeper's fuse lights when the body comes within about 3 blocks of it and runs 31 ticks
-// (docs/pve.md "Creepers"): a creeper on or beside the landing cell goes off at the touchdown. So:
+// (docs/dev/pve.md "Creepers"): a creeper on or beside the landing cell goes off at the touchdown. So:
 //
 //   the search    a landing cell within CREEPER_REFUSE of a creeper is no landing; one within reach of other hostiles
 //                 costs seconds (`cellPrice`), so that a cell without them a few blocks on is taken instead
@@ -38,7 +38,7 @@ export interface LandMob {
 
 /**
  * The numbers (blocks, feet to feet, unless said). The creeper's are the server's as measured on BDS 1.26.60
- * (docs/pve.md "Creepers"): the fuse lights at 2.8 to 3.4, goes out at 6.65 to 7.26, the explosion 31 ticks after
+ * (docs/dev/pve.md "Creepers"): the fuse lights at 2.8 to 3.4, goes out at 6.65 to 7.26, the explosion 31 ticks after
  * it lit does 8.6 at 4 blocks and 2.0 at 5.5 to a body without armour.
  */
 export const LAND_MOBS = Object.freeze({

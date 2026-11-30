@@ -1,6 +1,6 @@
 // Death and respawn, reusable by every task (AFK, gather-wood).
 //
-// Measured on BDS 1.26.60.6 (bds-hard, 2026-10-29; docs/runbook.md "Behaviour"): on death the server
+// Measured on BDS 1.26.60.6 (bds-hard, 2026-10-29; docs/dev/runbook.md "Behaviour"): on death the server
 // sends `death_info` {cause, messages}, `respawn` state 0 (twice: at the death spot, then at
 // y 32767) and `update_attributes` minecraft:health 0. The respawn handshake that works:
 //   client `respawn` state 2 (client ready)  ->  server `respawn` state 1 (the spawn point)

@@ -1,4 +1,4 @@
-// A starter farm as processes (docs/farming.md "A starter farm", decision 0102).
+// A starter farm as processes (docs/dev/farming.md "A starter farm", decision 0102).
 //
 // - FarmNewProcess (user, priority 40): the plot work of `!farm new` (skills/farm/setup.ts FarmPlotJob: seeds, water,
 //   clear, till, plant, fence). Guard, flee and night pre-empt it; a resume goes on with the phase it was in.

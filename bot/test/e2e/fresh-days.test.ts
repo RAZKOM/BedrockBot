@@ -1,4 +1,4 @@
-// e2e measure (tag @bds), docs/early-game.md "Food over days": the bot left alone for game days on a
+// e2e measure (tag @bds), docs/dev/early-game.md "Tests": the bot left alone for game days on a
 // freshly generated default world, one process a day. Skipped unless FRESH_DAYS=1 (it needs a fresh world, not the
 // flat test servers). The world is reset outside this file (a fresh copy of one seed, the truth pack on).
 //

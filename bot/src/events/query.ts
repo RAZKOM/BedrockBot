@@ -1,4 +1,4 @@
-// Event queries (decision 0059, docs/events.md "Query API"): one filter for the ring, the files and
+// Event queries (decision 0059, docs/dev/events.md "Query API"): one filter for the ring, the files and
 // the HTTP route.
 //
 //   since   an event id (exclusive: id > since) or wall-clock ms (ts >= since); numbers from 1e12 on

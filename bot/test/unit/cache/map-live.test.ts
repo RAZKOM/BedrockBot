@@ -1,4 +1,4 @@
-// Decision 0062 (docs/map.md "Wire"): the map screen's server side, health/map/live.ts, on a replayed
+// Decision 0062 (docs/dev/map.md "Wire"): the map screen's server side, health/map/live.ts, on a replayed
 // world with a real cache. GET /api/map/tiles (compact tiles, the window registered, the palette once
 // per client, live=1), the `map` topic over a real StreamHub and SSE (only changed tiles of registered
 // windows, `from` chaining, a dimension change resets, nothing while no client streams), the Y-slice

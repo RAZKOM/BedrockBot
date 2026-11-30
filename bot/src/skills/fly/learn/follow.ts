@@ -1,4 +1,4 @@
-// docs/flight.md "Learned exits"; decisions/0078-learned-exits.md: the follower that flies a
+// docs/dev/flight-cave-learning.md "Flying out along a learned line"; decisions/0078-learned-exits.md: the follower that flies a
 // body along a guide (`guide.ts`: a recorded flight as a line). It needs no search and no plan: every tick it finds the
 // body's place on the line, aims at the line a little ahead (the distance the body covers in the horizon), and flies the
 // look near that aim whose glide of the next FOLLOW_HORIZON ticks on the glide formula stays nearest the line and clear
@@ -16,7 +16,7 @@
 // what flies (the route tracker's plans come from a worker some ticks after they are asked, which a simulation does not
 // wait for in the same way; decisions/0078 has the measurement).
 //
-// docs/flight.md "Learned entries"; decisions/0080-learned-entries.md: 
+// docs/dev/flight-cave-learning.md "Flying in along a learned line"; decisions/0080-learned-entries.md: 
 //   - `entry`: the line is a way IN. The body joins it in the air out of a cruise (no jump, no wait for a glide), no rocket
 //     is asked for (the recorded ways in glide; a rocket near a touchdown under a roof is the wrong tool), and a body
 //     that stands is at the line's end whatever its place on it. The touchdown itself is `learn/entry.ts`.

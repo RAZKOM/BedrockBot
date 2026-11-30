@@ -1,4 +1,4 @@
-// Decision 0070 guards (docs/pathfinding.md "Water"): the air budget keeps the SurfaceProcess out of
+// Decision 0070 guards (docs/dev/pathfinding.md "Water"): the air budget keeps the SurfaceProcess out of
 // a planned dive, the coarse layer's swim price stays within the fine planner's water prices, and the guide names
 // every station of the water course and every water cost with its shipped value.
 import { readFileSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { DEFAULT_COSTS } from '../../../src/skills/nav/costs.ts';
 import { AIR_FLOOR, AIR_KEEP, AIR_MARGIN, AIR_MAX, AIR_MIN_BUDGET, airBudget, diveGoalBudget } from '../../../src/skills/nav/water.ts';
 import { SURFACE_AIR } from '../../../src/tasks/process/surface.ts';
 
-const DOC = readFileSync(new URL('../../../../docs/pathfinding.md', import.meta.url), 'utf8');
+const DOC = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
 const ADR = new URL('../../../../docs/decisions/0070-water-travel.md', import.meta.url);
 
 /** The text of `## <heading>` up to the next `## `. */
 function section(heading: string): string {
   const at = DOC.indexOf(`\n## ${heading}\n`);
-  expect(at, `docs/pathfinding.md has "## ${heading}"`).toBeGreaterThan(0);
+  expect(at, `docs/dev/pathfinding.md has "## ${heading}"`).toBeGreaterThan(0);
   const next = DOC.indexOf('\n## ', at + 4);
   return DOC.slice(at, next < 0 ? undefined : next);
 }
@@ -39,7 +39,7 @@ describe('water travel guards (decision 0070)', () => {
   });
 
   it('the guide names every station and every water cost with its shipped value, and links the decision', () => {
-    const s = section('Water (Track W1)');
+    const s = section('Water');
     expect(s).toContain('decisions/0070-water-travel.md');
     expect(() => readFileSync(ADR, 'utf8')).not.toThrow();
     for (const name of WATER_STATIONS) expect(s, `station ${name}`).toContain(`\`${name}\``);

@@ -1,4 +1,4 @@
-// docs/pve.md "archer groups, crossbows", decision 0079 addendum, on bds-pve: what the rules stand on.
+// docs/dev/pve.md "archer groups, crossbows", decision 0079 addendum, on bds-pve: what the rules stand on.
 //   bare     no blade (16 bread only), a pillager summoned 7 off, guard on, 20 s a side: with `bareArcher` the flight on foot
 //            starts at full health and the bot never strikes the pillager; off, guard chases it with a fist first
 //   volley   a stone sword at 11 health (resistance: the case is about the choice, not the arrows), three skeletons held 10

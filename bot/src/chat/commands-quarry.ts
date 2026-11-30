@@ -1,4 +1,4 @@
-// `!quarry` and `!tunnel` (docs/mining.md "Quarry and tunnel", docs/decisions/0053),
+// `!quarry` and `!tunnel` (docs/dev/mining.md "Quarry and tunnel", docs/decisions/0053),
 // owner-only like every command:
 //   !quarry here <w> <d> <depth> [north|south|east|west]   the box in front of the bot (the way it faces,
 //                                                          or the direction given): d forward, w wide,

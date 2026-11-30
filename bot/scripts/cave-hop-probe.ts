@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines, the way in and under one roof": flights between two places under
+// docs/dev/flight-lines.md "Where drawn lines are tried": flights between two places under
 // one roof on the private cave fixture, offline, from the command line: the hop drawn from the world (learn/hop.ts),
 // proven as the bot proves it (glide.ts routeHop: every burn, the mixes, a first rocket that fires nothing), and the
 // proven hop flown at every burn. Prints counts, times and positions relative to a waypoint only, never a coordinate of

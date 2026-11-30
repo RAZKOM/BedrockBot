@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/mining.md "Branch mining": `!mine iron_ore 3` with no iron
+// e2e (tag @bds), docs/dev/mining.md "Branch mining": `!mine iron_ore 3` with no iron
 // known, on bds-explore (seed 7, natural terrain, peaceful). One afk-task bot (walking, the CLI's
 // wiring, in-memory settings `mineSeenOnly on` so only ore the bot has seen counts as known, and
 // `mineTunnelLen 64`), a world cache in a temp directory:

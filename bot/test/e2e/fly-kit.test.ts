@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "The kit": the flight kit's rules on bds-fly
+// e2e (tag @bds), docs/dev/flight-kit.md "The kit": the flight kit's rules on bds-fly
 // (flat, peaceful, truth pack). One afk-task bot (walking, the CLI's wiring):
 //   drop      `!drop all` keeps the elytra, the rockets and the fireworks box and says so
 //   unload    `!unload` at a truth-built chest never moves them

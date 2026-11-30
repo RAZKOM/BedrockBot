@@ -1,4 +1,4 @@
-// decision 0127, docs/pathfinding.md "A near walk has a bound": a walk to something near (a pickup, a stand
+// decision 0127, docs/dev/pathfinding.md "A near walk has a bound": a walk to something near (a pickup, a stand
 // cell by a tree) is bounded (GotoOptions.maxWay -> PathOptions.maxCost), so a goal no short way reaches is no way at once:
 // the search stays inside the bound (exhaustive there, nothing unloaded touched) instead of flooding the loaded world and
 // waiting for its far chunks. The benchmark's wood runs lost 6 of every 10 seconds that way before.

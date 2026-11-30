@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Compute": the planner worker. A fixture World (recorded login, real
+// docs/dev/pathfinding.md "Compute": the planner worker. A fixture World (recorded login, real
 // registry, generated subchunks: hills, trees, water, lava, stairs, slabs, doors, fences, glass and an
 // unknown runtime id) is forwarded to a MirrorWorld; the mirror must classify cells like the
 // main thread's grid (loaded columns, after block updates and section re-sends, cached columns after
@@ -49,7 +49,7 @@ const DOOR_UP = rid('wooden_door', { upper_block_bit: 1, open_bit: 0 });
 const LADDER = rid('ladder', { facing_direction: 3 }); // a ladder tower
 const TOP_SLAB = rid('smooth_stone_slab', { 'minecraft:vertical_half': 'top' }); // a 1.5-high passage
 const BRICKS = rid('stone_bricks'); // a built block (never dug)
-// the shared rule set's blocks (docs/pathfinding.md "Rules"), in a strip at z 14 / 15 (x -20 .. 14)
+// the shared rule set's blocks (docs/dev/pathfinding.md "Rules"), in a strip at z 14 / 15 (x -20 .. 14)
 const RULE_STRIP: readonly (readonly [x: number, dy: number, rid: number])[] = [
   [-20, 1, rid('magma')],
   [-18, 1, rid('soul_sand')],

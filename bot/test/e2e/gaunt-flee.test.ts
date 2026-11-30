@@ -1,4 +1,4 @@
-// Flee v2 on bds-gaunt (docs/pve.md "Flee"): a boxed route where home lies behind the
+// Flee v2 on bds-gaunt (docs/dev/pve.md "The flight on foot"): a boxed route where home lies behind the
 // zombie. A ring corridor (2 wide, walls 3 high around a solid 17 x 17 core) with the bot on the south
 // side, a zombie 4 blocks east of it and home in the south-east corner: the direct way home passes the
 // zombie. Health set to 7 (fleeHealth 8), food 17 without saturation (no regeneration, nothing to eat),

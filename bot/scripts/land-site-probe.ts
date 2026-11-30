@@ -1,4 +1,4 @@
-// docs/flight.md "The flight comes down where it planned to": whole arrivals offline over a real place, the
+// docs/dev/flight-landing.md "Coming down on the chosen landing": whole arrivals offline over a real place, the
 // brain on stepBody over the world cache's extract of it (world/cache/export.ts), from the cruise down onto the landing
 // the search chose for a goal under a roof. Prints offsets from the chosen site only (its centre and its floor), never a
 // coordinate of the place.

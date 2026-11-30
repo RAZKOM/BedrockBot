@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Digging out of water", decisions/0070-water-travel.md "W2: digging out": 
+// docs/dev/pathfinding.md "Digging out of water", decisions/0070-water-travel.md "W2: digging out": 
 // the way out of a pool whose only rim is a lip or a taller bank. The stations are the truth pack's dig-out pools
 // (packs/truth/src/water-layout.ts DIG_OUT_STATIONS, what `truth:water` builds for the nav-water e2e). Planner
 // checks (the step, the stair, the break rules, the price against a swim exit, the trapped report), then closed
@@ -290,12 +290,12 @@ describe('Track W2 follower: digging out, closed loop', () => {
 });
 
 describe('Track W2 guards (decision 0070 "W2: digging out")', () => {
-  const DOC = readFileSync(new URL('../../../../docs/pathfinding.md', import.meta.url), 'utf8');
+  const DOC = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
   const ADR = readFileSync(new URL('../../../../docs/decisions/0070-water-travel.md', import.meta.url), 'utf8');
 
   it('the guide has the subsection under "Water (Track W1)" naming the constants with their values; the decision has its addendum', () => {
-    const w1 = DOC.indexOf('\n## Water (Track W1)\n');
-    const at = DOC.indexOf('\n### Digging out of water (Track W2)\n');
+    const w1 = DOC.indexOf('\n## Water\n');
+    const at = DOC.indexOf('\n### Digging out of water\n');
     const next = DOC.indexOf('\n## ', w1 + 4);
     expect(w1).toBeGreaterThan(0);
     expect(at).toBeGreaterThan(w1);

@@ -74,3 +74,33 @@ world, truth pack). Details and numbers: [../pathfinding.md](../pathfinding.md) 
   the cell for 5 minutes; with the attach above that only happens for real failures.
 - PvE flee (tasks/pve.ts) still runs to a fixed point 12 blocks away; switching it to
   `{ type: 'runAway', from: () => threat feet, r: 16 }` is a one-line change left to its owner.
+
+## Measured
+
+Rules: docs/dev/pathfinding.md "Goals" and "Blacklist".
+
+- Goals on bds-move (`nav-goals` e2e, 2 runs each): `any` over 10 log columns reached the nearest (member 0) in 38
+  ticks (one plan, 17 nodes expanded, 1.4 to 1.7 ms); getToBlock next to a block with glass on its north, west and
+  top: the north-east diagonal (sees east) in 34 ticks, reach 0.99; yLevel -57 up a staircase: the first step at -57,
+  77 ticks; runAway r 12: 0 -> 12.02 in 56 ticks (threat on the spot), 2 -> 11.96 in 50 ticks straight east (threat 2
+  west); surface from a 4-deep 1 x 1 shaft: 3 blocks placed and a jump onto the rim, 60 to 72 ticks.
+- The blacklist on bds-move: a log in a glass shell failed 3 gotos (63 to 70 ticks, 3.1 to 3.5 s each), was
+  blacklisted on the third, and the next `any` over it and a free log skipped it and reached the free one (52 ticks).
+- The levels in the heuristic (`columnH`, 2026-10-31), measured on a world-cache extract of the Realm (budget 350 ms):
+  the miner's 64-member ore composite from a spot 13 blocks over a coal ore found its way (20 k nodes; before:
+  `no_progress`, the composites failed 3 x 2 s every 8 s for 15 minutes); a `!goto` to the foot of a hand-dug
+  staircase 119 levels down, whose entrance is 9 blocks from home, found the way down the staircase in 1 750 nodes
+  (before: partial to the surface over the goal; 86 k nodes without digging, none in budget with it).
+
+## Measured: waypoints
+
+bds-move, BDS 1.26.60.6, the `nav-waypoints` e2e, 2 runs. The rules: docs/waypoints.md.
+
+| Step | Result |
+|---|---|
+| `!wp set base x y z`, `!wp set here`, `!wp` | replies as in docs/waypoints.md; the list had `spawn* 0 ? 0` (start_game world spawn) |
+| `!goto base` (12 blocks east, 8 north) | `arrived at base` after 3.8 s, truth within 0.1 of the block centre |
+| `!top` from a 4-deep 1 x 1 shaft (16 cobblestone) | `on the surface` after 3.5 s: feet -63 -> -59 (3 blocks placed, a jump onto the rim) |
+| `/spawnpoint <bot> x y z` | the spawn waypoint moved to x y z (a `set_spawn_position` with `spawn_type` player) |
+| killed by `truth:kill` | the death waypoint at the feet block of the death |
+| `!quit`, new process, same config dir | `waypoints (4): base, death*, here, spawn*` unchanged; `!goto base` arrived after 6.4 to 6.5 s; `!status` ended with `blacklist 0, waypoints 4` |

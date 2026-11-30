@@ -1,4 +1,4 @@
-// docs/flight.md "Obstacle course", decisions/0067: the obstacle courses of the flight
+// docs/dev/flight-routes.md "The obstacle course", decisions/0067: the obstacle courses of the flight
 // benchmark as pure data. No @minecraft/server imports: the pack builds a layout with `truth:course` (course.ts),
 // the bot flies the very same geometry offline (bot/src/skills/fly/route/courses.ts turns a layout into a world
 // over the flat ground and the route goals) and on the server (bot/test/e2e/fly-course.test.ts).

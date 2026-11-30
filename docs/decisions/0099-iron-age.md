@@ -74,3 +74,86 @@ cobblestone and logs but no table carried ended `craft: made no furnace (no_tabl
   at the feet's height, only when no other cell fits, never under the bot; it ships on with `!craft` (a command).
 - Not covered: smelting while doing something else, blast furnaces and smokers made by the bot, charcoal, a second
   furnace for speed, diamonds (the job would plan them: `pickaxeFor('diamond_ore')` is now the iron pickaxe, untested).
+
+## Measured
+
+A fresh default world from one seed at normal difficulty (BDS 1.26.60.6), a new copy each run; an empty bot and the
+owner's two commands, `!get kit` then `!get kit iron`; no home set, so the furnace stood where the bot smelted. The
+rules: [../dev/early-game.md](../dev/early-game.md) "The iron age".
+
+`!get kit` (the stone kit): 10 of 10 done, 123 to 189 s, 7 to 9 steps.
+
+`!get kit iron`, from the stone kit, 10 runs (runs 1 to 3 before the fixes below; runs 4 to 10 with all but the last
+two):
+
+| Run | End | Time | Steps | Worn | Deaths |
+|---|---|---|---|---|---|
+| 1 | stopped: `!craft shield 1 got nothing` (the shield in the offhand not counted; fixed) | 580 s | 8 | none | 0 |
+| 2 | stopped: `!craft iron_pickaxe 1 got nothing` (no table cell in the tunnel; the mine step lost 8 minutes to one vein; both fixed) | 774 s | 9 | none | 0 |
+| 3 | stopped: `!smelt raw_iron 33 got nothing` (a flee at the furnace; fixed) | 450 s | 5 | none | 0 |
+| 4 | done, everything, 7 raw food cooked | 838 s | 16 | all four, the shield | 0 |
+| 5 | every iron item made and worn; stopped: `!food 6 got nothing` with none carried (the soft food rule, after this run) | 857 s | 14 | all four, the shield | 0 |
+| 6 | done, everything | 1046 s | 18 | all four, the shield | 0 |
+| 7 | done; `short: iron_helmet (!mine iron_ore 33 got 30)` (the stone pickaxe wore out); `food 5 of 6` | 712 s | 15 | three, the shield | 0 |
+| 8 | stopped: `!mine coal_ore 2 got nothing` (both pickaxes worn out; the coal rule, after this run) | 249 s | 7 | none | 0 |
+| 9 | stopped: `!smelt raw_iron 33 got nothing (smelt: interrupted)`: died at the furnace at dusk, 3 minutes into the smelt (two skeleton arrows, a witch's poison, a creeper; the flee ran, poisoned at 1 health) | 579 s | 5 | none | 1 |
+| 10 | stopped: `!mine iron_ore 33 got nothing`: died in the mine step by day at 15 of 33, pillaring up a one-wide shaft with a zombie hitting from its top (20 to 0 in 6 s, no flee) | 206 s | 1 | none | 1 |
+
+Of runs 4 to 10, 3 ended done (4, 6, 7) and 4 made every hard target (with run 5); runs 5 and 8 stopped where the last
+two rules now go on (unit-tested, not rerun on the fresh world). Deaths: 2 in 10 runs, both in the iron kit's own
+steps, the bot in one place (at the furnace, in a shaft).
+
+Each step, over runs 4 to 10 where it ran:
+
+| Step | Runs | Time | Result |
+|---|---|---|---|
+| `!mine iron_ore 33` | 7 | 207 to 411 s | 33 of 33 in 5; 30 (the pickaxe wore out) in 1; a death at 15 in 1 |
+| `!craft furnace 1` (the table chained) | 6 | 2.8 to 3.4 s | crafted; a second furnace in run 8 (6.4 s) after the bot had walked off from the first, no home set |
+| `!mine stone 3` to `7` (the kit keeps 16 cobblestone) | 2 | 21 to 22 s | done |
+| `!furnace` | 6 | 1.3 s | placed next to the bot |
+| `!mine coal_ore 4` or `5` | 6 | 17 to 50 s | done in 5; 3 of 5 in 1 (the pickaxes wore out) |
+| `!smelt raw_iron 33` | 3 | 331.5 to 331.7 s | 33 ingots, 5 coal; 28 in 281.6 s (run 7); a death 186 s in (run 9) |
+| `!craft iron_pickaxe`, `iron_sword`, `shield`, `bucket`, the armour | 4 | 2.8 to 6.9 s each | crafted; the armour worn and the shield moved to the offhand right after |
+| `!cook` (after `!mine coal_ore 1` in 2 runs) | 3 | 13 to 73 s | 1 to 7 items cooked |
+| `!food` | 4 | 6 to 110 s | 0 to 15 items (the kit's food was eaten during the mine and the smelt) |
+
+What the time goes to: the mine step (3.5 to 7 minutes for 33 ore, found by the scan and tunnelled to) and the smelt
+(5.5 minutes for 33, standing at the furnace); a craft is 3 to 7 s, the furnace 1.3 s to set down. The world starts at
+sunrise and the stone kit and the mine step take about 10 minutes, so the smelt fell at dusk or by night in every run:
+in run 3 a creeper and a skeleton took the bot to 6 health at the furnace, in run 9 it died there.
+
+## Measured: the faults found on the way
+
+- `!craft furnace` with no table: `craft: made no furnace (no_table)` with every material carried; the chain now
+  crafts the table first.
+- The smelt burned the logs the crafts needed: the fuel rule counted the planks a log would make, the furnace burned the
+  log and the next craft's `!gather 1` found no tree. Now only what is carried counts, and the planner crafts the
+  planks before the smelt.
+- No cell for the table in a tunnel: after the furnace took the one open cell of a one-wide tunnel, `craft: no free
+  cell next to the bot for a crafting table`, then `get kit iron: stopped after 774 s, 9 steps: !craft iron_pickaxe 1
+  got nothing`. With the wall cell rule, in e2e (a one-wide stone tunnel, the furnace in its open cell) `!craft
+  iron_pickaxe` dug a side cell and crafted in 5.6 to 6.3 s.
+- A whole vein lost to timeouts: the next 3 ores of a timed-out ore's vein timed out the same way, 8 of the step's 10
+  minutes, and the step ended with 13 of 33. In runs 4 to 10 no goto timed out that way, so the vein rule did not fire;
+  the after is the unit test and the mine e2e passing as before.
+- A flee during the smelt lost it: a creeper and a skeleton took the bot from 20 to 6 by the furnace; the flee closed
+  the furnace 78 s into the smelt of 33, all of them in the furnace and none taken out; the smelt resumed with nothing
+  carried and ended `smelted nothing`, the job `stopped after 450 s, 5 steps: !smelt raw_iron 33 got nothing`. The
+  smelt now goes back to its furnace.
+- Coal with no pickaxe: `get kit iron: stopped after 249 s, 7 steps: !mine coal_ore 2 got nothing (mine coal_ore:
+  stopped at 0/2, no tool in the inventory harvests coal_ore)`. Coal is now the fuel only while a carried pickaxe
+  harvests it (unit-tested; not seen again on the fresh world).
+- The shield in the offhand: `get kit iron: stopped after 580 s, 8 steps: !craft shield 1 got nothing`. With worn items
+  counted, the same case in e2e ends done (272 to 274 s, the boots worn, the shield in the offhand).
+- The food with none carried: `get kit iron: stopped after 857 s, 14 steps: !food 6 got nothing (food: 0/6 items,
+  nothing left to hunt within 48 blocks)` with every iron item made and worn; the food is now soft in the iron kit.
+
+## Open points
+
+- All the armour: the iron kit wears what the ore allows (24 ingots for the four pieces after the 9 the tools, the
+  shield and the bucket take); a short mine step leaves the chestplate, leggings and helmet off. More iron needs a
+  second mine trip, which the job does not make; leather is slow (a tunic is 8, a day's hunt gave 0 or 1).
+- The smelt stands 5.5 minutes in the open when no home or shelter is set and `smeltShell` is off (decision 0100).
+- Not proven: gold, copper, sand and the blast furnace (unit tests only); a furnace someone else uses during the smelt;
+  a home whose furnace spot cannot be reached; the iron kit on other seeds and biomes (decision 0103 ran five); diamonds
+  (the planner would plan them: `pickaxeFor('diamond_ore')` is the iron pickaxe). Anything on the Realm.

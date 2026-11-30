@@ -1,4 +1,4 @@
-// docs/flight.md "What the Realm showed (round 2)"; decisions/0082 addendum: the decisions
+// docs/dev/flight-lines.md "The live model and the cache: pieces"; decisions/0082 addendum: the decisions
 // of a flight that stays under a roof, in one place: the bot (chat/commands-fly.ts hopFor, exitPieceFor) and the probes
 // (scripts/cave-hop-probe.ts, cave-drawn-probe.ts `--bot`) call these with the same numbers, so a probe's table is what
 // the bot does. Round 1's probes ran on the whole fixture with a radius of their own and the bot ran on its live model
@@ -262,7 +262,7 @@ export async function pickHop(w: UnderWorld, sim: SimDeps, from: Vec3, goal: Cel
 }
 
 /**
- * docs/flight.md "The hop asked from a walk": whether a hop MAY be flown from about here, for a
+ * docs/dev/flight-lines.md "A flight under a roof is decided standing": whether a hop MAY be flown from about here, for a
  * walk's re-check: the way looked for as `pickHop` looks for it and a line drawn along it (the whole way when it lies in
  * the live model, else to the first floor a piece could end on), and nothing proven. A line is proven from where the
  * body stands, so a walking body cannot ask for the proof: by the time its answer comes the body is somewhere else. The

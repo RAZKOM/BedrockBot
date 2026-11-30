@@ -71,3 +71,36 @@ and the night.
   state in the movement model is left to the movement track.
 - The combat weaknesses seen in the gauntlet (a fight locked on one zombie while another hits the bot
   for 10 s) belong to Track V; flee v2 and the hysteresis keep the bot alive meanwhile.
+
+## Measured: sleeping
+
+gaunt-sleep e2e on bds-gaunt, every run. Home = shelter, bed 4 blocks east, time set to 18000 with the daylight cycle
+on, a zombie boxed in glass 5 blocks from the bed:
+
+| What | Result |
+|---|---|
+| refused (monsters) | 1.7 to 1.8 s after the time change, the bot waiting 0.4 blocks from the bed head (`waiting to sleep (monsters near)`) |
+| zombie removed | asleep 22.3 to 22.4 s after the time change (the 20 s retry; truth `isSleeping`, at the head, feet -59.294 on a -60 floor) |
+| the night skipped (the bot alone) | the bot up 5 s later at time of day 2 to 8, next to the bed; 2 corrections in all (into and out of the bed); the night process ended |
+| `!sleep off`, then night | still awake after 3 s |
+| `!sleep` | `going to bed` -> `sleeping (bed ...)` after 1.9 s -> `good morning (slept 5 s)` after 6.9 s |
+
+Before the pose was held at the server's position the server corrected the body once every 16 ticks while asleep (37
+corrections in 30 s); after, 0 while asleep, 1 on entering and 1 on leaving the bed.
+
+## Measured: the survival policy
+
+On bds-gaunt (BDS 1.26.60.6, normal difficulty; the tests in [../dev/pve.md](../dev/pve.md) "The survival policy on
+bds-gaunt"):
+
+| What | Result |
+|---|---|
+| Gauntlet: `!come` 80 blocks, 6 zombies + 2 skeletons summoned along the route, iron armour + sword, 8 bread, guard 16, midnight (final rules, two gate passes of 5 runs) | 10/10 alive at the end of every run, 0 deaths; 9 arrived after 85 to 155 s (mean 117 s), 1 never started the last stretch because the test harness could not get BDS to report the player (the harness now reconnects the player then); 3 to 8 fights (all kills), 4 to 11 flights per run; damage taken 23 to 41 (zombies 9 to 22, skeletons 1 to 32); lowest health 6.0 to 8.1, health at arrival 11 to 18 |
+| The same, earlier rule sets | no hysteresis: died in 1 of 1 (fleeing at 7.9, fighting again at 8.1); hysteresis from every hostile within 16: 29 flights, stuck (running from archers); without the duel rule: 2 of 4 stuck for 240 s with a zombie on the heels of 60 s flights; duel rule without the losing / ignored checks: 3 deaths in 3 runs (a zombie the guard ignored hit the bot 10 times; an armed zombie, 5.2 per hit through iron, killed it during the first plan of a flight) |
+| Flee ring (home behind a slowed zombie, health 7, no food), 2 rings per run | distance to the zombie 4.0 -> 9.1 to 9.8 after 2 s, to home 12.0 -> 18.9 to 19.5 (away first); home after 13.9 to 15.0 s around the ring; 0 damage |
+| Trip readiness: food 6, `!come` from 30 blocks | reply `coming to ... (eating first)`, status `preparing: eating`; 3 bites (bread), food 6 -> 20 after 5.3 to 5.4 s, 0.00 blocks moved while preparing; next to the player after 11.2 s |
+| Night without a chestplate | `!come` refused (`come: it is night and I have no chestplate; add "now" to go anyway (!come now)`), 0 blocks moved; `!come now` arrived after 5.3 to 5.5 s |
+| Entity range of a second player | tracked at 70 blocks, not at 80 (chunk radius 10 and 16 alike); the locator bar reported it at 120 and 300. After teleports BDS sometimes sends no locator update at all (in 2 of 4 gauntlet passes it stopped after the first run; a fresh join is reported again) |
+
+The same gauntlet with the path-reachable targets of [0036](0036-guard-path-reachable-targets.md): 5 of 5 arrived alive,
+mean 80.5 s against 117 s here (0036 "Measured").

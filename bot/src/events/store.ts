@@ -1,4 +1,4 @@
-// The event store (decision 0059, docs/events.md "Storage"): append-only JSONL, one file per UTC day
+// The event store (decision 0059, docs/dev/events.md "Storage"): append-only JSONL, one file per UTC day
 // (`<dir>/2026-11-05.jsonl`, one event per line), in `<config dir>/events/<server id>/` next to the
 // world cache. Writes are batched (every second, or at once from 256 waiting) and asynchronous, so an
 // emit never waits for the disk. Retention runs at the start, hourly and when the day changes: files

@@ -1,12 +1,12 @@
 # The coarse layer (`bot/src/skills/coarse`)
 
-Track CB, [decisions/0066-coarse-layer.md](decisions/0066-coarse-layer.md). The shared long-range layer for
-every mover: a graph of open space over every chunk the bot has ever seen (the live world plus the persistent
-world cache, [world-cache.md](world-cache.md)) and one query, `CoarseLayer.plan`, that answers "which way, in
-which mode" for a trip of any length: a corridor of legs (walk, mine, fly), the openings it crosses and
-waypoints in world coordinates. The fine planners follow it a window at a time: the navigator on foot (this
-document, "Following a corridor on foot"), the flight through its own executor (Track F4b, the flight
-session). The contract between them is `bot/src/skills/coarse/types.ts`; change it only together.
+[decisions/0066-coarse-layer.md](decisions/0066-coarse-layer.md) (the measured budget is in its "Measured"). The
+shared long-range layer for every mover: a graph of open space over every chunk the bot has ever seen (the live
+world plus the persistent world cache, [world-cache.md](world-cache.md)) and one query, `CoarseLayer.plan`, that
+answers "which way, in which mode" for a trip of any length: a corridor of legs (walk, mine, fly), the openings it
+crosses and waypoints in world coordinates. The fine planners follow it a window at a time: the navigator on foot
+(this document, "Following a corridor on foot"), the flight through its own executor ([flight.md](flight.md)). The
+contract between them is `bot/src/skills/coarse/types.ts`; change it only together.
 
 ```ts
 import { attachCoarseLayer } from './skills/coarse/index.ts';
@@ -26,18 +26,19 @@ layer.setCost('fly', flyCost);                                 // a mode's price
 skills.nav.coarseLayer;                                        // the layer the navigator follows (index.ts wires it)
 ```
 
-The owner's cases this exists for (2026-11-06): the bot at home, the goal inside a cave 1000 blocks away whose
-entrance is 600 blocks along: the flight landed over the goal and the walking A* could not find an entrance 400
-blocks away; and long detours round lakes and ravines, where each segment of the fine planner only sees its
-budget (500 000 nodes / 2 s main, 60 000 / 300 ms per segment in the worker) and walks into dead ends. The
-knowledge was already in the cache (a 2-bit class per cell, underground included); nothing planned over it at
-long range.
+## What it is for
+
+A trip whose only way runs through a far-off opening: the bot at home, the goal inside a cave 1000 blocks away whose
+entrance is 600 blocks along (a flight landed over the goal and the walking A* could not find an entrance 400 blocks
+away); and long detours round lakes and ravines, where each segment of the fine planner only sees its budget
+(500 000 nodes / 2 s main, 60 000 / 300 ms per segment in the worker) and walks into dead ends. The knowledge is
+already in the cache (a 2-bit class per cell, underground included); the coarse layer plans over it at long range.
 
 ## Files
 
 | File | What |
 |---|---|
-| `types.ts` | The contract: `Volume`, `Portal`, `CoarseCost`, `Corridor`, `CorridorLeg`, `PlanRequest`, `CoarseLayer`. Frozen with the flight session; two optional additions documented below (`Portal.dug`, `CoarseCost.ticksPerBlock`) |
+| `types.ts` | The contract: `Volume`, `Portal`, `CoarseCost`, `Corridor`, `CorridorLeg`, `PlanRequest`, `CoarseLayer`. Shared with the flight; two optional additions documented below (`Portal.dug`, `CoarseCost.ticksPerBlock`) |
 | `source.ts` | What the graph reads: `CoarseSource` (one `ChunkCells` per chunk: the cache's 2-bit classes), `cacheSource` (the WorldCache: live summaries first, then decoded records; other dimensions unknown), `terrainSource` (any `TerrainSource`, classified with the cache's own `cellClassOf(classify(block))`: generated test worlds see what the bot sees) |
 | `chunk.ts` | One chunk column's graph: the sky scan, the per-section flood fill into volumes with their stats, the faces inside the chunk, the border faces with a neighbour, the largest clear rectangle, the floor rule, dig portals |
 | `graph.ts` | `CoarseGraph`: chunk graphs built lazily on demand, kept in an LRU (`maxChunks`, default 1024), border portals cached against both sides' build numbers, `invalidate`, `volumeAt`, `portalsOf`, `digPortalsOf`, `portal(id)` |
@@ -45,7 +46,7 @@ long range.
 | `search.ts` | `planCorridor`: weighted A* over (portal, volume, mode) states in 6 ms slices, the unknown-space ellipse, the corridor assembly into legs |
 | `layer.ts` | `CoarseLayerImpl` (the `CoarseLayer`), `attachCoarseLayer(world)` (the chunk store's events keep it current) |
 | `bot/src/skills/nav/corridor.ts` | Following a corridor on foot: the waypoint window, passing and re-aiming, change detection |
-| `bot/src/skills/nav/navigator.ts` | `attachCoarse`, the corridor requests, the intermediate goals, the feedback (Track CB comments) |
+| `bot/src/skills/nav/navigator.ts` | `attachCoarse`, the corridor requests, the intermediate goals, the feedback |
 | `bot/src/config/settings.ts`, `bot/src/chat/help.ts` | `coarseMin` (default 96 blocks; 0 = off), in the `walking` group |
 | `bot/src/index.ts` | Wires the layer over the cache after `openWorldCache` and attaches it to the navigator |
 
@@ -95,13 +96,17 @@ two gaps in one wall are two portals, so a failed one does not refuse the other.
   restarts while the opening keeps that cell: `markPortal` feedback survives a chunk reload.
 - `known`: unknown when either volume is.
 
-**Dig portals** (the `Portal.dug` addition, mine mode only). From a volume the graph also offers synthetic portals
+### Dig portals
+
+The `Portal.dug` addition, mine mode only. From a volume the graph also offers synthetic portals
 to every volume of its chunk (the sky included) and of the neighbouring chunks' sections at its height that no
 real portal joins, never into water: one cell in the solid between the two bounding boxes, `clearance` 2 x 1
 (what the miner digs), `dug` the gap between the boxes along the axis (at least 1), id `dim:axis:x:y:z:dig`.
 `CoarseLayer.portal` does not find them; every cost but mine must return Infinity for `dug !== undefined`.
 
-**Currency.** `attachCoarseLayer` drops a chunk's graph (`invalidate`: revision + 1, `onChange` once per
+### Keeping the graph current
+
+`attachCoarseLayer` drops a chunk's graph (`invalidate`: revision + 1, `onChange` once per
 event-loop turn with every chunk changed in that turn) when a column loads, a loaded column's section is
 re-sent, or a block is set whose class differs (the registry's `blockInfo` classifies before / after; an unknown
 runtime id counts as a change). The rebuild happens on the next lookup. A column that unloads keeps its graph:
@@ -114,7 +119,7 @@ corridor ranks ways, the fine planner prices the steps.
 
 | | walk | mine |
 |---|---|---|
-| per block | 4 (`WALK_TICKS`; a sprint is 3.6, a walk 4.7), 10 swimming (`SWIM_TICKS`, Track W1: the fine planner's 8.6 on the surface, 10.5 under water across, 8 up), 16 through unknown (`UNKNOWN_TICKS`) | the same |
+| per block | 4 (`WALK_TICKS`; a sprint is 3.6, a walk 4.7), 10 swimming (`SWIM_TICKS`: the fine planner's 8.6 on the surface, 10.5 under water across, 8 up), 16 through unknown (`UNKNOWN_TICKS`) | the same |
 | per portal | 10 (`PORTAL_TICKS`) | 10 |
 | an opening it cannot walk (`walkable` false) | Infinity | + 2 blocks dug (a narrow opening widened), a y opening without a floor: + the drop (at least 2) dug or pillared |
 | a dig portal | Infinity | + `dug` x 80 (`DIG_TICKS`: 15 to 20 of break time plus `digPenalty` 60: 13 walked blocks per dug block, as the fine planner) |
@@ -184,8 +189,8 @@ goals a window at a time:
   (the body does not stop), and the goto never finishes at a waypoint;
 - a main plan towards a waypoint that comes back `none` or without progress is the corridor's failure, not the
   goto's: the waypoint's portal is marked `failed` for the leg's mode, the corridor dropped, a fresh one asked
-  for, and the next plan goes to the goto's own goal meanwhile (today's behaviour). After 3 such failures in one
-  goto (`CORRIDOR_MAX_FAILURES`) no corridor is asked for again;
+  for, and the next plan goes to the goto's own goal meanwhile (the behaviour without a corridor). After 3 such
+  failures in one goto (`CORRIDOR_MAX_FAILURES`) no corridor is asked for again;
 - a `partial` corridor walked to its end asks for the next stretch from there;
 - `onChange` with a chunk of, or next to, a remaining waypoint marks the corridor dirty; it is re-planned at most
   every 60 ticks (`CORRIDOR_REPLAN_TICKS`);
@@ -196,21 +201,16 @@ goals a window at a time:
 The report (`skills.status().lastGoto.corridor`): requests, the last corridor's status / legs / blocks /
 waypoints / ms, waypoints passed, waypoints failed; the goto's log line ends with it.
 
-Not changed: `bot/src/skills/fly/**` and `commands-fly.ts`. The flight registers its cost on
-`skills.nav.coarseLayer` and follows fly legs itself (Track F4b).
+The navigator follows walk and mine legs only. The flight (`bot/src/skills/fly/**`, `commands-fly.ts`) registers its
+cost on `skills.nav.coarseLayer` and follows fly legs itself ([flight.md](flight.md)).
 
-## Budget (measured 2026-11-06, `coarse-perf.test.ts`, a 64 x 64-chunk hilly source with ponds, 32 rows)
+## Budget
 
-| | |
-|---|---|
-| corridor across the diagonal (1 579 blocks, 144 waypoints), cold | 134 ms: 276 nodes expanded, 321 chunk graphs built in 79 ms (0.25 ms each), 453 borders in 45 ms |
-| the same, warm | 2.9 ms |
-| walk + mine, warm (dig portals in every expansion) | 8.9 ms, 479 expanded |
-| plain A* (weight 1), cold, for comparison | 1 956 ms: 48 820 expanded, every chunk built (4 283) |
-| closed loop on a generated world (`nav-corridor.test.ts`): a wall on a chunk border, one gap 40 blocks off the line, goal 120 away | reached in 586 ticks following the corridor (14 plans); the fine planner alone (3 000 nodes per segment) also reached it in 576 ticks here: the wall is 15 blocks away, well inside one segment's sight. The corridor's value is at the owner's scale (hundreds of blocks), which a unit closed loop cannot afford |
-
-Real chunks have 384 rows but most sections are all solid or all sky, which the builder skips; expect a few ms per
-chunk on a cached area and a first corridor of a few hundred ms over 1 000 blocks, then milliseconds.
+The contract's budget: a corridor across a 64 x 64-chunk hilly source with ponds (32 rows, a generated world in
+`coarse-perf.test.ts` and `test/perf/coarse.perf.test.ts`) is planned cold in under 500 ms; the measured numbers
+(134 ms cold, 2.9 ms warm) are in decision 0066 "Measured". Real chunks have 384 rows but most sections are all solid
+or all sky, which the builder skips; expect a few ms per chunk on a cached area and a first corridor of a few hundred
+ms over 1 000 blocks, then milliseconds.
 
 ## Recipes
 
@@ -246,12 +246,12 @@ After `gen.fill` call `source.reset(cx, cz)` and `layer.invalidate(cx, cz)`.
 6. Costs are rough and in ticks; the fine planner decides the steps. A cost that says Infinity must be
    right (a corridor refused is a long walk the bot never tries); a cost that is merely high is cheap to fix.
 7. A mode's failure feedback is its own: mark the mode that failed, not every mode.
-8. The navigator keeps today's behaviour whenever the corridor is none, unavailable, dropped or exhausted:
-   the raw goal, the same budgets, the same re-plans.
+8. The navigator keeps its behaviour without a corridor whenever the corridor is none, unavailable, dropped or
+   exhausted: the raw goal, the same budgets, the same re-plans.
 
 ## Reviewer checklist
 
-- [ ] `types.ts` unchanged beyond documented optional additions; the flight session informed of any.
+- [ ] `types.ts` unchanged beyond documented optional additions; the flight's owners informed of any.
 - [ ] A chunk graph for a flat chunk is one sky volume with 256 floor cells and no section labels; a sealed
       cave is `cave` with headroom; a lake is `water` with floor cells (its bed) and the sky over it has none.
 - [ ] Portal ids equal before and after `invalidate` of the chunks along a corridor, and after a change

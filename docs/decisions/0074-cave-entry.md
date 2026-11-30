@@ -61,7 +61,7 @@ had arrived (Track R1: 0 of 9). Measured first:
 
 ## Consequences
 
-The numbers are in flight.md "Cave entry (Track F8)". In short: on the replica, trip C (home to cave_start, 660 blocks) arrived
+The numbers are in ../dev/flight-caves.md "Cave entry". In short: on the replica, trip C (home to cave_start, 660 blocks) arrived
 5 of 5, four times down through the roof opening onto the floor under it by the brake and the elevator (0.01 to 0.02 from the
 cell, 0 damage) and once by the layer's walk way (landed off, walked in, 2.7 of damage); before this track every run came down
 on the surface beside the cave. flyC (cave_start to cave_end) still arrives 0 of 10: the replica's layer takes the corridor out
@@ -94,3 +94,135 @@ wall-clock budget a window's proof with the mids runs 20 to 40 times slower (the
 expansions a second against 1 600 to 2 800 without, on this PC; complete in 26 to 47 ms without, partial at 2 s with). On the
 Realm the proofs reached 1 000 to 1 300 expansions in 2 s and every window was walked. `CaveStyle.midBurns` stays as an option;
 the cave style flies as F7 shipped it until the mids are made cheap enough for the live budget.
+
+## Measured
+
+How it works: [../dev/flight-caves.md](../dev/flight-caves.md) "Cave entry", "The burns between the extremes", "Speed by
+clearance".
+
+**First** (the Realm's log, the fixture, `scripts/cave-entry-probe.ts`): on the replica's world the search from a surface
+start 660 blocks from cave_start built 1 548 chunks and 2 778 border portals (3.0 of its 4.0 s) for 9 300 expansions and
+ended on the surface by the entrance, 33 blocks from the goal; with 20 s it built 8 878 chunks and still ended 12 blocks
+short. From that end the way in is found in 30 to 50 ms (300 to 800 expansions). Underground the corridors are found at once
+(cave_start to cave_end: one stretch of 186 in 0.3 to 0.5 s). The Realm's trip: 4 000 ms, 32 blocks short, the cruise landed
+29 blocks off; the second plan after the landing found in 2 s. The dry floor under the owner's opening lies 46 under the rim,
+the pit 11 across. On the old replica the layer's corridor into cave_start went in through the box's cut face, 33 blocks from
+the goal.
+
+**The rim, offline** (the model, an 11 x 11 pit 46 deep, two seeds): the whole trip comes down inside the pit onto the cell by
+the brake, no hit, no go-around, touchdown under 0.36 a tick. **The surroundings, offline** (`--source replica`): the corridor
+from the surface start is partial at 4 s as before, the second search finds the way in through the real mouth in 30 ms, and
+the joined corridor is one fly leg (sky 872, the mouth, under 39) and a walk of 10.
+
+**The cave set with the mids** (`scripts/cave-gen-bench.ts --mode corridor --burns all --ms 100000`; the layer's corridor, 8
+burns a cave, nodes-bound, 4 workers on the PC; `main` is the planner before the mids, `mids` the style with them; tight-101
+and medium-102 are walked by the layer in both, tight-110 by the proofs in the mids run):
+
+| planner | arrived | fatal | legs clean | landed | damage a trip | worst hit | trips at 0 | bail-outs | flown / walked a trip | run |
+|---|---|---|---|---|---|---|---|---|---|---|
+| main (the extremes 9 and 21 swept) | 96 / 96 | 0 | 232 / 254 (91 %) | 33 / 254 (13 %) | 1.08 | 10.4 | 75 / 96 | 218 | 121 / 66 | 1 785 s |
+| **mids** (9, 12, 18 and 21 swept) | 96 / 96 | 0 | 146 / 152 (**96 %**) | 64 / 152 (**42 %**) | **0.18** | **8.3** | 91 / 96 | 104 | 86 / 86 | 3 776 s |
+
+Per cave, `mids` (8 burns each):
+
+| cave | legs clean | landed | damage a trip | worst hit | trips at 0 | flown / walked | main's legs clean, worst hit |
+|---|---|---|---|---|---|---|---|
+| wide-103 | 11 / 11 | 4 / 11 | 0 | 0 | 8 / 8 | 40 / 132 | 17 / 19, 2.9 |
+| tight-104 | 11 / 12 | 3 / 12 | 0.06 | 0.5 | 7 / 8 | 113 / 93 | 21 / 22, 1.7 |
+| medium-105 | 10 / 10 | 2 / 10 | 0 | 0 | 8 / 8 | 89 / 68 | 17 / 19, 3.7 |
+| wide-106 | 15 / 16 | 5 / 16 | 1.04 | **8.3** | 7 / 8 | 143 / 18 | 26 / 29, 8.5 |
+| tight-107 | 18 / 18 | 10 / 18 | 0 | 0 | 8 / 8 | 90 / 84 | 27 / 29, 9.3 |
+| medium-108 | 20 / 20 | 14 / 20 | 0 | 0 | 8 / 8 | 145 / 60 | 44 / 45, 3.9 |
+| wide-109 | 16 / 20 | 3 / 20 | 1.07 | 2.9 | 5 / 8 | 101 / 48 | 24 / 27, 5.3 |
+| tight-110 | walked (no window proven) | | 0 | 0 | 8 / 8 | 0 / 151 | 8 / 8, 0 |
+| medium-111 | 20 / 20 | 12 / 20 | 0 | 0 | 8 / 8 | 119 / 71 | 25 / 27, 10.4 |
+| wide-112 | 25 / 25 | 11 / 25 | 0 | 0 | 8 / 8 | 195 / 29 | 23 / 29, 9.7 |
+
+The hits of 9 to 10 in tight-107, medium-111 and wide-112 are gone, three times as many windows land on their cell and the
+damage a trip is a sixth; the price is flown distance (86 blocks a trip against 121): a window whose plan needs a rocket near a
+wall has no proof and is walked (tight-110 entirely, wide-103 for two thirds). One hit of 8.3 remains (wide-106 at a random
+burn; main took 7.2 and 8.5 there at other burns) and wide-109 takes 2.9 twice.
+
+**The speed rule**, `slow06` (clear 0.6, slow 0.8, fast 1.6), on the two caves that still hit with the mids, 8 burns each,
+nodes-bound:
+
+| cave | planner | legs clean | landed | damage a trip | worst hit | trips at 0 | flown / walked |
+|---|---|---|---|---|---|---|---|
+| wide-106 | mids | 15 / 16 (94 %) | 5 / 16 (31 %) | 1.04 | **8.3** | 7 / 8 | 143 / 18 |
+| wide-106 | mids + slow06 | **18 / 18** | **11 / 18 (61 %)** | **0** | **0** | 8 / 8 | 128 / 23 |
+| wide-109 | mids | 16 / 20 (80 %) | 3 / 20 (15 %) | 1.07 | 2.9 | 5 / 8 | 101 / 48 |
+| wide-109 | mids + slow06 | 21 / 25 (84 %) | 8 / 25 (32 %) | 1.33 | 2.9 | 6 / 8 | 113 / 36 |
+
+The rule takes the 8.3 away and doubles the landed windows for the same flown distance (121 against 122 blocks a trip over
+the two). On the owner's cave it costs nothing: the corridor 8 / 8 clean at 0 damage, 88 flown / 96 walked (the mids alone
+87 / 86), route A the same 19 / 21 clean with its 4.4. The whole set with the rule on is not run (the mids run alone took 63
+minutes on 4 workers).
+
+**The owner's cave** (`scripts/cave-real-bench.ts --mode corridor,routeA --burns all --ms 100000`, nodes-bound, 8 burns a row,
+4 workers; `nomids` the planner without the burns in between):
+
+| run | arrived | legs clean | landed | damage a trip | worst hit | trips at 0 | bail-outs | water | flown / walked | flown share |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **corridor, mids** | 8 / 8 | 8 / 8 | 4 / 8 (50 %) | **0** | **0** | 8 / 8 | 5 | 0 | 87 / 86 | 50 % |
+| corridor, nomids (decision 0073's shipped row, the same numbers: the nodes-bound run is deterministic) | 8 / 8 | 18 / 19 (95 %) | 4 / 19 (21 %) | 0.62 | 5.0 | 7 / 8 | 16 | 7 | 142 / 81 | 64 % |
+| **route A, mids** | 8 / 8 | 19 / 21 (90 %) | 2 / 21 (10 %) | 0.93 | 4.4 | 6 / 8 | 19 | 2 | 99 / 89 | 53 % |
+| route A, nomids | 8 / 8 | 17 / 19 (89 %) | 0 / 19 | 0.91 | 4.3 | 6 / 8 | 18 | 4 | 95 / 120 | 44 % |
+
+The corridor flies clean with the mids (no hit, half its windows landing on their cell, no bail-out into a pool) at a flown
+share of 50 % against 64 % without them. Route A's hit of 4.3 to 4.4 (two burns of eight, the same window) is not a
+burn-branch matter (decision 0073 saw 3.0 there). The 70 % flown share and the no-hit-over-3 bars are not met.
+
+**On the server** (bds-fly2, BDS 1.26.60.6; `fly-cave.test.ts`, `FLY_CAVE_STYLE=1 FLY_CAVE_RUNS=5`; the replica with its
+surroundings: 864 terrace chunks and the shell in 1 597 fills from 23 teleport stops, 373 s; the box itself 30 s). Trip C
+(`!fly` from the home pad, 660 blocks, to cave_start), five runs while a 4-worker bench loaded the PC:
+
+| run | arrived | off | s | rockets | damage | corrections | the corridor | the way in |
+|---|---|---|---|---|---|---|---|---|
+| 0 | yes | 0.1 | 125 | 7 | 2.7 | 8 | partial (fly 871, walk 20), the second search found walk 40 in 1 ms: joined fly 871 + walk 60 | the cruise to the walk's start held ("only 2 851 of 4 848 columns loaded"), none confirmed, `landed_off` 28 blocks off; the re-plan walked 87 in (54 ticks in water) |
+| 1 | yes | 0.1 | 122 | 7 | 0 | 5 | partial (fly 885), the second search found fly 10 in 0 ms: joined fly 895 | the opening, 15 under the rim: "a pit floor 15 deep (2 cells), the brake landing simulated in from 0"; landed 0.02 from the centre, touchdown 0.20 a tick; the last blocks walked |
+| 2 | yes | 0.1 | 122 | 7 | 0 | 7 | the same | the opening: landed 0.01 off, touchdown 0.25 a tick |
+| 3 | yes | 0.1 | 100 | 7 | 0 | 5 | partial (fly 875), the second search found fly 13 + walk 10: joined | the opening: landed 0.01 off, touchdown 0.19 a tick; walk 10 |
+| 4 | yes | 0.2 | 139 | 8 | 0 | 6 | found at once (fly 894) | the opening, 5 under the rim: held over it until its chunk loaded (5 ticks), landed 0.01 off; then one window of 54 flown (proofs partial at 2 s under the load, cut back), bailed out 1.4 off after a correction, 0 hits, the rest walked (140 ticks in water) |
+
+Four of five came down through the roof opening onto the floor under it within 0.02 of the cell and without a scratch; before
+this decision every run landed on the surface beside the cave. The one that took the layer's walk way in landed off because the
+landing cell's columns were not loaded when the cruise had to choose.
+
+flyC (cave_start to cave_end on the layer's corridor), five runs with the machine loaded (180 s cap) and five alone (300 s cap):
+**0 of 10** arrived, 0 damage, 0 windows flown. The replica's layer plans the corridor out through the cave's roof opening
+(`leg 1 (fly 184): under 52 -> y 16x15, sky 49 -> y 16x13, under 84`), where the fixture and the offline replica source plan
+one underground stretch of 186. The first window's proof (up to the opening, 10 goals) runs out of its 2 s (6 000 to 6 900
+expansions, 1 of 3 goals in the first piece) and the body walks to the window's first goal, where every takeoff primitive hits
+("the open list emptied", 8 expansions: a pool or a low spot); the cruise out and down the second opening lands 0.01 from its
+cell every time ("13 under the rim"), and the last 84 blocks, the cave's pools, are walked and fail `unreachable` until the
+re-plans run out (8 walks a run).
+
+The regressions (bds-fly3 for fly-route and fly-corridor, bds-fly2 for the rest):
+
+| suite | result |
+|---|---|
+| fly-route | 3 of 3 green |
+| fly-corridor | 5 of 5 green |
+| fly-land | 5 of 5 green |
+| fly-course, FLY_AREA 71520,69472 | 7 of 8 (the slalom); main on the same area: 8 of 8 (decision 0073's run of main there: 7 of 8, the slalom) |
+| fly-course, FLY_AREA 66400,70496 | 7 of 8 (the rings); main: 7 of 8 (the rings) |
+| fly-course, FLY_AREA 63328,66400 | 7 of 8 (the slalom); main: 8 of 8 |
+
+The course runs shared the CPU with the offline benches; main's reference runs on bds-fly3 failed at the build (that server's
+truth pack has no `course` command) and ran on bds-fly2. The open-air drivers share with the cave style only the planner's
+branches and the speed rule, which only refuse edges.
+
+## Open points
+
+- flyC does not arrive on the replica (0 of 10): the replica's layer plans the corridor out through the roof opening and back
+  in through a second one where the fixture's layer stays underground; the two sources differ only in what the fly-over's
+  world cache recorded, and why the layer prefers the sky there is not understood. The walk through the pools that follows
+  fails `unreachable`, and the first window's proof (a climb to the opening, 10 goals) wants more than 2 s.
+- The hits left: 8.3 once on wide-106 and 2.9 twice on wide-109 with the mids; route A's 4.3 to 4.4 with or without them (the
+  same window every time: not a burn-branch matter and not a speed one; its trace is the next look).
+- The flown share: the mids walk what they cannot prove; a slow way through the windows whose plans fired a rocket next to a
+  wall (the creep, a glide turn) is what the planner lacks.
+- The first corridor is partial by construction for a covered goal; the second search fixes the trip, not the search.
+- A walk leg's start as the cruise's landing: trip C's run 0 landed off because the cell's columns were not loaded when the
+  cruise had to choose; the rim hint covers y openings only.
+- Server corrections: not measured beyond the replica's 5 to 8 a cruise.

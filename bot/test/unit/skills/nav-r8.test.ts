@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A `!goto` that stands as near as it gets"; decisions/0072-reachability.md
+// docs/dev/pathfinding.md "A `!goto` that stands as near as it gets"; decisions/0072-reachability.md
 // "R8": a `!goto` (GotoOptions.beside) that walked as near to its goal as it could get, then stood and searched for 44 to
 // 65 s and answered `unreachable`. Two shapes from the Realm, in made-up geometry: a goal cell inside a nether portal (a
 // cell no move enters), and a goal cell over a lone block left in a dug-out pit (R7's `in the air` end, the node on the

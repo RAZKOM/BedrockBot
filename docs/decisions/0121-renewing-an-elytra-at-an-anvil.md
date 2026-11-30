@@ -64,3 +64,26 @@ experience attribute and the item read back from the server):
 - Not proven: anything on the Realm; the walk to an anvil farther than reach; membranes or a second elytra fetched from
   the carried boxes or the chests at home (unit tests only); the chore on a server; enchanted books (measured, not used
   by `!repair`).
+
+## Measured
+
+The game's anvil rules as measured and the bot's rules are in [../dev/flight-kit.md](../dev/flight-kit.md) "Renewing an
+elytra at an anvil". The bot's own `!repair` on bds-farm (BDS 1.26.60.6, 2026-11-22, `test/e2e/repair.test.ts`), flat,
+peaceful, an anvil 2 blocks off, 3 of 3 runs, every case each run:
+
+- A worn elytra (300 damage) with 4 membranes at level 30: taken off, renewed with 3 membranes for 3 levels, put on
+  again; the server's chest slot 0 damage, 1 membrane left, level 27, the tag 1.
+- A plain elytra (300 damage) and a Mending one (350 damage), no membranes: the Mending one the base, 2 levels; the
+  server holds one elytra, 167 damage, with Mending, in the Mending one's slot.
+- Level 1 with 4 membranes: `repair: not enough levels: it costs 3 and I have 1`; nothing changed.
+- Four renewals of one membrane each on an elytra at 431 damage: 1, 2, 4 and 8 levels, the penalty 0 -> 1 -> 3 -> 7 ->
+  15; the same for a second one after the first got Mending and Unbreaking III; then `!repair combine` refused as too
+  expensive (40 levels) with the levels and both elytras unchanged.
+
+## Open points
+
+- Not proven: anything on the Realm; the walk to an anvil farther than reach; membranes or a second elytra fetched from
+  the carried boxes or the chests at home (unit tests only); the chore on a server; items other than the elytra.
+- Enchanted books are measured (a Mending book: 2 levels) but `!repair` does not use them.
+- The bot never places an anvil, even one it carries.
+- Phantoms are not hunted; the membranes come from what the bot finds or the owner stores.

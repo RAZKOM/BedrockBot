@@ -1,4 +1,4 @@
-// the course generator of the route benchmark (docs/flight.md "Route planner", "Benchmark"): seeded
+// the course generator of the route benchmark (docs/dev/flight-routes.md "The route planner", "Benchmark"): seeded
 // random tunnels (cross-sections 1 x 2, 2 x 2, 3 x 3; curves of different radii, 90-degree corners, climbs
 // and drops, the 45-degree staircase 3 and 2 high, 1-high slots) and open-air obstacle fields. A course is a
 // fully known world over the flat ground (`world`), the fill boxes that build it on a server with the truth
@@ -6,7 +6,7 @@
 // along the bore, the exit last). The same course flies offline on stepBody (bench.ts) and on bds-fly3
 // (test/e2e/fly-route.test.ts).
 //
-// docs/flight.md "Obstacle course", decisions/0067: the bore geometry lives in the truth
+// docs/dev/flight-routes.md "The obstacle course", decisions/0067: the bore geometry lives in the truth
 // pack's pure course-layout.ts, shared with the obstacle courses the pack builds (`truth:course`); `layoutCourses`
 // turns such a layout into one Course per leg over the same world.
 import type { Vec3 } from '../../../connection/types.ts';
@@ -176,7 +176,7 @@ export function field(seed: number, o: { name?: string; size?: number; height?: 
   };
 }
 
-/** The benchmark's standard set (docs/flight.md "Benchmark"); every course at `origin` (the e2e moves it to the private area). */
+/** The benchmark's standard set (docs/dev/flight-routes.md "Benchmark"); every course at `origin` (the e2e moves it to the private area). */
 export function standardCourses(origin: Vec3 = { x: 0, y: FEET + 1, z: 0 }, common: Partial<TunnelOptions> = {}): Course[] {
   const o = origin;
   const t = (name: string, w: number, h: number, segments: Segment[], extra: Partial<TunnelOptions> = {}): Course => tunnel({ name, w, h, segments, origin: o, yaw: 0, ...common, ...extra });

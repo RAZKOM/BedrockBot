@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the dodge's guard tests on a flat grid.
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the dodge's guard tests on a flat grid.
 // Across the shooter's line (never along it), out of a witch's range, a turn only with no shot in the air, never onto a
 // cell without a floor or into a wall (the other way, else straight out, else no dodge).
 import { describe, expect, it } from 'vitest';

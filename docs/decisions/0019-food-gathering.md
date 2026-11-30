@@ -72,3 +72,29 @@ fight the owner's commands or the protective processes (flee, guard, night; 0012
 - **Loading the furnace and leaving**: needs a memory of furnaces and their contents across restarts;
   waiting 40 s for a typical batch is simpler and was measured.
 - **Killing until n items regardless of the herd**: emptying the area of animals ends the food supply.
+
+## Measured
+
+e2e on bds-food (BDS 1.26.60.6, difficulty easy), `food-gather` (3 tests); the two gate runs 3/3 green in 112.4 s and
+103.4 s:
+
+| What | Results |
+|---|---|
+| `!food 6`, 4 adult cows + 1 calf in a 7 x 7 oak-fence pen 18 to 24 blocks from home, closed gate | done in 9.7 to 13.2 s (walk 20 blocks, gate opened 5 ticks after the click, 2 kills of 13 to 20 ticks with 2 hits each, pickup); 2 cows killed every time, 2 adults and the calf left; raw beef in the inventory (truth) 5, 5, 6, 6, 4 over five runs; then home again |
+| `!cook`: furnace 3 blocks from home, 4 beef and 2 coal | `cooked 4 cooked_beef ... (41 s, fuel 1 coal)` 41.7 to 41.9 s after the command (4 x 10 s cooking + walk + requests); truth: 4 cooked beef, 0 beef, 1 coal left, furnace empty |
+| auto trigger, idle at home | the chore started 0.75 to 1.04 s after the truth `clear` of the inventory food (its check runs every second), killed 2 of 4 adults, 3 to 4 beef |
+| auto trigger during a 40-block `!goto` | 0 starts in 121 to 124 samples (every 50 ms) during the walk although the food was cleared 7.8 s before the arrival; the chore started 0.17 to 0.38 s after the arrival, 2 kills, 4 to 5 items, 2 cows left |
+
+The smoker cooks an item in 5 s (the probe); only beef in a furnace runs in the e2e.
+
+## Open points
+
+- The leave rule keeps `foodLeave` wild adults of each kind within 48 blocks; the default became 0 when the owner asked
+  for only the pens to be kept (it was 2; pens are recognised since decision 0027). A pen the detector misses counts as
+  wild.
+- With `foodLeave` 2 and 4 cows, `!food 6` can kill only 2 cows: 2 to 6 beef by the loot table (the e2e saw 4 to 6).
+  The test therefore asserts the 2 kills, the 2 survivors and at least 2 beef, and logs when fewer than 4 came.
+- Fish are not caught, crops are left to `!farm`; cooked mutton / chicken / rabbit / porkchop and smokers are covered by
+  the unit tests and the probe but only beef in a furnace runs in the e2e.
+- The cooker waits at the furnace (10 s per item); it could load the furnace and come back later.
+- Not yet tested on a Realm.

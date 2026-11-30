@@ -1,4 +1,4 @@
-// A starter farm set up from nothing (docs/farming.md "A starter farm", decision 0102): the work on the plot that
+// A starter farm set up from nothing (docs/dev/farming.md "A starter farm", decision 0102): the work on the plot that
 // `!farm new` chose (skills/farm/plot.ts), in phases a pause can stop and a resume goes on with (each phase looks at the
 // world again, so a cell done before is not done twice):
 //

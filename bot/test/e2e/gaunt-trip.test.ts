@@ -1,4 +1,4 @@
-// Trip readiness on bds-gaunt (docs/pve.md "Trip readiness"): food set to 6 (truth),
+// Trip readiness on bds-gaunt (docs/dev/pve.md "Trip readiness"): food set to 6 (truth),
 // then `!come` from a second client 30 blocks away: the reply says `eating first`, the status line is
 // `preparing: eating`, the bot eats to a full food bar (truth uselog / food) without moving, then walks
 // to the player. At night without a chestplate `!come` is refused and `!come now` goes anyway.

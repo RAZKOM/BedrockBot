@@ -1,4 +1,4 @@
-// docs/flight.md "Landing v3": where a flight that ends in a walk lands, offline on
+// docs/dev/flight-landing.md "Choosing a landing near a goal": where a flight that ends in a walk lands, offline on
 // synthetic worlds and the physics engine (stepBody): dry ground only (the Realm's sea floor), a
 // confirmed walking path (the Realm's spawning-box roof), the overhang landing on the owner's farm
 // replica (a 9 x 7 platform under a 30 x 30 box, the goal in a room below it), the hold while the

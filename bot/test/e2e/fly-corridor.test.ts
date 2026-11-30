@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 docs/flight.md "Corridor flight", decisions/0067: a long `!fly` along a
+// e2e (tag @bds), flight v2 docs/dev/flight-routes.md "Corridor flight", decisions/0067: a long `!fly` along a
 // coarse corridor on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). The corridor world of the
 // unit tests (test/unit/skills/fly-corridor-world.ts) built with truth:fill in this run's private area: the start
 // on the flat ground, a 3 x 3 cave mouth 150 blocks out along +x, a 140-block 3 x 3 bore, one bend to +z, 30 more

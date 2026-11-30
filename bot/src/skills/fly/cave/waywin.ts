@@ -1,4 +1,4 @@
-// docs/flight.md "Windows beside the walk"; decisions/0091: the walk under a roof flies the
+// docs/dev/flight-routes.md "Windows beside the walk"; decisions/0091: the walk under a roof flies the
 // stretches of its way where a window is faster. A walk handed a whole way (the landing probe's path from the
 // cell a flight landed on at a cave's mouth) knows the cells it will stand on. Beside the walk, a scout takes a node
 // of the way a few seconds ahead of the body, lays a window from it along the way (the way pulled tight into via

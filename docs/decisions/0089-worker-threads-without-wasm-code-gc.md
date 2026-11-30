@@ -61,9 +61,25 @@ What was found:
   time): off 5 aborts in 1 769 processes (4 with the `Check failed` line, 1 SIGABRT at exit without one), on 0 in 476.
 - Cost, same host: a planner worker's start and end 95.0 to 95.8 ms against 90.5 to 91.3 (one at a time, 40
   processes of 20 each way: +5 %, about 5 ms once per worker: the live bot starts its planner worker once, and that
-  worker was ready 180 to 190 ms after its start on bds-move, pathfinding.md "Compute"); a process's memory after 20 workers 132.6 to 132.7 MB
+  worker was ready 180 to 190 ms after its start on bds-move, ../dev/pathfinding.md "Compute"); a process's memory after 20 workers 132.6 to 132.7 MB
   against 130.4 to 130.8 (dead wasm code stays allocated until its module goes with its last isolate). JavaScript is
   not touched: the reach bench at the live settings (161 pairs of 6 classes, 4 jobs) gave the same outcome and damage
   on 161 of 161 pairs, ticks -0.06 %, wall time -0.4 %.
 - `BEDROCKBOT_WASM_CODE_GC=on` leaves V8's default, to measure the race (`scripts/mac/vitest-loop.sh`, the churn).
 - The SIGABRT at exit (once, guard off, never with it) was not followed up.
+
+## Measured
+
+On the test host (2026-11-15, 4 vitest workers). Before the guard the unit suite there ended with exit 1 about one
+run in four although every test passed.
+
+| Run | guard off (`BEDROCKBOT_WASM_CODE_GC=on`) | guard on |
+|---|---|---|
+| the navigator files (nav-r2 to r8, the three reach files, nav-worker: 11 files, about 110 s), load 6 to 10 | 3 of 16 runs lost a worker, all in nav-r7 | 0 of 40 |
+| nav-r7 alone (111 tests, about 93 s), load 1.7 to 4 | 0 of 9 | 0 of 9 |
+| the whole unit suite (240 files, about 160 s) | (the deploys: 3 of 5 first tries) | 0 of 18 lost; 16 exit 0, 2 failed by the nav-worker timing test |
+| `worker-churn.ts`, 40 planner workers a process, 2 at a time | 5 aborts in 1 769 processes | 0 in 476 |
+
+The nav-worker test "the navigator walks the interim answer, splices in the final one ..." failed in 3 of 16
+navigator runs with the guard off, 2 of 40 and 2 of 18 suite runs with it on: a timing test, not a lost worker.
+The commands: docs/dev/runbook.md "A lost worker with no failed test".

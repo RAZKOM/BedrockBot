@@ -1,4 +1,4 @@
-// docs/flight.md "Learned exits", decisions/0078-learned-exits.md: a recorded flight as the way
+// docs/dev/flight-cave-learning.md "Flying out along a learned line", decisions/0078-learned-exits.md: a recorded flight as the way
 // out of a cave. Guarded here on synthetic worlds with synthetic recordings (nothing of anybody's world): a recording
 // read into its flights (guide.ts), matched by where it left the ground and never by its name (match.ts), flown along
 // its line by the follower and proven like every route takeoff (follow.ts, route/takeoff.ts, glide.ts routeTakeoff),

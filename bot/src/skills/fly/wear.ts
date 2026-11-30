@@ -1,4 +1,4 @@
-// docs/flight.md "A flight never outlasts its elytra"; decisions/0107: the elytra's uses against a
+// docs/dev/flight-kit.md "A flight never outlasts its elytra"; decisions/0107: the elytra's uses against a
 // flight. An elytra loses a use for every second of gliding and at one use left the server ends the glide in the air and
 // refuses every request for another (the Realm, 2026-11-18: the live bot fell 460 blocks to its death). Three rules keep a
 // flight inside what its elytra has, all pure functions here:
@@ -98,7 +98,7 @@ export const WEAR = Object.freeze({
 /**
  * the share of the gliding seconds that cost an elytra a use, by its Unbreaking level (0 to 3). The server
  * takes a use on a second of gliding with the chance 1 / (level + 1), as for a tool; measured on bds-fly (BDS 1.26.60.6,
- * the chest slot's damage read every 0.3 s of flights of 1 500 blocks; docs/flight.md "Unbreaking at the takeoff"). The
+ * the chest slot's damage read every 0.3 s of flights of 1 500 blocks; docs/dev/flight-kit.md "Unbreaking at the takeoff"). The
  * shares here are the most a level was measured at (I 0.546, II 0.339, III 0.257 uses a second; 3, 3 and 4 flights),
  * rounded up to the hundredth, and never under 1 / (level + 1).
  */
@@ -202,7 +202,7 @@ const LINE_AT_HOLD = APPROACH_HEIGHT + (HOLD_AT - APPROACH_DISTANCE) / GLIDE_RAT
 export const ARRIVE_TOP_UP = 8;
 
 /**
- * the calibration, docs/flight.md "Where a held flight is when its hold ends": the height over the goal's top
+ * the calibration, docs/dev/flight-kit.md "Where a held flight is when its hold ends": the height over the goal's top
  * (`goalTop`) a flight from `fromY` at the cruise `cruiseY` reaches its goal at, `distance` blocks on: what the brain
  * flies to. The cruise holds the body over the glide line to the goal (with its spare and the economy's top-up), the
  * climb's top glides down at GLIDE_RATIO once past the climb (CLIMB_RUN a block of height), and the terrain floor holds
@@ -251,7 +251,7 @@ export function tripUses(distance: number, shape: TripShape = {}, unbreaking = 0
   const climbExtra = Math.max(0, (shape.climb ?? 0) - WEAR.usualClimb) / WEAR.climbRate / 20;
   let seconds = fs * WEAR.tripSlack + WEAR.goAroundS + (shape.hold ? WEAR.holdS : 0) + climbExtra;
   // with the cruise known, the spiral where the flight comes down by one, and the flight's own worn limit at
-  // the cruise. After a hold over the goal (the calibration, docs/flight.md "Where a held flight is when its hold ends"):
+  // the cruise. After a hold over the goal (the calibration, docs/dev/flight-kit.md "Where a held flight is when its hold ends"):
   // the hold as long as the records show and the circle from the height the flight reaches the goal at (`arrive`), over
   // the trip without its slack (the slack first measured was that way down) and never under the first ask; a trip
   // short for its height: the climb and the spiral from the cruise, whichever is longer.

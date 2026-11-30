@@ -1,4 +1,4 @@
-// docs/pve.md "early-game kits", decision 0079 addendum, on bds-pve: what the early-kit rules stand on.
+// docs/dev/pve.md "early-game kits", decision 0079 addendum, on bds-pve: what the early-kit rules stand on.
 //   poison     the server's /effect poison on the bot: the bot sees its own mob_effect (level, length), the ticks of 1
 //              come as the `poison` cause (not a hit by the skeleton standing 18 off: no duel input), and the health the
 //              poison will leave is what low() counts; with the rule off the tick is blamed on the skeleton, as before

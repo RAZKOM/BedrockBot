@@ -293,7 +293,7 @@ Details and exact arguments: docs/farming.md.
 
 Details: docs/pve.md ("Keeping the bot alive") and docs/food.md.
 
-### Block palette commands (src/palette.ts, wave 8 Track AC; docs/versions.md "Block states")
+### Block palette commands (src/palette.ts, wave 8 Track AC; docs/dev/versions.md "Block states")
 
 | Command | Args | `data` on success |
 |---|---|---|
@@ -301,14 +301,14 @@ Details: docs/pve.md ("Keeping the bot alive") and docs/food.md.
 | `palettestrip` | `x y z from count cols [stride=1]` (count max 4096) | `{ total, placed: [{ x, y, z, typeId }] }`: the default permutation of each type from..from+count-1 in a grid at height y, x fastest, `cols` per row, `stride` blocks apart |
 | `palettestates` | `x1 y1 z1 x2 y2 z2` (max 4096 blocks) | `{ from, to, blocks: [{ x, y, z, typeId, states: [{ name, type, value }] }] }`: the typed states of every block in the box (the world-registry e2e compares them with the bot's model) |
 
-### Survival-policy commands (src/gaunt.ts, wave 7 Track W; docs/survival.md "Sleep")
+### Survival-policy commands (src/gaunt.ts, wave 7 Track W; docs/dev/survival.md "Sleep")
 
 | Command | Args | `data` on success |
 |---|---|---|
 | `bed` | `x y z direction` | `{ foot, head, footStates, headStates, typeId }`: both halves of a bed, the foot at (x, y, z), the head one block towards `direction` (0 south +z, 1 west -x, 2 north -z, 3 east +x) |
 | `sleeping` | `playerName` | `{ name, sleeping, location, timeOfDay, day }` (`Player.isSleeping`) |
 
-### `!get` and stash commands (src/get.ts, wave 8 Track AD; docs/get.md "Truth commands")
+### `!get` and stash commands (src/get.ts, wave 8 Track AD; docs/dev/get.md "Truth commands")
 
 | Command | Args | `data` on success |
 |---|---|---|

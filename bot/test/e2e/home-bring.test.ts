@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/home.md "Bring", decision 0040: `!bring` on bds-home (flat,
+// e2e (tag @bds), docs/dev/home.md "Bring", decision 0040: `!bring` on bds-home (flat,
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring, settings in memory) in its own
 // random area, a second connection (the "player") standing 30 blocks east of home, and a home of 4
 // chests built by truth (known contents), read by `!chests scan` first:

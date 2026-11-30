@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "The mine's dangers", decision 0119: the four ways the
+// e2e (tag @bds), docs/dev/early-game.md "The mine's dangers", decision 0119: the four ways the
 // fresh-world bots died at their mine after the night, each as a built scene on the flat test server (bds-craft by
 // default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another). One afk-task bot in its own area, the early kit (a
 // stone sword, pickaxe and axe, 16 cobblestone, 6 bread), no armour, guard off, `mobReflex` as it ships, difficulty

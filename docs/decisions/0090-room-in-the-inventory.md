@@ -1,8 +1,8 @@
 # 0090: Room in the inventory (Track V1)
 
 Date: 2026-11-15. Status: accepted; one new setting, `dropStone` (decision 6). Builds on
-[0014](0014-survival-kit.md) (the keeper's junk and throwaway rules), the stash step of `!get` (docs/get.md "Stash"),
-the home unload (docs/home.md "Decision table") and the Supply's carried boxes (docs/home.md "Supply"). It is a new
+[0014](0014-survival-kit.md) (the keeper's junk and throwaway rules), the stash step of `!get` (docs/dev/get.md "Stash"),
+the home unload (docs/dev/home.md "Decision table") and the Supply's carried boxes (docs/dev/home.md "Supply"). It is a new
 record: none of those rules change; one more idle chore uses them, the home chore gets one more trigger, and two skills
 that fetch an item into a full hotbar use the survival kit's exchange. Details and numbers: [../inventory.md](../inventory.md).
 
@@ -118,7 +118,7 @@ keeps it under 36 (it drops filler beyond 16 with no chest and no box); idle, no
 
 ## Consequences
 
-Measured on bds-home, the inventories set by truth (docs/inventory.md "Measured" has the table):
+Measured on bds-home, the inventories set by truth (docs/decisions/0090-room-in-the-inventory.md "Measured" has the table):
 
 - The live inventory idle away from home: 0 free -> 8 in each of 5 runs, the pass 4.0 to 5.1 s: three merges and 294
   rockets into the fireworks box (128 loose stay), nothing dropped or boxed besides, every item counted.
@@ -140,3 +140,37 @@ Measured on bds-home, the inventories set by truth (docs/inventory.md "Measured"
   fireworks box and filled, 165 rockets kept; also on main (not reproduced on BDS; the unit test moves another box
   during the place and fails on main).
 - Not done: no chest is crafted; owner gifts are not known; the panel shows no room state; no run on the Realm.
+
+## Measured
+
+On bds-home (flat, peaceful, the truth pack; the inventory set slot by slot under a held user process, then the hold
+released and the chore left alone), 2026-11-15, on a PC:
+
+| Case | n | Before (main 058ae4b6, the same cases, 1 run each) | With this decision |
+|---|---|---|---|
+| The live inventory idle away from home: 36 of 36 (the netherite kit, 422 loose rockets in 7 stacks beside a fireworks box of 165, 5 empty boxes, 7 kinds of food, three split stacks) | 5 | 0 free after 45 s, no line in the log: nothing merges, the rockets stay loose | 0 -> 8 free in every run, the pass 4.0 to 5.1 s (7.3 to 8.4 s after the release, the 3 s quiet included): 3 merges and 294 rockets into the fireworks box (128 loose, 459 in the box); nothing dropped, every item counted loose and boxed |
+| Early game away from home: stone tools, torches, bread, coal, raw iron and copper, flint, logs, lapis, 498 cobblestone in 9 stacks, deepslate, dirt, gravel, andesite, diorite, granite, tuff, rotten flesh, string | 5 | 2 free after 45 s: the keeper dropped the rotten flesh and string at 36 of 36 (`keeper: stocked 0, dropped 7`) and nothing more; the next two new kinds fill it again | from 0 to 2 free (the keeper's drop) to 10 in 5.0 to 5.2 s (the pass 1.6 to 1.7 s): a merge of 20 cobblestone and 434 cobblestone dropped (64 kept); then 8 more stacks of cobblestone given: 2 -> 10 free in 1.3 to 1.4 s, 512 dropped; no tool, food, ore, coal, torch, log, flint, bone or lapis lost |
+| The place skill and the farm click with 36 of 36, the item in the main inventory (the hotbar 9 kinds no job wants, the main inventory dirt) | 5 a skill, before and after | main's code: `move_failed`, nothing in the log (not run on main; this code with the exchange taken away: `move_failed` and `no hotbar slot for cobblestone (slot 20): the inventory is full (36 of 36) and no exchange is wired`, in runs 1, 3 and 5: once a minute) | placed and clicked in 5 of 5 each: `cobblestone moved from slot 20 to 8 (bone exchanged into 20: the inventory is full)`, `stone_hoe moved from slot 20 to 7 (brick exchanged into 20: ...)`; nothing lost (one cobblestone placed) |
+| The live inventory at home with chests and a chest of spares | 5 | 7 unloadable stacks, under the bar of 8, and no full box: no unload in 60 s, 0 free | the slot trigger in 5 of 5: 10 stacks into 2 containers and 4 spare boxes back to the chest of spares (one kept), 0 -> 11 free in 9 to 10 s; the kit, the rockets, the food and the reserves stay, every item counted in the chests |
+| The same at home after the room pass (5 free, 7 unloadable stacks, no full box, 5 empty boxes); the spares job (decision 11) | 5, before and after | main e372ee3d, 5 runs: nothing in 60 s, 5 free, the 5 boxes carried, no unload or room line | the spares job in 5 of 5: 4 boxes into the chest of spares (one kept for the stash step), 5 -> 9 free in 7 to 8 s (the trip 1.5 to 1.9 s); nothing else left the inventory or reached a chest, no unload and no room pass |
+| The same with no chest of spares (no chest holds an empty box, none is labelled for boxes) | 1 | - | the boxes stay (nothing moved in 15 s more) and one line in chat and the log: `home chore: I keep 4 spare shulker boxes: I know no chest of spares at home (...)` |
+
+The first three cases run with every item counted: what left the inventory is in the fireworks box, in a carried box
+or, for junk and stone only, on the ground.
+
+## Measured: a drop stays dropped
+
+On bds-home (`test-inv` e2e, the early preset away from home, 2026-11-16, one run each): the stone step dropped 434
+cobblestone once (7 stacks seen thrown, the walk out of reach ok); 60 s idle after it: no drop again, 10 free before
+and after, 64 cobblestone carried, the 7 stacks still on the ground. Then a zombie summoned beside the bot and killed
+by the guard: its collect `gained {"rotten_flesh":2}`, the 7 stacks left lying, no drop again. On main's code the same
+run: the idle part held too (BDS did not hand the stacks back to a bot standing still; on the Realm it did), but the
+fight's collect took back all 434 cobblestone (`gained {"cobblestone":434,"string":2,"rotten_flesh":5}`) and the room
+chore dropped twice more.
+
+The box followed through an exchange (decision 14): the `test-inv` e2e case with the Realm's hotbar (tools in every
+slot but the fireworks box's) brings the plain box in by exchanging it with the fireworks box and fills it
+(`2 -> 21 slots free`, the fireworks box's 165 rockets kept). After the first deploy, a home room pass of the live bot
+moved 320 rockets into the fireworks box (0 -> 5 free) and then kept its five empty boxes: the gap the spares job
+(decision 11) closes. That case passed on main's code too: BDS did not reproduce the
+Realm's false verdict, which the unit test reproduces by another box moving during the place.

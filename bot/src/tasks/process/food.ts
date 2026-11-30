@@ -20,7 +20,7 @@
 //   below the food chore): with `autoBreed` on it breeds the `chorePen` pen once per 10 minutes when a
 //   kind there has fewer than 8 adults and the bot carries its food.
 //
-// docs/food.md "When a hunt may start", decision 0139; skills/food/stock.ts: the chore starts only by day with
+// docs/dev/food.md "When a hunt may start", decision 0139; skills/food/stock.ts: the chore starts only by day with
 // time to come back (huntWindow) and, with a home, within HUNT_HOME_START of it; its walks to remembered herds stay
 // within HUNT_HOME_RADIUS of home and must be back by HUNT_BACK_BY (`FoodJob` opts.trip). A chore hunt still under way
 // at the end of the chore's day (11500) stops and the bot walks home (it used to pause where it stood until dawn).

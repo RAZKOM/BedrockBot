@@ -300,7 +300,7 @@ describe('panel over HTTP', () => {
       expect(ms).toBeLessThan(1500); // pushed 250 ms after the command (the sampler would take up to 1 s)
       farm.publish({ text: 'chest emptied' });
       expect(JSON.parse((await s.next('farm')).data)).toEqual({ text: 'chest emptied' });
-      // a bot event (docs/events.md "Live subscription"): the record plus its display text
+      // a bot event (docs/dev/events.md "Live subscription"): the record plus its display text
       const e = bus.emit('command.received', { command: 'pos', text: '!pos', source: 'panel', sender: 'Steve' })!;
       const m = await s.next('events');
       expect(JSON.parse(m.data)).toEqual({ ...e, text: '!pos from Steve (panel)' });

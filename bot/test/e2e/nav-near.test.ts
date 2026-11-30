@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A `!goto` that stands as near as it gets"; decisions/0072-reachability.md
+// docs/dev/pathfinding.md "A `!goto` that stands as near as it gets"; decisions/0072-reachability.md
 // "R8"; on bds-pve: a `!goto` (GotoOptions.beside) whose goal's cell no walk gets into, 15 blocks off.
 //   portal-*  the goal's cell is the lower cell of a lit nether portal, its frame's bottom row flush with the grass
 //   pit-*     the goal's cell is open air where the ground was, over a pit 11 wide and 12 deep dug round it with one

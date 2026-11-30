@@ -1,4 +1,4 @@
-// decision 0121, docs/flight.md "Renewing an elytra at an anvil": the anvil's rules as measured on BDS
+// decision 0121, docs/dev/flight-kit.md "Renewing an elytra at an anvil": the anvil's rules as measured on BDS
 // 1.26.60.6 (skills/items/anvil.ts), the planner's choices and refusals and the job on fakes (tasks/process/repair.ts), the
 // wire requests of one operation (skills/items/anvil-use.ts), `!repair`'s arguments and replies (chat/commands-repair.ts).
 import { describe, expect, it } from 'vitest';

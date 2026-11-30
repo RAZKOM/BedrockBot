@@ -23,7 +23,7 @@ recipe index keeps shaped and shapeless grid recipes only. The bot drives no anv
 1. **The stock rule (`chooseElytra`, skills/supply/elytra.ts).** When the elytra at hand does not cover the trip
    (`tripCover`; a trip no new elytra covers asks nothing) or, for the chore and `!elytra`, has fewer than 100 uses over
    its worn limit: the cheapest source first, loose, then a carried box, then the chests at home, these only while they
-   are in reach (Track K2's rule, docs/home.md "Room for a take", as for the milk and the rockets). Within a source the piece with the most uses left of those
+   are in reach (Track K2's rule, docs/dev/home.md "Making room for a take", as for the milk and the rockets). Within a source the piece with the most uses left of those
    that cover the need: every swap is a body action, and the most uses give the most trips before the next one. The
    best fit was not chosen: it keeps a new elytra back but swaps again on the next trip.
 2. **The swap.** A loose spare goes on in place of the worn one by one armour swap (the worn one comes into the spare's
@@ -60,3 +60,51 @@ recipe index keeps shaped and shapeless grid recipes only. The bot drives no anv
 - The trip readiness's stock steps grew by one (`elytra`), registered before the rockets.
 - `!status` carries one more part; the web page grew by the two setting rows and the vitals row (docs/panel.md budgets).
 - The stock is limited to what the bot has: nothing renews an elytra yet. Proven on the test server only.
+
+## Measured
+
+The rules are in [../dev/flight-kit.md](../dev/flight-kit.md) "An elytra on hand". On bds-fly (BDS 1.26.60.6,
+`test/e2e/fly-elytra-spare.test.ts`), 3 runs a case, a worn elytra of 58 uses (28 over the worn limit of 30; it covers
+about 120 blocks) and `!goto` 400 blocks away (the trip needs about 43 uses).
+
+Before (`K4_BEFORE=1`, which runs with `elytraSpare` off):
+
+| case | reply | flown | the elytra after |
+|---|---|---|---|
+| a new one loose (slot 10, the worn one in slot 9) | `fly: the elytra has 58 uses left (30 kept for the landing) and the trip of 400 blocks needs about 43: not flying; walking` | 0 of 3, walked | both as they were |
+| the worn one on the back, a new one loose | none (the line is said once a goal and a count, and the case before had said it) | 0 of 3, walked | both as they were |
+| a new one in a carried shulker box | the same | 0 of 3, walked | the box untouched |
+| a new one in a home chest, the bot at home (scanned) | the same | 0 of 3, walked | the chest still holds it |
+| nothing better anywhere | the same | 0 of 3, walked | - |
+| `!unload` at home with the worn one and a new one carried | `kept ... 2 elytra` | - | both carried (every elytra is gear) |
+
+(A first pass of this table had the home case's chest broken at its end with the elytra inside: the next case picked it
+up and flew. The suite now removes what a broken chest drops; that pass is not counted.)
+
+After:
+
+| case | reply | flown | the elytra after |
+|---|---|---|---|
+| a new one loose | `flying (400 blocks; ...)`, `arrived at ...` | 3 of 3, 1 from the goal, no damage | the new one (406 in each run) in slot 9, the worn one (58) in slot 10 |
+| the worn one on the back, a new one loose | the same | 3 of 3, no damage | the new one on the back (414, 399, 407), the worn one (58) in the spare's slot |
+| a new one in a carried box | the same | 3 of 3, no damage | the new one (409, 415, 410) loose, the worn one (58) carried |
+| a new one in a home chest, at home | the same; `bring: withdraw done: took 1 elytra ... (0.5 s)` | 3 of 3, no damage | the chest empty, the new one (414, 409, 408) flown, the worn one carried |
+| nothing better anywhere | `...: not flying; no spare that covers it (carried, in the boxes or at home in reach); walking` | 0 of 3, walked | the worn one only |
+| `!unload` with the worn one and a new one carried | `unloaded: ..., 1 elytra -> chest ...; kept ..., 1 elytra` | - | the worn one in the chest, the new one carried |
+
+A flight of 400 blocks took 17 to 33 uses of the new elytra. From `!goto` to `arrived` took 24 to 34 s in every flown
+case (12 of 12), the box case 29 to 34 s with the box placed, opened, broken and picked up.
+
+Mending (bds-fly, 3 runs, a Mending elytra at 132 uses and 10 experience orbs summoned at the feet): worn on the back
++20 uses (152), held in the main hand +20, carried in the inventory +0; `/xp 200` with it worn +0.
+
+## Open points
+
+- An elytra without Mending was renewed only by a better one; one with Mending is mended since decision 0110, one
+  without is renewed at an anvil since decision 0121.
+- The home route takes a loose elytra stack only by its uses; one inside a shulker box in a chest is taken by the
+  withdrawal's box rules without reading its uses.
+- The readiness pass (carried sources only) is covered by unit tests; on the server the takeoff's question made every
+  swap. The chore and `!elytra` are proven by unit tests only. The second cover check (the Unbreaking addendum of
+  decision 0107) is proven by unit tests only: on the server the first ask made every swap.
+- Proven on the test server (flat, peaceful) only; not on the Realm.

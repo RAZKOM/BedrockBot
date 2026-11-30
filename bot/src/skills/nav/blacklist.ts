@@ -3,7 +3,7 @@
 // that did not open) that failed `failures` times (default 3) is skipped for `ticks` (default 6000,
 // 5 minutes) and then forgotten. The Navigator consults it when planning (and reports what it
 // skipped); the tree finder and the feller skip blacklisted logs, so a gather never loops on an
-// unreachable log. See docs/pathfinding.md "Blacklist".
+// unreachable log. See docs/dev/pathfinding.md "Blacklist".
 //
 // Keys: `b:x,y,z` (the target block of a block / near / getToBlock goal), `xz:x,z`, `y:Y`, and for
 // action cells `dig:x,y,z`, `place:x,y,z`, `use:x,y,z`. runAway and surface goals are never keyed.

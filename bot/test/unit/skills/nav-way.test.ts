@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md: the whole way
+// docs/dev/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md: the whole way
 // a goto walks, kept. The rules of nav/way.ts, then closed loops in made-up worlds (FakeConnection -> InputLoop with the
 // own physics <- BotSkills / Navigator): a handed way walked with no search, kept against a fresh plan within the
 // margin and replaced beyond it, not walked from elsewhere or when a node of it changed; the goto's own way rejoined
@@ -368,7 +368,7 @@ describe('Track W2 way guards (decision 0088)', () => {
   };
 
   it('the guide and the decision name the constants with their values', () => {
-    const [DOC, FLIGHT, ADR] = [read('pathfinding.md'), read('flight.md'), read('decisions/0088-a-walk-keeps-to-its-way.md')];
+    const [DOC, FLIGHT, ADR] = [read('dev/pathfinding.md'), read('dev/flight.md'), read('decisions/0088-a-walk-keeps-to-its-way.md')];
     const section = wayGuide(DOC);
     expect(section.length).toBeGreaterThan(100);
     for (const [name, v] of [
@@ -392,7 +392,7 @@ describe('Track W2 way guards (decision 0088)', () => {
   });
 
   it('the guide and the decision name no place of the owner\'s world', () => {
-    const [DOC, ADR] = [read('pathfinding.md'), read('decisions/0088-a-walk-keeps-to-its-way.md')];
+    const [DOC, ADR] = [read('dev/pathfinding.md'), read('decisions/0088-a-walk-keeps-to-its-way.md')];
     const section = wayGuide(DOC);
     expect(section.length).toBeGreaterThan(100);
     for (const text of [section, ADR]) expect(text).not.toMatch(/\b\d{3} -?\d{1,3} -?\d{2,3}\b/);

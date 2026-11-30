@@ -1,4 +1,4 @@
-// decision 0096 decision 12, docs/home.md "Room for a take": a take from the home chests with a full inventory makes
+// decision 0096 decision 12, docs/dev/home.md "Making room for a take": a take from the home chests with a full inventory makes
 // room first. The pure rule (unloader.ts roomChoice: which stacks go, which stay; slotsForTake: the slots a take needs)
 // and the withdrawal on the fake home (home-fakes.ts): the room made, its log and reply words, the spare slots a job asks
 // for, nothing kept unloaded, and the cases that make none (a `!test inv` save, out of reach of home).

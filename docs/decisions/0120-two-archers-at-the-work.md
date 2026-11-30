@@ -90,3 +90,40 @@ taken it). Stopping the job and going home was not tried as a way of its own: it
 - Not proven: anything on the Realm; armour or a better blade; three archers or more; archers with melee mobs; a
   shell on a slope, a ledge or in water; skeletons that keep away from the wall (once in 10 the reflex's strikes at
   the wall did not kill, and the job was stopped after 60 s); a pillager's crossbow against the shell.
+
+## Measured: the parched
+
+The lists: [../dev/pve.md](../dev/pve.md) "One archer list". The scene `early-mine.test.ts` `parched`: one 12 off,
+`!mine iron_ore 24` in the open, `workGuard` on, the run ends when the job ended, n5 a side:
+
+| | damage a run | lowest health | the job | work fights |
+|---|---|---|---|---|
+| before (not an archer) | 19, 12, 17, 20, 13 | 6, 9, 11, 5, 11 | done in 3 of 5 (46 to 90 s), stopped at health 8 in 2 | 0 |
+| after (an archer) | 0 in all 5 | 20 in all 5 | done in 5 of 5 (46 to 47 s) | 1 a run (`workGuard`: the parched died to 3 or 4 strikes) |
+
+## Measured: the fresh worlds and the door
+
+The early game's side ([../dev/early-game.md](../dev/early-game.md) "Two archers at the work"). The door at dawn with
+the sortie (n3): 4, 0, 4 damage, the rule never acting.
+
+Fresh worlds: decision 0119's protocol (a fresh copy of the world a run, the stone kit given, home and shelter at the
+spawn, `jobDusk`, `nightShell`, `jobMorning` and, late, `shellBlocks` on, `morningWay` off, `!get kit iron`, the night
+shortened the same way in both arms; counted from the job's `dawn: going on` for 120 s), on the river, plains and
+desert worlds, two runs a world a side, the arms in turn; `workGuard` on in both, as it ships. Listed river, plains,
+desert, river, plains, desert.
+
+| Arm | Deaths | Hurt | Damage | Lowest health | The walk (s) | Nearest hostile on the walk | Within 8 in the 120 s | Work fights, shells |
+|---|---|---|---|---|---|---|---|---|
+| before | 0 of 6 | 1 of 6 | 0, 0, 0, 0, 4 (a skeleton), 0 | 20, 20, 20, 20, 16, 20 | 26, 21, 73, 56, 66, 44 | 2.2, 0.9, 4.3, 4.9, 4.1, 4.6 (median 4.2) | 43 of 144 censuses (30 %) | 4 fights |
+| `workArchers` | 0 of 6 | 4 of 6 | 3 (a zombie), 0, 7 (a skeleton), 11 (a skeleton 8, a zombie 3), 9 (skeletons), 0 | 17, 20, 14, 12, 15, 20 | 49, 28, 21, 61, 21, 74 | 4.2, 3.1, 7.2, 1.8, 9.9, 4.6 (median 4.4) | 36 of 144 (25 %) | 5 fights, 1 shell |
+
+The one shell: on the plains a lone skeleton's work fight cost 5 and ended when a second came within 16; the bot walled
+in with 7 blocks at health 15, the reflex killed the first at the wall, the shell opened after 23.5 s at health 20, and
+`workGuard` killed the second for 4.
+
+## Open points
+
+- Left: three archers or more, archers with melee mobs, a pillager's crossbow, skeletons that keep away from the wall
+  (once in 10 runs the strikes at the wall did not kill, and the job was stopped); a shell on a slope, a ledge or in
+  water; armour or a better blade; the rule on real ground beyond one shell (one in 6 fresh-world mornings); anything
+  on the Realm.

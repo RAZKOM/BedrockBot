@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark": the world cache's box extract (world/cache/export.ts),
+// docs/dev/flight-caves.md "Real-cave benchmark": the world cache's box extract (world/cache/export.ts),
 // the cave worlds over it (corridor/cave.ts) and the cave bench's flight (corridor/cave-bench.ts) on a made-up cave,
 // and, when the private fixture is there (bot/fixtures-private/cave, CAVE_FIXTURE_DIR), a smoke run over the real one:
 // the routes resolve to standable cells and one leg of each mode flies. The scoreboard itself is the script's

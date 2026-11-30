@@ -6,7 +6,7 @@
 //   !guard [status] | on | off | <radius>
 //   !kill <type> [n] [now]  kill up to n (default 1) mobs of that type within 32 blocks; players: refused
 //   !sleep [on | off | status]  go to bed now (night only), or switch auto-sleep
-// Trip readiness (tasks/process/readiness.ts, docs/pve.md "Trip readiness"): a
+// Trip readiness (tasks/process/readiness.ts, docs/dev/pve.md "Trip readiness"): a
 // come / follow / kill trip of more than 16 blocks eats first when food or health is below 14 (the
 // reply says `eating first`); at night without a chestplate it is refused unless the command ends
 // with `now` (then the night process also yields to it).

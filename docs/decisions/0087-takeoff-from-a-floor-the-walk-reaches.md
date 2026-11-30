@@ -126,3 +126,43 @@ Reproduced offline and on a test server with a made-up building of the same shap
   takeoff), and the body was gliding 11.2 and 12.8 s after the command. Five ordinary trips out of a closed room at
   home flew as before with no floor search. Decision 10's refusal has not been seen there yet: no walk came back out to
   its landing in those trips.
+
+## Measured
+
+How it works: [../dev/flight.md](../dev/flight.md) "Takeoff from a floor the walk reaches", "A landing where the body
+stands is not flown".
+
+The case on the Realm: a room of 11 standable cells, 3 high, about 2 260 blocks from home and 74 over it, its roof a
+platform of about 71 cells under a wider roof 19 over it. `!goto home` from the room: `unreachable` after 4 s. From the
+roof by hand: a ledge takeoff (`28 ledges on 71 cells ... clear`) and home in 122 s, no damage.
+
+A made-up building of the same shape (`fly-floors.test.ts`; the room 3 high, a ladder in its wall to a hatch in the
+ceiling, the roof a platform 9 x 8 with edges over 60 blocks of air, the goal 300 blocks out on the ground), 10 trips a
+case on a test server, before and after, the seconds from the command:
+
+| case | before | after |
+| --- | --- | --- |
+| roof under a wider roof 19 over it | 0 of 10: `unreachable` in 1.0 s | 10 of 10 flown: the walk out fails and the search starts at 0.9 to 1.0 s, takeoff (a ledge) 8.8 to 9.1 s, arrived 29 to 64 s (median 61.5) |
+| roof under the open sky | 10 of 10 flown (the walk out's nearest open sky found the roof, the jump), takeoff 4.3 to 4.4 s, arrived 20.3 to 38.0 s (median 21.0) | the same: no floor search, the jump, takeoff 4.2 to 4.4 s, arrived 20.7 to 38.1 s (median 21.4) |
+| no ladder | 0 of 10: `unreachable (world: ...)` in 1.0 s | 0 of 10: `unreachable (no takeoff here (a roof 3 up) or from any floor the walk reaches (none of 2 with an edge within 24, all it reaches is 12 cells); the walk: ...)` in 1.0 s |
+| the room 7 over the ground (11 of fall from the roof) | 0 of 10: `unreachable (world: ...)` in 1.1 s | 0 of 10: the same note (`none of 1 ...`) in 1.1 s |
+
+No damage in any trip. The arrivals' spread under both roofs is the descent at the goal (a dive or the spiral, 3 to 4
+of 10 by the spiral under the open sky, before and after). With the search run before the walk out (the first version)
+the roof under the open sky took off 1.7 s later by a step off the edge, cruised higher and came down by the spiral more
+often (arrivals at a median of 45.8 s against 21.0 s). Offline every flight from the platform lands on the goal at 10
+burns from 9 to 21 ticks, no hit. The search alone (`scripts/floor-search-bench.ts`, 20 runs a case on the test host):
+the building 11 to 29 ms, no ladder 2 to 3 ms, a stair with four refused floors (the bound: 4 probes, 4 takeoffs) 7 to
+11 ms, open hills with no edge 2 to 3 ms.
+
+On the Realm, the trip home from inside the room: the walk out and the glide down had failed 3.0 and 4.8 s after the
+command (1.5 s after the takeoff where it stood was refused), and the search took 92 to 126 ms: 10 floors with an edge
+within 24 blocks (966 standable cells, 62 on an edge), one walk probe, the room's roof reached 7 blocks of walk and 4
+levels up (71 cells, 27 on an edge), one takeoff simulated. The body climbed the ladder through the hatch, walked to the
+edge and was gliding 11.2 and 12.8 s after the command; the trips took 131 s and 128 s (122 s when started on the roof
+by hand), damage 0.5 once at the first rocket (its cause not known) and none the second time.
+
+Decision 10 (no flight to where the body stands), the case on the Realm: 2 trips of 12; 5 to 8 s into the walk from the
+cave mouth a flight `to <goal> (1 blocks)`, a go-around on 2 rockets, the same cell 15 to 22 s later; one was shot by a
+skeleton on the way (5.4). Since the rule, 5 trips to such goals: no flight of that kind, and the refusal line not seen
+either (no walk came back out to its landing).

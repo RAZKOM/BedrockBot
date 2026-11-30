@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines"; decisions/0081-drawn-lines.md: a way out of a cave nobody recorded.
+// docs/dev/flight-lines.md "The drawn way out"; decisions/0081-drawn-lines.md: a way out of a cave nobody recorded.
 // The bot flies out along a recorded flight's line with the guide follower; where there is no recording the bot had only
 // the searched way out (route/takeoff.ts waysOut: waypoints cut from a flood of unit steps, a search in pieces, the route
 // tracker), which its own proof refuses in the owner's cave every time. This file DRAWS the line a recording would have

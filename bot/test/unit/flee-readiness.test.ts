@@ -1,4 +1,4 @@
-// Flee v2 and trip readiness (docs/pve.md "Flee", "Trip readiness") on fakes: the
+// Flee v2 and trip readiness (docs/dev/pve.md "The flight on foot", "Trip readiness") on fakes: the
 // home-between rule, the creeper rule, eating while fleeing (only 8 clear), the recovery hysteresis,
 // cornered, the readiness rules and the preparation, `!come` eating first / refused at night / `now`,
 // and `!come` to a player beyond the entity range through the locator bar.

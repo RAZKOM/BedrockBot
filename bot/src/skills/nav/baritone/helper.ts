@@ -19,7 +19,7 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  * The licence text is in ./LICENSE; the port is listed in THIRD_PARTY_NOTICES.md at the repo root.
  */
-// docs/pathfinding.md "Rules": the one rule set for "can the body stand here, walk
+// docs/dev/pathfinding.md "Rules": the one rule set for "can the body stand here, walk
 // through this, break this, place here, and what does breaking cost", Baritone's MovementHelper over our
 // TerrainClass (skills/terrain/classify.ts: block shapes from the registry data) and the block registry's
 // hardness / tool table (skills/dig). The planner's grid (nav/grid.ts), the planner worker's mirror
@@ -29,7 +29,7 @@
 // rule functions the planner calls per cell allocate nothing (`ruleCell` and `cellReaderOf`, off the hot
 // path, return a small object); a `CellReader` (NavGrid, or `cellReaderOf(source)` over a TerrainSource)
 // answers the neighbour lookups. Where Baritone and our measured BDS rules disagree the safer rule is kept and the
-// difference is written in the rule table (docs/pathfinding.md "Rules"); the owner's rules (digPenalty,
+// difference is written in the rule table (docs/dev/pathfinding.md "Rules"); the owner's rules (digPenalty,
 // protectRadius, built blocks, the break rules by name, the shaft rules) stay as they were.
 import { blockMining } from '../../../data/mining.ts';
 import type { Vec3 } from '../../../world/types.ts';
@@ -158,7 +158,7 @@ export function canWalkThrough(r: CellReader, x: number, y: number, z: number, c
  * walls, closed gates and unknown blocks at 1.5), minus the exceptions: magma unless `allowMagma`, every
  * hazard, bubble columns and water (ours: the swim moves), lava, scaffolding and climbers (ours: climb
  * nodes). Baritone also refuses honey; ours keeps it a floor with the slow penalty (x5), because a bot
- * standing on a honey floor would otherwise have no start node (docs/pathfinding.md "Known gaps").
+ * standing on a honey floor would otherwise have no start node (docs/dev/pathfinding.md "Known gaps").
  * `canWalkOn(c)` is what `TerrainClass.floor` holds for the default settings.
  */
 export function canWalkOn(c: TerrainClass, opts?: { allowMagma?: boolean }): boolean {

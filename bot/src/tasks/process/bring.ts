@@ -1,4 +1,4 @@
-// docs/home.md "Bring", decision 0040: `!bring` as a user process (PRIORITY.user 40).
+// docs/dev/home.md "Bring", decision 0040: `!bring` as a user process (PRIORITY.user 40).
 // Two phases, each run again from scratch after a pre-emption (flee, guard, night, a newer command,
 // !pause): the withdrawal plans from the chest memory and the inventory (what is already carried
 // counts, so a resumed withdrawal only takes what is still missing), the delivery walks to the player

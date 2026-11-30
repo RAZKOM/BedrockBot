@@ -21,7 +21,7 @@
 // - stop when the target dies (death_animation / health 0), disappears, stays farther than
 //   `maxRange` for 100 ticks, or the fight times out.
 //
-// docs/pve.md "Creepers", "Ranged mobs", "Targeting": 
+// docs/dev/pve.md "Creepers", "Ranged mobs", "Targeting": 
 // - creeper protocol, hit and run: sprint in for the strike (sprint knockback), then sprint away until
 //   8 blocks (measured on BDS: the fuse lights within about 3.5 blocks, so at every strike, and the
 //   explosion follows 31 ticks later), wait until the fuse has been out 10 ticks, repeat; never more
@@ -36,7 +36,7 @@
 // - every own health drop while the nearest hostile is an archer counts as an arrow hit
 //   (`totals.arrowHits`, `FightResult.arrowHits`).
 //
-// combat v3, docs/pve.md "Targeting" and "Shield", decision 0029: 
+// combat v3, docs/dev/pve.md "Targeting" and "Shield", decision 0029: 
 // - re-targeting: on every strike cycle the fight re-picks its target among the threats within reach
 //   (targeting.pickInReach: the mob that hit us in the last 10 s, then a creeper, then the nearest; the
 //   current target keeps a 0.3-block bonus); a target that leaves reach while another threat is in
@@ -51,14 +51,14 @@
 //   after a creeper's fuse lights (backing off facing it); never on a strike tick or within reach of
 //   a melee target.
 //
-// docs/pve.md "Path-reachable targets", decision 0036: fast failure. An approach goto
+// docs/dev/pve.md "Path-reachable targets", decision 0036: fast failure. An approach goto
 // that ends `unreachable` ends the target at once (`approachTries`, default 1; was 3 gotos, each with the
 // navigator's own 3 failed plans), and a target the bot neither gets 0.5 blocks closer to nor lands a hit
 // on for `stallTicks` (60) while out of reach (or after 5 strikes in reach without a hit: a window or
 // glass between) ends `unreachable` too (a partial plan that walks into a wall, a near goal reached on
 // the wrong side of a fence). Creepers (hit and run) and flying mobs (their own rule) are left out.
 //
-// Packet shape verified on BDS 1.26.60.6 (docs/pve.md "Packets"): transaction_type
+// Packet shape verified on BDS 1.26.60.6 (docs/dev/pve.md "Packets"): transaction_type
 // 'item_use_on_entity', transaction_data { entity_runtime_id, action_type 'attack', hotbar_slot,
 // hand 'main_hand', held_item (the wire item as the server sent it), player_pos (eye), click_pos 0 }.
 import { hasMending } from '../survival/tools.ts';
@@ -180,7 +180,7 @@ export interface FightOptions {
 
 /**
  * in a rush (FightOptions.rush) a creeper is fought in between only from this close (feet, 3D) or once lit. Its
- * fuse lights at 3.03 to 3.15 feet to feet (docs/pve.md "Server rules"); within CREEPER_FIRST (6) it was fought at once,
+ * fuse lights at 3.03 to 3.15 feet to feet (docs/dev/pve.md "Server rules"); within CREEPER_FIRST (6) it was fought at once,
  * and on the live kit's `mixed-8` the creeper in between took 60 to 135 ticks while the witch threw.
  */
 export const RUSH_CREEPER_NEAR = 3.5;
@@ -327,7 +327,7 @@ export function bestWeaponSlot(slots: readonly (ItemStack | null)[], selected: n
 const SWAP_TOOLS = /_(pickaxe|shovel|hoe)$|^shears$/;
 
 /**
- * docs/pve.md "The blade strike", decision 0100: may one strike be made with a blade from the hotbar instead of the
+ * docs/dev/pve.md "The blade strike", decision 0100: may one strike be made with a blade from the hotbar instead of the
  * held item, the hand going back to the held item at once (the same tick's packets)? Only when the held item is no blade
  * and nothing is done with it that a slot change would end: an empty hand, a block (a pillar's, a seal's, a scaffold's)
  * that is not food, or a digging tool while no dig runs. Never food (a bite in progress is ended by the change), a bow, a

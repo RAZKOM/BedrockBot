@@ -1,4 +1,4 @@
-// docs/flight.md "The hop asked from a walk"; decisions/0082 addendum 2: the body STANDS while a
+// docs/dev/flight-lines.md "A flight under a roof is decided standing"; decisions/0082 addendum 2: the body STANDS while a
 // flight under a roof is decided. A line under a roof is proven from where the body stood when the decision began, and
 // the decision takes seconds (the flood, up to three lines of 18 simulations): on the Realm another process walked the
 // body on meanwhile (a chore's walk before the trip's own process existed, a walk taken up again after a piece of the

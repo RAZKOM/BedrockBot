@@ -1,4 +1,4 @@
-// `!smelt` and `!furnace` as user processes (docs/early-game.md "The iron age", decision 0099).
+// `!smelt` and `!furnace` as user processes (docs/dev/early-game.md "The iron age", decision 0099).
 //
 // - `!furnace`: a furnace set down where the cooker looks (skills/food/furnace.ts): within 16 blocks of home (the bot
 //   walks home first), or next to the bot without a home; one is crafted first when none is carried (8 cobblestone and

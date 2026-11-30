@@ -1,4 +1,4 @@
-// docs/early-game.md "The shell's blocks", decision 0104: the night shell's 10 blocks dug out of the ground near the
+// docs/dev/early-game.md "The shell's blocks", decision 0104: the night shell's 10 blocks dug out of the ground near the
 // bot: dirt kinds by hand, natural stone with a pickaxe that harvests it, never under or next to the feet, never the base or
 // a built block, never next to a liquid, only a cell with an open top; nearest first.
 import { describe, expect, it } from 'vitest';

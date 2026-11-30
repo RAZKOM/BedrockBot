@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/farming.md "The field and its route", decision 0142: `!farm` finds the whole field, plans
+// e2e (tag @bds), docs/dev/farming.md "The field and its route", decision 0142: `!farm` finds the whole field, plans
 // one route and says so, keeps the seeds the field wants when it deposits, takes the seed back when it runs out, and
 // never digs, tramples or stands in the field's water hole. The real afk task on a flat test world (craft-truth.ts).
 //   rim     a 9 x 9 field round a water hole 2 deep, a fence along two sides, a chest 3 off; a full inventory (30 stacks

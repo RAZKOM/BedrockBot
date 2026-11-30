@@ -1,4 +1,4 @@
-// How a 2D map paints the world cache's tiles (decision 0062, docs/map.md "Painting"; the rules came
+// How a 2D map paints the world cache's tiles (decision 0062, docs/dev/map.md "Painting"; the rules came
 // from decision 0060). ONE module for every map: the panel's map screen imports it as a browser module
 // (client/mapview.ts), the server and the tests import it directly, and the debug page /map embeds the
 // same code as a classic script (health/map/paint.ts strips the types and the `export` keywords at

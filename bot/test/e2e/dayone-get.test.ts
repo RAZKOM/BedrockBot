@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "From nothing": `!get` of a crafted item from an empty inventory, on a
+// e2e (tag @bds), docs/dev/early-game.md "From nothing": `!get` of a crafted item from an empty inventory, on a
 // flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at
 // another one). One afk-task bot in its own area with two oak trees and a patch of stone in the floor.
 //   pickaxe  nothing carried, `!get stone_pickaxe`: one log trip, the wooden pickaxe, 3 cobblestone mined with it, the

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk keeps to its way"; decisions/0088-a-walk-keeps-to-its-way.md: the whole way a
+// docs/dev/pathfinding.md "A walk keeps to its way"; decisions/0088-a-walk-keeps-to-its-way.md: the whole way a
 // goto walks, kept. A way handed in (GotoOptions.way: the landing probe's path from the cell a flight landed on), the
 // way of an interrupted goto taken up again (GotoOptions.resume), or the goto's own plan once it reaches the goal. A
 // re-plan after a correction or off the path walks on along it from the node the body stands on, or rejoins it a few

@@ -1,4 +1,4 @@
-// Flight v2, docs/flight.md "Route landings and takeoffs", decisions/0064: the route
+// Flight v2, docs/dev/flight-routes.md "Route landings and takeoffs", decisions/0064: the route
 // landings and takeoffs offline. The planner's additions (multi-cell landing goals, the `via` hint, the
 // heuristic weight, the named library), planLandingRoute on the cases the flare and the brake refuse (the
 // owner's stacked platforms 2 and 3 high, the 1 x 1 shaft 10 deep the search missed before, a cell under a roof

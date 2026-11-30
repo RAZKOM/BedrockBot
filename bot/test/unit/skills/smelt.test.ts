@@ -1,4 +1,4 @@
-// Smelting (docs/early-game.md "The iron age"): the furnace recipes and fuel arithmetic, the cooker smelting
+// Smelting (docs/dev/early-game.md "The iron age"): the furnace recipes and fuel arithmetic, the cooker smelting
 // raw iron on a fake furnace (the request sequence, the limit, a smoker refused), the `!smelt` argument words, and the
 // smelt job (a furnace placed or crafted first, resumed after a pause).
 import { describe, expect, it } from 'vitest';

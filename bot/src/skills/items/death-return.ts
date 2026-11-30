@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: after a death in an obtain job, whether to walk back to
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: after a death in an obtain job, whether to walk back to
 // the death spot for the drops, and what came back. Pure: the death, the respawn and the clock in, the answer out.
 //
 // Behind `deathReturn` (default off: it walks back into where the bot died). The rules, all of them:

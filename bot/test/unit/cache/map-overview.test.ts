@@ -1,4 +1,4 @@
-// decision 0141, docs/map.md "Overview": the map's overview on the server. The light record
+// decision 0141, docs/dev/map.md "Overview": the map's overview on the server. The light record
 // decode (summary.ts decodeMapColumns) against the full one; the cache's region counter and its map reads
 // (no planner region evicted); MapOverview: the pixels (the most common name, the mean y, the depth), never
 // seen chunks, the ages, incremental rebuilds (only changed chunks read again), a stable ver, the fine level's

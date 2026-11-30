@@ -1,4 +1,4 @@
-// docs/early-game.md "Dusk", decision 0104: the obtain job at dusk: when the night is, the refill window before it,
+// docs/dev/early-game.md "Dusk", decision 0104: the obtain job at dusk: when the night is, the refill window before it,
 // how far the step came, where the night is spent (shelterPlan) and the enclosed spot (night-shell.ts enclosedSpot).
 import { describe, expect, it } from 'vitest';
 import { beforeDusk, DUSK_STOPS, herePlan, nightNow, REFILL_LEAD, shelterPlan, stepProgress, type ShelterInputs } from '../../../src/chat/kit-night.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pathfinding.md "Rules": the shared movement rule set
+// e2e (tag @bds), docs/dev/pathfinding.md "Rules": the shared movement rule set
 // (nav/baritone/helper.ts, Baritone's MovementHelper over TerrainClass) on bds-bari (udp/19206, flat
 // world, truth pack; BARI_BDS_HOST / BARI_BDS_PORT / BARI_BDS_CONTAINER). Truth-built corridors
 // (nav-worlds.ts `rulesLayout`), one per rule:
@@ -177,7 +177,7 @@ describe.skipIf(!E2E)('@bds nav: the shared movement rules (Track BB, bds-bari)'
     expect(soul.tr.minFeet).toBeLessThanOrEqual(-60.1);
     expect(soul.plan!.cost).toBeGreaterThan(plain.plan!.cost);
     expect(soul.rep.ticks).toBeGreaterThanOrEqual(plain.rep.ticks);
-    expect(soul.got.length).toBeLessThanOrEqual(2); // input/physics.ts has no soul sand speed factor (docs/pathfinding.md "Known gaps")
+    expect(soul.got.length).toBeLessThanOrEqual(2); // input/physics.ts has no soul sand speed factor (docs/dev/pathfinding.md "Known gaps")
     summary.push(`soul sand: ${soul.rep.ticks} ticks vs ${plain.rep.ticks} plain (plan cost ${soul.plan!.cost.toFixed(1)} vs ${plain.plan!.cost.toFixed(1)})`);
   }, 120_000);
 

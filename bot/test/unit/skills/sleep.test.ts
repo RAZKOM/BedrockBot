@@ -1,4 +1,4 @@
-// Sleeping (docs/survival.md "Sleep") on fakes: the bed helpers (window, texts,
+// Sleeping (docs/dev/survival.md "Sleep") on fakes: the bed helpers (window, texts,
 // head, search), the click, asleep / refused / awake from the measured BDS 1.26.60 packets, the held
 // position while asleep, and leaving the bed.
 import { describe, expect, it } from 'vitest';

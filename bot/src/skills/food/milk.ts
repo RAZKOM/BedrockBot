@@ -1,4 +1,4 @@
-// decision 0096, docs/pve.md "Milk on hand": milk on hand for `milkCure` (a milk bucket clears the
+// decision 0096, docs/dev/pve.md "Milk on hand": milk on hand for `milkCure` (a milk bucket clears the
 // witch's poison in one drink and leaves an empty bucket). Pure rules plus the Milker skill:
 //
 //   planMilk     the stock rule: the milk buckets missing to `milkKeep`, the cheapest source first (the carried boxes,

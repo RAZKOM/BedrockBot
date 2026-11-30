@@ -88,7 +88,7 @@ export interface ConnectionOptions {
    * Game versions a session may speak, each supported by bedrock-protocol (default: `[version]` alone). The one of an
    * attempt is `sessionVersion` (pickVersion in versionGate.ts): a server that advertises a protocol in its ping gets
    * the version of that protocol; one that does not (a Realm) gets the version that last spawned, else `version`,
-   * and after a terminal version refusal the next version not refused yet (docs/versions.md "One build, two protocols").
+   * and after a terminal version refusal the next version not refused yet (docs/dev/versions.md "One build, two protocols").
    */
   versions?: readonly string[];
   /** Offline-mode username. */
@@ -624,7 +624,7 @@ export class Connection {
       rec?.record('in', des.data.name, des.data.params, this._tick, des.fullBuffer ?? des.buffer);
     });
 
-    // Spawn handshake (docs/versions.md "Protocol facts"): without it the server ignores all player input.
+    // Spawn handshake (docs/dev/versions.md "Protocol facts"): without it the server ignores all player input.
     client.on('start_game', (p: InboundPackets['start_game']) => {
       this._runtimeId = BigInt(p.runtime_entity_id);
       // the server's own version (a Realm may run a newer patch than the protocol data's), kept in a capture
