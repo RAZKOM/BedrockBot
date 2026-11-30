@@ -15,10 +15,12 @@ The panel's Jobs view: [panel.md](panel.md) "Jobs view". Chores and the queue in
 | `bot/src/tasks/queue.ts` | `JobQueue`: the jobs, the refusals, the start and end rules, the file's data (`QueueData`), `lineState` |
 | `bot/src/tasks/goals.ts` | `StandingGoals`, `DEFAULT_GOALS`, `registerGoal` (a chore joins the list with one line) |
 | `bot/src/chat/commands-queue.ts` | `!queue`, `!goals`, the wiring on the afk task (the chat, the process manager, the obtain and mend jobs, the file) |
+| `bot/src/tasks/brake.ts` | the brake (decision 0152): its triggers, what it stops and holds, `!brake`, its file |
 | `bot/src/health/panel/jobs.ts` | the panel's `jobs` topic and `GET /api/jobs` |
 | `bot/src/health/panel/client/jobs.ts` | the Jobs view in the browser |
 | `bot/test/unit/tasks/queue.test.ts`, `queue-commands.test.ts`, `unit/chat/queue-afk.test.ts`, `unit/health/panel-jobs.test.ts` | the rules on fakes, the real afk registry, the topic and the view |
-| `bot/test/e2e/panel-queue.test.ts` | on bds-core through the panel's API: order, failure, pre-emption, restart, night, a goal |
+| `bot/test/unit/tasks/brake.test.ts` | the brake's triggers, its hold, its release and its file |
+| `bot/test/e2e/panel-queue.test.ts` | on bds-core through the panel's API: order, failure, pre-emption, partial, restart, night, a goal, a stall, the brake |
 
 ## Commands
 
@@ -33,6 +35,7 @@ The panel's Jobs view: [panel.md](panel.md) "Jobs view". Chores and the queue in
 | `!queue retry <id>` | an ended job is added again as a new job |
 | `!queue onfail next` / `stop` | after a failed job: go on with the next (the default) / pause the queue |
 | `!goals` | every standing goal: on or off (its setting), what it keeps, running or not, how it relates to the queue, its last run and end line |
+| `!brake` / `!brake release` | the brake (below): on or off, why, and how near each trigger is / lets the bot work again |
 
 Both are owner commands (`group control` and `info`, `tier more`). `!status` gets a line under the process stack while
 the queue holds anything: `queue: running #3 !goto 10 64 -20; waiting #4 !pos`.
@@ -84,11 +87,13 @@ with the reason:
 | a command that only answers (`!pos`, `!set`, `!wp set`, `!craft`, `!unload` when it says why not ...) | its replies, until 1 s passed with none (START_MS 1.5 s at least; 5 s for a command that usually starts work; 20 s at most) | the reply's words (`lineState`): a shortfall (`; short: `, `short of`, `N skipped` with N over 0, `got nothing`, `took nothing`, `0 of N`) is `partial` when the line also says it got somewhere, else `failed`, never `done`; `usage:`, `cannot`, `no way`, `not found`, `missing`, `failed`, `stopped` ... = `failed`; else `done` |
 | removed while it ran | `!queue remove` stopped its work | `cancelled`, by the owner |
 | the 3 h limit | the queue stopped its work | `failed`, ended by the time limit |
+| nothing changed for `stallMinutes` (10 min) | the process manager's watchdog stopped its work ([processes.md](processes.md) "The watchdog") | `failed`, ended by the watchdog, the why says what it was doing and since when nothing changed |
+| the brake tripped | the brake stopped its work (below) | `failed`, ended by the brake |
 
 A job's end time is when its work went (not the 2 s settle that confirmed it). Its end line is its last reply (or, for
 a process stopped by something else, the reason with the last reply in brackets), clipped to 200 characters. Beside it
 the job keeps the result's `why` (what would let it finish), `endedBy` (owner, newer command, death, disconnect,
-restart, time limit) and the counts; `!queue` and the panel show the why first (`#3 !get quartz 64 partly done (got 10
+restart, time limit, watchdog, brake) and the counts; `!queue` and the panel show the why first (`#3 !get quartz 64 partly done (got 10
 of 64 nether_quartz_ore: no more known near: explore further, or mine elsewhere)`). When the last waiting job ends the
 queue says how the run went: `queue: all 4 jobs ended: 2 done, 1 partly done, 1 failed`.
 
@@ -165,6 +170,43 @@ taken out of a chest, a furnace loaded). It is ended `failed`, ended by the rest
 run again (!queue retry 1 puts it back)`, and the queue goes on by its `onfail` rule. The waiting jobs, the pause and
 the `onfail` choice are kept as they were.
 
+### The brake
+
+Decision [0152](decisions/0152-watchdog-brake-alerts.md), `tasks/brake.ts`. After repeated trouble the bot stops
+working until the owner has looked, so a fault that kills it, fails every job or drops the connection does not repeat
+all night. It trips on any of:
+
+| Trigger | When |
+|---|---|
+| deaths | 3 deaths within 30 min |
+| failures | 3 queued jobs in a row that ended `failed` or `partial`. A `done` job sets the count back; a `cancelled` or `skipped` one leaves it; one ended by the brake or a restart does not count |
+| reconnects | 6 reconnects within 10 min |
+
+Tripped, it:
+
+- ends the running queued job, `failed`, ended by the brake (`the brake stopped it (3 deaths in 12 min (the last:
+  zombie)): !brake release, then !queue retry 4`). Such a job does not ask the owner, `onfail stop` does not pause for
+  it, and it does not count as a failure for the brake;
+- stops every other command the same way (`failed`, ended by the brake);
+- holds the chores (food, milk, rockets, the farm, the unload, mending ...);
+- walks home when a home is set and it is not there;
+- says so once in chat: `brake: I stopped working: 3 deaths in 12 min (the last: zombie). The queue waits; I still eat,
+  flee and shelter. !brake release lets me work again`;
+- records `brake.tripped`, an alert: a note on the panel pages and in Discord when that is set up ([away.md](away.md)
+  "Alerts").
+
+While it is on the queue starts nothing and says why (`next waits: the brake is on (...): !brake release goes on`).
+Survival runs on: eating, the mob reflex, the flee, the defence, guard, the night shelter, the food stock and the heal
+at home. A command the owner types still runs (the owner is there). `!brake` shows it (`brake: on for 12 min: 3 deaths
+in 12 min (the last: zombie); the queue waits, the jobs stopped; !brake release lets me work again`; off, how near each
+trigger is). `!brake release` (in chat, the panel or Discord) lets the bot work again and starts the counts afresh; a
+queue paused before stays paused (the reply says so). Turning the `brake` setting off releases it and keeps it from
+tripping.
+
+The state is kept beside the queue's file (`<config dir>/queue/<server>.brake.json`, atomically on each change): after
+a restart the brake is still on and the chores are held again, and the counts so far are kept. With no queue file
+(`--no-config` and no `BEDROCKBOT_QUEUE_DIR`) it lives in memory only.
+
 ## Standing goals
 
 Each standing goal is a chore that already exists (a process at `PRIORITY.chore`, 30). The list does not change what
@@ -236,6 +278,12 @@ Three runs, 6 of 6 cases each (2026-11-20):
 
 `GET /api/jobs` (the `jobs` snapshot) was 2 436 bytes with 4 ended jobs and 8 goals.
 
+The brake (2026-11-30, the case `brake`, n = 2): 3 deaths by `/kill` within 18.2 and 18.3 s, the last while a queued
+walk ran. The walk ended failed, ended by the brake; the chat line came once; the note was in the away block 1.2 s
+after the kill; 8 s later the next job still waited, with the hold `the brake is on (3 deaths in 18 s (the last:
+generic)): !brake release goes on`, and the file beside the queue's said on. After `!brake release` the next job was
+done 5.6 s later and `!brake` said off with every count at 0.
+
 ## Known limits
 
 - The reply-only state is read from the words (`lineState`). A command whose failure reply uses none of the failure
@@ -247,6 +295,8 @@ Three runs, 6 of 6 cases each (2026-11-20):
 - Only `get` and `mend` are known as multi-step jobs. Another track's job that drops its processes between steps for
   over 2 s would end early in the queue's view. It is registered as a `JobHolder` in `chat/commands-queue.ts`.
 - With `--no-config` the queue lives only as long as the process, unless `BEDROCKBOT_QUEUE_DIR` is set.
+- The brake counts every death, also one in a fight at home with no job running. A command typed while it is on runs,
+  and a failure of it does not count. A queue paused before the brake stays paused after `!brake release`.
 - A death during a queued walk stops the walk as `interrupted`, not with the process manager's `death` reason (Track
   P5's e2e: 3 of 3). The queue notes a death on its poll while a job runs, and a job whose process ended `stopped`
   after one, or whose result says a death ended it, fails, ended by the death: `the bot died during it (interrupted (last: walking to ...))`, so `onfail stop` and `askOwner`

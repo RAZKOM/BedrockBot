@@ -54,6 +54,12 @@ export interface NoteDraft {
   urgent: boolean;
   /** Track D2: see Note.line. */
   line?: string;
+  /**
+   * Decision 0152: notes of one key that stand for different things (each job's end): folded, they make one summary,
+   * `<n> <group> in <time>` with the items listed, in place of the last one's text.
+   */
+  group?: string;
+  item?: string;
 }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
@@ -95,12 +101,39 @@ export function deathLine(d: Record<string, unknown>): string {
   return clip(`${what}${at ? ` at ${at}` : ''}`, NOTE_LINE_MAX);
 }
 
+/** Decision 0152: the one key of every job's end (one note per end, a summary of those within the cooldown). */
+export const JOB_NOTE_KEY = 'job.end';
+/** A job ended by these has its note already (the death, the restart, the brake). */
+const NOTED_ELSEWHERE = new Set(['death', 'restart', 'brake', 'owner', 'newer command']);
+
+/** Decision 0152: a job's end that notifies: a command typed outside the queue, or a queued job (its queue event). */
+function jobNote(e: BotEvent, d: Record<string, unknown>, base: Omit<NoteDraft, 'key' | 'title' | 'body'>): NoteDraft | undefined {
+  const queue = e.kind.startsWith('queue.');
+  if (!queue && (d.kind !== 'user' || d.queued === true)) return undefined;
+  if (typeof d.endedBy === 'string' && NOTED_ELSEWHERE.has(d.endedBy)) return undefined;
+  const partial = e.kind.endsWith('.partial');
+  const word = partial ? 'partly done' : d.endedBy === 'watchdog' ? 'stalled' : 'failed';
+  const what = queue ? `#${String(d.id)} ${String(d.command)}` : String(d.job);
+  const raw = queue ? (d.why ?? d.end) : partial ? d.why : d.reason;
+  const why = typeof raw === 'string' && raw !== '' ? raw : word;
+  const item = clip(`${what} ${word}`, 60);
+  return { ...base, key: JOB_NOTE_KEY, title: clip(`job ${what} ${word}`, NOTE_TITLE_MAX), body: `${why}. The panel's Away view shows what led to it.`, line: clip(why, NOTE_LINE_MAX), group: 'more jobs ended short', item };
+}
+
 /** The notification an event makes, or undefined (only alerts and questions notify). */
 export function noteFor(e: BotEvent): NoteDraft | undefined {
   const d = e.data as Record<string, unknown>;
   const text = formatEvent(e);
   const base = { kind: e.kind, event: e.id, ts: e.ts, ask: null, urgent: false };
   switch (e.kind) {
+    case 'job.failed':
+    case 'job.partial':
+    case 'queue.failed':
+    case 'queue.partial':
+      return jobNote(e, d, base);
+    case 'brake.tripped':
+      // never waits behind the window: the bot stopped working until the owner looks
+      return { ...base, key: e.kind, urgent: true, title: 'the bot stopped working (the brake)', body: `${String(d.why)}. The queue holds and its jobs stopped; it still eats, flees and shelters. !brake release lets it work again.`, line: clip(`${String(d.why)}: !brake release lets it work again`, NOTE_LINE_MAX) };
     case 'life.died':
       return { ...base, key: e.kind, title: 'the bot died', body: `${text}. It respawns by itself; what it carried lies at the spot for 5 minutes. The panel's Away view shows what led to it.`, line: deathLine(d) };
     case 'connection.kicked':
@@ -121,6 +154,8 @@ interface Pending {
   first: number;
   last: NoteDraft;
   n: number;
+  /** Decision 0152: the folded drafts' items (a group's summary). */
+  items: string[];
 }
 
 export class NoteLimiter {
@@ -137,11 +172,12 @@ export class NoteLimiter {
     if (p && !d.urgent) {
       p.n++;
       p.last = d;
+      if (d.item) p.items.push(d.item);
       this.stats.folded++;
       return undefined;
     }
     if (this.allowed(d, now)) return this.send(d, 1, now, d.ts);
-    this.pending.set(d.key, { first: d.ts, last: d, n: 1 });
+    this.pending.set(d.key, { first: d.ts, last: d, n: 1, items: d.item ? [d.item] : [] });
     this.stats.folded++;
     return undefined;
   }
@@ -152,7 +188,7 @@ export class NoteLimiter {
     for (const [key, p] of [...this.pending.entries()].sort((a, b) => a[1].first - b[1].first)) {
       if (!this.allowed(p.last, now)) continue;
       this.pending.delete(key);
-      out.push(this.send(p.last, p.n, now, p.first));
+      out.push(this.send(p.last, p.n, now, p.first, p.items));
     }
     return out;
   }
@@ -170,10 +206,15 @@ export class NoteLimiter {
     return this.sent.length < NOTE_WINDOW_MAX;
   }
 
-  private send(d: NoteDraft, n: number, now: number, first: number): Note {
+  private send(d: NoteDraft, n: number, now: number, first: number, items: readonly string[] = []): Note {
     this.lastAt.set(d.key, now);
     if (!d.urgent) this.sent.push(now);
     this.stats.sent++;
+    if (n > 1 && d.group && items.length > 0) {
+      // decision 0152: several different things (jobs) in one summary
+      const list = items.join('; ');
+      return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(`${n} ${d.group} in ${durationText((d.ts - first) / 1000)}`, NOTE_TITLE_MAX), body: clip(`${list}. The panel's Away view has each one's why.`, NOTE_BODY_MAX), n, ask: d.ask, line: clip(list, NOTE_LINE_MAX) };
+    }
     const title = n > 1 ? `${d.title} (${n} times in ${durationText((d.ts - first) / 1000)})` : d.title;
     return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(title, NOTE_TITLE_MAX), body: clip(n > 1 ? `The last: ${d.body}` : d.body, NOTE_BODY_MAX), n, ask: d.ask, ...(d.line ? { line: d.line } : {}) };
   }

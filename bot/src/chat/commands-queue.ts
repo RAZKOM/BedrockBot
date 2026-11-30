@@ -27,6 +27,7 @@ import { mendControlOf } from './commands-mend.ts';
 import { askBoxOf } from './commands-ask.ts'; // Track P5
 import type { ChatLine } from './text.ts';
 import { obtainResult, type JobResult } from '../tasks/process/result.ts'; // decision 0150
+import { registerBrake } from '../tasks/brake.ts'; // decision 0152
 
 const queues = new WeakMap<object, JobQueue>();
 const goalLists = new WeakMap<object, StandingGoals>();
@@ -122,8 +123,11 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
       status: (j) => `mend: ${(j as { phase?: string }).phase ?? 'running'}`,
     },
   ];
-  const queue = new JobQueue(
+  // decision 0152: the brake (its file beside the queue's); the queue reads it, it stops the queue's running job
+  const brake = registerBrake(d, file, () => queue);
+  const queue: JobQueue = new JobQueue(
     {
+      braked: () => brake?.braked(),
       run: (command) => {
         const line = ownerLine(d.chat.owners, command);
         if (!line) return false;

@@ -30,7 +30,8 @@ const show = (what: string, n: number, budget: number): void => {
 describe('what notifies', () => {
   it('alerts and questions only, each saying what happened and what the owner can do', () => {
     expect(noteFor(ev('combat.kill', { mob: 'zombie' }))).toBeUndefined();
-    expect(noteFor(ev('queue.failed', { id: 1, command: '!x', end: 'e', durationS: 1 }))).toBeUndefined(); // notable: the timeline, not a ping
+    // decision 0152: a queued job that ended short notifies (it was notable before: the timeline only)
+    expect(noteFor(ev('queue.failed', { id: 1, command: '!x', end: 'e', durationS: 1 }))).toMatchObject({ key: 'job.end', title: 'job #1 !x failed', line: 'e' });
     expect(noteFor(died())).toMatchObject({ title: 'the bot died', body: expect.stringMatching(/^died \(zombie\) at 1 64 2\. It respawns by itself; what it carried lies at the spot for 5 minutes/) as string });
     expect(noteFor(ev('connection.kicked', { reason: 'kicked', message: 'x', willReconnect: false }))!.body).toMatch(/does not reconnect: start it again on its machine/);
     expect(noteFor(ev('connection.kicked', { reason: 'kicked', message: 'x', willReconnect: true }))!.body).toMatch(/reconnects by itself/);
@@ -40,9 +41,55 @@ describe('what notifies', () => {
     expect(q.body).toBe("job #4 failed: retry it? Answer in the panel's Away view, or !answer 3 <choice> in the game; unanswered in 2 min 0 s: next.");
     expect(noteFor(ev('resource.low', { resource: 'food', left: 0, detail: 'no food carried' }))).toBeUndefined(); // notable
   });
+
+  it('decision 0152: a job that ended short notifies once, by its queue event when queued, never for a chore or what notifies by itself', () => {
+    // a command typed outside the queue
+    const typed = noteFor(ev('job.failed', { job: 'mine', reason: 'no pickaxe: craft one or !get kit', durationS: 9, kind: 'user' }))!;
+    expect(typed).toMatchObject({ key: 'job.end', title: 'job mine failed', line: 'no pickaxe: craft one or !get kit', item: 'mine failed' });
+    expect(typed.body).toBe("no pickaxe: craft one or !get kit. The panel's Away view shows what led to it.");
+    expect(noteFor(ev('job.partial', { job: 'gather', why: 'got 3 of 8 logs: no more trees near', durationS: 9, kind: 'user' }))!.title).toBe('job gather partly done');
+    // the watchdog's stop says stalled
+    const stall = noteFor(ev('job.failed', { job: 'goto', reason: 'nothing changed for 10 min since 14:02 (walking to 1 2 3): see what holds it up, then run it again', durationS: 700, kind: 'user', endedBy: 'watchdog' }))!;
+    expect(stall.title).toBe('job goto stalled');
+    expect(noteFor(ev('queue.failed', { id: 7, command: '!goto 1 2 3', end: 'e', why: 'nothing changed for 10 min', durationS: 700, endedBy: 'watchdog' }))!.title).toBe('job #7 !goto 1 2 3 stalled');
+    expect(noteFor(ev('queue.partial', { id: 8, command: '!bring iron 20 home', end: 'e', why: 'got 8 of 20 iron', durationS: 1 }))).toMatchObject({ title: 'job #8 !bring iron 20 home partly done', line: 'got 8 of 20 iron' });
+    // a queued job's processes: the queue's event is the note
+    expect(noteFor(ev('job.failed', { job: 'mine', reason: 'x', durationS: 1, kind: 'user', queued: true }))).toBeUndefined();
+    // a chore's episode, an old event without its kind
+    expect(noteFor(ev('job.failed', { job: 'food', reason: 'x', durationS: 1, kind: 'auto' }))).toBeUndefined();
+    expect(noteFor(ev('job.failed', { job: 'mine', reason: 'x', durationS: 1 }))).toBeUndefined();
+    // a death, a restart and the brake have their own notes
+    for (const by of ['death', 'restart', 'brake'] as const) {
+      expect(noteFor(ev('job.failed', { job: 'mine', reason: 'x', durationS: 1, kind: 'user', endedBy: by }))).toBeUndefined();
+      expect(noteFor(ev('queue.failed', { id: 1, command: '!x', end: 'e', durationS: 1, endedBy: by }))).toBeUndefined();
+    }
+    // the brake: never waits behind the window
+    const b = noteFor(ev('brake.tripped', { trigger: 'deaths', why: '3 deaths in 12 min (the last: zombie)', count: 3, windowS: 1800, stopped: [] }))!;
+    expect(b).toMatchObject({ title: 'the bot stopped working (the brake)', urgent: true, ask: null });
+    expect(b.body).toMatch(/^3 deaths in 12 min \(the last: zombie\)\. The queue holds and its jobs stopped; it still eats, flees and shelters\. !brake release lets it work again\.$/);
+    expect(noteFor(ev('brake.released', { how: 'owner', by: 'Steve', afterS: 60 }))).toBeUndefined(); // notable
+  });
 });
 
 describe('the rate limit', () => {
+  it('decision 0152: job ends are one note each, and those within the cooldown one summary that lists them', () => {
+    const l = new NoteLimiter();
+    const t = 5_000_000;
+    const end = (id: number, ms: number, state: 'failed' | 'partial' = 'failed'): BotEvent =>
+      state === 'failed' ? ev('queue.failed', { id, command: `!mine coal ${id}`, end: 'e', why: `why ${id}`, durationS: 5 }, ms) : ev('queue.partial', { id, command: `!mine coal ${id}`, end: 'e', why: `why ${id}`, durationS: 5 }, ms);
+    expect(l.offer(noteFor(end(1, t))!, t)?.title).toBe('job #1 !mine coal 1 failed');
+    expect(l.offer(noteFor(end(2, t + 10_000))!, t + 10_000)).toBeUndefined();
+    expect(l.offer(noteFor(end(3, t + 20_000, 'partial'))!, t + 20_000)).toBeUndefined();
+    expect(l.offer(noteFor(end(4, t + 30_000))!, t + 30_000)).toBeUndefined();
+    const later = l.due(t + NOTE_COOLDOWN_MS);
+    expect(later).toHaveLength(1);
+    expect(later[0]).toMatchObject({ title: '3 more jobs ended short in 20 s', n: 3, line: '#2 !mine coal 2 failed; #3 !mine coal 3 partly done; #4 !mine coal 4 failed' });
+    expect(later[0]!.body).toBe("#2 !mine coal 2 failed; #3 !mine coal 3 partly done; #4 !mine coal 4 failed. The panel's Away view has each one's why.");
+    // one alone after the cooldown is a note of its own
+    expect(l.offer(noteFor(end(5, t + 70_000))!, t + 70_000)).toBeUndefined();
+    expect(l.due(t + 2 * NOTE_COOLDOWN_MS)[0]).toMatchObject({ title: 'job #5 !mine coal 5 failed', n: 1 });
+  });
+
   it('three deaths in a minute are one note now and one folded note after the cooldown', () => {
     const l = new NoteLimiter();
     const t = 1_000_000;

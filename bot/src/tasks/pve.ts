@@ -64,6 +64,7 @@ import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/invento
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
 import { failed as failedResult, skillResult, type JobResult } from './process/result.ts'; // decision 0150
+import type { Progress } from './process/watchdog.ts'; // decision 0152
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts'; // Track W
 import { PlayerLocator } from './process/locator.ts'; // Track W
 
@@ -3536,6 +3537,13 @@ class FollowProcess extends BaseProcess {
     return this.prep.line() ?? `following ${this.label}`;
   }
 
+  /** Decision 0152: close to the one it follows (or waiting for them to move): standing by on purpose, not stalled. */
+  waitingFor(): string | undefined {
+    if (this.prep.line()) return undefined;
+    const st = this.c.follower.status().state;
+    return st === 'close' || st === 'waiting' ? `standing by ${this.label}` : undefined;
+  }
+
   status(): ProcessStatus {
     const p = this.prep.line();
     if (p) return { line: `${p} (then following ${this.label})` };
@@ -3663,6 +3671,12 @@ class TripGotoProcess extends GotoProcess {
 
   override behaviour(): string {
     return this.prep.line() ?? super.behaviour();
+  }
+
+  /** Decision 0152: while it gets ready for the trip, the preparation's line, the body and the inventory are the signal. */
+  override stallSignal(): Progress | undefined {
+    const p = this.prep.line();
+    return p ? { value: p } : super.stallSignal();
   }
 
   override status(): ProcessStatus {

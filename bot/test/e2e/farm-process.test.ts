@@ -120,5 +120,9 @@ describe.skipIf(!E2E)('core: !farm as a process (Track Z)', () => {
     expect(b.processes.userProcesses()).toHaveLength(0);
     b.pve.setGuard({ on: false });
     notes.push(`!pause -> farm ${'paused'}, !resume -> running, !stop -> stopped; stack empty`);
+    // decision 0152: no false stall; the longest stretch with nothing changing (a wait for the crops does not count)
+    const recs = b.processes.watchRecords();
+    notes.push(`watchdog: ${recs.map((r) => `${r.name} longest ${(r.longestMs / 1000).toFixed(1)} s still (${r.signal} signal), ${(r.waitedMs / 1000).toFixed(1)} s waited`).join('; ') || 'no records'}`);
+    expect(recs.filter((r) => r.stalled)).toEqual([]);
   }, 360_000);
 });

@@ -29,15 +29,16 @@ the way the bot behaved before questions existed.
 
 | Setting | Default | What |
 |---|---|---|
-| `notify` | off | alerts and questions become notes for the open panel pages, through the rate limit |
+| `notify` | on (decision 0152; off before) | alerts and questions become notes for the open panel pages, through the rate limit ("Alerts" below) |
 | `notifyDiscord` | off | the same notes to a Discord channel through the owner's own webhook ("Discord" below) |
 | `discordBot`, `discordNotes` | off, dm | Track D1: the same notes through the owner's own Discord bot, a question's choices as buttons ([discord.md](discord.md)) |
 | `discordText` | on | Track D3: off, the Discord bot takes slash commands only and needs no privileged intent ([discord.md](discord.md)) |
 | `askOwner` | off | a failed queued job asks the owner: retry, go on or pause |
 | `askWaitS` | 120 s (10 to 1800) | how long a question waits before its default is taken |
 
-The switches are off by default because each one changes what the owner sees, what leaves the machine or when the
-queue goes on. The timeline needs no setting: it only reads the event history. Notes are made while `notify` or
+The switches other than `notify` are off by default because each one changes what leaves the machine or when the
+queue goes on. `notify` is on since decision 0152: its notes stay on the bot's machine and reach only an open panel
+page, and a stalled or failed job nobody hears of is the failure the alerts exist for. The timeline needs no setting: it only reads the event history. Notes are made while `notify` or
 `notifyDiscord` is on; each path gets them only while its own switch is on.
 
 `!notify` (or `!notify status`) says where notes go: the panel switch and the limiter's counts, then Discord's line
@@ -95,6 +96,8 @@ every **question**. Each note says what happened and what the owner can do:
 | `connection.kicked` | the bot was kicked | nothing when it reconnects by itself; else start it again on its machine |
 | `connection.lost` | the bot lost the connection for good | start it again on its machine |
 | `ask.asked` | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` (Track D2) | answer in the Away view, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
+| `queue.failed`, `queue.partial`, `job.failed`, `job.partial` | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alerts" below) | the job's why says what would let it finish |
+| `brake.tripped` | the bot stopped working (the brake) | look at why, then `!brake release` ([queue.md](queue.md) "The brake") |
 | another alert kind | its line | the Away view has the rest |
 
 **The rate limit** (`NoteLimiter`), so 3 deaths in a minute are not 3 pings:
@@ -107,6 +110,34 @@ every **question**. Each note says what happened and what the owner can do:
   10 s. The box keeps at most 4 questions open.
 
 Notes are kept by the bot (the newest 20, `GET /api/away`). The newest 3 ride in the state.
+
+### Alerts
+
+Decision [0152](decisions/0152-watchdog-brake-alerts.md). A job that ends short is an alert: the owner who left the bot
+working hears of it without opening the timeline. The alert-level events are:
+
+- `queue.failed` and `queue.partial`: a queued job failed (by its own result, by the watchdog, a time limit, a
+  disconnect) or ended partly done;
+- `job.failed` and `job.partial`: the same for a command typed outside the queue (a queued job's process has the
+  queue's event already, so it makes no second note; a chore's end makes none);
+- the watchdog's stop is one of those, worded `stalled` ([processes.md](processes.md) "The watchdog");
+- `brake.tripped` ([queue.md](queue.md) "The brake"): urgent, it skips the 5-in-10-minutes window;
+- the deaths, kicks and lost connections, as before.
+
+A job ended by a death, a restart or the brake makes no job note: the death, the restart or the brake has its own.
+Neither does a job the owner or a newer command stopped (it is `cancelled`, not short).
+
+**One note per job's end, a summary when several end close together.** Every job's end shares one key (`job.end`), so
+the first one in a minute is a note at once (`job #4 !mine coal 16 failed`, its why as the body), and the ones within
+the next minute fold into one summary when the minute ends: `3 more jobs ended short in 20 s`, with each one named
+(`#5 !goto field stalled; #6 !smelt iron 8 failed; #7 !bring iron 20 home partly done`). The window of 5 notes in 10
+minutes holds over all kinds, as before.
+
+With `askOwner` on, a failed queued job gives two notes: the failure, then the question about it. Without
+`askOwner` only the failure.
+
+`notify` is on by default; `notifyDiscord` and the Discord bot stay off until the owner sets them up, and then get
+the same notes.
 
 ### What reaches the owner, and what does not
 

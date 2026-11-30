@@ -46,8 +46,8 @@ this table and the registry differ and prints the new table. `?` = optional fiel
 | `combat.damage` | info | `hits` `damage` `by` `periodS` | damage taken, batched: one event per minute with hits (and before a death) |
 | `job.started` | info | `job` `kind` `line` `by?` | a process that ends (a command, a chore episode, the home return) was added |
 | `job.finished` | info | `job` `result` `durationS` `got?` `wanted?` | a job reached its goal (decision 0150: state done), with what it got when it counts |
-| `job.partial` | notable | `job` `why` `durationS` `got?` `wanted?` | a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it |
-| `job.failed` | notable | `job` `reason` `durationS` `got?` `wanted?` `endedBy?` | a job ended without its goal (state failed), with why; `endedBy` when a death, a restart or a limit ended it |
+| `job.partial` | alert | `job` `why` `durationS` `got?` `wanted?` `kind?` `queued?` | a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it; `kind` and `queued` say whose (decision 0152: a command typed outside the queue notifies) |
+| `job.failed` | alert | `job` `reason` `durationS` `got?` `wanted?` `endedBy?` `kind?` `queued?` | a job ended without its goal (state failed), with why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it; `kind` and `queued` as for job.partial |
 | `job.stopped` | info | `job` `reason` `durationS` `by?` `endedBy?` `why?` | the owner or a newer command stopped a job before it ended (state cancelled; `reason` the manager's), and by whom when a command did it |
 | `items.changed` | info | `gained` `lost` `jobs` `periodS` | what the inventory gained and lost outside chests, batched: at the end of each job and once a minute |
 | `container.deposit` | info | `at` `block?` `items` | items put into a chest, barrel or shulker box (one event per open) |
@@ -57,8 +57,10 @@ this table and the registry differ and prints the new table. `?` = optional fiel
 | `command.received` | info | `command` `text` `source` `sender` | an owner command ran (from the game chat, the server console, the panel or Discord) |
 | `queue.started` | info | `id` `command` `by` | a queued job started (its command line runs as the owner) |
 | `queue.finished` | info | `id` `command` `state` `end` `durationS` `why?` `endedBy?` | a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why |
-| `queue.partial` | notable | `id` `command` `end` `why` `durationS` `got?` `wanted?` | a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner |
-| `queue.failed` | notable | `id` `command` `end` `durationS` `why?` `endedBy?` | a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart or the time limit) |
+| `queue.partial` | alert | `id` `command` `end` `why` `durationS` `got?` `wanted?` | a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner |
+| `queue.failed` | alert | `id` `command` `end` `durationS` `why?` `endedBy?` | a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake) |
+| `brake.tripped` | alert | `trigger` `why` `count` `windowS?` `stopped` | the brake tripped (deaths, failed jobs in a row or reconnects in a short time): the queue holds, the commands and chores stop, survival runs on |
+| `brake.released` | notable | `how` `by?` `afterS` | the brake was released (`!brake release`, the panel or Discord, or the `brake` setting turned off) |
 | `ask.asked` | notable | `id` `key` `text` `choices` `default` `waitS` | the bot asked the owner a question with choices; unanswered, the default is taken after the wait |
 | `ask.answered` | info | `id` `choice` `how` `by?` `afterS` | a question was answered (panel, chat, console, discord), or its wait ran out and the default was taken (timeout), or it was replaced or closed |
 <!-- /events:kinds -->
@@ -69,8 +71,9 @@ The severity belongs to the kind (fixed in the registry, copied into every store
 single emit:
 
 - **alert**: the owner should look now, also when away: the bot died, was kicked, lost the connection
-  for good. Step 5 notifications start here (Track P5: every alert notifies). Keep this list short.
-- **notable**: worth a line in the away timeline even when nothing is wrong yet: a job failed, a
+  for good, a job failed or ended partly done, the brake tripped (decision 0152). Step 5 notifications start here
+  (Track P5: every alert notifies). Keep this list short.
+- **notable**: worth a line in the away timeline even when nothing is wrong yet: a
   flight from danger, a reconnect, a resource ran low.
 - **info**: routine: jobs starting and finishing, fights, kills, items, chests, commands.
 
@@ -89,18 +92,25 @@ The kinds Track P5 added, one event per fact, and why each one:
 
 - `queue.started`, `queue.finished`, `queue.failed`: a queued job's start and end, with the queue's id and end line.
   The job.* events are per process: a `!get` job is many processes, and a command that only answers has none. So
-  the timeline could not tell where a queued job began and ended, or how it ended. `queue.failed` is notable, like
-  `job.failed`. A done, cancelled or skipped job is info.
+  the timeline could not tell where a queued job began and ended, or how it ended. `queue.failed` was notable, like
+  `job.failed` (both alerts since decision 0152). A done, cancelled or skipped job is info.
 - `ask.asked` (notable), `ask.answered` (info): a question to the owner and how it ended (`how` is `panel`, `chat`,
   `console`, `timeout`, `replaced` or `closed`).
 
 Nothing else was added. Deaths, kicks, reconnects, fights, chores (`job.started` with kind `auto`) and items were
 already events.
 
-Decision 0150 added `job.partial` and `queue.partial` (notable): a job that ended by itself short of its goal. Before,
+Decision 0150 added `job.partial` and `queue.partial` (notable then, alerts since decision 0152): a job that ended by itself short of its goal. Before,
 it was `job.finished` (a mine with none left after 3 of 8) or `job.failed`, and the away block could not tell a job
 that got some of the way from one that got nothing. The job.* and queue.* end events also carry the why, the counts
 and `endedBy`; the away timeline and the summary count `partly done` on its own.
+
+Decision 0152 made `job.failed`, `job.partial`, `queue.failed` and `queue.partial` alerts, so the owner hears of a job
+that ended short ([away.md](away.md) "Alerts"). `job.partial` and `job.failed` carry `kind` (user or auto) and
+`queued` (the process ran inside a queued job), so a note is made once per job: from the queue event for a queued job,
+from the job event for a typed command, never for a chore. A watchdog stop is `job.failed` / `queue.failed` with
+`endedBy` `watchdog` (its text says `stalled`); there is no kind of its own. `brake.tripped` (alert) and
+`brake.released` (notable) are the brake ([queue.md](queue.md) "The brake").
 
 ## Emitting
 
@@ -195,7 +205,7 @@ job ended"): its `outcome` promise, a `JobResult`, and for a process that has no
 |---|---|
 | `done` | `job.finished`, result = the why or `done`, with `got` / `wanted` when it counts |
 | `partial` | `job.partial`, with the why (what would let it finish) and the counts |
-| `failed` | `job.failed`, reason = the why; `endedBy` when a death, a restart or a limit ended it |
+| `failed` | `job.failed`, reason = the why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it |
 | `cancelled` | `job.stopped`, reason = the manager's (`stopped`, `replaced`, `dropped`), `endedBy` `owner` or `newer command` |
 
 The old shapes `outcomeOf` still reads:
@@ -212,7 +222,7 @@ The old shapes `outcomeOf` still reads:
 A process removed by the manager (`!stop`, replaced by a newer command of the same name, dropped at a
 death, the bot exiting) ends with the manager's reason: `stopped` is `job.stopped` by the owner, `replaced` and
 `dropped` are `job.stopped` by a newer command, `death` and `dispose` are `job.failed` with `endedBy` `death` or
-`restart`. A home return that finishes also records `home.arrived`.
+`restart`, `stalled` and `brake` are `job.failed` with `endedBy` `watchdog` or `brake`. A home return that finishes also records `home.arrived`.
 
 ### Who did it
 

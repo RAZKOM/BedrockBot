@@ -14,6 +14,7 @@ import type { GotoReport } from '../../skills/nav/navigator.ts';
 import type { GotoOptions, SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { skillResult, type JobResult } from './result.ts';
+import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** What the goto process walks with (BotSkills satisfies it; usually wrapped by `settingsMover`). */
 export interface ProcessMover {
@@ -179,6 +180,26 @@ export class GotoProcess extends BaseProcess {
   /** Blocks left on the plan (while it walks). */
   remaining(): number | undefined {
     return this.controlled ? navRemaining(this.o.mover.nav, this.o.position()) : undefined;
+  }
+
+  /** The best straight distance to the goal and the best plan length left so far, in whole blocks (watchdog). */
+  private best = { line: Infinity, plan: Infinity };
+
+  /**
+   * Decision 0152: the watchdog's signal: the walk gets on when it comes nearer its goal than ever, in a straight line or
+   * along its plan (a detour shortens the plan). That alone counts: a walk going to and fro gets nowhere.
+   */
+  stallSignal(): Progress | undefined {
+    const pos = this.o.position();
+    // (a goal without a place, e.g. the surface or away from a mob: the body and the inventory are the signal)
+    const g = this.goal as { type: string; p?: Vec3; x?: number; z?: number };
+    const to = g.type === 'xz' && g.x !== undefined && g.z !== undefined ? { x: g.x + 0.5, y: pos?.y ?? 0, z: g.z + 0.5 } : g.p ? (g.type === 'near' ? g.p : { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 }) : undefined;
+    if (!pos || !to) return undefined;
+    const line = Math.floor(Math.hypot(to.x - pos.x, to.y - pos.y, to.z - pos.z));
+    const left = this.remaining();
+    if (line < this.best.line) this.best.line = line;
+    if (left !== undefined && Math.floor(left) < this.best.plan) this.best.plan = Math.floor(left);
+    return { value: `${this.best.line} ${this.best.plan}`, only: true };
   }
 
   behaviour(): string {

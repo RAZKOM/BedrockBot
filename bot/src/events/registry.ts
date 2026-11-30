@@ -14,7 +14,7 @@ export const SEVERITIES = ['info', 'notable', 'alert'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const SEVERITY_RANK: Readonly<Record<Severity, number>> = { info: 0, notable: 1, alert: 2 };
 
-export const CATEGORIES = ['connection', 'life', 'combat', 'job', 'items', 'container', 'home', 'resource', 'command', 'queue', 'ask'] as const; // Track P5: queue, ask (ADR 0116)
+export const CATEGORIES = ['connection', 'life', 'combat', 'job', 'items', 'container', 'home', 'resource', 'command', 'queue', 'ask', 'brake'] as const; // Track P5: queue, ask (ADR 0116); brake (decision 0152)
 export type Category = (typeof CATEGORIES)[number];
 
 const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
@@ -156,17 +156,17 @@ export const EVENT_KINDS = {
   }),
   'job.partial': def({
     category: 'job',
-    severity: 'notable',
-    doc: 'a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it',
-    schema: z.object({ job: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
+    severity: 'alert',
+    doc: 'a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it; `kind` and `queued` say whose (decision 0152: a command typed outside the queue notifies)',
+    schema: z.object({ job: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional() }),
     format: (d) => `${d.job} partly done: ${d.why} (${durationText(d.durationS)})`,
   }),
   'job.failed': def({
     category: 'job',
-    severity: 'notable',
-    doc: 'a job ended without its goal (state failed), with why; `endedBy` when a death, a restart or a limit ended it',
-    schema: z.object({ job: text, reason: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), endedBy: endedBy.optional() }),
-    format: (d) => `${d.job} failed: ${d.reason} (${durationText(d.durationS)})`,
+    severity: 'alert',
+    doc: 'a job ended without its goal (state failed), with why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it; `kind` and `queued` as for job.partial',
+    schema: z.object({ job: text, reason: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), endedBy: endedBy.optional(), kind: z.enum(['user', 'auto']).optional(), queued: z.boolean().optional() }),
+    format: (d) => `${d.job} ${d.endedBy === 'watchdog' ? 'stalled' : 'failed'}: ${d.reason} (${durationText(d.durationS)})`,
   }),
   'job.stopped': def({
     category: 'job',
@@ -239,17 +239,32 @@ export const EVENT_KINDS = {
   }),
   'queue.partial': def({
     category: 'queue',
-    severity: 'notable',
+    severity: 'alert',
     doc: 'a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner',
     schema: z.object({ id: z.number(), command: text, end: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
     format: (d) => `queue #${d.id} ${d.command} partly done (${durationText(d.durationS)}): ${d.why}`,
   }),
   'queue.failed': def({
     category: 'queue',
-    severity: 'notable',
-    doc: 'a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart or the time limit)',
+    severity: 'alert',
+    doc: 'a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake)',
     schema: z.object({ id: z.number(), command: text, end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional() }),
-    format: (d) => `queue #${d.id} ${d.command} failed (${durationText(d.durationS)}): ${d.why ?? d.end}`,
+    format: (d) => `queue #${d.id} ${d.command} ${d.endedBy === 'watchdog' ? 'stalled' : 'failed'} (${durationText(d.durationS)}): ${d.why ?? d.end}`,
+  }),
+  // ---- brake (tasks/brake.ts, decision 0152: the bot stops working after repeated trouble until the owner releases it) ---
+  'brake.tripped': def({
+    category: 'brake',
+    severity: 'alert',
+    doc: 'the brake tripped (deaths, failed jobs in a row or reconnects in a short time): the queue holds, the commands and chores stop, survival runs on',
+    schema: z.object({ trigger: z.enum(['deaths', 'failures', 'reconnects']), why: text, count: z.number(), windowS: z.number().optional(), stopped: z.array(text) }),
+    format: (d) => `brake on: ${d.why}${d.stopped.length ? ` (stopped ${d.stopped.join(', ')})` : ''}`,
+  }),
+  'brake.released': def({
+    category: 'brake',
+    severity: 'notable',
+    doc: 'the brake was released (`!brake release`, the panel or Discord, or the `brake` setting turned off)',
+    schema: z.object({ how: z.enum(['owner', 'setting']), by: text.optional(), afterS: z.number() }),
+    format: (d) => `brake released${d.how === 'setting' ? ' (the brake setting is off)' : by(d.by)} after ${durationText(d.afterS)}`,
   }),
   // ---- ask (tasks/ask.ts: a question to the owner with choices and a bounded wait; Track P5) -----------------------
   'ask.asked': def({

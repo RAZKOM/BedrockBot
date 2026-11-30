@@ -77,10 +77,10 @@ missing from this page.
 ### Repository layout
 
 ```
-package.json        pnpm workspace root: bds:*, bot:afk, bot:realm, bot:check, config:init, update:check, test, test:perf, lint
+package.json        pnpm workspace root: bds:*, bot:afk, bot:realm, bot:check, bot:signout, config:init, update:check, test, test:perf, lint
 bot/src/index.ts    the command line: --task afk|echo|gather|rl, --target bds|realm (runbook "Bot")
 bot/src/config/     the config file, settings, config:init, the command line's flags (cli-options.ts, shared with bot:check)
-bot/src/doctor/     pnpm bot:check, the first-run check
+bot/src/doctor/     pnpm bot:check, the first-run check; pnpm bot:signout
 bot/src/connection/ the client, the version gate, reconnects, the Realm options, the health endpoint
 bot/src/chat/       chat parsing, the owners, the commands
 bot/src/world/      blocks, chunks, entities, inventory, the world cache
@@ -258,4 +258,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0148](decisions/0148-what-changes-under-a-build.md): What changes under a build: liquid in its cells, cells undone since placed, an end line that keeps its counts (Track B19)
 - [0150](decisions/0150-how-a-job-ended.md): How a job ended: one result, done, partial, failed or cancelled, with why
 - [0151](decisions/0151-message-levels-and-channels.md): Message levels and channels, replies whispered to the asker, a welcome for a new owner
+- [0152](decisions/0152-watchdog-brake-alerts.md): A watchdog for stuck jobs, a brake after repeated trouble, alerts on by default
 <!-- decisions:end -->

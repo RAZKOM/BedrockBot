@@ -159,12 +159,17 @@ export const afkTask: TaskDefinition = {
     let home = o.home;
     /** After a respawn, until the chunks around the spawn point are in (no process runs meanwhile). */
     let settling = false;
+    let invChanges = 0; // decision 0152: the watchdog's fallback signal (the body and the inventory)
+    const offInv = mob?.world.inventory.onChange(() => void invChanges++);
     const processes = mob
       ? new ProcessManager({
           inactive: () => respawn.dead || ctx.conn.state !== 'spawned' || !mob.loop.state.ready || settling,
           onTick: (fn) => mob.loop.onBeforeStep(() => fn()),
           log: ctx.logger('process'),
           metrics: ctx.metrics,
+          stallMs: () => settings.get('stallMinutes') * 60_000, // decision 0152
+          body: () => ({ pos: mob.loop.state.pos, inv: invChanges }),
+          onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, 'quiet'), // an end line (ADR 0151)
         })
       : undefined;
     const afk = new AfkTask(ctx.conn, {
@@ -300,6 +305,7 @@ export const afkTask: TaskDefinition = {
         gather?.stop();
         pve?.dispose();
         processes?.dispose();
+        offInv?.();
         containers?.dispose();
         offNudge();
         afk.stop();

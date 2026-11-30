@@ -95,7 +95,7 @@ describe('event routes', () => {
       hours: 8,
       total: 10,
       counts: { 'job.started': 1, 'combat.kill': 1 },
-      bySeverity: { info: 8, notable: 1, alert: 1 },
+      bySeverity: { info: 8, notable: 0, alert: 2 }, // decision 0152: job.failed is an alert
       items: { gained: { cobblestone: 5, rotten_flesh: 2 }, lost: { cobblestone: 2 }, net: { cobblestone: 3, rotten_flesh: 2 } },
       containers: { deposited: { rotten_flesh: 2 }, withdrawn: {} },
       combat: { fights: 1, kills: 1, damageTaken: 4.5, flees: 0 },

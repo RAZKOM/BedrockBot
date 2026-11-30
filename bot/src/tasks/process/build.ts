@@ -7,7 +7,8 @@
 import type { BuildWork, RunnerEnd } from '../../skills/build/runner.ts';
 import { etaText, progressLine } from '../../skills/build/runner.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
-import { buildResult, stepLine, type JobResult } from './result.ts'; // decision 0150: the build's end as one result
+import { buildResult, stepLine, stopWhyOf, type JobResult } from './result.ts'; // decision 0150: the build's end as one result
+import type { Progress } from './watchdog.ts'; // decision 0152
 
 export type BuildEnd = RunnerEnd | { state: 'cancelled'; reason: StopReason };
 
@@ -26,7 +27,13 @@ export class BuildProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.result.then((e) => buildResult(e, progressLine(this.runner)));
+    this.outcome = this.result.then((e) => buildResult(e, progressLine(this.runner), stopWhyOf(this)));
+  }
+
+  /** Decision 0152: the watchdog's signal: the runner's counts and its section (the body and the inventory count too). */
+  stallSignal(): Progress {
+    const s = this.runner.stats;
+    return { value: `${s.placed} ${s.dug} ${s.replaced} ${s.scaffoldsPlaced} ${s.scaffoldsRemoved} ${s.skipped.length} ${s.processed} ${s.refills ?? 0} ${this.runner.detail?.() ?? ''}` };
   }
 
   get priority(): number {
@@ -231,7 +238,7 @@ export class BoxWorkProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.result.then(stepLine);
+    this.outcome = this.result.then((l) => stepLine(l, stopWhyOf(this)));
   }
 
   get priority(): number {

@@ -22,7 +22,8 @@ import type { Metrics } from '../../connection/metrics.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // decision 0059: job events
 import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // Track D2: a user process says its lines in its command's scope
-import { errorResult, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
+import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
+import { Watchdog, type BodySignal, type Progress, type WatchRecord } from './watchdog.ts'; // decision 0152: the watchdog
 
 export const PRIORITY = {
   flee: 100,
@@ -36,7 +37,8 @@ export const PRIORITY = {
 } as const;
 
 export type ProcessKind = 'user' | 'auto';
-export type StopReason = 'stopped' | 'replaced' | 'death' | 'dropped' | 'dispose';
+/** `stalled`: the watchdog (watchdog.ts); `brake`: the brake (tasks/brake.ts). Both fail the job. */
+export type StopReason = 'stopped' | 'replaced' | 'death' | 'dropped' | 'dispose' | 'stalled' | 'brake';
 
 export interface ProcessStatus {
   /** One line, e.g. `walking to 10 -60 3, 24 blocks left`. */
@@ -72,6 +74,10 @@ export interface Process {
   attach?(m: ProcessManager): void;
   /** How the job ended (decision 0150, result.ts): the job events and the queue read it before `result`. */
   readonly outcome?: Promise<JobResult>;
+  /** Decision 0152: its own progress signal for the watchdog (watchdog.ts); none = the body and the inventory. */
+  stallSignal?(): Progress | undefined;
+  /** Decision 0152: it waits on purpose now (what for): the watchdog's clock stands still. */
+  waitingFor?(): string | undefined;
 }
 
 export type EntryState = 'new' | 'active' | 'paused' | 'idle';
@@ -105,6 +111,13 @@ export interface ProcessManagerOptions {
   onTick?: (fn: () => void) => () => void;
   log?: Logger;
   metrics?: Metrics;
+  /** Decision 0152: the watchdog's limit (ms, read every tick; 0 = off). Omitted: no watchdog. */
+  stallMs?: () => number;
+  /** The watchdog's fallback signal: where the body stands, a count that changes with the inventory. */
+  body?: () => BodySignal | undefined;
+  now?: () => number;
+  /** A process the watchdog stops, before the stop (in its command's scope: a line said is that command's). */
+  onStall?: (p: Process, why: string) => void;
 }
 
 export class ProcessManager {
@@ -120,12 +133,18 @@ export class ProcessManager {
   private readonly metrics: Metrics | undefined;
   private readonly unsub: (() => void) | undefined;
   private readonly listeners = new Set<(e: { kind: 'control'; from: string | undefined; to: string | undefined }) => void>();
+  private readonly watchdog: Watchdog | undefined;
+  private readonly onStall: ((p: Process, why: string) => void) | undefined;
+  /** The brake holds the chores (why), see holdChores. */
+  private choresHeldFor: string | undefined;
 
   constructor(opts: ProcessManagerOptions = {}) {
     this.inactive = opts.inactive ?? (() => false);
     this.dropOnUser = opts.dropOnUser ?? ['home'];
     this.log = opts.log ?? silentLogger;
     this.metrics = opts.metrics;
+    this.watchdog = opts.stallMs ? new Watchdog({ stallMs: opts.stallMs, ...(opts.body ? { body: opts.body } : {}), ...(opts.now ? { now: opts.now } : {}), log: this.log }) : undefined;
+    this.onStall = opts.onStall;
     this.unsub = opts.onTick?.(() => {
       this.tick();
     });
@@ -217,6 +236,7 @@ export class ProcessManager {
     const [e] = this.entries.splice(i, 1);
     if (this.current === e) this.current = undefined;
     this.log.debug(`process: - ${p.name} (done)`);
+    this.watchdog?.end(p);
     jobFinished(p); // decision 0059
   }
 
@@ -225,10 +245,10 @@ export class ProcessManager {
    * named in `alsoNames` (e.g. a pending home return). Auto processes keep running. Returns the
    * status lines of what was stopped, active first.
    */
-  stopUser(alsoNames: readonly string[] = []): string[] {
+  stopUser(alsoNames: readonly string[] = [], reason: StopReason = 'stopped'): string[] {
     const victims = this.entries.filter((e) => e.p.kind === 'user' || alsoNames.includes(e.p.name)).sort((a, b) => this.rank(b) - this.rank(a));
     const lines = victims.map((e) => e.p.status().line);
-    for (const e of victims) this.remove(e, 'stopped');
+    for (const e of victims) this.remove(e, reason);
     this.held = false;
     this.arbitrate();
     return lines;
@@ -239,6 +259,25 @@ export class ProcessManager {
     this.held = true;
     this.arbitrate();
     return this.entries.some((e) => e.p.kind === 'user');
+  }
+
+  /**
+   * Decision 0152, the brake: hold the chores (auto processes ranked from PRIORITY.chore up to under the commands; the
+   * walk home, the food stock, the walk home to heal and every survival process run on). undefined releases them.
+   */
+  holdChores(why: string | undefined): void {
+    this.choresHeldFor = why;
+    this.arbitrate();
+  }
+
+  /** Why the chores are held, if they are. */
+  get choresHeld(): string | undefined {
+    return this.choresHeldFor;
+  }
+
+  /** The watchdog's records of the processes that ended (the longest stretch each had with nothing changing). */
+  watchRecords(): readonly WatchRecord[] {
+    return this.watchdog?.records ?? [];
   }
 
   /** `!resume`. Returns false when nothing was held. */
@@ -280,6 +319,7 @@ export class ProcessManager {
     this.arbitrate();
     const c = this.current;
     if (c && !c.p.done && c.state === 'active' && c.p.tick) inScope(c.scope, () => c.p.tick!());
+    this.watch();
   }
 
   dispose(): void {
@@ -289,6 +329,30 @@ export class ProcessManager {
   }
 
   // ---- internals ---------------------------------------------------------------------------------
+
+  /** Decision 0152: one step of the watchdog's clock for the user process in control; a stall stops it (failed). */
+  private watch(): void {
+    const w = this.watchdog;
+    if (!w) return;
+    const c = this.current;
+    const p = c && !c.p.done && c.state === 'active' && c.p.kind === 'user' ? c.p : undefined;
+    const s = w.observe(p);
+    if (!s || !p || !c) return;
+    this.log.warn(`watchdog: ${p.name} stopped: ${s.why}`);
+    this.metrics?.inc(`process.${p.name}.stalled`);
+    noteStop(p, s.why);
+    try {
+      inScope(c.scope, () => this.onStall?.(p, s.why));
+    } catch (err) {
+      this.log.warn(`watchdog: telling of the stop failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.stop(p, 'stalled');
+  }
+
+  /** A chore the brake holds (holdChores). */
+  private choreHeld(p: Process): boolean {
+    return this.choresHeldFor !== undefined && p.kind === 'auto' && p.priority >= PRIORITY.chore && p.priority < PRIORITY.user && p.name !== 'home';
+  }
 
   /** Sort key: priority first, newer additions win among equals. */
   private rank(e: Entry): number {
@@ -301,6 +365,7 @@ export class ProcessManager {
     this.entries.splice(i, 1);
     if (this.current === e) this.current = undefined;
     this.log.debug(`process: - ${e.p.name} (${reason})`);
+    this.watchdog?.end(e.p, reason === 'stalled');
     jobRemoved(e.p, reason); // decision 0059
     try {
       inScope(e.scope, () => e.p.stop(reason));
@@ -354,6 +419,7 @@ export class ProcessManager {
     const wanting = new Set<Entry>();
     for (const e of [...this.entries]) {
       if (e.p.kind === 'user' && this.held) continue;
+      if (this.choreHeld(e.p)) continue;
       let w = false;
       try {
         w = !e.p.done && inScope(e.scope, () => e.p.wants());
@@ -478,7 +544,7 @@ export abstract class BaseProcess implements Process {
         } catch (e) {
           r = errorResult(e);
         }
-        return this.stopReason ? stoppedResult(this.stopReason, r) : r;
+        return this.stopReason ? stoppedResult(this.stopReason, r, stopWhyOf(this)) : r;
       },
       (e: unknown) => errorResult(e),
     );

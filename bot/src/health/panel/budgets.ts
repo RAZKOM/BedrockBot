@@ -49,8 +49,9 @@ export const PANEL_BUDGETS = {
    * Track E14's `farmRoute` row took it to 170 471 on its base: raised to 171 000.
    * The message levels' `replyTo` and seven `verbose*` rows (ADR 0151) took it to 175 334: raised to
    * 176 000.
+   * Decision 0152's `stallMinutes` and `brake` rows took it to 176 853: raised to 177 500.
    */
-  html: 176_000,
+  html: 177_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**

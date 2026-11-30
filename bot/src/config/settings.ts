@@ -104,7 +104,7 @@ export const SETTING_DEFS = {
   nudgeInterval: { kind: 'number', default: 240, min: 0, max: 86400, unit: 's', description: 'keepalive nudge interval (0 = never); applies from the next nudge' },
   eventsDays: { kind: 'number', default: 14, min: 1, max: 365, integer: true, unit: 'days', description: 'event history: days kept (docs/events.md)' }, // decision 0059
   eventsMaxMb: { kind: 'number', default: 64, min: 1, max: 4096, integer: true, unit: 'MB', description: 'event history: size cap, oldest days go first' }, // decision 0059
-  notify: { kind: 'boolean', default: false, description: 'alerts (a death, a kick, the connection lost) and questions as notifications on the open panel pages, at most 5 in 10 min (docs/away.md)' }, // Track P5 (ADR 0116)
+  notify: { kind: 'boolean', default: true, description: 'alerts (a death, a kick, the connection lost, a failed or stalled job, the brake) and questions as notifications on the open panel pages, at most 5 in 10 min (docs/away.md)' }, // Track P5 (ADR 0116); decision 0152: on by default
   notifyDiscord: { kind: 'boolean', default: false, description: 'the same notes to a Discord channel through your own webhook (its URL in env BEDROCKBOT_DISCORD_WEBHOOK or <config dir>/discord-webhook.url, never in chat; docs/away.md "Discord")' }, // Track N1
   // Track D1 (docs/discord.md, ADR 0118): the bot's own Discord bot; the ids are shown by their last 4 digits only
   discordBot: { kind: 'boolean', default: false, description: 'commands, notes and question buttons through your own Discord bot (its token in env BEDROCKBOT_DISCORD_TOKEN or <config dir>/discord-bot.token, never in chat; docs/discord.md)' },
@@ -259,6 +259,9 @@ export const SETTING_DEFS = {
   // constants (skills/test/series.ts TEST_LIMITS).
   testMode: { kind: 'boolean', default: false, description: '!test runs and the recovery after a death; needs cheats on and the bot op\'d (off: no command is sent)' },
   testKit: { kind: 'text', default: 'start', values: 'start|file|item [n] [@slot], ...', parse: (raw: string) => parseTestKitSetting(raw), description: 'what each test run restores: start (carried at the series start), file (tests/kit.json) or a list' },
+  // decision 0152 (docs/processes.md "The watchdog", docs/queue.md "The brake")
+  stallMinutes: { kind: 'number', default: 10, min: 0, max: 240, integer: true, unit: 'min', description: 'a job that gets nowhere this long is stopped as failed (0 = never); waiting on purpose does not count' },
+  brake: { kind: 'boolean', default: true, description: 'after 3 deaths in 30 min, 3 failed queued jobs in a row or 6 reconnects in 10 min, stop working until !brake release' },
 
 } as const satisfies Record<string, SettingDef>;
 
