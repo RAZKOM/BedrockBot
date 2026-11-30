@@ -1,5 +1,5 @@
 // `!queue` and `!goals` (decision 0115, docs/queue.md): the job queue of the afk task and the list of standing
-// goals, in the game and (the same paths) in the panel's Jobs view.
+// goals, in the game and (the same paths) in the panel: the queue in Activity, the goals in Settings.
 //
 //   !queue                         what runs, what waits, the last ends
 //   !queue add <command>           e.g. `!queue add !get kit iron`, `!queue add fly home` (the `!` is optional)

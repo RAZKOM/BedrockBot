@@ -1,13 +1,14 @@
-// docs/panel.md "The page": the page markup (41 inventory cells, a marker for every status
-// block and every id the modules name, no external URLs) and the page's browser modules (decision 0061:
-// client/main.ts start() on the fake DOM of panel-dom.ts, the poll fallback of an old browser): the
-// first render fills the cells and blocks from the embedded state, a poll updates only what changed, a
-// failed poll shows the stale marker, a hidden tab polls every 10 s, the theme toggle survives a
-// storage that throws. the context menus, confirmations, Stop / Pause, settings, quick
-// buttons, log filter and palette. The stream transport: panel-transport.test.ts; budgets: panel-budgets.test.ts.
+// docs/panel.md "The page": the page markup (41 inventory cells, a marker for every block and every id
+// the modules name, no external URLs) and the page's browser modules (decision 0061: client/main.ts
+// start() on the fake DOM of panel-dom.ts, the poll fallback of an old browser): the first render fills
+// the cells, the Now strip and the Advanced blocks from the embedded state, a poll updates only what
+// changed, a failed poll shows the stale marker, a hidden tab polls every 10 s, the theme toggle survives
+// a storage that throws; the context menus and every action through the preview (decision 0156), Stop /
+// Pause, settings, the chips, log filter and suggestions. The stream transport: panel-transport.test.ts;
+// the shell, the alert slot and the roles: panel-shell.test.ts; budgets: panel-budgets.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { CONFIRM_MS, HIDDEN_POLL_MS, MAP_PREFS_KEY, MAP_TILES_KEEP, POLL_MS, QUICK_KEY, VIEW_KEY } from '../../../src/health/panel/shared.ts';
+import { HIDDEN_POLL_MS, MAP_PREFS_KEY, MAP_TILES_KEEP, POLL_MS } from '../../../src/health/panel/shared.ts';
 import { clientModules } from '../../../src/health/panel/assets.ts';
 import { answer, flush, runPage, type FakeEl, type Harness } from './panel-dom.ts';
 import { GLYPHS } from '../../../src/health/panel/glyphs.ts';
@@ -40,7 +41,7 @@ describe('panel page markup', () => {
     const named = new Set([...src.matchAll(/\b(?:text|width|\$|need)\('([a-z-]+)'/g)].map((m) => m[1]!));
     expect(named.size).toBeGreaterThan(60);
     for (const id of named) expect([id, have.has(id)]).toEqual([id, true]);
-    for (const m of ['id="panel-commands"', 'id="cmdform"', 'data-cmd="!home go"', 'id="panel-settings"', 'data-key="guardRadius"', 'id="panel-logs"', 'id="helpbox"', 'id="mapscreen"', 'id="view-map"', 'id="stale"', 'id="theme"', 'id="clock"', 'href="/api/chests"']) expect(html).toContain(m);
+    for (const m of ['id="now"', 'id="alert"', 'id="cmdform"', 'data-cmd="!home go"', 'id="p-settings"', 'data-key="guardRadius"', 'id="a-log"', 'id="helpbox"', 'id="mapscreen"', 'id="dt-activity"', 'id="tb-now"', 'id="pv"', 'id="stale"', 'id="theme"', 'href="/api/chests"']) expect(html).toContain(m);
   });
 
   it('no external URLs or assets: the only script is the entry module, the only links preload the modules', () => {
@@ -82,15 +83,23 @@ describe('panel page script (fake DOM)', () => {
     expect(h.cells.get('off')!.querySelector('use').getAttribute('href')).toBe('#g-shield');
     expect(h.cells.get('s32')!.title).toBe('red shulker box, 128 cobblestone, 10 iron ingot (3/27 slots)');
     const t = (id: string) => h.els.get(id)!.textContent;
-    expect(t('v-health')).toBe('17.5 / 20');
+    // the Now strip: the vitals, the job in words with its count and bar, why
+    expect(t('v-health')).toBe('17.5');
     expect(h.els.get('b-health')!.style.width).toBe('87.5%');
+    expect(t('v-armour')).toBe('15');
+    expect(t('v-slots')).toBe('0 free');
+    expect(t('now-pill')).toBe('working');
+    expect(t('now-what')).toBe('get');
+    expect(t('now-count')).toBe('12 / 32');
+    expect(h.els.get('now-bar')!.style.width).toBe('37.5%');
+    expect(t('now-eta')).toBe('about 1 min left');
+    expect(t('now-why')).toBe('getting 32 oak_log: 12/32 (fell 3 trees) · typed');
+    expect(t('now-where')).toMatch(/^overworld · day 12 · 12:00 · 18312 -60 17028$/);
+    // Advanced, Diagnostics
     expect(t('v-sat')).toBe('4.8');
-    expect(t('v-armour')).toBe('15 / 20');
     expect(t('v-time')).toBe('12:00 day, day 12 (6000)');
-    expect(h.els.get('clock-hand')!.getAttribute('transform')).toBe('rotate(360.0 10 10)');
     expect(t('v-weather')).toBe('rain');
     expect(t('v-deaths')).toBe('1');
-    expect(t('job')).toBe('get (active): getting 32 oak_log: 12/32 (fell 3 trees), eta 1 min');
     expect(h.els.get('stack')!.children).toHaveLength(3);
     expect(t('c-damage')).toBe('37.5 in 21 hits');
     expect(t('m-chests')).toBe('9 known: 8 reachable, 1 unreachable');
@@ -160,12 +169,12 @@ describe('panel page script (fake DOM)', () => {
     const before = writes();
     h.fetchQueue.push(answer(liteState(s)));
     await h.timers.at(-1)!.fn();
-    expect(h.fetched).toEqual(['/api/state?lite=1']);
+    expect(h.fetched.filter((u) => u.startsWith('/api/state'))).toEqual(['/api/state?lite=1']);
     expect(writes()).toBe(before); // same state: no text node touched
     const moved = fullState({ vitals: () => ({ health: 9, food: 18 }), inventory: () => ({ slots: [], selected: 4, window: () => undefined, rawItem: () => undefined }) });
     h.fetchQueue.push(answer(liteState(moved)));
     await h.timers.at(-1)!.fn();
-    expect(h.els.get('v-health')!.textContent).toBe('9 / 20');
+    expect(h.els.get('v-health')!.textContent).toBe('9');
     expect(h.cells.get('s0')!.classList.contains('empty')).toBe(true);
     expect(h.cells.get('s4')!.classList.contains('sel')).toBe(true);
     expect(h.cells.get('s0')!.title).toBe('hotbar 1: empty');
@@ -233,8 +242,8 @@ const labels = (h: Harness): string[] => menuButtons(h).map((b) => b.textContent
 const pick = (h: Harness, id: string): FakeEl => menuButtons(h).find((b) => b.dataset.act === id)!;
 const ok = (replies: string[]) => answer({ ok: true, command: '', replies });
 
-describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
-  it('tapping a cell opens its menu; an action sends its chat command and toasts the reply', async () => {
+describe('panel page script: menus and controls through the preview (decision 0156, fake DOM)', () => {
+  it('tapping a cell opens its menu; an action opens the preview (nothing sent), Run now sends it and toasts the reply', async () => {
     const h = runPage(renderPanelPage(fullState()));
     const menu = h.els.get('menu')!;
     expect(menu.hidden).toBe(true);
@@ -242,39 +251,48 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     expect(menu.hidden).toBe(false);
     expect(menu.children[0]!.textContent).toBe('hotbar 1: iron sword, durability 125/250 (50%)');
     expect(labels(h)).toEqual(['Select (hold slot 1)', 'Drop', 'Unload now']);
-    h.fetchQueue.push(ok(['selected hotbar slot 0: iron_sword x1']));
     pick(h, 'select').fire('click');
+    expect(menu.hidden).toBe(true);
+    expect(h.posted).toEqual([]); // nothing before a tap in the preview
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    expect(h.els.get('pv-title')!.textContent).toMatch(/^Select \(hold slot 1\): hotbar 1: iron sword/);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!select 0');
+    expect(h.els.get('pv-run')!.className).toBe('btn primary');
+    expect(h.els.get('pv-checks')!.children.map((c) => c.textContent)).toEqual(['Run now replaces get (getting 32 oak_log: 12/32 (fell 3 trees)).']);
+    h.fetchQueue.push(ok(['selected hotbar slot 0: iron_sword x1']));
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!select 0']);
-    expect(menu.hidden).toBe(true);
+    expect(h.els.get('pv')!.hidden).toBe(true);
     expect(h.els.get('toast')!.hidden).toBe(false);
     expect(h.els.get('toast')!.textContent).toBe('!select 0\nselected hotbar slot 0: iron_sword x1');
     expect(h.timers.at(-1)!.ms).toBe(300); // the state is polled again right after
   });
 
-  it('destructive drops need a second tap; the first only arms the button', async () => {
+  it('a destructive drop: Run now is red; Cancel sends nothing; Add to queue sends it as a job', async () => {
     const h = runPage(renderPanelPage(fullState()));
     h.cells.get('s9')!.fire('click');
     expect(labels(h)).toEqual(['Drop 1', 'Drop the stack (64)', 'Drop all 1280 cobblestone', 'Unload now']);
-    const stackBtn = pick(h, 'dropstack');
-    stackBtn.fire('click');
-    await flush();
+    pick(h, 'dropstack').fire('click');
     expect(h.posted).toEqual([]);
-    expect(stackBtn.textContent).toBe('tap again: Drop the stack (64)');
-    expect(h.timers.at(-1)!.ms).toBe(CONFIRM_MS);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!drop slot 9');
+    expect(h.els.get('pv-run')!.className).toBe('btn danger');
+    h.tap('pv-cancel');
+    expect(h.els.get('pv')!.hidden).toBe(true);
+    expect(h.posted).toEqual([]);
+    h.cells.get('s9')!.fire('click');
+    pick(h, 'dropstack').fire('click');
     h.fetchQueue.push(ok(['dropped 64 cobblestone']));
-    stackBtn.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!drop slot 9']);
-    // disarmed after 4 s: a later single tap only arms again
     h.cells.get('s10')!.fire('click');
-    const all = pick(h, 'dropall');
-    all.fire('click');
-    h.timers.at(-1)!.fn(); // the 4 s timer
-    expect(all.textContent).toBe('Drop all 1280 cobblestone');
-    all.fire('click');
+    pick(h, 'dropall').fire('click');
+    expect(h.els.get('pv-queue')!.hidden).toBe(false);
+    h.fetchQueue.push(ok(['queued #1']));
+    h.tap('pv-queue');
     await flush();
-    expect(h.posted).toEqual(['!drop slot 9']);
+    expect(h.posted[1]).toMatch(/^!queue add !drop /);
   });
 
   it('a shulker box shows its contents locally; the offhand cell clears; tapping the same cell closes', async () => {
@@ -282,11 +300,13 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     h.cells.get('s32')!.fire('click');
     pick(h, 'box').fire('click');
     expect(h.posted).toEqual([]);
+    expect(h.els.get('pv')!.hidden).toBe(true); // local: no preview
     expect(h.els.get('iteminfo')!.textContent).toContain('shulker box: 128 cobblestone, 10 iron ingot (3/27 slots)');
     h.cells.get('off')!.fire('click');
     expect(labels(h)).toEqual(['Back into the inventory']);
-    h.fetchQueue.push(ok(['offhand: shield moved back into the inventory']));
     pick(h, 'offclear').fire('click');
+    h.fetchQueue.push(ok(['offhand: shield moved back into the inventory']));
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!offhand clear']);
     h.cells.get('s4')!.fire('click');
@@ -295,15 +315,18 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     expect(h.els.get('menu')!.hidden).toBe(true);
   });
 
-  it('Stop on each user process, Pause / Resume by the paused flag', async () => {
+  it('Stop on each user process (Advanced, through the preview), Pause / Resume in the strip by the paused flag', async () => {
     const h = runPage(renderPanelPage(fullState({ paused: () => false })));
     const items = h.els.get('stack')!.children;
     const stops = items.map((li) => li.children.find((c) => c.dataset.cmd === '!stop')).filter((b): b is FakeEl => b !== undefined);
     expect(stops).toHaveLength(2); // get and build (user); guard (auto) has none
-    expect(h.els.get('btn-pause')!.disabled).toBe(false);
-    expect(h.els.get('btn-resume')!.disabled).toBe(true);
-    h.fetchQueue.push(ok(['stopped (was get)']));
+    expect(h.els.get('btn-pause')!.hidden).toBe(false);
+    expect(h.els.get('btn-resume')!.hidden).toBe(true);
     stops[0]!.fire('click');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!stop');
+    expect(h.els.get('pv-queue')!.hidden).toBe(true); // the queue never holds a !stop
+    h.fetchQueue.push(ok(['stopped (was get)']));
+    h.tap('pv-run');
     await flush();
     h.fetchQueue.push(ok(['paused']));
     h.els.get('btn-pause')!.fire('click');
@@ -311,19 +334,22 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     expect(h.posted).toEqual(['!stop', '!pause']);
     h.fetchQueue.push(answer(liteState(fullState({ paused: () => true }))));
     await h.timers.at(-1)!.fn();
-    expect(h.els.get('btn-pause')!.disabled).toBe(true);
-    expect(h.els.get('btn-resume')!.disabled).toBe(false);
-    expect(h.els.get('paused')!.textContent).toBe('commands held (!pause)');
+    expect(h.els.get('btn-pause')!.hidden).toBe(true);
+    expect(h.els.get('btn-resume')!.hidden).toBe(false);
+    expect(h.els.get('now-pill')!.textContent).toBe('paused');
+    expect(h.els.get('paused')!.textContent).toBe('Commands are held (!pause): Resume in the strip goes on.');
   });
 
-  it('settings: Reset when changed, a switch sends on / off, the mode needs a second tap, changed-only and search filter', async () => {
+  it('settings: the first ones in Settings, the rest in All settings; Reset when changed, a switch sends on / off, a mode through the preview with what it changes, the filters', async () => {
     const h = runPage(renderPanelPage(fullState({ settings: new RuntimeSettings() })));
-    const guard = h.rows.get('guardRadius')!;
+    const guard = h.rows.get('guardRadius')!; // a Settings tab row
+    const reach = h.rows.get('guardReach')!; // an All settings row
     expect(guard.querySelector('button.reset').hidden).toBe(true);
     expect(h.inputs.get('sprint')!.checked).toBe(true);
     expect(h.els.get('mode-now')!.textContent).toBe('normal');
     const changed = new RuntimeSettings();
     changed.set('guardRadius', 20);
+    changed.set('guardReach', 30);
     h.fetchQueue.push(answer(liteState(fullState({ settings: changed }))));
     await h.timers.at(-1)!.fn();
     expect(guard.classList.contains('changed')).toBe(true);
@@ -341,42 +367,44 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     expect(h.posted).toEqual(['!set guardRadius default', '!set sprint off']);
     const careful = h.modeButtons.find((b) => b.dataset.mode === 'careful')!;
     careful.fire('click');
-    expect(h.els.get('mode-diff')!.textContent).toMatch(/^careful changes fleeHealth 8 -> 12, guardRadius 20 -> 8, .*; tap careful again to apply$/);
     expect(h.posted).toHaveLength(2);
+    expect(h.els.get('pv-title')!.textContent).toBe('Mode careful');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!mode careful');
+    const said = h.els.get('pv-checks')!.children.map((c) => c.textContent);
+    expect(said).toContain('fleeHealth: 8 -> 12');
+    expect(said).toContain('guardRadius: 20 -> 8');
     h.fetchQueue.push(ok(['mode careful: ...']));
-    careful.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted.at(-1)).toBe('!mode careful');
+    // the filters work on All settings; the Settings tab's rows always show
     h.els.get('set-changed')!.checked = true;
     h.els.get('set-changed')!.fire('change');
-    expect(guard.hidden).toBe(false);
+    expect(reach.hidden).toBe(false);
     expect(h.rows.get('sprint')!.hidden).toBe(true);
+    expect(guard.hidden).toBe(false);
     h.els.get('set-changed')!.checked = false;
     h.els.get('set-q')!.value = 'sprint';
     h.els.get('set-q')!.fire('input');
     expect(h.rows.get('sprint')!.hidden).toBe(false);
-    expect(guard.hidden).toBe(true);
+    expect(reach.hidden).toBe(true);
+    expect(guard.hidden).toBe(false);
   });
 
-  it('quick buttons kept in this browser, the log filter, the palette from /api/help', async () => {
-    const html = renderPanelPage(fullState());
-    expect(runPage(html).els.get('quick')!.children).toHaveLength(0); // no stored list: the server's buttons stay
-    const h = runPage(html, { storage: { [QUICK_KEY]: JSON.stringify(['!pos', '!inv']) } });
-    const q = h.els.get('quick')!.children;
-    expect(q.map((b) => b.dataset.cmd)).toEqual(['!pos', '!inv']);
-    h.fetchQueue.push(ok(['pos 1 2 3']));
-    q[0]!.fire('click');
+  it('the six chips (a command that only answers runs at once, the rest open the preview), the log filter, the suggestions: commands, then items', async () => {
+    const h = runPage(renderPanelPage(fullState()), { serve: ['/api/help'] });
+    expect(h.quick.map((b) => b.dataset.cmd)).toEqual(QUICK_COMMANDS);
+    const chip = (c: string): FakeEl => h.quick.find((b) => b.dataset.cmd === c)!;
+    h.fetchQueue.push(ok(['status: up 2h']));
+    chip('!status').fire('click');
     await flush();
-    expect(h.posted).toEqual(['!pos']);
-    h.els.get('quick-edit')!.fire('click');
-    expect(h.els.get('quick-text')!.value).toBe('!pos\n!inv');
-    h.els.get('quick-text')!.value = 'status\n\n!guard on';
-    h.els.get('quick-save')!.fire('click');
-    expect(h.storage.get(QUICK_KEY)).toBe(JSON.stringify(['!status', '!guard on']));
-    expect(h.els.get('quick')!.children.map((b) => b.dataset.cmd)).toEqual(['!status', '!guard on']);
-    h.els.get('quick-reset')!.fire('click');
-    expect(h.storage.has(QUICK_KEY)).toBe(false);
-    expect(h.els.get('quick')!.children.map((b) => b.dataset.cmd)).toEqual(QUICK_COMMANDS);
+    expect(h.posted).toEqual(['!status']);
+    expect(h.els.get('pv')!.hidden).toBe(true);
+    chip('!home go').fire('click');
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!home go');
+    h.tap('pv-cancel');
+    expect(h.posted).toEqual(['!status']);
     // the log: the modules seen are offered; level and text filters
     expect(h.els.get('log-mod')!.children.map((o) => o.value)).toEqual(['move']);
     h.els.get('log-level')!.value = 'WARN';
@@ -386,19 +414,36 @@ describe('panel page script: menus and controls (Track AR, fake DOM)', () => {
     h.els.get('log-q')!.value = '(plan 7)';
     h.els.get('log-q')!.fire('input');
     expect(h.els.get('logs')!.textContent.split('\n')).toHaveLength(1);
-    // the palette
+    // the suggestions: the commands from /api/help, a pick fills the bar
     h.fetchQueue.push(answer({ commands: [{ name: 'goto', tier: 'more', group: 'go', syntax: 'x y z', help: 'walk to a feet block' }, { name: 'get', tier: 'front', group: 'work', syntax: '<item> [n]', help: 'get items' }] }));
-    h.els.get('cmd')!.fire('focus');
+    const cmd = h.els.get('cmd')!;
+    cmd.fire('focus');
     await flush();
     expect(h.fetched.at(-1)).toBe('/api/help');
-    h.els.get('cmd')!.value = 'go';
-    h.els.get('cmd')!.fire('input');
+    cmd.value = 'go';
+    cmd.fire('input');
     const pal = h.els.get('palette')!;
     expect(pal.hidden).toBe(false);
-    expect(pal.children.map((c) => c.textContent || c.children.map((x) => x.textContent).join(''))).toEqual(['more', '!goto x y z  walk to a feet block']);
+    const said = () => pal.children.map((c) => c.textContent || c.children.map((x) => x.textContent).join(' '));
+    expect(said()).toEqual(['more commands', '!goto x y z walk to a feet block']);
     pal.children[1]!.fire('pointerdown');
-    expect(h.els.get('cmd')!.value).toBe('!goto ');
+    expect(cmd.value).toBe('!goto ');
     expect(pal.hidden).toBe(true);
+    // after get: the items carried and stored
+    cmd.value = '!get cobble';
+    cmd.fire('input');
+    expect(said()[0]).toBe('!get cobblestone 1280 carried');
+    pal.children[0]!.fire('click');
+    expect(cmd.value).toBe('!get cobblestone ');
+    // Enter: the preview of the command as typed; plain words go to the planner
+    h.els.get('cmdform')!.fireWith('submit', {});
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!get cobblestone');
+    h.tap('pv-cancel');
+    cmd.value = 'build me a house';
+    h.els.get('cmdform')!.fireWith('submit', {});
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!do build me a house');
+    expect(h.els.get('pv-checks')!.children[0]!.textContent).toMatch(/^Not a command it knows/);
+    expect(h.posted).toEqual(['!status']);
   });
 });
 
@@ -412,15 +457,15 @@ describe('panel page script: the offline banner (fake DOM)', () => {
   const rows = (h: Harness): string[] => h.els.get('link-rows')!.children.map((c) => c.textContent);
 
   it('the markup: the banner is hidden while online and shown for a disconnected state', () => {
-    expect(renderPanelPage(fullState())).toMatch(/<section id="panel-link" class="wide link" role="status" aria-live="polite" hidden>/);
-    expect(renderPanelPage(kickedState(Date.now()))).toMatch(/<section id="panel-link" class="wide link" role="status" aria-live="polite">/);
+    expect(renderPanelPage(fullState())).toMatch(/<section id="panel-link" class="link" role="status" aria-live="polite" hidden>/);
+    expect(renderPanelPage(kickedState(Date.now()))).toMatch(/<section id="panel-link" class="link" role="status" aria-live="polite">/);
   });
 
   it('reconnecting: the banner says why and when, actions are greyed, world commands are not sent; it all comes back when the bot spawns', async () => {
     const h = runPage(renderPanelPage(kickedState(Date.now())));
     const banner = h.els.get('panel-link')!;
     expect(banner.hidden).toBe(false);
-    expect(banner.className).toBe('wide link link-bad');
+    expect(banner.className).toBe('link link-bad');
     expect(h.els.get('link-title')!.textContent).toBe('Kicked: reconnecting');
     expect(h.els.get('link-detail')!.textContent).toMatch(/not in the game/);
     const r = rows(h);
@@ -433,19 +478,22 @@ describe('panel page script: the offline banner (fake DOM)', () => {
     const q = (c: string) => h.quick.find((b) => b.dataset.cmd === c)!;
     expect(q('!status').disabled).toBe(false);
     expect(q('!home go').disabled).toBe(true);
-    expect(q('!stop').disabled).toBe(false);
+    expect(h.els.get('btn-stop')!.disabled).toBe(false); // the strip's Stop always goes
     // a cell's menu: no command actions, a note instead; a box still shows its contents (local)
     h.cells.get('s0')!.fire('click');
     expect(labels(h)).toEqual([]);
     expect(h.els.get('menu')!.children.map((c) => c.textContent)).toContain('Kicked: reconnecting: actions come back when the bot has spawned');
     h.cells.get('s32')!.fire('click');
     expect(labels(h)).toEqual(['Show contents']);
-    // the command box: a world command is not sent, !status is
+    // the command bar: the preview says a world command waits (Run now off, Add to queue on); !status goes
     h.els.get('cmd')!.value = '!goto 1 2 3';
     h.els.get('cmdform')!.fireWith('submit', {});
     await flush();
     expect(h.posted).toEqual([]);
-    expect(h.els.get('replies')!.textContent).toBe('> !goto 1 2 3\nnot sent: Kicked: reconnecting. !status, !set, !help and !stop still work.');
+    expect(h.els.get('pv-run')!.disabled).toBe(true);
+    expect(h.els.get('pv-queue')!.disabled).toBe(false);
+    expect(h.els.get('pv-checks')!.children.map((c) => c.textContent)).toContain('Kicked: reconnecting: Run now is off until the bot is back; Add to queue still works.');
+    h.tap('pv-cancel');
     h.fetchQueue.push(ok(['status: up 2h']));
     h.els.get('cmd')!.value = '!status';
     h.els.get('cmdform')!.fireWith('submit', {});
@@ -472,13 +520,15 @@ describe('panel page script: the offline banner (fake DOM)', () => {
     h.fetchQueue.push(answer(liteState(fullState({ link: () => ({ state: 'spawned', dead: { since: now - 500, cause: 'death.attack.mob', respawnAt: now + 1500 } }) }))));
     await h.timers.at(-1)!.fn();
     expect(h.els.get('link-title')!.textContent).toBe('Dead: respawning');
-    expect(h.els.get('panel-link')!.className).toBe('wide link link-dead');
+    expect(h.els.get('panel-link')!.className).toBe('link link-dead');
     expect(h.els.get('link-signin')!.hidden).toBe(true);
     expect(h.doc.body.classList.contains('is-offline')).toBe(true);
     expect(h.quick.find((b) => b.dataset.cmd === '!home go')!.disabled).toBe(false);
     h.fetchQueue.push(ok(['ok']));
     h.els.get('cmd')!.value = '!guard on';
     h.els.get('cmdform')!.fireWith('submit', {});
+    expect(h.els.get('pv-run')!.disabled).toBe(false);
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!guard on']);
   });
@@ -489,7 +539,7 @@ describe('panel page script: the offline banner (fake DOM)', () => {
     h.fetchQueue.push(() => Promise.reject(new Error('Failed to fetch')));
     await h.timers.at(-1)!.fn();
     expect(h.els.get('panel-link')!.hidden).toBe(false);
-    expect(h.els.get('panel-link')!.className).toBe('wide link link-down');
+    expect(h.els.get('panel-link')!.className).toBe('link link-down');
     expect(h.els.get('link-title')!.textContent).toBe('Panel not answering');
     expect(h.doc.body.classList.contains('is-offline')).toBe(true);
     expect(h.els.get('err')!.textContent).toBe('offline: Failed to fetch');
@@ -527,32 +577,51 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     for (const t of h.timers.filter((x) => x.ms === 16)) t.fn();
     return h.els.get('map-status')!.textContent;
   };
+  /** A desktop page: the map shows from the start (decision 0156). */
   const open = (opts: { stream?: boolean; storage?: Record<string, string> } = {}): Harness =>
-    runPage(renderPanelPage(fullState()), { stream: opts.stream ?? true, storage: { [VIEW_KEY]: 'map', ...opts.storage }, answers: [answer(tilesAnswer()), answer(marks())] });
+    runPage(renderPanelPage(fullState()), { stream: opts.stream ?? true, desktop: true, storage: { ...opts.storage }, answers: [answer(tilesAnswer()), answer(marks())] });
+  const mapFetched = (h: Harness): string[] => h.fetched.filter((u) => u.startsWith('/api/map') || u.startsWith('/api/marks'));
 
-  it('opens on the map: tiles and marks for the window, the map topics on the stream, the HUD, and one tap back to the cards', async () => {
+  it('a desktop always shows the map: tiles and marks for the window, the map topics on the stream, the strip; the dock tabs switch beside it', async () => {
     const h = open();
     await flush();
-    expect(h.doc.documentElement.dataset.view).toBe('map');
-    expect(h.fetched[0]).toMatch(/^\/api\/map\/tiles\?cid=m[0-9a-z]+&r=\d+&cx=1144&cz=1064&pal=0$/); // streaming: no live=1
-    expect(h.fetched[1]).toMatch(/^\/api\/marks\?cx=1144&cz=1064&r=\d+$/);
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,map,map-live');
+    expect(h.root.dock).toBe('activity');
+    expect(mapFetched(h)[0]).toMatch(/^\/api\/map\/tiles\?cid=m[0-9a-z]+&r=\d+&cx=1144&cz=1064&pal=0$/); // streaming: no live=1
+    expect(mapFetched(h)[1]).toMatch(/^\/api\/marks\?cx=1144&cz=1064&r=\d+$/);
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,map,map-live');
     expect(status(h)).toBe('1 chunks');
-    expect(h.els.get('hud-hp')!.textContent).toBe('17.5');
-    expect(h.els.get('hud-job')!.textContent).toMatch(/^get: getting 32 oak_log: 12\/32/);
-    h.els.get('view-cards')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('cards');
-    expect(h.storage.get(VIEW_KEY)).toBe('cards');
-    h.els.get('view-map')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('map');
-    expect(h.storage.get(VIEW_KEY)).toBe('map');
+    expect(h.els.get('v-health')!.textContent).toBe('17.5');
+    expect(h.els.get('now-what')!.textContent).toBe('get');
+    h.tap('dt-items');
+    expect(h.root.dock).toBe('items');
+    expect(h.storage.get('bbpanel-view')).toBe('items');
+    expect(h.els.get('dt-items')!.classList.contains('on')).toBe(true);
+    expect(h.els.get('dt-activity')!.classList.contains('on')).toBe(false);
+    h.tap('dt-advanced');
+    expect(h.root.dock).toBe('advanced');
+    expect(h.root.sub).toBe('all');
   });
 
-  it('a page on the cards joins no map topic and fetches no tile until the map shows', () => {
-    const h = runPage(renderPanelPage(fullState()), { stream: true });
-    expect(h.doc.documentElement.dataset.view).toBe('cards');
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state');
-    expect(h.fetched.filter((u) => u.startsWith('/api/map'))).toEqual([]);
+  it('a phone opens on Now: no map topic, no tile until the Map tab; Command opens the bar as a sheet; More is Settings', async () => {
+    const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { 'bbpanel-view': 'items' } });
+    expect(h.root.tab).toBe('now');
+    expect(h.root.dock).toBe('activity'); // a phone always opens on Now (the stored tab is the desktop's)
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs');
+    expect(mapFetched(h)).toEqual([]);
+    h.tap('tb-now');
+    expect(h.root.dock).toBe('activity');
+    h.fetchQueue.push(answer(tilesAnswer()), answer(marks()));
+    h.tap('tb-map');
+    await flush();
+    expect(h.root.tab).toBe('map');
+    expect(mapFetched(h)[0]).toMatch(/^\/api\/map\/tiles\?/);
+    expect(h.els.get('tb-map')!.classList.contains('on')).toBe(true);
+    h.tap('tb-cmd');
+    expect(h.root.cmd).toBe('open');
+    h.tap('tb-cmd');
+    expect(h.root.cmd).toBeUndefined();
+    h.tap('tb-more');
+    expect([h.root.tab, h.root.dock]).toEqual(['more', 'settings']);
   });
 
   it('tiles over the stream: a message adds its tiles, a gap (from newer than our rev) fetches what changed since our rev, a dimension change starts over', async () => {
@@ -588,28 +657,28 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(body).toEqual(['loaded now', 'chest "ores" (y -60)', '  holds 12 coal (2/27 slots)', '  read 60 s ago']);
     expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['walk', 'wp', 'home', 'shelter', 'dig', 'bring']); // decision 0065: a remembered chest offers Bring...
     act(h, 'walk').fire('click');
-    expect(h.els.get('sheet-confirm')!.hidden).toBe(false);
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!goto 18313 -60 17030');
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!goto 18313 -60 17030');
     expect(h.posted).toEqual([]);
     h.fetchQueue.push(ok(['walking to 18313 -60 17030']));
-    h.els.get('sheet-send')!.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!goto 18313 -60 17030']);
-    expect(h.els.get('sheet-reply')!.textContent).toBe('> !goto 18313 -60 17030\nwalking to 18313 -60 17030');
-    // a waypoint asks its name; Send stays off until it is a valid one
+    expect(h.els.get('replies')!.textContent).toBe('> !goto 18313 -60 17030\nwalking to 18313 -60 17030');
+    // a waypoint asks its name; Run now stays off until it is a valid one
     act(h, 'wp').fire('click');
-    expect(h.els.get('sheet-name')!.hidden).toBe(false);
-    expect(h.els.get('sheet-send')!.disabled).toBe(true);
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!wp set <name> 18313 -60 17030');
-    h.els.get('sheet-name')!.value = 'Panel_Map';
-    h.els.get('sheet-name')!.fire('input');
-    expect(h.els.get('sheet-send')!.disabled).toBe(false);
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!wp set panel_map 18313 -60 17030');
+    expect(h.els.get('pv-name')!.hidden).toBe(false);
+    expect(h.els.get('pv-run')!.disabled).toBe(true);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!wp set <name> 18313 -60 17030');
+    h.els.get('pv-name')!.value = 'Panel_Map';
+    h.els.get('pv-name')!.fire('input');
+    expect(h.els.get('pv-run')!.disabled).toBe(false);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!wp set panel_map 18313 -60 17030');
     // dig: one block, through !build clear
     act(h, 'dig').fire('click');
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!build clear 18313 -61 17030 18313 -61 17030');
-    h.els.get('sheet-cancel')!.fire('click');
-    expect(h.els.get('sheet-confirm')!.hidden).toBe(true);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!build clear 18313 -61 17030 18313 -61 17030');
+    h.tap('pv-cancel');
+    expect(h.els.get('pv')!.hidden).toBe(true);
     h.els.get('sheet-close')!.fire('click');
     expect(h.els.get('map-sheet')!.hidden).toBe(true);
   });
@@ -629,9 +698,11 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.els.get('box-size')!.textContent).toBe('5 x 1 x 3 = 15 blocks');
     expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'quarry']); // fill / floor / wall need a picked block
     act(h, 'clear').fire('click');
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!build clear 18311 -61 17027 18315 -61 17029\n5 x 1 x 3 = 15 blocks');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!build clear 18311 -61 17027 18315 -61 17029');
+    expect(h.els.get('pv-checks')!.children[0]!.textContent).toBe('5 x 1 x 3 = 15 blocks');
+    expect(h.els.get('pv-run')!.className).toBe('btn danger');
     h.fetchQueue.push(ok(['clearing 15 blocks']));
-    h.els.get('sheet-send')!.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!build clear 18311 -61 17027 18315 -61 17029']);
     // a picked block offers fill / floor / wall
@@ -639,7 +710,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     h.els.get('box-block')!.fire('change');
     expect(actsOf(h).map((b) => b.dataset.act)).toEqual(['clear', 'fill', 'floor', 'wall', 'quarry']);
     act(h, 'floor').fire('click');
-    expect(h.els.get('sheet-cmd')!.textContent).toBe('!build floor 18311 -61 17027 18315 17029 cobblestone\n5 x 1 x 3 = 15 blocks');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!build floor 18311 -61 17027 18315 17029 cobblestone');
   });
 
   it('layers: the Y-slice fetches its height and the switches are kept in this browser; overlays from the map-live topic', async () => {
@@ -678,9 +749,9 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
   it('without the stream the tiles are polled with the overlays (live=1); a storage that throws still shows the map', async () => {
     const h = open({ stream: false });
     await flush();
-    expect(h.fetched[0]).toMatch(/&live=1$/);
-    const blocked = runPage(renderPanelPage(fullState()), { storageThrows: true });
-    expect(blocked.doc.documentElement.dataset.view).toBe('map');
+    expect(mapFetched(h)[0]).toMatch(/&live=1$/);
+    const blocked = runPage(renderPanelPage(fullState()), { storageThrows: true, desktop: true });
+    expect(mapFetched(blocked)[0]).toMatch(/^\/api\/map\/tiles\?/);
   });
 
   // ---- decision 0141: the overview past the tiles' window, and the kept tiles ----------------
@@ -739,9 +810,9 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(asked.at(-1)).toMatch(/lvl=16&sq=35%2C33%2C-1/);
     expect(h.fetched.filter((u) => u.startsWith('/api/map/tiles')).length).toBe(tilesBefore);
     expect(status(h)).toBe('1 chunks, overview 1:16 (2)');
-    // the cards: nothing more is asked
+    // a phone on its Now tab: nothing more is asked
     const n = asked.length;
-    h.els.get('view-cards')!.fire('click');
+    h.resize(390);
     for (const t of h.timers.filter((x) => x.ms === 150 || x.ms === 30_000)) await t.fn();
     await flush();
     expect(asked.length).toBe(n);
@@ -784,7 +855,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
 
   it(`the kept tiles stop at MAP_TILES_KEEP (${MAP_TILES_KEEP}): the oldest outside the window go first, the window's stay`, async () => {
     const many = Array.from({ length: MAP_TILES_KEEP + 300 }, (_, i) => tile({ cx: 2000 + (i % 60), cz: 2000 + Math.floor(i / 60) }));
-    const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { [VIEW_KEY]: 'map' }, answers: [answer(tilesAnswer({ tiles: [tile(), ...many] })), answer(marks())] });
+    const h = runPage(renderPanelPage(fullState()), { stream: true, desktop: true, answers: [answer(tilesAnswer({ tiles: [tile(), ...many] })), answer(marks())] });
     await flush();
     expect(status(h)).toBe(`${MAP_TILES_KEEP} chunks`);
     tap(h, 186, 329);

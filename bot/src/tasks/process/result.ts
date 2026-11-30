@@ -1,5 +1,5 @@
 // How a job ended (decision 0150, docs/processes.md "How a job ended"): one result that every job hands out and every
-// reader uses (the job events, the queue, the away timeline, the panel's Jobs view, the owner's question on Discord).
+// reader uses (the job events, the queue, the away timeline, the panel's Activity, the owner's question on Discord).
 //
 //   done        it reached its goal
 //   partial     it ended by itself short of its goal: got some, or did most of it (3 of 8 iron, 95 of 96 cells)

@@ -1,4 +1,4 @@
-// docs/panel.md "Inventory": the 41 cells the server rendered, each written only when its
+// docs/panel.md "The inventory grid": the 41 cells the server rendered, each written only when its
 // signature (item, count, colour, durability, box) changed; the item pictures (GET /icons/<name>.png,
 // decision 0046) over the glyph once loaded, a 404 remembered per name; a tap or right-click opens the
 // cell's menu (menu.ts cellActions) and shows the details under the grid.

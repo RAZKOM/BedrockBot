@@ -1,10 +1,11 @@
 # The map
 
-The control panel ([panel.md](panel.md)) opens on a full-screen 2D map of what the bot knows about the world: the
-ground it has seen, the bot and what is around it, and the places it remembers.
+The control panel ([panel.md](panel.md)) shows a 2D map of what the bot knows about the world: the ground it has
+seen, the bot and what is around it, and the places it remembers.
 
-Tap a block or drag a box to send the bot there or set it to work. Every action is one chat command: the sheet shows
-the exact `!command` (and a box's size) first, and one tap on **Send** posts it like every panel action.
+Tap a block or drag a box to send the bot there or set it to work. Every action is one chat command: the sheet opens
+the panel's preview with the exact `!command` (and a box's size), and **Run now** or **Add to queue** sends it like
+every panel action ([panel.md](panel.md) "The preview").
 
 The map is painted from the bot's world cache ([world-cache.md](world-cache.md)): loaded ground is bright, ground the
 bot only remembers is paler the older the memory, and ground it never saw is dark. The `/map` debug page
@@ -12,13 +13,13 @@ bot only remembers is paler the older the memory, and ground it never saw is dar
 
 ## Views
 
-- **Map** (the default). A full-screen map. In the top left a compact bar shows health, food, the current job with
-  its time left, and **Stop** (`!stop`). On the right are the controls: **Cards**, follow (the target), zoom `+` /
-  `-`, box mode, and layers.
-- **Cards**: the panel's cards. The **Map** button in the header goes back to the map.
+- **Desktop** (from 800 px wide): the map is always on the left, under the panel's Now strip (health, food, the job
+  with its time left, **Stop**) and with the command bar under it; the rest of the panel is on the right. On the map's
+  right are its controls: follow (the target), zoom `+` / `-`, box mode, and layers.
+- **Phone**: the **Map** tab at the bottom. The strip folds to one line with Stop.
 
-The choice is kept in this browser, and so are the map's switches (layer, overlays, textures). A phone that chose the
-cards does not flash the map, and a page on the cards loads nothing for the map until the map shows.
+The map's switches (layer, overlays, textures) are kept in this browser. A phone on another tab loads nothing for the
+map until the map shows.
 
 **Gestures** are touch first:
 
@@ -31,8 +32,8 @@ cards does not flash the map, and a page on the cards loads nothing for the map 
 - **Box mode** (the square button): a drag draws a box, and the four corner handles can then be dragged. A tap draws a
   one-block box.
 
-The layout works from 360 px wide: the bar shrinks and shortens the job, the controls sit in one column on the right,
-and the sheet slides up from the bottom; from 760 px the sheet is a card on the right.
+The layout works from 360 px wide: the controls sit in one column on the right, and the sheet slides up from the
+bottom; from 800 px the sheet is a card on the right.
 
 ## Layers
 
@@ -96,7 +97,7 @@ or the bot's y when the map does not know the height.
 |---|---|---|---|
 | `walk` | Go here | `!goto x feet z` | the height is known, or the bot's is |
 | `fly` | Fly here | `!fly x feet z` | the bot wears or carries an elytra |
-| `wp` | Set waypoint... | `!wp set <name> x feet z` | asks a name (1..32 of a-z 0-9 _ -); Send stays off until it is valid |
+| `wp` | Set waypoint... | `!wp set <name> x feet z` | asks a name in the preview (1..32 of a-z 0-9 _ -); Run now stays off until it is valid |
 | `home` | Set home here | `!home set x feet z` | as Go here |
 | `shelter` | Set shelter here | `!shelter set x feet z` | as Go here |
 | `dig` | Dig this block | `!build clear x y z x y z` (a 1 x 1 x 1 clear) | the block is known and not air, water, lava or bedrock |
@@ -105,17 +106,23 @@ or the bot's y when the map does not know the height.
 | `fill` | Fill | `!build fill x1 y1 z1 x2 y2 z2 <block>` | a box and a block picked from the inventory |
 | `floor` | Floor | `!build floor x1 y1 z1 x2 z2 <block>` | a box and a picked block (at the lower y) |
 | `wall` | Wall | `!build wall x1 y1 z1 x2 z2 <height> <block>` | a box and a picked block; along the drag, first corner to second, from the lower y up |
-| `quarry` | Quarry | `!quarry x1 y1 z1 x2 y2 z2` | a box (`!quarry` takes at most 512 across and digs a layer wider than 64 in parts) |
+| `quarry` | Quarry | `!quarry x1 y1 z1 x2 y2 z2` | a box at most 512 across, within 64 blocks of the bot (a layer wider than 64 is dug in parts) |
 
 The box's y range is two numbers. They default to the lowest and highest surface of the box's columns, and you can
 edit them. The sheet shows the size (`5 x 3 x 5 = 75 blocks`) with every box command. The block picker lists the blocks
-the bot carries, most first. A box action that destroys (Clear, Quarry) has a red Send.
+the bot carries, most first. A box action that destroys (Clear, Quarry) has a red Run now.
+
+**Limits before sending.** A box action over one of the bot's limits is off in the sheet, with the reason and what to
+do: a quarry wider than 512 (`600 across: a quarry is at most 512. Split it in 2.`) or more than 64 blocks from the bot
+(`... Send it near first (Go here), then quarry.`); Clear and Fill over 262 144 blocks, Floor over 262 144 in area, Wall
+over 262 144 along the drag times its height (`300 000 blocks: a build is at most 262 144. Split it in 2.`). These are
+the bot's own limits ([commands.md](commands.md) "Limits"). A box is not held to 64 on a side.
 
 **What is not offered.** Mining a single ore by position needs no command of its own: Dig is `!build clear` on one
 block. `!get <ore>` does not take a position.
 
-**Offline.** While the bot is not in the world the sheet shows the banner's state instead of actions, as the panel's
-menus do.
+**Offline.** While the bot is not in the world the sheet shows the connection's state instead of actions, as the
+panel's menus do.
 
 ## When it fails
 
@@ -129,7 +136,9 @@ menus do.
   they leave the detailed area; they are fetched fresh when you come back.
 - **An action is missing from the sheet**: it does not apply there (Fly here needs an elytra, Dig a known solid block,
   Tunnel to here a block straight north, south, east or west of the bot).
+- **An action is greyed out with a reason**: the box is over one of the bot's limits ("Limits before sending"). Split
+  it, or send the bot nearer first.
 
 How it works: [dev/map.md](dev/map.md). Decisions [0062](decisions/0062-map-screen.md) (the map screen),
 [0141](decisions/0141-map-overview.md) (the overview), [0060](decisions/0060-surface-layer.md) (the surface layer and
-colours).
+colours), [0156](decisions/0156-panel-by-the-owners-questions.md) (the panel's layout around the map).

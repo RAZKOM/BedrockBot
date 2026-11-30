@@ -3,7 +3,7 @@
 The bot finds the containers around home, remembers what they hold, decides where each stack it carries goes, boxes
 full chests and full loads into spare shulker boxes, takes stored items back out for `!bring` and for any job through
 one supply layer, and walks a long job's full inventory home. The commands, replies and settings are in the user guide,
-[../home.md](../home.md); the panel's Storage view over the same memory is [storage.md](storage.md). Decisions:
+[../home.md](../home.md); the panel's Items tab over the same memory is [storage.md](storage.md). Decisions:
 [0028](../decisions/0028-home-logistics.md) (chest memory, the decision table, spare boxes),
 [0035](../decisions/0035-home-walking-distance.md) (walking distance), [0040](../decisions/0040-bring.md) (`!bring`),
 [0044](../decisions/0044-boxing.md) (boxing, `bot_loot`, packing priority),
@@ -499,7 +499,7 @@ Found by the e2e while the survival keeper restocked the hotbar during a box pic
 
 Decision [0040](../decisions/0040-bring.md). `!bring` takes items already stored in the chests at home and carries
 them to a player or home; `!get` makes new ones and never takes from a container. The comparison and the replies are
-in the user guide ([../home.md](../home.md) "Bring stored items"). The panel's Storage view counts the way `!stock`
+in the user guide ([../home.md](../home.md) "Bring stored items"). The panel's Items tab counts the way `!stock`
 does (`skills/home/stock.ts`, shared) and sends `!bring <item> <n> [home]` and `!chests scan` from its buttons
 ([storage.md](storage.md)).
 

@@ -5,13 +5,14 @@ wave 9 Track AP; the interaction (context menus, map actions, grouped settings, 
 wave 10 Track AR; the real item icons are wave 11. Decision records: [decisions/0026-lan-control-panel.md](decisions/0026-lan-control-panel.md),
 [decisions/0037-panel-inventory-and-statuses.md](decisions/0037-panel-inventory-and-statuses.md),
 [decisions/0039-panel-interactions.md](decisions/0039-panel-interactions.md),
-[decisions/0046-item-icons.md](decisions/0046-item-icons.md).
+[decisions/0046-item-icons.md](decisions/0046-item-icons.md); the layout by the owner's questions (the Now strip, the
+alert slot, the dock, the phone's tabs, one preview) is [decisions/0156-panel-by-the-owners-questions.md](decisions/0156-panel-by-the-owners-questions.md).
 It extends the health endpoint ([runbook.md](runbook.md) "Operations") and embeds the debug map
 ([world-cache.md](world-cache.md)).
 
 The panel makes the bot controllable from a phone or another machine on the owner's LAN without the
-game open: one page at `/` on the health server, a JSON endpoint it polls, and a command box that runs
-`!commands` through the same chat command handler as the game.
+game open: one page at `/` on the health server, a push channel (or a JSON endpoint it polls), and one
+command bar whose commands run through the same chat command handler as the game.
 
 ## Turning it on
 
@@ -52,7 +53,7 @@ config file and restart the bot (old cookies stop working).
 
 ## The page (`GET /`)
 
-The server renders the structure, the settings table and the current state as JSON. Then the page's
+The server renders the structure, the settings tables and the current state as JSON. Then the page's
 browser modules (TypeScript under `health/panel/client/`, type-stripped at startup and served by the
 bot; "Browser modules" below) fill every node from that JSON at once. After that the push channel
 keeps them current: `GET /api/stream`, with `/api/state?lite=1` polling as the fallback ("Live
@@ -61,38 +62,134 @@ updates"; decision 0061).
 There is no build step and nothing external:
 
 - no CDN and no web fonts (the system font);
-- no image files in the page: the item glyphs are inline SVG, and the real icons are requests to
-  the panel itself ("Item icons" below).
+- no image files in the page: the item glyphs and the strip's and tab bar's icons are inline SVG,
+  and the real item icons are requests to the panel itself ("Item icons" below).
 
 The machine may be offline from the internet.
 
 ### Layout
 
-Dark by default; the **light / dark** button in the header switches and remembers the choice in the
-browser (`localStorage` `bbpanel-theme`; every storage access is in try/catch, so a private window
-or blocked storage just means the choice is not kept). Without a stored choice the browser's
-`prefers-color-scheme: light` gives the light theme. A tiny script in `<head>` sets the theme before
-the first paint (no dark flash on a light phone).
+Decision [0156](decisions/0156-panel-by-the-owners-questions.md). The page is laid out by the questions
+the owner asks, in their order: is it all right, does it ask me something, why did it stop, what
+happened. Each fact has one home.
 
-**The page opens on the map** (decision 0062; [map.md](map.md)), a full-screen map with a small HUD
-(health, food, the job and its ETA, Stop). The **Cards** button switches to the cards and the **Map**
-button in the header switches back. The choice is kept in `localStorage` `bbpanel-view`, and a tiny
-script in `<head>` applies it before the first paint. A page on the cards joins no map topic and runs
-no map timer.
+| Place | What it holds | Shown |
+|---|---|---|
+| **Now strip** (`#now`) | the link dot and stale badge, where (dimension, day, clock, position), the job in plain words with its count, time left and a bar, why (its step, which queue job, who added it, its try), health, food, armour, free slots, Pause / Resume and Stop | always |
+| **Alert slot** (`#alerts`) | the link state when the bot is not in the game ("When the bot is not connected"), then one alert at a time: the brake, a question, a stalled job, each with its own buttons | always, when there is something |
+| **Map** (`#stage`) | the map screen ([map.md](map.md)) with its drawing tools | always on a desktop; the Map tab on a phone |
+| **Command bar** (`#cmdbar`) | the last replies, six chips, one command box with suggestions | under the map on a desktop; the Command tab on a phone |
+| **Activity** | now, the questions, the queue (next), the results (earlier) with filters, the notes, the bot chat, one detail level and one time window | a dock tab; the Now tab on a phone |
+| **Items** | one search over carried and stored, then Carried (the inventory grid), Stored (containers, freshness, categories) or Changes | a dock tab; the Items tab on a phone |
+| **Settings** | the mode, the 15 settings `!set` shows (`FIRST_SETTINGS`), the standing goals ("Keeps up by itself") | a dock tab; the More tab on a phone |
+| **Advanced** | All settings (every other one, with search, groups and changed only), Log, Processes, Diagnostics (the bot's other numbers, the counters, the connection, notifications, Discord, the theme, the debug map), Access (who is signed in, the devices), Commands (the reference) | a dock tab; More, then Advanced on a phone |
+| **Preview** (`#pv`) | every action before it is sent ("The preview") | opened by an action |
 
-The cards sit in a grid: **one column on a phone** (under 760 px wide; the order is inventory, bot,
-status, commands, combat, memory, planner, connection, log, settings, help), **two columns** on
-a tablet or a small laptop window, **three** from 1200 px (inventory, bot and status side by side on
-the first row). Settings and help always span the full width. Nothing is wider than the screen
-at 360 px: tables scroll inside their card, long lines wrap, and the body never scrolls sideways.
+**Desktop** (from 800 px wide): the strip on top, the alert slot under it, the map on the left with
+the command bar under it, and a dock on the right with four tabs: Activity, Items, Settings, Advanced.
+The map never leaves the screen. Advanced widens the dock. The dock's tab is kept in this browser
+(`localStorage` `bbpanel-view`, read and written in try/catch); a tiny script in `<head>` applies it
+before the first paint.
 
-### Inventory
+**Phone** (under 800 px, `PHONE_MAX_PX` 799): not the desktop squeezed. It opens on **Now**: the strip
+grown into a card, the alert with full-width buttons, then Activity. A tab bar holds Now, Map,
+Command, Items and More. On the other tabs the strip folds to one line with Stop. Command opens the
+command bar as a bottom sheet; the preview is a bottom sheet over any tab. Buttons are at least 38 px
+high, rows wrap, and nothing is wider than the screen at 360 px (the fake-DOM tests check the CSS).
+The Activity count (open questions plus notes since the last look) shows on the Activity tab and the
+Now tab, and in the tab title: `(2) BedrockBot panel`.
+
+Dark by default; **theme** in Advanced, Diagnostics switches and remembers the choice in the browser
+(`localStorage` `bbpanel-theme`). Without a stored choice the browser's `prefers-color-scheme: light`
+gives the light theme. A tiny script in `<head>` sets the theme before the first paint (no dark flash
+on a light phone).
+
+A page that does not show the map (a phone on another tab) joins no map topic and runs no map timer.
+
+### The Now strip
+
+`client/shell.ts`. From the state and the `jobs` topic:
+
+- **Where**: `overworld · day 12 · 14:05 · 120 64 -340` (the clock from the time of day, 06:00 at
+  tick 0).
+- **The job**: a pill (idle, working, paused, waiting, brake on), the job's own line, its count
+  (`12/32`, `1 200 / 4 096` read from the line) with a bar, and `about 1 min 35 s left` from the ETA.
+- **Why**: the job's step, then `queued job #4, added by <player>, try 2 of 3` (decision 0153) or
+  `typed`, then `3 waiting`.
+- **Vitals**: health, food, armour points and free slots, each a number with a thin bar.
+- **Buttons**: Pause (`!pause`) or Resume (`!resume`), whichever applies, and Stop (`!stop`); they send
+  at once.
+
+### The alert slot
+
+One alert at a time, the most urgent first. It carries its own buttons, so it is answered from any
+tab.
+
+| Alert | Text | Buttons |
+|---|---|---|
+| **Brake on** (decision 0152, the state's `brake`) | `The bot stopped working: 3 deaths in 12 min.` | See what happened (Activity), Release the brake (`!brake release`, owner only) |
+| **A question** (the away block's first ask) | the question and its countdown | a button per choice (`!answer <id> <choice>`), the default marked |
+| **Stalled** (a queue job the watchdog ended, or a note whose title ends in "stalled", newer than the last look) | `#7 !goto 1 2 3 made no progress, so the watchdog stopped it.` and why | Retry (the preview of `!queue retry <id>`), See what happened, Leave it (kept in `bbpanel-alert`) |
+
+While the brake is on, Run now is off in every preview; Add to queue still works, and the queue goes
+on once the brake is released.
+
+### Activity
+
+`client/jobs.ts`, `client/away.ts`; the away guide is [away.md](away.md), the queue's [queue.md](queue.md).
+
+- **The window**: since I last looked (the default), 1 h, 8 h, 24 h or 7 days, with the summary line
+  `while away 3 h 12 min: 5 jobs done, 1 failed, 0 deaths, 1 reconnect`. "Last look" is a time kept in
+  this browser (`bbpanel-seen`); **Mark seen** and leaving Activity set it.
+- **Detail**: Quiet, Normal, Verbose or Debug (`bbpanel-level`, default Normal): how many lines a job
+  shows, the same four levels as the bot's messages (decision 0151).
+- **Now**: the running queue job with its age, its try and a Stop (the preview of `!queue remove
+  <id>`), and the running group's lines.
+- **Questions**: each open question with its choices and countdown.
+- **Next**: the waiting jobs in order with up, down and remove (`!queue move <id> <pos>`, `!queue
+  remove <id>`, at once), the queue's line (`paused (!goto was typed)`, the hold), what happens after a
+  failed job (`!queue onfail next|stop`), Pause queue, Resume queue, and Clear (the preview of `!queue
+  clear`).
+- **Earlier**: newest first, filtered by All, Needs a look, Jobs or By itself. Each job carries its
+  result (decision 0150): **done**, **partly done** (with a bar from `40 of 64`), **failed** (why),
+  **cancelled**, or **stalled** (the watchdog ended it), and `(2 tries)` after a retry. Its lines, a line
+  of facts (items gained and lost, fights, kills, damage, chores) and one fold (`7 more: 3 commands, 4
+  item changes`) that fetches every line of the group (`GET /api/events`); a failed, stalled or partly
+  done job offers Retry (the preview of `!queue retry <id>`). What happened between jobs is the "By
+  itself" group. Without the timeline (an old bot) it shows the queue's ended jobs.
+- **Notes**: the newest notes.
+- **Bot chat and replies**: the last 30 lines the bot said (also replies that arrive later, such as
+  `arrived at ...`; `(not sent to the game)` when the chat layer dropped one, docs/chat-style.md "The
+  reply queue").
+
+The timeline (`GET /api/timeline`) is fetched when Activity shows, when the window changes, and again
+(at most every 3 s) when the state's `away.mark` moves. The queue arrives on the `jobs` topic, which the
+page always joins (the strip and the preview read it); without a stream it polls `GET /api/jobs` every
+3 s while Activity or Settings shows.
+
+### Items
+
+`client/inventory.ts`, `client/storage.ts`, `client/bring.ts`; the storage guide is
+[storage.md](storage.md).
+
+- **One search** over what the bot carries and what is stored (`GET /api/storage/search`): each result
+  with its places, Bring... and Show on map.
+- **Carried**: the inventory grid ("The inventory grid" below), the selected slot's details and the
+  cell's menu.
+- **Stored**: how fresh the containers are, **Read them now** (the preview of `!chests scan`), the
+  categories.
+- **Changes**: the recent changes to the containers.
+
+**Bring...** is one picker shared by Items and the map's chest sheet. It builds `!bring <item> <n>
+[home]` and opens the preview.
+
+### The inventory grid
 
 The inventory looks like the game's: a 9 x 3 grid of the main inventory (slots 9..35) with the
 hotbar (slots 0..8) as a separate bottom row, the selected hotbar slot outlined in the accent
 colour, and the four armour slots (head, chest, legs, feet) plus the offhand **beside** it when the
-card is at least 430 px wide (a container query), or as a row above it on a phone. Cells scale with
-the card (about 30 px on a 360 px phone, 46 px at most).
+tab is at least 430 px wide (a container query), or as a row above it on a phone. Cells scale with
+the tab (about 30 px on a 360 px phone, 46 px at most).
 
 Each cell shows the game's own icon when there is one ("Item icons" below) and otherwise is drawn: a
 hand-drawn 16 x 16 glyph for the item's class (`sword`,
@@ -104,8 +201,8 @@ else a colour from an FNV-1a hash of the name, so the same item has the same col
 box), the count when above 1, and a **durability bar** (green above 50 %, yellow above 20 %, red
 below) on tools, weapons and armour (NBT `Damage` against the durability tables of
 `skills/survival/tools.ts`). Hovering shows the full name, count, durability and box contents;
-**tapping a cell** shows them in the line under the grid and opens the cell's action menu (Track AR,
-"Interaction" below; tap again to close). Empty armour slots show a diagonal stroke.
+**tapping a cell** shows them in the line under the grid and opens the cell's menu ("Inventory menu"
+below; tap again to close). Empty armour slots show a diagonal stroke.
 
 ### Item icons
 
@@ -144,76 +241,88 @@ own index files and refuses anything outside `^[a-z0-9_]+(/[a-z0-9_]+)*$`. Rende
 in memory (4096 names at most). A new game version: change `ASSET_VERSION` (`icons/source.ts`) and
 the package pin.
 
-### Status blocks
+### Settings
 
-- header: bot name, connection state, server, task, game version; a green / red dot = `/healthz`;
-  a red **stale** badge when the last poll failed (with how long ago the last good one was; the cards
-  fade until a poll succeeds again) and the error after it;
-- **Bot**: health, food, saturation and armour points as bars with the numbers (saturation from the
-  server's `update_attributes`, armour from the worn pieces); a small 24-hour clock (noon at the top,
-  the hand turns with the time of day) with the time as hh:mm, the phase (day / dusk / night / dawn)
-  and the world's day number; position, dimension, weather (clear / rain / thunder from the server's
-  rain and thunder events; `unknown` until one arrived since the bot started), the flight, deaths this
-  run and the last death's cause and time; the **milk**, **rockets** and **elytra** rows only while there is
-  something to say (Track REL2): milk buckets carried or `autoMilk` on; rockets carried, an elytra that may fly or
-  `autoRockets` on; an elytra carried, boxed or at home (the same rule as their `!status` parts; a newcomer's card has
-  none of them);
-- **Status**: the current job in bold (the active user process's own status line: `!get`, `!build`,
-  `!unload`, `!explore`, `!goto` ..., with its ETA), the process stack as a numbered list (a state
-  badge: active / idle / paused / held by `!pause`; the name; user or auto and the priority; the
-  line and ETA), then the `!status` reply;
-- **Combat**: fights, kills, retargets, flees, guard triggers, damage taken (and in how many hits)
-  since the bot started, the last hit and how long ago;
-- **Memory**: chests remembered (reachable / unreachable; the second half of a double chest is not
-  counted), how many were opened, herds and the animals in them, forests (16-block columns with at
-  least 6 remembered logs) and ores the bot saw (by kind) within 64 blocks; **chest list** opens the
-  remembered containers as a table (`GET /api/chests`: where, kind and label, slots used, the top
-  kinds, reachable or why not). Counts only; `no world cache` when the cache is off
-  (`BEDROCKBOT_CACHE=0`);
-- **Planner**: `plannerThreads` and whether the worker runs, plans (interims, results, failed), the
-  main-thread milliseconds spent forwarding world changes to the worker (total and the longest flush),
-  crashes and starts;
-- **Connection**: server, game version, state, uptime and session, reconnects and disconnects, kicks,
-  the last disconnect (while the bot is not in the game the banner below says it first);
-- **Commands**: quick buttons, by default `!status`, `!home go`, `!stop`, `!guard on`, `!guard off`,
-  `!eat`, `!equip`, `!inv` (no `!come`: it needs a player in the game; **edit buttons** changes them,
-  Track AR), a command box with the **command palette** (any `!command`; the `!` is added when
-  missing), the replies said while the command ran, and **Bot chat**: the last 30 lines the bot said
-  (also replies that arrive later, such as `arrived at ...`; `(not sent to the game)` when the chat
-  layer dropped one: not spawned, or more than 16 waiting past its 8 per 10 s limit, docs/chat-style.md "The reply
-  queue"; a reply that waits shows when it was said);
-- **Log**: the last 50 log lines (all loggers), filterable by level, module and text (Track AR);
-- **Settings**: the `!set` table by group with switches, Reset, the mode selector and filters (Track
-  AR, "Interaction" below; every row shows the default and where the value came from: default / file
-  / startup / chat);
-- **Help**: the command registry, the modes and the settings (Track AM), fetched when opened.
+`client/settings.ts`. The Settings tab holds what the owner changes: the **mode** (`careful`,
+`normal`, `bold` or `custom`, computed from the values like `!mode status`, with a button per mode that
+opens the preview of `!mode <name>` listing what it would change: `fleeHealth: 8 -> 12`), the 15
+settings `!set` shows (`FIRST_SETTINGS`), and **Keeps up by itself**: each standing goal with a switch
+(`!set <setting> on|off`), what it keeps, its relation to the queue and its last run with its end line.
+**All settings** goes to Advanced, where every other setting is, grouped like `!help settings`
+(safety, walking, work, food, other), with a search over the name, the description and the group, and
+**changed only**.
 
-The map card is gone. Its successor is the map screen ("Map screen" below).
+Each row: the name, where its value came from (default / file / startup / chat), the description; the
+control (a **switch** for on / off, sent when flipped; a number box with the setting's min and max and
+a **set** button or Enter; a **select** for word choices such as `guardWhileWalking` reach / near / all;
+a text box with the allowed form, `x y z|none`, for the rest); the range, the default and **Reset**
+(`!set <key> default`), shown only when the value differs (the row then has an accent bar). Settings
+send at once: each is one `!set`, which the owner can set back.
+
+### Advanced
+
+- **All settings**: above.
+- **Log**: the last 50 log lines (all loggers), with a level filter (all, info and up, warnings and
+  errors, errors), a module filter (every `[module]` seen so far) and a text filter.
+- **Processes**: the process stack as a numbered list (a state badge: active / idle / paused / held by
+  `!pause`; the name; user or auto and the priority; the line and ETA), each user process with a Stop
+  (the preview of `!stop`, which ends every user command), and the raw `!status` reply.
+- **Diagnostics**: the bot's other numbers (saturation from the server's `update_attributes`, the time,
+  the position, the dimension, the weather from the server's rain and thunder events, the flight, the
+  deaths this run and the last death's cause; the **milk**, **rockets** and **elytra** rows only while
+  there is something to say, the same rule as their `!status` parts); **Connection** (server, game
+  version, state, uptime and session, reconnects, kicks, the last disconnect); **Fights** (fights,
+  kills, retargets, flees, guard triggers, damage taken and in how many hits, the last hit);
+  **World memory** (chests remembered, reachable or not, read; herds and animals; forests; ores seen
+  within 64 blocks; the **chest list**, `GET /api/chests`); **Planner** (`plannerThreads`, plans,
+  forwarding time, crashes and starts); **Notifications** (the bot's switch `!set notify on|off`, this
+  device's switch `bbpanel-notify`, what this browser can do); **Discord** (the webhook's and the
+  Discord bot's status lines, read from `GET /api/away` while Diagnostics shows, every 10 s, never
+  streamed); **This page** (stream or polling, the theme, the debug map `/map`).
+- **Access**: who is signed in (`GET /api/me`), the signed-in devices with Sign out (`GET
+  /api/devices`, `POST /api/devices/revoke`), and Approve for a code another device shows (`POST
+  /api/devices/approve`), with what each role may do. A bot without device sign-in answers 404 and the
+  section says so. The sign-in itself is in "Auth" below.
+- **Commands**: the command registry, the modes and the settings (`GET /api/help`), fetched when
+  opened.
+
+### Roles
+
+`GET /api/me` answers `{role, name, device}`; a 404 (a bot without roles) means the owner, and a 401
+sends the browser to the sign-in page. The page sets `data-role` on the root, and its CSS hides what
+that role may not use (`data-need="member"` or `"owner"` on the control):
+
+| Role | May |
+|---|---|
+| owner (and admin) | everything: every command, the settings, the roles and the brake |
+| member | every command except changing the settings, the roles and the brake (`!set`, `!mode`, `!verbose`, `!role`, `!brake release`, `!run`, `!test`) |
+| anyone else | sees the panel; runs only what answers (`!status`, `!pos`, a bare `!queue` ...) |
+
+The preview says the same when a role may not run a command, and the server checks again at
+`/api/cmd`. A member's chip shows next to the name (`<player> · member`); a tap opens Access.
 
 ### When the bot is not connected
 
-A banner across the top of the page (`#panel-link`, under the header) shows whenever the bot is not
-in the game, and goes away by itself on the first poll after it spawned again; nothing to reload. It
-comes from `state.link` (`panelLink` in `state.ts`, from `Connection.link`, the metrics' last
-disconnect and the respawn controller) and the page's `linkView` (`menu.ts`, so the unit tests run
-the same code):
+The link block (`#panel-link`, at the top of the alert slot) shows whenever the bot is not in the game,
+and goes away by itself on the first state after it spawned again; nothing to reload. It comes from
+`state.link` (`panelLink` in `state.ts`, from `Connection.link`, the metrics' last disconnect and the
+respawn controller) and the page's `linkView` (`menu.ts`, so the unit tests run the same code):
 
-| Phase | Banner | What still works |
+| Phase | Block | What still works |
 |---|---|---|
 | `connecting` (the first join, or before it) | **Connecting**, for how long, the last disconnect if any | `!status`, `!set`, `!mode`, `!help`, `!panel`, `!stop`, `!pause`, `!resume` |
 | `reconnecting` (a session ended, the backoff runs) | **Disconnected: reconnecting** or **Kicked: reconnecting** (red), the last disconnect (kind, reason, how long ago), **next try in 12 s (attempt 3)** or **attempt 3 running**, since when | the same |
 | `signin` (a Realm join waits for the Microsoft device code) | **Not signed in**, the code in large type, a link to the sign-in page, when the code expires | the same |
 | `dead` (spawned, between the death and the respawn) | **Dead: respawning**, the cause, how long ago, **respawn in 2 s** (or: automatic respawn is off) | every command (they queue for after the respawn); no inventory or map actions |
 | `offline` (closed for good: the bot is stopping) | **Offline**, since when, the last disconnect | the same as `connecting` |
-| the panel does not answer (a poll failed: the bot process restarts or stopped) | **Panel not answering**, for how long; the red **stale** badge and the error stay in the header | nothing is sent; the page keeps polling every 2 s and comes back by itself |
+| the panel does not answer (a poll failed: the bot process restarts or stopped) | **Panel not answering**, for how long; the red **stale** badge in the strip | nothing is sent; the page keeps polling every 2 s and comes back by itself |
 
-While the banner shows, the inventory cells and the map are greyed (`body.is-offline`), a cell's or a
-column's menu lists no command entries (only local ones such as a box's contents) and says why, the
-quick buttons that need the game are disabled, and the command box does not send a command that
-needs the game: it answers `not sent: Kicked: reconnecting. !status, !set, !help and !stop still
-work.` (`offlineOk` in `menu.ts` is the list). The inventory line says `(last known)`: the cells keep
-what the bot carried when it left. The banner is one column on a phone (rows wrap), and the spinner
-stops with `prefers-reduced-motion`.
+While it shows, the inventory cells and the map are greyed (`body.is-offline`), a cell's menu lists no
+command entries (only local ones such as a box's contents) and says why, and the preview of a command
+that needs the game has Run now off (`The bot is not in the game: Run now is off until the bot is
+back; Add to queue still works.`; `offlineOk` in `menu.ts` is the list of what still runs). The
+inventory line says `(last known)`. The block is one column on a phone, and the spinner stops with
+`prefers-reduced-motion`.
 
 ### Live updates
 
@@ -232,7 +341,7 @@ or a setting being edited stays as it is, and the log keeps its scroll position.
 
 | When | What the page does |
 |---|---|
-| visible tab, `EventSource` there | `GET /api/stream?topics=state`: a snapshot, then a delta about once a second while something changes, and 250 ms after each command; no polling |
+| visible tab, `EventSource` there | `GET /api/stream?topics=state,jobs` (plus `map` and `map-live` while the map shows, `storage` while Items shows): a snapshot, then a delta about once a second while something changes, and 250 ms after each command; no polling |
 | the stream refused (503: 8 streams open; 401), no state within 6 s (a proxy that buffers), or 3 drops in a row | polls `/api/state?lite=1` every 2 s; tries the stream again after 30 s, doubling per failure up to 8 min |
 | no `EventSource` (an old browser) | polls every 2 s, as before |
 | hidden tab (`document.hidden`) | closes the stream and polls every 10 s; visible again reopens the stream at once, resuming from the last id |
@@ -252,21 +361,47 @@ Every 30th render logs its time in the browser's console, at level debug / verbo
 `panel: render 0.10 ms, state 341 bytes (stream delta)`. Fallbacks log too:
 `panel: stream off (refused); polling, next try in 30 s`.
 
-## Interaction (Track AR)
+## Interaction
 
-**Everything is a chat command.** Every menu entry, switch, Reset, Stop, Pause / Resume, mode button
-and quick button sends one `!command` to `POST /api/cmd`, exactly like the command box: the chat
+**Everything is a chat command.** Every action, switch, Reset, Stop, Pause / Resume, mode, chip and
+answer sends one `!command` to `POST /api/cmd`, exactly like a command typed in the game: the chat
 handler parses it, checks the owner, logs `panel: !drop cobblestone 64 (as Steve)`, counts it and
 replies. The panel has no other way to change anything, so what it can do is what the owner can type
-in the game, and the log is the one audit trail. The reply of a menu action pops up at the bottom of
-the screen for 5 s (wherever the page is scrolled) and also shows under the command box.
+in the game, and the log is the one audit trail. The reply pops up at the bottom of the screen for 5 s
+and also shows over the command bar.
 
-**Confirmations.** A destructive entry (red) only arms on the first tap: its label becomes `tap
-again: Drop the stack (64)`, and a second tap within 4 s sends it; otherwise it disarms. Destructive
-are: dropping a whole stack or all of an item, Set home here, Set shelter here, and a mode (whose
-first tap shows what it would change). Drop 1, Select, Eat, Equip, the offhand, Walk here, the
-waypoint, Reset, the switches, Stop and Pause send at once. The menu closes on Escape or a tap
-elsewhere.
+### The preview
+
+`client/preview.ts`. One card serves every action: the command bar, a chip, the map's point and box
+actions, an inventory cell, an Items row, Bring..., a Retry, a Stop of a queue job, Clear, Read them
+now and a mode. It shows a plain title, the exact command and the checks, then **Run now**, **Add to
+queue** or **Cancel**. Nothing is sent before a tap.
+
+| Check | When | Effect |
+|---|---|---|
+| what the caller knows | a box's size, a limit, what a mode changes, how a plain sentence is planned | shown |
+| the role | the signed-in role may not run it | Run now and Add to queue off |
+| the link | the bot is not in the game and the command needs it | Run now off; Add to queue works |
+| the brake | the brake is on | Run now off; Add to queue works |
+| the running work | a queue job runs: `Run now goes first: #3 !goto 1 2 3 waits and goes on after it. Add to queue puts it behind #5.`; a typed job runs: `Run now replaces get (getting 32 oak_log).` | shown |
+
+**Run now** is red when the action destroys something (a drop, a dig, a quarry, a mode, Clear, a Stop),
+which replaces the old two-tap arming. **Add to queue** sends `!queue add <command>`; it is hidden for
+what the queue refuses (`NOT_QUEUED`, the same list as `QUEUE_REFUSE` in `tasks/queue.ts`: a guard test
+keeps them equal). After a Run now the queue goes on by itself (the queue's own rule, [queue.md](queue.md)).
+A waypoint's name is asked in the card. A command that only answers (`!status`, `!pos`, `!inv`, a bare
+`!queue`, `!wp list` ...) runs at once without the card.
+
+### The command bar
+
+`client/commands.ts`. One box: type `goto farm`, `get 32 iron_ingot` or `!bring torch 16` (the `!` is
+added). Suggestions as you type: the commands (`GET /api/help`, loaded on the first focus; name prefix
+first, then the name or the help containing the text, at most 12), then after a space the waypoints
+after `goto` and `fly`, and the items carried or stored after `get`, `bring`, `stock` and `craft`.
+Enter opens the preview. Text that is no command goes to the planner as `!do <text>`: its plan comes
+back as a reply, and `!yes` runs it. Six chips cover the common commands: Come to me (`!come`), Go home
+(`!home go`), Unload (`!unload`), Eat (`!eat`), Guard on (`!guard on`), Status (`!status`); each opens the
+preview (Status runs at once).
 
 ### Inventory menu
 
@@ -280,9 +415,12 @@ contents. What the menu model (`health/panel/menu.ts` `cellActions`) offers:
 | shield, totem of undying, arrows, fireworks, nautilus shell, maps | **To the offhand** (`!offhand <item>`) |
 | food | **Eat (best food)** (`!eat`: the eater picks the food) |
 | a shulker box | **Show contents** (local: the line under the grid) |
-| any item | **Drop 1** (`!drop <item> 1`, stacks only), **Drop the stack (n)** / **Drop** (`!drop <item> <n>`, confirmed), **Drop all n item** when more than this stack is carried (`!drop <item>`, confirmed), **Unload now** (`!unload`) |
+| any item | **Drop 1** (`!drop <item> 1`, stacks only), **Drop the stack (n)** / **Drop** (`!drop <item> <n>`, red), **Drop all n item** when more than this stack is carried (`!drop <item>`, red), **Unload now** (`!unload`) |
 | the offhand | **Back into the inventory** (`!offhand clear`) |
 | worn armour | nothing (no command takes one piece off; `!drop all` sheds everything) |
+
+Each entry opens the preview; a red one has a red Run now. The menu closes on Escape or a tap
+elsewhere.
 
 A piece worn with **Wear this** stays on: the survival kit's automatic armour pass skips that armour
 slot while the chosen item is still worn (`ArmourController` pins, `docs/survival.md` "Armour worn by
@@ -297,114 +435,61 @@ survival kit's rule), so "the stack" is the cell's count, not necessarily that c
 Decision 0062. The map screen has its own guide, [map.md](map.md). It covers the views, gestures,
 layers (surface, classes, Y-slice), the shared painting (`client/paint.ts`, also behind `/map`), the
 wire (`/api/map/tiles`, the `map` and `map-live` topics, `/api/map/slice`, `/tex/`), the overlays,
-and the point and box actions. Every action shows its exact `!command` before Send, and the reply
-appears under it. The guide also has the recipes "add an overlay" and "add a map action".
+and the point and box actions. Every action opens the preview with its exact `!command`.
 
-### Storage view
+Each box action carries its limits as data (`mapdefs.ts` `boxLimit`, docs/commands.md "Limits"), and an
+action over one is off in the sheet with the reason and what to do:
 
-Decision 0065. The third view beside the map and the cards has its own guide, [storage.md](storage.md).
-It covers the storage index (every remembered container in every dimension plus what the bot carries,
-shared with `!stock`), the search (plurals, groups, aliases, ranking), the wire (`/api/storage`,
-`/api/storage/search`, `/api/storage/container`, the `storage` topic), the view, and the actions:
-`!bring <item> <n> [home]` and `!chests scan`, each shown before Send, plus Show on map and the map chest
-sheet's Bring.... One switch (`client/views.ts`) serves the views (four since decision 0115, five since ADR 0116): any `data-goview` element
-switches, and the choice is kept in `bbpanel-view`.
+- a quarry at most 512 across (`600 across: a quarry is at most 512. Split it in 2.`), and starting
+  within 64 blocks of the bot (`93 blocks from the bot: a quarry starts within 64. Send it near first
+  (Go here), then quarry.`);
+- Clear and Fill at most 262 144 blocks, Floor its area, Wall its length times its height (`300 000
+  blocks: a build is at most 262 144. Split it in 2.`).
 
-### Jobs view
+A box is no longer held to 64 on a side: the bot's own limits decide.
 
-Decision 0115 (Track P4, programme step 4). The fourth view (**Jobs** in the header, under the map's controls and in
-the storage view) shows the job queue and the standing goals ([queue.md](queue.md)). It is driven by the `jobs` topic,
-and by `GET /api/jobs` every 3 s while the view is shown and the page does not stream.
+### Where each feature went
 
-- **The queue's line**: running, paused (and why), empty, or waiting for the bot with the reason (`the gap between
-  jobs (3 s)`, `the milk chore runs`, `night has the bot`). Next to it: Pause or Resume, Clear, and the failure policy (`next` / `stop`).
-- **Add**: a command box with the palette of the main command box (the same `/api/help` list). Send posts
-  `!queue add <command>`, and the reply shows under it.
-- **Running**: the job with its age and a Stop button (`!queue remove <id>`).
-- **Waiting**: in order. Each has up and down (`!queue move <id> <pos>`) and remove.
-- **Ended**: the last ten, newest first, each with its state badge (done, failed, cancelled, skipped), its end line and
-  Retry (`!queue retry <id>`).
-- **Standing goals**: one row each, with a switch that sends `!set <setting> on|off` (the settings path, as the
-  settings card does), what it keeps, its relation to the queue and its last run with its end line.
-- **"Add to queue"** sits next to the actions of the other views: the map's action sheet (**Queue** beside Send), the
-  storage view's Bring (**Queue**), and the Bring picker. Each one sends `!queue add` with the same command line it
-  shows before Send.
+Every feature of the five old views (map, cards, storage, jobs, away) and where it is now; the guard
+test `panel-shell.test.ts` checks that each one's controls are in that place and that each place has a
+way to it.
 
-Every control sends a chat command line through `POST /api/cmd`, so the panel adds no new power: the commands, owners
-and rate limit are those of the command box. At phone width (360 px) the rows wrap (`flex-wrap`,
-`overflow-wrap: anywhere`), the buttons are at least 34 px high, and the view does not scroll sideways (the fake-DOM
-test checks the CSS rules).
-
-### Away view
-
-ADR 0116 (Track P5, programme step 5). The fifth view (**Away** in the header, under the map's controls, in storage
-and in jobs) shows what the bot did while the owner was away. Its guide is [away.md](away.md).
-
-- **The summary line**: `while away 3 h 12 min: 5 jobs done, 1 failed, 0 deaths, 1 reconnect`, over the window.
-- **The window**: since I last looked (the default), 1 h, 8 h, 24 h or 7 days. **Group** by job (the default) or by
-  hour. **Mark seen** sets the last look to now. "Last look" is a time kept in this browser (`bbpanel-seen`, read and
-  written in try/catch). Leaving the view sets it too. A first look from a browser shows the last 8 h.
-- **Questions**: a card per open question with its choices as buttons (the default marked) and a countdown (`1 min
-  40 s left, then: next`). A tap sends `!answer <id> <choice>`.
-- **Notifications**: the bot's switch (`!set notify on|off`), this device's switch (`bbpanel-notify`), a line saying
-  what this browser can do (a secure page or not, the permission), and the last notes.
-- **Discord** (Track D3): the webhook's status line and the Discord bot's three (`!notify`'s and `!discord`'s words,
-  without their `discord:` / `discord bot:` heads): whether each is on, the gateway, the lists' sizes with the last 4
-  digits of the ids, the counts in and out, text commands and the slash commands' registration. They are read from
-  `GET /api/away` when the view is shown and every 10 s while it shows (`AWAY_DISCORD_MS`), never streamed: they
-  change every second (the gateway's age) and would spoil the deltas, and nobody reads them on another view. A failed
-  read says `not loaded (...)`; a bot with neither says so.
-- **The timeline**: newest group first. A job group has its state badge, its title and its end line; an hour group
-  has its hours. Each group shows its notable and alert lines (the newest 10), a line of facts (items gained and
-  lost, fights, kills, damage, chores run) and one fold button (`7 more: 3 commands, 4 item changes`). A tap on the
-  fold fetches every line of the group (`GET /api/events?since=<first - 1>&until=<last>&limit=200`).
-
-The rest of the page carries away mode too, on every view, from the state's `away` block (so a polling page and a
-hidden tab get it as well):
-
-- **The banner** (`#awaybar`): the first question, or the newest unseen note, with **Open**.
-- **The tab title**: `(2) BedrockBot panel`.
-- **The header button**: `Away 2`.
-
-The count is the open questions plus the notes newer than the last look.
-
-The timeline is fetched when the view is shown, when the window or the grouping changes, and again (at most every
-3 s) when the state's `away.mark` moves (a new notable or alert event, or a queue or ask event). Nothing is fetched
-at start unless the view is the remembered one. At phone width (360 px) the rows wrap, the buttons are at least
-34 px high, the Discord lines break anywhere (`.awdc`: `overflow-wrap: anywhere`, `min-width: 0`) and nothing
-scrolls sideways (the fake-DOM test checks the CSS rules).
-
-The afk task's waypoints and shelter still reach the map through `map/routes.ts` `liftTaskStatus`,
-which lifts `nav.waypoints` and `night.shelter` into `/map.json` and `map-live`.
-
-### Settings
-
-The `!set` table is grouped like `!help settings` (safety, walking, work, food, other), one row per
-setting: the name, where its value came from, the description; the control (a **switch** for on / off,
-sent when flipped; a number box with the setting's min and max and a **set** button or Enter; a
-**select** for word choices such as `guardWhileWalking` reach / near / all; a text box with the
-allowed form, `x y z|none`, for the rest); the range, the default and **Reset** (`!set <key>
-default`), shown only when the value differs (the row then has an accent bar). **Changed only** hides
-the rows at their default; the search box matches the name, the description and the group. On top,
-the **mode** (`careful`, `normal`, `bold` or `custom`, computed from the values like `!mode status`)
-and a button per mode: the first tap shows what it would change (`careful changes fleeHealth 8 -> 12,
-guardRadius 16 -> 8, ...; tap careful again to apply`), the second sends `!mode careful`.
-
-### Commands and status
-
-- **Command palette**: focusing the command box loads the command registry once (`GET /api/help`);
-  typing filters it (name prefix first, then the name or the help containing the text), grouped front
-  door / more, at most 12; a tap fills the box with `!name ` to add the arguments. Once a space is
-  typed the list gets out of the way. Enter sends as before.
-- **Quick buttons**: **edit buttons** opens a box with one command per line; **save** keeps the list
-  in this browser (`localStorage` `bbpanel-quick`, at most 24 buttons; a blocked storage just means
-  the defaults), **defaults** goes back to the server's list.
-- **Status**: each user process in the stack has a **Stop** button (`!stop`, which ends every user
-  command: there is no per-process stop; guard and night keep running); **Pause** (`!pause`) and
-  **Resume** (`!resume`) are enabled by the state's `paused`, and `commands held (!pause)` shows while
-  held.
-- **Log**: a level filter (all, info and up, warnings and errors, errors), a module filter (every
-  `[module]` seen so far) and a text filter, applied to the last 50 lines on every poll.
+| Feature (before) | Now |
+|---|---|
+| map canvas, layers, Y-slice, overlays, overview, follow, zoom | Map (the stage) |
+| the map's tap sheet and box sheet with their actions | Map; Send and Queue are the preview's Run now and Add to queue |
+| the map HUD (health, food, the job, Stop) | the Now strip |
+| the header (name, link dot, stale badge) | the Now strip |
+| the header (connection, server, task, version), the light / dark button | Advanced, Diagnostics |
+| the offline banner | the alert slot's link block |
+| the away banner | the alert slot (brake, question, stalled) |
+| the inventory card and its cell menu | Items, Carried |
+| the Bot card: armour, free slots | the Now strip |
+| the Bot card: saturation, clock, position, dimension, weather, flight, milk, rockets, elytra, deaths | Advanced, Diagnostics (the clock and position also in the strip) |
+| the Status card: the job, its ETA, Pause / Resume | the Now strip |
+| the Status card: the process stack with Stop, the raw `!status` | Advanced, Processes |
+| the Commands card: command box, palette, replies | the command bar |
+| the Commands card: quick buttons | six fixed chips; the editor is gone (the suggestions do the rest) |
+| the Commands card: bot chat | Activity, Bot chat and replies |
+| the Combat, Memory, Planner and Connection cards, the chest list | Advanced, Diagnostics |
+| the Log card | Advanced, Log |
+| the Settings card: the mode and the 15 of `!set` | Settings |
+| the Settings card: every other setting, search, changed only | Advanced, All settings |
+| the Help card | Advanced, Commands |
+| the Storage view: search, results, Bring, Show on map | Items (one search over carried and stored) |
+| the Storage view: containers, freshness, Read them now, categories, recent changes | Items, Stored and Changes |
+| the Bring picker | Bring..., from Items or the map's chest; its command goes to the preview |
+| the Jobs view: running, waiting with up / down / remove, pause, resume, clear, the failure rule | Activity, Now and Next |
+| the Jobs view: ended jobs with Retry | Activity, Earlier (results) |
+| the Jobs view: standing goals | Settings, Keeps up by itself |
+| the Jobs view: the add box | Add to queue in the preview |
+| the Away view: summary, window, mark seen, questions, notes, timeline | Activity |
+| the Away view: the group by hour | gone: jobs are groups, and the time between them is "By itself" |
+| the Away view: notification switches, Discord lines | Advanced, Diagnostics |
+| the two-tap arming, the storage confirm, the map's Send / Queue | the preview |
+| the clock dial | the time as text in the strip and in Diagnostics |
+| (new) the detail level, the Earlier filters, results with a bar, the brake, the stalled alert | Activity, the alert slot |
+| (new) who is signed in, the devices, Approve | Advanced, Access |
 
 ### The new commands
 
@@ -420,21 +505,16 @@ Two inventory actions had no command; they are ordinary owner commands (`chat/co
 
 Both go through the survival kit's `StackRequests` (one inventory screen at a time with the kit's own
 drops and armour moves; `busy` while the kit works). A shield moved out goes back by itself while the
-bot is idle (the shield controller, [pve.md](pve.md) "Shield"); a totem stays.
+bot is idle (the shield controller, [dev/pve.md](dev/pve.md) "Shield"); a totem stays.
 
 ### Not from the panel, and why
 
-- **Crafting** is possible now (wave 11 Track AW, [crafting.md](crafting.md), decision 0045): `!craft
-  <item> [n]` crafts through the normal screens (the inventory's 2 x 2 grid, or a crafting table the
-  bot finds, places or makes) and `!compact [kind]` turns raw metals, ingots, gems, coal, redstone and
-  lapis into storage blocks; `!unload` compacts by itself when a chest cannot take the load. The
-  panel can offer it like every other action, as a chat command through `POST /api/cmd`: a `Craft...`
-  entry on an inventory cell (`RecipeIndex.byOutput` on the task's `craftControlOf(task)` lists what
-  the item makes, `canCraft` what the bot can make now with the shortfall for the label) sending
-  `!craft <item> <n>`, and a `Compact` quick button sending `!compact`. Not built in this track: the
-  menu entry itself (panel code is Track AR's).
+- **Crafting** ([crafting.md](crafting.md), decision 0045): `!craft <item> [n]` and `!compact [kind]`
+  are typed in the command bar (the suggestions offer the items after `craft`); no inventory cell
+  offers a `Craft...` entry yet.
 - Taking off one worn armour piece, mining a clicked spot, build markers: no command does it.
 - Moving stacks around (hotbar drag): no `!move` command; not needed for any action above.
+- The long build texts of `GET /api/build` are not shown yet.
 
 ## Push channel (`GET /api/stream`)
 
@@ -466,7 +546,7 @@ first so that a new end is an append op, the hold line) and the goals' rows. It 
 
 `index.ts` subscribes to the event bus while the panel serves (`events.subscribe`) and unsubscribes in
 `stop()`. A page that connects late asks `GET /api/events` once for what it missed, then follows the
-topic. Event ids increase across restarts, so a gap shows. The Away view (Track P5, "Away view" above)
+topic. Event ids increase across restarts, so a gap shows. Activity's timeline ("Activity" above)
 reads the history through `GET /api/timeline` and `GET /api/events`, not through this topic.
 
 **Resuming.** One sequence numbers every message of every topic. A client that reconnects with
@@ -542,7 +622,7 @@ notifications) is a topic. Nothing in the panel's files changes.
    `panel.use((path, req, res) => ...)`. Routes added this way sit behind the panel's token, are
    tried after the panel's own routes and before the modules, and work before or after `start()`.
    Only `state` has a built-in polling fallback.
-3. **Page.** In the card's module (`client/<card>.ts`, set up from `main.ts`), call
+3. **Page.** In the part's module (`client/<part>.ts`, set up from `main.ts`), call
    `page.listen('notes', (data, id) => ...)` inside the setup (the same for the panel's own
    `events` topic). The transport adds the topic to
    `?topics=` and reopens a running stream, resuming from the last id. A listener that throws is
@@ -610,8 +690,10 @@ keeps the results in memory, and serves them as native ES modules:
 - A file with only types (`client/page.ts`) is not served.
 - Every module is reachable from `boot.ts`. Each module stays under its byte budget.
 
-**Adding a card** is one module, `client/<card>.ts`, exporting `setup<Card>(page)` that returns a
-render function, plus one line in `main.ts` to call it and its render. The markup stays in `page.ts`.
+**Adding a part** is one module, `client/<part>.ts`, exporting `setup<Part>(page, views)` that returns a
+render function, plus one line in `main.ts` to call it and its render. The markup stays in `page.ts`, in the place
+of "Layout" that answers the question it serves; a new feature also gets a row in `panel-shell.test.ts`'s feature
+list, which checks that it is reachable.
 
 ## Budgets
 
@@ -621,9 +703,9 @@ page, so a new card raises the piece it lives in. Raise a number only with the r
 
 | Piece | Budget | Worst case (unit fixture) | Live (bds-core e2e) | Enforced by |
 |---|---|---|---|---|
-| `html`: `GET /` (structure, CSS, glyphs, the embedded lite state) | 179 000 (decision 0153's `retryMax` and `resumeTyped` rows, 178 124 measured; 177 500 after decision 0152's `stallMinutes` and `brake` rows, 176 853 measured; 176 000 after the message levels' `replyTo` and seven `verbose*` rows, 175 334 measured; 171 000 after Track E14's `farmRoute` row, 170 471 measured; 170 000 after Track K8's `foodStock` row, 169 768 measured; 169 000 after Track B3's `buildColumnMax`, `buildBurst` and `buildResume` rows, 168 395 measured; 167 000 after Track E13's `workArchers` row, 165 806 measured; 166 000 after Track D3's `discordText` row and the Away view's Discord section, 165 109 measured; 165 000 after Track E12's two setting rows, 164 302 measured on Track D3's base; 163 500 after Track D1's four Discord setting rows, 162 940 measured; 161 000 after Tracks E11 and N1's setting rows, 160 487 measured; 160 000 after Track P5's Away view, 159 144 measured; 154 000 after Track K6's two setting rows, 153 211 measured; 152 500 after Track P4, 149 000 before it, raised by the tracks after K3 with their setting rows; 120 000 before decision 0065, 128 000 before Track F9c, 130 000 before Track M1, 134 000 before Track F11, 136 000 before Track M3, 137 000 before Track F17, 138 500 before Track K1, 140 000 before Track R9, 141 500 before Track K3) | 170 471 (2026-11-28, with Track E14's `farmRoute` row); 168 395 (2026-11-22, with Track B3's three build setting rows, 1 923 bytes over 166 472); 165 109 (2026-11-21, with Track D3's `discordText` row, the Away view's Discord section and its `.awdc` rule, 807 bytes over 164 302); 162 940 (2026-11-20, with Track D1's `discordBot`, `discordUsers`, `discordChannels` and `discordNotes` rows, 2 453 bytes over 160 487); 159 144 (2026-11-20, with Track P5's Away view: its markup and banner 1 842 bytes, its CSS 1 583, the Away buttons 699, the `notify`, `askOwner` and `askWaitS` rows 1 678); 151 208 (2026-11-20, with Track P4's Jobs view: its markup, the Jobs and Queue buttons and its CSS, 3 171 bytes over 148 037); 141 705 (2026-11-17, with Track K3's `milkRange` row, 710 bytes); 140 995 (2026-11-17, with Track R9's `fireworksKeep` and `autoRockets` rows and the rockets vitals row, 1 467 bytes); 139 528 (2026-11-17, with Track K1's three milk setting rows and the milk vitals row, 1 829 bytes); 137 699 (2026-11-15, with Track F17's `flyCaveWindows` row, 709 bytes; the rows since Track M3 had taken it to 136 990); 136 256 (2026-11-14, with Track M3's `flyLandMobs` row and the longer `fleeFly` description, 866 bytes; the rows since Track F11 had taken it to 135 390); 134 643 (2026-11-13, with Track F11's `flyLandOver` row, 777 bytes; the rows since Track M1 had taken it to 133 866); 131 066 (2026-11-10, with Track M1's mob group of four setting rows, about 2.4 KB); 128 663 (with the `flyLearnedEntry` row: the settings rows added since decision 0065, each a few hundred bytes in the markup and in the embedded state, had taken it to within one row of 128 000; then 121 594 (decision 0062: plus the map screen's markup and CSS; decision 0065: plus the storage view, the Bring picker and their CSS, about 5 KB)) | 104.4 KB (bds-cache) | `panel-budgets`, `panel-menu`, `panel-core`, `panel-actions`, `panel-stream`, `panel-map` |
-| `module`: one browser module, raw | 20 000 | 18 510 (2026-11-27, `mapview.ts` with Track P6's overview; `paint.ts` 15 605, `storage.ts` 10 149); 17 287 before | the same | load at startup (refuses), `panel-budgets`, `panel-stream` |
-| `modules`: all modules, raw | 240 000 (120 000 before decision 0062, 170 000 before decision 0065, 200 000 before Track P5, 216 000 before Track D3, 218 500 before Track P6) | 236 169 (2026-11-27, 77 878 gzip, with Track P6's `client/overview.ts` 9 831 raw and `client/squares.ts` 5 489 raw, the kept tiles in `client/tiles.ts` and the overview in `client/mapview.ts`); 217 445 (2026-11-21, 71 430 gzip, with Track D3's Discord lines in `client/away.ts`, 13 948 -> 16 272 raw, and their type and timer in `shared.ts`, 7 420 -> 7 930; 214 611 on its base); 214 277 (2026-11-20, 70 598 gzip, with Track P5's `client/away.ts`, 13 959 raw, 4 609 gzip, and the notifications in `boot.ts` and `dom.ts`); 195 255 (2026-11-20, with Track P4's `client/jobs.ts`, 8 236 raw, 2 875 gzip); 184 231 (61 229 gzip; the map screen about 80 KB of it; decision 0065: `storage.ts`, `bring.ts`, `storedefs.ts`, `views.ts` about 19.6 KB, 7.1 KB gzip) | the same | `panel-budgets`, `panel-stream` |
+| `html`: `GET /` (structure, CSS, glyphs, the embedded lite state) | 190 000 (decision 0156's layout: the Now strip, the alert slot, the preview card, the dock, the phone's tab bar and its icons, Access; the CSS 19 639 -> 23 006 bytes; 188 493 measured, 178 305 on its base; 179 000 after decision 0153's `retryMax` and `resumeTyped` rows, 178 124 measured; 177 500 after decision 0152's `stallMinutes` and `brake` rows, 176 853 measured; 176 000 after the message levels' `replyTo` and seven `verbose*` rows, 175 334 measured; 171 000 after Track E14's `farmRoute` row, 170 471 measured; 170 000 after Track K8's `foodStock` row, 169 768 measured; 169 000 after Track B3's `buildColumnMax`, `buildBurst` and `buildResume` rows, 168 395 measured; 167 000 after Track E13's `workArchers` row, 165 806 measured; 166 000 after Track D3's `discordText` row and the Away view's Discord section, 165 109 measured; 165 000 after Track E12's two setting rows, 164 302 measured on Track D3's base; 163 500 after Track D1's four Discord setting rows, 162 940 measured; 161 000 after Tracks E11 and N1's setting rows, 160 487 measured; 160 000 after Track P5's Away view, 159 144 measured; 154 000 after Track K6's two setting rows, 153 211 measured; 152 500 after Track P4, 149 000 before it, raised by the tracks after K3 with their setting rows; 120 000 before decision 0065) | 188 493 (2026-11-30, decision 0156: the worst-case fixture's CSS 23 010, embedded state 23 721, glyphs and icons 8 890, the 15 front setting rows 9 191, the other settings 89 881); 178 305 on its base; the older measures are in the decision records | 176 797 to 182 535 (bds-reg, 2026-11-30: panel-core fresh and with its loaded inventory) | `panel-budgets`, `panel-menu`, `panel-core`, `panel-actions`, `panel-stream`, `panel-map` |
+| `module`: one browser module, raw | 20 000 | 18 438 (2026-11-30, `mapview.ts`; `away.ts` 16 256, `paint.ts` 15 605, `mapdefs.ts` 12 117, `storage.ts` 10 015, `shell.ts` 9 610) | the same | load at startup (refuses), `panel-budgets`, `panel-stream` |
+| `modules`: all modules, raw | 270 000 (decision 0156: the strip and the alert slot `client/shell.ts` 9 610, the preview `client/preview.ts` 7 062, the devices `client/access.ts` 4 089, the notifications split out of `client/away.ts` into `client/notify.ts` 6 173, Activity's results; 240 000 before it, 120 000 before decision 0062, 170 000 before decision 0065, 200 000 before Track P5, 216 000 before Track D3, 218 500 before Track P6) | 265 016 (2026-11-30, 35 modules, 89 011 gzip; 236 171 in 31 modules on its base); 236 169 (2026-11-27, 77 878 gzip, with Track P6's overview); 217 445 (2026-11-21, with Track D3's Discord lines); 214 277 (2026-11-20, with Track P5's Away view); 195 255 (2026-11-20, with Track P4's Jobs view); 184 231 (decision 0065) | the same | `panel-budgets`, `panel-stream` |
 | `snapshot`: a state snapshot (= the lite poll) | 24 000 | 19 569 | 7.6 to 12.5 KB | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `delta`: one state delta on a busy second | 4 000 | 682 (14 ops) | 340 to 660 | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `event`: one message on the `events` topic | 2 000 | - | 242 | `panel-stream`, a log warning once at run time |
@@ -655,18 +737,18 @@ To print the worst case:
 | `GET /api/chests` | the remembered containers, nearest first: `[{"x":10,"y":-60,"z":4,"kind":"chest","label":"ores","stacks":12,"size":27,"top":[["coal",320],["iron_ore",40]],"unreachable":null,"readAt":1761753600000}]` (`[]` without a world cache; Track AP) |
 | `GET /api/build` | Track B5 (decision [0130](decisions/0130-build-replies-that-fit.md)): the full texts of the builder's long replies (what `!build more` pages through), the newest first: `{"texts":[{"topic":"materials","title":"materials for file house at 100 -60 20","lines":["..."],"at":1763900000000}]}` (`{"texts":[]}` without a builder; at most 400 lines a text, one text a topic); no card shows them yet ([build.md](build.md) "Replies that fit the chat") |
 | `GET /api/marks` | Track AR: what the panel's map draws beyond `/map.json`, within 256 blocks of the bot, nearest first, at most 200 each: `{"chests":[{"x":10,"y":-60,"z":4,"kind":"chest","label":"ores","unreachable":false}],"herds":[{"x":5.5,"y":-60,"z":5.5,"n":5,"kind":"cow","penned":true}]}` (empty lists without a world cache) |
-| `GET /api/marks?cx&cz&r` | decision 0062: the same for a window (centre chunk, radius in chunks, at most 16), plus `blocks` from the cache's marks (`{"ore":[[x,y,z,"diamond_ore"]],"spawner":[...],"bed":[...],"station":[...],"farmland":[...],"forest":[[x,y,z,logs]]}`, nearest first, only the kinds present) and chest contents (`top`, `stacks`, `size`, `readAt`); [map.md](map.md) "Wire" |
-| `GET /api/map/tiles?cid&cx&cz&r&pal[&since&win][&live=1]` | decision 0062: the compact tiles of a window (r up to 16), the palette entries from index `pal`, the window registered for the `map` topic; `live=1` adds the overlays ([map.md](map.md) "Wire") |
+| `GET /api/marks?cx&cz&r` | decision 0062: the same for a window (centre chunk, radius in chunks, at most 16), plus `blocks` from the cache's marks (`{"ore":[[x,y,z,"diamond_ore"]],"spawner":[...],"bed":[...],"station":[...],"farmland":[...],"forest":[[x,y,z,logs]]}`, nearest first, only the kinds present) and chest contents (`top`, `stacks`, `size`, `readAt`); [dev/map.md](dev/map.md) "Wire" |
+| `GET /api/map/tiles?cid&cx&cz&r&pal[&since&win][&live=1]` | decision 0062: the compact tiles of a window (r up to 16), the palette entries from index `pal`, the window registered for the `map` topic; `live=1` adds the overlays ([dev/map.md](dev/map.md) "Wire") |
 | `GET /api/jobs` | decision 0115: the `jobs` topic's value (`JobsSummary`: `on`, `queue` with the running, waiting and last 10 ended jobs, `goals`, `me`: the owner the panel runs as); `on: false`, `queue: null` on a task without walking; 405 other methods |
 | `GET /api/timeline?since=<ms>\|hours=<h>&group=job\|hour&tz=<min>` | ADR 0116: the away timeline of a window (`since` wall-clock ms, clamped to the last 31 days; else `hours`, default 8, at most 744): `{since, to, group, total, truncated, counts, line, groups: [{key, kind, title, from, to, state, end, head, moreHead, folded, ids, facts}], olderGroups}`, newest group first, at most 48; `tz` = the page's minutes east of UTC (an hour group starts at the page's whole hour); 400 on a bad parameter; 405 other methods ([away.md](away.md) "The timeline") |
 | `GET /api/away` | ADR 0116: the state's `away` block with every kept note (20) and the rate limiter's counters (`offered`, `sent`, `folded`, `waiting`) |
 | `GET /sw.js` | ADR 0116: the service worker a secure page registers to show a notification on a phone (two listeners: claim, and a tap focuses or opens the panel); plain `text/javascript` |
-| `GET /api/storage`, `/api/storage/search?q=`, `/api/storage/container?x&y&z&dim` | decision 0065: the storage index (the summary with every category and container; a ranked search with every place and its last changes; one container as remembered); the `storage` topic pushes the summary; [storage.md](storage.md) "Wire" |
+| `GET /api/storage`, `/api/storage/search?q=`, `/api/storage/container?x&y&z&dim` | decision 0065: the storage index (the summary with every category and container; a ranked search with every place and its last changes; one container as remembered); the `storage` topic pushes the summary; [dev/storage.md](dev/storage.md) "Wire" |
 | `GET /api/map/slice?y&cx&cz&r&pal` | decision 0062: the Y-slice: the cache class of every cell at y and the block names of loaded columns (r up to 8); 400 without a numeric y |
 | `GET /tex/<block>.png` | decision 0062: the block's 16 x 16 top face from the installed game's art (the same allowlist and cache as `/icons/`), or 404 and the map keeps the colour |
 | `GET /icons/<name>.png` | the item's icon (`image/png`, 16 x 16 or 32 x 32), or 404 `{"error":"no icon for this item"}`; `HEAD` the same without the body; 405 other methods ("Item icons") |
 | `POST /api/cmd` `{"text":"!wp set base"}` | 200 `{"command":"!wp set base","ok":true,"replies":["waypoint base set to 10 -60 20"]}`; 409 `ok:false` + `error` when there is no owner to run as; 400 bad body; 413 body over 4 KiB; 429 over 5 commands per second; 405 other methods |
-| `GET /api/events`, `/api/events/summary`, `/api/events/kinds` | decision 0059: the bot's event history (filters, the 8-hour summary, the registry); mounted from `bot/src/events/routes.ts`, documented in [events.md](events.md) "Query API" |
+| `GET /api/events`, `/api/events/summary`, `/api/events/kinds` | decision 0059: the bot's event history (filters, the 8-hour summary, the registry); mounted from `bot/src/events/routes.ts`, documented in [dev/events.md](dev/events.md) "Query API" |
 | `GET /healthz`, `/metrics`, `/map`, `/map.json` | as before (runbook "Operations") |
 
 `PanelState` (`v` 1; `bot/src/health/panel/state.ts`):
@@ -697,12 +779,13 @@ To print the worst case:
   "link": { "phase": "reconnecting", "state": "connecting", "since": 1761753597000, "retryAt": 1761753612000, "attempt": 3,
             "lastDisconnect": { "ts": "2026-10-29T16:00:00.000Z", "kind": "kick", "reason": "kicked_for_idle" },
             "signIn": null, "death": null },   // "When the bot is not connected"; phase "online" = no banner
+  "brake": { "trigger": "deaths", "why": "3 deaths in 12 min", "since": 1761753600000 },   // decision 0152, the alert slot; null while it is off
   "away": { "notify": true, "mark": 4120,      // ADR 0116: away mode (null without it); mark = the newest notable/alert, queue or ask event id
             "notes": [{ "id": 3, "ts": 1761753600000, "kind": "life.died", "event": 4118, "title": "the bot died", "body": "died (zombie) at ... It respawns by itself; ...", "n": 1, "ask": null }],
             "asks": [{ "id": 2, "key": "queue-fail", "text": "job #4 !craft diamond_sword failed (...): retry it, go on with the next, or pause the queue?",
                        "choices": [{ "id": "retry", "label": "retry it (next in line)", "n": 1, "yes": true, "no": false }, "..."],
                        "default": "next", "askedAt": 1761753600000, "until": 1761753720000 }] },
-  "quick": ["!status", "!home go", "!stop", "!guard on", "!guard off", "!eat", "!equip", "!inv"]
+  "quick": ["!come", "!home go", "!unload", "!eat", "!guard on", "!status"]   // the command bar's six chips (decision 0156)
 }
 ```
 
@@ -805,15 +888,16 @@ codes become `***`). The bot account's sign-in tokens (prismarine-auth cache) ar
 | `health/panel/icons/source.ts` | the asset folder of the `minecraft-assets` package (`ASSET_VERSION`), `FsAssets` (path allowlist) |
 | `health/panel/icons/models.ts`, `render.ts` | the model's parent chain (`resolveModel`) and the `display.gui` renderer (`renderModel`: projection, shading, front-to-back compositing) |
 | `health/panel/icons/names.ts`, `png.ts` | the Bedrock -> Java name aliases, the solid parents, the tints; the pngjs wrapper (decode, encode, first frame, tint, overlay) |
-| `health/panel/client/boot.ts`, `main.ts`, `page.ts`, `dom.ts` | decision 0061: the entry (the only module reading browser globals); the wiring (`start(env)`: theme, the cards, render, stale marker); the shared `Page` object; the small DOM interfaces and helpers (`makeUi`, `nice`, `dur`, ...) |
+| `health/panel/client/boot.ts`, `main.ts`, `page.ts`, `dom.ts` | decision 0061: the entry (the only module reading browser globals); the wiring (`start(env)`: theme, every part, render, stale marker); the shared `Page` object (`send`, `preview`, `listen`); the small DOM interfaces and helpers (`makeUi`, `nice`, `dur`, ...) |
 | `health/panel/client/transport.ts`, `delta.ts` | decision 0061: how the state arrives (stream, fallback polling, hidden tab, `on(topic)`); the delta codec (also used by the server) |
-| `health/panel/client/inventory.ts`, `cards.ts`, `logs.ts`, `settings.ts`, `link.ts`, `commands.ts`, `popup.ts`, `tables.ts` | the page's cards, one module each (until decision 0061 the one `client.ts` string; Track AP and AR behaviour unchanged): the cells and their menu; bot, vitals, status, stack, combat, memory, planner, connection, chat; the log and its filter; the settings controls and modes; the offline banner; the command box, quick buttons and palette; toast and menu; Help and the chest list |
-| `health/panel/page.ts` | the page (`renderPanelPage`): structure, CSS (themes, responsive grid), the 41 inventory cells, the status blocks; Track AR: the grouped settings rows, the mode bar, the menu, toast, palette and map markup; decision 0062: the map screen markup and CSS (`mapScreenHtml`), the view switch before the first paint; decision 0065: the storage view and the Bring picker (`storageScreenHtml`, `bringSheetHtml`), three views in `VIEW_BOOT` |
+| `health/panel/client/views.ts`, `shell.ts`, `preview.ts`, `access.ts`, `notify.ts` | decision 0156: which dock tab, phone tab and Advanced section shows (`views.shows`, `bbpanel-view`); the Now strip, the alert slot, who is signed in (`setupShell`, `countOf`, `clockOf`); the one preview (`setupPreview`, `readOnly`, `allowed`, `roleOf`, `runningLine`, `NOT_QUEUED`); Advanced, Access (`setupAccess`, `devicesOf`); the notification switches and the Discord lines (`setupNotify`) |
+| `health/panel/client/inventory.ts`, `cards.ts`, `logs.ts`, `settings.ts`, `link.ts`, `commands.ts`, `popup.ts`, `tables.ts` | the cells and their menu; Diagnostics and Processes (the bot's other numbers, the counters, the stack); the log and its filter; the settings controls and the mode; the link block; the command bar (chips, suggestions, `barCommand`, `argSuggestions`); toast and menu; Help and the chest list |
+| `health/panel/page.ts` | the page (`renderPanelPage`): structure and CSS (themes, the desktop grid, the phone's one column and tab bar), the Now strip, the alert slot, the map screen (`mapScreenHtml`), the preview card, the Bring picker, the command bar, the dock with Activity, Items (the 41 inventory cells), Settings (the front rows) and Advanced (every other row, the sections), the tab bar; `STATUS_BLOCKS`; the dock's tab before the first paint (`VIEW_BOOT`) |
 | `health/panel/client/menu.ts` (re-exported by `health/panel/menu.ts`) | Track AR: the menu model (`cellActions`, `settingActions`, `setCommand`, `settingVisible`, `modeOf`, `modeChanges`, `stackActions`, `paletteMatch`, `offlineOk`, `linkView`, `parseLog`, `logVisible`); a typed module since decision 0061 (it was the `MENU_JS` string): the page imports it, the server and the tests through `menu.ts` |
-| `health/panel/client/paint.ts`, `tiles.ts`, `mapview.ts`, `mapinput.ts`, `maptex.ts`, `overlays.ts`, `mapsheet.ts`, `mapdefs.ts`; `health/map/live.ts` | decision 0062: the map screen (the painting shared with `/map`, the tile store, the view, gestures, textures, overlays, the action sheet, the registries; `MapLive`: the `map` and `map-live` topics, `/api/map/tiles`, `/api/map/slice`); one line each in [map.md](map.md) "Files" |
-| `health/panel/storage.ts`; `client/storage.ts`, `bring.ts`, `storedefs.ts`, `views.ts` | decision 0065: `StorageLive` (the storage routes and topic, the recent changes); the storage view, the Bring picker, the actions as data, the one view switch (map, cards, storage); [storage.md](storage.md) "Files" |
-| `health/panel/jobs.ts`; `client/jobs.ts` | decision 0115: `JobsLive` (the `jobs` topic, `/api/jobs`); the Jobs view (`setupJobs`, `queueLine`: the "add to queue" line the other views send); the queue and the goals themselves are `tasks/queue.ts` and `tasks/goals.ts` ([queue.md](queue.md)) |
-| `health/panel/away.ts`; `notes.ts`; `client/away.ts` | ADR 0116: `AwayLive` (the state's `away` block, `/api/timeline`, `/api/away`, `/sw.js`); `noteFor` and `NoteLimiter` (what notifies, what it says, the rate limit); the Away view, the banner and the title (`setupAway`); the timeline is `events/timeline.ts`, the questions `tasks/ask.ts` and `chat/commands-ask.ts` ([away.md](away.md)) |
+| `health/panel/client/paint.ts`, `tiles.ts`, `mapview.ts`, `mapinput.ts`, `maptex.ts`, `overlays.ts`, `mapsheet.ts`, `mapdefs.ts`; `health/map/live.ts` | decision 0062: the map screen (the painting shared with `/map`, the tile store, the view, gestures, textures, overlays, the action sheet, the registries; `MapLive`: the `map` and `map-live` topics, `/api/map/tiles`, `/api/map/slice`); one line each in [dev/map.md](dev/map.md) "Files" |
+| `health/panel/storage.ts`; `client/storage.ts`, `bring.ts`, `storedefs.ts` | decision 0065: `StorageLive` (the storage routes and topic, the recent changes); Items (the search, Stored, Changes), the Bring picker, the actions as data; [dev/storage.md](dev/storage.md) "Files" |
+| `health/panel/jobs.ts`; `client/jobs.ts` | decision 0115: `JobsLive` (the `jobs` topic, `/api/jobs`); Activity's Now and Next and Settings' goals (`setupJobs`, `queueLine`: the line Add to queue sends); the queue and the goals themselves are `tasks/queue.ts` and `tasks/goals.ts` ([queue.md](queue.md)) |
+| `health/panel/away.ts`; `notes.ts`; `client/away.ts` | ADR 0116: `AwayLive` (the state's `away` block, `/api/timeline`, `/api/away`, `/sw.js`); `noteFor` and `NoteLimiter` (what notifies, what it says, the rate limit); Activity's window, detail level, results, questions and notes, the count and the tab title (`setupAway`, `resultOf`, `gotOf`); the timeline is `events/timeline.ts`, the questions `tasks/ask.ts` and `chat/commands-ask.ts` ([away.md](away.md)) |
 | `health/panel/marks.ts` | Track AR: `GET /api/marks` (`mapMarks`: chests and herds near the bot); decision 0062: a window (`marksWindow`), chest contents, the block marks (`blockMarks`) |
 | `health/map/routes.ts` | Track AR: `liftTaskStatus` (the afk task's waypoints and shelter into `/map.json`) |
 | `chat/commands-panel.ts` | Track AR: `!select`, `!offhand` (one line in `tasks/registry.ts`) |
@@ -870,6 +954,12 @@ Decision 0061 unit tests:
 - `panel-page.test.ts` runs the real modules (`start(env)`) on the fake DOM (`panel-dom.ts`). It
   also checks that the page's only script is the entry module, with a modulepreload for every
   module.
+- `panel-shell.test.ts` (decision 0156): the guard that every feature of the old views is reachable (the
+  feature list of "Where each feature went", each with its controls in its place and a way to that
+  place); `NOT_QUEUED` equal to `QUEUE_REFUSE`; what runs without a preview; what each role may send; the
+  running-work line; the command bar's words and suggestions; the map's limits as data; the strip's
+  count and clock; the brake, stalled and question alerts; `GET /api/me` (404, member, 401); Access
+  (the devices, Sign out, Approve, a bot without device sign-in); the phone CSS.
 
 `panel-stream` e2e (bds-core; `PANEL_E2E_PORT`, default a random port in 9940..9949). It runs the CLI
 with `--walk --health-port <port>` and a token, then checks:
@@ -904,7 +994,10 @@ and the switch and the two-tap mode, the changed-only and search filters, quick 
 storage with save and defaults, the log filters, the palette from `/api/help`), `panel-server.test.ts`
 (`paused`, `/api/marks` behind the token). The map card's tests (its poll, its right-click menu, Walk
 here and the waypoint prompt) became the map screen's tests in decision 0062; see [map.md](map.md)
-"Tests". The fake-DOM harness (`panel-dom.ts`) opens on the cards unless a test stores the map view.
+"Tests". The fake-DOM harness (`panel-dom.ts`) is a phone on its Now tab unless a test passes `desktop: true`;
+the background reads (`/api/timeline`, `/api/jobs`, `/api/away`, `/api/storage`, `/api/help`) stay
+pending unless a test lists them in `serve`, and `/api/me` and `/api/devices` answer 404 unless a test
+`route`s them.
 
 Offline banner unit tests: `panel-menu.test.ts` (`panelLink` for every phase, `linkView`'s titles and
 rows, `offlineOk`, **Wear this** for armour and the elytra), `panel-page.test.ts` (the markup hides the
@@ -1003,7 +1096,7 @@ The existing e2e still pass on the same container after the merge: `panel-core` 
 
 These numbers come from a live run on bds-cache, a generated world (2026-11-05, Windows dev machine,
 other agents' BDS containers running). `panel-map` passed four runs in a row
-(ports 9952 to 9954, then 9950), and [map.md](map.md) "Measured" has the payload table.
+(ports 9952 to 9954, then 9950), and [decisions/0062](decisions/0062-map-screen.md) "Measured" has the payload table.
 
 | What | Value |
 |---|---|
@@ -1052,3 +1145,27 @@ bds-home:
 
 `home-chests` and `home-bring` (10 tests) pass too; `!stock` now counts through
 `skills/home/stock.ts`.
+
+### Measured (decision 0156)
+
+A live run on bds-reg, a flat peaceful world (BDS 1.26.65.1, 2026-11-30, Windows dev machine), one suite at a time,
+with `CORE_BDS_PORT=19192 CORE_BDS_CONTAINER=bds-reg` (and the same for `CACHE_BDS_*` and `HOME_BDS_*`), health ports
+10630 to 10639.
+
+| What | Value |
+|---|---|
+| page | 176 797 bytes fresh, 182 535 with panel-core's loaded inventory; 35 modules 265 016 bytes raw, 89 011 gzip |
+| worst-case fixture | the page 188 493 bytes (178 305 on its base): CSS 23 010, embedded state 23 721, glyphs and the strip's icons 8 890, the 15 front setting rows 9 191, the other settings 89 881 |
+| `!set` from the panel to the delta on the page | 280 ms (793 bytes) |
+| a truth `give` to the inventory delta | 721 ms (455 bytes) |
+| resume after a gap with a change | 1 delta replayed (818 bytes) instead of a 13 280-byte snapshot |
+| headless Edge over its DevTools port, a 390 x 844 phone and a 1440 x 900 desktop | the scroll width equals the viewport on Now, Map and with the preview open (390) and on Activity and Items (1440): nothing scrolls sideways |
+
+Every panel e2e passed on it: `panel-core` 6 of 6, `panel-actions` 8 of 8, `panel-stream` 6 of 6, `panel-away` 3 of
+3 (162 s), `panel-queue` 11 of 11 (638 s), `panel-storage` 4 of 4, `panel-map` 7 of 7, `panel-overview` 2 of 2 and
+`panel-discord` 4 of 4. Changes to the older tests:
+
+- panel-core's page markers are `id="now"` and `id="now-where"` (the clock dial is gone), panel-map's `id="btn-stop"`,
+  `id="tb-map"` and `id="dt-activity"`;
+- panel-away and panel-queue put their observer 30 blocks from the area instead of 40, so a server at the default
+  tick distance keeps the whole area loaded while it is cleared.

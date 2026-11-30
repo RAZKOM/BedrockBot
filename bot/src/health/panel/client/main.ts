@@ -1,9 +1,11 @@
-// The page's entry (docs/panel.md "The page", decision 0061): start(env) wires every card to one Page
-// and renders the state the server embedded at once, then the transport (stream, else polling) keeps
-// it current. boot.ts calls it with the browser; the unit tests call it with a fake DOM. Each card is a
-// module with a setup returning its render; a new card is one more module and one more line here.
+// The page's entry (docs/panel.md "The page", decision 0061): start(env) wires every part to one Page and renders the
+// state the server embedded at once, then the transport (stream, else polling) keeps it current. boot.ts calls it with
+// the browser; the unit tests call it with a fake DOM. Decision 0156: the Now strip and the alert slot (shell.ts), the
+// preview (preview.ts), the command bar, the map, the dock's Activity, Items, Settings and Advanced, the phone's tabs
+// (views.ts). Each part is a module with a setup returning its render.
 import { THEME_KEY } from '../shared.ts';
 import { dur, makeUi, type Env } from './dom.ts';
+import { setupAccess } from './access.ts';
 import { setupCards } from './cards.ts';
 import { setupCommands } from './commands.ts';
 import { setupInventory } from './inventory.ts';
@@ -14,6 +16,9 @@ import { setupMapView } from './mapview.ts';
 import { setupStorage } from './storage.ts';
 import { setupJobs } from './jobs.ts';
 import { setupAway } from './away.ts';
+import { setupNotify } from './notify.ts';
+import { setupPreview } from './preview.ts';
+import { setupShell } from './shell.ts';
 import { setupViews } from './views.ts';
 import { linkView } from './menu.ts';
 import type { Lite, Page } from './page.ts';
@@ -42,6 +47,7 @@ export function start(env: Env): Started {
     link: linkView(last.link, Date.now(), null),
     send: unset,
     toast: unset,
+    preview: unset,
     openMenu: unset,
     closeMenu: unset,
     menuKey: () => null,
@@ -64,29 +70,52 @@ export function start(env: Env): Started {
   });
   showTheme();
 
-  const commands = setupCommands(page); // binds page.send; the toast and the menu come next
-  setupPopup(page, () => commands.hidePalette());
+  // decision 0156: what shows (the dock's tab, the phone's tab), the queue (the strip and the preview read it), the shell
+  const views = setupViews(page);
+  const jobs = setupJobs(page, views);
+  const queue = () => jobs.summary()?.queue ?? null;
+  const shell = setupShell(page, views, queue);
+  const preview = setupPreview(page, { role: () => shell.role(), queue });
+  page.preview = (r) => preview.open(r);
+  let me: string | null = null;
+  let stock: [string, string][] = [];
+  const map = setupMapView(page, views, (o) => {
+    storage.prime(); // "to me" needs the summary's `me`
+    bring.open(o);
+  });
+  const items = (): [string, string][] => {
+    const carried = new Map<string, number>();
+    for (const x of page.last.inventory?.slots ?? []) if (x) carried.set(x.name, (carried.get(x.name) ?? 0) + x.count);
+    const out: [string, string][] = [...carried].map(([n, k]) => [n, `${k} carried`]);
+    for (const [n, said] of stock) if (!carried.has(n)) out.push([n, said]);
+    return out;
+  };
+  const commands = setupCommands(page, () => map.waypoints(), items); // binds page.send; the toast and the menu come next
+  setupPopup(page, () => {
+    commands.hidePalette();
+    preview.close();
+  });
   page.applyLink = setupLink(page);
   const renderInventory = setupInventory(page);
   const renderCards = setupCards(page);
   const renderLogs = setupLogs(page);
   const renderSettings = setupSettings(page);
-  // decision 0062 / 0065 / the views (map, cards, storage, jobs), the map screen, the storage view and its Bring picker
-  const views = setupViews(page);
-  let me: string | null = null;
+  // decision 0065: Items' stored half and its Bring picker
   const bring = setupBring(page, () => me);
-  const map = setupMapView(page, views, (o) => {
-    storage.prime(); // "to me" needs the summary's `me`
-    bring.open(o);
-  });
   const storage = setupStorage(page, views, bring, (x, y, z, dim) => map.focus(x, y, z, dim), (s) => {
     me = s.me;
+    stock = s.categories.flatMap((c) => c.top.map(([n, k]): [string, string] => [n, `${k} stored`]));
     bring.update();
   });
-  setupJobs(page, views, (input, pal) => commands.attach(input, pal)); // the queue and the standing goals
-  const away = setupAway(page, views); // the timeline, the questions, the notifications; the banner on every view
+  const away = setupAway(page, views, jobs); // Activity's record, the questions, the notes
+  const renderNotify = setupNotify(page, views);
+  setupAccess(page, views);
   setupTables(page, (cmds) => commands.setHelp(cmds));
-  views.start(); // the remembered view, before the transport exists: its modules' topics go into the first stream
+  jobs.onChange(() => {
+    shell.render(page.last);
+    preview.refresh();
+  });
+  views.start(); // the remembered dock tab, before the transport exists: its modules' topics go into the first stream
 
   function render(s: Lite): void {
     page.last = s;
@@ -97,6 +126,9 @@ export function start(env: Env): Started {
     renderSettings(s);
     map.render(s);
     away.render(s);
+    if (s.away) renderNotify(s.away);
+    shell.render(s);
+    preview.refresh();
   }
   let renders = 0;
   const timed = (s: Lite, bytes: number, via: string): void => {

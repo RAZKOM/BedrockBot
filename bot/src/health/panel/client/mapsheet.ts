@@ -1,13 +1,12 @@
-// The map screen's sheet (decision 0062, docs/map.md "Actions"): what the owner tapped (a block: its
-// name, height, when it was seen, what is there; a box: its corners, y range and size) and the actions
-// that apply (mapdefs.ts). An action never sends on its own: it shows the exact `!command` (and the box
-// size) with a Send button, and only Send posts it (POST /api/cmd, page.send), so one confirm tap. The
-// reply shows in the sheet and as the toast. A waypoint asks its name first.
+// The map's sheet (decision 0062, docs/map.md "Actions"): what the owner picked (a block: its name, height, when it
+// was seen, what is there; a box: its corners, y range and size) and the actions that apply (mapdefs.ts). An action
+// over a limit (docs/commands.md "Limits": a build of more than 262 144 blocks, a quarry wider than 512 or more than
+// 64 blocks from the bot) is off with the reason; any other opens the preview (decision 0156) with the exact command and the box's size, and only its Run
+// now or Add to queue sends it. A waypoint asks its name there.
 import type { El } from './dom.ts';
 import { nice } from './dom.ts';
-import { boxActions, boxSize, orderedBox, pointActions, type MapBox, type PointContext } from './mapdefs.ts';
-import { queueLine } from './jobs.ts';
-import { wpName, type MenuAction } from './menu.ts';
+import { boxActions, boxLimit, boxSize, orderedBox, pointActions, type MapBox, type PointContext } from './mapdefs.ts';
+import type { MenuAction } from './menu.ts';
 import type { Page } from './page.ts';
 
 export interface PointInfo {
@@ -34,83 +33,31 @@ export function setupSheet(page: Page, onClose: () => void): Sheet {
   const el = (id: string): El => ui.need(id);
   const sheet = el('map-sheet');
   const acts = el('sheet-acts');
-  const confirm = el('sheet-confirm');
-  const nameIn = el('sheet-name');
-  const cmdEl = el('sheet-cmd');
-  const send = el('sheet-send');
-  const reply = el('sheet-reply');
   const boxRow = el('sheet-box');
   const y1 = el('box-y1');
   const y2 = el('box-y2');
   const pick = el('box-block');
   let box: MapBox | null = null;
-  let pending: { a: MenuAction; size: string } | null = null;
 
-  const hideConfirm = (): void => {
-    confirm.hidden = true;
-    nameIn.hidden = true;
-    pending = null;
-  };
-  const resolved = (): string | null => {
-    if (!pending) return null;
-    const c = pending.a.cmd ?? '';
-    if (!pending.a.prompt) return c;
-    const n = wpName(nameIn.value);
-    return n ? c.replace('{name}', n) : null;
-  };
-  const showCmd = (): void => {
-    const c = resolved();
-    const text = c ?? (pending?.a.cmd ?? '').replace('{name}', '<name>');
-    cmdEl.textContent = pending?.size ? `${text}\n${pending.size}` : text;
-    send.disabled = c === null;
-    el('sheet-queue').disabled = c === null;
-  };
-  function choose(a: MenuAction, size: string): void {
-    pending = { a, size };
-    confirm.hidden = false;
-    nameIn.hidden = !a.prompt;
-    if (a.prompt) {
-      nameIn.value = '';
-      nameIn.setAttribute('placeholder', a.prompt);
-      nameIn.focus?.();
-    }
-    send.className = a.confirm ? 'danger' : 'primary';
-    send.textContent = a.confirm ? `Send (${a.label.toLowerCase()})` : 'Send';
-    showCmd();
+  function choose(a: MenuAction, title: string, size: string): void {
+    page.preview({ title: `${a.label}: ${title}`, cmd: a.cmd ?? '', ...(a.confirm ? { danger: true } : {}), ...(a.prompt ? { name: a.prompt } : {}), ...(size ? { checks: [['info', size]] } : {}) });
   }
-  function buttons(list: MenuAction[], size: string): void {
+  function buttons(list: MenuAction[], size: string, off: (a: MenuAction) => string | null = () => null): void {
     ui.clear(acts);
+    const title = ui.need('sheet-title').textContent ?? '';
     for (const a of list) {
-      const b = ui.el('button', `act${a.confirm ? ' danger' : ''}`, a.label);
+      const why = off(a);
+      const b = ui.el('button', `act btn small${a.confirm ? ' danger' : ''}${why ? ' off' : ''}`, a.label);
       b.type = 'button';
       b.dataset.act = a.id;
-      b.addEventListener('click', () => choose(a, size));
+      b.disabled = !!why;
+      if (why) b.title = why;
+      b.addEventListener('click', () => choose(a, title, size));
       acts.appendChild(b);
+      if (why) acts.appendChild(ui.el('span', 'why', `${a.label}: ${why}`));
     }
     if (!list.length) acts.appendChild(ui.el('span', 'muted small', 'nothing to do here'));
   }
-  nameIn.addEventListener('input', showCmd);
-  send.addEventListener('click', () => {
-    const c = resolved();
-    if (!c) return;
-    reply.textContent = `> ${c}\n...`;
-    hideConfirm();
-    void page.send(c, true).then((out) => {
-      reply.textContent = `> ${c}\n${out}`;
-    });
-  });
-  el('sheet-queue').addEventListener('click', () => {
-    // the same command, into the job queue
-    const c = resolved();
-    if (!c) return;
-    const q = queueLine(c);
-    reply.textContent = `> ${q}\n...`;
-    hideConfirm();
-    void page.send(q, true).then((out) => {
-      reply.textContent = `> ${q}\n${out}`;
-    });
-  });
-  el('sheet-cancel').addEventListener('click', hideConfirm);
   el('sheet-close').addEventListener('click', () => {
     close();
   });
@@ -144,20 +91,18 @@ export function setupSheet(page: Page, onClose: () => void): Sheet {
     const size = boxSize(o);
     ui.text('sheet-title', `box ${o.x1} ${o.z1} to ${o.x2} ${o.z2}`);
     ui.text('box-size', size.text);
-    hideConfirm();
-    buttons(boxActions(b, { block: pick.value || null }), size.text);
+    const p = page.last.self.pos;
+    buttons(boxActions(b, { block: pick.value || null }), size.text, (a) => boxLimit(a.id, o, p ? { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) } : null));
   }
   for (const e of [y1, y2]) e.addEventListener('change', renderBox);
   pick.addEventListener('change', renderBox);
 
   function open(): void {
     sheet.hidden = false;
-    reply.textContent = '';
   }
   function close(): void {
     if (sheet.hidden) return;
     sheet.hidden = true;
-    hideConfirm();
     box = null;
     onClose();
   }
@@ -171,10 +116,9 @@ export function setupSheet(page: Page, onClose: () => void): Sheet {
       const body = el('sheet-body');
       ui.clear(body);
       for (const l of p.lines) body.appendChild(ui.el('div', '', l));
-      hideConfirm();
       buttons(page.link.actions ? pointActions(p.ctx) : [], '');
       for (const x of page.link.actions ? (p.extra ?? []) : []) {
-        const b = ui.el('button', 'act', x.label);
+        const b = ui.el('button', 'act btn small', x.label);
         b.type = 'button';
         b.dataset.act = 'bring';
         b.addEventListener('click', x.run);

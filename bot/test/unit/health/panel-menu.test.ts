@@ -13,7 +13,7 @@ import { panelLink } from '../../../src/health/panel/state.ts';
 import { boxActions, boxSize, orderedBox, pointActions, tunnelTo } from '../../../src/health/panel/client/mapdefs.ts';
 import { cellActions, linkView, offlineOk, logVisible, modeChanges, modeOf, paletteMatch, parseLog, setCommand, settingActions, settingVisible, stackActions, wpName, type MenuAction } from '../../../src/health/panel/menu.ts';
 import { enumValues, modesData, renderPanelPage } from '../../../src/health/panel/page.ts';
-import { settingGroups } from '../../../src/chat/help.ts';
+import { FIRST_SETTINGS, settingGroups } from '../../../src/chat/help.ts';
 import type { ItemStack } from '../../../src/world/types.ts';
 import { fullState, stack } from './panel-fixtures.ts';
 
@@ -268,24 +268,25 @@ describe('page: the settings by group, the mode selector, the menu and map marku
 
   it('groups in !help settings order, a switch per boolean, a select for word choices, Reset only when changed', () => {
     const groups = [...html.matchAll(/data-grp="([^"]+)"/g)].map((m) => m[1]);
-    expect(groups).toEqual(settingGroups().map(([g]) => g));
+    // decision 0156: the Settings tab's groups (FIRST_SETTINGS), then All settings' (every other setting)
+    expect(groups).toEqual([...settingGroups(FIRST_SETTINGS).map(([g]) => g), ...settingGroups().filter(([, ks]) => ks.some((k) => !FIRST_SETTINGS.includes(k))).map(([g]) => g)]);
     expect(html).toMatch(/<tr data-row="sprint" data-def="on" data-kind="boolean" data-group="walking"><td>.*?<label class="sw"><input type="checkbox" data-key="sprint" checked/);
     expect(html).toContain('<select data-key="guardWhileWalking"><option>reach</option><option selected>near</option><option>all</option></select>');
     expect(enumValues('x y z|none')).toBeUndefined();
     expect(enumValues('version|none')).toBeUndefined();
     expect(html).toMatch(/data-row="guardRadius"[^>]*>.*?type="number"[^>]*min="2" max="64"/);
-    expect(html).toMatch(/<button class="reset small" data-reset="guardRadius" hidden>/);
+    expect(html).toMatch(/<button class="reset small" data-reset="guardRadius" data-need="owner" hidden>/);
     const changed = new RuntimeSettings();
     changed.set('guardRadius', 20);
     const html2 = renderPanelPage(fullState({ settings: changed }));
     expect(html2).toMatch(/<tr data-row="guardRadius"[^>]*class="changed">/);
-    expect(html2).toMatch(/<button class="reset small" data-reset="guardRadius">/);
+    expect(html2).toMatch(/<button class="reset small" data-reset="guardRadius" data-need="owner">/);
     expect(html).toContain('data-mode="careful"');
     expect(JSON.parse(/<script type="application\/json" id="modes-data">([^<]*)<\/script>/.exec(html)![1]!)).toEqual(modesData());
   });
 
-  it('menu, toast, palette, log filters, Pause / Resume, the map screen and its switches; under 162 KB', () => {
-    for (const m of ['id="menu"', 'id="toast"', 'id="palette"', 'id="quick-edit"', 'id="log-level"', 'id="log-mod"', 'id="btn-pause"', 'id="btn-resume"', 'id="mapcv"', 'id="map-follow"', 'id="map-sheet"', 'data-ov="chests"', 'data-layer="slice"', 'id="set-changed"', 'id="set-q"']) expect(html).toContain(m);
+  it('menu, toast, palette, chips, preview, log filters, Pause / Resume, the map screen and its switches; within the budget', () => {
+    for (const m of ['id="menu"', 'id="toast"', 'id="palette"', 'id="quick"', 'id="pv"', 'id="log-level"', 'id="log-mod"', 'id="btn-pause"', 'id="btn-resume"', 'id="mapcv"', 'id="map-follow"', 'id="map-sheet"', 'data-ov="chests"', 'data-layer="slice"', 'id="set-changed"', 'id="set-q"']) expect(html).toContain(m);
     expect(html).not.toContain('<iframe');
     expect(Buffer.byteLength(html)).toBeLessThan(PANEL_BUDGETS.html); // decision 0061: the page without its script (was 162 KB with it)
   });

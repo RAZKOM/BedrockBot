@@ -40,9 +40,9 @@ anywhere in the repository names a heading that is not there.
 
 ### The panel and away mode
 
-- [panel.md](panel.md): the LAN control panel: views, the token, the API, the budgets
+- [panel.md](panel.md): the LAN control panel: the Now strip, the alert slot, Activity, Items, Settings, Advanced, the preview, the token, the API, the budgets
 - [map.md](map.md): the panel's map screen
-- [storage.md](storage.md): the panel's storage view: what you have and where
+- [storage.md](storage.md): the panel's Items: what you have and where
 - [queue.md](queue.md): the job queue and the standing goals
 - [away.md](away.md): away mode: the timeline, notifications, questions the bot asks you, the Discord webhook
 - [events.md](events.md): the event history the timeline and the panel read
@@ -54,7 +54,7 @@ anywhere in the repository names a heading that is not there.
 
 ### Screenshots
 
-Screenshots of the panel in a test world (headless browser; the item cells show the panel's drawn glyphs):
+Screenshots of the panel in a test world, from before decision 0156's layout (headless browser; the item cells show the panel's drawn glyphs):
 [map](media/panel-map.webp), [inventory and status](media/panel-cards.webp), [storage](media/panel-storage.webp),
 [jobs](media/panel-jobs.webp), [away](media/panel-away.webp); on a phone: [map](media/phone-map.webp),
 [inventory](media/phone-cards.webp), [jobs](media/phone-jobs.webp), [away](media/phone-away.webp); the map while
@@ -85,7 +85,7 @@ the bot works a field: [map-farm.webp](media/map-farm.webp).
 - [dev/flight-lines.md](dev/flight-lines.md): drawn lines and learned paths
 - [dev/natural-language.md](dev/natural-language.md): `!do`: the model, the plan check and the commands it may run
 - [dev/map.md](dev/map.md): the map screen: tiles, layers and the data it reads
-- [dev/storage.md](dev/storage.md): the storage view: what it counts and from where
+- [dev/storage.md](dev/storage.md): the panel's Items, stored half: what it counts and from where
 - [dev/away.md](dev/away.md): away mode: the timeline, notes, questions and the webhook
 - [dev/events.md](dev/events.md): the event history: kinds, the file and its readers
 - [dev/discord.md](dev/discord.md): the Discord bot: the gateway, the security model, commands and replies
@@ -292,4 +292,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0151](decisions/0151-message-levels-and-channels.md): Message levels and channels, replies whispered to the asker, a welcome for a new owner
 - [0152](decisions/0152-watchdog-brake-alerts.md): A watchdog for stuck jobs, a brake after repeated trouble, alerts on by default
 - [0153](decisions/0153-retries-and-resume.md): Queued jobs are tried again after a restart, a death or a passing fault, and go on from what they had done
+- [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
 <!-- decisions:end -->

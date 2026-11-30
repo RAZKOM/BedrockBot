@@ -136,7 +136,7 @@ why and what to do. (b) was there only because the inventory filled: lifted, sin
 | `!goto` | 1 hour a walk | 5 minutes | time | the watchdog (docs/processes.md "The watchdog") stops a walk that gets nowhere for 10 minutes |
 | `!top` | 20 minutes | 2 minutes | time | the same watchdog |
 | quarry walks | 30 minutes (back to the job, to a part, to the stairs) | 5 minutes | time | the same watchdog |
-| panel map | Quarry: the box as `!quarry` takes it; Tunnel to here: 2..4096 | 64 a side; 2..256 | (b) | the panel sends the command; the bot's own limits refuse |
+| panel map | Quarry: the box as `!quarry` takes it; Tunnel to here: 2..4096 | 64 a side; 2..256 | (b) | the map's sheet says a quarry over 512 across or 64 away and a build over 262 144 blocks before sending (decision 0156); the bot's own limits refuse the rest |
 
 Not changed here: `!kill` (64), `!food` (64), `!milk` (9), `!rockets` (640), `!breed` (1..8 pairs), `!explore`
 (radius 16..1024), `!craft` (1..2304), `!farm new` (3..9, what one water source moistens), the `!get` counts

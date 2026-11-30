@@ -1,4 +1,4 @@
-// docs/panel.md "Commands and status": the log card, the last 50 lines filtered by level,
+// docs/panel.md "Advanced": the Log section, the last 50 lines filtered by level,
 // module (every [module] seen so far is offered) and text; it follows new lines while scrolled down.
 import { atBottom } from './dom.ts';
 import { logVisible, parseLog } from './menu.ts';

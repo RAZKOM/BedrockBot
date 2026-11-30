@@ -1,11 +1,13 @@
-// The Away view (decision 0116, docs/away.md, docs/panel.md "Away view"): the fifth view, phone first. What the bot
-// did while the owner was away (GET /api/timeline: grouped by job or by hour, the notable and alert lines shown, the rest
-// folded and fetched on a tap), the summary line, the questions the bot asks (a card with the choices and a countdown:
-// a tap sends `!answer <id> <choice>`), and the notifications (the bot's `notify` switch, this device's switch, what the
-// browser allows). The state's `away` block reaches every view (stream or poll, a hidden tab too): a banner and the
-// tab's title say what waits; a note becomes a system notification where the browser allows one, else a tone.
-import { AWAY_DISCORD_MS, AWAY_PATH, AWAY_REFRESH_MS, NOTE_FRESH_MS, NOTED_KEY, NOTIFY_KEY, SEEN_KEY, TIMELINE_PATH, type AskView, type AwayDiscord, type Note, type PanelAway, type Timeline, type TimelineGroup } from '../shared.ts';
-import { dur, why, type El, type NotifyLike } from './dom.ts';
+// Activity's record (decision 0116, docs/away.md; decision 0156 put it in the dock's Activity tab): what the bot did
+// in a window (GET /api/timeline, grouped by job; the time between jobs is "by itself"), each ended job with its
+// result chip (decision 0150: done, partly done with a bar, failed, cancelled; stopped by the watchdog: stalled),
+// its tries (decision 0153), why it ended and a Retry; the detail level (quiet, normal, verbose, debug) sets how many
+// lines a job shows; the summary line; the questions the bot asks (a card with the choices and a countdown: a tap
+// sends `!answer <id> <choice>`); the notes (notify.ts makes them notifications). The state's `away` block reaches
+// every tab (stream or poll, a hidden tab too): the Activity tab's count and the tab's title say what waits.
+import { AWAY_REFRESH_MS, SEEN_KEY, TIMELINE_PATH, type AskView, type Note, type PanelAway, type QueueJobView, type Timeline, type TimelineGroup } from '../shared.ts';
+import { dur, why, type El } from './dom.ts';
+import { ago, endText, jobTitle, took, type JobsView } from './jobs.ts';
 import type { Lite, Page } from './page.ts';
 import type { Views } from './views.ts';
 
@@ -32,30 +34,24 @@ export function summaryText(t: Timeline, mode: 'look' | 'hours', firstLook: bool
   return `${head}: ${t.line}${t.truncated ? ' (more events than were read: counts are at least)' : ''}`;
 }
 
-/** What this device can do with notifications, in words (the Away view's line). */
-export function deviceText(n: NotifyLike | undefined, on: boolean): string {
-  const open = 'While the page is open, the banner and the tab title show what waits';
-  if (!n) return `${open}; this browser shows no notifications.`;
-  if (!n.secure) return `This page is http on a LAN or VPN address: browsers allow notifications only on a secure page (https, or localhost on the bot's machine), so none can show here. ${open}${on ? ', with a tone (tap the switch once to allow sound)' : ''}.`;
-  const p = n.permission();
-  if (p === 'unsupported') return `This browser has no notifications. ${open}.`;
-  if (p === 'denied') return `The browser blocks notifications for this page (its site settings). ${open}.`;
-  if (!on) return 'Turn the switch on to get the alerts and questions as notifications on this device while the page is open.';
-  if (p === 'default') return 'Tap the switch again to let the browser ask.';
-  return 'Notifications on for this device while a panel page is open (in a tab or the background); a closed page gets none.';
+/** Decision 0150 / 0156: the result chip of an ended job ([class, words]); the watchdog's stop is a failed job shown as stalled. */
+export function resultOf(state: string | null | undefined, endedBy?: string | null): [string, string] {
+  if (state === 'failed' && endedBy === 'watchdog') return ['stalled', 'stalled'];
+  if (state === 'partial') return ['partial', 'partly done'];
+  if (state === 'running' || !state) return ['run', 'running'];
+  return [state, state];
 }
 
-/**
- * the Discord lines of the Away view, from GET /api/away (the same words as `!notify` and `!discord`): the
- * webhook's line and the bot's, each without its `discord: ` / `discord bot: ` head (the section says it).
- */
-export function discordRows(a: AwayDiscord | null): { what: string; text: string }[] {
-  if (!a) return [];
-  const rows: { what: string; text: string }[] = [];
-  if (a.discord) rows.push({ what: 'webhook', text: a.discord.replace(/^discord:\s*/, '') });
-  for (const l of a.discordBot ?? []) rows.push({ what: 'bot', text: l.replace(/^discord bot:\s*/, '') });
-  return rows;
+/** `40 of 64` in a result line: what a partly done job got of what it wanted. */
+export function gotOf(text: string | null | undefined): { got: number; want: number } | null {
+  const m = /(\d+) of (\d+)/.exec(text ?? '');
+  const got = Number(m?.[1]);
+  const want = Number(m?.[2]);
+  return m && want > 0 && got <= want ? { got, want } : null;
 }
+
+/** The queued job id of a timeline job group (`job:12:345`). */
+const idOf = (key: string): number => Number(key.split(':')[1]);
 
 export interface AwayView {
   render(s: Lite): void;
@@ -64,8 +60,9 @@ export interface AwayView {
 }
 
 const tzNow = (): number => -new Date().getTimezoneOffset();
+const LEVEL_KEY = 'bbpanel-level';
 
-export function setupAway(page: Page, views: Views): AwayView {
+export function setupAway(page: Page, views: Views, jobs: JobsView): AwayView {
   const { ui } = page;
   const env = ui.env;
   const el = (id: string): El => ui.need(id);
@@ -77,23 +74,15 @@ export function setupAway(page: Page, views: Views): AwayView {
   let lastMark = -1;
   let refreshT: unknown = 0;
   let fetching = false;
-  /** The newest note ts already shown (stored, so a reload does not ping again). */
-  let noted = Number(ui.store.get(NOTED_KEY) ?? 'NaN');
+  let filter = 'all';
   const askEls = new Map<number, { card: El; left: El }>();
-  const replyEl = el('aw-reply');
 
   const seen = (): number | null => {
     const v = Number(ui.store.get(SEEN_KEY) ?? 'NaN');
     return Number.isFinite(v) && v > 0 ? v : null;
   };
-  const deviceOn = (): boolean => ui.store.get(NOTIFY_KEY) === '1';
-  const send = (cmd: string): void => {
-    replyEl.textContent = `> ${cmd}\n...`;
-    void page.send(cmd).then((out) => {
-      replyEl.textContent = `> ${cmd}\n${out}`;
-    });
-  };
-  const button = (label: string, aria: string, fn: () => void, cls = 'small'): El => {
+  const send = (cmd: string): void => void page.send(cmd, true);
+  const button = (label: string, aria: string, fn: () => void, cls = 'btn small'): El => {
     const b = ui.el('button', cls, label);
     b.type = 'button';
     b.setAttribute('aria-label', aria);
@@ -101,9 +90,29 @@ export function setupAway(page: Page, views: Views): AwayView {
     return b;
   };
 
+  // ---- the detail level: how many lines a job shows (quiet: alerts; normal: notable too; verbose: the facts; debug: every line on a tap)
+  const act = el('p-activity');
+  const levels = [...doc.querySelectorAll('[data-lvl]')];
+  const setLevel = (v: string): void => {
+    act.dataset.lvl = v;
+    for (const b of levels) b.classList.toggle('on', b.dataset.lvl === v);
+  };
+  for (const b of levels)
+    b.addEventListener('click', () => {
+      setLevel(b.dataset.lvl ?? '1');
+      ui.store.set(LEVEL_KEY, b.dataset.lvl ?? '1');
+    });
+  setLevel(/^[0-3]$/.test(ui.store.get(LEVEL_KEY) ?? '') ? ui.store.get(LEVEL_KEY)! : '1');
+  const chips = [...doc.querySelectorAll('[data-f]')];
+  const setFilter = (f: string): void => {
+    filter = f;
+    for (const b of chips) b.classList.toggle('on', b.dataset.f === f);
+    renderEarlier();
+  };
+  for (const b of chips) b.addEventListener('click', () => setFilter(b.dataset.f ?? 'all'));
+
   // ---- the window and its timeline
   const sinceSel = el('aw-since');
-  const groupSel = el('aw-group');
   const windowOf = (now: number): { since: number; mode: 'look' | 'hours'; first: boolean } => {
     if (sinceSel.value && sinceSel.value !== 'look') return { since: now - Number(sinceSel.value) * 3_600_000, mode: 'hours', first: false };
     const s = seen();
@@ -114,17 +123,18 @@ export function setupAway(page: Page, views: Views): AwayView {
     fetching = true;
     const now = Date.now();
     const w = windowOf(now);
-    const url = `${TIMELINE_PATH}?since=${Math.floor(w.since)}&group=${groupSel.value === 'hour' ? 'hour' : 'job'}&tz=${tzNow()}`;
+    const url = `${TIMELINE_PATH}?since=${Math.floor(w.since)}&group=job&tz=${tzNow()}`;
     void env
       .fetch(url, { cache: 'no-store', credentials: 'same-origin' })
       .then(async (r) => {
         if (!r.ok) throw new Error(`${TIMELINE_PATH} ${r.status}`);
         tl = (await r.json()) as Timeline;
         ui.text('aw-sum', summaryText(tl, w.mode, w.first, Date.now()));
-        renderTimeline(tl);
+        renderEarlier();
       })
       .catch((e: unknown) => {
         ui.text('aw-sum', `the timeline did not load (${why(e)})`);
+        renderEarlier();
       })
       .finally(() => {
         fetching = false;
@@ -138,7 +148,6 @@ export function setupAway(page: Page, views: Views): AwayView {
     }, AWAY_REFRESH_MS);
   };
   sinceSel.addEventListener('change', load);
-  groupSel.addEventListener('change', load);
   el('aw-seen').addEventListener('click', () => {
     ui.store.set(SEEN_KEY, String(Date.now()));
     sinceSel.value = 'look';
@@ -152,53 +161,123 @@ export function setupAway(page: Page, views: Views): AwayView {
     d.appendChild(ui.el('span', '', text));
     return d;
   }
-  function groupEl(g: TimelineGroup): El {
-    const box = ui.el('div', 'awg');
-    box.dataset.group = g.key;
+  function meter(g: { got: number; want: number }): El {
+    const row = ui.el('div', 'got');
+    const m = ui.el('span', 'meter');
+    const i = ui.el('i');
+    i.style.width = `${Math.round((g.got / g.want) * 100)}%`;
+    m.appendChild(i);
+    row.appendChild(m);
+    row.appendChild(ui.el('span', 'num small', `${g.got} of ${g.want}`));
+    return row;
+  }
+  /** A result: an ended queued job (from the jobs summary, or a timeline group with its queue entry). */
+  function resultHead(box: El, cls: [string, string], title: string, when: string): void {
     const head = ui.el('div', 'awgh');
-    if (g.kind === 'job') {
-      head.appendChild(ui.el('span', `badge b-${g.state ?? 'running'}`, g.state ?? 'running'));
-      head.appendChild(ui.el('b', 'grow', g.title));
-    } else head.appendChild(ui.el('b', 'grow', `${hourLabel(g.from, tzNow())} to ${hourLabel(g.to, tzNow())}`));
+    head.appendChild(ui.el('span', `pill ${cls[0]}`, cls[1]));
+    head.appendChild(ui.el('b', 'grow', title));
+    if (when) head.appendChild(ui.el('time', '', when));
     box.appendChild(head);
-    if (g.end) box.appendChild(ui.el('div', 'end', g.end));
+  }
+  function jobActs(box: El, j: QueueJobView | undefined, cls: string): void {
+    if (!j || !['failed', 'partial', 'stalled', 'cancelled'].includes(cls)) return;
+    const acts = ui.el('div', 'acts');
+    acts.dataset.need = 'member';
+    acts.appendChild(button('Retry', `run job ${j.id} again (!queue retry ${j.id})`, () => page.preview({ title: `Retry #${j.id} ${j.command}`, cmd: `!queue retry ${j.id}` })));
+    box.appendChild(acts);
+  }
+  function groupEl(g: TimelineGroup): El {
+    const j = g.kind === 'job' ? jobs.ended(idOf(g.key)) : undefined;
+    const box = ui.el('div', `awg${g.kind === 'hour' ? ' auto' : ''}`);
+    box.dataset.group = g.key;
+    const span = `${hourLabel(g.from, tzNow())}${g.to - g.from > 60_000 ? ` to ${hourLabel(g.to, tzNow())}` : ''}`;
+    const cls = resultOf(j?.state ?? g.state, j?.endedBy);
+    if (g.kind === 'job') resultHead(box, cls, `${g.title}${j?.tries && j.tries > 1 ? ` (${j.tries} tries)` : ''}`, `${span}${j ? `${took(j)} · ${j.by}` : ''}`);
+    else resultHead(box, ['off', 'by itself'], span, '');
+    const end = j ? endText(j) : g.end;
+    if (end) box.appendChild(ui.el('div', 'why', end));
+    const got = cls[0] === 'partial' ? gotOf(end) : null;
+    if (got) box.appendChild(meter(got));
     for (const l of g.head) box.appendChild(lineEl(l.text, l.sev, l.ts));
-    if (g.moreHead) box.appendChild(ui.el('div', 'muted small', `${g.moreHead} earlier notable lines (in the folded list)`));
-    if (g.facts) box.appendChild(ui.el('div', 'small', g.facts));
+    if (g.moreHead) box.appendChild(ui.el('div', 'muted small facts', `${g.moreHead} earlier notable lines (in the folded list)`));
+    if (g.facts) box.appendChild(ui.el('div', 'small facts', g.facts));
     if (g.folded.n) {
       const more = ui.el('div', 'awfold');
       more.appendChild(
-        button(`${g.folded.n} more: ${g.folded.text}`, `show every line of this group`, () => {
-          const url = `/api/events?since=${Math.max(0, g.ids[0] - 1)}&until=${g.ids[1]}&limit=200`;
-          void env
-            .fetch(url, { cache: 'no-store', credentials: 'same-origin' })
-            .then(async (r) => {
-              if (!r.ok) throw new Error(`events ${r.status}`);
-              const got = (await r.json()) as { events: { ts: number; sev: string; text: string }[]; more: boolean };
-              ui.clear(more);
-              for (const e of got.events) more.appendChild(lineEl(e.text, e.sev, e.ts));
-              if (got.more) more.appendChild(ui.el('div', 'muted small', 'more lines: the first 200 shown'));
-            })
-            .catch((e: unknown) => {
-              more.appendChild(ui.el('div', 'muted small', `not loaded (${why(e)})`));
-            });
-        }, 'small fold'),
+        button(
+          `${g.folded.n} more: ${g.folded.text}`,
+          'show every line of this group',
+          () => {
+            const url = `/api/events?since=${Math.max(0, g.ids[0] - 1)}&until=${g.ids[1]}&limit=200`;
+            void env
+              .fetch(url, { cache: 'no-store', credentials: 'same-origin' })
+              .then(async (r) => {
+                if (!r.ok) throw new Error(`events ${r.status}`);
+                const got = (await r.json()) as { events: { ts: number; sev: string; text: string }[]; more: boolean };
+                ui.clear(more);
+                for (const e of got.events) more.appendChild(lineEl(e.text, e.sev === 'info' ? 'debug' : e.sev, e.ts));
+                if (got.more) more.appendChild(ui.el('div', 'muted small', 'more lines: the first 200 shown'));
+              })
+              .catch((e: unknown) => {
+                more.appendChild(ui.el('div', 'muted small', `not loaded (${why(e)})`));
+              });
+          },
+          'btn small quiet fold',
+        ),
       );
       box.appendChild(more);
     }
+    jobActs(box, j, cls[0]);
     return box;
   }
-  function renderTimeline(t: Timeline): void {
+  const bad = (g: TimelineGroup): boolean => {
+    const j = g.kind === 'job' ? jobs.ended(idOf(g.key)) : undefined;
+    const c = resultOf(j?.state ?? g.state, j?.endedBy)[0];
+    return g.kind === 'job' ? ['failed', 'partial', 'stalled'].includes(c) : g.head.some((l) => l.sev === 'alert');
+  };
+  const keep = (g: TimelineGroup): boolean => filter === 'all' || (filter === 'bad' ? bad(g) : filter === 'job' ? g.kind === 'job' : g.kind === 'hour');
+  function renderEarlier(): void {
     const list = el('aw-tl');
+    const now = el('aw-now');
     ui.clear(list);
-    for (const g of t.groups) list.appendChild(groupEl(g));
-    if (t.olderGroups) list.appendChild(ui.el('div', 'muted small', `${t.olderGroups} older groups: a shorter window shows them`));
-    if (!t.groups.length) list.appendChild(ui.el('div', 'muted small', 'nothing happened in this window'));
+    ui.clear(now);
+    if (!tl) {
+      // no timeline (not loaded): the queue's last results
+      const ended = [...(jobs.summary()?.queue?.ended ?? [])].reverse();
+      for (const j of ended) {
+        const cls = resultOf(j.state, j.endedBy);
+        if (filter === 'auto' || (filter === 'bad' && !['failed', 'partial', 'stalled'].includes(cls[0]))) continue;
+        const box = ui.el('div', 'awg');
+        box.dataset.job = String(j.id);
+        resultHead(box, cls, `${jobTitle(j)}${j.tries && j.tries > 1 ? ` (${j.tries} tries)` : ''}`, `${ago(j.endedAt)}${took(j)} · ${j.by}`);
+        box.appendChild(ui.el('div', 'why', endText(j)));
+        const got = cls[0] === 'partial' ? gotOf(endText(j)) : null;
+        if (got) box.appendChild(meter(got));
+        jobActs(box, j, cls[0]);
+        list.appendChild(box);
+      }
+      if (!list.firstChild) list.appendChild(ui.el('div', 'muted small', 'no job has ended yet'));
+      return;
+    }
+    for (const g of tl.groups) {
+      if (g.kind === 'job' && g.state === 'running') {
+        for (const l of g.head) now.appendChild(lineEl(l.text, l.sev, l.ts));
+        continue;
+      }
+      if (keep(g)) list.appendChild(groupEl(g));
+    }
+    if (tl.olderGroups) list.appendChild(ui.el('div', 'muted small', `${tl.olderGroups} older groups: a shorter window shows them`));
+    if (!list.firstChild) list.appendChild(ui.el('div', 'muted small', filter === 'all' ? 'nothing happened in this window' : 'nothing of this kind in this window'));
   }
+  jobs.onChange(() => {
+    if (shown) renderEarlier();
+  });
 
-  // ---- the questions
+  // ---- the questions (the first is in the alert slot too)
   function renderAsks(asks: readonly AskView[], now: number): void {
     const box = el('aw-asks');
+    const grp = el('g-ask');
+    if (grp.hidden !== !asks.length) grp.hidden = !asks.length;
     const ids = new Set(asks.map((a) => a.id));
     for (const id of [...askEls.keys()]) if (!ids.has(id)) askEls.delete(id);
     const order = asks.map((a) => a.id).join(',');
@@ -210,14 +289,14 @@ export function setupAway(page: Page, views: Views): AwayView {
         card.dataset.ask = String(v.id);
         card.appendChild(ui.el('b', '', `#${v.id} ${v.text}`));
         const acts = ui.el('div', 'acts');
-        for (const c of v.choices) acts.appendChild(button(`${c.n} ${c.label}`, `answer ${c.id} (${answerLine(v, c.id)})`, () => send(answerLine(v, c.id)), c.id === v.default ? 'primary' : ''));
+        acts.dataset.need = 'member';
+        for (const c of v.choices) acts.appendChild(button(`${c.n} ${c.label}`, `answer ${c.id} (${answerLine(v, c.id)})`, () => send(answerLine(v, c.id)), c.id === v.default ? 'btn small primary' : 'btn small'));
         card.appendChild(acts);
         const left = ui.el('div', 'small muted');
         card.appendChild(left);
         box.appendChild(card);
         askEls.set(v.id, { card, left });
       }
-      if (!asks.length) box.appendChild(ui.el('div', 'muted small', 'no question waits'));
     }
     for (const v of asks) {
       const e = askEls.get(v.id);
@@ -225,22 +304,6 @@ export function setupAway(page: Page, views: Views): AwayView {
       if (e && e.left.textContent !== t) e.left.textContent = t;
     }
   }
-
-  // ---- notifications
-  const botSw = el('aw-bot');
-  const devSw = el('aw-dev');
-  devSw.checked = deviceOn();
-  botSw.addEventListener('change', () => send(`!set notify ${botSw.checked ? 'on' : 'off'}`));
-  devSw.addEventListener('change', () => {
-    ui.store.set(NOTIFY_KEY, devSw.checked ? '1' : null);
-    const n = env.notify;
-    if (devSw.checked && n) {
-      n.unlock(); // the tap allows the tone
-      if (n.secure && n.permission() === 'default') void n.request().then(() => ui.text('aw-note', deviceText(n, deviceOn())));
-    }
-    ui.text('aw-note', deviceText(n, deviceOn()));
-  });
-  ui.text('aw-note', deviceText(env.notify, deviceOn()));
 
   function renderNotes(notes: readonly Note[]): void {
     const box = el('aw-notes');
@@ -256,107 +319,41 @@ export function setupAway(page: Page, views: Views): AwayView {
     }
     if (!notes.length) box.appendChild(ui.el('div', 'muted small', 'no notification yet'));
   }
-  /** New notes: a system notification where it may show, else a tone; each once (NOTED_KEY). */
-  function ping(a: PanelAway): void {
-    const newest = a.notes.reduce((m, n) => Math.max(m, n.ts), 0);
-    if (!Number.isFinite(noted)) {
-      noted = newest; // the first look on this browser: what is there is listed, not pinged
-      ui.store.set(NOTED_KEY, String(noted));
-      return;
-    }
-    const fresh = a.notes.filter((n) => n.ts > noted && Date.now() - n.ts < NOTE_FRESH_MS);
-    if (newest > noted) {
-      noted = newest;
-      ui.store.set(NOTED_KEY, String(noted));
-    }
-    if (!a.notify || !deviceOn() || !fresh.length) return;
-    const n = env.notify;
-    for (const x of fresh) {
-      if (!n) continue;
-      void n.show(x.title, x.body, `bb-${x.kind}`).then((ok) => {
-        if (!ok) n.beep();
-      });
-    }
-  }
-
-  // ---- Discord (the webhook and the bot), read while the view shows: never in the streamed state
-  let discordT: unknown;
-  function renderDiscord(a: AwayDiscord | null, failed?: string): void {
-    const box = el('aw-discord');
-    const rows = discordRows(a);
-    const sig = failed ? `x:${failed}` : rows.map((r) => `${r.what}:${r.text}`).join('\n');
-    if (box.dataset.sig === sig) return;
-    box.dataset.sig = sig;
-    ui.clear(box);
-    for (const r of rows) {
-      const d = ui.el('div', 'awl');
-      d.appendChild(ui.el('b', '', `${r.what} `));
-      d.appendChild(ui.el('span', '', r.text));
-      box.appendChild(d);
-    }
-    if (failed) box.appendChild(ui.el('div', 'muted small', `not loaded (${failed})`));
-    else if (!rows.length) box.appendChild(ui.el('div', 'muted small', 'neither the webhook nor the bot is wired in this bot'));
-  }
-  let discordBusy = false;
-  const loadDiscord = (): void => {
-    discordT = undefined;
-    if (!shown || discordBusy) return;
-    discordBusy = true;
-    void env
-      .fetch(AWAY_PATH, { cache: 'no-store', credentials: 'same-origin' })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`${AWAY_PATH} ${r.status}`);
-        renderDiscord((await r.json()) as AwayDiscord);
-      })
-      .catch((e: unknown) => renderDiscord(null, why(e)))
-      .finally(() => {
-        discordBusy = false;
-        if (shown) discordT ??= env.setTimeout(loadDiscord, AWAY_DISCORD_MS);
-      });
-  };
-
-  // ---- the banner and the title on every view
+  // ---- the count on the Activity tab and the tab's title (the alert slot is shell.ts)
   function paint(): void {
     const a = away;
-    const asks = a?.asks ?? [];
     const s = seen() ?? 0;
-    const unseen = (a?.notes ?? []).filter((n) => n.ts > s);
-    const count = asks.length + unseen.length;
-    const bar = el('awaybar');
-    const want = count > 0 && !shown;
-    if (bar.hidden === want) bar.hidden = !want;
-    if (want) ui.text('awaybar-t', asks.length ? `the bot asks: ${asks[0]!.text}${count > 1 ? ` (+${count - 1})` : ''}` : `${unseen.at(-1)!.title}${count > 1 ? ` (+${count - 1})` : ''}`);
+    const count = (a?.asks.length ?? 0) + (a?.notes ?? []).filter((n) => n.ts > s).length;
     const title = count ? `(${count}) ${baseTitle}` : baseTitle;
     if (doc.title !== undefined && doc.title !== title) doc.title = title;
-    ui.text('view-away', count ? `Away ${count}` : 'Away');
+    for (const id of ['dt-n', 'tb-n']) {
+      const e = ui.$(id);
+      if (!e) continue;
+      if (e.hidden !== !(count && !shown)) e.hidden = !(count && !shown);
+      ui.text(id, String(count));
+    }
   }
 
-  views.on((v) => {
+  views.on(() => {
     const was = shown;
-    shown = v === 'away';
-    if (was && !shown) ui.store.set(SEEN_KEY, String(Date.now())); // leaving the view: the next look starts here
-    if (!shown && discordT !== undefined) {
-      env.clearTimeout(discordT);
-      discordT = undefined;
-    }
-    if (shown) {
+    shown = views.shows('activity');
+    if (was && !shown) ui.store.set(SEEN_KEY, String(Date.now())); // leaving Activity: the next look starts here
+    if (shown && !was) {
       if (away) {
         renderAsks(away.asks, Date.now());
         renderNotes(away.notes);
       }
+      renderEarlier();
       load();
-      discordT ??= env.setTimeout(loadDiscord, 0); // after the timeline's fetch
     }
     paint();
   });
 
   return {
     render(s: Lite): void {
-      const a = (s as { away?: PanelAway | null }).away ?? null;
+      const a = s.away ?? null;
       away = a;
       if (!a) return;
-      botSw.checked = a.notify;
-      ping(a);
       if (shown) {
         renderAsks(a.asks, Date.now());
         renderNotes(a.notes);

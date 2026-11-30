@@ -415,7 +415,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerBedCommands(d), // !bed, the bed set down where the night rule sleeps (after the PvE commands; docs/dev/early-game.md "A bed", decision 0100)
       (d) => void registerFarmNewCommands(d, { clock }), // !farm new, the farm chore (farmFood), bread (after the farm, food, crafting, obtain and bed commands; docs/dev/farming.md "A starter farm", decision 0102)
       (d) => void registerTestCommands(d, { respawn, logger: ctx.logger('test') }), // !test, the op check, the recovery after a death behind testMode (after !fly; docs/runbook.md "The Realm as a test server")
-      (d) => void registerAskCommands(d), // !answer, the task's question box (the queue asks with askOwner; !yes / !no answer; the panel's Away view; decision 0116, docs/away.md)
+      (d) => void registerAskCommands(d), // !answer, the task's question box (the queue asks with askOwner; !yes / !no answer; the panel's alert slot and Activity; decision 0116, docs/away.md)
       (d) => void registerQueueCommands(d, { values: ctx.values }), // !queue, !goals, the job queue kept in <config dir>/queue (last: it wraps chat.say and !status; decision 0115, docs/queue.md)
     ];
     for (const register of registrations) register(deps);

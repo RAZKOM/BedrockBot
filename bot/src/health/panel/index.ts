@@ -52,6 +52,7 @@ import { EVENTS_TOPIC, STATE_SAMPLE_MS, STATE_TOPIC } from './shared.ts';
 import { StorageLive } from './storage.ts'; // decision 0065: storage as a database
 import { JobsLive } from './jobs.ts'; // the job queue and the standing goals
 import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
+import { brakeOf } from '../../tasks/brake.ts';
 import { homeControlOf } from '../../chat/commands-home.ts';
 import { buildControllerOf } from '../../chat/commands-build.ts'; // GET /api/build
 import { AwayLive, type NoteSink } from './away.ts'; // away mode; NoteSink
@@ -252,6 +253,7 @@ export function setupPanel(d: PanelDeps): Panel {
   const state = (): PanelState =>
     buildPanelState({
       away: () => away?.state(),
+      brake: () => { const b = brakeOf(runningTask)?.data(); return b?.on ? { trigger: b.trigger ?? null, why: b.why ?? '', since: b.since ?? null } : undefined; }, // decision 0152: the alert slot
       name: () => conn.username,
       server: d.settings.server,
       task: d.settings.task,

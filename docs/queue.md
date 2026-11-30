@@ -7,7 +7,7 @@ itself (food, milk, rockets, the farm ...). They have one list with their switch
 and how they share the body with the queue.
 
 Decision record: [decisions/0115-job-queue-and-standing-goals.md](decisions/0115-job-queue-and-standing-goals.md).
-The panel's Jobs view: [panel.md](panel.md) "Jobs view". Chores and the queue in the process table:
+The panel shows the queue in Activity and the goals in Settings: [panel.md](panel.md) "Activity". Chores and the queue in the process table:
 [processes.md](processes.md) "Chores and the queue".
 
 | Path | What |
@@ -18,7 +18,7 @@ The panel's Jobs view: [panel.md](panel.md) "Jobs view". Chores and the queue in
 | `bot/src/tasks/brake.ts` | the brake (decision 0152): its triggers, what it stops and holds, `!brake`, its file |
 | `bot/src/tasks/retry.ts` | decision 0153: which ends are tried again (`retryCause`, `PASSING`), the delays, what each kind keeps (`resumePlan`), the lines |
 | `bot/src/health/panel/jobs.ts` | the panel's `jobs` topic and `GET /api/jobs` |
-| `bot/src/health/panel/client/jobs.ts` | the Jobs view in the browser |
+| `bot/src/health/panel/client/jobs.ts` | the queue in the panel's Activity and the goals in its Settings |
 | `bot/test/unit/tasks/queue.test.ts`, `queue-commands.test.ts`, `unit/chat/queue-afk.test.ts`, `unit/health/panel-jobs.test.ts` | the rules on fakes, the real afk registry, the topic and the view |
 | `bot/test/unit/tasks/brake.test.ts` | the brake's triggers, its hold, its release and its file |
 | `bot/test/unit/tasks/retry.test.ts` | the retry rules, the delays, each kind's resume, the queue's tries, a typed command cut short |
@@ -334,7 +334,7 @@ registerGoal(task, { id: 'mend', label: 'mending', setting: 'autoMend', process:
 ```
 
 `id` is unique (a second call with the same id replaces it, a default included). `process` is the chore's process name
-(its runs are recorded from it); `last(chore)` may return its end line. The panel's Jobs view and `!goals` show it at
+(its runs are recorded from it); `last(chore)` may return its end line. The panel's Settings and `!goals` show it at
 once.
 
 ## Measured

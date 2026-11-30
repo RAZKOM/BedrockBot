@@ -1,6 +1,6 @@
-// The offline banner (docs/panel.md "When the bot is not connected"): what the link is doing (the
-// state's `link` through menu.ts linkView, or the panel itself not answering), the greyed actions
-// (body.is-offline), the quick buttons that need the game disabled; back to normal when the bot spawns.
+// The offline banner under the strip (docs/panel.md "When the bot is not connected"): what the link is doing (the
+// state's `link` through menu.ts linkView, or the panel itself not answering), the greyed actions (body.is-offline),
+// the chips that need the game disabled; back to normal when the bot spawns.
 import { offlineOk, type LinkView } from './menu.ts';
 import type { Page } from './page.ts';
 
@@ -11,7 +11,7 @@ export function setupLink(page: Page): (v: LinkView) => void {
     page.link = v;
     const sec = ui.need('panel-link');
     if (sec.hidden !== !v.show) sec.hidden = !v.show;
-    const cls = `wide link link-${v.kind}`;
+    const cls = `link link-${v.kind}`;
     if (sec.className !== cls) sec.className = cls;
     const body = ui.doc.body;
     if (body.classList.contains('is-offline') !== !v.actions) body.classList.toggle('is-offline', !v.actions);

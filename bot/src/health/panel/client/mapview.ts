@@ -1,16 +1,15 @@
-// The map screen (decision 0062, docs/map.md): the panel's main view on a phone. A full-screen canvas of
-// the world cache's tiles (tiles.ts, painted by paint.ts), the overlays (overlays.ts), a compact HUD
-// (health, food, the current job with its ETA, Stop), and the controls: drag to pan, pinch or wheel to
-// zoom, follow the bot (off when you pan; the target button re-centres), layers (surface, classes,
-// Y-slice) and overlay switches, box mode. Tap a block for the sheet (mapsheet.ts); in box mode drag a
-// box, then drag its corners. At the closest zooms each column shows its block's top-face texture
-// (GET /tex/<block>.png; a 404 keeps the colour). The view (map / cards) and the map's switches are kept
-// in this browser (try/catch storage).
+// The map (decision 0062, docs/map.md), the stage of decision 0156: always on a desktop, one tap away on a phone. A
+// canvas of the world cache's tiles (tiles.ts, painted by paint.ts), the overlays (overlays.ts) and the controls:
+// drag to pan, pinch or wheel to zoom, follow the bot (off when you pan; the target button re-centres), layers
+// (surface, classes, Y-slice) and overlay switches, and the tools: Point (tap a block or a thing for the sheet,
+// mapsheet.ts) and Area (drag a box, then drag its corners). At the closest zooms each column shows its block's
+// top-face texture (GET /tex/<block>.png; a 404 keeps the colour). The map's switches are kept in this browser
+// (try/catch storage).
 import { MAP_LIVE_TOPIC, MAP_PREFS_KEY, MARKS_REFRESH_MS, type MapLiveJson, type PanelMarks } from '../shared.ts';
 import type { BringOpen } from './bring.ts';
 import type { Views } from './views.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
-import { dur, nice, num, type Ctx2D } from './dom.ts';
+import { dur, nice, type Ctx2D } from './dom.ts';
 import { boxCorners, setupGestures } from './mapinput.ts';
 import { MAP_OVERLAYS, type MapBox } from './mapdefs.ts';
 import { setupSheet } from './mapsheet.ts';
@@ -38,6 +37,8 @@ export interface MapView {
   render(s: Lite): void;
   /** Centre on a block and highlight it for a while (follow off); a toast when it is not in the bot's dimension. */
   focus(x: number, y: number, z: number, dim: number): void;
+  /** The waypoint names the map knows (the command bar suggests them after goto and fly). */
+  waypoints(): string[];
 }
 
 /** Decision 0065: how long Show on map keeps its highlight. */
@@ -90,8 +91,8 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   });
 
   // ---- the view switch (views.ts: map / cards / storage, kept in this browser)
-  views.on((v) => {
-    const map = v === 'map';
+  views.on(() => {
+    const map = views.shows('map');
     V.shown = map;
     tiles.pause(!map);
     ov.pause(!map);
@@ -346,17 +347,21 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   ui.need('map-zin').addEventListener('click', () => zoomAt(W() / 2, H() / 2, 1.5));
   ui.need('map-zout').addEventListener('click', () => zoomAt(W() / 2, H() / 2, 1 / 1.5));
   ui.need('map-follow').addEventListener('click', () => setFollow(true));
+  // the tools: Point picks a block or a thing; Area drags a box (then its corners)
   const boxBtn = ui.need('map-box');
-  boxBtn.addEventListener('click', () => {
-    V.boxMode = !V.boxMode;
-    boxBtn.classList.toggle('on', V.boxMode);
-    if (!V.boxMode) {
+  const pointBtn = ui.need('map-point');
+  const tool = (box: boolean): void => {
+    V.boxMode = box;
+    boxBtn.classList.toggle('on', box);
+    pointBtn.classList.toggle('on', !box);
+    if (!box) {
       V.box = null;
       if (sheet.box()) sheet.close();
-    }
-    page.toast(V.boxMode ? 'box mode: drag a box on the map, then drag its corners' : 'box mode off');
+    } else page.toast('drag an area on the map, then drag its corners');
     drawSoon();
-  });
+  };
+  boxBtn.addEventListener('click', () => tool(!V.boxMode));
+  pointBtn.addEventListener('click', () => tool(false));
 
   // ---- layers and overlay switches
   const layersPanel = ui.need('map-layers');
@@ -407,7 +412,6 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     savePrefs();
     drawSoon();
   });
-  ui.need('hud-stop').addEventListener('click', () => void page.send('!stop', true));
   env.window.addEventListener('resize', () => {
     if (V.shown) layout();
   });
@@ -427,7 +431,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     if (V.shown) layout();
   }
 
-  /** The HUD from the state (health, food, the job and its ETA). */
+  /** The first centre from the state (the Now strip shows the vitals and the job, decision 0156). */
   const render = (s: Lite): void => {
     if (!V.centred && s.self.pos && V.follow && !V.live) {
       V.x = s.self.pos.x;
@@ -435,12 +439,6 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       V.centred = true;
       if (V.shown) layout();
     }
-    ui.text('hud-hp', `${num(s.self.health)}`);
-    ui.text('hud-food', `${num(s.self.food)}`);
-    ui.width('hud-hpbar', ((s.self.health ?? 0) / 20) * 100);
-    ui.width('hud-foodbar', ((s.self.food ?? 0) / 20) * 100);
-    const j = s.job;
-    ui.text('hud-job', j ? `${nice(j.name)}: ${j.line ?? j.state}${j.etaS != null ? `, eta ${dur(j.etaS)}` : ''}` : 'idle');
   };
-  return { render, focus };
+  return { render, focus, waypoints: () => (V.live?.wps ?? []).map((w) => w[0]) };
 }

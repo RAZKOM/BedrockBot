@@ -235,7 +235,7 @@ game is always current.
 ## The control panel
 
 With a health port (`--health-port 9464` or `"healthPort": 9464`) the bot serves a control panel: a map,
-the inventory, the jobs queue, storage and an away view. Open `http://127.0.0.1:9464/?token=<token>` once on the
+what the bot is doing and what happened, the jobs queue, the inventory and storage, and the settings. Open `http://127.0.0.1:9464/?token=<token>` once on the
 same machine (the token `pnpm config:init` printed, also `panel.token` in the config file); the page keeps a
 cookie and the address without the token works from then on.
 

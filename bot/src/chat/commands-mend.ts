@@ -334,7 +334,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       log,
     }),
   );
-  // the standing goals (tasks/goals.ts): the chore is listed with the others in `!goals` and the panel's Jobs view.
+  // the standing goals (tasks/goals.ts): the chore is listed with the others in `!goals` and the panel's Settings.
   registerGoal(task, { id: 'mend', label: 'mending', setting: 'autoMend', process: chore.name, target: () => `a Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses; at most ${MEND_CHORE_ITEMS_HOUR} items an hour` });
   /** The chore's pass is over or pre-empted (its inline smelt stops). */
   const choreCancelled = (): boolean => {

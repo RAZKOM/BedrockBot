@@ -1,6 +1,6 @@
 // The job queue (decision 0115, docs/queue.md): an ordered list of the owner's commands that the bot runs one
 // after another, as if the owner typed each one when the one before it had ended. It lives in the bot, not in the
-// page: the chat (`!queue`, chat/commands-queue.ts) and the panel's Jobs view (health/panel/jobs.ts) use the same
+// page: the chat (`!queue`, chat/commands-queue.ts) and the panel's Activity (health/panel/jobs.ts) use the same
 // object, and it is kept in the config directory across restarts.
 //
 //   const q = new JobQueue(ports);              // ports: run a command as the owner, the process manager, the jobs

@@ -1,12 +1,12 @@
-// Decision 0065 (docs/dev/storage.md "The view"): the storage view on the fake DOM of panel-dom.ts. The third
-// view beside the map and the cards (one switch, the choice remembered), the storage topic on the stream,
-// search as you type (places, "in a shulker box", read ago), Bring... (the picks, the exact `!bring`
-// command, one Send, the reply, who "me" is), Show on map (the map centred, follow off), the scan's
-// confirm, the poll without a stream, and the map chest sheet's Bring... entry.
+// Decision 0065 (docs/dev/storage.md "The view"), in decision 0156's Items tab with the inventory, on the fake
+// DOM of panel-dom.ts: the storage topic on the stream once Items shows, Carried / Stored / Changes, search as
+// you type (places, "in a shulker box", read ago), Bring... (the picks, the exact `!bring` command, the
+// preview, the reply, who "me" is), Show on map (the map centred, follow off), the scan through the preview,
+// the poll without a stream, and the map chest sheet's Bring... entry.
 import { describe, expect, it } from 'vitest';
 import { STORAGE_POLL_MS, SEARCH_DEBOUNCE_MS } from '../../../src/health/panel/client/storage.ts';
 import { bringCommand, bringPicks, bringTarget, BRING_MAX } from '../../../src/health/panel/client/storedefs.ts';
-import { STORAGE_PATH, VIEW_KEY, type StorageSearchAnswer, type StorageSummary } from '../../../src/health/panel/shared.ts';
+import { STORAGE_PATH, type StorageSearchAnswer, type StorageSummary } from '../../../src/health/panel/shared.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
 import { answer, flush, runPage, type FakeEl, type Harness } from './panel-dom.ts';
 import { fullState } from './panel-fixtures.ts';
@@ -39,8 +39,14 @@ const diamonds = (): StorageSearchAnswer => ({
   recent: { diamond: [{ ts: Date.now() - 30_000, kind: 'deposit', n: 4, at: [100, 64, -50], block: 'chest' }] },
 });
 
-const openStorage = (opts: { stream?: boolean; answers?: (() => Promise<unknown>)[] } = {}): Harness =>
-  runPage(renderPanelPage(fullState()), { stream: opts.stream ?? true, storage: { [VIEW_KEY]: 'storage' }, ...(opts.answers ? { answers: opts.answers } : {}) });
+/** A phone on its Items tab (the map does not show, so its fetches take no answer meant for the storage). */
+const openStorage = (opts: { stream?: boolean; answers?: (() => Promise<unknown>)[] } = {}): Harness => {
+  const h = runPage(renderPanelPage(fullState()), { stream: opts.stream ?? true, serve: [STORAGE_PATH] });
+  h.fetchQueue.push(...(opts.answers ?? []));
+  h.tap('tb-items');
+  return h;
+};
+const es = (h: Harness) => h.streams.at(-1)!;
 
 const texts = (e: FakeEl): string[] => e.children.map((c) => c.textContent);
 const deep = (e: FakeEl): string => [e.textContent, ...e.children.map(deep)].join(' ');
@@ -57,28 +63,27 @@ async function search(h: Harness, q: string, a: unknown): Promise<void> {
   await flush();
 }
 
-describe('storage view (decision 0065, fake DOM)', () => {
-  it('opens on the remembered view, joins the storage topic, renders the summary; the switch goes to the map and the cards', () => {
+describe('Items, stored (decisions 0065 and 0156, fake DOM)', () => {
+  it('the Items tab joins the storage topic and renders the summary; Carried, Stored and Changes', () => {
     const h = openStorage();
-    expect(h.doc.documentElement.dataset.view).toBe('storage');
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,storage');
-    h.streams[0]!.emit('storage', { snap: summary() }, 'b.1');
+    expect(h.root.dock).toBe('items');
+    expect(es(h).url).toMatch(/^\/api\/stream\?topics=state,jobs,storage/);
+    es(h).emit('storage', { snap: summary() }, 'b.1');
     expect(h.els.get('st-fresh')!.textContent).toBe('4 containers: 3 read, 1 never opened, 1 stale (read over 24 h ago); 20/108 slots used; carrying 2 items');
     expect(h.els.get('st-scan')!.hidden).toBe(false);
     expect(texts(h.els.get('st-cats')!)).toEqual(['ores 71', 'wood 20']);
     expect(deep(h.els.get('st-cats')!)).toContain('69 diamond');
     expect(deep(h.els.get('st-recent')!)).toMatch(/30 s ago: put 4 diamond into chest 100 64 -50/);
     // a delta updates it
-    h.streams[0]!.emit('storage', { d: [['s', ['containers', 'stale'], 0], ['s', ['containers', 'never'], 0]] }, 'b.2');
+    es(h).emit('storage', { d: [['s', ['containers', 'stale'], 0], ['s', ['containers', 'never'], 0]] }, 'b.2');
     expect(h.els.get('st-scan')!.hidden).toBe(true);
-    h.els.get('st-map')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('map');
-    expect(h.storage.get(VIEW_KEY)).toBe('map');
-    h.els.get('st-cards')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('cards');
-    h.els.get('view-storage')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('storage');
-    expect(h.storage.get(VIEW_KEY)).toBe('storage');
+    // the three halves: one shows at a time
+    expect([h.els.get('iv-carried')!.hidden, h.els.get('iv-stored')!.hidden, h.els.get('iv-changes')!.hidden]).toEqual([false, true, true]);
+    h.tap('iv-stored-b');
+    expect([h.els.get('iv-carried')!.hidden, h.els.get('iv-stored')!.hidden, h.els.get('iv-changes')!.hidden]).toEqual([true, false, true]);
+    h.tap('iv-changes-b');
+    expect(h.els.get('iv-changes')!.hidden).toBe(false);
+    expect(h.els.get('iv-changes-b')!.classList.contains('on')).toBe(true);
   });
 
   it('search as you type: the item, its total, every place with its count, the box flag, read ago, its last changes', async () => {
@@ -112,8 +117,8 @@ describe('storage view (decision 0065, fake DOM)', () => {
 
   it('Bring...: the picks, the exact command (to me, or home), one Send posts it and shows the reply; who "me" is', async () => {
     const h = openStorage();
-    h.streams[0]!.emit('storage', { snap: summary() }, 'b.1');
-    h.streams[0]!.emit('state', h.started.page.last, 'b.0'); // online: actions on
+    es(h).emit('storage', { snap: summary() }, 'b.1');
+    es(h).emit('state', h.started.page.last, 'b.0'); // online: actions on
     await search(h, 'diamonds', diamonds());
     button(h.els.get('st-results')!, 'Bring...').fire('click');
     expect(h.els.get('bring')!.hidden).toBe(false);
@@ -131,35 +136,37 @@ describe('storage view (decision 0065, fake DOM)', () => {
     h.els.get('bring-home')!.checked = true;
     h.els.get('bring-home')!.fire('change');
     expect(h.els.get('bring-cmd')!.textContent).toBe('!bring diamond 2 home');
-    expect(h.posted).toEqual([]); // nothing sent before Send
+    h.tap('bring-go');
+    expect(h.els.get('bring')!.hidden).toBe(true);
+    expect(h.posted).toEqual([]); // nothing sent before Run now
+    expect(h.els.get('pv-title')!.textContent).toBe('Bring 2 diamond home');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!bring diamond 2 home');
+    expect(h.els.get('pv-checks')!.children[0]!.textContent).toMatch(/!bring takes from the chests its planner picks/);
     h.fetchQueue.push(ok(['bring: 2 diamond, home']));
-    h.els.get('bring-send')!.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!bring diamond 2 home']);
-    expect(h.els.get('bring-reply')!.textContent).toBe('> !bring diamond 2 home\nbring: 2 diamond, home');
-    h.els.get('bring-close')!.fire('click');
-    expect(h.els.get('bring')!.hidden).toBe(true);
+    expect(h.els.get('replies')!.textContent).toBe('> !bring diamond 2 home\nbring: 2 diamond, home');
   });
 
-  it('Show on map: the map shows, centred on the container, follow off; Read them now confirms before Send', async () => {
+  it('Show on map: the map shows, centred on the container, follow off; Read them now goes through the preview', async () => {
     const h = openStorage();
-    h.streams[0]!.emit('storage', { snap: summary() }, 'b.1');
+    es(h).emit('storage', { snap: summary() }, 'b.1');
     await search(h, 'diamonds', diamonds());
     const line = h.els.get('st-results')!.children[0]!.children.find((c) => deep(c).includes('chest 104'))!;
     button(line, 'Map').fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('map');
+    expect(h.root.tab).toBe('map'); // a phone: the Map tab
     expect(h.els.get('map-follow')!.classList.contains('on')).toBe(false);
-    h.els.get('st-cards')!.fire('click');
-    h.els.get('view-storage')!.fire('click');
+    h.tap('tb-items');
     h.els.get('st-scan')!.fire('click');
-    expect(h.els.get('st-confirm')!.hidden).toBe(false);
-    expect(h.els.get('st-cmd')!.textContent).toBe('!chests scan');
+    expect(h.els.get('pv')!.hidden).toBe(false);
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!chests scan');
     expect(h.posted).toEqual([]);
     h.fetchQueue.push(ok(['chests: scanning 1 container']));
-    h.els.get('st-send')!.fire('click');
+    h.tap('pv-run');
     await flush();
     expect(h.posted).toEqual(['!chests scan']);
-    expect(h.els.get('st-reply')!.textContent).toBe('> !chests scan\nchests: scanning 1 container');
+    expect(h.els.get('replies')!.textContent).toBe('> !chests scan\nchests: scanning 1 container');
   });
 
   it('without the stream: GET /api/storage while the view shows, every STORAGE_POLL_MS', async () => {
@@ -192,7 +199,7 @@ describe('the map chest sheet: Bring... (decision 0065, fake DOM)', () => {
   const marks = { chests: [{ x: 18313, y: -60, z: 17030, kind: 'chest', label: 'ores', unreachable: false, stacks: 2, size: 27, top: [['coal', 12]], readAt: Date.now() - 60_000 }], herds: [], blocks: {} };
 
   it('a remembered chest offers Bring...; it opens the picker with what that chest holds', async () => {
-    const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { [VIEW_KEY]: 'map' }, answers: [answer(tilesAnswer), answer(marks)] });
+    const h = runPage(renderPanelPage(fullState()), { stream: true, desktop: true, serve: [STORAGE_PATH], answers: [answer(tilesAnswer), answer(marks)] });
     await flush();
     const cv = h.els.get('mapcv')!;
     cv.fireWith('pointerdown', { pointerId: 1, clientX: 186, clientY: 329, button: 0 });

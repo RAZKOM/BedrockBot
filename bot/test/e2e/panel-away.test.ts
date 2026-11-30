@@ -1,5 +1,5 @@
-// On bds-core (docs/away.md, docs/panel.md "Away view", decision 0116): away mode on a real bot process, driven
-// through the panel's API as the Away view does (POST /api/cmd, GET /api/timeline, /api/away, /api/state?lite=1).
+// On bds-core (docs/away.md, docs/panel.md "Activity", decision 0116): away mode on a real bot process, driven
+// through the panel's API as Activity does (POST /api/cmd, GET /api/timeline, /api/away, /api/state?lite=1).
 //   timeline  a queue with a job that fails (`!craft diamond_sword` with nothing), a walk during which the bot is killed
 //             (decision 0153: the walk goes on after the respawn as its next try and arrives) and a `!pos`: GET
 //             /api/timeline since the start shows both jobs as their own groups, the death and the next try in the walk's
@@ -100,7 +100,7 @@ describe.skipIf(!E2E)('core: away mode (Track P5)', () => {
     await prepareServer({ time: 'noon' });
     observer = await connectObserver(`P5Obs${randomInt(1000, 9999)}`, CORE_TARGET, CORE_CONTAINER);
     truth = observer.truth;
-    await truth.tp(observer.name, { x: HOME.x + 0.5, y: F, z: HOME.z - 40 + 0.5 }, 0, 0);
+    await truth.tp(observer.name, { x: HOME.x + 0.5, y: F, z: HOME.z - 30 + 0.5 }, 0, 0); // outside the area, and within 4 chunks of all of it (a server at the default tick distance, such as bds-reg, keeps it loaded)
     await clearArea(truth, HOME, 24, 6);
     await truth.fill({ x: HOME.x - 24, y: F - 1, z: HOME.z - 24 }, { x: HOME.x + 24, y: F - 1, z: HOME.z + 24 }, 'grass_block');
     run = startPanelCli(panel, { prefix: 'bot-e2e-p5-', args: ['--walk', '--respawn-delay', '1'], events: true });

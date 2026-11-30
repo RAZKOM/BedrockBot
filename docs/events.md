@@ -3,7 +3,7 @@
 The bot keeps a history of what it does, on its own machine, across restarts: connections and kicks, deaths, fights,
 jobs and how they ended, items gained and lost, chests filled and emptied, questions and your commands.
 
-The panel's Away view ([away.md](away.md)) is built on it: the timeline, the summary line and the notifications all
+The panel's Activity ([away.md](away.md)) is built on it: the timeline, the summary line and the notifications all
 read this history. You can also read it yourself over the panel's address ("Reading the history").
 
 ## What it records
@@ -86,11 +86,11 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 
 - **alert**: look now, also when away: the bot died, was kicked, lost the connection for good, a job failed or ended
   partly done, the brake tripped. Every alert is a notification ([away.md](away.md) "Notifications").
-- **notable**: worth a line in the Away view even when nothing is wrong yet: a flight from danger, a reconnect, a
+- **notable**: worth a line in the panel's Activity even when nothing is wrong yet: a flight from danger, a reconnect, a
   resource ran low, a question, a retry.
 - **info**: routine: jobs starting and finishing, fights, kills, items, chests, commands.
 
-| Level | The Away view's timeline | A notification (`notify` on) |
+| Level | The panel's Activity (the timeline) | A notification (`notify` on) |
 |---|---|---|
 | alert | a head line of its group (red) | yes, through the rate limit |
 | notable | a head line of its group (amber) | no; a question (`ask.asked`) is the one exception, because it needs an answer before its wait runs out |
@@ -98,7 +98,7 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 
 ## Reading the history
 
-The panel's Away view is the usual way. The same history is served behind the panel's token (docs/panel.md "Auth"):
+The panel's Activity is the usual way. The same history is served behind the panel's token (docs/panel.md "Auth"):
 
 | Request | Answer |
 |---|---|
@@ -119,7 +119,7 @@ The parameters are in [dev/events.md](dev/events.md) "Query API".
 ## When it fails
 
 - `events: writing ... failed (...); keeping events in memory only from now on`: the bot could not write to the
-  events directory (a full disk, no permission). Nothing else stops: the panel and the Away view keep working, but
+  events directory (a full disk, no permission). Nothing else stops: the panel and its Activity keep working, but
   events from then on are lost at the next restart. Fix the directory and restart the bot.
 - A line cut off by a crash or a hand edit is skipped and counted (`skipped` in the API's answer), never fatal. A hard
   kill loses at most the last second of events.
