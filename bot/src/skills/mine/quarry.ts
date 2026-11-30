@@ -61,16 +61,30 @@ export interface Box {
   max: Vec3;
 }
 
-/** The longest side of a quarry box (64 x 64 x 64 at most). */
-export const QUARRY_MAX_SIDE = 64;
-export const TUNNEL_MAX_LEN = 256;
+/**
+ * The longest horizontal side of a quarry box. It was 64 on every side, so that the inventory and one plan per layer
+ * held a whole box; a full inventory is now a trip home (skills/home/trip.ts) and a layer wider than QUARRY_PART_SIDE
+ * is dug in parts, so the limit is only how long a job may sensibly be (512 x 512 is about 260 000 blocks a layer).
+ */
+export const QUARRY_MAX_SIDE = 512;
+/** The deepest quarry: the world's height (-64 to 319). */
+export const QUARRY_MAX_DEPTH = 384;
+/** A layer wider than this on a side is dug in parts of at most this many blocks a side (one plan each: a 64 x 64 layer planned well). */
+export const QUARRY_PART_SIDE = 64;
+/** Boxes up to this many cells are counted whole at the start (the ETA); a larger one from its first parts. */
+export const QUARRY_COUNT_CELLS = 262_144;
+/** A tunnel's length: one cross-section at a time, the full inventory a trip home (was 256). */
+export const TUNNEL_MAX_LEN = 4096;
+/** A tunnel's width and height: the cross-section is dug from the lane, within reach of it. */
 export const TUNNEL_MAX_SIDE = 9;
 export const TUNNEL_DEFAULT_SIZE = { w: 3, h: 3 } as const;
 /** Farther from the slice than this (blocks): walk back to the job's entry before planning it. */
 export const QUARRY_APPROACH = 24;
+/** A walk of the job (back to it, to a part, to the stairs): 30 minutes, the watchdog ends one that gets nowhere (was 5). */
+export const QUARRY_WALK_TICKS = 36_000;
 /** A quarry's first layer starts within this many blocks of the stair head (else the bot walks there first). */
 export const QUARRY_NEAR_EXIT = 6;
-/** A quarry box farther than this from the bot (blocks) is refused. */
+/** A quarry box farther than this from the bot (blocks) is refused: it must be loaded to be checked and planned. */
 export const QUARRY_MAX_AWAY = 64;
 
 const colKey = (x: number, z: number) => `${x},${z}`;
@@ -151,7 +165,8 @@ export function hereBox(feet: Vec3, dir: Dir, w: number, d: number, depth: numbe
 /** Why a quarry box is refused (too big, below the world, no room for the stairs), undefined when it is fine. */
 export function checkQuarryBox(b: Box, minY = -64): string | undefined {
   const s = boxSize(b);
-  if (s.x > QUARRY_MAX_SIDE || s.y > QUARRY_MAX_SIDE || s.z > QUARRY_MAX_SIDE) return `${sizeLabel(b)} is too big (at most ${QUARRY_MAX_SIDE} on every side)`;
+  if (s.x > QUARRY_MAX_SIDE || s.z > QUARRY_MAX_SIDE) return `${sizeLabel(b)} is too big (at most ${QUARRY_MAX_SIDE} across): quarry it in two boxes`;
+  if (s.y > QUARRY_MAX_DEPTH) return `${sizeLabel(b)} is deeper than the world (at most ${QUARRY_MAX_DEPTH})`;
   if (b.max.y < minY) return 'the box is below the world';
   const len = Math.max(s.x, s.z);
   if (Math.min(s.x, s.z) === 1 && s.y > 1) {
@@ -162,13 +177,22 @@ export function checkQuarryBox(b: Box, minY = -64): string | undefined {
   return undefined;
 }
 
-/** Why a quarry box cannot be started from the feet cell `feet` (too far, not loaded), undefined when it can. */
-export function checkQuarrySite(b: Box, feet: Vec3, blockAt: (p: Vec3) => unknown, minY = -64): string | undefined {
+/**
+ * Why a quarry box cannot be started from the feet cell `feet` (too far, not loaded), undefined when it can. `first`:
+ * the part dug first (a box dug in parts: only it must be loaded now; each later part is walked to and checked then).
+ */
+export function checkQuarrySite(b: Box, feet: Vec3, blockAt: (p: Vec3) => unknown, minY = -64, first?: Box): string | undefined {
   const d = Math.hypot(Math.max(b.min.x - feet.x, 0, feet.x - b.max.x), Math.max(b.min.y - feet.y, 0, feet.y - b.max.y), Math.max(b.min.z - feet.z, 0, feet.z - b.max.z));
-  if (d > QUARRY_MAX_AWAY) return `the box is ${Math.round(d)} blocks away (at most ${QUARRY_MAX_AWAY})`;
+  if (d > QUARRY_MAX_AWAY) return `the box is ${Math.round(d)} blocks away (at most ${QUARRY_MAX_AWAY}): !goto near it first`;
+  const at = unloadedCorner(first ? { min: { ...first.min, y: b.min.y }, max: { ...first.max, y: b.max.y } } : b, blockAt, minY);
+  return at ? `the box is not loaded (${fmtCell(at)}): !goto near it first` : undefined;
+}
+
+/** A corner of box `b` the world has not loaded, undefined when all are. */
+export function unloadedCorner(b: Box, blockAt: (p: Vec3) => unknown, minY = -64): Vec3 | undefined {
   for (const x of [b.min.x, b.max.x])
     for (const y of [Math.max(minY, b.min.y), b.max.y])
-      for (const z of [b.min.z, b.max.z]) if (blockAt({ x, y, z }) === undefined) return `the box is not loaded (${fmtCell({ x, y, z })})`;
+      for (const z of [b.min.z, b.max.z]) if (blockAt({ x, y, z }) === undefined) return { x, y, z };
   return undefined;
 }
 
@@ -190,11 +214,44 @@ export function tunnelSlice(feet: Vec3, dir: Dir, k: number, w: number, h: numbe
   return boxOf({ x: c.x + r[0] * lat[0]!, y: feet.y, z: c.z + r[1] * lat[0]! }, { x: c.x + r[0] * lat[lat.length - 1]!, y: feet.y + h - 1, z: c.z + r[1] * lat[lat.length - 1]! });
 }
 
-/** Horizontal layers of a box, top first. */
-export function quarrySlices(b: Box): Box[] {
-  const out: Box[] = [];
-  for (let y = b.max.y; y >= b.min.y; y--) out.push({ min: { ...b.min, y }, max: { ...b.max, y } });
+/** `n` blocks from `lo` cut into the fewest even runs of at most `side`: [start, end] each. */
+function runs(lo: number, n: number, side: number): [number, number][] {
+  const k = Math.max(1, Math.ceil(n / side));
+  const out: [number, number][] = [];
+  for (let i = 0; i < k; i++) out.push([lo + Math.floor((i * n) / k), lo + Math.floor(((i + 1) * n) / k) - 1]);
   return out;
+}
+
+/**
+ * The parts of one layer (y) of box `b`: the whole layer when both sides are at most `side`, else tiles of at most
+ * `side` a side, row by row, every other row backwards (each part beside the one before), from the corner nearest
+ * `near` (the staircase's: every layer starts where the way down is).
+ */
+export function layerParts(b: Box, y: number, near?: { x: number; z: number }, side = QUARRY_PART_SIDE): Box[] {
+  const s = boxSize(b);
+  if (s.x <= side && s.z <= side) return [{ min: { ...b.min, y }, max: { ...b.max, y } }];
+  let xs = runs(b.min.x, s.x, side);
+  let zs = runs(b.min.z, s.z, side);
+  if (near && Math.abs(near.x - b.max.x) < Math.abs(near.x - b.min.x)) xs = xs.reverse();
+  if (near && Math.abs(near.z - b.max.z) < Math.abs(near.z - b.min.z)) zs = zs.reverse();
+  const out: Box[] = [];
+  zs.forEach(([z0, z1], row) => {
+    for (const [x0, x1] of row % 2 === 0 ? xs : [...xs].reverse()) out.push({ min: { x: x0, y, z: z0 }, max: { x: x1, y, z: z1 } });
+  });
+  return out;
+}
+
+/** Horizontal layers of a box, top first; a layer wider than `side` in parts (layerParts), from the corner nearest `near`. */
+export function quarrySlices(b: Box, near?: { x: number; z: number }, side = QUARRY_PART_SIDE): Box[] {
+  const out: Box[] = [];
+  for (let y = b.max.y; y >= b.min.y; y--) out.push(...layerParts(b, y, near, side));
+  return out;
+}
+
+/** Parts a layer of box `b` is dug in (1: the whole layer at once). */
+export function partsPerLayer(b: Box, side = QUARRY_PART_SIDE): number {
+  const s = boxSize(b);
+  return Math.ceil(s.x / side) * Math.ceil(s.z / side);
 }
 
 /**
@@ -277,11 +334,13 @@ export interface QuarrySpec {
   dir?: Dir;
   /** Tunnel: the direction, the size and the feet height of the lane. */
   tunnel?: { dir: Dir; w: number; h: number; len: number };
+  /** Quarry: the parts each layer is dug in (slices = layers x parts); 1 or undefined: a layer at once. */
+  parts?: number;
 }
 
 export type ParseResult = { spec: QuarrySpec } | { error: string };
 
-export const QUARRY_USAGE = `usage: !quarry here <w> <d> <depth> [north|south|east|west] | <x1> <y1> <z1> <x2> <y2> <z2> | stop | status (at most ${QUARRY_MAX_SIDE} on every side)`;
+export const QUARRY_USAGE = `usage: !quarry here <w> <d> <depth> [north|south|east|west] | <x1> <y1> <z1> <x2> <y2> <z2> | stop | status (at most ${QUARRY_MAX_SIDE} across; wider than ${QUARRY_PART_SIDE}: dug in parts)`;
 export const TUNNEL_USAGE = `usage: !tunnel <here|north|south|east|west> <length 1..${TUNNEL_MAX_LEN}> [<w>x<h>, default ${TUNNEL_DEFAULT_SIZE.w}x${TUNNEL_DEFAULT_SIZE.h}] | stop | status`;
 
 const int = (s: string | undefined): number | undefined => {
@@ -292,7 +351,9 @@ const int = (s: string | undefined): number | undefined => {
 /** A quarry spec over a box, with the staircase from the corner nearest `feet` (`open`: stairHead's). */
 export function quarrySpec(box: Box, feet: Vec3, open?: (p: Vec3) => boolean): QuarrySpec {
   const near = { x: feet.x + 0.5, y: feet.y, z: feet.z + 0.5 };
-  return { kind: 'quarry', label: `quarry ${sizeLabel(box)}`, box, slices: quarrySlices(box), keep: staircase(box, near), start: { ...feet }, exit: stairHead(box, near, open) };
+  const corner = ringOf(box, near).cells[0]!; // the first tread's column: every layer starts at the stairs
+  const parts = partsPerLayer(box);
+  return { kind: 'quarry', label: `quarry ${sizeLabel(box)}`, box, slices: quarrySlices(box, corner), keep: staircase(box, near), start: { ...feet }, exit: stairHead(box, near, open), ...(parts > 1 ? { parts } : {}) };
 }
 
 /** `!quarry` arguments (without stop / status). `yaw`: the bot's (the direction of `here` without one); `open`: stairHead's. */
@@ -461,11 +522,25 @@ export class QuarryJob {
   /** The tunnel's own torches (on the floor, not on a wall: the cells beside them may be dug). */
   private readonly ownTorches = new Set<string>();
 
-  constructor(spec: QuarrySpec, host: QuarryHost) {
+  /** `from`: the slice to start at (a job going on from a kept checkpoint: the slices before it are done). */
+  constructor(spec: QuarrySpec, host: QuarryHost, opts: { from?: number } = {}) {
     this.spec = spec;
     this.h = host;
     this.log = host.log ?? silentLogger;
     this.keep = new Set(spec.keep.map(key));
+    this.index = Math.max(0, Math.min(spec.slices.length, Math.floor(opts.from ?? 0)));
+    this.stats.slicesDone = this.index;
+  }
+
+  /** The layer (0 = the top) slice i is in. */
+  layerOf(i: number): number {
+    const sl = this.spec.slices[Math.min(i, this.spec.slices.length - 1)];
+    return this.spec.kind === 'quarry' && sl ? this.spec.box.max.y - sl.max.y : i;
+  }
+
+  /** Where the job is, in small fields (a restart may go on from `slice`): the slice being dug of `slices`, the counts. */
+  checkpoint(): { slice: number; slices: number; dug: number; skipped: number } {
+    return { slice: this.index, slices: this.spec.slices.length, dug: this.stats.dug, skipped: this.stats.skipped.size };
   }
 
   private now(): number {
@@ -543,7 +618,16 @@ export class QuarryJob {
   progress(): string {
     const n = this.spec.slices.length;
     const what = this.spec.kind === 'quarry' ? 'layer' : 'block';
-    const at = this.state === 'climb' || this.state === 'done' ? `${n}/${n}` : `${Math.min(n, this.index + 1)}/${n}`;
+    const parts = this.spec.parts ?? 1;
+    const end = this.state === 'climb' || this.state === 'done' || this.index >= n;
+    if (parts > 1) {
+      // a layer in parts: `layer 2/4, part 3/6, ...`
+      const layers = n / parts;
+      const i = Math.min(n - 1, this.index);
+      const at = end ? `${layers}/${layers}, part ${parts}/${parts}` : `${Math.floor(i / parts) + 1}/${layers}, part ${(i % parts) + 1}/${parts}`;
+      return `${what} ${at}, ${this.stats.dug} dug, ${this.stats.skipped.size} skipped`;
+    }
+    const at = end ? `${n}/${n}` : `${Math.min(n, this.index + 1)}/${n}`;
     return `${what} ${at}, ${this.stats.dug} dug, ${this.stats.skipped.size} skipped`;
   }
 
@@ -733,7 +817,7 @@ export class QuarryJob {
     this.activeSince = this.now();
     try {
       if (!this.counted) {
-        const n = await solidCells(this.h, this.spec.slices);
+        const n = await this.countSolid();
         if (e !== this.epoch) return;
         this.counted = true;
         this.total = n - this.spec.keep.filter((p) => (this.h.blockAt(p)?.boxes.length ?? 0) > 0).length;
@@ -741,9 +825,12 @@ export class QuarryJob {
       if (this.aborting) return await this.leave(e, 'failed', this.aborting);
       while (this.index < this.spec.slices.length) {
         if (!carriesPickaxe(this.h.slots())) return await this.leave(e, 'failed', 'no pickaxe');
-        const way = this.spec.kind === 'quarry' ? this.wayOut(this.index) : undefined;
+        // a new layer (its first part): the stairs above it still lead out
+        const layer = this.layerOf(this.index);
+        const way = this.spec.kind === 'quarry' && this.index % (this.spec.parts ?? 1) === 0 ? await this.wayOutNear(layer, e) : undefined;
+        if (!this.alive(e)) return;
         // the stairs are broken under the layers dug so far: no deeper, out while it can
-        if (way) return await this.leave(e, 'blocked', `no way out below y ${this.spec.box.max.y - this.index + 1}: ${way}`);
+        if (way) return await this.leave(e, 'blocked', `no way out below y ${this.spec.box.max.y - layer + 1}: ${way}`);
         const r = await this.slice(this.index, e);
         if (!this.alive(e)) return;
         if (r !== 'ok') return await this.leave(e, r.end, r.why);
@@ -819,9 +906,55 @@ export class QuarryJob {
     }
     const to = this.entry();
     this.log.info(`${this.spec.label}: back to the job at ${fmtCell(to)}`);
-    const r = await this.h.goto({ type: 'block', p: to }, { allowBreak: false, allowPlace: false, timeoutTicks: 6000 });
+    const r = await this.h.goto({ type: 'block', p: to }, { allowBreak: false, allowPlace: false, timeoutTicks: QUARRY_WALK_TICKS });
     if (!this.alive(e)) return undefined;
     return r.ok ? undefined : `cannot get back to the job at ${fmtCell(to)}: ${r.reason ?? 'failed'}`;
+  }
+
+  /**
+   * A part not loaded yet (a box dug in parts reaches past what the server sends around the bot): walk to its nearest
+   * cell first (no digging, no placing). The reason when it stays unloaded, undefined when it is loaded.
+   */
+  private async loadPart(part: Box, e: number): Promise<string | undefined> {
+    const at = unloadedCorner(part, (p) => this.h.blockAt(p));
+    if (!at) return undefined;
+    const pos = this.h.position();
+    if (!pos) return 'no position';
+    const c = { x: Math.max(part.min.x, Math.min(part.max.x, Math.floor(pos.x))) + 0.5, y: this.spec.box.max.y + 1, z: Math.max(part.min.z, Math.min(part.max.z, Math.floor(pos.z))) + 0.5 };
+    this.log.info(`${this.spec.label}: the next part is not loaded (${fmtCell(at)}); walking towards it`);
+    await this.h.goto({ type: 'near', p: c, r: 16 }, { allowBreak: false, allowPlace: false, timeoutTicks: QUARRY_WALK_TICKS });
+    if (!this.alive(e)) return undefined;
+    const still = unloadedCorner(part, (p) => this.h.blockAt(p));
+    return still ? `the part at ${fmtCell(still)} is not loaded: walk me nearer to it, then run the quarry again` : undefined;
+  }
+
+  /**
+   * wayOut for layer `layer`; a tread or the stair head not loaded (the bot is in a far part of a box dug in parts):
+   * walk to the stair head first, then look again.
+   */
+  private async wayOutNear(layer: number, e: number): Promise<string | undefined> {
+    const way = this.wayOut(layer);
+    if (!way || !way.includes('not loaded') || !this.spec.exit) return way;
+    this.log.info(`${this.spec.label}: ${way}; walking to the stairs to look`);
+    await this.h.goto({ type: 'near', p: { x: this.spec.exit.x + 0.5, y: this.spec.exit.y, z: this.spec.exit.z + 0.5 }, r: 8 }, { allowBreak: false, allowPlace: false, timeoutTicks: QUARRY_WALK_TICKS });
+    if (!this.alive(e)) return undefined;
+    return this.wayOut(layer);
+  }
+
+  /** Solid cells from the slice being dug on (the ETA): all of them up to QUARRY_COUNT_CELLS, else the first slices that many and the rest in proportion. */
+  private async countSolid(): Promise<number> {
+    const rest = this.spec.slices.slice(this.index);
+    const cells = rest.reduce((a, b) => a + boxCells(b), 0);
+    if (cells <= QUARRY_COUNT_CELLS) return solidCells(this.h, rest);
+    const some: Box[] = [];
+    let n = 0;
+    for (const b of rest) {
+      if (n >= QUARRY_COUNT_CELLS) break;
+      some.push(b);
+      n += boxCells(b);
+    }
+    const solid = await solidCells(this.h, some);
+    return Math.round((solid * cells) / Math.max(1, n));
   }
 
   /** Where the job is walked back to: a quarry's stair head, a tunnel's last cleared lane cell. */
@@ -838,10 +971,14 @@ export class QuarryJob {
     const far = await this.approach(box, e);
     if (!this.alive(e)) return 'ok';
     if (far) return { end: 'failed', why: far };
+    const gone = await this.loadPart(box, e);
+    if (!this.alive(e)) return 'ok';
+    if (gone) return { end: 'failed', why: gone };
     const start = this.feet();
     if (!start) return { end: 'failed', why: 'no position' };
     const view = this.view(box);
-    const spec: BuildSpec = { kind: 'clear', label: `${this.spec.label} ${this.spec.kind === 'quarry' ? `layer y ${box.min.y}` : `block ${i + 1}`}`, places: [], box };
+    const part = (this.spec.parts ?? 1) > 1 ? ` part ${(i % this.spec.parts!) + 1}/${this.spec.parts}` : '';
+    const spec: BuildSpec = { kind: 'clear', label: `${this.spec.label} ${this.spec.kind === 'quarry' ? `layer y ${box.min.y}${part}` : `block ${i + 1}`}`, places: [], box };
     const t0 = this.now();
     const plan: Plan = await planBuildAsync(view, spec, { start, scaffold: false });
     this.stats.plans++;

@@ -36,6 +36,8 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
+import type { TagLike } from '../../chat/levels.ts';
+import type { TripJob, TripResult } from '../home/trip.ts';
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
 
@@ -74,7 +76,7 @@ export interface FarmOptions {
    * Track E14 (decision 0142): tell the owner what the farm does (chat): what it found, a deposit before the work, a
    * move to another field, a seed taken back, a walk refused. Default none (the farm chore and `!farm new` stay quiet).
    */
-  say?: (msg: string) => void;
+  say?: (msg: string, tag?: TagLike) => void;
   /**
    * Track E14: out of a seed with empty farmland left, take that seed back from the farm's chest, else from the home
    * chests (FarmDeps.takeHome), as much as the empty cells want and the room allows. `!farm` sets it. Default false.
@@ -184,6 +186,11 @@ export interface FarmDeps {
    * came and why not more. Undefined: no home logistics.
    */
   takeHome?: (want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number) => Promise<{ taken: Record<string, number>; reason?: string }>;
+  /**
+   * Full with no chest near the field: a trip home to unload and back (skills/home/trip.ts); undefined (no home
+   * logistics): the farm waits as before. The walk back is the farm's own (it plans from where the bot stands).
+   */
+  tripHome?: (job: TripJob) => Promise<TripResult> | undefined;
   /** Track E14: the surface block of column (x, z) as the world cache remembers it (a column not loaded), for the field's fill. */
   surfaceAt?: (x: number, z: number) => { name: string; y: number } | undefined;
   /** Feet height when the body can stand in cell (x, y, z), NaN when not, undefined when unknown (NavGrid.stand). */
@@ -520,6 +527,7 @@ export class FarmTask {
     // what was said is said again on the next command
     this.foundSaid = false;
     this.fullSaid = false;
+    this.tripWhy = undefined;
     this.planSaid = false;
     this.state = 'scan';
     this.log.info(`farm: radius ${opts.radius ?? 8} around ${fmt(opts.center)}, chest ${opts.chest ? fmt(opts.chest) : 'nearest'}`);
@@ -655,6 +663,13 @@ export class FarmTask {
       }
       if (inv.freeSlots().length < minFree && this.depositables().length > 0) {
         const chest = this.findChest();
+        const trip = chest ? undefined : await this.tripHome(gen);
+        if (!this.alive(gen)) break;
+        if (trip === 'ok') continue;
+        if (trip === 'refused') {
+          this.lastError = this.tripWhy;
+          return this.end(gen, 'failed');
+        }
         if (!chest) {
           this.state = 'full';
           this.lastError = 'inventory full and no chest';
@@ -945,6 +960,10 @@ export class FarmTask {
         await this.d.waitTicks(20);
         continue;
       }
+      if (this.tripWhy) {
+        this.lastError = this.tripWhy;
+        return this.end(gen, 'failed');
+      }
       this.state = 'scan';
       const field = this.fillField(radius, range);
       const scan = this.scanWhole(field);
@@ -1026,6 +1045,9 @@ export class FarmTask {
   /** The inventory is full: say it and store what the field does not want (depositPlan). */
   private async depositRound(gen: number, radius: number): Promise<'ok' | 'failed' | 'none'> {
     const chest = this.findChest();
+    const trip = chest || this.tripWhy ? undefined : await this.tripHome(gen);
+    if (trip) return trip === 'ok' ? 'ok' : 'failed';
+    if (this.tripWhy) return 'failed';
     if (!chest) {
       this.state = 'full';
       this.lastError = 'inventory full and no chest';
@@ -1254,9 +1276,28 @@ export class FarmTask {
   /** The bound (blocks) of the walk chooseStand found to the stand it returned; the goto keeps to it. */
   private standWay: number | undefined;
 
-  private say(msg: string): void {
+  private say(msg: string, tag?: TagLike): void {
     this.log.info(`farm: say: ${msg}`);
-    this.opts?.say?.(msg);
+    if (tag) this.opts?.say?.(msg, tag);
+    else this.opts?.say?.(msg);
+  }
+
+  /** A trip refused (no home, no room there): why the run ends. */
+  private tripWhy: string | undefined;
+
+  /**
+   * Full and no chest near: a trip home and back (FarmDeps.tripHome); 'ok' when it came back with room or was
+   * pre-empted, 'refused' (tripWhy set) when it cannot help, undefined without a trip (the old wait).
+   */
+  private async tripHome(gen: number): Promise<'ok' | 'refused' | undefined> {
+    const run = this.d.tripHome?.({ label: 'farm', cancelled: () => !this.go(gen), hold: [BONE_MEAL], back: false, note: (l, t) => this.say(l, t) });
+    if (!run) return undefined;
+    this.state = 'to_chest';
+    this.stats.trips++;
+    const r = await run;
+    if (r.ok || r.interrupted) return 'ok';
+    this.tripWhy = r.why ?? 'inventory full';
+    return 'refused';
   }
 
   /** A refused walk in chat, at most WALK_NOTES a run (the log has each one). */

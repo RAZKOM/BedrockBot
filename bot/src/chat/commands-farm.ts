@@ -13,6 +13,7 @@ import type { Logger } from '../log.ts';
 import { createFarmer } from '../skills/farm/index.ts';
 import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
 import { homeControlOf } from './commands-home.ts';
+import { homeTripFor } from '../skills/home/trip.ts';
 import { kindNames, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
 import { itemCountPairs, resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { blockMining } from '../data/mining.ts';
@@ -54,11 +55,11 @@ export interface FarmController {
   /** Start farming; the reply. */
   /** Start farming; `wait`: the old wait-and-rescan mode; `onEnd` gets the line when a following run is done. */
   /** Track E14: `onNote` gets what the farm says while it runs (what it found, a deposit, the route, a move, a take-back). */
-  farm(radius: number, o?: { wait?: boolean; onEnd?: (msg: string) => void; onNote?: (msg: string) => void }): string;
+  farm(radius: number, o?: { wait?: boolean; onEnd?: (msg: string) => void; onNote?: (msg: string, tag?: TagLike) => void }): string;
   farmStop(): string;
   farmStatus(): string;
   /** Start mining; `onEnd` gets the final line. The immediate reply. Track AQ: `kinds` = several kinds with quotas (block / n: the first and the sum). */
-  mine(block: string, n: number, onEnd: (msg: string) => void, kinds?: MineKinds): string;
+  mine(block: string, n: number, onEnd: (msg: string, tag?: TagLike) => void, kinds?: MineKinds): string;
   mineStop(): string;
   mineStatus(): string;
 }
@@ -66,8 +67,10 @@ export interface FarmController {
 export const FARM_COMMANDS = ['farm', 'mine'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 export const DEFAULT_FARM_RADIUS = 8;
-export const MAX_FARM_RADIUS = 32;
-export const MAX_MINE = 9216; // 144 stacks (the stash step and spare shulker boxes carry the rest; was 256)
+/** The farm's radius: where it looks for the field (a route follows the field on, FIELD_RANGE). Was 32; 64 is four chunks, still loaded and ticked around the bot. */
+export const MAX_FARM_RADIUS = 64;
+/** The most one `!mine` asks for: a full inventory is a trip home (skills/home/trip.ts), so only a sanity bound, as `!gather`'s (was 9216, before that 256). */
+export const MAX_MINE = 100_000;
 
 /** Track AQ: kinds with quotas of one `!mine` (`iron_ore 8 coal_ore 16`). */
 export type MineKinds = { block: string; count: number }[];
@@ -135,7 +138,7 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       // Track E14: what the farm says while it starts comes after the start line
       const early: string[] = [];
       let started = false;
-      const note = (m: string) => (started ? reply(m) : early.push(m));
+      const note = (m: string, t?: TagLike) => (started ? reply(m, t) : early.push(m));
       reply(c.farm(r, { wait, onEnd: (m) => reply(m, 'quiet'), onNote: note }));
       started = true;
       for (const m of early.splice(0)) reply(m);
@@ -152,8 +155,8 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const p = parseMineArgs(args); // Track AQ: several kinds
       if ('error' in p) return reply(p.error);
       const first = p.kinds[0]!;
-      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m) => reply(m, 'quiet')));
-      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m) => reply(m, 'quiet'), p.kinds));
+      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m, t) => reply(m, t ?? 'quiet')));
+      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m, t) => reply(m, t ?? 'quiet'), p.kinds));
     },
   });
 }
@@ -247,7 +250,7 @@ export interface FarmCommandDeps {
  * Track E14 (decision 0142): the options of one `!farm`: following, or `wait`; the route (setting farmRoute) and the
  * take-back of seeds when following; what it says goes to the owner (`onNote`).
  */
-export function farmOptions(at: { x: number; y: number; z: number }, radius: number, o: { wait?: boolean; onNote?: (msg: string) => void }, deps: Pick<FarmCommandDeps, 'farmRoute'>): FarmOptions {
+export function farmOptions(at: { x: number; y: number; z: number }, radius: number, o: { wait?: boolean; onNote?: (msg: string, tag?: TagLike) => void }, deps: Pick<FarmCommandDeps, 'farmRoute'>): FarmOptions {
   return {
     center: { x: at.x + 0.5, y: at.y, z: at.z + 0.5 },
     radius,
@@ -312,7 +315,9 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
     ...(log ? { log } : {}),
   };
   const task = deps.task;
-  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}) }, deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {});
+  const trips = deps.processes; // the trip home of a full inventory (skills/home/trip.ts; set by the home commands)
+  const tripHome: FarmDeps['tripHome'] = (job) => homeTripFor(trips)?.run(job);
+  const { farm, clicker } = createFarmer({ ...parts, ...(task ? { takeHome: farmTakeHome(task) } : {}), tripHome }, deps.useBoneMeal ? { useBoneMeal: deps.useBoneMeal } : {});
   farmers.set(deps.chat, { farm, clicker }); // Track E6
   const { mine, memory } = createMinerFor(parts, {
     ...(deps.mineTunnelLen ? { tunnelLen: deps.mineTunnelLen } : {}),
@@ -365,11 +370,12 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
         const f = live(fp);
         if (f) pm.stop(f, 'stopped');
         const p = new MineProcess(mine, { block, count: n, ...(kinds ? { kinds } : {}) });
+        p.note = (m, t) => onEnd(m, t); // the trip home's start line (normal)
         mp = pm.add(p);
         void p.result.then((s) => {
           if (s !== 'stopped') onEnd(mineEndLine(mine));
           // a full inventory away from home: go home and unload rather than idle where the job stopped (Realm death 2026-11-05)
-          if (s === 'failed' && mine.lastError === 'inventory full') deps.returnHome?.('mine: inventory full');
+          if (s === 'failed' && mine.lastError?.startsWith('inventory full')) deps.returnHome?.('mine: inventory full');
         });
         return `${startText(block, n, kinds)}${pm.paused ? ' (held: !resume)' : ''}`;
       },

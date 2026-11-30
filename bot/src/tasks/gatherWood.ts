@@ -23,6 +23,7 @@ import { registerGatherCommands } from '../chat/commands.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { BotSkills, Tree } from '../skills/index.ts';
+import type { TripJob, TripResult } from '../skills/home/trip.ts';
 import { isLog } from '../skills/tree/tree.ts';
 import { Containers } from '../world/containers.ts';
 import { findLogClusters, type LogCluster } from '../world/find.ts'; // Track Z
@@ -83,6 +84,8 @@ export interface GatherStats {
   startedAt: number | undefined;
   finishedAt: number | undefined;
   deposited: number;
+  /** Logs a trip home put into the home chests (no chest of its own): they count toward the target. */
+  storedHome: number;
   logsBroken: number;
   treesFelled: number;
   treesFailed: number;
@@ -147,6 +150,8 @@ export class GatherWoodTask {
   private forest: LogCluster | undefined;
   /** Track AD: the stash step when the inventory fills (skills/container/stash.ts, docs/get.md); set by commands-get. */
   stash: { ifFull(job: { label?: string; chest?: Vec3 | undefined; wanted?: (name: string) => boolean }): Promise<boolean> } | undefined;
+  /** Still full after the stash step and no chest of its own: a trip home and back (skills/home/trip.ts); set by commands-home. */
+  trip: ((job: TripJob) => Promise<TripResult>) | undefined;
 
   constructor(deps: GatherDeps) {
     this.d = deps;
@@ -301,8 +306,8 @@ export class GatherWoodTask {
       this.origin ??= this.d.position();
       const carried = logsIn(this.d.inventory.slots);
       const need = o.target - this.stats.deposited;
-      if (!o.chest && carried >= o.target) {
-        this.stats.deposited = carried;
+      if (!o.chest && carried + this.stats.storedHome >= o.target) {
+        this.stats.deposited = carried + this.stats.storedHome;
         return this.end(gen, 'done');
       }
       if (o.chest && need <= 0) return this.end(gen, 'done');
@@ -311,6 +316,14 @@ export class GatherWoodTask {
       if (full && this.stash && !(o.chest && carried > 0)) {
         // Track AD: the stash step (chest, shulker box, drop junk); still full: the job ends
         if (await this.stash.ifFull({ label: 'gather', chest: o.chest, wanted: isLog })) continue;
+        if (this.trip && !o.chest) {
+          const r = await this.trip({ label: 'gather', cancelled: () => !this.alive(gen) || this.paused });
+          if (!this.alive(gen)) break;
+          for (const [n, c] of Object.entries(r.stored)) if (isLog(n)) this.stats.storedHome += c;
+          if (r.ok || r.interrupted) continue;
+          this.lastError = r.why ?? 'inventory full';
+          return this.end(gen, 'failed');
+        }
         this.lastError = 'inventory full';
         return this.end(gen, 'failed');
       }
@@ -489,6 +502,7 @@ function newStats(): GatherStats {
     startedAt: undefined,
     finishedAt: undefined,
     deposited: 0,
+    storedHome: 0,
     logsBroken: 0,
     treesFelled: 0,
     treesFailed: 0,

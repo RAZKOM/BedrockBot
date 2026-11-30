@@ -211,7 +211,7 @@ describe('chat: !wp, !goto <waypoint>, !top', () => {
     store.set('base', { x: 10, y: -60, z: 20 });
     store.set('spawn', { x: 3, y: null, z: 4 }, { auto: true });
     expect(await say('!goto base')).toEqual(['walking to base (10 -60 20)', 'arrived at base (10 -60 20)']);
-    expect(walks[0]).toMatchObject({ goal: { type: 'block', p: { x: 10, y: -60, z: 20 } }, opts: { timeoutTicks: 6000 } });
+    expect(walks[0]).toMatchObject({ goal: { type: 'block', p: { x: 10, y: -60, z: 20 } }, opts: { timeoutTicks: 72_000 } });
     await say('!goto spawn');
     expect(walks[1]!.goal).toEqual({ type: 'xz', x: 3, z: 4 });
     expect(await say('!goto 1 -60 2')).toEqual(['walking to 1 -60 2', 'arrived at 1 -60 2']);
@@ -225,7 +225,7 @@ describe('chat: !wp, !goto <waypoint>, !top', () => {
   it('!top walks to the surface goal with pillaring allowed', async () => {
     await start();
     expect(await say('!top')).toEqual(['going up to the surface', 'on the surface at 1.5 -60.0 2.5']);
-    expect(walks[0]).toMatchObject({ goal: { type: 'surface' }, opts: { allowPlace: true, timeoutTicks: 2400 } });
+    expect(walks[0]).toMatchObject({ goal: { type: 'surface' }, opts: { allowPlace: true, timeoutTicks: 24_000 } });
   });
 
   it('without walking: !goto and !top say so; !wp still works', async () => {

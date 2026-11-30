@@ -52,6 +52,7 @@ import { throwAway } from '../skills/inventory/thrown.ts'; // Track V1 follow-up
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts'; // Track K4
+import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 
 export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // Track AV: boxes
 
@@ -187,6 +188,11 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   });
   // Track B12: the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
   if (d.task.pve) d.task.pve.junkThrow = (orders) => throwJunk(orders);
+  // a long job's full inventory is a trip home and back (skills/home/trip.ts); a pre-emption stops it like the stash step
+  const trip = new HomeTrip({ home, position: () => mob.position(), goto: (g, o) => mover.goto(g, o), logistics, free: () => world.inventory.freeSlots().length, held: () => heldBySave(d.task, 'the trip home'), cancel: () => mob.skills.cancel(), say: (m, t) => d.chat.say(m, t), log });
+  setHomeTrip(processes, trip);
+  if (d.task.gather?.task) d.task.gather.task.trip = (job) => trip.run(job);
+  processes.onControl(() => trip.cancel());
   const runner: HomeRunner = {
     unload: (c, o) => logistics.unload(c, o),
     scan: (c, o) => logistics.scan(c, o),

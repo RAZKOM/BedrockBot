@@ -7,7 +7,7 @@
 // the kept cells, the dig-time feet floor, the collect filter, narrow-tunnel torches.
 import { describe, expect, it } from 'vitest';
 import { isBuiltBlock } from '../../../src/skills/terrain/classify.ts';
-import { boxOf, checkQuarryBox, checkQuarrySite, hereBox, overlapsBody, parseQuarryArgs, parseTunnelArgs, playerOver, quarrySlices, quarrySpec, QuarryJob, ringOf, stairHead, staircase, tunnelSpec, type Box, type QuarryHost, type QuarrySpec } from '../../../src/skills/mine/quarry.ts';
+import { boxOf, checkQuarryBox, checkQuarrySite, hereBox, layerParts, overlapsBody, parseQuarryArgs, parseTunnelArgs, partsPerLayer, playerOver, quarrySlices, quarrySpec, QuarryJob, ringOf, stairHead, staircase, tunnelSpec, type Box, type QuarryHost, type QuarrySpec } from '../../../src/skills/mine/quarry.ts';
 import { feetFloorOf } from '../../../src/skills/mine/wire.ts';
 import { quarryTakes } from '../../../src/tasks/process/quarry.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
@@ -116,14 +116,17 @@ describe('quarry planning', () => {
     expect(hereBox(FEET, EAST, 8, 8, 4)).toEqual({ min: { x: 1, y: -64, z: -3 }, max: { x: 8, y: -61, z: 4 } });
   });
 
-  it('layers top first; a box larger than 64 on a side is refused with the reason', () => {
+  it('layers top first; a box wider than 512 or deeper than the world is refused with the reason', () => {
     const b = boxOf({ x: 0, y: -61, z: 0 }, { x: 2, y: -63, z: 2 });
     expect(quarrySlices(b).map((s) => s.min.y)).toEqual([-61, -62, -63]);
     expect(quarrySlices(b)[0]).toEqual({ min: { x: 0, y: -61, z: 0 }, max: { x: 2, y: -61, z: 2 } });
     expect(checkQuarryBox(boxOf({ x: 0, y: 0, z: 0 }, { x: 63, y: -63, z: 63 }))).toBeUndefined();
-    expect(checkQuarryBox(boxOf({ x: 0, y: 0, z: 0 }, { x: 64, y: 0, z: 0 }))).toBe('65x1x1 is too big (at most 64 on every side)');
-    const r = parseQuarryArgs(['0', '0', '0', '100', '-5', '3'], FEET, 0);
-    expect(r).toEqual({ error: 'quarry: 101x6x4 is too big (at most 64 on every side)' });
+    expect(checkQuarryBox(boxOf({ x: 0, y: 0, z: 0 }, { x: 64, y: 0, z: 0 }))).toBeUndefined(); // was refused (64 on every side)
+    expect(checkQuarryBox(boxOf({ x: 0, y: 0, z: 0 }, { x: 511, y: -100, z: 511 }))).toBeUndefined();
+    expect(checkQuarryBox(boxOf({ x: 0, y: 0, z: 0 }, { x: 512, y: 0, z: 0 }))).toBe('513x1x1 is too big (at most 512 across): quarry it in two boxes');
+    expect(checkQuarryBox(boxOf({ x: 0, y: 319, z: 0 }, { x: 3, y: -65, z: 3 }))).toBe('4x385x4 is deeper than the world (at most 384)');
+    expect('spec' in parseQuarryArgs(['0', '0', '0', '100', '-5', '3'], FEET, 0)).toBe(true); // 101x6x4: was refused
+    expect(parseQuarryArgs(['0', '0', '0', '600', '-5', '3'], FEET, 0)).toEqual({ error: 'quarry: 601x6x4 is too big (at most 512 across): quarry it in two boxes' });
   });
 
   it('arguments: here with the facing or a direction, two corners in any order, usage otherwise', () => {
@@ -197,8 +200,8 @@ describe('quarry planning', () => {
     const b = boxOf({ x: 1, y: -61, z: 1 }, { x: 4, y: -63, z: 4 });
     const w = new FlatWorld();
     expect(checkQuarrySite(b, FEET, (p) => w.blockAt(p))).toBeUndefined();
-    expect(checkQuarrySite(boxOf({ x: 100, y: -61, z: 0 }, { x: 103, y: -63, z: 3 }), FEET, (p) => w.blockAt(p))).toBe('the box is 100 blocks away (at most 64)');
-    expect(checkQuarrySite(b, FEET, (p) => (p.x === 4 && p.z === 4 ? undefined : w.blockAt(p)))).toBe('the box is not loaded (4 -63 4)');
+    expect(checkQuarrySite(boxOf({ x: 100, y: -61, z: 0 }, { x: 103, y: -63, z: 3 }), FEET, (p) => w.blockAt(p))).toBe('the box is 100 blocks away (at most 64): !goto near it first');
+    expect(checkQuarrySite(b, FEET, (p) => (p.x === 4 && p.z === 4 ? undefined : w.blockAt(p)))).toBe('the box is not loaded (4 -63 4): !goto near it first');
     expect(playerOver(b, [{ x: 2.5, y: F, z: 2.5 }])).toEqual({ x: 2.5, y: F, z: 2.5 }); // on the top layer
     expect(playerOver(b, [{ x: 0.5, y: F, z: 0.5 }])).toBeUndefined(); // beside it
     expect(playerOver(b, [{ x: 2.5, y: F + 5, z: 2.5 }])).toBeUndefined(); // high above
@@ -216,7 +219,7 @@ describe('quarry planning', () => {
     expect(s.box).toEqual({ min: { x: 1, y: F, z: -1 }, max: { x: 20, y: F + 2, z: 1 } });
     const n = spec(parseTunnelArgs(['north', '5', '1x2'], FEET, 0));
     expect(n.slices[0]).toEqual({ min: { x: 0, y: F, z: -1 }, max: { x: 0, y: F + 1, z: -1 } });
-    for (const bad of [['east'], ['up', '5'], ['east', '0'], ['east', '257'], ['east', '5', '10x3'], ['east', '5', '3x1'], ['east', '5', '3by3']]) expect('error' in parseTunnelArgs(bad, FEET, 0)).toBe(true);
+    for (const bad of [['east'], ['up', '5'], ['east', '0'], ['east', '4097'], ['east', '5', '10x3'], ['east', '5', '3x1'], ['east', '5', '3by3']]) expect('error' in parseTunnelArgs(bad, FEET, 0)).toBe(true);
   });
 });
 
@@ -599,5 +602,71 @@ describe('tunnel job (fake world)', () => {
     expect(job.stats.floors).toBe(1);
     expect(job.lastError).toBe('blocked at 6 -60 0 (stopped column (liquid))'); // the head cell is next to the water, the feet cell under it is left too
     expect(world.name({ x: 5, y: F, z: 0 })).toBe('air');
+  });
+});
+
+describe('quarry: a layer wider than QUARRY_PART_SIDE is dug in parts', () => {
+  it('parts: the fewest even tiles of at most 64 a side, row by row and back, from the stair corner; the same order every layer', () => {
+    const b = boxOf({ x: 0, y: -61, z: 0 }, { x: 79, y: -62, z: 3 }); // 80 x 2 x 4
+    expect(partsPerLayer(b)).toBe(2);
+    expect(layerParts(b, -61, { x: 0, z: 0 })).toEqual([
+      { min: { x: 0, y: -61, z: 0 }, max: { x: 39, y: -61, z: 3 } },
+      { min: { x: 40, y: -61, z: 0 }, max: { x: 79, y: -61, z: 3 } },
+    ]);
+    // from the far corner: the part with the stairs first
+    expect(layerParts(b, -61, { x: 79, z: 3 }).map((p) => p.min.x)).toEqual([40, 0]);
+    expect(quarrySlices(b, { x: 0, z: 0 }).map((p) => `${p.min.y}:${p.min.x}`)).toEqual(['-61:0', '-61:40', '-62:0', '-62:40']);
+    // 130 x 130: 3 x 3 parts of 43 or 44, the middle row backwards (each part beside the one before)
+    const big = boxOf({ x: 0, y: 0, z: 0 }, { x: 129, y: 0, z: 129 });
+    const parts = layerParts(big, 0, { x: 0, z: 0 });
+    expect(parts.map((p) => `${p.min.x},${p.min.z}`)).toEqual(['0,0', '43,0', '86,0', '86,43', '43,43', '0,43', '0,86', '43,86', '86,86']);
+    expect(parts.reduce((a, p) => a + (p.max.x - p.min.x + 1) * (p.max.z - p.min.z + 1), 0)).toBe(130 * 130);
+    // at most 64 on both sides: one slice a layer, as before
+    expect(layerParts(boxOf({ x: 0, y: 0, z: 0 }, { x: 63, y: 0, z: 63 }), 0)).toHaveLength(1);
+    const s = spec(parseQuarryArgs(['here', '4', '80', '2'], FEET, 0));
+    expect(s.parts).toBe(2);
+    expect(s.slices).toHaveLength(4);
+    expect(s.slices[0]!.min.z).toBe(1); // the part next to the bot (and the stairs) first
+    expect(spec(parseQuarryArgs(['here', '4', '20', '2'], FEET, 0)).parts).toBeUndefined();
+  });
+
+  /** An 8 x 2 x 8 box in parts of 4 (the real side is 64; the fake world digs the same way). */
+  const parted = (): QuarrySpec => {
+    const s = quarrySpec(boxOf({ x: 1, y: -61, z: 1 }, { x: 8, y: -62, z: 8 }), FEET);
+    const near = ringOf(s.box, { x: 0.5, y: F, z: 0.5 }).cells[0]!;
+    return { ...s, slices: quarrySlices(s.box, near, 4), parts: partsPerLayer(s.box, 4) };
+  };
+
+  it('a box in parts: every part of a layer before the next layer, the stairs kept, the progress says the part', async () => {
+    const { world, host, digs } = setup();
+    const s = parted();
+    expect(s.slices).toHaveLength(8);
+    const job = new QuarryJob(s, host);
+    expect(job.progress()).toBe('layer 1/2, part 1/4, 0 dug, 0 skipped');
+    expect(await job.start()).toBe('done');
+    expect(solidIn(world, s.box).map(key).sort()).toEqual(s.keep.map(key).sort());
+    const ys = digs.map((p) => p.y);
+    for (let i = 1; i < ys.length; i++) expect(ys[i]!).toBeLessThanOrEqual(ys[i - 1]!);
+    expect(job.summary()).toBe(`quarry 8x2x8: layer 2/2, part 4/4, ${128 - s.keep.length} dug, 0 skipped`);
+    expect(job.stats.plans).toBe(8);
+  });
+
+  it('a stopped job goes on from its checkpoint: the parts done are not planned again', async () => {
+    const { world, host, bot } = setup();
+    const s = parted();
+    const job = new QuarryJob(s, host);
+    bot.onStep = () => {
+      if (job.index === 3 && job.state === 'run') job.stop();
+    };
+    expect(await job.start()).toBe('stopped');
+    const cp = job.checkpoint();
+    expect(cp).toMatchObject({ slice: 3, slices: 8 });
+    expect(cp.dug).toBeGreaterThan(0);
+    bot.onStep = undefined;
+    const next = new QuarryJob(s, host, { from: cp.slice });
+    expect(next.progress()).toBe('layer 1/2, part 4/4, 0 dug, 0 skipped');
+    expect(await next.start()).toBe('done');
+    expect(next.stats.plans).toBe(5);
+    expect(solidIn(world, s.box).map(key).sort()).toEqual(s.keep.map(key).sort());
   });
 });

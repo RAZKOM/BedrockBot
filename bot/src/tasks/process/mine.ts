@@ -5,6 +5,7 @@
 // seen ore left, low health, no pickaxe) or with `!mine stop` / `!stop` / a `!farm`. A death drops it.
 // Track BD: while the job explores for more ore (nothing known, below n) the status line says so with the
 // round and the blocks dug (`mine iron_ore 212/1000: exploring (round 3, 420 blocks)`).
+import type { TagLike } from '../../chat/levels.ts';
 import type { MineOptions, MineState, MineTask } from '../../skills/mine/miner.ts';
 import { minedItem } from '../../skills/items/catalog.ts'; // Track AD
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
@@ -31,6 +32,8 @@ export class MineProcess extends BaseProcess {
   readonly opts: MineOptions;
   private resolve!: (s: MineState) => void;
   private started = false;
+  /** The job's line to its owner (the trip home's start line); set by the command. */
+  note: ((line: string, tag: TagLike) => void) | undefined;
 
   constructor(task: MineTask, opts: MineOptions) {
     super();
@@ -65,7 +68,8 @@ export class MineProcess extends BaseProcess {
   /**
    * Track AD (docs/get.md "Stash"): every tick in control, when fewer than 2 inventory slots are free
    * (also right at the start), pause the task, run the stash step (chest, shulker box, drop junk) and
-   * resume; still full: the job ends 'inventory full'. A pre-emption cancels the step (the manager's
+   * resume; still full: a trip home and back (skills/home/trip.ts), then on; no home or no room there: the job ends
+   * with why. A pre-emption cancels the step (the manager's
    * control change, commands-get) and the next tick in control checks again.
    */
   tick(): void {
@@ -79,13 +83,14 @@ export class MineProcess extends BaseProcess {
         wanted: (n) => [...names].some((b) => minedItem(b) === n),
         pause: () => this.task.pause(),
         resume: () => this.task.resume(),
-        full: () => {
+        full: (why) => {
           this.task.stop();
           this.task.state = 'failed';
-          this.task.lastError = 'inventory full';
+          this.task.lastError = why ?? 'inventory full';
           this.finish();
           this.resolve('failed');
         },
+        note: (l, tag) => this.note?.(l, tag),
       },
       () => t === this.token && !this.done,
     );
@@ -107,6 +112,11 @@ export class MineProcess extends BaseProcess {
   /** Decision 0153: the blocks mined so far (a resumed job asks only for the rest). */
   jobCounts(): { got: number; wanted: number } {
     return { got: this.task.stats.mined, wanted: this.opts.count ?? 1 };
+  }
+
+  /** Where the job is (small fields; a restart may go on with the count still wanted): mined of want, the trips home. */
+  checkpoint(): { block: string; mined: number; want: number; trips: number } {
+    return { block: [...this.task.names][0] ?? this.opts.block, mined: this.task.stats.mined, want: this.opts.count ?? 1, trips: this.stash.trips };
   }
 
   status(): ProcessStatus {
