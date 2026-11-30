@@ -25,10 +25,12 @@ Defaults stay off in code so every test and every other task is unchanged. The o
 ```
 command code            reply('text')  |  chat.layout(plain, build)  |  chat.paint(tone, text)
         |
-Chat.say()  (chat/chat.ts)   rate limit 8 / 10 s (past it: the reply queue), hint, then finish():
+Chat.say()  (chat/chat.ts)   the line's level, topic and channel (see "Levels and channels"): hidden, or on to
+        |                      rate limit 8 / 10 s (past it: the reply queue), hint, then finish():
         |                      cut to the reply limit, colorize() if chatColor, fitWire() <= 480 BYTES
         |
-Chat.send()                  chat packet | /me text | /say text | /tellraw @a {"rawtext":[...]}  (chat/route.ts)
+Chat.send()                  /tell "<asker>" text (a reply to a player) | chat packet | /me text | /say text |
+                             /tellraw @a {"rawtext":[...]}  (chat/route.ts)
 ```
 
 | File | What |
@@ -37,7 +39,8 @@ Chat.send()                  chat packet | /me text | /say text | /tellraw @a {"
 | `bot/src/chat/help-rich.ts` | `!help` / `!help all` / `!help <cmd>` / `!help settings` / `!set` as Docs, built from the registered metadata |
 | `bot/src/chat/commands-style.ts` | `!colors` (the demo and the route line) |
 | `bot/src/chat/route.ts` | `routeCommand` (the only builder of /me, /say, /tellraw), `commandRequestPacket`, `SlashRoute` (the pause after a refusal), `ROUTE_INFO` (what each route looks like), `SLASH_MAX` (480 bytes) |
-| `bot/src/chat/chat.ts` | `styleSource`, `styleMode()`, `paint()`, `layout()`, `routeStatus()`, `finish()`, `send()` |
+| `bot/src/chat/chat.ts` | `styleSource`, `styleMode()`, `paint()`, `layout()`, `routeStatus()`, `finish()`, `send()`; `levelSource`, `onSaid()`, `channelShows()`, `whisperStatus()` (see "Levels and channels") |
+| `bot/src/chat/levels.ts` | levels, channels, topics, `at()`, `!verbose` (`verboseCommand`), the settings reader (`settingsLevels`) |
 | `bot/src/chat/help.ts` | `SETTING_GROUPS`: every setting in exactly one group (a unit test fails otherwise) |
 | `bot/test/unit/chat/style.test.ts` | the unit tests and the two guards |
 | `bot/test/e2e/chat-style.test.ts` | what the server relays and drops (re-measure after every BDS bump), and the /me, /say and /tellraw routes against bds-dev |
@@ -128,6 +131,66 @@ Add it to `SETTING_DEFS` **and to a group in `SETTING_GROUPS`** (`bot/src/chat/h
    a Doc without need; `!help settings` is 4 messages, a table of 30 rows should not be 12. Past the limit a reply
    waits (see "The reply queue"); it is not lost, but it is late.
 
+## Levels and channels
+
+Decision record: [decisions/0151-message-levels-and-channels.md](decisions/0151-message-levels-and-channels.md).
+Every line `Chat.say` gets has a **level** and a **topic**, and goes to a **channel** that shows the lines at or
+under its level. A busy job no longer fills the public chat: the chat gets the questions, the alerts and the one
+end line of each job; the person who asked gets a little more, as a whisper.
+
+| Level | What | Examples |
+|---|---|---|
+| `quiet` | questions, alerts, the one end line of a job | `get iron: done 3 of 3`, a death, "help me out", an `!yes` / `!no` question |
+| `normal` | quiet + one start line and the major steps | `flying to home (300 blocks, about 25 s; ...)`, `walking to a takeoff site for home` |
+| `verbose` | normal + the reasons for each step | a skipped cell and why, a chore's progress |
+| `debug` | everything else | |
+
+The topic is the command the line belongs to (`!get wood 16` -> `get`), or `other` for a line said outside a
+command (a chore, a reflex).
+
+| Channel | Gets | Default level | Setting |
+|---|---|---|---|
+| `chat` | the public game chat: lines of no command (chores, alerts) and of panel, Discord and queue commands | `quiet` | `verboseChat` |
+| `whisper` | the lines of a command a player typed in the game, whispered to that player (`/tell "<player>" ...`) | `normal` | `verboseWhisper` |
+| `discord` | the Discord bot's copy of a line (docs/discord.md) | `normal` | `verboseDiscord` |
+| `panel` | the panel's bot-chat list | `verbose` | `verbosePanel` |
+| `console` | the lines of a command typed in the server console (`tell <bot> !...`), in the chat: the e2e suites type there | `debug` | `verboseConsole` |
+| `log` | the bot's log (`said [level topic] channel: text`) | `debug` | `verboseLog` |
+
+`verboseTopics` (default `discord:build=verbose whisper:build=verbose`, or `none`) sets one topic on one channel:
+`whisper:fly=verbose` shows every fly line to whoever asked for a flight and leaves the rest at the channel's level.
+The default keeps `!build`'s lines (not tagged yet) on Discord and in the whisper as they were.
+
+**How a line gets its level** (first that applies):
+
+1. a tag with the line: `reply(text, 'quiet')`, `chat.say(text, 'quiet')`, or `{ level, topic }`;
+2. `at(level, fn)` (levels.ts) around code that holds a plain `(m: string) => void` callback: what `fn` says
+   synchronously gets the level (the death line, the night pause, a process's end line);
+3. `normal` while the command's `run` is running: the answer of an instant command (`!pos`, `!help`) and the start
+   line of a job;
+4. `quiet` for `sayKept` (a job's end line and a question kept past a busy window);
+5. else `verbose`: an untagged line said later (a job's progress, a chore) is not in the quiet chat.
+
+So a new command needs no tag for its answer or its start line, and **tags its end line `quiet`**. A wrapper of
+`chat.say` takes the tag and passes it on (`(m, tag) => say(m, tag)`); a guard test fails otherwise.
+
+**Replies to the person who asked.** `replyTo` (`whisper` | `chat`, default `whisper`): a reply to a command a
+player typed in the game is whispered to them; `chat` puts it in the public chat (at the whisper level still).
+A console, panel, Discord or queue command has no player to whisper to: its lines go to the chat. A whisper goes
+as `/tell` through the command route; a text with an `@` (a selector) or a server that refuses `/tell` sends it to
+the chat instead. On a refusal the text is sent to the chat at once, whispers pause for a minute, and the bot
+says once: `replies come in the chat, not as whispers: the server refused /tell (<message id>); !set replyTo chat
+keeps them there`. Lines for everyone (alerts, deaths, chores) always go to the chat. An operator on the
+server also sees the server's grey feedback line of every whisper while the `sendcommandfeedback` game rule is
+on (see Limits).
+
+**`!verbose`**: no arguments lists every channel's level, the topics and where replies go;
+`!verbose <channel>` shows one; `!verbose <channel> <level>` sets one (`discord shows verbose lines now (...)`);
+`!verbose <channel> <level> <topic>` sets one topic (`chat shows normal lines of fly now, quiet for the rest`;
+the channel's own level removes it again). The rate limit, the byte limits and the cutting rules below apply to
+whatever a channel shows. With no `levelSource` (a task without the UX commands, the unit tests) nothing is
+hidden.
+
 ## The reply queue
 
 Past the limit `Chat.say` does not drop a reply (it did until Track REL2: `chat rate limit, dropping: ...` in the log,
@@ -146,8 +209,9 @@ the loop and spam guard that keeps a reply loop or a burst from flooding the cha
   queue has drained the bot says how many, once: `(3 lines dropped: too fast)`.
 - A reply said while the bot is not spawned is still dropped at once (as before); one already waiting waits out a
   death or a reconnect up to its 60 s. `sayKept` lines keep their own limits (4 lines, 120 s).
-- The panel and Discord see a reply when it is said (their wrappers of `say`), not when it is sent; `say` returns true
+- The panel and Discord see a reply when it is said (`Chat.onSaid`), not when it is sent; `say` returns true
   for a reply that waits.
+- A whisper waits like a chat line and is joined only to waiting lines for the same player.
 
 Measured on a local server: see docs/getting-started.md "The first commands" and the e2e `chat-queue`.
 
@@ -174,7 +238,7 @@ Realm update lands: `BDS_E2E=1 pnpm exec vitest run --project e2e chat-style`):
 | `@a` and other selectors in `/me` and `/say` text | expanded by the server (an operator: replaced by the player names; a non-operator: the command is refused, `commands.generic.permission.selector`). A reply with an `@` never goes out through them |
 | `/tellraw @a` as an operator | delivered to every player as `json_whisper` (the message is the rawtext JSON); success gives no `command_output` |
 | `/tellraw @a` as a non-operator | refused at once: `command_output` with `success_count` 0 and `commands.generic.permission.selector` (other refusals: `commands.generic.error.permissions`, `.syntax`, `.unknown`) |
-| `/tell <name>` as a non-operator | works, arrives as a `whisper` (this is how the update notice reaches the owners) |
+| `/tell <name>` as a non-operator | works, arrives as a `whisper` (this is how the update notice and replies to a player reach them). Measured again on BDS 1.26.65.1 with cheats on and the bot deopped (member permission): `command_output` `success_count` 1, `commands.message.display.outgoing`; a member player sees nothing, an **operator** player gets the server's grey feedback line of it (json `commands.message.display.outgoing` with the bot's name, the asker's and the text) while the `sendcommandfeedback` game rule is on. Cheats off: not measured |
 
 **Not verified on the Realm** (only on local BDS): whether the Realm bot account is an operator, whether the
 Realm relays `§` and newlines the same way, and how the owner's client draws them. `!colors` is how to check
@@ -242,6 +306,7 @@ the plain word. Add to the word lists in style.ts when a common reply is missed,
 - [ ] A test compares `strip(...)` or the plain form, not a coloured string (except style.test.ts).
 - [ ] Nothing builds a `command_request` for chat output outside route.ts / `Chat.send`.
 - [ ] Sizes are measured with `wireSize` (bytes), never `.length`; no message can pass 480 bytes with codes.
+- [ ] A job's end line is tagged `quiet` (`reply(m, 'quiet')`, or `at('quiet', ...)` round a plain callback); an alert said outside a command too.
 
 ## Brief for an agent that touches chat output
 
@@ -256,3 +321,5 @@ the plain word. Add to the word lists in style.ts when a common reply is missed,
 These still print as packed one-line lists and would gain from `chat.layout`: `!inv`, `!stock`, `!chests`,
 `!wp` (waypoint list), `!status` (long form), `!build list`. Each is a few lines: keep the current lines as
 `plain`, build the Doc, add a test next to the command's own.
+
+Not tagged with a level yet: the lines of `!build` (`chat/commands-build.ts`, `skills/build/*`): its answer and start line are `normal`, its questions `quiet` (they go through the question box), every later line, the end line too, `verbose`: the `verboseTopics` default shows `build` at `verbose` in whispers and on Discord, so the owner who asked still gets them all, but the public chat of a build started from the panel or Discord does not show its end line. The stash step's lines (`chat/commands-get.ts`) are untagged too (`verbose`).

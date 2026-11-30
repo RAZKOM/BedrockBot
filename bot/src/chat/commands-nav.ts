@@ -171,8 +171,8 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       reply(`walking to ${what}${now ? ' now' : ''}`);
       // Track R7: `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note
       void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true }, `walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
-        if (r.ok) reply(`arrived at ${what}${r.note ? ` (${r.note})` : ''}`); // Track R6: beside a top no move goes onto
-        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`); // Track BI: note
+        if (r.ok) reply(`arrived at ${what}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track R6: beside a top no move goes onto
+        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track BI: note
       });
     },
   };
@@ -199,8 +199,8 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       reply('going up to the surface');
       void walk({ type: 'surface' }, { timeoutTicks: TOP_TICKS, allowPlace: true }, 'going up to the surface').then((r) => {
         const p = d.position();
-        if (r.ok) reply(`on the surface${p ? ` at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : ''}`);
-        else if (r.reason !== 'interrupted') reply(`top: ${r.reason}`);
+        if (r.ok) reply(`on the surface${p ? ` at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : ''}`, 'quiet');
+        else if (r.reason !== 'interrupted') reply(`top: ${r.reason}`, 'quiet');
       });
     },
   });

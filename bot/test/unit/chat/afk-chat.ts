@@ -14,7 +14,7 @@ import { RespawnController } from '../../../src/tasks/respawn.ts';
 import { setup as connSetup } from '../connection-fakes.ts';
 
 /** The afk task with walking, plus the CLI's built-ins and hardening commands (index.ts order). */
-export function afkChat(settings = new RuntimeSettings()) {
+export function afkChat(settings = new RuntimeSettings(), values: Readonly<Record<string, unknown>> = {}) {
   const { conn } = connSetup();
   const chat = new Chat(conn, { log: silentLogger });
   let m: Mobility | undefined;
@@ -27,7 +27,7 @@ export function afkChat(settings = new RuntimeSettings()) {
     log: silentLogger,
     version: '1.26.60',
     options: COMMON,
-    values: { [SETTINGS_VALUE_KEY]: settings },
+    values: { ...values, [SETTINGS_VALUE_KEY]: settings },
     taskConfig: {},
     logger: () => silentLogger,
     respawn: () => new RespawnController(conn),

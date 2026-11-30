@@ -253,9 +253,9 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       }
       reply(`coming to ${name}${eating(t)}`);
       void deps.come(name, now ? { urgent: true } : {}).then((r) => {
-        if (r.ok) reply(`here (${name})`);
-        else if (r.reason === 'not_found') reply(`come: I cannot see ${name}`);
-        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`); // Track BI: note
+        if (r.ok) reply(`here (${name})`, 'quiet');
+        else if (r.reason === 'not_found') reply(`come: I cannot see ${name}`, 'quiet');
+        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // Track BI: note
       });
     },
   });
@@ -320,10 +320,10 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       }
       reply(`killing ${n} ${type}${eating(t)}`);
       void deps.kill(type, n, now ? { urgent: true } : {}).then((r) => {
-        if (r.reason === 'refused_player') reply(KILL_REFUSED);
-        else if (r.reason === 'interrupted') reply(`kill ${r.type}: stopped after ${r.killed}/${r.want}`);
-        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, no more within 32 blocks`);
-        else reply(`kill ${r.type}: ${r.killed}/${r.want} done`);
+        if (r.reason === 'refused_player') reply(KILL_REFUSED, 'quiet');
+        else if (r.reason === 'interrupted') reply(`kill ${r.type}: stopped after ${r.killed}/${r.want}`, 'quiet');
+        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, no more within 32 blocks`, 'quiet');
+        else reply(`kill ${r.type}: ${r.killed}/${r.want} done`, 'quiet');
       });
     },
   });

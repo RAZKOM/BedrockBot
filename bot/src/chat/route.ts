@@ -22,7 +22,7 @@
 // restart and `!colors` try at once, and when that try is refused the owner is told in chat
 // (Chat.onCommandOutput).
 import { randomUUID } from 'node:crypto';
-import { wireSize } from './style.ts';
+import { cutTo, strip, wireSize } from './style.ts';
 
 /**
  * Longest slash command we ever send, in UTF-8 bytes (wireSize: a colour code's section sign is 2 bytes, and the server
@@ -102,6 +102,20 @@ export function routeCommand(style: RouteStyle, text: string): string | undefine
   if (style === 'tellraw') return tellrawCommand(text);
   if (text.includes('@') || text.trim() === '') return undefined;
   return `/${style} ${text}`;
+}
+
+/**
+ * The whisper of a reply to the player who asked: `/tell "<name>" <text>`, cut to SLASH_MAX (no operator rights needed on
+ * BDS, docs/chat-style.md "Limits"). Undefined when the text cannot go that way: an `@` (the server expands selectors in
+ * the message, as in /me) or nothing to say; that reply goes to the chat instead.
+ */
+export function tellCommand(name: string, text: string): string | undefined {
+  if (text.includes('@') || text.trim() === '') return undefined;
+  const who = name.replace(/["\\]/g, '');
+  if (!who) return undefined;
+  const head = `/tell "${who}" `;
+  const room = SLASH_MAX - wireSize(head);
+  return head + (wireSize(text) <= room ? text : cutTo(strip(text), room));
 }
 
 /** What the route knows, for `!colors` and the log. */

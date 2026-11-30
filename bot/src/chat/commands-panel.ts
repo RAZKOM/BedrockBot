@@ -142,7 +142,7 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
         void kit.requests
           .withScreen(async () => (await clear()) ?? 'ok')
           .then((r) => {
-            reply(r === 'ok' ? `offhand: ${h.name} moved back into the inventory` : `offhand clear: ${typeof r === 'string' ? r : r.reason}`);
+            reply(r === 'ok' ? `offhand: ${h.name} moved back into the inventory` : `offhand clear: ${typeof r === 'string' ? r : r.reason}`, 'quiet');
           });
         return;
       }
@@ -171,7 +171,7 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
           return 'ok';
         })
         .then((r) => {
-          reply(r === 'ok' ? `offhand: ${want}` : `offhand ${want}: ${typeof r === 'string' ? r : r.reason}`);
+          reply(r === 'ok' ? `offhand: ${want}` : `offhand ${want}: ${typeof r === 'string' ? r : r.reason}`, 'quiet');
         });
     },
   });

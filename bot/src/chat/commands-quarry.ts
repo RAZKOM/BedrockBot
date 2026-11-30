@@ -25,6 +25,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { formatEta } from '../tasks/process/manager.ts';
 import { QuarryProcess } from '../tasks/process/quarry.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 /** The running quarry / tunnel process by task (tests). */
 const current = new WeakMap<object, () => QuarryProcess | undefined>();
@@ -90,7 +91,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
   const live = (): QuarryProcess | undefined => (proc && !proc.done ? proc : undefined);
   current.set(d.task, live);
 
-  const start = (spec: QuarrySpec, reply: (m: string) => void): void => {
+  const start = (spec: QuarrySpec, reply: (m: string, tag?: TagLike) => void): void => {
     if (!carriesPickaxe(world.inventory.slots)) return reply(`${spec.kind} needs a pickaxe`);
     if (spec.kind === 'quarry') {
       const why = checkQuarrySite(spec.box, spec.start, (p) => world.blockAt(p));
@@ -104,7 +105,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const p = new QuarryProcess(job, () => d.settings.get('quarryKeepStone'));
     proc = processes.add(p);
     void p.result.then((s) => {
-      if (s !== 'stopped') reply(quarryEndLine(job, s));
+      if (s !== 'stopped') reply(quarryEndLine(job, s), 'quiet');
       // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05)
       if (s !== 'stopped' && job.lastError === 'inventory full' && d.task.home?.get()) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
     });
@@ -114,7 +115,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
     reply(`${spec.label}${facing}: ${fmtCell(b.min)} to ${fmtCell(b.max)}, ${spec.slices.length} ${spec.kind === 'quarry' ? 'layers' : 'blocks'}${stairs}${processes.paused ? ' (held: !resume)' : ''}`);
   };
 
-  const command = (kind: QuarryKind) => ({ reply, args }: { reply: (m: string) => void; args: string[] }) => {
+  const command = (kind: QuarryKind) => ({ reply, args }: { reply: (m: string, tag?: TagLike) => void; args: string[] }) => {
     const a = (args[0] ?? '').toLowerCase();
     const mine = (): QuarryProcess | undefined => {
       const p = live();

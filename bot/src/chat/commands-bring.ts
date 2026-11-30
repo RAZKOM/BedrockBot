@@ -37,6 +37,7 @@ import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
 import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts'; // Track AV; Track F23
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 export interface BringExtra {
   logger?: Logger | undefined;
@@ -124,7 +125,7 @@ export class BringController {
     return `getting ${f.count} ${typed}: the chests hold ${total} (!bring ${typed} ${f.count} fetches it)`;
   }
 
-  run(sender: Sender, args: readonly string[], reply: (m: string) => void): void {
+  run(sender: Sender, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void {
     const a = (args[0] ?? '').toLowerCase();
     if (args.length === 0) return reply('usage: !bring <item> [n] [to <player>|home] | stop | status');
     if (args.length === 1 && a === 'stop') return reply(this.stop());
@@ -172,7 +173,7 @@ export class BringController {
       const line = endLine(job, r);
       this.last = { job, result: r, line };
       if (this.job === entry) this.job = undefined;
-      reply(line);
+      reply(line, 'quiet');
     });
   }
 

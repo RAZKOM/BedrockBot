@@ -32,6 +32,7 @@ import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../.
 import { ARRIVE_NEAR, arrivalOver, cruiseOver, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // Track F20; Track F21: cruiseOver, arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { at as atLevel } from '../../chat/levels.ts'; // a line's level (ADR 0151)
 import { skillResult, type JobResult } from './result.ts';
 
 /** The flight in the air outranks flee (100): nothing pre-empts a glide. */
@@ -759,7 +760,7 @@ export class FlyProcess extends BaseProcess {
       const u = await this.d.unprone();
       if (t !== this.token) return;
       this.log.info(`fly: prone after the landing: ${u.ok ? `standing again${u.dug.length ? ` after breaking ${u.dug.join(', ')}` : ''}` : `still prone (${u.why ?? '?'})`}`);
-      if (!u.ok) this.d.say(`fly: I landed somewhere I cannot stand up (${u.why ?? '?'}); help me out`);
+      if (!u.ok) atLevel('quiet', () => this.d.say(`fly: I landed somewhere I cannot stand up (${u.why ?? '?'}); help me out`)); // an alert: stuck
     }
     const c = await this.d.kitOps.wearChestplate();
     if (t !== this.token) return;

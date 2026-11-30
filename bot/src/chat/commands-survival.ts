@@ -112,10 +112,10 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
     group: 'home', example: '!eat', auto: 'it eats when food drops below 18 or health is low', // Track AM
     run: ({ reply }) => {
       void kit.eat().then((r) => {
-        if (r.ok) reply(`ate ${r.item}: food ${r.foodBefore} -> ${r.foodAfter}`);
-        else if (r.reason === 'no_food') reply('eat: no food');
-        else if (r.reason === 'not_hungry') reply(`eat: not hungry (food ${r.foodBefore})`);
-        else reply(`eat: ${r.reason ?? 'failed'}${r.item ? ` (${r.item})` : ''}`);
+        if (r.ok) reply(`ate ${r.item}: food ${r.foodBefore} -> ${r.foodAfter}`, 'quiet');
+        else if (r.reason === 'no_food') reply('eat: no food', 'quiet');
+        else if (r.reason === 'not_hungry') reply(`eat: not hungry (food ${r.foodBefore})`, 'quiet');
+        else reply(`eat: ${r.reason ?? 'failed'}${r.item ? ` (${r.item})` : ''}`, 'quiet');
       });
     },
   });
@@ -153,7 +153,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       if (told.has(k)) continue;
       told.add(k);
-      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`); // Track K5: chat/commands-mend.ts
+      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, 'quiet'); // an alert; Track K5: chat/commands-mend.ts
     }
   });
   chat.register({
@@ -167,13 +167,13 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
         return;
       }
       if (want.kind === 'slot') {
-        void kit.wear(want.slot).then((r) => reply(wearReply(r, want.slot)));
+        void kit.wear(want.slot).then((r) => reply(wearReply(r, want.slot), 'quiet'));
         return;
       }
       void kit.equip({ reset: true }).then((r) => {
-        if (r.reason) reply(`equip: ${r.reason}`);
-        else if (r.equipped.length === 0 && r.failed.length === 0) reply(`equip: nothing better (${kit.armour.worn().map((w) => w?.name ?? '-').join(', ')})`);
-        else reply(`equip: wearing ${r.equipped.join(', ') || 'nothing new'}${r.failed.length ? `; failed ${r.failed.join(', ')}` : ''}`);
+        if (r.reason) reply(`equip: ${r.reason}`, 'quiet');
+        else if (r.equipped.length === 0 && r.failed.length === 0) reply(`equip: nothing better (${kit.armour.worn().map((w) => w?.name ?? '-').join(', ')})`, 'quiet');
+        else reply(`equip: wearing ${r.equipped.join(', ') || 'nothing new'}${r.failed.length ? `; failed ${r.failed.join(', ')}` : ''}`, 'quiet');
       });
     },
   });
@@ -198,7 +198,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       if (item === 'flightkit') {
         // Track AU: the flight kit (elytra, rockets, the fireworks box) is kept by all and items; this drops it
-        void facing().then(() => dropFlightKit(kit, deps.mob?.world.inventory, deps.task)).then(reply);
+        void facing().then(() => dropFlightKit(kit, deps.mob?.world.inventory, deps.task)).then((m) => reply(m, 'quiet'));
         return;
       }
       // an explicit slot (the panel's Drop) or `bot_loot`: the owner's own choice, so the kept boxes and the flight kit go too
@@ -297,9 +297,9 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       const keptLoot1 = [...loot1].filter((i) => invAll?.slots[i]?.name === item.replace(/^minecraft:/, '')).length;
       const tail = keptLoot1 ? `; ${keptBoxesLine(keptLoot1, keepBoxNameOf(deps.task))}` : '';
       void facing().then(() => kit.drop(item, n, loot1)).then((r) => {
-        if (r.ok) reply(`dropped ${r.dropped} ${r.item}${tail}`);
-        else if (r.reason === 'none') reply(`drop: no ${r.item}${tail}`);
-        else reply(`drop ${r.item}: ${r.reason ?? 'failed'} after ${r.dropped}${tail}`);
+        if (r.ok) reply(`dropped ${r.dropped} ${r.item}${tail}`, 'quiet');
+        else if (r.reason === 'none') reply(`drop: no ${r.item}${tail}`, 'quiet');
+        else reply(`drop ${r.item}: ${r.reason ?? 'failed'} after ${r.dropped}${tail}`, 'quiet');
       });
     },
   });

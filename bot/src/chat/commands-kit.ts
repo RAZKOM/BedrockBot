@@ -57,6 +57,7 @@ import { heldBySave } from '../skills/test/guard.ts';
 import { isChoreTime } from './commands-food.ts';
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts'; // Track E10
 import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts'; // Track E10
+import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 /** The job's phases while it waits out a night (`!get status`). */
 const PHASE_NIGHT = 'paused for the night';
@@ -344,7 +345,7 @@ export class ObtainController {
   }
 
   /** Start a job; `reply` gets the start line now and the end line later. */
-  start(line: ChatLine, label: string, targets: readonly ObtainTarget[], reply: (m: string) => void): ObtainJob | undefined {
+  start(line: ChatLine, label: string, targets: readonly ObtainTarget[], reply: (m: string, tag?: TagLike) => void): ObtainJob | undefined {
     if (this.job) this.stop('replaced');
     const first = this.check(targets);
     if (first.kind === 'done') {
@@ -366,7 +367,7 @@ export class ObtainController {
     this.alive = [];
     this.h.tables?.hold(true);
     // Track E7: the end line goes past the chat rate limit (seen dropped once: the owner never saw how the job ended)
-    const sayEnd = (m: string): void => (this.h.sayEnd ? this.h.sayEnd(m) : reply(m));
+    const sayEnd = (m: string): void => (this.h.sayEnd ? this.h.sayEnd(m) : reply(m, 'quiet'));
     void this.run(line, job).then(
       (end) => {
         if (this.job === job) this.job = undefined;
@@ -663,7 +664,7 @@ export class ObtainController {
     const at = p ? ` at step ${p.step} (${p.command}: ${p.progress})` : ` after ${job.steps.length} step${job.steps.length === 1 ? '' : 's'}`;
     const pauseLine = `${head()}: paused for the night${at}, ${plan.text}; resuming at dawn`;
     this.log.info(pauseLine);
-    this.reply?.(pauseLine);
+    atLevel('normal', () => this.reply?.(pauseLine));
     job.phase = PHASE_NIGHT;
     job.morningSince = undefined;
     let fellBack = false;
@@ -748,7 +749,7 @@ export class ObtainController {
     }
     const dawnLine = `${head()}: dawn: going on${waited}${p ? ` (paused at !${p.command})` : ''}${furnace}`;
     this.log.info(dawnLine);
-    this.reply?.(dawnLine);
+    atLevel('normal', () => this.reply?.(dawnLine));
     job.paused = undefined;
   }
 
@@ -871,7 +872,7 @@ export class ObtainController {
     job.returns++;
     const spot = death.record.at!;
     const fmt = (p: Vec3) => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
-    this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops`);
+    atLevel('quiet', () => this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops`)); // an alert: a death
     job.phase = 'walking back for the drops';
     const r0 = this.now();
     const rec = dd.recover({ spot, walkTicks: plan.walkTicks, collectTicks: plan.collectTicks, radius: DEATH_COLLECT_RADIUS });
@@ -1370,9 +1371,9 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
   claimRespawn(d.task, () => c.claimsRespawn(), 'obtain');
   // every reply goes through chat.say: the running step keeps the last one for the end line
   const say = d.chat.say.bind(d.chat);
-  d.chat.say = (m: string) => {
+  d.chat.say = (m, tag) => {
     c.observeReply(m);
-    return say(m);
+    return say(m, tag);
   };
   get.obtain = {
     run: (line, name, n, reply) => {

@@ -163,6 +163,9 @@ export async function startGauntBot(prefix: string, options: Partial<CommonTaskO
   conn.on('text', (p) => {
     if ((p.source_name ?? '').startsWith(name)) said.push(p.message);
   });
+  chat.onSaid((l) => {
+    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (ADR 0151)
+  });
   await t.start();
   chat.start();
   await conn.connect(GAUNT_TARGET);

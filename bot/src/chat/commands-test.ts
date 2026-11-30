@@ -322,9 +322,9 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
   // every reply the bot sends while a series runs (the trips' end lines)
   const replyFns = new Set<(m: string) => void>();
   const say0 = chat.say.bind(chat);
-  chat.say = (m: string) => {
+  chat.say = (m, tag) => {
     for (const fn of [...replyFns]) fn(m);
-    return say0(m);
+    return say0(m, tag);
   };
 
   const opLine = (s: OpStatus): string => s.line;
@@ -654,7 +654,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
         return;
       }
       if (sub === 'op') {
-        void ops.probe().then((s) => reply(`test: ${opLine(s)}`));
+        void ops.probe().then((s) => reply(`test: ${opLine(s)}`, 'quiet'));
         return;
       }
       if (sub === 'kit') {

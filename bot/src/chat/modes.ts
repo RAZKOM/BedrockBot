@@ -10,6 +10,7 @@ import { findCookers, rawFoodCounts } from '../skills/food/finder.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { registerStyleCommands } from './commands-style.ts';
 import { hintFor } from './help.ts';
+import { settingsLevels, verboseCommand } from './levels.ts';
 import { attachWelcome } from './welcome.ts';
 
 export type ModeName = 'careful' | 'normal' | 'bold';
@@ -99,6 +100,19 @@ export function registerUxCommands(d: CommandDeps): void {
   // chat style (docs/chat-style.md): the two switches are read live on every message; `!colors` demos them
   chat.styleSource = { color: () => settings.get('chatColor'), lines: () => settings.get('chatLines'), via: () => settings.get('chatVia') };
   registerStyleCommands(chat);
+  // message levels per channel and whispered replies (docs/chat-style.md "Levels and channels", ADR 0151)
+  const levels = { get: (k: string) => settings.get(k as SettingKey), set: (k: string, v: unknown) => settings.set(k as SettingKey, v) };
+  chat.levelSource = settingsLevels(levels);
+  chat.register({
+    name: 'verbose',
+    help: '[<channel> <level> [topic]] (how much each channel hears: chat, whisper, discord, panel, console, log at quiet, normal, verbose or debug; a topic is a command such as fly)',
+    tier: 'more',
+    group: 'control',
+    example: '!verbose whisper verbose fly',
+    run: ({ args, reply }) => {
+      for (const l of verboseCommand(levels, args, chat.prefix)) reply(l, 'quiet');
+    },
+  });
   const world = d.world;
   // the End credits: no /me, /say or /tellraw until the server moves the bot out of the exit portal (world/credits.ts)
   chat.slashHold = world ? () => world.credits.showing : undefined;
@@ -122,12 +136,14 @@ export function registerUxCommands(d: CommandDeps): void {
       },
       chat.prefix,
     );
-  const offWelcome = attachWelcome({ chat, conn: d.conn, settings, log: d.log });
+  // `!do` is on the front door only with a natural-language provider (commands-nl.ts): the welcome names it then
+  const offWelcome = attachWelcome({ chat, conn: d.conn, settings, log: d.log, nl: () => chat.commandInfo().some((c) => c.name === 'do' && c.tier === 'front') });
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     offWelcome();
     chat.hinter = undefined;
     chat.styleSource = undefined;
+    chat.levelSource = undefined;
     chat.slashHold = undefined;
     stop();
   };

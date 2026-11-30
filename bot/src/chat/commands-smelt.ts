@@ -255,7 +255,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const there = near()[0];
       if (there) return reply(`furnace: one stands at ${fmt(there)} already`);
       reply(`furnace: ${furnacesCarried(world.inventory.slots) > 0 ? 'placing the one I carry' : 'crafting one from 8 cobblestone'}${home() ? ' by home' : ' here'}${processes.paused ? ' (held: !resume)' : ''}`);
-      void control.start('furnace').result.then((r) => reply(furnaceLine(r)));
+      void control.start('furnace').result.then((r) => reply(furnaceLine(r), 'quiet'));
     },
   });
 
@@ -274,7 +274,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
       const there = furnaces()[0];
       reply(`smelting ${n} ${[...have.keys()].join(', ')}${there ? ` in the furnace at ${fmt(there)}` : '; setting a furnace down first'}${processes.paused ? ' (held: !resume)' : ''}`);
-      void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r)));
+      void control.start('smelt', p.names ? [...have.keys()] : undefined, n).result.then((r) => reply(smeltLine(r), 'quiet'));
     },
   });
   return control;

@@ -184,7 +184,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
         return;
       }
       void controller.repair(ask).result.then((r) => {
-        for (const line of repairLines(r)) reply(line);
+        for (const line of repairLines(r)) reply(line, 'quiet');
       });
     },
   });

@@ -208,7 +208,7 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
         return;
       }
       reply(`rockets: ${have} of ${want} carried; getting ${want - have}${processes.paused ? ' (held: !resume)' : ''}`);
-      void controller.rockets(want).result.then((r) => reply(rocketsReply(r)));
+      void controller.rockets(want).result.then((r) => reply(rocketsReply(r), 'quiet'));
     },
   });
   return controller;
