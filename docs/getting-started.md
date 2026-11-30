@@ -266,5 +266,6 @@ walk, dig and drop items. Details: [panel.md](panel.md).
 - [early-game.md](early-game.md): a fresh survival world from an empty inventory
 - [queue.md](queue.md) and [away.md](away.md): leaving the bot working and seeing what it did
 - [discord.md](discord.md): commanding it from Discord
+- [natural-language.md](natural-language.md): plain words (`!do walk home then guard`) through your own Claude API key or a local Ollama
 - [runbook.md](runbook.md): every flag, server and test
 - [testing.md](testing.md): changing the code: `pnpm lint` and `pnpm test` (what CI runs), and the perf project

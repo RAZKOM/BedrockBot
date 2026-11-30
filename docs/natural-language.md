@@ -1,7 +1,7 @@
 # Natural language (PLAN.md 7.18)
 
-Owners can talk to the bot in plain words. A local model (Ollama) turns the request into a **plan of
-existing chat commands**; the bot shows the plan, waits for `!yes`, then runs the commands one by one
+Owners can talk to the bot in plain words. A model (the Claude API with your own key, or a local Ollama)
+turns the request into a **plan of existing chat commands**; the bot shows the plan, waits for `!yes`, then runs the commands one by one
 exactly as if the owner had typed them. The model never moves the bot, never picks coordinates or
 names the owner did not say, and can only choose from the commands below. Decision record:
 [decisions/0020-natural-language-front-end.md](decisions/0020-natural-language-front-end.md).
@@ -19,7 +19,59 @@ Steve: Bot, go to the castle
 Bot:   I know no waypoint "castle" (known: home, spawn, mine). Which one, or which x y z?
 ```
 
-## Setup on the Mac
+## Setup with the Claude API
+
+1. Make an API key in the Claude Console (console.anthropic.com, API keys) and put it **outside the
+   repository**: either the environment variable `ANTHROPIC_API_KEY`, or a file `anthropic-api.key` next to
+   the config file (its first line that is not blank or a `#` comment). The environment wins. The key never
+   goes in config.json (the `nl` block refuses unknown fields), is never logged or said in chat, and is read
+   at every call, so a file put in place works without a restart.
+2. Add `"nl": { "provider": "anthropic" }` to the config file. Optional fields: `"model"` (default
+   `claude-haiku-5-5`, the cheapest; `claude-sonnet-5-5` follows unusual requests better at about 20 times
+   the price), `"maxTokens"` (default 2048: the answer's limit, the model's short thinking included) and
+   `"timeoutMs"` (default 30000).
+3. `pnpm bot:check` says `key set (ANTHROPIC_API_KEY)`, `key set (anthropic-api.key)` or warns that it is
+   missing (it never reads or contacts anything). `cd bot && node scripts/nl-try.ts --provider anthropic
+   "walk home then guard"` makes one real call and prints the plan and the token usage.
+
+**What a call costs.** The system prompt is about 39 000 characters (roughly 10 000 tokens at about 4
+characters a token: an estimate, tokens cannot be counted without the API) on the full afk
+command set: the rules, the command reference, the help of every command, the examples and the plan's JSON
+schema (37 000 characters), then the settings and waypoint names (2 500), then the live state (position,
+processes, inventory: about 120). The first two parts are prompt-cached for 5 minutes, so a `!do` within 5
+minutes of the last one pays a tenth of the input price for them. With Haiku 5.5 ($0.10 per million input
+tokens, $0.50 per million output tokens) a cold call costs about $0.0015 and a warm one about $0.0003;
+with Sonnet 5.5 about $0.03 and $0.005. 1 000 cold calls with Haiku are about $1.50. The log has one line
+per call with the token counts the API reports (`nl: claude-haiku-5-5 usage: input N, cache read N,
+cache write N, output N, stop end_turn (N ms)`), never the key or the text. The prices are the list
+prices of 2026-11; the first live call's usage line gives the real token counts.
+
+**Rate.** One call at a time (`still waiting for the last answer from the Claude API`), and calls start
+at least 2 s apart (a second `!do` right after the first waits out the rest). Nothing is retried: a failed
+call says one line and runs nothing, and the owner types `!do` again.
+
+**When the API says no**, the chat gets one line and nothing runs:
+
+| Cause | Line |
+|---|---|
+| no key | `the Claude API key is not set: put it in env ANTHROPIC_API_KEY or in anthropic-api.key next to config.json` |
+| 401 | `the Claude API refused the key: check ANTHROPIC_API_KEY` (or `anthropic-api.key`) |
+| 429, spend limit | `the Claude API spend limit is reached: it resets with the month, or raise it in the Claude Console; ...` |
+| 429 | `the Claude API is limiting calls with this key: try again in 17 s` |
+| 529 | `the Claude API is overloaded: try again in a minute` |
+| 5xx | `the Claude API had an error (HTTP 500): try again in a minute` |
+| 400, 402, 403, 404 | the API's reason (`credit balance is too low`), billing, the key's workspace, `does not know the model "x": check nl.model` |
+| network, timeout | `cannot reach the Claude API (...): check this machine's internet connection`, `did not answer within 30 s` |
+| refusal, cut off | `the Claude API declined that request: ...`, `the Claude API answer was cut off at 2048 tokens: raise nl.maxTokens` |
+
+The request: `POST https://api.anthropic.com/v1/messages` with `x-api-key`, `anthropic-version: 2026-10-21`,
+`output_config: { effort: "low" }` and three system blocks (the first two with `cache_control: { type:
+"ephemeral" }`). Structured outputs (`output_config.format`) are not used: they do not take the plan
+schema's number and length bounds. The schema goes into the cached prompt instead, a ```` ```json ````
+fence round the answer is taken off, and the answer passes the same plan schema and checks as Ollama's.
+`bot/src/nl/anthropic.ts`; unit tests with a fake `fetch` in `bot/test/unit/nl/anthropic.test.ts`.
+
+## Setup with Ollama on the Mac
 
 1. Install Ollama (https://ollama.com, the macOS app or `brew install ollama`) and start it (the app
    runs the server on `http://127.0.0.1:11434`).
@@ -71,7 +123,9 @@ Only owners: non-owner chat is ignored like every command. While a plan runs, an
   guard / flee / night keep priority, `!pause` / `!stop` work.
 - **Confirmation by default** (`nlConfirm` on), one plan at a time, at most 8 steps; `follow` and `farm`
   (endless) and a `question` can only be the last step.
-- **Local only.** The provider talks to the configured URL (default 127.0.0.1); no accounts, no keys.
+- **Only the configured model.** Ollama: the configured URL (default 127.0.0.1), no accounts, no keys.
+  The Claude API: api.anthropic.com only (the address is fixed), with the owner's key; the model sees
+  the prompt and the request, nothing else, and its answer goes through the same schema and checks.
 
 ## The plan schema
 
@@ -115,11 +169,13 @@ goto: unreachable`. A step may take at most 10 minutes.
 
 ## The prompt
 
-`bot/src/nl/prompt.ts`. System prompt: the rules (commands only, no invented targets, ask when
-unclear), the command reference (each step kind's JSON form and the bot's own help text, e.g.
+`bot/src/nl/prompt.ts`. System prompt, in three parts, the steadiest first (so a model that caches a
+prompt prefix reuses them): the rules (commands only, no invented targets, ask when unclear), the
+command reference (each step kind's JSON form and the bot's own help text, e.g.
 `[chat: !goto <waypoint> | x y z (walk to a waypoint or a feet block)]`, or `(not available on this
-bot)`), the bot state (status line with position and behaviour, process stack, waypoint names,
-inventory summary from `!inv`, settings with values) and six worked examples. User message:
+bot)`), every command's help and the worked examples; then the settings with values and the waypoint
+names; then the bot state (status line with position and behaviour, process stack, inventory summary
+from `!inv`). User message:
 `request from <sender>: <text>`. `node scripts/nl-try.ts --prompt "..."` prints it.
 
 ## Ollama request and response
@@ -175,13 +231,14 @@ http://127.0.0.1:11434: connect ECONNREFUSED ...`, `nl: ollama: no answer within
 
 ## Files and tests
 
-`bot/src/nl/` (provider.ts, ollama.ts, fake.ts, plan.ts, prompt.ts, executor.ts),
+`bot/src/nl/` (provider.ts, ollama.ts, anthropic.ts, fake.ts, plan.ts, prompt.ts, executor.ts),
 `bot/src/chat/commands-nl.ts` (`!do`, `!yes`, `!no`, addressed chat; registered by the afk task),
 `bot/scripts/nl-try.ts`. The `nl` config block is resolved in config/resolve.ts and handed to the task
 in its values (`$nl`); tests inject a provider as `$nlProvider`.
 
 - Unit (`pnpm -r test`, `bot/test/unit/nl/`): 20 phrasings to plans and chat commands and 3 ambiguous
-  ones to questions (FakeProvider), schema bounds and made-up commands, the Ollama shapes, the
+  ones to questions (FakeProvider), schema bounds and made-up commands, the Ollama shapes, the Claude
+  API's request (headers, model, cached blocks), answers, every error class and the key never logged, the
   executor (waiting for processes, failures, `!no`, timeouts, `not available`), the real Chat wiring.
 - e2e `nl-core` on bds-core (`BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e nl-core
   --silent=false`, ~25 s): `!do walk home then guard` + `!yes` walks home then turns guard on;

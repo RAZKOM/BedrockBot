@@ -12,7 +12,9 @@ import { NlFrontEnd } from '../nl/executor.ts';
 import { addressedText } from '../nl/executor.ts';
 import { OllamaProvider } from '../nl/ollama.ts';
 import { helpByCommand, type PromptContext } from '../nl/prompt.ts';
-import { isNlProvider, NL_PROVIDER_KEY, NL_VALUE_KEY, resolveNlConfig, type NlConfig, type NlProvider } from '../nl/provider.ts';
+import { isNlProvider, NL_CONFIG_DIR_KEY, NL_PROVIDER_KEY, NL_VALUE_KEY, resolveNlConfig, type NlConfig, type NlProvider } from '../nl/provider.ts';
+import { AnthropicProvider, keyText, loadApiKey } from '../nl/anthropic.ts';
+import type { Logger } from '../log.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { senderLabel, senderOf } from './chat.ts';
@@ -21,11 +23,24 @@ import { answerHow, askBoxOf } from './commands-ask.ts'; // Track P5
 export const NL_COMMANDS = ['do', 'yes', 'no'] as const;
 
 /** The provider for these task values: an injected one, else the `nl` config's (undefined = off). */
-export function nlProviderFrom(values: Readonly<Record<string, unknown>>): NlProvider | undefined {
+export function nlProviderFrom(values: Readonly<Record<string, unknown>>, log?: Logger): NlProvider | undefined {
   const injected = values[NL_PROVIDER_KEY];
   if (isNlProvider(injected)) return injected;
   const cfg = (values[NL_VALUE_KEY] as NlConfig | undefined) ?? resolveNlConfig(undefined);
+  if (cfg.provider === 'anthropic') {
+    const dir = values[NL_CONFIG_DIR_KEY];
+    const configDir = typeof dir === 'string' ? dir : undefined;
+    return new AnthropicProvider({ model: cfg.model, maxTokens: cfg.maxTokens, timeoutMs: cfg.timeoutMs, key: () => loadApiKey({ env: process.env, configDir }), ...(log ? { log } : {}) });
+  }
   return cfg.provider === 'ollama' ? new OllamaProvider({ url: cfg.url, model: cfg.model, timeoutMs: cfg.timeoutMs }) : undefined;
+}
+
+/** The Claude API key's state for the start-up line (never the key). */
+function keyNote(values: Readonly<Record<string, unknown>>): string | undefined {
+  const cfg = values[NL_VALUE_KEY] as NlConfig | undefined;
+  if (cfg?.provider !== 'anthropic' || isNlProvider(values[NL_PROVIDER_KEY])) return undefined;
+  const dir = values[NL_CONFIG_DIR_KEY];
+  return keyText(loadApiKey({ env: process.env, configDir: typeof dir === 'string' ? dir : undefined }));
 }
 
 /** The prompt's view of the bot, read when a request comes in. */
@@ -48,7 +63,7 @@ export function nlContext(d: CommandDeps): Omit<PromptContext, 'sender'> {
 /** Registers !do, !yes, !no and the addressed-chat listener. Returns the front end (tests). */
 export function registerNlCommands(d: CommandDeps, values: Readonly<Record<string, unknown>>): NlFrontEnd {
   const { chat } = d;
-  const provider = nlProviderFrom(values);
+  const provider = nlProviderFrom(values, d.log);
   const fe = new NlFrontEnd({
     chat,
     provider,
@@ -108,7 +123,8 @@ export function registerNlCommands(d: CommandDeps, values: Readonly<Record<strin
         if (text) void fe.request(text, { line, sender: senderLabel(sender) });
       })
     : () => undefined;
-  if (provider) d.log.info(`natural language: ${provider.label} (!do, or "${d.selfName()}, ...")`);
+  const key = keyNote(values);
+  if (provider) d.log[key && !key.startsWith('set') ? 'warn' : 'info'](`natural language: ${provider.label} (!do, or "${d.selfName()}, ...")${key ? `; key ${key}` : ''}`);
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     offLine();

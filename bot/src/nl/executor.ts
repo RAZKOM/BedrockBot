@@ -11,8 +11,8 @@ import type { CommandEvent } from '../chat/chat.ts';
 import type { ChatLine } from '../chat/text.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { COMMAND_SPECS, COMMON_FAIL, isTalk, parsePlan, planJsonSchema, planLine, stepChatName, stepCommand, type Plan, type Step, type TalkKind } from './plan.ts'; // Track AM: isTalk, TalkKind (answer steps)
-import { buildSystemPrompt, buildUserMessage, type PromptContext } from './prompt.ts';
-import type { NlProvider } from './provider.ts';
+import { buildSystemParts, buildUserMessage, systemText, type PromptContext } from './prompt.ts';
+import { NlProviderError, type NlProvider } from './provider.ts';
 
 /** The parts of chat/chat.ts's Chat the front end uses (unit tests fake it). */
 export interface NlChat {
@@ -194,15 +194,17 @@ export class NlFrontEnd {
     let answer: string;
     const ctx = this.o.context();
     try {
+      const parts = buildSystemParts({ ...ctx, sender: origin.sender });
       answer = await provider.complete({
-        system: buildSystemPrompt({ ...ctx, sender: origin.sender }),
+        system: systemText(parts),
+        parts,
         user: buildUserMessage(origin.sender, text),
         schema: planJsonSchema(),
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       this.log.warn(`nl: ${provider.label} failed after ${Date.now() - t0} ms: ${msg}`);
-      this.say(`nl: ${msg}`);
+      this.say(e instanceof NlProviderError && e.plain ? msg : `nl: ${msg}`);
       return undefined;
     } finally {
       this.thinking = false;

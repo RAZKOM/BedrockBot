@@ -91,7 +91,7 @@ export const ConfigSchema = z
      * bounds are checked when the bot starts.
      */
     settings: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
-    nl: NlConfigSchema.optional(), // Track Y: { provider: 'ollama' | 'none', url, model, timeoutMs } (docs/natural-language.md)
+    nl: NlConfigSchema.optional(), // Track Y: { provider: 'ollama' | 'anthropic' | 'none', url, model, timeoutMs, maxTokens } (docs/natural-language.md)
     panel: PanelConfigSchema.optional(), // Track AE: LAN control panel { host, port, token } (docs/panel.md)
   })
   .strict();

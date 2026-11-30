@@ -58,3 +58,23 @@ already validates its arguments, refuses players and runs as a process the owner
   manual run on the Mac (`node scripts/nl-try.ts`) checks them, then `!do` on the server.
 - Quality depends on the model; qwen2.5:7b is the default because it follows JSON schemas well at a
   size a Mac runs comfortably. The 20 phrasings in the unit tests are the yardstick for a manual check.
+
+## Addendum 2026-11-29: the Claude API as a provider
+
+Most owners have no Ollama, so `!do` answered `natural language is off`. A second provider,
+`provider: "anthropic"` (`bot/src/nl/anthropic.ts`), sends the same prompt to the Claude API's Messages
+endpoint with Node's own `fetch` (no SDK, no dependency). It changes nothing in points 1 to 4: the answer
+passes the same plan schema and checks, and `!yes` is still needed.
+
+- **The key is a secret like the Discord token**: env `ANTHROPIC_API_KEY` or `anthropic-api.key` next to
+  the config file, never in config.json, never logged or said, scrubbed from every error text.
+  `pnpm bot:check` says whether it is there without reading it.
+- **The prompt is split into its steady and its live parts** (`buildSystemParts`): the rules, commands,
+  help, examples and the JSON schema, then the settings and waypoint names, are two prompt-cache
+  breakpoints; the position, processes and inventory follow uncached. Ollama gets the same parts joined.
+- **No structured outputs**: `output_config.format` does not take number and length bounds, which the
+  plan schema is full of, so the first live call would risk a refused schema. The schema is text in the
+  cached prompt instead and the plan schema stays the judge.
+- **Every failure is one plain chat line** that says what to do (the key, the spend limit, a rate limit,
+  an overloaded or unreachable API, a refusal); nothing runs and nothing is retried. One call at a time,
+  2 s apart at least; the log has the token usage of each call, never its text.

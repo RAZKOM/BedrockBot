@@ -15,6 +15,7 @@ import { main as signoutMain, signout, type SignoutIo } from '../../src/doctor/s
 import { TOKEN_CACHE_IDS } from '../../src/connection/realm.ts';
 import { BOT_TOKEN_FILE as BOT_TOKEN_FILE_USED } from '../../src/health/notify/discord-access.ts';
 import { DISCORD_FILE } from '../../src/health/notify/discord.ts';
+import { ANTHROPIC_KEY_FILE } from '../../src/nl/anthropic.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'bedrockbot-doctor-'));
 afterAll(() => {
@@ -267,6 +268,25 @@ describe('bot:check, the config checks', () => {
     const env = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true }').config, { env: { BEDROCKBOT_DISCORD_TOKEN: 'SECRET-TOKEN' } }));
     expect(by(env, 'discord')[0]!.text).toContain('bot token set (BEDROCKBOT_DISCORD_TOKEN)');
     expect(formatReport(env)).not.toContain('SECRET-TOKEN');
+  });
+
+  it('the Claude API key for !do: present or not (never its contents), a warning when the provider needs it', async () => {
+    const off = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true }').config));
+    expectCheck(by(off, 'nl')[0], 'info', 'Claude API key not set');
+    const missing = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true, "nl": { "provider": "anthropic" } }').config));
+    expect(by(missing, 'nl').map((x) => x.level)).toEqual(['warn', 'info']);
+    expectCheck(by(missing, 'nl')[0], 'warn', 'no Claude API key is set', ANTHROPIC_KEY_FILE);
+    expectCheck(by(missing, 'nl')[1], 'info', 'asks the Claude API (claude-haiku-5-5), key not set');
+    const h = home('{ "owners": ["Alex"], "walk": true, "nl": { "provider": "anthropic" } }', { [ANTHROPIC_KEY_FILE]: 'sk-ant-SECRET-KEY-abcdefghijklmnopqrstuvwxyz' });
+    const exists = vi.fn(existsSync);
+    const file = await setupChecks(input(h.config, { exists }));
+    expect(by(file, 'nl')).toHaveLength(1);
+    expectCheck(by(file, 'nl')[0], 'info', `key set (${ANTHROPIC_KEY_FILE})`);
+    expect(exists).toHaveBeenCalledWith(join(h.dir, ANTHROPIC_KEY_FILE));
+    expect(formatReport(file)).not.toContain('SECRET-KEY');
+    const env = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true, "nl": { "provider": "anthropic" } }').config, { env: { ANTHROPIC_API_KEY: 'sk-ant-SECRET-ENV-abcdefghijklmnopqrstuvwxyz' } }));
+    expectCheck(by(env, 'nl')[0], 'info', 'key set (ANTHROPIC_API_KEY)');
+    expect(formatReport(env)).not.toContain('SECRET-ENV');
   });
 
   it("Track REL2: the flags of pnpm bot:afk count as the bot counts them (flag > config file > default)", async () => {

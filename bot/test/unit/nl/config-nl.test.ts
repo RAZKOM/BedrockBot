@@ -11,7 +11,7 @@ describe('nl config', () => {
     const cfg = parseConfig('{ "nl": { "provider": "ollama", "model": "qwen2.5:7b", "timeoutMs": 90000 } }', '/tmp');
     const cli: CliValues = {};
     const s = resolveSettings(cli, cfg, env);
-    expect(s.nl).toEqual({ provider: 'ollama', url: 'http://127.0.0.1:11434', model: 'qwen2.5:7b', timeoutMs: 90000 });
+    expect(s.nl).toEqual({ provider: 'ollama', url: 'http://127.0.0.1:11434', model: 'qwen2.5:7b', timeoutMs: 90000, maxTokens: 2048 });
     expect(cli[NL_VALUE_KEY]).toBe(s.nl);
   });
 

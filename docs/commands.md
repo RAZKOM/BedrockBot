@@ -27,7 +27,7 @@ room in its inventory by itself.
 | `!guard on` / `off` / `<radius>` / `!guard` | Fights hostile mobs within the radius of home (of itself without a home), picks up drops, walks back. |
 | `!stop` | Cancels every command (goto, follow, come, kill, gather, farm, mine) and a pending home return. Guard and night keep running. |
 | `!status` | Uptime, position, and the process stack: what runs now, what is paused behind it, with an ETA for walks. |
-| `!do <text>` then `!yes` / `!no` | Natural language: `!do walk home then guard` is turned into a plan of the commands above by a local model, shown as one line, and run on `!yes`; a question (`!do can you cook?`) gets a one-line answer and runs nothing. Needs `nl.provider` in the config and Ollama on the machine. Also answers chat addressed to it (`BotName, come here`). |
+| `!do <text>` then `!yes` / `!no` | Natural language: `!do walk home then guard` is turned into a plan of the commands above by a model, shown as one line, and run on `!yes`; a question (`!do can you cook?`) gets a one-line answer and runs nothing. Needs `nl.provider` in the config: the Claude API with your own key, or Ollama on the machine. Also answers chat addressed to it (`BotName, come here`). |
 | `!help` / `!help all` / `!help <command>` / `!help settings` | The front door; every command by group; one command with its example and automatic behaviour; the settings with their values. `!commands` = `!help all`. |
 
 ## More

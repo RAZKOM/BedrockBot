@@ -82,7 +82,7 @@ describe('ollama provider', () => {
   });
 
   it('config block defaults and bounds', () => {
-    expect(resolveNlConfig(undefined)).toEqual({ provider: 'none', url: 'http://127.0.0.1:11434', model: 'qwen2.5:7b', timeoutMs: 60_000 });
+    expect(resolveNlConfig(undefined)).toEqual({ provider: 'none', url: 'http://127.0.0.1:11434', model: 'qwen2.5:7b', timeoutMs: 60_000, maxTokens: 2048 });
     expect(resolveNlConfig({ provider: 'ollama', model: 'llama3.1:8b' })).toMatchObject({ provider: 'ollama', model: 'llama3.1:8b' });
     expect(NlConfigSchema.safeParse({ provider: 'openai' }).success).toBe(false);
     expect(NlConfigSchema.safeParse({ url: 'ftp://x' }).success).toBe(false);

@@ -3,6 +3,7 @@
 // process stack, waypoint names, inventory, settings) and the worked examples. The user message is
 // `request from <sender>: <text>`.
 import { MAX_STEPS, STEP_KINDS, COMMAND_SPECS, type Plan, type StepKind } from './plan.ts';
+import type { SystemParts } from './provider.ts';
 
 export interface PromptContext {
   botName: string;
@@ -98,14 +99,19 @@ export const EXAMPLES: readonly Example[] = [
   { request: 'craft 4 iron blocks', plan: { steps: [{ command: 'craft', item: 'iron_block', count: 4 }] } }, // Track AW
 ];
 
-export function buildSystemPrompt(c: PromptContext): string {
+/**
+ * The system prompt in its parts, the steadiest first (provider.ts SystemParts): the rules, the command
+ * reference, the chat help and the examples; then the settings and waypoint names; then the live state.
+ * A model that caches a prompt prefix (the Claude API, Ollama's own prompt cache) reuses the first parts.
+ */
+export function buildSystemParts(c: PromptContext): SystemParts {
   const ref = STEP_KINDS.map((k) => {
     const chat = k === 'question' || k === 'answer' ? undefined : COMMAND_SPECS[k].chat;
     const help = chat === undefined ? '' : (c.help.get(chat) ?? `!${chat} (not available on this bot)`);
     return `- ${STEP_DOCS[k]}${help ? ` [chat: ${help}]` : ''}`;
   });
   const examples = EXAMPLES.map((e) => `request: ${e.request}\nanswer: ${JSON.stringify(e.plan)}`);
-  return [
+  const fixed = [
     `You turn requests to the Minecraft bot "${c.botName}" into a plan of its chat commands.`,
     `Answer with JSON only: {"steps":[...]} with 1 to ${MAX_STEPS} steps, each step one of the commands below.`,
     'Rules:',
@@ -124,16 +130,21 @@ export function buildSystemPrompt(c: PromptContext): string {
     'Every chat command of this bot (for answers; "also on its own" happens without a command):',
     ...[...c.help.values()].map((h) => `- ${h}`),
     '',
-    'Bot state:',
-    `status: ${c.status}`,
-    `processes: ${c.stack}`,
-    `waypoints: ${c.waypoints.length ? c.waypoints.join(', ') : '(none)'}`,
-    `inventory: ${c.inventory}`,
-    `settings: ${c.settings}`,
-    '',
     'Examples:',
     ...examples,
   ].join('\n');
+  const settings = ['Bot settings and waypoints:', `settings: ${c.settings}`, `waypoints: ${c.waypoints.length ? c.waypoints.join(', ') : '(none)'}`].join('\n');
+  const live = ['Bot state:', `status: ${c.status}`, `processes: ${c.stack}`, `inventory: ${c.inventory}`].join('\n');
+  return { fixed, settings, live };
+}
+
+/** The whole system prompt: the parts joined. */
+export function systemText(p: SystemParts): string {
+  return [p.fixed, p.settings, p.live].join('\n\n');
+}
+
+export function buildSystemPrompt(c: PromptContext): string {
+  return systemText(buildSystemParts(c));
 }
 
 export function buildUserMessage(sender: string, text: string): string {
