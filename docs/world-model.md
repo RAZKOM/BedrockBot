@@ -36,6 +36,7 @@ world.checksum(a, b);                                       // same rule as trut
 | `inventory.ts` | `Inventory`: windows, hotbar selection |
 | `find.ts` | `BlockFinder`: `find()` with a per-section index for `log`, `leaves`, `chest` |
 | `checksum.ts` | FNV-1a box checksum over typeIds (truth-pack compatible) |
+| `seen.ts` | `AreaWatch`, `blocksSeen`: has the bot seen an area, so that "none there" holds ("Seen areas") |
 | `cache/` | persistent world cache: summaries, region files, stand-ins, cached marks ([world-cache.md](world-cache.md)) |
 
 ## Packet flow (BDS 1.26.51.1)
@@ -208,6 +209,29 @@ file. Readers:
 
 `World.blockAt` is unchanged: `undefined` still means "not loaded". Format, sizes, bounds and
 measurements: [world-cache.md](world-cache.md).
+
+## Seen areas
+
+What the model holds is what has reached the bot: an empty entity list round a point says nothing about a place whose
+columns or mobs have not been sent yet. So a chore that finds none of something in an area and then waits minutes
+before it looks again (no cow near home, nothing to hunt, no animals in the pen, the session's search for the containers
+at home) asks `world/seen.ts` first whether it has seen that area. The rule, for any world:
+
+- **Mobs:** every column under the area loaded, all of the area within `ENTITY_VIEW` (64 blocks, under the 70 at which
+  the server was measured to send a second player) of the bot, and both true for `SEEN_SETTLE_MS` (2 s) without a
+  break. An `AreaWatch` per chore samples it at each check: looks more than 2.5 s apart, or the bot or the centre moved
+  more than 12 blocks between two looks (a teleport, a respawn), start the 2 s again.
+- **Blocks** (`blocksSeen`, `{ for: 'blocks' }`): every column under the area loaded. A loaded column holds every block
+  of it; no settle and no entity range.
+- **Something found counts at once.** Only "none" needs the area seen. A chore that finds none in an area it has not
+  seen does not back off: it looks again at its next check (the bot arrives, the view fills), or walks there first (the
+  breeding chore with no herd remembered at the pen). An area wider than the view (a `milkRange` of 96) is never seen
+  whole, so such a chore never backs off on it: it waits for something to come into view.
+- With the area seen and nothing there, the chore keeps its back-off and says it in one line at the normal level.
+
+A guard test (`test/unit/world/seen.test.ts`) lists every chore of `tasks/` as one that judges an area (and then must
+look through this rule) or one that judges none (and why); a new chore fails it until it is listed. Decision 0115
+"Addendum (2026-11-30): "none here" only for an area seen".
 
 ## Adding a version shim
 

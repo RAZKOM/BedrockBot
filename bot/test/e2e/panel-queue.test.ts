@@ -398,7 +398,11 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     expect(j2.startedAt!).toBeGreaterThanOrEqual(choreEnd);
     const st = await panel.state();
     const milkBuckets = (st.inventory?.slots ?? []).filter((x) => x?.name === 'milk_bucket').length;
-    note(`goal: #${a1} ${j1.state}; the milk chore started ${s(milk.lastAt! - j1.endedAt!)} s after its walk ended and ran ${milk.lastS} s (${milk.lastLine}); #${a2} started ${s(j2.startedAt! - choreEnd)} s after the chore ended; relations seen ${[...relations].join(', ')}; ${milkBuckets} milk bucket(s) carried`);
+    // the fault this case caught: "no cow near home" judged before home's area was seen, then 10 minutes of back-off
+    const chore = cli!.output().split('\n').filter((l) => l.includes('milk chore:'));
+    const looks = chore.filter((l) => l.includes('looking for a cow near home')).map((l) => l.replace(/^.*milk chore: /, ''));
+    note(`goal: #${a1} ${j1.state}; the milk chore started ${s(milk.lastAt! - j1.endedAt!)} s after its walk ended and ran ${milk.lastS} s (${milk.lastLine}); #${a2} started ${s(j2.startedAt! - choreEnd)} s after the chore ended; relations seen ${[...relations].join(', ')}; ${milkBuckets} milk bucket(s) carried; looks before the verdict: ${looks.length ? looks.join(' | ') : 'none (the cow was in view)'}`);
+    expect(chore.filter((l) => l.includes('next look in 10 min')), chore.join('\n')).toEqual([]);
     expect(milkBuckets).toBe(1);
     await cmd('!set autoMilk off');
   }, 240_000);

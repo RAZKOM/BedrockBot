@@ -1393,6 +1393,14 @@ Who uses which source:
 | `!milk [n]` (a user process, priority 40) | all four, to `n` (default the larger of `milkKeep` and the buckets carried) | at any time; the reply says what it got and what was short |
 | the milk chore (`autoMilk`, **off** by default; chore priority 30) | all four | by day, idle, within 16 blocks of home, no hostile within 16, under `milkKeep` and a step to take; again 30 s after a job that gained milk, 10 min after one that did not or when no mob is near home; walks home after |
 
+"No mob near home" is a verdict only for an area the bot has seen ([../world-model.md](../world-model.md) "Seen
+areas"): `milkRange` round home all within 64 blocks of the bot, its columns loaded, for 2 s without a break. Before
+that the chore looks again at its next check (each second) and `!milk status` says `looking for a cow near home (in
+view for 1.0 s, still looking)`; a mob that comes into view meanwhile starts the pass. With the area seen and none
+there it waits 10 minutes and says so once at the normal level (`milk: no cow, mooshroom or goat within 24 blocks of
+home; I look again in 10 min (bring one near home, or !milk far)`). A `milkRange` over 64 less the bot's distance from
+home is not seen whole (over 64 never is): the chore never backs off on it and starts when a mob comes into view.
+
 ### Milking
 
 Only adult mobs within 24 blocks (`MILK_RADIUS`) of the centre (home for the chore, the bot for `!milk`), 4 up or down,

@@ -20,6 +20,7 @@ import { BREED_PERIOD_MS, FoodController, FoodJob, noPenLine, parseChorePen, typ
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { HerdMarks, type HerdMark } from '../../../src/world/cache/herds.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
+import { loadedView, SEEN_SETTLE_MS } from '../../../src/world/seen.ts';
 
 const item = (name: string, count: number): ItemStack => ({ name, networkId: 1, count, metadata: 0 });
 
@@ -470,6 +471,7 @@ function jobRig(opts: { herdAt?: Vec3; cows?: number; autoBreed?: boolean; chore
     hunter,
     cooker: fakeCooker,
     position: () => pos,
+    view: loadedView(() => pos),
     inventory: { slots },
     isDay: () => true,
     cancel: () => undefined,
@@ -582,5 +584,61 @@ describe('breeding chore', () => {
     far.advance(2000);
     far.pm.tick();
     expect(c3.breedChore!.lastWhy).toBe('the pen is 500 blocks away (more than 200)');
+  });
+
+  /** A fenced pen of 9 x 9 round (20, 0) for the breeding chore, and its cows. */
+  const PEN: Pen = { id: '16,-60,-4', y: -60, min: { x: 16, z: -4 }, max: { x: 24, z: 4 }, cells: 81, fences: 40 };
+  const inPen = (e: EntityInfo): boolean => e.pos.x >= 16 && e.pos.x <= 25 && e.pos.z >= -4 && e.pos.z <= 5;
+  function penRig(o: { chorePen: string; cows?: number }) {
+    const r = jobRig({ autoBreed: true, chorePen: o.chorePen, wheat: 8 });
+    r.deps.chorePen = () => PEN;
+    r.deps.penOf = (e) => (inPen(e) ? PEN : undefined);
+    const said: string[] = [];
+    r.deps.say = (l) => said.push(l);
+    const ctl = new FoodController(r.deps);
+    const tick = (n = 1): void => {
+      for (let i = 0; i < n; i++) {
+        r.advance(1000);
+        r.pm.tick();
+      }
+    };
+    return { ...r, ctl, chore: ctl.breedChore!, tick, said };
+  }
+
+  it('an empty pen in view: "no animals in the pen" only once it has been seen; then 10 minutes', () => {
+    const r = penRig({ chorePen: '20 -60 0' });
+    r.tick();
+    expect(r.chore.lastWhy).toMatch(/^looking at the pen \(in view for /);
+    expect(r.chore.nextTry).toBe(-Infinity);
+    expect(r.chore.stats.skipped).toBe(0);
+    r.tick(SEEN_SETTLE_MS / 1000);
+    expect(r.chore.lastWhy).toBe('no animals in the pen');
+    expect(r.chore.stats.skipped).toBe(1);
+    expect(r.said).toEqual(['breed: no animals in the pen at 20 -60 0; I look again in 10 min (lead two of a kind into it)']);
+    expect(r.chore.nextTry).toBeGreaterThan(BREED_PERIOD_MS);
+  });
+
+  it('cows that come into view while it looks are counted, not "no animals in the pen"', () => {
+    const r = penRig({ chorePen: '20 -60 0' });
+    r.tick();
+    for (let i = 0; i < 3; i++) r.entities.set(BigInt(80 + i), ent(80 + i, 'cow', 19 + i, 1, -60));
+    r.tick(SEEN_SETTLE_MS / 1000);
+    // the fake breeder has no pen of its own, so none is breedable: the verdict is about the cows it saw
+    expect(r.chore.lastWhy).toBe('cow 0 breedable');
+  });
+
+  it('a pen out of view with no herd remembered there: it walks there to look instead of waiting 10 minutes', async () => {
+    const r = penRig({ chorePen: '120 -60 0' });
+    r.tick();
+    expect(r.chore.stats.skipped).toBe(0);
+    expect(r.chore.stats.started).toBe(1);
+    expect(r.pm.active?.name).toBe('breed');
+    await flush();
+    r.pm.tick();
+    expect(r.walks[0]).toMatchObject({ x: 120, z: 0 });
+    // at the pen the fake's clock stands still, so the pen is never seen: the pass says so and looks again soon
+    expect(r.chore.running).toBe(false);
+    expect(r.chore.lastWhy).toMatch(/^the pen is not seen yet/);
+    expect(r.chore.nextTry).toBeLessThan(BREED_PERIOD_MS);
   });
 });

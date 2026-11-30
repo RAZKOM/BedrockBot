@@ -5,7 +5,8 @@
 //                                             cancels it, a resume runs it again from a fresh plan
 //                                             (the memory and the inventory say what is left to do)
 //   HomeChore (auto, PRIORITY.chore 30)       with nothing else to do and the bot within 8 blocks of
-//                                             home: the first scan of the session, containers that
+//                                             home: the first scan of the session (once the blocks
+//                                             round home are loaded: world/seen.ts), containers that
 //                                             appeared within homeChestRadius (read them), and with
 //                                             `autoUnload` on an unload when more than 8 stacks of
 //                                             unloadable items or a full shulker box are carried
@@ -23,6 +24,7 @@
 //                                             save waits for its restore (`held`; scans still run)
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
+import type { AreaLook } from '../../world/seen.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
 
@@ -173,6 +175,11 @@ export interface HomeChoreDeps {
   runner: HomeRunner;
   /** Within 8 blocks of home (and a home is set). */
   atHome(): boolean;
+  /**
+   * The blocks within homeChestRadius of home as the bot sees them (world/seen.ts, for blocks): the session's scan
+   * finds the containers in the loaded columns only, so it waits until they are all loaded.
+   */
+  homeSeen(): AreaLook;
   /** No user process is there (running, paused or held). */
   idle(): boolean;
   autoUnload(): boolean;
@@ -263,7 +270,9 @@ export class HomeChore extends BaseProcess {
     }
     if (!d.idle()) return undefined;
     if ((this.sessionScan || this.pending.size > 0) && t >= this.scanAfter) {
-      return this.sessionScan ? { kind: 'scan' } : { kind: 'scan', force: true, only: [...this.pending.values()] };
+      // the session's scan ends the search for the session: it says what is at home only once home's blocks are in
+      if (!this.sessionScan) return { kind: 'scan', force: true, only: [...this.pending.values()] };
+      if (this.d.homeSeen().seen) return { kind: 'scan' };
     }
     if (!d.autoUnload() || d.known() === 0) {
       this.getWaiting = false;

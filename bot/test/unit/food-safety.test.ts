@@ -17,6 +17,7 @@ import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../..
 import { NightProcess, PHANTOM_WARN_NIGHTS } from '../../src/tasks/process/night.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../src/world/types.ts';
 import { FakeMover } from './skills/pve-fakes.ts';
+import { loadedView, SEEN_SETTLE_MS } from '../../src/world/seen.ts';
 
 const item = (name: string, count: number): ItemStack => ({ name, networkId: 1, count, metadata: 0 });
 const flush = async (n = 10): Promise<void> => {
@@ -156,6 +157,7 @@ describe("Track K8: a job's food stock", () => {
       hunter: { peek: () => undefined } as unknown as FoodDeps['hunter'],
       cooker: { furnaces: () => [], cook: () => Promise.resolve({ ok: false, reason: 'no_furnace', cooked: {}, fuel: {}, ticks: 0 }) } as unknown as FoodDeps['cooker'],
       position: () => pos,
+      view: loadedView(() => pos),
       inventory: { slots },
       isDay: () => true,
       cancel: () => undefined,
@@ -230,6 +232,29 @@ describe("Track K8: a job's food stock", () => {
     expect(r.stock.stats.short).toBe(1); // not again before the retry
   });
 
+  it('"nothing to hunt near home" only for a home area the bot has seen: at work 50 blocks out it looks again, at home it waits STOCK_RETRY_MS', () => {
+    const away = stockRig({ points: 4, homeFood: new Map(), home: { x: 52, y: 64, z: 2 } });
+    away.pm.add(new UserProc());
+    away.advance(LONG_JOB_MS + 1000);
+    for (let i = 0; i < 5; i++) {
+      away.advance(1000);
+      away.pm.tick();
+    }
+    expect(away.stock.stats.short).toBe(0);
+    expect(away.stock.lastWhy).toMatch(/home not seen yet for a hunt \(it is 50 blocks away/);
+    const home = stockRig({ points: 4, homeFood: new Map() });
+    home.pm.add(new UserProc());
+    home.advance(LONG_JOB_MS + 1000);
+    home.pm.tick();
+    expect(home.stock.stats.short).toBe(0); // home's area has just come into view
+    for (let i = 0; i < SEEN_SETTLE_MS / 1000; i++) {
+      home.advance(1000);
+      home.pm.tick();
+    }
+    expect(home.stock.stats.short).toBe(1);
+    expect(home.stock.lastWhy).toMatch(/nothing to hunt within 48 of home/);
+  });
+
   it('never with the food over the stock, never with foodStock 0, never under a flight or a follow', () => {
     const full = stockRig({ points: 60 });
     full.pm.add(new UserProc());
@@ -293,6 +318,7 @@ describe("Track K8: a job's food stock", () => {
         },
       } as unknown as FoodDeps['cooker'],
       position: () => pos,
+      view: loadedView(() => pos),
       inventory: { slots },
       isDay: () => true,
       cancel: () => undefined,

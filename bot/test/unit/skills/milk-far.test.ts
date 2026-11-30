@@ -9,6 +9,7 @@ import { BUCKET, bucketCounts, candidateLine, farChoice, MILK, MILK_SEEN_MS, Mil
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { MilkJob, milkRange, milkReply, type MilkDeps } from '../../../src/tasks/process/milk.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
+import { loadedView } from '../../../src/world/seen.ts';
 
 const item = (name: string, count: number): ItemStack => ({ name, networkId: 1, count, metadata: 0 });
 function ent(rid: number, type: string, x: number, z: number, y = 0): EntityInfo {
@@ -181,6 +182,7 @@ function jobWith(res: Partial<MilkResult>, o: { at?: Vec3 } = {}) {
       craft: () => Promise.resolve({ ok: false, line: 'no' }),
     },
     position: () => o.at ?? { x: 50, y: 0, z: 0 },
+    view: loadedView(() => o.at ?? { x: 50, y: 0, z: 0 }),
     home: () => ({ x: 0, y: 0, z: 0 }),
     inventory: { slots },
     isDay: () => true,

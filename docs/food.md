@@ -47,12 +47,15 @@ The commands need walking on and are owner only; without walking they answer `<c
   fewer than `foodMin` (10) points, it hunts near home and cooks what it gets. Cooked beef is worth 8 points, raw beef
   3, bread 5; rotten flesh, spider eyes, pufferfish and poisonous potatoes do not count. It starts only with time to be
   back before dusk, and only within 64 blocks of home (it walks to remembered herds within 128 of home). A hunt still
-  going at dusk ends and the bot walks home. When it finds nothing it looks again 10 minutes later.
+  going at dusk ends and the bot walks home. When it finds nothing it looks again 10 minutes later; it decides that only
+  after it has seen the area round it for 2 seconds (right after a walk, a respawn or a teleport it looks again each
+  second instead), and says `food: ... nothing to hunt within 48 blocks; I look again in 10 min`.
 - **Food during a long job** (`foodStock`, 40 points): once a job has run a minute and the food carried (loose and in
   carried shulker boxes) drops under the stock, the job waits while the bot takes food from the home chests (up to
   twice the stock), cooks raw food at a furnace near it, or hunts by day near home and cooks at home. Then the job goes
   on. 40 points is 5 cooked beef or 8 bread, about a night of healing. If nothing can be had it tries again 10 minutes
-  later and the job goes on meanwhile.
+  later and the job goes on meanwhile; "nothing to hunt near home" counts only once the bot has seen home's area (at
+  work farther out it looks again each second).
 - **Cooking after a hunt**: only at a furnace or smoker within 32 blocks of where the hunt ended; far from home it
   keeps the raw meat (`!cook` at home cooks it). With no furnace near home and `cookFurnace` on, it crafts one from 8
   cobblestone and sets it down by home.
@@ -60,7 +63,8 @@ The commands need walking on and are owner only; without walking they answer `<c
   puts in one kind that covers the whole batch and adds more if it runs out.
 - **The breeding chore** (`autoBreed`, off): with a pen set, by day every 10 minutes while a kind in the pen has fewer
   than 8 adults, it walks into the pen, feeds the ready pairs, walks out and closes the gate. It needs the food
-  carried (2 per pair).
+  carried (2 per pair). A pen it cannot see and knows nothing about, it walks to and looks at; it says the pen is
+  empty only after it has seen it.
 
 ## Pens and herds
 

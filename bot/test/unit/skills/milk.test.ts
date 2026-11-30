@@ -11,6 +11,7 @@ import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { MILK_BACKOFF_MS, MilkController, MilkJob, milkReply, type MilkDeps, type MilkSource } from '../../../src/tasks/process/milk.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
+import { ENTITY_VIEW, loadedView, SEEN_SETTLE_MS } from '../../../src/world/seen.ts';
 
 const item = (name: string, count: number): ItemStack => ({ name, networkId: 1, count, metadata: 0 });
 
@@ -240,7 +241,7 @@ describe('the unloader keeps the milk on hand', () => {
 });
 
 /** The job and the chore on fakes: a source that records its calls, a milker that fills the buckets. */
-function jobRig(o: { input?: Partial<MilkStockInput>; settings?: Record<string, unknown>; at?: Vec3; cows?: number; day?: boolean; threat?: string } = {}) {
+function jobRig(o: { input?: Partial<MilkStockInput>; settings?: Record<string, unknown>; at?: Vec3; cows?: number; day?: boolean; threat?: string; loaded?: () => boolean } = {}) {
   const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
   const input = { ...base(), ...o.input };
   const put = (name: string, n: number): void => {
@@ -297,6 +298,7 @@ function jobRig(o: { input?: Partial<MilkStockInput>; settings?: Record<string, 
     },
     source,
     position: () => o.at ?? { x: 0, y: 0, z: 0 },
+    view: o.loaded ? { position: () => o.at ?? { x: 0, y: 0, z: 0 }, isLoaded: o.loaded } : loadedView(() => o.at ?? { x: 0, y: 0, z: 0 }),
     home: () => ({ x: 0, y: 0, z: 0 }),
     inventory: { slots },
     isDay: () => o.day ?? true,
@@ -304,7 +306,7 @@ function jobRig(o: { input?: Partial<MilkStockInput>; settings?: Record<string, 
     cancel: () => undefined,
     now: () => t,
   };
-  return { d, calls, slots, processes, settings, advance: (ms: number) => (t += ms) };
+  return { d, calls, slots, processes, settings, cows, advance: (ms: number) => (t += ms) };
 }
 
 describe('the job (MilkJob) and the reply', () => {
@@ -362,11 +364,46 @@ describe('the chore (autoMilk) and the trip readiness', () => {
       expect(c.chore.stats.started).toBe(0);
     }
     const r = jobRig({ input: { keep: 2, milk: 1, empty: 1 }, settings: { autoMilk: true }, cows: 0 });
+    const said: string[] = [];
+    r.d.say = (l) => said.push(l);
     const c = new MilkController(r.d);
     tick(r);
+    // home's area has just come into view (checked when it was added, t 0): no verdict yet
     expect(c.chore.stats.started).toBe(0);
+    expect(c.chore.lastWhy).toMatch(/^looking for a cow near home \(in view for 1\.0 s/);
+    expect(c.chore.nextTry).toBe(-Infinity);
+    tick(r, SEEN_SETTLE_MS / 1000 - 1);
     expect(c.chore.lastWhy).toBe('no cow, mooshroom or goat within 24 blocks of home');
-    expect(c.chore.nextTry).toBe(MILK_BACKOFF_MS); // checked when it was added (t 0)
+    expect(c.chore.nextTry).toBe(SEEN_SETTLE_MS + MILK_BACKOFF_MS);
+    expect(said).toEqual(['milk: no cow, mooshroom or goat within 24 blocks of home; I look again in 10 min (bring one near home, or !milk far)']);
+  });
+
+  it('the panel-queue fault: home not seen yet (walking in, its columns not all loaded): no back-off; the cow in view is milked', async () => {
+    let loaded = false;
+    const r = jobRig({ input: { keep: 2, milk: 1, empty: 1 }, settings: { autoMilk: true }, cows: 0, at: { x: 12, y: 0, z: 0 }, loaded: () => loaded });
+    const cow = ent(1, 'cow', 3, 3);
+    const c = new MilkController(r.d);
+    tick(r, 5);
+    expect(c.chore.stats.started).toBe(0);
+    expect(c.chore.stats.skipped).toBe(0);
+    expect(c.chore.nextTry).toBe(-Infinity);
+    expect(c.chore.lastWhy).toMatch(/^looking for a cow near home \(\d+ chunks of it not loaded yet\)$/);
+    loaded = true; // the columns come; then the cow
+    tick(r);
+    r.cows.push(cow);
+    tick(r);
+    expect(c.chore.stats.started).toBe(1);
+    await new Promise((res) => setTimeout(res, 0));
+    tick(r);
+    expect(bucketCounts(r.slots).milk).toBe(2);
+  });
+
+  it('home farther than the bot can see (milkRange 96): it never backs off on what it cannot see', () => {
+    const r = jobRig({ input: { keep: 2, milk: 1, empty: 1 }, settings: { autoMilk: true, milkRange: 96 }, cows: 0 });
+    const c = new MilkController(r.d);
+    tick(r, 30);
+    expect(c.chore.stats.skipped).toBe(0);
+    expect(c.chore.lastWhy).toBe(`looking for a cow near home (96 blocks is more than I can see (${ENTITY_VIEW}))`);
   });
 
   it('the trip readiness: only when the boxes (or the chests at home, there) hold milk; storage only', async () => {

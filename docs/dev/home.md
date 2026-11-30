@@ -75,7 +75,9 @@ docs/build.md "Every box step ends") held every later job until the bot was rest
   r = 16, done only when a scan runs); unloaded columns through the world cache's marks (chests, trapped chests,
   barrels and shulker boxes are marks: `isInteresting` in world/cache/classes.ts).
 - When: `!chests scan` (every container, also those read in the last 10 minutes); automatically (the chore) once per
-  session when the bot first stands within 8 blocks of home with no user process; and when a container block appears
+  session when the bot first stands within 8 blocks of home with no user process and every column within
+  `homeChestRadius` of home is loaded ([../world-model.md](../world-model.md) "Seen areas": a scan of half-loaded
+  columns would end the session's search on what it had not seen); and when a container block appears
   within the radius (a block update: read that one) or disappears (forgotten at once, no walk). The bot's own box
   placing and breaking during a job is ignored.
 - What: every container not read in the last 10 minutes (and not remembered as unreachable) is probed ("Walking

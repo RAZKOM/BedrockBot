@@ -181,7 +181,10 @@ drink clears every effect and leaves an empty bucket. The bot keeps `milkKeep` m
 - `!unload` keeps `milkKeep` milk buckets (and the empty buckets that would refill the rest); more is stored like loot.
   Each bucket takes a slot: milk does not stack. `milkKeep 0` turns the stock, the trip step and the reserve off.
 - `autoMilk` (off): by day, idle within 16 blocks of home with no hostile within 16 and fewer than `milkKeep`, the bot
-  refills its empty buckets at a cow near home and walks home after.
+  refills its empty buckets at a cow near home and walks home after. It decides "no cow near home" only after it has
+  seen the whole area round home for 2 seconds (a bot that has just walked in looks again each second); then it says
+  `milk: no cow, mooshroom or goat within 24 blocks of home; I look again in 10 min` and waits. Bring a cow near home,
+  or use `!milk far`.
 - The home chests count within `homeChestRadius` + 8 blocks of home (16 up or down).
 
 Replies: `milk: 0 of 2 carried, 2 empty buckets; getting 2`, then `milk: 2 milk buckets carried (2 from a cow)`.
