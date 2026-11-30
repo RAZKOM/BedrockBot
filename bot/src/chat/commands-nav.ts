@@ -34,8 +34,10 @@ import { queueOf } from './commands-queue.ts';
 
 export const NAV_COMMANDS = ['wp', 'goto', 'top'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
-const GOTO_TICKS = 6000;
-const TOP_TICKS = 2400;
+/** `!goto`'s walk: 1 hour (was 5 minutes); the supervisor's watchdog ends a walk that gets nowhere (tasks/process/watchdog.ts). */
+export const GOTO_TICKS = 72_000;
+/** `!top`'s climb: 20 minutes (was 2), the watchdog likewise. */
+export const TOP_TICKS = 24_000;
 
 export interface NavChatDeps {
   store: WaypointStore;

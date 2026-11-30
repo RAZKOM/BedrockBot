@@ -19,6 +19,9 @@
 //            under them, the rest is dug
 //   spiral   `!quarry here 2 2 6 east`: 5 treads round a 2 x 2 shaft (one column twice), all dug but them,
 //            the bot back on top
+//   trip     `!quarry here 4 80 2 east` (two parts a layer) with 30 stacks of iron blocks carried and two
+//            chests at home 30 blocks off: full, the trip home unloads the iron and the stone and comes back,
+//            the job ends done, the box empty but the tread, the pickaxe and the food still carried
 import './quarry-env.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +30,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { quarryProcessOf } from '../../src/chat/commands-quarry.ts';
 import { parseQuarryArgs, type QuarrySpec } from '../../src/skills/mine/quarry.ts';
-import { clearArea, E2E, FEET_Y, prepareServer, privateArea, settled, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
+import { homeTripFor } from '../../src/skills/home/trip.ts';
+import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, settled, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
 
 const F = FEET_Y;
 /** The platform's top block layer (the bot stands on it, feet one above). */
@@ -290,4 +294,77 @@ describe.skipIf(!E2E)('@bds quarry and tunnel (Track BK)', () => {
     expect(c.diffs).toBe(a.diffs);
     expect(a.diffs).toBeLessThanOrEqual(dug + 1);
   }, 600_000);
+
+  it('!quarry here 4 80 2 east with the inventory nearly full: in parts, a trip home to unload and back, done', async () => {
+    const b = bot!;
+    // its own strip, south of the other cases' rows: a platform 117 long, home at its west end
+    const s = { x: area.x - 50, z: area.z - 110 };
+    const lo = { x: s.x - 32, y: F, z: s.z - 3 };
+    const hi = { x: s.x + 84, y: TOP, z: s.z + 6 };
+    const chests = [
+      { x: s.x - 30, y: TOP + 1, z: s.z + 4 },
+      { x: s.x - 29, y: TOP + 1, z: s.z + 4 },
+    ];
+    const home = { x: s.x - 29, y: TOP + 1, z: s.z + 2 };
+    try {
+      // over the strip's middle first: its chunks load round the bot (fill needs them loaded)
+      await teleport(b, { x: s.x + 26.5, y: F, z: s.z + 0.5 });
+      await fill({ x: lo.x - 1, y: F, z: lo.z - 1 }, { x: hi.x + 1, y: F + 12, z: hi.z + 1 }, 'air');
+      await fill(lo, hi, 'stone');
+      for (const c of chests) await fill(c, c, 'chest');
+      const feet = { x: s.x + 0.5, y: TOP + 1, z: s.z + 0.5 };
+      await teleport(b, feet);
+      await settled(b);
+      // the kit and 30 stacks of iron blocks: 5 slots free, so the dug stone fills it
+      await buildCmd('clear', b.name);
+      await sleep(500);
+      await give('diamond_pickaxe', 1);
+      await give('cooked_beef', 16);
+      await give('iron_block', 30 * 64);
+      await sleep(1000);
+      // this test bot's !home has no store wired (the CLI passes the task's): set the point on the task
+      if (!b.task.home) throw new Error('afk task without a home point');
+      b.task.home.set({ x: home.x, y: home.y, z: home.z });
+      let from = b.said.length;
+      const spec = expectedSpec(feet, 'here 4 80 2 east');
+      expect(spec.parts).toBe(2);
+      const keep = new Set(spec.keep.map(key));
+      from = b.said.length;
+      const t0 = Date.now();
+      await b.command('!quarry here 4 80 2 east');
+      const first = await b.reply((m) => m.startsWith('quarry '), from);
+      const tripLine = await b.reply((m) => m.startsWith('inventory full: unloading at home, back in about'), from, 600_000);
+      const tTrip = Date.now() - t0;
+      const end = await b.reply((m) => m.startsWith('quarry 80x2x4: layer') && m.includes(' in '), from, 1_800_000);
+      const ms = Date.now() - t0;
+      const trip = homeTripFor(b.processes);
+      // the box is 80 long: read it from its middle, the chests from home (each end is out of the loaded chunks of the other)
+      await teleport(b, { x: s.x + 40.5, y: TOP + 1, z: s.z + 0.5 });
+      await settled(b);
+      const diff = await b.truth.blocksDiff(spec.box.min, spec.box.max, (c) => (keep.has(key(c)) ? 'stone' : 'air'));
+      await teleport(b, { x: home.x + 0.5, y: home.y, z: home.z + 0.5 });
+      await settled(b);
+      const stored: Record<string, number> = {};
+      for (const c of chests) {
+        const r = await truthLoaded<{ counts: Record<string, number> }>(b.truth, 'container', [c.x, c.y, c.z]);
+        for (const [k, v] of Object.entries(r.counts)) stored[k.replace(/^minecraft:/, '')] = (stored[k.replace(/^minecraft:/, '')] ?? 0) + v;
+      }
+      const carried = await b.truth.counts(b.name);
+      notes.push(`trip: ${first} | ${tripLine} after ${(tTrip / 1000).toFixed(0)} s | ${end} | ${(ms / 1000).toFixed(0)} s | trips ${JSON.stringify(trip?.stats)} last ${trip?.last ? `${(trip.last.ms / 1000).toFixed(1)} s, ${trip.last.freeBefore} -> ${trip.last.freeAfter} free` : '-'} | stored ${JSON.stringify(stored)} | carried pickaxe ${carried.diamond_pickaxe ?? 0}, beef ${carried.cooked_beef ?? 0} | blocksdiff ${diff.diffs} of ${diff.count}`);
+      expect(end).toMatch(/^quarry 80x2x4: layer 2\/2, part 2\/2, \d+ dug, 0 skipped done in \d+ s/);
+      expect(trip?.stats.ok).toBeGreaterThanOrEqual(1);
+      expect(trip?.stats.refused).toBe(0);
+      expect(stored.iron_block ?? 0).toBeGreaterThanOrEqual(1000);
+      expect(carried.diamond_pickaxe ?? 0).toBe(1); // the kit stays
+      expect(carried.cooked_beef ?? 0).toBeGreaterThan(0);
+      expect(diff.diffs).toBe(0);
+      expect(b.processes.userProcesses()).toHaveLength(0);
+    } finally {
+      await teleport(b, { x: s.x + 26.5, y: TOP + 1, z: s.z + 0.5 }).catch(() => undefined);
+      for (const c of chests) await truthLoaded(b.truth, 'container', [c.x, c.y, c.z, 'clear']).catch(() => undefined);
+      await fill({ x: lo.x - 1, y: F, z: lo.z - 1 }, { x: hi.x + 1, y: F + 12, z: hi.z + 1 }, 'air').catch(() => undefined);
+      await b.truth.clearAround({ x: s.x, y: F, z: s.z }, 40).catch(() => undefined);
+      await b.truth.clearAround({ x: s.x + 60, y: F, z: s.z }, 40).catch(() => undefined);
+    }
+  }, 1_900_000);
 });

@@ -614,7 +614,7 @@ describe('FarmTask along the route', () => {
     const { f, run } = start(h, { center: { x: 0.5, y: FEET, z: 0.5 }, radius: 4, route: true });
     expect(await run).toBe('done');
     expect(f.stats.planted).toBe(129); // x 0..128: within 128 of the start's centre (64 was the greedy loop's range)
-    expect(f.endLine()).toMatch(/^farm: done, nothing left to harvest or plant: 129 farmland, none empty; the field goes on past what one run takes \(128 from the start, 8 192 cells\)/);
+    expect(f.endLine()).toMatch(/^farm: done, nothing left to harvest or plant: 129 farmland, none empty; the field goes on past what one run takes \(128 from the start, 16 641 cells\)/);
   });
 
   it('a field partly unloaded but remembered (the world cache surface) is known whole from the start', async () => {

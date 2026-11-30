@@ -4,10 +4,13 @@
 // bot stands, after walking back to the job when it is far). The stash step runs like mine's
 // (tasks/process/stashStep.ts): the dug blocks' items are the produce (kept, packed first) unless
 // `quarryKeepStone` is off, and then the job's collects leave the junk on the ground (else they pick up
-// what the stash step dropped), keeping only enough throwaway blocks for the keeper's reserve. It ends by itself (every slice, a blocked tunnel, no pickaxe, inventory full)
+// what the stash step dropped), keeping only enough throwaway blocks for the keeper's reserve. Still full after the
+// stash step: a trip home (skills/home/trip.ts; a tunnel keeps its torches) and back to the slice it was on. It ends by
+// itself (every slice, a blocked tunnel, no pickaxe, full with no home or no room there)
 // or with `!quarry stop` / `!tunnel stop` / `!stop`. A death drops it.
 import { isStashJunk } from '../../skills/container/stash.ts';
 import { minedItem } from '../../skills/items/catalog.ts';
+import type { TagLike } from '../../chat/levels.ts';
 import type { QuarryJob, QuarryState } from '../../skills/mine/quarry.ts';
 import { THROWAWAY_BLOCKS } from '../../skills/survival/keeper.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
@@ -38,6 +41,8 @@ export class QuarryProcess extends BaseProcess {
   private readonly stash = new StashStep();
   /** Setting `quarryKeepStone`: stone, cobblestone, deepslate, ... are produce (else junk for the stash step). */
   private readonly keepStone: () => boolean;
+  /** The job's line to its owner (the trip home's start line); set by the command. */
+  note: ((line: string, tag: TagLike) => void) | undefined;
 
   constructor(job: QuarryJob, keepStone: () => boolean = () => true) {
     super();
@@ -85,7 +90,9 @@ export class QuarryProcess extends BaseProcess {
         pause: () => this.job.pause(),
         leave: () => this.job.surface(),
         resume: () => this.job.resume(),
-        full: () => this.job.abort('inventory full'), // out of the pit first; the job's end ends the process (run)
+        full: (why) => this.job.abort(why ?? 'inventory full'), // out of the pit first; the job's end ends the process (run)
+        hold: () => (this.job.spec.kind === 'tunnel' ? ['torch'] : []),
+        note: (l, tag) => this.note?.(l, tag),
       },
       () => t === this.token && !this.done,
     );
@@ -102,6 +109,11 @@ export class QuarryProcess extends BaseProcess {
 
   behaviour(): string {
     return `${this.job.spec.label}: ${this.job.progress()}`;
+  }
+
+  /** Where the job is (small fields; a restart may go on from it with QuarryJob's `from`): the slice, the counts, the trips home. */
+  checkpoint(): { kind: string; slice: number; slices: number; dug: number; skipped: number; trips: number } {
+    return { kind: this.job.spec.kind, ...this.job.checkpoint(), trips: this.stash.trips };
   }
 
   status(): ProcessStatus {

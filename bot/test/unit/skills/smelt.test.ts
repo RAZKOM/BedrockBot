@@ -68,7 +68,7 @@ describe('!smelt words', () => {
     expect(parseSmeltArgs(['cobblestone', '4'])).toEqual({ names: ['cobblestone'], label: 'stone', n: 4 });
     expect(parseSmeltArgs(['beef'])).toHaveProperty('error');
     expect(parseSmeltArgs(['iron', '0'])).toHaveProperty('error');
-    expect(parseSmeltArgs(['iron', '65'])).toHaveProperty('error');
+    expect(parseSmeltArgs(['iron', '2305'])).toHaveProperty('error');
   });
 });
 

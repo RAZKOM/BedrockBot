@@ -15,7 +15,7 @@ farm.state;   // scan | walk | harvest | bonemeal | plant | collect | to_chest |
 farm.stats;   // harvested, planted, boneMealUsed, boneMealGrown, trips, deposited, trampleRoutesRefused, harvestTicks, plantTicks ...
 ```
 
-Chat (afk task with walking, owners only): `!farm [radius] [wait]` (1..32, default 8) farms the farmland
+Chat (afk task with walking, owners only): `!farm [radius] [wait]` (1..64, default 8; was 32) farms the farmland
 around where the bot stands and **follows the field** as it walks (`farming r=8 around 10 -60 3, following
 the field`; next section), ending `farm: done, nothing left to harvest or plant; ...`; `!farm 8 wait`
 keeps the old mode (the field within the radius of the start, re-scanned every minute until stopped); `!farm stop`
@@ -241,7 +241,7 @@ greedy choice alike:
 | first (greedy) | `farm: 57 farmland: 57 empty, 0 ripe, 0 growing; planting 57 with carrot`, or why nothing: `no farmland within 8 of x y z; nothing to do`, `no seed carried for 57 empty` |
 | first (route) | the field line above |
 | a deposit | `farm: inventory full, storing 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)` (`first` while nothing is planted or harvested yet) |
-| no chest | `farm: inventory full and no chest within 24 to store the harvest in; waiting` (once) |
+| no chest | with a home set: the trip home (`inventory full: unloading at home, back in about 2 min`, docs/home.md "A full inventory is a trip home"), then back to the field and on, bone meal and a reserve of each seed (`seedReserve`) kept; no home or no room there: the run ends partly done, `farming stopped after 120 harvested: inventory full and no home chest has room: put a chest at home, or !home set`. Without the home logistics (the CLI farm task): `farm: inventory full and no chest within 24 to store the harvest in; waiting` (once) |
 | another field | `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (following: farmland found at the edge of a scan, within 64 of the start)`: a stand whose cells are not joined (at most 2 columns of other ground between) to the field worked before |
 | a take-back | `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, with none there `farm: none in the chest; taking up to 1 088 carrot from the home chests`, then `farm: took 576 carrot; planting on` |
 | a refused walk | `farm: no walk to the stand at x y z without digging; trying the next one` |

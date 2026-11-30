@@ -179,9 +179,11 @@ Steps, in order, until 2 slots are free:
 3. **Drop junk**: junk only (`STASH_JUNK` in stash.ts: the survival keeper's junk such as rotten flesh and string, plus filler
    blocks: cobblestone, dirt, gravel, sand, stone, deepslate, tuff, seeds, leaves, ...), never the job's produce, ore, ingots or gems;
    throwaway blocks keep 16 for pillaring. Through the survival kit's `drop(name, n)`.
-4. **Give up**: still fewer than 2 free: `ifFull` answers false, the stash says `stash: inventory full
-   (...)` and the job ends: `mine coal_ore: failed after 2/4 (inventory full)`, `gather failed: ...
-   (inventory full)`, a food job with reason `inventory_full`.
+4. **Give up**: still fewer than 2 free: `ifFull` answers false and the stash says `stash: inventory full
+   (...)`. A mine, a quarry, a tunnel and a gather without a chest of its own then walk home, unload and come
+   back (docs/home.md "A full inventory is a trip home"); with no home or no room there, and for the other
+   jobs, the job ends: `mine coal_ore: failed after 2/4 (inventory full and no home is set: !home set by a
+   chest, then run it again)`, `gather failed: ... (inventory full)`, a food job with reason `inventory_full`.
 
 Deposited: every stack `keepOnDropItems` does not keep (the job's produce and junk); tools, weapons,
 armour, real food, totems, shulker boxes and ender chests stay. After a chest or box step the bot

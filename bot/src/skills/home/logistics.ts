@@ -531,6 +531,7 @@ export class HomeLogistics {
     const merge = (x: ReadonlySet<string> | undefined): ReadonlySet<string> | undefined => (items ? new Set([...(x ?? []), ...items]) : x);
     const skip = merge(box.skip);
     const skipFill = merge(box.skipFill);
+    const hold = this.jobHold ? new Set([...(box.hold ?? []), ...this.jobHold]) : box.hold;
     return planUnload(this.slots(), chests, {
       ...(b?.boxes.length ? { buildBoxes: new Set(b.boxes) } : {}),
       ...this.buildOpt(b), // Track B16: its carried boxes and loose-only items stay
@@ -543,7 +544,7 @@ export class HomeLogistics {
       ...(box.spares ? { spares: true } : {}), // Track V1 follow-up: the spares job
       ...(skip ? { noBox: skip } : {}),
       ...(skipFill ? { noFill: skipFill } : {}),
-      ...(box.hold?.size ? { hold: box.hold } : {}),
+      ...(hold?.size ? { hold } : {}),
       noTidy: this.unchanged(this.tidyFailed),
       noSpareFrom: this.unchanged(this.spareRefused),
       worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])),
@@ -679,10 +680,25 @@ export class HomeLogistics {
   }
 
   /** Unload at home (see the file comment). */
-  unload(cancelled: () => boolean, opts: { all?: boolean; junk?: boolean } = {}): Promise<UnloadReport> {
+  unload(cancelled: () => boolean, opts: { all?: boolean; junk?: boolean; hold?: readonly string[] } = {}): Promise<UnloadReport> {
     if (opts.junk) return this.heldReport('unload junk') ?? this.serial(() => this.doCleanJunk(cancelled)); // Track B12: `!unload junk`
-    return this.heldReport('unload') ?? this.serial(() => this.doUnload(cancelled, opts));
+    // `hold`: a job's own items stay through this unload (skills/home/trip.ts: a tunnel's torches)
+    const hold = opts.hold?.length ? new Set(opts.hold) : undefined;
+    return (
+      this.heldReport('unload') ??
+      this.serial(async () => {
+        this.jobHold = hold;
+        try {
+          return await this.doUnload(cancelled, opts);
+        } finally {
+          this.jobHold = undefined;
+        }
+      })
+    );
   }
+
+  /** The kinds the running unload keeps for its job (unload's `hold`). */
+  private jobHold: ReadonlySet<string> | undefined;
 
   /** Track T3 follow-up: a report that moved nothing, when a `!test inv` save waits (HomeDeps.held). */
   private heldReport(job: string): Promise<UnloadReport> | undefined {

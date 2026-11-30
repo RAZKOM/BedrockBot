@@ -76,7 +76,7 @@ export class GatherProcess extends BaseProcess {
 
   /** Logs gathered so far: deposited (chest) or carried (no chest). */
   progress(): number {
-    return this.opts.chest ? this.task.stats.deposited : Number(this.task.status().carried);
+    return this.opts.chest ? this.task.stats.deposited : Number(this.task.status().carried) + this.task.stats.storedHome;
   }
 
   behaviour(): string {

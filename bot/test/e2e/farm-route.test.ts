@@ -12,7 +12,8 @@
 //   take    a 9 x 9 field, 16 carrots carried and 128 in the chest: the seed taken back, every cell planted.
 //   none    a 9 x 9 field, 10 carrots and none in the chest: `farm: out of carrot: 70 empty farmland left (...)`.
 // Gate: BDS_E2E=1 FARM_ROUTE=1. Env: CRAFT_BDS_HOST / CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER (a flat world), CRAFT_VERBOSE=1,
-// FARM_ROUTE_CASES (comma list, default all), FARM_ROUTE_OUT (a file the measured lines are appended to).
+// FARM_ROUTE_CASES (comma list, default all), FARM_ROUTE_OUT (a file the measured lines are appended to),
+// FARM_ROUTE_RADIUS (`!farm <radius>`, default none: 8; up to 64).
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { farmerOf } from '../../src/chat/commands-farm.ts';
@@ -22,6 +23,7 @@ import { craftCmd, E2E, FEET_Y, hdist, loadKit, prepareServer, privateArea, slee
 
 const ON = E2E && process.env.FARM_ROUTE === '1';
 const CASES = new Set((process.env.FARM_ROUTE_CASES ?? 'rim,big,take,none').split(','));
+const RADIUS = process.env.FARM_ROUTE_RADIUS;
 const F = FEET_Y;
 const SOIL = F - 1;
 
@@ -139,7 +141,7 @@ async function farmRun(b: CraftBot, timeoutMs: number): Promise<Run> {
       await sleep(100);
     }
   })();
-  await b.command('!farm');
+  await b.command(RADIUS ? `!farm ${RADIUS}` : '!farm');
   let line: string;
   try {
     line = await b.reply((s) => /^farm: (done|out of \S+: |no seed|failed|stopped|\d+ empty farmland not planted)/.test(s), from, timeoutMs);

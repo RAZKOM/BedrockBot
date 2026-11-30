@@ -27,6 +27,7 @@ there, also as an idle chore ("Full boxes out of the chests").
 | `bot/src/skills/home/memory.ts` | snapshot -> record, records -> unloader targets, the `!chests` / `!stock` lines |
 | `bot/src/skills/home/stock.ts`, `storage.ts`, `search.ts` | decision 0065: the counting `!stock` and the storage index share; the storage index (every container in every dimension plus the carried items, freshness); the ranked search with its groups and aliases ([storage.md](storage.md)) |
 | `bot/src/skills/home/logistics.ts` | `HomeLogistics`: the scan and unload jobs (walk, open, snapshot, deposit, spare boxes), serialised; Track AS: `withdraw` (walk, open, take, refresh) |
+| `bot/src/skills/home/trip.ts` | `HomeTrip`: a long job's full inventory walked home, unloaded (`unload`'s `hold`: the job's own items stay) and walked back ("A full inventory is a trip home") |
 | `bot/src/skills/home/reach.ts` | Track AN: `chestGoal` (the walk to a container), `probePath` (a bounded, sliced probe plan), `verdict` (path length against `homeChestWalk`), `pathBlocks` |
 | `bot/src/world/cache/chests.ts` | `ChestMemory`: the per-server chest memory, a sidecar of the world cache (`chests.json`); Track AS: `inBoxes` (what the full shulker boxes hold); decision 0065: `onChange` (the panel's `storage` topic) and `byDimension` |
 | `bot/src/skills/home/bring.ts` | Track AS: `resolveBringItem` (the word -> item names), `planBring` (carried first, nearest chest, boxes last), `stockOf`, `parseBringArgs`, `itemsText` |
@@ -443,6 +444,35 @@ flush (every 30 s and at exit, temp file + rename), read lazily; at most 512 rec
 (the oldest reads go first). A record with `readAt` 0 was found but not opened yet. Without a world
 cache (`BEDROCKBOT_CACHE=0`, tests) the memory lives in memory only. Every chest trip of a job writes
 the container's fresh snapshot.
+
+### A full inventory is a trip home
+
+`skills/home/trip.ts` (`HomeTrip`, one per bot, set by the home commands). A long job whose inventory fills runs
+the stash step first (docs/get.md "Stash"); when that leaves fewer than 2 slots free, the job's own process
+(the stash step for `!quarry`, `!tunnel` and `!mine`; the job's loop for `!gather` without a chest and `!farm`
+with no chest near the field) runs the trip:
+
+1. **Can a trip help?** No home: `inventory full and no home is set: !home set by a chest, then run it again`.
+   A `!test inv` save holding the chests: `inventory full and the home chests are held (...)`. Home chests known
+   and the unload plan stores nothing: no room in them (`inventory full and no home chest has room: put a chest
+   at home, or !home set`) or everything carried is kit (`inventory full of things I keep (tools, food, rockets,
+   the kit): !drop what I do not need`). No chest known at home yet: the trip goes and reads them there.
+2. **Say it once**, `normal`, to whoever asked for the job: `inventory full: unloading at home, back in about 2 min`
+   (home and back at about 3.3 blocks a second, the path taken as 1.3 times the straight line, plus 30 s for the
+   unload).
+3. **Walk home** (the job's own walking settings: `allowBreak`, `allowPlace`, `sprint`), within 2 blocks of the
+   home point; the time limit grows with the distance (1 minute plus 0.75 s a block, at most an hour); the
+   watchdog ends a walk that gets nowhere.
+4. **Unload** with `!unload`'s rules (the decision table above): tools, weapons, armour, food, rockets, totems,
+   the throwaway reserve, the food and seed reserves and one empty shulker box stay; the job's `hold` stays too
+   (a tunnel's torches, a farm's bone meal). Fewer than 4 slots free after it: the job ends with the reason.
+5. **Walk back** to the cell the trip started from (a quarry's stair head: it climbs out first); a farm plans its
+   route again from where it stands instead. The job goes on where it was: the quarry plans the slice it was on
+   again, the mine scans again, the gather counts the logs stored at home toward its target.
+
+A pre-emption (a fight, the flee, the night, `!pause`, a newer command) moves the manager's control and cancels
+the trip like the stash step (`processes.onControl`); the job is resumed with the body and checks again. The trip
+walks: flying it (`autoFly`) is not wired yet. The trips of a job are in its checkpoint (`trips`).
 
 ### Processes
 

@@ -18,8 +18,8 @@ export type ColumnKind = { kind: 'field'; y: number } | { kind: 'gap'; y: number
 
 /** Columns of other ground a field may cross and stay one field (a path or a water line of 1 or 2). */
 export const FIELD_GAP = 2;
-/** At most this many farmland cells in one field. */
-export const FIELD_MAX = 8192;
+/** At most this many farmland cells in one field: a whole square of the largest `!farm` radius (64: 129 x 129; was 8192). */
+export const FIELD_MAX = 16_641;
 /**
  * How far from the start of `!farm` a field is followed along its route (horizontally). The greedy loop's
  * FARM_FOLLOW_RANGE (64) cut a 100-long field worked from one end at 64 (measured, e2e farm-route): a joined field is

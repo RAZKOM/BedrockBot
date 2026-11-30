@@ -3,12 +3,14 @@
 //   !quarry here <w> <d> <depth> [north|south|east|west]   the box in front of the bot (the way it faces,
 //                                                          or the direction given): d forward, w wide,
 //                                                          from the block under its feet down depth layers
-//   !quarry <x1> <y1> <z1> <x2> <y2> <z2>                  any box (inclusive), at most 64 on every side
+//   !quarry <x1> <y1> <z1> <x2> <y2> <z2>                  any box (inclusive), at most 512 across, a layer
+//                                                          wider than 64 dug in parts
 //   !tunnel <here|north|south|east|west> <length> [<w>x<h>] a straight tunnel from the bot's feet, default 3x3
 //   !quarry stop | status, !tunnel stop | status
 // Both are user processes (tasks/process/quarry.ts) over skills/mine/quarry.ts: layer by layer (a
 // cross-section at a time), a staircase kept in the quarry's wall, the break rules on every cell (inside
-// the base too, the owner gave the box, but never built blocks or containers), the stash step when full.
+// the base too, the owner gave the box, but never built blocks or containers), the stash step when full, then a
+// trip home to unload and back (skills/home/trip.ts).
 // Registered by the afk task (tasks/registry.ts, one line). Without walking: `quarry needs a task that can walk`.
 // Refused at the start: a quarry box farther than 64 blocks or not loaded, a player in or over the box.
 // The stair treads are the navigator's kept cells while the job lives (Navigator.keptCells).
@@ -95,7 +97,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
   const start = (spec: QuarrySpec, reply: (m: string, tag?: TagLike) => void, sender: { kind: string; name?: string } = { kind: 'console' }): void => {
     if (!carriesPickaxe(world.inventory.slots)) return reply(`${spec.kind} needs a pickaxe`);
     if (spec.kind === 'quarry') {
-      const why = checkQuarrySite(spec.box, spec.start, (p) => world.blockAt(p));
+      const why = checkQuarrySite(spec.box, spec.start, (p) => world.blockAt(p), -64, spec.parts ? spec.slices[0] : undefined);
       if (why) return reply(`quarry: ${why}`);
       const pl = playerOver(spec.box, players());
       if (pl) return reply(`quarry: a player is in or over the box (at ${fmtCell({ x: Math.floor(pl.x), y: Math.floor(pl.y), z: Math.floor(pl.z) })}); step off it first`);
@@ -104,11 +106,12 @@ export function registerQuarryCommands(d: CommandDeps): void {
     if (old) processes.stop(old, 'replaced');
     const job = new QuarryJob(spec, host);
     const p = new QuarryProcess(job, () => d.settings.get('quarryKeepStone'));
+    p.note = (m, t) => reply(m, t); // the trip home's start line (normal)
     proc = processes.add(p);
     void p.result.then((s) => {
       if (s !== 'stopped') reply(quarryEndLine(job, s), 'quiet');
       // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05)
-      if (s !== 'stopped' && job.lastError === 'inventory full' && d.task.home?.get()) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
+      if (s !== 'stopped' && job.lastError?.startsWith('inventory full') && d.task.home?.get()) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
     });
     const b = spec.box;
     const stairs = spec.keep.length ? `, stairs from ${fmtCell(spec.keep[0]!)}` : '';

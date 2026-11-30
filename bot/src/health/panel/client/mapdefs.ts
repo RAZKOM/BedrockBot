@@ -116,13 +116,13 @@ const at = (c: PointContext): string | null => {
 };
 const DIGGABLE = (b: string | null): boolean => b !== null && b !== 'air' && b !== 'water' && b !== 'lava' && b !== 'bedrock';
 
-/** Tunnel to here: the tapped block within one block of a straight line north / south / east / west of the bot, 2..256 away. */
+/** Tunnel to here: the tapped block within one block of a straight line north / south / east / west of the bot, 2..4096 away (TUNNEL_MAX_LEN). */
 export function tunnelTo(c: PointContext): { dir: string; length: number } | null {
   if (!c.bot) return null;
   const dx = c.x - Math.floor(c.bot.x);
   const dz = c.z - Math.floor(c.bot.z);
-  if (Math.abs(dz) <= 1 && Math.abs(dx) >= 2 && Math.abs(dx) <= 256) return { dir: dx > 0 ? 'east' : 'west', length: Math.abs(dx) };
-  if (Math.abs(dx) <= 1 && Math.abs(dz) >= 2 && Math.abs(dz) <= 256) return { dir: dz > 0 ? 'south' : 'north', length: Math.abs(dz) };
+  if (Math.abs(dz) <= 1 && Math.abs(dx) >= 2 && Math.abs(dx) <= 4096) return { dir: dx > 0 ? 'east' : 'west', length: Math.abs(dx) };
+  if (Math.abs(dx) <= 1 && Math.abs(dz) >= 2 && Math.abs(dz) <= 4096) return { dir: dz > 0 ? 'south' : 'north', length: Math.abs(dz) };
   return null;
 }
 
@@ -164,7 +164,7 @@ export const MAP_ACTIONS: readonly MapActionDef[] = [
     doc: 'a wall of the picked block along the drag (first corner to second), from the lower y up to the upper',
     box: (b, c) => (c.block ? `!build wall ${b.x1} ${b.y1} ${b.z1} ${b.x2} ${b.z2} ${Math.max(1, b.y2 - b.y1 + 1)} ${c.block}` : null),
   },
-  { id: 'quarry', label: 'Quarry', kind: 'box', command: 'quarry', doc: 'digs the box out layer by layer with stairs (at most 64 on every side)', box: (b) => `!quarry ${corners(b)}` },
+  { id: 'quarry', label: 'Quarry', kind: 'box', command: 'quarry', doc: 'digs the box out layer by layer with stairs (at most 512 across; a wider layer than 64 in parts; full: a trip home and back)', box: (b) => `!quarry ${corners(b)}` },
 ];
 
 /** The box with its corners in order (x1 <= x2, z1 <= z2, y1 <= y2), keeping the drag direction for the wall. */

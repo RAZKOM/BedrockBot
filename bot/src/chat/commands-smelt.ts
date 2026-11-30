@@ -29,8 +29,11 @@ import { NightProcess } from '../tasks/process/night.ts'; // Track E3
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;
-/** Most items one `!smelt` takes (a furnace's input stack). */
-export const MAX_SMELT = 64;
+/**
+ * Most items one `!smelt` takes: the inventory's worth (36 stacks). It was a furnace's input stack (64), but the cooker
+ * refills the furnace until the raw items are gone, and smelting turns one item into one, so it never fills the inventory.
+ */
+export const MAX_SMELT = 2304;
 
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
 

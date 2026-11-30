@@ -113,7 +113,7 @@ export function scanField(
   const soils = find((b, p) => b.name === FARMLAND && Math.abs(p.x + 0.5 - center.x) <= radius + 0.5 && Math.abs(p.z + 0.5 - center.z) <= radius + 0.5 && Math.abs(p.y - center.y) <= 4, {
     origin: center,
     radius: reach,
-    max: 4096,
+    max: Math.max(4096, (2 * radius + 1) ** 2), // a radius of 64 is 16 641 cells a layer
   });
   const cells = soils.map((s) => fieldCell(blockAt, s, memory?.get(posKey(s))));
   const counts = new Map<CropDef, number>();
