@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { EXAMPLE_CONFIG } from '../../src/config/init.ts';
 import { basicChecks, checkDependencies, checkNode, checkPatches, checkPnpm, exitCode, formatReport, minMajor, type BasicInput, type Check } from '../../src/doctor/basic.ts';
-import { BOT_TOKEN_FILE, EXAMPLE_OWNER, EXAMPLE_REALM, setupChecks, tokenCachePrefix, WEBHOOK_FILE, type SetupInput } from '../../src/doctor/setup.ts';
+import { aclReaders, BOT_TOKEN_FILE, cacheChecks, EXAMPLE_OWNER, EXAMPLE_REALM, parseIcacls, setupChecks, syncedFolder, tokenCachePrefix, WEBHOOK_FILE, type CacheProbe, type SetupInput } from '../../src/doctor/setup.ts';
+import { main as signoutMain, signout, type SignoutIo } from '../../src/doctor/signout.ts';
+import { TOKEN_CACHE_IDS } from '../../src/connection/realm.ts';
 import { BOT_TOKEN_FILE as BOT_TOKEN_FILE_USED } from '../../src/health/notify/discord-access.ts';
 import { DISCORD_FILE } from '../../src/health/notify/discord.ts';
 
@@ -308,6 +310,14 @@ describe('bot:check, the command', () => {
     expect(r.status).toBe(0);
   });
 
+  it("a realm block: the token cache folder's permissions read on this machine (a temporary folder, never the real cache)", () => {
+    const profiles = mkdtempSync(join(tmp, 'cli-profiles-'));
+    const h = home(`{ "owners": ["Alex"], "walk": true, "realm": { "realmName": "Home", "accountName": "mybot", "profilesFolder": ${JSON.stringify(profiles)} } }`);
+    const r = run(['--config', h.config]);
+    expect(r.stdout).toMatch(new RegExp(`(ok|WARN|info) +token cache +${profiles.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+    if (process.platform !== 'win32') expect(r.stdout).toContain('readable by you only (mode 0700)'); // mkdtemp makes it 0700
+  });
+
   it('a missing --config file: FAIL and exit 1; a bad flag: usage and exit 2', () => {
     const r = run(['--config', join(tmp, 'missing.json')]);
     expect(r.stdout).toMatch(/FAIL {2}config/);
@@ -333,5 +343,202 @@ describe('bot:check, the command', () => {
     expect(src('index.ts')).toContain("from './config/cli-options.ts'");
     expect(src('tasks/registry.ts')).toContain('cliOptions: AFK_OPTIONS');
     expect(src('config/cli-options.ts')).not.toMatch(/^import (?!type )/m); // runs before the install is checked
+  });
+});
+
+// The token cache's safety (setup.ts cacheChecks): fake stat and icacls readers only, never a real cache folder.
+describe('bot:check, the token cache folder', () => {
+  const probe = (over: Partial<CacheProbe> = {}): CacheProbe => ({ platform: 'darwin', home: '/Users/u', user: 'u', mode: () => 0o40700, icacls: () => undefined, ...over });
+  const MAC = '/Users/u/.bedrockbot/profiles';
+  const WIN = 'C:\\Users\\u\\AppData\\Local\\bedrockbot\\profiles';
+  const listing = (...aces: string[]) => `${WIN} ${aces[0]}\n${aces.slice(1).map((a) => `${' '.repeat(WIN.length + 1)}${a}`).join('\n')}\n\nSuccessfully processed 1 files; Failed processing 0 files\n`;
+  const DEFAULT_ACES = ['NT AUTHORITY\\SYSTEM:(I)(OI)(CI)(F)', 'BUILTIN\\Administrators:(I)(OI)(CI)(F)', 'PC\\u:(I)(OI)(CI)(F)'];
+  const win = (output: string | undefined) => probe({ platform: 'win32', home: 'C:\\Users\\u', icacls: () => output });
+
+  it('macOS and Linux: mode 0700 is ok; group or other bits warn with the chmod fix', () => {
+    expectCheck(cacheChecks(MAC, {}, probe())[0], 'ok', 'readable by you only (mode 0700), not in a synced folder');
+    const all = cacheChecks(MAC, {}, probe({ mode: () => 0o40755 }));
+    expect(all).toHaveLength(1);
+    expectCheck(all[0], 'warn', 'can be read by every user of this machine (mode 0755)', `chmod 700 '${MAC}'`);
+    expectCheck(cacheChecks(MAC, {}, probe({ platform: 'linux', home: '/home/u', mode: () => 0o40750 }))[0], 'warn', 'can be read by its group (mode 0750)');
+  });
+
+  it('a folder not made yet: info, the bot makes it owner-only', () => {
+    expectCheck(cacheChecks(MAC, {}, probe({ mode: () => undefined }))[0], 'info', 'readable by you only (mode 0700)');
+    expectCheck(cacheChecks(WIN, {}, probe({ platform: 'win32', mode: () => undefined }))[0], 'info', 'ACL of the folder above it');
+  });
+
+  it('Windows: reads the icacls listing; the user, SYSTEM and Administrators only is ok', () => {
+    const icacls = vi.fn(() => listing(...DEFAULT_ACES));
+    const c = cacheChecks(WIN, {}, { ...win(undefined), icacls });
+    expectCheck(c[0], 'ok', 'readable by you, SYSTEM and Administrators only');
+    expect(icacls).toHaveBeenCalledWith(WIN);
+    expect(parseIcacls(listing(...DEFAULT_ACES), WIN)).toEqual([
+      { principal: 'NT AUTHORITY\\SYSTEM', rights: ['I', 'OI', 'CI', 'F'], deny: false },
+      { principal: 'BUILTIN\\Administrators', rights: ['I', 'OI', 'CI', 'F'], deny: false },
+      { principal: 'PC\\u', rights: ['I', 'OI', 'CI', 'F'], deny: false },
+    ]);
+  });
+
+  it('Windows: Users, Everyone or another account that can read warn with an icacls fix that names them', () => {
+    const c = cacheChecks(WIN, {}, win(listing('BUILTIN\\Users:(OI)(CI)(RX)', 'Everyone:(OI)(CI)(IO)(R)', 'PC\\other:(GR)', ...DEFAULT_ACES)));
+    expectCheck(c[0], 'warn', 'can be read by BUILTIN\\Users, Everyone, PC\\other');
+    expect(c[0]!.fix).toBe(`icacls "${WIN}" /inheritance:r /grant:r "u:(OI)(CI)F" /grant:r "SYSTEM:(OI)(CI)F" /grant:r "Administrators:(OI)(CI)F" /remove "BUILTIN\\Users" /remove "Everyone" /remove "PC\\other"`);
+    // a deny entry, a write-only right, CREATOR OWNER and the user's own name in another case read nothing more
+    const fine = parseIcacls(listing('Everyone:(OI)(CI)(DENY)(R)', 'BUILTIN\\Users:(W)', 'CREATOR OWNER:(OI)(CI)(IO)(F)', 'PC\\U:(F)', ...DEFAULT_ACES), WIN);
+    expect(aclReaders(fine, 'u')).toEqual([]);
+  });
+
+  it('Windows: icacls gave nothing: info, never a pass', () => {
+    expectCheck(cacheChecks(WIN, {}, win(undefined))[0], 'info', 'could not be read');
+    expectCheck(cacheChecks(WIN, {}, win('Successfully processed 0 files; Failed processing 1 files'))[0], 'info', `icacls "${WIN}"`);
+  });
+
+  it('a synced cloud folder warns, found from the path alone', () => {
+    expect(syncedFolder(MAC, {}, '/Users/u', 'darwin')).toBeUndefined();
+    expect(syncedFolder(WIN, { OneDrive: 'C:\\Users\\u\\OneDrive' }, 'C:\\Users\\u', 'win32')).toBeUndefined();
+    expect(syncedFolder('C:\\Users\\u\\OneDrive\\bot', { OneDrive: 'C:\\Users\\u\\OneDrive' }, 'C:\\Users\\u', 'win32')).toBe('OneDrive (C:\\Users\\u\\OneDrive)');
+    expect(syncedFolder('D:\\OneDrive - Work\\bot', {}, 'C:\\Users\\u', 'win32')).toBe('OneDrive');
+    expect(syncedFolder('C:\\Users\\u\\iCloudDrive\\bot', {}, 'C:\\Users\\u', 'win32')).toBe('iCloud Drive');
+    expect(syncedFolder('/Users/u/Library/Mobile Documents/com~apple~CloudDocs/bot', {}, '/Users/u', 'darwin')).toBe('iCloud Drive');
+    expect(syncedFolder('/Users/u/Library/CloudStorage/GoogleDrive-x/bot', {}, '/Users/u', 'darwin')).toBe('a cloud drive (~/Library/CloudStorage)');
+    expect(syncedFolder('/home/u/Dropbox/bot', {}, '/home/u', 'linux')).toBe('Dropbox');
+    expect(syncedFolder('/Users/u/Documents/bot', {}, '/Users/u', 'darwin')).toContain('Desktop & Documents Folders');
+    expect(syncedFolder('/home/u/Documents/bot', {}, '/home/u', 'linux')).toBeUndefined();
+    const c = cacheChecks('/Users/u/Library/Mobile Documents/com~apple~CloudDocs/bot', {}, probe());
+    expectCheck(c[0], 'warn', 'is in iCloud Drive: the sign-in tokens would be uploaded with it', join('/Users/u', '.bedrockbot', 'profiles'));
+    expectCheck(c[1], 'ok', 'mode 0700');
+    expect(c[1]!.text).not.toContain('not in a synced folder');
+  });
+
+  it('runs in bot:check for a usable realm block only, and with --profiles-folder the flag names the folder', async () => {
+    const profiles = join(tmp, 'safe-profiles');
+    mkdirSync(profiles, { recursive: true });
+    const mode = vi.fn((p: string) => (p === profiles ? 0o40755 : undefined));
+    const p = probe({ platform: 'linux', home: tmp, mode });
+    const realm = (folder: string, name = 'Home') => `{ "owners": ["Alex"], "walk": true, "realm": { "realmName": ${JSON.stringify(name)}, "accountName": "mybot", "profilesFolder": ${JSON.stringify(folder)} } }`;
+    const c = await setupChecks(input(home(realm(profiles)).config, { cacheProbe: p }));
+    expectCheck(by(c, 'token cache')[0], 'warn', `${profiles} can be read by every user`, 'chmod 700');
+    expect(by(await setupChecks(input(home(realm(profiles)).config)), 'token cache')).toEqual([]); // no probe, no lines
+    expect(by(await setupChecks(input(home(realm(profiles, EXAMPLE_REALM)).config, { cacheProbe: p })), 'token cache')).toEqual([]);
+    expect(by(await setupChecks(input(home(realm(join(repo, 'profiles'))).config, { cacheProbe: p })), 'token cache')).toEqual([]); // the realm line failed already
+    const other = join(tmp, 'flag-profiles');
+    const f = await setupChecks(input(home(realm(profiles)).config, { cacheProbe: p }, { cli: { 'profiles-folder': other } }));
+    expectCheck(by(f, 'token cache')[0], 'info', `${other} does not exist yet`);
+    expect(mode).toHaveBeenLastCalledWith(other);
+  });
+});
+
+// `pnpm bot:signout` (doctor/signout.ts): temporary folders only.
+describe('bot:signout', () => {
+  let k = 0;
+  const SECRET = 'SECRET-REFRESH-TOKEN';
+  /** A cache folder with the five token files the live flow writes for "mybot", one of another label and a stray file. */
+  function cache(): string {
+    const dir = join(tmp, `cache${++k}`);
+    mkdirSync(dir, { recursive: true });
+    for (const id of ['live', 'xbl', 'bed', 'mcs', 'pfb']) writeFileSync(join(dir, `${tokenCachePrefix('mybot')}${id}-cache.json`), SECRET);
+    writeFileSync(join(dir, `${tokenCachePrefix('other')}live-cache.json`), SECRET);
+    writeFileSync(join(dir, 'notes.txt'), SECRET);
+    return dir;
+  }
+  function io(answer: boolean, over: Partial<SignoutIo> = {}): SignoutIo & { lines: string[]; asked: string[] } {
+    const lines: string[] = [];
+    const asked: string[] = [];
+    return {
+      lines,
+      asked,
+      list: (d) => (existsSync(d) ? readdirSync(d) : undefined),
+      remove: (p) => rmSync(p),
+      confirm: (q) => {
+        asked.push(q);
+        return Promise.resolve(answer);
+      },
+      out: (l) => lines.push(l),
+      ...over,
+    };
+  }
+
+  it("lists the label's token files by name, asks, deletes only them; never prints what is in them", async () => {
+    const dir = cache();
+    const t = io(true);
+    expect(await signout({ folder: dir, account: 'mybot', yes: false }, t)).toBe(0);
+    const pre = tokenCachePrefix('mybot');
+    expect(t.lines[0]).toBe(`account "mybot": 5 token files in ${dir} will be deleted:`);
+    expect(t.lines.slice(1, 6)).toEqual(['bed', 'live', 'mcs', 'pfb', 'xbl'].map((id) => `  ${pre}${id}-cache.json`));
+    expect(t.lines.join('\n')).toContain('2 other files in that folder stay');
+    expect(t.asked).toEqual(['delete these 5 files? [y/N] ']);
+    expect(t.lines.join('\n')).toContain('signed out on this machine: 5 files deleted');
+    expect(t.lines.join('\n')).not.toContain(SECRET);
+    expect(readdirSync(dir).sort()).toEqual([`${tokenCachePrefix('other')}live-cache.json`, 'notes.txt'].sort());
+  });
+
+  it('declined: nothing deleted, exit 1; --yes deletes without asking, and a second run has nothing to delete', async () => {
+    const dir = cache();
+    const no = io(false);
+    expect(await signout({ folder: dir, account: 'mybot', yes: false }, no)).toBe(1);
+    expect(no.lines.at(-1)).toBe('nothing deleted');
+    expect(readdirSync(dir)).toHaveLength(7);
+    const yes = io(false);
+    expect(await signout({ folder: dir, account: 'mybot', yes: true }, yes)).toBe(0);
+    expect(yes.asked).toEqual([]);
+    expect(readdirSync(dir)).toHaveLength(2);
+    const again = io(true);
+    expect(await signout({ folder: dir, account: 'mybot', yes: true }, again)).toBe(0);
+    expect(again.lines).toEqual([`no token files for account "mybot" in ${dir}: nothing to delete, it is signed out on this machine`]);
+    const gone = io(true);
+    expect(await signout({ folder: join(tmp, 'never-made'), account: 'mybot', yes: true }, gone)).toBe(0);
+    expect(gone.lines[0]).toContain('(the folder does not exist)');
+  });
+
+  it('a file that cannot be deleted: named with its error, exit 1', async () => {
+    const dir = cache();
+    const busy = `${tokenCachePrefix('mybot')}live-cache.json`;
+    const t = io(true, {
+      remove: (p) => {
+        if (p.endsWith(busy)) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        rmSync(p);
+      },
+    });
+    expect(await signout({ folder: dir, account: 'mybot', yes: true }, t)).toBe(1);
+    expect(t.lines.at(-1)).toContain(`deleted 4 of 5; could not delete ${busy} (EBUSY)`);
+  });
+
+  it("the command line: the label and the folder from the flags or the config file's realm block", async () => {
+    const dir = cache();
+    const env = { INIT_CWD: tmp };
+    const err: string[] = [];
+    const e = (l: string) => err.push(l);
+    expect(await signoutMain(['--no-config', '--profiles-folder', dir], env, io(true), e)).toBe(2);
+    expect(err.at(-1)).toContain('give --account <label>');
+    expect(await signoutMain(['--no-config', '--profiles-folder', dir, '--account', '../x'], env, io(true), e)).toBe(2);
+    expect(await signoutMain(['--bogus'], env, io(true), e)).toBe(2);
+    expect(err.at(-1)).toContain('usage: pnpm bot:signout');
+    expect(readdirSync(dir)).toHaveLength(7);
+    const h = home(`{ "realm": { "realmName": "Home", "accountName": "mybot", "profilesFolder": ${JSON.stringify(dir)} } }`);
+    const t = io(true);
+    expect(await signoutMain(['--', '--config', h.config, '--yes'], env, t, e)).toBe(0);
+    expect(t.lines[0]).toBe(`account "mybot": 5 token files in ${dir} will be deleted:`);
+    expect(readdirSync(dir)).toHaveLength(2);
+    expect(await signoutMain(['--config', join(tmp, 'missing.json'), '--account', 'mybot'], env, io(true), e)).toBe(2);
+  });
+
+  it('the command: with no terminal to answer and no --yes it deletes nothing', () => {
+    const dir = cache();
+    const cli = join(BOT_DIR, 'src', 'doctor', 'signout.ts');
+    const run = (args: string[]) => spawnSync(process.execPath, [cli, '--no-config', '--account', 'mybot', '--profiles-folder', dir, ...args], { cwd: BOT_DIR, env: { ...process.env, BEDROCKBOT_CONFIG: undefined, INIT_CWD: tmp }, encoding: 'utf8', input: 'y\n', timeout: 60_000 });
+    const r = run([]);
+    expect(r.stdout).toContain('not asked: no terminal to answer in (add --yes to delete without asking)');
+    expect(r.status).toBe(1);
+    expect(readdirSync(dir)).toHaveLength(7);
+    const y = run(['--yes']);
+    expect(y.status).toBe(0);
+    expect(y.stdout).not.toContain(SECRET);
+    expect(readdirSync(dir)).toHaveLength(2);
+  });
+
+  it("knows prismarine-auth's cache ids", () => {
+    const flow = readFileSync(createRequire(createRequire(import.meta.url).resolve('bedrock-protocol')).resolve('prismarine-auth/src/MicrosoftAuthFlow.js'), 'utf8');
+    expect(/const CACHE_IDS = (\[[^\]]*\])/.exec(flow)?.[1]?.replace(/'/g, '"').replace(/, /g, ',')).toBe(JSON.stringify(TOKEN_CACHE_IDS));
   });
 });

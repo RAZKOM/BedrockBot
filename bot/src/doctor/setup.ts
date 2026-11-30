@@ -2,12 +2,11 @@
 // that hold secrets (present or not: never read, never printed), the panel, the Realm sign-in cache, and the server
 // (pinged only with --ping, and only the host the config or the command line names). Nothing here contacts Microsoft,
 // Xbox Live, the Realm service or Discord. Pure apart from the injected I/O; unit-tested in test/unit/doctor.test.ts.
-import { createHash } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { ConfigError, defaultConfigPath, loadConfig, locateConfig, type BotConfig, type LoadedConfig } from '../config/config.ts';
 import { resolveSettings, SettingsError, type Settings } from '../config/resolve.ts';
 import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SETTING_KEYS, SettingError } from '../config/settings.ts';
-import { defaultProfilesFolder, isInside, RealmGuardError, validateRealmTarget } from '../connection/realm.ts';
+import { defaultProfilesFolder, isInside, RealmGuardError, tokenCacheFiles, validateRealmTarget } from '../connection/realm.ts';
 import type { Logger } from '../log.ts';
 import type { Check } from './basic.ts';
 
@@ -54,13 +53,124 @@ export interface SetupInput {
   ping?(target: { host: string; port: number; transport: 'raknet' | 'nethernet' }): Promise<PingAnswer>;
   /** True when nothing listens on 127.0.0.1:<port>. */
   portFree?(port: number): Promise<boolean>;
+  /** Reads the token cache folder's permissions (cacheChecks); without it those lines are left out. */
+  cacheProbe?: CacheProbe;
 }
+
+export { tokenCachePrefix } from '../connection/realm.ts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
 
-/** prismarine-auth's token cache file prefix for an account label (its createHash: sha1, 6 hex characters). */
-export function tokenCachePrefix(accountName: string): string {
-  return `${createHash('sha1').update(accountName, 'binary').digest('hex').slice(0, 6)}_`;
+/** What the token cache checks read: injected, so the tests run on fakes and never on a real cache. */
+export interface CacheProbe {
+  platform: NodeJS.Platform;
+  /** The home folder (os.homedir()) and the user's name (os.userInfo().username). */
+  home: string;
+  user: string;
+  /** The folder's st_mode (fs.statSync), or undefined when it does not exist. */
+  mode(path: string): number | undefined;
+  /** `icacls <path>`'s output (Windows), or undefined when it could not run. Read only: nothing changes the ACL. */
+  icacls(path: string): string | undefined;
+}
+
+/** One entry of an icacls listing: `BUILTIN\Users:(OI)(CI)(RX)`. */
+export interface AclEntry {
+  principal: string;
+  rights: string[];
+  deny: boolean;
+}
+
+/** The entries of `icacls <folder>`'s output (the folder's path, the blank line and the summary line are skipped). */
+export function parseIcacls(output: string, folder: string): AclEntry[] {
+  const out: AclEntry[] = [];
+  for (const raw of output.split(/\r?\n/)) {
+    let line = raw.trim();
+    if (line.toLowerCase().startsWith(folder.toLowerCase())) line = line.slice(folder.length).trim();
+    const at = line.indexOf(':(');
+    if (at <= 0) continue;
+    const groups = [...line.slice(at + 1).matchAll(/\(([^)]*)\)/g)].map((m) => m[1]!);
+    if (groups.length === 0) continue;
+    const flags = groups.flatMap((g) => g.split(','));
+    out.push({ principal: line.slice(0, at), rights: flags, deny: flags.includes('DENY') });
+  }
+  return out;
+}
+
+/** Rights that let a principal read a file or list the folder (icacls' simple and specific rights). */
+const READ_RIGHTS = new Set(['F', 'M', 'RX', 'R', 'GR', 'GA', 'RD']);
+/** Principals that may read: the owner itself (CREATOR OWNER is whoever made the file), SYSTEM and Administrators. */
+const OWNER_PRINCIPALS = new Set(['system', 'administrators', 'creator owner', 'owner rights', 'trustedinstaller']);
+
+/** The principals of an icacls listing, other than the user, SYSTEM and Administrators, that may read what is inside. */
+export function aclReaders(entries: readonly AclEntry[], user: string): string[] {
+  const me = user.toLowerCase();
+  const who = new Set<string>();
+  for (const e of entries) {
+    if (e.deny || !e.rights.some((r) => READ_RIGHTS.has(r))) continue;
+    const account = e.principal.slice(e.principal.lastIndexOf('\\') + 1).toLowerCase();
+    if (account === me || OWNER_PRINCIPALS.has(account)) continue;
+    who.add(e.principal);
+  }
+  return [...who];
+}
+
+/**
+ * A synced cloud folder the path lies in, found from the path alone (no file is read): OneDrive (its environment
+ * variables, or a folder named OneDrive...), iCloud Drive (~/Library/Mobile Documents, or iCloudDrive on Windows),
+ * the macOS cloud drives under ~/Library/CloudStorage, Dropbox and Google Drive folders, and on macOS ~/Desktop and
+ * ~/Documents (iCloud uploads them when "Desktop & Documents Folders" is on, which the path cannot tell).
+ */
+export function syncedFolder(folder: string, env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Platform): string | undefined {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const f = norm(folder);
+  const under = (root: string) => {
+    const r = norm(root);
+    return r !== '' && (f === r || f.startsWith(`${r}/`));
+  };
+  for (const k of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'] as const) if (env[k] && under(env[k])) return `OneDrive (${env[k]})`;
+  const parts = f.split('/');
+  if (parts.some((p) => p === 'onedrive' || p.startsWith('onedrive -') || p.startsWith('onedrive-'))) return 'OneDrive';
+  if (under(`${home}/Library/Mobile Documents`) || parts.includes('iclouddrive')) return 'iCloud Drive';
+  if (under(`${home}/Library/CloudStorage`)) return 'a cloud drive (~/Library/CloudStorage)';
+  if (parts.includes('dropbox')) return 'Dropbox';
+  if (parts.includes('google drive')) return 'Google Drive';
+  if (platform === 'darwin' && (under(`${home}/Desktop`) || under(`${home}/Documents`))) return 'iCloud Drive, when "Desktop & Documents Folders" is on';
+  return undefined;
+}
+
+/**
+ * The token cache's safety: who else can read the folder (POSIX mode bits; on Windows its ACL, read with icacls and
+ * never changed) and whether it lies in a synced cloud folder. Each finding is a warning with its one-line fix.
+ */
+export function cacheChecks(folder: string, env: NodeJS.ProcessEnv, probe: CacheProbe, defaultFolder: string = defaultProfilesFolder(env, probe.platform, probe.home)): Check[] {
+  const out: Check[] = [];
+  const name = 'token cache';
+  const synced = syncedFolder(folder, env, probe.home, probe.platform);
+  if (synced) out.push({ name, level: 'warn', text: `${folder} is in ${synced}: the sign-in tokens would be uploaded with it`, fix: `stop the bot, move the *-cache.json files to ${defaultFolder} and remove "profilesFolder" from the realm block (or sign in again there)` });
+  const mode = probe.mode(folder);
+  if (mode === undefined) {
+    out.push({ name, level: 'info', text: `${folder} does not exist yet: the first \`pnpm bot:realm\` makes it${probe.platform === 'win32' ? ' (it takes the ACL of the folder above it)' : ', readable by you only (mode 0700)'}` });
+    return out;
+  }
+  if (probe.platform !== 'win32') {
+    const bits = mode & 0o777;
+    const oct = bits.toString(8).padStart(3, '0');
+    if ((bits & 0o077) !== 0) out.push({ name, level: 'warn', text: `${folder} can be read by ${(bits & 0o007) !== 0 ? 'every user of this machine' : 'its group'} (mode 0${oct}): the token files inside hold the bot's sign-in`, fix: `chmod 700 '${folder}'` });
+    else out.push({ name, level: 'ok', text: `${folder}: readable by you only (mode 0${oct})${synced ? '' : ', not in a synced folder'}` });
+    return out;
+  }
+  const listing = probe.icacls(folder);
+  const entries = listing === undefined ? [] : parseIcacls(listing, folder);
+  if (entries.length === 0) {
+    out.push({ name, level: 'info', text: `${folder}: its permissions could not be read (\`icacls\` gave nothing); \`icacls "${folder}"\` shows them` });
+    return out;
+  }
+  const others = aclReaders(entries, probe.user);
+  if (others.length > 0) {
+    const remove = others.map((p) => ` /remove "${p}"`).join('');
+    out.push({ name, level: 'warn', text: `${folder} can be read by ${others.join(', ')}: the token files inside hold the bot's sign-in`, fix: `icacls "${folder}" /inheritance:r /grant:r "${probe.user}:(OI)(CI)F" /grant:r "SYSTEM:(OI)(CI)F" /grant:r "Administrators:(OI)(CI)F"${remove}` });
+  } else out.push({ name, level: 'ok', text: `${folder}: readable by you, SYSTEM and Administrators only${synced ? '' : ', not in a synced folder'}` });
+  return out;
 }
 
 function collector(): { log: Logger; lines: string[] } {
@@ -82,8 +192,8 @@ export function realmCheck(r: NonNullable<BotConfig['realm']>, i: Pick<SetupInpu
   // the example's block is harmless: only `--target realm` reads it
   if (r.realmName === EXAMPLE_REALM) return { name: 'realm', level: 'info', text: `the example's realm block ("${EXAMPLE_REALM}"), read only by \`pnpm bot:realm\`: put your Realm's name there to use one, or remove it` };
   // prismarine-auth's token files for this label: counted by name, never opened
-  const cached = r.accountName ? i.list(folder).filter((f) => f.startsWith(tokenCachePrefix(r.accountName!)) && f.endsWith('-cache.json')).length : 0;
-  if (cached > 0) return { name: 'realm', level: 'ok', text: `account "${r.accountName}": signed in before (${cached} token cache file${cached === 1 ? '' : 's'} in ${folder}; delete them to sign out)` };
+  const cached = r.accountName ? tokenCacheFiles(i.list(folder), r.accountName).length : 0;
+  if (cached > 0) return { name: 'realm', level: 'ok', text: `account "${r.accountName}": signed in before (${cached} token cache file${cached === 1 ? '' : 's'} in ${folder}; \`pnpm bot:signout\` removes them)` };
   return { name: 'realm', level: 'info', text: `account "${r.accountName}": not signed in yet; the first \`pnpm bot:realm\` prints a Microsoft link and a code: sign in there with the bot's own account (docs/getting-started.md "A Realm")` };
 }
 
@@ -192,7 +302,14 @@ export async function setupChecks(i: SetupInput): Promise<Check[]> {
   }
 
   // ---- the Realm (used only with --target realm on the command line) ----
-  if (cfg.realm) out.push(realmCheck(cfg.realm, i));
+  if (cfg.realm) {
+    // --profiles-folder and --account as `pnpm bot:realm` reads them (a flag wins over the file)
+    const r = { ...cfg.realm, ...(cliText('profiles-folder') ? { profilesFolder: resolve(i.cwd, cliText('profiles-folder')!) } : {}), ...(cliText('account') ? { accountName: cliText('account')! } : {}) };
+    const realm = realmCheck(r, i);
+    out.push(realm);
+    // the token cache's safety, for a usable realm block (a refused one already failed, the example's is never used)
+    if (i.cacheProbe && realm.level !== 'fail' && r.realmName !== EXAMPLE_REALM) out.push(...cacheChecks(resolve(r.profilesFolder ?? defaultProfilesFolder(i.env)), i.env, i.cacheProbe));
+  }
 
   // ---- the panel ----
   if (settings) {

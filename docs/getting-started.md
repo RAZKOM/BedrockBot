@@ -128,10 +128,72 @@ use the code XXXXXXXX ...`. Open the page on any device, enter the code and sign
 within 15 minutes (a code expires; the bot gives up the attempt after 15 minutes and tries again). The bot never
 sees a password. The tokens are cached in a profiles folder outside the repository
 (`%LOCALAPPDATA%\bedrockbot\profiles`, or `~/.bedrockbot/profiles`; `realm.profilesFolder` moves it, never
-into the repository), and later runs do not ask again. To sign the bot out, stop it and delete that folder.
-`pnpm bot:check` says whether the cache holds files for your `accountName`, by file name only.
+into the repository), and later runs do not ask again. To sign the bot out, stop it and run `pnpm bot:signout`.
+`pnpm bot:check` says whether the cache holds files for your `accountName` (by file name only), who else can
+read the folder, and whether it lies in a synced cloud folder.
 
 Tell everyone who plays on the Realm that a bot account is there. More: runbook "Realm join (you do this)".
+
+### What the bot can do with its account
+
+Read from the sources the bot runs (prismarine-auth 3.1.1, bedrock-protocol 3.61.0 with the repository's patch,
+prismarine-realms 1.6.0), not measured against Microsoft's services. What the sources cannot show is marked
+*not verified*.
+
+**What is cached.** One plain JSON file per kind of token, named `<6 hex characters of sha1(accountName)>_<kind>-cache.json`.
+They are not encrypted: whoever can read them can use them. A Realm join writes five:
+
+| File | What it holds |
+|---|---|
+| `live` | the Microsoft sign-in: an access token and a **refresh token** for one scope, `service::user.auth.xboxlive.com::MBI_SSL` (an Xbox Live sign-in ticket), issued to the title id of Minecraft for Nintendo Switch. The refresh token is the long-lived secret: it gets new tokens without a code |
+| `xbl` | Xbox Live user, device and title tokens, and one Xbox Live service token (XSTS) each for the Realms service, Minecraft multiplayer and PlayFab (Minecraft's player-data service) |
+| `bed` | the identity chain Minecraft's sign-in service signed for the game login |
+| `pfb` | a PlayFab session for Minecraft's PlayFab title, with the account's PlayFab profile |
+| `mcs` | a Minecraft services token, used to open the connection service (signalling) |
+
+No password is asked for or stored: prismarine-auth's password sign-in is used only when a password option is
+given, and the bot never gives one.
+
+**What they allow.** What the code does with them: list the Realms the account is a member of and get a Realm's
+join address, sign the game login, open the signalling connection (which hands out relay servers for the
+connection), and then play as that account: chat, move, and everything the account may do on that Realm (an
+operator account can run commands there). A copy of the files lets anyone do the same, and with the refresh
+token keep doing it without a new code. The same Xbox Live sign-in can also ask for tokens for Xbox Live's
+other services (profile, friends, messages); the bot never asks for them (*not verified* what those would allow).
+
+**What they do not allow, as far as the sources show.** The tokens are issued for an Xbox Live sign-in only, not
+for mail, OneDrive files, the Microsoft account's settings, its password or payment methods, which need other
+scopes; nothing in the code calls such a service. *Not verified*: whether a copied refresh token can be traded
+for other scopes, and whether the Minecraft or PlayFab tokens can spend Minecoins or Marketplace items the
+account holds. So give the bot an account with no payment method, no Minecoins and nothing else you would miss.
+
+**The hosts the bot contacts for the account.** You open `microsoft.com/link` in your own browser; the bot does not.
+
+| When | Hosts |
+|---|---|
+| the sign-in with a code, and a token refresh | `login.live.com` |
+| when a cached Xbox Live token has run out | `user.auth.xboxlive.com`, `device.auth.xboxlive.com`, `title.auth.xboxlive.com`, `xsts.auth.xboxlive.com` |
+| each join | `pocket.realms.minecraft.net` (the Realm list and the join address), `multiplayer.minecraft.net` (the identity chain), `authorization.franchise.minecraft-services.net` (the multiplayer token), `20ca2.playfabapi.com` (only when the cached services token has run out) |
+| each connection | `signal.franchise.minecraft-services.net`, or `signal-<region>.franchise.minecraft-services.net` when that name is in DNS, then the relay servers it names and the Realm itself |
+
+The update check (runbook "Update check") and Discord, when on, use no account token.
+
+**Who can read the files.** On Windows the default folder takes the ACL of `%LOCALAPPDATA%`: you, SYSTEM and
+Administrators. On macOS and Linux the bot makes a missing folder with mode 0700 (you only); prismarine-auth
+writes the files themselves with the default mode (0644 under the usual umask), so the folder is what keeps
+other users out. A folder made before the bot did this, or by hand, can be 0755: `pnpm bot:check` warns, with
+`chmod 700 '<folder>'` as the fix, and on Windows with an `icacls` line that removes the other readers (it only
+reads the ACL; it never changes it). It also warns when the folder lies in OneDrive, iCloud Drive (on macOS
+also `~/Desktop` and `~/Documents`, which iCloud may upload), `~/Library/CloudStorage`, Dropbox or Google Drive,
+found from the path alone. It cannot see other sync tools or backups: a backup of your home folder copies the
+files too. An administrator (or root) can read them anyway. Never share a log made with `DEBUG=prismarine-auth`:
+that library's debug output prints the tokens.
+
+**Signing out.** Stop the bot, then `pnpm bot:signout` (or `pnpm bot:signout -- --account <label>` for another
+label): it lists the account's token files by name, asks, and deletes them (`--yes` skips the question). That
+ends the sign-in on this machine only. A copy made before keeps working until Microsoft ends it; if one may have
+leaked, sign the bot account out at its Microsoft account page or change its password (*not verified* that this
+ends these tokens).
 
 ## Start the bot
 

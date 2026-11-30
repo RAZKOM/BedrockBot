@@ -2,8 +2,10 @@
 // read; docs/getting-started.md "Before the first start"). Also runs as `node bot/src/doctor/cli.ts` before any
 // install. Checks this machine and the config, says what to do for each problem in one line, and exits 1 when something
 // must be fixed. It contacts nothing, except one UDP ping of the configured (or given) server with --ping.
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -15,7 +17,8 @@ const REPO_DIR = resolve(BOT_DIR, '..');
 
 const USAGE = `usage: pnpm bot:check [--ping] [any flag of pnpm bot:afk: --config <file> | --no-config, --host, --port, --walk, --health-port, --set ...]
   checks Node, pnpm, the installed dependencies and patches, the config file and its settings, the owners list,
-  walking, the panel, the secret files (present or not; never read), the Realm sign-in cache, and with --ping
+  walking, the panel, the secret files (present or not; never read), the Realm sign-in cache (its files by name,
+  who else can read its folder, a synced cloud folder; nothing is changed), and with --ping
   sends one UDP ping to the server the bot would join (the config's host and port, or --host / --port).
   The flags are read as the bot reads them (flag > config file > default), so pass the ones you start the bot with.
   It never contacts Microsoft, Xbox Live, the Realm service or Discord. Exit 1 when a FAIL line needs fixing.`;
@@ -108,6 +111,26 @@ async function main(argv: string[]): Promise<number> {
         return ad.transport === 'raknet' ? { protocol: Number(ad.protocol), version: ad.version, motd: ad.motd } : { protocol: ad.protocol ? Number(ad.protocol) : undefined, version: ad.gameVersion, motd: ad.motd };
       },
       portFree,
+      // the token cache's permissions: its mode, and on Windows its ACL as icacls lists it (read only)
+      cacheProbe: {
+        platform: process.platform,
+        home: homedir(),
+        user: userInfo().username,
+        mode: (p) => {
+          try {
+            return statSync(p).mode;
+          } catch {
+            return undefined;
+          }
+        },
+        icacls: (p) => {
+          try {
+            return execFileSync('icacls', [p], { encoding: 'utf8', windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
+          } catch {
+            return undefined;
+          }
+        },
+      },
     })),
   );
   console.log(formatReport(checks));

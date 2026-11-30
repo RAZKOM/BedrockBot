@@ -13,7 +13,8 @@
 //   bedrock-protocol defaults to exactly these values (Nintendo Switch title, live flow).
 // - `profilesFolder` is prismarine-auth's token cache directory; `username` is the cache key.
 // - `onMsaCode` receives the device code prompt (default: printed with console.log).
-import { existsSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +61,43 @@ export type RealmClientOptions = ClientOptions & {
 export function defaultProfilesFolder(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
   if (platform === 'win32' && env.LOCALAPPDATA) return join(env.LOCALAPPDATA, 'bedrockbot', 'profiles');
   return join(home, '.bedrockbot', 'profiles');
+}
+
+/**
+ * prismarine-auth's token cache file prefix for an account label: the first 6 hex characters of sha1(label) and `_`
+ * (its Util.createHash). Its files are `<prefix><id>-cache.json`, one per TOKEN_CACHE_IDS entry it used.
+ */
+export function tokenCachePrefix(accountName: string): string {
+  return `${createHash('sha1').update(accountName, 'binary').digest('hex').slice(0, 6)}_`;
+}
+
+/** The cache ids prismarine-auth 3.1.1 knows (MicrosoftAuthFlow.js CACHE_IDS); the live flow writes live, xbl, mcs, pfb and bed. */
+export const TOKEN_CACHE_IDS = ['msal', 'live', 'sisu', 'xbl', 'bed', 'mca', 'mcs', 'pfb'] as const;
+
+/** The token cache files of one account label among the names in a folder (names only: nothing is opened). */
+export function tokenCacheFiles(names: readonly string[], accountName: string): string[] {
+  const pre = tokenCachePrefix(accountName);
+  return names.filter((f) => f.startsWith(pre) && f.endsWith('-cache.json')).sort();
+}
+
+export interface ProfilesFolderFs {
+  existsSync(path: string): boolean;
+  mkdirSync(path: string, opts: { recursive: true; mode: number }): unknown;
+  chmodSync(path: string, mode: number): void;
+}
+
+/**
+ * Make the token cache folder when it is missing, readable by its owner only: mode 0700 on macOS and Linux (prismarine-auth
+ * writes its token files with the default mode, 0644 under the usual umask, so the folder is what keeps other users
+ * out). On Windows the folder inherits its parent's ACL (under %LOCALAPPDATA%: the user, SYSTEM and Administrators). An
+ * existing folder is left as it is; `pnpm bot:check` reports one other users can read. True when it made the folder.
+ */
+export function ensureProfilesFolder(folder: string, platform: NodeJS.Platform = process.platform, fs: ProfilesFolderFs = { existsSync, mkdirSync, chmodSync }): boolean {
+  if (fs.existsSync(folder)) return false;
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  // the umask could have taken bits off (or a parent made by another program could differ): set it exactly
+  if (platform !== 'win32') fs.chmodSync(folder, 0o700);
+  return true;
 }
 
 /** Resolve symlinks of the longest existing prefix of `p` (the rest may not exist yet). */
