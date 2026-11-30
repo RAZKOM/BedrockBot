@@ -14,6 +14,7 @@ import { DEFAULT_VERSION } from './config/defaults.ts';
 import { optionSetOf } from './config/cli-options.ts'; // Track REL2: shared with `pnpm bot:check`
 import { resolveSettings, SettingsError, type CliValues, type Settings } from './config/resolve.ts';
 import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SettingError, SETTINGS_VALUE_KEY } from './config/settings.ts'; // Track Q
+import { NL_CONFIG_DIR_KEY } from './nl/provider.ts';
 import { Connection, VersionGateError } from './connection/connection.ts';
 import { DisconnectLog } from './connection/disconnectLog.ts';
 import { HealthServer } from './connection/health.ts';
@@ -166,6 +167,7 @@ async function main(argv: string[]): Promise<number> {
       cliNudge: values['nudge-interval'],
     });
     values[SETTINGS_VALUE_KEY] = runtime;
+    if (!values['no-config']) values[NL_CONFIG_DIR_KEY] = dirname(loaded?.path ?? defaultConfigPath()); // !do through the Claude API: anthropic-api.key next to the config
   } catch (e) {
     if (e instanceof ConfigError || e instanceof SettingsError || e instanceof SettingError) {
       console.error(e.message);

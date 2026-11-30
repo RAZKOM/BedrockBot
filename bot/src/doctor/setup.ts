@@ -1,13 +1,14 @@
 // `pnpm bot:check` (Track REL1), the second half: the config file and its settings, the owners list, walking, the files
 // that hold secrets (present or not: never read, never printed), the panel, the Realm sign-in cache, and the server
 // (pinged only with --ping, and only the host the config or the command line names). Nothing here contacts Microsoft,
-// Xbox Live, the Realm service or Discord. Pure apart from the injected I/O; unit-tested in test/unit/doctor.test.ts.
+// Xbox Live, the Realm service, Discord or the Claude API. Pure apart from the injected I/O; unit-tested in test/unit/doctor.test.ts.
 import { dirname, join, resolve } from 'node:path';
 import { ConfigError, defaultConfigPath, loadConfig, locateConfig, type BotConfig, type LoadedConfig } from '../config/config.ts';
 import { resolveSettings, SettingsError, type Settings } from '../config/resolve.ts';
 import { applyStartupSettings, resolveSettingsFile, RuntimeSettings, SETTING_KEYS, SettingError } from '../config/settings.ts';
 import { defaultProfilesFolder, isInside, RealmGuardError, tokenCacheFiles, validateRealmTarget } from '../connection/realm.ts';
 import type { Logger } from '../log.ts';
+import { ANTHROPIC_KEY_ENV, ANTHROPIC_KEY_FILE } from '../nl/anthropic.ts';
 import type { Check } from './basic.ts';
 
 /** The secret files the bot reads from the config directory (health/notify/discord.ts, discord-access.ts). */
@@ -346,6 +347,9 @@ export async function setupChecks(i: SetupInput): Promise<Check[]> {
   }
 
   // ---- natural language ----
-  if (settings) out.push({ name: 'nl', level: 'info', text: settings.nl.provider === 'none' ? '`!do` is off (no "nl" block; docs/natural-language.md)' : `\`!do\` asks ${settings.nl.provider} at ${settings.nl.url} (not checked)` });
+  const claudeKey = i.env[ANTHROPIC_KEY_ENV]?.trim() ? `set (${ANTHROPIC_KEY_ENV})` : dir && !o.noConfig && i.exists(join(dir, ANTHROPIC_KEY_FILE)) ? `set (${ANTHROPIC_KEY_FILE})` : 'not set';
+  if (settings?.nl.provider === 'anthropic' && claudeKey === 'not set') out.push({ name: 'nl', level: 'warn', text: 'nl.provider is anthropic but no Claude API key is set: `!do` answers that the key is missing', fix: `put the key in ${dir ? join(dir, ANTHROPIC_KEY_FILE) : ANTHROPIC_KEY_FILE} or env ${ANTHROPIC_KEY_ENV} (docs/natural-language.md)` });
+  if (dir && i.repoRoot && isInside(dir, i.repoRoot) && claudeKey.includes(`(${ANTHROPIC_KEY_FILE})`)) out.push({ name: 'nl', level: 'warn', text: 'the Claude API key file lies inside the repository', fix: 'move the config directory outside the repository; never commit that file' });
+  if (settings) out.push({ name: 'nl', level: 'info', text: settings.nl.provider === 'none' ? `\`!do\` is off (no "nl" block; docs/natural-language.md); Claude API key ${claudeKey}` : settings.nl.provider === 'anthropic' ? `\`!do\` asks the Claude API (${settings.nl.model}), key ${claudeKey} (not checked: that would contact the API)` : `\`!do\` asks ${settings.nl.provider} at ${settings.nl.url} (not checked)` });
   return out;
 }

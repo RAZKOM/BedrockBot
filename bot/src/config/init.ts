@@ -51,6 +51,7 @@ export const EXAMPLE_CONFIG = `{
   "owners": ["YourGamertag"],       // YOUR gamertag (names or "xuid:<xuid>"); nobody else's chat commands run
   "consoleOwner": true,             // the BDS console may run commands too
   // "nl": { "provider": "ollama", "url": "http://127.0.0.1:11434", "model": "qwen2.5:7b" },  // !do <text> through a local Ollama (docs/natural-language.md)
+  // "nl": { "provider": "anthropic", "model": "claude-haiku-5-5" },  // or the Claude API: the key in env ANTHROPIC_API_KEY or anthropic-api.key next to this file
 
   // ---- AFK ----
   "nudgeInterval": 240,             // seconds between keepalive nudges; 0 = never

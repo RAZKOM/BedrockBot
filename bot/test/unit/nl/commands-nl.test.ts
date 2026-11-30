@@ -8,6 +8,7 @@ import type { Connection } from '../../../src/connection/connection.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { FakeProvider } from '../../../src/nl/fake.ts';
 import { OllamaProvider } from '../../../src/nl/ollama.ts';
+import { AnthropicProvider } from '../../../src/nl/anthropic.ts';
 import { NL_PROVIDER_KEY, NL_VALUE_KEY, resolveNlConfig } from '../../../src/nl/provider.ts';
 import type { CommandDeps } from '../../../src/tasks/process/deps.ts';
 import { isOwner, type Sender } from '../../../src/chat/chat.ts';
@@ -94,5 +95,8 @@ describe('nl chat commands', () => {
     expect(nlProviderFrom({ [NL_VALUE_KEY]: resolveNlConfig({ provider: 'ollama' }) })).toBeInstanceOf(OllamaProvider);
     const f = fake();
     expect(nlProviderFrom({ [NL_PROVIDER_KEY]: f, [NL_VALUE_KEY]: resolveNlConfig({ provider: 'ollama' }) })).toBe(f);
+    const claude = nlProviderFrom({ [NL_VALUE_KEY]: resolveNlConfig({ provider: 'anthropic' }) });
+    expect(claude).toBeInstanceOf(AnthropicProvider);
+    expect(claude!.label).toBe('Claude API claude-haiku-5-5');
   });
 });
