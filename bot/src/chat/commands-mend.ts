@@ -134,9 +134,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   let dispatching = false;
   let lastReply: ((m: string) => void) | undefined;
   const say = d.chat.say.bind(d.chat);
-  d.chat.say = (m: string) => {
+  d.chat.say = (m, tag) => {
     if (!m.startsWith('mend')) lastReply?.(m);
-    return say(m);
+    return say(m, tag);
   };
   const offCommand = d.chat.onCommand((e) => {
     if (e.kind !== 'run' || dispatching || !job || job.aborted) return;
@@ -403,9 +403,9 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
         .then((r) => {
           // the whole line in the log (the reply may be cut at the chat's limit: the post's reason comes last)
           log.info(`mend: the job's end: ${r.line}`);
-          reply(r.line);
+          reply(r.line, 'quiet');
         })
-        .catch((err: unknown) => reply(`mend: failed (${err instanceof Error ? err.message : String(err)})`))
+        .catch((err: unknown) => reply(`mend: failed (${err instanceof Error ? err.message : String(err)})`, 'quiet'))
         .finally(() => {
           if (job === j) job = undefined;
         });

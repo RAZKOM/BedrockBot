@@ -25,13 +25,18 @@ export interface CommandScope {
   /** The command line (cut to 120 characters; for the log and tests). */
   readonly command: string;
   readonly at: number;
+  /**
+   * Who typed the line in the game, when it came from the game (not the panel, Discord or the queue): a player's
+   * replies are whispered to them (chat.ts, docs/chat-style.md "Levels and channels"), the console's go to the chat.
+   */
+  readonly asker?: { readonly kind: 'player'; readonly name: string } | { readonly kind: 'console' };
 }
 
 const store = new AsyncLocalStorage<CommandScope>();
 let nextId = 1;
 
-export function newScope(via: ScopeVia, command: string, at = Date.now()): CommandScope {
-  return { id: nextId++, via, command: command.length > 120 ? `${command.slice(0, 117)}...` : command, at };
+export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?: CommandScope['asker']): CommandScope {
+  return { id: nextId++, via, command: command.length > 120 ? `${command.slice(0, 117)}...` : command, at, ...(asker ? { asker } : {}) };
 }
 
 /** The command the running code belongs to, or undefined (a line from nobody's command). */

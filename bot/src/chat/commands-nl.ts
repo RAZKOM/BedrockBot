@@ -74,15 +74,15 @@ export function registerNlCommands(d: CommandDeps, values: Readonly<Record<strin
   });
   // every reply goes through chat.say: the executor watches them to know when a step finished
   const say = chat.say.bind(chat);
-  chat.say = (m: string) => {
+  chat.say = (m, tag) => {
     fe.observeReply(m);
-    return say(m);
+    return say(m, tag);
   };
   const doRe = new RegExp(`^\\s*${chat.prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*do\\b`, 'i');
   chat.register({
     name: 'do',
     help: '<text> (plain words: a plan, !yes runs it; or a question)',
-    tier: 'front', group: 'control', example: '!do walk home then guard', // Track AM
+    tier: provider ? 'front' : 'more', group: 'control', example: '!do walk home then guard', // Track AM; with no provider (nl.provider none) not on the front door (ADR 0151)
     run: ({ line, sender }) => {
       void fe.request(line.body.replace(doRe, '').trim(), { line, sender: senderLabel(sender) });
     },

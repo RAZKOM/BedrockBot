@@ -116,7 +116,7 @@ export function registerBedCommands(d: CommandDeps): BedControl | undefined {
       if (bedsCarried(world.inventory.slots) === 0) return reply(`bed: ${bedReasonText('no_bed_item')}`);
       const w = where();
       reply(`bed: placing the ${BED} I carry ${w}${processes.paused ? ' (held: !resume)' : ''}`);
-      void control.start().result.then((r) => reply(bedLine(r, w)));
+      void control.start().result.then((r) => reply(bedLine(r, w), 'quiet'));
     },
   });
   return control;

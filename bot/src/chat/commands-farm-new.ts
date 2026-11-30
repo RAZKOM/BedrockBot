@@ -422,7 +422,7 @@ export function registerFarmNewCommands(d: CommandDeps, extra: { clock?: WorldCl
         (end) => {
           control.last = end;
           log.info(end);
-          reply(end);
+          reply(end, 'quiet');
           // the plot may lie a walk from home (outside the base): back home when nothing else is queued
           if (d.task.home?.get()) void pve.returnHome('farm new', { ifIdle: true, timeoutTicks: 6000 });
         },

@@ -353,8 +353,8 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
       const p = processes.add(new CraftProcess(runner, { kind: 'craft', item: a.item, n: a.n, ...(chain ? { chain } : {}) }));
       void p.result.then((rs) => {
         const failed = p.chainFailed;
-        if (failed) return reply(`craft: made no ${plan.item} (${failed.item} first: ${craftLine(failed)})`);
-        if (!rs || rs.length === 0) return reply('craft: stopped');
+        if (failed) return reply(`craft: made no ${plan.item} (${failed.item} first: ${craftLine(failed)})`, 'quiet');
+        if (!rs || rs.length === 0) return reply('craft: stopped', 'quiet');
         const total: CraftResult = { ...rs[0]!, crafted: rs.reduce((x, r) => x + r.crafted, 0), used: {}, batches: rs.reduce((x, r) => x + r.batches, 0), requests: rs.reduce((x, r) => x + r.requests, 0), ms: rs.reduce((x, r) => x + r.ms, 0) };
         for (const r of rs) for (const [k, v] of Object.entries(r.used)) total.used[k] = (total.used[k] ?? 0) + v;
         const last = rs[rs.length - 1]!;
@@ -365,7 +365,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
         delete total.dropped;
         for (const r of rs) for (const [k, v] of Object.entries(r.dropped ?? {})) (total.dropped ??= {})[k] = (total.dropped[k] ?? 0) + v;
         const made = p.chainResults.filter((r) => r.crafted > 0);
-        reply(`${craftLine(total)}${made.length ? `; first crafted ${made.map((r) => `${r.crafted} ${r.item}`).join(', ')}` : ''}`);
+        reply(`${craftLine(total)}${made.length ? `; first crafted ${made.map((r) => `${r.crafted} ${r.item}`).join(', ')}` : ''}`, 'quiet');
       });
     },
   });
@@ -387,10 +387,10 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
       reply(`compacting ${steps.map((s) => `${s.uses} ${s.kind} -> ${s.blocks} ${s.block}`).join(', ')}${processes.paused ? ' (held: !resume)' : ''}`);
       const p = processes.add(new CraftProcess(runner, { kind: 'compact', ...(only ? { only } : {}) }, () => compactAll(world.inventory.slots, planOpts(), only).map((s) => ({ kind: s.kind, block: s.block, blocks: s.blocks }))));
       void p.result.then((rs) => {
-        if (!rs) return reply('compact: stopped');
+        if (!rs) return reply('compact: stopped', 'quiet');
         const done = compactDone(rs);
         const failed = rs.filter((r) => r.crafted <= 0);
-        reply(done.length ? `${compactLine(done)}${failed.length ? `; ${failed.map((r) => `${r.item}: ${r.reason}`).join(', ')}` : ''}` : `compact: nothing compacted (${rs.map((r) => `${r.item}: ${r.reason}`).join(', ')})`);
+        reply(done.length ? `${compactLine(done)}${failed.length ? `; ${failed.map((r) => `${r.item}: ${r.reason}`).join(', ')}` : ''}` : `compact: nothing compacted (${rs.map((r) => `${r.item}: ${r.reason}`).join(', ')})`, 'quiet');
       });
     },
   });

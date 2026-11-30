@@ -8,6 +8,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { Logger } from '../../log.ts';
 import { GatherWoodTask, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
+import { at as atLevel } from '../../chat/levels.ts'; // a line's level (ADR 0151)
 import { counted, failed, type JobResult } from './result.ts';
 
 /** Decision 0150: how a gather ended (`got` the logs deposited or carried). */
@@ -124,7 +125,7 @@ export class AfkGather {
     this.current = p;
     this.o.processes.add(p);
     void p.result.then((s) => {
-      if (s !== 'stopped') this.o.say?.(`gather ${s}: ${this.task.stats.deposited || logsIn(this.o.deps.inventory.slots)}/${n} logs${this.task.lastError ? ` (${this.task.lastError})` : ''}`);
+      if (s !== 'stopped') atLevel('quiet', () => this.o.say?.(`gather ${s}: ${this.task.stats.deposited || logsIn(this.o.deps.inventory.slots)}/${n} logs${this.task.lastError ? ` (${this.task.lastError})` : ''}`)); // the end line (chat/levels.ts)
     });
     return `gathering ${n} logs${chest ? ` into the chest at ${chest.x} ${chest.y} ${chest.z}` : ' (no chest: keeping them)'}`;
   }

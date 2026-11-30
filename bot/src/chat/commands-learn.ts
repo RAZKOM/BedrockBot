@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import type { Logger } from '../log.ts';
 import { pathLine, PathRecorder, validPathName, type LearnedPath } from '../skills/fly/learn/recorder.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 export interface LearnExtra {
   /** Where the paths go (tests: a temp dir); default <dir of the settings file>/paths, or BEDROCKBOT_PATHS_DIR. */
@@ -44,7 +45,7 @@ export function registerLearnCommands(d: CommandDeps, extra: LearnExtra = {}): v
   const dir = (): string | undefined => pathsDirOf(settings.file, extra.pathsDir);
   let rec: PathRecorder | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let say: ((m: string) => void) | undefined;
+  let say: ((m: string, tag?: TagLike) => void) | undefined;
 
   const save = (why: string): void => {
     const r = rec;
@@ -56,22 +57,22 @@ export function registerLearnCommands(d: CommandDeps, extra: LearnExtra = {}): v
     const folder = dir();
     const line = pathLine(path);
     if (path.samples.length < 2) {
-      say?.(`learn: ${path.name}: nothing recorded (I never saw ${path.player} move; stay within my view)`);
+      say?.(`learn: ${path.name}: nothing recorded (I never saw ${path.player} move; stay within my view)`, 'quiet');
       return;
     }
     if (!folder) {
-      say?.(`learn: ${line} (not saved: no config directory)`);
+      say?.(`learn: ${line} (not saved: no config directory)`, 'quiet');
       return;
     }
     try {
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, `${path.name}.json`), `${JSON.stringify(path)}\n`, 'utf8');
     } catch (e) {
-      say?.(`learn: could not save ${path.name} (${e instanceof Error ? e.message : String(e)})`);
+      say?.(`learn: could not save ${path.name} (${e instanceof Error ? e.message : String(e)})`, 'quiet');
       return;
     }
     log.info(`learn: saved ${line} (${path.ended})`);
-    say?.(`learn: saved ${line}${why === 'landed' ? ' (you landed)' : why === 'limit' ? ' (10 min limit)' : ''}`);
+    say?.(`learn: saved ${line}${why === 'landed' ? ' (you landed)' : why === 'limit' ? ' (10 min limit)' : ''}`, 'quiet');
   };
 
   chat.register({

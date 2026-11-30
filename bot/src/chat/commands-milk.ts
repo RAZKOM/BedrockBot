@@ -228,7 +228,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
         where = look.target ? `; the nearest within ${look.range}: ${candidateLine(look.target)}` : `; none known within ${look.range}${look.nearest ? ` (the nearest I know: ${candidateLine(look.nearest)})` : ''}`;
       }
       reply(`milk: ${c.milk} of ${want} carried, ${c.empty} empty bucket${c.empty === 1 ? '' : 's'}; getting ${want - c.milk}${where}${processes.paused ? ' (held: !resume)' : ''}`);
-      void controller.milk(want, far).result.then((r) => reply(milkReply(r)));
+      void controller.milk(want, far).result.then((r) => reply(milkReply(r), 'quiet'));
     },
   });
   return controller;

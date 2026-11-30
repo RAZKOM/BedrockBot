@@ -17,6 +17,7 @@ import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts'; // Track T1
 import { idsText, notesText, parseIdList, parseNotesTarget } from '../health/notify/discord-access.ts'; // Track D1
+import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (ADR 0151)
 
 interface BoolDef {
   kind: 'boolean';
@@ -56,6 +57,13 @@ export function parseBlockText(raw: string, key: string): string {
   const n = s.split(/[\s,]+/).map((v) => Math.floor(Number(v))); // a block position: decimals floor (merge of Tracks AD and AF)
   if (n.length !== 3 || !n.every((v) => Number.isFinite(v))) throw new SettingError(`${key} must be x y z or none, got "${raw}"`);
   return n.join(' ');
+}
+
+/** A channel's level (chat/levels.ts): quiet, normal, verbose or debug. */
+function levelSetting(raw: string, key: string): string {
+  const v = raw.trim().toLowerCase();
+  if (!isLevel(v)) throw new SettingError(`${key} must be ${LEVELS.join(', ')}, got "${raw}"`);
+  return v;
 }
 
 /** Track AW: `iron_ingot 9, diamond 4` / `none` -> the same, normalised (names without the namespace, whole counts). */
@@ -124,6 +132,15 @@ export const SETTING_DEFS = {
   chatColor: { kind: 'boolean', default: false, description: 'colour the bot\'s chat replies (commands, numbers, done / failed, notes); try !colors first (docs/chat-style.md)' },
   chatLines: { kind: 'boolean', default: false, description: 'long answers (!help, !set) as a few multi-line messages with headings instead of packed lines; try !colors first' },
   chatVia: { kind: 'text', default: 'chat', values: 'chat|me|say|tellraw', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'chat' && v !== 'me' && v !== 'say' && v !== 'tellraw') throw new SettingError(`chatVia must be chat, me, say or tellraw, got "${raw}"`); return v; }, description: 'how replies are sent: chat (<Bot> text), me (/me: * Bot text, no operator needed), say (/say: [Bot] text, operator) or tellraw (/tellraw: no name in front, operator); a refused one falls back to chat; see !colors' },
+  // message levels per channel (docs/chat-style.md "Levels and channels", ADR 0151); !verbose shows and sets them
+  verboseChat: { kind: 'text', default: 'quiet', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseChat'), description: 'the public game chat: quiet = questions, alerts, the end of each job; normal + start lines; verbose + reasons; debug all' },
+  verboseWhisper: { kind: 'text', default: 'normal', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseWhisper'), description: 'replies to the player who typed the command' },
+  verboseDiscord: { kind: 'text', default: 'normal', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseDiscord'), description: 'replies to a Discord command' },
+  verbosePanel: { kind: 'text', default: 'verbose', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verbosePanel'), description: 'the panel bot-chat list' },
+  verboseConsole: { kind: 'text', default: 'debug', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseConsole'), description: 'replies to a server console command (in the chat)' },
+  verboseLog: { kind: 'text', default: 'debug', values: 'quiet|normal|verbose|debug', parse: (raw: string) => levelSetting(raw, 'verboseLog'), description: 'lines written to the log' },
+  verboseTopics: { kind: 'text', default: 'discord:build=verbose whisper:build=verbose', values: 'channel:topic=level ...|none', parse: (raw: string) => { try { return parseTopicsText(raw); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'one topic on one channel, e.g. whisper:fly=verbose' },
+  replyTo: { kind: 'text', default: 'whisper', values: 'whisper|chat', parse: (raw: string) => { const v = raw.trim().toLowerCase(); if (v !== 'whisper' && v !== 'chat') throw new SettingError(`replyTo must be whisper or chat, got "${raw}"`); return v; }, description: 'replies to a player: whispered to them, or in the chat' },
   autoSleep: { kind: 'boolean', default: true, description: 'go to bed by itself at night (a bed near the shelter or home, or the bed waypoint); !sleep on / off sets it' }, // 2026-10-31: !sleep off was lost at every restart
   autoFood: { kind: 'boolean', default: true, description: 'hunt food mobs as a chore by day when the inventory food is below foodMin' }, // Track X
   cookFurnace: { kind: 'boolean', default: true, description: 'with raw food and no furnace near: craft one from 8 cobblestone (a hunt keeps 16) and set it down, by home when home is set' }, // Track E2 (docs/early-game.md, ADR 0099)

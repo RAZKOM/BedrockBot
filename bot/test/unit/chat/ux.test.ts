@@ -20,6 +20,11 @@ import { lookup, unknownReply } from '../../../src/skills/items/catalog.ts';
 import { GET_PROCESSES } from '../../../src/chat/commands-get.ts';
 import { afkChat } from './afk-chat.ts'; // shared with the map screen's guard test (decision 0062)
 import { context as nlContext, makeFrontEnd, standardCommands } from '../nl/helpers.ts';
+import { FakeProvider } from '../../../src/nl/fake.ts';
+import { NL_PROVIDER_KEY } from '../../../src/nl/provider.ts';
+
+/** Task values with a natural-language provider set up (`!do` on the front door). */
+const WITH_NL = { [NL_PROVIDER_KEY]: new FakeProvider([]) };
 
 /** A Chat on a fake spawned connection; `sent` collects the chat packets' text. */
 function bareChat(maxReplyLength = 256) {
@@ -29,7 +34,7 @@ function bareChat(maxReplyLength = 256) {
 }
 
 describe('tiers and !help on the afk registry', () => {
-  const { chat } = afkChat();
+  const { chat } = afkChat(undefined, WITH_NL);
   const infos = chat.commandInfo();
   const byName = new Map(infos.map((c) => [c.name, c]));
 
@@ -46,7 +51,7 @@ describe('tiers and !help on the afk registry', () => {
     for (const n of ['cook', 'eat', 'equip', 'sleep', 'food', 'get', 'drop', 'home', 'shelter', 'breed', 'wp']) expect(byName.get(n)?.auto, n).toBeTruthy();
     // the deletion candidates of docs/ux.md: `more` without an automatic trigger
     const candidates = infos.filter((c) => c.tier === 'more' && !c.auto).map((c) => c.name).sort();
-    expect(candidates).toEqual(['colors', 'commands', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'yes']); // merge: + stock (Track AG; unload and chests have auto lines); Track AT: + nether, overworld (portal has an auto line); Track AU: + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
+    expect(candidates).toEqual(['colors', 'commands', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'verbose', 'yes']); // ADR 0151: + verbose (the channels' levels) // merge: + stock (Track AG; unload and chests have auto lines); Track AT: + nether, overworld (portal has an auto line); Track AU: + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
   });
 
   it('!help: at most 4 messages of 256, the front door only, ending with !help all and !help <command>', () => {
@@ -170,12 +175,20 @@ describe('welcome whisper', () => {
     return { conn, chat, say, list, tells, queued };
   }
 
-  it('4 lines at most: version, two new things, what to try', () => {
-    const l = welcomeLines('0.0.0+w9');
-    expect(l).toHaveLength(4);
-    expect(l[0]).toBe('BedrockBot 0.0.0+w9 is here');
-    expect(l[3]).toBe('try !get wood, !come, !do <sentence>; !help for more');
-    expect(welcomeVersion()).toMatch(/^\d+\.\d+\.\d+\+w9$/);
+  it('3 lines for a new owner: what the bot does, 5 commands to try, !help; keyed on the package version', () => {
+    const l = welcomeLines('0.1.0');
+    expect(l).toHaveLength(3);
+    expect(l[0]).toMatch(/^BedrockBot 0\.1\.0: I fetch and craft things, walk or fly where you send me/);
+    expect(l[1]).toBe('try !come, !get wood 16, !home set, !guard on, !status');
+    expect(l[2]).toBe('!help lists the rest, !help <command> explains one, !verbose sets how much I say');
+    for (const x of l) expect(x.length).toBeLessThanOrEqual(200); // whisperOwners cuts at 200
+    // with natural language set up, !do is one of the five
+    expect(welcomeLines('0.1.0', '!', true)[1]).toBe('try !come, !get wood 16, !home set, !do <what to do>, !status');
+    // a real version, not a tag
+    const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(welcomeVersion()).toBe(pkg.version);
+    expect(welcomeVersion()).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(welcomeVersion()).not.toBe('0.0.0');
   });
 
   it('once per version: the owner chats, not again after a reconnect (same settings)', () => {
@@ -185,12 +198,12 @@ describe('welcome whisper', () => {
     f.say('Alex', 'hello'); // not an owner
     expect(f.tells()).toEqual([]);
     f.say('Steve', 'hi bot');
-    expect(f.tells()).toHaveLength(4);
-    expect(f.tells()[0]).toBe('/tell "Steve" BedrockBot 1.2.3+w9 is here');
+    expect(f.tells()).toHaveLength(3);
+    expect(f.tells()[0]).toMatch(/^\/tell "Steve" BedrockBot 1\.2\.3\+w9: I fetch/);
     expect(settings.get('lastWelcomed')).toBe('1.2.3+w9');
     f.say('Steve', 'again');
     f.list('Steve');
-    expect(f.tells()).toHaveLength(4);
+    expect(f.tells()).toHaveLength(3);
     off();
     const g = fakes();
     attachWelcome({ chat: g.chat as never, conn: g.conn as never, settings, version: '1.2.3+w9' });
@@ -201,7 +214,7 @@ describe('welcome whisper', () => {
     const h = fakes();
     attachWelcome({ chat: h.chat as never, conn: h.conn as never, settings, version: '1.2.4+w9' });
     h.list('Steve');
-    expect(h.tells()).toHaveLength(4);
+    expect(h.tells()).toHaveLength(3);
   });
 
   it('a player_list add before the spawn waits for the spawn', () => {
@@ -214,11 +227,52 @@ describe('welcome whisper', () => {
       expect(f.tells()).toEqual([]);
       f.conn.state = 'spawned';
       vi.advanceTimersByTime(150);
-      expect(f.tells()).toHaveLength(4);
-      expect(f.tells()[0]).toBe('/tell "steve" BedrockBot v1 is here');
+      expect(f.tells()).toHaveLength(3);
+      expect(f.tells()[0]).toMatch(/^\/tell "steve" BedrockBot v1: /);
       expect(settings.get('lastWelcomed')).toBe('v1');
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('!do hidden when natural language is off', () => {
+  it('no provider (nl.provider none): !do is not on the front door nor in the welcome; still in !help all', () => {
+    const { chat } = afkChat();
+    const info = chat.commandInfo().find((c) => c.name === 'do')!;
+    expect(info.tier).toBe('more');
+    const front = chat.helpReplies([]).join(' ');
+    expect(front).not.toContain('!do ');
+    expect(front).toContain('!get ');
+    expect(chat.helpReplies(['all']).join(' ')).toMatch(/\bdo\b/);
+    expect(welcomeLines('0.1.0', '!', chat.commandInfo().some((c) => c.name === 'do' && c.tier === 'front')).join(' ')).not.toContain('!do');
+  });
+
+  it('a provider set up (any, not by name): !do is on the front door and in the welcome', () => {
+    const { chat } = afkChat(undefined, WITH_NL);
+    expect(chat.commandInfo().find((c) => c.name === 'do')!.tier).toBe('front');
+    expect(chat.helpReplies([]).join(' ')).toContain('!do ');
+    expect(welcomeLines('0.1.0', '!', chat.commandInfo().some((c) => c.name === 'do' && c.tier === 'front'))[1]).toContain('!do <what to do>');
+  });
+
+  it('the welcome the afk task attaches names !do only with a provider', () => {
+    for (const [values, has] of [[{}, false], [WITH_NL, true]] as const) {
+      const { chat } = afkChat(undefined, values);
+      const conn = (chat as unknown as { conn: { queue: (n: string, p: Record<string, unknown>) => void; state: string } }).conn;
+      const tells: string[] = [];
+      conn.queue = (n, p) => {
+        if (n === 'command_request') tells.push(String(p.command));
+      };
+      Object.defineProperty(conn, 'state', { get: () => 'spawned', configurable: true });
+      const names = chat.owners.names as string[]; // the shared default owners: put back below
+      names.push('Steve');
+      try {
+        chat.handle({ type: 'chat', source: 'Steve', message: 'hello', body: 'hello', xuid: '', truth: false } as never);
+      } finally {
+        names.splice(names.indexOf('Steve'), 1);
+      }
+      expect(tells, String(has)).toHaveLength(3);
+      expect(tells[1]!.includes('!do <what to do>'), String(has)).toBe(has);
     }
   });
 });
@@ -306,7 +360,7 @@ describe('natural-language answers', () => {
 
 describe('panel Help tab data', () => {
   it('buildPanelHelp: the registry (front door first), settings with values and descriptions, the modes', () => {
-    const { chat, settings } = afkChat();
+    const { chat, settings } = afkChat(undefined, WITH_NL);
     const h = buildPanelHelp({ commands: () => chat.commandInfo(), settings });
     expect(h.commands.slice(0, FRONT_DOOR.length).every((c) => c.tier === 'front')).toBe(true);
     const cook = h.commands.find((c) => c.name === 'cook')!;
@@ -352,7 +406,7 @@ describe('!get never takes from chests', () => {
 
 describe('chat style on the afk registry (docs/chat-style.md)', () => {
   it('chatLines on: !help, !help all and !help settings are multi-line messages that fit, and cover everything registered', () => {
-    const { chat, settings } = afkChat();
+    const { chat, settings } = afkChat(undefined, WITH_NL);
     expect(chat.has('colors')).toBe(true);
     // off (the default): the packed one-line forms, as before
     expect(chat.helpReplies([]).some((l) => l.startsWith('front door: '))).toBe(true);
@@ -367,13 +421,13 @@ describe('chat style on the afk registry (docs/chat-style.md)', () => {
     expect(frontText).not.toContain('!colors'); // a `more` command stays off the front door
 
     const all = chat.helpReplies(['all']);
-    expect(all.length).toBeLessThanOrEqual(4);
+    expect(all.length).toBeLessThanOrEqual(5); // ADR 0151: !verbose took the headed list to 5 messages
     for (const m of all) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const allText = all.map(strip).join('\n');
     for (const n of chat.commandNames()) expect(allText, n).toContain(`!${n}`);
 
     const sets = chat.helpReplies(['settings']);
-    expect(sets.length).toBeLessThanOrEqual(12); // Track K6: mendPost and autoMend in the work group to 12; Track E3: smeltShell in the mobs group to 11; Track BH: four glide / ledge settings took the list to 7 messages; Track T1: the test group (testMode, testKit) to 8; Track K1: the three milk settings in the food group to 10
+    expect(sets.length).toBeLessThanOrEqual(13); // ADR 0151: the messages group (replyTo and seven verbose* levels) to 13; Track K6: mendPost and autoMend in the work group to 12; Track E3: smeltShell in the mobs group to 11; Track BH: four glide / ledge settings took the list to 7 messages; Track T1: the test group (testMode, testKit) to 8; Track K1: the three milk settings in the food group to 10
     for (const m of sets) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const setsText = sets.map(strip).join('\n');
     for (const k of Object.keys(SETTING_DEFS)) expect(setsText, k).toContain(`${k} `);

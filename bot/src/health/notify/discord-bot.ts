@@ -43,6 +43,7 @@ import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl,
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
 import { setupCheck, setupLines } from './discord-setup.ts';
 import { autocomplete, CALLBACK as SLASH_CALLBACK, COMMANDS_FILE, EPHEMERAL as SLASH_EPHEMERAL, INTERACTION, SlashRegistry, slashLine, slashText } from './discord-slash.ts';
+import type { TagLike } from '../../chat/levels.ts'; // a line's level (ADR 0151)
 
 /** What the bot says after a command is followed into its channel this long (`arrived at ...`), in batches. */
 export const FOLLOW_MS = 120_000;
@@ -66,8 +67,8 @@ const CALLBACK = { message: SLASH_CALLBACK.message, update: SLASH_CALLBACK.updat
 const EPHEMERAL = SLASH_EPHEMERAL;
 const NO_MENTIONS = { parse: [] as [] };
 
-/** The chat parts the bot uses (`say` is wrapped to capture the replies, as the panel's ChatTap does; Track D3: `commandInfo` for autocomplete). */
-export type BotChat = Pick<Chat, 'handle' | 'owners' | 'prefix' | 'say' | 'register'> & Partial<Pick<Chat, 'commandInfo'>>;
+/** The chat parts the bot uses (`onSaid` captures the replies, as for the panel's ChatTap; Track D3: `commandInfo` for autocomplete). */
+export type BotChat = Pick<Chat, 'handle' | 'owners' | 'prefix' | 'say' | 'register' | 'onSaid' | 'channelShows'> & Partial<Pick<Chat, 'commandInfo'>>;
 
 /**
  * Track D3: where a command's reply goes. A text command: its channel, the first message a reply to the user's. A slash
@@ -219,17 +220,10 @@ export class DiscordBot {
       ...(d.random ? { random: d.random } : {}),
       ...(d.backoffBaseMs !== undefined ? { backoffBaseMs: d.backoffBaseMs } : {}),
     });
-    // every reply goes through say(): capture the ones a Discord command makes, follow the later ones
-    const orig = d.chat.say.bind(d.chat);
-    d.chat.say = (message: string): boolean => {
-      const sent = orig(message);
-      try {
-        this.onSay(message);
-      } catch {
-        // never break the game chat
-      }
-      return sent;
-    };
+    // every line said: capture the ones a Discord command makes, follow the later ones (at `verboseDiscord`, ADR 0151)
+    d.chat.onSaid((l) => {
+      if (d.chat.channelShows('discord', l.level, l.topic)) this.onSay(l.text);
+    });
     d.chat.register({
       name: 'discord',
       help: '[status|test|setup|commands [sync|remove]] (the Discord bot: connected or not, who may command it (counts only), messages in and out; test sends one note; setup checks each set-up step and says what is missing; commands: the slash commands)',
@@ -246,8 +240,8 @@ export class DiscordBot {
         if (sub === 'setup' || sub === 'check') {
           reply('discord setup: checking (the switch, the token, the gateway, the servers, the users, the channels, the notes, the slash commands) ...');
           void this.setup().then(
-            (ls) => ls.forEach((l) => reply(l)),
-            () => reply('discord setup: the check failed'),
+            (ls) => ls.forEach((l) => reply(l, 'quiet')),
+            () => reply('discord setup: the check failed', 'quiet'),
           );
           return;
         }
@@ -260,8 +254,8 @@ export class DiscordBot {
           return;
         }
         void this.test({ title: 'test notification', body: 'nothing to do', ts: this.now(), kind: 'notify.test' }).then(
-          (l) => reply(l),
-          () => reply('discord bot: the test failed'),
+          (l) => reply(l, 'quiet'),
+          () => reply('discord bot: the test failed', 'quiet'),
         );
       },
     });
@@ -920,7 +914,7 @@ export class DiscordBot {
   }
 
   /** Track D3: `!discord commands [status|sync|remove]`. */
-  private commandsCmd(sub: string, reply: (l: string) => void): void {
+  private commandsCmd(sub: string, reply: (l: string, tag?: TagLike) => void): void {
     const app = this.appId();
     if (sub === 'status') {
       reply(`discord bot: slash commands ${slashText(this.slash.status())}${this.slash.known().length ? `; registered before: ${this.slash.known().length} scope${this.slash.known().length === 1 ? '' : 's'}` : ''}`);
@@ -936,8 +930,8 @@ export class DiscordBot {
     }
     const done = sub === 'sync' ? this.syncSlash(true).then(() => this.slash.status()) : outsideScope(() => this.slash.remove(app));
     void done.then(
-      (st) => reply(`discord bot: slash commands ${sub === 'sync' ? slashText(st) : `removed from ${st.filter((s) => s.state === 'removed').length} of ${st.length} scope${st.length === 1 ? '' : 's'}`}`),
-      () => reply('discord bot: the slash commands call failed'),
+      (st) => reply(`discord bot: slash commands ${sub === 'sync' ? slashText(st) : `removed from ${st.filter((s) => s.state === 'removed').length} of ${st.length} scope${st.length === 1 ? '' : 's'}`}`, 'quiet'),
+      () => reply('discord bot: the slash commands call failed', 'quiet'),
     );
   }
 

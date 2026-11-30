@@ -13,7 +13,8 @@ Decision record: [decisions/0034-ux-tiers-help-modes.md](decisions/0034-ux-tiers
 | `bot/src/chat/chat.ts` | `CommandDef` gains `tier` (`front` / `more`, default `more`), `group`, `example`, `auto`; `Chat.commandInfo()`, `has()`, `helpReplies()`, `helpSettings`, `hinter` (applied in `say()`), `!commands`; `helpText()` adds the auto lines |
 | `bot/src/chat/help.ts` | `FRONT_DOOR`, `GROUP_ORDER`, `splitHelp`, `frontHelp` / `allHelp` / `commandHelp` / `settingsHelp` / `helpReplies`, `SETTING_GROUPS`, `hintFor` (the three rules) |
 | `bot/src/chat/modes.ts` | `!mode`, `MODE_CHANGES`, `modeValues` / `currentMode` / `modeLine` / `applyMode`; `registerUxCommands` (one entry in tasks/registry.ts: `!mode`, `!help settings`, the hints, the welcome) |
-| `bot/src/chat/welcome.ts` | `attachWelcome`, `welcomeLines`, `welcomeVersion`, `WELCOME_NEWS` |
+| `bot/src/chat/welcome.ts` | `attachWelcome`, `welcomeLines`, `welcomeVersion` (the package version) |
+| `bot/src/chat/levels.ts` | message levels, channels, topics, `!verbose` (chat-style.md "Levels and channels") |
 | `bot/src/chat/commands*.ts`, `health/panel/index.ts` | one line per command: `tier` / `group` / `example` / `auto` |
 | `bot/src/config/settings.ts` | `lastWelcomed` (text, default `none`); `chatColor`, `chatLines`, `chatVia` (chat style, off by default) |
 | `bot/src/chat/style.ts`, `help-rich.ts`, `commands-style.ts`, `route.ts` | colours, multi-line help and `!set` blocks, `!colors`, the `/tellraw` route: **[chat-style.md](chat-style.md)** (read it before you print more than one line) |
@@ -37,7 +38,7 @@ command registered without a tier is `more` (so `!unload`, `!stock`, `!chests`, 
 | `!guard` | front | fight | `!guard on` | |
 | `!home` | front | home | `!home set` | it walks home after a respawn, at dawn and after a guard fight |
 | `!stop` | front | control | `!stop` | |
-| `!do` | front | control | `!do walk home then guard` | |
+| `!do` | front with natural language set up, else more | control | `!do walk home then guard` | |
 | `!status` | front | info | `!status` | |
 | `!help` | front | info | `!help get` | |
 | `!wp` | more | go | `!wp set base` | the death, home and spawn waypoints keep themselves up to date |
@@ -60,6 +61,7 @@ command registered without a tier is `more` (so `!unload`, `!stock`, `!chests`, 
 | `!pause` / `!resume` | more | control | `!pause` | |
 | `!set` | more | control | `!set fleeHealth 10` | |
 | `!mode` | more | control | `!mode careful` | |
+| `!verbose` | more | control | `!verbose whisper verbose fly` | |
 | `!yes` / `!no` | more | control | `!yes` | |
 | `!quit` | more | control | `!quit` | |
 | `!inv` | more | info | `!inv` | |
@@ -67,6 +69,14 @@ command registered without a tier is `more` (so `!unload`, `!stock`, `!chests`, 
 | `!health` | more | info | `!health` | |
 | `!panel` | more | info | `!panel` | |
 | `!commands` | more | info | `!commands` | |
+
+**`!do` only with natural language.** With `nl.provider` `none` (no model set up) `!do` cannot
+plan anything, so it is `more`: out of `!help`'s front door and out of the welcome, still in
+`!help all` and still answering (it says how to set a provider up). Any provider other than `none`
+makes it `front` (commands-nl.ts: the tier follows whether a provider was built, not its name).
+
+**`!verbose`** shows and sets how much the bot says on each channel (public chat, whispers, Discord,
+the panel, the console, the log): [chat-style.md "Levels and channels"](chat-style.md#levels-and-channels).
 
 **`!goto` stays `more`.** `!come` brings the bot to the owner, `!home go` walks home, and a saved place
 needs `!wp set` first (itself `more`); `!do go to the mine` reaches the same `!goto` in plain words.
@@ -146,20 +156,21 @@ and the keys that differ).
 ## Welcome
 
 The first time an owner (by name) is seen after a new bot version, chatting or joining (a
-`player_list` add), the bot whispers them 4 lines through the update notifier's path
-(`whisperOwners`: `/tell "<owner>" ...` as a command_request):
+`player_list` add), the bot whispers them 3 lines through the update notifier's path
+(`whisperOwners`: `/tell "<owner>" ...` as a command_request). They are written for an owner who has
+never used the bot: what it does, five commands to try, and where the rest is:
 
 ```
-BedrockBot 0.0.0+w9 is here
-new: !help is short now; !help all lists everything, !help <command> explains one
-new: !mode careful|normal|bold switches the safety settings at once
-try !get wood, !come, !do <sentence>; !help for more
+BedrockBot 0.1.0: I fetch and craft things, walk or fly where you send me, build, farm, guard home and look after myself
+try !come, !get wood 16, !home set, !guard on, !status
+!help lists the rest, !help <command> explains one, !verbose sets how much I say
 ```
 
-Then `lastWelcomed = <version>` is stored, so it never repeats for that version (also not after a
-reconnect; with a settings file also not after a restart). The version is `<bot/package.json
-version>+<WELCOME_NEWS.tag>`: the package says `0.0.0`, so a release with news bumps the tag in
-welcome.ts (and the two news lines). A player_list add before the spawn waits for the spawn (1 s
+With natural language set up (`!do` on the front door, see Tiers) the fourth command is
+`!do <what to do>` instead of `!guard on`. Then `lastWelcomed = <version>` is stored, so it never
+repeats for that version (also not after a reconnect; with a settings file also not after a
+restart). The version is the `version` of `bot/package.json` (0.1.0): a release that changes what a
+new owner should know bumps it. A player_list add before the spawn waits for the spawn (1 s
 retries). On BDS the owner receives a `whisper` text packet from the bot (plus a json
 `commands.message.display.outgoing` echo).
 
@@ -208,6 +219,21 @@ with values, defaults and descriptions. It is fetched once, when the section is 
 | welcome | 4 whispers 0.26 s after the owner's first chat line; none after more chat and after the bot reconnected with the same settings |
 | `!do what can you do` | one line (the answer), no process, `!status` `processes: idle` |
 
+## Measured (bds-reg, BDS 1.26.65.1, 2026-11-29, ux-core, 2 runs; ADR 0151)
+
+ux-core takes its server from `CORE_BDS_HOST` / `CORE_BDS_PORT` / `CORE_BDS_CONTAINER`, so it ran on
+bds-reg (udp 19192, cheats on, players operators by default) with `CORE_BDS_PORT=19192
+CORE_BDS_CONTAINER=bds-reg`.
+
+| Step | Result |
+|---|---|
+| `!help` / `!help cook` / `!help all` | 4 messages (99, 238, 242, 153 characters) in 1.4 s / 3 / 2 |
+| welcome | 3 whispers 0.26 s after the owner's first chat line (the new text, keyed on 0.1.0); none after more chat and a reconnect |
+| a player's `!pos`, the bot deopped (member permission) | whispered to that player 0.26 s after the line; the `/tell` answered `success_count 1`, `commands.message.display.outgoing`; a second player who is a member got nothing of it, not in the chat either |
+| the same with the second player an operator | that player got the server's grey command feedback line (json `commands.message.display.outgoing`, the bot's name, the asker's name and the text): the game shows other players' command feedback to operators while the `sendcommandfeedback` game rule is on; the bot cannot hide it |
+| `!set replyTo chat`, then `!pos` | in the chat for everyone |
+| cheats off | not measured: bds-reg's server properties are written from its compose file at each start, so turning cheats off needs a new container |
+
 ## Tests
 
 ```
@@ -217,8 +243,7 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e ux-core               
 
 ## Open points
 
-- `bot/package.json` is `0.0.0`; the welcome keys on `0.0.0+w9`. A real version number would make the
-  tag unnecessary.
+- `/tell` with cheats off is not measured (see the bds-reg table).
 - The hint is appended inside `Chat.say`, after the wrappers of the panel (ChatTap) and the
   natural-language executor: the panel's bot-chat list shows the reply without the hint.
 - `!help all` is one message today; tagging the wave-9 commands may push it to two.

@@ -9,6 +9,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts'; // Track Q
 import type { HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { commandRequestPacket } from './route.ts';
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -150,7 +151,7 @@ function fmtBlock(p: Vec3 | undefined): string {
 
 /** Parse `set`, `set x y z`, `clear` arguments for !shelter / !home. */
 function pointCommand(name: string, target: NonNullable<HardeningDeps['home']>, position: () => Vec3 | undefined, extra?: () => string) {
-  return ({ reply, args }: { reply: (m: string) => void; args: string[] }) => {
+  return ({ reply, args }: { reply: (m: string, tag?: TagLike) => void; args: string[] }) => {
     const [sub, ...rest] = args;
     if (sub === undefined || sub === 'show') {
       reply(`${name} ${fmtBlock(target.get())}${extra ? `, ${extra()}` : ''}${target.get() && target.go ? ` (!${name} go walks there)` : ''}`);
@@ -174,8 +175,8 @@ function pointCommand(name: string, target: NonNullable<HardeningDeps['home']>, 
       reply(`walking to ${name} ${fmtBlock(p)}`);
       void target.go().then((r) => {
         // interrupted (a newer command, !stop, a death) stays quiet: the newer command's reply or the death line says so
-        if (r.ok) reply(`arrived at ${name}`);
-        else if (r.reason !== 'interrupted') reply(`${name}: ${r.reason ?? 'failed'}`);
+        if (r.ok) reply(`arrived at ${name}`, 'quiet');
+        else if (r.reason !== 'interrupted') reply(`${name}: ${r.reason ?? 'failed'}`, 'quiet');
       });
       return;
     }
@@ -243,7 +244,7 @@ export function registerHardeningCommands(chat: Chat, deps: HardeningDeps): void
           }
           reply(`walking to ${fmtBlock(p)}`);
           void gotoFn(p).then((r) => {
-            reply(r.ok ? `arrived at ${fmtBlock(p)}` : `goto: ${r.reason ?? 'failed'}`);
+            reply(r.ok ? `arrived at ${fmtBlock(p)}` : `goto: ${r.reason ?? 'failed'}`, 'quiet');
           });
         }
       : ({ reply }) => {

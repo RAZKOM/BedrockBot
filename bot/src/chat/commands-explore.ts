@@ -164,7 +164,7 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
       const p = new ExploreProcess(explorer, { centre, radius }, { needed: () => pve.prepNeeded(undefined), prepare: (alive, phase) => pve.prepare(alive, phase) });
       current = processes.add(p);
       void p.result.then((s) => {
-        if (s !== 'stopped') reply(exploreEndLine(explorer, s));
+        if (s !== 'stopped') reply(exploreEndLine(explorer, s), 'quiet');
       });
       const c = `${Math.floor(centre.x)} ${Math.floor(centre.y)} ${Math.floor(centre.z)}`;
       return reply(`exploring r=${radius} around ${home ? 'home' : 'here'} (${c})${trip.prep ? ', eating first' : ''}${processes.paused ? ' (held: !resume)' : ''}`);

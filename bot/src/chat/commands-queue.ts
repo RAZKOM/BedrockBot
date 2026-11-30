@@ -161,9 +161,9 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
 
   // every reply: the running job keeps them for its end line
   const say = d.chat.say.bind(d.chat);
-  d.chat.say = (m: string) => {
+  d.chat.say = (m, tag) => {
     queue.observeReply(m);
-    return say(m);
+    return say(m, tag);
   };
   // a command the owner typed (the game, the panel) that does work pauses the queue
   const offCommand = d.chat.onCommand((e) => {

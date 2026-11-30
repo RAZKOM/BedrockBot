@@ -27,10 +27,11 @@ import type { ItemStack, PacketSource } from '../world/types.ts';
 import type { Chat } from './chat.ts';
 import type { ChatLine } from './text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 /** Track E6: `!farm new` (chat/commands-farm-new.ts) registers here; `!farm new ...`, `!farm stop` and `!farm status` reach it. */
 export interface FarmNewHook {
-  run(line: ChatLine, args: readonly string[], reply: (m: string) => void): void;
+  run(line: ChatLine, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void;
   /** Stop a running `!farm new`; its line, or undefined when none ran. */
   stop?(): string | undefined;
   /** Its part of `!farm status`. */
@@ -130,7 +131,7 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const early: string[] = [];
       let started = false;
       const note = (m: string) => (started ? reply(m) : early.push(m));
-      reply(c.farm(r, { wait, onEnd: (m) => reply(m), onNote: note }));
+      reply(c.farm(r, { wait, onEnd: (m) => reply(m, 'quiet'), onNote: note }));
       started = true;
       for (const m of early.splice(0)) reply(m);
     },
@@ -146,8 +147,8 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const p = parseMineArgs(args); // Track AQ: several kinds
       if ('error' in p) return reply(p.error);
       const first = p.kinds[0]!;
-      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m) => reply(m)));
-      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m) => reply(m), p.kinds));
+      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m) => reply(m, 'quiet')));
+      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m) => reply(m, 'quiet'), p.kinds));
     },
   });
 }

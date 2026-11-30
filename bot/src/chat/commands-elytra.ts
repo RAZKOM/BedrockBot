@@ -150,7 +150,7 @@ export function registerElytraCommands(d: CommandDeps, extra: ElytraCommandExtra
         reply('elytra: busy already (!stop ends it)');
         return;
       }
-      void controller.elytra().result.then((r) => reply(elytraReply(r, state(), d.settings.get('toolWearLimit'))));
+      void controller.elytra().result.then((r) => reply(elytraReply(r, state(), d.settings.get('toolWearLimit')), 'quiet'));
     },
   });
   return controller;

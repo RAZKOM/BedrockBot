@@ -5,9 +5,11 @@
 //      `!set fleeHealth 9` makes it custom;
 //   3. the welcome whisper reaches an owner once after their first chat line, and not again after
 //      the bot reconnects with the same (in-memory) settings;
-//   4. `!do what can you do` with the FakeProvider replies one line and starts nothing.
+//   4. `!do what can you do` with the FakeProvider replies one line and starts nothing;
+//   5. (ADR 0151) a player's command on a bot without operator rights: the reply is whispered to that player and
+//      another player sees nothing of it; with `!set replyTo chat` it is in the chat for everyone.
 // Needs BDS_E2E=1 and bds-core with the truth pack (`node scripts/bds.mjs --profile core up` and `... pack`).
-// Env: CORE_BDS_HOST / CORE_BDS_PORT / CORE_BDS_CONTAINER (core-truth.ts).
+// Env: CORE_BDS_HOST / CORE_BDS_PORT / CORE_BDS_CONTAINER (core-truth.ts): any core-like server, e.g. bds-reg on 19192.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FRONT_DOOR } from '../../src/chat/help.ts';
 import { welcomeVersion } from '../../src/chat/welcome.ts';
@@ -15,7 +17,7 @@ import { RuntimeSettings } from '../../src/config/settings.ts';
 import { FakeProvider } from '../../src/nl/fake.ts';
 import { EXAMPLES } from '../../src/nl/prompt.ts';
 import { NL_PROVIDER_KEY } from '../../src/nl/provider.ts';
-import { connectPlayer, E2E, prepareServer, sleep, startCoreBot, uniqueName, until, type CoreBot } from './core-truth.ts';
+import { connectPlayer, coreCmd, E2E, prepareServer, sleep, startCoreBot, uniqueName, until, type CoreBot } from './core-truth.ts';
 
 type Player = Awaited<ReturnType<typeof connectPlayer>>;
 
@@ -130,17 +132,18 @@ describe.skipIf(!E2E)('core: UX (wave 9 Track AM)', () => {
     (b.chat.owners.names as string[]).push(name);
     const t0 = Date.now();
     owner.say('hello bot');
-    await until(() => (whispers.length >= 4 ? true : undefined), 15_000, '4 welcome lines');
+    await until(() => (whispers.length >= 3 ? true : undefined), 15_000, '3 welcome lines');
     const ms = Date.now() - t0;
     await sleep(1500);
     console.log(whispers.join('\n'));
-    expect(whispers).toHaveLength(4);
-    expect(whispers[0]).toBe(`BedrockBot ${welcomeVersion()} is here`);
-    expect(whispers[3]).toBe('try !get wood, !come, !do <sentence>; !help for more');
+    expect(whispers).toHaveLength(3);
+    expect(whispers[0]).toBe(`BedrockBot ${welcomeVersion()}: I fetch and craft things, walk or fly where you send me, build, farm, guard home and look after myself`);
+    expect(whispers[1]).toBe('try !come, !get wood 16, !home set, !do <what to do>, !status'); // a provider is set up here
+    expect(whispers[2]).toBe('!help lists the rest, !help <command> explains one, !verbose sets how much I say');
     expect(settings.get('lastWelcomed')).toBe(welcomeVersion());
     owner.say('hello again');
     await sleep(2000);
-    expect(whispers).toHaveLength(4);
+    expect(whispers).toHaveLength(3);
 
     // the bot reconnects (a new connection, the same settings): no second welcome
     await b.stop();
@@ -148,10 +151,67 @@ describe.skipIf(!E2E)('core: UX (wave 9 Track AM)', () => {
     (bot.chat.owners.names as string[]).push(name);
     owner.say('are you back');
     await sleep(4000);
-    expect(whispers).toHaveLength(4);
+    expect(whispers).toHaveLength(3);
     expect(settings.get('lastWelcomed')).toBe(welcomeVersion());
-    measurements.push(`welcome: 4 lines ${ms} ms after the owner's first chat line; none after more chat and a bot reconnect (lastWelcomed ${settings.get('lastWelcomed')})`);
+    measurements.push(`welcome: 3 lines ${ms} ms after the owner's first chat line; none after more chat and a bot reconnect (lastWelcomed ${settings.get('lastWelcomed')})`);
   }, 120_000);
+
+  it('a player\'s command on a bot without operator rights: whispered to them, another player sees nothing', async () => {
+    const b = bot!;
+    const askerName = uniqueName('UxAsker');
+    const asker = await connectPlayer(askerName);
+    const otherName = uniqueName('UxOther');
+    const other = await connectPlayer(otherName);
+    /** [type, source, message] of every text packet a player gets. */
+    const got = (pl: Player): [string, string, string][] => {
+      const out: [string, string, string][] = [];
+      pl.conn.on('text', (p) => out.push([p.type, (p.source_name ?? '').replace(/§./g, ''), p.message]));
+      return out;
+    };
+    const askerGot = got(asker);
+    const otherGot = got(other);
+    const outputs: string[] = [];
+    b.conn.on('command_output', (p: { success_count?: number; output?: { message_id?: string }[] }) => {
+      outputs.push(`${p.success_count ?? '?'} ${(p.output ?? []).map((o) => o.message_id ?? '').join(',')}`);
+    });
+    try {
+      await coreCmd('deop', b.name); // the bot is a member, like a bot nobody made an operator
+      await coreCmd('deop', otherName); // a member too: an operator gets the server's grey feedback line of every command (below)
+      await sleep(1500);
+      (b.chat.owners.names as string[]).push(askerName);
+      const t0 = Date.now();
+      asker.say('!pos');
+      const w = await until(() => askerGot.find(([type, from, m]) => type === 'whisper' && from.startsWith(b.name) && m.startsWith('pos ')), 10_000, 'the whispered !pos');
+      const ms = Date.now() - t0;
+      await sleep(2000);
+      console.log(`asker: ${JSON.stringify(askerGot)}\nother: ${JSON.stringify(otherGot)}\n/tell outputs: ${outputs.join('; ')}`);
+      expect(w[2]).toMatch(/^pos -?\d+/);
+      expect(otherGot.filter(([, , m]) => m.includes('pos ') || m.includes('replies come in the chat'))).toEqual([]);
+      expect(askerGot.filter(([type, , m]) => type !== 'whisper' && m.startsWith('pos '))).toEqual([]); // not in the chat as well
+      expect(b.chat.whisperStatus().state).toBe('on');
+
+      // an operator gets the server's command feedback (sendcommandfeedback): a grey `[bot: whispered to ...]` line
+      await coreCmd('op', otherName);
+      await sleep(1500);
+      let n = otherGot.length;
+      asker.say('!pos');
+      await until(() => askerGot.filter(([type, , m]) => type === 'whisper' && m.startsWith('pos ')).length >= 2 ? true : undefined, 10_000, 'the second whisper');
+      await sleep(2000);
+      const opSaw = otherGot.slice(n).filter(([, , m]) => m.includes('commands.message.display.outgoing')).length;
+
+      // replyTo chat: in the chat, for everyone
+      b.settings.set('replyTo', 'chat');
+      n = otherGot.length;
+      asker.say('!pos');
+      await until(() => otherGot.slice(n).find(([type, from, m]) => type !== 'whisper' && from.startsWith(b.name) && m.startsWith('pos ')), 10_000, '!pos in the chat');
+      measurements.push(`whisper: a member-permission bot's /tell reached the asker in ${ms} ms (command_output: ${outputs.join('; ') || 'none'}); a member player got none of it; an operator player got ${opSaw} feedback line${opSaw === 1 ? '' : 's'} of it; replyTo chat put it in the chat`);
+    } finally {
+      b.settings.set('replyTo', 'whisper');
+      await coreCmd('op', b.name).catch(() => undefined);
+      await asker.close().catch(() => undefined);
+      await other.close().catch(() => undefined);
+    }
+  }, 60_000);
 
   it('!do what can you do: one answer line, nothing runs', async () => {
     const b = bot!;

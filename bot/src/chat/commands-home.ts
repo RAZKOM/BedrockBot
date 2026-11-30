@@ -400,13 +400,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         // Track B12 (ADR 0137): the junk out of the home chests and thrown away
         reply(`unload junk: taking the junk out of ${known} known container${known === 1 ? '' : 's'} and throwing it away${processes.paused ? ' (held: !resume)' : ''}`);
         const p = start({ kind: 'unload', junk: true });
-        void p.result.then((r) => reply(r?.kind === 'unload' ? junkCleanLine(r.report) : 'unload junk: stopped'));
+        void p.result.then((r) => reply(r?.kind === 'unload' ? junkCleanLine(r.report) : 'unload junk: stopped', 'quiet'));
         return;
       }
       const load = logistics.load();
       reply(`unloading ${load.stacks} stack${load.stacks === 1 ? '' : 's'}${load.fullBoxes ? ` and ${load.fullBoxes} full shulker box${load.fullBoxes === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${processes.paused ? ' (held: !resume)' : ''}`);
       const p = start({ kind: 'unload', all: a === 'all' });
-      void p.result.then((r) => reply(r?.kind === 'unload' ? unloadLine(r.report) : 'unload: stopped'));
+      void p.result.then((r) => reply(r?.kind === 'unload' ? unloadLine(r.report) : 'unload: stopped', 'quiet'));
     },
   });
 
@@ -442,9 +442,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         // have changed since: the owner's /replaceitem, a hopper), as the help says
         const p = start({ kind: 'scan', force: true, retry: true });
         void p.result.then((r) => {
-          if (r?.kind !== 'scan') return reply('chests: scan stopped');
+          if (r?.kind !== 'scan') return reply('chests: scan stopped', 'quiet');
           for (const q of r.report.pending ?? []) chore.appeared(q); // Track AN: read by the chore at the next idle moment
-          reply(scanLine(r.report));
+          reply(scanLine(r.report), 'quiet');
         });
         return;
       }

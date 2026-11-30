@@ -69,6 +69,7 @@ import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/f
 import { takeoffWet } from '../skills/fly/takeoff-water.ts'; // Track F5a
 import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts'; // Track M3
 import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // Track M3 (Track K8: fleeToward)
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 export const FLY_COMMANDS = ['fly', 'land'] as const;
 
@@ -2313,7 +2314,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     return top === undefined || top >= cell.y;
   };
   /** Track F5b: `!fly via <wp> ...` / `!fly route <prefix> [noshortcut]`: the waypoints as a corridor (skills/fly/cave/route.ts). */
-  const flyRoute = async (args: readonly string[], reply: (s: string) => void): Promise<void> => {
+  const flyRoute = async (args: readonly string[], reply: (s: string, tag?: TagLike) => void): Promise<void> => {
     const store = waypointStoreOf(task);
     if (!store) {
       reply('fly: no waypoints here');
@@ -2385,9 +2386,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     }
     const provider = new WaypointProvider(points, { covered: coveredCell, dim: dim() });
     const last = points[points.length - 1]!;
-    reply(`flying ${label}${on ? ' (cave style)' : ' (flyCave off: walking underground)'}; ${kitLine(k)}`);
+    reply(`flying ${label}${on ? ' (cave style)' : ' (flyCave off: walking underground)'}; ${kitLine(k)}`, 'normal');
     const r = await runCorridorTrip(w, provider, last.cell, last.name, tripStyle());
-    reply(corridorEndLine(r, last.name));
+    reply(corridorEndLine(r, last.name), 'quiet');
   };
   /** Track K4: the `!fly` runs whose spare elytra pass was made, and what their refusal adds (the run after the pass). */
   const spareAsked = new WeakSet<object>();
@@ -2406,8 +2407,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       const sub = args[0]?.toLowerCase();
       let gen = flyGen;
       const live = (): boolean => gen === flyGen;
-      const reply = (m: string): void => {
-        if (live()) ctx.reply(m);
+      const reply = (m: string, tag?: TagLike): void => {
+        if (live()) ctx.reply(m, tag);
         else log.info(`fly: a superseded trip's line not said: ${m}`);
       };
       if (sub === 'stop') {
@@ -2421,7 +2422,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           if (flyOwned.has(p)) {
             void p.result.then(
               (r) => {
-                if (r.reason !== 'interrupted' && r.reason !== 'replaced') reply(flyEndLine(r));
+                if (r.reason !== 'interrupted' && r.reason !== 'replaced') reply(flyEndLine(r), 'quiet');
               },
               () => undefined,
             );
@@ -2482,7 +2483,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         void (async () => {
           const p = await takeOver(t.goal, t.label, t.half, true);
           if (!p) {
-            reply('fly: the flight is landing; try again once it stands');
+            reply('fly: the flight is landing; try again once it stands', 'quiet');
             return;
           }
           flyOwned.add(p);
@@ -2493,11 +2494,11 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
             return;
           }
           if (r.reason === 'interrupted' || r.reason === 'replaced') return;
-          reply(flyEndLine(r));
+          reply(flyEndLine(r), 'quiet');
           if (!landed || (r.ok && r.target.cell?.kind === 'goal' && r.report?.onTarget === true)) return;
           const w = t.player ? await come0(t.player) : await walk0({ type: 'block', p: t.goal }, {}, `walking to ${t.label}`);
-          if (w.ok) reply(`walked to ${t.label}`);
-          else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`);
+          if (w.ok) reply(`walked to ${t.label}`, 'normal');
+          else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
         })();
         return;
       }
@@ -2564,7 +2565,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           const r = await runCorridorTrip(corridorWiring(), prov, t.goal, t.label, tripStyle());
           if (!noCorridorAtAll(r)) {
             said = true;
-            reply(corridorEndLine(r, t.label));
+            reply(corridorEndLine(r, t.label), 'quiet');
             return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? 'failed' };
           }
         }
@@ -2586,39 +2587,39 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const tk = await takeoffFor(from, goalTarget, sky, flightRockets(k));
         if ('refuse' in tk) {
           if (t.player) {
-            reply(tk.refuse);
+            reply(tk.refuse, 'quiet');
             return;
           }
           // under a roof (indoors at home): the goto's way, a walk to a takeoff site and the flight from there (pve.walk
           // is the flying walk: autoFly, the site, the re-check on the way), the walk for the rest when none is found
-          reply(`${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}: walking to a takeoff site for ${t.label}`);
+          reply(`${tk.refuse.replace(/^fly: /, '').replace(/; walk outside first$/, '')}: walking to a takeoff site for ${t.label}`, 'normal');
           const auto = await autoFly(t.goal, t.label, t.half);
           const w = auto ? await runAuto(auto, () => t.goal, t.label, t.half, rest, (leg) => walk0(leg, {}, `walking to ${t.label} (to open sky)`)) : await rest();
           if (said) return;
-          if (w.ok) reply(`walked to ${t.label}`);
-          else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`);
+          if (w.ok) reply(`walked to ${t.label}`, 'quiet');
+          else if (w.reason !== 'interrupted') reply(`fly: the trip to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
           return;
         }
         // Track F13: nothing loose and the box's refill cannot be made here: the reason, not `flying to` and then the refusal
         const noRefill = refillRefusal(k);
         if (noRefill) {
-          reply(noRefill);
+          reply(noRefill, 'quiet');
           return;
         }
         const f = await planFlight(from, t.goal, t.label, t.half, true);
         Object.assign(f.target, tk);
         if (controller.active) {
-          reply('fly: already flying');
+          reply('fly: already flying', 'quiet');
           return;
         }
         const p = start(f.target);
         flyOwned.add(p);
         const walking = f.target.cell && f.target.cell.kind !== 'goal' ? `, then walking ${Math.round(hdist(f.target, goalTarget))} blocks` : '';
-        reply(`flying to ${t.label} (${Math.round(distance)} blocks, about ${flightSeconds(distance)} s${walking}; ${kitLine(k)})`);
+        reply(`flying to ${t.label} (${Math.round(distance)} blocks, about ${flightSeconds(distance)} s${walking}; ${kitLine(k)})`, 'normal');
         if (f.said) reply(f.said);
         const r = await retryShort(await p.result, from, t.goal, t.label, t.half);
         if (r.reason === 'interrupted' || r.reason === 'replaced') return;
-        reply(flyEndLine(r));
+        reply(flyEndLine(r), 'quiet');
         // on the goal itself (an exact landing that stood on it): nothing to walk. The server's slide goes on after the
         // settle (bds-fly: 0.6 to 1.0 blocks more, once to a 3x3 platform's edge, held there by the sneak): wait for
         // the body to stop, and walk back onto the goal block when it ended more than 0.8 from its centre
@@ -2631,8 +2632,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         if (!walkable || !live()) return;
         const w = t.player ? await come0(t.player) : await rest(r.report?.entry?.end === 'landed');
         if (said) return;
-        if (w.ok) reply(`walked to ${t.label}`);
-        else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`);
+        if (w.ok) reply(`walked to ${t.label}`, 'normal');
+        else if (w.reason !== 'interrupted') reply(`fly: landed, but the walk to ${t.label} failed (${w.reason ?? 'failed'})`, 'quiet');
       })();
       };
       // Track F4b: a long trip to a covered goal (a cave, a chamber) follows the coarse layer's corridor when the task has one
@@ -2652,9 +2653,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
           // answer for a flight: the plain flight walks to a takeoff site, flies and lands near the goal, then walks
           if (!live()) return;
           if (noCorridorAtAll(r)) {
-            reply(`no corridor from here (${r.reason ?? 'none'}); flying the plain way`);
+            reply(`no corridor from here (${r.reason ?? 'none'}); flying the plain way`, 'normal');
             void plain();
-          } else reply(corridorEndLine(r, t.label));
+          } else reply(corridorEndLine(r, t.label), 'quiet');
         });
         return;
       }

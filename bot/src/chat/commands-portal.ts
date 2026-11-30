@@ -22,6 +22,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { FireProcess, PortalProcess, type PortalOutcome } from '../tasks/process/portal.ts';
 import { SurfaceProcess } from '../tasks/process/surface.ts'; // Track BF
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
+import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
 
 export const PORTAL_COMMANDS = ['nether', 'overworld', 'portal'] as const;
 
@@ -154,7 +155,7 @@ export function registerPortalCommands(d: CommandDeps): void {
   };
 
   // ---- commands ----------------------------------------------------------------------------------
-  const trip = (target: number, reply: (m: string) => void): void => {
+  const trip = (target: number, reply: (m: string, tag?: TagLike) => void): void => {
     const here = dim();
     if (here === target) {
       reply(`already in the ${dimensionName(target)}`);
@@ -181,7 +182,7 @@ export function registerPortalCommands(d: CommandDeps): void {
     processes.add(p);
     reply(`going to the ${dimensionName(target)} (portal ${fmt(portalHint(target))})`);
     void p.result.then((r) => {
-      if (r.ok || (r.reason !== 'interrupted' && r.reason !== 'replaced')) reply(portalEndLine(r, target));
+      if (r.ok || (r.reason !== 'interrupted' && r.reason !== 'replaced')) reply(portalEndLine(r, target), 'quiet');
     });
   };
   /** The portal the trip will likely use (waypoint), for the first reply. */

@@ -111,14 +111,11 @@ export class ChatTap {
     this.capacity = capacity;
   }
 
-  /** Wrap `chat.say` on this instance (every reply goes through it). */
-  attach(chat: Pick<Chat, 'say'>): void {
-    const orig = chat.say.bind(chat);
-    chat.say = (message: string): boolean => {
-      const sent = orig(message);
-      this.add(message, sent);
-      return sent;
-    };
+  /** Every line the chat says, at the panel's level (`verbosePanel`, docs/chat-style.md "Levels and channels"). */
+  attach(chat: Pick<Chat, 'onSaid' | 'channelShows'>): void {
+    chat.onSaid((l) => {
+      if (chat.channelShows('panel', l.level, l.topic)) this.add(l.text, l.sent);
+    });
   }
 
   add(text: string, sent: boolean, ts = Date.now()): void {
@@ -502,9 +499,9 @@ export function setupPanel(d: PanelDeps): Panel {
       }
       void away.test().then(
         (lines) => {
-          for (const l of lines) reply(l);
+          for (const l of lines) reply(l, 'quiet');
         },
-        (e: unknown) => reply(scrub(`notify test failed: ${e instanceof Error ? e.message : String(e)}`)),
+        (e: unknown) => reply(scrub(`notify test failed: ${e instanceof Error ? e.message : String(e)}`), 'quiet'),
       );
     },
   });

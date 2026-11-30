@@ -170,7 +170,8 @@ export function colorize(text: string): string {
 }
 
 /** `text` cut so that it, with "..." added, is at most `bytes` bytes (text that fits is returned as it is). */
-function cutTo(text: string, bytes: number): string {
+/** `text` cut (with `...`) to at most `bytes` UTF-8 bytes. */
+export function cutTo(text: string, bytes: number): string {
   if (wireSize(text) <= bytes) return text;
   let t = text.slice(0, bytes - 3);
   while (t.length > 0 && wireSize(t) > bytes - 3) t = t.slice(0, -1);

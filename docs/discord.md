@@ -160,6 +160,14 @@ here)`. For 2 min after a command, what that command says follows into the same 
 messages: a `!goto`'s `walking to ...` comes as the reply, its `arrived at ...` a few seconds later. Only the
 command's own lines follow ("Which lines are a command's own"); up to 4 commands are followed at once.
 
+**How much follows.** Every line the bot says has a level (`quiet`: questions, alerts, a job's end line; `normal`:
+also the start line and the major steps; `verbose`: also the reasons; `debug`: everything), and Discord gets the
+lines at or under `verboseDiscord` (default `normal`): a `!get iron` sends its start and its end line, not each
+step's reason. `!verbose discord verbose` sends the reasons too; `!verbose discord verbose fly` only for `!fly`
+(`verboseTopics`; by default `build` follows at `verbose`, its lines are not tagged yet). The game chat of a
+command typed in Discord shows only the `quiet` lines (`verboseChat`). See
+[chat-style.md "Levels and channels"](chat-style.md#levels-and-channels).
+
 **Notes.** Every note away mode's limiter lets through ([away.md](away.md) "Notifications": alerts and questions, at
 most 5 in 10 minutes, a question at most every 10 s) goes to the notes target, built as the webhook's message (the
 push line in the text, one embed). With `dm` each listed user gets it as a direct message. Discord lets a bot open a
