@@ -7,7 +7,7 @@
 //   jump   - cardinal, up by more than the step height and at most 1.25, head room above the start.
 //   drop   - cardinal, walk off an edge and fall up to `maxDrop` (3) blocks.
 //   pillar - straight up one block: jump and place a throwaway block under the feet (`allowPlace`).
-// Track BC, the moves that dig (`allowBreak`; baritone/moves.ts, Baritone's movements, LGPL-3.0):
+// the moves that dig (`allowBreak`; baritone/moves.ts, Baritone's movements, LGPL-3.0):
 //   walk + dig   - MovementTraverse: the 1 or 2 body cells ahead are broken first (dig-through, as before).
 //   jump + dig   - MovementAscend: the head room over the start and the target's body cells are broken.
 //   drop + dig   - MovementDescend: the three body cells of the column one lower are broken, a full floor
@@ -15,16 +15,16 @@
 //   downward     - MovementDownward: the block under the feet is dug and the body drops one; only under the
 //                  shaft rules (mine/tunnel.ts `shaftRule`) and with pillar-up planned as the way back.
 //   pillar + dig - MovementPillar: the cell above the head is broken before the jump.
-// Track AJ, movement variety (`moves`, docs/pathfinding.md "Movement variety"):
+// movement variety (`moves`, docs/pathfinding.md "Movement variety"):
 //   swim     - into still water (walk in, or drop up to 3 onto the surface), between surface cells
 //              (8 neighbours), never under water.
-//   swimOut  - from the surface onto a bank at the water level up to 1 block higher; Track W1: from under
+//   swimOut  - from the surface onto a bank at the water level up to 1 block higher; from under
 //              water onto a floor beside at the feet level or 1 higher. Never over a 1-block lip (a bank 2
 //              above the top water cell): BDS does not lift a swimming body that high (measured, the model agrees).
-//              Track W2 (`digOut`, nav/digout.ts): from a surface node onto the block at the water's level after
+//              `digOut`, nav/digout.ts: from a surface node onto the block at the water's level after
 //              breaking the lip (and the head room over it), then up a taller bank by jumps with breaks (`ascend`)
 //              from the cut's nodes only, even without `allowBreak`; priced so a swim exit wins unless far longer.
-// Track W1, under water (`moves.dive`, docs/pathfinding.md "Water (Track W1)", nav/water.ts):
+// under water (`moves.dive`, docs/pathfinding.md "Water", nav/water.ts):
 //   dive     - into a dive node (NavGrid.dive: the body's cells water, not a surface node): down from the
 //              surface or a dive node (sneak), up a column or a waterfall (jump), across under water (8
 //              neighbours), in from a floor at the feet level or a drop. Up from a dive node onto the
@@ -47,21 +47,21 @@ import { PHYSICS } from '../input/physics.ts';
 import { halfTop, type TerrainClass } from '../terrain/classify.ts';
 import { boxesAtCell } from '../terrain/query.ts';
 import type { BreakRules, NavBlockFace } from './actions.ts';
-import { BestSoFar, FAILURE_NODES_FACTOR, MIN_DIST_PATH } from './baritone/bestSoFar.ts'; // Track BA: partial-path selection (ported, LGPL-3.0)
-import { ascend, createBreakMoveContext, descend, downward, pillar, sneakFits, traverse, type BreakMoveContext } from './baritone/moves.ts'; // Track BC: the moves that dig (ported, LGPL-3.0) and sneak-through
+import { BestSoFar, FAILURE_NODES_FACTOR, MIN_DIST_PATH } from './baritone/bestSoFar.ts'; // partial-path selection (ported, LGPL-3.0)
+import { ascend, createBreakMoveContext, descend, downward, pillar, sneakFits, traverse, type BreakMoveContext } from './baritone/moves.ts'; // the moves that dig (ported, LGPL-3.0) and sneak-through
 import { DEFAULT_COSTS, dropCost, type PathCosts } from './costs.ts';
-import { goalTest, levelWeights, type NavGoal, type GoalTest } from './goals.ts'; // Track R: NavGoal (task 7.10 goal types)
-import { longDrops, type LongDrop } from '../fall/plan.ts'; // Track BI: long falls
+import { goalTest, levelWeights, type NavGoal, type GoalTest } from './goals.ts'; // NavGoal (task 7.10 goal types)
+import { longDrops, type LongDrop } from '../fall/plan.ts'; // long falls
 import type { FallPolicy } from '../fall/policy.ts';
 import { CROSS_BLOCKED, CROSS_CLEAR, CROSS_TOGGLE, VARIETY_CLIMBER, VARIETY_LADDER, VARIETY_TRAPDOOR, VARIETY_WATER, cellKey, type NavGrid } from './grid.ts';
-import { airBudget, diveGoalBudget, underSurface } from './water.ts'; // Track W1
-import { DIG_OUT_MAX_STEPS, DIG_OUT_PENALTY, DigOutRefusals, digOutStep, type DigOutReport } from './digout.ts'; // Track W2
-import { DIG_WAY_PENALTY, digWayBreakTicks, type DigWay } from './digway.ts'; // Track W3
+import { airBudget, diveGoalBudget, underSurface } from './water.ts';
+import { DIG_OUT_MAX_STEPS, DIG_OUT_PENALTY, DigOutRefusals, digOutStep, type DigOutReport } from './digout.ts';
+import { DIG_WAY_PENALTY, digWayBreakTicks, type DigWay } from './digway.ts';
 
 export type { PathCosts } from './costs.ts';
 export { DEFAULT_COSTS } from './costs.ts';
 
-export type MoveKind = 'start' | 'walk' | 'diag' | 'jump' | 'drop' | 'pillar' | 'swim' | 'swimOut' | 'climb' | 'climbOut' | 'parkour' | 'downward' | 'sneak' | 'dive'; // Track AJ: swim .. parkour; Track BC: downward, sneak; Track W1: dive
+export type MoveKind = 'start' | 'walk' | 'diag' | 'jump' | 'drop' | 'pillar' | 'swim' | 'swimOut' | 'climb' | 'climbOut' | 'parkour' | 'downward' | 'sneak' | 'dive'; // swim .. parkour; downward, sneak; dive
 
 /** World changes a move needs before (dig, use) or while (place) it is walked. */
 export interface NodeActions {
@@ -85,19 +85,19 @@ export interface PathNode {
   cost: number;
   act?: NodeActions;
   /**
-   * Track AJ: a parkour move: the takeoff node (the last floor before the gap), the gap's length (1
+   * a parkour move: the takeoff node (the last floor before the gap), the gap's length (1
    * or 2 blocks) and whether the run-up is sprinted.
    */
   gap?: { x: number; y: number; z: number; length: number; sprint: boolean };
   /**
-   * Track W2: the node is on a dig-out staircase (PathSearch `F_CUT`): its step count from the water, + CUT_UNPAID
+   * the node is on a dig-out staircase (PathSearch `F_CUT`): its step count from the water, + CUT_UNPAID
    * while no step of it has been dug yet (a plain swimOut: the first dug stair step pays DIG_OUT_PENALTY). A re-plan
    * from it (PathOptions.startCut) goes on up the stair.
    */
   cut?: number;
 }
 
-/** Track AJ: the movement-variety moves a search may use (all default true). */
+/** the movement-variety moves a search may use (all default true). */
 export interface MoveSet {
   /** Swim on the surface of still water (enter, cross, climb out). */
   swim?: boolean;
@@ -107,28 +107,28 @@ export interface MoveSet {
   parkour1?: boolean;
   /** Jump 2-block gaps with a 2-block sprint run-up. */
   parkour2?: boolean;
-  // Track BC: the moves that dig (under `allowBreak`; dig-through itself is always on with it)
+  // the moves that dig (under `allowBreak`; dig-through itself is always on with it)
   /** Jump up one block after breaking the head room (MovementAscend). */
   digAscend?: boolean;
   /** Step down one block after breaking into the lower column (MovementDescend). */
   digDescend?: boolean;
   /** Dig the block under the feet and drop one (MovementDownward; needs `allowPlace` for the way back). */
   digDownward?: boolean;
-  /** Track BC: walk sneaking through cells the body only fits sneaking (a 1.5-high gap under a top slab). */
+  /** walk sneaking through cells the body only fits sneaking (a 1.5-high gap under a top slab). */
   sneak?: boolean;
   /**
-   * Track BG: through trapdoors in floors and ceilings (hatches): down onto the ladder under one or through
+   * through trapdoors in floors and ceilings (hatches): down onto the ladder under one or through
    * it onto a floor / into water, up a ladder through one above (a closed one is opened first: `allowOpen`).
    */
   trapdoor?: boolean;
   /**
-   * Track W1: under water: down from the surface, through flooded passages, up water columns and waterfalls,
+   * under water: down from the surface, through flooded passages, up water columns and waterfalls,
    * out onto a floor beside (needs `swim`: the surface moves). Within the air budget (PathOptions.air).
    */
   dive?: boolean;
 }
 
-/** Track R1: the owner's rules a "why unreachable" search lifts (PathOptions.relax, nav/reach.ts). */
+/** the owner's rules a "why unreachable" search lifts (PathOptions.relax, nav/reach.ts). */
 export interface PathRelax {
   built?: boolean;
   liquid?: boolean;
@@ -139,7 +139,7 @@ export interface PathRelax {
 }
 
 export interface PathOptions {
-  /** Track AJ: movement-variety moves (default: all on). */
+  /** movement-variety moves (default: all on). */
   moves?: MoveSet;
   costs?: Partial<PathCosts>;
   /**
@@ -150,7 +150,7 @@ export interface PathOptions {
   /** Search-time budget in ms (summed over slices; checked every 64 expansions). Default 250. */
   maxMs?: number;
   /**
-   * Track EF1 (decision 0127, docs/pathfinding.md "A near walk has a bound"): nodes whose cost from the start is above
+   * decision 0127, docs/pathfinding.md "A near walk has a bound": nodes whose cost from the start is above
    * this (ticks) are not expanded. Within the bound the search is exhaustive: a way costlier than it is no way (`none`
    * with nothing unloaded inside it), at once instead of a search of the whole loaded world. Default none.
    */
@@ -170,17 +170,17 @@ export interface PathOptions {
   /** Cells (cellKey) not to break (a dig there failed). */
   noBreak?: ReadonlySet<number>;
   /**
-   * Track BC: Baritone's way with a gravity block over a dug cell (the falling stack is dug too and its
+   * Baritone's way with a gravity block over a dug cell (the falling stack is dug too and its
    * break times are paid: `BreakRules.allowGravityAbove`). Default false: the owner's rule, refused.
    */
   allowGravityAbove?: boolean;
-  /** Track BC: throwaway blocks in the hotbar (the dig-down move needs the depth + 4 for the pillar back up). Default 0. */
+  /** throwaway blocks in the hotbar (the dig-down move needs the depth + 4 for the pillar back up). Default 0. */
   throwaway?: number;
-  /** Track S: extra ticks (>= 0) for a move that ends in feet cell (x, y, z): mob / spawner avoidance (nav/avoidance.ts). */
+  /** extra ticks (>= 0) for a move that ends in feet cell (x, y, z): mob / spawner avoidance (nav/avoidance.ts). */
   cellCost?: (x: number, y: number, z: number) => number;
-  /** Track R: cells (cellKey) not to pillar in / doors (lower half) not to open (blacklisted place / use failures). */
+  /** cells (cellKey) not to pillar in / doors (lower half) not to open (blacklisted place / use failures). */
   noAction?: ReadonlySet<number>;
-  /** Track BI: drops deeper than `maxDrop` (damage within the health budget, water-bucket clutches; skills/fall/plan.ts). Default none. */
+  /** drops deeper than `maxDrop` (damage within the health budget, water-bucket clutches; skills/fall/plan.ts). Default none. */
   falls?: FallPolicy;
   /**
    * Extra ticks for a move that falls more than FARMLAND_SAFE_FALL onto farmland (it can trample it;
@@ -189,7 +189,7 @@ export interface PathOptions {
    */
   farmlandDropCost?: number;
   /**
-   * Track W1: the body's air (0..300 ticks; the server's `air`, else the navigator's clock) when the plan
+   * the body's air (0..300 ticks; the server's `air`, else the navigator's clock) when the plan
    * starts. Read only for a start with the head under water: its stretch to air may take (air - 20) / 1.5
    * ticks (at least 60); a breathing start allows (300 - 110) / 1.5 per stretch (water.ts airBudget). The
    * stretch counts the moves' own ticks (not `underground` / `underwater` / avoidance prices).
@@ -197,30 +197,30 @@ export interface PathOptions {
    */
   air?: number;
   /**
-   * Track W2 (nav/digout.ts): a way out of water by digging: a step broken into a lip beside a surface swim node,
+   * nav/digout.ts: a way out of water by digging: a step broken into a lip beside a surface swim node,
    * a staircase cut up a taller bank from there (jumps with breaks from the cut's nodes only), under the break
    * rules, even without `allowBreak`. Needs a dig action. Default false (the navigator turns it on: `digOut`).
    */
   digOut?: boolean;
-  /** Track W2: the start node is on a dig-out staircase (its PathNode.cut in the path walked so far). */
+  /** the start node is on a dig-out staircase (its PathNode.cut in the path walked so far). */
   startCut?: number;
   /**
-   * Track W3 (nav/digway.ts): the dig way (level 1) of a goto whose plain search found no way: the moves that dig (needs
+   * nav/digway.ts: the dig way (level 1) of a goto whose plain search found no way: the moves that dig (needs
    * `allowBreak` too), natural terrain only, at most `left` blocks in this plan, each priced DIG_WAY_PENALTY more.
    */
   /**
-   * Track R1 (nav/reach.ts): the owner's rules a "why unreachable" search lifts (never a plan that is walked):
+   * nav/reach.ts: the owner's rules a "why unreachable" search lifts (never a plan that is walked):
    * `built` breaks built blocks (break rules and the dig way's natural-only rule), `liquid` digs beside a liquid,
    * `gravity` digs under or beside a gravity block, `slow` lifts the dig way's DIG_WAY_MAX_TICKS.
    */
   relax?: PathRelax;
   /**
-   * Track R1: a goal in unloaded world with no partial end worth walking: end at the most promising node that touched
+   * a goal in unloaded world with no partial end worth walking: end at the most promising node that touched
    * unloaded world instead (the frontier end, PathSearch `frontier`). The navigator sets it at a goto's last level.
    */
   frontier?: boolean;
   /**
-   * Track R8: the navigator's near end (its goal within NEAR_END of the body): a search that does not reach the goal ends
+   * the navigator's near end (its goal within NEAR_END of the body): a search that does not reach the goal ends
    * at the node whose eye (feet + 1.62) is nearest this point (the goal cell's centre), at any distance from the start,
    * not at the partial-path bests (Baritone's 5 blocks off the start at least; the goal's heuristic, flat over the levels
    * it accepts, is no measure of how near). The start when no node is nearer by NEAR_GAIN.
@@ -228,14 +228,14 @@ export interface PathOptions {
   nearEnd?: Vec3;
   digWay?: DigWay;
   /**
-   * Track R5: the start is a perch (`locatePerch`): the body stands at this feet height in the start cell on a top the
+   * the start is a perch (`locatePerch`): the body stands at this feet height in the start cell on a top the
    * stand rule has no node for (a fence's, a wall's or a closed gate's 1.5; a top that does not cover the centre). The
    * start is that node when the cell gives no other and `NavGrid.perch` says the same feet; only walks, jumps, drops
    * and long drops leave it (no digs, pillars, parkour or sneaks: their rules assume a full floor).
    */
   startFeet?: number;
   /**
-   * Track R6: a `block` goal whose cell is a perch the body can be put on (`perchGoal` with `enter`: a fence's, a
+   * a `block` goal whose cell is a perch the body can be put on (`perchGoal` with `enter`: a fence's, a
    * wall's or a closed gate's top) is reached by one more move into it, from a cardinal neighbour node whose feet are
    * at most MAX_JUMP_RISE lower and no higher (a step up of up to STEP, else a jump with its head room): the last
    * move of a path, never a node anything leaves. No drop goes into it. The navigator sets it for such a goal.
@@ -249,7 +249,7 @@ export const FARMLAND_SAFE_FALL = 0.75;
 export interface PathResult {
   /**
    * found: ends at the goal. partial: ends at the best node towards the goal (search limit hit, or
-   * the search touched unloaded world; Track BA: the first of Baritone's coefficient bests 5+ blocks
+   * the search touched unloaded world; the first of Baritone's coefficient bests 5+ blocks
    * from the start, else the start alone with reason `no_progress`). none: the goal cannot be reached from the start
    * (exhaustive), or the start is not standable.
    */
@@ -266,15 +266,15 @@ export interface PathResult {
   /** The search stopped at maxNodes / maxMs. */
   limited: boolean;
   /**
-   * Track BA: `no_progress`: a partial search whose bests (baritone/bestSoFar.ts) are all within
+   * `no_progress`: a partial search whose bests (baritone/bestSoFar.ts) are all within
    * MIN_DIST_PATH (5 blocks) of the start: the path is the start node alone (a failed plan, not a
    * path to follow).
    */
   reason?: 'no_progress';
-  /** Track R1: a partial path that ends at the frontier end (PathOptions.frontier). */
+  /** a partial path that ends at the frontier end (PathOptions.frontier). */
   frontier?: boolean;
   /**
-   * Track W2: a search from water that did not reach the goal (none, or a partial that went nowhere): the dig-out
+   * a search from water that did not reach the goal (none, or a partial that went nowhere): the dig-out
    * steps it refused, by reason (nav/digout.ts `trappedWhy` says it in words). Only with `digOut` on.
    */
   digOut?: DigOutReport;
@@ -282,17 +282,17 @@ export interface PathResult {
 
 /** Highest feet rise a jump can take (apex of a standing jump is 1.2522). */
 export const MAX_JUMP_RISE = 1.25;
-/** Track R8: a near end's node must have its eye this much nearer the point (PathOptions.nearEnd) than the start's. */
+/** a near end's node must have its eye this much nearer the point (PathOptions.nearEnd) than the start's. */
 export const NEAR_GAIN = 0.25;
-/** Track R8: the eye over the feet (dig/look.ts EYE_HEIGHT) for the near end's distance. */
+/** the eye over the feet (dig/look.ts EYE_HEIGHT) for the near end's distance. */
 const NEAR_EYE = 1.62;
-/** Track BG: deepest fall (blocks below the feet) through a hatch into still water (Baritone's MovementFall takes any height). */
+/** deepest fall (blocks below the feet) through a hatch into still water (Baritone's MovementFall takes any height). */
 export const HATCH_WATER_FALL = 16;
 const STEP = PHYSICS.stepHeight + 1e-6;
 const FLAT = 1e-6;
 
 /**
- * Track R2: a pillar-up is tried only with something other than air (a wall, a ledge, a ceiling, water, an
+ * a pillar-up is tried only with something other than air (a wall, a ledge, a ceiling, water, an
  * unloaded cell) within this many levels over the feet in the 3 x 3 columns round it: from a pillar in open air
  * the body can only drop back down where it came from. On the owner's live settings the pillars over every flat
  * node took 65 % of a search's expansions (Realm 2026-11-08: the cave entry walk cut by its budget, then into a
@@ -318,39 +318,39 @@ const M_DIAG = 2;
 const M_JUMP = 3;
 const M_DROP = 4;
 const M_PILLAR = 5;
-const M_SWIM = 6; // Track AJ: movement variety
+const M_SWIM = 6; // movement variety
 const M_SWIM_OUT = 7;
 const M_CLIMB = 8;
 const M_CLIMB_OUT = 9;
 const M_PARKOUR = 10;
-const M_DOWNWARD = 11; // Track BC
-const M_SNEAK = 12; // Track BC
-const M_DIVE = 13; // Track W1
-/** Track W1: a dive goal's way up to air is looked for this many cells over its feet. */
+const M_DOWNWARD = 11;
+const M_SNEAK = 12;
+const M_DIVE = 13;
+/** a dive goal's way up to air is looked for this many cells over its feet. */
 const RISE_SCAN = 48;
 const MOVE_CODES: readonly MoveKind[] = ['start', 'walk', 'diag', 'jump', 'drop', 'pillar', 'swim', 'swimOut', 'climb', 'climbOut', 'parkour', 'downward', 'sneak', 'dive'];
-/** Track E14: moves that land with a jump; with farmlandDropCost, a jump's landing on farmland costs it too (it tramples). */
+/** moves that land with a jump; with farmlandDropCost, a jump's landing on farmland costs it too (it tramples). */
 const FARMLAND_JUMPS: ReadonlySet<number> = new Set((['jump', 'parkour', 'swimOut'] as const).map((m) => MOVE_CODES.indexOf(m)));
 /** Node flag: the node stands in a doorway (only cardinal walks leave it). */
 const F_PASSAGE = 1;
-/** Track AJ: node flags: swimming on the surface; climbing (feet in a climber cell, no floor). */
+/** node flags: swimming on the surface; climbing (feet in a climber cell, no floor). */
 const F_SWIM = 2;
 const F_CLIMB = 4;
-/** Track BC: the body only fits sneaking (a low ceiling: baritone/moves.ts `sneakFits`); only sneak moves leave it. */
+/** the body only fits sneaking (a low ceiling: baritone/moves.ts `sneakFits`); only sneak moves leave it. */
 const F_SNEAK = 8;
-/** Track W1: the body under water in a dive node (NavGrid.dive); only dive moves leave it. */
+/** the body under water in a dive node (NavGrid.dive); only dive moves leave it. */
 const F_DIVE = 16;
-/** Track W2: a node of a dig-out staircase (nav/digout.ts): jumps with breaks are planned from it without `allowBreak`. */
+/** a node of a dig-out staircase (nav/digout.ts): jumps with breaks are planned from it without `allowBreak`. */
 const F_CUT = 32;
-/** Track R5: the start node is a perch (PathOptions.startFeet): only walks, jumps, drops and long drops leave it. */
+/** the start node is a perch (PathOptions.startFeet): only walks, jumps, drops and long drops leave it. */
 const F_PERCH = 64;
 /**
- * Track R7: the start perch is a low one (NavGrid.lowPerch: under 1.8 of head room, the body held crouched in its 1.49
+ * the start perch is a low one (NavGrid.lowPerch: under 1.8 of head room, the body held crouched in its 1.49
  * box): only walks level with it or down and drops leave it, each with the crouched box's head room in the cells it
  * passes (no jump, no step up, no diagonal, no doorway).
  */
 const F_LOW = 128;
-/** Track W2: PathNode.cut bit: no step of this staircase is dug yet (entered by a plain swimOut). */
+/** PathNode.cut bit: no step of this staircase is dug yet (entered by a plain swimOut). */
 export const CUT_UNPAID = 0x80;
 
 /** Binary min-heap of node indices keyed by f. */
@@ -419,15 +419,15 @@ class Nodes {
   mc = new Float64Array(4096);
   /** Accumulated irreversible-drop penalty (partial path choice). */
   trap = new Float64Array(4096);
-  /** Track W1: planned ticks with the head under water since the last breath (0 at a breathing node). */
+  /** planned ticks with the head under water since the last breath (0 at a breathing node). */
   wet = new Float64Array(4096);
-  /** Track W2: the steps of a dig-out staircase up to the node (0 off the cut). */
+  /** the steps of a dig-out staircase up to the node (0 off the cut). */
   cut = new Uint8Array(4096);
-  /** Track W3: blocks the dig way (PathOptions.digWay) has dug up to the node. */
+  /** blocks the dig way (PathOptions.digWay) has dug up to the node. */
   dug = new Uint8Array(4096);
-  /** Track R1: cells dug on the way to the node, every move that digs counted (0: nothing on the way was dug). */
+  /** cells dug on the way to the node, every move that digs counted (0: nothing on the way was dug). */
   digs = new Int32Array(4096);
-  /** Track R2: blocks placed on the way to the node (the pillar's), at most PathOptions.throwaway. */
+  /** blocks placed on the way to the node (the pillar's), at most PathOptions.throwaway. */
   placed = new Uint16Array(4096);
   parent = new Int32Array(4096);
   move = new Uint8Array(4096);
@@ -435,7 +435,7 @@ class Nodes {
   closed = new Uint8Array(4096);
   /** Actions of the move into the node (sparse). */
   act: (NodeActions | undefined)[] = [];
-  /** Track AJ: parkour takeoff of the move into the node (sparse). */
+  /** parkour takeoff of the move into the node (sparse). */
   gap: (PathNode['gap'] | undefined)[] = [];
 
   add(x: number, y: number, z: number, feet: number): number {
@@ -486,7 +486,7 @@ export function handBreakTicks(c: TerrainClass): number {
 
 /**
  * The clock (ms) of a search's time budget (`maxMs`) and slices (`step(sliceMs)`). The bot reads performance.now().
- * Track REL3 (docs/testing.md "Time in the unit run"): the unit run replaces it with a work clock that moves a fixed
+ * docs/testing.md "Time in the unit run": the unit run replaces it with a work clock that moves a fixed
  * step at each reading (test/unit/setup.ts), so a budget runs out after the same nodes on any machine under any load
  * and a closed-loop test plans the same way every run; nothing in the bot changes it.
  */
@@ -507,63 +507,63 @@ export class PathSearch {
   private readonly nodes = new Nodes();
   private readonly index = new Map<number, number>();
   private readonly open = new Heap();
-  /** Track BA: the partial-path ends (Baritone's 7 coefficient bests, baritone/bestSoFar.ts). */
+  /** the partial-path ends (Baritone's 7 coefficient bests, baritone/bestSoFar.ts). */
   private readonly bests = new BestSoFar();
-  /** Track BA: the start node's index (the path of a `no_progress` result). */
+  /** the start node's index (the path of a `no_progress` result). */
   private startNode = -1;
   private found = -1;
   private expanded = 0;
   private limited = false;
   private sawUnknown = false;
   /**
-   * Track R1: the frontier end, for a goal in unloaded world: of the nodes whose moves touched unloaded world, MIN_DIST_PATH+ blocks from the start
+   * the frontier end, for a goal in unloaded world: of the nodes whose moves touched unloaded world, MIN_DIST_PATH+ blocks from the start
    * and not under water, the one with the lowest g + h (A* with the unloaded world taken as open). The partial end
    * when no best is worth walking: the body heads into the unloaded world the way that promises most, and plans again
    * as it loads (was: no progress, and the goto ended at a cliff whose way round lay past the loaded world).
    */
   private frontier = -1;
   private frontierScore = Infinity;
-  /** Track R8 (PathOptions.nearEnd): the expanded node whose eye is nearest the point, and that distance (the start's less NEAR_GAIN to begin with). */
+  /** PathOptions.nearEnd: the expanded node whose eye is nearest the point, and that distance (the start's less NEAR_GAIN to begin with). */
   private nearNode = -1;
   private nearDist = Infinity;
   private ms = 0;
   private done: PathResult | undefined;
-  /** Track AJ: the parkour takeoff the next relax() records (set around a parkour relax only). */
+  /** the parkour takeoff the next relax() records (set around a parkour relax only). */
   private pendingGap: PathNode['gap'] = undefined;
-  /** Track AJ: per cardinal direction of the node being expanded: a gap starts next to it. */
+  /** per cardinal direction of the node being expanded: a gap starts next to it. */
   private readonly holes = new Uint8Array(4);
-  /** Track BC: per cardinal direction: the same-level cell is blocked (1), a move one level down was taken (2). */
+  /** per cardinal direction: the same-level cell is blocked (1), a move one level down was taken (2). */
   private readonly digFlags = new Uint8Array(4);
-  /** Track BC: the moves that dig (baritone/moves.ts), built when `allowBreak` is on. */
+  /** the moves that dig (baritone/moves.ts), built when `allowBreak` is on. */
   private readonly breaks: BreakMoveContext | undefined;
-  /** Track BC: the start's y (the dig-down move's depth budget counts from it). */
+  /** the start's y (the dig-down move's depth budget counts from it). */
   private readonly startY: number;
   /**
-   * Track BC: the lowest y a goal point lies at (-Infinity for goals without one: xz): digging down into open
+   * the lowest y a goal point lies at (-Infinity for goals without one: xz): digging down into open
    * ground (a staircase, a shaft) is only planned from nodes above it. Without the gate A* digs the whole area
    * under the search layer by layer, because every open floor ahead is one cheap dig away.
    */
   private readonly goalMinY: number;
-  /** Track W1: the most planned ticks with the head under water in one stretch (water.ts airBudget). */
+  /** the most planned ticks with the head under water in one stretch (water.ts airBudget). */
   private airLimit: number;
   /**
-   * Track W1: a `near` goal around a point in water (the followed player swimming): a surface swim node within
-   * its radius reaches it (the body treads water there); Track W3: a `block` goal whose cell holds water too (and a
+   * a `near` goal around a point in water (the followed player swimming): a surface swim node within
+   * its radius reaches it (the body treads water there); a `block` goal whose cell holds water too (and a
    * dive node in that cell); other goals are reached standing only.
    */
   private readonly waterGoal: boolean;
   /**
-   * Track W1: a `near` goal around a point under the water surface (a waypoint on a pool's floor, a player
+   * a `near` goal around a point under the water surface (a waypoint on a pool's floor, a player
    * diving): a dive node within its radius reaches it too, while the stretch there plus the way straight up to
    * air fits `diveGoalLimit` (water.ts diveGoalBudget).
    */
   private readonly diveGoal: boolean;
   private diveGoalLimit: number;
-  /** Track W2: the dig-out steps refused so far (the trapped report); undefined without `digOut`. */
+  /** the dig-out steps refused so far (the trapped report); undefined without `digOut`. */
   private readonly digOutRefused: DigOutRefusals | undefined;
-  /** Track W2: the start is in water (a swim or dive node): a failed search reports the refused dig-out steps. */
+  /** the start is in water (a swim or dive node): a failed search reports the refused dig-out steps. */
   private startWet = false;
-  /** Track R6: the goal's perch the last move may enter (PathOptions.perchGoal), when it has one that may be entered. */
+  /** the goal's perch the last move may enter (PathOptions.perchGoal), when it has one that may be entered. */
   private readonly goalPerch: { x: number; y: number; z: number; feet: number } | undefined;
 
   constructor(grid: NavGrid, start: { x: number; y: number; z: number }, goal: NavGoal, opts: PathOptions = {}) {
@@ -571,12 +571,12 @@ export class PathSearch {
     this.goal = goal;
     this.opts = opts;
     this.costs = { ...DEFAULT_COSTS, ...opts.costs };
-    this.hFactor = this.costs.walk * (opts.relax?.weight ?? 1); // Track R1: weighted for a "why" search
-    this.test = goalTest(goal, grid, levelWeights(this.costs)); // Track R: getToBlock / surface read the grid; levels priced by the costs
+    this.hFactor = this.costs.walk * (opts.relax?.weight ?? 1); // weighted for a "why" search
+    this.test = goalTest(goal, grid, levelWeights(this.costs)); // getToBlock / surface read the grid; levels priced by the costs
     this.maxNodes = opts.maxNodes ?? 40_000;
     this.maxMs = opts.maxMs ?? 250;
     this.breakTicksOf = opts.breakTicks ?? handBreakTicks;
-    if (opts.digWay) this.breakTicksOf = digWayBreakTicks(this.breakTicksOf, opts.relax); // Track W3: natural terrain only, no slow blocks (Track R1: unless relaxed)
+    if (opts.digWay) this.breakTicksOf = digWayBreakTicks(this.breakTicksOf, opts.relax); // natural terrain only, no slow blocks (unless relaxed)
     this.startY = start.y;
     this.goalMinY = goalMinY(goal);
     if (opts.perchGoal && goal.type === 'block') {
@@ -584,12 +584,12 @@ export class PathSearch {
       const pg = perchGoal(grid, gp.x, gp.y, gp.z);
       this.goalPerch = pg?.enter ? { ...gp, feet: pg.feet } : undefined;
     }
-    this.airLimit = airBudget(opts.air, false); // Track W1 (a start under water: below)
-    const blockWet = goal.type === 'block' && waterBlockGoal(grid, goal.p); // Track W3: a waypoint on a water floor
+    this.airLimit = airBudget(opts.air, false); // a start under water: below
+    const blockWet = goal.type === 'block' && waterBlockGoal(grid, goal.p); // a waypoint on a water floor
     this.waterGoal = this.moveOn('swim') && ((goal.type === 'near' && waterNear(grid, goal.p)) || blockWet);
     this.diveGoal = this.waterGoal && this.diveOn() && (blockWet || (goal.type === 'near' && underSurface((x, y, z) => grid.cls(x, y, z), goal.p)));
     this.diveGoalLimit = diveGoalBudget(opts.air, false);
-    // Track BC: the break rules and costs every move that digs applies (baritone/moves.ts). Track W2: also for the
+    // the break rules and costs every move that digs applies (baritone/moves.ts). also for the
     // dig-out moves alone (`digOut` without `allowBreak`)
     this.digOutRefused = opts.digOut ? new DigOutRefusals() : undefined;
     if (opts.allowBreak || opts.digOut) {
@@ -614,7 +614,7 @@ export class PathSearch {
         flags = F_PASSAGE;
       }
     }
-    // Track AJ: a body on a ladder or swimming starts from a climb / swim node
+    // a body on a ladder or swimming starts from a climb / swim node
     if (!isFeet(startFeet) && this.moveOn('climb')) {
       const c = grid.climb(start.x, start.y, start.z);
       if (isFeet(c)) {
@@ -629,7 +629,7 @@ export class PathSearch {
         flags = F_SWIM;
       }
     }
-    // Track W1: a body under water starts from a dive node (its stretch to air within what air it has left)
+    // a body under water starts from a dive node (its stretch to air within what air it has left)
     if (!isFeet(startFeet) && this.diveOn()) {
       const d = grid.dive(start.x, start.y, start.z);
       if (isFeet(d)) {
@@ -641,19 +641,19 @@ export class PathSearch {
         }
       }
     }
-    // Track BC: a body under a low ceiling starts from a sneak node
+    // a body under a low ceiling starts from a sneak node
     if (!isFeet(startFeet) && this.moveOn('sneak') && sneakFits(grid, start.x, start.y, start.z) === true) {
       startFeet = start.y;
       flags = F_SNEAK;
     }
-    // Track R5: a body on a top the stand rule has no node for (a fence's top): the perch the navigator found
+    // a body on a top the stand rule has no node for (a fence's top): the perch the navigator found
     if (!isFeet(startFeet) && opts.startFeet !== undefined) {
       const p = grid.perch(start.x, start.y, start.z);
       if (isFeet(p) && Math.abs(p - opts.startFeet) < 1e-6) {
         startFeet = p;
         flags = F_PERCH;
       } else if (!isFeet(p)) {
-        // Track R7: a top under less than 1.8 of head room, the body held crouched on it (NavGrid.lowPerch)
+        // a top under less than 1.8 of head room, the body held crouched on it (NavGrid.lowPerch)
         const l = grid.lowPerch(start.x, start.y, start.z);
         if (isFeet(l) && Math.abs(l - opts.startFeet) < 1e-6) {
           startFeet = l;
@@ -665,21 +665,21 @@ export class PathSearch {
       this.done = { status: 'none', path: [], cost: 0, expanded: 0, ms: searchClock.now() - t0, unknown: false, limited: false };
       return;
     }
-    this.startWet = (flags & (F_SWIM | F_DIVE)) !== 0; // Track W2
-    // Track W2: a start on a dig-out staircase (the path walked so far said so) goes on up it
+    this.startWet = (flags & (F_SWIM | F_DIVE)) !== 0;
+    // a start on a dig-out staircase (the path walked so far said so) goes on up it
     const startCut = opts.digOut && flags === 0 ? (opts.startCut ?? 0) : 0;
     if (startCut) flags |= F_CUT;
     const s = this.nodes.add(start.x, start.y, start.z, startFeet);
-    this.startNode = s; // Track BA
+    this.startNode = s;
     this.nodes.g[s] = 0;
     this.nodes.flags[s] = flags;
     this.nodes.cut[s] = startCut;
     this.index.set(cellKey(start.x, start.y, start.z), s);
     this.open.push(s, this.h(start.x, start.y, start.z));
-    // Track BA; Track R2: from under water, any node with the head out of it (bestSoFar.ts `anyDistance`)
+    // from under water, any node with the head out of it (bestSoFar.ts `anyDistance`)
     const under = (flags & F_SWIM) === 0 && grid.submerged(start.x, start.y, start.z);
     this.bests.reset(s, start.x, start.y, start.z, this.h(start.x, start.y, start.z), under);
-    if (opts.nearEnd) this.nearDist = this.eyeDist(opts.nearEnd, start.x, startFeet, start.z) - NEAR_GAIN; // Track R8
+    if (opts.nearEnd) this.nearDist = this.eyeDist(opts.nearEnd, start.x, startFeet, start.z) - NEAR_GAIN;
     this.ms = searchClock.now() - t0;
   }
 
@@ -701,7 +701,7 @@ export class PathSearch {
     return this.test.h(x, y, z) * this.hFactor;
   }
 
-  /** Track AJ: the movement-variety move is enabled (PathOptions.moves, default on). */
+  /** the movement-variety move is enabled (PathOptions.moves, default on). */
   private moveOn(m: keyof MoveSet): boolean {
     return this.opts.moves?.[m] ?? true;
   }
@@ -734,7 +734,7 @@ export class PathSearch {
       const cy = nodes.y[cur]!;
       const cz = nodes.z[cur]!;
       const f0 = nodes.feet[cur]!;
-      // Track AJ: a goal is never reached swimming or hanging on a ladder (the body stops standing). Track W1: nor
+      // a goal is never reached swimming or hanging on a ladder (the body stops standing). nor
       // under water; a `near` goal around a point in water at a surface node (waterGoal), around a point under the
       // surface at a dive node too (diveGoal) when the air allows the way back up
       const fl = nodes.flags[cur]!;
@@ -743,12 +743,12 @@ export class PathSearch {
         this.found = cur;
         break;
       }
-      // Track BA: h + g / k + trap for Baritone's 7 coefficients (was: the lowest h + trap). Track W1: a partial
+      // h + g / k + trap for Baritone's 7 coefficients (was: the lowest h + trap). a partial
       // path never ends with the head under water (the next segment would start its air budget afresh)
-      // Track R2: nor on its own pillar's top (the next plan from there may find only the way back down, or none), nor
+      // nor on its own pillar's top (the next plan from there may find only the way back down, or none), nor
       // standing on a lake's floor with the head under water (a walking node in still water: no dive node, no air count)
       if (nodes.wet[cur] === 0 && nodes.move[cur] !== M_PILLAR && ((fl & F_SWIM) !== 0 || !this.grid.submerged(cx, cy, cz))) this.bests.consider(cur, cx, cy, cz, this.h(cx, cy, cz), nodes.g[cur]!, nodes.trap[cur]!);
-      // Track R8: a near end's candidate: standing (not swimming, diving, climbing, on its pillar), dry, and no drop on the
+      // a near end's candidate: standing (not swimming, diving, climbing, on its pillar), dry, and no drop on the
       // way it cannot climb back (`trap`: a fall higher than a jump; a fall that hurts is one)
       const near = this.opts.nearEnd;
       if (near && nodes.wet[cur] === 0 && nodes.trap[cur] === 0 && nodes.move[cur] !== M_PILLAR && (fl & (F_SWIM | F_DIVE | F_CLIMB)) === 0 && !this.grid.submerged(cx, cy, cz)) {
@@ -758,9 +758,9 @@ export class PathSearch {
           this.nearNode = cur;
         }
       }
-      // Track EF1: past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it)
+      // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it)
       if (this.opts.maxCost !== undefined && nodes.g[cur]! > this.opts.maxCost) continue;
-      // Track BA: while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
+      // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
       if (++this.expanded >= this.maxNodes && (!this.bests.failing || this.expanded >= this.maxNodes * FAILURE_NODES_FACTOR)) {
         this.limited = true;
         break;
@@ -775,7 +775,7 @@ export class PathSearch {
     return this.finish();
   }
 
-  /** Track R1: node `i` touched unloaded world: the frontier end when it promises most (see `frontier`). */
+  /** node `i` touched unloaded world: the frontier end when it promises most (see `frontier`). */
   private considerFrontier(i: number, x: number, y: number, z: number): void {
     const nodes = this.nodes;
     const s = this.startNode;
@@ -798,7 +798,7 @@ export class PathSearch {
   }
 
   /**
-   * Track AB: the best path so far without ending the search (partial unless the goal was reached);
+   * the best path so far without ending the search (partial unless the goal was reached);
    * the planner worker sends it as the interim answer of a long main plan.
    */
   peek(): PathResult {
@@ -812,13 +812,13 @@ export class PathSearch {
 
   private build(interim: boolean): PathResult {
     const nodes = this.nodes;
-    // Track BA: a partial path ends at the first coefficient best 5+ blocks from the start; with none,
+    // a partial path ends at the first coefficient best 5+ blocks from the start; with none,
     // the start alone (reason no_progress)
-    let best = this.found >= 0 ? this.found : this.opts.nearEnd ? this.nearNode : this.bests.best(); // Track R8: the node nearest the point
+    let best = this.found >= 0 ? this.found : this.opts.nearEnd ? this.nearNode : this.bests.best(); // the node nearest the point
     let viaFrontier = false;
     // (a "why" search, `relax`, asks whether the unloaded world can be reached at all: the frontier before any best)
     if (this.found < 0 && (best < 0 || this.opts.relax) && this.frontier >= 0 && goalUnloaded(this.goal, this.grid)) {
-      best = this.frontier; // Track R1: towards an unloaded goal the most promising way
+      best = this.frontier; // towards an unloaded goal the most promising way
       viaFrontier = true;
     }
     const end = best >= 0 ? best : this.startNode;
@@ -827,9 +827,9 @@ export class PathSearch {
       const node: PathNode = { x: nodes.x[i]!, y: nodes.y[i]!, z: nodes.z[i]!, feet: nodes.feet[i]!, move: MOVE_CODES[nodes.move[i]!]!, cost: nodes.mc[i]! };
       const act = nodes.act[i];
       if (act) node.act = act;
-      const gap = nodes.gap[i]; // Track AJ
+      const gap = nodes.gap[i];
       if (gap && node.move === 'parkour') node.gap = gap;
-      if (nodes.cut[i]) node.cut = nodes.cut[i]; // Track W2
+      if (nodes.cut[i]) node.cut = nodes.cut[i];
       path.push(node);
     }
     path.reverse();
@@ -838,27 +838,27 @@ export class PathSearch {
     delete path[0]!.act;
     delete path[0]!.gap;
     if (this.found < 0 && this.opts.nearEnd) {
-      // Track R8: a near end walks: it digs and places nothing on its way to the node nearest the goal (the walk ends
+      // a near end walks: it digs and places nothing on its way to the node nearest the goal (the walk ends
       // before the first node with a dig or a place)
       const cut = path.findIndex((n, i) => i > 0 && ((n.act?.dig?.length ?? 0) > 0 || n.act?.place !== undefined || n.move === 'pillar'));
       if (cut > 0) path.length = cut;
     }
-    // (Track R8: a near end's exhaustive search that found a node nearer the goal than the start walks to it)
+    // (a near end's exhaustive search that found a node nearer the goal than the start walks to it)
     const status = this.found >= 0 ? 'found' : interim || this.limited || this.sawUnknown || (this.opts.nearEnd !== undefined && path.length > 1) ? 'partial' : 'none';
     const res: PathResult = { status, path, cost: nodes.g[end]!, expanded: this.expanded, ms: this.ms, unknown: this.sawUnknown, limited: interim || this.limited };
-    if (status === 'partial' && best < 0) res.reason = 'no_progress'; // Track BA
-    if (viaFrontier) res.frontier = true; // Track R1
-    // Track W2: from water and nowhere: which dig-out steps the rules refused
+    if (status === 'partial' && best < 0) res.reason = 'no_progress';
+    if (viaFrontier) res.frontier = true;
+    // from water and nowhere: which dig-out steps the rules refused
     if (this.digOutRefused && this.startWet && (status === 'none' || res.reason === 'no_progress')) res.digOut = this.digOutRefused.report();
     return res;
   }
 
-  /** Track R8: from the eye of a body standing at feet `feet` in column (x, z) to point `p`. */
+  /** from the eye of a body standing at feet `feet` in column (x, z) to point `p`. */
   private eyeDist(p: Vec3, x: number, feet: number, z: number): number {
     return Math.hypot(x + 0.5 - p.x, feet + NEAR_EYE - p.y, z + 0.5 - p.z);
   }
 
-  /** Track R1: cell (x, y, z) is dug by a move on the way to node `from` (its own move included). */
+  /** cell (x, y, z) is dug by a move on the way to node `from` (its own move included). */
   private dugOnTheWay(from: number, x: number, y: number, z: number): boolean {
     const nodes = this.nodes;
     for (let i = from; i >= 0 && nodes.digs[i]! > 0; i = nodes.parent[i]!) {
@@ -874,28 +874,28 @@ export class PathSearch {
     const k = cellKey(x, y, z);
     let i = this.index.get(k);
     if (i !== undefined && nodes.closed[i]) return;
-    // Track W3: the dig way digs at most its budget of blocks, each priced DIG_WAY_PENALTY more (not the W2 dig-out
+    // the dig way digs at most its budget of blocks, each priced DIG_WAY_PENALTY more (not the W2 dig-out
     // steps: they have their own price)
     let dug = nodes.dug[from]!;
     if (this.opts.digWay && act?.dig && (flags & F_CUT) === 0) {
       dug += act.dig.length;
       if (dug > this.opts.digWay.left) return;
-      if (!this.opts.relax) extra += DIG_WAY_PENALTY * act.dig.length; // (Track R1: not in a "why" search: it asks whether, not how well)
+      if (!this.opts.relax) extra += DIG_WAY_PENALTY * act.dig.length; // (not in a "why" search: it asks whether, not how well)
     }
-    // Track R1: a cell dug earlier on this path is air when the body gets here: never the floor it stands on (a stair cut
+    // a cell dug earlier on this path is air when the body gets here: never the floor it stands on (a stair cut
     // up a 1-wide staircase took a step's top block, then planned to stand on it: three move timeouts, unreachable)
     const digs = nodes.digs[from]! + (act?.dig?.length ?? 0);
     if (nodes.digs[from]! > 0 && (flags & (F_SWIM | F_DIVE)) === 0 && this.dugOnTheWay(from, x, Math.floor(feet + 1e-6) - (feet - Math.floor(feet + 1e-6) > FLAT ? 0 : 1), z)) return;
-    // Track R2: no more blocks placed on a path than the goto carries (a pillar planned with 1 block in the inventory:
+    // no more blocks placed on a path than the goto carries (a pillar planned with 1 block in the inventory:
     // "place failed: no_item" on the Realm, 2026-11-09)
     const placed = nodes.placed[from]! + (act?.place ? 1 : 0);
     if (act?.place && this.opts.throwaway !== undefined && placed > this.opts.throwaway) return;
     const ticks = base * grid.factor(x, y, z, feet);
     let cost = ticks + extra + trap;
     if (this.costs.underground > 0 && grid.underground(x, z, feet)) cost += this.costs.underground;
-    if (this.opts.cellCost) cost += this.opts.cellCost(x, y, z); // Track S: avoidance
+    if (this.opts.cellCost) cost += this.opts.cellCost(x, y, z); // avoidance
     if (this.opts.farmlandDropCost && (nodes.feet[from]! - feet > FARMLAND_SAFE_FALL || FARMLAND_JUMPS.has(move)) && grid.cls(x, feet - y > 1e-6 ? y : y - 1, z)?.name === 'farmland') cost += this.opts.farmlandDropCost;
-    // Track W1: the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
+    // the head under water in the new node: the stretch since the last breath (the moves' own ticks, not
     // the preference prices) stays within the air budget
     let wet = 0;
     if ((flags & F_DIVE) !== 0 && grid.submerged(x, y, z)) {
@@ -913,16 +913,16 @@ export class PathSearch {
     nodes.g[i] = g;
     nodes.mc[i] = cost;
     nodes.trap[i] = nodes.trap[from]! + trap;
-    nodes.wet[i] = wet; // Track W1
-    nodes.cut[i] = cut; // Track W2
-    nodes.dug[i] = dug; // Track W3
-    nodes.digs[i] = digs; // Track R1
-    nodes.placed[i] = placed; // Track R2
+    nodes.wet[i] = wet;
+    nodes.cut[i] = cut;
+    nodes.dug[i] = dug;
+    nodes.digs[i] = digs;
+    nodes.placed[i] = placed;
     nodes.parent[i] = from;
     nodes.move[i] = move;
     nodes.flags[i] = flags;
     nodes.act[i] = act;
-    if (this.pendingGap !== undefined || nodes.gap[i] !== undefined) nodes.gap[i] = this.pendingGap; // Track AJ
+    if (this.pendingGap !== undefined || nodes.gap[i] !== undefined) nodes.gap[i] = this.pendingGap;
     this.open.push(i, g + this.h(x, y, z));
   }
 
@@ -931,26 +931,26 @@ export class PathSearch {
     const costs = this.costs;
     const opts = this.opts;
     const flags0 = this.nodes.flags[cur]!;
-    // Track AJ: swim and climb nodes have their own moves
+    // swim and climb nodes have their own moves
     if (flags0 & F_SWIM) return this.expandSwim(cur, cx, cy, cz);
-    if (flags0 & F_DIVE) return this.expandDive(cur, cx, cy, cz); // Track W1
+    if (flags0 & F_DIVE) return this.expandDive(cur, cx, cy, cz);
     if (flags0 & F_CLIMB) return this.expandClimb(cur, cx, cy, cz, f0);
-    if (flags0 & F_SNEAK) return this.expandSneak(cur, cx, cy, cz); // Track BC
+    if (flags0 & F_SNEAK) return this.expandSneak(cur, cx, cy, cz);
     const inPassage = (flags0 & F_PASSAGE) !== 0;
-    // Track R7: a low perch's body is the crouched box: the cells a move off it passes are asked to that height
+    // a low perch's body is the crouched box: the cells a move off it passes are asked to that height
     const low = (flags0 & F_LOW) !== 0;
     const headCell = Math.floor(f0 + (low ? PHYSICS.sneakHeight : PHYSICS.height) - 1e-6);
     const diag = costs.walk * Math.SQRT2;
-    // Track AJ: movement-variety checks only once the grid has classified water / climbers / ladders at
+    // movement-variety checks only once the grid has classified water / climbers / ladders at
     // all (NavGrid.variety, read after the cells in question have been looked at, so the answer does not
     // depend on what an earlier search cached)
-    // Track R5: a perch is never "flat": the moves that need a full floor under the feet (digs, pillars, parkour,
+    // a perch is never "flat": the moves that need a full floor under the feet (digs, pillars, parkour,
     // sneaks, hatches, ladders from the side) do not leave it
     const perch = (flags0 & F_PERCH) !== 0;
     const flat = Math.abs(f0 - cy) < FLAT && !perch;
     const holes = this.holes;
     holes.fill(0);
-    const digFlags = this.digFlags; // Track BC
+    const digFlags = this.digFlags;
     digFlags.fill(0);
 
     for (let di = 0; di < 4; di++) {
@@ -958,12 +958,12 @@ export class PathSearch {
       const nx = cx + dx;
       const nz = cz + dz;
       const axis: 0 | 2 = dx !== 0 ? 0 : 2;
-      // Same cell level or one up: walking, auto-steps (slabs), jumps. Track AX: from a partial floor
+      // Same cell level or one up: walking, auto-steps (slabs), jumps. from a partial floor
       // high in its cell (a chest 0.95, a dirt path 0.9375: feet above cy + 0.75) a jump reaches the
       // floor two cells up (a full block in cy + 1), and a doorway one cell up is a step.
       let took = false;
       let levelBlocked = false;
-      const topNy = Math.floor(f0 + MAX_JUMP_RISE + 1e-6); // Track AX: cy + 1 on a full block or a slab
+      const topNy = Math.floor(f0 + MAX_JUMP_RISE + 1e-6); // cy + 1 on a full block or a slab
       for (let ny = cy; ny <= topNy && !took; ny++) {
         const f1 = grid.stand(nx, ny, nz);
         if (f1 === undefined) {
@@ -972,15 +972,15 @@ export class PathSearch {
         }
         if (Number.isNaN(f1)) {
           if (ny === cy) levelBlocked = true;
-          // Track R6: onto the goal's perch (a fence's top), the path's last move
+          // onto the goal's perch (a fence's top), the path's last move
           const gp = this.goalPerch;
           if (gp && !inPassage && !perch && nx === gp.x && ny === gp.y && nz === gp.z) this.enterPerch(cur, cx, cy, cz, f0, headCell, gp, dx, dz);
-          // Track AX: a doorway at the feet level, or one cell up from a partial floor (a step of <= 0.5625)
+          // a doorway at the feet level, or one cell up from a partial floor (a step of <= 0.5625)
           if (!low && (ny === cy || (ny === cy + 1 && !flat)) && this.doorway(cur, cx, cy, cz, f0, nx, ny, nz, axis)) took = true;
           continue;
         }
         const rise = f1 - f0;
-        // Track R7: off a low perch nothing goes up (a step or a jump lifts the crouched head into what is over it)
+        // off a low perch nothing goes up (a step or a jump lifts the crouched head into what is over it)
         if (low && rise > 1e-6) {
           took = true;
           continue;
@@ -1007,13 +1007,13 @@ export class PathSearch {
             if (room === true) {
               if (this.stepsUp(f0, nx, ny, nz, f1, dx, dz)) this.relax(cur, nx, ny, nz, f1, costs.walk + costs.stairs, M_WALK);
               else if ((flags0 & F_CUT) !== 0 && Math.abs(f1 - ny) < FLAT) {
-                // Track W2: up a dig-out staircase cut before (its next step still to dig): the jump stays on the stair
+                // up a dig-out staircase cut before (its next step still to dig): the jump stays on the stair
                 const cut = this.nodes.cut[cur]!;
                 if ((cut & ~CUT_UNPAID) < DIG_OUT_MAX_STEPS) this.relax(cur, nx, ny, nz, f1, costs.jump, M_JUMP, 0, 0, undefined, F_CUT, cut + 1);
                 else this.relax(cur, nx, ny, nz, f1, costs.jump, M_JUMP);
               } else this.relax(cur, nx, ny, nz, f1, costs.jump, M_JUMP);
             } else if (room === undefined) this.sawUnknown = true;
-            else if (ny === cy + 1) digFlags[di] = digFlags[di]! | 4; // Track BC: the jump exists but for the start's head room: an ascend with breaks
+            else if (ny === cy + 1) digFlags[di] = digFlags[di]! | 4; // the jump exists but for the start's head room: an ascend with breaks
           }
           took = true;
         } else {
@@ -1021,24 +1021,24 @@ export class PathSearch {
         }
       }
       if (levelBlocked) {
-        digFlags[di] = digFlags[di]! | 1; // Track BC: the dig moves run after this loop (bit 4 may be set already)
-        // Track BC: into a cell the body only fits sneaking (a low ceiling): a sneak move
+        digFlags[di] = digFlags[di]! | 1; // the dig moves run after this loop (bit 4 may be set already)
+        // into a cell the body only fits sneaking (a low ceiling): a sneak move
         if (flat && !inPassage && this.moveOn('sneak')) {
           const fits = sneakFits(grid, nx, cy, nz);
           if (fits === undefined) this.sawUnknown = true;
           else if (fits && this.ladderPass(cx, cy, cz, nx, nz, dx, dz, false)) this.relax(cur, nx, cy, nz, cy, costs.sneakWalk, M_SNEAK, 0, 0, undefined, F_SNEAK);
         }
       }
-      // Track BG: down through a trapdoor in the walking layer or in the floor ahead (closed: opened first)
+      // down through a trapdoor in the walking layer or in the floor ahead (closed: opened first)
       if (flat && !inPassage && (grid.variety & VARIETY_TRAPDOOR) !== 0 && this.moveOn('trapdoor')) this.hatchDown(cur, cx, cy, cz, f0, headCell, nx, nz, dx, dz);
       if (inPassage && !took) {
-        // Track AX: out of a doorway onto a floor a step lower in the cell below (a dirt path, farmland)
+        // out of a doorway onto a floor a step lower in the cell below (a dirt path, farmland)
         const f1 = grid.stand(nx, cy - 1, nz);
         if (f1 === undefined) this.sawUnknown = true;
         else if (isFeet(f1) && f0 - f1 <= STEP && this.crossOut(cx, cy, cz, f0, axis)) this.relax(cur, nx, cy - 1, nz, f1, costs.walk, M_WALK);
       }
       if (took || inPassage) continue;
-      // Track AJ: into water at the feet level, onto a ladder from its side
+      // into water at the feet level, onto a ladder from its side
       if (levelBlocked) {
         if (this.varietyOn(VARIETY_CLIMBER, 'climb') && flat) {
           const c = grid.climb(nx, cy, nz);
@@ -1050,12 +1050,12 @@ export class PathSearch {
       const free0 = grid.freeColumn(nx, cy, Math.max(headCell, cy + 1), nz);
       if (free0 !== true) {
         if (free0 === undefined) this.sawUnknown = true;
-        // Track AJ: into water at the feet level (a water cell is not free)
+        // into water at the feet level (a water cell is not free)
         else if (levelBlocked && this.varietyOn(VARIETY_WATER, 'swim') && this.ladderPass(cx, cy, cz, nx, nz, dx, dz, false)) this.swimEntry(cur, nx, cy, nz, cy, headCell, 0);
         continue;
       }
       if (!this.ladderPass(cx, cy, cz, nx, nz, dx, dz, false)) continue;
-      let landing = false; // Track AJ: a floor or water within the drop scan (a gap worth a parkour check)
+      let landing = false; // a floor or water within the drop scan (a gap worth a parkour check)
       for (let d = 1; d <= costs.maxDrop; d++) {
         const ny = cy - d;
         const f1 = grid.stand(nx, ny, nz);
@@ -1064,8 +1064,8 @@ export class PathSearch {
           break;
         }
         if (d === 1 && Number.isNaN(f1)) {
-          holes[di] = 1; // Track AJ: no floor at or one below the feet level: a gap to jump
-          // Track AJ: onto a ladder from its top (the slide stops on it)
+          holes[di] = 1; // no floor at or one below the feet level: a gap to jump
+          // onto a ladder from its top (the slide stops on it)
           if (this.varietyOn(VARIETY_CLIMBER, 'climb') && flat) {
             const top = grid.climb(nx, ny, nz);
             if (isFeet(top)) this.relax(cur, nx, ny, nz, top, costs.walk + costs.climbDown, M_CLIMB, costs.climbEnter, 0, undefined, F_CLIMB);
@@ -1073,7 +1073,7 @@ export class PathSearch {
         }
         if (!Number.isNaN(f1)) {
           landing = true;
-          if (d === 1) digFlags[di] = digFlags[di]! | 2; // Track BC: a move one level down exists (no descend with breaks)
+          if (d === 1) digFlags[di] = digFlags[di]! | 2; // a move one level down exists (no descend with breaks)
           const fall = f0 - f1;
           if (fall <= STEP) {
             // a step down into a lower cell (onto farmland, a dirt path, soul sand): a walk
@@ -1089,24 +1089,24 @@ export class PathSearch {
         }
         if (grid.free(nx, ny, nz) !== true) {
           if (grid.cls(nx, ny, nz)?.liquid === 'water') landing = true;
-          if (this.varietyOn(VARIETY_WATER, 'swim')) this.swimEntry(cur, nx, ny, nz, cy, headCell, d); // Track AJ: drop into water
+          if (this.varietyOn(VARIETY_WATER, 'swim')) this.swimEntry(cur, nx, ny, nz, cy, headCell, d); // drop into water
           break; // only fall through free cells
         }
       }
-      if (opts.falls && !landing && costs.maxDrop >= 3) this.longDrops(cur, cy, f0, nx, nz); // Track BI: deeper drops (skills/fall/plan.ts)
-      // Track AJ: nothing to land on within 3 (mid-air, a deep pit) and no water right below that: no
+      if (opts.falls && !landing && costs.maxDrop >= 3) this.longDrops(cur, cy, f0, nx, nz); // deeper drops (skills/fall/plan.ts)
+      // nothing to land on within 3 (mid-air, a deep pit) and no water right below that: no
       // parkour (the scan above found the cells down to cy - 3 free when it ran to the end)
       if (holes[di] && !landing) holes[di] = (grid.variety & VARIETY_WATER) !== 0 && grid.cls(nx, cy - costs.maxDrop - 1, nz)?.liquid === 'water' ? 1 : 0;
     }
 
-    // Track BC: the moves that dig (baritone/moves.ts), from a node standing on a full block. Track W2: without
+    // the moves that dig (baritone/moves.ts), from a node standing on a full block. without
     // `allowBreak`, a dig-out staircase's node goes on up by jumps with breaks only
     if (this.breaks && flat) {
       if (opts.allowBreak) this.digMoves(cur, cx, cy, cz, inPassage);
       else if ((flags0 & F_CUT) !== 0 && !inPassage) this.cutMoves(cur, cx, cy, cz);
     }
 
-    if (inPassage || low) return; // (Track R7: no diagonal, climb, parkour or pillar off a low perch)
+    if (inPassage || low) return; // (no diagonal, climb, parkour or pillar off a low perch)
 
     for (const [dx, dz] of DIAGONAL) {
       const nx = cx + dx;
@@ -1121,14 +1121,14 @@ export class PathSearch {
       if (!isFeet(a) || Math.abs(a - f0) > FLAT) continue;
       const b = grid.stand(cx, cy, nz);
       if (!isFeet(b) || Math.abs(b - f0) > FLAT) continue;
-      // Track AJ: no diagonal across a ladder's thin box
+      // no diagonal across a ladder's thin box
       if ((grid.variety & VARIETY_LADDER) !== 0 && (this.anyLadder(cx, cy, cz) || this.anyLadder(nx, cy, nz) || this.anyLadder(nx, cy, cz) || this.anyLadder(cx, cy, nz))) continue;
       this.relax(cur, nx, cy, nz, f1, diag, M_DIAG);
     }
 
-    // Track AJ: climb up from the foot of a ladder (the feet cell is a climber, the floor below it)
-    if (this.varietyOn(VARIETY_CLIMBER, 'climb') && grid.climbable(cx, cy, cz)) this.climbUpInto(cur, cx, cy + 1, cz); // Track BG: through a hatch above too
-    // Track AJ: parkour over the gaps found above
+    // climb up from the foot of a ladder (the feet cell is a climber, the floor below it)
+    if (this.varietyOn(VARIETY_CLIMBER, 'climb') && grid.climbable(cx, cy, cz)) this.climbUpInto(cur, cx, cy + 1, cz); // through a hatch above too
+    // parkour over the gaps found above
     if (flat) {
       for (let di = 0; di < 4; di++) {
         if (!holes[di]) continue;
@@ -1138,10 +1138,10 @@ export class PathSearch {
     }
 
     // Pillar-up: jump and place a block in the feet cell (full-block floors only).
-    // Track BD review: no block is placed inside the base either (`protectedArea`, the owner's protectRadius:
+    // no block is placed inside the base either (`protectedArea`, the owner's protectRadius:
     // the break rules only refused digs there; the mine process' composite gotos plan with allowPlace)
     if (opts.allowPlace && flat && !opts.noAction?.has(cellKey(cx, cy, cz)) && !inArea(opts.protectedArea, cx, cy, cz) && this.pillarLeads(cx, cy, cz)) {
-      // Track BG2: the jump needs the cell over that free as well (Track O's PlaceSkill refuses with no_headroom
+      // the jump needs the cell over that free as well (the PlaceSkill refuses with no_headroom
       // otherwise: on the Realm a pillar in a 3-high room under the farm's platform failed twice)
       const room = grid.freeColumn(cx, headCell + 1, headCell + 2, cz);
       if (room === true) {
@@ -1149,7 +1149,7 @@ export class PathSearch {
       } else if (room === undefined) {
         this.sawUnknown = true;
       } else if (this.breaks && opts.allowBreak) {
-        // Track BC: Baritone MovementPillar: break the cell above the head first
+        // Baritone MovementPillar: break the cell above the head first
         const m = pillar(this.breaks, cx, cy, cz);
         this.takeUnknown();
         if (m) this.relax(cur, cx, cy + 1, cz, cy + 1, m.base, M_PILLAR, m.extra, 0, { dig: m.dig, place: { p: { x: cx, y: cy, z: cz }, face: 'down' } });
@@ -1157,7 +1157,7 @@ export class PathSearch {
     }
   }
 
-  /** Track R2: anything but free cells within PILLAR_REACH levels over feet cell (x, y, z) in its 3 x 3 columns, or the goal over it (see PILLAR_REACH). */
+  /** anything but free cells within PILLAR_REACH levels over feet cell (x, y, z) in its 3 x 3 columns, or the goal over it (see PILLAR_REACH). */
   private pillarLeads(x: number, y: number, z: number): boolean {
     // a goal in the air over (or next to) the column: climbed to
     const g = this.goal;
@@ -1180,7 +1180,7 @@ export class PathSearch {
   }
 
   /**
-   * Track BC: moves of a sneak node (the body under a low ceiling): sneaking on into the next low cell, or
+   * moves of a sneak node (the body under a low ceiling): sneaking on into the next low cell, or
    * out onto a node standing at the same level (both `sneak` moves at the sneak walking cost). No jumps,
    * drops, diagonals or digs from here.
    */
@@ -1206,7 +1206,7 @@ export class PathSearch {
     }
   }
 
-  // ---- Track BC: the moves that dig (baritone/moves.ts; docs/pathfinding.md "Nodes and moves") -------
+  // ---- the moves that dig (baritone/moves.ts; docs/pathfinding.md "Nodes and moves") -------
 
   /** Records a move's unloaded-cell flag as `sawUnknown`. */
   private takeUnknown(): void {
@@ -1264,7 +1264,7 @@ export class PathSearch {
   }
 
   /**
-   * Track W2 (nav/digout.ts): from a node of a dig-out staircase (`F_CUT`), on up the bank by a jump with breaks
+   * nav/digout.ts: from a node of a dig-out staircase (`F_CUT`), on up the bank by a jump with breaks
    * (Baritone MovementAscend, `digAscend`) where the plain jump did not go: the target one up is blocked, or the
    * jump lacked only the head room over the start. The new node is on the cut too, up to DIG_OUT_MAX_STEPS steps
    * from the water. No other move digs without `allowBreak`.
@@ -1290,7 +1290,7 @@ export class PathSearch {
   }
 
   /**
-   * Track W2 (nav/digout.ts `digOutStep`): from surface swim node (cx, cy, cz) out over the lip into column (nx, nz):
+   * nav/digout.ts `digOutStep`: from surface swim node (cx, cy, cz) out over the lip into column (nx, nz):
    * the lip and the head room over it broken, the body climbs out onto the block at the water's level (`swimOut`,
    * feet cy + 1). The new node starts a dig-out staircase (`F_CUT`). A refusal is counted for the trapped report.
    */
@@ -1302,7 +1302,7 @@ export class PathSearch {
     this.relax(cur, nx, cy + 1, nz, cy + 1, this.costs.swimOut, M_SWIM_OUT, step.extra, 0, { dig: step.dig }, F_CUT, 1);
   }
 
-  // ---- Track AJ: movement variety (docs/pathfinding.md "Movement variety") -------------------------
+  // ---- movement variety (docs/pathfinding.md "Movement variety") -------------------------
 
   /** The grid has classified a cell of kind `bit` (NavGrid.variety) and the move is enabled. */
   private varietyOn(bit: number, move: keyof MoveSet): boolean {
@@ -1315,7 +1315,7 @@ export class PathSearch {
    * been classified (so NavGrid.variety is current); `high`: a rise, the body also passes cy + 2.
    */
   /**
-   * Track R6: the move from node `cur` onto the goal's perch `gp` in the cardinal neighbour (dx, dz): a step (a rise of
+   * the move from node `cur` onto the goal's perch `gp` in the cardinal neighbour (dx, dz): a step (a rise of
    * 0 to STEP: from a block beside it level with the top or up to a step lower) or a jump (a rise up to MAX_JUMP_RISE, the
    * head room over the start free), never down onto it (that is a drop: the fall rules and the step-off check are not
    * asked for a perch). The node is F_PERCH: the goal, nothing leaves it.
@@ -1370,7 +1370,7 @@ export class PathSearch {
       this.relax(cur, nx, ny, nz, w, costs.walk + (d > 0 ? (costs.fall[d] ?? 0) : 0), M_SWIM, costs.swimEnter, 0, undefined, F_SWIM);
       return;
     }
-    // Track W1: water that is no surface node (a flooded passage, flowing or falling water): a dive node; the
+    // water that is no surface node (a flooded passage, flowing or falling water): a dive node; the
     // cells the body passes on its way in (above the node up to the head) free or water
     if (!this.diveOn()) return;
     const dv = grid.dive(nx, ny, nz);
@@ -1381,7 +1381,7 @@ export class PathSearch {
   }
 
   /**
-   * Track W1: planned ticks from a dive node straight up until the head is out of the water (every water cell
+   * planned ticks from a dive node straight up until the head is out of the water (every water cell
    * over the feet cell at `diveUp`; Infinity when the column ends in anything but air, or is not loaded).
    */
   private riseTicks(x: number, y: number, z: number): number {
@@ -1394,12 +1394,12 @@ export class PathSearch {
     return Infinity;
   }
 
-  /** Track W1: dive moves are on (they need the surface moves too). */
+  /** dive moves are on (they need the surface moves too). */
   private diveOn(): boolean {
     return this.moveOn('dive') && this.moveOn('swim');
   }
 
-  /** Track W1: the body may pass through cell (x, y, z) in or out of the water: passable or water (no box). */
+  /** the body may pass through cell (x, y, z) in or out of the water: passable or water (no box). */
   private waterRoom(x: number, y: number, z: number): boolean {
     const f = this.grid.free(x, y, z);
     if (f === undefined) {
@@ -1410,7 +1410,7 @@ export class PathSearch {
   }
 
   /**
-   * Track W1: moves of a dive node (the body under water, docs/pathfinding.md "Water (Track W1)"): up into the
+   * moves of a dive node (the body under water, docs/pathfinding.md "Water"): up into the
    * surface node or the dive node above (jump held), down into the dive node below (sneak), across into the 8
    * neighbouring water nodes at the same level (diagonals with both side cells water), out onto a floor beside
    * at the feet level or 1 higher (`swimOut`; the cell over the body water or free for the rise).
@@ -1467,7 +1467,7 @@ export class PathSearch {
     }
   }
 
-  /** Track W1: the water node at (x, y, z): F_SWIM (a surface node), F_DIVE (under water), 0 (none or not loaded). */
+  /** the water node at (x, y, z): F_SWIM (a surface node), F_DIVE (under water), 0 (none or not loaded). */
   private waterNode(x: number, y: number, z: number): number {
     const s = this.grid.swim(x, y, z);
     if (s === undefined) {
@@ -1480,7 +1480,7 @@ export class PathSearch {
     return isFeet(d) ? F_DIVE : 0;
   }
 
-  /** Track BI: drops deeper than maxDrop into column (nx, nz) (skills/fall/plan.ts), relaxed as drop moves. */
+  /** drops deeper than maxDrop into column (nx, nz) (skills/fall/plan.ts), relaxed as drop moves. */
   private longDrops(cur: number, cy: number, f0: number, nx: number, nz: number): void {
     const out: LongDrop[] = [];
     if (longDrops(this.grid, this.costs, this.opts.falls!, nx, cy, nz, f0, out)) this.sawUnknown = true;
@@ -1494,11 +1494,11 @@ export class PathSearch {
     return f === true;
   }
 
-  // ---- Track BG: trapdoors in floors and ceilings (hatches; decisions/0048-trapdoor-moves.md) ------------
+  // ---- trapdoors in floors and ceilings (hatches; decisions/0048-trapdoor-moves.md) ------------
 
   /**
-   * Track AJ: up the column into climb node (x, y, z) (a climber with the cell above passable, head room
-   * over that). Track BG: a closed trapdoor right above the climber is opened from below first (`allowOpen`):
+   * up the column into climb node (x, y, z) (a climber with the cell above passable, head room
+   * over that). a closed trapdoor right above the climber is opened from below first (`allowOpen`):
    * the node's move carries the use.
    */
   private climbUpInto(cur: number, x: number, y: number, z: number): void {
@@ -1510,7 +1510,7 @@ export class PathSearch {
       return;
     }
     if (isFeet(up)) {
-      // Track BG: under a hatch (y + 2) the body stops 0.2 below it, to open it from there
+      // under a hatch (y + 2) the body stops 0.2 below it, to open it from there
       if (this.climbRoom(x, y, z) || ((grid.variety & VARIETY_TRAPDOOR) !== 0 && grid.cls(x, y + 2, z)?.openable === 'trapdoor')) this.relax(cur, x, y, z, up, costs.climbUp, M_CLIMB, 0, 0, undefined, F_CLIMB);
       return;
     }
@@ -1523,7 +1523,7 @@ export class PathSearch {
   }
 
   /**
-   * Track BG: what passing vertically through trapdoor cell (x, y, z) needs: [] (open, room beside its
+   * what passing vertically through trapdoor cell (x, y, z) needs: [] (open, room beside its
    * panel), [cell] (closed: toggle it first; `allowOpen`, not blacklisted), undefined (cannot).
    */
   private hatchUse(x: number, y: number, z: number): Vec3[] | undefined {
@@ -1538,7 +1538,7 @@ export class PathSearch {
   }
 
   /**
-   * Track BG: from a node standing on a full block at level cy, along (dx, dz) down through a trapdoor in
+   * from a node standing on a full block at level cy, along (dx, dz) down through a trapdoor in
    * column (nx, nz): in the walking layer (cy: the walk enters past its panel) or in the floor ahead (cy - 1:
    * the walking layer above it free). Under it: a ladder right below (a climb node: the body drops onto it
    * and slides), else a fall through free cells onto a floor at most `maxDrop` below the feet, or into still
@@ -1617,7 +1617,7 @@ export class PathSearch {
       if (w === undefined) this.sawUnknown = true;
       return isFeet(w);
     };
-    const dive = this.diveOn(); // Track W1
+    const dive = this.diveOn();
     for (const [dx, dz] of CARDINAL) {
       const nx = cx + dx;
       const nz = cz + dz;
@@ -1625,7 +1625,7 @@ export class PathSearch {
         this.relax(cur, nx, cy, nz, cy, costs.swim, M_SWIM, 0, 0, undefined, F_SWIM);
         continue;
       }
-      // Track W1: on into water at the same level that is no surface node (under a low roof, flowing water)
+      // on into water at the same level that is no surface node (under a low roof, flowing water)
       if (dive) {
         const d = grid.dive(nx, cy, nz);
         if (d === undefined) this.sawUnknown = true;
@@ -1634,9 +1634,9 @@ export class PathSearch {
           continue;
         }
       }
-      // out: a bank from the water level up to 1 block higher. Track W1: never over a 1-block lip (a bank 2 above the
+      // out: a bank from the water level up to 1 block higher. never over a 1-block lip (a bank 2 above the
       // top water cell): on BDS 1.26.60 forward + jump against it only bobs the body (docs/pathfinding.md "Water")
-      let bank = false; // Track W2: a floor to climb out onto (or not loaded): no step to dig
+      let bank = false; // a floor to climb out onto (or not loaded): no step to dig
       for (let ny = cy; ny <= cy + 1; ny++) {
         const f1 = grid.stand(nx, ny, nz);
         if (f1 === undefined) {
@@ -1645,20 +1645,20 @@ export class PathSearch {
           break;
         }
         if (isFeet(f1)) {
-          // Track W2: the bank's node may start a dig-out staircase (its first dug step pays the dig-out price)
+          // the bank's node may start a dig-out staircase (its first dug step pays the dig-out price)
           const cutting = this.digOutRefused && Math.abs(f1 - ny) < FLAT ? F_CUT : 0;
           if (f1 >= cy - FLAT && f1 <= cy + 1 + FLAT) this.relax(cur, nx, ny, nz, f1, costs.swimOut, M_SWIM_OUT, 0, 0, undefined, cutting, cutting ? 1 | CUT_UNPAID : 0);
           bank = true;
           break;
         }
       }
-      // Track W2: no way out here: dig a step into the lip (nav/digout.ts), from the surface only (breathing)
+      // no way out here: dig a step into the lip (nav/digout.ts), from the surface only (breathing)
       if (!bank && this.digOutRefused) this.digOut(cur, cx, cy, cz, nx, nz, dx, dz);
     }
     for (const [dx, dz] of DIAGONAL) {
       if (swimAt(cx + dx, cz + dz) && swimAt(cx + dx, cz) && swimAt(cx, cz + dz)) this.relax(cur, cx + dx, cy, cz + dz, cy, costs.swim * Math.SQRT2, M_SWIM, 0, 0, undefined, F_SWIM);
     }
-    // Track W1: down under the surface (sneak)
+    // down under the surface (sneak)
     if (dive) {
       const d = grid.dive(cx, cy - 1, cz);
       if (d === undefined) this.sawUnknown = true;
@@ -1670,7 +1670,7 @@ export class PathSearch {
   private expandClimb(cur: number, cx: number, cy: number, cz: number, f0: number): void {
     const grid = this.grid;
     const costs = this.costs;
-    // up (the feet cell is a climber: the body is lifted while its feet are in it); Track BG: through a hatch above too
+    // up (the feet cell is a climber: the body is lifted while its feet are in it); through a hatch above too
     this.climbUpInto(cur, cx, cy + 1, cz);
     // down: onto the floor at the foot of the ladder, or the next climber cell
     const foot = grid.stand(cx, cy - 1, cz);
@@ -1696,7 +1696,7 @@ export class PathSearch {
         if (f1 < cy - FLAT || f1 > cy + 1 + FLAT) break;
         const lvl = Math.floor(f1 + 1e-6);
         if (!this.ladderLets(cx, lvl, cz, dx, dz, false) || !this.ladderLets(nx, lvl, nz, dx, dz, true)) break;
-        // Track BG: a hatch in the column opened by this plan (still closed in the grid): its panel once open
+        // a hatch in the column opened by this plan (still closed in the grid): its panel once open
         if ((grid.variety & VARIETY_TRAPDOOR) !== 0 && (!grid.hatchLets(cx, lvl, cz, dx, dz, false) || !grid.hatchLets(cx, lvl + 1, cz, dx, dz, false))) break;
         if (f1 > cy + STEP && !this.climbRoom(cx, cy, cz)) break;
         this.relax(cur, nx, ny, nz, f1, costs.climbUp * Math.max(0, f1 - cy) + costs.walk, M_CLIMB_OUT, costs.climbExit);
@@ -1836,7 +1836,7 @@ export class PathSearch {
 
   /**
    * A cardinal walk into (or through) a door / gate cell (node level `ny`: the feet level, or one cell
-   * up from a partial floor, Track AX) within a step of the feet. Returns true when it was one.
+   * up from a partial floor) within a step of the feet. Returns true when it was one.
    */
   private doorway(cur: number, cx: number, cy: number, cz: number, f0: number, nx: number, ny: number, nz: number, axis: 0 | 2): boolean {
     const grid = this.grid;
@@ -1845,7 +1845,7 @@ export class PathSearch {
     if (!grid.hasPassage(nx, ny, f1, nz)) return false;
     const use: Vec3[] = [];
     const cells: [number, number, number, number][] = [];
-    // Track AX: the body's cells from its feet up; a partial floor in the node's own cell (a dirt path
+    // the body's cells from its feet up; a partial floor in the node's own cell (a dirt path
     // in front of the door, a carpet) is under the feet, not in the corridor
     const topA = Math.floor(f0 + PHYSICS.height - 1e-6);
     for (let y = f0 > cy + FLAT ? cy + 1 : cy; y <= topA; y++) cells.push([cx, y, cz, 0]);
@@ -1861,7 +1861,7 @@ export class PathSearch {
       if (c === CROSS_TOGGLE) {
         if (!this.opts.allowOpen) return true;
         const base = grid.passageBase(x, y, z);
-        if (this.opts.noAction?.has(cellKey(base.x, base.y, base.z))) return true; // Track R: blacklisted door
+        if (this.opts.noAction?.has(cellKey(base.x, base.y, base.z))) return true; // blacklisted door
         if (!use.some((u) => u.x === base.x && u.y === base.y && u.z === base.z)) use.push(base);
       }
     }
@@ -1872,21 +1872,21 @@ export class PathSearch {
 }
 
 /**
- * Track BC: the lowest y among a goal's points: block / near / getToBlock (the block's y), yLevel, the
+ * the lowest y among a goal's points: block / near / getToBlock (the block's y), yLevel, the
  * members of an `any`; +Infinity for goals without one (xz, surface, runAway: never dig down for a column,
  * to flee or to get out).
  */
-/** Track BD review: the cell (x, y, z) lies inside the base (`protectedArea`, the break rules' same distance test, helper.ts). */
+/** the cell (x, y, z) lies inside the base (`protectedArea`, the break rules' same distance test, helper.ts). */
 function inArea(area: PathOptions['protectedArea'], x: number, y: number, z: number): boolean {
   return !!area && Math.hypot(x + 0.5 - area.x, y + 0.5 - area.y, z + 0.5 - area.z) <= area.r;
 }
 
-/** Track W3: the cell of a `block` goal holds water (a waypoint on a water floor or in a pool): reached swimming or diving there. */
+/** the cell of a `block` goal holds water (a waypoint on a water floor or in a pool): reached swimming or diving there. */
 function waterBlockGoal(grid: NavGrid, p: Vec3): boolean {
   return grid.cls(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))?.liquid === 'water';
 }
 
-/** Track W1: water in the cell of point p or the one under it (a `near` goal around a swimming player). */
+/** water in the cell of point p or the one under it (a `near` goal around a swimming player). */
 function waterNear(grid: NavGrid, p: Vec3): boolean {
   const x = Math.floor(p.x);
   const y = Math.floor(p.y);
@@ -1900,7 +1900,7 @@ function goalMinY(goal: NavGoal): number {
     case 'near':
     case 'getToBlock':
       return goal.p.y;
-    case 'twoBlocks': // Track BD: the lowest feet cell of the mine process' column goals
+    case 'twoBlocks': // the lowest feet cell of the mine process' column goals
       return goal.p.y - 1;
     case 'threeBlocks':
       return goal.p.y - 2;
@@ -1931,20 +1931,20 @@ export interface LocatedNode {
   y: number;
   z: number;
   feet: number;
-  /** Track R5: a perch (`locatePerch`): plan from it with PathOptions.startFeet = feet. */
+  /** a perch (`locatePerch`): plan from it with PathOptions.startFeet = feet. */
   perch?: true;
-  /** Track R7: a low perch (NavGrid.lowPerch: the head room under 1.8, the body held crouched there). */
+  /** a low perch (NavGrid.lowPerch: the head room under 1.8, the body held crouched there). */
   low?: true;
 }
 
 /**
- * Track R5: how far above a perch's top the feet may be and still be on it (a body that has just landed is at the top
+ * how far above a perch's top the feet may be and still be on it (a body that has just landed is at the top
  * within a tick's fall; the input loop puts a standing body on it exactly).
  */
 export const PERCH_ABOVE = 0.05;
 
 /**
- * Track R5: the perch a body with feet `pos` rests on when `locateNode` has no node for it: a column under its footprint
+ * the perch a body with feet `pos` rests on when `locateNode` has no node for it: a column under its footprint
  * (the 3 x 3 round it) whose top the stand rule does not take (`NavGrid.perch`: a fence's, a wall's or a closed gate's
  * 1.5, a top that does not cover the centre), with a box of that top under the footprint (fence arms counted from the
  * neighbours), the feet at it or up to PERCH_ABOVE over it. The column nearest the body's centre; undefined when none.
@@ -1957,7 +1957,7 @@ export function locatePerch(grid: NavGrid, pos: { x: number; y: number; z: numbe
   const hw = PHYSICS.width / 2;
   let best: LocatedNode | undefined;
   let bestD = Infinity;
-  // Track R7: a top under less than 1.8 of head room (the body held crouched there) only when no top has the full room
+  // a top under less than 1.8 of head room (the body held crouched there) only when no top has the full room
   for (const lowPass of low ? [false, true] : [false]) {
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
@@ -1982,7 +1982,7 @@ export function locatePerch(grid: NavGrid, pos: { x: number; y: number; z: numbe
   return best;
 }
 
-/** Track R5: a box of cell (x, y - 1, z) or (x, y, z) with its top at `feet` lies under the footprint of a body at `pos`. */
+/** a box of cell (x, y - 1, z) or (x, y, z) with its top at `feet` lies under the footprint of a body at `pos`. */
 function perchUnder(grid: NavGrid, x: number, y: number, z: number, feet: number, pos: { x: number; z: number }, hw: number): boolean {
   for (const cy of [y - 1, y]) {
     const boxes = boxesAtCell(grid.source, x, cy, z, grid.cls(x, cy, z));
@@ -1995,7 +1995,7 @@ function perchUnder(grid: NavGrid, x: number, y: number, z: number, feet: number
   return false;
 }
 
-/** Track R6: a goal cell that is a perch (`perchGoal`). */
+/** a goal cell that is a perch (`perchGoal`). */
 export interface PerchGoal {
   /** The feet height on the top (NavGrid.perch). */
   feet: number;
@@ -2010,19 +2010,19 @@ export interface PerchGoal {
   on: string;
   /** Its cell: the goal's cell (a top in the cell itself: a cauldron's inside) or the one under it (a fence). */
   block: { x: number; y: number; z: number };
-  /** Track R7: a low perch (under 1.8 of head room over the top: NavGrid.lowPerch); never entered. */
+  /** a low perch (under 1.8 of head room over the top: NavGrid.lowPerch); never entered. */
   low?: true;
 }
 
 /**
- * Track R6: goal cell (x, y, z) is no node (no stand, no doorway) and is a perch (NavGrid.perch: a fence's top, a
+ * goal cell (x, y, z) is no node (no stand, no doorway) and is a perch (NavGrid.perch: a fence's top, a
  * cauldron's inside); undefined otherwise. `enter` says whether a path may end on it (PerchGoal.enter).
  */
 export function perchGoal(grid: NavGrid, x: number, y: number, z: number, low = false): PerchGoal | undefined {
   if (isFeet(grid.stand(x, y, z)) || isFeet(grid.standThrough(x, y, z))) return undefined;
   const feet = grid.perch(x, y, z);
   if (!isFeet(feet) && low) {
-    // Track R7: a top under less than 1.8 of head room (a fence under an eave): never stood on (a body gets onto it only
+    // a top under less than 1.8 of head room (a fence under an eave): never stood on (a body gets onto it only
     // crouching, a move the planner does not have), ended next to
     const l = grid.lowPerch(x, y, z);
     if (!isFeet(l)) return undefined;
@@ -2047,17 +2047,17 @@ export function perchGoal(grid: NavGrid, x: number, y: number, z: number, low = 
 }
 
 /**
- * Track R5: the node a walk starts from: `locateNode`'s, else the perch the body rests on (`locatePerch`). A body in
+ * the node a walk starts from: `locateNode`'s, else the perch the body rests on (`locatePerch`). A body in
  * water (`prefer` 'swim') has no perch.
  */
 export function locateStart(grid: NavGrid, pos: { x: number; y: number; z: number }, prefer?: 'swim' | 'climb', low = true): LocatedNode | undefined {
-  return locateNode(grid, pos, prefer) ?? (prefer === 'swim' ? undefined : locatePerch(grid, pos, low)); // Track R7: `low` false: no low perch (the behaviour before)
+  return locateNode(grid, pos, prefer) ?? (prefer === 'swim' ? undefined : locatePerch(grid, pos, low)); // `low` false: no low perch (the behaviour before)
 }
 
 /**
  * The node a body with feet `pos` stands in: its own cell if standable at about that height, else the
  * nearest standable cell under its footprint (the body hangs over an edge). Doorways count. undefined
- * when none. Track AJ: `prefer` 'swim' / 'climb' (a body in water, hanging on a ladder) first looks for
+ * when none. `prefer` 'swim' / 'climb' (a body in water, hanging on a ladder) first looks for
  * the swim / climb node of the body's column.
  */
 export function locateNode(grid: NavGrid, pos: { x: number; y: number; z: number }, prefer?: 'swim' | 'climb'): LocatedNode | undefined {
@@ -2067,7 +2067,7 @@ export function locateNode(grid: NavGrid, pos: { x: number; y: number; z: number
   if (prefer === 'climb' && isFeet(grid.climb(bx, y0, bz))) return { x: bx, y: y0, z: bz, feet: y0 };
   if (prefer === 'swim') {
     for (const y of [y0, y0 - 1, y0 + 1]) if (isFeet(grid.swim(bx, y, bz))) return { x: bx, y, z: bz, feet: y };
-    // Track W1: under water (on a pool's floor, mid-depth, in a flooded passage): the dive node of the feet cell
+    // under water (on a pool's floor, mid-depth, in a flooded passage): the dive node of the feet cell
     for (const y of [y0, y0 + 1, y0 - 1]) if (isFeet(grid.dive(bx, y, bz))) return { x: bx, y, z: bz, feet: y };
   }
   let bestNode: LocatedNode | undefined;
@@ -2091,13 +2091,13 @@ export function locateNode(grid: NavGrid, pos: { x: number; y: number; z: number
       }
     }
   }
-  // Track BC: a body under a low ceiling (not in a standable cell) is in a sneak node: its own cell, sneaking
+  // a body under a low ceiling (not in a standable cell) is in a sneak node: its own cell, sneaking
   if (bestD > 1e-9 && Math.abs(pos.y - y0) < 0.6 && sneakFits(grid, bx, y0, bz) === true) return { x: bx, y: y0, z: bz, feet: y0 };
   return bestD < 0.75 ? bestNode : undefined;
 }
 
 /**
- * Track AX: one line on what the cardinal moves out of a standing node find, for the "why" of a plan
+ * one line on what the cardinal moves out of a standing node find, for the "why" of a plan
  * that expanded nothing but its start: per direction the cells from one below to two above the node's
  * level (`blocked (<block in it>)`, `doorway`, `unloaded`, or the feet height with the rise and, for a
  * jump, the head room above the start), e.g. `+x: -61 blocked (dirt), -60 feet -60 rise 1.50 > 1.25`.
@@ -2137,7 +2137,7 @@ export function explainStart(grid: NavGrid, n: LocatedNode): string {
   return `start ${n.x},${n.y},${n.z} feet ${fmt(n.feet)}: ${parts.join('; ')}`;
 }
 
-/** Track R1: the goal's point lies in unloaded world (the frontier end's condition; goals without one: false). */
+/** the goal's point lies in unloaded world (the frontier end's condition; goals without one: false). */
 export function goalUnloaded(goal: NavGoal, grid: NavGrid): boolean {
   switch (goal.type) {
     case 'block':

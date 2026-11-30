@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 8 Track AC (decision 0024): the world registry resolves every runtime id of a
+// e2e (tag @bds), decision 0024: the world registry resolves every runtime id of a
 // 1-chunk strip of blocks whose states changed since minecraft-data's 1.26.30 data (stairs of 4 kinds in all
 // 4 facings plus corners, slabs, doors, trapdoors, walls, fences, panes and bars, candles, copper, redstone
 // wire, new 1.26 blocks) to the name and states the truth pack reports for the same position

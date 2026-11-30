@@ -54,15 +54,15 @@ export interface ItemStack {
   metadata: number;
   stackId?: number;
   blockRuntimeId?: number;
-  /** Track S: durability used up (the item NBT's `Damage`), when the item has one. */
+  /** durability used up (the item NBT's `Damage`), when the item has one. */
   damage?: number;
-  /** Track F9e round 2: a firework rocket's flight duration (the item NBT's `Fireworks.Flight`: 1 to 3 for a crafted one), when it has one: its burn is ten ticks longer a step (skills/fly/burn.ts). */
+  /** a firework rocket's flight duration (the item NBT's `Fireworks.Flight`: 1 to 3 for a crafted one), when it has one: its burn is ten ticks longer a step (skills/fly/burn.ts). */
   flight?: number;
-  /** Track BI: enchantments (the item NBT's `ench`: Bedrock ids, protection 0, feather falling 2), when it has any. */
+  /** enchantments (the item NBT's `ench`: Bedrock ids, protection 0, feather falling 2), when it has any. */
   enchants?: { id: number; lvl: number }[];
-  /** Track K7: the anvil's prior-work tag (the item NBT's `RepairCost`), when it has one over 0 (skills/items/anvil.ts). */
+  /** the anvil's prior-work tag (the item NBT's `RepairCost`), when it has one over 0 (skills/items/anvil.ts). */
   repairCost?: number;
-  /** Track K7: the name given at an anvil (the item NBT's `display.Name`), when it has one. */
+  /** the name given at an anvil (the item NBT's `display.Name`), when it has one. */
   customName?: string;
 }
 
@@ -80,14 +80,14 @@ export interface SelfState {
   yaw: number;
   pitch: number;
   health: number;
-  /** Track BI: the server sent the health (set_health / the health attribute); false = the default 20 is a guess. */
+  /** the server sent the health (set_health / the health attribute); false = the default 20 is a guess. */
   healthKnown?: boolean;
-  /** Track BI: absorption hearts (the `minecraft:absorption` attribute), 0 without. */
+  /** absorption hearts (the `minecraft:absorption` attribute), 0 without. */
   absorption?: number;
   food: number;
-  /** Track K5: the experience level (the `minecraft:player.level` attribute), undefined until the server sent it. */
+  /** the experience level (the `minecraft:player.level` attribute), undefined until the server sent it. */
   level?: number;
-  /** Track K5: the progress into the next level, 0 to 1 (the `minecraft:player.experience` attribute). */
+  /** the progress into the next level, 0 to 1 (the `minecraft:player.experience` attribute). */
   xpProgress?: number;
   gameMode: string;
   runtimeId: bigint;
@@ -126,7 +126,7 @@ export interface PacketSource {
   on(name: string, fn: (p: Record<string, unknown>) => void): () => void;
   queue(name: string, params: Record<string, unknown>): void;
   onTick?(fn: (tick: bigint) => void): () => void;
-  /** Track P1: packets that could not be parsed (Connection.onReadError). */
+  /** packets that could not be parsed (Connection.onReadError). */
   onReadError?(fn: (f: { id?: number | undefined; name?: string | undefined }) => void): () => void;
 }
 

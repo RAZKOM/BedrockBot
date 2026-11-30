@@ -1,4 +1,4 @@
-// The furnace and smelting (Track E2, docs/early-game.md "The iron age", ADR 0099), owner-only like every command:
+// The furnace and smelting (docs/early-game.md "The iron age", decision 0099), owner-only like every command:
 //   !furnace         a furnace set down where the cooker looks: within 16 blocks of home (the bot walks home first) or
 //                    next to the bot without a home; crafted first from 8 cobblestone when none is carried; nothing
 //                    placed when one stands there (`furnace: one stands at x y z already`)
@@ -24,8 +24,8 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { HOME_RETURN_NEAR } from '../tasks/process/food.ts';
 import { SmeltJob, SmeltProcess, type SmeltDeps, type SmeltJobResult } from '../tasks/process/smelt.ts';
 import type { ItemStack } from '../world/types.ts';
-import { SmeltShell } from '../tasks/smelt-shell.ts'; // Track E3
-import { NightProcess } from '../tasks/process/night.ts'; // Track E3
+import { SmeltShell } from '../tasks/smelt-shell.ts';
+import { NightProcess } from '../tasks/process/night.ts';
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;
@@ -100,12 +100,12 @@ export interface SmeltControl {
   furnaces(): Vec3[];
   /** Start `!furnace` / `!smelt` as a process. */
   start(kind: 'furnace' | 'smelt', names?: readonly string[], n?: number): SmeltProcess;
-  /** Track E4: the furnace the last smelt left its input in (stopped by a flee, a fight, a death), if it did not finish. */
+  /** the furnace the last smelt left its input in (stopped by a flee, a fight, a death), if it did not finish. */
   held(): Vec3 | undefined;
-  /** Track E4: back to that furnace: wait out what is in it and take the output (nothing more is put in). */
+  /** back to that furnace: wait out what is in it and take the output (nothing more is put in). */
   collect(at: Vec3): SmeltProcess;
   /**
-   * Track K6: a smelt (or with `at` and limit 0 a collect) run inside the caller's own process, with no process of its own:
+   * a smelt (or with `at` and limit 0 a collect) run inside the caller's own process, with no process of its own:
    * the mend chore (an auto process) would be pre-empted by a user process it started and stop it.
    */
   inline(o: { names?: readonly string[]; n?: number; at?: Vec3 }, cancelled: () => boolean): Promise<SmeltJobResult>;
@@ -131,7 +131,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
   const cooker = food.d.cooker;
   const home = (): Vec3 | undefined => d.task.home?.get();
   const mover = settingsMover(skills, d.settings);
-  // Track E4: the furnaces the bot set down itself, used again while within FURNACE_RECALL of it (no home: it walked off)
+  // the furnaces the bot set down itself, used again while within FURNACE_RECALL of it (no home: it walked off)
   const placed = placedOf(d.task);
   /** Where the cooker looks (16 of home, else of the bot): `!furnace`, `!cook` and its set-down. */
   const near = (): Vec3[] => cooker.furnaces(16).filter((p) => (world.blockAt(p)?.name ?? FURNACE).replace(/^lit_/, '') === FURNACE);
@@ -181,7 +181,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     makeShell: () => shell(),
     log,
   });
-  // Track E3: the smelt shell (smeltShell): the clock from the night process, the seal from PvE
+  // the smelt shell (smeltShell): the clock from the night process, the seal from PvE
   const shell = (): SmeltShell =>
     new SmeltShell({
       enabled: () => d.settings.get('smeltShell'),
@@ -195,7 +195,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       blockAt: (q) => world.blockAt(q),
       log,
     });
-  /** Track E4: the last smelt process (an interrupted one left its input in a furnace). */
+  /** the last smelt process (an interrupted one left its input in a furnace). */
   let lastSmelt: SmeltProcess | undefined;
   const control: SmeltControl = {
     furnaces,

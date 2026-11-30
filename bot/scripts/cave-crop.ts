@@ -1,4 +1,4 @@
-// Track F22: a cave fixture cut down to the box of another one (the private fixtures of Track F5a: bot/fixtures-private).
+// a cave fixture cut down to the box of another one (the private fixtures of bot/fixtures-private).
 // The replica on the test server stands in the box of the first fixtures, and the truth pack builds a box of that size
 // (a wider one's ticking areas do not load); a fresh export of the wider box is cut to it, so that the replica holds the
 // cave as it is now. Reads `--from <dir>` (the fresh, wider fixture) and `--like <dir>` (a fixture with the box and the

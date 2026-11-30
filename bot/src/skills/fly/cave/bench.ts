@@ -1,4 +1,4 @@
-// Track F5b (docs/flight.md "Cave flight (Track F5b)"): the offline cave bench. A cave trip is flown the way the
+// docs/flight.md "Cave flight": the offline cave bench. A cave trip is flown the way the
 // bot flies it: the corridor executor (corridor/executor.ts) over the coarse layer's own corridor through the
 // cave (the layer over the cave's TerrainSource, FlightCost registered: no waypoints given) or over a waypoint
 // route (cave/route.ts WaypointProvider: the owner's waypoints as hints), each underground window flown from
@@ -33,16 +33,16 @@ export interface CaveBenchOptions {
   seed?: number;
   /** The burn of every rocket: `random` (9..21 from the seed; with `kit`, its range) or a fixed number of ticks. */
   burn?: 'random' | number;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's: the window's trackers and its request plan on it (tracker.ts TrackerOptions.kit). */
+  /** the burn of the rockets in the hand where it is not the plain one's: the window's trackers and its request plan on it (tracker.ts TrackerOptions.kit). */
   kit?: Readonly<KitBurn>;
   /** The search budget per request (default the live STRETCH_PLAN_MS / STRETCH_PLAN_NODES). */
   maxMs?: number;
   maxNodes?: number;
-  /** The cave style on (its windows and rules) or off (Track F4b's windows, no rules). Default on. */
+  /** The cave style on (its windows and rules) or off (the plain corridor windows, no rules). Default on. */
   style?: boolean;
-  /** Plans come back with the worker's latency (default true); false answers at once (Track F4a's bench). */
+  /** Plans come back with the worker's latency (default true); false answers at once (the first bench's way). */
   latency?: boolean;
-  /** Track F7: every plan comes back this many ticks after it was asked for (the traces' reproducible runs); default the search's own ms. */
+  /** every plan comes back this many ticks after it was asked for (the traces' reproducible runs); default the search's own ms. */
   latencyTicks?: number;
   /** A window's tick cap. */
   maxTicks?: number;
@@ -53,7 +53,7 @@ export interface CaveBenchOptions {
   onWindow?: (w: Window, r: WindowRun) => void;
   /** The style's numbers overridden (the variants of the tables). */
   variant?: Partial<CaveStyle>;
-  /** Track F19: the window's trackers plan their landing unpowered (drive.ts ChainOptions.landUnpowered), and the rockets they plan with at most (ChainOptions.rockets; 0: a glide window). */
+  /** the window's trackers plan their landing unpowered (drive.ts ChainOptions.landUnpowered), and the rockets they plan with at most (ChainOptions.rockets; 0: a glide window). */
   landUnpowered?: boolean;
   rockets?: number;
   /** Every tick of a window: the body before, the control, the body after, the tracker's output, a hit's damage. */
@@ -91,7 +91,7 @@ export interface WindowRun {
   at: Vec3;
   /** The window's length (blocks) along its goals from the start. */
   blocks: number;
-  /** Track F7: the tracker's time per tick on this machine (ms; the mean and the worst tick), the M4's budget question. */
+  /** the tracker's time per tick on this machine (ms; the mean and the worst tick), the M4's budget question. */
   tickMs: number;
   tickMsMax: number;
 }
@@ -162,7 +162,7 @@ export async function flyWindow(world: BlockQuery, from: Vec3, goals: RouteGoal[
   for (; t <= max; t++) {
     while (endsAt.length && endsAt[0]! <= t) {
       endsAt.shift();
-      // (Track F7: as the loop, F0 decision 4: the boost ends with the LAST rocket's removal; an earlier rocket's notice while a
+      // (as the loop, F0 decision 4: the boost ends with the LAST rocket's removal; an earlier rocket's notice while a
       // later one still burns is no end)
       if (!endsAt.length) chain.rocketEnded();
     }
@@ -192,7 +192,7 @@ export async function flyWindow(world: BlockQuery, from: Vec3, goals: RouteGoal[
     if (body.onGround) falling = 0;
     else falling++;
     const cmd: MoveCommand = { ...IDLE_COMMAND, yaw: c.yaw, pitch: c.pitch, jump: c.jump === true, glide: body.gliding === true || body.onGround || falling >= 2 };
-    // Track F7: a rocket goes whenever the tracker asks for one (its belief applies the plan's rule: none before the burn's
+    // a rocket goes whenever the tracker asks for one (its belief applies the plan's rule: none before the burn's
     // earliest end), as the live driver now does (drive.ts). A rocket used while one still burns extends the boost to the
     // later end (F0: the union of the two lifetimes, no stronger push). Before, the bench and the driver held every rocket
     // until the running burn's end, which the plans never assumed: the plan's reference boosted on and the body did not.
@@ -202,7 +202,7 @@ export async function flyWindow(world: BlockQuery, from: Vec3, goals: RouteGoal[
       cmd.boostStart = Math.max(body.boostTicks ?? 0, burn);
       rockets--;
       endsAt.push(t + burn + 3);
-    } else if (c.fire) chain.fireHeld(); // Track F6: the rocket was not used (none left, not gliding yet), the belief drops its burn
+    } else if (c.fire) chain.fireHeld(); // the rocket was not used (none left, not gliding yet), the belief drops its burn
     const before = body;
     const step = stepBody(body, cmd, world);
     if (!step.simulated) {
@@ -213,7 +213,7 @@ export async function flyWindow(world: BlockQuery, from: Vec3, goals: RouteGoal[
     blocks += Math.hypot(body.pos.x - last.x, body.pos.z - last.z);
     last = { ...body.pos };
     let hit: number | undefined;
-    // (Track F7: every tick to the trace, the takeoff's too: a window that never glided has rows)
+    // (every tick to the trace, the takeoff's too: a window that never glided has rows)
     const traced = (): void => o.trace?.(t, before, cmd, body, { status: out.status, error: out.error, ...(out.replan ? { replan: out.replan } : {}), ...(out.debug ? { debug: out.debug } : {}) }, hit);
     if (!before.gliding) traced();
     if (before.gliding) {
@@ -279,9 +279,9 @@ export interface CaveTrip {
   /** Windows flown and those with no wall damage; cruises (stubbed); walks and the blocks walked. */
   legs: number;
   legsClean: number;
-  /** Track F7: windows that ended on their landing cell (the chain done), not in a bail-out or on some other floor. */
+  /** windows that ended on their landing cell (the chain done), not in a bail-out or on some other floor. */
   landed: number;
-  /** Track F7: the tracker's worst tick (ms) over the trip's windows. */
+  /** the tracker's worst tick (ms) over the trip's windows. */
   tickMsMax: number;
   cruises: number;
   walks: number;
@@ -309,7 +309,7 @@ export interface CaveTrip {
 export interface TripWorld {
   name: string;
   query: BlockQuery;
-  /** The planner's grid and the executor's cells (Track F6: water is an obstacle in both), and the cells a body stands on. */
+  /** The planner's grid and the executor's cells (water is an obstacle in both), and the cells a body stands on. */
   grid: RouteGrid;
   solid: CellSolid;
   floor?: CellSolid;
@@ -321,7 +321,7 @@ export function tripWorldOf(cave: Cave): TripWorld {
   return { name: cave.name, query: cave.world, grid: { solid: blocked }, solid: blocked, floor: (x, y, z) => cave.world.solidAt(x, y, z) };
 }
 
-/** Track F5a's real cave (corridor/cave.ts caveWorld) as a trip's world. */
+/** The real cave fixture (corridor/cave.ts caveWorld) as a trip's world. */
 export function tripWorldOfCave(world: CaveWorld, name = 'cave'): TripWorld {
   return { name, query: world.query, grid: world.grid, solid: world.solid, floor: world.floor };
 }
@@ -372,7 +372,7 @@ export async function flyTrip(cave: TripWorld, provider: CorridorProvider, start
     proveWindow: (win) => {
       const st = styleOf(o);
       const on = o.style ?? true;
-      // (Track F6: the proof's request prices the risk and measures the way as the window's trackers will)
+      // (the proof's request prices the risk and measures the way as the window's trackers will)
       const so = on ? caveStretchOptions(win, st) : { margin: win.margin };
       const req = windowRequest(win, pos, 16, { ...so, maxNodes: st.proveNodes, maxMs: o.maxMs === undefined ? st.proveMs : Math.max(o.maxMs, st.proveMs) });
       const g = gridOfSnapshot(snapshotFor(cave.grid, req));
@@ -457,7 +457,7 @@ export interface CaveScore {
   maxHit: number;
   legs: number;
   legsClean: number;
-  /** Track F7: windows that ended on their landing cell, and the tracker's worst tick (ms) over the set. */
+  /** windows that ended on their landing cell, and the tracker's worst tick (ms) over the set. */
   landed: number;
   tickMsMax: number;
   /** Trips per damage band (DAMAGE_BANDS: 0, (0, 1], (1, 3], (3, 6], (6, 10], (10, 20], over 20). */
@@ -532,14 +532,14 @@ export interface BurnsCheck {
 }
 
 /**
- * Track F18 (a measure, no live rule; scripts/way-window-bench.ts `--clear burns`): a plan's controls flown open loop at
+ * a measure, no live rule; scripts/way-window-bench.ts `--clear burns`: a plan's controls flown open loop at
  * every burn of the kit's range, one rocket varied at a time with the others on the nominal (and every rocket on the
  * shortest and on the longest when it fires more than one, as robust.ts checkRobust's branches), the nominal too, up to
  * where its landing's stage begins (from there the burn is out, waywin.ts wayLandsUnpowered, and the tracker brings the
  * body down). It holds when every branch gets there past every via point with its burn out and keeps `margin` after the
  * takeoff (the takeoff edge counts only for a hit). On F17's made-up caves it refuses every window, the ones the tracker
  * lands too (a burn near an end comes within 0 of the bore's wall open loop, where the tracker steers clear): open loop
- * says little of the closed loop there (docs/flight.md, Track F18).
+ * says little of the closed loop there (docs/flight.md).
  */
 export function burnsHold(start: Readonly<RouteState>, p: RoutePlan, grid: RouteGrid, goals: readonly RouteGoal[], margin: number, stackRockets = false): BurnsCheck {
   const from = takeoffTicks(start, p);

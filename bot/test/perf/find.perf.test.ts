@@ -1,4 +1,4 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): find.test.ts's former
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): find.test.ts's former
 // time bounds, as they were (PLAN.md task 2.6: scanning a synthetic 100k-block world under 5 ms, the class index too).
 // The unit case keeps the work: the same logs found, far fewer blocks tested through the index.
 import { describe, expect, it } from 'vitest';

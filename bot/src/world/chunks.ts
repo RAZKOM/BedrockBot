@@ -43,7 +43,7 @@ export class Column {
   readonly sections: (Section | null | undefined)[];
   /** Relative indices still awaited. */
   readonly missing = new Set<number>();
-  /** Track B15: error answers (no section, no all-air) per relative index: asked again up to SUBCHUNK_ERROR_TRIES. */
+  /** error answers (no section, no all-air) per relative index: asked again up to SUBCHUNK_ERROR_TRIES. */
   readonly errors = new Map<number, number>();
   /** Block entities by "x,y,z" (absolute). */
   readonly blockEntities = new Map<string, BlockEntity>();
@@ -68,7 +68,7 @@ export class Column {
 export type ColumnListener = (cx: number, cz: number) => void;
 
 /**
- * Track B15 (decision 0144): a subchunk answered with an error (`undefined`, `player_not_found`, `invalid_dimension`) is
+ * decision 0144: a subchunk answered with an error (`undefined`, `player_not_found`, `invalid_dimension`) is
  * asked again this many times in all; then the column counts as loaded with that section unknown (blockAt undefined),
  * never as air. It was set to all air at once: a resume right after a restart read 256 placed cells of one chunk as air
  * and placed them again.
@@ -244,7 +244,7 @@ export class ChunkStore {
   }
 
   /**
-   * Track F14 (the landing search's look for a roof: skills/fly/landing.ts solidOver): the highest y of column (x, z)
+   * the landing search's look for a roof: skills/fly/landing.ts solidOver: the highest y of column (x, z)
    * that may hold a block: the top of its highest section that is not known to be all air. Every cell over it is air;
    * undefined when the column is not loaded. (Every cell over a loaded column answers "air", so a look up a column to
    * the world's top is up to 300 reads, and the search does it for every column of its window with an open floor.)
@@ -384,7 +384,7 @@ export class ChunkStore {
         } catch (err) {
           this.stats.decodeErrors++;
           this.log.error(`subchunk ${col.cx},${cy},${col.cz} decode failed: ${err instanceof Error ? err.message : String(err)}`);
-          // (Track B15: unknown, never all air: a reader of it gets undefined, as for a section not received)
+          // (unknown, never all air: a reader of it gets undefined, as for a section not received)
           col.sections[rel] = undefined;
         }
         col.missing.delete(rel);
@@ -404,7 +404,7 @@ export class ChunkStore {
         this.dropColumn(col);
         return false;
       default: {
-        // Track B15 (decision 0144): no section in the answer is no all-air section: asked again (the request times out
+        // decision 0144: no section in the answer is no all-air section: asked again (the request times out
         // and the column is asked for what is missing), then left unknown
         if (rel < 0 || rel >= col.sections.length) return true;
         const n = (col.errors.get(rel) ?? 0) + 1;

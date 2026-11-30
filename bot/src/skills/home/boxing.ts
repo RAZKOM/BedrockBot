@@ -1,4 +1,4 @@
-// Track AV (wave 11, docs/home.md "Boxing at the chests", decisions/0044-boxing.md): the owner's named
+// docs/home.md "Boxing at the chests", decisions/0044-boxing.md: the owner's named
 // shulker boxes and the spare empty boxes. Pure helpers over the inventory model and the chest memory.
 //
 // The owner names the bot's own shulker boxes `bot_loot`, and the bot keeps those. A shulker box whose
@@ -8,7 +8,7 @@
 //   - never dropped by `!drop all` / `!drop items` (`kept 4 bot_loot boxes`)
 //   - the stash step fills it first (before any unnamed box)
 //   - `!unload` empties it into the inventory and unloads its items like loose stacks; the box stays
-// The fireworks box of the flight kit keeps its own rule (Track AU): it is checked first.
+// The fireworks box of the flight kit keeps its own rule: it is checked first.
 //
 // A spare is an unnamed shulker box whose NBT `Items` are empty and that is not the flight kit's. Spares
 // are carried, or remembered in the chests (ChestRecord.boxes.empty counts unnamed empty boxes only since
@@ -67,7 +67,7 @@ export interface CarriedBox {
   contents: Record<string, number>;
   /** Named `keepBoxName`: the bot's own. */
   named: boolean;
-  /** The flight kit's fireworks box (Track AU), or the slot the owner named with `!fly box`. */
+  /** The flight kit's fireworks box, or the slot the owner named with `!fly box`. */
   flightKit: boolean;
   /** No wire item known for the slot (its name and contents unknown, e.g. after a refused request): never a spare, never stored. */
   unknown: boolean;
@@ -85,7 +85,7 @@ export function carriedBoxes(inv: BoxInventory, keepName?: string, flightBoxSlot
 }
 
 /**
- * Track F23 (decision 0143): the box slots that are no "carried box" of their kind for `!bring` and a build's count: the
+ * decision 0143: the box slots that are no "carried box" of their kind for `!bring` and a build's count: the
  * named (bot_loot) boxes, the fireworks box, and any box that holds something (skills/build/kept.ts: the kit is never a
  * material; a `!bring red_shulker_box 6` with a full red box carried brings 6 empty ones).
  */

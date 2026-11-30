@@ -7,7 +7,6 @@
 import { treeShape } from '../../../packs/truth/src/woodShapes.ts';
 import type { Vec3 } from '../../src/world/types.ts';
 
-export const GROUND_Y = -61;
 export const FEET_Y = -60;
 
 export interface TreeSpec {

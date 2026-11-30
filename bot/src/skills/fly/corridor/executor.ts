@@ -1,7 +1,7 @@
-// Track F4b (docs/flight.md "Corridor flight", ADR 0067): the corridor executor. It asks the coarse layer
+// docs/flight.md "Corridor flight", decision 0067: the corridor executor. It asks the coarse layer
 // (CorridorProvider: the real CoarseLayer, or the stub) for a corridor to the goal and follows its legs:
 //  - walk / mine legs: the walk navigator (`walk`, its public API through the port);
-//  - fly legs, cut into stretches (stretches.ts): a sky stretch is a cruise (FlyProcess, ADR 0055) to the cell
+//  - fly legs, cut into stretches (stretches.ts): a sky stretch is a cruise (FlyProcess, decision 0055) to the cell
 //    where the next stretch starts (just inside a mouth, a shaft's floor) or to the leg's end; an underground
 //    stretch is flown from standing a window at a time (drive.ts, the chain of trackers), each window ending
 //    on a floor, waiting for chunks between windows; a short one or a short tail after a bend is walked;
@@ -56,7 +56,7 @@ export const CORRIDOR_MODES: readonly CoarseMode[] = ['walk', 'fly'];
  */
 export const CORRIDOR_PLAN_MS = 4000;
 /**
- * Track F8: a partial corridor is searched again from its end to the goal before anything flies, with this budget, and the two
+ * a partial corridor is searched again from its end to the goal before anything flies, with this budget, and the two
  * are joined when the second search arrives (`joinCorridors`). Measured on the replica's world offline: the search from a
  * surface start 660 blocks from the owner's cave_start ends partial at 4 000 ms, 33 blocks from the goal on the surface by the
  * entrance (9 300 expansions, 1 500 chunks and 2 800 border portals built: the weighted heuristic cannot see the 60 to 160
@@ -85,15 +85,15 @@ export interface StepOutcome {
   corrections?: number;
   /** The route trackers' re-plans (underground windows). */
   replans?: number;
-  /** Corrections that held the body back (ADR 0055's chunk edge). */
+  /** Corrections that held the body back (decision 0055's chunk edge). */
   held?: number;
   ticks?: number;
-  /** Track F5b: the window bailed out (stopped and sank to the floor) short of its landing. */
+  /** the window bailed out (stopped and sank to the floor) short of its landing. */
   bailed?: boolean;
 }
 
 /**
- * Track F8: what the executor knows of a cruise's landing cell. `rim`: the feet height of the rim the body must come down
+ * what the executor knows of a cruise's landing cell. `rim`: the feet height of the rim the body must come down
  * inside (the plane of the y opening in a cave's roof the corridor goes down through: the landing is the brake over the
  * opening and the elevator's sink to the floor under it, never a touchdown on the surface beside it).
  */
@@ -106,18 +106,18 @@ export interface CorridorPorts {
   provider: CorridorProvider;
   position(): Vec3 | undefined;
   dim(): number;
-  /** A cell of the live model: true solid, false air, undefined not loaded. Track F6: water counts as solid here (no flight through it, no standing in it). */
+  /** A cell of the live model: true solid, false air, undefined not loaded. water counts as solid here (no flight through it, no standing in it). */
   solid: CellSolid;
-  /** Track F6: a cell a body may stand on (the real solids, water not among them); default `solid`. */
+  /** a cell a body may stand on (the real solids, water not among them); default `solid`. */
   floor?: CellSolid;
   loaded(x: number, z: number): boolean;
   /** Resolves true once the chunks round every point are loaded, false after `timeoutMs`. */
   waitLoaded(points: readonly Vec3[], timeoutMs: number): Promise<boolean>;
-  /** The cruise to an exact feet cell: the takeoff chain, the cruise, the landing families (FlyProcess). Track F8: `hint` says what the executor knows of the cell (the rim of the opening it lies under). */
+  /** The cruise to an exact feet cell: the takeoff chain, the cruise, the landing families (FlyProcess). `hint` says what the executor knows of the cell (the rim of the opening it lies under). */
   flySky(cell: Vec3, label: string, hint?: SkyHint): Promise<StepOutcome>;
   /** One underground window from standing (the elytra on, the chain of trackers; lands on `w.end`), with its proven plan when there is one. */
   flyUnder(w: Window, label: string, plan?: RoutePlan): Promise<StepOutcome>;
-  /** Track F5b: the plan from standing for a window at the live budget (ExecutorOptions.prove). */
+  /** the plan from standing for a window at the live budget (ExecutorOptions.prove). */
   proveWindow?(w: Window): Promise<WindowProof>;
   /** Walk to a feet cell (the navigator). */
   walk(cell: Vec3, label: string): Promise<StepOutcome>;
@@ -150,12 +150,12 @@ export interface CorridorReport {
   corrections: number;
   trackerReplans: number;
   held: number;
-  /** Track F5b: underground windows that bailed out; proofs asked, windows cut back by a partial proof, walks to a first goal no plan reached. */
+  /** underground windows that bailed out; proofs asked, windows cut back by a partial proof, walks to a first goal no plan reached. */
   bailouts: number;
   proofs: number;
   cuts: number;
   unproven: number;
-  /** Track F8: second searches from a partial corridor's end. */
+  /** second searches from a partial corridor's end. */
   joins: number;
   marks: { id: PortalId; mode: CoarseMode; outcome: 'ok' | 'failed' }[];
   seconds: number;
@@ -167,38 +167,38 @@ export interface ExecutorOptions {
   maxReplans?: number;
   chunkWaitMs?: number;
   planMs?: number;
-  /** Track F8: the budget of the second search from a partial corridor's end (default CORRIDOR_JOIN_MS; 0: none). */
+  /** the budget of the second search from a partial corridor's end (default CORRIDOR_JOIN_MS; 0: none). */
   joinMs?: number;
   /** Fly the underground stretches in windows (default UNDER_FLY); false walks them. */
   underFly?: boolean;
-  /** Track F5b: the windows' size (blocks, default WINDOW_BLOCKS) and the tail after a bend that is walked (default UNDER_TAIL_MIN): the cave style flies shorter pieces. */
+  /** the windows' size (blocks, default WINDOW_BLOCKS) and the tail after a bend that is walked (default UNDER_TAIL_MIN): the cave style flies shorter pieces. */
   windowBlocks?: number;
   tailMin?: number;
   /**
-   * Track F5b: prove every window before its takeoff (`CorridorPorts.proveWindow`: a plan from standing at the live
+   * prove every window before its takeoff (`CorridorPorts.proveWindow`: a plan from standing at the live
    * budget). A plan that reaches the landing flies the window; one that reaches some goals cuts the window back to
    * them (at most PROVE_CUTS times); one that reaches nothing walks to the first goal. Never fly on a partial plan.
    */
   prove?: boolean;
-  /** Track F5b: a proof must also be robust to the burn (default true with `prove`); a complete plan that is not counts as unproven. */
+  /** a proof must also be robust to the burn (default true with `prove`); a complete plan that is not counts as unproven. */
   proveRobust?: boolean;
-  /** Track F6: the standable cells within this of a window's landing cell a touchdown may end in (stretches.ts LANDING_REACH by default). */
+  /** the standable cells within this of a window's landing cell a touchdown may end in (stretches.ts LANDING_REACH by default). */
   landReach?: number;
   /**
-   * Track F6: a proof whose plan keeps less than this from a solid (blocks) is no proof: the body stands within the margin of
+   * a proof whose plan keeps less than this from a solid (blocks) is no proof: the body stands within the margin of
    * a wall and the plan grazes it on the way out (a proven plan of clearance 0.09 took 5.2 in the owner's cave); the
    * executor walks to the window's first goal and proves again from there. Default 0 (any complete plan).
    */
   proveClearMin?: number;
 }
 
-/** Track F5b: a window is cut back to what its plan reached at most this many times before the rest is walked to the first goal. */
+/** a window is cut back to what its plan reached at most this many times before the rest is walked to the first goal. */
 export const PROVE_CUTS = 3;
-/** Track F5b: an underground stretch whose steps (windows, walks) bring the body no STALL_PROGRESS blocks nearer its end STALL_STEPS times in a row is walked out (one run flew 297 windows between two floors). */
+/** an underground stretch whose steps (windows, walks) bring the body no STALL_PROGRESS blocks nearer its end STALL_STEPS times in a row is walked out (one run flew 297 windows between two floors). */
 export const STALL_STEPS = 4;
 export const STALL_PROGRESS = 2;
 
-/** Track F5b: what a proof of a window answers (the plan from standing at the live budget). */
+/** what a proof of a window answers (the plan from standing at the live budget). */
 export interface WindowProof {
   complete: boolean;
   /** The plan is robust to the burn by construction (route/search.ts burn branches). */
@@ -206,7 +206,7 @@ export interface WindowProof {
   /** Goals the plan reached. */
   reached: number;
   ms: number;
-  /** Track F6: the plan's least clearance from a solid (blocks). */
+  /** the plan's least clearance from a solid (blocks). */
   clearance: number;
   /** The plan itself when complete (the window's first tracker flies it; drive.ts `firstPlan`). */
   plan?: RoutePlan;
@@ -215,7 +215,7 @@ export interface WindowProof {
 type LegResult = { ok: true } | { ok: false; reason: string; mark?: { id: PortalId; mode: CoarseMode }; fatal?: boolean };
 
 /**
- * Track F8: corridor `b` (found, planned from `a`'s partial end) appended to `a`: a last leg of `a` and a first leg of `b` in
+ * corridor `b` (found, planned from `a`'s partial end) appended to `a`: a last leg of `a` and a first leg of `b` in
  * the same mode become one leg (the body need not land between them), the totals summed, the status `b`'s. Pure.
  */
 export function joinCorridors(a: Corridor, b: Corridor): Corridor {
@@ -268,7 +268,7 @@ export class CorridorExecutor {
     this.log = ports.log ?? silentLogger;
   }
 
-  /** Track F6: the cells a body may stand on (the port's `floor`, else its `solid`). */
+  /** the cells a body may stand on (the port's `floor`, else its `solid`). */
   private get floor(): CellSolid {
     return this.p.floor ?? this.p.solid;
   }
@@ -299,7 +299,7 @@ export class CorridorExecutor {
       let c = await this.p.provider.plan({ start, goal, dim: this.p.dim(), modes: this.o.modes, startMode: 'walk', goalStanding: true, maxMs: this.o.planMs });
       this.r.plans++;
       this.log.info(`corridor: plan ${this.r.plans} to ${label}: ${c.status}, ${c.legs.length} legs (${c.legs.map((l) => `${l.mode} ${Math.round(l.blocks)}`).join(', ')}), ${Math.round(c.blocks)} blocks, ${Math.round(c.unknownFraction * 100)}% unknown${c.reason ? `: ${c.reason}` : ''}`);
-      // Track F8: a partial corridor's end is a good place to search from (the sweep of the sky is behind it): the second
+      // a partial corridor's end is a good place to search from (the sweep of the sky is behind it): the second
       // search is asked before anything flies and joined, so the cruise aims at the real change into the cave
       const last = c.legs[c.legs.length - 1];
       if (c.status === 'partial' && last && this.o.joinMs > 0 && !this.p.stopped()) {
@@ -352,7 +352,7 @@ export class CorridorExecutor {
   private async follow(c: Corridor, goal: Vec3): Promise<LegResult> {
     for (const [i, leg] of c.legs.entries()) {
       if (this.p.stopped()) return { ok: false, reason: 'interrupted', fatal: true };
-      // Track R1: a partial corridor's last leg ends where the search stopped (a portal face, in the sky over a cave):
+      // a partial corridor's last leg ends where the search stopped (a portal face, in the sky over a cave):
       // the leg lands towards the trip's goal there
       const towards = c.status !== 'found' && i === c.legs.length - 1 ? goal : undefined;
       const r = leg.mode === 'fly' ? await this.flyLeg(leg, i, towards) : await this.walkLeg(leg, i);
@@ -363,7 +363,7 @@ export class CorridorExecutor {
   }
 
   private async walkLeg(leg: CorridorLeg, i: number): Promise<{ how: string; res: LegResult }> {
-    // Track R1: the leg's end where a body stands (a portal's cell may be in the rock beside the opening: flyC's walk
+    // the leg's end where a body stands (a portal's cell may be in the rock beside the opening: flyC's walk
     // down was a goto to a stone cell, unreachable at once)
     let to = cellOf(leg.to);
     if (!standable(this.p.solid, to.x, to.y, to.z, this.floor)) to = standableNear(this.p.solid, to, 2, this.floor) ?? to;
@@ -404,10 +404,10 @@ export class CorridorExecutor {
       const w = await this.walkLeg(leg, i);
       return { how: 'walk (unknown)', res: w.res };
     }
-    // Track F8: the leg's shape in the log (the Realm's corridors are read off it)
+    // the leg's shape in the log (the Realm's corridors are read off it)
     const shape = stretches.map((s) => `${s.space} ${Math.round(s.points.reduce((a, p, k) => (k ? a + dist(p, s.points[k - 1]!) : 0), 0))}${s.leave ? ` ->${s.leave.axis} ${s.leave.clearance.height}x${s.leave.clearance.width}` : ''}`).join(', ');
     this.log.info(`corridor: leg ${i + 1} (fly ${Math.round(leg.blocks)}): ${shape}${unknown > 0 ? `, ${Math.round(unknown * 100)}% unknown underground` : ''}`);
-    // Track R1: the leg's end where the body can stand: its own cell, else (the end of a partial corridor, a face in mid-air:
+    // the leg's end where the body can stand: its own cell, else (the end of a partial corridor, a face in mid-air:
     // trip C cruised to a cell in the sky and walked at it) the trip's goal, else the standable cell nearest it
     let legEnd = cellOf(leg.to);
     if (!standable(this.p.solid, legEnd.x, legEnd.y, legEnd.z, this.floor)) legEnd = towards ?? standableNear(this.p.solid, legEnd, 2, this.floor) ?? legEnd;
@@ -420,7 +420,7 @@ export class CorridorExecutor {
       if (!cell && s.leave && next) {
         const after = next.points[1] ?? next.end;
         const before = s.points[s.points.length - 2] ?? s.points[0]!;
-        // (Track F6: the dry cells first; none, the cells as Track F5a read them, water and all: a change is better walked to than failed)
+        // (the dry cells first; none, the cells as first read, water and all: a change is better walked to than failed)
         const changeAt = (): Vec3 | undefined => changeCell(s.leave!, before, after, next.space, this.p.solid, this.floor) ?? (this.p.floor ? changeCell(s.leave!, before, after, next.space, this.floor) : undefined);
         cell = changeAt();
         if (!cell) {
@@ -441,7 +441,7 @@ export class CorridorExecutor {
     // a y opening of 1 or 2 across is a shaft; a wider one is the open top of a covered volume (the ground by a mouth)
     const what = !s.leave ? '' : s.leave.axis !== 'y' ? 'mouth' : s.leave.clearance.width <= 2 ? 'shaft' : 'opening';
     const label = s.leave ? `the ${what} at ${fmt(s.leave.center)}` : fmt(cell);
-    // Track F8: down through a y opening the landing cell lies under the opening's plane: the cruise lands inside it (the brake
+    // down through a y opening the landing cell lies under the opening's plane: the cruise lands inside it (the brake
     // over the rim, the elevator down), not on the surface beside it (the Realm, 2026-11-08: landed 29 blocks off the opening
     // and the walk down failed)
     const hint: SkyHint | undefined = s.leave?.axis === 'y' && s.leave.min.y >= cell.y + 2 ? { rim: s.leave.min.y } : undefined;
@@ -455,7 +455,7 @@ export class CorridorExecutor {
       if (near(at, cell, 0.8)) return { ok: true };
       // landed near (a miss, the slide, the go-arounds run out over a small opening): walk the rest
       const off = at ? hd(at, cell) : Infinity;
-      if (at && off <= SKY_WALK_MAX && standable(this.p.solid, cell.x, cell.y, cell.z, this.floor)) { // Track R1: never a walk to a cell nobody stands in
+      if (at && off <= SKY_WALK_MAX && standable(this.p.solid, cell.x, cell.y, cell.z, this.floor)) { // never a walk to a cell nobody stands in
         if (off > 4) this.log.info(`corridor: the cruise to ${label} ended at ${fmt(at)}, ${Math.round(off)} blocks from it (${f.reason ?? 'missed'}): walking there`);
         const w = await this.walk(cell, `walking into ${label}`);
         if (w.ok || near(w.at ?? this.p.position(), cell, 1.5)) return { ok: true };
@@ -471,9 +471,9 @@ export class CorridorExecutor {
 
   private async underStretch(s: Stretch, end: Vec3, i: number): Promise<LegResult> {
     let tries = 0;
-    /** Track F5b: walks for want of a proof that made no progress in a row (the next one goes farther). */
+    /** walks for want of a proof that made no progress in a row (the next one goes farther). */
     let stuckWalks = 0;
-    /** Track F5b: the nearest the body has been to the stretch's end, and the steps in a row that came no closer (a stretch that makes no headway is walked out). */
+    /** the nearest the body has been to the stretch's end, and the steps in a row that came no closer (a stretch that makes no headway is walked out). */
     let best = Infinity;
     let stalls = 0;
     for (;;) {
@@ -506,7 +506,7 @@ export class CorridorExecutor {
         if (w.ok || near(w.at ?? this.p.position(), end, 1.5)) return { ok: true };
         return { ok: false, reason: `the walk underground to ${fmt(end)} failed (${w.reason ?? '?'})`, ...(s.portals[0] ? { mark: { id: s.portals[0].id, mode: 'walk' as const } } : {}), ...(w.reason === 'interrupted' ? { fatal: true } : {}) };
       }
-      // Track F5b: the window is proven before the takeoff: a complete plan from standing flies it; a partial one cuts the
+      // the window is proven before the takeoff: a complete plan from standing flies it; a partial one cuts the
       // window back to the goals it reached; one that reaches nothing walks to the window's first goal and looks again
       let plan: RoutePlan | undefined;
       if (this.o.prove && this.p.proveWindow) {
@@ -515,7 +515,7 @@ export class CorridorExecutor {
           this.r.proofs++;
           const pf = await this.p.proveWindow(win);
           if (pf.complete && pf.clearance < this.o.proveClearMin) {
-            // Track F6: the plan grazes a solid (the body stands within the margin of a wall): no takeoff from here; the walk
+            // the plan grazes a solid (the body stands within the margin of a wall): no takeoff from here; the walk
             // to the first goal moves the body and the proof is asked again from there
             this.log.info(`corridor: the plan for the window to ${fmt(win.end)} keeps only ${pf.clearance.toFixed(2)} from a solid (under ${this.o.proveClearMin}): no takeoff from here`);
             break;
@@ -548,11 +548,11 @@ export class CorridorExecutor {
           const first = win?.goals[0];
           const cell = first?.kind === 'waypoint' ? standableNear(this.p.solid, { x: (first.box.min.x + first.box.max.x) / 2, y: first.box.min.y, z: (first.box.min.z + first.box.max.z) / 2 }, 2, this.floor) : undefined;
           // a first goal the body already stands at (the window starts on its floor), or no progress twice: the next goal, then the end
-          let to = cell ?? win?.end ?? end; // Track R1: the window's landing before the stretch's end
+          let to = cell ?? win?.end ?? end; // the window's landing before the stretch's end
           if (near(pos, to, 1.5) || stuckWalks >= 1) {
             const second = win?.goals[1];
             const next = second?.kind === 'waypoint' ? standableNear(this.p.solid, { x: (second.box.min.x + second.box.max.x) / 2, y: second.box.min.y, z: (second.box.min.z + second.box.max.z) / 2 }, 2, this.floor) : undefined;
-            // (Track R1: with no standable second goal, the window's landing before the stretch's end: a window cut back
+            // (with no standable second goal, the window's landing before the stretch's end: a window cut back
             // to nothing walked to a stretch end 82 blocks on)
             const land = win && !near(pos, win.end, 1.5) && to !== win.end ? win.end : undefined;
             to = stuckWalks >= 2 || ((!next || near(pos, next, 1.5)) && !land) ? end : (next && !near(pos, next, 1.5) ? next : land!);

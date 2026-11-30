@@ -1,4 +1,4 @@
-// Track F5b (docs/flight.md "Cave flight (Track F5b)"): the proof an optional waypoint (the owner's `cave_shortcut`)
+// docs/flight.md "Cave flight": the proof an optional waypoint (the owner's `cave_shortcut`)
 // is clean. The stretch through it is cut into the cave style's windows and every window is FLOWN on the model
 // (cave/bench.ts flyWindow: the chain of trackers on stepBody, the planner at a generous budget) with the burn at
 // its nominal, its shortest and its longest: proven when every flight lands where it was meant to, touches
@@ -41,7 +41,7 @@ export interface ProofOptions {
   burns?: readonly number[];
   maxMs?: number;
   maxNodes?: number;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's: the windows are planned on it and flown at its nominal, its shortest and its longest. */
+  /** the burn of the rockets in the hand where it is not the plain one's: the windows are planned on it and flown at its nominal, its shortest and its longest. */
   kit?: Readonly<KitBurn>;
 }
 
@@ -68,7 +68,7 @@ export async function proveShortcut(grid: RouteGrid, points: readonly Vec3[], o:
     if (!win) return { proven: false, windows: n, lines, reason: `no window could be laid out from ${from.x.toFixed(0)} ${from.y.toFixed(0)} ${from.z.toFixed(0)} (no floor known)` };
     n++;
     const margin = Math.max(win.margin, boreMargin(win.width, win.height));
-    // Track F6: the window is proven from standing first, as the executor proves it before a takeoff (the plan in pieces at
+    // the window is proven from standing first, as the executor proves it before a takeoff (the plan in pieces at
     // the style's budget); the flights then fly that plan over the burns. Before, every proof flight planned in the air
     // (plans 40 ticks late at 2 s) and the owner's shortcut was never proven although its plan exists
     const req = windowRequest(win, from, 16, { ...caveStretchOptions(win, style), maxMs: o.maxMs ?? style.proveMs, maxNodes: o.maxNodes ?? style.proveNodes, ...(o.kit ? { kit: o.kit } : {}) });

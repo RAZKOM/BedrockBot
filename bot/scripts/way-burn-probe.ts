@@ -1,4 +1,4 @@
-// Track F19 (docs/flight.md "Windows that do not start under a full burn (Track F19)"): every window the scout could
+// docs/flight.md "Windows that do not start under a full burn": every window the scout could
 // lay along a way (skills/fly/cave/waywin.ts wayWindow from every `--every`th node with WAY_HEAD_MIN of head room, at
 // least `--min` blocks long), proven once per variant at the live budget, and each proof that passes the variant's rule
 // flown on stepBody (cave/bench.ts flyWindow) at every burn of the kit's range (a glide window, which fires nothing,

@@ -1,4 +1,4 @@
-// Track E3 (docs/early-game.md "A bed", ADR 0100): where `!bed` sets a bed down, the job's day click, and the sheep the
+// docs/early-game.md "A bed", decision 0100: where `!bed` sets a bed down, the job's day click, and the sheep the
 // food hunt keeps for a bed. On a fresh world the day's food hunt took the sheep and `!kill sheep 3` found none; a bed
 // that is crafted and only carried is never slept in (the night rule looks for placed beds).
 import { describe, expect, it } from 'vitest';

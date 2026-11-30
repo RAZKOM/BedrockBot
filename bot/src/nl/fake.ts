@@ -1,4 +1,4 @@
-// A provider without a model (PLAN.md 7.18, Track Y): unit and e2e tests, and `nl-try.ts --fake`.
+// A provider without a model (PLAN.md 7.18): unit and e2e tests, and `nl-try.ts --fake`.
 // Either a table of phrasing -> answer (first match wins; a string matches case-insensitively as a
 // substring of the request text, a RegExp is tested against it) or a function of the request.
 import type { CompletionRequest, NlProvider } from './provider.ts';

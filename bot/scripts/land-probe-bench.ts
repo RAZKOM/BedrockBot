@@ -1,4 +1,4 @@
-// Track L2 (docs/flight.md "Landing by time", "L2"): the landing search's probes on the owner's cave (Track F5a's private
+// docs/flight.md "Landing by time", "L2": the landing search's probes on the owner's cave (the private cave
 // fixture, bot/fixtures-private/cave or CAVE_FIXTURE_DIR), from the command line. Prints shapes, counts, ticks and times
 // only, never a coordinate of the fixture (a cell is named by its offset from the goal).
 //

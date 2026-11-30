@@ -1,4 +1,4 @@
-// Track BL (docs/flight.md "Terrain-safe cruise", decisions/0055): the terrain under and ahead of a flight.
+// docs/flight.md "Terrain-safe cruise", decisions/0055: the terrain under and ahead of a flight.
 // The Realm crashes of 2026-10-31 (roof / lost / landed_off 250 to 340 blocks from home, in the mountains
 // north of it) had one cause: the cruise's rocket economy let the body sink along the glide line towards the
 // approach entry, and that line ignored the terrain between. The cruise now keeps above a terrain floor:
@@ -26,7 +26,7 @@ export type TerrainQuery = (x: number, z: number) => TerrainColumn;
 
 /** The highest block is y 319: a body whose feet are at 320 or more cannot hit anything. */
 export const BUILD_TOP = 320;
-/** Track BL: the high cruise flies this far over the build limit (feet y HIGH_CRUISE_Y). */
+/** the high cruise flies this far over the build limit (feet y HIGH_CRUISE_Y). */
 export const HIGH_MARGIN = 8;
 export const HIGH_CRUISE_Y = BUILD_TOP + HIGH_MARGIN;
 /** An unknown column is assumed this much higher than the highest known top seen before it along the scan. */
@@ -106,7 +106,7 @@ export function terrainFloor(q: TerrainQuery, from: { x: number; z: number }, to
 }
 
 /**
- * Track BL: a cell query for the dive descent's corridor where unknown is not air: a live column answers
+ * a cell query for the dive descent's corridor where unknown is not air: a live column answers
  * from `obstacle`; a column the cache alone knows is solid up to its top; an unknown column is solid up to
  * its assumed bound (`knownMax` + UNKNOWN_SLACK).
  */
@@ -119,13 +119,13 @@ export function strictObstacle(q: TerrainQuery, obstacle: Obstacle | undefined, 
   };
 }
 
-/** Track BL: `auto` takes the high cruise only for trips this long ... */
+/** `auto` takes the high cruise only for trips this long ... */
 export const HIGH_AUTO_MIN = 1500;
 /** ... whose glide needs nearly that height anyway (within this much of HIGH_CRUISE_Y) ... */
 export const HIGH_AUTO_SLACK = 40;
 
 /**
- * Track BL (flyHighCruise): fly the high cruise? `always`; never with `off`; `auto` for a long trip
+ * flyHighCruise: fly the high cruise? `always`; never with `off`; `auto` for a long trip
  * (HIGH_AUTO_MIN) over terrain the bot has never seen (unknown columns under the line, neither live nor in
  * the cache) whose glide needs within HIGH_AUTO_SLACK of the high cruise's height anyway. Measured offline
  * (docs/flight.md "High cruise"): 2300 blocks from y 70 cost 19 rockets high against 6 on the economy, so
@@ -142,7 +142,7 @@ export function highCruiseWanted(mode: string, o: { distance: number; needed: nu
 const keyOf = (x: number, z: number): number => (x + 1048576) * 2097152 + (z + 1048576);
 
 /**
- * Track BL: a memo of a TerrainQuery per column. Known columns stay until their chunk is invalidated
+ * a memo of a TerrainQuery per column. Known columns stay until their chunk is invalidated
  * (`invalidateChunk`: the chunk arrived or a block in it changed); unknown ones are asked again after
  * `unknownTtl` calls of `tick()` (a chunk event may be missed; the flight ticks it every game tick).
  */

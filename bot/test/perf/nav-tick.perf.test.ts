@@ -1,5 +1,5 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): nav-digmoves.test.ts's
-// former tick-time bound (Track BC: a dig-heavy goto with sliced searches at the worker-sized budget keeps every
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): nav-digmoves.test.ts's
+// former tick-time bound (a dig-heavy goto with sliced searches at the worker-sized budget keeps every
 // navigator tick under 100 ms), on the wall clock as it was. The unit case keeps the dig way and the arrival.
 import { describe, expect, it } from 'vitest';
 import { BotSkills } from '../../src/skills/index.ts';

@@ -5,7 +5,7 @@
 // Runtime ids (hashed, 1.26.x): FNV-1a 32 of the little-endian NBT { name, states sorted by key }
 // (`blockHash`). State ids are the block states of the bot's one block data key (data/blockData.ts,
 // decision 0094) for every game version, so a state id means the same state in every module of the process.
-// For game versions with a dumped BDS palette (shim.blockPalette, version-shims/palette.ts; wave 8 Track AC,
+// For game versions with a dumped BDS palette (shim.blockPalette, version-shims/palette.ts,
 // decision 0024) the table is built from the dump: palette states equal to a block data state keep that state
 // id (0 .. mdStates - 1), the others get process-wide ids from mdStates up (the same id for the same state in
 // every registry of the process, whichever version brought it), with hardness and collision boxes borrowed from

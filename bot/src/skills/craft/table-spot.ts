@@ -1,4 +1,4 @@
-// Where a crafting table may be set down next to the bot (Track E1, docs/early-game.md "Craft chains").
+// Where a crafting table may be set down next to the bot (docs/early-game.md "Craft chains").
 // The crafter used the shulker box's spot rule (skills/container/stash.ts boxSpots), whose lid needs an empty cell over
 // the box: under a tree's leaves, or with leaf litter, flowers or a grass tuft that is not in the placer's replaceable
 // list round the feet, no cell passed, and `!craft wooden_pickaxe` ended with "no free cell next to the bot for a
@@ -9,7 +9,7 @@
 //     dug first, `cover` lists them), never a liquid, never a container or anything a click opens;
 //   - a full solid top under it that is not a built block (the caller's `built` rule) and no container;
 //   - not in the body.
-// Track E2 (docs/early-game.md "The iron age"): with no such cell (a one-wide tunnel by the furnace it has just set down,
+// docs/early-game.md "The iron age": with no such cell (a one-wide tunnel by the furnace it has just set down,
 // measured on a fresh world: `craft: no free cell next to the bot for a crafting table` after the smelt), a side cell of
 // natural stone or dirt that a carried tool harvests (the caller's `dig` rule) is dug first: not a falling block, none
 // over it, no liquid next to it, a full top under it. Last in the list.
@@ -18,7 +18,7 @@ import { blockMining, toolOf } from '../../data/mining.ts';
 import { canHarvest } from '../dig/breakTime.ts';
 import { isInteractive, REPLACEABLE } from '../place/place.ts';
 
-/** Track E2: does a carried tool (or the hand) harvest `block`? (The dug-wall table spot's `dig` rule.) */
+/** does a carried tool (or the hand) harvest `block`? (The dug-wall table spot's `dig` rule.) */
 export function canHarvestCarried(slots: readonly (ItemStack | null | undefined)[], block: string): boolean {
   const m = blockMining(block);
   if (!m) return false;
@@ -49,11 +49,11 @@ export interface TableSpot {
   p: Vec3;
   /** A cover to dig before placing (leaf litter, a flower), else undefined. */
   cover?: string;
-  /** Track E2: a solid block to dig first (no free cell round the feet), else undefined. */
+  /** a solid block to dig first (no free cell round the feet), else undefined. */
   dig?: string;
 }
 
-/** Natural blocks a wall cell may be dug out of for a table (Track E2). */
+/** Natural blocks a wall cell may be dug out of for a table. */
 const DIGGABLE = /^(stone|deepslate|cobbled_deepslate|cobblestone|andesite|diorite|granite|tuff|calcite|dirt|coarse_dirt|grass_block|rooted_dirt|netherrack|.*_terracotta|terracotta|sandstone|red_sandstone)$/;
 const falls = (n: string): boolean => /sand$|gravel|concrete_powder|anvil|pointed_dripstone|scaffolding/.test(n) && !n.endsWith('sandstone');
 
@@ -93,7 +93,7 @@ export function tableSpots(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Ve
     out.push({ s: isFree ? { p } : { p, cover: here.name }, d });
   }
   if (out.length === 0 && dig) {
-    // Track E2: a side cell dug out (the four sides only: the body reaches them)
+    // a side cell dug out (the four sides only: the body reaches them)
     for (const [dx, dz] of RING.slice(0, 4)) {
       const p = { x: f.x + dx, y: f.y, z: f.z + dz };
       const here = blockAt(p);

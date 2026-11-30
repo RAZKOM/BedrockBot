@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): putting the bot back for the next run, behind `testMode` (default off).
+// decision 0075: putting the bot back for the next run, behind `testMode` (default off).
 //
 //   restore(start)   between runs and after a death: health and food back (/effect instant_health, saturation), the kit
 //                    back (kit.ts planKit: /replaceitem, /give, a fresh elytra for a worn one), then /tp to the run's
@@ -33,7 +33,7 @@ const HEAL = ['/effect @s instant_health 1 4 true', '/effect @s saturation 1 4 t
 const claims = new WeakMap<object, Map<string, () => boolean>>();
 
 /**
- * The test harness of `task` handles respawns now: the afk task's walk home after a respawn is skipped. Track E4: more
+ * The test harness of `task` handles respawns now: the afk task's walk home after a respawn is skipped. more
  * than one owner may claim (`by`: the test harness, the obtain job's walk back to a death spot); any one that owns it
  * now holds the walk home and the chores.
  */

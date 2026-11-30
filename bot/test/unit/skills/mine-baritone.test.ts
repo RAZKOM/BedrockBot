@@ -1,4 +1,4 @@
-// Mining v4 (wave 11 Track BD; docs/mining.md "Mining v4: MineProcess", decision 0043): the ported
+// Mining v4 (docs/mining.md "Mining v4: MineProcess", decision 0043): the ported
 // MineProcess rules (mine/baritone/mineProcess.ts) and the MineTask loop in mode `baritone` with fake
 // skills on a voxel world: coalesce (the three goal shapes, both branches), prune (loaded and still the
 // ore, the rule refusals, the shaft hazard below the feet, Y limits, the blacklists, nearest N by estimate,
@@ -571,7 +571,7 @@ describe('MineTask in mode baritone: one composite goal, the reached ore mined',
       }
       const t2 = new MineTask(deps);
       expect(await t2.start({ block: 'iron_ore', count: 1 }), variant).toBe('none_left');
-      // Track E2: after a timeout the closest ore's touching vein members go with it for the run (8 in a row: 4 rounds)
+      // after a timeout the closest ore's touching vein members go with it for the run (8 in a row: 4 rounds)
       expect(t2.stats.calcFailed, variant).toBe(variant === 'timeout' ? ores.length / 2 : ores.length);
       if (variant === 'timeout') expect(t2.stats.unreachable.map((p) => p.x), variant).toEqual([3, 5, 7, 9]);
     }

@@ -1,4 +1,4 @@
-// Track REL1: `pnpm bot:check`, the first-run check (bot/src/doctor). The Node-only half (Node, pnpm, the dependencies,
+// `pnpm bot:check`, the first-run check (bot/src/doctor). The Node-only half (Node, pnpm, the dependencies,
 // the patches), the config half on temporary folders (config, settings, owners, walking, the server ping, the Realm
 // cache, the panel, the secret files), the report, and the CLI end to end with --no-config.
 import { spawnSync } from 'node:child_process';
@@ -254,7 +254,7 @@ describe('bot:check, the config checks', () => {
     const exists = vi.fn(existsSync);
     const c = await setupChecks(input(h.config, { exists }));
     const d = by(c, 'discord');
-    expect(d.map((x) => x.level)).toEqual(['warn', 'warn', 'info', 'info', 'info', 'info']); // the bot token missing, nobody allowed; the summary; Track D3: text commands, DMs only, what needs Discord
+    expect(d.map((x) => x.level)).toEqual(['warn', 'warn', 'info', 'info', 'info', 'info']); // the bot token missing, nobody allowed; the summary; text commands, DMs only, what needs Discord
     expect(d[2]!.text).toContain(`webhook set (${WEBHOOK_FILE}), bot token not set`);
     expect(d[3]!.text).toMatch(/^discordText on: .*the Message Content intent must be on/);
     expect(d[4]!.text).toMatch(/^discordChannels none: commands by direct message only/);

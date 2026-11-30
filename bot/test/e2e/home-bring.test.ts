@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 10 Track AS (docs/home.md "Bring", decision 0040): `!bring` on bds-home (flat,
+// e2e (tag @bds), docs/home.md "Bring", decision 0040: `!bring` on bds-home (flat,
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring, settings in memory) in its own
 // random area, a second connection (the "player") standing 30 blocks east of home, and a home of 4
 // chests built by truth (known contents), read by `!chests scan` first:
@@ -11,7 +11,7 @@
 //             inventory, the bot within 2 blocks of the player); the memory says 6 left
 //   stacks    3 stacks of cobblestone from 2 chests 10 blocks apart to the player 30 blocks away (time)
 //   short     `!bring iron 20` with 8 in stock: the reply says 12 short, brings 8
-//   box       `!bring diamond 2`: the only source is the box: Track BJ: it holds nothing but the 2 diamonds
+//   box       `!bring diamond 2`: the only source is the box: it holds nothing but the 2 diamonds
 //             asked for, so it would be emptied anyway: the box comes whole (no empty box goes back to D)
 //   get hint  `!get coal 4` with 64 coal in the chests: the hint line (then `!get stop`)
 //   home      `!bring coal home` from 20 blocks away: the coal is carried to home

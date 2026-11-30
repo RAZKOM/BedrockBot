@@ -1,4 +1,4 @@
-// Track E1 (docs/early-game.md "The first night", ADR 0098): the night shell's rules on a fake world: only under the
+// docs/early-game.md "The first night", decision 0098: the night shell's rules on a fake world: only under the
 // open sky, only with blocks for every open cell, at most two tries a night, opened at dawn on a side it placed itself,
 // and NightSafety opening it before the walk home.
 import { describe, expect, it } from 'vitest';

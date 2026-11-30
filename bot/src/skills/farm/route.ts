@@ -1,4 +1,4 @@
-// The field and its route (Track E14, decision 0142, docs/farming.md "The field and its route"). Pure functions over
+// The field and its route (decision 0142, docs/farming.md "The field and its route"). Pure functions over
 // callbacks, so the unit tests need no server.
 //
 //   floodField   from the farmland within the command's radius, everything joined to it: farmland cells next to each

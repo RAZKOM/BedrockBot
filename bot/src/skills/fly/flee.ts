@@ -1,4 +1,4 @@
-// The elytra flee as a flight mode (Track M3; docs/pve.md "The elytra flee", decisions/0086-landing-looks-at-mobs.md;
+// The elytra flee as a flight mode (docs/pve.md "The elytra flee", decisions/0086-landing-looks-at-mobs.md;
 // the setting `fleeFly`, default off): the numbers and the pure choices; the flight itself is built in
 // chat/commands-fly.ts (`flee`) from the flight's own takeoffs, cruise and landing search, and asked for by the guard
 // (tasks/pve.ts).
@@ -112,7 +112,7 @@ export function fleeHeadings(yaw: number, spread: number): number[] {
 }
 
 /**
- * Track K8 (docs/pve.md "The elytra flee keeps near home", ADR 0139): with a home, the flee's landing keeps a chain of
+ * docs/pve.md "The elytra flee keeps near home", decision 0139: with a home, the flee's landing keeps a chain of
  * flees near it. On the Realm one night's flees each landed 96 blocks off in another direction and the bot ended about
  * 200 from home. Of the bearings away from the hostiles (fleeBearings), in order:
  *   1. the first whose landing FLEE_FLY.far off is nearer home than the body now (when the body is more than homeMin

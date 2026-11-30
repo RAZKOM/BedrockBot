@@ -1,4 +1,4 @@
-// `!answer` (Track P5, ADR 0116, docs/away.md "Ask the owner"): the owner answers a question the bot asked (tasks/ask.ts)
+// `!answer` (decision 0116, docs/away.md "Ask the owner"): the owner answers a question the bot asked (tasks/ask.ts)
 // from the game chat or the panel (the panel's card sends the same line through POST /api/cmd).
 //
 //   !answer                    the questions that wait, each with its choices and when the default is taken
@@ -19,7 +19,7 @@ export function askBoxOf(task: object): AskBox | undefined {
   return boxes.get(task);
 }
 
-/** How an answer came: Discord (Track D1), the panel's POST /api/cmd, the server console, the game chat. */
+/** How an answer came: Discord, the panel's POST /api/cmd, the server console, the game chat. */
 export const answerHow = (sender: Sender): AnswerHow => sourceOf(sender);
 
 export function registerAskCommands(d: CommandDeps): AskBox {

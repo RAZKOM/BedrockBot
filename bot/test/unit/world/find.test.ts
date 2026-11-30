@@ -1,5 +1,5 @@
 // find() with the per-section class index (PLAN.md task 2.6). The perf budget (scanning a synthetic 100k-block world
-// under 5 ms) is in the perf project: test/perf/find.perf.test.ts (Track REL3).
+// under 5 ms) is in the perf project: test/perf/find.perf.test.ts.
 import { describe, expect, it } from 'vitest';
 import { classify } from '../../../src/world/index.ts';
 import { AIR, forestWorld } from './forest-world.ts';
@@ -60,7 +60,7 @@ describe('World.find', () => {
     expect(world.find(() => true, { origin, radius: 4, max: 0 })).toEqual([]);
   });
 
-  // Track REL3: the times (a full scan under 5 ms, the index too) are in the perf project (test/perf/find.perf.test.ts);
+  // the times (a full scan under 5 ms, the index too) are in the perf project (test/perf/find.perf.test.ts);
   // here the work: the class index visits only the sections that hold logs, and both find the same 10
   it('a full scan over 100k blocks and the class index find the same logs; the index tests far fewer blocks', () => {
     const { world } = forestWorld(false);

@@ -39,8 +39,6 @@ const serializer = require('bedrock-protocol/src/transforms/serializer') as Seri
 
 /** Game versions (e.g. '1.26.51') this bedrock-protocol build can speak, mapped to protocol numbers. */
 export const supportedVersions: Readonly<Record<string, number>> = options.Versions;
-/** The newest version bedrock-protocol targets by default. */
-export const currentVersion: string = options.CURRENT_VERSION;
 
 export function createDeserializer(version: string): PacketParser {
   return serializer.createDeserializer(version);
@@ -53,7 +51,7 @@ export function createSerializer(version: string): PacketSerializer {
 const packetNameCache = new Map<string, ReadonlyMap<number, string>>();
 
 /**
- * Track P1: packet id -> name for a game version (the `name` mapper of minecraft-data's `mcpe_packet`, the table
+ * packet id -> name for a game version (the `name` mapper of minecraft-data's `mcpe_packet`, the table
  * bedrock-protocol parses with). Empty when the version has no data.
  */
 export function packetNames(version: string): ReadonlyMap<number, string> {

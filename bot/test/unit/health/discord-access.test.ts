@@ -1,4 +1,4 @@
-// Track D1 (ADR 0118 "Security model", docs/discord.md): the Discord bot's rules as pure functions: who may command it
+// decision 0118 "Security model", docs/discord.md: the Discord bot's rules as pure functions: who may command it
 // and where (users, channels, DMs; bots, webhooks, the bot itself and system messages ignored), what never comes from
 // Discord, the per-user rate limit, the token (its shape, where it comes from, the masked text, the scrub), the id lists
 // and their masked display in `!set` and the panel, the reply cut, the button ids.

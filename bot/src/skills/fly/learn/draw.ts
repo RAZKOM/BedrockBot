@@ -1,5 +1,5 @@
-// Track F9d (docs/flight.md "Drawn lines (Track F9d)"; decisions/0081-drawn-lines.md): a way out of a cave nobody recorded.
-// Track F9b flies out along a recorded flight's line with the guide follower; where there is no recording the bot had only
+// docs/flight.md "Drawn lines"; decisions/0081-drawn-lines.md: a way out of a cave nobody recorded.
+// The bot flies out along a recorded flight's line with the guide follower; where there is no recording the bot had only
 // the searched way out (route/takeoff.ts waysOut: waypoints cut from a flood of unit steps, a search in pieces, the route
 // tracker), which its own proof refuses in the owner's cave every time. This file DRAWS the line a recording would have
 // given, from the world alone:
@@ -40,10 +40,10 @@ export const DRAW_RADIUS = 128;
 export const DRAW_FLOOD_MAX = 80_000;
 /** The first steps from the start need no room round them (the body stands in its cell and jumps); after them a cell needs DRAW_ROOM cells free each side, two high. */
 export const DRAW_THIN = 3;
-/** Track F9e: a way between two places under one roof passes a cell under the sky only where a roof lies within this many cells of it (`floodTo`). */
+/** a way between two places under one roof passes a cell under the sky only where a roof lies within this many cells of it (`floodTo`). */
 export const DRAW_SKY_NEAR = 8;
 export const DRAW_ROOM = 1;
-/** Track F9e round 2: in a search for a cell under the same roof (`floodTo`) a cell is under a roof when this many solid cells or more lie over it (a tree's canopy and a thin ledge are no cave). */
+/** in a search for a cell under the same roof (`floodTo`) a cell is under a roof when this many solid cells or more lie over it (a tree's canopy and a thin ledge are no cave). */
 export const DRAW_ROOF_THICK = 8;
 /** A step into a cell with a solid within one cell of it (the floor, a wall, the roof) costs this much more a block, one with a solid within two this much. */
 export const DRAW_NEAR_COST = 2.5;
@@ -61,12 +61,12 @@ export const DRAW_SAMPLE = 0.4;
 /** A corner is rounded with this radius where the air allows (a rocket turns a body 90 degrees within 4 blocks, a glide within 6 to 15), down to DRAW_ROUND_MIN of tangent. */
 export const DRAW_ROUND = 8;
 export const DRAW_ROUND_MIN = 0.75;
-/** Track F9e: a corner whose slope falls by this much (radians: 5 degrees) is a top, rounded with this radius where the air allows: nothing but gravity bends a glide downwards (0.03 to 0.05 a tick a tick: at a block a tick a curve of 20 to 30 blocks, at a rocket's speed of 50 and more). */
+/** a corner whose slope falls by this much (radians: 5 degrees) is a top, rounded with this radius where the air allows: nothing but gravity bends a glide downwards (0.03 to 0.05 a tick a tick: at a block a tick a curve of 20 to 30 blocks, at a rocket's speed of 50 and more). */
 export const DRAW_OVER_TURN = (5 * Math.PI) / 180;
 export const DRAW_ROUND_OVER = 40;
 /** The body's first point on the line lies this far over its feet (the jump rises 1.25). */
 export const DRAW_LIFT = 1;
-/** The start needs this many cells of air over the feet for the jump to take a glide (under two the server refuses it: Track F0). */
+/** The start needs this many cells of air over the feet for the jump to take a glide (under two the server refuses it: measured). */
 export const DRAW_HEADROOM = 3;
 /** Past the roof the line goes on this far (blocks, match.ts OUT_AFTER) rising this much a block, at least DRAW_OUT_MIN of it free. */
 export const DRAW_OUT_RISE = 0.3;
@@ -122,7 +122,7 @@ export function floodOut(grid: RouteGrid, from: Vec3, top: number, o: { radius?:
 }
 
 /**
- * Track F9e: the cheapest way from the body's cell through the air to another cell under the same roof (`to`: a feet cell,
+ * the cheapest way from the body's cell through the air to another cell under the same roof (`to`: a feet cell,
  * the touchdown of a flight that never leaves the cave), by the same steps and costs as `floodOut`. The search is aimed
  * (the cost so far and the straight distance still to go). A cell under the sky (up to `top`) is passed where a roof lies
  * within DRAW_SKY_NEAR cells of it on one of eight headings at its height (a hole in the roof over the way, a pit, the
@@ -143,7 +143,7 @@ interface FloodOptions {
   top?: number;
   to?: { x: number; y: number; z: number };
   thin?: number;
-  /** Track F9e round 2: how much the straight distance still to go counts in a search for a cell (1: the cheapest way; more: the search is drawn to the goal and looks at fewer cells, for a way a little dearer). */
+  /** how much the straight distance still to go counts in a search for a cell (1: the cheapest way; more: the search is drawn to the goal and looks at fewer cells, for a way a little dearer). */
   aim?: number;
 }
 
@@ -155,7 +155,7 @@ function flood(grid: RouteGrid, from: Vec3, o: FloodOptions): { ways: DrawnWay[]
   }
 }
 
-/** Track F9e: `floodOut` in slices: it yields every DRAW_FLOOD_SLICE cells, so a flood that runs while the bot flies (a way in is drawn in the air) gives the input loop its turn between them. */
+/** `floodOut` in slices: it yields every DRAW_FLOOD_SLICE cells, so a flood that runs while the bot flies (a way in is drawn in the air) gives the input loop its turn between them. */
 export function floodOutSteps(grid: RouteGrid, from: Vec3, top: number, o: { radius?: number; max?: number; apart?: number; exits?: number } = {}): Generator<undefined, { ways: DrawnWay[]; cells: number }, undefined> {
   return floodSteps(grid, from, { ...o, top });
 }
@@ -173,7 +173,7 @@ function* floodSteps(grid: RouteGrid, from: Vec3, o: FloodOptions): Generator<un
   const sx = Math.floor(from.x);
   const sy = Math.floor(from.y + 1e-6);
   const sz = Math.floor(from.z);
-  // (Track F9e: a cell's key is a number, within 2048 blocks of the start; a text key a cell was most of the flood's time)
+  // (a cell's key is a number, within 2048 blocks of the start; a text key a cell was most of the flood's time)
   const key = (x: number, y: number, z: number): number => ((x - sx + 2048) * 4096 + (z - sz + 2048)) * 1024 + (y - sy + 512);
   // the highest solid of a column up to `top` (one scan a column): a cell over it is under the sky
   const roofs = new Map<number, number>();
@@ -193,7 +193,7 @@ function* floodSteps(grid: RouteGrid, from: Vec3, o: FloodOptions): Generator<un
   };
   // (a search for a cell: a cell under the sky with no roof within DRAW_SKY_NEAR of it on any of eight headings is the open
   // air, not a hole over the way)
-  // (Track F9e round 2: for that search a roof is a THICK one: DRAW_ROOF_THICK solid cells or more over the cell up to
+  // (for that search a roof is a THICK one: DRAW_ROOF_THICK solid cells or more over the cell up to
   // `top`. On the fixture's box a canopy never came into it; on the real ground round the cave's mouth every cell under a
   // tree was "under a roof", the search ran across the forest floor and ended at its cap of cells with no way found)
   const deeps = new Map<number, number>();
@@ -402,7 +402,7 @@ export function round(grid: RouteGrid, pts: readonly Vec3[], berth: number): Vec
     const ua = { x: (v.x - a.x) / la, y: (v.y - a.y) / la, z: (v.z - a.z) / la };
     const ub = { x: (b.x - v.x) / lb, y: (b.y - v.y) / lb, z: (b.z - v.z) / lb };
     const turn = Math.acos(Math.max(-1, Math.min(1, ua.x * ub.x + ua.y * ub.y + ua.z * ub.z)));
-    // (Track F9e: a corner the line goes over, its slope falling by DRAW_OVER_TURN or more, is rounded DRAW_ROUND_OVER wide
+    // (a corner the line goes over, its slope falling by DRAW_OVER_TURN or more, is rounded DRAW_ROUND_OVER wide
     // where the air allows: gravity alone bends a glide downwards, so a body follows a top only on a wide curve)
     const over = Math.asin(Math.max(-1, Math.min(1, ua.y))) - Math.asin(Math.max(-1, Math.min(1, ub.y))) >= DRAW_OVER_TURN;
     let d = Math.min((over ? DRAW_ROUND_OVER : DRAW_ROUND) * Math.tan(turn / 2), 0.45 * la, 0.45 * lb);
@@ -453,7 +453,7 @@ export function resample(pts: readonly Vec3[]): Vec3[] {
 }
 
 /**
- * Track F9e: the shortest line through a tube of heights: at `xs[k]` (blocks along the way, rising) the height must lie
+ * the shortest line through a tube of heights: at `xs[k]` (blocks along the way, rising) the height must lie
  * in [lo[k], hi[k]]; it begins at `y0` (x = 0) and ends at `yEnd` (brought into the last band). The line is straight
  * wherever the bands let it be and bends only where it touches one (the funnel of a path in a corridor, in one
  * dimension): at a floor it bends down over it, at a roof up under it.
@@ -582,7 +582,7 @@ export function rise(grid: RouteGrid, way: DrawnWay, y0: number, berth: number, 
     hi.push(band ? band[1] : own);
   }
   const n = lo.length;
-  // Track F9e: the heights are the TAUT line through those bands from the takeoff's height to the exit's (`taut`). Where
+  // the heights are the TAUT line through those bands from the takeoff's height to the exit's (`taut`). Where
   // nothing is in its way that is the one slope as before; where the passage goes over a sill or under a low roof the
   // line bends there and nowhere else, so it climbs to a sill and comes down from it on two slopes instead of hugging
   // the floor up one side and down the other (a body at a rocket's speed cannot follow a line that falls away behind a
@@ -654,7 +654,7 @@ const yawOf = (dx: number, dz: number): number => (Math.atan2(-dx, dz) * 180) / 
  * a block. Undefined with the reason when the start has no room to jump.
  */
 export function drawLine(grid: RouteGrid, from: Vec3, way: DrawnWay, top: number, berth: number, beside = true, o: { out?: number; rise?: number; min?: number; up?: boolean; headroom?: number; over?: number; lead?: number } = {}): { points: Vec3[]; open: number } | string {
-  // (Track F9e: a way in's line goes on farther into the open and steeper than a way out's, and never straight up: `o`)
+  // (a way in's line goes on farther into the open and steeper than a way out's, and never straight up: `o`)
   const outAfter = o.out ?? OUT_AFTER;
   const outRise = o.rise ?? DRAW_OUT_RISE;
   const outMin = o.min ?? DRAW_OUT_MIN;
@@ -688,7 +688,7 @@ export function drawLine(grid: RouteGrid, from: Vec3, way: DrawnWay, top: number
   let outYaw = h > 0.5 ? yawOf(end.x - before.x, end.z - before.z) : 0;
   let outRun = h > 0.5 ? run(outYaw) : 0;
   if (o.over !== undefined) {
-    // Track F9e, a way in: of the headings with the whole run free, the one whose line lies highest over the ground under
+    // a way in: of the headings with the whole run free, the one whose line lies highest over the ground under
     // it, the lead-in to come included (the cruise comes down onto the line from its clearance over that ground: a line
     // low over a hillside is come to too high, and a circle beside it costs seconds), counted up to `o.over`; straight
     // on from the roof wins a tie
@@ -757,10 +757,10 @@ export function drawLine(grid: RouteGrid, from: Vec3, way: DrawnWay, top: number
 }
 
 /**
- * Track F9e, a speed for every point. The bend at a point is taken over DRAW_CAP_WINDOW blocks either side of it. Over a
+ * a speed for every point. The bend at a point is taken over DRAW_CAP_WINDOW blocks either side of it. Over a
  * top (the slope falling) nothing but gravity bends a glide's path, about DRAW_CAP_OVER of a block a tick a tick, so a
  * top of radius R is followed no faster than the root of DRAW_CAP_OVER times R; round a corner a glide with no rocket
- * turns on a radius of about DRAW_CAP_TURN times its speed (Track F0's envelope: 14.5 blocks from 1.5 a tick with the
+ * turns on a radius of about DRAW_CAP_TURN times its speed (the measured envelope: 14.5 blocks from 1.5 a tick with the
  * look 45 degrees off, 6 with it 90 off; the passage is wider than the line and the follower cuts the corner, so the
  * low end). Never under DRAW_CAP_MIN (a glide slower than that sinks more than it flies) and never over DRAW_CAP_MAX (a
  * rocket's own speed and a little: a dive is not flown faster than a burn). Before a slow place the speed comes down
@@ -772,11 +772,11 @@ export const DRAW_CAP_TURN = 5;
 export const DRAW_CAP_MIN = 0.8;
 export const DRAW_CAP_MAX = 1.7;
 export const DRAW_CAP_SLOW = 0.07;
-/** Track F9e: a line falling steeper than this (radians: 12 degrees) is flown no faster than DRAW_CAP_DIVE. */
+/** a line falling steeper than this (radians: 12 degrees) is flown no faster than DRAW_CAP_DIVE. */
 export const DRAW_CAP_DIVE_SLOPE = (12 * Math.PI) / 180;
 export const DRAW_CAP_DIVE = 1.05;
 
-/** Track F9e: the speed for every point of a line (blocks a tick; see DRAW_CAP_WINDOW). */
+/** the speed for every point of a line (blocks a tick; see DRAW_CAP_WINDOW). */
 export function lineSpeeds(points: readonly Vec3[]): number[] {
   const n = points.length;
   const cap = new Array<number>(n).fill(DRAW_CAP_MAX);
@@ -916,7 +916,7 @@ export function drawExits(grid: RouteGrid, from: Vec3, top: number, o: { radius?
   return { lines, cells: d.cells, ways: d.ways, tried, ...(d.why !== undefined ? { why: d.why } : {}) };
 }
 
-/** Track F9e: a line drawn and not rolled yet: its guide with the points' own numbers for ticks, and what `DrawnLine` says of it but the roll's. */
+/** a line drawn and not rolled yet: its guide with the points' own numbers for ticks, and what `DrawnLine` says of it but the roll's. */
 export interface DrawnDraft {
   guide: Guide;
   open: number;
@@ -950,7 +950,7 @@ export function rememberedGrid(grid: RouteGrid, from: Vec3): RouteGrid {
 }
 
 /**
- * Track F9e: the first half of `drawExits`: the flood and the lines drawn from it, not rolled (a roll of a long line
+ * the first half of `drawExits`: the flood and the lines drawn from it, not rolled (a roll of a long line
  * costs as much as a proof's simulation; the takeoff rolls and proves them one after another and stops at the first that
  * clears: route/takeoff.ts). In the order they are tried: the flood's cheapest way first, of its lines the widest berth
  * first. `grid` is the remembering grid they were drawn on, for the rolls.
@@ -986,7 +986,7 @@ export function drawWays(grid: RouteGrid, from: Vec3, top: number, o: { radius?:
   return { drafts, grid: g, cells: flood.cells, ways: flood.ways.length, tried };
 }
 
-/** Track F9e: a drawn line rolled (`rollLine` at the nominal burn): the line with the roll's ticks, or the words for why it is no line a glide can fly. */
+/** a drawn line rolled (`rollLine` at the nominal burn): the line with the roll's ticks, or the words for why it is no line a glide can fly. */
 export function rollDraft(grid: RouteGrid, d: DrawnDraft, top: number): DrawnLine | string {
   const roll = rollLine(grid, d.guide, d.open, { top });
   if (!roll.ok) return `${d.at}: ${guideLength(d.guide).toFixed(0)} blocks drawn, no line a glide can fly (${roll.why ?? '?'})`;

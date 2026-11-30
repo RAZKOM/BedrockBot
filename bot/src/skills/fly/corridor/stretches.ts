@@ -1,12 +1,12 @@
-// Track F4b (docs/flight.md "Corridor flight"): a fly leg of a coarse corridor cut into what the flight
-// does with it. A leg runs through sky volumes (the cruise flies there: FlyProcess, ADR 0055) and through
+// docs/flight.md "Corridor flight": a fly leg of a coarse corridor cut into what the flight
+// does with it. A leg runs through sky volumes (the cruise flies there: FlyProcess, decision 0055) and through
 // volumes underground (caves, tunnels, overhangs: the route planner flies there from standing, a window
-// at a time, ADR 0058). Where the two meet the flight changes how it flies:
-//  - sky into a mouth (an x / z portal): the cruise lands on the cell just inside it (Track F1's corridor
-//    brake under a 3-high roof, Track F3's route landing under a 2-high one), the bore is then flown from
-//    standing (Track F3's room takeoff);
+// at a time, decision 0058). Where the two meet the flight changes how it flies:
+//  - sky into a mouth (an x / z portal): the cruise lands on the cell just inside it (the corridor
+//    brake under a 3-high roof, the route landing under a 2-high one), the bore is then flown from
+//    standing (the room takeoff);
 //  - sky into a shaft (a y portal, down): the cruise lands on the shaft's floor (the brake over the shaft,
-//    then the hover's sink: Track F1 / F3);
+//    then the hover's sink);
 //  - under into the sky (out of a mouth or up a shaft): the bore's flight lands on the cell just inside the
 //    exit, the next cruise takes off from there (the route takeoff out of a room, the vertical takeoff up a
 //    shaft: the takeoff chain of commands-fly.ts).
@@ -42,7 +42,7 @@ export const SHAFT_SCAN = 96;
 export const WINDOW_STEP = 24;
 /** How far along its waypoints a stretch is committed to at once (blocks): within the loaded chunks of a view radius of 10 (160 blocks) seen from the window's start, twice over. Each tracker of the chain plans only its own goals (its own snapshot, under the worker's 256 a side). */
 export const WINDOW_BLOCKS = 320;
-/** The margin round the gliding box in a bore by its narrower side (Track F2's tunnels: 0.3 in 3 x 3, 0.2 in 2 x 2, 0.12 one wide). */
+/** The margin round the gliding box in a bore by its narrower side (the tunnel runs: 0.3 in 3 x 3, 0.2 in 2 x 2, 0.12 one wide). */
 export function boreMargin(width: number, height: number): number {
   const n = Math.min(width, height);
   return n >= 3 ? 0.3 : n >= 2 ? 0.2 : 0.12;
@@ -100,8 +100,8 @@ export function splitLeg(leg: CorridorLeg, classify: (p: Vec3) => FlightSpace | 
 
 /**
  * A body can stand with its feet in this cell: solid under it, air at the feet and the head (unknown counts as not).
- * Track F6: `solid` is what the flight may not pass (water included: a glide ends in it, a body in it cannot take off,
- * ADR 0068), `floor` what it may stand on (the real solids; default `solid`): a cell over a pool is no landing.
+ * `solid` is what the flight may not pass (water included: a glide ends in it, a body in it cannot take off,
+ * decision 0068), `floor` what it may stand on (the real solids; default `solid`): a cell over a pool is no landing.
  */
 export function standable(solid: CellSolid, x: number, feet: number, z: number, floor: CellSolid = solid): boolean {
   return floor(x, feet - 1, z) === true && solid(x, feet, z) === false && solid(x, feet + 1, z) === false;
@@ -141,11 +141,11 @@ export function mouthCell(p: Portal, sign: number, solid: CellSolid, depth = MOU
   return undefined;
 }
 
-/** Track R1: the opening cells `wideOpeningCell` scans at most (a wider opening: its centre and the cells round it). */
+/** the opening cells `wideOpeningCell` scans at most (a wider opening: its centre and the cells round it). */
 export const WIDE_OPENING_CELLS = 1024;
 
 /**
- * Track R1: under a wide y opening, the standable feet cell on the first floor below one of its cells (scanned through
+ * under a wide y opening, the standable feet cell on the first floor below one of its cells (scanned through
  * water like `shaftFloor`, a dry standable cell only) nearest `towards`; undefined when none is known.
  */
 export function wideOpeningCell(p: Portal, towards: Vec3, solid: CellSolid, floor: CellSolid = solid, scan = SHAFT_SCAN): Vec3 | undefined {
@@ -199,14 +199,14 @@ export function shaftFloor(p: Portal, solid: CellSolid, scan = SHAFT_SCAN): numb
  */
 export function changeCell(p: Portal, before: Vec3, after: Vec3, into: 'sky' | 'under', solid: CellSolid, floor: CellSolid = solid): Vec3 | undefined {
   if (p.axis === 'y') {
-    // Track R1: a wide opening (a pit's open top, more than a shaft) lands on the dry floor under it nearest the way on:
+    // a wide opening (a pit's open top, more than a shaft) lands on the dry floor under it nearest the way on:
     // its centre column may stand over the rim while the way goes on down into the pit (the owner's cave, flyC: the rim
     // 46 blocks over the pit's floor, and the walk ended on the rim)
     if (p.clearance.width > 2) {
       const c = wideOpeningCell(p, after, solid, floor);
       if (c) return c;
     }
-    // (Track F6: the shaft's floor is a real floor: scanned through water, as before water became an obstacle to `solid`)
+    // (the shaft's floor is a real floor: scanned through water, as before water became an obstacle to `solid`)
     const y = shaftFloor(p, floor);
     return y === undefined ? undefined : { x: Math.floor(p.center.x), y, z: Math.floor(p.center.z) };
   }
@@ -357,7 +357,7 @@ export interface Window {
   height: number;
   margin: number;
   blocks: number;
-  /** Track F5b: the path length from the start to each goal (the landing last), so a window can be cut back to what a plan reached. */
+  /** the path length from the start to each goal (the landing last), so a window can be cut back to what a plan reached. */
   goalS: number[];
 }
 
@@ -371,9 +371,9 @@ export interface WindowOptions {
   step?: number;
   /** A tail after the stretch's last bend shorter than this is walked: the window lands before the bend (default UNDER_TAIL_MIN). */
   tailMin?: number;
-  /** Track F6: the standable cells within this of the landing cell a touchdown may end in (default LANDING_REACH; the cave style's landing zone is wider). */
+  /** the standable cells within this of the landing cell a touchdown may end in (default LANDING_REACH; the cave style's landing zone is wider). */
   landReach?: number;
-  /** Track F6: the cells a body may stand on (the real solids; `solid` has water as an obstacle too). Default `solid`. */
+  /** the cells a body may stand on (the real solids; `solid` has water as an obstacle too). Default `solid`. */
   floor?: CellSolid;
 }
 
@@ -395,7 +395,7 @@ interface Anchor {
   s: number;
 }
 
-/** Track F5b: the waypoint box round a via point (a waypoint of the stretch that is no portal: the owner's `!fly via` hints): 3 x 3 cells, 3 high from its feet. */
+/** the waypoint box round a via point (a waypoint of the stretch that is no portal: the owner's `!fly via` hints): 3 x 3 cells, 3 high from its feet. */
 export function viaGoal(c: Vec3): RouteGoal {
   const x = Math.floor(c.x);
   const z = Math.floor(c.z);
@@ -403,7 +403,7 @@ export function viaGoal(c: Vec3): RouteGoal {
   return { kind: 'waypoint', box: { min: { x: x - 1, y, z: z - 1 }, max: { x: x + 2, y: y + 3, z: z + 2 } } };
 }
 
-/** Track F5b: the standable cell nearest a point (its own cell, then the ring round it at the same feet height, a block up or down), undefined when none. */
+/** the standable cell nearest a point (its own cell, then the ring round it at the same feet height, a block up or down), undefined when none. */
 export function standableNear(solid: CellSolid, p: Vec3, reach = 2, floor: CellSolid = solid): Vec3 | undefined {
   const x0 = Math.floor(p.x);
   const z0 = Math.floor(p.z);
@@ -436,7 +436,7 @@ export function nextWindow(s: Stretch, from: Vec3, o: WindowOptions): Window | u
   const step = o.step ?? WINDOW_STEP;
   const tailMin = o.tailMin ?? UNDER_TAIL_MIN;
   // the stops still ahead, in the stretch's order: its portals (the first whose plane the body has not passed along the
-  // stretch's direction) and, Track F5b, its via points (waypoints that are no portal centre: `!fly via` hints), from the
+  // stretch's direction) and, its via points (waypoints that are no portal centre: `!fly via` hints), from the
   // first one still ahead of the body
   const ahead: ({ kind: 'portal'; portal: Portal; point: Vec3 } | { kind: 'via'; point: Vec3 })[] = [];
   {
@@ -445,7 +445,7 @@ export function nextWindow(s: Stretch, from: Vec3, o: WindowOptions): Window | u
     const vias = inner.length > 0 && inner.some((q) => !portalOf(q));
     const stops = vias ? inner.map((q) => ({ portal: portalOf(q), point: q })) : s.portals.map((p) => ({ portal: p, point: p.center }));
     const k = vias ? firstAhead(stops.map((q) => q.point), from, s.points[0]) : 0;
-    // Track F7: a portal whose plane the body is "before" again because the corridor winds back across it is passed all the
+    // a portal whose plane the body is "before" again because the corridor winds back across it is passed all the
     // same when the body stands farther along the stretch's polyline (the nearest segment): the owner's cave corridor crosses
     // a z face and comes back to that z about 40 blocks on, and every window laid from the landing there flew back to the face
     // and landed where it took off (windows 2 to 6 of a trip, 79 blocks each, the same cell both times)
@@ -540,7 +540,7 @@ export function nextWindow(s: Stretch, from: Vec3, o: WindowOptions): Window | u
   }
   if (cut) {
     // land on the floor of the last portal (or via point) reached (dropping anchors until one has a standable floor); its box gives way to the landing.
-    // Track F6: a y face (a sloping bore across a section border) and a step box land on the standable cell nearest them too: on the
+    // a y face (a sloping bore across a section border) and a step box land on the standable cell nearest them too: on the
     // server a long corridor is cut at the loaded chunks, where the last anchors are chunk-border faces, and with no landing among
     // them the whole stretch was walked (the replica: 0 windows, 361 ticks in water)
     while (anchors.length) {
@@ -576,7 +576,7 @@ export function nextWindow(s: Stretch, from: Vec3, o: WindowOptions): Window | u
 }
 
 /**
- * Track F5b: the index of the first of `points` (in order) still ahead of `from`: the one nearest `from` counts as passed
+ * the index of the first of `points` (in order) still ahead of `from`: the one nearest `from` counts as passed
  * when the body is within 2 blocks of it or beyond it along the line from the point before, else it is still ahead;
  * every point after the nearest is ahead. `points.length` when all are passed.
  */
@@ -604,11 +604,11 @@ export function firstAhead(points: readonly Vec3[], from: Vec3, before?: Vec3): 
   return k;
 }
 
-/** Track F7: a portal behind the body's progress along the stretch counts as passed when the body is this far from its plane (blocks), or four times that from its centre. */
+/** a portal behind the body's progress along the stretch counts as passed when the body is this far from its plane (blocks), or four times that from its centre. */
 export const PROGRESS_FAR = 4;
 
 /**
- * Track F7: how far along the polyline `points` the body at `from` stands: the index of the point that starts the segment
+ * how far along the polyline `points` the body at `from` stands: the index of the point that starts the segment
  * nearest to it (the last point when it is nearest the end). Points at or before that index are behind the body.
  */
 export function progressAlong(points: readonly Vec3[], from: Vec3): number {

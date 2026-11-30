@@ -1,4 +1,4 @@
-// The Discord bot's rules (Track D1, ADR 0118 "Security model", docs/discord.md): pure functions and small classes, so
+// The Discord bot's rules (decision 0118 "Security model", docs/discord.md): pure functions and small classes, so
 // each rule has its unit test. Who may command the bot from Discord, where, how often, what never comes from Discord;
 // the token (a secret: from the environment or one file, never printed); the reply cut; the question buttons' ids.
 //
@@ -21,7 +21,7 @@ export const IDS_MAX = 10;
 /** A Discord id (a snowflake): 17 to 20 digits. */
 export const SNOWFLAKE_RE = /^\d{17,20}$/;
 /** The settings that are Discord's own door: never changed from Discord. */
-export const DISCORD_KEYS: readonly string[] = ['discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText']; // Track D3: discordText (which way commands come in)
+export const DISCORD_KEYS: readonly string[] = ['discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText']; // discordText (which way commands come in)
 /** A command line from Discord at most (characters; the game chat's own limit is 256 for a reply). */
 export const COMMAND_MAX = 400;
 /** Commands per user per window (button presses included). */
@@ -98,7 +98,7 @@ export type IgnoreWhy = 'webhook' | 'bot' | 'self' | 'system' | 'stranger' | 'ch
 export type Verdict = { run: true; text: string; dm: boolean } | { run: false; why: IgnoreWhy };
 
 /**
- * The security model's door (ADR 0118 rules 2 to 4): a command from an allowed user, in a listed channel or in a direct
+ * The security model's door (decision 0118 rules 2 to 4): a command from an allowed user, in a listed channel or in a direct
  * message; everything else ignored, with the reason (counted, never answered). In a channel the line must start with the
  * prefix (a channel may hold talk); in a direct message the prefix is added when it is missing. One line per message.
  */
@@ -122,7 +122,7 @@ export function gate(m: Incoming, r: GateRules): Verdict {
   return { run: true, text, dm };
 }
 
-/** Track D3: who sent a slash command, an autocomplete or a button press, and where. */
+/** who sent a slash command, an autocomplete or a button press, and where. */
 export interface InteractionWho {
   userId: string;
   /** Absent in a direct message. */
@@ -137,7 +137,7 @@ export const INTERACTION_REFUSAL = {
 } as const;
 
 /**
- * Track D3: the same door as gate() for an interaction (rules 2 and 3): an allowed user, in a listed channel or a direct
+ * the same door as gate() for an interaction (rules 2 and 3): an allowed user, in a listed channel or a direct
  * message. An interaction cannot come from a bot, a webhook or a system message, and it carries no prefix to check.
  */
 export function interactionGate(w: InteractionWho, r: Pick<GateRules, 'users' | 'channels'>): { run: true; dm: boolean } | { run: false; why: 'stranger' | 'channel' } {
@@ -147,7 +147,7 @@ export function interactionGate(w: InteractionWho, r: Pick<GateRules, 'users' | 
   return { run: true, dm };
 }
 
-/** Commands that never come from Discord, and why (ADR 0118 rule 6). */
+/** Commands that never come from Discord, and why (decision 0118 rule 6). */
 export const DISCORD_REFUSE: Readonly<Record<string, string>> = {
   quit: 'it ends the bot, and nothing on Discord can start it again',
   test: 'the test bench sends slash commands as an operator: type it in the game or the panel',
@@ -191,7 +191,7 @@ export class IgnoreCounts {
   }
 }
 
-/** Per-user rate limit (ADR 0118 rule 7): `ok`, `over` (the first one over in the window: one line says so), `quiet`. */
+/** Per-user rate limit (decision 0118 rule 7): `ok`, `over` (the first one over in the window: one line says so), `quiet`. */
 export class UserLimiter {
   private readonly times = new Map<string, number[]>();
   private readonly told = new Map<string, number>();
@@ -293,10 +293,10 @@ export function scrubToken(text: string, token?: string): string {
     .replace(TOKEN_SHAPE_G, '***')
     .replace(/(\bbot\s+)[A-Za-z0-9_.-]{20,}/gi, '$1***')
     .replace(/(interactions\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***')
-    .replace(/(webhooks\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***'); // Track D3: a slash command's follow-up URL holds its interaction token
+    .replace(/(webhooks\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***'); // a slash command's follow-up URL holds its interaction token
 }
 
-// ---- the application id and the invite (Track D3) ----------------------------------------------------------------
+// ---- the application id and the invite ----------------------------------------------------------------
 
 /**
  * The invite's permissions: View Channel (1 024), Send Messages (2 048), Embed Links (16 384: the notes are embeds) and

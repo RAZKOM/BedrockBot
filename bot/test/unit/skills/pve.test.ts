@@ -38,7 +38,7 @@ function setup(opts: { home?: Vec3; shelter?: Vec3; night?: PveNight; guard?: bo
     inactive: () => false,
     options: { guard: { on: opts.guard ?? true, radius: 16 } },
   });
-  pve.settings.set('mobReflex', false); // the flee and guard as they run without the reflex (on by default since Track M2)
+  pve.settings.set('mobReflex', false); // the flee and guard as they run without the reflex (on by default)
   src.emit('start_game', { entity_id: -42n });
   src.emit('set_health', { health: 20 });
   return { src, loop, mover, ents, pve };
@@ -92,11 +92,11 @@ describe('PveController guard', () => {
 
   it('a goto is suspended by a guard fight and resumed afterwards', async () => {
     const s = setup({ home: { x: 0, y: -60, z: 0 } });
-    // a blade: with none, an archer in sight starts the flight on foot (Track M6 `bareArcher`, m6-rules.test.ts)
+    // a blade: with none, an archer in sight starts the flight on foot (`bareArcher`, m6-rules.test.ts)
     s.pve.d.world.inventory.setItem(0, 0, { name: 'iron_sword', networkId: 1, count: 1, metadata: 0 });
     const walk = s.pve.walk({ type: 'block', p: { x: 40, y: -60, z: 0 } });
     expect(s.pve.behaviour()).toBe('walking to 40 -60 0');
-    // Track AO: during a walk guard engages melee mobs near the bot (guardWhileWalking 'near'); a zombie 7 blocks off
+    // during a walk guard engages melee mobs near the bot (guardWhileWalking 'near'); a zombie 7 blocks off
     s.ents.set(7n, mob(7n, 'minecraft:skeleton', { x: 5, y: -60, z: 5 }));
     s.loop.step(5);
     expect(s.pve.behaviour()).toBe('walking to 40 -60 0'); // a skeleton that does not aim at the bot: left alone
@@ -138,7 +138,7 @@ describe('PveController guard', () => {
 describe('PveController flee and night', () => {
   it('runs away first, then to the shelter once 12 clear and the zombie is not between (flee v2)', () => {
     const s = setup({ home: { x: 0, y: -60, z: 0 }, shelter: { x: -12, y: -60, z: 0 } });
-    s.pve.rules.legHold = false; // Track W's legs (Track M4's hold: early-kit.test.ts)
+    s.pve.rules.legHold = false; // the flee's legs (the leg hold: early-kit.test.ts)
     s.ents.set(7n, mob(7n, 'minecraft:zombie', { x: 0, y: -60, z: 6 }));
     s.src.emit('set_health', { health: 5 });
     s.loop.step(5);
@@ -154,19 +154,19 @@ describe('PveController flee and night', () => {
 
   it('with no shelter or home it runs away from the hostile, on up to 40 blocks', () => {
     const s = setup({ guard: false });
-    s.pve.rules.legHold = false; // Track W's legs (Track M4's hold: early-kit.test.ts)
+    s.pve.rules.legHold = false; // the flee's legs (the leg hold: early-kit.test.ts)
     s.ents.set(7n, mob(7n, 'minecraft:creeper', { x: 0, y: -60, z: 3 }));
     s.src.emit('set_health', { health: 4 });
     s.loop.step(5);
     expect(s.loop.cmd).toMatchObject({ forward: 1, sprint: true }); // within 4: sprinting away by hand first (10 ticks)
     s.loop.step(15);
     expect(s.pve.behaviour()).toBe('fleeing');
-    expect(s.mover.gotos.at(-1)!.goal).toMatchObject({ type: 'runAway', r: 16 + FLEE_LONG }); // 12 clear first (a longer leg so it does not stop at 12; Track M4 FLEE_LONG more)
+    expect(s.mover.gotos.at(-1)!.goal).toMatchObject({ type: 'runAway', r: 16 + FLEE_LONG }); // 12 clear first (a longer leg so it does not stop at 12; FLEE_LONG more)
     s.loop.pos = { x: 0.5, y: -60, z: -10 };
     s.loop.step(5);
     const far = s.mover.gotos.at(-1)!.goal as unknown as { type: string; r: number };
     expect(far.type).toBe('runAway');
-    expect(far.r).toBeCloseTo(19 + FLEE_LONG, 1); // nearest (13) + 6, up to 40, and Track M4's FLEE_LONG
+    expect(far.r).toBeCloseTo(19 + FLEE_LONG, 1); // nearest (13) + 6, up to 40, and FLEE_LONG
   });
 
   it('does not flee while night safety is already walking to the shelter', () => {
@@ -205,7 +205,7 @@ describe('!kill', () => {
     expect(await s.pve.kill('steve', 1)).toMatchObject({ ok: false, reason: 'refused_player' });
     s.ents.set(7n, mob(7n, 'minecraft:zombie', { x: 0, y: -60, z: 4 }));
     s.ents.set(8n, mob(8n, 'minecraft:zombie', { x: 0, y: -60, z: 8 }));
-    s.ents.set(9n, mob(9n, 'minecraft:husk', { x: 0, y: -60, z: -3.9 })); // nearer, but out of reach (Track AH: a husk within reach would be fought first)
+    s.ents.set(9n, mob(9n, 'minecraft:husk', { x: 0, y: -60, z: -3.9 })); // nearer, but out of reach (a husk within reach would be fought first)
     const job = s.pve.kill('zombie', 2);
     await tick();
     expect(s.pve.combat.target?.runtimeId).toBe(7n); // nearest zombie, the husk is another type

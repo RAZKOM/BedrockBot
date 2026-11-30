@@ -1,4 +1,4 @@
-// Track F9a (docs/flight.md "Cave exit (Track F9a)", decisions/0077-cave-exit.md): the route takeoff proven with the
+// docs/flight.md "Cave exit", decisions/0077-cave-exit.md: the route takeoff proven with the
 // climb after it. The Realm, 2026-11-09: out of a cave the route takeoff planned a way to a cell with 16 of air over it
 // (the cave's hall), the climb turned to the goal's heading there and met the hill 14 ticks on, every trip. Guarded
 // here on synthetic worlds (nothing of the owner's cave): the hall whose exits prove nothing (refused; with the ways

@@ -1,4 +1,4 @@
-// Script building blocks for the flight-envelope suite (Track F0, docs/flight-envelope.md).
+// Script building blocks for the flight-envelope suite (docs/flight-envelope.md).
 import type { Ctl, Script, ScriptCtx } from './fly-envelope-harness.ts';
 
 /**

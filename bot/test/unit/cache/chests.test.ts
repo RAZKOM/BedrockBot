@@ -1,4 +1,4 @@
-// Wave 9 Track AG: the chest memory sidecar of the world cache (world/cache/chests.ts): per dimension,
+// the chest memory sidecar of the world cache (world/cache/chests.ts): per dimension,
 // written atomically with the cache's flush, read lazily, bad records dropped; shulker boxes are
 // container marks of the cache (classes.ts).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

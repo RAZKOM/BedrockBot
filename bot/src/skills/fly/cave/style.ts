@@ -1,4 +1,4 @@
-// Track F5b (docs/flight.md "Cave flight (Track F5b)", decisions/0069): the cave flying style. A cave is not an
+// docs/flight.md "Cave flight", decisions/0069: the cave flying style. A cave is not an
 // open-air flight made smaller: a skilled player flies it in short committed pieces, each one he can see the end
 // of, stops when he is not sure, and walks the bits he cannot see through. The style is a set of parameters on
 // the pieces that already fly a corridor's underground stretch (corridor/stretches.ts windows, corridor/drive.ts
@@ -30,25 +30,25 @@ export interface CaveStyle {
   proveMs: number;
   proveNodes: number;
   /**
-   * Track F6: the searches measure the way through the air (route/field.ts), not the straight line through rock. Measured
+   * the searches measure the way through the air (route/field.ts), not the straight line through rock. Measured
    * off: with the search in pieces the straight line completed the proofs in fewer expansions (docs/flight.md "Tight cave
    * flight"), and the field's plan touched the wall of a clean 3 x 3 bore at burn 9 where the straight line's did not.
    */
   geodesic: boolean;
-  /** Track F6: the searches run in pieces of this many goals, each from the end of the piece before (search.ts planPieces; 0: one search). */
+  /** the searches run in pieces of this many goals, each from the end of the piece before (search.ts planPieces; 0: one search). */
   pieces: number;
   /**
-   * Track F6: the standable cells within this of a window's landing cell a touchdown may end in (stretches.ts landingGoal).
+   * the standable cells within this of a window's landing cell a touchdown may end in (stretches.ts landingGoal).
    * Measured at 4: in a 3-wide bore the zone is the whole floor and the plan lands beside the wall (7 scrapes at burn 21
    * in the clean 3 x 3 bore), so the style keeps LANDING_REACH.
    */
   landReach: number;
-  /** Track F6: `marginExtra` is added only in a bore at least this high (a 3-high passage keeps the bore margin: the extra cost the tight proofs). */
+  /** `marginExtra` is added only in a bore at least this high (a 3-high passage keeps the bore margin: the extra cost the tight proofs). */
   marginExtraFrom: number;
-  /** Track F6: a proof's plan must keep this much from every solid (executor.ts ExecutorOptions.proveClearMin): a body standing against a wall does not take off there. */
+  /** a proof's plan must keep this much from every solid (executor.ts ExecutorOptions.proveClearMin): a body standing against a wall does not take off there. */
   proveClearMin: number;
   /**
-   * Track F8: the searches sweep the burns between the extremes too (route/types.ts MID_BURNS, RouteRequest.midBurns): a plan robust
+   * the searches sweep the burns between the extremes too (route/types.ts MID_BURNS, RouteRequest.midBurns): a plan robust
    * at 9 and 21 hit the margin open loop for the burns in between (F7); with them the generator set is 96 % clean and three times as
    * many windows land on their cell, for about a third less flown. The open-air drivers do without (the plan differs by chance at
    * a hard spot and a clean 3 x 3 bore landed short on one seed). Default OFF since F8's measurements were node-bound: at the live
@@ -86,10 +86,10 @@ export const CAVE_STYLE: Readonly<CaveStyle> = Object.freeze({
     partialStop: true,
     completeOnly: true,
     replanLead: 12,
-    // Track F6: 1.0 (F5b's 1.5): on the generator set with the proofs completing, 1.5 gave 79 % clean legs and 2 fatal trips, 1.0 gave 84 % and none
+    // 1.0 (F5b's 1.5): on the generator set with the proofs completing, 1.5 gave 79 % clean legs and 2 fatal trips, 1.0 gave 84 % and none
     bailError: 1.0,
     retime: true,
-    // Track F7: the tube controller (tracker.ts TrackerRules.tube); F5b's bail-out on a blocked complete plan with a partial re-plan
+    // the tube controller (tracker.ts TrackerRules.tube); F5b's bail-out on a blocked complete plan with a partial re-plan
     // measured off under it (the generator set, 72 trips each way: 90 % against 88 % of legs clean, 34 against 30 windows landed,
     // 155 against 164 bail-outs, the same worst hit; the body's own forecast guards the walls)
     tube: true,
@@ -102,7 +102,7 @@ export function caveExecutorOptions(on: boolean, style: Readonly<CaveStyle> = CA
   return on ? { underFly: true, windowBlocks: style.windowBlocks, tailMin: style.tailMin, prove: style.prove, proveRobust: style.proveRobust, landReach: style.landReach, proveClearMin: style.proveClearMin } : { underFly: false };
 }
 
-/** Track F6: the window's margin in the style: the bore's own, plus `marginExtra` where the bore is `marginExtraFrom` high or more. */
+/** the window's margin in the style: the bore's own, plus `marginExtra` where the bore is `marginExtraFrom` high or more. */
 export function caveMargin(w: Pick<Window, 'margin'> & Partial<Pick<Window, 'height'>>, style: Readonly<CaveStyle> = CAVE_STYLE): number {
   return w.margin + ((w.height ?? Infinity) >= style.marginExtraFrom ? style.marginExtra : 0);
 }

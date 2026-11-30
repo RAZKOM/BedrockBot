@@ -12,9 +12,9 @@
 // Verified on BDS 1.26.60.6 (docs/wood.md "Packet shapes"). The server does not check the view, but
 // it does check the interaction distance, so callers walk next to the chest first.
 //
-// Track AG (wave 9, docs/home.md): every container opens as window_type `container`, but the slots of
+// docs/home.md: every container opens as window_type `container`, but the slots of
 // the window are addressed by the block's kind in item_stack_request: chests `container`, shulker
-// boxes `shulker` (Track AD), barrels `barrel`. `open` sets that on the shared Containers per window
+// boxes `shulker`, barrels `barrel`. `open` sets that on the shared Containers per window
 // (`slotTypeForBlock`). `snapshot` reads a window into a typed summary (counts, free slots, a double
 // chest's 54 slots, empty and full shulker boxes by their NBT `Items`), `depositSlots` moves chosen
 // (slot, count) pairs, `take` moves a window slot into the inventory.
@@ -28,21 +28,21 @@ import { blockCenter, EYE_HEIGHT, FACE, faceToward, lookAngles, type Face } from
 import type { SkillResult } from '../types.ts';
 
 const COLOURS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
-/** Shulker box block / item names (Bedrock: the plain one is `undyed_shulker_box`). Track AD's list, moved here by Track AG. */
+/** Shulker box block / item names (Bedrock: the plain one is `undyed_shulker_box`). */
 export const SHULKER_BOXES: ReadonlySet<string> = new Set(['undyed_shulker_box', 'shulker_box', ...COLOURS.map((c) => `${c}_shulker_box`)]);
 
 export function isShulkerBox(name: string): boolean {
   return SHULKER_BOXES.has(name.startsWith('minecraft:') ? name.slice(10) : name);
 }
 
-/** Blocks the chest skill opens (Track AG: shulker boxes are listed here; stash.ts no longer adds them at load time). */
+/** Blocks the chest skill opens (shulker boxes are listed here; stash.ts no longer adds them at load time). */
 export const CONTAINER_BLOCKS = new Set(['chest', 'trapped_chest', 'barrel', ...SHULKER_BOXES]);
 
 /** item_stack_request slot types (ContainerSlotType names) by block kind, verified on BDS 1.26.60.6. */
 export const CHEST_SLOT_TYPE = 'container';
-/** Shulker box windows (ContainerSlotType 30); `container` and `shulker_box` are refused with status 50 (Track AD). */
+/** Shulker box windows (ContainerSlotType 30); `container` and `shulker_box` are refused with status 50. */
 export const SHULKER_SLOT_TYPE = 'shulker';
-/** Barrel windows (ContainerSlotType 58); Track AG, docs/home.md "Slot types". */
+/** Barrel windows (ContainerSlotType 58); docs/home.md "Slot types". */
 export const BARREL_SLOT_TYPE = 'barrel';
 
 /** The slot type of a container block's window. */
@@ -84,8 +84,8 @@ function json(v: unknown): string {
 
 /**
  * The merge key of a stack: its name, metadata and the wire item's NBT (a crafted rocket's flight, an enchantment, a
- * custom name: stacks that differ there never stack on the server). Undefined without a wire item. Track V1's room plan
- * merge key, here since Track V1c so the deposits and the takes compare stacks the same way.
+ * custom name: stacks that differ there never stack on the server). Undefined without a wire item. The room plan's
+ * merge key, here so the deposits and the takes compare stacks the same way.
  */
 export function stackKey(name: string, metadata: number, raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
@@ -95,7 +95,7 @@ export function stackKey(name: string, metadata: number, raw: unknown): string |
 }
 
 /**
- * Track V1c: may the stack `item` (its wire item `raw`) go onto the stack `onto` (its wire item `ontoRaw`)? The server
+ * may the stack `item` (its wire item `raw`) go onto the stack `onto` (its wire item `ontoRaw`)? The server
  * merges only stacks of the same name, metadata and NBT (item_stack_response error 55 otherwise: a crafted rocket of
  * another flight, an enchanted book, a named item, a potion). true: the same `stackKey`; false: another item or another
  * NBT; undefined: the same name and metadata, but a wire item not known.
@@ -109,7 +109,7 @@ export function stacksOnto(item: { name: string; metadata?: number }, raw: unkno
 }
 
 /**
- * Track V1c: the partial stacks of `slots` (the first `limit`) that `item` may top up: `sure` the first one with the same
+ * the partial stacks of `slots` (the first `limit`) that `item` may top up: `sure` the first one with the same
  * wire NBT (`stacksOnto` true), `maybe` the first of the same item whose wire item is not known; -1 for none. A caller
  * takes `sure`, else an empty slot, else `maybe` (what a deposit did before: a merge the server may refuse).
  */
@@ -133,7 +133,7 @@ export function partialFor(
   return out;
 }
 
-/** A container window read into counts (Track AG). */
+/** A container window read into counts. */
 export interface ContainerSnapshot {
   /** Slots of the window (27; a double chest 54). */
   size: number;
@@ -224,7 +224,7 @@ export function clickPoint(face: Face): Vec3 {
 }
 
 /**
- * The click_block use-item transaction (inventory_transaction params). `clickPos` (Track B1, decision 0124): the
+ * The click_block use-item transaction (inventory_transaction params). `clickPos` (decision 0124): the
  * block-relative point on the face (default its centre); a slab's half, an upside-down stair or a top trapdoor
  * comes from it (docs/build.md "Block states").
  */
@@ -361,7 +361,7 @@ export class ChestSkill {
     const haveContents = await waitFor(loop, () => world.inventory.window(c.id) !== undefined, 20);
     if (!haveContents) return { ok: false, reason: 'no_contents' };
     const view = world.inventory.window(c.id)!;
-    (containers as Partial<Pick<Containers, 'setSlotType'>>).setSlotType?.(c.id, slotTypeForBlock(block.name)); // Track AG: per window (shulker, barrel)
+    (containers as Partial<Pick<Containers, 'setSlotType'>>).setSlotType?.(c.id, slotTypeForBlock(block.name)); // per window (shulker, barrel)
     this.log.info(`opened ${block.name} at ${p.x} ${p.y} ${p.z}: window ${c.id}, ${view.slots.filter(Boolean).length} stacks`);
     return { ok: true, view, open: c, block: block.name };
   }
@@ -382,7 +382,7 @@ export class ChestSkill {
         if (!item || !filter(item)) break;
         const chest = world.inventory.window(window)?.slots ?? [];
         const max = maxStackOf(item.name);
-        // Track V1c: onto a partial stack with the same wire NBT, else an empty slot, else one whose NBT is not known
+        // onto a partial stack with the same wire NBT, else an empty slot, else one whose NBT is not known
         const p = partialFor(chest, item, world.inventory.rawItem(0, slot), (i) => world.inventory.rawItem(window, i), max);
         let dst = p.sure;
         if (dst < 0) dst = chest.findIndex((s) => s === null);
@@ -405,7 +405,7 @@ export class ChestSkill {
     return { ok: true, ...report };
   }
 
-  /** Track AG: the open window `view.id` read into a ContainerSnapshot (with shulker box contents from the raw items). */
+  /** the open window `view.id` read into a ContainerSnapshot (with shulker box contents from the raw items). */
   snapshot(view: ContainerView | number): ContainerSnapshot | undefined {
     const id = typeof view === 'number' ? view : view.id;
     const w = this.d.world.inventory.window(id);
@@ -414,7 +414,7 @@ export class ChestSkill {
   }
 
   /**
-   * Track AG: move exactly the given (inventory slot, count) pairs into the open window: onto partial
+   * move exactly the given (inventory slot, count) pairs into the open window: onto partial
    * stacks of the same item first, then into empty slots. A pair whose slot no longer holds `name`
    * (when given) is skipped. Stops with `container_full`.
    */
@@ -431,7 +431,7 @@ export class ChestSkill {
         if (!item || item.count <= 0 || (m.name !== undefined && item.name !== m.name)) break;
         const chest = world.inventory.window(window)?.slots ?? [];
         const max = maxStackOf(item.name);
-        // Track V1c: onto a partial stack with the same wire NBT (a Flight 2 rocket never onto a Flight 1 stack: error 55),
+        // onto a partial stack with the same wire NBT (a Flight 2 rocket never onto a Flight 1 stack: error 55),
         // else an empty slot, else one whose NBT is not known
         const p = partialFor(chest, item, world.inventory.rawItem(0, m.slot), (i) => world.inventory.rawItem(window, i), max, chest.length, (s) => isShulkerBox(s.name));
         let dst = p.sure;
@@ -456,7 +456,7 @@ export class ChestSkill {
   }
 
   /**
-   * Track AG: move `count` items (default all) of window slot `slot` into the inventory: onto a partial
+   * move `count` items (default all) of window slot `slot` into the inventory: onto a partial
    * stack of the same item, else into an empty slot (the slots in `prefer` first, e.g. the hotbar).
    */
   async take(view: ContainerView, slot: number, count?: number, prefer: readonly number[] = []): Promise<{ ok: boolean; reason?: string; to?: number; moved: number }> {
@@ -471,7 +471,7 @@ export class ChestSkill {
     let to: number | undefined;
     while (want > 0) {
       const inv = world.inventory.slots;
-      // Track V1c: onto a partial stack with the same wire NBT, else an empty slot, else one whose NBT is not known
+      // onto a partial stack with the same wire NBT, else an empty slot, else one whose NBT is not known
       const p = isShulkerBox(item.name) ? { sure: -1, maybe: -1 } : partialFor(inv, item, world.inventory.rawItem(window, slot), (i) => world.inventory.rawItem(0, i), max, 36);
       let dst = p.sure;
       if (dst < 0) dst = prefer.find((i) => !inv[i]) ?? -1;

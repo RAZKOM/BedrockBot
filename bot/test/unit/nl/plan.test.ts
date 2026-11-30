@@ -1,4 +1,4 @@
-// PLAN.md 7.18 (Track Y): the plan schema accepts the existing commands only, with bounded arguments.
+// PLAN.md 7.18: the plan schema accepts the existing commands only, with bounded arguments.
 import { describe, expect, it } from 'vitest';
 import { COMMAND_SPECS, parsePlan, planJsonSchema, planLine, PlanSchema, STEP_KINDS, stepCommand, type Plan } from '../../../src/nl/plan.ts';
 import { buildSystemPrompt, buildUserMessage, EXAMPLES, helpByCommand } from '../../../src/nl/prompt.ts';
@@ -33,32 +33,32 @@ describe('plan schema', () => {
       { command: 'sleep' },
       { command: 'pause' },
       { command: 'resume' },
-      { command: 'get', item: 'oak_log', count: 20 }, // Track AD
-      { command: 'food', pen: true }, // Track AK
-      { command: 'breed' }, // Track AK
+      { command: 'get', item: 'oak_log', count: 20 },
+      { command: 'food', pen: true },
+      { command: 'breed' },
       { command: 'breed', type: 'chicken', pairs: 8 },
       { command: 'panel' },
       { command: 'drop', what: 'all' },
       { command: 'drop', what: 'items' },
-      { command: 'build', shape: 'wall', x: 0, y: -60, z: 0, x2: 9, z2: 0, height: 4, block: 'cobblestone' }, // Track AL
-      ...[{ command: 'unload', all: true }, { command: 'stock', item: 'coal' }, { command: 'chests', scan: true }], // Track AG
-      { command: 'explore', radius: 64 }, // Track AI
-      { command: 'bring', item: 'torch', count: 64 }, // Track AS
+      { command: 'build', shape: 'wall', x: 0, y: -60, z: 0, x2: 9, z2: 0, height: 4, block: 'cobblestone' },
+      ...[{ command: 'unload', all: true }, { command: 'stock', item: 'coal' }, { command: 'chests', scan: true }],
+      { command: 'explore', radius: 64 },
+      { command: 'bring', item: 'torch', count: 64 },
       { command: 'bring', item: 'diamond', to: 'home' },
-      ...[{ command: 'nether' }, { command: 'overworld' }], // Track AT
-      { command: 'fly', to: 'home' }, // Track AU
+      ...[{ command: 'nether' }, { command: 'overworld' }],
+      { command: 'fly', to: 'home' },
       { command: 'fly', x: 100, y: 70, z: -20 },
       { command: 'fly', land: true },
-      { command: 'craft', item: 'iron_block', count: 4 }, // Track AW
+      { command: 'craft', item: 'iron_block', count: 4 },
       { command: 'question', text: 'Which one?' },
-      { command: 'answer', text: 'I can cook after a hunt.' }, // Track AM
+      { command: 'answer', text: 'I can cook after a hunt.' },
     ];
     for (const s of valid) expect(ok(one(s)), JSON.stringify(s)).toBe(true);
     expect(new Set(valid.map((s) => s.command))).toEqual(new Set(STEP_KINDS));
   });
 
   it('rejects a made-up command and extra fields', () => {
-    expect(ok(one({ command: 'warp', to: 'moon' }))).toBe(false); // Track AU: fly is a real step now
+    expect(ok(one({ command: 'warp', to: 'moon' }))).toBe(false); // fly is a real step now
     expect(ok(one({ command: 'op', player: 'Steve' }))).toBe(false);
     expect(ok(one({ command: 'tp', x: 1, y: 2, z: 3 }))).toBe(false);
     expect(ok(one({ command: 'stop', force: true }))).toBe(false);
@@ -66,7 +66,7 @@ describe('plan schema', () => {
     expect(ok({ steps: [] })).toBe(false);
     expect(ok({ steps: Array.from({ length: 9 }, () => ({ command: 'stop' })) })).toBe(false);
     expect(parsePlan('stop please')).toEqual({ ok: false, error: 'the answer is not JSON' });
-    const r = parsePlan('{"steps":[{"command":"warp"}]}'); // Track AU: fly is a real step now
+    const r = parsePlan('{"steps":[{"command":"warp"}]}'); // fly is a real step now
     expect(r.ok).toBe(false);
   });
 
@@ -102,7 +102,7 @@ describe('plan schema', () => {
       { command: 'set', key: 'nlConfirm', value: false },
       { command: 'set', key: 'noSuchKey', value: 1 },
       { command: 'question', text: '' },
-      { command: 'breed', type: 'zombie' }, // Track AK
+      { command: 'breed', type: 'zombie' },
       { command: 'breed', type: 'cow', pairs: 9 },
       { command: 'breed', pairs: 0 },
       { command: 'drop', what: 'diamond' },
@@ -174,7 +174,7 @@ describe('prompt', () => {
     expect(p).toContain('settings: guardRadius 16');
     expect(p).toContain('[chat: !goto <waypoint> | x y z (walk)]');
     expect(p).toContain('!sleep (not available on this bot)');
-    expect(EXAMPLES).toHaveLength(23); // Track AW: + craft; Track AU: + fly; Track AT: + nether; Track AS: + bring; Track AQ: + get several ores, mine several kinds; Track AD: + get; Track AK: + breed, drop, food pen; Track AM: + two answers; Track AL: + build; Track AG: + unload, stock, chests; Track AI: + explore
+    expect(EXAMPLES).toHaveLength(23); // + craft; + fly; + nether; + bring; + get several ores, mine several kinds; + get; + breed, drop, food pen; + two answers; + build; + unload, stock, chests; + explore
     for (const e of EXAMPLES) {
       expect(PlanSchema.safeParse(e.plan).success).toBe(true);
       expect(p).toContain(JSON.stringify(e.plan));

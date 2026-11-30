@@ -1,4 +1,4 @@
-// Track F4a (docs/flight.md "Obstacle course (Track F4a)", decisions/0067): the flight benchmark's obstacle courses
+// docs/flight.md "Obstacle course", decisions/0067: the flight benchmark's obstacle courses
 // built on the server. The layouts are pure data (course-layout.ts, shared with the bot's offline bench); this file
 // only executes their ops. The chunks of a course need not be loaded: the build holds a ticking area (the pack's
 // TickingAreaManager) over each piece of the course while it fills it, so nobody has to stand there. Stable
@@ -9,7 +9,7 @@
 //                                          course's volume (air from y up, dirt and grass under it) and builds it;
 //                                          x y z is the feet height of the ground at the course's start
 //   course clear name x y z             -> the same without the stations (the flat ground back)
-// (Track F5a: `build` also builds the real-cave replica, cave.ts.)
+// (`build` also builds the real-cave replica, cave.ts.)
 import { BlockVolume, system, world, type Dimension } from '@minecraft/server';
 import { TruthError, blockPos, type Vec3 } from './protocol.js';
 import { COURSE_NAMES, chunkPieces, clipOp, courseLayout, opsVolume, type CourseOp } from './course-layout.js';
@@ -69,7 +69,7 @@ function runOps(dim: Dimension, ops: readonly CourseOp[]): Promise<void> {
           for (const op of ops) {
             for (const n of fillOp(dim, op)) {
               done += n;
-              // (Track F5a: a cave build is tens of thousands of small boxes: a step ends after CALLS_PER_STEP calls too)
+              // (a cave build is tens of thousands of small boxes: a step ends after CALLS_PER_STEP calls too)
               if (done >= BLOCKS_PER_STEP || ++calls >= CALLS_PER_STEP) {
                 done = 0;
                 calls = 0;
@@ -103,7 +103,7 @@ export function loadArea(id: string, dim: Dimension, from: Vec3, to: Vec3): Prom
   });
 }
 
-/** Build `ops` over `bounds` piece by piece, each piece under its own ticking area while it is filled (Track F5a: cave.ts too). */
+/** Build `ops` over `bounds` piece by piece, each piece under its own ticking area while it is filled (cave.ts too). */
 export async function build(dim: Dimension, bounds: { min: Vec3; max: Vec3 }, ops: readonly CourseOp[]): Promise<number> {
   const mgr = world.tickingAreaManager;
   for (const a of mgr.getAllTickingAreas()) if (a.identifier.startsWith(AREA_PREFIX)) mgr.removeTickingArea(a);

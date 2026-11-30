@@ -1,8 +1,8 @@
-// Track K8 (`healHome`, a PvE rule, on; docs/pve.md "After a flee: home to heal", ADR 0139): a flee at low health ends
+// `healHome`, a PvE rule, on; docs/pve.md "After a flee: home to heal", decision 0139: a flee at low health ends
 // at home or in the shelter, never out in the open.
 //
 // On the Realm the bot fled at night from 13.5 to 1.0 health: each flight on foot or by elytra ran it to "safe ground"
-// in another direction, and between flights the job or the chore took the body on where it stood. Track M10's
+// in another direction, and between flights the job or the chore took the body on where it stood. The rule
 // `backHome` walks home only after a flight that began within 48 of home with no blade, and only with nothing else
 // running. The rule here: once a flee has begun (on foot or by elytra), while the health is under the flee's recovery
 // mark (fleeHealth + FLEE_RECOVER) the body goes to the nearer of the shelter and home within HEAL_FAR and holds there

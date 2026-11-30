@@ -1,6 +1,6 @@
-// e2e (tag @bds), Track F17 (docs/flight.md "Windows beside the walk (Track F17)", decisions/0091): `!goto` from the open
+// e2e (tag @bds), docs/flight.md "Windows beside the walk", decisions/0091: `!goto` from the open
 // to a goal deep in a cave, as the owner asks it: the flight to the mouth, the walk from its landing along the landing
-// probe's way (Track W2), and with `flyCaveWindows` the windows proven beside that walk. The hook cave
+// probe's way, and with `flyCaveWindows` the windows proven beside that walk. The hook cave
 // (test/unit/skills/fly-cave-way-world.ts: a stone mesa with its mouth 260 blocks out on its far side, a passage 2
 // high, a 3 x 3 bore of 72 winding back towards the start, a bend across and a bore back to a chamber round the goal,
 // about 34 blocks from the mouth in a straight line and 160 on foot) built with truth:fill in this run's private area,

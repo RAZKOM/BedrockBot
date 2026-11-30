@@ -1,10 +1,10 @@
-// e2e (tag @bds), Track B3 (decision 0128, docs/build.md "Speed"): speed before and after on one medium structure.
-// A hall 24 x 6 x 16 written as a Sponge .schem v3 (Track B2's writer): a stone brick floor, oak plank walls 4 high
+// e2e (tag @bds), decision 0128, docs/build.md "Speed": speed before and after on one medium structure.
+// A hall 24 x 6 x 16 written as a Sponge .schem v3 (the builder's writer): a stone brick floor, oak plank walls 4 high
 // with oak log corners, glass windows and a doorway, a row of oak stairs along the top of the long walls (facing out),
 // 734 blocks, every one within reach of the ground (no scaffold column needed). Built from the inventory (no fetch)
 // once, and the time from the command to the done line written down with the blocks and states that differ. It
-// imports nothing from the builder but the structure reader and writer (both there before Track B3), so the same file
-// runs on the code before the track and after. Gated by BUILD_HALL=1 on top of BDS_E2E=1 (not part of the gate); the
+// imports nothing from the builder but the structure reader and writer (both there before the speed change), so the same file
+// runs on the code before the change and after. Gated by BUILD_HALL=1 on top of BDS_E2E=1 (not part of the gate); the
 // line goes to .work/b3/hall-<stamp>.txt with BUILD_HALL_LABEL (`before` / `after`).
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

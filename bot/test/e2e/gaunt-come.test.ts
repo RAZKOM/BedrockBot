@@ -1,4 +1,4 @@
-// The gauntlet on bds-gaunt (wave 7, Track W; docs/pve.md "Flee", "Trip readiness"): a second client
+// The gauntlet on bds-gaunt (docs/pve.md "Flee", "Trip readiness"): a second client
 // (the "player", an owner) stands 80 blocks away; the bot wears iron armour, holds an iron sword and
 // has 8 bread, guard on (radius 16), at midnight on normal difficulty. 6 zombies and 2 skeletons are
 // summoned along the route as the bot passes marks (truth summon). `!come` must arrive alive in 5 of 5

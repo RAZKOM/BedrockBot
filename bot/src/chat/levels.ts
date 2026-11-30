@@ -1,4 +1,4 @@
-// Message levels and channels (docs/chat-style.md "Levels and channels", ADR 0151). Every line the bot says carries a
+// Message levels and channels (docs/chat-style.md "Levels and channels", decision 0151). Every line the bot says carries a
 // level and a topic; each channel shows the lines at or under its own level:
 //
 //   quiet     questions to the owner, alerts (death, low health, stuck), the one end line of a job

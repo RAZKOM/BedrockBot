@@ -1,4 +1,4 @@
-// Track V1 (ADR 0090, docs/inventory.md): the room chore (tasks/process/room.ts RoomChore) against fakes. When it runs (idle,
+// decision 0090, docs/inventory.md: the room chore (tasks/process/room.ts RoomChore) against fakes. When it runs (idle,
 // nothing else in control for 3 s, not at home with an unload due, below the floor), what it does (one step at a time,
 // planned again after each, every action one `inventory: ...` log line, a chat line only for loot boxed or stone dropped
 // and at most every 10 minutes), how it yields (a user process pre-empts it at once and the skill is cancelled) and how it

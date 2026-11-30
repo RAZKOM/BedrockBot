@@ -1,4 +1,4 @@
-// Track K5 (ADR 0110, docs/survival.md "Mending (Track K5)"): mending what the bot uses from the experience it gathers
+// decision 0110, docs/survival.md "Mending": mending what the bot uses from the experience it gathers
 // itself. Pure rules here; the hand that holds a piece while experience comes in is tasks/mend-hand.ts, `!mend` and the
 // chore tasks/process/mend.ts, the wiring chat/commands-mend.ts.
 //

@@ -1,4 +1,4 @@
-// PLAN.md 7.18 (Track Y): 20 phrasings map to the right plans and chat commands, 3 ambiguous ones end
+// PLAN.md 7.18: 20 phrasings map to the right plans and chat commands, 3 ambiguous ones end
 // in a question. The FakeProvider stands in for the model (its answers are what a model should say);
 // the test covers everything after it: schema validation, the checks against what the owner said,
 // the plan line, and the commands fed to the chat one by one.

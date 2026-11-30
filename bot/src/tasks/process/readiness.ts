@@ -1,4 +1,4 @@
-// Trip readiness (wave 7, Track W; docs/pve.md "Trip readiness"). The Realm bot died on trips it
+// Trip readiness (docs/pve.md "Trip readiness"). The Realm bot died on trips it
 // started hungry and hurt. Before a user process walks more than 16 blocks (`!come`, the start of
 // `!follow`, a goto through the PvE layer, `!kill` with the nearest target beyond 16) it prepares:
 //
@@ -30,7 +30,7 @@ export interface TripSelf {
 /** What the trip needs from the survival kit (SurvivalKit satisfies it). */
 export interface TripKit {
   eat(): Promise<{ ok: boolean; reason?: string; item?: string; foodAfter?: number }>;
-  /** Track M7: drink a carried item (a milk bucket: it clears the poison). */
+  /** drink a carried item (a milk bucket: it clears the poison). */
   drink?(name: string): Promise<{ ok: boolean; reason?: string; item?: string }>;
   equip(): Promise<{ ok: boolean; equipped: string[]; reason?: string }>;
   readonly armour: { worn(): (ItemStack | null)[]; plan(): unknown[] };
@@ -83,10 +83,10 @@ export function checkTrip(a: { cmd: string; self: TripSelf; timeOfDay: number | 
   return { prep: needsPrep(a.self) };
 }
 
-/** `milk` (Track K1): the milk buckets missing to `milkKeep`, out of the carried boxes and the chests at home (tasks/pve.ts tripStocks). */
-export type PrepPhase = 'armour' | 'eating' | 'milk' | 'rockets' | 'elytra'; // Track R9: `rockets`, crafted from what is carried before a flight (tasks/process/rockets.ts); Track K4: `elytra`, a carried spare put on (tasks/process/elytra.ts)
+/** `milk`: the milk buckets missing to `milkKeep`, out of the carried boxes and the chests at home (tasks/pve.ts tripStocks). */
+export type PrepPhase = 'armour' | 'eating' | 'milk' | 'rockets' | 'elytra'; // `rockets`, crafted from what is carried before a flight (tasks/process/rockets.ts); `elytra`, a carried spare put on (tasks/process/elytra.ts)
 
-/** A stock step of the trip readiness (tasks/pve.ts addTripStock): Track K1's milk, Track R9's rockets, Track K4's elytra. */
+/** A stock step of the trip readiness (tasks/pve.ts addTripStock): the milk, the rockets, the elytra. */
 export interface TripStock {
   /** The phase the status line shows while it runs. */
   readonly name: 'milk' | 'rockets' | 'elytra';

@@ -1,4 +1,4 @@
-// Farming (PLAN.md task 7.13, Track U): crop model, field scan, reach and trampling rules, and the
+// Farming (PLAN.md task 7.13): crop model, field scan, reach and trampling rules, and the
 // FarmTask loop against a fake world and fake skills; plus the !farm / !mine chat parsing.
 import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';
@@ -123,7 +123,7 @@ describe('reach and trampling rules', () => {
     expect(farmlandDrop(route(SOIL + 0.9375 + 1, 2), at)).toBeCloseTo(1, 6);
     expect(farmlandDrop(route(SOIL + 0.9375 + 0.5, 2), at)).toBe(0);
     expect(farmlandDrop(route(SOIL + 0.9375 + 2, 1), at)).toBe(0); // onto grass
-    // Track E14: a jump landing on farmland counts as a fall of 1 (parkour over a water line, a jump out of the water)
+    // a jump landing on farmland counts as a fall of 1 (parkour over a water line, a jump out of the water)
     const hop = (move: string, x: number) => [{ x: 0, y: SOIL, z: 0, feet: SOIL + 0.9375, move: 'start' }, { x, y: SOIL, z: 0, feet: SOIL + 0.9375, move }];
     expect(farmlandDrop(hop('parkour', 2), at)).toBe(1);
     expect(farmlandDrop(hop('swimOut', 2), at)).toBe(1);
@@ -466,7 +466,7 @@ describe('FarmTask', () => {
     expect(h.calls).toContain('cancel');
   });
 
-  // ---- Track Z ----
+  // ---- ore memory and probe plans ----
 
   it('harvests everything in reach first and waits for a fresh seed drop next to the body before planting', async () => {
     const h = harness();

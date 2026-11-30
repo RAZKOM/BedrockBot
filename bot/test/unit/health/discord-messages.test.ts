@@ -1,4 +1,4 @@
-// Track D2 (docs/discord.md "What the messages look like", ADR 0118 addendum): the Discord messages as JSON, built by
+// docs/discord.md "What the messages look like", decision 0118 addendum: the Discord messages as JSON, built by
 // the real builders: a queue question with its buttons (the bot) and without (the webhook), the message edited to its
 // outcome (a press, a typed answer, no answer, replaced, closed), a death alert (once and folded), a kick, a lost
 // connection, an alert of any other kind, a test note; the reply rules (plain, lists, pairs a few to a row, code for

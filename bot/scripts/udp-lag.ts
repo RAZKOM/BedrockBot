@@ -1,4 +1,4 @@
-// Track F22: a far server on a local one. A UDP relay that holds every datagram for a fixed time each way, so that a bot
+// a far server on a local one. A UDP relay that holds every datagram for a fixed time each way, so that a bot
 // on this machine sees a local test server as it sees one a round trip away (a Realm): the rocket entity's `add_entity`
 // and its removal come that much later, and the server flies the inputs that much later.
 //

@@ -1,4 +1,4 @@
-// Food chat commands (PLAN.md task 7.16, Track X, docs/food.md), owner-only like every command:
+// Food chat commands (PLAN.md task 7.16, docs/food.md), owner-only like every command:
 //   !food [n]        hunt passive food mobs (cow, pig, sheep, chicken, rabbit, mooshroom) within 48
 //                    blocks until n food items (default 8, 1..64) were picked up or none is left
 //                    (never below `foodLeave` adults of a kind), then cook them when a furnace or smoker
@@ -9,7 +9,7 @@
 // chore (settings autoFood, foodMin, foodLeave) is wired here too. Registered by the afk task
 // (tasks/registry.ts, one line). Without walking every command answers `<cmd> needs a task that can walk`.
 //
-// Track AF (wave 8, food v2, docs/food.md):
+// food v2, docs/food.md: 
 //   !food [n] pen    the same, and animals inside pens may be taken too (never below 2 adults of a kind)
 //   !food herds      the remembered herds within 200 blocks
 //   !breed [type] [n] feed n pairs (default 1) of adult cows / sheep / mooshrooms (wheat), pigs (carrot,
@@ -20,23 +20,23 @@ import type { Vec3 } from '../connection/types.ts';
 import { strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
-import { Breeder, BREED_FOOD, breedItemCount, type BreedResult } from '../skills/food/breed.ts'; // Track AF
-import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts'; // Track AF
-import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts'; // Track AF
-import { entityFeet } from '../skills/combat/hostiles.ts'; // Track AF
+import { Breeder, BREED_FOOD, breedItemCount, type BreedResult } from '../skills/food/breed.ts';
+import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts';
+import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts';
+import { entityFeet } from '../skills/combat/hostiles.ts';
 import { Cooker, type CookContainers, type CookResult } from '../skills/food/cook.ts';
 import { Hunter } from '../skills/food/hunter.ts';
 import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts';
-import { FoodStockProcess, setFoodStock } from '../tasks/process/food-stock.ts'; // Track K8
+import { FoodStockProcess, setFoodStock } from '../tasks/process/food-stock.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
-import { saveGuardOf } from '../skills/test/guard.ts'; // Track T3 follow-up
+import { saveGuardOf } from '../skills/test/guard.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BREED_PERIOD_MS, BREED_RADIUS, BREED_TARGET, COOK_NEAR, DEFAULT_FOOD_ITEMS, FOOD_RADIUS, FoodController, HOME_RETURN_NEAR, noPenLine, parseChorePen, type FoodJobResult } from '../tasks/process/food.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { isNight } from '../tasks/night.ts';
-import { NightProcess } from '../tasks/process/night.ts'; // Track E3
-import { buildNeedOf } from '../tasks/process/build.ts'; // Track B15
-import { sheepForBed } from '../skills/survival/bed-place.ts'; // Track E3
+import { NightProcess } from '../tasks/process/night.ts';
+import { buildNeedOf } from '../tasks/process/build.ts';
+import { sheepForBed } from '../skills/survival/bed-place.ts';
 
 export interface FoodCommandExtra {
   /** The afk task's Containers (world/containers.ts); without it `!cook` cannot open a furnace. */
@@ -61,7 +61,7 @@ export function foodControllerOf(task: object): FoodController | undefined {
   return controllers.get(task);
 }
 
-/** Track AF: the herd memory, pen detector, breeder and baby tracker of a controller (tests, status). */
+/** the herd memory, pen detector, breeder and baby tracker of a controller (tests, status). */
 export interface FoodExtras {
   herds: HerdMemory;
   pens: PenDetector;
@@ -91,7 +91,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   const log = d.log;
   const babies = new BabyTracker(d.conn);
   const home = (): Vec3 | undefined => d.task.home?.get();
-  // Track AF: pens, remembered herds, breeding
+  // pens, remembered herds, breeding
   const pens = new PenDetector({ blockAt: (p) => world.blockAt(p) });
   const penOf = (e: { type: string; pos: Vec3; username?: string }): Pen | undefined => pens.penAt(entityFeet(e));
   const isDead = (rid: bigint): boolean => pve.mobs.get(rid)?.dead ?? false;
@@ -136,8 +136,8 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     inventory: world.inventory,
     isBaby: (rid) => babies.isBaby(rid),
     isDead,
-    penOf, // Track AF
-    spare: (rid) => breeder.fedRecently(rid) || babies.isInLove(rid), // Track AF: never hunt a mob fed for breeding
+    penOf,
+    spare: (rid) => breeder.fedRecently(rid) || babies.isInLove(rid), // never hunt a mob fed for breeding
     penAt: (p) => pens.penAt(p),
     leavePen: leave,
     closeGates,
@@ -152,7 +152,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     hotbar: pve.hotbar,
     mover: settingsMover(skills, d.settings),
     home,
-    needed: (name) => buildNeedOf(d.task, name), // Track B15
+    needed: (name) => buildNeedOf(d.task, name),
     log,
   });
   const food = new FoodController({
@@ -183,24 +183,24 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
       void pve.returnHome('food', { ifIdle: true, timeoutTicks: 6000 });
     },
     log,
-    herds, // Track AF
+    herds,
     chorePen,
     waitTicks: (n) => mobility.loop.waitTicks(n),
-    restoreFirst: (why) => saveGuardOf(d.task)?.restoreFirst(why) ?? false, // Track T3 follow-up
+    restoreFirst: (why) => saveGuardOf(d.task)?.restoreFirst(why) ?? false,
     breeder,
     entities: () => world.entities,
     penOf,
-    // Track E3: the sheep a bed needs stay while the bot has no bed (where it sleeps or carried)
+    // the sheep a bed needs stay while the bot has no bed (where it sleeps or carried)
     keep: (kind) => {
       if (kind !== 'sheep') return 0;
       const night = processes.find('night').find((x): x is NightProcess => x instanceof NightProcess);
       return night?.bedAttached ? sheepForBed(world.inventory.slots, night.beds().length) : 0;
     },
-    timeOfDay: () => extra.clock?.time, // Track K8: the hunt window
-    home, // Track K8: the hunts start near home
+    timeOfDay: () => extra.clock?.time, // the hunt window
+    home, // the hunts start near home
   });
   controllers.set(d.task, food);
-  // Track K8 (docs/food.md "A job's food stock"): a long job keeps foodStock points carried
+  // docs/food.md "A job's food stock": a long job keeps foodStock points carried
   const stock = processes.add(
     new FoodStockProcess({
       food: food.d,
@@ -236,7 +236,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   );
   setFoodStock(d.task, stock);
   extras.set(food, { herds, pens, breeder, babies });
-  // Track AF: the herd memory looks at the entity tracker once a second
+  // the herd memory looks at the entity tracker once a second
   const observer = setInterval(() => {
     try {
       if (mobility.loop.state.ready) herds.observe();
@@ -248,7 +248,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     clearInterval(observer);
-    processes.stop(stock); // Track K8
+    processes.stop(stock);
     food.dispose();
     cooker.dispose();
     babies.dispose();
@@ -260,9 +260,9 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   d.chat.register({
     name: 'food',
     help: `[n] [pen] | status | herds (hunt cows, pigs, sheep, chickens, rabbits within ${FOOD_RADIUS} blocks, then remembered herds within ${HERD_RANGE}, for n food items, default ${DEFAULT_FOOD_ITEMS}; pen: animals in pens too; then cook them at the furnace near home)`,
-    group: 'work', example: '!food 8', auto: 'with autoFood on it hunts by day when the food carried is below foodMin (the food chore)', // Track AM
+    group: 'work', example: '!food 8', auto: 'with autoFood on it hunts by day when the food carried is below foodMin (the food chore)',
     run: ({ reply, args }) => {
-      // Track AF: `pen` anywhere in the arguments lets the hunt take penned animals
+      // `pen` anywhere in the arguments lets the hunt take penned animals
       const words = args.map((w) => w.toLowerCase());
       const withPens = words.includes('pen') || words.includes('pens');
       const a = words.find((w) => w !== 'pen' && w !== 'pens') ?? '';
@@ -289,8 +289,8 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
           `food: ${c.points} points carried (foodMin ${c.min}), auto ${c.auto ? 'on' : 'off'}, ${c.day ? 'day' : 'night'}` +
             `${food.chore.running ? ', chore running' : c.waitS > 0 ? `, next try in ${c.waitS} s` : ''}; ${herdLine()} within ${FOOD_RADIUS}` +
             `${last ? `; last chore: ${last.gained} items (${last.reason})` : ''}` +
-            `${food.chore.lastWhy ? ` (${food.chore.lastWhy})` : ''}; ${stock.statusLine()}` + // Track K8
-            `; ${herds.near(mobility.loop.state.pos, HERD_RANGE).length} herd(s) remembered within ${HERD_RANGE}` + // Track AF
+            `${food.chore.lastWhy ? ` (${food.chore.lastWhy})` : ''}; ${stock.statusLine()}` +
+            `; ${herds.near(mobility.loop.state.pos, HERD_RANGE).length} herd(s) remembered within ${HERD_RANGE}` +
             `; autoBreed ${d.settings.get('autoBreed') ? 'on' : 'off'}, chorePen ${d.settings.get('chorePen')}${food.breedChore?.lastWhy ? ` (${food.breedChore.lastWhy})` : ''}`,
         );
         return;
@@ -356,7 +356,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     parts.push(`the chore breeds by day every ${BREED_PERIOD_MS / 60_000} min while a kind has fewer than ${BREED_TARGET} adults, and the food chore may take this pen down to 2 of a kind`);
     return `breed: ${parts.join('; ')}`;
   };
-  // Track AF: !breed [type] [n]
+  // !breed [type] [n]
   d.chat.register({
     name: 'breed',
     help: `[type] [n] | pen [here|x y z|none] | status (feed n pairs, default 1, of adult animals within ${BREED_RADIUS} blocks, two of a pair always in the same pen: cow / sheep / mooshroom wheat, pig carrot / potato / beetroot, chicken seeds, rabbit dandelion / carrot; pen: the pen the chore keeps)`,
@@ -427,7 +427,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
   return food;
 }
 
-/** Track AF: the `!breed` result line. */
+/** the `!breed` result line. */
 export function breedReply(r: BreedResult, want: number): string {
   const kind = r.kind ?? 'animal';
   switch (r.reason) {
@@ -452,7 +452,7 @@ export function foodReply(r: FoodJobResult, want: number, leave: number): string
   if (r.reason === 'interrupted') s = `food: stopped after ${r.gained}/${want} items`;
   else if (r.reason === 'none_left') s = `food: ${r.gained}/${want} items${kinds ? ` from ${kinds}` : ''}, nothing left to hunt within ${FOOD_RADIUS} blocks${leave > 0 ? ` (keeping ${leave} wild of each)` : ''}`;
   else s = `food: ${r.gained}/${want} items${kinds ? ` from ${kinds}` : ''}`;
-  if (r.trips?.length) s += ` (${r.trips.length} walk${r.trips.length === 1 ? '' : 's'} to remembered herds)`; // Track AF
+  if (r.trips?.length) s += ` (${r.trips.length} walk${r.trips.length === 1 ? '' : 's'} to remembered herds)`;
   if (r.cook) {
     const c = Object.entries(r.cook.cooked).map(([k, v]) => `${v} ${k}`);
     if (c.length) s += `; cooked ${c.join(', ')}`;

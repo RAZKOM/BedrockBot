@@ -1,4 +1,4 @@
-// Track F12 (docs/flight.md "The first rocket after the kit moved rockets"): after an item stack request of the
+// docs/flight.md "The first rocket after the kit moved rockets": after an item stack request of the
 // bot's own, the wire item it keeps for each slot it touched is what the server holds: the same NBT, the
 // response's count and stack id. On the test server a hotbar stack of rockets topped up from a box, or swapped in
 // from a main slot, was used with a wire item rebuilt from the model, without the rockets' `Fireworks` NBT: the

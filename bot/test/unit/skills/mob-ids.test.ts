@@ -1,4 +1,4 @@
-// Track REL3: every list of mob ids in the code is held against the game's own entity ids (the server's
+// every list of mob ids in the code is held against the game's own entity ids (the server's
 // available_entity_identifiers in the recorded login of the fixture version), as archer-lists.test.ts does for the
 // archers. HOSTILE_TYPES had `evoker` and `illusioner` (Java names: Bedrock's evoker is `evocation_illager`, the
 // illusioner is not in the game), so an evoker was classed `other` and never fought; NEUTRAL_TYPES had

@@ -33,7 +33,7 @@ export function stockRecords(records: readonly ChestRecord[], origin?: Vec3, rad
   return read.filter((r) => !partners.has(chestKey(r)));
 }
 
-/** Items by name over the containers: loose plus inside their full shulker boxes (Track AV: boxed items count). */
+/** Items by name over the containers: loose plus inside their full shulker boxes (boxed items count). */
 export function stockTotals(list: readonly ChestRecord[]): Record<string, number> {
   const total: Record<string, number> = {};
   for (const r of list) for (const [k, v] of Object.entries(r.contents)) total[k] = (total[k] ?? 0) + v;

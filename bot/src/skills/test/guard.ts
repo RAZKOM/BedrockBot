@@ -1,4 +1,4 @@
-// Track T3 follow-up (docs/inventory.md "While a save waits"): the one place the movers of items ask whether a
+// docs/inventory.md "While a save waits": the one place the movers of items ask whether a
 // `!test inv` save waits for its restore. A preset fills the inventory with made-up items (coal, logs, raw metals, ...);
 // on the Realm (2026-11-16) the home chore unloaded 55 of those stacks into the owner's chests while the restore was
 // refused. While a save waits:

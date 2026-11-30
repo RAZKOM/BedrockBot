@@ -1,4 +1,4 @@
-// Track K3 (ADR 0096 decision 13, docs/pve.md "Milk on hand"): cows farther out. The mobs seen (MilkSightings), the range
+// decision 0096 decision 13, docs/pve.md "Milk on hand": cows farther out. The mobs seen (MilkSightings), the range
 // choice (farChoice: in view or seen, within milkRange, the nearest named when none is), the Milker's far walk (the normal
 // walk, stopped by a hostile within 16 or the night), where a seen mob was and is no more, the job's reply and its walk
 // home, and the setting (milkRange 24 by default: nothing walks farther until it is raised).

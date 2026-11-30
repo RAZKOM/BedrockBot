@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)", decisions/0072-reachability.md): the "why unreachable" parts
+// docs/pathfinding.md "Reachability", decisions/0072-reachability.md: the "why unreachable" parts
 // (nav/reach.ts: the relaxed options, the rules read off a path, the sealed pocket, the cause words), the frontier end
 // for a goal in unloaded world (nav/astar.ts PathOptions.frontier), the planner never standing on a cell its own path
 // dug, and the guide's section.

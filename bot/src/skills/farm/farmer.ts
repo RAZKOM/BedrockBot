@@ -9,9 +9,9 @@
 //             until mature then harvest them, let the drops next to the body be picked up, plant the
 //             empty cells in reach, collect the drops, plant the rest
 //   pause     pause() (the process manager pre-empts `!farm`) cancels the running skill and holds the
-//             loop; resume() goes on with a fresh scan (Track Z)
+//             loop; resume() goes on with a fresh scan
 //
-// Planting never races a pickup (Track Z, measured on BDS 1.26.60.6, docs/farming.md): the click
+// Planting never races a pickup (measured on BDS 1.26.60.6, docs/farming.md): the click
 // carries the held stack (count, stack id); when the server merges a picked-up seed into that stack
 // after the client built the click but before it processes it, it refuses the click (`rejected`:
 // update_block with the old block, then a full inventory resync). Harvest drops are picked up about
@@ -73,17 +73,17 @@ export interface FarmOptions {
   /** Following: no scan centre farther than this from `center`. Default FARM_FOLLOW_RANGE (64). */
   maxRange?: number;
   /**
-   * Track E14 (decision 0142): tell the owner what the farm does (chat): what it found, a deposit before the work, a
+   * decision 0142: tell the owner what the farm does (chat): what it found, a deposit before the work, a
    * move to another field, a seed taken back, a walk refused. Default none (the farm chore and `!farm new` stay quiet).
    */
   say?: (msg: string, tag?: TagLike) => void;
   /**
-   * Track E14: out of a seed with empty farmland left, take that seed back from the farm's chest, else from the home
+   * out of a seed with empty farmland left, take that seed back from the farm's chest, else from the home
    * chests (FarmDeps.takeHome), as much as the empty cells want and the room allows. `!farm` sets it. Default false.
    */
   refill?: boolean;
   /**
-   * Track E14: with `follow`, find the whole field first (floodField: everything joined to the farmland within the
+   * with `follow`, find the whole field first (floodField: everything joined to the farmland within the
    * radius) and work it along one planned route (planRoute: stands in a serpentine sweep) instead of the greedy best
    * stand each round. `!farm` sets it (setting farmRoute). Default false (the farm chore, `!farm new`, `wait`).
    */
@@ -123,23 +123,23 @@ export interface FarmStats {
   plantTicks: number[];
   /** Plantings retried once after a `rejected` answer. */
   plantRetries: number;
-  /** Track Z: `rejected` answers to plantings (first tries and retries). */
+  /** `rejected` answers to plantings (first tries and retries). */
   plantRejected: number;
-  /** Track Z: ticks waited for drops next to the body to be picked up before a planting. */
+  /** ticks waited for drops next to the body to be picked up before a planting. */
   settleTicks: number;
-  /** Track Z: times the loop was paused (pre-empted) and resumed. */
+  /** times the loop was paused (pre-empted) and resumed. */
   pauses: number;
-  /** Track E14: stands refused because no walk reached them within their bound without digging (plan or goto). */
+  /** stands refused because no walk reached them within their bound without digging (plan or goto). */
   walksRefused: number;
-  /** Track E14: stands below the farmland they serve (a hole in the field) taken (no other stand reached the cells). */
+  /** stands below the farmland they serve (a hole in the field) taken (no other stand reached the cells). */
   sunkStands: number;
-  /** Track E14: walks to another field (a farmland not joined to the one worked before). */
+  /** walks to another field (a farmland not joined to the one worked before). */
   fieldMoves: number;
-  /** Track E14: the route: passes planned, stands planned in all, the planned walk (blocks of the ways walked to stands). */
+  /** the route: passes planned, stands planned in all, the planned walk (blocks of the ways walked to stands). */
   routePasses: number;
   routeStands: number;
   walked: number;
-  /** Track E14: seeds taken back by name (the farm's chest and the home chests) and the trips for it. */
+  /** seeds taken back by name (the farm's chest and the home chests) and the trips for it. */
   taken: Record<string, number>;
   takeTrips: number;
 }
@@ -160,11 +160,11 @@ export interface FarmSkills {
 export interface FarmPlan {
   status: 'found' | 'partial' | 'none';
   path: readonly { x: number; y: number; z: number; feet: number; move: string }[];
-  /** Track E14: the way's cost in blocks of flat sprinting (its ticks over TICKS.sprint); unknown: the straight distance counts. */
+  /** the way's cost in blocks of flat sprinting (its ticks over TICKS.sprint); unknown: the straight distance counts. */
   blocks?: number;
 }
 
-/** Track E14: what a plan is asked for: from another cell than the body's (the way out of a stand), within a bound. */
+/** what a plan is asked for: from another cell than the body's (the way out of a stand), within a bound. */
 export interface FarmPlanOptions {
   /** Feet position to plan from (default the body). */
   from?: Vec3;
@@ -175,14 +175,14 @@ export interface FarmPlanOptions {
 export interface FarmDeps {
   skills: FarmSkills;
   /**
-   * Plan only (Navigator.plan, farmland drops avoided, nothing dug); enables the trampling check and (Track E14) the
+   * Plan only (Navigator.plan, farmland drops avoided, nothing dug); enables the trampling check and the
    * walk's cost in the stand choice. Only `found` counts: a partial plan (cut by its bound, or by unloaded world) is no way.
    */
   plan?: (goal: Goal, o?: FarmPlanOptions) => FarmPlan | undefined;
-  /** Track E14: move `count` of window slot `slot` of an open container into the inventory (ChestSkill.take). */
+  /** move `count` of window slot `slot` of an open container into the inventory (ChestSkill.take). */
   take?: (view: ContainerView, slot: number, count: number) => Promise<{ ok: boolean; moved: number; reason?: string }>;
   /**
-   * Track E14: take these items out of the home chests (HomeLogistics.takeLoose), leaving `keepFree` slots free; what
+   * take these items out of the home chests (HomeLogistics.takeLoose), leaving `keepFree` slots free; what
    * came and why not more. Undefined: no home logistics.
    */
   takeHome?: (want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number) => Promise<{ taken: Record<string, number>; reason?: string }>;
@@ -191,7 +191,7 @@ export interface FarmDeps {
    * logistics): the farm waits as before. The walk back is the farm's own (it plans from where the bot stands).
    */
   tripHome?: (job: TripJob) => Promise<TripResult> | undefined;
-  /** Track E14: the surface block of column (x, z) as the world cache remembers it (a column not loaded), for the field's fill. */
+  /** the surface block of column (x, z) as the world cache remembers it (a column not loaded), for the field's fill. */
   surfaceAt?: (x: number, z: number) => { name: string; y: number } | undefined;
   /** Feet height when the body can stand in cell (x, y, z), NaN when not, undefined when unknown (NavGrid.stand). */
   stand: (x: number, y: number, z: number) => number | undefined;
@@ -211,7 +211,7 @@ export interface FarmDeps {
   /** The bot can act (spawned, input loop ready, alive). */
   ready: () => boolean;
   waitTicks: (n: number) => Promise<void>;
-  /** Setting `useBoneMeal` (default true); read on every round (Track Q's settings can drive it). */
+  /** Setting `useBoneMeal` (default true); read on every round (the settings can drive it). */
   useBoneMeal?: () => boolean;
   log?: Logger;
   now?: () => number;
@@ -240,7 +240,7 @@ interface StandCell {
   z: number;
   feet: number;
   onFarmland: boolean;
-  /** Track E14: the feet are below the top of the lowest farmland it reaches (a hole in the field). */
+  /** the feet are below the top of the lowest farmland it reaches (a hole in the field). */
   sunk: boolean;
   work: Work[];
   score: number;
@@ -275,11 +275,11 @@ export function bodyNear(p: Vec3, feet: Vec3, pad: number): boolean {
   return feet.x + w > p.x && feet.x - w < p.x + 1 && feet.z + w > p.z && feet.z - w < p.z + 1 && feet.y < p.y + 1 && feet.y + 1.8 > p.y;
 }
 
-/** Track Z: a drop this close to the feet (horizontally, blocks) is about to be picked up: plantings wait for it. */
+/** a drop this close to the feet (horizontally, blocks) is about to be picked up: plantings wait for it. */
 export const PICKUP_RANGE = 2;
-/** Track Z: a drop older than this (ms since first seen) that is still lying there is not being picked up. */
+/** a drop older than this (ms since first seen) that is still lying there is not being picked up. */
 export const PICKUP_FRESH_MS = 1000;
-/** Track Z: at most this many ticks of waiting for such a pickup before a planting (drops are picked up about 10 ticks after they spawn). */
+/** at most this many ticks of waiting for such a pickup before a planting (drops are picked up about 10 ticks after they spawn). */
 export const SETTLE_TICKS = 16;
 
 /** Standing cells (best first) whose routes are planned before giving up on a round. */
@@ -300,7 +300,7 @@ export function routeTramples(path: FarmPlan['path'], blockAt: (p: Vec3) => Bloc
 const CONTROLLED: ReadonlySet<string> = new Set(['climb', 'climbOut', 'swim', 'swimOut']);
 
 /**
- * Track E14: moves that land with a jump. A jump's landing on farmland is counted as a fall of JUMP_FALL whatever
+ * moves that land with a jump. A jump's landing on farmland is counted as a fall of JUMP_FALL whatever
  * the height it went up: jumping in place on farmland trampled 4 of 6 ("Trampling (measured)"), and on a field with a
  * water line the e2e farm-route measured 2 cells trampled by walks across the line (a parkour or a jump out of the
  * water onto the row beyond). JUMP_FALL is over SAFE_FALL (refused) and under TERRACE_FALL (the terrace fallback may
@@ -338,7 +338,7 @@ export function addArea(areas: Vec3[], p: Vec3, start: Vec3, radius: number, ran
   return true;
 }
 
-// ---- Track E14 (decision 0142): stands a walk reaches cheaply, a deposit that keeps the seeds, what it says ----------
+// ---- decision 0142: stands a walk reaches cheaply, a deposit that keeps the seeds, what it says ----------
 
 /** Score per block of walk to a stand (a planting is worth 2): the walk is part of the stand's cost. */
 export const WALK_WEIGHT = 0.3;
@@ -379,7 +379,7 @@ export function countText(n: number): string {
 }
 
 /**
- * What a deposit stores (Track E14): produce that is no seed (wheat, beetroot, poisonous potatoes) all of it; of each
+ * What a deposit stores: produce that is no seed (wheat, beetroot, poisonous potatoes) all of it; of each
  * seed item the stacks beyond what the known empty farmland wants (`wants` by seed item; the largest stack always stays,
  * for the replanting of harvests), smallest first, until minFree + DEPOSIT_SPARE slots are free; then, only while fewer
  * than `minFree` are free, the smallest of the wanted stacks (never a seed's last one). Nothing else (tools, blocks).
@@ -447,7 +447,7 @@ export function fieldOf(cells: readonly FieldCell[], start: Vec3): Set<string> {
 }
 
 /**
- * The farm's first line (Track E14): what it found and what it will do, or why there is nothing to do.
+ * The farm's first line: what it found and what it will do, or why there is nothing to do.
  * `farm: 57 empty farmland, 0 ripe, 0 growing; planting carrot`.
  */
 export function foundLine(scan: FieldScan, work: readonly { kind: WorkKind; cell: FieldCell }[], where: string): string {
@@ -482,16 +482,16 @@ export class FarmTask {
   private readonly standFails = new Map<string, number>();
   private readonly doneFns = new Set<(s: FarmState) => void>();
   private chest: Vec3 | undefined;
-  /** Track E14: seed item -> empty farmland of the last scan that wants it (the deposit keeps that many). */
+  /** seed item -> empty farmland of the last scan that wants it (the deposit keeps that many). */
   private wants = new Map<string, number>();
-  /** Track E14: seed items a take-back found none of this run, with why (`none in the chest, none at home`). */
+  /** seed items a take-back found none of this run, with why (`none in the chest, none at home`). */
   private readonly noSeed = new Map<string, string>();
-  /** Track E14: the farmland keys of the field worked last (a stand in another one is a move, said in chat). */
+  /** the farmland keys of the field worked last (a stand in another one is a move, said in chat). */
   private lastField: Set<string> | undefined;
   private walkNotes = 0;
-  /** Track E14: how the run ended, in words (the done line). */
+  /** how the run ended, in words (the done line). */
   private outcome: string | undefined;
-  /** Track E14: seeds planted this run by item (the seed of empty cells nothing is known for). */
+  /** seeds planted this run by item (the seed of empty cells nothing is known for). */
   private readonly plantedSeeds = new Map<string, number>();
   private paused = false;
   private beforePause: FarmState = 'scan';
@@ -601,7 +601,7 @@ export class FarmTask {
   }
 
   /**
-   * Track E14: the line for the end of a run (chat): what is left empty and why, then the counts.
+   * the line for the end of a run (chat): what is left empty and why, then the counts.
    * `farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; ...` or
    * `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home); ...`.
    */
@@ -636,7 +636,7 @@ export class FarmTask {
 
   private async run(gen: number): Promise<FarmState> {
     const o = this.opts!;
-    if (o.route && o.follow) return this.runRoute(gen); // Track E14
+    if (o.route && o.follow) return this.runRoute(gen);
     const radius = o.radius ?? 8;
     const minFree = o.minFreeSlots ?? 2;
     let depositFails = 0;
@@ -657,7 +657,7 @@ export class FarmTask {
       }
       const inv = this.d.world.inventory;
       if (inv.freeSlots().length < minFree) {
-        // Track E14: the deposit keeps the seeds the empty farmland in view wants, so look first (and say what is there)
+        // the deposit keeps the seeds the empty farmland in view wants, so look first (and say what is there)
         const known = this.scanNow(areas, radius);
         if (!this.foundSaid) this.sayFound(known, radius);
       }
@@ -705,14 +705,14 @@ export class FarmTask {
         if (this.dropsNear(dropsAt, radius + 2) && inv.freeSlots().length > 0) {
           this.state = 'collect';
           this.stats.collectRounds++;
-          // dropsNear looks in a square; the collect radius is a circle: cover the square's corners (Track Z: a
+          // dropsNear looks in a square; the collect radius is a circle: cover the square's corners (a
           // drop in a corner of a 9 x 9 field was 6.4 blocks from the centre and stayed there)
           const c = await this.d.skills.collect(Math.ceil((radius + 2) * Math.SQRT2), 300, { origin: dropsAt, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
           this.addCollected(c);
           if (!this.alive(gen)) break;
           if (c.pickedUp > 0) continue;
         }
-        // Track E14: out of a seed with empty farmland left: take it back (the farm's chest, then the home chests)
+        // out of a seed with empty farmland left: take it back (the farm's chest, then the home chests)
         if (o.refill && (await this.refill(gen, minFree))) continue;
         if (!this.alive(gen)) break;
         if (this.paused) continue;
@@ -727,13 +727,13 @@ export class FarmTask {
         this.stats.waits++;
         this.cellFails.clear();
         this.standFails.clear();
-        this.noSeed.clear(); // Track E14: a chest may hold the seed by the next scan
+        this.noSeed.clear(); // a chest may hold the seed by the next scan
         this.log.info(`farm: nothing to do (${scan.cells.length} farmland, ${scan.growing.length} growing); next scan in ${o.waitTicks ?? 1200} ticks`);
         await this.sleep(gen, o.waitTicks ?? 1200);
         continue;
       }
 
-      // Track E14: far from the field (back from a take at home, after a flee) the bot walks there first: no stand is
+      // far from the field (back from a take at home, after a flee) the bot walks there first: no stand is
       // planned from afar (each plan would search the way the whole distance)
       if (await this.walkToField(gen, work)) continue;
       if (!this.alive(gen)) break;
@@ -749,7 +749,7 @@ export class FarmTask {
       }
       this.noteFieldMove(scan, stand, o);
       this.state = 'walk';
-      // Track E14: a farm never digs a way to its own field (digWay false), and the walk keeps to the bound its plan had
+      // a farm never digs a way to its own field (digWay false), and the walk keeps to the bound its plan had
       const g = await this.d.skills.goto({ type: 'block', p: { x: stand.x, y: stand.y, z: stand.z } }, { timeoutTicks: 2400, avoidFarmlandDrops: true, digWay: false, ...(this.standWay !== undefined ? { maxWay: this.standWay } : {}) });
       if (!this.alive(gen)) break;
       if (!g.ok) {
@@ -773,7 +773,7 @@ export class FarmTask {
       const did = (): number => this.stats.harvested + this.stats.planted + this.stats.tilled + this.stats.boneMealUsed;
       const before = did();
       await this.workHere(gen, scan, work.filter((w) => w.kind === 'till').map((w) => w.cell));
-      // Track E6: a stand where nothing got done (a planting refused for the body next to the cell: a 3 x 3 plot's dry
+      // a stand where nothing got done (a planting refused for the body next to the cell: a 3 x 3 plot's dry
       // middle reached every cell and was chosen again for ever) counts as a failed stand, so the next round stands elsewhere
       if (this.alive(gen) && !this.paused && did() === before) {
         const k = `${stand.x},${stand.y},${stand.z}`;
@@ -787,7 +787,7 @@ export class FarmTask {
     return this.state;
   }
 
-  // ---- Track E14 (decision 0142): the whole field, planned once, worked along its route ------------------------------
+  // ---- decision 0142: the whole field, planned once, worked along its route ------------------------------
 
   /** The field this run works (grows as more of it loads). */
   field: Field = emptyField();
@@ -1254,7 +1254,7 @@ export class FarmTask {
     const carried = this.carriedCrop();
     // empty farmland: the crop remembered for it (or the field's most common one) when its seed is carried, else the
     // seed carried most (an empty field, or the field's own seed ran out: the owner wants every empty cell planted);
-    // Track E14: with no seed carried at all it keeps the crop it wants (the take-back asks for that seed)
+    // with no seed carried at all it keeps the crop it wants (the take-back asks for that seed)
     for (const c of cells) if (c.state === 'empty' && (!c.kind || this.d.world.inventory.count(c.kind.seed) === 0)) c.kind = carried ?? c.kind;
     return { cells, mature: cells.filter((c) => c.state === 'mature'), growing: cells.filter((c) => c.state === 'growing'), empty: cells.filter((c) => c.state === 'empty') };
   }
@@ -1269,7 +1269,7 @@ export class FarmTask {
     return best?.c;
   }
 
-  // ---- Track E14: what it says, the seeds it keeps and takes back, the walk to the field ----------------------------
+  // ---- what it says, the seeds it keeps and takes back, the walk to the field ----------------------------
 
   private foundSaid = false;
   private fullSaid = false;
@@ -1532,7 +1532,7 @@ export class FarmTask {
   }
 
   /**
-   * Standing cells around the work, best first (Track E14, decision 0142): the most work in reach (harvests 3,
+   * Standing cells around the work, best first (decision 0142): the most work in reach (harvests 3,
    * plantings 2), off the farmland (+4 on it), and the walk there (WALK_WEIGHT a block, the planned way's cost, the
    * straight distance until planned). Only a `found` plan within the walk's bound counts (a partial one is no way: on the
    * Realm a partial plan over unloaded world was taken, and the walk then dug round a hill for 93 s). A stand below the
@@ -1892,7 +1892,7 @@ export class FarmTask {
   }
 
   /**
-   * Stacks to deposit (Track E14, depositPlan): produce that is no seed, then of each seed item the stacks the known
+   * Stacks to deposit (depositPlan): produce that is no seed, then of each seed item the stacks the known
    * empty farmland does not want, only as many as free minFreeSlots + DEPOSIT_SPARE; wanted seeds only while fewer than
    * minFreeSlots are free. The largest stack of each seed always stays.
    */
@@ -1903,7 +1903,7 @@ export class FarmTask {
   private async depositTrip(gen: number, chest: Vec3): Promise<boolean> {
     this.state = 'to_chest';
     this.stats.trips++;
-    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false }); // within reach from any height; Track E14: nothing dug
+    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false }); // within reach from any height; nothing dug
     if (!this.alive(gen)) return false;
     if (!g.ok) {
       this.lastError = `goto chest: ${g.reason}`;

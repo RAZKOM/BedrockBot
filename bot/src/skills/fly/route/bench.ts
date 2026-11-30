@@ -1,11 +1,11 @@
-// Track F2: the offline benchmark harness (docs/flight.md "Route planner", "Benchmark"): a course flown on
+// the offline benchmark harness (docs/flight.md "Route planner", "Benchmark"): a course flown on
 // stepBody (the own physics engine: the glide formula with collisions, the server matches it within 0.002 a
 // tick) by the tracker, with the rocket's burn drawn at random in 12..18 per rocket and its end told to the
 // tracker 3 ticks late, as the server's remove_entity arrives. Metrics: success (every goal passed by the
 // real body), hits (a collision while gliding), the least clearance of the real body from any solid, ticks,
-// rockets, the planning time and effort, the tracker's largest error from its reference. Track F4a: the obstacle
+// rockets, the planning time and effort, the tracker's largest error from its reference. the obstacle
 // courses' legs flown in a chain (`flyLegs`), hits flown through and scored as the model's wall damage.
-import { GLIDE, stepBody, wallImpactDamage } from '../../input/physics.ts';
+import { stepBody, wallImpactDamage } from '../../input/physics.ts';
 import { IDLE_COMMAND, initialBody, type BlockQuery, type BodyState, type MoveCommand } from '../../input/types.ts';
 import { yawDir } from '../plan.ts';
 import { rng, type Course } from './courses.ts';
@@ -23,10 +23,10 @@ export interface BenchOptions {
   maxNodes?: number;
   maxMs?: number;
   stackRockets?: boolean;
-  /** Track F4a: TrackerOptions.lead (the first plan of a gliding body asked that many ticks ahead, the hold flown till then). */
+  /** TrackerOptions.lead (the first plan of a gliding body asked that many ticks ahead, the hold flown till then). */
   lead?: number;
   families?: readonly PrimitiveFamily[];
-  /** Track F3: the heuristic's weight and the edge set by name of every request (a route landing's tracker flies with `landing` and ROUTE_WEIGHT). */
+  /** the heuristic's weight and the edge set by name of every request (a route landing's tracker flies with `landing` and ROUTE_WEIGHT). */
   weight?: number;
   library?: RouteRequest['library'];
   /** The planner sees only cells within this many blocks of the body (unknown = solid beyond); the tracker is told of "loaded chunks" every 4 blocks of travel. */
@@ -37,13 +37,13 @@ export interface BenchOptions {
   /** Every tick: the body before, the control, the body after, the tracker's output. */
   trace?: (t: number, before: BodyState, cmd: MoveCommand, after: BodyState, out: { status: string; error: number; replan?: string }) => void;
   /**
-   * Track F4a: fly on after a hit (the obstacle course's score: the server's glide survives a scrape), adding the
+   * fly on after a hit (the obstacle course's score: the server's glide survives a scrape), adding the
    * wall damage of each (physics.ts wallImpactDamage); default false: the first hit ends the run.
    */
   continueOnHit?: boolean;
-  /** Track F4a: the body to start from (a chained leg goes on from the last one's), instead of the course's start. */
+  /** the body to start from (a chained leg goes on from the last one's), instead of the course's start. */
   body?: BodyState;
-  /** Track F4a: the rockets in the hand at the start (a chained leg: what the last one left), instead of the course's. */
+  /** the rockets in the hand at the start (a chained leg: what the last one left), instead of the course's. */
   rockets?: number;
   /** The tracker the run flies with (the tests and the debugging scripts read its plan). */
   onTracker?: (t: RouteTracker) => void;
@@ -66,9 +66,9 @@ export interface BenchResult {
   robust?: { robust: boolean; reaches: boolean; clearance: number; branches: number };
   goals: number;
   reached: number;
-  /** Track F4a: the model's wall damage over the run (with continueOnHit, every hit's; else the first's). */
+  /** the model's wall damage over the run (with continueOnHit, every hit's; else the first's). */
   damage: number;
-  /** Track F4a: the body at the end and the rockets left (the next chained leg starts there). */
+  /** the body at the end and the rockets left (the next chained leg starts there). */
   body: BodyState;
   rocketsLeft: number;
 }
@@ -153,7 +153,7 @@ export function flyCourse(course: Course, o: BenchOptions = {}): BenchResult {
     }
     const c = out.control;
     // the glide is wanted throughout; after a jump the server refuses the request on the first airborne input and takes it
-    // from the second (Track F0, docs/flight-envelope.md section 8), so the harness withholds the model's glide on the
+    // from the second (docs/flight-envelope.md section 8), so the harness withholds the model's glide on the
     // first airborne step (stepBody itself would glide from it)
     if (body.onGround) falling = 0;
     else falling++;
@@ -230,7 +230,7 @@ export function flyCourse(course: Course, o: BenchOptions = {}): BenchResult {
 const OPEN: BlockQuery = { solidAt: () => false };
 
 /**
- * Track F4a: fly the legs of an obstacle course in order (route/courses.ts layoutCourses): a chained leg starts from
+ * fly the legs of an obstacle course in order (route/courses.ts layoutCourses): a chained leg starts from
  * the body and the rockets the last one ended with when that one was done, from its own start otherwise (a stack or
  * a shaft leg: from its hand-over entry). Hits are flown through and scored (`continueOnHit`).
  */
@@ -246,7 +246,7 @@ export function flyLegs(legs: readonly Course[], o: BenchOptions = {}): BenchRes
   return out;
 }
 
-/** Track F4a: a course's score over runs (the tables of docs/flight.md "Obstacle course (Track F4a)"). */
+/** a course's score over runs (the tables of docs/flight.md "Obstacle course"). */
 export interface CourseScore {
   name: string;
   runs: number;
@@ -297,4 +297,3 @@ export function benchLine(r: BenchResult): string {
   return `${r.name}: ${r.success ? 'ok' : r.end} ${r.reached}/${r.goals} goals, ${r.hits} hits${r.hitSpeed !== undefined ? ` (at ${r.hitSpeed.toFixed(2)} b/t)` : ''}, clearance ${r.minClearance.toFixed(2)}, ${r.ticks} ticks, ${r.rockets} rockets, plans ${r.stats.plans} (${r.stats.replans} re, ${r.stats.partial} partial) ${r.stats.planMs.toFixed(0)} ms, first ${f ? `${f.expanded} expanded in ${f.ms.toFixed(0)} ms${f.complete ? '' : ' partial'}` : '-'}, max error ${r.stats.maxError.toFixed(2)}${r.robust ? `, robust ${r.robust.robust ? 'yes' : 'NO'} (${r.robust.branches} branches, clearance ${r.robust.clearance.toFixed(2)})` : ''}`;
 }
 
-export const BENCH_NOMINAL_BURN = GLIDE.boostTicks;

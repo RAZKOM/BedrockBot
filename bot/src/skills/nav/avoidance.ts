@@ -1,4 +1,4 @@
-// Mob and spawner avoidance as planner cost (PLAN.md task 7.11, Track S, docs/survival.md). A cell
+// Mob and spawner avoidance as planner cost (PLAN.md task 7.11, docs/survival.md). A cell
 // near a hostile mob or a spawner stays passable but costs extra ticks, so A* bends the path around
 // it when a detour exists and still goes through when it is the only way (a wall would make goals
 // next to a mob unreachable).
@@ -16,7 +16,7 @@
 // 3.56 ticks, so crossing an 8-block spawner zone through its middle costs about 1 100 extra ticks
 // and any detour shorter than about 300 blocks wins; a single cell at the edge costs 8 to 20.
 //
-// Track AT (docs/nether.md): lava. Every lava cell with no lava above it (a pool's surface, a flow)
+// docs/nether.md: lava. Every lava cell with no lava above it (a pool's surface, a flow)
 // within 20 blocks of the bot is a source of kind 'lava'; a feet cell with such lava at the floor
 // level, the feet or the head level (y - 1 .. y + 1) in its column or a neighbour column costs
 // `lavaNear` (60) at Chebyshev distance 1 (or 0) and `lavaFar` (8) at distance 2 (the largest one
@@ -39,14 +39,14 @@ export interface AvoidanceCosts {
   max: number;
   /** Mobs farther than this many blocks above or below the cell are ignored. */
   mobHeight: number;
-  /** Track AT: ticks for a cell next to lava (Chebyshev distance 0 or 1, y - 1 .. y + 1). Default 60. */
+  /** ticks for a cell next to lava (Chebyshev distance 0 or 1, y - 1 .. y + 1). Default 60. */
   lavaNear?: number;
-  /** Track AT: ticks for a cell 2 blocks from lava. Default 8. */
+  /** ticks for a cell 2 blocks from lava. Default 8. */
   lavaFar?: number;
 }
 
 export const DEFAULT_AVOIDANCE_COSTS: Readonly<AvoidanceCosts> = Object.freeze({ base: 8, slope: 12, margin: 1, max: 80, mobHeight: 3, lavaNear: 60, lavaFar: 8 });
-/** Track AT: lava within this many blocks of the bot becomes a source. */
+/** lava within this many blocks of the bot becomes a source. */
 export const LAVA_RADIUS = 20;
 
 /** Block names that count as spawners. */
@@ -66,12 +66,12 @@ export interface AvoidanceDeps {
   /** Only mobs within this distance of `origin` are considered (default 96). */
   origin?: () => Vec3 | undefined;
   range?: number;
-  /** Track AT: the world to find lava in (an own LavaIndex around `origin`); omit for no lava costs. */
+  /** the world to find lava in (an own LavaIndex around `origin`); omit for no lava costs. */
   lavaWorld?: LavaWorld;
   costs?: Partial<AvoidanceCosts>;
 }
 
-/** Track AB: a cost function that carries its snapshot (the planner worker rebuilds it with costFunction). */
+/** a cost function that carries its snapshot (the planner worker rebuilds it with costFunction). */
 export type AvoidanceCostFn = ((x: number, y: number, z: number) => number) & { avoidance?: { sources: AvoidanceSource[]; costs: AvoidanceCosts } };
 
 export interface AvoidanceSource {
@@ -83,7 +83,7 @@ export interface AvoidanceSource {
   r: number;
   /** true: horizontal distance with a height window (mob); false: 3D (spawner). */
   flat: boolean;
-  /** Track AT: a lava cell (block position in x, y, z; zone and r unused). */
+  /** a lava cell (block position in x, y, z; zone and r unused). */
   lava?: true;
 }
 
@@ -97,7 +97,7 @@ export function penalty(d: number, r: number, c: AvoidanceCosts = DEFAULT_AVOIDA
 /** A cost function over a fixed list of sources (one snapshot). */
 export function costFunction(sources: readonly AvoidanceSource[], c: AvoidanceCosts = DEFAULT_AVOIDANCE_COSTS): AvoidanceCostFn | undefined {
   if (sources.length === 0) return undefined;
-  const mobs = sources.filter((s) => !s.lava); // Track AT: lava sources go to a column index
+  const mobs = sources.filter((s) => !s.lava); // lava sources go to a column index
   const lava = lavaColumns(sources);
   const near = c.lavaNear ?? DEFAULT_AVOIDANCE_COSTS.lavaNear ?? 60;
   const far = c.lavaFar ?? DEFAULT_AVOIDANCE_COSTS.lavaFar ?? 8;
@@ -120,14 +120,14 @@ export function costFunction(sources: readonly AvoidanceSource[], c: AvoidanceCo
     }
     return sum;
   };
-  // Track AB: the sources and costs ride along, so the planner worker can rebuild the function
+  // the sources and costs ride along, so the planner worker can rebuild the function
   return Object.assign(fn, { avoidance: { sources: [...sources], costs: { ...c } } });
 }
 
 export class Avoidance {
   private readonly d: AvoidanceDeps;
   private readonly c: AvoidanceCosts;
-  /** Track AT: lava cells near the bot (when `lavaWorld` is given). */
+  /** lava cells near the bot (when `lavaWorld` is given). */
   readonly lava: LavaIndex | undefined;
   /** Sources of the last snapshot (for logs and tests). */
   last: { mobs: number; spawners: number; lava?: number } = { mobs: 0, spawners: 0 };
@@ -135,7 +135,7 @@ export class Avoidance {
   constructor(deps: AvoidanceDeps) {
     this.d = deps;
     this.c = { ...DEFAULT_AVOIDANCE_COSTS, ...deps.costs };
-    this.lava = deps.lavaWorld ? new LavaIndex(deps.lavaWorld, deps.origin ?? (() => undefined)) : undefined; // Track AT
+    this.lava = deps.lavaWorld ? new LavaIndex(deps.lavaWorld, deps.origin ?? (() => undefined)) : undefined;
   }
 
   /** The sources right now: hostile mobs (not excluded, not players) and known spawners. */
@@ -164,7 +164,7 @@ export class Avoidance {
         spawners++;
       }
     }
-    let lava = 0; // Track AT
+    let lava = 0;
     for (const p of this.lava?.cells() ?? []) {
       out.push({ x: p.x, y: p.y, z: p.z, r: 0, zone: 0, flat: false, lava: true });
       lava++;
@@ -179,7 +179,7 @@ export class Avoidance {
   }
 }
 
-/** Track AT: lava cells by column (x, z) -> their y values. */
+/** lava cells by column (x, z) -> their y values. */
 type LavaColumns = Map<number, number[]>;
 
 const colKey = (x: number, z: number): number => (x + 1048576) * 2097152 + (z + 1048576);
@@ -197,7 +197,7 @@ function lavaColumns(sources: readonly AvoidanceSource[]): LavaColumns | undefin
   return m;
 }
 
-/** Track AT: the lava cost of feet cell (x, y, z): `near` with lava at Chebyshev distance <= 1, `far` at 2 (levels y - 1 .. y + 1). */
+/** the lava cost of feet cell (x, y, z): `near` with lava at Chebyshev distance <= 1, `far` at 2 (levels y - 1 .. y + 1). */
 export function lavaPenalty(cols: ReadonlyMap<number, readonly number[]>, x: number, y: number, z: number, near: number, far: number): number {
   let best = 0;
   for (let dx = -2; dx <= 2; dx++) {
@@ -215,20 +215,20 @@ export function lavaPenalty(cols: ReadonlyMap<number, readonly number[]>, x: num
   return best;
 }
 
-/** Track AT: the parts of World the lava index reads. */
+/** the parts of World the lava index reads. */
 export interface LavaWorld {
   find(pred: (b: { name: string }, p: Vec3) => boolean, opts: { origin: Vec3; radius: number; max: number }): Vec3[];
 }
 
 const LAVA_NAMES: ReadonlySet<string> = new Set(['lava', 'flowing_lava']);
 
-/** Track AT: the world model's dimension when the object is a World (`self.dimension`), else undefined. */
+/** the world model's dimension when the object is a World (`self.dimension`), else undefined. */
 function dimensionOf(world: object): number | undefined {
   return (world as { self?: { dimension?: number } }).self?.dimension;
 }
 
 /**
- * Track AT: the lava cells near the bot that matter for walking (no lava right above them: a pool's
+ * the lava cells near the bot that matter for walking (no lava right above them: a pool's
  * surface, a flow), rescanned at most every `rescanMs` once the bot moved 6 blocks, and at least every
  * 5 s (flows change). One scan of a 20-block sphere visits about 34 000 blocks.
  */
@@ -303,7 +303,7 @@ export class SpawnerIndex {
   private scannedAt: Vec3 | undefined;
   private scannedMs = -Infinity;
   private dirty = true;
-  private dim: number | undefined; // Track AT
+  private dim: number | undefined;
   private readonly off: () => void;
   scans = 0;
 
@@ -330,7 +330,7 @@ export class SpawnerIndex {
 
   /** Spawner positions (rescanned first when due). */
   spawners(): Vec3[] {
-    // Track AT: another dimension: the remembered spawners were at these coordinates in the old one
+    // another dimension: the remembered spawners were at these coordinates in the old one
     const dim = dimensionOf(this.world);
     if (dim !== this.dim) {
       this.dim = dim;

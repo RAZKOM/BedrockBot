@@ -14,7 +14,7 @@ export type EntityClass = 'hostile' | 'neutral' | 'passive' | 'player' | 'item' 
 
 /**
  * Always attacked by guard mode. Bedrock ids without the namespace. Every list of mob ids here and elsewhere is held
- * against the game's own entity ids (the recorded login's available_entity_identifiers) by mob-ids.test.ts: Track REL3
+ * against the game's own entity ids (the recorded login's available_entity_identifiers) by mob-ids.test.ts: that test
  * found `evoker` and `illusioner` here (Java names; Bedrock's evoker is `evocation_illager`, and the illusioner is not
  * in the game), so an evoker was classed `other` and never fought. The bosses (`wither`, `ender_dragon`) are left out
  * on purpose: guard does not take one on.
@@ -122,7 +122,7 @@ export const ITEM_TYPES: ReadonlySet<string> = new Set([
  * Archers (docs/pve.md "Ranged mobs"): sprint straight in when fighting one; break line of sight
  * below health 10. A drowned counts only while it holds an item (a trident; see `isArcher`).
  *
- * Track E13 (docs/pve.md "One archer list (Track E13)"): the one list of archer types. Every rule that asks "is this an
+ * docs/pve.md "One archer list": the one list of archer types. Every rule that asks "is this an
  * archer" by type uses it (pve.ts DUEL_ARCHERS is this set; the shooters of mend-threat.ts and RANGED_TYPES are built
  * from it), and a guard test holds it against the game's own mob list and against copies elsewhere: the parched (the
  * desert's skeleton) was here but missing from pve's list, so no pve rule treated it as an archer.
@@ -140,7 +140,7 @@ export const SHOOTER_TYPES: ReadonlySet<string> = new Set(['witch', 'blaze', 'gh
 export const RANGED_TYPES: ReadonlySet<string> = new Set([...ARCHER_TYPES, ...SHOOTER_TYPES]);
 
 /**
- * Wave 7 (Track V, docs/pve.md "Targeting"): mobs that fly. They are fought only while within reach
+ * docs/pve.md "Targeting": mobs that fly. They are fought only while within reach
  * and never chased (the Realm bot locked onto an unreachable phantom while a creeper walked up).
  */
 export const FLYING_TYPES: ReadonlySet<string> = new Set(['phantom', 'ghast', 'vex', 'blaze', 'breeze', 'bee', 'allay', 'parrot', 'bat', 'happy_ghast']);
@@ -337,7 +337,7 @@ export interface MobState {
   maxHealth: number | undefined;
   /** Creeper fuse lit (`ignited` actor flag). */
   ignited: boolean;
-  /** Track E7: now() when the fuse was last seen to light (cleared when it goes out). */
+  /** now() when the fuse was last seen to light (cleared when it goes out). */
   litAt?: number | undefined;
   /** Unique id of the entity this mob targets (`target_eid`); 0 / undefined = none. */
   targetUid: bigint | undefined;
@@ -347,11 +347,11 @@ export interface MobState {
   hurts: number;
   /** death_animation seen, or health 0. */
   dead: boolean;
-  /** Track V: network id of the item in the mob's main hand (`mob_equipment`), 0 = empty / unknown. */
+  /** network id of the item in the mob's main hand (`mob_equipment`), 0 = empty / unknown. */
   heldNetworkId?: number;
-  /** Track AH: now() of the mob's last `arm_swing` entity_event (a melee attack). */
+  /** now() of the mob's last `arm_swing` entity_event (a melee attack). */
   lastSwingAt?: number;
-  /** Track M1: the `baby` actor flag (a baby zombie: small and fast). */
+  /** the `baby` actor flag (a baby zombie: small and fast). */
   baby?: boolean;
 }
 
@@ -361,7 +361,7 @@ export interface HitGuess {
   /** now() of the health drop. */
   at: number;
   /**
-   * How it was picked: it swung its arm at the moment of the hit (Track AH: BDS sends the attacker's
+   * How it was picked: it swung its arm at the moment of the hit (BDS sends the attacker's
    * `entity_event arm_swing` in the same batch as our hurt), the mob targets us, faces us within 4
    * blocks, or is a ranged mob in range.
    */
@@ -381,36 +381,33 @@ export interface MobTrackerOptions {
   selfRuntimeId: () => bigint;
   /** Own feet position, for the attacker guess. */
   selfPos: () => Vec3 | undefined;
-  /** Track BF: the bot's eyes are in a water cell (skills/survival/surface.ts headInWater); drowning attribution. */
+  /** the bot's eyes are in a water cell (skills/survival/surface.ts headInWater); drowning attribution. */
   headInWater?: () => boolean;
-  /** Track M4: a drop of 1 while the bot is poisoned is the poison (cause `poison`, no attacker guess). Default off. */
+  /** a drop of 1 while the bot is poisoned is the poison (cause `poison`, no attacker guess). Default off. */
   poisonCause?: () => boolean;
   now?: () => number;
 }
 
-/** Track BF: why a health drop came without a mob guess. Track M4: `poison`, a tick of the bot's own poison (MobTrackerOptions.poisonCause). */
+/** why a health drop came without a mob guess. `poison`, a tick of the bot's own poison (MobTrackerOptions.poisonCause). */
 export type HitCause = 'drowning' | 'poison';
 
-/** Track M4: Bedrock's effect id of Poison (mob_effect effect_id). */
+/** Bedrock's effect id of Poison (mob_effect effect_id). */
 export const POISON_EFFECT = 19;
-/** Track M4: ticks between two poison damages at level I (amplifier 0); II every 12 (Minecraft's 25 >> amplifier). */
+/** ticks between two poison damages at level I (amplifier 0); II every 12 (Minecraft's 25 >> amplifier). */
 export const POISON_TICKS = 25;
 
-/** Track M4: the poison on the bot (mob_effect): its level (amplifier) and when it ends (now() ms). */
+/** the poison on the bot (mob_effect): its level (amplifier) and when it ends (now() ms). */
 export interface SelfPoison {
   amplifier: number;
   until: number;
 }
 
-/** Track M4: the damage a poison still does: one every 25 >> amplifier ticks until it ends; it stops at 1 health. */
+/** the damage a poison still does: one every 25 >> amplifier ticks until it ends; it stops at 1 health. */
 export function poisonLeft(p: SelfPoison | undefined, now: number, health: number): number {
   if (!p || now >= p.until) return 0;
   const every = Math.max(1, POISON_TICKS >> Math.max(0, p.amplifier));
   return Math.max(0, Math.min(health - 1, Math.floor((p.until - now) / 50 / every)));
 }
-
-/** Bedrock's full air supply (set_entity_data `air`, ticks; 15 s). */
-export const MAX_AIR = 300;
 
 interface AttrLike {
   name: string;
@@ -429,7 +426,7 @@ const toBig = (v: unknown): bigint => (typeof v === 'bigint' ? v : BigInt(v as n
 /**
  * Per-mob state the world model does not keep, plus the bot's own damage and a `lastHitBy` guess:
  * when the bot's health drops, the attacker is (0) a mob within 5 blocks that swung its arm in the
- * last 250 ms (Track AH, verified on BDS 1.26.60.6: the attacker's `entity_event arm_swing` arrives
+ * last 250 ms (verified on BDS 1.26.60.6: the attacker's `entity_event arm_swing` arrives
  * with the hurt; the most recent swing wins), else (1) the nearest mob within 6 blocks whose
  * `target_eid` is the bot, else (2) the nearest hostile within 4 blocks facing the bot (yaw within
  * 60 degrees), else (3) the nearest ranged hostile within 20 blocks, else (4) the nearest hostile
@@ -441,12 +438,12 @@ export class MobTracker {
   selfUniqueId: bigint | undefined;
   /** Own health from set_health / update_attributes. */
   selfHealth: number | undefined;
-  /** Track BF: own air supply (set_entity_data `air`, 0..300 ticks), undefined until the server sends it. */
+  /** own air supply (set_entity_data `air`, 0..300 ticks), undefined until the server sends it. */
   selfAir: number | undefined;
-  /** Track M4: the poison on the bot (mob_effect for its own runtime id), undefined with none. */
+  /** the poison on the bot (mob_effect for its own runtime id), undefined with none. */
   selfPoison: SelfPoison | undefined;
   lastHitBy: HitGuess | undefined;
-  /** Track AH: per mob, now() of the last own health drop attributed to it (the guess). */
+  /** per mob, now() of the last own health drop attributed to it (the guess). */
   readonly hitAt = new Map<bigint, number>();
   /** now() of the last own health drop. */
   lastDamageAt: number | undefined;
@@ -500,7 +497,7 @@ export class MobTracker {
         } else if (p.event_id === 'death_animation') {
           st.dead = true;
         } else if (p.event_id === 'arm_swing') {
-          st.lastSwingAt = this.now(); // Track AH: the attacker of the hit that comes with it
+          st.lastSwingAt = this.now(); // the attacker of the hit that comes with it
         }
       }),
       source.on('mob_equipment', (p) => {
@@ -512,7 +509,7 @@ export class MobTracker {
       source.on('remove_entity', () => {
         this.prune();
       }),
-      // Track M4: the bot's own poison (a witch's potion: 1 every 25 ticks for up to 45 s, never below 1 health)
+      // the bot's own poison (a witch's potion: 1 every 25 ticks for up to 45 s, never below 1 health)
       source.on('mob_effect', (p) => {
         if (p.runtime_entity_id === undefined || toBig(p.runtime_entity_id) !== this.o.selfRuntimeId() || p.effect_id !== POISON_EFFECT) return;
         if (p.event_id === 'remove' || p.event_id === 3) this.selfPoison = undefined;
@@ -550,19 +547,19 @@ export class MobTracker {
     return t !== undefined && this.selfUniqueId !== undefined && t === this.selfUniqueId;
   }
 
-  /** Track AH: the mob hit us (by the guess) within the last `ms`. */
+  /** the mob hit us (by the guess) within the last `ms`. */
   hitUsWithin(rid: bigint, ms: number): boolean {
     const at = this.hitAt.get(rid);
     return at !== undefined && this.now() - at < ms;
   }
 
-  /** Track M1: the mob showed a hurt animation within `ms` (it is in its hurt time: the server takes no other hit). */
+  /** the mob showed a hurt animation within `ms` (it is in its hurt time: the server takes no other hit). */
   inHurtTime(rid: bigint, ms = 450): boolean {
     const at = this.mobs.get(rid)?.lastHurtAt;
     return at !== undefined && this.now() - at < ms;
   }
 
-  /** Track E7: ticks since a creeper's fuse lit (0 while unlit or unknown). */
+  /** ticks since a creeper's fuse lit (0 while unlit or unknown). */
   ticksLit(rid: bigint): number {
     const st = this.mobs.get(rid);
     return st?.ignited && st.litAt !== undefined ? Math.max(0, (this.now() - st.litAt) / 50) : 0;
@@ -625,7 +622,7 @@ export class MobTracker {
       const damage = prev - h;
       this.lastDamageAt = this.now();
       const raw = this.guessAttacker(damage);
-      // Track M4: a drop of 1 (at most the level's tick) while poisoned is the poison, not the mob the guess would blame
+      // a drop of 1 (at most the level's tick) while poisoned is the poison, not the mob the guess would blame
       const poisoned = this.o.poisonCause?.() === true && this.selfPoison !== undefined && this.now() < this.selfPoison.until + 1000 && damage <= 1 + 1e-6;
       const cause = this.drowning(raw) ? 'drowning' : poisoned ? 'poison' : undefined;
       const guess = cause ? undefined : raw;
@@ -638,7 +635,7 @@ export class MobTracker {
   }
 
   /**
-   * Track BF: a health drop with the head under water is drowning when the air is out (the server's
+   * a health drop with the head under water is drowning when the air is out (the server's
    * `air` at 20 or below: it sends the value in steps), or, without an air value, unless a mob swung
    * at the bot with the hit (a drowned under water).
    */
@@ -672,10 +669,10 @@ export class MobTracker {
     for (const m of list) {
       if (m.key === 'flags' && m.value && typeof m.value === 'object') {
         const lit = (m.value as { ignited?: boolean }).ignited === true;
-        if (lit && !st.ignited) st.litAt = this.now(); // Track E7: how long the fuse has burned (pve.ts creeperBackOff)
+        if (lit && !st.ignited) st.litAt = this.now(); // how long the fuse has burned (pve.ts creeperBackOff)
         if (!lit) st.litAt = undefined;
         st.ignited = lit;
-        st.baby = (m.value as { baby?: boolean }).baby === true; // Track M1
+        st.baby = (m.value as { baby?: boolean }).baby === true;
       } else if (m.key === 'target_eid') {
         const t = toBig(m.value);
         st.targetUid = t === 0n || t === -1n ? undefined : t;

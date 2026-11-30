@@ -1,11 +1,11 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // benchmark. Generated worlds per class (nav/bench/worlds.ts), the oracle's verdict per start / goal pair
 // (nav/bench/oracle.ts: reachable under the owner's rules, closed by a rule (b), closed by the world (a)), and the
 // REAL navigator walking each pair in a closed loop (test/unit/skills/reach-sim.ts: the worker with the live
 // budgets scaled to the owner's M4, the coarse layer, chunks loaded round the body). The headline: false
 // unreachable, the pairs the oracle reaches under the rules and the navigator gave up on.
 //
-// Track R2: `--config live` runs the owner's live settings (allowBreak on, allowPlace off since 2026-11-09 (`--place on`:
+// `--config live` runs the owner's live settings (allowBreak on, allowPlace off since 2026-11-09 (`--place on`:
 // the settings before, 2 cobblestone and 64 dirt carried), digPenalty 500; the oracle with the same moves:
 // LIVE_RULES), `--config r1` (default) R1's
 // (neither on, digPenalty 60, nothing to place). Every end is checked for "stranded": the body can no longer get
@@ -42,12 +42,12 @@ const arg = (name: string): string | undefined => {
 };
 
 const TOOLS = ['iron_pickaxe', 'iron_shovel'];
-/** Track R2: what the bench carries to place with the live settings (the incident's pillar began with 2 cobblestone, then dirt). */
+/** what the bench carries to place with the live settings (the incident's pillar began with 2 cobblestone, then dirt). */
 const LIVE_BLOCKS = [
   { name: 'cobblestone', count: 2 },
   { name: 'dirt', count: 64 },
 ];
-/** Track R2: the stranded check's oracle stops here (no answer: not counted). */
+/** the stranded check's oracle stops here (no answer: not counted). */
 const BACK_MAX_EXPANDED = 3_000_000;
 
 type Config = 'r1' | 'live';
@@ -61,7 +61,7 @@ function switches(cfg: Config): { place: boolean; brk: boolean; digPenalty: numb
 
 function simFor(cfg: Config): Partial<SimOptions> {
   const s = switches(cfg);
-  // (Track R8: `--beside` gives every goto `beside`, as the `!goto` command does: its near ends run on the whole bench)
+  // (`--beside` gives every goto `beside`, as the `!goto` command does: its near ends run on the whole bench)
   return { allowBreak: s.brk, allowPlace: s.place, digPenalty: s.digPenalty, ...(s.place ? { blocks: LIVE_BLOCKS } : {}), ...(process.argv.includes('--beside') ? { gotoOpts: { beside: true } } : {}) };
 }
 
@@ -82,7 +82,7 @@ function endCell(vox: Vox, p: Vec3): Vec3 {
 }
 
 /**
- * Track R2: can the body get back to `start` from `from` without a hurting fall (the rules of the run, falls held at
+ * can the body get back to `start` from `from` without a hurting fall (the rules of the run, falls held at
  * 0 HP, the run's own placed cells diggable)? Undefined when the oracle ran out of its cap.
  */
 function back(vox: Vox, from: Vec3, start: Vec3, rules: OracleRules, own: ReadonlySet<number>): boolean | undefined {

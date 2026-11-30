@@ -1,4 +1,4 @@
-// Track AO (wave 9, docs/pve.md "Path-reachable targets", decision 0036) on bds-pve (difficulty normal,
+// docs/pve.md "Path-reachable targets", decision 0036, on bds-pve (difficulty normal,
 // midnight): the owner reported the bot getting stuck fighting mobs behind walls on its way to places.
 // Guard on (radius 16), iron armour and an iron sword, food 20; each run on a fresh spot of a random
 // 256-block cell from x, z = 8192, its mobs summoned with a per-run tag (pve-truth.ts):
@@ -87,7 +87,7 @@ describe.skipIf(!E2E)('pve: guard and walls on the way (Track AO)', () => {
     await b.truth.cleanup();
     b.pve.stop();
     await teleport(b, centre(at));
-    // Track M5: the route (30 along +x) and the pens' side laid and cleared, whatever earlier runs left
+    // the route (30 along +x) and the pens' side laid and cleared, whatever earlier runs left
     await cleanSpot(b, { x: at.x + 15, z: at.z }, { rx: 22, rz: 10, entities: 40 });
     b.task.home!.set(undefined);
     await b.truth.ok('setfood', [b.name, 20, 5]);

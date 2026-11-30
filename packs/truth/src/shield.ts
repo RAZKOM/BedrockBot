@@ -1,4 +1,4 @@
-// Shield commands (wave 9, Track AH, docs/pve.md "Shield"): what the server thinks of a player's
+// Shield commands (docs/pve.md "Shield"): what the server thinks of a player's
 // stance and offhand, and a log of the hits that reached a player (mob melee swings and projectiles)
 // with the stance at that moment, so the e2e suites can tell a blocked hit from a hit that hurt.
 // Stable @minecraft/server 2.10.0 only. Registered by main.ts through `shieldHandlers(deps)`.

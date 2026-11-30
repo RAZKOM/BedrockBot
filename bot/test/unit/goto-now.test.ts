@@ -1,4 +1,4 @@
-// Wave 9, Track AK (decision 0031): `!goto <waypoint> | x y z now` is urgent like `!come now`: the walk
+// decision 0031: `!goto <waypoint> | x y z now` is urgent like `!come now`: the walk
 // gets `urgent`, the goto process is marked so the night process yields to it; a lone `!goto now` is
 // still the waypoint called "now".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

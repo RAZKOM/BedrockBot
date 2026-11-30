@@ -1,4 +1,4 @@
-// Track R9 (ADR 0097, docs/flight.md "Rockets on hand"): rockets on hand. The bot flies on firework rockets and refills
+// decision 0097, docs/flight.md "Rockets on hand": rockets on hand. The bot flies on firework rockets and refills
 // its hotbar from the fireworks box (`fireworksMin`); when the box ran dry every trip was walked. A crafted rocket is
 // cheap: 1 paper and 1 gunpowder make 3 in the inventory's 2 x 2 grid; 3 sugar cane make 3 paper at a crafting table.
 // Pure rules:

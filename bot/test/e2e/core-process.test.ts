@@ -1,4 +1,4 @@
-// PLAN.md task 7.8 on bds-core (difficulty normal; Track Q, docs/processes.md): the process manager
+// PLAN.md task 7.8 on bds-core (difficulty normal, docs/processes.md): the process manager
 // on the real afk task.
 //   1. a guard fight interrupts a running `!gather` (trees placed with truth:tree outside the base:
 //      findTrees never lists a tree with a log within protectRadius of home, docs/wood.md "Not trees");
@@ -7,7 +7,7 @@
 //      `!pause` (the bot stands), `!resume` (walks again), `!stop` (ends it) on a second goto;
 //   3. flee pre-empts a guard fight (health set low mid-fight), and the fight resumes after the flight; with `mobReflex`
 //      off, the flight on foot as it runs without the reflex;
-//   4. the same fight with the reflex on (the default): Track M2's hold (ADR 0079 decision 23) keeps the bot standing at
+//   4. the same fight with the reflex on (the default): the reflex's hold (decision 0079 decision 23) keeps the bot standing at
 //      low health with the one zombie in reach, and two melee hits within 3 s start the flight after all.
 // Each test leaves guard off, no user process behind and the reflex on (afterEach), so one failure cannot cascade.
 // Needs BDS_E2E=1 and bds-core with the truth pack (`node scripts/bds.mjs --profile core up` and `... pack`).
@@ -210,7 +210,7 @@ describe.skipIf(!E2E)('core: process manager (task 7.8)', () => {
   it('flee pre-empts a guard fight; the fight resumes after the flight', async () => {
     const b = bot!;
     // the flight on foot without the reflex: with it on, one zombie in reach at low health is stood against, not run from
-    // (Track M2, holdGround; the next test). This case is about the process stack, so it takes the setting's other side,
+    // (holdGround; the next test). This case is about the process stack, so it takes the setting's other side,
     // as afk-processes and gaunt-flee do (afterEach turns it on again)
     b.pve.settings.set('mobReflex', false);
     await b.truth.setHealth(b.name, 20);
@@ -271,7 +271,7 @@ describe.skipIf(!E2E)('core: process manager (task 7.8)', () => {
 
   it('with the reflex on, one zombie in reach at low health: the ground is held; two melee hits within 3 s and the bot runs', async () => {
     const b = bot!;
-    expect(b.pve.settings.get('mobReflex')).toBe(true); // the default (ADR 0079 decision 26)
+    expect(b.pve.settings.get('mobReflex')).toBe(true); // the default (decision 0079 decision 26)
     await b.truth.setHealth(b.name, 20);
     const start = { x: HOME.x + 12, y: FEET_Y, z: HOME.z };
     await teleport(b, centre(start));

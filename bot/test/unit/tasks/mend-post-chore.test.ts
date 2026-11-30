@@ -1,4 +1,4 @@
-// Track K6 (ADR 0110 addendum, docs/survival.md "Mending, part two (Track K6)"): the post (`mendPost`: kills by night as a
+// decision 0110 addendum, docs/survival.md "Mending, part two": the post (`mendPost`: kills by night as a
 // `!mend` source, the fight rules unchanged) and the chore (`autoMend`: the furnace outputs and the home stock by day, a
 // bound of items an hour). On fakes.
 import { describe, expect, it } from 'vitest';

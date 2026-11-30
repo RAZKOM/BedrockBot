@@ -1,4 +1,4 @@
-// Track V (wave 7, docs/pve.md "Targeting") on fakes: reachability (within reach now, or standing on /
+// docs/pve.md "Targeting", on fakes: reachability (within reach now, or standing on /
 // at most 1.5 above a standable cell), flying mobs fought only within reach and ignored for 10 s after
 // hitting us out of reach, the creeper rank, creepers not engaged below health 10 (wantsFlee), the
 // ignore rules after a fight, and the guard process picking the reachable zombie over an unreachable
@@ -94,7 +94,7 @@ describe('pickThreat', () => {
 
   it('ignore rules after a fight', () => {
     expect(ignoreMsAfter('out_of_range')).toBe(10_000);
-    expect(ignoreMsAfter('unreachable')).toBe(30_000); // Track AO: was 10 s
+    expect(ignoreMsAfter('unreachable')).toBe(30_000); // was 10 s
     expect(ignoreMsAfter('creeper_avoided')).toBe(0);
     expect(ignoreMsAfter('interrupted')).toBe(0);
     expect(ignoreMsAfter('killed')).toBe(0);

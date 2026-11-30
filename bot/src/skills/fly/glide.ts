@@ -1,4 +1,4 @@
-// Track BH (docs/flight.md "Glide down" and "Ledge takeoff"; decisions/0054-glide-down-and-ledge-takeoff.md):
+// docs/flight.md "Glide down" and "Ledge takeoff"; decisions/0054-glide-down-and-ledge-takeoff.md: 
 //
 //   - the ledge takeoff: an edge of the start's platform whose fall corridor is clear (no wall or overhang
 //     along the heading for LEDGE_CORRIDOR blocks, nothing under the edge closer than the glide needs to
@@ -13,15 +13,15 @@
 // Pure functions over the world model (a BlockQuery / CellQuery): commands-fly.ts wires them.
 import type { Vec3 } from '../../connection/types.ts';
 import { glideFallStep, liquidContact, stepBody } from '../input/physics.ts';
-import { damageForCounted } from '../fall/damage.ts'; // Track F22
+import { damageForCounted } from '../fall/damage.ts';
 import { IDLE_COMMAND, initialBody, type BlockQuery, type BodyState, type MoveCommand } from '../input/types.ts';
 import { FlightBrain, type BrainOptions, type FlightEnd, type FlightStats } from './brain.ts';
 import { elytraWornLimit, elytraWornLine, type FlightKit } from './kit.ts';
 import { GLIDE } from '../input/physics.ts';
 import { hdist, onTarget, takeoffSky, yawDiff, yawTo, type CellQuery, type LandingTarget } from './plan.ts';
-import { assumedTop, type TerrainQuery } from './terrain.ts'; // Track BL
-import type { TakeoffRoute } from './route/takeoff.ts'; // Track F9a
-import { BURN_PLAIN, proofBurns, proofDuds, proofMixes, searchProofBurns } from './burn.ts'; // Track F9e round 2, Track F10
+import { assumedTop, type TerrainQuery } from './terrain.ts';
+import type { TakeoffRoute } from './route/takeoff.ts';
+import { BURN_PLAIN, proofBurns, proofDuds, proofMixes, searchProofBurns } from './burn.ts';
 
 /** The ledge's fall corridor: no solid at the body's height (feet .. head + 1) this many blocks out along the heading, a block either side. */
 export const LEDGE_CORRIDOR = 10;
@@ -32,9 +32,9 @@ export const LEDGE_RADIUS = 10;
 /** A start platform with at most this many cells within SMALL_PLATFORM_R blocks is a small platform (a pillar, a ledge): the ledge takeoff. */
 export const SMALL_PLATFORM = 12;
 export const SMALL_PLATFORM_R = 3;
-/** Track F9c: the ticks a rocket that fired nothing is still believed (rocket.ts ROCKET_ADD_WITHIN: no rocket entity by then, the use is written off and its boost taken back). */
+/** the ticks a rocket that fired nothing is still believed (rocket.ts ROCKET_ADD_WITHIN: no rocket entity by then, the use is written off and its boost taken back). */
 export const DUD_SEEN_TICKS = 5;
-/** Track F9e: a contact in the air that takes more than this off the body's speed (blocks a tick) is a hard hit (learn/entry.ts ENTRY_BUMP: flying into a wall costs health from a loss of 0.3). */
+/** a contact in the air that takes more than this off the body's speed (blocks a tick) is a hard hit (learn/entry.ts ENTRY_BUMP: flying into a wall costs health from a loss of 0.3). */
 export const HARD_HIT = 0.15;
 /** The whole-flight simulation's tick cap (100 s of flight) and how often it yields to the event loop. */
 export const SIM_MAX_TICKS = 2000;
@@ -53,7 +53,7 @@ export interface Ledge {
   drop: number;
 }
 
-/** Track BH: the kit for a glide without rockets: an elytra (worn or carried) with uses left. */
+/** the kit for a glide without rockets: an elytra (worn or carried) with uses left. */
 export function glideKitReady(kit: FlightKit, toolWearLimit: number): { ok: true } | { ok: false; line: string } {
   if (!kit.elytraWorn && kit.elytraSlot < 0) return { ok: false, line: 'no elytra' };
   if (kit.elytraLeft !== undefined && kit.elytraLeft <= elytraWornLimit(toolWearLimit, kit)) return { ok: false, line: elytraWornLine(kit.elytraLeft, kit.elytraMending) };
@@ -95,7 +95,7 @@ export function platformOf(q: CellQuery, from: Vec3, radius = LEDGE_RADIUS, max 
   return out;
 }
 
-/** Track BH: the start is a small platform (a pillar top, a ledge): few standable cells around it at its height. */
+/** the start is a small platform (a pillar top, a ledge): few standable cells around it at its height. */
 export function smallPlatform(q: CellQuery, from: Vec3): boolean {
   const p = platformOf(q, from, SMALL_PLATFORM_R, SMALL_PLATFORM + 1);
   return p.size > 0 && p.size <= SMALL_PLATFORM;
@@ -198,7 +198,7 @@ export interface SimDeps {
   skyTop?: (x: number, z: number) => number | undefined;
   yieldNow?: () => Promise<void>;
   /**
-   * Track BL (docs/flight.md "Takeoff sites"): the terrain columns for the takeoff's climbing turn. The
+   * docs/flight.md "Takeoff sites": the terrain columns for the takeoff's climbing turn. The
    * simulated brain gets the terrain floor (as the real flight does), and the body inside a cache-only
    * column's terrain or under an unknown column's assumed top (terrain.ts assumedTop over the highest live
    * top passed) counts as a hit: unknown is not air for the corridor check.
@@ -213,18 +213,18 @@ export interface SimResult {
   hits: number;
   /** The body ended in water or lava. */
   wet: boolean;
-  /** Track BL: of the hits, those inside terrain the live model does not know (cache-only or the unknown columns' assumed top). */
+  /** of the hits, those inside terrain the live model does not know (cache-only or the unknown columns' assumed top). */
   unknownHits?: number;
-  /** Track F9a: of the hits, the head bumps of the takeoff phase (a ceiling touched while rising, no wall met: it costs the rise, not health). */
+  /** of the hits, the head bumps of the takeoff phase (a ceiling touched while rising, no wall met: it costs the rise, not health). */
   bumps?: number;
-  /** Track F9b: where the first of the hits that is no head bump was: the tick, the phase, the height over the start and the blocks from it (for the proof's line). */
+  /** where the first of the hits that is no head bump was: the tick, the phase, the height over the start and the blocks from it (for the proof's line). */
   firstHit?: { tick: number; phase: string; up: number; out: number };
-  /** Track F9e: of the hits, those that took more than HARD_HIT off the body's speed (a wall flown into; the rest are touches: a touchdown's creep brushing the block beside its cell). */
+  /** of the hits, those that took more than HARD_HIT off the body's speed (a wall flown into; the rest are touches: a touchdown's creep brushing the block beside its cell). */
   hard?: number;
-  /** Track F9b: and where the body first touched water or lava. */
+  /** and where the body first touched water or lava. */
   firstWet?: { tick: number; phase: string; up: number; out: number };
   /**
-   * Track F22: the longest fall the server would have counted at one of the flight's landings (blocks; physics.ts
+   * the longest fall the server would have counted at one of the flight's landings (blocks; physics.ts
    * glideFallStep: a gliding tick that begins with a sink under 0.5 a tick sets the count to 1, every tick adds its
    * drop; fall/damage.ts damageForCounted gives the damage). A glide that sinks faster than 0.5 a tick all the way
    * down a long fall of its line and touches down before a slower tick lands with the whole fall counted.
@@ -234,7 +234,7 @@ export interface SimResult {
   stats: FlightStats;
   /** The phase the simulation stopped in (`until`). */
   phase: string;
-  /** Track F20 (with `elytra`): the uses left at the end, and where the glide was lost in the air (the elytra at one use): the tick, the height, the phase, and the vertical speed the fall ended with. */
+  /** with `elytra`: the uses left at the end, and where the glide was lost in the air (the elytra at one use): the tick, the height, the phase, and the vertical speed the fall ended with. */
   usesLeft?: number;
   glideLost?: { tick: number; y: number; phase: string; fallVy?: number };
 }
@@ -256,22 +256,22 @@ export async function simulateFlight(
     yaw?: number;
     until?: (brain: FlightBrain, body: BodyState) => boolean;
     /**
-     * Track F9a: the ticks every rocket burns (default the nominal: GLIDE.boostTicks, or the nominal of the kit's burn the brain is told, `opts.burn`, Track F10; a takeoff is proven at the burn's extremes too).
-     * Track F9b: or the burn of each rocket by its number (0 first): a long first rocket and short ones after it is a flight
+     * the ticks every rocket burns (default the nominal: GLIDE.boostTicks, or the nominal of the kit's burn the brain is told, `opts.burn`; a takeoff is proven at the burn's extremes too).
+     * or the burn of each rocket by its number (0 first): a long first rocket and short ones after it is a flight
      * no single burn flies.
      */
     burn?: number | ((rocket: number) => number);
-    /** Track F9a: asked before every tick: a promise while something the brain waits for is still out (a route plan in the worker), awaited so the simulation's tick is the answer's. */
+    /** asked before every tick: a promise while something the brain waits for is still out (a route plan in the worker), awaited so the simulation's tick is the answer's. */
     wait?: () => Promise<unknown> | undefined;
     /**
-     * Track F9b: the ticks the brain goes on seeing a burn after it has ended (default 0). The input loop boosts until the
+     * the ticks the brain goes on seeing a burn after it has ended (default 0). The input loop boosts until the
      * rocket's remove_entity, which reaches it GLIDE.boostEndLag inputs after the first tick without the boost, so the
      * real brain asks for its next rocket that much later than one that knows the burn's end at once: a climb on rockets
      * back to back has a gap after every one of them, and gains less than a simulation without the gap says.
      */
     endLag?: number;
     /**
-     * Track F9c: the rockets that fire nothing, by their number (0 first): the server ignored the use (Track F0: a rocket
+     * the rockets that fire nothing, by their number (0 first): the server ignored the use (a rocket
      * before it has taken the glide; the Realm has them at takeoffs after that too). The input loop predicts the boost all
      * the same and takes it back DUD_SEEN_TICKS later (rocket.ts: no rocket entity came), re-simulating the inputs since
      * without it. Here: the body flies on unboosted, while for those ticks the brain is shown the body the loop predicted
@@ -279,19 +279,19 @@ export async function simulateFlight(
      */
     dud?: (rocket: number) => boolean;
     /**
-     * Track F11: the body starts in the air at `start`, gliding with this velocity (a flight taken up on its way in, for
+     * the body starts in the air at `start`, gliding with this velocity (a flight taken up on its way in, for
      * the landing probes: scripts/land-site-probe.ts). Absent: standing at `start`, as every flight before.
      */
     airborne?: Vec3;
     /**
-     * Track F20: the elytra's uses as the server counts them: `left` at the start, one fewer for every `useTicks` (20)
+     * the elytra's uses as the server counts them: `left` at the start, one fewer for every `useTicks` (20)
      * gliding ticks; at one use left the glide ends in the air and no request starts another (BDS 1.26.60.6 and the
      * Realm, 2026-11-18). `said`: what the brain is told of it each tick (default: the true count; the bot's inventory
      * model before the track was up to 53 uses behind). Absent: 400 uses for ever, as every simulation before.
      */
     elytra?: { left: number; useTicks?: number; said?: (left: number, tick: number) => number | undefined };
     /**
-     * Track F22: the ticks the input loop goes on boosting its own body after the server's rocket has ended, by the
+     * the ticks the input loop goes on boosting its own body after the server's rocket has ended, by the
      * rocket's number (0 first): the removal reaches the loop a round trip after the server's body flew its first input
      * without the boost (GLIDE.boostEndLag on a local server; more on a far one). For those ticks the brain is shown the
      * body the loop predicted (the same inputs, with the boost) and a burn; then the real one again (the removal and the
@@ -303,11 +303,11 @@ export async function simulateFlight(
 ): Promise<SimResult> {
   const world = deps.world;
   const brain = new FlightBrain(target, { ...opts, ...(deps.groundAt ? { groundAt: deps.groundAt } : {}), ...(deps.skyTop ? { skyTop: deps.skyTop } : {}), ...(deps.terrain ? { terrain: deps.terrain } : {}), obstacle: (x, y, z) => world.solidAt(x, y, z) === true });
-  // Track BL: the corridor check against the terrain the live model does not know; the highest known top is taken from the live columns passed beyond
+  // the corridor check against the terrain the live model does not know; the highest known top is taken from the live columns passed beyond
   // LEDGE_RADIUS + 2 of the start (a start on a platform in the air, the farm 135 over home, is no terrain: the ground around it is)
   let knownMax = -64;
   let unknownHits = 0;
-  // Track F9a: the tick the takeoff phase ended, and the head bumps up to it
+  // the tick the takeoff phase ended, and the head bumps up to it
   let outAt: number | undefined;
   let bumps = 0;
   let firstHit: SimResult['firstHit'];
@@ -319,17 +319,17 @@ export async function simulateFlight(
   let lastFire = -100;
   let fired = 0;
   let lag = 0;
-  // Track F22: the fall the server counts (glideFallStep), and the longest one a landing had
+  // the fall the server counts (glideFallStep), and the longest one a landing had
   let fall = 0;
   let landFall = 0;
   let ghost: BodyState | undefined;
   let ghostLeft = 0;
-  // Track F22: the ghost is the loop's body flying on with a boost the server's rocket no longer gives (`endLate`)
+  // the ghost is the loop's body flying on with a boost the server's rocket no longer gives (`endLate`)
   let lateGhost = false;
   let wasBurning = false;
   let hits = 0;
   let wet = false;
-  // Track F20: the elytra's uses (`s.elytra`), the glide lost in the air and the speed of the fall's end
+  // the elytra's uses (`s.elytra`), the glide lost in the air and the speed of the fall's end
   let usesLeft = s.elytra?.left ?? 400;
   let wearTicks = 0;
   let broken = false;
@@ -341,12 +341,12 @@ export async function simulateFlight(
   for (; t <= max; t++) {
     if (t % SIM_YIELD === 0 && deps.yieldNow) await deps.yieldNow();
     for (let w = s.wait?.(); w; w = s.wait?.()) await w;
-    // (Track F9b: a burn that has ended is still seen for `endLag` ticks)
+    // (a burn that has ended is still seen for `endLag` ticks)
     const burning = body.boostTicks ?? 0;
     if (burning > 0) lag = s.endLate ? 0 : (s.endLag ?? 0);
     const seen = burning > 0 ? burning : lag > 0 && body.gliding ? 1 : 0;
     if (burning === 0 && lag > 0) lag--;
-    // (Track F22: the server's burn has just ended and the loop does not know yet: its own body flies on with the boost)
+    // (the server's burn has just ended and the loop does not know yet: its own body flies on with the boost)
     if (s.endLate && wasBurning && burning === 0 && body.gliding && !ghost) {
       const n = Math.max(0, Math.round(s.endLate(fired - 1)));
       if (n > 0) {
@@ -356,7 +356,7 @@ export async function simulateFlight(
       }
     }
     wasBurning = burning > 0;
-    // (Track F9c: while a rocket that fired nothing is still believed, the brain is shown the body the loop predicted)
+    // (while a rocket that fired nothing is still believed, the brain is shown the body the loop predicted)
     const shown = ghost ?? body;
     const fb = { pos: shown.pos, vel: shown.vel, onGround: shown.onGround, gliding: shown.gliding ?? false, boostTicks: ghost ? (lateGhost ? Math.max(1, ghost.boostTicks ?? 0) : (ghost.boostTicks ?? 0)) : seen };
     const out = brain.step({ tick: t, body: fb, yaw: cmd.yaw, pitch: cmd.pitch, rockets, canFire: t - lastFire >= 4, health: 20, elytraLeft: s.elytra ? (s.elytra.said ? s.elytra.said(usesLeft, t) : usesLeft) : 400 });
@@ -372,13 +372,13 @@ export async function simulateFlight(
       fired++;
       lastFire = t;
     }
-    // Track F9c: a rocket that fires nothing: the loop's prediction flies on with the boost for DUD_SEEN_TICKS, the body without
+    // a rocket that fires nothing: the loop's prediction flies on with the boost for DUD_SEEN_TICKS, the body without
     if (dud) {
       ghost = body;
       ghostLeft = DUD_SEEN_TICKS;
       lateGhost = false;
     } else if (firing && lateGhost) {
-      // (Track F22: a rocket used while the loop still believed the last one: both bodies burn from here, the real one is shown)
+      // (a rocket used while the loop still believed the last one: both bodies burn from here, the real one is shown)
       ghost = undefined;
       lateGhost = false;
     }
@@ -391,13 +391,13 @@ export async function simulateFlight(
     const r = stepBody(body, step, world);
     if (!r.simulated) break; // the world is unknown here (the caller's world answers undefined)
     body = r.state;
-    // Track F22: the counted fall: a landing takes what was counted up to the tick before it
+    // the counted fall: a landing takes what was counted up to the tick before it
     if (before.onGround) fall = 0;
     else if (body.onGround) {
       landFall = Math.max(landFall, fall);
       fall = 0;
     } else fall = before.gliding || body.gliding ? glideFallStep(fall, before.vel.y, body.pos.y - before.pos.y) : fall + Math.max(0, before.pos.y - body.pos.y);
-    // Track F20: the elytra's wear, and the glide's end at one use left; the fall after it
+    // the elytra's wear, and the glide's end at one use left; the fall after it
     if (s.elytra && !broken && body.gliding) {
       if (++wearTicks % (s.elytra.useTicks ?? 20) === 0) usesLeft--;
       if (usesLeft <= 1) {
@@ -450,7 +450,7 @@ export function simWhy(target: LandingTarget, r: SimResult): string {
   return `down ${off.toFixed(0)} blocks from the landing at y ${e.landedAt.y.toFixed(0)}`;
 }
 
-/** Track BH: the fall off a ledge until the glide flies (LEDGE_SPEED): clear (no hit, still in the air, dry) and the height it took. */
+/** the fall off a ledge until the glide flies (LEDGE_SPEED): clear (no hit, still in the air, dry) and the height it took. */
 export async function ledgeFall(deps: SimDeps, ledge: Ledge): Promise<{ ok: boolean; drop: number | undefined; why: string | undefined }> {
   const d = { x: -Math.sin((ledge.yaw * Math.PI) / 180), z: Math.cos((ledge.yaw * Math.PI) / 180) };
   const start = { x: ledge.x + 0.5, y: ledge.feet, z: ledge.z + 0.5 };
@@ -467,7 +467,7 @@ export async function ledgeFall(deps: SimDeps, ledge: Ledge): Promise<{ ok: bool
 export const TAKEOFF_SIM_TICKS = 300;
 
 /**
- * Track BH, the ledge takeoff of a flight (docs/flight.md "Ledge takeoff"): the edges of the start's
+ * the ledge takeoff of a flight (docs/flight.md "Ledge takeoff"): the edges of the start's
  * platform (findLedges, towards the target first), each tried by simulating the flight's first
  * TAKEOFF_SIM_TICKS ticks from it with the real options and rockets (the walk to the edge, the step off,
  * the glide out from under an overhang, the climb): the first whose takeoff meets no solid, stays dry and
@@ -499,8 +499,8 @@ export async function ledgeTakeoff(
 }
 
 /**
- * Track BH (the Realm, 2026-10-31 04:46Z: a takeoff straight into a tree canopy, `steerClear` saw it 3 ticks
- * before the impact): the jump takeoff's first TAKEOFF_SIM_TICKS ticks simulated with the real options and
+ * the Realm, 2026-10-31 04:46Z: a takeoff straight into a tree canopy, `steerClear` saw it 3 ticks
+ * before the impact: the jump takeoff's first TAKEOFF_SIM_TICKS ticks simulated with the real options and
  * rockets along `yaws` (the sky check's heading first); the first heading whose climb meets no solid (leaves
  * count) is returned with the line; undefined when none clears.
  */
@@ -530,30 +530,30 @@ export async function jumpTakeoff(
   return { yaw: steered, line: tried.join('; ') };
 }
 
-/** Track F9a: the burns a route takeoff is proven at besides the nominal: the shortest and the longest a rocket burns (Track F0: 9 to 21 ticks) first, then the two between (route/types.ts MID_BURNS). */
+/** the burns a route takeoff is proven at besides the nominal: the shortest and the longest a rocket burns (9 to 21 ticks) first, then the two between (route/types.ts MID_BURNS). */
 export const PROOF_BURNS: readonly number[] = Object.freeze([9, 21, 12, 18]);
 /**
- * Track F9b: a takeoff along a learned line is proven at every burn a rocket can have (9 to 21 ticks; PROOF_BURNS first, so a
+ * a takeoff along a learned line is proven at every burn a rocket can have (9 to 21 ticks; PROOF_BURNS first, so a
  * refusal comes as soon as it did). Its simulations need no search and cost about a twentieth of a second each, and the burns
  * between the five do differ: a line drawn from the flood and flown by the same follower cleared the five and met a wall at
  * a burn of 11 (docs/flight.md "Learned exits").
  */
 export const LEARNED_PROOF_BURNS: readonly number[] = Object.freeze([...PROOF_BURNS, 10, 11, 13, 14, 16, 17, 19, 20]);
 /**
- * Track F9b: and with the burns mixed, which no single burn flies: a first rocket of `first` ticks and `rest` for every later
+ * and with the burns mixed, which no single burn flies: a first rocket of `first` ticks and `rest` for every later
  * one. The longest first with the shortest after it is the flight with the least energy (the follower fires no second rocket
  * under the roof after a long burn, and the climb's own are then short); the other way round is the one with the most.
  */
 export const LEARNED_PROOF_MIXES: readonly (readonly [first: number, rest: number])[] = Object.freeze([Object.freeze([21, 9] as const), Object.freeze([9, 21] as const)]);
-/** Track F9c: a learned line is flown as well with a first rocket that fires nothing, the rocket after it burning each of these (the nominal, the shortest, the longest). */
+/** a learned line is flown as well with a first rocket that fires nothing, the rocket after it burning each of these (the nominal, the shortest, the longest). */
 export const LEARNED_PROOF_DUDS: readonly number[] = Object.freeze([GLIDE.boostTicks, 9, 21]);
-/** Track F9a: searches one proof remembers (the way out is the same at every burn until its first rocket ends). */
+/** searches one proof remembers (the way out is the same at every burn until its first rocket ends). */
 const PROOF_MEMO = 200;
-/** Track F9a: a proven climb's time to the goal is its simulated ticks plus the way left at this speed (blocks a tick: the cruise's). */
+/** a proven climb's time to the goal is its simulated ticks plus the way left at this speed (blocks a tick: the cruise's). */
 export const PROOF_CRUISE_SPEED = 1.4;
 
 /**
- * Track F9b: a cell question remembered for one proof, within 2048 blocks of `from` (beyond that, and for anything that is not
+ * a cell question remembered for one proof, within 2048 blocks of `from` (beyond that, and for anything that is not
  * a whole cell, the question is asked again). A learned line's simulations ask the same cells over and over (the follower's
  * looks, the climb's path checks: three million questions for one proof on the owner's cave) and the live model's answer is
  * not free.
@@ -582,7 +582,7 @@ export interface RouteTakeoffFlight {
 }
 
 /**
- * Track F9a: the brain's options for a planned route takeoff, the same for its proof and for the flight (one place, so
+ * the brain's options for a planned route takeoff, the same for its proof and for the flight (one place, so
  * the flight is what was proven): the goals, the margin and the weight; `curve` (the proof's, and the flight's when the
  * takeoff was proven): after the exit the climb keeps the line the body leaves the exit on and turns to the target only
  * as the path ahead stays clear (brain.ts climbYaw); a way out through several goals is searched in its pieces and lands
@@ -596,15 +596,15 @@ export function routeTakeoffOptions(route: Pick<TakeoffRoute, 'goals' | 'margin'
     ...(curve ? { curve: true } : {}),
     ...(route.pieces !== undefined ? { pieces: route.pieces, underRoof: true } : {}),
     ...(route.riskCost !== undefined ? { riskCost: route.riskCost } : {}),
-    // Track F9b: a learned way out is flown along its recorded line by the guide follower (and lands when it loses the line)
+    // a learned way out is flown along its recorded line by the guide follower (and lands when it loses the line)
     ...(route.guide ? { guide: { line: route.guide.line, open: route.guide.open }, underRoof: true } : {}),
-    // Track F9e: a hop ends standing under the same roof (the entry's flier from `hand` on)
+    // a hop ends standing under the same roof (the entry's flier from `hand` on)
     ...(route.hop ? { hop: { hand: route.hop.hand } } : {}),
   };
 }
 
 /**
- * Track F9a (docs/flight.md "Cave exit"; decisions/0077-cave-exit.md): a route takeoff proven as the jump and the
+ * docs/flight.md "Cave exit"; decisions/0077-cave-exit.md: a route takeoff proven as the jump and the
  * vertical takeoff are: the whole takeoff simulated from standing with the real options and rockets, the route's
  * tracker flying its plan out to the exit, then the climb as the brain will fly it (the exit's line kept until the sky is
  * open over the body, then the heading turned to the target as the path ahead clears), for TAKEOFF_SIM_TICKS after the plan's ticks. It clears when the
@@ -613,7 +613,7 @@ export function routeTakeoffOptions(route: Pick<TakeoffRoute, 'goals' | 'margin'
  * long). `ok` with the tick the body had open sky over it (`out`: the takeoff's own measure, a quick way OUT) and the
  * time to the goal (the nominal flight's simulated ticks plus the way left at the cruise's speed), or the line saying
  * what it met and at which burn. The route's planner may answer later (the worker): the
- * simulation waits for it. Track F9b: a takeoff along a learned line (`flight.takeoff.guide`: the guide follower in the
+ * simulation waits for it. a takeoff along a learned line (`flight.takeoff.guide`: the guide follower in the
  * tracker's place, no planner at all) is proven the same way and with more of it: every burn from 9 to 21
  * (LEARNED_PROOF_BURNS), two mixes of them (LEARNED_PROOF_MIXES), each burn's end seen GLIDE.boostEndLag ticks late; its
  * refusal for a hit or for water says where.
@@ -647,7 +647,7 @@ export async function routeTakeoff(
   };
   const yaw = yawTo(from, target);
   const maxTicks = TAKEOFF_SIM_TICKS + (o.planTicks ?? 0);
-  // Track F9b: a learned line's simulations see every burn's end as late as the input loop does (GLIDE.boostEndLag), so a climb
+  // a learned line's simulations see every burn's end as late as the input loop does (GLIDE.boostEndLag), so a climb
   // on rockets back to back has its gaps
   const learned = flight.takeoff.guide !== undefined;
   const endLag = o.endLag ?? (learned ? GLIDE.boostEndLag : undefined);
@@ -660,17 +660,17 @@ export async function routeTakeoff(
     if (sim.stats.routeTakeoffEnd !== 'out') return sim.stats.routeTakeoffEnd ? `the way out ended ${sim.stats.routeTakeoffEnd}` : sim.end ? `down before the exit (${sim.end.ok ? 'landed' : sim.end.reason})` : `still on the way out after ${sim.ticks} ticks`;
     if (sim.unknownHits) return `enters terrain not loaded (${sim.unknownHits} ticks)`;
     // (a head bump on the way out, a ceiling touched while rising and no wall met, is the route plan's business as it was before
-    // this track: the room, the hole and the stack of Track F3 take off under their roofs so; every other contact refuses)
+    // the cave work: the room, the hole and the stack take off under their roofs so; every other contact refuses)
     const hits = sim.hits - (sim.bumps ?? 0);
-    // (Track F9b: a learned line's refusal says where: the Realm's log is all there is to see of it)
+    // (a learned line's refusal says where: the Realm's log is all there is to see of it)
     const where = learned && sim.firstHit ? ` (the first at tick ${sim.firstHit.tick} in the ${sim.firstHit.phase}, ${sim.firstHit.up.toFixed(0)} over the start and ${sim.firstHit.out.toFixed(0)} blocks from it)` : '';
     if (hits) return `hits a solid ${hits} time${hits === 1 ? '' : 's'}${where}`;
     if (sim.wet) return `ends in water${learned && sim.firstWet ? ` (at tick ${sim.firstWet.tick} in the ${sim.firstWet.phase}, ${sim.firstWet.up.toFixed(0)} over the start and ${sim.firstWet.out.toFixed(0)} blocks from it)` : ''}`;
     if (sim.end) return landedOn(target, { ...sim, hits }) ? undefined : simWhy(target, { ...sim, hits });
     return sim.phase === 'land' || sim.phase === 'takeoff' ? `${sim.phase} after ${sim.ticks} ticks` : undefined;
   };
-  // (Track F9e round 2: a line that carries its rockets' burn (burn.ts: a crafted rocket's is ten ticks longer) is proven with it)
-  // (Track F10: a searched way out is proven with the burn the open-air flight is told, `opts.burn`: its nominal, the two ends
+  // (a line that carries its rockets' burn (burn.ts: a crafted rocket's is ten ticks longer) is proven with it)
+  // (a searched way out is proven with the burn the open-air flight is told, `opts.burn`: its nominal, the two ends
   // and three ticks in from each, as PROOF_BURNS is for the plain rocket)
   const kit = flight.takeoff.guide?.line.burn ?? (learned ? undefined : opts.burn);
   const duds = kit ? proofDuds(kit) : LEARNED_PROOF_DUDS;
@@ -690,7 +690,7 @@ export async function routeTakeoff(
     sims++;
     if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${first} ticks and ${rest} for the later ones`, sims };
   }
-  // Track F9c: and with a first rocket that fires nothing (the Realm's one failed learned exit): the rocket after it at the
+  // and with a first rocket that fires nothing (the Realm's one failed learned exit): the rocket after it at the
   // nominal burn and at the extremes. A line that clears everything else and not this is still proven, and says so: the
   // caller flies it only when no other take survives a dud first rocket (route/takeoff.ts planTakeoffRoute)
   let dud: { ok: boolean; line: string } | undefined;
@@ -710,25 +710,25 @@ export async function routeTakeoff(
   return { ok: true, ticks: sim.ticks + hdist(sim.body.pos, target) / PROOF_CRUISE_SPEED, ...(s.routeSkyAt !== undefined ? { out: s.routeSkyAt } : {}), ...(dud ? { dud: dud.ok } : {}), line: `clear at burns of ${[kit?.nominal ?? GLIDE.boostTicks, ...burns].join(', ')} ticks${mixes.length ? ` and of ${mixes.map(([a, b]) => `${a} then ${b}`).join(', ')}` : ''}${dud?.ok ? ` ${dud.line}` : ''}${dud && !dud.ok ? `; ${dud.line}` : ''} (through the exit at tick ${s.routeTakeoffTicks ?? '?'}, ${s.routeSkyAt !== undefined ? `open sky at tick ${s.routeSkyAt}` : 'no open sky in the simulation'}, ${turned}${s.steered ? `, steered ${s.steered} ticks` : ''})`, sims };
 }
 
-/** Track F9e: a hop's simulation gives up this many ticks after its line's own (the touchdown's brake and sink). */
+/** a hop's simulation gives up this many ticks after its line's own (the touchdown's brake and sink). */
 export const HOP_SIM_TICKS = 200;
-/** Track F22, for the probes and the e2e only: `fall` false proves a hop as before the track (the fall the server counts at the touchdown not looked at), to measure what the rule changed. Nothing in the bot writes it. */
+/** for the probes and the e2e only: `fall` false proves a hop as before the track (the fall the server counts at the touchdown not looked at), to measure what the rule changed. Nothing in the bot writes it. */
 export const PROOF_SWITCH = { fall: true };
 /**
- * Track F22: the proof's flights with a burn's end seen late (`routeHop`'s `late`): this many, every rocket of each with
+ * the proof's flights with a burn's end seen late (`routeHop`'s `late`): this many, every rocket of each with
  * a burn of its own from the kit's range (a seeded generator: the same flights for the same line every time).
  */
 export const HOP_LATE_SIMS = 8;
 export const HOP_LATE_SEED = 0x9e3779b9;
 /**
- * Track F22: up to this many ticks late a burn's end changes no flight that was looked at (the owner's cave, four lines
+ * up to this many ticks late a burn's end changes no flight that was looked at (the owner's cave, four lines
  * of 91 to 548 blocks: 0 of 240 flights lost with it seen 3 late, 1 of 240 at 4, 24 of 240 at 5): the proof flies the
  * late ends from one tick more on. A local server shows 3.
  */
 export const HOP_LATE_FREE = 3;
 
 /**
- * Track F9e (docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082): a HOP proven: the whole
+ * docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082: a HOP proven: the whole
  * flight simulated from standing to standing (the follower along the line, the entry's flier from its hand-over place,
  * the touchdown), at the nominal burn, at every burn from 9 to 21 (LEARNED_PROOF_BURNS), the two mixes
  * (LEARNED_PROOF_MIXES) and with a first rocket that fires nothing (LEARNED_PROOF_DUDS), each burn's end seen
@@ -737,7 +737,7 @@ export const HOP_LATE_FREE = 3;
  * `flight.takeoff` its hand-over place. `ok` with the nominal flight's ticks and the farthest any flight stood from the
  * goal, or the line saying what it met and at which burn.
  *
- * Track F22: a flight that lands with a fall counted (`SimResult.fall`: more than the free 3 blocks) is a refusal too;
+ * a flight that lands with a fall counted (`SimResult.fall`: more than the free 3 blocks) is a refusal too;
  * and with `late` over HOP_LATE_FREE (how late this connection's rockets are seen: rocket.ts RocketLag) HOP_LATE_SIMS
  * more flights are flown, every rocket with a burn of its own and every burn's end seen that late (`endLate`).
  */
@@ -762,7 +762,7 @@ export async function routeHop(
   const verdict = (sim: SimResult): string | undefined => {
     const where = sim.firstHit ? ` (the first contact at tick ${sim.firstHit.tick} in the ${sim.firstHit.phase}, ${sim.firstHit.up.toFixed(0)} over the start and ${sim.firstHit.out.toFixed(0)} blocks from it)` : '';
     if (sim.hard) return `hits a solid ${sim.hard} time${sim.hard === 1 ? '' : 's'}${where}`;
-    // (Track F22: a touchdown the server would hurt: the glide's fall as the server counts it, physics.ts glideFallStep)
+    // (a touchdown the server would hurt: the glide's fall as the server counts it, physics.ts glideFallStep)
     const hurt = damageForCounted(sim.fall ?? 0);
     if (hurt > 0 && PROOF_SWITCH.fall) return `comes down with a fall of ${(sim.fall ?? 0).toFixed(0)} blocks counted (its sink was over 0.5 a tick all the way down to the touchdown: ${hurt} damage)`;
     if (sim.wet) return `ends in water${sim.firstWet ? ` (at tick ${sim.firstWet.tick} in the ${sim.firstWet.phase}, ${sim.firstWet.up.toFixed(0)} over the start and ${sim.firstWet.out.toFixed(0)} blocks from it)` : ''}`;
@@ -774,7 +774,7 @@ export async function routeHop(
     far = Math.max(far, off);
     return undefined;
   };
-  // (Track F9e round 2: with the burn of the rockets the line carries)
+  // (with the burn of the rockets the line carries)
   const kit = flight.takeoff.guide?.line.burn ?? BURN_PLAIN;
   const sim = await fly(kit.nominal);
   let sims = 1;
@@ -790,7 +790,7 @@ export async function routeHop(
     sims++;
     if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${first} ticks and ${rest} for the later ones`, sims };
   }
-  // Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"): the burn's end seen LATE. The loop learns of a
+  // docs/flight.md "The hop asked from a walk": the burn's end seen LATE. The loop learns of a
   // burn's end from the rocket's removal, a round trip after the server's body flew its first input without the boost;
   // until then the follower's looks are chosen for a body that follows its look, and flown by one that turns slowly. No
   // flight above flies that (each sees the end GLIDE.boostEndLag late, on the true body). `o.late`: the ticks this
@@ -818,7 +818,7 @@ export async function routeHop(
     const x = verdict(d);
     sims++;
     if (x === undefined) continue;
-    // (Track F22: nor one that comes down with a fall counted)
+    // (nor one that comes down with a fall counted)
     if (d.hard || d.wet || !d.end || (PROOF_SWITCH.fall && damageForCounted(d.fall ?? 0) > 0)) return { ok: false, line: `clear at every burn and mix; with a first rocket that fires nothing: ${x} at a burn of ${burn} ticks for the one after it`, sims };
     dud = `with a first rocket that fires nothing it comes down short of the goal with no hit (${x} at a burn of ${burn} ticks for the one after it)`;
     break;
@@ -892,12 +892,12 @@ export interface GlideDownOptions {
   budgetMs?: number;
   /** Rockets at hand (optional: 0 = a pure glide); the real flight gets the same. */
   rockets?: number;
-  /** The flight's other options (flyMargin, flyGoArounds; Track F10: the burn the open-air flight plans with), the same as the real flight's. */
+  /** The flight's other options (flyMargin, flyGoArounds; the burn the open-air flight plans with), the same as the real flight's. */
   flight?: Pick<BrainOptions, 'margin' | 'goArounds' | 'burn'>;
   now?: () => number;
 }
 
-/** Track BH: the brain options of a glide down from `ledge` to `target` (the simulation and the real flight use the same). */
+/** the brain options of a glide down from `ledge` to `target` (the simulation and the real flight use the same). */
 export function glideOptions(target: LandingTarget, ledge: Ledge, extra: Pick<BrainOptions, 'margin' | 'goArounds' | 'burn'> = {}): Omit<BrainOptions, 'groundAt' | 'obstacle' | 'skyTop'> {
   return { cruiseY: target.top, ledge: { yaw: ledge.yaw }, ...extra };
 }
@@ -905,7 +905,7 @@ export function glideOptions(target: LandingTarget, ledge: Ledge, extra: Pick<Br
 export type GlideDownPlan = { ok: true; ledge: Ledge; sim: SimResult; line: string } | { ok: false; why: string; line: string };
 
 /**
- * Track BH, the glide down (docs/flight.md "Glide down"): from `from` to the landing `target` (findLanding's,
+ * the glide down (docs/flight.md "Glide down"): from `from` to the landing `target` (findLanding's,
  * confirmed walk to the goal), without a rocket: the goal at least `minDrop` below and `minDistance` away,
  * an edge of the platform with a clear fall corridor (findLedges), and the whole flight simulated from it
  * (rockets 0) landing on the target's cells. The first ledge whose flight lands wins; the why of each

@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AW (docs/crafting.md): `!craft` on bds-craft (flat, peaceful, truth
+// e2e (tag @bds), docs/crafting.md: `!craft` on bds-craft (flat, peaceful, truth
 // pack). One afk-task bot (walking, the CLI's wiring, settings in memory) in its own random area.
 //   2x2    8 oak logs -> `!craft oak_planks 32` -> 32 planks (truth), then `!craft stick 16` -> 16 sticks
 //          from 8 planks: the inventory screen, no table
@@ -105,7 +105,7 @@ describe.skipIf(!E2E)('@bds craft: !craft in the inventory grid and at a craftin
     await b.command('!craft diamond_block');
     const r = await b.reply((s) => s.startsWith('craft'), from);
     notes.push(`keep: ${r}`);
-    expect(r).toBe('craft: no diamond for diamond_block (need 9, have 0; !get diamond_block gets it all)'); // Track E1's hint
+    expect(r).toBe('craft: no diamond for diamond_block (need 9, have 0; !get diamond_block gets it all)'); // the !get hint
     expect((await b.truth.craftinv(b.name)).counts).toEqual({ diamond_pickaxe: 1, crafting_table: 1 });
     const f2 = b.said.length;
     await b.command('!craft elytra');

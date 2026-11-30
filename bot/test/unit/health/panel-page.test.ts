@@ -1,9 +1,9 @@
-// Track AP (docs/panel.md "The page"): the page markup (41 inventory cells, a marker for every status
+// docs/panel.md "The page": the page markup (41 inventory cells, a marker for every status
 // block and every id the modules name, no external URLs) and the page's browser modules (decision 0061:
 // client/main.ts start() on the fake DOM of panel-dom.ts, the poll fallback of an old browser): the
 // first render fills the cells and blocks from the embedded state, a poll updates only what changed, a
 // failed poll shows the stale marker, a hidden tab polls every 10 s, the theme toggle survives a
-// storage that throws. Track AR: the context menus, confirmations, Stop / Pause, settings, quick
+// storage that throws. the context menus, confirmations, Stop / Pause, settings, quick
 // buttons, log filter and palette. The stream transport: panel-transport.test.ts; budgets: panel-budgets.test.ts.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -212,7 +212,7 @@ describe('panel page script (fake DOM)', () => {
     expect(html).toContain("try{t=localStorage.getItem('bbpanel-theme')}catch(e){}");
   });
 
-  // Track REL3: the render time (median under 20 ms) is checked in the perf project (test/perf/panel.perf.test.ts);
+  // the render time (median under 20 ms) is checked in the perf project (test/perf/panel.perf.test.ts);
   // here the 50 polls that change every cell render, the last one the full inventory
   it('50 polls with a full inventory, every cell changing, render; the last is the full one (time: test/perf)', async () => {
     const s = liteState(fullState()) as unknown as PanelState;
@@ -226,7 +226,7 @@ describe('panel page script (fake DOM)', () => {
   });
 });
 
-// ---- Track AR: the interactions on the fake DOM ----------------------------------------------------
+// ---- the interactions on the fake DOM ----------------------------------------------------
 
 const menuButtons = (h: Harness): FakeEl[] => h.els.get('menu')!.children.filter((c) => c.dataset.act);
 const labels = (h: Harness): string[] => menuButtons(h).map((b) => b.textContent);
@@ -513,7 +513,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     ts: 0, dim: 0, rev: 5, center: { cx: 1144, cz: 1064 }, radius: 4, window: { cx0: 1140, cz0: 1060, cx1: 1148, cz1: 1068 },
     tiles: [tile()], palFrom: 0, palette: [{ name: 'grass_block', rgb: '#5f9f35' }], ...over,
   });
-  // Track REL3: read 60 s before the page opens (was before the file's tests ran: under load the tap test read `61 s ago`)
+  // read 60 s before the page opens (was before the file's tests ran: under load the tap test read `61 s ago`)
   const marks = () => ({ chests: [{ x: 18313, y: -60, z: 17030, kind: 'chest', label: 'ores', unreachable: false, stacks: 2, size: 27, top: [['coal', 12]], readAt: Date.now() - 60_000 }], herds: [], blocks: { ore: [[18308, -61, 17026, 'iron_ore']] } });
   const actsOf = (h: Harness): FakeEl[] => h.els.get('sheet-acts')!.children.filter((b) => b.dataset.act);
   const act = (h: Harness, id: string): FakeEl => actsOf(h).find((b) => b.dataset.act === id)!;
@@ -571,7 +571,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
   });
 
   it('tap a block: the sheet names it and what is there; Go here shows the exact command and sends it only on Send', async () => {
-    // the clock held still from the page's open to the sheet, so "read 60 s ago" is exact whatever the load (Track REL3)
+    // the clock held still from the page's open to the sheet, so "read 60 s ago" is exact whatever the load
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
     let body: string[];
     let h: Harness;
@@ -683,7 +683,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(blocked.doc.documentElement.dataset.view).toBe('map');
   });
 
-  // ---- Track P6 (decision 0141): the overview past the tiles' window, and the kept tiles ----------------
+  // ---- decision 0141: the overview past the tiles' window, and the kept tiles ----------------
   // the bot's square (region) is 35 33: blocks 17920..18431 x 16896..17407; in it every chunk but the
   // first was seen an hour ago, all grass at y -61
   const square = (lvl: 4 | 16) => {

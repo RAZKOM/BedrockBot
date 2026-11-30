@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track W2 way (docs/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md):
+// e2e (tag @bds), docs/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md: 
 // the walk from a flight's landing at a cave's mouth to goals deep in the cave, on a server. The box of the bot's world
 // cache is rebuilt as nav-cave-entry.test.ts rebuilds it (`truth:cave`, stone over the box, then its air and water),
 // moved in x and z by a multiple of 16 to NAV_WAY_AT (default -80000,-80000), on the server FLY_BDS_PORT /

@@ -1,4 +1,4 @@
-// Home logistics commands (wave 9, Track AG; docs/home.md "Truth commands"): fill a container block
+// Home logistics commands (docs/home.md "Truth commands"): fill a container block
 // with items in one request (the e2e builds a home of chests holding coal, logs, empty shulker boxes,
 // and fills chests to the brim). Reading a container is truth:container (wood.ts). Stable
 // @minecraft/server 2.10.0 only. Registered by main.ts through `homeHandlers(deps)`.
@@ -6,13 +6,13 @@
 //   chestput x y z typeId amount [stacks|all]   -> {typeId, size, slots, free}: `stacks` (default 1)
 //                                                  stacks of `amount` items each into the first free
 //                                                  slots of the block's inventory (`all`: every free slot)
-//   namebox x y z slot|boxes name               Track AV: give the item in that slot of the container (or
+//   namebox x y z slot|boxes name               give the item in that slot of the container (or
 //                                                  every shulker box in it: `boxes`) the custom name `name`
 //                                                  (ItemStack.nameTag; the item keeps its other data, a box
 //                                                  its contents) -> {typeId, named: [{slot, typeId}]}
-//   nameinv playerName slot|boxes name           Track AV: the same in a player's inventory
+//   nameinv playerName slot|boxes name           the same in a player's inventory
 //   boxmix x y z typeId amount stacks [typeId amount stacks]...
-//                                                Track AV: an undyed shulker box dropped as an item at x y z
+//                                                an undyed shulker box dropped as an item at x y z
 //                                                holding the given stacks in that order (like fly.ts boxdrop,
 //                                                with mixed contents: the Script API cannot write a box item's
 //                                                NBT, so the box is placed, filled a tick later and destroyed)
@@ -28,7 +28,7 @@ export interface HomeDeps {
 
 type HomeHandler = (args: string[]) => unknown;
 
-/** Track AV: name the item in `which` (a slot number, or `boxes`: every shulker box) of a container. */
+/** name the item in `which` (a slot number, or `boxes`: every shulker box) of a container. */
 function nameItems(c: Container, which: string | undefined, name: string | undefined): { slot: number; typeId: string }[] {
   if (which === undefined || !name) throw new TruthError('bad_args', 'usage: ... slot|boxes name');
   const slots = which === 'boxes' ? [...Array(c.size).keys()] : [int(which, 'slot')];

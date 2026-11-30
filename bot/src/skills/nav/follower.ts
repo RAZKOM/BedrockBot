@@ -13,14 +13,14 @@
 // - Final stop: release forward once the coasting distance (speed x 0.546 / (1 - 0.546)) covers the
 //   remaining distance; done when on the ground within `arriveRadius` of the last node's centre and
 //   (almost) stopped.
-// - Track AJ (docs/pathfinding.md "Movement variety"): swim / swimOut / climb / climbOut / parkour
+// - docs/pathfinding.md "Movement variety": swim / swimOut / climb / climbOut / parkour
 //   targets have their own controllers (`variety`); on walks the body sneaks while its centre is
 //   within 0.3 of an edge with a drop of more than 3 blocks (or lava) beyond (`edgeSneak`), and does
 //   not sprint for 10 ticks after a sneak.
 import type { MoveCommand, Vec3 } from '../input/types.ts';
 import type { PathNode } from './astar.ts';
 import { isPanel, type NavGrid } from './grid.ts';
-import { PHYSICS } from '../input/physics.ts'; // Track BG
+import { PHYSICS } from '../input/physics.ts';
 
 export interface FollowerOptions {
   /** Allow sprinting on long straight runs. Default true. */
@@ -33,24 +33,24 @@ export interface FollowerOptions {
   stopAtEnd?: boolean;
   /** Shared across the followers of one goto (re-plans), so no double tap slips through a re-plan. */
   guard?: PressGuard;
-  /** Track S: the plan's extra cost per cell (avoidance): straight-line shortcuts never cross cells costing more. */
+  /** the plan's extra cost per cell (avoidance): straight-line shortcuts never cross cells costing more. */
   cellCost?: ((x: number, y: number, z: number) => number) | undefined;
-  /** Track AJ: sneak while the body centre is within 0.3 of an edge with a drop of more than 3 blocks (or lava) beyond. Default true. */
+  /** sneak while the body centre is within 0.3 of an edge with a drop of more than 3 blocks (or lava) beyond. Default true. */
   edgeSneak?: boolean;
   /**
-   * Track M9: jump while sprinting on a straight level run (sprintJumpOk: the aim SPRINT_JUMP_AIM or more ahead on the
+   * jump while sprinting on a straight level run (sprintJumpOk: the aim SPRINT_JUMP_AIM or more ahead on the
    * same level, more than 8 blocks of walk left, facing within SPRINT_JUMP_ERR, nothing beside the way). A sprint-jump
    * carries the body about 0.2 farther a jump (PHYSICS.sprintJumpBoost) and costs 0.2 food exhaustion a jump. Default false.
    */
   sprintJump?: boolean;
 }
 
-/** Track M9: a sprint-jump only with the straight line to the aim at least this long (blocks): the jump flies about 4. */
+/** a sprint-jump only with the straight line to the aim at least this long (blocks): the jump flies about 4. */
 export const SPRINT_JUMP_AIM = 4.5;
-/** Track M9: ... and the view within this of the aim (degrees): the body hardly turns in the air. */
+/** ... and the view within this of the aim (degrees): the body hardly turns in the air. */
 export const SPRINT_JUMP_ERR = 8;
 
-/** Track M9 (`sprintJump`): the follower may jump now (a pure rule over what `decide` knows). */
+/** `sprintJump`: the follower may jump now (a pure rule over what `decide` knows). */
 export function sprintJumpOk(i: { sprinting: boolean; onGround: boolean; aimLevel: boolean; dAim: number; err: number; runLength: number; hazard: boolean; sneak: boolean; finalLeg: boolean }): boolean {
   return i.sprinting && i.onGround && i.aimLevel && !i.sneak && !i.hazard && !i.finalLeg && i.dAim >= SPRINT_JUMP_AIM && i.err < SPRINT_JUMP_ERR && i.runLength > 8;
 }
@@ -63,14 +63,14 @@ export class PressGuard {
   private n = 0;
   private lastPress = -Infinity;
   private prevForward = false;
-  /** Track AJ: commands since the last one with sneak held (across the followers of one goto). */
+  /** commands since the last one with sneak held (across the followers of one goto). */
   sinceSneak = Infinity;
 
   apply<T extends { forward: number; sprint: boolean; sneak?: boolean }>(cmd: T): T {
     this.n++;
     this.sinceSneak = cmd.sneak ? 0 : this.sinceSneak + 1;
     if (cmd.forward < 0) {
-      // Track AJ: the back key (braking on a ladder) is no forward press
+      // the back key (braking on a ladder) is no forward press
       this.prevForward = false;
       return cmd;
     }
@@ -97,7 +97,7 @@ export interface FollowerInput {
   collidedHorizontally: boolean;
   /** The body sprints (BDS keeps a sprint while forward is held). */
   sprinting?: boolean;
-  /** Track AJ: the body moves with water physics (InputLoopState.inWater). */
+  /** the body moves with water physics (InputLoopState.inWater). */
   inWater?: boolean;
 }
 
@@ -113,53 +113,53 @@ const AIR_COAST = 0.91 / (1 - 0.91);
 const HALF = 0.31;
 /** A forward re-press within this many steps of the previous press is delayed (BDS double tap: 6). */
 const DOUBLE_TAP_GUARD = 7;
-/** Track AJ: a climb node is reached with the feet within this of its height. */
+/** a climb node is reached with the feet within this of its height. */
 const CLIMB_TOLERANCE = 0.25;
-/** Track BG: a climbing body is held this far off an open trapdoor's panel (the centring stops within 0.06 of its target). */
+/** a climbing body is held this far off an open trapdoor's panel (the centring stops within 0.06 of its target). */
 const PANEL_CLEAR = 0.08;
-/** Track BG: in the tight gap of a panel opposite a ladder the target lies this far inside the box the body presses against. */
+/** in the tight gap of a panel opposite a ladder the target lies this far inside the box the body presses against. */
 const PRESS = 0.1;
-/** Track BG: dropping into the tight gap of a hatch panel opposite a ladder, the body is aligned within this of its middle first. */
+/** dropping into the tight gap of a hatch panel opposite a ladder, the body is aligned within this of its middle first. */
 const HATCH_ALIGN = 0.006;
-/** Track BG: walking into such a hatch, forward is pressed only while the body is slower than this (blocks/tick). */
+/** walking into such a hatch, forward is pressed only while the body is slower than this (blocks/tick). */
 const HATCH_SPEED = 0.08;
 /**
- * Track BG: how far one tick of forward from rest carries the body on default ground before it stops again:
+ * how far one tick of forward from rest carries the body on default ground before it stops again:
  * 0.098 / (1 - 0.546). BDS takes only whole inputs (a fractional move vector is corrected, measured), so the
  * fine alignment is done with such single-tick pulses whose direction (the yaw) is chosen freely.
  */
 const PULSE = (PHYSICS.walkSpeed * PHYSICS.impulseScale) / (1 - PHYSICS.groundFriction * PHYSICS.airInertia);
-/** Track AJ: parkour: jump once the body centre is this far from the takeoff edge (walking / sprinting). */
+/** parkour: jump once the body centre is this far from the takeoff edge (walking / sprinting). */
 const PARKOUR_JUMP_WALK = 0.15;
 const PARKOUR_JUMP_SPRINT = 0.3;
-/** Track AJ: a 2-block parkour needs at least this speed towards the gap at the takeoff (walking is 0.216, sprinting 0.281; else it backs up for a run-up). */
+/** a 2-block parkour needs at least this speed towards the gap at the takeoff (walking is 0.216, sprinting 0.281; else it backs up for a run-up). */
 const PARKOUR_RUN_SPEED = 0.25;
-/** Track AJ: sneak while the body centre is this close to an unsafe edge. */
+/** sneak while the body centre is this close to an unsafe edge. */
 const EDGE_SNEAK = 0.3;
-/** Track AJ: no sprint for this many ticks after a sneak (BDS keeps walking; measured on 1.26.60). */
+/** no sprint for this many ticks after a sneak (BDS keeps walking; measured on 1.26.60). */
 const SPRINT_AFTER_SNEAK = 10;
-/** Track W1: a final surface node (a `near` goal in water) is reached within this of its centre. */
+/** a final surface node (a `near` goal in water) is reached within this of its centre. */
 const SWIM_ARRIVE = 0.7;
 /**
- * Track R1: a node with lava (or a hazard) beside the body's cells is passed only this close to its centre, and no
+ * a node with lava (or a hazard) beside the body's cells is passed only this close to its centre, and no
  * straight-line shortcut leaves it: the body (half width 0.3) stays clear of the next cell, where the usual 0.35
  * let it cut the corner into the lava (the reachability bench, a cave walk: dead on the turn by a lava cell).
  */
 const HAZARD_CENTRE = 0.15;
 /**
- * Track R1: a node beside lava where the path turns is left only this slow (blocks a tick): the body brakes into it and
+ * a node beside lava where the path turns is left only this slow (blocks a tick): the body brakes into it and
  * turns there (the walk's momentum out of a diagonal carried it 0.3 across the next leg into a lava cell, lava:6:0).
  */
 const HAZARD_TURN_SPEED = 0.05;
-/** Track R1: beside lava the body walks only once it faces the aim this closely (degrees): turned in place first, no arc across the cell's edge. */
+/** beside lava the body walks only once it faces the aim this closely (degrees): turned in place first, no arc across the cell's edge. */
 const HAZARD_AIM_ERR = 10;
-/** Track W1: a dive node is reached with the feet from this far below its height ... */
+/** a dive node is reached with the feet from this far below its height ... */
 const DIVE_BELOW = 0.45;
 /** ... to this far above it. */
 const DIVE_ABOVE = 0.55;
-/** Track W1: under water the body sinks (sneak) towards a node lower than this (blocks); nearer, it is held level. */
+/** under water the body sinks (sneak) towards a node lower than this (blocks); nearer, it is held level. */
 const DIVE_SINK = 0.4;
-/** Track R1: under a roof two over a dive node's feet cell, the body's feet within this over the node (1.8 high: 0.2 of room). */
+/** under a roof two over a dive node's feet cell, the body's feet within this over the node (1.8 high: 0.2 of room). */
 const DIVE_ROOF_ROOM = 0.19;
 const CORNERS: readonly (readonly [number, number])[] = [
   [-HALF, -HALF],
@@ -192,7 +192,7 @@ export class PathFollower {
   readonly path: readonly PathNode[];
   private readonly grid: NavGrid;
   private readonly sprint: boolean;
-  /** Track M9: jump while sprinting on straight level runs. */
+  /** jump while sprinting on straight level runs. */
   private readonly sprintJump: boolean;
   private readonly maxTurn: number;
   private readonly arrive: number;
@@ -205,14 +205,14 @@ export class PathFollower {
   private yaw: number | undefined;
   /** suffix[i]: path length from node i to the end. */
   private readonly suffix: number[];
-  private readonly cellCost: FollowerOptions['cellCost']; // Track S
-  /** Track AJ: edge sneaking, its per-column verdicts (cellKey-like string -> unsafe), and the ticks sneaked. */
+  private readonly cellCost: FollowerOptions['cellCost'];
+  /** edge sneaking, its per-column verdicts (cellKey-like string -> unsafe), and the ticks sneaked. */
   private readonly edgeSneak: boolean;
   private readonly unsafeCols = new Map<string, boolean>();
   sneakTicks = 0;
-  /** Track AJ: a 2-block parkour backing up for its run-up (undefined: not decided yet). */
+  /** a 2-block parkour backing up for its run-up (undefined: not decided yet). */
   private backing: boolean | undefined;
-  /** Track BC: the path has sneak moves (the low-ceiling check runs only then). */
+  /** the path has sneak moves (the low-ceiling check runs only then). */
   private readonly hasSneak: boolean;
 
   constructor(path: readonly PathNode[], grid: NavGrid, opts: FollowerOptions = {}) {
@@ -225,10 +225,10 @@ export class PathFollower {
     this.arrive = opts.arriveRadius ?? 0.3;
     this.stopAtEnd = opts.stopAtEnd ?? true;
     this.pressGuard = opts.guard ?? new PressGuard();
-    this.cellCost = opts.cellCost; // Track S
-    this.edgeSneak = opts.edgeSneak ?? true; // Track AJ
+    this.cellCost = opts.cellCost;
+    this.edgeSneak = opts.edgeSneak ?? true;
     this.index = path.length > 1 ? 1 : 0;
-    this.hasSneak = path.some((n) => n.move === 'sneak'); // Track BC
+    this.hasSneak = path.some((n) => n.move === 'sneak');
     this.suffix = new Array<number>(path.length).fill(0);
     for (let i = path.length - 2; i >= 0; i--) {
       const a = path[i]!;
@@ -253,18 +253,17 @@ export class PathFollower {
     return this.passed;
   }
 
-  // Track BE: the off-path checks (nav/baritone/executor.ts) leave these moves alone
+  // the off-path checks (nav/baritone/executor.ts) leave these moves alone
   /**
-   * Track BE: the move under way is one the navigator's off-path / skip-ahead checks must not judge:
+   * the move under way is one the navigator's off-path / skip-ahead checks must not judge:
    * the body in the air (a jump, a fall, an irreversible drop, a knock) or in water, or the target a
    * swim, a climb, a parkour gap (its run-up backs away from the path), a pillar.
    */
   checksPaused(s: Pick<FollowerInput, 'onGround' | 'inWater'>): boolean {
     if (!s.onGround || s.inWater === true || this.backing === true) return true;
     const m = this.path[this.index]!.move;
-    return m === 'swim' || m === 'swimOut' || m === 'dive' || m === 'climb' || m === 'climbOut' || m === 'parkour' || m === 'pillar' || m === 'downward'; // Track BC: a dig-down drop (the body idles, then falls); Track W1: dive
+    return m === 'swim' || m === 'swimOut' || m === 'dive' || m === 'climb' || m === 'climbOut' || m === 'parkour' || m === 'pillar' || m === 'downward'; // a dig-down drop (the body idles, then falls); dive
   }
-  // Track BE end
 
   step(s: FollowerInput, currentYaw: number): FollowStep {
     const out = this.decide(s, currentYaw);
@@ -280,20 +279,20 @@ export class PathFollower {
     // Advance past nodes the body is in (and can leave towards the next one).
     while (this.index < last) {
       const node = path[this.index]!;
-      // Track AJ: a run of climb nodes in one column is reached at its end's height
+      // a run of climb nodes in one column is reached at its end's height
       if (node.move === 'climb') {
         if (!this.climbReached(p, s.onGround, node)) break;
         this.index++;
         continue;
       }
       if (!this.inNode(p, node, s.onGround)) break;
-      // Track AJ: swim nodes are passed without centring (the next one is aimed at in a straight line). Track W1: dive nodes too
+      // swim nodes are passed without centring (the next one is aimed at in a straight line). dive nodes too
       if (node.move === 'swim' || node.move === 'dive') {
         this.index++;
         continue;
       }
       const hazard = this.hazardBeside(node);
-      // Track R1: a turn by lava (at this node or into the next one) is left slow
+      // a turn by lava (at this node or into the next one) is left slow
       const slow = !this.turnsAt(this.index) || !(hazard || this.hazardNext(this.index)) || Math.hypot(s.vel.x, s.vel.z) < HAZARD_TURN_SPEED;
       const centred = Math.hypot(node.x + 0.5 - p.x, node.z + 0.5 - p.z) < (hazard ? HAZARD_CENTRE : 0.35) && slow;
       if (!centred && (hazard || !this.lineClear(p, this.index + 1))) break;
@@ -303,7 +302,7 @@ export class PathFollower {
     for (let k = this.passed + 1; k <= Math.min(this.index, last); k++) if (this.inNode(p, path[k]!, true)) this.passed = k;
 
     let target = path[this.index]!;
-    // Track W1: a path that is its start alone at a surface node (a `near` goal around a swimmer, reached at once): held
+    // a path that is its start alone at a surface node (a `near` goal around a swimmer, reached at once): held
     // there like a swim node (the body sank to the pool's floor at a `start` node and got stuck there, bds-fly)
     if (target.move === 'start') {
       const w = this.grid.swim(target.x, target.y, target.z);
@@ -318,24 +317,24 @@ export class PathFollower {
     const dTarget = Math.hypot(target.x + 0.5 - p.x, target.z + 0.5 - p.z);
 
     if (finalLeg) {
-      // Track W1: a `near` goal reached at a surface node (the followed player swimming): there once in its cell
+      // a `near` goal reached at a surface node (the followed player swimming): there once in its cell
       if (target.move === 'swim' && this.inNode(p, target, s.onGround) && dTarget < SWIM_ARRIVE) return { cmd: { ...this.idle(), jump: true }, done: true };
-      // Track W1: a `near` goal under the surface reached at a dive node (a waypoint on a pool's floor, a player diving)
+      // a `near` goal under the surface reached at a dive node (a waypoint on a pool's floor, a player diving)
       if (target.move === 'dive' && this.inNode(p, target, s.onGround) && dTarget < SWIM_ARRIVE) return { cmd: this.idle(), done: true };
       const there = dTarget <= this.arrive && Math.abs(p.y - target.feet) < 0.6 && s.onGround;
       if (there && (!this.stopAtEnd || speed < 0.03)) return { cmd: this.idle(), done: true };
       if (!this.stopAtEnd && this.inNode(p, target, s.onGround)) return { cmd: this.idle(), done: true };
-      // Track BG: a leg that ends on a ladder (a hatch to open above or to close behind follows): held there sneaking
+      // a leg that ends on a ladder (a hatch to open above or to close behind follows): held there sneaking
       if (target.move === 'climb' && !Number.isFinite(this.grid.stand(target.x, target.y, target.z)) && this.climbReached(p, s.onGround, target) && Math.abs(s.vel.y) < 0.1) {
         return { cmd: { ...this.idle(), sneak: true }, done: true };
       }
     }
 
-    // Track AJ: swimming, climbing and parkour have their own controllers
+    // swimming, climbing and parkour have their own controllers
     const variety = this.variety(s, target, finalLeg);
     if (variety) return { cmd: variety, done: false };
 
-    // Track BC: a dig-down move (baritone/moves.ts `downward`): the block under the feet is gone (the
+    // a dig-down move (baritone/moves.ts `downward`): the block under the feet is gone (the
     // navigator's dig action ran before this leg) and the body drops into the node by itself; no key is
     // pressed until it stands there (a forward press would carry it out of the 1 x 1 shaft)
     if (target.move === 'downward') return { cmd: this.idle(), done: false };
@@ -346,14 +345,14 @@ export class PathFollower {
       for (let j = this.index + 1; j <= Math.min(this.index + 6, last); j++) {
         const n = path[j]!;
         if ((n.move !== 'walk' && n.move !== 'diag') || Math.abs(n.feet - target.feet) > 1e-6) break;
-        if (!this.lineClear(p, j) || this.hazardBeside(path[j - 1]!)) break; // (Track R1: no shortcut past a node by lava)
+        if (!this.lineClear(p, j) || this.hazardBeside(path[j - 1]!)) break; // (no shortcut past a node by lava)
         aim = j;
       }
       // pure pursuit: the nodes before the aim are passed (the straight line to it is clear)
       this.index = aim;
     }
     let a = path[aim]!;
-    // Track R1: the straight line to the aim would brush lava (a leg begun past a node by lava the body is not centred
+    // the straight line to the aim would brush lava (a leg begun past a node by lava the body is not centred
     // on, the turn's corner cut across the lava cell diagonal to it, lava:20:9): back to that node's centre first
     const back = path[this.index - 1];
     if (s.onGround && back && (back.move === 'walk' || back.move === 'diag' || back.move === 'start') && Math.abs(back.feet - p.y) < 1e-3 &&
@@ -368,7 +367,7 @@ export class PathFollower {
     let jump = false;
     let sprint = false;
 
-    // (Track R1: not on the ledge above a drop: the creep off its edge below stops within `arrive` of the landing's
+    // (not on the ledge above a drop: the creep off its edge below stops within `arrive` of the landing's
     // centre, still standing on the ledge: lava:2:12 held there until the move timed out)
     if (finalLeg && this.stopAtEnd && !(target.move === 'drop' && s.onGround && p.y > target.feet + 0.5)) {
       // brake: coast the rest
@@ -376,20 +375,20 @@ export class PathFollower {
       if (dTarget < 1 && err > 30) forward = 0;
     }
 
-    // Track R1: beside lava, no step while the body does not face the aim (the turn's arc carried it across the cell's edge)
+    // beside lava, no step while the body does not face the aim (the turn's arc carried it across the cell's edge)
     if (forward === 1 && err > HAZARD_AIM_ERR && (this.hazardBeside(a) || this.hazardBeside(target))) forward = 0;
-    // Track R1: a turn beside lava: braked into, as at the path's end (turned there once slow)
+    // a turn beside lava: braked into, as at the path's end (turned there once slow)
     if (!finalLeg && s.onGround && aim === this.index && this.turnsAt(this.index) && (this.hazardBeside(target) || this.hazardNext(this.index)) && dTarget - speed * GROUND_COAST < 0.12) forward = 0;
 
     // (not once the body is up at the target's height: landed off-centre on the step, it walks on)
     if (target.move === 'jump' && s.onGround && err < 25 && p.y < target.feet - 1e-3) {
       if (dTarget <= 1.4 || s.collidedHorizontally) jump = true;
     }
-    // Track R2: a jump up into a node beside lava: forward released in the air once the feet are over the step, when the
+    // a jump up into a node beside lava: forward released in the air once the feet are over the step, when the
     // coast would carry the body past the node's centre (lava:1:6 with allowPlace off: the landing's slide took the body
     // 0.26 past the centre, into the lava cell beside it)
     if (target.move === 'jump' && !s.onGround && p.y >= target.feet && dTarget - speed * AIR_COAST < 0.05 && this.hazardBeside(target)) forward = 0;
-    // Track R6: inside a bowl (an empty cauldron's or composter's floor, its own rim 1 over the cell's base) and pressed
+    // inside a bowl (an empty cauldron's or composter's floor, its own rim 1 over the cell's base) and pressed
     // against the rim: the rim is a jump, not a step. The start there is the node beside it (locateNode takes the floor
     // 0.31 lower next door), so the move out is planned as a walk; without the jump it timed out three times and the
     // goto ended unreachable from a cauldron's centre (nav-r6.test.ts)
@@ -397,7 +396,7 @@ export class PathFollower {
 
     if (target.move === 'drop') {
       if (s.onGround) {
-        // creep off the edge (Track R1: slower into a cell beside lava: the fall's coast carried the body 0.23 past the
+        // creep off the edge (slower into a cell beside lava: the fall's coast carried the body 0.23 past the
         // landing's centre into the lava beside it, lava:11:10)
         if (speed > (this.hazardBeside(target) ? HAZARD_TURN_SPEED : 0.12) && dTarget < 1.2) forward = 0;
       } else if (dTarget - speed * AIR_COAST < 0.05) {
@@ -405,8 +404,8 @@ export class PathFollower {
       }
     }
 
-    // Track AJ: edge sneaking: the body centre within 0.3 of an edge with a deep drop (or lava) beyond
-    // Track BC: a sneak move (into, through or out of a cell the body only fits sneaking): sneak held for the whole move,
+    // edge sneaking: the body centre within 0.3 of an edge with a deep drop (or lava) beyond
+    // a sneak move (into, through or out of a cell the body only fits sneaking): sneak held for the whole move,
     // and until the whole footprint is out from under the low ceiling (released a step early, the server kept the body
     // crouched and slow for a tick while the local body stood up: 1 correction of 0.14 at the passage's exit)
     const sneak = target.move === 'sneak' || this.underLowCeiling(p, target.y) || (this.edgeSneak && s.onGround && !jump && (target.move === 'walk' || target.move === 'diag') && this.nearUnsafeEdge(p, target.y));
@@ -414,14 +413,14 @@ export class PathFollower {
       this.sneakTicks++;
     }
 
-    // Track R1: no step that coasts the body into lava: where it would slide to, at the speed it has, touches no lava cell
+    // no step that coasts the body into lava: where it would slide to, at the speed it has, touches no lava cell
     if (forward === 1 && s.onGround && this.coastsIntoLava(p, s.vel)) forward = 0;
 
     // (BDS does not start a sprint right after a sneak: the server walks on while the client would sprint)
     if (this.sprint && this.pressGuard.sinceSneak > SPRINT_AFTER_SNEAK && forward === 1 && s.onGround && err < 15 && this.runLength(p) > 5) sprint = true;
     // BDS keeps a sprint while forward is held: releasing forward for one tick is what ends it
     if (s.sprinting && !sprint && forward === 1 && s.onGround) forward = 0;
-    // Track M9: the sprint-jump on a straight level run
+    // the sprint-jump on a straight level run
     if (this.sprintJump && sprint && forward === 1 && !jump) {
       const aimLevel = (a.move === 'walk' || a.move === 'diag') && Math.abs(a.feet - p.y) < 1e-3;
       if (sprintJumpOk({ sprinting: s.sprinting === true, onGround: s.onGround, aimLevel, dAim, err, runLength: this.runLength(p), hazard: this.hazardBeside(a) || this.hazardBeside(target), sneak, finalLeg })) jump = true;
@@ -430,7 +429,7 @@ export class PathFollower {
     return { cmd: { forward, strafe: 0, yaw: this.yaw, jump, sprint, sneak }, done: false };
   }
 
-  // ---- Track AJ: movement variety (docs/pathfinding.md "Movement variety") -------------------------
+  // ---- movement variety (docs/pathfinding.md "Movement variety") -------------------------
 
   /** Index of the last node of the climb run starting at i (consecutive 'climb' nodes in one column). */
   private climbRunEnd(i: number): number {
@@ -441,7 +440,7 @@ export class PathFollower {
   }
 
   /**
-   * Track R6: the feet rest on the floor inside a bowl of their own cell (NavGrid.perch of the cell, its boxes reaching
+   * the feet rest on the floor inside a bowl of their own cell (NavGrid.perch of the cell, its boxes reaching
    * 1: a cauldron's or a composter's rim round it), within 0.05.
    */
   private inBowl(p: Vec3): boolean {
@@ -482,11 +481,11 @@ export class PathFollower {
     const cmd = { forward: 0, strafe: 0, yaw: this.yaw ?? 0, jump: false, sprint: false, sneak: false };
     if (m === 'dive') return this.dive(cmd, s, target);
     if (m === 'swim') {
-      // Track BG: still above the water (a drop into it, e.g. through a hatch): the entry node itself, not one beyond it
+      // still above the water (a drop into it, e.g. through a hatch): the entry node itself, not one beyond it
       const aim = p.y > target.feet + 1.2 ? this.index : this.swimAim(p);
       this.index = aim;
       const a = this.path[aim]!;
-      // Track W1: up a column onto the surface (from a dive node below): centred in it (a waterfall has open sides)
+      // up a column onto the surface (from a dive node below): centred in it (a waterfall has open sides)
       const prev = this.path[aim - 1];
       if (prev?.x === a.x && prev.z === a.z && prev.feet < a.feet - 0.5 && p.y < a.feet - 0.2) this.centre(cmd, s, a.x + 0.5, a.z + 0.5, true);
       else this.steer(cmd, a.x + 0.5 - p.x, a.z + 0.5 - p.z);
@@ -505,7 +504,7 @@ export class PathFollower {
       const end = this.path[j]!;
       const inCol = Math.floor(p.x) === end.x && Math.floor(p.z) === end.z;
       const dy = end.feet - p.y;
-      if (s.onGround && dy < -0.5 && this.hatchEntry(cmd, s, end)) return cmd; // Track BG: the 0.63 gap of a hatch
+      if (s.onGround && dy < -0.5 && this.hatchEntry(cmd, s, end)) return cmd; // the 0.63 gap of a hatch
       if (!inCol) {
         // into the column: walk towards its centre, slowly near it
         this.steer(cmd, end.x + 0.5 - p.x, end.z + 0.5 - p.z);
@@ -515,8 +514,8 @@ export class PathFollower {
         return cmd;
       }
       // hold the column, clear of a ladder's box (touching it while sliding would climb)
-      const [tx, tz, tight] = this.columnTarget(end.x, Math.floor(p.y + 1e-3), end.z, s.onGround && dy < -0.5 ? 'drop' : dy > 0.02 ? 'up' : 'down'); // Track BG: the mode
-      // (Track BG: in the 0.63 gap of a hatch panel opposite the ladder the walk goes on in a straight line to its middle)
+      const [tx, tz, tight] = this.columnTarget(end.x, Math.floor(p.y + 1e-3), end.z, s.onGround && dy < -0.5 ? 'drop' : dy > 0.02 ? 'up' : 'down'); // the mode
+      // (in the 0.63 gap of a hatch panel opposite the ladder the walk goes on in a straight line to its middle)
       if (s.onGround && dy < -0.5 && Math.hypot(tx - p.x, tz - p.z) > (tight ? 0.008 : 0.05)) {
         // still standing on the ladder's top: walk on until the body drops into the column (clear of the box)
         this.steer(cmd, tx - p.x, tz - p.z);
@@ -586,7 +585,7 @@ export class PathFollower {
   }
 
   /**
-   * Track W1: a dive target (docs/pathfinding.md "Water (Track W1)"): towards its column (centred in it for a move
+   * a dive target (docs/pathfinding.md "Water"): towards its column (centred in it for a move
    * up or down the same column, as in a 1 x 1 shaft or a waterfall), its height held with the keys the server
    * swims with: jump below it (0.135 a tick up), sneak more than DIVE_SINK above it (about 0.2 a tick down; never
    * with forward: BDS slows a sneaking swim differently from the model), else jump only while sinking.
@@ -601,13 +600,13 @@ export class PathFollower {
     if (sameColumn || (inCol && Math.hypot(tx - p.x, tz - p.z) < 0.3)) this.centre(cmd, s, tx, tz, true);
     else this.steer(cmd, tx - p.x, tz - p.z);
     const dy = target.feet - p.y;
-    // Track W2 way: standing on the ground out of the water over a dive node below (the guard left the body on the rim of
+    // standing on the ground out of the water over a dive node below (the guard left the body on the rim of
     // the pool, its box 0.03 over the edge of the block beside; the plan from there dives): no sneak (a sneaking body
     // never steps off an edge: the move timed out three times, 27 ticks each, on the Realm), the walk to the column's
     // centre above takes it off the rim into the water
     const wet = s.inWater === true || this.grid.cls(Math.floor(p.x), Math.floor(p.y + 0.01), Math.floor(p.z))?.liquid === 'water';
     if (s.onGround && !wet && dy < -DIVE_SINK) return cmd;
-    // Track R1: a block two over the target's feet cell (a flooded tunnel 2 high under its roof): the floating body's
+    // a block two over the target's feet cell (a flooded tunnel 2 high under its roof): the floating body's
     // head would meet it (the body floated 0.27 over the node and stood at the roof's edge until it drowned,
     // water:12:8): sunk first, no forward until the body fits under it
     const roof = (this.grid.cls(target.x, target.y + 2, target.z)?.boxes.length ?? 0) > 0;
@@ -655,7 +654,7 @@ export class PathFollower {
       cmd.forward = 0;
       return;
     }
-    // Track BG2: a centre behind the body (an overshoot) is reached backing up, not after a turn of up to 180
+    // a centre behind the body (an overshoot) is reached backing up, not after a turn of up to 180
     // degrees at 30 per tick with no input meanwhile: dropped into a hatch's column with some speed left, the
     // body hit the far side of the shaft during the turn (a ladder cell: the server climbs, a 0.72 correction)
     const back = d > 0.05 && Math.abs(angleDiff(this.yaw ?? cmd.yaw, yawTowards(dx, dz) + 180)) <= 60;
@@ -677,7 +676,7 @@ export class PathFollower {
   }
 
   /**
-   * Track BG: dropping into a climber column through the tight gap of a hatch panel opposite the ladder (the
+   * dropping into a climber column through the tight gap of a hatch panel opposite the ladder (the
    * body's centre must be within 0.0125 of the gap's middle along that axis, or it stands on the ladder's top or
    * touches the panel, and a touch while falling into the ladder's cell climbs on BDS): at rest on the floor
    * beside the column, a single tick of forward (PULSE far) aimed so that its share along the tight axis is the
@@ -736,7 +735,7 @@ export class PathFollower {
         if (b[5] - b[2] < 0.5) tz = z + (b[2] > 0.5 ? 0.4 : 0.6);
       }
     }
-    // Track BG: an open trapdoor's panel in the cells the body passes (a hatch over the ladder, or under the body)
+    // an open trapdoor's panel in the cells the body passes (a hatch over the ladder, or under the body)
     let panel = false;
     for (let cy = y - 1; cy <= y + 2 && !panel; cy++) {
       const c = this.grid.cls(x, cy, z);
@@ -749,7 +748,7 @@ export class PathFollower {
   }
 
   /**
-   * Track BG: the body centre's target along `axis` in a column with an open trapdoor's panel: the thin boxes
+   * the body centre's target along `axis` in a column with an open trapdoor's panel: the thin boxes
    * (panels, ladders) in cells y - 1 .. y + 2 at the column's sides bound the centre to [lo, hi]. With room the
    * target `t` is kept PANEL_CLEAR inside. In the tight gap of a panel opposite a ladder (0.63 for the 0.6 body):
    * climbing up, pressed against the ladder beside the body (jump held anyway: the collision holds it 0.03 clear
@@ -835,7 +834,7 @@ export class PathFollower {
   }
 
   /**
-   * Track BC: a corner of the body's footprint is in a cell the body only fits sneaking (feet cell free, not
+   * a corner of the body's footprint is in a cell the body only fits sneaking (feet cell free, not
    * standable: a low ceiling). Read only while the path has sneak moves.
    */
   private underLowCeiling(p: Vec3, y: number): boolean {
@@ -882,11 +881,11 @@ export class PathFollower {
 
   private inNode(p: Vec3, node: PathNode, onGround: boolean): boolean {
     if (Math.floor(p.x) !== node.x || Math.floor(p.z) !== node.z) return false;
-    // Track AJ: a swimming body bobs between 1 below and 0.6 above the surface cell
+    // a swimming body bobs between 1 below and 0.6 above the surface cell
     if (node.move === 'swim') return p.y > node.feet - 1 && p.y < node.feet + 1.2;
-    if (node.move === 'dive') return p.y > node.feet - DIVE_BELOW && p.y < node.feet + DIVE_ABOVE; // Track W1
+    if (node.move === 'dive') return p.y > node.feet - DIVE_BELOW && p.y < node.feet + DIVE_ABOVE;
     if (Math.abs(p.y - node.feet) >= 0.6) return false;
-    if ((node.move === 'jump' || node.move === 'drop' || node.move === 'pillar' || node.move === 'swimOut' || node.move === 'climbOut' || node.move === 'parkour' || node.move === 'downward') && !onGround) return false; // Track BC: downward
+    if ((node.move === 'jump' || node.move === 'drop' || node.move === 'pillar' || node.move === 'swimOut' || node.move === 'climbOut' || node.move === 'parkour' || node.move === 'downward') && !onGround) return false; // downward
     return true;
   }
 
@@ -896,7 +895,7 @@ export class PathFollower {
    */
   private lineClear(p: Vec3, j: number): boolean {
     const n = this.path[j]!;
-    if (n.move !== 'walk' && n.move !== 'diag') return false; // (Track BC: a sneak node is not standable: aimed at node by node)
+    if (n.move !== 'walk' && n.move !== 'diag') return false; // (a sneak node is not standable: aimed at node by node)
     const feet = n.feet;
     if (Math.abs(p.y - feet) > 1e-3) return false;
     const tx = n.x + 0.5;
@@ -915,13 +914,13 @@ export class PathFollower {
         const f = this.grid.stand(Math.floor(sx + ox), n.y, Math.floor(sz + oz));
         if (f === undefined || Number.isNaN(f) || Math.abs(f - feet) > 1e-6) return false;
       }
-      // Track S: no shortcut through cells the planner penalised more than the nodes it skips (avoidance)
+      // no shortcut through cells the planner penalised more than the nodes it skips (avoidance)
       if (this.cellCost && this.cellCost(Math.floor(sx), n.y, Math.floor(sz)) > this.skippedCost(j) + 1e-9) return false;
     }
     return true;
   }
 
-  /** Track R1: the body box where the body would come to rest from `p` at velocity `v` (stepped, forward held a tick) touches lava at its feet or body height. */
+  /** the body box where the body would come to rest from `p` at velocity `v` (stepped, forward held a tick) touches lava at its feet or body height. */
   private coastsIntoLava(p: Vec3, v: Vec3): boolean {
     const k = 1 + GROUND_COAST;
     for (const t of [0.5, 1]) {
@@ -934,7 +933,7 @@ export class PathFollower {
     return false;
   }
 
-  /** Track R1: the body box swept along the straight line from `p` to node n's centre touches lava (feet or body height). */
+  /** the body box swept along the straight line from `p` to node n's centre touches lava (feet or body height). */
   private sweepsLava(p: Vec3, n: PathNode): boolean {
     const ex = n.x + 0.5 - p.x;
     const ez = n.z + 0.5 - p.z;
@@ -950,13 +949,13 @@ export class PathFollower {
     return false;
   }
 
-  /** Track R1: the node after i is beside lava (a hazard). */
+  /** the node after i is beside lava (a hazard). */
   private hazardNext(i: number): boolean {
     const n = this.path[i + 1];
     return n !== undefined && this.hazardBeside(n);
   }
 
-  /** Track R1: the path changes direction at node i (from the node before to the node after, in x and z). */
+  /** the path changes direction at node i (from the node before to the node after, in x and z). */
   private turnsAt(i: number): boolean {
     const a = this.path[i - 1];
     const b = this.path[i]!;
@@ -965,9 +964,9 @@ export class PathFollower {
     return Math.sign(b.x - a.x) !== Math.sign(c.x - b.x) || Math.sign(b.z - a.z) !== Math.sign(c.z - b.z);
   }
 
-  /** Track R1: lava or a hazard in a cell beside (8 around, body height and the floor's level) node n's cells. */
+  /** lava or a hazard in a cell beside (8 around, body height and the floor's level) node n's cells. */
   /**
-   * Track W2 way: the move into `n` is a drop the body creeps off at HAZARD_TURN_SPEED (lava or a hazard beside the
+   * the move into `n` is a drop the body creeps off at HAZARD_TURN_SPEED (lava or a hazard beside the
    * landing): one forward press each DOUBLE_TAP_GUARD + 1 ticks, about 0.02 blocks a tick (the cave fixture: 0.62 blocks
    * in 33 ticks). The navigator's move timeout counts it (DROP_CREEP_TICKS).
    */
@@ -987,7 +986,7 @@ export class PathFollower {
     return false;
   }
 
-  /** Track S: the highest extra cost among the path nodes from the current one to j. */
+  /** the highest extra cost among the path nodes from the current one to j. */
   private skippedCost(j: number): number {
     let m = 0;
     for (let k = Math.max(0, this.index - 1); k <= j; k++) m = Math.max(m, this.cellCost!(this.path[k]!.x, this.path[k]!.y, this.path[k]!.z));

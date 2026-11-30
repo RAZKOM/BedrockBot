@@ -1,9 +1,9 @@
-// Track M9 (docs/pve.md "Track M9: losing a following archer", ADR 0079): a blade crafted when an archer is in sight and
+// docs/pve.md "losing a following archer", decision 0079: a blade crafted when an archer is in sight and
 // none is carried (PveRules `craftBlade`, off by default: the craft places a crafting table and digs it up again).
 //
-// A bot with no blade runs from an archer at any health (Track M6, `bareArcher`), and a pillager follows such a flight for
+// A bot with no blade runs from an archer at any health (`bareArcher`), and a pillager follows such a flight for
 // minutes at about a sprint's speed: in the long case most runs died in the second minute. A stone sword fights a lone
-// pillager or skeleton in a few seconds (Track M4's stone kit took 4 to 7 damage from one pillager). So with the
+// pillager or skeleton in a few seconds (a stone kit took 4 to 7 damage from one pillager). So with the
 // materials carried (the crafter's plan: cobblestone and sticks, planks or a table for the 3 x 3 grid) and the health at
 // BLADE_CRAFT_HEALTH or over, a lone archer (no other hostile within BLADE_LONE) and no melee mob within BLADE_MELEE_CLEAR, the bot crafts the best sword it can
 // (BLADE_ITEMS) where it stands; the flight on foot from that archer waits for it (PveController.fleeReason), then guard
@@ -41,7 +41,7 @@ export interface BladeHost {
   readonly rules: { readonly craftBlade: boolean };
   position(): Vec3;
   health(): number;
-  /** Track M6: no blade carried and an archer with a line on the bot within 16. */
+  /** no blade carried and an archer with a line on the bot within 16. */
   bareArcher(me: Vec3): EntityInfo | undefined;
   meleeWithin(me: Vec3, r: number): boolean;
   threatsNear(me: Vec3, r: number): readonly unknown[];

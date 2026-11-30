@@ -1,4 +1,4 @@
-// Landing by time (flight v2, Track L1; docs/flight.md "Landing by time (Track L1)", decisions/0076-land-by-time.md).
+// Landing by time (flight v2, docs/flight.md "Landing by time", decisions/0076-land-by-time.md).
 // The owner, 2026-11-09: "It should try to land as close as it can but it shouldn't waste a whole 10 s of go-around to
 // save 2 s of walking." Every landing decision is priced in seconds:
 //
@@ -16,9 +16,9 @@
 // The constants come from the live bot's log (the Realm, 2026-10-30 to 2026-11-09: 131 flights, 36 with a go-around)
 // and from the replica of the owner's cave (bds-fly2); each says where.
 //
-// Track L2: a walk a probe confirmed is priced by the probe's own plan (its path cost in ticks, the surface preference
+// a walk a probe confirmed is priced by the probe's own plan (its path cost in ticks, the surface preference
 // taken out: `probeTicks`), not by its length at one pace; WALK_S_PER_BLOCK prices only walks no probe planned.
-import { TICKS } from '../nav/costs.ts'; // Track L2: the probe's walking pace
+import { TICKS } from '../nav/costs.ts'; // the probe's walking pace
 
 /**
  * Seconds a go-around costs: the median time between two go-around decisions on the Realm (91 pairs, 2026-10-30 to
@@ -43,10 +43,10 @@ export const UNKNOWN_DETOUR = 1.5;
 /** ... plus this many seconds for the risk that it does not walk at all (the Realm's hill-top landings over the cave). */
 export const UNKNOWN_RISK_S = 15;
 
-/** Track L2: game ticks a second. */
+/** game ticks a second. */
 export const TICKS_PER_S = 20;
 /**
- * Track L2 (docs/flight.md "Landing by time", "L2"): the walker's real ticks over the probe's planned ticks (the probe's
+ * docs/flight.md "Landing by time", "L2": the walker's real ticks over the probe's planned ticks (the probe's
  * path cost without the surface preference, `probeTicks`). Measured on the owner's cave (the private fixture,
  * `scripts/land-probe-bench.ts`): the navigator in a closed loop over 8 walks between the cave's waypoints (11 to 129
  * blocks, one partly swimming): real / planned 1.00 to 1.21, median 1.07; the price's error 3 to 12 % (6 % on average)
@@ -54,7 +54,7 @@ export const TICKS_PER_S = 20;
  */
 export const PATH_PACE = 1.07;
 /**
- * Track L2: the probe plans at the walking pace (reach.ts probePath: sprint off, 4.63 ticks a block on the flat, the
+ * the probe plans at the walking pace (reach.ts probePath: sprint off, 4.63 ticks a block on the flat, the
  * cheapest move per block of straight distance), so no probed walk is shorter in seconds than its straight distance
  * times this: the landing search's stop rule compares the candidates' lower bounds in seconds by it.
  */
@@ -82,7 +82,7 @@ export const GOAROUND_P_REPEAT = 0.02;
 export const GOAROUND_P_OTHER = 0.5;
 
 /**
- * Track F14 (docs/flight.md "The way down to the landing"): the chance that the approach after a go-around lands when the
+ * docs/flight.md "The way down to the landing": the chance that the approach after a go-around lands when the
  * landing has a rim that was given to it (brain.ts lookRim: the go-around is flown over what stands round the landing and
  * the body comes back in over it, the brake over the centre and the elevator down). GOAROUND_P was measured on go-arounds
  * that came back along the ground into what the first approach had met. Offline on a real place (the brain on stepBody
@@ -93,7 +93,7 @@ export const GOAROUND_P_OTHER = 0.5;
  */
 export const GOAROUND_P_OVER = 0.9;
 
-/** The chance the next approach lands after a go-around for a miss of `kind`, the go-around before (if any) having failed as `previous`; `first` (Track F14): the chance of a first go-around where it is not GOAROUND_P's. */
+/** The chance the next approach lands after a go-around for a miss of `kind`, the go-around before (if any) having failed as `previous`; `first`: the chance of a first go-around where it is not GOAROUND_P's. */
 export function goAroundChance(kind: MissKind, previous?: MissKind, first?: number): number {
   const p = first ?? GOAROUND_P[kind];
   if (previous === undefined) return p;
@@ -104,20 +104,20 @@ export function goAroundChance(kind: MissKind, previous?: MissKind, first?: numb
 export interface WalkEstimate {
   blocks: number;
   known: boolean;
-  /** Track L2: the probe's planned ticks of a confirmed walk (`probeTicks`); absent: priced by its blocks at WALK_S_PER_BLOCK. */
+  /** the probe's planned ticks of a confirmed walk (`probeTicks`); absent: priced by its blocks at WALK_S_PER_BLOCK. */
   ticks?: number;
 }
 
-/** Track L2: how a walk was priced, for the log: the probe's path, its blocks at the pace, or an unconfirmed estimate. */
+/** how a walk was priced, for the log: the probe's path, its blocks at the pace, or an unconfirmed estimate. */
 export type WalkPrice = 'path' | 'pace' | 'unknown';
 
-/** Track L2: which price `walkSeconds` gives a walk. */
+/** which price `walkSeconds` gives a walk. */
 export function walkPriceOf(w: WalkEstimate): WalkPrice {
   return !w.known ? 'unknown' : w.ticks !== undefined && Number.isFinite(w.ticks) ? 'path' : 'pace';
 }
 
 /**
- * Seconds of a walk: a confirmed one by its probe's planned ticks at TICKS_PER_S times PATH_PACE (Track L2; without ticks
+ * Seconds of a walk: a confirmed one by its probe's planned ticks at TICKS_PER_S times PATH_PACE (without ticks
  * its blocks at WALK_S_PER_BLOCK), an unconfirmed one as the estimate times UNKNOWN_DETOUR at WALK_S_PER_BLOCK plus
  * UNKNOWN_RISK_S.
  */
@@ -128,7 +128,7 @@ export function walkSeconds(w: WalkEstimate): number {
   return by === 'pace' ? w.blocks * WALK_S_PER_BLOCK : w.blocks * UNKNOWN_DETOUR * WALK_S_PER_BLOCK + UNKNOWN_RISK_S;
 }
 
-/** Track L2: a node of a probe's path as `probeTicks` reads it (nav/astar.ts PathNode). */
+/** a node of a probe's path as `probeTicks` reads it (nav/astar.ts PathNode). */
 export interface ProbeNode {
   x: number;
   z: number;
@@ -138,7 +138,7 @@ export interface ProbeNode {
   cost: number;
 }
 
-/** Track L2: the planner's preference terms in a path's cost that are no time (nav/costs.ts). */
+/** the planner's preference terms in a path's cost that are no time (nav/costs.ts). */
 export interface ProbePreferences {
   /** Ticks a node with a roof over its head pays (`underground`; 0 when the probe planned without it) ... */
   underground: number;
@@ -151,7 +151,7 @@ export interface ProbePreferences {
 }
 
 /**
- * Track L2: the probe's planned ticks of a walk: the path's move costs without the preference terms that are no time (the
+ * the probe's planned ticks of a walk: the path's move costs without the preference terms that are no time (the
  * surface preference per node under a roof, the extra for a drop that cannot be climbed back). What remains is the walk,
  * the jumps, the drops, the swims and any door at the planner's tick costs.
  */
@@ -187,7 +187,7 @@ export interface GoAroundQuestion {
   offers: readonly LandingOffer[];
   /** A go-around is possible at all (one left, a rocket at hand). */
   canGoAround: boolean;
-  /** Track F14: the chance a first go-around lands where it is not GOAROUND_P's (a landing flown back in over its rim: GOAROUND_P_OVER). */
+  /** the chance a first go-around lands where it is not GOAROUND_P's (a landing flown back in over its rim: GOAROUND_P_OVER). */
   chance?: number;
 }
 
@@ -227,7 +227,7 @@ export function decideGoAround(q: GoAroundQuestion): GoAroundAnswer {
 }
 
 /**
- * Track L1, the hold over a goal whose ground is not all loaded: the best confirmed landing on the loaded part
+ * the hold over a goal whose ground is not all loaded: the best confirmed landing on the loaded part
  * (`partialWalkS`) is taken when no landing on the unloaded part could save more than waiting for the next look costs:
  * `boundWalkS` is the least walk any unloaded column could have (its straight distance from the goal, walked at
  * WALK_S_PER_BLOCK), `waitS` the time until the next look (LOOK_EVERY ticks).

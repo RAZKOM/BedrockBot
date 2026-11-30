@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AI (docs/explore.md): `!explore` on bds-explore (seed 7, natural
+// e2e (tag @bds), docs/explore.md: `!explore` on bds-explore (seed 7, natural
 // terrain, peaceful). One afk-task bot (walking, the CLI's wiring, in-memory settings) with a world
 // cache of its own in a temp directory:
 //   walk     a fresh spawn in a random far area (dry land); `!explore 64`: `!pause` after the first

@@ -1,4 +1,4 @@
-// Track BK (docs/mining.md "Quarry and tunnel", decision 0053): `!quarry` / `!tunnel` planning (boxes,
+// docs/mining.md "Quarry and tunnel", decision 0053: `!quarry` / `!tunnel` planning (boxes,
 // slices, the staircase, the argument forms) and whole jobs on the builder's flat fake world (the bot
 // walks by teleporting, digs at once): layer order, the stairs kept, refusals (liquids stop their
 // columns, built blocks stay), stop and pause / resume, the tunnel's lane, floor and torches.

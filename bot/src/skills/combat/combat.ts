@@ -7,7 +7,7 @@
 //
 // One fight at a time, driven from the InputLoop's before-step hook:
 // - weapon: the best hotbar weapon (sword > axe > anything); with no sword or axe in the hotbar a
-//   sword / axe from the main inventory is moved into the hotbar first (Track V, hotbar-moves.ts; the
+//   sword / axe from the main inventory is moved into the hotbar first (hotbar-moves.ts; the
 //   approach goes on meanwhile, strikes wait for the move, at most 40 ticks);
 // - far (more than 3.5 blocks horizontally, or another level): the navigator walks a `near` goal of
 //   radius 2.5 around the target, re-planned when the target moved more than 1.5 blocks (sprint when
@@ -21,7 +21,7 @@
 // - stop when the target dies (death_animation / health 0), disappears, stays farther than
 //   `maxRange` for 100 ticks, or the fight times out.
 //
-// Track V (wave 7, docs/pve.md "Creepers", "Ranged mobs", "Targeting"):
+// docs/pve.md "Creepers", "Ranged mobs", "Targeting": 
 // - creeper protocol, hit and run: sprint in for the strike (sprint knockback), then sprint away until
 //   8 blocks (measured on BDS: the fuse lights within about 3.5 blocks, so at every strike, and the
 //   explosion follows 31 ticks later), wait until the fuse has been out 10 ticks, repeat; never more
@@ -36,7 +36,7 @@
 // - every own health drop while the nearest hostile is an archer counts as an arrow hit
 //   (`totals.arrowHits`, `FightResult.arrowHits`).
 //
-// Track AH (wave 9, combat v3, docs/pve.md "Targeting" and "Shield", decision 0029):
+// combat v3, docs/pve.md "Targeting" and "Shield", decision 0029: 
 // - re-targeting: on every strike cycle the fight re-picks its target among the threats within reach
 //   (targeting.pickInReach: the mob that hit us in the last 10 s, then a creeper, then the nearest; the
 //   current target keeps a 0.3-block bonus); a target that leaves reach while another threat is in
@@ -51,7 +51,7 @@
 //   after a creeper's fuse lights (backing off facing it); never on a strike tick or within reach of
 //   a melee target.
 //
-// Track AO (wave 9, docs/pve.md "Path-reachable targets", decision 0036): fast failure. An approach goto
+// docs/pve.md "Path-reachable targets", decision 0036: fast failure. An approach goto
 // that ends `unreachable` ends the target at once (`approachTries`, default 1; was 3 gotos, each with the
 // navigator's own 3 failed plans), and a target the bot neither gets 0.5 blocks closer to nor lands a hit
 // on for `stallTicks` (60) while out of reach (or after 5 strikes in reach without a hit: a window or
@@ -62,7 +62,7 @@
 // 'item_use_on_entity', transaction_data { entity_runtime_id, action_type 'attack', hotbar_slot,
 // hand 'main_hand', held_item (the wire item as the server sent it), player_pos (eye), click_pos 0 }.
 import { hasMending } from '../survival/tools.ts';
-import { foodInfo } from '../survival/eat.ts'; // Track E3: no blade strike while food is held
+import { foodInfo } from '../survival/eat.ts'; // no blade strike while food is held
 import { silentLogger, type Logger } from '../../log.ts';
 import { events } from '../../events/bus.ts'; // decision 0059: combat.fight / combat.kill
 import type { ItemV4 } from '../../world/packets.ts';
@@ -73,7 +73,7 @@ import { angleDiff, turnTowards, yawTowards } from '../nav/follower.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { aimPoint, bareType, classify, entityFeet, isArcher, isCreeper, isFlying, isPlayerEntity, reachDistance, type MobTracker } from './hostiles.ts';
-import { safeCell } from './dodge.ts'; // Track M7: the rush's straight line
+import { safeCell } from './dodge.ts'; // the rush's straight line
 import { CREEPER_BLOCK_TICKS, ShieldController } from './shield.ts';
 import { crowdOf, CROWD_COUNT, CROWD_HEALTH, inReach, pickInReach, type GridLike } from './targeting.ts';
 
@@ -120,7 +120,7 @@ export interface CombatDeps {
   inventory: {
     readonly slots: readonly (ItemStack | null)[];
     readonly selected: number;
-    /** Track AH: other windows (119 offhand) and model updates, for the shield. */
+    /** other windows (119 offhand) and model updates, for the shield. */
     window?(id: number): { slots: readonly (ItemStack | null)[] } | undefined;
     setItem?(window: number, slot: number, item: ItemStack | null): void;
   };
@@ -131,11 +131,11 @@ export interface CombatDeps {
   /** Own runtime id (animate packet). */
   selfRuntimeId: () => bigint;
   /**
-   * Track V: the task's Containers for main inventory -> hotbar moves. Default: the ones attached to
+   * the task's Containers for main inventory -> hotbar moves. Default: the ones attached to
    * the mover (BotSkills, through `attach`), read at every pull. Never a second instance.
    */
   containers?: () => HotbarMoveContainers | undefined;
-  /** Track V: the planner's grid (cover cells). Default: `mover.nav.grid`. */
+  /** the planner's grid (cover cells). Default: `mover.nav.grid`. */
   grid?: () => GridLike | undefined;
   logger?: Logger;
 }
@@ -161,16 +161,16 @@ export interface FightOptions {
   creeperAvoid?: number;
   /** Fight a creeper that comes within 6 blocks first (then go back to the target). Default true. */
   creeperFirst?: boolean;
-  /** Track AH: re-pick the target within reach on every strike cycle. Default: the controller's `retarget` (true). */
+  /** re-pick the target within reach on every strike cycle. Default: the controller's `retarget` (true). */
   retarget?: boolean;
-  /** Track AH: the crowd rule ends the fight `crowded`. Default: the controller's `crowdRule` (true). */
+  /** the crowd rule ends the fight `crowded`. Default: the controller's `crowdRule` (true). */
   crowd?: boolean;
-  /** Track AO: approach gotos ending `unreachable` before the target ends `unreachable`. Default 1 (was 3). */
+  /** approach gotos ending `unreachable` before the target ends `unreachable`. Default 1 (was 3). */
   approachTries?: number;
-  /** Track AO: ticks without getting 0.5 blocks closer or landing a hit before the target ends `unreachable`. Default 60; 0 = off. */
+  /** ticks without getting 0.5 blocks closer or landing a hit before the target ends `unreachable`. Default 60; 0 = off. */
   stallTicks?: number;
   /**
-   * Track M7 (the PvE controller's `witchRush`): the requested target is to die before it can act again (a witch before her
+   * the PvE controller's `witchRush`: the requested target is to die before it can act again (a witch before her
    * next throw). While it is the target: the approach sprints while it is out of reach, the shield stays down (a raised
    * shield is a sneak: the body creeps), no re-pick within reach (the reflex strikes those), and a creeper is fought in
    * between only once it is lit or within RUSH_CREEPER_NEAR. Default false.
@@ -179,18 +179,18 @@ export interface FightOptions {
 }
 
 /**
- * Track M7: in a rush (FightOptions.rush) a creeper is fought in between only from this close (feet, 3D) or once lit. Its
+ * in a rush (FightOptions.rush) a creeper is fought in between only from this close (feet, 3D) or once lit. Its
  * fuse lights at 3.03 to 3.15 feet to feet (docs/pve.md "Server rules"); within CREEPER_FIRST (6) it was fought at once,
  * and on the live kit's `mixed-8` the creeper in between took 60 to 135 ticks while the witch threw.
  */
 export const RUSH_CREEPER_NEAR = 3.5;
 /**
- * Track M7: in a rush the controller steers straight at the target (sprinting while out of reach) from this far (level
+ * in a rush the controller steers straight at the target (sprinting while out of reach) from this far (level
  * blocks) when the line to it is known safe ground (rushLineClear); farther, or over unknown or unsafe ground, the navigator
  * approaches. The navigator sprints only with more than 8 blocks of straight path left, so a 4 to 8 block approach walked.
  */
 export const RUSH_STEER = 8;
-/** Track M7: the line to the target is checked up to this far before it (its own cell and the one in front of it). */
+/** the line to the target is checked up to this far before it (its own cell and the one in front of it). */
 const RUSH_STOP_SHORT = 1;
 
 export type FightOutcome =
@@ -220,19 +220,19 @@ export interface FightResult {
   /** Own health lost during the fight (sum of drops). */
   damageTaken: number;
   weapon: string | null;
-  /** Track V: own health drops while the nearest hostile was an archer. */
+  /** own health drops while the nearest hostile was an archer. */
   arrowHits?: number;
-  /** Track V: the weapon was moved from the main inventory into the hotbar for this fight. */
+  /** the weapon was moved from the main inventory into the hotbar for this fight. */
   pulled?: boolean;
-  /** Track V: creepers fought in between (type, outcome). */
+  /** creepers fought in between (type, outcome). */
   interludes?: { type: string; reason: FightOutcome }[];
-  /** Track AH: switches from a live target to another one within reach. */
+  /** switches from a live target to another one within reach. */
   retargets?: number;
-  /** Track AH: mobs killed in this fight (the target, others within reach, creepers in between). */
+  /** mobs killed in this fight (the target, others within reach, creepers in between). */
   kills?: number;
-  /** Track AH: ticks the shield was up. */
+  /** ticks the shield was up. */
   shieldTicks?: number;
-  /** Track M7: ticks the fight rushed its target (FightOptions.rush). */
+  /** ticks the fight rushed its target (FightOptions.rush). */
   rushTicks?: number;
 }
 
@@ -264,7 +264,7 @@ export function weaponScore(name: string | undefined): number {
   return 0; // food, blocks, torches: never a weapon (bds-pve 2026-10-30: a worn-out sword left the bot fighting with cooked beef, 21 damage taken)
 }
 
-/** Track E7: digging tools' melee damage (Bedrock's attack values; the measured strike is one more, as for the blades). */
+/** digging tools' melee damage (Bedrock's attack values; the measured strike is one more, as for the blades). */
 const TOOL_DAMAGE: Readonly<Record<string, number>> = {
   wooden_pickaxe: 2,
   golden_pickaxe: 2,
@@ -283,7 +283,7 @@ const TOOL_DAMAGE: Readonly<Record<string, number>> = {
 const SHARPNESS = 9;
 
 /**
- * Track E7: what one strike with this item takes from a mob that wears no armour (a creeper). Measured on BDS 1.26.60: a
+ * what one strike with this item takes from a mob that wears no armour (a creeper). Measured on BDS 1.26.60: a
  * fist or a block 0.9 to 1, a stone pickaxe 3.9, a stone sword 5.9, an iron sword 6.9 to 7.0 (7.0 on creepers), a
  * netherite sword 9: the table's value plus one; Sharpness 1.25 a level on top.
  */
@@ -303,7 +303,7 @@ export function bladeScore(item: Pick<ItemStack, 'name'>): number {
 
 /** The hotbar slot (0..8) with the best weapon; the selected slot wins ties. undefined = empty hotbar. */
 export function bestWeaponSlot(slots: readonly (ItemStack | null)[], selected: number, toolOk: (item: ItemStack) => boolean = () => true): number | undefined {
-  // intact weapons and tools first (Track S: worn ones are spared); a worn blade is still the best thing in a fight for
+  // intact weapons and tools first (worn ones are spared); a worn blade is still the best thing in a fight for
   // the bot's life, so a second pass takes a worn sword or axe over bare hands: one without Mending first (a Mending
   // blade set aside to be mended is the owner's important one), then any
   for (const pass of [toolOk, (it: ItemStack) => bladeScore(it) > 0 && !hasMending(it), (it: ItemStack) => bladeScore(it) > 0]) {
@@ -323,11 +323,11 @@ export function bestWeaponSlot(slots: readonly (ItemStack | null)[], selected: n
   return undefined;
 }
 
-/** Track E3: digging tools a blade strike may swap out of the hand (only while no dig runs: the dig's own hand). */
+/** digging tools a blade strike may swap out of the hand (only while no dig runs: the dig's own hand). */
 const SWAP_TOOLS = /_(pickaxe|shovel|hoe)$|^shears$/;
 
 /**
- * Track E3 (docs/pve.md "The blade strike", ADR 0100): may one strike be made with a blade from the hotbar instead of the
+ * docs/pve.md "The blade strike", decision 0100: may one strike be made with a blade from the hotbar instead of the
  * held item, the hand going back to the held item at once (the same tick's packets)? Only when the held item is no blade
  * and nothing is done with it that a slot change would end: an empty hand, a block (a pillar's, a seal's, a scaffold's)
  * that is not food, or a digging tool while no dig runs. Never food (a bite in progress is ended by the change), a bow, a
@@ -343,7 +343,7 @@ export function swapHandOk(held: Pick<ItemStack, 'name' | 'count' | 'blockRuntim
 }
 
 /**
- * Track E3: the hotbar slot of the blade a strike is made with when the held item is no blade (swapHandOk), or undefined:
+ * the hotbar slot of the blade a strike is made with when the held item is no blade (swapHandOk), or undefined:
  * the best intact sword or axe (bestWeaponSlot's passes: a worn one when nothing else), never the held slot.
  */
 export function bladeStrikeSlot(slots: readonly (ItemStack | null)[], selected: number, digging: boolean, toolOk: (item: ItemStack) => boolean = () => true, isFood?: (name: string) => boolean): number | undefined {
@@ -469,22 +469,22 @@ interface Target {
   avoiding: boolean;
   cover: Vec3 | undefined;
   coverFrom: Vec3 | undefined;
-  /** Track AH: tick the creeper's fuse last lit (shield up for 10 ticks after), and the fuse last tick. */
+  /** tick the creeper's fuse last lit (shield up for 10 ticks after), and the fuse last tick. */
   litAt: number;
   lastIgnited: boolean;
-  /** Track AH: tick of our last strike on it (its knockback is not "leaving reach"). */
+  /** tick of our last strike on it (its knockback is not "leaving reach"). */
   struckAt: number;
-  /** Track AO: the stall watchdog: tick of the last progress (-1 = not started), closest reach since, hits landed (seen), strikes since. */
+  /** the stall watchdog: tick of the last progress (-1 = not started), closest reach since, hits landed (seen), strikes since. */
   progressT: number;
   best: number;
   landedN: number;
   landedSeen: number;
   strikesSince: number;
-  /** Track M1: the mob's hurt count when progress was last seen (a reflex strike, an arrow count too). */
+  /** the mob's hurt count when progress was last seen (a reflex strike, an arrow count too). */
   hurtsSeen: number;
-  /** Track M2: where the body was at the last progress (STALL_MOVE). */
+  /** where the body was at the last progress (STALL_MOVE). */
   progressAt?: Vec3;
-  /** Track M2: tick of the last progress that was not a walk (closer, a hit landed, a hurt). */
+  /** tick of the last progress that was not a walk (closer, a hit landed, a hurt). */
   realT?: number;
 }
 
@@ -506,7 +506,7 @@ interface Fight {
   /** Creepers not to fight in between again until the tick (an unreachable one would loop). */
   skip: Map<bigint, number>;
   resolve: (r: FightResult) => void;
-  /** Track AH: the target the caller asked for, and whether it died. */
+  /** the target the caller asked for, and whether it died. */
   req: { rid: bigint; type: string };
   reqDead: boolean;
   retargets: number;
@@ -524,9 +524,9 @@ interface Fight {
   /** The target just changed within reach: face it at once this tick. */
   snap: boolean;
   shieldTicks: number;
-  /** Track M7: this tick the fight rushes its requested target (FightOptions.rush, the target alive and the one fought). */
+  /** this tick the fight rushes its requested target (FightOptions.rush, the target alive and the one fought). */
   rushing: boolean;
-  /** Track M7: ticks of the fight spent rushing (the result's `rushTicks`). */
+  /** ticks of the fight spent rushing (the result's `rushTicks`). */
   rushTicks: number;
 }
 
@@ -543,22 +543,22 @@ const CREEPER_FIRST = 6;
 const PULL_WAIT = 40;
 /** A flying target out of reach this long ends the fight `unreachable`. */
 const FLYING_OUT_OF_REACH = 20;
-/** Track AH: a fight starting this soon (ticks) after a `crowded` end does not apply the crowd rule. */
+/** a fight starting this soon (ticks) after a `crowded` end does not apply the crowd rule. */
 const CROWD_REPEAT_TICKS = 60;
-/** Track AO: no progress this long (ticks) ends the target `unreachable` (FightOptions.stallTicks default). */
+/** no progress this long (ticks) ends the target `unreachable` (FightOptions.stallTicks default). */
 export const STALL_TICKS = 60;
-/** Track AO: getting this much closer (eye to box) counts as progress. */
+/** getting this much closer (eye to box) counts as progress. */
 const STALL_GAIN = 0.5;
-/** Track AO: in reach, this many strikes without a hit landing count as no progress. */
+/** in reach, this many strikes without a hit landing count as no progress. */
 const STALL_STRIKES = 5;
 /**
- * Track M2: the body walking this far (level, the navigator's approach) since the last progress counts as progress too, and
+ * the body walking this far (level, the navigator's approach) since the last progress counts as progress too, and
  * the closest distance starts again from where it is. On the Realm's hillside the watchdog wrote off a witch 4.7 under the
  * bot, two skeletons and a zombie (closest 2.7 to 2.9, now 4.4 to 5.4: knocked back by the blade, or walking away down the
  * hill) while the approach was walking after them: a closest-ever distance cannot be beaten by a mob that moves off.
  */
 export const STALL_MOVE = 1.5;
-/** Track M2: a walk counts as progress for at most this long (ticks) after the last real progress. */
+/** a walk counts as progress for at most this long (ticks) after the last real progress. */
 export const STALL_WALK_TICKS = 300;
 
 export class CombatController {
@@ -570,20 +570,20 @@ export class CombatController {
   private readonly waiters: { left: number; resolve: () => void }[] = [];
   /** Totals over all fights (metrics). */
   readonly totals = { fights: 0, kills: 0, attacks: 0, landed: 0, arrowHits: 0, pulls: 0, creepersAvoided: 0, cover: 0, retargets: 0, crowded: 0, shieldTicks: 0, bladeStrikes: 0 };
-  /** Track AH: re-pick the target within reach on every strike cycle (FightOptions.retarget default). */
+  /** re-pick the target within reach on every strike cycle (FightOptions.retarget default). */
   retarget = true;
-  /** Track AH: the crowd rule (FightOptions.crowd default; targeting.crowded reads it too, for the flight). */
+  /** the crowd rule (FightOptions.crowd default; targeting.crowded reads it too, for the flight). */
   crowdRule = true;
-  /** Track AH: offhand shield (equip, archer shot prediction). */
+  /** offhand shield (equip, archer shot prediction). */
   readonly shield: ShieldController;
   private lastCrowdedN = -Infinity;
-  /** Track S: weapon choice skips items failing this (worn weapons, skills/survival/tools.ts); default all ok. */
+  /** weapon choice skips items failing this (worn weapons, skills/survival/tools.ts); default all ok. */
   toolOk: (item: ItemStack) => boolean = () => true;
-  /** Track V: main inventory -> hotbar moves (weapons here, pickaxes / axes / shovels for the Digger). */
+  /** main inventory -> hotbar moves (weapons here, pickaxes / axes / shovels for the Digger). */
   readonly puller: HotbarPuller;
 
   constructor(deps: CombatDeps & { toolOk?: (item: ItemStack) => boolean }) {
-    if (deps.toolOk) this.toolOk = deps.toolOk; // Track S
+    if (deps.toolOk) this.toolOk = deps.toolOk;
     this.d = deps;
     this.log = deps.logger ?? silentLogger;
     this.puller = new HotbarPuller({
@@ -629,7 +629,7 @@ export class CombatController {
     return this.active !== undefined;
   }
 
-  /** Track AH: a fight ended `crowded` in the last 5 ticks (the flee trigger, targeting.crowded). */
+  /** a fight ended `crowded` in the last 5 ticks (the flee trigger, targeting.crowded). */
   get crowdedRecently(): boolean {
     return this.n - this.lastCrowdedN <= 5;
   }
@@ -653,7 +653,7 @@ export class CombatController {
   /** Select the best weapon in the hotbar (sword > axe > anything). Returns its name, or null. */
   selectWeapon(): string | null {
     const inv = this.d.inventory;
-    const slot = bestWeaponSlot(inv.slots, inv.selected, this.toolOk); // Track S
+    const slot = bestWeaponSlot(inv.slots, inv.selected, this.toolOk);
     if (slot === undefined) return null;
     if (slot !== inv.selected) this.d.hotbar?.select(slot);
     return inv.slots[slot]?.name ?? null;
@@ -680,7 +680,7 @@ export class CombatController {
     const s = this.d.loop.state;
     const eye = { x: s.pos.x, y: s.pos.y + EYE_HEIGHT, z: s.pos.z };
     if (reachDistance(eye, e) > (opts.reach ?? 3.0)) return false;
-    // Track E3: the blade strike. The hand goes to the hotbar's blade for this strike and straight back: mob_equipment,
+    // the blade strike. The hand goes to the hotbar's blade for this strike and straight back: mob_equipment,
     // the swing and the attack, mob_equipment, all in this tick's batch, so the work holding the item (a pillar's block,
     // a pickaxe between digs) finds it held again before its next packet.
     const inv = this.d.inventory;
@@ -698,7 +698,7 @@ export class CombatController {
   }
 
   /**
-   * Track E7: the item an attack() made now would strike with (the blade strike's slot when `blade` and it swaps, else the
+   * the item an attack() made now would strike with (the blade strike's slot when `blade` and it swaps, else the
    * held item; null = the fist), for the damage a creeper rule counts on.
    */
   strikeItem(blade: boolean): ItemStack | null {
@@ -708,7 +708,7 @@ export class CombatController {
     return it && it.count > 0 ? it : null;
   }
 
-  /** Track E3: a dig runs now (the Digger's own hand: a blade strike leaves it alone). */
+  /** a dig runs now (the Digger's own hand: a blade strike leaves it alone). */
   private digging(): boolean {
     try {
       return (this.d.mover as unknown as { digger?: { busy?: boolean } }).digger?.busy === true;
@@ -748,7 +748,7 @@ export class CombatController {
           creeperFirst: opts.creeperFirst ?? true,
           retarget: opts.retarget ?? this.retarget,
           crowd: opts.crowd ?? this.crowdRule,
-          approachTries: opts.approachTries ?? 1, // Track AO
+          approachTries: opts.approachTries ?? 1,
           stallTicks: opts.stallTicks ?? STALL_TICKS,
           rush: opts.rush ?? false,
         },
@@ -823,7 +823,7 @@ export class CombatController {
       litAt: -Infinity,
       lastIgnited: false,
       struckAt: -Infinity,
-      progressT: -1, // Track AO
+      progressT: -1,
       best: Infinity,
       landedN: 0,
       landedSeen: 0,
@@ -951,7 +951,7 @@ export class CombatController {
     if (reason === 'creeper_avoided') this.totals.creepersAvoided++;
     if (reason === 'took_cover') this.totals.cover++;
     if (f.tg === f.main) {
-      // Track AH: another threat within reach next; else back to the requested target
+      // another threat within reach next; else back to the requested target
       if (f.main.rid === f.req.rid && reason === 'killed') f.reqDead = true;
       const next = reason === 'killed' || reason === 'gone' || ((reason === 'out_of_range' || reason === 'unreachable') && f.main.rid !== f.req.rid);
       if (f.o.retarget && next && this.nextTarget(f, reason)) return;
@@ -975,7 +975,7 @@ export class CombatController {
     tg.pending = tg.pending.filter((p) => {
       if (hurts > p.hurts && ms?.lastHurtData === 2) {
         f.landed++;
-        tg.landedN++; // Track AO
+        tg.landedN++;
         this.totals.landed++;
         return false;
       }
@@ -1012,7 +1012,7 @@ export class CombatController {
     for (const old of f.retired) this.settle(f, old);
     if (f.retired.length) f.retired = f.retired.filter((x) => x.pending.length > 0);
 
-    // Track AH: the crowd rule (the PvE controller turns `crowded` into a flight)
+    // the crowd rule (the PvE controller turns `crowded` into a flight)
     if (f.o.crowd && !f.crowdOff && this.ownHealth() < CROWD_HEALTH) {
       const crowd = crowdOf(this.d.entities().values(), this.d.mobs, s.pos);
       if (crowd.length >= CROWD_COUNT) {
@@ -1024,11 +1024,11 @@ export class CombatController {
       }
     }
 
-    // Track M7: the rush holds while the requested target is the one fought and alive
+    // the rush holds while the requested target is the one fought and alive
     f.rushing = f.o.rush && f.o.approach && f.tg === f.main && f.main.rid === f.req.rid && !f.main.creeper && !f.main.dead && !this.d.mobs.get(f.main.rid)?.dead;
     if (f.rushing) f.rushTicks++;
 
-    // a creeper coming close is fought first (the fight goes back to its target afterwards); Track M7: in a rush only a lit
+    // a creeper coming close is fought first (the fight goes back to its target afterwards); in a rush only a lit
     // one or one within RUSH_CREEPER_NEAR
     if (f.tg === f.main && !f.main.creeper && f.o.approach && f.o.creeperFirst) {
       const c = this.nearCreeper(s.pos, f.main.rid);
@@ -1043,7 +1043,7 @@ export class CombatController {
       }
     }
 
-    // Track AH: re-pick the target within reach (strike cycle; at once when it left reach). Track M7: not in a rush (the
+    // re-pick the target within reach (strike cycle; at once when it left reach). not in a rush (the
     // reflex strikes what is in reach; a re-pick took the witch fight to a spider in reach while she threw)
     if (f.o.retarget && f.tg === f.main && !f.main.creeper && !f.rushing) this.retargetInReach(f, s);
     if (f.tg !== f.main) f.rushing = false; // a creeper in between: its own protocol
@@ -1055,7 +1055,7 @@ export class CombatController {
       if (ms.health !== undefined) tg.lastHealth = ms.health;
       if (ms.dead) tg.dead = true;
       if (ms.ignited) tg.wasIgnited = f.t;
-      if (tg.creeper && ms.ignited && !tg.lastIgnited) tg.litAt = f.t; // Track AH: the shield's 10 ticks
+      if (tg.creeper && ms.ignited && !tg.lastIgnited) tg.litAt = f.t; // the shield's 10 ticks
       tg.lastIgnited = ms.ignited;
     }
     this.settle(f, tg);
@@ -1146,11 +1146,11 @@ export class CombatController {
       if (this.takeCover(f, tg, s.pos, e)) return;
     }
 
-    // Track AO: the stall watchdog (no 0.5 blocks closer, no hit landed): a wall, glass or a fence between
+    // the stall watchdog (no 0.5 blocks closer, no hit landed): a wall, glass or a fence between
     if (f.o.approach && f.o.stallTicks > 0 && !tg.flying && !tg.creeper) {
-      const hurts = ms?.hurts ?? 0; // Track M1: a hurt from any strike (the reflex hits beyond the fight's reach)
+      const hurts = ms?.hurts ?? 0; // a hurt from any strike (the reflex hits beyond the fight's reach)
       const real = tg.progressT < 0 || tg.landedN > tg.landedSeen || hurts > tg.hurtsSeen || reachNow < tg.best - STALL_GAIN;
-      // Track M2: the walk counts out of reach only (in reach the strikes without a hit are the measure) and for at most
+      // the walk counts out of reach only (in reach the strikes without a hit are the measure) and for at most
       // STALL_WALK_TICKS after the last real progress (a zombie the blade cannot finish kept a fight walking to its timeout)
       const walked =
         !real &&
@@ -1189,7 +1189,7 @@ export class CombatController {
       }
     } else if ((hd <= MELEE_RANGE && Math.abs(dy) < 1.2) || !f.o.approach || (f.rushing && hd <= RUSH_STEER && Math.abs(dy) < 1.2 && this.rushLineClear(s.pos, feet))) {
       this.takeOver(f);
-      // Track AH: a new target within reach is faced at once (a 180-degree turn at 40 per tick cost 5 ticks per switch)
+      // a new target within reach is faced at once (a 180-degree turn at 40 per tick cost 5 ticks per switch)
       yaw = f.snap && reachNow <= f.o.reach ? wantYaw : turnTowards(loop.command.yaw, wantYaw, TURN);
       let forward = 0;
       let sprint = false;
@@ -1206,7 +1206,7 @@ export class CombatController {
           sprint = true;
         } else if (hd > 2.2) {
           forward = 1;
-          sprint = archer || (f.rushing && reachNow > f.o.reach); // Track M7: in a rush, out of reach (a sprint strike knocks farther)
+          sprint = archer || (f.rushing && reachNow > f.o.reach); // in a rush, out of reach (a sprint strike knocks farther)
         } else if (hd < 1.0) forward = -1;
       }
       // decision 0051: on pending scaffold (a 1 x 1 pillar top, or digging down from it) strike only, never step
@@ -1225,14 +1225,14 @@ export class CombatController {
     }
 
     f.snap = false;
-    if (!tg.creeper && reachNow <= f.o.reach + 0.3) f.striking = true; // Track AH: no shield within reach of a melee target
+    if (!tg.creeper && reachNow <= f.o.reach + 0.3) f.striking = true; // no shield within reach of a melee target
     if (f.pulling === undefined && f.t - f.lastStrike >= f.o.cadence && Math.abs(angleDiff(yaw, wantYaw)) <= 35 && reachNow <= f.o.reach) {
       f.striking = true;
       f.lastStrike = f.t;
       f.attacks++;
       tg.pending.push({ t: f.t, hurts: ms?.hurts ?? 0 });
       tg.struckAt = f.t;
-      tg.strikesSince++; // Track AO
+      tg.strikesSince++;
       this.strike(tg.rid, eye);
       if (tg.creeper) tg.retreat = true;
     }
@@ -1244,7 +1244,7 @@ export class CombatController {
    */
   private runFrom(f: Fight, tg: Target, s: LoopState, away: number, mob: Vec3): void {
     if (tg.creeper && f.t - tg.litAt < CREEPER_BLOCK_TICKS && this.shield.equipped()) {
-      // Track AH: the fuse just lit: back off facing it with the shield up, then run
+      // the fuse just lit: back off facing it with the shield up, then run
       this.takeOver(f);
       f.blockNow = true;
       this.d.loop.setCommand({ yaw: turnTowards(this.d.loop.command.yaw, away + 180, 90), pitch: 0, forward: -1, strafe: 0, sprint: false, jump: false });
@@ -1299,7 +1299,7 @@ export class CombatController {
     return true;
   }
 
-  // ---- Track AH: re-targeting, the shield ---------------------------------------------------------
+  // ---- re-targeting, the shield ---------------------------------------------------------
 
   /** The threats within reach now (eye to box 3.2), creepers only when they may be engaged. */
   private reachCandidates(f: Fight, s: LoopState): ReturnType<typeof inReach> {
@@ -1374,7 +1374,7 @@ export class CombatController {
     const f = this.active;
     if (!f || !s.ready) return;
     let want = false;
-    // Track M7: not in a rush (a raised shield is a sneak: the body creeps towards a witch who throws meanwhile)
+    // not in a rush (a raised shield is a sneak: the body creeps towards a witch who throws meanwhile)
     if (this.shield.equipped()) want = f.blockNow || (!f.striking && !f.rushing && this.shield.threat(s.pos) !== undefined);
     if (want) {
       this.d.loop.setCommand({ sneak: true, sprint: false });
@@ -1387,7 +1387,7 @@ export class CombatController {
   }
 
   /**
-   * Track M7: the straight line from the body to `to` (feet) is known safe ground at the body's level, cell by cell every
+   * the straight line from the body to `to` (feet) is known safe ground at the body's level, cell by cell every
    * half block up to RUSH_STOP_SHORT before it (skills/combat/dodge.ts safeCell: a floor, room for the body, no liquid, nothing
    * that hurts). Without the planner's grid: false (the navigator approaches as before).
    */
@@ -1418,7 +1418,7 @@ export class CombatController {
       if (this.active !== f || f.tg !== tg) return;
       if (!r.ok && r.reason === 'unreachable') {
         tg.gotoFails++;
-        if (tg.gotoFails >= f.o.approachTries) this.endTarget(f, 'unreachable'); // Track AO: at once by default (was 3)
+        if (tg.gotoFails >= f.o.approachTries) this.endTarget(f, 'unreachable'); // at once by default (was 3)
       } else if (r.ok) {
         tg.gotoFails = 0;
       }

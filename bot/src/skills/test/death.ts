@@ -1,4 +1,4 @@
-// Track M5: what a death was, by its cause. The PvE measurements count deaths to mobs; a death the cells' own blocks caused
+// what a death was, by its cause. The PvE measurements count deaths to mobs; a death the cells' own blocks caused
 // (an earlier run's seal-in walls round the spot: `death.attack.inWall`) or the ground (a fall, lava, the void) is not a mob's,
 // and a row that counted it measured the harness, not the bot. On 2026-11-16 every pve-combat death looked at was
 // `death.attack.inWall`, counted as zombie hits.

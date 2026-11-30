@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Wave 9 Track AG: home logistics (skills/home/logistics.ts) on a fake world: scan (read, fresh,
+// home logistics (skills/home/logistics.ts) on a fake world: scan (read, fresh,
 // forget, double chest), unload (chest trips, memory refreshed), spare shulker boxes when every chest
 // is full, `all` (full boxes emptied first), cancellation; and the processes (tasks/process/unload.ts):
 // the user job process and the chore's triggers.
@@ -11,7 +11,7 @@ import { setCompactPlanner, setCompactRunner } from '../../../src/skills/home/un
 import type { Vec3 } from '../../../src/world/types.ts';
 import type { PathResult } from '../../../src/skills/nav/astar.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
-import { displayOf, fakeHome, item, namedBox, nbt } from './home-fakes.ts'; // Track BJ: shared with supply.test.ts
+import { displayOf, fakeHome, item, namedBox, nbt } from './home-fakes.ts'; // shared with supply.test.ts
 import { AUTO_UNLOAD_STACKS, SPARES_BACKOFF_MS, TIDY_BACKOFF_MS, HomeChore, HomeJobProcess, sparesKeptLine, sparesWanted, type HomeChoreDeps, type HomeRunner } from '../../../src/tasks/process/unload.ts';
 
 const never = () => false;
@@ -268,7 +268,7 @@ function fakeRunner() {
     nextPending: [],
     tidyBoxed: 0,
     sparesMoved: 4,
-    // Track V1 follow-up: the spares job
+    // the spares job
     returnSpares: (c) => {
       calls.push('spares');
       return new Promise((r) => {
@@ -1007,7 +1007,7 @@ describe('home processes', () => {
     expect(h.c.unloadDue()).toBe(false);
   });
 
-  // Track V1 follow-up (ADR 0090 decision 11): on the Realm the bot at home with 5 free and 6 stacks kept its 5 empty boxes
+  // decision 0090 decision 11: on the Realm the bot at home with 5 free and 6 stacks kept its 5 empty boxes
   it('HomeChore, Track V1 follow-up: spare boxes go back whatever the free slots, with a chest of spares; a job that moved none waits', async () => {
     const room = { free: 5, spares: 4, stacks: 6 };
     const chest: 'room' | 'full' | 'none' = 'room';

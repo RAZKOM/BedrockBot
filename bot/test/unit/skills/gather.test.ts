@@ -184,7 +184,7 @@ describe('GatherWoodTask', () => {
   });
 
   it('Track E11: a run stopped while paused (pre-empted by the flight or the night) leaves no pause for the next run', async () => {
-    // the measured case (Track E10's e2e): the job's flight rule and `!get stop` stopped a gather the flight on foot held;
+    // the measured case (an e2e run): the job's flight rule and `!get stop` stopped a gather the flight on foot held;
     // the next `!get oak_log 2` showed `gather 0/2 logs (find, 0 trees)` for 90 s and logged nothing after its start
     const w = world([tree(3, 5), tree(6, 5), tree(9, 5)]);
     const g = new GatherWoodTask(fakeDeps(w));

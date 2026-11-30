@@ -1,5 +1,5 @@
-// Track F9e round 2 (docs/flight.md "What the Realm showed (Track F9e, round 2)"; decisions/0082 addendum): how long a
-// rocket burns depends on the rocket. Every burn this project had measured (Track F0: 9 to 21 ticks, n 175) was of a
+// docs/flight.md "What the Realm showed (round 2)"; decisions/0082 addendum: how long a
+// rocket burns depends on the rocket. Every burn this project had measured (9 to 21 ticks, n 175) was of a
 // rocket the script API gives, which carries no flight duration at all. A rocket a player crafts (paper and one
 // gunpowder: flight duration 1) burns ten ticks longer: 21 to 30 measured on BDS (n 55, `FLY_ENV=burn FLY_ROCKETS=crafted`),
 // taken as 19 to 31, the plain rocket's range a step on. The owner's own recorded takeoffs hold a rocket's speed for 22
@@ -65,7 +65,7 @@ export function kitBurnOf(slots: readonly ({ name: string; count: number; flight
 }
 
 /**
- * Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083): the burn the
+ * docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn the
  * flight in the open plans with: the kit's with `flyKitBurn` on (`on`), else undefined, and with plain rockets undefined
  * either way: then the climb, the cruise, the route planner's plans and every takeoff's proof think in 9 to 21 as before.
  */
@@ -96,10 +96,10 @@ export function proofDuds(b: BurnRange): number[] {
 }
 
 /**
- * Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand"): the height a rocket fired from a
+ * docs/flight.md "The open-air flight on the burn of the rockets at hand": the height a rocket fired from a
  * level glide buys when it is flown at `pitch` (negative: looking up) for the `ticks` it burns, the rise that goes on
- * after it on a level look included. Flown on the glide formula: at 15 ticks it gives the table the cruise has flown
- * with since Track AU2 (plan.ts rocketPitchFor: 6 at -10, 14 at -20, 24 at -30, 31 at -38), at 25 ticks 9, 20, 33 and
+ * after it on a level look included. Flown on the glide formula: at 15 ticks it gives the table the cruise
+ * flies with (plan.ts rocketPitchFor: 6 at -10, 14 at -20, 24 at -30, 31 at -38), at 25 ticks 9, 20, 33 and
  * 42, at 19 ticks 7, 17, 27 and 35, at 31 ticks 11, 24, 38 and 48.
  */
 export function rocketGain(pitch: number, ticks: number): number {
@@ -120,11 +120,11 @@ export function rocketGain(pitch: number, ticks: number): number {
 }
 const GAINS = new Map<number, number>();
 
-/** Track F10: the pitches a top-up is flown at, the shallowest first (plan.ts rocketPitchFor's four). */
+/** the pitches a top-up is flown at, the shallowest first (plan.ts rocketPitchFor's four). */
 export const GAIN_PITCHES: readonly number[] = Object.freeze([-10, -20, -30, -38]);
 
 /**
- * Track F10: the pitch of a rocket that burns `ticks` and should buy about `gain` blocks from a level glide: between the
+ * the pitch of a rocket that burns `ticks` and should buy about `gain` blocks from a level glide: between the
  * pitches of GAIN_PITCHES in proportion, to a whole degree, never steeper than the last (the climb pitch). plan.ts
  * rocketPitchFor is this for 15 ticks, rounded to 5 degrees.
  */
@@ -141,12 +141,12 @@ export function gainPitch(gain: number, ticks: number): number {
   return GAIN_PITCHES[GAIN_PITCHES.length - 1]!;
 }
 
-/** Track F10: the most a rocket of that range buys from a level glide when it burns its nominal ticks: at the climb pitch (plan.ts ROCKET_CRUISE_CLIMB, 31, for the plain rocket; 42 for a crafted one). */
+/** the most a rocket of that range buys from a level glide when it burns its nominal ticks: at the climb pitch (plan.ts ROCKET_CRUISE_CLIMB, 31, for the plain rocket; 42 for a crafted one). */
 export function wholeGain(b: BurnRange): number {
   return Math.round(rocketGain(GAIN_PITCHES[GAIN_PITCHES.length - 1]!, b.nominal));
 }
 
-/** Track F10: the burns a searched route takeoff is proven at after the nominal one: the two ends and three ticks in from each (glide.ts PROOF_BURNS for the plain rocket: 9, 21, 12, 18). */
+/** the burns a searched route takeoff is proven at after the nominal one: the two ends and three ticks in from each (glide.ts PROOF_BURNS for the plain rocket: 9, 21, 12, 18). */
 export function searchProofBurns(b: BurnRange): number[] {
   return [b.min, b.max, b.min + 3, b.max - 3];
 }

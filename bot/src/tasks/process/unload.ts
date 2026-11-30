@@ -1,4 +1,4 @@
-// Track AG (wave 9, docs/home.md "Processes"): home logistics as processes of the afk task.
+// docs/home.md "Processes": home logistics as processes of the afk task.
 //
 //   HomeJobProcess (user, PRIORITY.user 40)   `!unload [all]` and `!chests scan`: the job runs now; a
 //                                             pre-emption (flee, guard, night, a newer command, !pause)
@@ -9,17 +9,17 @@
 //                                             appeared within homeChestRadius (read them), and with
 //                                             `autoUnload` on an unload when more than 8 stacks of
 //                                             unloadable items or a full shulker box are carried
-//                                             (Track V1: or fewer than ROOM_FLOOR (4) slots are free and
+//                                             (or fewer than ROOM_FLOOR (4) slots are free and
 //                                             something is unloadable, a spare empty box included), or
 //                                             when a `!get` job just ended at home (its reply then says
-//                                             what went where); Track V1 follow-up: with nothing to unload,
+//                                             what went where); with nothing to unload,
 //                                             the spare empty boxes beyond the stash step's one into the
 //                                             chest of spares (the `spares` job, whatever the free slots;
 //                                             with no chest of spares they stay, said once); then a tidy job
 //                                             when a home chest holds 27 full stacks' worth of one item
 //                                             loose and a spare is known (docs/home.md "Full boxes out of
 //                                             the chests"; at most every TIDY_BACKOFF_MS when it boxed nothing);
-//                                             Track T3 follow-up: none of the jobs that move items while a `!test inv`
+//                                             none of the jobs that move items while a `!test inv`
 //                                             save waits for its restore (`held`; scans still run)
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
@@ -47,7 +47,7 @@ export function homeJobResult(r: HomeJobResult | undefined): JobResult {
 export const AUTO_UNLOAD_STACKS = 8;
 
 /**
- * Track V1 (ADR 0090): the unload's trigger. More than AUTO_UNLOAD_STACKS stacks or a full box, as before; and, so that a
+ * decision 0090: the unload's trigger. More than AUTO_UNLOAD_STACKS stacks or a full box, as before; and, so that a
  * bot whose kept items fill the inventory (the kit, food, rockets: the Realm bot sat at 36 of 36 with 6 stacks of loot
  * and 5 spare empty boxes, under both bars) unloads too, fewer than ROOM_FLOOR free slots with anything to unload: a
  * stack, a full box or a spare empty box (all but the stash step's one go back to the chest of spares).
@@ -60,11 +60,11 @@ export function unloadWanted(load: { stacks: number; fullBoxes: number; spares?:
 export const UNLOAD_BACKOFF_MS = 5 * 60_000;
 /** After a tidy job that boxed nothing (or failed), the chore waits this long before the next one (ms). */
 export const TIDY_BACKOFF_MS = 10 * 60_000;
-/** Track V1 follow-up: after a spares job that left a box or moved none (or failed), the next one waits this long (ms). */
+/** after a spares job that left a box or moved none (or failed), the next one waits this long (ms). */
 export const SPARES_BACKOFF_MS = 10 * 60_000;
 
 /**
- * Track V1 follow-up (ADR 0090 decision 11): the spares job is due when spare empty boxes are carried (all but the stash
+ * decision 0090 decision 11: the spares job is due when spare empty boxes are carried (all but the stash
  * step's one: `load.spares`) and a chest of spares with room is known, whatever the free slots. The owner: the bot
  * "is carrying shulkers at all times"; at home with 5 free and 6 stacks neither unload bar is met and the five empty
  * boxes stayed.
@@ -73,7 +73,7 @@ export function sparesWanted(load: { spares?: number }, chest: 'room' | 'full' |
   return (load.spares ?? 0) > 0 && chest === 'room';
 }
 
-/** Track V1 follow-up: the line said once when spare boxes stay for want of a chest of spares (undefined: none to say). */
+/** the line said once when spare boxes stay for want of a chest of spares (undefined: none to say). */
 export function sparesKeptLine(spares: number, chest: 'room' | 'full' | 'none' | undefined): string | undefined {
   if (spares <= 0 || chest === undefined || chest === 'room') return undefined;
   const boxes = `${spares} spare shulker box${spares === 1 ? '' : 'es'}`;
@@ -86,16 +86,16 @@ export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' }; // Track AN: retry; Track V1 follow-up: spares
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' }; // retry; spares
 export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport };
 
 /** What the processes drive (HomeLogistics satisfies it; unit tests fake it). */
 export interface HomeRunner {
-  unload(cancelled: () => boolean, opts?: { all?: boolean; junk?: boolean }): Promise<UnloadReport>; // Track B12: junk (`!unload junk`)
+  unload(cancelled: () => boolean, opts?: { all?: boolean; junk?: boolean }): Promise<UnloadReport>; // junk (`!unload junk`)
   scan(cancelled: () => boolean, opts?: { force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] }): Promise<ScanReport>;
   /** The home chests' own full boxes' worth into spares (tidy steps only). */
   tidy?(cancelled: () => boolean): Promise<UnloadReport>;
-  /** Track V1 follow-up: the spare empty boxes beyond the stash step's one into the chest of spares, nothing else. */
+  /** the spare empty boxes beyond the stash step's one into the chest of spares, nothing else. */
   returnSpares?(cancelled: () => boolean): Promise<UnloadReport>;
   /** Cancel the running skill (goto, dig, ...). */
   cancel(): void;
@@ -176,20 +176,20 @@ export interface HomeChoreDeps {
   /** No user process is there (running, paused or held). */
   idle(): boolean;
   autoUnload(): boolean;
-  /** Unloadable stacks carried and full shulker boxes; Track V1: the spare empty boxes and the free slots (optional). */
+  /** Unloadable stacks carried and full shulker boxes; the spare empty boxes and the free slots (optional). */
   load(): { stacks: number; fullBoxes: number; spares?: number; free?: number };
   /** Read containers remembered around home. */
   known(): number;
   /** A tidy job is due (a home chest holds a full box's worth of one item loose, a spare is known). */
   tidyDue?(): boolean;
-  /** Track V1 follow-up: the chest of spares known at home (`room`: one with a free slot). */
+  /** the chest of spares known at home (`room`: one with a free slot). */
   spareChest?(): 'room' | 'full' | 'none';
-  /** Track V1 follow-up: a line for the owner (the spare boxes kept for want of a chest of spares, once). */
+  /** a line for the owner (the spare boxes kept for want of a chest of spares, once). */
   say?(line: string): void;
   /** A `!get` job ended (since the last call): true once per job. */
   getEnded?(): boolean;
   /**
-   * Track T3 follow-up (skills/test/guard.ts): why the jobs that move items (unload, spares, tidy) wait now: a `!test inv`
+   * skills/test/guard.ts: why the jobs that move items (unload, spares, tidy) wait now: a `!test inv`
    * save waits for its restore, and the preset's made-up items must not reach the owner's chests. Scans still run.
    */
   held?(): string | undefined;
@@ -281,7 +281,7 @@ export class HomeChore extends BaseProcess {
     this.getWaiting = false;
     if (t < this.unloadAfter) return undefined;
     if (unloadWanted(load)) return { kind: 'unload' };
-    // Track V1 follow-up: the spare boxes go back whatever the free slots; with no chest of spares they stay, said once
+    // the spare boxes go back whatever the free slots; with no chest of spares they stay, said once
     if (this.d.runner.returnSpares && (load.spares ?? 0) > 0) {
       const chest = this.d.spareChest?.();
       if (sparesWanted(load, chest)) {
@@ -301,7 +301,7 @@ export class HomeChore extends BaseProcess {
   }
 
   /**
-   * Track V1: an unload runs or would start now (the room chore, tasks/process/room.ts, leaves the room at home to it).
+   * an unload runs or would start now (the room chore, tasks/process/room.ts, leaves the room at home to it).
    * No side effects: the same conditions as `next` without the scans and the `!get` hand-over.
    */
   unloadDue(): boolean {
@@ -310,7 +310,7 @@ export class HomeChore extends BaseProcess {
     if (!d.atHome() || !d.idle() || !d.autoUnload() || d.known() === 0 || this.now() < this.unloadAfter || d.held?.() !== undefined) return false;
     const load = d.load();
     if (unloadWanted(load)) return true;
-    // Track V1 follow-up: the spares job frees slots too (the room chore waits for it)
+    // the spares job frees slots too (the room chore waits for it)
     return !!d.runner.returnSpares && this.now() >= this.sparesAfter && sparesWanted(load, d.spareChest?.());
   }
 
@@ -340,7 +340,7 @@ export class HomeChore extends BaseProcess {
         for (const p of job.only ?? []) this.pending.delete(`${p.x},${p.y},${p.z}`);
         if (!job.only) this.pending.clear();
         // a container that could not be opened is not retried at once (it stays for the next session);
-        // Track AN: one the bot cannot walk to is remembered as unreachable by the scan itself, and the
+        // one the bot cannot walk to is remembered as unreachable by the scan itself, and the
         // reachable ones beyond the scan's read cap are read at the next idle moment
         for (const p of r.report.pending ?? []) this.appeared(p);
       }
@@ -363,7 +363,7 @@ export class HomeChore extends BaseProcess {
         if (r?.kind === 'unload') this.d.onGetUnload?.(r.report);
       }
       const rep = r?.kind === 'unload' ? r.report : undefined;
-      if (!rep || !rep.ok || rep.left.length > 0 || rep.moved.length === 0 || rep.junkWhy !== undefined) this.unloadAfter = t + UNLOAD_BACKOFF_MS; // Track B12: junk it could not drop
+      if (!rep || !rep.ok || rep.left.length > 0 || rep.moved.length === 0 || rep.junkWhy !== undefined) this.unloadAfter = t + UNLOAD_BACKOFF_MS; // junk it could not drop
     }
     this.d.log?.info(`home chore: ${job.kind} done`);
     this.yieldControl();

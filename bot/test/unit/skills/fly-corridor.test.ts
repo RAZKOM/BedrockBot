@@ -1,4 +1,4 @@
-// Track F4b (docs/flight.md "Corridor flight"): the flight's coarse costs, the stretches and windows of a fly leg,
+// docs/flight.md "Corridor flight": the flight's coarse costs, the stretches and windows of a fly leg,
 // the chain of trackers flown offline on stepBody through the corridor world, and the executor's leg logic over
 // stub corridors and stub flights.
 import { describe, expect, it } from 'vitest';

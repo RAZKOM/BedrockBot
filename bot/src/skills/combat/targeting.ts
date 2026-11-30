@@ -1,4 +1,4 @@
-// Target choice for guard mode and flee (Track V, wave 7; docs/pve.md "Targeting"). Moved out of
+// Target choice for guard mode and flee (docs/pve.md "Targeting"). Moved out of
 // tasks/pve.ts (`isThreat`, `nearestHostile`, `pickThreat`), which keeps one-line calls, and made
 // reachability-aware after the Realm deaths of 2026-10-29 (a guard fight locked on an unreachable
 // phantom while a creeper walked up):
@@ -10,12 +10,12 @@
 //   under (a), never chased; one that hit us while out of reach is ignored for 10 s.
 // - a creeper within 6 blocks outranks every other target. Below health 10 the bot does not engage
 //   creepers: a creeper within 8 blocks is still picked (first), and the combat skill only keeps away
-//   from it (`creeper_avoided`); `wantsFlee(threat)` is true for it (Track W's FleeProcess).
+//   from it (`creeper_avoided`); `wantsFlee(threat)` is true for it (the FleeProcess).
 // - after a fight: `out_of_range` / `unreachable` ignore the mob for 10 s, `took_cover` 3 s,
 //   `creeper_avoided` / `interrupted` not at all, anything else 30 s. The next target
 //   is picked on the next manager tick (the ignore never blocks another mob).
 //
-// Track AH (wave 9, combat v3, docs/pve.md "Targeting", decision 0029):
+// combat v3, docs/pve.md "Targeting", decision 0029: 
 // - inside a fight the target is re-picked among the threats within reach (eye to box <= 3.2) on
 //   every strike cycle (`pickInReach`): the mob that hit us in the last 10 s first, then a creeper,
 //   then the nearest; the current target keeps a 0.3-block bonus so two equidistant mobs do not
@@ -23,7 +23,7 @@
 // - crowd rule (`crowdOf`, `crowded`): 3 or more melee threats within 4 blocks and health below 12:
 //   the fight ends `crowded` and `wantsFlee` is true for them (the flee trigger, like a creeper).
 //
-// Track AO (wave 9, docs/pve.md "Path-reachable targets", decision 0036): "it gets stuck trying to
+// docs/pve.md "Path-reachable targets", decision 0036: "it gets stuck trying to
 // fight mobs behind walls when on its way to places".
 // - within reach now also needs a line of sight (eye to the mob's upper body or head, no solid cell
 //   between: a zombie pressed against a glass wall is in reach but cannot be hit nor hit back);
@@ -41,7 +41,7 @@ import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import { EYE_HEIGHT, type FightResult } from './combat.ts';
 import { aimPoint, bareType, classify, entityFeet, entitySize, isArcher, isCreeper, isFlying, isPlayerEntity, RANGED_TYPES, reachDistance, type MobTracker } from './hostiles.ts';
-import { PROBE_GOAL_R, type PathVerdict } from './pathReach.ts'; // Track AO
+import { PROBE_GOAL_R, type PathVerdict } from './pathReach.ts';
 
 /** Eye-to-box distance that counts as "within reach now". */
 export const REACH_NOW = 3.2;
@@ -53,20 +53,20 @@ export const CREEPER_AVOID_RANGE = 8;
 export const CREEPER_MIN_HEALTH = 10;
 /** Height difference beyond which a mob is never a guard target. */
 export const MAX_DY = 6;
-/** Track M2: a first target (the witch: she throws from 8 whatever the height) is a target this far over or under the bot. */
+/** a first target (the witch: she throws from 8 whatever the height) is a target this far over or under the bot. */
 export const FIRST_MAX_DY = 10;
-/** Track M2: a first target written off as unreachable by a fight gets another fight this long after (ms). */
+/** a first target written off as unreachable by a fight gets another fight this long after (ms). */
 export const FIRST_RETRY_MS = 3000;
 /** How far above a standable cell the mob's feet may be (it stands on a slab, a fence, jumps). */
 export const ABOVE_CELL = 1.5;
 /** Extra chase distance beyond the guard radius (from the bot). */
 export const CHASE_EXTRA = 16;
 
-/** Track AH: how long a hit makes its mob the first choice within reach (ms). */
+/** how long a hit makes its mob the first choice within reach (ms). */
 export const HIT_MEMORY_MS = 10_000;
-/** Track AH: the current target's bonus (blocks) when the target is re-picked within reach. */
+/** the current target's bonus (blocks) when the target is re-picked within reach. */
 export const RETARGET_BONUS = 0.3;
-/** Track AH: the crowd rule: this many melee threats ... */
+/** the crowd rule: this many melee threats ... */
 export const CROWD_COUNT = 3;
 /** ... within this distance (3D, feet to feet) ... */
 export const CROWD_RANGE = 4;
@@ -89,25 +89,25 @@ export interface TargetingHost {
     home(): Vec3 | undefined;
     readonly night?: { wantsShelter(): boolean; inside(): boolean; readonly state: string } | undefined;
   };
-  readonly processes: { userProcesses(): readonly { readonly name: string }[]; readonly paused?: boolean }; // Track AO: names, !pause
-  /** Track AO: max path length (blocks) to a guard target not within reach; 0 = the terrain rule only. Default 0 (no probes). */
+  readonly processes: { userProcesses(): readonly { readonly name: string }[]; readonly paused?: boolean }; // names, !pause
+  /** max path length (blocks) to a guard target not within reach; 0 = the terrain rule only. Default 0 (no probes). */
   readonly guardReach?: number;
-  /** Track AO: who guard may engage while a user process walks. Default 'all' (as without a walk). */
+  /** who guard may engage while a user process walks. Default 'all' (as without a walk). */
   readonly guardWhileWalking?: WalkRule;
-  /** Track AO: the probe plans (cached verdicts). Without it no path rule applies. */
+  /** the probe plans (cached verdicts). Without it no path rule applies. */
   readonly pathReach?: { lookup(e: EntityInfo, me: Vec3): PathVerdict | 'pending' | 'none' };
-  /** Track AO: why and since when a mob is ignored (status, the hit rule). */
+  /** why and since when a mob is ignored (status, the hit rule). */
   readonly ignoreWhy?: Map<bigint, IgnoreNote>;
   readonly guardRadius: number;
   readonly mover: { readonly nav: { readonly busy: boolean } };
   readonly log: Logger;
   health(): number;
   position(): Vec3;
-  /** Track AH: the combat skill's switches (`crowdRule` false turns the crowd rule off for both sides). */
+  /** the combat skill's switches (`crowdRule` false turns the crowd rule off for both sides). */
   readonly combat?: { readonly crowdRule?: boolean; readonly busy?: boolean; readonly crowdedRecently?: boolean };
-  /** Track M1: this mob goes first (a witch the bot can kill before her next potion, the way to her clear: tasks/pve.ts). */
+  /** this mob goes first (a witch the bot can kill before her next potion, the way to her clear: tasks/pve.ts). */
   firstTarget?(e: EntityInfo, me: Vec3): boolean;
-  /** Track M7: while this first target's path probe runs, no fight on a mob in reach (the reflex strikes it; tasks/pve.ts witchRushes). */
+  /** while this first target's path probe runs, no fight on a mob in reach (the reflex strikes it; tasks/pve.ts witchRushes). */
   firstWaits?(e: EntityInfo, me: Vec3): boolean;
 }
 
@@ -124,7 +124,7 @@ export function gridOf(mover: { readonly nav: unknown } | undefined): GridLike |
 
 const dist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
-/** Track AT: some worn armour piece is golden (window 120 of the world model's inventory; piglins stay calm). */
+/** some worn armour piece is golden (window 120 of the world model's inventory; piglins stay calm). */
 export function wearsGold(world: object): boolean {
   const inv = (world as { inventory?: { window?(id: number): { slots: readonly ({ name: string } | null)[] } | undefined } }).inventory;
   return inv?.window?.(120)?.slots.some((s) => !!s && s.name.startsWith('golden_')) ?? false;
@@ -138,7 +138,7 @@ export function isThreat(h: Pick<TargetingHost, 'mobs'> & { readonly d?: { reado
   const cls = classify(e.type);
   if (cls === 'hostile') return true;
   if (cls !== 'neutral' && cls !== 'other') return false;
-  // Track AT: a piglin (not a brute) is never fought while the bot wears gold: hitting one turns the whole group
+  // a piglin (not a brute) is never fought while the bot wears gold: hitting one turns the whole group
   if (bareType(e.type) === 'piglin' && h.d && wearsGold(h.d.world)) return false;
   const hit = h.mobs.lastHitBy;
   return h.mobs.targetsUs(e.runtimeId) || (hit?.runtimeId === e.runtimeId && performance.now() - hit.at < 10_000);
@@ -216,12 +216,12 @@ export function pickThreat(h: TargetingHost, me: Vec3, low: boolean): ThreatPick
     if (!isThreat(h, e)) continue;
     const hitUs = hit?.runtimeId === e.runtimeId && now - hit.at < 10_000;
     if ((h.ignore.get(e.runtimeId) ?? 0) > now) {
-      // Track AO: a mob that hit the bot after it was ignored is reachable after all (not a flying one)
+      // a mob that hit the bot after it was ignored is reachable after all (not a flying one)
       const note = h.ignoreWhy?.get(e.runtimeId);
-      // Track M1 round 2: a first target (the witch) is not left alone after a fight that ended out of range: she stood
+      // a first target (the witch) is not left alone after a fight that ended out of range: she stood
       // at 6 for 5 s throwing while guard ignored her (a live-kit mixed-8 death); a path verdict still holds
       const outOfRange = note?.reason === 'fight out_of_range';
-      // Track M2: nor written off as unreachable for long while she can throw at the bot: on the Realm's hillside a witch 4.7
+      // nor written off as unreachable for long while she can throw at the bot: on the Realm's hillside a witch 4.7
       // under the bot was ignored for the rest of the run after the stall watchdog's verdict; a first target gets another
       // fight FIRST_RETRY_MS after it (a wall between her and the bot fails again at once: no walk, no harm)
       const retry = note?.reason === 'fight unreachable' && now - note.at >= FIRST_RETRY_MS;
@@ -238,7 +238,7 @@ export function pickThreat(h: TargetingHost, me: Vec3, low: boolean): ThreatPick
     const f = entityFeet(e);
     const d = dist(f, me);
     const creeper = isCreeper(e.type);
-    const first = !creeper && h.firstTarget?.(e, me) === true; // Track M1: the witch first, also in place (low health)
+    const first = !creeper && h.firstTarget?.(e, me) === true; // the witch first, also in place (low health)
     let score = d;
     let kind: Candidate['kind'] = 'chase';
     if (creeper && creeperShy) {
@@ -252,7 +252,7 @@ export function pickThreat(h: TargetingHost, me: Vec3, low: boolean): ThreatPick
     } else {
       // a mob that hit us in the last 10 s is fought whatever the centre (it is next to us, not near home)
       if ((!hitUs && dist(f, center) > radius) || d > radius + CHASE_EXTRA) continue;
-      if (Math.abs(f.y - me.y) > (first ? FIRST_MAX_DY : MAX_DY)) continue; // Track M2: FIRST_MAX_DY
+      if (Math.abs(f.y - me.y) > (first ? FIRST_MAX_DY : MAX_DY)) continue; // FIRST_MAX_DY
       const r = reachability(grid, me, e, first ? FIRST_MAX_DY : MAX_DY);
       if (!r) {
         if (hitUs && isFlying(e.type)) {
@@ -262,24 +262,24 @@ export function pickThreat(h: TargetingHost, me: Vec3, low: boolean): ThreatPick
         }
         continue;
       }
-      if (r === 'now' && (!grid || lineOfSight(grid, eye, e))) kind = 'now'; // Track AO: in reach and nothing solid between
+      if (r === 'now' && (!grid || lineOfSight(grid, eye, e))) kind = 'now'; // in reach and nothing solid between
     }
     if (creeper && d <= CREEPER_RANK_RANGE) score -= 1000;
-    else if (first) score -= 500; // Track M1: the witch first (after a near creeper)
+    else if (first) score -= 500; // the witch first (after a near creeper)
     if (hitUs) score -= 100;
     else if (h.mobs.targetsUs(e.runtimeId)) score -= 50;
     cands.push({ e, score, d, kind, first });
   }
   if (cands.length === 0) return undefined;
   cands.sort((a, b) => a.score - b.score);
-  // Track AO: the path rule, best-ranked first; a candidate that fails it is skipped in the same evaluation. Track M1 round
-  // 2: a first target is fought with the approach even when guard defends in place (low health): an in-place fight (reach 5,
+  // the path rule, best-ranked first; a candidate that fails it is skipped in the same evaluation.
+  // A first target is fought with the approach even when guard defends in place (low health): an in-place fight (reach 5,
   // no walk) stood 6 from the witch and never struck while her poison took the health down
   const walking = userWalking(h);
   let waiting = false;
   let waitingFirst = false;
   for (const c of cands) {
-    // Track M7: while the probe of a first target to rush runs, a mob in reach is left to the reflex (a fight on it held
+    // while the probe of a first target to rush runs, a mob in reach is left to the reflex (a fight on it held
     // guard 37 ticks while the witch walked up to throw); a creeper to keep away from still goes
     if (c.kind !== 'chase') {
       if (waitingFirst && c.kind !== 'avoid') continue;
@@ -296,24 +296,22 @@ export function pickThreat(h: TargetingHost, me: Vec3, low: boolean): ThreatPick
   return undefined;
 }
 
-/** A guard candidate (Track AO): 'now' = within reach with a line of sight; 'chase' = needs the path rule. */
+/** A guard candidate: 'now' = within reach with a line of sight; 'chase' = needs the path rule. */
 interface Candidate {
   e: EntityInfo;
   score: number;
   d: number;
   kind: 'now' | 'chase' | 'inPlace' | 'avoid';
-  /** Track M1 round 2: the host's first target (the witch). */
+  /** the host's first target (the witch). */
   first?: boolean;
 }
 
-// ---- Track AO: path-reachable targets, restraint while walking ----------------------------------
+// ---- path-reachable targets, restraint while walking ----------------------------------
 
 /** Ignore after a failed probe (no path, too long) or an `unreachable` fight (ms). */
 export const PATH_IGNORE_MS = 30_000;
 /** guardWhileWalking 'near': at most this many path blocks from the bot. */
 export const WALK_NEAR = 6;
-/** Default of the `guardReach` setting (path blocks). */
-export const GUARD_REACH = 24;
 
 /** Who guard engages while a user process walks: within reach only, also near melee threats, or anyone. */
 export type WalkRule = 'reach' | 'near' | 'all';
@@ -420,17 +418,17 @@ function pathGate(h: TargetingHost, c: Candidate, me: Vec3, walking: boolean): '
 }
 
 /**
- * Track W's flee trigger from this side: a creeper within 8 blocks while the health is below 10 (the
+ * The flee trigger from this side: a creeper within 8 blocks while the health is below 10 (the
  * bot does not engage it; the combat skill only keeps away, reporting `creeper_avoided`).
  */
 export function wantsFlee(h: Pick<TargetingHost, 'health' | 'position'> & Partial<Pick<CrowdHost, 'mobs' | 'd' | 'combat'>>, threat: EntityInfo): boolean {
   if (h.health() <= 0) return false;
-  if (!isCreeper(threat.type)) return h.mobs && h.d ? crowded(h as CrowdHost, h.position()).some((e) => e.runtimeId === threat.runtimeId) : false; // Track AH: the crowd rule
+  if (!isCreeper(threat.type)) return h.mobs && h.d ? crowded(h as CrowdHost, h.position()).some((e) => e.runtimeId === threat.runtimeId) : false; // the crowd rule
   if (h.health() >= CREEPER_MIN_HEALTH) return false;
   return dist(entityFeet(threat), h.position()) <= CREEPER_AVOID_RANGE;
 }
 
-// ---- Track AH: re-targeting within reach, the crowd rule ----------------------------------------
+// ---- re-targeting within reach, the crowd rule ----------------------------------------
 
 /** A melee threat: not a creeper (its own rules), not an archer or another ranged mob (a drowned without a trident is melee). */
 export function isMelee(e: EntityInfo, mobs: Pick<MobTracker, 'get'>): boolean {
@@ -526,12 +524,12 @@ export function ignoreMsAfter(reason: FightResult['reason']): number {
     case 'killed':
     case 'creeper_avoided':
     case 'interrupted':
-    case 'crowded': // Track AH: a flight follows; the mob is still a target afterwards
+    case 'crowded': // a flight follows; the mob is still a target afterwards
       return 0;
     case 'out_of_range':
       return 10_000;
     case 'unreachable':
-      return PATH_IGNORE_MS; // Track AO: was 10 s (behind a wall the next guard tick picked it again)
+      return PATH_IGNORE_MS; // was 10 s (behind a wall the next guard tick picked it again)
     case 'took_cover':
       return 3_000;
     default:
@@ -539,7 +537,7 @@ export function ignoreMsAfter(reason: FightResult['reason']): number {
   }
 }
 
-/** Apply the ignore rule for a finished guard fight (with the reason, Track AO). */
+/** Apply the ignore rule for a finished guard fight (with the reason). */
 export function afterFight(h: Pick<TargetingHost, 'ignore'> & Partial<Pick<TargetingHost, 'ignoreWhy'>>, e: EntityInfo, r: Pick<FightResult, 'reason'>): void {
   const ms = ignoreMsAfter(r.reason);
   if (ms <= 0) return;

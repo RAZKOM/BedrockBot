@@ -1,4 +1,4 @@
-// Track R9 (ADR 0097, docs/flight.md "Rockets on hand"): rockets on hand, as processes (the shape of Track K1's milk):
+// decision 0097, docs/flight.md "Rockets on hand": rockets on hand, as processes (the shape of the milk on hand):
 //
 // - RocketJob: one pass of the stock rule (skills/fly/rockets.ts planRockets) through the existing machinery: rockets out
 //   of the chests at home when the bot is there, gunpowder, paper and sugar cane out of the carried boxes (Supply.ensure)
@@ -39,7 +39,7 @@ export interface RocketSource {
   counts(): RocketCounts;
   /** n more of `item` loose out of the carried boxes; how many came and why fewer. */
   fromBoxes(item: RocketItem, n: number, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined }>;
-  /** n more of `item` loose out of the carried boxes, then the chests at home (walks there); `room`: the room made there first (Track K3). */
+  /** n more of `item` loose out of the carried boxes, then the chests at home (walks there); `room`: the room made there first. */
   fromHome(item: RocketItem, n: number, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined; room?: string | undefined }>;
   /** Craft n of paper (at a table) or rockets (the recipe of 1 paper and 1 gunpowder); the items made and the crafter's line. */
   craft(item: typeof PAPER | typeof ROCKET, n: number, cancelled: () => boolean): Promise<{ made: number; line: string }>;
@@ -88,7 +88,7 @@ export interface RocketReport {
   stowed: number;
   /** Why it stopped short of `keep`. */
   short?: string;
-  /** Track K3: the room the takes from the chests at home made first. */
+  /** the room the takes from the chests at home made first. */
   room?: string;
   reason: 'done' | 'short' | 'interrupted';
 }
@@ -186,7 +186,7 @@ export function rocketsReply(r: RocketReport): string {
   const tail: string[] = [];
   if (r.reason === 'interrupted') tail.push('stopped');
   if (r.after < r.keep) tail.push(`${r.keep - r.after} short of ${r.keep}${r.short ? `: ${r.short.replace(/^\d+ short: /, '')}` : ''}`);
-  if (r.room) tail.push(r.room); // Track K3: the stacks unloaded at home for the takes
+  if (r.room) tail.push(r.room); // the stacks unloaded at home for the takes
   return `${head}${what}${tail.length ? `; ${tail.join('; ')}` : ''}`;
 }
 
@@ -433,7 +433,7 @@ export class RocketsController {
   }
 
   /**
-   * Track REL2: the `!status` part and the panel's row show while there is something to say: rockets carried, or an
+   * the `!status` part and the panel's row show while there is something to say: rockets carried, or an
    * elytra at hand that may fly (canFly) or autoRockets on, with fireworksKeep over 0. A newcomer with neither never set
    * a rockets goal. `!rockets status` says it all.
    */

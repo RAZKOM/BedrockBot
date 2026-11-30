@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 Track F4b (docs/flight.md "Corridor flight", decisions/0067): a long `!fly` along a
+// e2e (tag @bds), flight v2 docs/flight.md "Corridor flight", decisions/0067: a long `!fly` along a
 // coarse corridor on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). The corridor world of the
 // unit tests (test/unit/skills/fly-corridor-world.ts) built with truth:fill in this run's private area: the start
 // on the flat ground, a 3 x 3 cave mouth 150 blocks out along +x, a 140-block 3 x 3 bore, one bend to +z, 30 more
@@ -7,7 +7,7 @@
 //
 // Seen first: a scripted fly-over (teleports along the corridor after the build) into a fresh world cache
 // attached to the bot's world model, so the executor's cells at the mouth and the shaft are known before their
-// chunks are live again, and the coarse layer (Track CB, `attachCoarseLayer` over that cache, attached to the
+// chunks are live again, and the coarse layer (`attachCoarseLayer` over that cache, attached to the
 // navigator as index.ts does) knows the whole corridor. The cases with the stub provider's corridors
 // (`setCorridorProvider(task, stub)`):
 //   mouth    sky -> the mouth -> the bore (windows) -> walk the tail and the low section (FLY_F4B_RUNS, default 2)

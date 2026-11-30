@@ -1,4 +1,4 @@
-// Wave 11 Track AV: named boxes and boxing at the chests (skills/home/boxing.ts, the `box` steps of
+// named boxes and boxing at the chests (skills/home/boxing.ts, the `box` steps of
 // skills/home/unloader.ts, world/inventory.ts itemDisplayName, the boxed counts of !stock). Pure.
 import { describe, expect, it } from 'vitest';
 import { boxesLine, carriedBoxes, isKeepName, isKeptBox, keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots, placesExactly, plainName, setKeepBoxName } from '../../../src/skills/home/boxing.ts';
@@ -179,7 +179,7 @@ describe('unloader: box steps (Track AV)', () => {
     expect(big.steps).toHaveLength(1);
     expect(planUnload(stacks(0, 3, 'cobblestone'), [cobble, spares], { reserve: 0, boxing: false }).steps).toEqual([]);
     expect(planUnload(stacks(0, 3, 'cobblestone'), [cobble, spares], { reserve: 0, noBox: new Set(['cobblestone']) }).steps).toEqual([]);
-    // Track AW's planner fills plan.compact at the end (setCompactPlanner)
+    // the compaction planner fills plan.compact at the end (setCompactPlanner)
     const iron = chest({ key: 'iron', free: 0, contents: { iron_ingot: 27 * 64 } });
     setCompactPlanner((sl) => [{ kind: 'iron_ingot', count: sl.filter((x) => x.name === 'iron_ingot').length * 63 }]);
     try {

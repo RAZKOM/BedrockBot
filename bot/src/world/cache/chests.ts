@@ -1,4 +1,4 @@
-// Track AG (wave 9, docs/home.md "Chest memory"): what the bot knows about the containers at home.
+// docs/home.md "Chest memory": what the bot knows about the containers at home.
 // One record per container block the bot has found (chest, trapped chest, barrel, shulker box): its
 // position and kind, what it held when the bot last looked inside (items by name, free slots, room on
 // partial stacks, empty and full shulker boxes), whether it is a double chest (and its other half),
@@ -33,9 +33,9 @@ export interface ChestRecord {
   room: Record<string, number>;
   /** Shulker boxes inside: without items / with items. */
   boxes: { empty: number; full: number };
-  /** Track AS: items inside the full shulker boxes by name (`!bring`, the `!get` hint); absent when none. */
+  /** items inside the full shulker boxes by name (`!bring`, the `!get` hint); absent when none. */
   inBoxes?: Record<string, number>;
-  /** Track BJ: the same per full box, in slot order (`!bring` takes a box whole or takes items out of it by what one box holds); absent when none. */
+  /** the same per full box, in slot order (`!bring` takes a box whole or takes items out of it by what one box holds); absent when none. */
   boxList?: Record<string, number>[];
   /** Full stacks (count = max stack size) by item name when read (the tidy steps need 27 of them); absent when none. */
   fullStacks?: Record<string, number>;
@@ -45,9 +45,9 @@ export interface ChestRecord {
   partner?: Vec3;
   /** Wall-clock ms of the last read (Date.now()); 0 = found but never opened. */
   readAt: number;
-  /** Track AN: why the last scan could not get to it (`no path`, `path 40 blocks`, `goto: unreachable`); scans skip it for an hour (or until `!chests scan`). */
+  /** why the last scan could not get to it (`no path`, `path 40 blocks`, `goto: unreachable`); scans skip it for an hour (or until `!chests scan`). */
   unreachable?: string;
-  /** Track AN: wall-clock ms when it was found unreachable. */
+  /** wall-clock ms when it was found unreachable. */
   unreachableAt?: number;
 }
 
@@ -285,12 +285,12 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     contents: numbers(o.contents),
     room: numbers(o.room),
     boxes: { empty: Number(b.empty ?? 0) || 0, full: Number(b.full ?? 0) || 0 },
-    ...(o.inBoxes && typeof o.inBoxes === 'object' && Object.keys(numbers(o.inBoxes)).length ? { inBoxes: numbers(o.inBoxes) } : {}), // Track AS
-    ...(Array.isArray(o.boxList) && o.boxList.length ? { boxList: o.boxList.map(numbers) } : {}), // Track BJ
+    ...(o.inBoxes && typeof o.inBoxes === 'object' && Object.keys(numbers(o.inBoxes)).length ? { inBoxes: numbers(o.inBoxes) } : {}),
+    ...(Array.isArray(o.boxList) && o.boxList.length ? { boxList: o.boxList.map(numbers) } : {}),
     ...(o.fullStacks && typeof o.fullStacks === 'object' && Object.keys(numbers(o.fullStacks)).length ? { fullStacks: numbers(o.fullStacks) } : {}),
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,
-    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0 } : {}), // Track AN
+    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0 } : {}),
   };
 }

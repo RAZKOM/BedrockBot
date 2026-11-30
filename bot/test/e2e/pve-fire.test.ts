@@ -1,10 +1,10 @@
-// e2e (tag @bds), Track M11 (docs/survival.md "The fire escape (Track M11)", ADR 0126): the fire escape against built
+// e2e (tag @bds), docs/survival.md "The fire escape", decision 0126: the fire escape against built
 // scenes, the bot's own rules, on a test server with the Nether (bds-pve: NETHER_BDS_PORT=19144
 // NETHER_BDS_CONTAINER=bds-pve; nether-truth.ts). Difficulty normal, the clock frozen at noon, no natural spawns, fire
 // spreading (doFireTick as the server has it: on), fire and fall damage on, keepInventory on. One afk-task bot; each run
 // lays its scene, stands the bot in it at full health and food, sets the fire last and watches FIRE_SECONDS (45): the
 // run ends at a death, or once the body has been out of every fire and lava cell and not burning for 3 s.
-//   ledge  Track N2's death (the Nether): a netherrack ledge 3 over the floor along a cliff, fire in the bot's cell and in
+//   ledge  a death seen in the Nether: a netherrack ledge 3 over the floor along a cliff, fire in the bot's cell and in
 //          both ledge cells beside it (fire on netherrack never goes out), a rail in front of it and, under the rail,
 //          a closed pocket 2 down: the nearest cell clear of fire, which no walk reaches. The ledge goes on beyond the
 //          fire both ways.
@@ -60,7 +60,7 @@ interface Row {
   escapes: number;
   noEscape: number;
   eats: number;
-  /** Track M11: what the escape did (the FireProcess counters that moved: putOut, walks, failedWalks, handWalks, drinks, pillars) and how it ended last. */
+  /** what the escape did (the FireProcess counters that moved: putOut, walks, failedWalks, handWalks, drinks, pillars) and how it ended last. */
   acts: string;
   end: string;
   where: string;
@@ -338,7 +338,7 @@ describe.skipIf(!E2E)('@bds fire: the fire escape in built scenes (Track M11)', 
     if (EXPECT) expect(rows.filter((r) => r.kase === 'lava' && (r.died || r.outS < 0 || r.outS > 20))).toEqual([]);
   }, 60_000 + N * (SECONDS + 60) * 1000);
 
-  // ---- pit (Track M11's last resorts): lava in the feet cell of a 1 x 1 pit, walls 3 high round it: no way out, nothing
+  // ---- pit (the fire escape's last resorts): lava in the feet cell of a 1 x 1 pit, walls 3 high round it: no way out, nothing
   // a strike puts out; with FIRE_POTION=1 the potion, else the pillar
   it.runIf(want('pit'))(`pit: lava in the feet cell of a closed pit (${N} run(s), ${ARM}${POTION ? ', a potion carried' : ''})`, async () => {
     const b = bot!;

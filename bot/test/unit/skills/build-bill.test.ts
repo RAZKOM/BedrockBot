@@ -1,4 +1,4 @@
-// Track B2 (docs/build.md "Bill of materials", "Fetch", ADR 0125): the bill of materials on the server's own building
+// docs/build.md "Bill of materials", "Fetch", decision 0125: the bill of materials on the server's own building
 // recipes (a subset of the recorded 1.26.60 crafting_data): what is had where, what is crafted and smelted from what,
 // the furnace and its fuel, the reserve, what cannot be got; the order fetch takes the commands in; the chat lines.
 import { readFileSync } from 'node:fs';
@@ -217,7 +217,7 @@ describe('Track B4 (decision 0129): the carried boxes in the bill and the fetch'
 
   it('a craft is cut to what the inventory holds: the slots it takes at its fullest (Track B18), the planks come first', () => {
     const b = bill({ need: { oak_planks: 12, oak_stairs: 8 }, boxed: map({ oak_log: 64 }) });
-    // 36 - 31 = 5 free, 3 kept free: 2 slots for the logs and what is made of them. Track B18 (decision 0147): followed
+    // 36 - 31 = 5 free, 3 kept free: 2 slots for the logs and what is made of them. decision 0147: followed
     // through the chain (the logs used up by the planks, the planks by the table and the stairs) the 8 stairs take 2 at
     // their fullest (the table and the planks, then the table and the stairs): all 4 logs. Each output counted as a slot
     // with nothing used up, 3 logs came (fewer stairs).

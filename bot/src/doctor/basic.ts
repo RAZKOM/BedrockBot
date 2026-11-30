@@ -1,4 +1,4 @@
-// `pnpm bot:check` (Track REL1, docs/getting-started.md "Before the first start"): the checks that need nothing but Node
+// `pnpm bot:check` (docs/getting-started.md "Before the first start"): the checks that need nothing but Node
 // itself, so they still run when `pnpm install` never ran or failed: the Node version, pnpm, the installed dependencies
 // and the repository's patches. The checks that read the config file (setup.ts) import the dependencies and run after
 // these pass. Pure apart from the injected file reads; unit-tested in test/unit/doctor.test.ts.

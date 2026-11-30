@@ -1,4 +1,4 @@
-// Track B1 (docs/build.md "Block states", decision 0124): a skills-level bot on bds-build for measuring how the
+// docs/build.md "Block states", decision 0124: a skills-level bot on bds-build for measuring how the
 // server sets a placed block's states from a click (the face, the point on it, the view) and for the build-rules
 // e2e that asserts those rules. The full skill stack (Connection -> World -> InputLoop -> Hotbar / Containers ->
 // BotSkills), the shape of act-truth.ts on the builder's server, plus a raw click (`click`) for clicks the
@@ -36,7 +36,7 @@ export interface ProbeBot {
   loop: InputLoop;
   hotbar: Hotbar;
   skills: BotSkills;
-  /** Track B14: the windows a click opens (build-measure-b14 closes them). */
+  /** the windows a click opens (build-measure-b14 closes them). */
   containers: Containers;
   truth: DigTruth;
   teleport(feet: Vec3, yaw?: number): Promise<void>;

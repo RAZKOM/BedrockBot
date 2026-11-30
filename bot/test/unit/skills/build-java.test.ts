@@ -1,4 +1,4 @@
-// Track B2 (docs/build.md "Formats", "Java blocks", ADR 0125): the Java structure readers (Sponge .schem v2 and
+// docs/build.md "Formats", "Java blocks", decision 0125: the Java structure readers (Sponge .schem v2 and
 // v3, MCEdit .schematic, Litematica .litematic, vanilla .nbt), each against a file built tag by tag from the
 // format's published layout (not by the test writers) and through a write / read round trip; the Java -> Bedrock
 // mapping and its guard (every name it can produce is a block of the game's block list); turning states with a
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { listStructures, loadStructure, placeStructure, StructureError } from '../../../src/skills/build/formats/index.ts';
 import { bedrockNameOf, blockSchema, JAVA_DATA, javaToBedrock, legacyToJava, mapJavaState, parseJavaState } from '../../../src/skills/build/formats/java.ts';
 import { litematicBits, packValues, readLitematic, unpackAt, writeLitematic } from '../../../src/skills/build/formats/litematic.ts';
-import { rotateStates } from '../../../src/skills/build/states.ts'; // the one turner (Track B1 merge: formats/rotate.ts folded in)
+import { rotateStates } from '../../../src/skills/build/states.ts'; // the one turner (formats/rotate.ts folded in)
 import { readSchem, readVarints, writeSchem, writeVarints, type JavaCell } from '../../../src/skills/build/formats/schem.ts';
 import { readSchematic, writeSchematic } from '../../../src/skills/build/formats/schematic.ts';
 import { readVanilla, writeVanilla } from '../../../src/skills/build/formats/vanilla.ts';

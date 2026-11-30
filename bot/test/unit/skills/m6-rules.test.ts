@@ -1,4 +1,4 @@
-// Track M6 (docs/pve.md "Track M6", ADR 0079 addendum): the guard tests for this track's rules.
+// docs/pve.md "Track M6", decision 0079 addendum: the guard tests for its rules.
 import { describe, expect, it } from 'vitest';
 import { FLY_SHOOTER_HEALTH, PveController, PVE_RULES_DEFAULT, VOLLEY_ARROW, VOLLEY_HARMING, VOLLEY_MIN_SHOOTERS, VOLLEY_SHOT_MAX, VOLLEY_WITCH_RANGE, volleyRound } from '../../../src/tasks/pve.ts';
 import { Inventory, WINDOW_ARMOR } from '../../../src/world/inventory.ts';

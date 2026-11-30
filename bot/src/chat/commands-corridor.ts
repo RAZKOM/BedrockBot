@@ -1,16 +1,16 @@
-// Track F4b (docs/flight.md "Corridor flight", ADR 0067): a long `!fly` along a coarse corridor. commands-fly.ts
+// docs/flight.md "Corridor flight", decision 0067: a long `!fly` along a coarse corridor. commands-fly.ts
 // hands over to `runCorridorTrip` when `corridorWanted` (skills/fly/corridor/registry.ts) says so: the task has
-// a corridor provider (the coarse layer, Track CB, or the e2e's stub), `flyCorridor` is not off, and the goal
+// a corridor provider (the coarse layer, or the e2e's stub), `flyCorridor` is not off, and the goal
 // is far and covered. The executor (skills/fly/corridor/executor.ts) gets its ports here: the cruise (the
 // FlyProcess built as `!fly` builds it, passed in by commands-fly), the underground windows (UnderFlyProcess on
 // the chain of trackers, the worker's planner), the walk (the navigator's unwrapped walk), the live model's
 // cells and chunks. The chestplate goes back on at the end.
-// Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): a window whose loose rockets are
+// docs/flight.md "A window under a roof refills from the box": a window whose loose rockets are
 // low is proven on what the refill from the fireworks box will give (kit.ts rocketsForWindow) when the refill can be made
 // where the body stands under a roof (kitops.ts refillCheck `under`, no hostile in reach), and refills before it flies
 // when its loose rockets are fewer than its plan fires plus a reserve (kit.ts windowRefillWanted). With nothing loose and
 // no refill possible here the window is not proven (the executor walks to its first goal and tries again from there).
-// Track F17 (docs/flight.md "Windows beside the walk (Track F17)", ADR 0091): `flyWayWindow` flies one window under a
+// docs/flight.md "Windows beside the walk", decision 0091: `flyWayWindow` flies one window under a
 // roof beside a `!goto`'s walk (commands-fly.ts wayWalk) on the same ports, with no corridor and no refill.
 import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
@@ -35,14 +35,14 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   inventory: KitInventory & RocketDeps['inventory'];
   memory: () => FlightKitMemory;
   kitOps: Pick<FlightKitOps, 'wearElytra' | 'rocketsToHotbar' | 'wearChestplate'> & Partial<Pick<FlightKitOps, 'refillFromBox' | 'refillCheck'>>;
-  /** Track F16: a hostile within REFILL_MOB_REACH of the body (the line that names it), else undefined. */
+  /** a hostile within REFILL_MOB_REACH of the body (the line that names it), else undefined. */
   hostile?: () => string | undefined;
-  /** Track F16: a line to the owner (a refill refused under a roof, a box left behind). */
+  /** a line to the owner (a refill refused under a roof, a box left behind). */
   say?: (msg: string) => void;
   processes: Pick<ProcessManager, 'add'>;
-  /** The live model's cell: true solid, false air, undefined not loaded (Track F6: water counts as solid: no flight through or into it). */
+  /** The live model's cell: true solid, false air, undefined not loaded (water counts as solid: no flight through or into it). */
   solid: (x: number, y: number, z: number) => boolean | undefined;
-  /** Track F6: a cell a body may stand on (the real solids). */
+  /** a cell a body may stand on (the real solids). */
   floor?: (x: number, y: number, z: number) => boolean | undefined;
   loaded: (cx: number, cz: number) => boolean;
   dim: () => number;
@@ -52,7 +52,7 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   /** The route grid over the live model (unknown solid) and the worker's planner over it. */
   grid: RouteGrid;
   plan: Planner;
-  /** The cruise to an exact feet cell (commands-fly: the takeoff chain, planFlight, a FlyProcess); Track F8: with the executor's hint (the rim over the cell). */
+  /** The cruise to an exact feet cell (commands-fly: the takeoff chain, planFlight, a FlyProcess); with the executor's hint (the rim over the cell). */
   flySky: (cell: Vec3, label: string, hint?: SkyHint) => Promise<StepOutcome>;
   /** Walk to a feet cell (the navigator's own walk, not the fly-wrapped one). */
   walk: (cell: Vec3, label: string) => Promise<StepOutcome>;
@@ -60,13 +60,13 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
 }
 
 /**
- * Track F16: no refill from the fireworks box with a hostile this near (blocks, feet to feet): the refill stands still about
+ * no refill from the fireworks box with a hostile this near (blocks, feet to feet): the refill stands still about
  * 2 s with the box down and a window open, the time a zombie walks 4 or 5 blocks; the same 8 the eat floor keeps from every
  * mob before a bite (docs/pve.md "The floors").
  */
 export const REFILL_MOB_REACH = 8;
 
-/** Track F16: the refill's refusal under a roof, said once a trip for each reason. */
+/** the refill's refusal under a roof, said once a trip for each reason. */
 export function windowRefillLine(why: string, loose: number): string {
   return loose > 0
     ? `fly: ${loose} rocket${loose === 1 ? '' : 's'} at hand and the refill from the fireworks box cannot be made here (${why}); flying the windows on them and trying again further on`
@@ -93,7 +93,7 @@ export function corridorTripRunning(task: object): boolean {
 }
 
 /**
- * Track F5b: what the cave style adds to a trip (skills/fly/cave/style.ts): the executor's windows, each window's stretch
+ * what the cave style adds to a trip (skills/fly/cave/style.ts): the executor's windows, each window's stretch
  * options (the margin, the goals a tracker, the rules), and the proof of a window before its takeoff (the plan from
  * standing in the route worker at the style's budget).
  */
@@ -135,7 +135,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     }
   };
   setCorridorAirborne(w.task, () => under?.phase === 'flying' && (w.loop.state.gliding || !w.loop.state.onGround));
-  // Track F16: the refill a window's proof decided on (the next flyUnder takes it), the lines said, a box left behind
+  // the refill a window's proof decided on (the next flyUnder takes it), the lines said, a box left behind
   let refillNext: boolean | undefined;
   let boxLine: string | undefined;
   const said = new Set<string>();
@@ -146,10 +146,10 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     said.add(why);
     w.say?.(line);
   };
-  /** Track F16: why no refill can be made where the body stands (the box, the cell, the room, a hostile), else undefined. */
+  /** why no refill can be made where the body stands (the box, the cell, the room, a hostile), else undefined. */
   const refillBlocked = (): string | undefined => (w.kitOps.refillCheck ? (w.kitOps.refillCheck({ under: true }) ?? w.hostile?.()) : 'no refill here');
   const flyUnder = async (win: Window, l: string, plan?: RoutePlan): Promise<StepOutcome> => {
-    // Track F16: the proof's decision; with no proof (the style's proof off), the loose rockets under WINDOW_ROCKETS_SURE
+    // the proof's decision; with no proof (the style's proof off), the loose rockets under WINDOW_ROCKETS_SURE
     let refill = refillNext ?? false;
     if (refillNext === undefined) {
       const k = readKit(w.inventory, w.memory());
@@ -171,7 +171,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     const r = await p.result;
     under = undefined;
     if (p.boxLeft) {
-      // Track F16: the box was not carried again: the trip ends here, with where it is (never on away from the kit)
+      // the box was not carried again: the trip ends here, with where it is (never on away from the kit)
       boxLine = p.boxLeft;
       w.log.warn(`corridor: stopping the trip (${boxLine})`);
       w.say?.(boxLine);
@@ -197,14 +197,14 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     waitLoaded,
     flySky: w.flySky,
     flyUnder,
-    // Track F5b: the proof of a window before its takeoff: the plan from where the body stands, in the route worker
+    // the proof of a window before its takeoff: the plan from where the body stands, in the route worker
     ...(style.prove
       ? {
           proveWindow: async (win: Window): Promise<WindowProof> => {
             const from = { ...w.loop.state.pos };
             const k = readKit(w.inventory, w.memory());
             const loose = k.rocketsHotbar || k.rockets;
-            // Track F16: a low hand with a stocked box: proven on what the refill will give when it can be made here
+            // a low hand with a stocked box: proven on what the refill will give when it can be made here
             let refillable = false;
             refillNext = false;
             if (loose < WINDOW_ROCKETS_SURE && k.boxRockets > 0) {
@@ -217,7 +217,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
               }
             }
             const rockets = rocketsForWindow(k, refillable);
-            // (Track F6: the proof prices the risk and measures the way as the window's trackers will: the plan proven is the plan flown)
+            // (the proof prices the risk and measures the way as the window's trackers will: the plan proven is the plan flown)
             const so = style.stretch?.(win) ?? {};
             const req = windowRequest(win, from, rockets, { margin: so.margin ?? win.margin, maxMs: style.prove!.maxMs, maxNodes: style.prove!.maxNodes, ...(so.riskCost !== undefined ? { riskCost: so.riskCost } : {}), ...(so.geodesic ? { geodesic: true } : {}), ...(so.pieces !== undefined ? { pieces: so.pieces } : {}), ...(so.midBurns ? { midBurns: true } : {}), ...(so.kit ? { kit: so.kit } : {}) });
             const p = await w.plan(req);
@@ -230,7 +230,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
     walk: w.walk,
     stopped: () => stopped,
     log: w.log,
-  }, { ...(style.executor ?? {}), ...(corridorUnderFly(w.task) !== undefined ? { underFly: corridorUnderFly(w.task)! } : {}) }); // Track F5b style; Track F5a: the cave e2e's measured runs override
+  }, { ...(style.executor ?? {}), ...(corridorUnderFly(w.task) !== undefined ? { underFly: corridorUnderFly(w.task)! } : {}) }); // the cave style; the cave e2e's measured runs override
   void watch();
   try {
     const r = await ex.run(goal, label);
@@ -244,11 +244,11 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
   }
 }
 
-/** Track F17: a body this far (blocks) from where its window was proven at the takeoff flies without that plan (its first tracker plans from the body). */
+/** a body this far (blocks) from where its window was proven at the takeoff flies without that plan (its first tracker plans from the body). */
 export const WAY_PLAN_OFF = 0.5;
 
 /**
- * Track F17 (docs/flight.md "Windows beside the walk (Track F17)"): one window under a roof beside a walk, from where the
+ * docs/flight.md "Windows beside the walk": one window under a roof beside a walk, from where the
  * body stands, on the plan proven from there (the first tracker flies it): the elytra on, the rockets into the hotbar, no
  * refill (a window that would need one is walked: waywin.ts wayGate keeps a reserve), the flight, the touchdown. The
  * fall watch takes the window's air as intended; a death or the health under CORRIDOR_HEALTH_MIN ends it as it ends a

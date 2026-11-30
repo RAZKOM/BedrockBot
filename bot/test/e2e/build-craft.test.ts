@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B18 (docs/build.md "A round never undoes itself (Track B18)", decision 0147). On the Realm a
+// e2e (tag @bds), docs/build.md "A round never undoes itself", decision 0147. On the Realm a
 // rebuild of a house stopped at 6 177 placed in a round for 2 campfires: it took their logs and planks out of its boxes,
 // ran `!get cobblestone 20` near home (80 253 `mine: skipping stone at x y z: protected_area` lines in 10 s), stowed the
 // coal and logs, took them out again and stopped on the same stow (`stow into my boxes: coal, oak_log: nothing moved`)

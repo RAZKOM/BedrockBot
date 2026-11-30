@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 8 Track AD (docs/get.md "Stash"): the stash step on bds-get (flat, peaceful,
+// e2e (tag @bds), docs/get.md "Stash": the stash step on bds-get (flat, peaceful,
 // truth pack). One afk-task bot (walking, the CLI's wiring) in its own random area, 4 coal ore buried
 // 3 blocks under the floor next to it, the inventory full: stone pickaxe (slot 0), a shulker box
 // (slot 1) and 34 stacks of cobblestone (truth:stuff), 0 slots free.

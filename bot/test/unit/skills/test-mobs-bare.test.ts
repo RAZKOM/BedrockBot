@@ -1,4 +1,4 @@
-// Track T2: `!test mobs <set> ... bare` (skills/test/bare.ts, skills/test/mobs.ts) on fakes: the word in any position, the
+// `!test mobs <set> ... bare` (skills/test/bare.ts, skills/test/mobs.ts) on fakes: the word in any position, the
 // blades out of the hotbar before the first run and back however the series ends (finished, stopped, a death, an error in a
 // run), the refusal with no free slot, the hold that keeps the weapon pull from bringing a blade back, a blade the kit's
 // restore gave into the hotbar moved out again, and a series without the word touching no slot.

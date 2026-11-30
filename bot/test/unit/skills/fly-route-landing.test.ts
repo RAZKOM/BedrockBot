@@ -1,4 +1,4 @@
-// Flight v2, Track F3 (docs/flight.md "Route landings and takeoffs (Track F3)", decisions/0064): the route
+// Flight v2, docs/flight.md "Route landings and takeoffs", decisions/0064: the route
 // landings and takeoffs offline. The planner's additions (multi-cell landing goals, the `via` hint, the
 // heuristic weight, the named library), planLandingRoute on the cases the flare and the brake refuse (the
 // owner's stacked platforms 2 and 3 high, the 1 x 1 shaft 10 deep the search missed before, a cell under a roof
@@ -51,7 +51,7 @@ describe('fly: the route planner for landings (Track F3)', () => {
     expect(heuristic(req.start, req)).toBeGreaterThan(heuristic(req.start, plain));
     const inside = state({ x: 0.5, y: 5, z: 0.5 }, { x: 0, y: -0.15, z: 0 });
     expect(heuristic(inside, req)).toBeCloseTo(heuristic(inside, plain), 6);
-    // the weight: f = g + weight x h; weight 1 is the A* of Track F2; both land the open cell (the greedy search is for the
+    // the weight: f = g + weight x h; weight 1 is the A* of both land the open cell (the greedy search is for the
     // shafts and slots, where the plain A* drowns: the case table below; in the open it explores more, not less)
     const open = { start: state({ x: 0.5, y: FEET + 6, z: 0.5 }, { x: 0, y: -0.1, z: 1.0 }), goals: [{ kind: 'landing', cell: { x: 0, z: 24 }, top: FEET, maxSpeed: 0.35 } as RouteGoal], margin: 0.3, maxNodes: 60_000, maxMs: 4000, library: 'landing' as const };
     const w1 = planRoute(open, gridOf(world([]).solid));
@@ -137,7 +137,7 @@ describe('fly: the route planner for landings (Track F3)', () => {
     expect(ROUTE_HEADROOM).toBe(2);
     expect(stillLandable(w.look, { x: 0, z: T, feet: FEET + 21, precise: true, route: true }, 4)).toBe(true);
     expect(stillLandable(w.look, { x: 0, z: T, feet: FEET + 21, precise: true }, 4)).toBe(false);
-    // the 1 x 1 shaft: the brake family (Track F1) still lands it first; no route needed
+    // the 1 x 1 shaft: the brake family still lands it first; no route needed
     const s = world(shaft1);
     const sp = await findLanding({ x: 0, y: FEET, z: T }, 'shaft', { look: s.look, obstacle: (x, y, z) => s.solid.solidAt(x, y, z) === true, probe: () => Promise.resolve({ status: 'found', blocks: 3 }), route: { grid: gridOf(s.solid), rockets: 2 } }, OPTS);
     expect(sp.kind).toBe('goal');
@@ -206,7 +206,7 @@ describe('fly: the route takeoff (Track F3)', () => {
         expect(res.hits, fl).toBe(0);
       }
     }
-    // under the 2-high ceiling no jump glides (Track F0): no route out of the inner platform of the 2-high stack
+    // under the 2-high ceiling no jump glides: no route out of the inner platform of the 2-high stack
     const low = world(stack(2));
     const none = await planTakeoffRoute(gridOf(low.solid), { x: 0.5, y: FEET + 21, z: T + 0.5 }, { x: 0.5, z: 0 }, { rockets: 4 });
     expect(none.route).toBeUndefined();

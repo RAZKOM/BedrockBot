@@ -1,4 +1,4 @@
-// LAN control panel (Track AE, docs/panel.md): the token check and the command rate limit.
+// LAN control panel (docs/panel.md): the token check and the command rate limit.
 //
 // With a token (config panel.token or BEDROCKBOT_PANEL_TOKEN) every request except /healthz needs it:
 //   Authorization: Bearer <token>        scripts, curl
@@ -75,7 +75,7 @@ export function checkRequest(req: AuthRequest, token: string | undefined): AuthV
     if (ct !== 'application/json') return { ok: false, status: 403, reason: 'POST needs content-type application/json' };
     const origin = header(req, 'origin');
     const host = header(req, 'host');
-    // Track P5: `https://<Host>` too (the same host behind any HTTPS front that keeps the Host header, docs/away.md "A secure page")
+    // `https://<Host>` too (the same host behind any HTTPS front that keeps the Host header, docs/away.md "A secure page")
     if (origin !== undefined && origin !== 'null' && host !== undefined && origin.toLowerCase() !== `http://${host.toLowerCase()}` && origin.toLowerCase() !== `https://${host.toLowerCase()}`) {
       return { ok: false, status: 403, reason: 'cross-origin request' };
     }

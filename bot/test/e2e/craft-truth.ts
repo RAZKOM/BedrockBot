@@ -1,4 +1,4 @@
-// Helpers for the crafting e2e tests (wave 11, Track AW; docs/crafting.md) against bds-craft
+// Helpers for the crafting e2e tests (docs/crafting.md) against bds-craft
 // (udp/19208, flat world, DIFFICULTY peaceful, truth pack with truth:kit / craftinv / table / chestput /
 // container; docker/compose.craft.yml). Each test file runs the real afk task (tasks/registry.ts, wired
 // by tasks/context.ts like the CLI, settings in memory) on its own connection with a unique name, in
@@ -142,7 +142,7 @@ function capture(scope: string, into: string[]) {
 export async function startCraftBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { viewDistance?: number } = {}): Promise<CraftBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
-  // Track E14: a smaller chunk radius leaves part of a large field out of view at the start (farm-route e2e)
+  // a smaller chunk radius leaves part of a large field out of view at the start (farm-route e2e)
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false, ...(extra.viewDistance ? { viewDistance: extra.viewDistance } : {}) });
   const metrics = new Metrics();
   metrics.attach(conn);

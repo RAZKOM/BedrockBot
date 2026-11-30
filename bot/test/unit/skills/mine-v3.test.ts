@@ -1,4 +1,4 @@
-// Mining v3 in the MineTask loop (wave 10 Track AQ; docs/mining.md, decision 0038) with fake skills on a
+// Mining v3 in the MineTask loop (docs/mining.md, decision 0038) with fake skills on a
 // voxel world: the cheap walk probe decides walk or tunnel (a long detour tunnels), a blocked tunnel skips
 // the ore with the reason at once and digs nothing, a shaft and the way back up (pillar with throwaway
 // blocks), veins mined as one group (status `vein n/m`, one collect over the group, the quota stops it),

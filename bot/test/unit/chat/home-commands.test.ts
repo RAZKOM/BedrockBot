@@ -1,4 +1,4 @@
-// Wave 9 Track AG: the home commands (chat/commands-home.ts) without walking, the scan reply, the two
+// the home commands (chat/commands-home.ts) without walking, the scan reply, the two
 // settings, and the natural-language steps for !unload / !stock / !chests (nl/plan.ts).
 import { describe, expect, it } from 'vitest';
 import { HOME_COMMANDS, registerHomeCommands, scanLine } from '../../../src/chat/commands-home.ts';
@@ -27,7 +27,7 @@ describe('home commands', () => {
     expect(scanLine({ ok: true, found: 6, read: [{} as never, {} as never], fresh: 3, forgotten: 1, failed: [{ p: { x: 1, y: 2, z: 3 }, reason: 'open: timeout' }], requests: 0, ms: 5900, radius: 16 })).toBe(
       'chests: 6 within 16 blocks, read 2, 3 read less than 10 min ago, 1 forgotten, could not open 1 2 3 (open: timeout), in 5.9 s',
     );
-    // Track AN: the owner's Realm case
+    // the owner's Realm case
     const p = { x: 0, y: 0, z: 0 };
     expect(
       scanLine({
@@ -56,7 +56,7 @@ describe('home commands', () => {
     expect(s.set('homeChestRadius', '24')).toBe(24);
     expect(() => s.set('homeChestRadius', '100')).toThrow();
     expect(s.set('autoUnload', 'off')).toBe(false);
-    // Track AN: homeChestWalk (0..256 path blocks, default 64 since the multi-floor fix; 0 = radius only)
+    // homeChestWalk (0..256 path blocks, default 64 since the multi-floor fix; 0 = radius only)
     expect(s.get('homeChestWalk')).toBe(64);
     expect(s.set('homeChestWalk', '0')).toBe(0);
     expect(() => s.set('homeChestWalk', '-1')).toThrow();

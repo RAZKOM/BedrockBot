@@ -1,5 +1,5 @@
-// Track K8 (docs/food.md "A job's food stock", docs/survival.md "Rotten flesh", docs/pve.md "After a flee: home to
-// heal", ADR 0139): a long job through a night with mobs on, on a gaunt-like server (normal difficulty, the clock
+// docs/food.md "A job's food stock", docs/survival.md "Rotten flesh", docs/pve.md "After a flee: home to
+// heal", decision 0139: a long job through a night with mobs on, on a gaunt-like server (normal difficulty, the clock
 // running, mob spawning on). One afk-task bot (the CLI's wiring), in its own random area:
 //   hunger   the Hunger effect's drain as the server applies it (truth:food exhaustion over 20 s at food 20, no
 //            saturation): the number HUNGER_EXHAUSTION_PER_TICK stands on.
@@ -13,7 +13,7 @@
 //   flee     a low-health flee 70 blocks from home (health 5, food 14, two zombies 5 off, no blade): once the bot ran
 //            and the zombies are removed, it ends at home within 120 s (healHome), alive, and ate on the way.
 // Needs BDS_E2E=1 and FOOD_SAFETY=1; GAUNT_BDS_HOST / GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER (gaunt-truth.ts) name the
-// server (a flat world with the truth pack: bds-act on 19158 for Track K8). FOOD_SAFETY_CASE=job|flee|hunger runs one.
+// server (a flat world with the truth pack: bds-act on 19158). FOOD_SAFETY_CASE=job|flee|hunger runs one.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';

@@ -1,4 +1,4 @@
-// Track B17 (ADR 0146, docs/build.md "Layered blocks"): layered cells (snow layers, sea pickles, candles) counted by
+// decision 0146, docs/build.md "Layered blocks": layered cells (snow layers, sea pickles, candles) counted by
 // layer in the plan, the bill, a round's want and the runner's takes; a part-filled cell topped up (resume, plan,
 // runner), a higher one `another block`; snow got from snowballs (`!get snowball`, the server's two recipes); snow that
 // melts checked once more before `done` within a bound, and the cells by a strong block light counted.

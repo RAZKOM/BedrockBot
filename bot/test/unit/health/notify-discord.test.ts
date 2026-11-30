@@ -1,4 +1,4 @@
-// Track N1 (docs/away.md "Discord", ADR 0116 addendum): the notes to the owner's own Discord webhook
+// docs/away.md "Discord", decision 0116 addendum: the notes to the owner's own Discord webhook
 // (health/notify/discord.ts): the shape check, where the URL comes from, the masking, the message and its cuts, the
 // sink's limits (429, the bucket, the queue bound, the timeout, a dead webhook, no throw), and against a local fake
 // webhook server (ports 10120 to 10124, never Discord): a death and a question reach it once each within the note
@@ -451,7 +451,7 @@ describe('against a local fake webhook', () => {
     const [d1, q, d2] = fake.posts.map((p) => p.body as { content: string; embeds: { title: string; description?: string; footer?: { text: string }; fields?: { name: string; value: string }[] }[] });
     expect(fake.posts.every((p) => p.path === `/api/webhooks/${ID}/${TOKEN}`)).toBe(true);
     expect(d1!.embeds[0]!.title).toBe('The bot died');
-    expect(d1!.content).toBe('The bot died: zombie at 1 64 2'); // Track D2: the push line says what killed it and where
+    expect(d1!.content).toBe('The bot died: zombie at 1 64 2'); // the push line says what killed it and where
     expect(q!.embeds[0]!.title).toBe('Job #2 failed: retry it?'); // no card words: the question's text
     expect(q!.embeds[0]!.description).toMatch(/^Unanswered: Next <t:\d+:R>\nAnswer: `!answer 1 retry` or `next` in the game or the panel$/);
     expect(d2!.embeds[0]!.title).toMatch(/^The bot died \(2 times in \d+ s\)$/); // the span from the events' own times (the bus's clock)

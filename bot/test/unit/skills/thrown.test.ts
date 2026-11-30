@@ -1,4 +1,4 @@
-// Track V1 follow-up 3 (ADR 0090 decision 13): a drop stays dropped. The bot's own throws matched to its drop requests
+// decision 0090 decision 13: a drop stays dropped. The bot's own throws matched to its drop requests
 // (by entity id: time, place and item), the throw's direction (a free one, not into a wall), and the walk out of reach.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

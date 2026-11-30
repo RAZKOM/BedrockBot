@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E12 (docs/early-game.md "The mine's dangers (Track E12)", ADR 0119): the four ways Track E11's
+// e2e (tag @bds), docs/early-game.md "The mine's dangers", decision 0119: the four ways the
 // fresh-world bots died at their mine after the night, each as a built scene on the flat test server (bds-craft by
 // default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another). One afk-task bot in its own area, the early kit (a
 // stone sword, pickaxe and axe, 16 cobblestone, 6 bread), no armour, guard off, `mobReflex` as it ships, difficulty
@@ -15,15 +15,15 @@
 //   door     a job paused for the night in its night shell (`jobMorning` on), two skeletons 2 and 7 blocks from the
 //            shell; the morning holds until its bound (150 s), the job goes on beside them to its ore 10 to 13 blocks
 //            east; watched 45 s from there
-//   parched  Track E13: one parched (the desert's skeleton) 12 blocks off, the same mine (the `archer` case with it)
-//   witchlive Track M11: the Realm's witch at the work as its scene laid it (the live kit: netherite set, sword and
+//   parched  one parched (the desert's skeleton) 12 blocks off, the same mine (the `archer` case with it)
+//   witchlive the Realm's witch at the work as its scene laid it (the live kit: netherite set, sword and
 //            pickaxe, a shield; the patch filled in round the standing bot so its feet are inside an ore block; a witch
 //            8 off on the ground above). Needs the server's `difficulty normal` restored after on a server that keeps
 //            it (afterAll sets peaceful): bds-pve does
-// The row's `away` (Track M11): the farthest the body went from the scene's centre while the run lasted.
+// The row's `away`: the farthest the body went from the scene's centre while the run lasted.
 // A run ends when the bot died, every mob of the case is dead, or E12_SECONDS (60) have passed (the door: 45 s after
 // the job went on); the step's end is noted, not the run's (the bot still stands where the mobs are). With
-// E12_UNTIL=step (Track E13) the mine cases end when the step ended instead (the bot died, or E12_SECONDS), so the
+// E12_UNTIL=step the mine cases end when the step ended instead (the bot died, or E12_SECONDS), so the
 // row has the job's own time and its end line whatever the mobs did. Each
 // run's row: deaths, the damage the server dealt (truth:hurtlog) by cause, the lowest health, flights, guard fights,
 // reflex strikes, what the bot knew of each mob (the tick it first had it, its distance and height then, the process
@@ -34,7 +34,7 @@
 //   E12_SET     settings for the runs, `k=v,k=v` (`!set` values; the arm's switches)
 //   E12_ZOMBIE  1: the pillar case has a zombie at the foot too
 //   E12_SECONDS a run's limit (default 60)
-//   E12_UNTIL   step: a mine case's run ends when its step ended (Track E13: the job's time), not when its mobs died;
+//   E12_UNTIL   step: a mine case's run ends when its step ended (the job's time), not when its mobs died;
 //               both: when its step ended and its mobs are dead (the job's time and every hit of the scene)
 //   E12_EXPECT  1: assert no death in any run (the gate); default: record only
 //   E12_OUT     a file each row is appended to; E12_LOG the bot's log
@@ -71,7 +71,7 @@ const KIT: [string, number][] = [
   ['bread', 6],
 ];
 
-/** Track E13: the archers rule's counters (PveController.archerCounts), {} on a tree without them. */
+/** the archers rule's counters (PveController.archerCounts), {} on a tree without them. */
 function archerRuleCounts(b: CraftBot): Record<string, number> {
   return { ...((b.task.pve as unknown as { archerCounts?: Record<string, number> }).archerCounts ?? {}) };
 }
@@ -105,19 +105,19 @@ interface Row {
   flees: number;
   fights: number;
   reflex: number;
-  /** Track E12 (`creeperRise`): rises from a creeper under the feet. */
+  /** `creeperRise`: rises from a creeper under the feet. */
   rises: number;
   seconds: number;
   end: string;
   /** Seconds the work (the step, the door's watch) ended at; -1: it did not. */
   stepEnd: number;
   mined: number;
-  /** Track E13: the step's own end line (`mine iron_ore: 24/24 done`), when it said one. */
+  /** the step's own end line (`mine iron_ore: 24/24 done`), when it said one. */
   stepLine: string;
-  /** Track E13: the archers rule's counts in the run (`workArchers`), when there is one. */
+  /** the archers rule's counts in the run (`workArchers`), when there is one. */
   archerRule: string;
   seen: string;
-  /** Track M11: the farthest the body went from the scene's centre (horizontally) while a mob of the case was alive. */
+  /** the farthest the body went from the scene's centre (horizontally) while a mob of the case was alive. */
   away: number;
   hits: string;
   nearest: string;
@@ -249,7 +249,7 @@ describe.skipIf(!E2E)('@bds early mine: the deaths at the mine (Track E12)', () 
           break;
         }
       }
-      // Track E13 (E12_UNTIL=step): the job's own time: the run goes on past the mobs' deaths until the step ended
+      // E12_UNTIL=step: the job's own time: the run goes on past the mobs' deaths until the step ended
       if (UNTIL_STEP && stepEnd !== undefined) {
         end = done;
         break;
@@ -326,7 +326,7 @@ describe.skipIf(!E2E)('@bds early mine: the deaths at the mine (Track E12)', () 
   }
 
   /**
-   * The kit, no effects, full health and food, at `feet`. Track REL3: the effects are cleared first, so a case starts
+   * The kit, no effects, full health and food, at `feet`. the effects are cleared first, so a case starts
    * clean whatever ran before it (in the all-cases run a witch's poison carried from the witch case into the door case
    * and took 16 to 19 there before the job went on); the bot's own record of its poison must be gone too.
    */
@@ -414,7 +414,7 @@ describe.skipIf(!E2E)('@bds early mine: the deaths at the mine (Track E12)', () 
     if (EXPECT) expect(rows.filter((r) => r.kase === 'archer' && r.died)).toEqual([]);
   }, 60_000 + N * (SECONDS + 60) * 1000);
 
-  // Track E13: the desert's skeleton, as the `archer` case (one desert morning of Track E12 took 7 from one)
+  // the desert's skeleton, as the `archer` case (one desert morning took 7 from one)
   it.runIf(want('parched'))(`parched: one parched 12 off while the bot mines in the open (${N} run(s), ${ARM})`, async () => {
     const b = bot!;
     for (let run = 1; run <= N; run++) {
@@ -433,7 +433,7 @@ describe.skipIf(!E2E)('@bds early mine: the deaths at the mine (Track E12)', () 
     if (EXPECT) expect(rows.filter((r) => r.kase === 'witch' && r.died)).toEqual([]);
   }, 60_000 + N * (SECONDS + 60) * 1000);
 
-  // Track M11: the Realm's witch at the work (2026-11-22), as its scene laid it: the live kit, the patch's two levels
+  // the Realm's witch at the work (2026-11-22), as its scene laid it: the live kit, the patch's two levels
   // emptied under the standing bot (it drops one) and the ore filled in at its feet (the body inside an ore block: no
   // start node for any walk until the server pushes it out), `!mine iron_ore 24`, the witch 8 off on the ground above
   // (dx -8, dz +3, dy +1). On the Realm the fight's approach failed at once (unreachable), the fight ended after 3 s, she

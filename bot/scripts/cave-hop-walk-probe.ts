@@ -1,4 +1,4 @@
-// Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"): the hop under one roof AS A TRIP MEETS IT, on Track
+// docs/flight.md "The hop asked from a walk": the hop under one roof AS A TRIP MEETS IT, on Track
 // F5a's private fixture, decided as the bot decides it (learn/under.ts on the two layers of skills/fly/corridor/cave-under.ts).
 // Prints counts, times and positions relative to a waypoint only, never a coordinate of the fixture.
 //

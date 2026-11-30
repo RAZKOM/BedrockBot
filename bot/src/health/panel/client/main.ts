@@ -13,7 +13,7 @@ import { setupBring } from './bring.ts';
 import { setupMapView } from './mapview.ts';
 import { setupStorage } from './storage.ts';
 import { setupJobs } from './jobs.ts';
-import { setupAway } from './away.ts'; // Track P5
+import { setupAway } from './away.ts';
 import { setupViews } from './views.ts';
 import { linkView } from './menu.ts';
 import type { Lite, Page } from './page.ts';
@@ -71,7 +71,7 @@ export function start(env: Env): Started {
   const renderCards = setupCards(page);
   const renderLogs = setupLogs(page);
   const renderSettings = setupSettings(page);
-  // decision 0062 / 0065 / Track P4: the views (map, cards, storage, jobs), the map screen, the storage view and its Bring picker
+  // decision 0062 / 0065 / the views (map, cards, storage, jobs), the map screen, the storage view and its Bring picker
   const views = setupViews(page);
   let me: string | null = null;
   const bring = setupBring(page, () => me);
@@ -83,8 +83,8 @@ export function start(env: Env): Started {
     me = s.me;
     bring.update();
   });
-  setupJobs(page, views, (input, pal) => commands.attach(input, pal)); // Track P4: the queue and the standing goals
-  const away = setupAway(page, views); // Track P5: the timeline, the questions, the notifications; the banner on every view
+  setupJobs(page, views, (input, pal) => commands.attach(input, pal)); // the queue and the standing goals
+  const away = setupAway(page, views); // the timeline, the questions, the notifications; the banner on every view
   setupTables(page, (cmds) => commands.setHelp(cmds));
   views.start(); // the remembered view, before the transport exists: its modules' topics go into the first stream
 
@@ -96,7 +96,7 @@ export function start(env: Env): Started {
     renderLogs(s);
     renderSettings(s);
     map.render(s);
-    away.render(s); // Track P5
+    away.render(s);
   }
   let renders = 0;
   const timed = (s: Lite, bytes: number, via: string): void => {

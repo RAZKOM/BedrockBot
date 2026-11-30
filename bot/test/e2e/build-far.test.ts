@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B6 (docs/build.md "Trips, chores and a full inventory"; ADR 0131): a fetch build that runs by
+// e2e (tag @bds), docs/build.md "Trips, chores and a full inventory"; decision 0131: a fetch build that runs by
 // itself, on the build-boxes harness (build-boxes.test.ts: boxes made, filled and broken by the console, the home chest
 // filled through the bot). On a flat, peaceful server with the truth pack (bds-build by default). Only with BUILD_FAR=1.
 //

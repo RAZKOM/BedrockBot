@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E5 (docs/early-game.md "Other ground", ADR 0103): branch mining never digs inside the base round
+// e2e (tag @bds), docs/early-game.md "Other ground", decision 0103: branch mining never digs inside the base round
 // home. On a flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER
 // point it at another). One afk-task bot in its own area, `protectRadius 8`, `mineBranchY -63` (the flat world's
 // dirt), `mineTunnelLen 6`; `!home set` where the bot stands, then `!mine iron_ore 1` with no iron in the world: the
@@ -78,7 +78,7 @@ describe.skipIf(!E2E)('@bds early base: branch mining starts outside the base ro
     expect(b.logs.slice(logFrom).some((l) => l.includes('branch: inside the base (protectRadius 8 round home): walking out to '))).toBe(true);
   }, 300_000);
 
-  // Track E5: measured on a fresh snowy taiga, the kit with 6 spruce logs carried asked for logs again and stopped
+  // measured on a fresh snowy taiga, the kit with 6 spruce logs carried asked for logs again and stopped
   // (`!gather 4 got nothing (gather done: 6/4 logs)`): the server's twelve planks kinds, spruce never tried
   it('spruce logs only: `!get wooden_pickaxe` crafts spruce planks from them (no gather)', async () => {
     const b = bot!;
@@ -96,7 +96,7 @@ describe.skipIf(!E2E)('@bds early base: branch mining starts outside the base ro
     expect(got.spruce_planks ?? 0).toBeGreaterThan(0);
   }, 180_000);
 
-  // Track E5: measured on a fresh mountain world with home set, the fuel step `!mine coal_ore 4` refused every coal ore
+  // measured on a fresh mountain world with home set, the fuel step `!mine coal_ore 4` refused every coal ore
   // it knew (816, all inside the base: protected_area) and got nothing; coal in the base is no coal for the fuel rule
   it('home set, coal ore only inside the base: `!get iron_ingot 3` burns planks from the logs, no coal step', async () => {
     const b = bot!;
@@ -129,7 +129,7 @@ describe.skipIf(!E2E)('@bds early base: branch mining starts outside the base ro
     expect(got.iron_ingot ?? 0).toBe(3);
   }, 300_000);
 
-  // Track E5: measured on a fresh mountain world, 2 oak logs carried, the iron kit's fuel step `!gather 1` ended at once
+  // measured on a fresh mountain world, 2 oak logs carried, the iron kit's fuel step `!gather 1` ended at once
   // (`gather done: 2/1 logs`: `!gather N` counts the logs carried), got nothing, and the job stopped
   it('2 oak logs carried, 2 chests asked (4 logs): the gather step gets the 2 more from a tree', async () => {
     const b = bot!;
@@ -159,7 +159,7 @@ describe.skipIf(!E2E)('@bds early base: branch mining starts outside the base ro
     expect(got.chest ?? 0).toBe(2);
   }, 300_000);
 
-  // Track E5: measured on a fresh mountain world, the kit's table stood in a notch of the pit the stone step had dug;
+  // measured on a fresh mountain world, the kit's table stood in a notch of the pit the stone step had dug;
   // the line from the eye to its top face crossed the block over it and the next craft refused it, with no planks for
   // a second table (`!craft stone_pickaxe 1 got nothing (craft: made no stone_pickaxe (no_table))`)
   it('in a one-wide pit two deep: `!get kit` sets its table in a notch and uses it for every craft', async () => {

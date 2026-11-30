@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B1 (decision 0124, docs/build.md "Block states"): a fixture with every block family the
+// e2e (tag @bds), decision 0124, docs/build.md "Block states": a fixture with every block family the
 // builder gives states to, built by hand on bds-build (truth:setblock, truth:door), saved by the server (truth:save,
 // a world structure) and written to a .mcstructure from the server's own block states (truth:blockstates). For
 // each rotation (0, 90, 180) the server places its saved copy turned (truth:place: the expected states, turned by
@@ -6,7 +6,7 @@
 // the two are compared cell by cell with truth:blocksdiff, the states that matter per block named in its palette
 // (what the click chooses, what the taps and merges set, what the neighbours give; not power, age, contents).
 // Two fixtures (b1states, b1states2: one inventory of 36 slots does not hold every family's item). Then a Java .schem
-// (Track B2's reader) with stairs turned 90 and 270 against states written out by hand: one turn, not two.
+// (the Java reader) with stairs turned 90 and 270 against states written out by hand: one turn, not two.
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1,
 // BUILD_STATES_ROTS (default `0,90,180`), BUILD_STATES_FIXTURES (default both), BUILD_STATES_JAVA=0 (skip the .schem).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -289,7 +289,7 @@ describe.skipIf(!E2E)('@bds build: block states, two-cell blocks, redstone parts
     }, 1_000_000);
   }
 
-  // Track B2's Java reader and this track's turner together: a Sponge .schem (Java names and states) built turned;
+  // the Java reader and the turner together: a Sponge .schem (Java names and states) built turned;
   // the expected states are written out by hand (clockwise seen from above: north -> east -> south -> west), so a
   // state turned twice, or not at all, is a difference. BUILD_STATES_JAVA=0 skips it.
   it.skipIf(process.env.BUILD_STATES_JAVA === '0')('a rotated .schem with stairs, a log, a furnace and a chest: each state turned once', async () => {

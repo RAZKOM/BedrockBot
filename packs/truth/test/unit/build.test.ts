@@ -1,4 +1,4 @@
-// Track AL: blocksdiff's expected-list parser and comparison (packs/truth/src/build.ts).
+// blocksdiff's expected-list parser and comparison (packs/truth/src/build.ts).
 import { describe, expect, it } from 'vitest';
 import { diffBlocks, parseEntry, parseExpected, parseExpectedStates, stateText, type Actual } from '../../src/build.js';
 import { box, iterateBox } from '../../src/protocol.js';

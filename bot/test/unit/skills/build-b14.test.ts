@@ -1,4 +1,4 @@
-// Track B14 (ADR 0140, docs/build.md "Every block of a file"): the kinds a structure file's build used to refuse or
+// decision 0140, docs/build.md "Every block of a file": the kinds a structure file's build used to refuse or
 // skip. Blocks on a holder whose click uses it (the sneak key), end rods nothing holds, string, vines (on a block and
 // under a vine), coral fans, candle cakes, grindstones, plain banners, water from buckets with the cells that fill by
 // themselves, and the cells no column of `buildColumnMax` reaches. The rules behind them were measured on a server

@@ -1,4 +1,4 @@
-// Track AG (wave 9, docs/home.md "Categories"): the small catalog the unloader uses to match an item
+// docs/home.md "Categories": the small catalog the unloader uses to match an item
 // with a chest label. A chest labelled `ores` (or `metals`, `minerals`) takes ores, raw metals,
 // ingots, gems, coal and redstone; `wood` takes logs, planks, sticks and saplings; `food` takes food;
 // `blocks` takes stone-like and building blocks; `junk` takes what the stash step would drop; `tools`

@@ -1,4 +1,4 @@
-// Sleeping on bds-gaunt (wave 7, Track W; docs/survival.md "Sleep"): a bed 4 blocks from home (which
+// Sleeping on bds-gaunt (docs/survival.md "Sleep"): a bed 4 blocks from home (which
 // is also the shelter), the time set to night with the daylight cycle on. (1) The night process prefers
 // the bed: a boxed zombie 5 blocks from the bed makes the server refuse (`tile.bed.notSafe`); the bot
 // waits next to the bed and tries again 20 s later; with the zombie gone it sleeps (truth: isSleeping),

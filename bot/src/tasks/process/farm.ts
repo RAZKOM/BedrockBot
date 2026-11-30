@@ -1,4 +1,4 @@
-// `!farm [radius]` as a user process of the afk task (PLAN.md 7.13 + 7.8, Track Z; docs/farming.md
+// `!farm [radius]` as a user process of the afk task (PLAN.md 7.13 + 7.8; docs/farming.md
 // "As a process"). Pre-empted (guard, flee, night, a newer command, `!pause`) = FarmTask.pause() (the
 // running dig / place / goto is cancelled, counters kept); resumed = FarmTask.resume() (it scans the
 // field again and goes on). It runs until stopped (`!farm stop`, `!stop`, a `!mine`): when there is

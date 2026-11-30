@@ -1,4 +1,4 @@
-// Track F15 (docs/flight.md "Takeoff from a floor the walk reaches (Track F15)"; decisions/0087-takeoff-from-a-floor-the-walk-reaches.md):
+// docs/flight.md "Takeoff from a floor the walk reaches"; decisions/0087-takeoff-from-a-floor-the-walk-reaches.md: 
 //
 //   When the takeoff from where the body stands is refused and the open-sky takeoff sites (sites.ts) give nothing, a
 //   floor the walk reaches may still have a ledge to step off: the roof of a room in a building in the air, reached by

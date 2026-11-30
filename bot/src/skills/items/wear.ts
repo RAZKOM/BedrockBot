@@ -1,4 +1,4 @@
-// Track E4 (docs/early-game.md "Wear and setbacks", ADR 0101): worn tools in the obtain job.
+// docs/early-game.md "Wear and setbacks", decision 0101: worn tools in the obtain job.
 //
 // The worn-tool rule (docs/survival.md, skills/survival/tools.ts `makeToolOk`): a tool with `toolWearLimit` uses left or
 // fewer is not chosen by the Digger, so for the job a worn pickaxe harvests nothing. The planner (obtain.ts) plans on

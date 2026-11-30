@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F2 (docs/flight.md "Route planner", "On the server"): the route planner's tracker on
+// e2e (tag @bds), docs/flight.md "Route planner", "On the server": the route planner's tracker on
 // the real body, on bds-fly3 (udp/19212, FLAT, peaceful, fall damage ON, truth pack). The truth pack builds a
 // course of the offline benchmark in the private area (the same fills the model carved), the bot stands in its
 // bore with an elytra on and rockets in the hand, and `flyRoute` takes off, flies the bore's waypoints and
@@ -100,7 +100,7 @@ describe.skipIf(!E2E)('@bds fly: the route planner on the server (Track F2)', ()
     await b.truth.setHealth(b.name, 20);
     await b.truth.ok('clear', [b.name]);
     await b.truth.equip(b.name, 'Chest', 'elytra');
-    // (Track F10: FLY_ROCKETS=crafted: a player's rockets, 19 to 31 ticks of burn; fly-truth.ts)
+    // (FLY_ROCKETS=crafted: a player's rockets, 19 to 31 ticks of burn; fly-truth.ts)
     if (CRAFTED_ROCKETS) await craftRockets(b, rockets);
     else await b.truth.setslot(b.name, 0, 'firework_rocket', rockets);
     await until(() => (inv.slots.slice(0, 9).some((x) => x?.name === 'firework_rocket') ? true : undefined), 10_000, 'the rockets in the inventory model');
@@ -169,7 +169,7 @@ describe.skipIf(!E2E)('@bds fly: the route planner on the server (Track F2)', ()
         maxMs: 600,
         maxNodes: 40_000,
         planner: (grid) => planner.plannerOver(grid),
-        // (Track F10: FLY_KIT_BURN=1: the tracker plans and tracks on the burn of the rockets in the hotbar)
+        // (FLY_KIT_BURN=1: the tracker plans and tracks on the burn of the rockets in the hotbar)
         ...(KIT_BURN && kitBurn ? { kit: kitBurn } : {}),
         note: (m) => lines.push(m),
         trace: (t, s, k, st) => {
@@ -225,7 +225,7 @@ describe.skipIf(!E2E)('@bds fly: the route planner on the server (Track F2)', ()
       }
       for (const r of runs) {
         if (name === 'sbend') {
-          // the 2 x 2 S-bend from the open air is recorded, not gated (docs/flight.md "Measurements (Track F2)": the
+          // the 2 x 2 S-bend from the open air is recorded, not gated (docs/flight.md "Measurements": the
           // open-air approach exhausts the search budget and the bore is at the edge of the envelope: 1 of 2 in run 6)
           expect(r.report.ticks).toBeGreaterThan(0);
         } else {

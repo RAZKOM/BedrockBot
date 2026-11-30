@@ -1,4 +1,4 @@
-// Track M5: a death's cause, a mob's or the harness's (skills/test/death.ts).
+// a death's cause, a mob's or the harness's (skills/test/death.ts).
 import { describe, expect, it } from 'vitest';
 import { mobDamage, mobDeath, notMobDeath } from '../../../src/skills/test/death.ts';
 

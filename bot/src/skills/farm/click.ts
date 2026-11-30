@@ -13,7 +13,7 @@ import type { Inventory } from '../../world/inventory.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, PacketSource, Vec3 } from '../../world/types.ts';
 import { clickBlockTransaction } from '../container/chest.ts';
-import { exchangeFor, RateLimit } from '../container/exchange.ts'; // Track V1
+import { exchangeFor, RateLimit } from '../container/exchange.ts';
 import { blockCenter, EYE_HEIGHT, lookAngles, type Face } from '../dig/look.ts';
 import { closestDistance, cornerDistance, DEFAULT_CLICK_REACH, hotbarRoom, noRoomText, SERVER_CLICK_REACH, wireItemOf } from '../place/place.ts';
 import type { SkillResult } from '../types.ts';
@@ -87,7 +87,7 @@ export class ItemClicker {
   private readonly log: Logger;
   private running = false;
   private cancelled = false;
-  /** Track V1: a failed fetch into the hotbar is said once a minute per item and reason. */
+  /** a failed fetch into the hotbar is said once a minute per item and reason. */
   private readonly fetchLog = new RateLimit();
 
   constructor(deps: ClickDeps) {
@@ -193,7 +193,7 @@ export class ItemClicker {
       let src = -1;
       for (let s = 9; s < 36 && src < 0; s++) if (fits(s)) src = s;
       if (src < 0) return { ok: false, reason: 'no_item' };
-      // a full hotbar: park its least useful item first (place.ts hotbarRoom); Track V1: with no free main slot
+      // a full hotbar: park its least useful item first (place.ts hotbarRoom); with no free main slot
       // either, the two exchange places (the survival kit's exchange), as the puller does
       const swap = exchangeFor(inv);
       const room = hotbarRoom(inv.slots, inv.selected, src, (i) => i.name === item, swap !== undefined);

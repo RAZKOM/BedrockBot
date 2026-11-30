@@ -1,4 +1,4 @@
-// Track F20 (docs/flight.md "A flight never outlasts its elytra (Track F20)"; decisions/0107): the elytra's uses against a
+// docs/flight.md "A flight never outlasts its elytra"; decisions/0107: the elytra's uses against a
 // flight. An elytra loses a use for every second of gliding and at one use left the server ends the glide in the air and
 // refuses every request for another (the Realm, 2026-11-18: the live bot fell 460 blocks to its death). Three rules keep a
 // flight inside what its elytra has, all pure functions here:
@@ -41,7 +41,7 @@ export const WEAR = Object.freeze({
   usualClimb: 120,
   climbRate: 1,
   /**
-   * Track F21: the landing's spiral (r24) sinks this many blocks a tick (offline, 2026-11-20: 0.154 to 0.159 from 100 to
+   * the landing's spiral (r24) sinks this many blocks a tick (offline, 2026-11-20: 0.154 to 0.159 from 100 to
    * 400 over the goal; the Realm's r24 landing from 71 over the goal, 2026-11-18: 0.15; its r10 way down over a built-up
    * landing 0.21 to 0.23), and a trip comes down by it, not by the cruise's glide or dive, after a hold over its goal
    * (from the height it reached the goal at: `arrive`, arrivalOver) and when it is shorter than `spiralRatio` times its
@@ -50,20 +50,20 @@ export const WEAR = Object.freeze({
    */
   spiralSink: 0.15,
   spiralRatio: 3.5,
-  /** Track F21 (the calibration): the circle ends this far over the goal (the approach entry, 10, and the spiral's exit, 6), where the landing flightSeconds counts begins. */
+  /** the calibration: the circle ends this far over the goal (the approach entry, 10, and the spiral's exit, 6), where the landing flightSeconds counts begins. */
   spiralFrom: 16,
   /** ... and it replaces the cruise's last stretch from the hold's start (APPROACH_DISTANCE + 60 = 116 blocks out: 4.3 s at flightSeconds' 1.35 a tick), counted this many seconds. */
   spiralCredit: 4,
   /**
-   * Track F21 (the calibration): the hold where the height the flight reaches its goal at is known (the trip's second
+   * the calibration: the hold where the height the flight reaches its goal at is known (the trip's second
    * ask): the Realm's holds lasted 2, 13, 15, 18, 19 and 25 ticks (2026-11-18 to 20: the ground loads about 150 blocks
    * out, before the hold begins at 116), and a held trip looks for its landing every 40 ticks (LOOK_EVERY), a look taking
    * up to 1.2 s: 40 + 24 = 64 ticks, counted 70. `holdS` stays the first ask's (the cruise not known yet: the hold and its
-   * way down together, as Track F20 counted them) and the least a held trip is asked.
+   * way down together, as first counted) and the least a held trip is asked.
    */
   holdKnown: 3.5,
   /**
-   * Track F21 (the calibration): the height a flight reaches its goal at (arrivalOver): the climb's top this far over the
+   * the calibration: the height a flight reaches its goal at (arrivalOver): the climb's top this far over the
    * cruise (offline 2 to 10: the climb's momentum), and a body that follows the glide line this far over it (offline 37 to
    * 45 over the goal at the hold's start, for the glide line's 31: the economy's rocket buys a little over the line).
    */
@@ -96,7 +96,7 @@ export const WEAR = Object.freeze({
 });
 
 /**
- * Track F21: the share of the gliding seconds that cost an elytra a use, by its Unbreaking level (0 to 3). The server
+ * the share of the gliding seconds that cost an elytra a use, by its Unbreaking level (0 to 3). The server
  * takes a use on a second of gliding with the chance 1 / (level + 1), as for a tool; measured on bds-fly (BDS 1.26.60.6,
  * the chest slot's damage read every 0.3 s of flights of 1 500 blocks; docs/flight.md "Unbreaking at the takeoff"). The
  * shares here are the most a level was measured at (I 0.546, II 0.339, III 0.257 uses a second; 3, 3 and 4 flights),
@@ -151,7 +151,7 @@ export function descentUses(over: number, vel?: { x: number; y: number; z: numbe
  * The uses left at or under which the worn landing begins, for a body `over` blocks over the ground (the height it will
  * have reached: a burning rocket's rise counted): the fixed limit (`base`: kit.ts elytraWornLimit, 30, or the mending
  * reserve) and whatever the way down needs beyond the WEAR.reserve uses that limit has always kept for the landing, with
- * the margin. `share` as in descentUses (Track F21: an Unbreaking elytra's way down costs its share; the margin and the
+ * the margin. `share` as in descentUses (an Unbreaking elytra's way down costs its share; the margin and the
  * reserve stay whole).
  */
 export function wornLimitAt(base: number, over: number, vel?: { x: number; y: number; z: number }, relief = 0, share = 1): number {
@@ -168,7 +168,7 @@ export interface TripCover {
   never: boolean;
   /** The blocks a new elytra flies (for the line of a trip none covers). */
   reach: number;
-  /** Track F21: the elytra's Unbreaking level the need was counted with (0: bare). */
+  /** the elytra's Unbreaking level the need was counted with (0: bare). */
   unbreaking: number;
 }
 
@@ -178,23 +178,23 @@ export interface TripShape {
   /** The goal's ground is not loaded at the takeoff: the flight will hold over it until a landing is found. */
   hold?: boolean;
   /**
-   * Track F21: the cruise's height over the ground (its feet y less the lower of the start's and the goal's), where it is
+   * the cruise's height over the ground (its feet y less the lower of the start's and the goal's), where it is
    * known (the flight's preparation, the walk's re-check, a new trip in the air): the flight's worn limit there (the way
    * down from it, as the brain counts it) is asked on top of the trip, and so is the spiral of a trip short for its
    * height. Absent: the trip alone, as the first ask before the cruise is known.
    */
   over?: number;
   /**
-   * Track F21 (the calibration): the height over the goal the flight reaches it at (arrivalOver: the cruise's glide line,
+   * the calibration: the height over the goal the flight reaches it at (arrivalOver: the cruise's glide line,
    * the climb's top glided down, the terrain of the last 200 blocks before the goal): a held trip spirals down from
    * there. Absent with `over` given: the cruise's height (about the most it can be).
    */
   arrive?: number;
 }
 
-/** Track F21 (the calibration): the hold begins this far from the goal (brain.ts cruise: APPROACH_DISTANCE + 60). */
+/** the calibration: the hold begins this far from the goal (brain.ts cruise: APPROACH_DISTANCE + 60). */
 export const HOLD_AT = APPROACH_DISTANCE + 60;
-/** Track F21 (the calibration): the terrain this far before the goal (terrain.ts FLOOR_AHEAD) holds the arriving body over it; the last FLOOR_STOP blocks are the landing's. */
+/** the calibration: the terrain this far before the goal (terrain.ts FLOOR_AHEAD) holds the arriving body over it; the last FLOOR_STOP blocks are the landing's. */
 export const ARRIVE_NEAR = FLOOR_AHEAD;
 /** The glide line's height over the goal at the hold's start (plan.ts glideLine at HOLD_AT: 16), the spare (glideMargin) and the economy's top-up not included. */
 const LINE_AT_HOLD = APPROACH_HEIGHT + (HOLD_AT - APPROACH_DISTANCE) / GLIDE_RATIO;
@@ -202,7 +202,7 @@ const LINE_AT_HOLD = APPROACH_HEIGHT + (HOLD_AT - APPROACH_DISTANCE) / GLIDE_RAT
 export const ARRIVE_TOP_UP = 8;
 
 /**
- * Track F21 (the calibration, docs/flight.md "Where a held flight is when its hold ends"): the height over the goal's top
+ * the calibration, docs/flight.md "Where a held flight is when its hold ends": the height over the goal's top
  * (`goalTop`) a flight from `fromY` at the cruise `cruiseY` reaches its goal at, `distance` blocks on: what the brain
  * flies to. The cruise holds the body over the glide line to the goal (with its spare and the economy's top-up), the
  * climb's top glides down at GLIDE_RATIO once past the climb (CLIMB_RUN a block of height), and the terrain floor holds
@@ -223,13 +223,13 @@ export function arrivalOver(o: { distance: number; fromY: number; cruiseY: numbe
   return Math.max(0, Math.max(line, Math.min(top, Math.max(glide, terrain))) - o.goalTop);
 }
 
-/** Track F21: TripShape.over for a cruise at feet `cruiseY` from feet `fromY` to a goal whose top is `goalTop`. */
+/** TripShape.over for a cruise at feet `cruiseY` from feet `fromY` to a goal whose top is `goalTop`. */
 export function cruiseOver(cruiseY: number, fromY: number, goalTop: number): number {
   return Math.max(0, cruiseY - Math.min(fromY, goalTop));
 }
 
 /**
- * Track F21: the uses the flight keeps over its fixed worn limit at the cruise's height `over` the ground (wear.ts
+ * the uses the flight keeps over its fixed worn limit at the cruise's height `over` the ground (wear.ts
  * wornLimitAt beyond `base`, with a rocket's rise and its burn: the brain's rule for a cruise rocket), at the elytra's
  * `share`. A trip the takeoff allows must not reach that limit before its landing.
  */
@@ -242,7 +242,7 @@ export function cruiseKeep(over: number | undefined, share = 1): number {
  * The uses a flight of `distance` blocks needs (about): its seconds (plan.ts flightSeconds: the takeoff, the cruise at the
  * speed it flies and the landing) with the slack, a go-around, a hold where the goal's ground is not loaded yet and a
  * climb's part over the usual, at WEAR.perSecond, and the margin. The call an upkeep rule asks before a trip.
- * `unbreaking`: the elytra's Unbreaking level (Track F21): the seconds cost its share of a use each (useShare), the
+ * `unbreaking`: the elytra's Unbreaking level: the seconds cost its share of a use each (useShare), the
  * slack, the rate's margin and the 4 on top kept as they are.
  */
 export function tripUses(distance: number, shape: TripShape = {}, unbreaking = 0): number {
@@ -250,10 +250,10 @@ export function tripUses(distance: number, shape: TripShape = {}, unbreaking = 0
   const fs = flightSeconds(d);
   const climbExtra = Math.max(0, (shape.climb ?? 0) - WEAR.usualClimb) / WEAR.climbRate / 20;
   let seconds = fs * WEAR.tripSlack + WEAR.goAroundS + (shape.hold ? WEAR.holdS : 0) + climbExtra;
-  // Track F21: with the cruise known, the spiral where the flight comes down by one, and the flight's own worn limit at
+  // with the cruise known, the spiral where the flight comes down by one, and the flight's own worn limit at
   // the cruise. After a hold over the goal (the calibration, docs/flight.md "Where a held flight is when its hold ends"):
   // the hold as long as the records show and the circle from the height the flight reaches the goal at (`arrive`), over
-  // the trip without its slack (the slack Track F20 measured was that way down) and never under Track F20's ask; a trip
+  // the trip without its slack (the slack first measured was that way down) and never under the first ask; a trip
   // short for its height: the climb and the spiral from the cruise, whichever is longer.
   const over = shape.over !== undefined && shape.over > 0 ? shape.over : 0;
   const arrive = shape.arrive !== undefined ? Math.max(0, shape.arrive) : over;
@@ -273,7 +273,7 @@ export function tripReach(uses: number, unbreaking = 0): number {
 /**
  * The takeoff's question: does the elytra cover the trip? `left`: the uses on the elytra (undefined: unknown, the trip
  * is flown as before); `limit`: the worn limit it must keep (kit.ts elytraWornLimit); `distance`, `shape`: the flight;
- * `unbreaking`: the elytra's Unbreaking level (Track F21; `never` and `reach` are then for a new elytra of that level).
+ * `unbreaking`: the elytra's Unbreaking level (`never` and `reach` are then for a new elytra of that level).
  */
 export function tripCover(left: number | undefined, limit: number, distance: number, shape: TripShape = {}, unbreaking = 0): TripCover {
   const need = tripUses(distance, shape, unbreaking);
@@ -301,7 +301,7 @@ export function isTripCoverLine(line: string | undefined): boolean {
 }
 
 /**
- * Track F20: the bot's own count of the uses since the server last said. The server names the elytra's damage once a
+ * the bot's own count of the uses since the server last said. The server names the elytra's damage once a
  * use (world/inventory.ts handleArmorDamage); where that word does not come (a packet lost, a server that sends the slot
  * only now and then: before this track the count in flight was up to 53 uses behind), a use is counted for every
  * WEAR.useTicks gliding ticks since the count last changed. With Unbreaking the server's count changes every few seconds
@@ -311,7 +311,7 @@ export class UsesCount {
   private seen: number | undefined;
   private ticks = 0;
   /**
-   * Track F21: the elytra's share of the gliding seconds that cost a use (useShare): an Unbreaking elytra is counted a
+   * the elytra's share of the gliding seconds that cost a use (useShare): an Unbreaking elytra is counted a
    * use for every WEAR.useTicks / share gliding ticks, the most its level was measured to wear (bare: every 20). Before,
    * every elytra was counted at 20 and an Unbreaking III one ran up to four times ahead of the server's word.
    */

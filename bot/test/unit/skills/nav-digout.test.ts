@@ -1,4 +1,4 @@
-// Track W2 (docs/pathfinding.md "Digging out of water (Track W2)", decisions/0070-water-travel.md "W2: digging out"):
+// docs/pathfinding.md "Digging out of water", decisions/0070-water-travel.md "W2: digging out": 
 // the way out of a pool whose only rim is a lip or a taller bank. The stations are the truth pack's dig-out pools
 // (packs/truth/src/water-layout.ts DIG_OUT_STATIONS, what `truth:water` builds for the nav-water e2e). Planner
 // checks (the step, the stair, the break rules, the price against a swim exit, the trapped report), then closed

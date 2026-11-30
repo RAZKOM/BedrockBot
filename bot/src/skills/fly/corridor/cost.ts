@@ -1,4 +1,4 @@
-// Track F4b (docs/flight.md "Corridor flight", ADR 0067): flight's prices on the coarse graph. FlightCost
+// docs/flight.md "Corridor flight", decision 0067: flight's prices on the coarse graph. FlightCost
 // implements the coarse layer's CoarseCost (coarse-port.ts mirrors skills/coarse/types.ts), registered as
 // `layer.setCost('fly', new FlightCost())`. Every price is in ticks, so the layer compares a fly leg with
 // a walk leg directly (walking is about 4.6 ticks a block at 4.3 blocks a second).
@@ -6,10 +6,10 @@
 // The numbers are the envelope's (docs/flight-envelope.md) and the measured flights' (docs/flight.md):
 //  - open sky: the cruise at about 1.5 blocks a tick, 0.67 rockets per 100 blocks over long flights (the
 //    climb rocket buys ROCKET_CRUISE_CLIMB 31 of height = 310 of glide at GLIDE_RATIO 10);
-//  - underground: Track F2's tunnels flew 3 x 3 bores at about 1 block a tick with a rocket every 20 to 40
+//  - underground: the tunnel runs flew 3 x 3 bores at about 1 block a tick with a rocket every 20 to 40
 //    blocks (a 90-degree bend needs one in every bore); a 2-high bore is flyable only at pitch -10 and a
 //    level glide sinks onto its floor within 10 blocks, so 2 high is a glide in or a landing, never a leg;
-//  - a vertical shaft down is the hover's sink (0.149 a tick) after a brake approach (Track F1 / F3: the
+//  - a vertical shaft down is the hover's sink (0.149 a tick) after a brake approach (measured: the
 //    1 x 1 shaft 10 deep landed with 0 damage); up it is the vertical takeoff (a rocket straight up climbs 31
 //    to 40);
 //  - a rocket is priced as the route planner prices it (ROCKET_COST, route/types.ts).
@@ -33,7 +33,7 @@ export const POWERED_HEIGHT = 3;
 export const GLIDE_HEIGHT = 2;
 /** A 2-high opening or volume is flown at most this far (a glide in to a landing just inside). */
 export const GLIDE_IN_MAX = 6;
-/** Into a cave through a mouth from the sky: the brake landing just inside (Track F1's corridor landing) and the takeoff inside. */
+/** Into a cave through a mouth from the sky: the brake landing just inside (the corridor landing) and the takeoff inside. */
 export const MOUTH_ENTRY_TICKS = 160;
 /** Out of a cave into the sky: the route takeoff's way out and the climb rocket. */
 export const MOUTH_EXIT_TICKS = 30;
@@ -84,7 +84,7 @@ function portalWidth(p: Portal): number {
   return p.axis === 'y' ? Math.min(p.clearance.height, p.clearance.width) : p.clearance.width;
 }
 
-/** Track F5b: a y portal at least POWERED_HEIGHT across both ways: a cave's floor or ceiling crossing a section border (a sloping bore), not a shaft. */
+/** a y portal at least POWERED_HEIGHT across both ways: a cave's floor or ceiling crossing a section border (a sloping bore), not a shaft. */
 export function wideFace(p: Portal): boolean {
   return p.axis === 'y' && Math.min(p.clearance.height, p.clearance.width) >= POWERED_HEIGHT;
 }
@@ -135,7 +135,7 @@ export class FlightCost implements CoarseCost {
   switchCost(from: CoarseMode, at: Volume, _near?: Portal): number {
     if (from === 'fly') return 0;
     if (at.kind === 'water') return Infinity;
-    // underground: a route takeoff from standing needs a 3-high room somewhere in the volume (Track F3's room3); an unknown section is not taken off in
+    // underground: a route takeoff from standing needs a 3-high room somewhere in the volume (the room3 takeoff); an unknown section is not taken off in
     if (flightSpace(at) === 'under' && (at.kind === 'unknown' || (at.headroom?.max ?? 0) < POWERED_HEIGHT)) return Infinity;
     return TAKEOFF_TICKS + ROCKET_TICKS + LANDING_TICKS;
   }
@@ -150,7 +150,7 @@ export class FlightCost implements CoarseCost {
       // a = the upper volume: from a to b is down the shaft (the brake over it, then the hover's sink inside `to`)
       const down = from.id === p.a || (from.id !== p.b && from.min.y >= to.min.y);
       if (a === 'sky' && b === 'sky') return 0; // a sky volume's floor seen from the next section up
-      // Track F5b: a wide y face between two cave volumes is a sloping bore crossing a section border, no shaft: flown through
+      // a wide y face between two cave volumes is a sloping bore crossing a section border, no shaft: flown through
       if (a === 'under' && b === 'under' && wideFace(p)) return 0;
       return down ? SHAFT_ENTRY_TICKS : MOUTH_EXIT_TICKS + ROCKET_TICKS;
     }
@@ -170,10 +170,10 @@ export class FlightCost implements CoarseCost {
       return blocks * this.unknownCost;
     }
     if (space === 'sky') return skyTicks(blocks);
-    // (Track F5b: a wide y face between two cave volumes is a sloping bore, priced as travel along it below)
+    // (a wide y face between two cave volumes is a sloping bore, priced as travel along it below)
     const shaft = p.axis === 'y' && from.id !== to.id && !(flightSpace(from) === 'under' && wideFace(p));
     if (shaft && (from.id === p.a || (from.id !== p.b && from.min.y >= to.min.y))) {
-      // down a shaft: the sink to its floor, then (rarely) on along a bore at its foot (Track F5b: at the bore's full height,
+      // down a shaft: the sink to its floor, then (rarely) on along a bore at its foot (at the bore's full height,
       // `headroom.max`: a cave section's least headroom is a nook of 1, which priced every real cave Infinity)
       const height = to.headroom?.max ?? to.max.y - to.min.y + 1;
       const drop = Math.min(blocks, height);

@@ -12,11 +12,11 @@
 // pauses (skills cancelled), after the respawn it resumes from find-tree. Items lost at the death
 // are not fetched back.
 //
-// Remembered forests (Track Z, docs/world-cache.md "Remembered forests"): when find-tree finds no tree
+// Remembered forests (docs/world-cache.md "Remembered forests"): when find-tree finds no tree
 // within the search radius, the task asks its ForestFinder (`useForests`; loaded logs farther away
 // and logs the world cache remembers from earlier visits, also before a restart) for the nearest log
 // cluster, walks there with an `any` goal (near the cluster's nearest logs) and searches again from
-// there. A cluster that yields no tree after the walk, or that cannot be reached, is put on Track R's
+// there. A cluster that yields no tree after the walk, or that cannot be reached, is put on the navigator's
 // blacklist (its logs), so the next search skips it.
 import type { ParseArgsOptionsConfig } from 'node:util';
 import { registerGatherCommands } from '../chat/commands.ts';
@@ -26,11 +26,11 @@ import type { BotSkills, Tree } from '../skills/index.ts';
 import type { TripJob, TripResult } from '../skills/home/trip.ts';
 import { isLog } from '../skills/tree/tree.ts';
 import { Containers } from '../world/containers.ts';
-import { findLogClusters, type LogCluster } from '../world/find.ts'; // Track Z
+import { findLogClusters, type LogCluster } from '../world/find.ts';
 import { Hotbar } from '../world/hotbar.ts';
 import type { EntityInfo, ItemStack } from '../world/types.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
-import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts'; // Track AQ
+import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts';
 
 export type GatherState =
   | 'idle'
@@ -66,17 +66,17 @@ export interface GatherOptions {
   treeAttempts?: number;
   /** Rounds without any tree before giving up (100 ticks apart). Default 5. */
   noTreeRounds?: number;
-  /** Track Z: search radius for remembered / far log clusters when none is near. Default 256. */
+  /** search radius for remembered / far log clusters when none is near. Default 256. */
   forestRadius?: number;
-  /** Track Z: walks to log clusters per run at most. Default 8. */
+  /** walks to log clusters per run at most. Default 8. */
   maxForestWalks?: number;
 }
 
-/** Track Z: where the gather task looks for trees beyond its search radius (`cachedForests`). */
+/** where the gather task looks for trees beyond its search radius (`cachedForests`). */
 export interface ForestFinder {
   /** Log clusters (loaded and remembered) within `radius` of `origin`, nearest first, blacklisted logs left out. */
   clusters(origin: Vec3, radius: number): LogCluster[];
-  /** Put a log on the blacklist at once (Track R's NavBlacklist: skipped by the tree finder and by `clusters`). */
+  /** Put a log on the blacklist at once (the navigator's NavBlacklist: skipped by the tree finder and by `clusters`). */
   blacklist?(p: Vec3, why: string): void;
 }
 
@@ -98,7 +98,7 @@ export interface GatherStats {
   digFailures: number;
   deaths: number;
   saplings: number;
-  /** Track Z: walks to a log cluster beyond the search radius, clusters blacklisted (nothing there / unreachable). */
+  /** walks to a log cluster beyond the search radius, clusters blacklisted (nothing there / unreachable). */
   forestWalks: number;
   forestsBlacklisted: number;
 }
@@ -113,7 +113,7 @@ export interface GatherDeps {
   waitTicks: (n: number) => Promise<void>;
   /** Correction counter (InputLoop.state.corrections). */
   corrections: () => number;
-  /** Track AQ: the entities (the floor sweep: logs lying within 8 blocks are picked up before the next tree). */
+  /** the entities (the floor sweep: logs lying within 8 blocks are picked up before the next tree). */
   entities?: () => ReadonlyMap<bigint, EntityInfo>;
   log?: Logger;
   now?: () => number;
@@ -145,10 +145,10 @@ export class GatherWoodTask {
   private readonly doneFns = new Set<(s: GatherState) => void>();
   private c0 = 0;
   private origin: Vec3 | undefined;
-  /** Track Z: remembered / far forests, and the cluster the last forest walk went to (until a tree is felled there). */
+  /** remembered / far forests, and the cluster the last forest walk went to (until a tree is felled there). */
   private forests: ForestFinder | undefined;
   private forest: LogCluster | undefined;
-  /** Track AD: the stash step when the inventory fills (skills/container/stash.ts, docs/get.md); set by commands-get. */
+  /** the stash step when the inventory fills (skills/container/stash.ts, docs/get.md); set by commands-get. */
   stash: { ifFull(job: { label?: string; chest?: Vec3 | undefined; wanted?: (name: string) => boolean }): Promise<boolean> } | undefined;
   /** Still full after the stash step and no chest of its own: a trip home and back (skills/home/trip.ts); set by commands-home. */
   trip: ((job: TripJob) => Promise<TripResult>) | undefined;
@@ -159,7 +159,7 @@ export class GatherWoodTask {
     this.now = deps.now ?? (() => Date.now());
   }
 
-  /** Track Z: walk to remembered or far forests when no tree is within the search radius (undefined: off). */
+  /** walk to remembered or far forests when no tree is within the search radius (undefined: off). */
   useForests(f: ForestFinder | undefined): void {
     this.forests = f;
   }
@@ -172,10 +172,10 @@ export class GatherWoodTask {
   start(opts: GatherOptions): Promise<GatherState> {
     if (!Number.isInteger(opts.target) || opts.target <= 0) throw new Error(`target must be a positive integer, got ${opts.target}`);
     this.gen++;
-    // Track E11: a new run never inherits a pause. The afk task keeps one GatherWoodTask for every `!gather`; a run
+    // a new run never inherits a pause. The afk task keeps one GatherWoodTask for every `!gather`; a run
     // stopped while paused (the flight on foot or the night rule holding the body, then `!get stop`, or the job's flight
     // rule ending the step) left `paused` set, and the next run waited in its loop for a resume that never came:
-    // `gather 0/2 logs (find, 0 trees)` and nothing logged after its start (Track E10's e2e, 3 of 3 and 3 of 5)
+    // `gather 0/2 logs (find, 0 trees)` and nothing logged after its start (an e2e, 3 of 3 and 3 of 5)
     this.paused = false;
     this.wake();
     this.d.skills.cancel();
@@ -200,7 +200,7 @@ export class GatherWoodTask {
   stop(): void {
     if (!this.running) return;
     this.gen++;
-    this.paused = false; // Track E11: the pause ends with the run
+    this.paused = false; // the pause ends with the run
     this.d.skills.cancel();
     this.end(this.gen, 'stopped');
     this.wake();
@@ -314,7 +314,7 @@ export class GatherWoodTask {
       const full = this.d.inventory.freeSlots().length < minFree;
       if (full) this.stats.inventoryFull++;
       if (full && this.stash && !(o.chest && carried > 0)) {
-        // Track AD: the stash step (chest, shulker box, drop junk); still full: the job ends
+        // the stash step (chest, shulker box, drop junk); still full: the job ends
         if (await this.stash.ifFull({ label: 'gather', chest: o.chest, wanted: isLog })) continue;
         if (this.trip && !o.chest) {
           const r = await this.trip({ label: 'gather', cancelled: () => !this.alive(gen) || this.paused });
@@ -348,7 +348,7 @@ export class GatherWoodTask {
         return this.end(gen, 'failed');
       }
 
-      // Track AQ (collect/sweep.ts): logs lying within 8 blocks first (own drops left, the owner's dropped wood)
+      // collect/sweep.ts: logs lying within 8 blocks first (own drops left, the owner's dropped wood)
       if (this.d.entities && (await sweepItems((r, t, c) => this.d.skills.collect(r, t, c), isWoodDrop, { entities: this.d.entities, position: this.d.position, hard: isLog }))?.pickedUp) continue;
       if (!this.alive(gen)) break;
 
@@ -359,7 +359,7 @@ export class GatherWoodTask {
         .findTrees(o.searchRadius ?? 48, { origin: this.origin ?? pos })
         .filter((t) => (this.treeFails.get(key(t.base)) ?? 0) < (o.treeAttempts ?? 2));
       if (trees.length === 0) {
-        // Track Z: a remembered (or just far) forest
+        // a remembered (or just far) forest
         const walk = await this.walkToForest(gen, pos, o);
         if (!this.alive(gen)) break;
         if (walk === 'walked' || walk === 'interrupted' || walk === 'failed') continue;
@@ -387,7 +387,7 @@ export class GatherWoodTask {
       this.stats.logsBroken += f.broken.length;
       this.stats.repaths += f.repaths;
       this.stats.digFailures += f.digFailures;
-      if (f.broken.length > 0) this.forest = undefined; // Track Z: the forest yielded logs
+      if (f.broken.length > 0) this.forest = undefined; // the forest yielded logs
       if (f.ok) this.stats.treesFelled++;
       else if (f.reason !== 'interrupted' && f.reason !== 'hostile_near') {
         this.stats.treesFailed++;
@@ -420,7 +420,7 @@ export class GatherWoodTask {
   }
 
   /**
-   * Track Z: no tree within the search radius. The cluster the last walk went to yielded nothing:
+   * no tree within the search radius. The cluster the last walk went to yielded nothing:
    * blacklist it. Then walk to the nearest log cluster (loaded farther away, or remembered by the
    * world cache) with an `any` goal near its nearest logs; the search continues from there.
    */
@@ -520,13 +520,13 @@ function newStats(): GatherStats {
   };
 }
 
-/** Track Z: forests are searched in this vertical window around the bot (logs deep underground, e.g. an ancient city, are no forest). */
+/** forests are searched in this vertical window around the bot (logs deep underground, e.g. an ancient city, are no forest). */
 export const FOREST_MAX_BELOW = 24;
 export const FOREST_MAX_ABOVE = 48;
 
 /**
- * Track Z: the ForestFinder over a World (loaded logs and, with a world cache attached, remembered
- * ones; the cache is read at call time) and Track R's navigator blacklist (a blacklisted log is
+ * the ForestFinder over a World (loaded logs and, with a world cache attached, remembered
+ * ones; the cache is read at call time) and the navigator's blacklist (a blacklisted log is
  * skipped by the clusters and by BotSkills.findTrees).
  */
 export function cachedForests(
@@ -545,7 +545,7 @@ export function cachedForests(
   };
 }
 
-/** Track Z: give the gather task of the afk task (`!gather`) the remembered forests (one call from tasks/registry.ts). */
+/** give the gather task of the afk task (`!gather`) the remembered forests (one call from tasks/registry.ts). */
 export function useCachedForests(task: GatherWoodTask | undefined, world: Parameters<typeof findLogClusters>[0] | undefined, blacklist?: Parameters<typeof cachedForests>[1]): void {
   if (task && world) task.useForests(cachedForests(world, blacklist));
 }
@@ -607,10 +607,10 @@ export const gatherTask: TaskDefinition = {
       ready: () => ctx.conn.state === 'spawned' && mob.loop.state.ready && !respawn.dead,
       waitTicks: (n) => (ctx.conn.state === 'spawned' ? mob.loop.waitTicks(n) : new Promise((r) => setTimeout(r, n * 50))),
       corrections: () => mob.loop.state.corrections,
-      entities: () => mob.world.entities, // Track AQ: the floor sweep
+      entities: () => mob.world.entities, // the floor sweep
       log,
     });
-    gather.useForests(cachedForests(mob.world, mob.skills.nav.blacklist)); // Track Z: remembered forests
+    gather.useForests(cachedForests(mob.world, mob.skills.nav.blacklist)); // remembered forests
     respawn.onEvent((e) => {
       if (e.kind === 'death') gather.pause('dead');
     });

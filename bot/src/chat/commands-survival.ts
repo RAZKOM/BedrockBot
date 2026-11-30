@@ -1,4 +1,4 @@
-// Survival-kit chat commands and wiring (PLAN.md task 7.11, Track S, docs/survival.md), owner-only:
+// Survival-kit chat commands and wiring (PLAN.md task 7.11, docs/survival.md), owner-only:
 //   !eat                 eat the best food now (the server refuses at food 20)
 //   !equip               put on the best armour from the inventory now (forgets the manual choices)
 //   !equip slot <0..35>  wear exactly that piece or the elytra, even a worse one (the panel's "Wear
@@ -26,8 +26,8 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import type { Chat } from './chat.ts';
-import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // Track AU: the flight kit is kept by !drop all / items
-import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // Track AV: the named (bot_loot) boxes are kept by !drop all / items
+import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // the flight kit is kept by !drop all / items
+import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // the named (bot_loot) boxes are kept by !drop all / items
 
 export const SURVIVAL_COMMANDS = ['eat', 'equip', 'inv', 'drop', 'mend'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
@@ -111,7 +111,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
   chat.register({
     name: 'eat',
     help: '(eat the best food now)',
-    group: 'home', example: '!eat', auto: 'it eats when food drops below 18 or health is low', // Track AM
+    group: 'home', example: '!eat', auto: 'it eats when food drops below 18 or health is low',
     run: ({ reply }) => {
       void kit.eat().then((r) => {
         if (r.ok) reply(`ate ${r.item}: food ${r.foodBefore} -> ${r.foodAfter}`, 'quiet');
@@ -155,7 +155,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       if (told.has(k)) continue;
       told.add(k);
-      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, 'quiet'); // an alert; Track K5: chat/commands-mend.ts
+      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, 'quiet'); // an alert; chat/commands-mend.ts
     }
   });
   chat.register({
@@ -199,7 +199,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
         return;
       }
       if (item === 'flightkit') {
-        // Track AU: the flight kit (elytra, rockets, the fireworks box) is kept by all and items; this drops it
+        // the flight kit (elytra, rockets, the fireworks box) is kept by all and items; this drops it
         void facing().then(() => dropFlightKit(kit, deps.mob?.world.inventory, deps.task)).then((m) => reply(m, 'quiet'));
         return;
       }
@@ -249,8 +249,8 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
         // `all` also sheds the worn armour and the offhand (kit.dropWorn); `items` keeps them on
         const names = new Set<string>();
         const inv = deps.mob?.world.inventory;
-        const flightKit = inv ? flightKitSlots(inv, deps.task) : new Set<number>(); // Track AU: kept by both
-        const loot = inv ? keptBoxSlots(inv, keepBoxNameOf(deps.task)) : new Set<number>(); // Track AV: kept by both
+        const flightKit = inv ? flightKitSlots(inv, deps.task) : new Set<number>(); // kept by both
+        const loot = inv ? keptBoxSlots(inv, keepBoxNameOf(deps.task)) : new Set<number>(); // kept by both
         const keptSlots = new Set([...flightKit, ...loot]);
         const keptLoot = loot.size ? `; ${keptBoxesLine(loot.size, keepBoxNameOf(deps.task))}` : '';
         inv?.slots.slice(0, 36).forEach((st, i) => {
@@ -271,7 +271,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
           let kinds = 0;
           let failed: string | undefined;
           for (const name of names) {
-            const r = await kit.drop(name, undefined, keptSlots); // Track AV: never from a kept slot of the same name
+            const r = await kit.drop(name, undefined, keptSlots); // never from a kept slot of the same name
             dropped += r.dropped;
             if (r.ok) kinds++;
             else if (r.reason !== 'none') {
@@ -297,7 +297,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       const invAll = deps.mob?.world.inventory;
       const what = resolveItemWord(s.words.join('_'), (x) => !!invAll?.slots.some((st) => st?.name === x) || isItemName(x));
-      // Track AV: `!drop <colour>_shulker_box` never throws the bot_loot boxes either (rename one to drop it)
+      // `!drop <colour>_shulker_box` never throws the bot_loot boxes either (rename one to drop it)
       const loot1 = invAll ? keptBoxSlots(invAll, keepBoxNameOf(deps.task)) : new Set<number>();
       const keptLoot1 = [...loot1].filter((i) => invAll?.slots[i]?.name === what).length;
       const tail = keptLoot1 ? `; ${keptBoxesLine(keptLoot1, keepBoxNameOf(deps.task))}` : '';
@@ -356,7 +356,7 @@ export function wearReply(r: { ok: boolean; item?: string; slot?: number; replac
   return `equip: wearing ${r.item} (${where})${r.replaces ? `, ${r.replaces} into slot ${from}` : ''}; kept on until !equip`;
 }
 
-/** Track AU: `!drop flightkit`: the elytra (worn too), every rocket and the fireworks box. */
+/** `!drop flightkit`: the elytra (worn too), every rocket and the fireworks box. */
 async function dropFlightKit(kit: SurvivalKit, inv: KitInventory | undefined, task: object | undefined): Promise<string> {
   if (!inv) return 'drop: no inventory';
   const k = readKit(inv, flightKitMemoryOf(task));
@@ -364,7 +364,7 @@ async function dropFlightKit(kit: SurvivalKit, inv: KitInventory | undefined, ta
   if (k.rockets > 0) dropped.push(`${(await kit.drop(ROCKET)).dropped} rockets`);
   if (k.boxSlot >= 0) {
     const name = inv.slots[k.boxSlot]?.name;
-    // Track AV: only the fireworks box, never another box of its colour (a bot_loot box)
+    // only the fireworks box, never another box of its colour (a bot_loot box)
     const others = new Set(inv.slots.slice(0, 36).map((st, i) => (i !== k.boxSlot && st?.name === name ? i : -1)).filter((i) => i >= 0));
     if (name) dropped.push(`the fireworks box (${(await kit.drop(name, 1, others)).dropped})`);
   }
@@ -380,5 +380,5 @@ async function dropFlightKit(kit: SurvivalKit, inv: KitInventory | undefined, ta
 const isRealFood = (n: string): boolean => { const f = foodInfo(n); return f !== undefined && !f.bad; };
 export function keepOnDropItems(name: string): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;
-  return maxDurability(n) !== undefined || armourSlotOf(n) !== undefined || isRealFood(n) || n === 'totem_of_undying' || n.endsWith('shulker_box') || n === 'ender_chest' || n === ROCKET; // Track AU: the rockets
+  return maxDurability(n) !== undefined || armourSlotOf(n) !== undefined || isRealFood(n) || n === 'totem_of_undying' || n.endsWith('shulker_box') || n === 'ender_chest' || n === ROCKET; // the rockets
 }

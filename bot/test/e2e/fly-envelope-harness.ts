@@ -1,4 +1,4 @@
-// The flight-envelope harness (Track F0, docs/flight-envelope.md): a scripted control sequence (per-tick
+// The flight-envelope harness (docs/flight-envelope.md): a scripted control sequence (per-tick
 // yaw, pitch, rocket use, hotbar slot, jump, extra input flags) flown by an e2e bot on bds-fly, the
 // server's per-tick state sampled by truth:glidelog (position, velocity, the gliding / ground flags, the
 // rotation of the input it follows, health, rockets near the body), and the model stepped from the
@@ -121,7 +121,6 @@ export interface RunRec {
 }
 
 const TAG_STEP = 0.004;
-export const yawTag = (tick: number): number => (tick % 50) * TAG_STEP;
 
 function wrap180(a: number): number {
   return ((((a + 180) % 360) + 360) % 360) - 180;
@@ -164,7 +163,7 @@ export async function runScript(bot: FlyBot, name: string, o: RunOptions): Promi
   await bot.truth.equip(bot.name, 'Chest', 'elytra');
   if ((o.rockets ?? 64) > 0) {
     if (CRAFTED_ROCKETS) {
-      // (Track F9e round 2: a player's rockets, crafted; kept from run to run while a dozen are left in the hotbar)
+      // (a player's rockets, crafted; kept from run to run while a dozen are left in the hotbar)
       if (inv.slots.slice(0, 9).reduce((n, x) => n + (x?.name === 'firework_rocket' ? x.count : 0), 0) < 12) await craftRockets(bot, 63);
     } else {
       await bot.truth.setslot(bot.name, 0, 'firework_rocket', o.rockets ?? 64);
@@ -508,14 +507,6 @@ export function summarize(run: RunRec, cmp: TickCompare[], mark?: string): RunSu
     glideEnded: run.glides.some((g) => !g.gliding && !g.refused),
     ...(run.end ? { end: run.end } : {}),
   };
-}
-
-/** Horizontal speed of a server sample. */
-export const sh = (s: ServerSample): number => Math.hypot(s.vx, s.vz);
-
-/** The server sample matched to input tick `tick` (undefined when that input had none). */
-export function sampleAt(run: RunRec, tick: number): ServerSample | undefined {
-  return align(run).find((a) => a.tick === tick)?.s;
 }
 
 /** The matched server samples by input tick. */

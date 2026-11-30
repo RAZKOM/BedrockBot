@@ -1,11 +1,11 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's closed loop. The REAL navigator (BotSkills.goto with the session's wiring: the dig way, digPenalty, the
 // protected base, the long-fall policy, the planner worker with the live budgets, the coarse layer) walks a bench
 // world (nav/bench/worlds.ts) offline: a real World fed chunk packets the way a server sends them (the columns
 // within the load radius of the body, a few a tick, the far ones unloaded), FakeConnection -> InputLoop physics,
 // fake dig / door actions that change the world through block updates, and the damage the body takes (falls,
 // lava, drowning) applied to its health. Ticks run at full speed except while the worker searches: then at the
-// server's rate scaled to the owner's Mac (`paceMs`), so a search costs the ticks it costs live. Track REL3: the worker
+// server's rate scaled to the owner's Mac (`paceMs`), so a search costs the ticks it costs live. the worker
 // is the planner's own loop in this thread (thread-planner.ts) on the unit run's work clock, paced by it: a run is the
 // same on any machine under any load.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -37,7 +37,7 @@ export interface SimOptions {
   tools?: readonly string[];
   /** The planner's ms budgets x this (the owner's M4 is about 1.25 x this PC on the planner; default 1.25). */
   speed?: number;
-  /** Search ms (the work clock's, Track REL3) a tick lasts while the worker searches (default 50 x speed). */
+  /** Search ms (the work clock's) a tick lasts while the worker searches (default 50 x speed). */
   paceMs?: number;
   /** Columns sent per tick (default 8). */
   columnsPerTick?: number;
@@ -51,64 +51,64 @@ export interface SimOptions {
   /** Each tick's body position (the bench's `--detail` diagnostics). */
   trace?: (tick: number, pos: Readonly<Vec3>, onGround: boolean, nav: unknown) => void;
   /**
-   * Track R2: the goto's allowBreak / allowPlace (the owner's live settings: both on). Default off: R1's configuration
+   * the goto's allowBreak / allowPlace (the owner's live settings: both on). Default off: R1's configuration
    * (the `!goto` of a session whose settings say neither).
    */
   allowBreak?: boolean;
   allowPlace?: boolean;
-  /** Track R2: ticks a dug block costs the planner (the setting digPenalty: 60 by default, the owner's 500). */
+  /** ticks a dug block costs the planner (the setting digPenalty: 60 by default, the owner's 500). */
   digPenalty?: number;
-  /** Track R2: throwaway blocks carried (the pillar places them, cobblestone before dirt as the PlaceSkill picks them). */
+  /** throwaway blocks carried (the pillar places them, cobblestone before dirt as the PlaceSkill picks them). */
   blocks?: readonly { name: string; count: number }[];
-  /** Track R2: every column sent once before the goto (its world cache knows the place: a session that walked there before). */
+  /** every column sent once before the goto (its world cache knows the place: a session that walked there before). */
   preload?: boolean;
   /** The navigator's debug lines in the log too, each line with the body's position. */
   debug?: boolean;
-  /** Track R2: the world as the run left it (before it is restored), the body's end, the cells (Vox.index) the run placed. */
+  /** the world as the run left it (before it is restored), the body's end, the cells (Vox.index) the run placed. */
   after?: (vox: Vox, end: Vec3, placed: ReadonlySet<number>) => void;
-  /** Track R4: called every tick before the body moves: the "server" may add, move or remove entities (`src.emit`). */
+  /** called every tick before the body moves: the "server" may add, move or remove entities (`src.emit`). */
   onTick?: (tick: number, src: ReplaySource, pos: Readonly<Vec3>) => void;
-  /** Track R4: the fall settings (FallGuard.settings; default the session's defaults). */
+  /** the fall settings (FallGuard.settings; default the session's defaults). */
   falls?: Partial<FallSettings>;
-  /** Track R4: the health at the start (default 20). */
+  /** the health at the start (default 20). */
   health?: number;
-  /** Track R4: Navigator.fallHoldTicks (default FALL_HOLD_TICKS; 0: the behaviour before R4). */
+  /** Navigator.fallHoldTicks (default FALL_HOLD_TICKS; 0: the behaviour before R4). */
   fallHoldTicks?: number;
-  /** Track R5: the body's feet at the start, exactly (default the pair's start cell's centre, at its y). */
+  /** the body's feet at the start, exactly (default the pair's start cell's centre, at its y). */
   startPos?: Vec3;
-  /** Track R5: ticks the body settles before the goto is asked (default 5). */
+  /** ticks the body settles before the goto is asked (default 5). */
   settleTicks?: number;
-  /** Track R5: the navigator's Navigator.settleTicks (default SETTLE_TICKS; 0: the behaviour before R5). */
+  /** the navigator's Navigator.settleTicks (default SETTLE_TICKS; 0: the behaviour before R5). */
   navSettleTicks?: number;
-  /** Track R5: no perch starts (the behaviour before R5: the start is `locateNode`'s or none). */
+  /** no perch starts (the behaviour before R5: the start is `locateNode`'s or none). */
   noPerch?: boolean;
-  /** Track R6: no perch goals (the behaviour before R6: a goal on a fence's top is `not standable`). */
+  /** no perch goals (the behaviour before R6: a goal on a fence's top is `not standable`). */
   noPerchGoal?: boolean;
-  /** Track R6: the goto's goal (default the pair's goal cell as a `block` goal). */
+  /** the goto's goal (default the pair's goal cell as a `block` goal). */
   goal?: NavGoal;
-  /** Track R7: no low perches, neither as a start nor as a goal (Navigator.lowPerch false: the behaviour before R7). */
+  /** no low perches, neither as a start nor as a goal (Navigator.lowPerch false: the behaviour before R7). */
   noLow?: boolean;
-  /** Track R7: more goto options (the `!goto` command's `beside`, a caller's own). */
+  /** more goto options (the `!goto` command's `beside`, a caller's own). */
   gotoOpts?: Partial<NavGotoOptions>;
-  /** Track R8: no near ends (Navigator.nearEnds false: the behaviour before R8). */
+  /** no near ends (Navigator.nearEnds false: the behaviour before R8). */
   noNear?: boolean;
-  /** Track W2 way: no handed, kept or resumed ways (Navigator.keepWays false: the behaviour before). */
+  /** no handed, kept or resumed ways (Navigator.keepWays false: the behaviour before). */
   noWay?: boolean;
-  /** Track W2: called once the planner is ready, before the goto (a landing's probe from the start, a way handed to the goto). */
+  /** called once the planner is ready, before the goto (a landing's probe from the start, a way handed to the goto). */
   before?: (skills: BotSkills) => Promise<Partial<NavGotoOptions> | void>;
   /**
-   * Track W2 way: something else takes the body (the guard): asked every tick while the goto walks; a detour returned
+   * something else takes the body (the guard): asked every tick while the goto walks; a detour returned
    * cancels the goto, runs (the ticks go on), and the goto is asked again with `resume` (GotoProcess's resume). Once a run.
    */
   interrupt?: (tick: number, skills: BotSkills, pos: Readonly<Vec3>) => (() => Promise<unknown>) | undefined;
-  /** Track W2 way: the options of the goto asked again after the detour (default `{ resume: true }`). */
+  /** the options of the goto asked again after the detour (default `{ resume: true }`). */
   resumeOpts?: Partial<NavGotoOptions>;
 }
 
-/** Track R8: `REACH_SIM_BESIDE=1` gives every goto of the closed loop `beside`, as `!goto` passes it (the bench's `--beside`, the ladder's tests run with it). */
+/** `REACH_SIM_BESIDE=1` gives every goto of the closed loop `beside`, as `!goto` passes it (the bench's `--beside`, the ladder's tests run with it). */
 const ENV_BESIDE = process.env.REACH_SIM_BESIDE === '1';
 
-/** Track R2: the palette id a placed throwaway block becomes. */
+/** the palette id a placed throwaway block becomes. */
 const placedVox = (name: string): number => (name === 'cobblestone' ? V.cobble : name === 'stone' ? V.stone : V.dirt);
 
 export interface PairRun {
@@ -117,7 +117,7 @@ export interface PairRun {
   note?: string;
   /** The navigator's last failure reason (report.why). */
   why?: string;
-  /** Track R1: the unreachable cause class the goto reported, when it did (SkillResult `cause`). */
+  /** the unreachable cause class the goto reported, when it did (SkillResult `cause`). */
   cause?: string;
   /** The reply `!goto` would send. */
   reply: string;
@@ -134,15 +134,15 @@ export interface PairRun {
   endDist: number;
   plans: number;
   failures: number;
-  /** Track R7: main plans from a perch, from a low perch (GotoReport.perchStarts, lowStarts). */
+  /** main plans from a perch, from a low perch (GotoReport.perchStarts, lowStarts). */
   perchStarts?: number;
   lowStarts?: number;
-  /** Track R8: ticks from the body's last move (more than 0.01 in a tick) to the end of the goto; GotoReport.short and nearTicks. */
+  /** ticks from the body's last move (more than 0.01 in a tick) to the end of the goto; GotoReport.short and nearTicks. */
   stillTicks?: number;
   short?: { dist: number; eye: number; within: boolean; why: string };
   nearTicks?: number;
   corridor?: string;
-  /** Track R2: the end is stranded (scripts/reach-bench.ts: no way back to the start without a hurting fall, one before). */
+  /** the end is stranded (scripts/reach-bench.ts: no way back to the start without a hurting fall, one before). */
   stranded?: boolean;
   log: string[];
 }
@@ -157,7 +157,7 @@ const RIDS: number[] = VOX_BLOCKS.map(([name, states]) => {
 });
 
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
-/** Track REL3: the most event-loop turns a tick waits for the planner (each turn one 25 ms search slice at most). */
+/** the most event-loop turns a tick waits for the planner (each turn one 25 ms search slice at most). */
 const PACE_FLUSHES = 64;
 
 /** The chunk "server" of one pair: a World fed the bench world's columns around the body. */
@@ -249,7 +249,7 @@ class ChunkServer {
     for (const [, x, z] of want.slice(0, n)) this.send(x, z);
   }
 
-  /** Track R2: every column once (the world cache records them all), then the view round `pos` (the far ones dropped). */
+  /** every column once (the world cache records them all), then the view round `pos` (the far ones dropped). */
   preloadAll(pos: Vec3): void {
     const mx = Math.ceil(this.vox.sx / 16);
     const mz = Math.ceil(this.vox.sz / 16);
@@ -307,7 +307,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   let doors = 0;
   let placed = 0;
   const placedCells = new Set<number>();
-  // Track R2: the throwaway stacks (counted down as the pillar places them), after the tools in the hotbar
+  // the throwaway stacks (counted down as the pillar places them), after the tools in the hotbar
   const blocks = (o.blocks ?? []).map((b) => ({ ...b })).sort((a, b) => (a.name === 'cobblestone' ? -1 : 0) - (b.name === 'cobblestone' ? -1 : 0));
   const actions: NavActions = {
     dig: async (p, opts) => {
@@ -329,7 +329,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
       }
       return { ok: true };
     },
-    // Track R2: the pillar's place (as Track O's PlaceSkill: the body jumps, the block goes into the feet cell once the
+    // the pillar's place (as the PlaceSkill: the body jumps, the block goes into the feet cell once the
     // feet are over it, the body lands on it)
     place: async (p) => {
       const stack = blocks.find((b) => b.count > 0);
@@ -374,16 +374,16 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   skills.falls.protect = () => protect;
   if (o.falls) skills.falls.settings = () => ({ ...DEFAULT_FALL_SETTINGS, ...o.falls });
   if (o.fallHoldTicks !== undefined) skills.nav.fallHoldTicks = o.fallHoldTicks;
-  if (o.navSettleTicks !== undefined) skills.nav.settleTicks = o.navSettleTicks; // Track R5
+  if (o.navSettleTicks !== undefined) skills.nav.settleTicks = o.navSettleTicks;
   if (o.noPerch) skills.nav.perch = false;
-  if (o.noPerchGoal) skills.nav.perchGoals = false; // Track R6
-  if (o.noLow) skills.nav.lowPerch = false; // Track R7
-  if (o.noNear) skills.nav.nearEnds = false; // Track R8
-  if (o.noWay) skills.nav.keepWays = false; // Track W2 way
+  if (o.noPerchGoal) skills.nav.perchGoals = false;
+  if (o.noLow) skills.nav.lowPerch = false;
+  if (o.noNear) skills.nav.nearEnds = false;
+  if (o.noWay) skills.nav.keepWays = false;
   // the survival layer's avoidance (skills/survival: lava proximity costs, no mobs here)
   const avoidance = new Avoidance({ entities: () => server.world.entities, origin: () => (loop.state.ready ? loop.state.pos : undefined), lavaWorld: server.world });
   skills.nav.cellCost = () => avoidance.costFn();
-  skills.nav.attachPlanner(server.world, { threads: () => 1, spawn: threadPlanner }); // Track REL3: in this thread, on the work clock
+  skills.nav.attachPlanner(server.world, { threads: () => 1, spawn: threadPlanner }); // in this thread, on the work clock
   const coarse = bw.coarse ? attachCoarseLayer(server.world) : undefined;
   if (coarse) skills.nav.attachCoarse(coarse.layer, { minBlocks: () => 96 });
   const t0 = performance.now();
@@ -395,7 +395,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   const extra = (await o.before?.(skills)) ?? {};
   let result: SkillResult | undefined;
   const gotoOpts: NavGotoOptions = { timeoutTicks: o.timeoutTicks ?? 6000, allowBreak: o.allowBreak ?? false, allowPlace: o.allowPlace ?? false, closeDoors: false, explain: true, ...(ENV_BESIDE ? { beside: true } : {}), ...(o.gotoOpts ?? {}), ...extra };
-  // Track W2 way: a goto's answer counts only while it is the run's goto (an interrupted one answers `interrupted`)
+  // a goto's answer counts only while it is the run's goto (an interrupted one answers `interrupted`)
   let gen = 0;
   const startGoto = (opts: NavGotoOptions): Promise<unknown> => {
     const g = ++gen;
@@ -415,7 +415,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   let peak = loop.state.pos.y;
   let air = 300;
   let ticks = 0;
-  let lastMove = 0; // Track R8
+  let lastMove = 0;
   let prev = { ...loop.state.pos };
   const wall0 = performance.now();
   const hurt = (hp: number, by: string): void => {
@@ -466,7 +466,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
         hurt(2, 'drowning');
       }
     } else air = Math.min(300, air + 4);
-    // the server's clock while the worker searches; full speed otherwise. Track REL3: the planner runs in this thread on the
+    // the server's clock while the worker searches; full speed otherwise. the planner runs in this thread on the
     // work clock (thread-planner.ts), so a tick lets it search paceMs of work (was: paceMs of wall time beside a real worker
     // thread, which a loaded machine turned into fewer nodes a tick and more ticks a search); the flush cap ends a tick
     // the planner does not search in (its request not sent yet, an answer on its way)
@@ -488,7 +488,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   const end = loop.state.pos;
   const run: PairRun = {
     ok: r.ok && !died,
-    ...(r.ok ? (r.note ? { note: r.note } : {}) : { reason: r.reason, ...(r.note ? { note: r.note } : {}) }), // (Track R6: an arrival's note)
+    ...(r.ok ? (r.note ? { note: r.note } : {}) : { reason: r.reason, ...(r.note ? { note: r.note } : {}) }), // (an arrival's note)
     ...(rep?.why ? { why: rep.why } : {}),
     ...(!r.ok && (r as { cause?: string }).cause ? { cause: (r as { cause?: string }).cause } : {}),
     reply: r.ok ? 'arrived' : `goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`,
@@ -506,7 +506,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
     failures: rep?.failures ?? 0,
     ...(rep?.perchStarts ? { perchStarts: rep.perchStarts } : {}),
     ...(rep?.lowStarts ? { lowStarts: rep.lowStarts } : {}),
-    stillTicks: ticks - lastMove, // Track R8
+    stillTicks: ticks - lastMove,
     ...(rep?.short ? { short: rep.short } : {}),
     ...(rep?.nearTicks !== undefined ? { nearTicks: rep.nearTicks } : {}),
     ...(rep?.corridor ? { corridor: `${rep.corridor.status ?? 'pending'} ${rep.corridor.requests}req ${rep.corridor.passed}passed ${rep.corridor.failed}failed` } : {}),

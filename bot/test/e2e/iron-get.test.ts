@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E2 (docs/early-game.md "The iron age"): `!get` of iron items through the obtain job, on a flat,
+// e2e (tag @bds), docs/early-game.md "The iron age": `!get` of iron items through the obtain job, on a flat,
 // peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another).
 // One afk-task bot in its own area; iron ore set into the floor, an oak tree.
 //   pickaxe  a stone pickaxe, 8 cobblestone and 3 logs carried, 3 iron ore in the floor: `!get iron_pickaxe` mines the
@@ -64,7 +64,7 @@ describe.skipIf(!E2E)('@bds iron get: iron items through the obtain job (Track E
     const ms = Date.now() - t0;
     const inv = (await b.truth.craftinv(b.name)).counts;
     notes.push(`pickaxe: ${end}; ${(ms / 1000).toFixed(1)} s; replies ${b.said.slice(from).join(' | ')}; inventory ${JSON.stringify(inv)}`);
-    // Track E4: the job's table stood between its crafts and was picked up at the end (a note before the steps)
+    // the job's table stood between its crafts and was picked up at the end (a note before the steps)
     expect(end).toMatch(/^get iron_pickaxe: done in \d+ s, \d+ steps; picked up the crafting table; steps: mine iron_ore 3, craft furnace 1, furnace, (craft oak_planks \d+, )?smelt raw_iron 3, craft iron_pickaxe 1$/);
     expect(inv.iron_pickaxe).toBe(1);
     expect(b.processes.userProcesses()).toHaveLength(0);
@@ -110,7 +110,7 @@ describe.skipIf(!E2E)('@bds iron get: iron items through the obtain job (Track E
     const t0 = Date.now();
     await b.command('!get kit iron');
     const first = await b.reply((s) => s.startsWith('getting ') || s.startsWith('get'), from);
-    expect(first).toMatch(/^getting the kit iron \(iron_pickaxe, iron_sword, shield, bucket, iron_chestplate, iron_leggings, iron_boots, iron_helmet(, bed)?, 6 food\): first !/); // Track E3: + the soft bed
+    expect(first).toMatch(/^getting the kit iron \(iron_pickaxe, iron_sword, shield, bucket, iron_chestplate, iron_leggings, iron_boots, iron_helmet(, bed)?, 6 food\): first !/); // + the soft bed
     const end = await b.reply((s) => s.startsWith('get kit iron: '), from, 900_000);
     const ms = Date.now() - t0;
     await sleep(3000); // the armour pass and the offhand move after the last craft
@@ -119,12 +119,12 @@ describe.skipIf(!E2E)('@bds iron get: iron items through the obtain job (Track E
     const armour = (world.inventory.window(WINDOW_ARMOR)?.slots ?? []).map((s) => s?.name ?? '-');
     const offhand = world.inventory.window(WINDOW_OFFHAND)?.slots[0]?.name ?? (world.inventory.window(WINDOW_OFFHAND)?.slots ?? []).find((s) => s)?.name;
     notes.push(`kit: ${end}; ${(ms / 1000).toFixed(1)} s; armour ${armour.join(',')}; offhand ${offhand ?? '-'}; inventory ${JSON.stringify(inv)}`);
-    // Track E10: the search's note (`looked for sheep: ...`) can push the steps past the reply limit: the full line is logged
+    // the search's note (`looked for sheep: ...`) can push the steps past the reply limit: the full line is logged
     const full = (b.logs.find((l) => l.includes(' get kit iron: done in ')) ?? end).replace(/^.*? (?=get kit iron: )/, '');
-    expect(full).toMatch(/^get kit iron: done in \d+ s, \d+ steps; short: iron_chestplate, iron_leggings, iron_helmet(, bed)? \(!mine iron_ore 33 got 13(; !kill sheep 3 got 0 white_wool)?\)(; [^;()]+)*; steps: mine iron_ore 33, /); // Track E3: the bed last, short too with no sheep near; Track E4: the notes (`picked up the crafting table`) after what is short
-    // Track E3: the longer `short:` leaves the smelt step past the reply limit; the job's log names it
+    expect(full).toMatch(/^get kit iron: done in \d+ s, \d+ steps; short: iron_chestplate, iron_leggings, iron_helmet(, bed)? \(!mine iron_ore 33 got 13(; !kill sheep 3 got 0 white_wool)?\)(; [^;()]+)*; steps: mine iron_ore 33, /); // the bed last, short too with no sheep near; the notes (`picked up the crafting table`) after what is short
+    // the longer `short:` leaves the smelt step past the reply limit; the job's log names it
     expect(b.logs.some((l) => l.includes('get kit iron: !smelt raw_iron 13 -> 13 items'))).toBe(true);
-    notes.push(`kit: ${b.logs.filter((l) => l.includes('no fuel')).length} \`no fuel\` log lines; ${full}`); // Track E10: the fuel
+    notes.push(`kit: ${b.logs.filter((l) => l.includes('no fuel')).length} \`no fuel\` log lines; ${full}`); // the fuel
     expect(inv.iron_pickaxe).toBe(1);
     expect(inv.iron_sword).toBe(1);
     expect(inv.bucket).toBe(1);

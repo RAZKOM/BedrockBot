@@ -1,27 +1,27 @@
-// GET / (Track AE, docs/panel.md): the control panel page. Server-rendered: the structure (the
+// GET / (docs/panel.md): the control panel page. Server-rendered: the structure (the
 // inventory grid's 41 cells, the status blocks, the quick buttons, the settings table) plus the
 // current state as JSON; the page's browser modules (client/, decision 0061: type-stripped TypeScript
 // served by assets.ts, the entry named in one <script type="module">) fill the nodes from that JSON at
 // once and then from the push channel (/api/stream) or the poll. No build step, no external assets:
 // the bot's machine may be offline from the internet (glyphs are inline SVG, fonts are the system's;
 // the item pictures are the panel's own /icons/<name>.png, decision 0046, and a cell keeps its glyph
-// without one). Track AR: the settings by group with switches, Reset and the mode bar, the menu /
+// without one). the settings by group with switches, Reset and the mode bar, the menu /
 // toast / palette containers and the panel's own map (a canvas drawn from /map.json while open).
 import { clientModules, ENTRY_MODULE } from './assets.ts'; // decision 0061
 import { THEME_KEY, VIEW_KEY } from './shared.ts';
 import { MAP_LAYERS, MAP_OVERLAYS } from './client/mapdefs.ts'; // decision 0062: the map screen's switches
-import { glyphDefs } from './glyphs.ts'; // Track AP
+import { glyphDefs } from './glyphs.ts';
 import { liteState, type PanelSetting, type PanelState } from './state.ts';
-import { settingGroups } from '../../chat/help.ts'; // Track AR: the settings groups
-import { MODE_KEYS, MODE_NAMES, modeValues } from '../../chat/modes.ts'; // Track AR: the mode selector
-import { formatSettingValue } from '../../config/settings.ts'; // Track AR
+import { settingGroups } from '../../chat/help.ts'; // the settings groups
+import { MODE_KEYS, MODE_NAMES, modeValues } from '../../chat/modes.ts'; // the mode selector
+import { formatSettingValue } from '../../config/settings.ts';
 
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** JSON for a <script type="application/json"> block (no `</script>` breakout). */
 const scriptJson = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c');
 
-/** Status blocks (Track AP): the section ids the page always has (tests look for them). */
+/** Status blocks: the section ids the page always has (tests look for them). */
 export const STATUS_BLOCKS = ['panel-inventory', 'panel-vitals', 'panel-status', 'panel-combat', 'panel-memory', 'panel-planner', 'panel-conn'] as const;
 
 /** One inventory cell; the script sets the glyph, colour, letters, count and durability, and the picture when the server has one (decision 0046). */
@@ -38,7 +38,7 @@ function inventoryHtml(): string {
   return `<div class="inv" id="inventory"><div class="equip" aria-label="armour and offhand">${equip}</div><div class="slots"><div class="grid9" aria-label="inventory">${main}</div><div class="grid9 hotbar" aria-label="hotbar">${hot}</div></div></div>`;
 }
 
-/** `opt` (Track REL2): a row shown only while it has a value (the script unhides `<id>-k` and `<id>`). */
+/** `opt`: a row shown only while it has a value (the script unhides `<id>-k` and `<id>`). */
 const kv = (rows: [string, string, 'opt'?][]): string => `<dl class="kv">${rows.map(([id, k, opt]) => (opt ? `<dt id="${id}-k" hidden>${k}</dt><dd id="${id}" hidden>-</dd>` : `<dt>${k}</dt><dd id="${id}">-</dd>`)).join('')}</dl>`;
 const bar = (id: string, k: string, cls: string): string => `<div class="bar"><span class="k">${k}</span><span class="track"><span id="b-${id}" class="fill ${cls}"></span></span><span id="v-${id}" class="n">-</span></div>`;
 
@@ -49,19 +49,19 @@ function vitalsHtml(): string {
       ['v-pos', 'pos'],
       ['v-dimension', 'dimension'],
       ['v-weather', 'weather'],
-      ['v-flight', 'flight'], // Track AU
-      ['v-milk', 'milk', 'opt'], // Track K1 (REL2: only with something to say)
-      ['v-rockets', 'rockets', 'opt'], // Track R9
-      ['v-elytra', 'elytra', 'opt'], // Track K4
+      ['v-flight', 'flight'],
+      ['v-milk', 'milk', 'opt'], // REL2: only with something to say
+      ['v-rockets', 'rockets', 'opt'],
+      ['v-elytra', 'elytra', 'opt'],
       ['v-deaths', 'deaths'],
       ['v-lastdeath', 'last death'],
     ])}</div>`;
 }
 
-/** Track AR: a text setting whose values are a few words (`reach|near|all`) gets a select. */
+/** a text setting whose values are a few words (`reach|near|all`) gets a select. */
 export const enumValues = (values: string | undefined): string[] | undefined => (values && /^[a-z]+(\|[a-z]+)+$/.test(values) && !values.includes('version') ? values.split('|') : undefined);
 
-/** One settings row (Track AR): switch / number with bounds / text or choice, the default, Reset, the source. */
+/** One settings row: switch / number with bounds / text or choice, the default, Reset, the source. */
 function settingRow(r: PanelSetting, group: string): string {
   const k = esc(r.key);
   const choices = r.kind === 'text' ? enumValues(r.values) : undefined;
@@ -78,7 +78,7 @@ function settingRow(r: PanelSetting, group: string): string {
   return `<tr data-row="${k}" data-def="${esc(r.default)}" data-kind="${r.kind}" data-group="${esc(group)}"${changed ? ' class="changed"' : ''}><td><b>${k}</b> <span class="badge" data-src="${k}">${esc(r.source)}</span><div class="muted small">${esc(r.description)}</div></td><td class="nowrap">${input}</td><td class="muted small">${range ? `${esc(range)}<br>` : ''}default ${esc(r.default)} <button class="reset small" data-reset="${k}"${changed ? '' : ' hidden'}>reset</button></td></tr>`;
 }
 
-/** The settings by `!help settings` group (Track AR). */
+/** The settings by `!help settings` group. */
 function settingsHtml(s: PanelState): string {
   const byKey = new Map(s.settings.map((r) => [r.key, r]));
   return settingGroups()
@@ -89,7 +89,7 @@ function settingsHtml(s: PanelState): string {
     .join('');
 }
 
-/** The modes as the page compares them (Track AR): [{name, values: {key: "12"}}]. */
+/** The modes as the page compares them: [{name, values: {key: "12"}}]. */
 export function modesData(): { name: string; values: Record<string, string> }[] {
   return MODE_NAMES.map((m) => {
     const v = modeValues(m);
@@ -162,7 +162,7 @@ function storageScreenHtml(): string {
 }
 
 /**
- * Track P4: the Jobs view (client/jobs.ts; docs/queue.md, docs/panel.md "Jobs"). A fixed layer like storage: the
+ * the Jobs view (client/jobs.ts; docs/queue.md, docs/panel.md "Jobs"). A fixed layer like storage: the
  * add box with the palette, the queue (running, waiting with up / down / remove, its switches), the ended jobs with
  * their end lines, and the standing goals with their switches (`!set`).
  */
@@ -178,7 +178,7 @@ function jobsScreenHtml(): string {
 }
 
 /**
- * Track P5: the Away view (client/away.ts; docs/away.md, docs/panel.md "Away view"). A fixed layer like the jobs: the
+ * the Away view (client/away.ts; docs/away.md, docs/panel.md "Away view"). A fixed layer like the jobs: the
  * summary line, the window and the grouping, the questions (cards with the choices), the notifications (the bot's and
  * this device's switches, what the browser allows, the last notes) and the timeline. The banner sits over every view.
  */

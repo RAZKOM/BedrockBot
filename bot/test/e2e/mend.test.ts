@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track K5 (docs/survival.md "Mending (Track K5)"; decisions/0110): mending what the bot uses from the
+// e2e (tag @bds), docs/survival.md "Mending"; decisions/0110: mending what the bot uses from the
 // experience it gathers itself, on a flat, peaceful server with the truth pack (bds-craft by default;
 // CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another, the track ran on bds-farm).
 // The cases (without MEND_PROBE): a furnace take mends a carried Mending elytra; two damaged Mending pieces, one worn and
@@ -474,7 +474,7 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     }
     expect(true).toBe(true);
   }, 3_600_000);
-  // ---- Track K6: every point accounted -----------------------------------------------------------------------------------
+  // ---- every point accounted -----------------------------------------------------------------------------------
   // MEND_PROBE=account MEND_ACCOUNT=open,wall,nook,off3,ore,kill: for a furnace take (the furnace placed four ways), an ore
   // (`!mend` on a lapis vein) and a kill (a zombie, the watcher): the points paid, mended (uses / 2), to the bar, and for
   // each point to the bar when it came against the holds (the hand on the piece), and the orbs left lying. One JSON row a
@@ -996,7 +996,7 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
     expect(true).toBe(true);
   }, 3_600_000);
 
-  // ---- Track K6: the nook furnace, the post, the chore, the walk with hostiles near -----------------------------------------
+  // ---- the nook furnace, the post, the chore, the walk with hostiles near -----------------------------------------
   /** The server's experience bar in points, and whether health and food are full enough for the post (14). */
   const fill = async (b: CraftBot): Promise<void> => {
     await craftCmd('effect', b.name, 'saturation', '3', '10', 'true').catch(() => undefined);

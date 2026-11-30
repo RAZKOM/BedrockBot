@@ -1,4 +1,4 @@
-// Track E1 (docs/early-game.md "From nothing"): the obtain planner's next command, and a whole day-one kit from an
+// docs/early-game.md "From nothing": the obtain planner's next command, and a whole day-one kit from an
 // empty inventory on a simulated inventory (gathering adds logs, mining adds its drop when a carried tool harvests
 // the block, crafting runs the chain on the recorded early-game recipes).
 import { readFileSync } from 'node:fs';
@@ -64,7 +64,7 @@ function apply(idx: RecipeIndex, inv: Inv, a: ObtainAction): void {
     case 'food':
       inv.add('beef', a.n);
       return;
-    case 'bed': // Track E3: set down where the night rule sleeps
+    case 'bed': // set down where the night rule sleeps
       inv.take('bed', 1);
       placedBeds++;
       return;

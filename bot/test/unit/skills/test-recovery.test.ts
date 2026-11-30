@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): the recovery state machine, the death path and the restore between runs (skills/test/recovery.ts).
+// decision 0075: the recovery state machine, the death path and the restore between runs (skills/test/recovery.ts).
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../../src/connection/types.ts';
 import type { CommandResult } from '../../../src/skills/test/command.ts';

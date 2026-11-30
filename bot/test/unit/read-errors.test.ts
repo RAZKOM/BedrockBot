@@ -1,4 +1,4 @@
-// Track P1 (connection/readErrors.ts, docs/versions.md "Packets the bot cannot read"): the bytes of a packet
+// connection/readErrors.ts, docs/versions.md "Packets the bot cannot read": the bytes of a packet
 // bedrock-protocol cannot parse are kept, capped, never the login packet; the session's end reason is not the read
 // error; listeners are told. A fake client stands in for bedrock-protocol's: its readPacket parses with a stub and,
 // like Client.readPacket, emits `error` on a failure and `packet` on a success.

@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)"): the cave benchmark's scoreboard, in parallel worker
+// docs/flight.md "Real-cave benchmark": the cave benchmark's scoreboard, in parallel worker
 // processes. Needs the private fixture (bot/fixtures-private/cave or CAVE_FIXTURE_DIR); without it it says so and exits 0.
 //
 //   node scripts/cave-bench.ts [--mode leg,route,executor,walk] [--route A,B] [--legs 0,3 | --legs "cave_4 -> cave_5"]

@@ -1,5 +1,5 @@
-// e2e (tag @bds), flight v2 Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand",
-// decisions/0083): the flight in the open measured on bds-fly (udp/19204, FLAT, peaceful, fall damage ON, truth pack),
+// e2e (tag @bds), flight v2 docs/flight.md "The open-air flight on the burn of the rockets at hand",
+// decisions/0083: the flight in the open measured on bds-fly (udp/19204, FLAT, peaceful, fall damage ON, truth pack),
 // for the rockets the kit holds and for what the bot is told about them. One afk-task bot flies `!fly x y z` to a ground
 // cell and lands, RUNS times a case:
 //   flat400   400 blocks over flat ground

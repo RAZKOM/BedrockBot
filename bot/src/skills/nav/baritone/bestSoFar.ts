@@ -8,7 +8,7 @@
 // WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 // See the GNU Lesser General Public License (./LICENSE) for more details.
 //
-// Track BA, partial-path selection (docs/pathfinding.md "Segments, re-planning and stuck handling"):
+// partial-path selection (docs/pathfinding.md "Segments, re-planning and stuck handling"):
 // the node a partial path (search limit hit, or unloaded world touched) ends at. Instead of the one
 // node with the lowest straight-line distance to the goal, 7 bests are kept, best i scored
 // `h + g / COEFFICIENTS[i]` (plus our `trap`, the accumulated irreversible-drop penalty, so a partial
@@ -59,13 +59,13 @@ export class BestSoFar {
   failing = true;
 
   /**
-   * Track R2 (not Baritone): the start is in water. No best starts there and any node counts however near (the
+   * not Baritone: the start is in water. No best starts there and any node counts however near (the
    * caller offers only nodes out of the water): a partial path from water ends on the best dry ground, never "no
    * progress" in the water (Realm 2026-11-08: the plans from a lake's floor never beat the start, the body drowned).
    */
   private anyDistance = false;
 
-  /** The start node (index `i`, cell x y z, heuristic h): every best starts there (Baritone calculate0). Track R2: `wet`, see `anyDistance`. */
+  /** The start node (index `i`, cell x y z, heuristic h): every best starts there (Baritone calculate0). `wet`, see `anyDistance`. */
   reset(i: number, x: number, y: number, z: number, h: number, wet = false): void {
     this.sx = x;
     this.sy = y;

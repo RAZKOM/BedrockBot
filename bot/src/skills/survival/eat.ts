@@ -1,4 +1,4 @@
-// Eating (PLAN.md task 7.11, Track S, docs/survival.md). Verified on BDS 1.26.60.6 with the truth
+// Eating (PLAN.md task 7.11, docs/survival.md). Verified on BDS 1.26.60.6 with the truth
 // pack's food reading and item use log:
 //
 //   select   mob_equipment (Hotbar.select) when the food is not held; a stack in the main inventory is
@@ -18,7 +18,7 @@
 // fight unless health < 6; stops when hit hard (one drop of `hardHit` or more). Best food: see
 // `chooseFood` (the bad foods only when nothing else is there and food < 6).
 //
-// Track K8 (docs/survival.md "Rotten flesh", ADR 0139): the bad foods are a last resort, eaten only to stay alive (no
+// docs/survival.md "Rotten flesh", decision 0139: the bad foods are a last resort, eaten only to stay alive (no
 // other food at all, and the food under BAD_FOOD_BELOW), and the Hunger effect a bite of rotten flesh gives is counted
 // (`EatState.hunger`, HungerWatch): food 9 with the effect still running is food 9 less what the effect will take, so
 // the rules do not take it for a bar that will hold.
@@ -91,42 +91,42 @@ export function foodInfo(name: string): FoodInfo | undefined {
 export interface EatState {
   food: number;
   health: number;
-  /** Track K8: hunger points the Hunger effect on the bot will still take (HungerWatch.loss); 0 or absent: none. */
+  /** hunger points the Hunger effect on the bot will still take (HungerWatch.loss); 0 or absent: none. */
   hunger?: number;
 }
 
-/** Track K8: the food bar once the Hunger effect on the bot has run out (the bar itself without one). */
+/** the food bar once the Hunger effect on the bot has run out (the bar itself without one). */
 export function effectiveFood(s: EatState): number {
   return s.food - Math.max(0, s.hunger ?? 0);
 }
 
-/** Track K8: the bad foods (rotten flesh, ...) only below this food, the Hunger effect counted: at 6 or less the body cannot sprint, at 0 it starves. */
+/** the bad foods (rotten flesh, ...) only below this food, the Hunger effect counted: at 6 or less the body cannot sprint, at 0 it starves. */
 export const BAD_FOOD_BELOW = 6;
 
-/** The rule: eat when food < 18, or health < 10 and food < 20 (Track K8: the food less what the Hunger effect will take). */
+/** The rule: eat when food < 18, or health < 10 and food < 20 (the food less what the Hunger effect will take). */
 export function wantsToEat(s: EatState): boolean {
   return effectiveFood(s) < 18 || (s.health < 10 && s.food < 20);
 }
 
-/** Track K8: Bedrock's effect id of Hunger (mob_effect effect_id; rotten flesh gives it). */
+/** Bedrock's effect id of Hunger (mob_effect effect_id; rotten flesh gives it). */
 export const HUNGER_EFFECT = 17;
-/** Track K8: food exhaustion the Hunger effect adds a tick at level I (amplifier 0); 4 exhaustion take one hunger point. */
+/** food exhaustion the Hunger effect adds a tick at level I (amplifier 0); 4 exhaustion take one hunger point. */
 export const HUNGER_EXHAUSTION_PER_TICK = 0.005;
 
-/** Track K8: the Hunger effect on the bot (mob_effect for its own runtime id): its level and when it ends (now() ms). */
+/** the Hunger effect on the bot (mob_effect for its own runtime id): its level and when it ends (now() ms). */
 export interface SelfHunger {
   amplifier: number;
   until: number;
 }
 
-/** Track K8: the hunger points the Hunger effect will still take (its exhaustion to its end, 4 a point; saturation not counted). */
+/** the hunger points the Hunger effect will still take (its exhaustion to its end, 4 a point; saturation not counted). */
 export function hungerLoss(h: SelfHunger | undefined, now: number): number {
   if (!h || now >= h.until) return 0;
   const ticks = (h.until - now) / 50;
   return (ticks * HUNGER_EXHAUSTION_PER_TICK * (Math.max(0, h.amplifier) + 1)) / 4;
 }
 
-/** Track K8: follows the Hunger effect on the bot from the server's mob_effect packets (add, modify, remove; a respawn clears it). */
+/** follows the Hunger effect on the bot from the server's mob_effect packets (add, modify, remove; a respawn clears it). */
 export class HungerWatch {
   current: SelfHunger | undefined;
   private readonly unsubs: (() => void)[] = [];
@@ -167,7 +167,7 @@ export class HungerWatch {
 /**
  * The best food among inventory slots 0..35: highest saturation plus the nutrition that is not wasted
  * (20 - food), raw chicken ranked down; golden apples only below health 6; the bad foods only when
- * nothing else is there and the food, less what the Hunger effect will take (Track K8), is under BAD_FOOD_BELOW.
+ * nothing else is there and the food, less what the Hunger effect will take, is under BAD_FOOD_BELOW.
  * Ties: hotbar first, then the lower slot. undefined = nothing edible.
  */
 export function chooseFood(slots: readonly (ItemStack | null | undefined)[], s: EatState): { slot: number; name: string; info: FoodInfo } | undefined {
@@ -270,7 +270,7 @@ export interface EatDeps {
   fromBoxes?: (names: readonly string[], n: number) => Promise<boolean>;
   /** The body may stop to place a box now (standing, dry, not in a fight). */
   canStop?: () => boolean;
-  /** Track K8: hunger points the Hunger effect on the bot will still take (HungerWatch.loss). */
+  /** hunger points the Hunger effect on the bot will still take (HungerWatch.loss). */
   hunger?: () => number;
   logger?: Logger;
 }
@@ -352,9 +352,9 @@ export class EatController {
   }
 
   /**
-   * Track M7: drink a carried item that is used like food but is no food (a milk bucket: it clears every effect, the poison
+   * drink a carried item that is used like food but is no food (a milk bucket: it clears every effect, the poison
    * with it; 32 ticks of use, the bucket stays). Slots 0..35; one in the main inventory goes to the hotbar first. Hunger does
-   * not matter (the server lets it be drunk at food 20). Track M11: `metadata` picks one kind of a named item (a potion's
+   * not matter (the server lets it be drunk at food 20). `metadata` picks one kind of a named item (a potion's
    * aux value: 12 and 13 fire resistance).
    */
   async drink(name: string, opts: EatOptions = {}, metadata?: readonly number[]): Promise<EatResult> {

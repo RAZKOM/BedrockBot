@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B15 (docs/build.md "Room near home", decision 0144). On the Realm a from-scratch rebuild of a
+// e2e (tag @bds), docs/build.md "Room near home", decision 0144. On the Realm a from-scratch rebuild of a
 // house with a kit that left 3 or 4 free slots and no spare empty storage box stopped at 2 126 of 9 571: a fetch round's
 // take filled the last free slots, and back at the build the runner could neither take its next block out of a box nor
 // put anything into one (`my inventory is full (my shulker boxes still hold 45 stone)`), with the home chests 12 blocks

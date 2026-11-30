@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The test host's BDS containers (Track I1; docker/compose.mac.yml). Runs ON the test host, in a test checkout,
+// The test host's BDS containers (docker/compose.mac.yml). Runs ON the test host, in a test checkout,
 // started by `node scripts/mac-run.mjs bds <command> [fly fly2 fly3]` from the dev machine:
 //   up       create / start the containers, wait for "Server started.", deploy the truth pack where it is missing
 //   down     stop and remove them (the data in $BEDROCKBOT_TEST_ROOT/data is kept)

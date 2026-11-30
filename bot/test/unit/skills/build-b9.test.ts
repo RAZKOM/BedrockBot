@@ -1,4 +1,4 @@
-// Track B9 (ADR 0134, docs/build.md "What a fetch round gathers"): a fetch round sized to the running section (what is
+// decision 0134, docs/build.md "What a fetch round gathers": a fetch round sized to the running section (what is
 // had costs no slot), the park step (what the bill does not use into the home chests when short of room), and the
 // home logistics' park job that does it.
 import { readFileSync } from 'node:fs';
@@ -141,7 +141,7 @@ describe('the round: the running section only (Track B9)', () => {
     expect(job.sections.map((x) => x.cells)).toEqual([64, 64]);
     const end = await job.run();
     expect(end).toMatchObject({ state: 'restock' });
-    // 10 slots: the first section's stone, not the planks of the second (before Track B9: both)
+    // 10 slots: the first section's stone, not the planks of the second (before both)
     expect(job.roundNeed(10, () => 64).materials).toEqual({ stone: 64 });
     // what is had costs no slot: with 64 stone carried a 1-slot budget still covers the section
     bot.inv.add('stone', 64);

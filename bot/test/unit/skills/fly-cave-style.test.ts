@@ -1,4 +1,4 @@
-// Track F5b (docs/flight.md "Cave flight (Track F5b)", decisions/0069): the cave style's guard tests. The worm-cave
+// docs/flight.md "Cave flight", decisions/0069: the cave style's guard tests. The worm-cave
 // generator, the via anchors of a window, the tracker's cave rules (the commit horizon, the speed cap, the
 // bail-out, the stop on short partial plans), the waypoint route as a corridor, the shortcut proof, the setting,
 // and one window of a generated cave flown offline on the style.
@@ -292,7 +292,7 @@ describe('a waypoint route as a corridor (cave/route.ts)', () => {
   });
 
   it('proves a shortcut through a straight 3 x 3 bore (flown over the burn range) and refuses one into a 2-high bore', { timeout: 180_000 }, async () => {
-    // Track F6: the proof plans each window from standing first and asks that plan to be robust to the burn; a 31-block bore
+    // the proof plans each window from standing first and asks that plan to be robust to the burn; a 31-block bore
     // has no such plan (a rocket's longest burn carries the body past the landing before it may brake: F2's brake needs the
     // burn surely over), a 50-block one has. The stretch from standing 3 in to 47 in of a 3 x 3 bore along +z.
     const world = withBoxes(flatWorld(), [
@@ -307,7 +307,7 @@ describe('a waypoint route as a corridor (cave/route.ts)', () => {
     console.log(yes.lines.join('\n'));
     expect(yes.proven, yes.reason ?? yes.lines.join('\n')).toBe(true);
     expect(yes.windows).toBeGreaterThanOrEqual(1);
-    expect(yes.lines.length).toBe(yes.windows * 4); // (Track F6: the plan from standing, then the three burns)
+    expect(yes.lines.length).toBe(yes.windows * 4); // (the plan from standing, then the three burns)
     // a 2-high bore: no jump glides under its ceiling (F0), the flight never leaves the floor
     const low = standardCourses().find((c) => c.name === 'stair45-2high')!;
     const lg = gridOf(low.world);

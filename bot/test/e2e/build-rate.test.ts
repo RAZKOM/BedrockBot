@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B3 (docs/build.md "Speed", decision 0128): how fast the server takes placements. From one
+// e2e (tag @bds), docs/build.md "Speed", decision 0128: how fast the server takes placements. From one
 // stand, a ring of free cells on the floor around the bot (each with the floor block under it to click), placed in
 // several ways and counted from the server's own answers (update_block at each cell: a new block, or the old one sent
 // back for a refused click), the inventory model's count and truth:blocksdiff:

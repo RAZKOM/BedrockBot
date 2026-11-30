@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chat } from '../../src/chat/chat.ts';
 import { registerFarmCommands } from '../../src/chat/commands-farm.ts';
 import { silentLogger } from '../../src/log.ts';
-import { createMinerFor } from '../../src/skills/mine/wire.ts'; // Track Z: probe plans, Track R blacklist, mineSeenOnly
+import { createMinerFor } from '../../src/skills/mine/wire.ts'; // probe plans, the navigator's blacklist, mineSeenOnly
 import type { MineTask } from '../../src/skills/mine/miner.ts';
 import type { Mobility } from '../../src/tasks/mobility.ts';
 import type { Vec3 } from '../../src/world/types.ts';
@@ -36,12 +36,12 @@ import {
 } from './farm-truth.ts';
 
 const F = FEET_Y;
-/** Track BD: `MINE_MODE=baritone` runs the suite in mode baritone. */
+/** `MINE_MODE=baritone` runs the suite in mode baritone. */
 const MINE_MODE = process.env.MINE_MODE === 'baritone' ? 'baritone' : 'v3';
 
 describe.skipIf(!E2E)('@bds mine: legit mining in a cave (7.14)', () => {
   let bot: FarmBot;
-  let detachPlanner: (() => void) | undefined; // Track BD
+  let detachPlanner: (() => void) | undefined;
   const area = new FarmArea();
   const mx = area.x0;
   const mz = area.z0;
@@ -84,7 +84,7 @@ describe.skipIf(!E2E)('@bds mine: legit mining in a cave (7.14)', () => {
   beforeAll(async () => {
     await prepareServer();
     bot = await connectFarmBot('Mine');
-    // Track BD: mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
+    // mode baritone plans its dig-heavy composite goals in the planner worker (the Realm's configuration)
     if (MINE_MODE === 'baritone') {
       detachPlanner = bot.skills.nav.attachPlanner(bot.world);
       expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
@@ -93,7 +93,7 @@ describe.skipIf(!E2E)('@bds mine: legit mining in a cave (7.14)', () => {
     await buildCave();
     await bot.loadout([['stone_pickaxe', 1]]);
     expect(await pollUntil(() => bot.world.blockAt(buried[3]!)?.name === 'coal_ore' && bot.world.blockAt(lava)?.name === 'lava', 5_000)).toBeGreaterThanOrEqual(0);
-    // Track Z: the legit rule is the `mineSeenOnly` option now (default off); this case keeps it on
+    // the legit rule is the `mineSeenOnly` option now (default off); this case keeps it on
     ({ mine } = createMinerFor({ skills: bot.skills, world: bot.world, loop: bot.loop, source: bot.conn, hotbar: bot.hotbar, containers: bot.containers, log: bot.logger }, { seenOnly: () => true, mode: () => MINE_MODE }));
   }, 180_000);
 
@@ -184,7 +184,7 @@ describe.skipIf(!E2E)('@bds mine: legit mining in a cave (7.14)', () => {
     expect(still).toBe('coal_ore');
   }, 300_000);
 
-  // ---- Track Z (coordinator requests) ----
+  // ---- ore memory and probe plans (coordinator requests) ----
 
   it('unreachable ores are skipped after ONE plan each (no 3 x 3 s retries); the reachable one is mined', async () => {
     await clearArea(bot.truth, mx, mz, 18, 9);

@@ -4,12 +4,12 @@ import { formatDuration, type Metrics } from '../connection/metrics.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { Chat, Sender } from './chat.ts';
 import { senderLabel } from './chat.ts';
-import { describeSetting, formatSettingValue, SETTING_KEYS, SettingError, settingKey } from '../config/settings.ts'; // Track Q
-import type { CommandDeps } from '../tasks/process/deps.ts'; // Track Q
+import { describeSetting, formatSettingValue, SETTING_KEYS, SettingError, settingKey } from '../config/settings.ts';
+import type { CommandDeps } from '../tasks/process/deps.ts';
 import { FIRST_SETTINGS, type HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { commandRequestPacket } from './route.ts';
-import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -22,7 +22,7 @@ export interface BuiltinDeps {
   quit: (by: Sender) => void;
   /** Extra `key value` parts for !status (e.g. task name, nudges). */
   extraStatus?: () => Record<string, string | number>;
-  /** Extra reply lines after the !status line (Track Q: the process stack). */
+  /** Extra reply lines after the !status line (the process stack). */
   extraLines?: () => string[];
   /** What `!status` tells a newcomer (statusNowLines); undefined: the detail lines, as `!status all`. */
   now?: () => StatusNow | undefined;
@@ -106,7 +106,7 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
   chat.register({
     name: 'status',
     help: '[all] (what I am doing and what is next; all: the details)',
-    tier: 'front', group: 'info', example: '!status', // Track AM
+    tier: 'front', group: 'info', example: '!status',
     run: ({ reply, args }) => {
       // a newcomer's two lines when the task can tell them (it walks); `!status all` and other tasks: the details
       const now = (args[0] ?? '').toLowerCase() === 'all' ? undefined : deps.now?.();
@@ -127,7 +127,7 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
           extra: deps.extraStatus?.(),
         }),
       );
-      for (const line of deps.extraLines?.() ?? []) reply(line); // Track Q: process stack
+      for (const line of deps.extraLines?.() ?? []) reply(line); // process stack
     },
   });
   chat.register({
@@ -152,7 +152,7 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
     help: '[all | settings | <command>] (this list; all: every command)',
     tier: 'front', group: 'info', example: '!help get',
     run: ({ reply, args }) => {
-      for (const line of chat.helpReplies(args)) reply(line); // Track AM: help.ts
+      for (const line of chat.helpReplies(args)) reply(line); // help.ts
     },
   });
 }
@@ -324,7 +324,7 @@ export function whisperOwners(conn: Pick<Connection, 'state' | 'queue'>, names: 
   return [...names];
 }
 
-// ---- !gather (PLAN.md task 4.6, Track H; tasks/gatherWood.ts) ----------------------------------
+// ---- !gather (PLAN.md task 4.6; tasks/gatherWood.ts) ----------------------------------
 
 export interface GatherCommandDeps {
   /** Start (or restart) gathering `n` logs; `chest` overrides the configured chest. Returns the reply. */
@@ -340,7 +340,7 @@ export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): voi
   chat.register({
     name: 'gather',
     help: '<n> [x y z] | stop (gather n logs into the chest)',
-    group: 'work', example: '!gather 16', // Track AM (!get wood runs it)
+    group: 'work', example: '!gather 16', // !get wood runs it
     run: ({ args, reply }) => {
       const [first, ...rest] = args;
       if (first === undefined || first === 'status') {
@@ -370,7 +370,7 @@ export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): voi
   });
 }
 
-// ---- process manager and runtime settings (PLAN.md 7.8 / 7.9, Track Q; docs/processes.md) --------
+// ---- process manager and runtime settings (PLAN.md 7.8 / 7.9; docs/processes.md) --------
 //   !pause      hold the owner's commands (goto, follow, come, kill, gather); guard, flee and night keep running
 //   !resume     release them (the newest continues where it was)
 //   !set                       list every setting with its value
@@ -433,7 +433,7 @@ export function registerProcessCommands(deps: CommandDeps): void {
 }
 
 /**
- * Track N1: a second line a setting's `!set <key>` and `!set <key> <value>` replies add, when there is one (notifyDiscord
+ * a second line a setting's `!set <key>` and `!set <key> <value>` replies add, when there is one (notifyDiscord
  * with no webhook URL set). Keyed by setting; the panel registers its own (health/panel/index.ts).
  */
 export const settingNotes = new Map<string, () => string | undefined>();
@@ -478,7 +478,7 @@ export function registerSettingsCommands(deps: CommandDeps): void {
       }
       if (rest.length === 0) {
         reply(describeSetting(key, s.get(key)));
-        const n = settingNote(key); // Track N1
+        const n = settingNote(key);
         if (n) reply(n);
         return;
       }
@@ -486,7 +486,7 @@ export function registerSettingsCommands(deps: CommandDeps): void {
       try {
         const v = rest.length === 1 && rest[0]!.toLowerCase() === 'default' ? s.reset(key) : s.set(key, rest.join(' '));
         reply(`${key} = ${formatSettingValue(key, v)} (was ${formatSettingValue(key, old)})${s.file ? '' : ', not saved (no settings file)'}`);
-        const n = settingNote(key); // Track N1
+        const n = settingNote(key);
         if (n) reply(n);
       } catch (e) {
         reply(e instanceof SettingError ? e.message : `!set failed: ${e instanceof Error ? e.message : String(e)}`);

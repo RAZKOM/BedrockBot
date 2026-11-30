@@ -19,7 +19,7 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  * The licence text is in ./LICENSE; the port is listed in THIRD_PARTY_NOTICES.md at the repo root.
  */
-// Track BB (wave 11, docs/pathfinding.md "Rules"): the one rule set for "can the body stand here, walk
+// docs/pathfinding.md "Rules": the one rule set for "can the body stand here, walk
 // through this, break this, place here, and what does breaking cost", Baritone's MovementHelper over our
 // TerrainClass (skills/terrain/classify.ts: block shapes from the registry data) and the block registry's
 // hardness / tool table (skills/dig). The planner's grid (nav/grid.ts), the planner worker's mirror
@@ -97,7 +97,7 @@ export function liquidDepth(c: TerrainClass): number {
 /**
  * Baritone `canWalkThroughBlockState`: may the body occupy this cell? YES for anything without a
  * collision box (air, plants, signs, torches, an open gate, snow layer `height` 0) and for a ladder's
- * thin box (Track AJ: the body climbs in it); NO for lava, flowing or falling water, bubble columns,
+ * thin box (the body climbs in it); NO for lava, flowing or falling water, bubble columns,
  * every hazard (`TerrainClass.danger`: fire, cobweb, sweet berry bush, powder snow, pointed dripstone,
  * end portal, cactus, magma, wither rose ...), scaffolding (its rules are not modelled) and any other
  * collision box (full blocks, slabs, carpets, closed doors and gates, fences, unknown blocks); MAYBE for a
@@ -110,9 +110,9 @@ export function canWalkThroughClass(c: TerrainClass): Ternary {
     return liquidDepth(c) === 0 ? MAYBE : NO;
   }
   if (c.danger) return NO;
-  if (c.name === 'scaffolding') return NO; // Track AJ: stood on unless sneaking, climbed by jump / sneak: not modelled
+  if (c.name === 'scaffolding') return NO; // stood on unless sneaking, climbed by jump / sneak: not modelled
   if (c.boxes.length === 0) return YES;
-  if (isClimbable(c)) return YES; // a ladder's thin box is no obstacle (Track AJ)
+  if (isClimbable(c)) return YES; // a ladder's thin box is no obstacle
   return NO;
 }
 
@@ -297,7 +297,7 @@ export interface BreakRuleOptions {
   /** Nothing is broken within `r` blocks (3D, block centres) of this point: the base around home (`protectRadius`). */
   protectedArea?: { x: number; y: number; z: number; r: number };
   /**
-   * Track B15 (decision 0144): cells never broken (`protected`): the cells a build that exists has placed
+   * decision 0144: cells never broken (`protected`): the cells a build that exists has placed
    * (Navigator.setBuildKept). The direct digs' rules only (the miner, the farmer, a tunnel, a dig-out); a goto's plan
    * gets the same cells as its noBreak.
    */
@@ -309,7 +309,7 @@ export interface BreakRuleOptions {
    */
   allowGravityAbove?: boolean;
   /**
-   * Track R1 (nav/reach.ts): the rules a goto's "why unreachable" search lifts one at a time, never a plan that is
+   * nav/reach.ts: the rules a goto's "why unreachable" search lifts one at a time, never a plan that is
    * walked. `built`: a player's built block (`isBuiltBlock`) may be broken (containers, beds and spawners never);
    * `liquid`: a liquid beside the cell is no refusal; `gravity`: neither a gravity block over the cell nor an
    * unsupported one beside it.
@@ -359,7 +359,7 @@ export function avoidBreaking(r: CellReader, x: number, y: number, z: number, ru
   if (prot && (Array.isArray(prot) ? (prot as readonly string[]).includes(c.name) : (prot as ReadonlySet<string>).has(c.name))) return 'protected';
   const area = rules.protectedArea;
   if (area && Math.hypot(x + 0.5 - area.x, y + 0.5 - area.y, z + 0.5 - area.z) <= area.r) return 'protected_area';
-  if (rules.kept?.(x, y, z)) return 'protected'; // Track B15: a build's placed block
+  if (rules.kept?.(x, y, z)) return 'protected'; // a build's placed block
   for (const f of feetFloors) if (f.x === x && f.y === y && f.z === z) return 'under_feet';
   if (isIce(c)) return 'ice';
   if (isInfested(c)) return 'infested';
@@ -397,7 +397,7 @@ export function breakTicksWith(block: TerrainClass | string, inv: HotbarView | u
 /**
  * Baritone `ToolSet.getBestSlot` for the Digger: the hotbar slot that breaks `block` fastest (dig/tools.ts
  * rules: fewest ticks, then one that harvests, then no tool worn, then the selected slot). `toolOk` drops
- * worn tools (Track S: they count as an empty hand). undefined when the registry does not know the block.
+ * worn tools (they count as an empty hand). undefined when the registry does not know the block.
  */
 export function bestTool<T extends SlotItem>(block: string, slots: readonly (T | null | undefined)[], selected: number, cond?: BreakConditions, toolOk?: (item: T) => boolean): ToolChoice | undefined {
   return chooseTool(block, toolOk ? slots.map((s) => (s && !toolOk(s) ? null : s)) : slots, selected, cond);

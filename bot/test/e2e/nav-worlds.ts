@@ -298,7 +298,7 @@ export function trackBody(bot: {
   return tr;
 }
 
-/** Pillar / door suite (skipped until Track O's place / use skills are wired). */
+/** Pillar / door suite (skipped until the place / use skills are wired). */
 export function placeLayout(o: Origin) {
   const fills: Fill[] = [...clear(o.x - 12, o.z - 6, o.x + 12, o.z + 30, -45)];
   // a 4-high plateau (x -2..2, z 8..12)
@@ -424,13 +424,13 @@ export function stairsLayout(o: Origin) {
   };
 }
 
-// ---- Track BC: the moves that dig (docs/pathfinding.md "Nodes and moves") ---------------------------
+// ---- the moves that dig (docs/pathfinding.md "Nodes and moves") ---------------------------
 
 /**
  * Dig-moves suite (bds-bari): five courses along +z, 12 to 14 blocks apart in x, the corridors closed with
  * stone brick walls (built blocks: never dug) from the bedrock up:
  *   tunnel    a 12-long, 3-high dirt hill filling a 3-wide corridor under a stone brick roof: the only way
- *             is a 1-wide tunnel (24 digs); before Track BC: around or unreachable
+ *             is a 1-wide tunnel (24 digs); before around or unreachable
  *   cave      a 12-high dirt mound with a 3 x 5 x 3 cave inside at the ground; the start on top, the goal in
  *             the cave; a lava pocket under the grass in front of the cave (never into it): a shaft down
  *             beside the cave and a step in (the pillar back up needs the cobblestone in the hotbar)
@@ -494,7 +494,7 @@ export function digMovesLayout(o: Origin) {
   };
 }
 
-// ---- Track BB: the shared movement rules (docs/pathfinding.md "Rules") ------------------------------
+// ---- the shared movement rules (docs/pathfinding.md "Rules") ------------------------------
 
 /**
  * Rules suite (bds-bari): six 3-wide corridors along +z (2-high walls, caps at both ends, 20 long), one per

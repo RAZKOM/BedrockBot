@@ -1,11 +1,11 @@
-// Underwater recovery (wave 11, Track BF; docs/flight.md "Landing v3", docs/survival.md): a body under
+// Underwater recovery (docs/flight.md "Landing v3", docs/survival.md): a body under
 // water with no start node for the planner (the planner swims on the surface only: nav/grid.ts swim
 // wants two free cells over the water) swims straight up with the jump key held until its head is out
 // of the water, then the walk can plan. The Realm, 2026-10-30: a flight's emergency landing put the
 // bot on the sea floor 15 blocks down; every goto failed with `no standable node` and it sat there,
 // alive only through Protection IV, Respiration, regeneration and eating.
 //
-// The water physics (Track AJ, input/physics.ts stepInLiquid): the jump key adds 0.04 a tick against
+// The water physics (input/physics.ts stepInLiquid): the jump key adds 0.04 a tick against
 // a drag of 0.8 and gravity 0.005, a rise of about 0.135 blocks a tick (15 blocks in about 110 ticks).
 import type { Vec3 } from '../../connection/types.ts';
 import { PHYSICS } from '../input/physics.ts';

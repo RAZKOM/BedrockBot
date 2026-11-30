@@ -1,4 +1,4 @@
-// Runtime settings (PLAN.md 7.9, Track Q; config/settings.ts): parsing, bounds, persistence,
+// Runtime settings (PLAN.md 7.9; config/settings.ts): parsing, bounds, persistence,
 // precedence (default < settings.json < config.json < CLI at start-up, then !set), the settings file
 // location, and the !set chat command.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

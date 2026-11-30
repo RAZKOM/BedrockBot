@@ -3,7 +3,7 @@
 //   node src/world/cache/cli.ts checksum <dir> [--chunks]   aggregate checksum over every chunk's summary
 //                                                            (FNV-1a over sorted "cx,cz:checksum" lines)
 //   node src/world/cache/cli.ts chunk <dir> <cx> <cz>        one chunk: rows, tops, marks
-//   node src/world/cache/cli.ts surface <dir> <cx> <cz>      one chunk's surface layer per column (Track PC)
+//   node src/world/cache/cli.ts surface <dir> <cx> <cz>      one chunk's surface layer per column
 // <dir> is one server's directory (`<config dir>/cache/<server id>`); add --dim <n> for other dimensions.
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ export interface CacheDirSummary {
   checksum: string;
   perChunk: Map<string, string>;
   marks: Record<string, number>;
-  /** Track PC: chunks whose record has the surface layer. */
+  /** chunks whose record has the surface layer. */
   surfaceChunks: number;
 }
 

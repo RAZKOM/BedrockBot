@@ -1,10 +1,10 @@
-// Track F3 (docs/flight.md "Route landings and takeoffs", the integration hygiene): the rocket plumbing the
+// docs/flight.md "Route landings and takeoffs", the integration hygiene: the rocket plumbing the
 // FlightController (controller.ts) and the route driver (route/live.ts) share, lifted out of the two copies
-// Track F2 left. A rocket is used as a vanilla client uses it (the item-use transaction of the firework in the
+// there were. A rocket is used as a vanilla client uses it (the item-use transaction of the firework in the
 // selected hotbar slot, eat.ts useItemTransaction), the loop predicts the boost (`loop.boost()`: until the
-// removal, up to GLIDE.boostMaxTicks since Track F0), the rocket entity's `add_entity` within ROCKET_NEAR of
+// removal, up to GLIDE.boostMaxTicks as measured), the rocket entity's `add_entity` within ROCKET_NEAR of
 // the body in the ticks after the use is ours, and its `remove_entity` ends the boost (`loop.endBoost()`, then
-// the caller's `onEnd`: the tracker's `rocketEnded`). Three rules from Track F0 (docs/flight-envelope.md):
+// the caller's `onEnd`: the tracker's `rocketEnded`). Three rules from docs/flight-envelope.md: 
 // the own rockets are a SET (a second rocket extends the boost to the later end: endBoost on the last
 // removal, never while a newer use still waits for its entity); a use with no add_entity within
 // ROCKET_ADD_WITHIN ticks did nothing (the server ignores a rocket before the glide's first input) and its
@@ -24,21 +24,21 @@ export const ROCKET_COOLDOWN = 4;
 /** A rocket entity appearing within this many blocks of the body right after a use is ours. */
 export const ROCKET_NEAR = 6;
 /**
- * Track F9a: a use written off (no entity within ROCKET_ADD_WITHIN) is remembered this many ticks: a rocket entity that
+ * a use written off (no entity within ROCKET_ADD_WITHIN) is remembered this many ticks: a rocket entity that
  * appears by then where the rocket was used is that rocket after all, and is said so in the log (the Realm's log has
  * rockets that "fired nothing" in the middle of a climb, at 1.5 a tick: the entity appears where the SERVER's body used
  * the rocket, and by the time its `add_entity` is read the local body is the round trip farther on).
  */
 export const ROCKET_LATE = 20;
-/** The rocket's `add_entity` comes within this many ticks of the use (Track F0: 1 input in 163 of 242 uses, 2 in 76, 0 in 3); none by then: the use did nothing. */
+/** The rocket's `add_entity` comes within this many ticks of the use (1 input in 163 of 242 uses, 2 in 76, 0 in 3); none by then: the use did nothing. */
 export const ROCKET_ADD_WITHIN = 5;
 
 /**
- * Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"): how late this connection's rockets are seen. The
+ * docs/flight.md "The hop asked from a walk": how late this connection's rockets are seen. The
  * loop learns of a burn's end from the rocket's removal, which reaches it a round trip after the server's body flew its
  * first input without the boost; until then its own body flies on boosted, and a follower's looks are chosen for that
  * body. The removal's lag cannot be measured (nobody knows when the burn ended on the server), the rocket entity's
- * `add_entity` after a use can: Track F0 has it 1 input after the use on a local server (163 of 242; 2 in 76) and the
+ * `add_entity` after a use can: measured, it comes 1 input after the use on a local server (163 of 242; 2 in 76) and the
  * removal 2 inputs after the first unboosted one (167 of 215; 3 in 41): the removal travels as the add did and is known
  * an input later. So the lag a burn's end is taken to have is the usual add lag and one: the lag nine of the last
  * LAG_KEEP rockets in ten kept within (one slow packet does not set it), never under GLIDE.boostEndLag, at most
@@ -96,7 +96,7 @@ export interface RocketDeps {
   /** The world's entity tracker: the rocket entity's add and remove. */
   entities: { onAdd(fn: (e: EntityInfo) => void): () => void; onRemove(fn: (e: EntityInfo) => void): () => void };
   log?: Logger;
-  /** Track F22: where the rockets' lags are kept across flights (one for the bot); none: the hand's own. */
+  /** where the rockets' lags are kept across flights (one for the bot); none: the hand's own. */
   lag?: RocketLag;
 }
 
@@ -125,18 +125,18 @@ export class RocketHand {
   fired = 0;
   /** Uses that fired nothing (no rocket entity within ROCKET_ADD_WITHIN: a rocket before the glide's first input). */
   wasted = 0;
-  /** Track F9a: rocket entities that came for a use already written off (the rocket did fire: the write-off was wrong). */
+  /** rocket entities that came for a use already written off (the rocket did fire: the write-off was wrong). */
   late = 0;
   /** The uses still waiting for their rocket entity (oldest first): the tick and where the body was. */
   private pending: { tick: number; at: Vec3 }[] = [];
-  /** Track F9a: the uses written off, for ROCKET_LATE ticks. */
+  /** the uses written off, for ROCKET_LATE ticks. */
   private gone: { tick: number; at: Vec3 }[] = [];
   /** The own rockets alive (their unique ids). */
   private readonly live = new Set<bigint | number>();
-  /** Track F22: the ticks each of this flight's rocket entities came after its use, and the bot's own record of them. */
+  /** the ticks each of this flight's rocket entities came after its use, and the bot's own record of them. */
   adds: number[] = [];
   readonly lag: RocketLag;
-  /** Track F22: the ticks from each rocket's use to its entity's removal (the burn as the loop saw it: the server's burn and the removal's lag). */
+  /** the ticks from each rocket's use to its entity's removal (the burn as the loop saw it: the server's burn and the removal's lag). */
   lasted: number[] = [];
   private readonly usedAt = new Map<bigint | number, number>();
 
@@ -173,7 +173,7 @@ export class RocketHand {
     this.usedAt.clear();
   }
 
-  /** Track F22: an entity of ours came `ticks` after its use. */
+  /** an entity of ours came `ticks` after its use. */
   private came(ticks: number): void {
     this.adds.push(ticks);
     this.lag.note(ticks);
@@ -210,7 +210,7 @@ export class RocketHand {
     if (inventory.selected !== slot) hotbar.select(slot);
     const held = wireItemOf(inventory.slots[slot], (inventory.rawItem(0, slot) ?? hotbar.rawItem(slot)) as Parameters<typeof wireItemOf>[1]);
     this.d.queue('inventory_transaction', useItemTransaction({ hotbarSlot: slot, held, eye: { x: feet.x, y: feet.y + PHYSICS.eyeHeight, z: feet.z } }));
-    // (Track F9e round 2: the loop's boost runs until the rocket's removal, at most as long as this rocket can burn: a crafted
+    // (the loop's boost runs until the rocket's removal, at most as long as this rocket can burn: a crafted
     // one burns ten ticks longer than the one the script API gives, and with the plain rocket's 22 the model stopped while the
     // server's body flew on)
     const flight = inventory.slots[slot]?.flight;
@@ -230,7 +230,7 @@ export class RocketHand {
       const from = (q: Vec3): number => Math.hypot(e.pos.x - q.x, e.pos.y - q.y, e.pos.z - q.z);
       const use = this.pending[0];
       if (!use || tick() - use.tick > ROCKET_ADD_WITHIN) {
-        // Track F9a: no use waits for it; one written off a moment ago, used near where it appears: that rocket did fire
+        // no use waits for it; one written off a moment ago, used near where it appears: that rocket did fire
         const late = this.gone.findIndex((g) => from(g.at) <= ROCKET_NEAR);
         if (late >= 0) {
           const g = this.gone.splice(late, 1)[0]!;
@@ -240,7 +240,7 @@ export class RocketHand {
         }
         return;
       }
-      // (Track F9a: ours when it appears near the body now, or near where the body used the rocket: the server spawns it at its
+      // (ours when it appears near the body now, or near where the body used the rocket: the server spawns it at its
       // own body, and at 1.5 a tick the local body is a round trip of ticks past that when the packet is read)
       if (from(p) > ROCKET_NEAR && from(use.at) > ROCKET_NEAR) {
         this.log.info(`${this.scope}: a rocket entity ${from(p).toFixed(1)} from the body and ${from(use.at).toFixed(1)} from where the rocket was used at tick ${use.tick} (${tick() - use.tick} ticks ago): not taken as ours`);

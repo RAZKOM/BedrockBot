@@ -1,4 +1,4 @@
-// Compact block palette file (wave 8, Track AC; read by bot/src/world/version-shims/palette.ts).
+// Compact block palette file (read by bot/src/world/version-shims/palette.ts).
 //
 // {
 //   format: 1, version: "1.26.60", bds: "1.26.60.6", dumped: ISO time, source: "...",

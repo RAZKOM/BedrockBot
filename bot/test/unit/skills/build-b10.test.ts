@@ -1,4 +1,4 @@
-// Track B10 (ADR 0135, docs/build.md "Never stranded"): a build never strands itself: the dig-out of a pocket (sim.ts
+// decision 0135, docs/build.md "Never stranded": a build never strands itself: the dig-out of a pocket (sim.ts
 // digWayOut, the runner's getOut with the build's cells dug placed again), box stands with a way out, a box cell on the
 // build as the last resort, a column top that would shut its own foot in, and no false `out of` for what the boxes hold.
 import { readFileSync } from 'node:fs';

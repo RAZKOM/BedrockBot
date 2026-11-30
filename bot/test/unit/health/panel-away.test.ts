@@ -1,4 +1,4 @@
-// Track P5 (docs/away.md, docs/panel.md "Away view"): the notifications' rule and rate limit (health/panel/notes.ts),
+// docs/away.md, docs/panel.md "Away view": the notifications' rule and rate limit (health/panel/notes.ts),
 // the away block, GET /api/timeline, /api/away and /sw.js (health/panel/away.ts), their sizes, and the Away view on the
 // fake DOM of panel-dom.ts (the fifth view, the summary, the question cards with their countdown and answers, the
 // switches, the notifications through the browser or a tone, the banner and title on the other views, phone width).
@@ -528,7 +528,7 @@ describe('the Away view (Track P5, fake DOM)', () => {
     expect(rules.some((r) => /\.awaybar \{[^}]*left: 8px; right: 8px/.test(r))).toBe(true);
     expect(rules.filter((r) => r.includes('overflow-wrap: anywhere')).length).toBeGreaterThan(3);
     expect(html).toMatch(/<div id="away" class="storescreen">/);
-    // Track D3: the Discord lines wrap anywhere and never widen the column
+    // the Discord lines wrap anywhere and never widen the column
     expect(rules.some((r) => /\.awdc \{[^}]*overflow-wrap: anywhere[^}]*min-width: 0/.test(r))).toBe(true);
     expect(html).toContain('<h2>Discord</h2><div id="aw-discord" class="awdc"></div>');
   });

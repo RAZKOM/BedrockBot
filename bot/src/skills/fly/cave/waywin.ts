@@ -1,5 +1,5 @@
-// Track F17 (docs/flight.md "Windows beside the walk (Track F17)"; decisions/0091): the walk under a roof flies the
-// stretches of its way where a window is faster. A walk handed a whole way (Track W2: the landing probe's path from the
+// docs/flight.md "Windows beside the walk"; decisions/0091: the walk under a roof flies the
+// stretches of its way where a window is faster. A walk handed a whole way (the landing probe's path from the
 // cell a flight landed on at a cave's mouth) knows the cells it will stand on. Beside the walk, a scout takes a node
 // of the way a few seconds ahead of the body, lays a window from it along the way (the way pulled tight into via
 // points, the cave style's corridor window: corridor/stretches.ts nextWindow), prices the walk of the same stretch (the
@@ -47,7 +47,7 @@ export const WAY_RETRY_BLOCKS = 6;
 /**
  * The time a window costs beside its plan's ticks (seconds): the walk's stop, the elytra on and the rockets into the
  * hotbar before the takeoff, the touchdown's settle past the plan's end, the chestplate on again and the walk's new
- * start. Measured on the test server (docs/flight.md, Track F17): 1.1 to 1.9 s.
+ * start. Measured on the test server (docs/flight.md): 1.1 to 1.9 s.
  */
 export const WAY_OVER_S = 2;
 /**
@@ -237,9 +237,9 @@ export interface WayWindowOptions {
   leadS?: number;
   /** The most the window's way may turn (degrees; WAY_TURN_MAX). */
   turnMax?: number;
-  /** Track F19: the shortest window laid (blocks; default UNDER_FLY_MIN). */
+  /** the shortest window laid (blocks; default UNDER_FLY_MIN). */
   minBlocks?: number;
-  /** Track F19: the least head room over the feet a window's stretch runs on through (default WAY_HEAD_MIN; its start keeps WAY_HEAD_MIN). */
+  /** the least head room over the feet a window's stretch runs on through (default WAY_HEAD_MIN; its start keeps WAY_HEAD_MIN). */
   passMin?: number;
 }
 
@@ -377,8 +377,8 @@ export function wayGate(g: WayGateInput): { take: boolean; line: string; saveS: 
  * A proof a window beside the walk flies on: complete (every goal of the window, its landing too), robust to the burn's
  * extremes, and at least the window's margin (stretches.ts boreMargin) from every solid all the way, where the corridor's
  * proofs ask only CAVE_STYLE proveClearMin (0.15). The margin is the room the window was sized for: the burn's spread
- * between its extremes (the plan is searched robust to the two ends only) and the tracker's error. Offline (docs/flight.md,
- * Track F17), every window flown on a proof that kept its margin (0.30 to 0.34 of 0.3, the corridor world) ended on the
+ * between its extremes (the plan is searched robust to the two ends only) and the tracker's error. Offline (docs/flight.md),
+ * every window flown on a proof that kept its margin (0.30 to 0.34 of 0.3, the corridor world) ended on the
  * floor unhurt, 28 of 40 on its landing; every one flown on a proof that came within it (0.20 and 0.28, the owner's cave's
  * tall passage) bailed out, 39 of 40, six with a wall hit of 1.9 to 3.8.
  *
@@ -388,13 +388,13 @@ export function wayGate(g: WayGateInput): { take: boolean; line: string; saveS: 
  * the chamber 6 of 10 times, 3 of them into its wall (1.1 to 2.9); every window that landed on the corridor world entered
  * its landing with the burn out (0.9 to 1.4 a tick).
  *
- * Track F18: the landing's rule is judged before the clearance, and the reason gives the clearance after the takeoff where
+ * the landing's rule is judged before the clearance, and the reason gives the clearance after the takeoff where
  * it differs (RoutePlan.flightClearance); which proofs fly is unchanged. A standing start's takeoff edge is swept on the bare
  * box (search.ts startMarginFor): the body standing in its cell is 0.2 from a wall beside it at its feet or head height and
  * 0.28 from one at a corner, so on an uneven cave floor `clearance 0.20` is the takeoff's, not the flight's. On the owner's
  * cave's tall passage every complete proof (both kits, offline 2026-11-16, the same searches as on the Realm) kept 0.41 to
  * 0.65 after its takeoff and entered its landing with the rocket still burning: the landing's rule is what refuses them,
- * and flown anyway they bail out (docs/flight.md, Track F18). Judging the margin after the takeoff alone was measured and
+ * and flown anyway they bail out (docs/flight.md). Judging the margin after the takeoff alone was measured and
  * not taken: on the hook cave it took more windows with the crafted kit and lost on its inner way; the owner's cave was
  * unchanged.
  */
@@ -419,7 +419,7 @@ export function wayLandsUnpowered(p: Pick<RoutePlan, 'states'>, goals: number): 
  * none (tracker.ts TrackerRules.refClear). Offline on the corridor world with the crafted kit, 20 windows a side: 11
  * landed with it, 5 without, none hurt either way; with the plain kit the same 16 of 20. It is not in the cave style
  * itself: over the generator's caves (`!fly`'s corridor windows) it landed as many and one wide cave took more damage
- * in two runs of two (docs/flight.md, Track F17).
+ * in two runs of two (docs/flight.md).
  */
 export function wayStretchOptions(w: Pick<Window, 'margin'> & Partial<Pick<Window, 'height'>>, kit?: Readonly<KitBurn>): Pick<StretchOptions, 'margin' | 'window' | 'rules' | 'riskCost' | 'geodesic' | 'pieces' | 'midBurns' | 'kit'> {
   const so = caveStretchOptions(w);

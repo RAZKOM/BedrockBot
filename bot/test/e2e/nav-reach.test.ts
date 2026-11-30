@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track R1 (docs/pathfinding.md "Reachability (Track R1)", decisions/0072-reachability.md): a station
+// e2e (tag @bds), docs/pathfinding.md "Reachability", decisions/0072-reachability.md: a station
 // for each failure class the reachability bench (scripts/reach-bench.ts) found, and for the "why unreachable" answers,
 // on bds-fly (udp 19204; REACH_BDS_PORT / REACH_BDS_CONTAINER move it). The truth pack builds each station
 // (`truth:water build`: packs/truth/src/water-layout.ts R1_STATIONS, the geometry the unit tests walk in the bench's

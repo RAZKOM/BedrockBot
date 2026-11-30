@@ -1,4 +1,4 @@
-// The map screen's overview (Track P6, decision 0141, docs/map.md "Overview"): zoomed out past the
+// The map screen's overview (decision 0141, docs/map.md "Overview"): zoomed out past the
 // full-detail window (MAP_TILES_MAX_R chunks), every chunk the server's world cache holds, coarse. The
 // unit is a square (a cache region: 32 x 32 chunks, 512 x 512 blocks) at OVERVIEW_FINE (4 blocks a pixel)
 // or, further out, OVERVIEW_COARSE (16: a pixel a chunk). The page asks for the index of the squares in

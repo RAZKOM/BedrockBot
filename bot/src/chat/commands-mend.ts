@@ -1,4 +1,4 @@
-// Track K5 (ADR 0110, docs/survival.md "Mending (Track K5)"): the bot mends what it can, owner-only like every command:
+// decision 0110, docs/survival.md "Mending": the bot mends what it can, owner-only like every command:
 //   !mend [status]       which pieces have Mending and their wear, which do not (a worn-out piece without it cannot be mended)
 //   !mend [<piece>] [min] experience gathered on purpose until every damaged Mending piece is mended (worst first) or the
 //                        one piece named is, the time bound (default 15 min) or no source left (tasks/process/mend.ts)
@@ -36,7 +36,7 @@ import { survivalKitOf } from './commands-survival.ts';
 export const MEND_ORE_NEAR = 24;
 /** The walk to orbs that lie: this many ticks at most (5 s). */
 export const WALK_TICKS = 100;
-/** Track K6: the post ends when the bot has been farther than POST_HOME_NEAR from home this long (a fight's chase). */
+/** the post ends when the bot has been farther than POST_HOME_NEAR from home this long (a fight's chase). */
 const POST_AWAY_MS = 30_000;
 /** A step's process must appear within this long of its command. */
 const START_MS = 5000;
@@ -45,7 +45,7 @@ const POLL_MS = 250;
 export interface MendControl {
   hand: MendHand;
   job(): MendJob | undefined;
-  /** Track K6: the autoMend chore. */
+  /** the autoMend chore. */
   chore: MendChore;
   status(): string;
   /** The hold rule now (tasks/mend-threat.ts): what would stop a hold, or undefined (tests, the log). */
@@ -78,7 +78,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   const threatDeps: HoldThreatDeps = { entities: () => world.entities, mobs: pve.mobs, world, grid: () => gridOf(pve.mover), path: () => pve.pathReach };
   const threat = () => holdThreat(threatDeps, mobility.loop.state.pos, HOLD_MAX_TICKS);
   const near = (): string | undefined => nearHostile(threatDeps, mobility.loop.state.pos, MEND_THREAT);
-  // Track K6: the walk to orbs that lie: with no hostile within 16 as before; with some, only when the hold rule's tests
+  // the walk to orbs that lie: with no hostile within 16 as before; with some, only when the hold rule's tests
   // over the hold and the walk (walkThreat) find none of them able to reach or shoot the bot or the orbs
   const walkBlocked = (to: Vec3): { why: string; pending?: boolean } | undefined => {
     const n = near();
@@ -122,7 +122,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
   });
   // after each ore of a `!mend` mine step
   setAfterOre(world, () => hand.afterOre());
-  // Track K6: the piece in the hand as the ore's break goes out (its orbs come before the dig's answer is back)
+  // the piece in the hand as the ore's break goes out (its orbs come before the dig's answer is back)
   mobility.skills.digPredict = (block) => {
     if (ORE_XP[block] !== undefined) hand.preselect();
   };
@@ -149,7 +149,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     for (const s of inv.slots.slice(0, 36)) if (s && s.count > 0) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
     return m;
   };
-  // ---- Track K6: the post (mendPost) -------------------------------------------------------------------------------------
+  // ---- the post (mendPost) -------------------------------------------------------------------------------------
   const night = (): boolean | undefined => {
     const t = pve.timeOfDay();
     return t === undefined ? undefined : isNight(t);
@@ -314,7 +314,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
     log,
   });
 
-  // ---- Track K6: the chore (autoMend) ------------------------------------------------------------------------------------
+  // ---- the chore (autoMend) ------------------------------------------------------------------------------------
   const chore: MendChore = processes.add(
     new MendChore({
       processes,
@@ -334,7 +334,7 @@ export function registerMendCommands(d: CommandDeps): MendControl | undefined {
       log,
     }),
   );
-  // Track P4's standing goals (tasks/goals.ts): the chore is listed with the others in `!goals` and the panel's Jobs view.
+  // the standing goals (tasks/goals.ts): the chore is listed with the others in `!goals` and the panel's Jobs view.
   registerGoal(task, { id: 'mend', label: 'mending', setting: 'autoMend', process: chore.name, target: () => `a Mending piece at or under ${Math.round(MEND_CHORE_SHARE * 100)} % of its uses; at most ${MEND_CHORE_ITEMS_HOUR} items an hour` });
   /** The chore's pass is over or pre-empted (its inline smelt stops). */
   const choreCancelled = (): boolean => {

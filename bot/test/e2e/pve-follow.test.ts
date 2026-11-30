@@ -34,7 +34,7 @@ describe.skipIf(!E2E)('pve: follow and come (tasks 7.5, 7.6)', () => {
     await prepareServer({ time: 'noon' });
     bot = await startPveBot('PveFollow', {}, { owners: [ownerName] });
     await teleport(bot, centre(START));
-    await cleanSpot(bot, START, { r: 12, entities: 48 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(bot, START, { r: 12, entities: 48 }); // clean ground whatever earlier runs left
   }, 120_000);
 
   afterAll(async () => {

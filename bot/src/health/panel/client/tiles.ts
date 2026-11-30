@@ -26,7 +26,7 @@ export interface StoredTile {
   names: Set<string>;
   /** The textured canvas of the closest zooms (mapview.ts), dropped when the tile changes. */
   tex?: El | null;
-  /** Track P6: kept outside the window, so the `map` topic may not reach it (a loaded one is shown as remembered). */
+  /** kept outside the window, so the `map` topic may not reach it (a loaded one is shown as remembered). */
   stale?: boolean;
 }
 
@@ -126,7 +126,7 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
     const names = new Set<string>();
     if (dec.top) for (const n of dec.top.names) if (n) names.add(n);
     const t: StoredTile = { raw, dec, img, names };
-    tiles.delete(k); // Track P6: the newest last (the LRU)
+    tiles.delete(k); // the newest last (the LRU)
     tiles.set(k, t);
     return t;
   }
@@ -157,7 +157,7 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
   const inWin = (w: ChunkWindow | null, cx: number, cz: number): boolean => !!w && cx >= w.cx0 - 2 && cx <= w.cx1 + 2 && cz >= w.cz0 - 2 && cz <= w.cz1 + 2;
 
   /**
-   * Track P6: tiles outside the window are kept (up to MAP_TILES_KEEP, the least recently fetched dropped
+   * tiles outside the window are kept (up to MAP_TILES_KEEP, the least recently fetched dropped
    * first), so a zoom back in or a pan back shows them at once. The `map` topic covers only registered
    * windows, so a kept tile may miss changes: one that was loaded is shown as remembered from the moment
    * it left the window (the freshness fade from then on), until a fetch or a message brings it again.

@@ -1,4 +1,4 @@
-// Guard (Track U1, moved to new data by Track U2, decision 0094): the block and item tables the world model was
+// Guard (moved to new data by decision 0094): the block and item tables the world model was
 // measured on. Every module reads minecraft-data's block and item data through one key (data/blockData.ts: the
 // world registry's state ids, the collision shapes, the mining table, stack sizes, item names), and that key resolves
 // to minecraft-data 3.119.0's regenerated bedrock 1.26.60 data (1480 blocks, 23 960 states, 2080 items; materials

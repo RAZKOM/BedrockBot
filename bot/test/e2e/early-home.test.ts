@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E9 (docs/early-game.md "The way home and the morning after", ADR 0111), on a flat, peaceful
+// e2e (tag @bds), docs/early-game.md "The way home and the morning after", decision 0111, on a flat, peaceful
 // server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another). One
 // afk-task bot in its own area.
 //   shaft    the place a mining walk leaves the body in: the foot of a one-wide shaft 10 deep in a block of stone 19

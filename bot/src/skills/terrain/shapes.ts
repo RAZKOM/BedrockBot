@@ -103,7 +103,7 @@ const doorCache = new Map<string, readonly Box[]>();
 /**
  * Collision box of a door half from its states (Java DoorBlock.getShape with the Bedrock direction
  * mapping; the closed default `south` gives the panel at x 0..0.1825, minecraft-data's only door
- * shape). Bedrock keeps the door state on the lower half (the upper half's open_bit stays 0, measured by Track O):
+ * shape). Bedrock keeps the door state on the lower half (the upper half's open_bit stays 0, measured):
  * pass the lower half as `lower` for an upper half. Closed: the panel on the edge clockwise of
  * `cardinal_direction`; open, hinge 0: the edge opposite the direction; open, hinge 1: the direction's own edge.
  */
@@ -180,12 +180,12 @@ export function boxesOf(info: BlockInfo): readonly Box[] {
     const corner = info.states[STAIRS_CORNER];
     if (typeof corner === 'string' && corner !== 'none') return stairBoxes(info.states);
   }
-  // Track AK: only a minecraft-data state of the same block has its shape in the data
+  // only a minecraft-data state of the same block has its shape in the data
   if (data().blocksByStateId[info.stateId]?.name === info.name) return boxesOfState(info.stateId) ?? info.boxes;
   return partialBoxes(info.name, info.states) ?? info.boxes;
 }
 
-// ---- Track AK: state-dependent shapes by name suffix (blocks newer than the block data) ----------
+// ---- state-dependent shapes by name suffix (blocks newer than the block data) ----------
 
 /** minecraft-data blocks whose per-state shapes stand in for every block with the suffix (longest suffix first). */
 const SUFFIX_SHAPES: readonly (readonly [suffix: string, donor: string])[] = [
@@ -361,7 +361,7 @@ let newerStates: Map<number, BlockInfo> | undefined;
 
 /**
  * Hashed runtime ids of every stairs state with the 1.26.60 `minecraft:corner` state, for an `unknown`
- * BlockInfo the terrain layer can still name (Track AA). BDS 1.26.60 sends stairs as {minecraft:corner,
+ * BlockInfo the terrain layer can still name. BDS 1.26.60 sends stairs as {minecraft:corner,
  * upside_down_bit, weirdo_direction} (verified: the hash of oak_stairs {corner none, upside_down_bit 0,
  * weirdo_direction 0} is the runtime id the server sends, -122484237). With block data that has the state
  * (minecraft-data 3.119.0, decision 0094) the registry resolves them itself and this table only backs up

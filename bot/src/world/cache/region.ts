@@ -8,7 +8,6 @@ import { join } from 'node:path';
 
 export const REGION_MAGIC = 'BBWC';
 export const REGION_VERSION = 1;
-export const REGION_SIZE = 32;
 
 /** Region coordinate of a chunk coordinate. */
 export const regionOf = (c: number): number => c >> 5;

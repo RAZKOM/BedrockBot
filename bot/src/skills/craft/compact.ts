@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md "Compaction"): the 9 -> 1 block table and the plans behind
+// docs/crafting.md "Compaction": the 9 -> 1 block table and the plans behind
 // `!compact` and the unload hook. The owner asked that a full chest holding iron blocks and iron ore,
 // with the bot trying to drop off more iron ore, get its ore crafted into blocks so the load fits.
 // Only storage blocks a vanilla player crafts back 1 -> 9 are listed: raw metal blocks and the

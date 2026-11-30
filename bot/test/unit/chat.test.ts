@@ -147,7 +147,7 @@ describe('Chat with built-in commands', () => {
     client.receive('text', consoleTell('!pos'));
     expect(await replies()).toEqual(['pos 0.50 -60.00 0.50']);
     client.receive('text', consoleSay('!help'));
-    // Track AM: the front door (help.ts), then the way to the rest
+    // the front door (help.ts), then the way to the rest
     expect(await replies()).toEqual([
       'front door: info: !status (what I am doing and what is next; all: the details), !help (this list; all: every command)',
       'more: !help settings, !help all, !help <command>',
@@ -197,7 +197,7 @@ describe('Chat with built-in commands', () => {
     expect(await replies()).toEqual(['unknown command !dance; try !help']);
     for (let i = 0; i < 20; i++) client.receive('text', consoleSay('!pos'));
     expect(await replies()).toHaveLength(7); // 8 per 10 s, one already used
-    expect(chat.waitingCount).toBe(13); // Track REL2: the rest wait for a slot (each its own command: not merged)
+    expect(chat.waitingCount).toBe(13); // the rest wait for a slot (each its own command: not merged)
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await replies()).toHaveLength(8);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -212,7 +212,7 @@ describe('Chat with built-in commands', () => {
     expect(await replies()).toEqual(['first']);
     for (let i = 0; i < 7; i++) chat.say(`burst ${i}`);
     expect(await replies()).toHaveLength(7);
-    expect(chat.say('waiting')).toBe(true); // Track REL2: the plain reply waits too (it was dropped)
+    expect(chat.say('waiting')).toBe(true); // the plain reply waits too (it was dropped)
     expect(chat.sayKept('get kit: done in 80 s')).toBe(false);
     expect(chat.sayKept('get kit: done in 80 s')).toBe(false); // the same line once
     expect(chat.sayKept('second end')).toBe(false);

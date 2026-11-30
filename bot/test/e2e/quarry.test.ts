@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track BK (docs/mining.md "Quarry and tunnel", decision 0053): `!quarry` and
+// e2e (tag @bds), docs/mining.md "Quarry and tunnel", decision 0053: `!quarry` and
 // `!tunnel` through the chat, on bds-dig by default (quarry-env.ts: QUARRY_BDS_HOST / QUARRY_BDS_PORT /
 // QUARRY_BDS_CONTAINER, QUARRY_VERBOSE=1). One afk-task bot (build-truth.ts: wired like the CLI) in its own
 // random area; every case builds its own stone platform (6 high on the flat world, so nothing reaches

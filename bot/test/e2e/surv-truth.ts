@@ -1,4 +1,4 @@
-// Helpers for the survival-kit e2e tests (PLAN.md task 7.11, Track S, docs/survival.md) against
+// Helpers for the survival-kit e2e tests (PLAN.md task 7.11, docs/survival.md) against
 // bds-surv (udp/19182, flat world, DIFFICULTY normal, truth pack; docker/compose.surv.yml). Each test
 // file runs the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI, so the
 // survival kit is built exactly as `--task afk --walk` builds it) on its own connection with a unique

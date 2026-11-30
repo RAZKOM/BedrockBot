@@ -1,4 +1,4 @@
-// Track F15 (docs/flight.md "Takeoff from a floor the walk reaches (Track F15)"): what the floor search costs. The made-up
+// docs/flight.md "Takeoff from a floor the walk reaches": what the floor search costs. The made-up
 // building of the unit tests (test/unit/skills/floor-building.ts) in its four cases, and two worlds made to cost: a stair
 // up a sheer-sided hill (many floors with an edge the walk reaches, every takeoff refused) and generated hills (the scan
 // alone), each search run `--repeat` times with the

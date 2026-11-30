@@ -1,4 +1,4 @@
-// Track F17: the hook cave of the windows beside the walk (docs/flight.md "Windows beside the walk (Track F17)"), built
+// the hook cave of the windows beside the walk (docs/flight.md "Windows beside the walk"), built
 // from the same boxes offline (withBoxes over the flat ground: scripts/way-window-bench.ts --hook) and on the server
 // (truth:fill, the stone hull then the air: test/e2e/fly-cave-way.test.ts). Shaped as the owner's cave was found to be
 // round a trip's landing at its mouth, with no coordinate of it: a start on the flat ground, a stone mesa 7 high to its

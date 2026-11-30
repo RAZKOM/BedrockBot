@@ -1,4 +1,4 @@
-// Wave 9, Track AK (decision 0031): the terrain layer on the BDS 1.26.60 palette (bot/data/block-palette/1.26.60.json).
+// decision 0031: the terrain layer on the BDS 1.26.60 palette (bot/data/block-palette/1.26.60.json).
 // Up to minecraft-data 3.118.0 the states the 1.26.30 data lacked (the poplar set, wool and concrete stairs and slabs)
 // were palette-only and took the state-dependent shape of a relative by name suffix; since decision 0094 they are block
 // data states with shapes of their own, which must still equal what the terrain layer gave them:

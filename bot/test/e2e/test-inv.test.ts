@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track T3: `!test inv <preset>` and `!test inv restore` (skills/test/inv.ts) on bds-home (flat, peaceful,
+// e2e (tag @bds), `!test inv <preset>` and `!test inv restore` (skills/test/inv.ts) on bds-home (flat, peaceful,
 // cheats on, every player an operator, the truth pack). One afk-task bot (walking, the CLI's wiring, settings in memory,
 // testMode on, the tests folder a temporary one) in its own random area away from any home. The owner's inventory is set
 // slot by slot by truth: netherite armour worn, an enchanted sword (/enchant on the held slot), a worn pickaxe, the elytra,
@@ -9,7 +9,7 @@
 //   3. `!test inv restore sweep`: every slot as it was (typeId and count by truth, the worn pieces too), the model agrees,
 //      the boxes' contents changed only by what the chore boxed (the rockets preset)
 // Then the refusals: a user process running, a second preset before the restore (each one INFO line).
-// Track T3 follow-up, a waiting save never leaks the preset: the food chore asking to run (the restore goes first, on its
+// a waiting save never leaks the preset: the food chore asking to run (the restore goes first, on its
 // own), a restore asked during a fight (zombies summoned, difficulty easy for the case: it waits, then runs), the time
 // limit (shortened to 20 s: restored on its own), an unload due at home (chests unchanged for 25 s, `!unload` refused).
 // Env: HOME_BDS_PORT / HOME_BDS_CONTAINER (default bds-home on 19196), HOME_VERBOSE=1, T3_OUT (a file for the notes),
@@ -54,7 +54,7 @@ const OWNER: Slot[] = [
   ['elytra', 1], ['firework_rocket', 38], ['bone', 7], ['air', 0], ['redstone', 17], ['air', 0], ['wheat_seeds', 4], ['air', 0], ['air', 0],
 ];
 /**
- * Track V1c: the Realm's layout for the rockets and early presets: the hotbar full (the boxes come into the main
+ * the Realm's layout for the rockets and early presets: the hotbar full (the boxes come into the main
  * inventory), so the box and rocket steps bring the box into a full hotbar first.
  */
 const OWNER_FULL_HOTBAR: Slot[] = OWNER.map((s, i): Slot => (i === 5 ? ['torch', 16] : i === 7 ? ['oak_planks', 20] : s));
@@ -65,7 +65,7 @@ interface TruthInv {
   equipment: Record<string, { typeId: string; amount: number }>;
 }
 const bare = (s: string) => s.replace(/^minecraft:/, '');
-/** The restore's end line, or a refusal (Track T3 follow-up: the first line `started` or `waiting for ...` is not it). */
+/** The restore's end line, or a refusal (the first line `started` or `waiting for ...` is not it). */
 const RESTORED = /^test inv (restore: (\d+ -> \d+ free|stopped|.* still after)|: )/;
 
 describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () => {
@@ -73,7 +73,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
   const at = { x: area.x + 60, y: FEET_Y, z: area.z };
   const notes: string[] = [];
   let bot: HomeBot | undefined;
-  let homeLayout: HomeLayout | undefined; // Track T3 follow-up: the unload case's home
+  let homeLayout: HomeLayout | undefined; // the unload case's home
   const note = (s: string) => {
     notes.push(s);
     if (process.env.T3_OUT) appendFileSync(process.env.T3_OUT, `${s}\n`);
@@ -114,7 +114,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
       const k = inv(b).slots.slice(0, 36).findIndex((s, i) => !!s && isShulkerBox(s.name) && shulkerContents(inv(b).rawItem(0, i))[item]);
       return k >= 0 ? k : undefined;
     };
-    // Track V1c: the owner's empty box with a name of its own (not bot_loot): the room chore never fills it
+    // the owner's empty box with a name of its own (not bot_loot): the room chore never fills it
     await b.truth.ok('give', [b.name, 'undyed_shulker_box', 1]);
     const empty = await until(() => {
       const k = inv(b).slots.slice(0, 36).findIndex((s, i) => !!s && isShulkerBox(s.name) && inv(b).rawItem(0, i) !== undefined && shulkerSlotsUsed(inv(b).rawItem(0, i)) === 0);
@@ -183,7 +183,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
         expect(inv(b).slots.slice(0, 9).every((s) => !!s)).toBe(true);
         expect(inv(b).slots.slice(9, 36).filter((s) => !!s && isShulkerBox(s.name))).toHaveLength(3);
       }
-      // Track V1c: a block with a collision box over the lid of the nearest box cell (it keeps a box shut): never chosen
+      // a block with a collision box over the lid of the nearest box cell (it keeps a box shut): never chosen
       const lid = { x: at.x + 1, y: FEET_Y + 1, z: at.z };
       if (preset === 'rockets') await b.truth.ok('set', [lid.x, lid.y, lid.z, 'glass']);
       const t0 = await truthInv(b);
@@ -201,7 +201,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
       note(`${preset}: ${doneLine}`);
       expect(doneLine).toMatch(/ -> [0-2] free in /); // every preset fills every free slot (the keeper may drop the junk at 36 of 36 at once)
       if (preset === 'rockets') {
-        // Track V1c: the loose rockets' NBT (the preset's /replaceitem, the truth pack's setslot) and the box's rockets'
+        // the loose rockets' NBT (the preset's /replaceitem, the truth pack's setslot) and the box's rockets'
         const loose = new Set<string>();
         let inBox = '';
         inv(b).slots.slice(0, 36).forEach((s, i) => {
@@ -218,7 +218,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
       const t1 = await truthInv(b);
       const snap = testControlOf(b.task)!.inv.saved()!;
       const plan = planPreset(snap, preset);
-      // Track T3 follow-up: the kept slots and the food stay as they were
+      // the kept slots and the food stay as they were
       const fedSlots = new Set(plan.fed.map((f) => f.slot));
       const want: string[] = before.slice(0, 36).map((s, i) => (snap.slots[i]?.kept !== undefined || fedSlots.has(i) ? s : '-'));
       expect(plan.fed.length).toBeGreaterThan(0); // the owner's food: beef, bread, golden carrots
@@ -265,8 +265,8 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
       const off = after.flatMap((g, i) => (g === before[i] ? [] : [`${i}: was ${before[i]}, now ${g}`]));
       note(`${preset}: after the restore, slots not as before: ${off.join('; ') || 'none'}; boxes changed ${JSON.stringify(countsDiff(boxed0, boxed(b)))}; carried changed ${JSON.stringify(countsDiff(counts0, carriedCounts(inv(b))))}`);
       if (/moved from slot \d+ to \d+|took back out of the boxes/.test(restored)) {
-        // (Track T3 follow-up 2: the take-back places the box and picks it up again, into the first free slot: the same)
-        // Track V1c: the rocket step picked the fireworks box up into a lower slot (one its own moves had freed); the restore never
+        // (the take-back places the box and picks it up again, into the first free slot: the same)
+        // the rocket step picked the fireworks box up into a lower slot (one its own moves had freed); the restore never
         // overwrites a kept box, so the stack saved there is given into a free slot: the same stacks, two slots swapped
         const sorted = (x: string[]) => [...x.slice(0, 36)].sort();
         expect(sorted(after)).toEqual(sorted(before));
@@ -276,15 +276,15 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
       expect(Object.entries(countsDiff(counts0, carriedCounts(inv(b)))).filter(([k]) => !k.startsWith('boxed:'))).toEqual([]);
       expect(modelSlots(b)).toEqual(after.slice(0, 36));
       const boxDiff = countsDiff(boxed0, boxed(b));
-      // Track T3 follow-up 2: what the room chore boxed of the preset is taken back out: every box holds what it held
+      // what the room chore boxed of the preset is taken back out: every box holds what it held
       expect(boxDiff).toEqual({});
       if (preset === 'rockets') {
-        // Track V1c: rockets went into the box (before: none, every deposit onto a partial stack of other NBT refused)
+        // rockets went into the box (before: none, every deposit onto a partial stack of other NBT refused)
         expect(b.logs.slice(logFrom).some((l) => /inventory: .*firework_rocket into the fireworks box/.test(l))).toBe(true);
         expect(restored).toMatch(/took back out of the boxes firework_rocket \d+/);
         expect(b.logs.slice(logFrom).filter((l) => /deposit \d+ firework_rocket .*: error/.test(l))).toEqual([]);
       }
-      // Track V1c: the owner's empty named box is still empty and still named
+      // the owner's empty named box is still empty and still named
       const owner = inv(b).slots.slice(0, 36).findIndex((s, i) => !!s && isShulkerBox(s.name) && itemDisplayName(inv(b).rawItem(0, i)) === 'owner_stuff');
       expect(owner).toBeGreaterThanOrEqual(0);
       expect(shulkerSlotsUsed(inv(b).rawItem(0, owner))).toBe(0);
@@ -301,7 +301,7 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
     }, 900_000);
   }
 
-  // ---- Track V1 follow-up 3: a drop stays dropped; the box followed through an exchange --------------------------------
+  // ---- a drop stays dropped; the box followed through an exchange --------------------------------
   /**
    * The Realm's hotbar (2026-11-16): tools in every slot but one, which the fireworks box takes (moved there after the
    * gifts), so the exchange that brings the plain box in gives the fireworks box the plain box's old slot.
@@ -434,14 +434,14 @@ describe.skipIf(!E2E)('@bds test inv: presets and the restore (Track T3)', () =>
     expect(second).toMatch(/is not back yet: !test inv restore first/);
     const r = await ask(b, '!test inv restore sweep', RESTORED, 240_000);
     note(`restore: ${r}`);
-    // Track T3 follow-up: every refusal is one INFO line with its reason
+    // every refusal is one INFO line with its reason
     const refused = b.logs.filter((l) => l.includes('test inv: refused: '));
     note(`refusal log lines: ${refused.length}`);
     expect(refused.some((l) => l.includes('not now: hold runs (!stop)'))).toBe(true);
     expect(refused.some((l) => l.includes('is not back yet'))).toBe(true);
   }, 600_000);
 
-  // ---- Track T3 follow-up: a waiting save never leaks the preset -----------------------------------------------------
+  // ---- a waiting save never leaks the preset -----------------------------------------------------
 
   /** A preset on the owner's inventory; resolves when it is done. */
   async function presetOn(b: HomeBot, preset: string): Promise<void> {

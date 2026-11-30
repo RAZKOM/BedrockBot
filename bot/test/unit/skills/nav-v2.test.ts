@@ -70,8 +70,8 @@ async function drive(
 
 /**
  * Fake world-changing actions on a GenWorld, behaving like the real ones on BDS: the Digger takes
- * some ticks; Track O's PlaceSkill jumps by itself and places once the feet are 0.05 above the cell;
- * Track O's UseSkill toggles the door's lower half only (the upper half's open_bit stays 0).
+ * some ticks; the PlaceSkill jumps by itself and places once the feet are 0.05 above the cell;
+ * the UseSkill toggles the door's lower half only (the upper half's open_bit stays 0).
  */
 function fakeActions(gen: GenWorld, log: string[], loop: InputLoop): NavActions {
   const k = (p: Vec3) => `${p.x},${p.y},${p.z}`;
@@ -261,7 +261,7 @@ describe('stuck handling', () => {
     expect(rep.plans.some((x) => x.reason === 'timeout')).toBe(true);
   });
 
-  // Track AJ: in water the body now re-plans from its swim node (swims out) instead of retreating first
+  // in water the body now re-plans from its swim node (swims out) instead of retreating first
   it('knocked into a pool: re-plans from the water (or retreats) and arrives', async () => {
     const gen = flatGen();
     gen.fill({ x: -3, y: -61, z: 4 }, { x: 3, y: -61, z: 8 }, 'water');

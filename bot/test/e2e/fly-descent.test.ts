@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU2 (docs/flight.md "Descent geometry"): the descent from high over the
+// e2e (tag @bds), docs/flight.md "Descent geometry": the descent from high over the
 // target, chosen by the columns around it; on bds-fly (flat, peaceful, fall damage ON, truth pack). One
 // afk-task bot (walking, the CLI's wiring) with the flight kit; truth-built platforms in a private area;
 // every flight starts on a 3 x 3 pillar 60 blocks above the platform level, 100 blocks away (the descending
@@ -101,7 +101,7 @@ describe.skipIf(!E2E)('@bds fly: the descent geometry (Track AU2)', () => {
     for (let i = 0; i < RUNS; i++) runs.push(await flyFromPillar(`open #${i + 1}`));
     expect(runs.every((r) => r.onPlatform), runs.map((r) => `${r.label}: ${r.reply}`).join(' | ')).toBe(true);
     expect(runs.map((r) => r.damage)).toEqual(runs.map(() => 0));
-    // Track BL: flyDescent auto dives where the simulated dive is clear (the open platform), else the circle around it
+    // flyDescent auto dives where the simulated dive is clear (the open platform), else the circle around it
     expect(runs.filter((r) => /^spiral r\d+ at 0 out/.test(r.descent) || r.descent.startsWith('dive ')).length).toBeGreaterThanOrEqual(RUNS - 1);
   }, 900_000);
 

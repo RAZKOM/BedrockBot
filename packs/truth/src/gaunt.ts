@@ -1,4 +1,4 @@
-// Survival-policy commands (wave 7, Track W: flee v2, trip readiness, sleeping; docs/survival.md
+// Survival-policy commands (flee v2, trip readiness, sleeping; docs/survival.md
 // "Sleep", docs/pve.md "Flee"). Stable @minecraft/server 2.10.0 only. Registered by main.ts through
 // `gauntHandlers(deps)`.
 //

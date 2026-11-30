@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // oracle. An exhaustive search, with no time or node limit, over the navigator's move set at the cell level,
 // written apart from the planner (nav/astar.ts, nav/grid.ts and baritone/*) on purpose: it reads the bench's
 // voxel palette (vox.ts), not the terrain classes, so a planner bug cannot hide itself. It answers "can the body
@@ -17,7 +17,7 @@
 //   parkour   over a gap of 1 or 2 cells (water or a floor within 3 under it) to a floor at the level or 1 lower
 //   pillar    (with the place rule relaxed, or the owner's live settings: allowPlace) jump and place a block under the
 //             feet, the two cells over the head free (the jump's room); with digging the first of them dug
-//   downward  (Track R2: with place and digging, the nav's MovementDownward) dig the block under the feet and drop
+//   downward  (with place and digging, the nav's MovementDownward) dig the block under the feet and drop
 //             into its cell, under the shaft rules: a full block under it, no liquid in it or beside it 1 to 2 below,
 //             no gravity block over the head, never within 2 of the world's floor
 // The break rules: natural terrain only (palette), a break of at most `maxBreakTicks` with the best tool, never
@@ -54,7 +54,7 @@ export interface OracleRules {
   /** The hotbar the break times are read with (best tool per block; empty = the hand). */
   tools: readonly string[];
   /**
-   * Track R2: cells (Vox.index) the bot placed itself in the run (its pillar): dug whatever block they are (the built
+   * cells (Vox.index) the bot placed itself in the run (its pillar): dug whatever block they are (the built
    * and natural-only rules do not hold for them; the liquid, gravity and protection rules do).
    */
   own?: ReadonlySet<number>;
@@ -74,14 +74,14 @@ export const OWNER_RULES: Readonly<OracleRules> = Object.freeze({
 });
 
 /**
- * Track R2: the owner's live settings (`allowBreak` and `allowPlace` on, as the Realm session has them): the goto
+ * the owner's live settings (`allowBreak` and `allowPlace` on, as the Realm session has them): the goto
  * digs at its first level (any block the break rules allow, no dig way budget, no slow-block limit: the dig way is
  * for a goto that does not dig anyway) and pillars with the throwaway blocks it carries (the bench carries more
  * than any pillar here needs: the count is not modelled).
  */
 export const LIVE_RULES: Readonly<OracleRules> = Object.freeze({ ...OWNER_RULES, digBudget: 4096, maxBreakTicks: 100_000, place: true });
 
-/** Track R2: the rule is already lifted in `r` (lifting it again changes nothing: the verdict skips it). */
+/** the rule is already lifted in `r` (lifting it again changes nothing: the verdict skips it). */
 export function ruleOff(r: OracleRules, rule: RuleName): boolean {
   switch (rule) {
     case 'protected_area':
@@ -272,7 +272,7 @@ class Oracle {
     const id = this.id(x, y, z);
     if (id <= 0 || isLiquid(id) || id === V.bedrock) return false;
     if (this.r.own?.has(this.v.index(x, y, z))) {
-      // Track R2: the bot's own pillar: dug back down whatever it is
+      // the bot's own pillar: dug back down whatever it is
     } else if (isBuiltVox(id)) {
       if (!this.r.builtBreakable) return false;
     } else if (!isNaturalVox(id) && this.r.maxBreakTicks < 100_000) return false; // obsidian: natural to the rules, never in time
@@ -475,7 +475,7 @@ class Oracle {
   }
 
   /**
-   * Track R2: MovementDownward: the block under the feet dug, the body drops into its cell (the one move that digs its
+   * MovementDownward: the block under the feet dug, the body drops into its cell (the one move that digs its
    * own floor), under the shaft rules of mine/tunnel.ts `shaftRule`.
    */
   private downward(l: Label, x: number, y: number, z: number): void {
@@ -651,7 +651,7 @@ export function verdict(vox: Vox, start: Vec3, goal: Vec3, rules: OracleRules, o
   if (own.reachable) return { verdict: 'reachable', plain: false, rules: [], dug: own.dug!, dmg: own.dmg!, ...(own.path ? { path: own.path } : {}), expanded, ms: ms() };
   const open: RuleName[] = [];
   for (const n of RULE_NAMES) {
-    if (ruleOff(rules, n)) continue; // (Track R2: the live settings lift dig_budget and place already)
+    if (ruleOff(rules, n)) continue; // (the live settings lift dig_budget and place already)
     const r = oracle(vox, start, goal, relaxed(rules, n), { ...(box ? { box } : {}), witness: false });
     expanded += r.expanded;
     if (r.reachable) open.push(n);

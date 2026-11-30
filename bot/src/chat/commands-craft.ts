@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md): crafting commands and the compaction step of `!unload`.
+// docs/crafting.md: crafting commands and the compaction step of `!unload`.
 //   !craft <item> [n]      make n (default 1) of an item through the normal screens: the inventory's
 //                          2 x 2 grid, or a crafting table (one within reach, else the bot places the
 //                          one it carries, or crafts one from planks, and picks it up again)
@@ -19,8 +19,8 @@ import { itemAlias, nextAction } from '../skills/items/obtain.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import { Crafter, craftLine, type CraftResult } from '../skills/craft/crafter.ts';
-import { BLADE_ITEMS } from '../tasks/process/blade.ts'; // Track M9
-import { buildNeedOf } from '../tasks/process/build.ts'; // Track B15
+import { BLADE_ITEMS } from '../tasks/process/blade.ts';
+import { buildNeedOf } from '../tasks/process/build.ts';
 import { RecipeIndex, usedText } from '../skills/craft/recipes.ts';
 import { isFlightKitItem } from '../skills/fly/kit.ts';
 import { setCompactPlanner, setCompactRunner } from '../skills/home/unloader.ts';
@@ -37,7 +37,7 @@ export interface CraftExtra {
   logger?: Logger | undefined;
 }
 
-/** Track E1: `chain` are the crafts made first (planks, sticks, the table: skills/craft/chain.ts). */
+/** `chain` are the crafts made first (planks, sticks, the table: skills/craft/chain.ts). */
 export type CraftJob = { kind: 'craft'; item: string; n: number; chain?: ChainStep[] } | { kind: 'compact'; only?: string };
 
 /** What the process drives (the Crafter in production, fakes in the unit tests). */
@@ -52,7 +52,7 @@ export interface CraftControl {
   recipes: RecipeIndex;
   /** `!status` line. */
   status(): string;
-  /** Track E1: the plan options `!craft` uses (kept items, reserves, a table standing near), for the obtain job. */
+  /** the plan options `!craft` uses (kept items, reserves, a table standing near), for the obtain job. */
   chainOptions(): ChainOptions;
 }
 
@@ -90,10 +90,10 @@ export class CraftProcess extends BaseProcess {
   readonly job: CraftJob;
   /** Results so far (a resumed craft adds to the first one's count). */
   readonly results: CraftResult[] = [];
-  /** Track E1: the chain's crafts (not counted as the item's). */
+  /** the chain's crafts (not counted as the item's). */
   readonly chainResults: CraftResult[] = [];
   private chainDone = 0;
-  /** Track E1: the chain step that made fewer than it should (the item is not tried). */
+  /** the chain step that made fewer than it should (the item is not tried). */
   chainFailed: CraftResult | undefined;
   private crafted = 0;
   private runs = 0;
@@ -135,7 +135,7 @@ export class CraftProcess extends BaseProcess {
 
   private async work(cancelled: () => boolean): Promise<CraftResult[]> {
     if (this.job.kind === 'craft') {
-      // Track E1: the chain first, step by step (a resumed run goes on with the step it was in)
+      // the chain first, step by step (a resumed run goes on with the step it was in)
       const chain = this.job.chain ?? [];
       while (this.chainDone < chain.length) {
         if (cancelled()) return this.results;
@@ -194,7 +194,7 @@ export class CraftProcess extends BaseProcess {
 }
 
 /**
- * Track E1: the refusal when an item cannot be crafted from what is carried, naming the raw material (not a tag:
+ * the refusal when an item cannot be crafted from what is carried, naming the raw material (not a tag:
  * `cobblestone`, not `stone_tool_materials`), what would be crafted first, and the `!get` that gets it all.
  */
 export function missingLine(item: string, c: ChainPlan, shortfall?: { name: string; need: number; have: number }, gettable = false): string {
@@ -268,14 +268,14 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
     skills: { place: (p, o) => skills.place(p, o), dig: (p, o) => skills.dig(p, o), collect: (r, t, o) => skills.collect(r, t, o), goto: (g, o) => skills.goto(g, o) },
     keep: neverConsume,
     reserve,
-    needed: (name) => buildNeedOf(d.task, name), // Track B15
+    needed: (name) => buildNeedOf(d.task, name),
     log,
   });
   const runner: CraftRunner = {
     craft: (cancelled, item, n) => crafter.craft(item, n, cancelled),
     cancel: () => skills.cancel(),
   };
-  // Track M9 (PveRules `craftBlade`): the best sword the inventory can make now (looked at most once a second), and its craft
+  // PveRules `craftBlade`: the best sword the inventory can make now (looked at most once a second), and its craft
   let bladeAt = -Infinity;
   let bladeItem: string | undefined;
   pve.bladeSmith = {
@@ -294,7 +294,7 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
     },
   };
   const planOpts = () => ({ keep: neverConsume, reserve });
-  /** Track E1: the crafts that make `n` more of `item` from what is carried, and the raw materials missing. */
+  /** the crafts that make `n` more of `item` from what is carried, and the raw materials missing. */
   const chainFor = (item: string, n: number): ChainPlan => {
     const slots = world.inventory.slots;
     return planChain(recipes, [{ item, n: carried(slots, item) + n }], slots, { ...planOpts(), tableNear: crafter.tablesAround().length > 0 });
@@ -328,16 +328,16 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
     help: '<item> [n] (craft n of an item from what I carry; a crafting table is placed and picked up for 3x3 recipes)',
     run: ({ args, reply }) => {
       const parsed = parseCraftArgs(args);
-      const a = parsed ? { ...parsed, item: itemAlias(parsed.item) } : undefined; // Track E1: `white_bed` is the bed item
+      const a = parsed ? { ...parsed, item: itemAlias(parsed.item) } : undefined; // `white_bed` is the bed item
       if (!a) return reply('usage: !craft <item> [n] (e.g. !craft iron_block 4, !craft 32 oak_planks)');
       if (recipes.size === 0) return reply('craft: no recipes yet (the server sends them at join)');
       if (processes.userProcesses().some((p) => p.name === 'craft' || p.name === 'compact')) return reply('craft: busy crafting already (!stop ends it)');
       const plan = crafter.plan(a.item, a.n);
       if (!plan) return reply(`craft: no recipe for ${a.item} I can use (crafting table and inventory recipes only)`);
-      // Track E1: short of an ingredient a recipe makes from what is carried (planks from logs, sticks, the table):
+      // short of an ingredient a recipe makes from what is carried (planks from logs, sticks, the table):
       // those crafts first, in the same process (skills/craft/chain.ts); a raw material still missing is named
       let chain: ChainStep[] | undefined;
-      // Track E2: a table recipe with the materials carried but no table carried or near: the table is chained too
+      // a table recipe with the materials carried but no table carried or near: the table is chained too
       const noTable = plan.table && carried(world.inventory.slots, 'crafting_table') === 0 && crafter.tablesAround().length === 0;
       if (plan.crafts * plan.outputPer < a.n || noTable) {
         const c = chainFor(plan.item, a.n);

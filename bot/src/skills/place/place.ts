@@ -24,7 +24,7 @@ import { itemSpec, type Inventory } from '../../world/inventory.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
 import { clickBlockTransaction } from '../container/chest.ts';
-import { exchangeFor, RateLimit } from '../container/exchange.ts'; // Track V1: a fetch into a full inventory exchanges
+import { exchangeFor, RateLimit } from '../container/exchange.ts'; // a fetch into a full inventory exchanges
 import { EYE_HEIGHT, lookAngles, type Face } from '../dig/look.ts';
 import type { BlockQuery } from '../input/types.ts';
 import { maxDurability } from '../survival/tools.ts';
@@ -37,7 +37,7 @@ export const SERVER_CLICK_REACH = 7.19;
 export const DEFAULT_CLICK_REACH = 5;
 /** Feet must be this far above the target cell before a pillar block is clicked. */
 export const PILLAR_CLEARANCE = 0.05;
-/** Track B14: ticks the sneak key is held before a click on a block that a plain click would use (measured with 6). */
+/** ticks the sneak key is held before a click on a block that a plain click would use (measured with 6). */
 export const SNEAK_TICKS = 6;
 const BODY_WIDTH = 0.6;
 const BODY_HEIGHT = 1.8;
@@ -81,7 +81,7 @@ export function isInteractive(name: string): boolean {
     name.endsWith('shulker_box') ||
     name.endsWith('_bed') ||
     name.endsWith('chest') ||
-    // Track B11 (decision 0136): a shelf takes the stack in the hand when it is clicked (three clicks on one with smooth
+    // decision 0136: a shelf takes the stack in the hand when it is clicked (three clicks on one with smooth
     // quartz in the hand: `place: rejected`, and the 14 blocks of the stack were in the shelf, where no bill looks)
     name.endsWith('_shelf')
   );
@@ -93,7 +93,7 @@ export function clickableBlock(b: BlockInfo | undefined): boolean {
 }
 
 /**
- * Track B14 (decision 0140): a block without a collision box that a click still places against (measured on BDS: a
+ * decision 0140: a block without a collision box that a click still places against (measured on BDS: a
  * tripwire hook with the sneak key or without it; string, a second one on its top; a button and a lever on a floor with
  * the key held).
  */
@@ -102,7 +102,7 @@ export function boxlessClicked(name: string): boolean {
 }
 
 /**
- * Track B14 (decision 0140): a block a placement clicks while the sneak key is held (PlaceOptions.sneak): what
+ * decision 0140: a block a placement clicks while the sneak key is held (PlaceOptions.sneak): what
  * clickableBlock takes, and the blocks a plain click opens or uses. Measured on BDS 1.26 (e2e build-measure-b14, 51
  * kinds: containers, tables, furnaces, doors' kin, buttons, levers, repeaters, a cake, a bed, a flower pot, a decorated
  * pot, a shelf on every face): with the key held every one took the block and none was used, opened or fed the stack.
@@ -111,7 +111,7 @@ export function sneakClickable(b: { name: string; boxes: readonly unknown[] } | 
   return !!b && b.name !== 'unknown' && (b.boxes.length > 0 || boxlessClicked(b.name)) && !REPLACEABLE.has(b.name);
 }
 
-/** clickableBlock by the block's name and whether it has a collision box (Track E10: the seal's faces). */
+/** clickableBlock by the block's name and whether it has a collision box (the seal's faces). */
 export function clickableName(name: string, hasBox: boolean): boolean {
   return name !== 'unknown' && hasBox && !REPLACEABLE.has(name) && !isInteractive(name);
 }
@@ -194,28 +194,28 @@ export interface PlaceOptions {
   /** Pillar-up when `p` is the cell the feet stand in (jump, place below). Default true. */
   jump?: boolean;
   /**
-   * Track B1 (decision 0124): the point on the clicked face, block-relative 0..1 (default the face centre). The
+   * decision 0124: the point on the clicked face, block-relative 0..1 (default the face centre). The
    * server reads a slab's half, an upside-down stair or a top trapdoor from it (docs/build.md "Block states").
    */
   click?: Vec3;
   /**
-   * Track B1: the view (Bedrock degrees) sent with the click, default the look at the click point. The server
+   * the view (Bedrock degrees) sent with the click, default the look at the click point. The server
    * orients stairs, doors, chests, furnaces ... by it (it does not check that the view meets the face).
    */
   view?: { yaw: number; pitch: number };
   /**
-   * Track B1: click the block at `p` itself (face `face`, default up) with the same item, to add to it: a bottom slab
+   * click the block at `p` itself (face `face`, default up) with the same item, to add to it: a bottom slab
    * becomes the double, one more candle, pickle or snow layer. Ok when its name or states change.
    */
   merge?: boolean;
   /**
-   * Track B14 (decision 0140): the support may be a block whose click opens or uses it (sneakClickable): it is clicked
+   * decision 0140: the support may be a block whose click opens or uses it (sneakClickable): it is clicked
    * with the sneak key held, which places against it instead. A support that needs no key is taken first. Never with
    * `merge` (a candle goes on a cake without the key only, measured).
    */
   sneak?: boolean;
   /**
-   * Track F23 (decision 0143): inventory slots never placed from (a build's kept slots, skills/build/kept.ts: the fireworks
+   * decision 0143: inventory slots never placed from (a build's kept slots, skills/build/kept.ts: the fireworks
    * box, a shulker box that holds items). Another slot of the item is taken, or `no_item`.
    */
   skipSlot?: (slot: number) => boolean;
@@ -323,7 +323,7 @@ export function isBlockItem(i: ItemStack | null | undefined): i is ItemStack {
  * Where an item from main-inventory slot `src` goes in the hotbar: an empty hotbar slot (`dst`), else
  * the least useful hotbar item (no durability before tools and weapons, the selected slot last, never
  * one that `wanted` accepts) parked first in a free main slot (`park`, never `src`). undefined = no room.
- * Track V1: with no free main slot and `exchange` allowed, the same hotbar item and the wanted one change
+ * with no free main slot and `exchange` allowed, the same hotbar item and the wanted one change
  * places (`exchange: true`: one `swap` request, the kit's exchange; nothing needs a free slot).
  */
 export function hotbarRoom(slots: readonly (ItemStack | null)[], selected: number, src: number, wanted: (i: ItemStack) => boolean, exchange = false): { dst: number; park?: number; exchange?: true } | undefined {
@@ -342,7 +342,7 @@ export function hotbarRoom(slots: readonly (ItemStack | null)[], selected: numbe
   return park >= 0 ? { dst: best.slot, park } : { dst: best.slot, exchange: true };
 }
 
-/** Track V1: why a fetch into the hotbar found no room (the log line, once a minute a skill and reason). */
+/** why a fetch into the hotbar found no room (the log line, once a minute a skill and reason). */
 export function noRoomText(slots: readonly (ItemStack | null)[], exchange: boolean): string {
   const fullBar = slots.slice(0, 9).every((s) => !!s);
   const fullMain = slots.slice(9, 36).every((s) => !!s) && slots.length >= 36;
@@ -371,11 +371,11 @@ interface Candidate {
   visible: boolean;
   distance: number;
   serverDistance: number;
-  /** Track B14: the support is clicked with the sneak key held (a plain click would open or use it). */
+  /** the support is clicked with the sneak key held (a plain click would open or use it). */
   sneak?: boolean;
 }
 
-/** Track B3 (decision 0128): placeMany's options. */
+/** decision 0128: placeMany's options. */
 export interface ManyOptions {
   /** The item placed into every cell (one stack's worth at most). */
   item: string;
@@ -385,7 +385,7 @@ export interface ManyOptions {
   timeoutTicks?: number;
   /** Own reach (eye to the support's closest point). Default 5. */
   reach?: number;
-  /** Track F23: inventory slots never placed from (PlaceOptions.skipSlot). */
+  /** inventory slots never placed from (PlaceOptions.skipSlot). */
   skipSlot?: (slot: number) => boolean;
 }
 
@@ -407,7 +407,7 @@ export class PlaceSkill {
   private cancelled = false;
   private epoch = 0;
   private current: Promise<unknown> | undefined;
-  /** Track V1: a failed fetch into the hotbar is said once a minute per item and reason. */
+  /** a failed fetch into the hotbar is said once a minute per item and reason. */
   private readonly fetchLog = new RateLimit();
 
   constructor(deps: PlaceDeps) {
@@ -434,7 +434,7 @@ export class PlaceSkill {
     return clickableBlock(b);
   }
 
-  /** Faces of `p`'s neighbours that can be clicked to place into `p`, best first (Track B14: `sneak`: the blocks the sneak key places against too, last). */
+  /** Faces of `p`'s neighbours that can be clicked to place into `p`, best first (`sneak`: the blocks the sneak key places against too, last). */
   candidates(p: Vec3, eye: Vec3 = this.eye(), sneak = false): Candidate[] {
     const out: Candidate[] = [];
     for (const face of BLOCK_FACES) {
@@ -485,7 +485,7 @@ export class PlaceSkill {
   }
 
   /**
-   * Track B3 (decision 0128): plain blocks of one item into `cells` from where the body stands, `perTick` clicks a tick,
+   * decision 0128: plain blocks of one item into `cells` from where the body stands, `perTick` clicks a tick,
    * none waiting for the answer to the one before (measured on BDS 1.26.65: 48 cells from one stand in 7 ticks at 16
    * a tick, all accepted; the vanilla client sends a click a tick at most). Each click names the held item with the
    * count it will have (the server refuses a click whose item is not what it holds: a stale count was refused 30 of
@@ -637,7 +637,7 @@ export class PlaceSkill {
     // ---- the face
     let cand: Candidate | undefined;
     if (opts.merge) {
-      // Track B1: the block itself is clicked
+      // the block itself is clicked
       const face = opts.face ?? 'up';
       const eye = this.eye();
       cand = { face, support: { x: p.x, y: p.y, z: p.z }, visible: faceVisibleFrom(eye, p, face), distance: closestDistance(eye, p), serverDistance: cornerDistance(eye, p) };
@@ -674,7 +674,7 @@ export class PlaceSkill {
     if (this.cancelled) return { ok: false, reason: 'interrupted' };
 
     const result: Omit<PlaceResult, 'ok' | 'reason'> = { face: cand.face, support: cand.support, slot, item, jumped: mode === 'jump' };
-    // Track B1: a chosen point on the face (a slab's half) and a chosen view (a stair's facing)
+    // a chosen point on the face (a slab's half) and a chosen view (a stair's facing)
     const at = mode === 'normal' ? opts.click : undefined;
     const click = at ? { x: cand.support.x + at.x, y: cand.support.y + at.y, z: cand.support.z + at.z } : facePoint(cand.support, cand.face);
     const looks = (opts.look ?? true) || (mode === 'normal' && opts.view !== undefined);
@@ -711,7 +711,7 @@ export class PlaceSkill {
     }
     if (!opts.merge && cellInBody(p, loop.state.pos)) return { ...result, ok: false, reason: 'in_body' };
 
-    // Track Z: the latest inventory state right before the click. The stack may have moved, been
+    // the latest inventory state right before the click. The stack may have moved, been
     // used up or the selection changed during the look ticks (another skill, a server resync): select
     // again; the held item itself is built from the slot's current contents in clickAndWait.
     let clickSlot = slot;
@@ -725,7 +725,7 @@ export class PlaceSkill {
       if (this.cancelled) return { ...result, ok: false, reason: 'interrupted' };
     }
 
-    // Track B14 (decision 0140): a support whose click would open or use it: the sneak key down first (the server has
+    // decision 0140: a support whose click would open or use it: the sneak key down first (the server has
     // to have seen an input with it: SNEAK_TICKS, as measured), up again after the answer
     const sneaking = cand.sneak === true && !opts.merge && mode === 'normal';
     let verdict: { ok: true; block: string; at: bigint; ms: number; clickTicks: number } | { ok: false; reason: PlaceReason; block?: string };
@@ -756,11 +756,11 @@ export class PlaceSkill {
   /** Select (and if needed fetch into the hotbar, making room in a full one) the item to place. */
   private async selectItem(want: string | string[] | undefined, skipSlot?: (slot: number) => boolean): Promise<{ ok: true; slot: number; item: string } | { ok: false; reason: PlaceReason }> {
     const inv = this.d.world.inventory;
-    // (Track B14: `name/N` is the item with metadata N: a banner of one colour, world/inventory.ts itemSpec)
+    // (`name/N` is the item with metadata N: a banner of one colour, world/inventory.ts itemSpec)
     const names = want === undefined ? undefined : (Array.isArray(want) ? want : [want]).map(itemSpec);
     const is = (i: ItemStack, n: { name: string; meta?: number }): boolean => i.name === n.name && (n.meta === undefined || i.metadata === n.meta);
     const fits0 = (i: ItemStack | null | undefined): i is ItemStack => !!i && i.count > 0 && (names ? names.some((n) => is(i, n)) : isBlockItem(i));
-    // (Track F23: a skipped slot never fits: a build's kept slots, the fireworks box among them)
+    // (a skipped slot never fits: a build's kept slots, the fireworks box among them)
     const fitsAt = (s: number): boolean => fits0(inv.slots[s]) && !skipSlot?.(s);
     let slot = -1;
     if (fits0(inv.held) && !skipSlot?.(inv.selected)) slot = inv.selected;
@@ -785,7 +785,7 @@ export class PlaceSkill {
       const mover = this.d.containers;
       if (!mover) return { ok: false, reason: 'no_item' };
       // a full hotbar: park its least useful item in a free main slot first (a Realm farm: the carrots
-      // picked up landed in the main inventory behind a full hotbar and every planting failed); Track V1: with
+      // picked up landed in the main inventory behind a full hotbar and every planting failed); with
       // no free main slot either, the two exchange places (the survival kit's exchange), as the puller does
       const swap = exchangeFor(inv);
       const room = hotbarRoom(inv.slots, inv.selected, src, (i) => fits0(i), swap !== undefined);
@@ -859,7 +859,7 @@ export class PlaceSkill {
     slot: number,
     timeoutTicks: number,
     clickPos?: Vec3,
-    /** Track B1: a merge: the block's state before (ok when the state changes, a name change or not). */
+    /** a merge: the block's state before (ok when the state changes, a name change or not). */
     mergeFrom?: number,
   ): Promise<{ ok: true; block: string; at: bigint; ms: number; clickTicks: number } | { ok: false; reason: PlaceReason; block?: string }> {
     const { loop, world, source } = this.d;
@@ -870,7 +870,7 @@ export class PlaceSkill {
       if (mergeFrom !== undefined ? after.stateId === mergeFrom : after.name === original) verdict = { ok: false, reason: 'rejected' };
       else verdict = { ok: true, block: after.name, at: loop.state.tick, ms: performance.now() };
     });
-    // Track Z: built at the last moment from the slot's current stack (count and stack id as the server
+    // built at the last moment from the slot's current stack (count and stack id as the server
     // last reported them). A pickup that the server merges into this stack after this point still makes
     // it refuse the click ('rejected'; docs/farming.md "Rejected plantings"): callers that place right
     // after a harvest wait for nearby drops first (skills/farm/farmer.ts settle()).
@@ -911,7 +911,7 @@ export function predictBlock(real: BlockQuery, p: Vec3): BlockQuery {
   return predictCells(real, (x, y, z) => x === p.x && y === p.y && z === p.z);
 }
 
-/** Track B3: `real` with a full solid block in every cell `at` names (placeMany's clicks waiting for their answers). */
+/** `real` with a full solid block in every cell `at` names (placeMany's clicks waiting for their answers). */
 export function predictCells(real: BlockQuery, at: (x: number, y: number, z: number) => boolean): BlockQuery {
   const q: BlockQuery = { solidAt: (x, y, z) => (at(x, y, z) ? true : real.solidAt(x, y, z)) };
   if (real.boxesAt) q.boxesAt = (x, y, z) => (at(x, y, z) ? FULL_BOX : real.boxesAt!(x, y, z));

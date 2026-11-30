@@ -1,4 +1,4 @@
-// Track P1 (docs/versions.md "Packets the bot cannot read", ADR 0092): keep the bytes of a packet bedrock-protocol
+// docs/versions.md "Packets the bot cannot read", decision 0092: keep the bytes of a packet bedrock-protocol
 // fails to parse.
 //
 // bedrock-protocol's Client.readPacket catches the parse error and emits only the Error ("Read error for ... : Missing

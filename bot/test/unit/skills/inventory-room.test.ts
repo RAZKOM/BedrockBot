@@ -1,4 +1,4 @@
-// Track V1 (ADR 0090, docs/inventory.md): the room plan (skills/inventory/room.ts planRoom), a pure function over the
+// decision 0090, docs/inventory.md: the room plan (skills/inventory/room.ts planRoom), a pure function over the
 // slots like planUnload. The cases: a late-game inventory like the Realm bot's (36 of 36: a netherite kit, seven stacks of
 // loose rockets beside the fireworks box, five empty boxes, seven kinds of food, mob drops; made-up counts), an early-game
 // one (stone tools after an hour of mining), and every rule on its own.

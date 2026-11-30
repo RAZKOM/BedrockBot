@@ -1,4 +1,4 @@
-// Track V (wave 7, docs/pve.md "Weapon pull"): move the best item for a job from the main inventory
+// docs/pve.md "Weapon pull": move the best item for a job from the main inventory
 // (slots 9..35) into the hotbar (0..8), so the combat skill fights with the sword that sat in the
 // main inventory (the Realm bot held cooked beef in a fight) and the Digger uses the pickaxe that sat
 // there (PLAN.md 7.11 open point).
@@ -68,7 +68,7 @@ export interface EnsureInHotbarArgs {
   inventory: HotbarMoveInventory;
   /** How good an item is for the job; 0 or less = not a candidate. The highest wins. */
   score: (item: ItemStack) => number;
-  /** Track S predicate (worn tools fail it: `toolWearLimit`); failing items are never candidates. */
+  /** The tool predicate (worn tools fail it: `toolWearLimit`); failing items are never candidates. */
   toolOk?: (item: ItemStack) => boolean;
   /** Select the slot afterwards. Default true. */
   select?: boolean;
@@ -293,7 +293,7 @@ export class HotbarPuller {
   private readonly running = new Map<string, Promise<EnsureResult>>();
   readonly stats = { pulls: 0, moved: 0, failed: 0 };
   /**
-   * Items kept out of the hotbar for now: never a candidate of any pull (the weapon, a dig tool, a breeding item). Track T2:
+   * Items kept out of the hotbar for now: never a candidate of any pull (the weapon, a dig tool, a breeding item). 
    * `!test mobs ... bare` holds the blades it stowed in the main inventory, so the fight's weapon pull does not bring them back.
    */
   hold: ((item: ItemStack) => boolean) | undefined;

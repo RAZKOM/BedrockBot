@@ -1,5 +1,5 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): fall.test.ts's former
-// wall-clock bound of the long-drop scan (Track BI: with falls on, 300 random paths' p99 under max(80 ms, 2.5 x the p99
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): fall.test.ts's former
+// wall-clock bound of the long-drop scan (with falls on, 300 random paths' p99 under max(80 ms, 2.5 x the p99
 // with falls off)), and of the note on a refused fall (its plan on a big world cut off under 8 x EXPLAIN_MS), as they were.
 // The unit cases keep the work side (nodes expanded; the plan's work-clock time).
 import { describe, expect, it } from 'vitest';

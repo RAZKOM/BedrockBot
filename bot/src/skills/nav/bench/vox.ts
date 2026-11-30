@@ -1,4 +1,4 @@
-// Track R1 (docs/pathfinding.md "Reachability (Track R1)"; decisions/0072-reachability.md): the reachability
+// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's world: a dense voxel grid over a small fixed palette. The generators (worlds.ts) write it, the oracle
 // (oracle.ts) reads it by palette id, and the closed-loop harness (test/unit/skills/reach-sim.ts) turns it into
 // the chunks a real World receives. Nothing here knows the navigator.
@@ -30,24 +30,23 @@ export const V = {
   doorXHiOpen: 21,
   doorZLoOpen: 22,
   doorZHiOpen: 23,
-  /** Track R5: a fence joined north and south (the server's connection states: the rails along z). No generator uses it. */
+  /** a fence joined north and south (the server's connection states: the rails along z). No generator uses it. */
   fenceNS: 24,
-  /** Track R6: the goal shapes (a goal on a top the stand rule has no node for, and its neighbours). No generator uses them. */
+  /** the goal shapes (a goal on a top the stand rule has no node for, and its neighbours). No generator uses them. */
   wall: 25,
   gate: 26,
   cauldron: 27,
   slabTop: 28,
   slabBottom: 29,
   composter: 30,
-  /** Track R7: an eave's block: spruce stairs, the bottom half and the top half (upside down). No generator uses them. */
+  /** an eave's block: spruce stairs, the bottom half and the top half (upside down). No generator uses them. */
   stairBottom: 31,
   stairTop: 32,
-  /** Track R8: a nether portal's block and a cobweb (cells no move enters), a path block (its top 0.9375). No generator uses them. */
+  /** a nether portal's block and a cobweb (cells no move enters), a path block (its top 0.9375). No generator uses them. */
   portal: 33,
   path: 34,
   web: 35,
 } as const;
-export type VoxId = (typeof V)[keyof typeof V];
 
 const door = (dir: string, upper: number, open: number): readonly [string, Record<string, unknown>] => ['wooden_door', { 'minecraft:cardinal_direction': dir, upper_block_bit: upper, open_bit: open, door_hinge_bit: 0 }];
 
@@ -111,7 +110,7 @@ export const isBuiltVox = (id: number): boolean => id === V.cobble || id === V.p
 export const isGravityVox = (id: number): boolean => id === V.sand || id === V.gravel;
 
 export const MIN_Y = -64;
-/** The generated worlds' height (Track R2: a world may be taller, `Vox.height`: the incident fixture's hills). */
+/** The generated worlds' height (a world may be taller, `Vox.height`: the incident fixture's hills). */
 export const HEIGHT = 128;
 
 /** A world of sx x height x sz cells from (0, MIN_Y, 0). Outside it: nothing (never loaded, never passable). */

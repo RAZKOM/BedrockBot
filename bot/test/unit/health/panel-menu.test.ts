@@ -1,4 +1,4 @@
-// Track AR (docs/panel.md "Interaction", decision 0039): the panel's menu model (menu.ts, the same
+// docs/panel.md "Interaction", decision 0039: the panel's menu model (menu.ts, the same
 // JavaScript the page runs), the map markers (GET /api/marks, marks.ts), the settings / mode markup,
 // and the two new chat commands (!select, !offhand) against fakes.
 import { describe, expect, it } from 'vitest';

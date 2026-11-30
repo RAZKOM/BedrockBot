@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Track B16 (decision 0145, docs/build.md, docs/home.md): what a build keeps through the home chores and a drop.
+// decision 0145, docs/build.md, docs/home.md: what a build keeps through the home chores and a drop.
 //   - the scan probes a container past the walk limit from where the bot stands again from home (a row of chests)
 //   - a drop ends the scan: nothing it probed or visited across it is unreachable or failed
 //   - while a build exists the unload keeps its carried boxes (stow room, its items) and its loose-only items

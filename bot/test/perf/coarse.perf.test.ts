@@ -1,5 +1,5 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): coarse-perf.test.ts's
-// former wall-clock bounds (Track CB, ADR 0066, docs/coarse.md "Budget": a corridor across a 64 x 64-chunk cached area
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): coarse-perf.test.ts's
+// former wall-clock bounds (decision 0066, docs/coarse.md "Budget": a corridor across a 64 x 64-chunk cached area
 // in well under the 500 ms default, cold and warm), as they were. The unit run keeps the work side (statuses, the
 // corridor's length, no chunk graph built again warm: coarse-perf.test.ts).
 import { describe, expect, it } from 'vitest';

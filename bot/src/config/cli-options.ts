@@ -1,4 +1,4 @@
-// The command line's flags (Track REL2): the options every task takes and the afk task's own, in one place for the bot
+// The command line's flags: the options every task takes and the afk task's own, in one place for the bot
 // (src/index.ts) and `pnpm bot:check` (doctor/cli.ts), so the check reads the flags `pnpm bot:afk` would get the same
 // way. Free of dependencies (node:util types only): the doctor parses with it before anything is installed.
 import type { ParseArgsOptionsConfig } from 'node:util';
@@ -40,8 +40,8 @@ export const COMMON_OPTIONS = {
   'metrics-interval': { type: 'string' },
   'health-port': { type: 'string' },
   'update-check-hours': { type: 'string' },
-  settings: { type: 'string' }, // Track Q: runtime settings file (default <config dir>/settings.json)
-  set: { type: 'string', multiple: true }, // Track Q: --set key=value (runtime setting at start-up)
+  settings: { type: 'string' }, // runtime settings file (default <config dir>/settings.json)
+  set: { type: 'string', multiple: true }, // --set key=value (runtime setting at start-up)
   help: { type: 'boolean', short: 'h' },
 } as const satisfies ParseArgsOptionsConfig;
 

@@ -1,4 +1,4 @@
-// Helpers for the home logistics e2e tests (wave 9, Track AG; docs/home.md) against bds-home
+// Helpers for the home logistics e2e tests (docs/home.md) against bds-home
 // (udp/19196, flat world, DIFFICULTY peaceful, truth pack with truth:chestput / container / stuff;
 // docker/compose.home.yml). Each test file runs the real afk task (tasks/registry.ts, wired by
 // tasks/context.ts like the CLI, `--no-config` style: settings and waypoints in memory, no world cache
@@ -71,12 +71,12 @@ export class HomeTruth extends GetTruth {
     return truthLoaded(this, 'chestput', [p.x, p.y, p.z, typeId, amount, stacks]);
   }
 
-  /** Track AV: give the item in `which` (a slot, or `boxes`: every shulker box) of the container at p the custom name `name` (truth:namebox). */
+  /** give the item in `which` (a slot, or `boxes`: every shulker box) of the container at p the custom name `name` (truth:namebox). */
   nameBox(p: Vec3, which: number | 'boxes', name: string): Promise<{ named: { slot: number; typeId: string }[] }> {
     return truthLoaded(this, 'namebox', [p.x, p.y, p.z, which, name]);
   }
 
-  /** Track AV: the same in a player's inventory (truth:nameinv). */
+  /** the same in a player's inventory (truth:nameinv). */
   nameInv(player: string, which: number | 'boxes', name: string): Promise<{ named: { slot: number; typeId: string }[] }> {
     return this.ok('nameinv', [player, which, name]);
   }

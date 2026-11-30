@@ -1,4 +1,4 @@
-// Track E7 (docs/early-game.md "Dusk", "The shell's blocks", "The end line", ADR 0104): the obtain job's controller with
+// docs/early-game.md "Dusk", "The shell's blocks", "The end line", decision 0104: the obtain job's controller with
 // a fake host at dusk: a mine step running when dusk comes is ended, the job says where it spends the night and waits,
 // at dawn it says so and mines the rest; a job started by night runs on; the shell's blocks are dug before dusk and at
 // the end; the end line goes through sayEnd (past the chat rate limit).
@@ -41,19 +41,19 @@ interface Opts {
   plan?: ShelterPlan;
   /** The plan from where the bot stands (after the night rule gave up). */
   fallback?: ShelterPlan;
-  /** Track E9: the morning rule's answers (mutable): why the job waits, what is still near, the census. */
+  /** the morning rule's answers (mutable): why the job waits, what is still near, the census. */
   morning?: { why?: string | undefined; holding?: string | undefined };
-  /** Track E9: the controller's wall clock (ms). */
+  /** the controller's wall clock (ms). */
   now?: () => number;
-  /** Track E9: the first n crafts of this item make nothing and say `why` (through `say`, set by the test to the controller's observeReply). */
+  /** the first n crafts of this item make nothing and say `why` (through `say`, set by the test to the controller's observeReply). */
   craftFails?: { item: string; n: number; why: string; say?: (m: string) => void };
-  /** Track E9: home, as the host reports it. */
+  /** home, as the host reports it. */
   home?: { x: number; y: number; z: number };
-  /** Track E9: the first n iron mines gain nothing and say `health low`; `health` is what the host reports. */
+  /** the first n iron mines gain nothing and say `health low`; `health` is what the host reports. */
   mineLow?: { n: number; health: { v: number }; say?: (m: string) => void };
-  /** Track E11: the night's wayOut port (`morningWay`): what it says when the job goes on; calls are counted. */
+  /** the night's wayOut port (`morningWay`): what it says when the job goes on; calls are counted. */
   wayOut?: { says: string | undefined; calls: number; at?: number[] };
-  /** Track E11: the first n smelts make nothing and say `why` (`smelt: timeout in the furnace at ...`). */
+  /** the first n smelts make nothing and say `why` (`smelt: timeout in the furnace at ...`). */
   smeltFails?: { n: number; why: string; say?: (m: string) => void };
 }
 
@@ -456,7 +456,7 @@ describe('Track E7: the obtain job at dusk (jobDusk)', () => {
     morning.why = undefined; // the cap: the rule lets go, the witch is still there
     await result;
     expect(h.replies.find((r) => r.includes('dawn: going on'))).toMatch(/^get test: dawn: going on after \d+ s \(the morning did not clear: witch 4 blocks off\) \(paused at !mine iron_ore 5\)$/);
-    // a clear morning (the rule on, nothing near): the line of Track E7, no morning line
+    // a clear morning (the rule on, nothing near): the line of no morning line
     const t2 = { t: 6000 };
     const g = host({ longMine: true, time: t2, morning: {} });
     const r2 = start(g, [{ item: 'iron_helmet', n: 1 }]);

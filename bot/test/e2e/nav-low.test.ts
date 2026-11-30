@@ -1,5 +1,5 @@
-// Track R7 (docs/pathfinding.md "A walk that starts or ends where the body is held low (Track R7)";
-// decisions/0072-reachability.md "R7") on bds-pve: a fence under a roof's eave, the eave's block 1.5 over the fence's top,
+// docs/pathfinding.md "A walk that starts or ends where the body is held low";
+// decisions/0072-reachability.md "R7"; on bds-pve: a fence under a roof's eave, the eave's block 1.5 over the fence's top,
 // where the server holds the body crouched (its box 1.49 high) with no sneak key.
 //   probe-*   what the server does with the body on that top: forward with no key, forward sneaking (the per-tick
 //             positions, the corrections, the box height the server sends)

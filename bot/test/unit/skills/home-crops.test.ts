@@ -1,4 +1,4 @@
-// Track BJ (decision 0052, docs/home.md "Decision table"): harvested crops are no longer kept whole as food.
+// decision 0052, docs/home.md "Decision table": harvested crops are no longer kept whole as food.
 // The food reserve (`foodReserve`) is filled by the other food first, then the crops by food value; their
 // surplus is unloaded; `seedReserve` of each item `!farm` replants stays; cooked food is never unloaded.
 import { describe, expect, it } from 'vitest';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F16 (docs/flight.md "A window under a roof refills from the box (Track F16)"): a corridor trip
+// e2e (tag @bds), docs/flight.md "A window under a roof refills from the box": a corridor trip
 // that starts underground, in the corridor world of fly-corridor (test/unit/skills/fly-corridor-world.ts: a 3 x 3 bore
 // 140 long, a bend, 30 more, a 2-high section, a closed chamber round the goal), with `flyCave on` (the windows
 // flown in the cave style, each proven before its takeoff) and the live `fireworksMin` 32. The body is put 3 blocks
@@ -8,7 +8,7 @@
 //   runout   F16_LOOSE (default 3) loose and the box: a window refills when the loose ones are fewer than its proof needs
 //   nocell   0 loose, the box, the floor round the start a path block (no full top for the box): the refusal before
 //            anything is placed, the window walked to its first goal, the refill from there
-//   invfull  0 loose, the box, every other slot full: Track F13's refusal (no slot that leaves one for the box)
+//   invfull  0 loose, the box, every other slot full: the refill's refusal (no slot that leaves one for the box)
 // Seen first: the build, a scripted fly-over into a fresh world cache and the coarse layer over it (as fly-corridor).
 // Env: F16_CASES (default all), F16_RUNS (runs a case, default 1), F16_OUT (a JSONL file of the runs), F16_EXPECT=0
 // (record only: the tree before the change), F16_LOOSE, the FLY_BDS_* of fly-truth.ts, FLY_AREA, FLY_VERBOSE=1.

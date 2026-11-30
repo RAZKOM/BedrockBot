@@ -100,7 +100,7 @@ export interface PanelCliOptions {
   events?: boolean;
   /** The config file's content (default `{}`). */
   config?: Record<string, unknown>;
-  /** Track P4: start in this directory again (a restart: the queue file, the waypoints and the cache as the last run left them). */
+  /** start in this directory again (a restart: the queue file, the waypoints and the cache as the last run left them). */
   dir?: string;
 }
 

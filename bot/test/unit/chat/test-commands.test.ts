@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): `!test` on the real afk registry (chat/commands-test.ts): the arguments, the kit sources, the files,
+// decision 0075: `!test` on the real afk registry (chat/commands-test.ts): the arguments, the kit sources, the files,
 // and the guard: with testMode off nothing is sent and the respawn is not claimed.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,7 +121,7 @@ describe('!test on the afk registry', () => {
     expect(said[3]).toMatch(/^usage: !test inv full \| early/);
     settings.set('testMode', 'on');
     chat.handle(consoleLine('!test inv full'));
-    // Track T3 follow-up: a first reply before the handler returns (the panel takes the replies said meanwhile)
+    // a first reply before the handler returns (the panel takes the replies said meanwhile)
     expect(said[4]).toBe('test inv full: started (the operator check first); the plan line follows in chat');
     await new Promise((r) => setTimeout(r, 20));
     expect(said[5]).toMatch(/^test: the test harness needs cheats on and the bot op'd/); // not spawned: no op

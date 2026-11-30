@@ -1,4 +1,4 @@
-// Process manager (PLAN.md task 7.8, Track Q; docs/processes.md). One process controls the bot at a
+// Process manager (PLAN.md task 7.8; docs/processes.md). One process controls the bot at a
 // time: every tick the manager asks each registered process whether it wants control (`wants()`),
 // gives control to the one with the highest priority, pauses (does not stop) the one it replaces and
 // resumes it when the higher one is done. Modelled on Baritone's PathingControlManager.
@@ -21,7 +21,7 @@
 import type { Metrics } from '../../connection/metrics.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // decision 0059: job events
-import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // Track D2: a user process says its lines in its command's scope
+import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // a user process says its lines in its command's scope
 import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
 import { Watchdog, type BodySignal, type Progress, type WatchRecord } from './watchdog.ts'; // decision 0152: the watchdog
 
@@ -32,7 +32,7 @@ export const PRIORITY = {
   night: 80,
   guard: 60,
   user: 40,
-  chore: 30, // Track X: automatic chores (food gathering) below user commands, above the home return
+  chore: 30, // automatic chores (food gathering) below user commands, above the home return
   home: 20,
 } as const;
 
@@ -89,7 +89,7 @@ interface Entry {
   state: EntryState;
   /** Order of addition (user processes: the newest wins among equals). */
   seq: number;
-  /** Track D2: the command that added a user process (its lines are that command's); auto processes belong to none. */
+  /** the command that added a user process (its lines are that command's); auto processes belong to none. */
   scope: CommandScope | undefined;
 }
 

@@ -1,4 +1,4 @@
-// Track R2 (docs/pathfinding.md "Reachability (Track R1)", its R2 part; decisions/0072-reachability.md "R2"): a real
+// docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md "R2": a real
 // place as a bench world. A box of the bot's world cache (world/cache/export.ts, the 2-bit classes) becomes the
 // bench's voxels (vox.ts), so the closed loop (test/unit/skills/reach-sim.ts) walks it as it walks a generated world:
 // solid is grass on the surface, dirt for 3 under it and stone deeper (the cache does not keep block names); water

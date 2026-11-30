@@ -1,4 +1,4 @@
-// Track L2 (docs/flight.md "Landing by time", "L2"; decisions/0076-land-by-time.md, the L2 addendum): the landing search's
+// docs/flight.md "Landing by time", "L2"; decisions/0076-land-by-time.md, the L2 addendum: the landing search's
 // probe (landing.ts LandingDeps.probe) over the navigator: a bounded walking plan from a landing cell to within 1.5 of the
 // goal (reach.ts probePath: no digging, no pillars, no long falls), its answer with the path's blocks and the walk's
 // planned ticks (landprice.ts probeTicks: the move costs without the preference terms that are no time), so a confirmed
@@ -21,7 +21,7 @@ export interface LandingProbeOptions {
   surface?: boolean;
   /** Called after each probe with what it cost (the bench's and the log's numbers). */
   onProbe?: (s: { from: Vec3; budget: ProbeBudget; outcome: ProbeOutcome; expanded: number; ms: number; wallMs: number; cost: number }) => void;
-  /** Track W2: each found path, with the cell it starts from (the flight hands the chosen landing's path to the walk after it). */
+  /** each found path, with the cell it starts from (the flight hands the chosen landing's path to the walk after it). */
   onPath?: (path: PathNode[], from: Vec3) => void;
 }
 

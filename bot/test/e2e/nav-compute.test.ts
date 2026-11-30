@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track AB (docs/pathfinding.md "Compute", decisions/0023): the planner in a worker
+// e2e (tag @bds), docs/pathfinding.md "Compute", decisions/0023: the planner in a worker
 // thread on bds-move. Each scenario runs with `plannerThreads` 1 (the worker) and 0 (in-thread, the
 // behaviour before the worker) on the same terrain:
 //   house   the nav-stairs layout's house walk (around a wall, up 2 levels of stairs, through a door):

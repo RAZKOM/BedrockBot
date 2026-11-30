@@ -1,5 +1,5 @@
-// Track F4b (docs/flight.md "Corridor flight"): the underground stretch of a corridor flown on the route
-// planner (ADR 0058) from standing, a chain of trackers along it.
+// docs/flight.md "Corridor flight": the underground stretch of a corridor flown on the route
+// planner (decision 0058) from standing, a chain of trackers along it.
 //
 // One RouteTracker plans every request through all its goals to the last, so a stretch of 150 blocks
 // gets partial plans (the 2 s budget runs out half way) and the tail of a partial plan can leave the body
@@ -14,7 +14,7 @@
 // `flyStretch` binds the chain to the InputLoop for one stretch the way route/live.ts `flyRoute` binds one
 // tracker (the same rocket plumbing, rocket.ts RocketHand), plus: the world's chunk arrivals tell the
 // trackers (noteWorldChange), and a correction that puts the server's body more than HELD_ERROR behind the
-// local one while gliding is counted as the server holding the body (a chunk it has not loaded: ADR 0055),
+// local one while gliding is counted as the server holding the body (a chunk it has not loaded: decision 0055),
 // with one note naming the chunk edge.
 import type { Vec3 } from '../../../connection/types.ts';
 import { silentLogger, type Logger } from '../../../log.ts';
@@ -30,7 +30,7 @@ import type { Window } from './stretches.ts';
 /** Goals per tracker of the chain, and how many goals before the active one's end the next one is made. */
 export const CHAIN_WINDOW = 5;
 export const CHAIN_AHEAD = 2;
-/** The search budget per request and the heuristic's weight (Track F3's route weight: the greedy search finds a bore's plan in a few hundred nodes). */
+/** The search budget per request and the heuristic's weight (the route weight: the greedy search finds a bore's plan in a few hundred nodes). */
 export const STRETCH_PLAN_NODES = 40_000;
 export const STRETCH_PLAN_MS = 600;
 export const STRETCH_WEIGHT = 2;
@@ -57,23 +57,23 @@ export interface ChainOptions {
   yaw: number;
   window?: number;
   ahead?: number;
-  /** Track F5b: the cave style's rules on every tracker of the chain, and the search's risk weight (route/types.ts RISK_COST by default). */
+  /** the cave style's rules on every tracker of the chain, and the search's risk weight (route/types.ts RISK_COST by default). */
   rules?: TrackerRules;
   riskCost?: number;
-  /** Track F5b: the window's plan proven before the takeoff (executor.ts `prove`): the first tracker takes every goal and flies it as its first plan. */
+  /** the window's plan proven before the takeoff (executor.ts `prove`): the first tracker takes every goal and flies it as its first plan. */
   firstPlan?: RoutePlan;
-  /** Track F6: the requests' heuristic through the air (RouteRequest.geodesic) and the search's pieces (RouteRequest.pieces). */
+  /** the requests' heuristic through the air (RouteRequest.geodesic) and the search's pieces (RouteRequest.pieces). */
   geodesic?: boolean;
   pieces?: number;
-  /** Track F8: the searches sweep the burns between the extremes (RouteRequest.midBurns). */
+  /** the searches sweep the burns between the extremes (RouteRequest.midBurns). */
   midBurns?: boolean;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's (tracker.ts TrackerOptions.kit). */
+  /** the burn of the rockets in the hand where it is not the plain one's (tracker.ts TrackerOptions.kit). */
   kit?: Readonly<KitBurn>;
-  /** Track F7: the cells a body may stand on (tracker.ts TrackerOptions.floor: the bail-out sinks onto a dry one). */
+  /** the cells a body may stand on (tracker.ts TrackerOptions.floor: the bail-out sinks onto a dry one). */
   floor?: (x: number, y: number, z: number) => boolean | undefined;
-  /** Track F19: every tracker's landing stage begins unpowered (RouteRequest.landUnpowered). */
+  /** every tracker's landing stage begins unpowered (RouteRequest.landUnpowered). */
   landUnpowered?: boolean;
-  /** Track F19: the rockets the trackers plan with at most (0: a glide window, no rocket in any of its plans). */
+  /** the rockets the trackers plan with at most (0: a glide window, no rocket in any of its plans). */
   rockets?: number;
   note?: (msg: string) => void;
 }
@@ -103,11 +103,11 @@ export class TrackerChain {
 
   private make(from: number, to: number, yaw: number): RouteTracker {
     const o = this.o;
-    // the last window lands: its own edge set and weight when given (Track F3's landing edges, after the takeoff window)
+    // the last window lands: its own edge set and weight when given (the landing edges, after the takeoff window)
     const last = to >= o.goals.length && from > 0;
     const library = last && o.landLibrary !== undefined ? o.landLibrary : o.library;
     const weight = last && o.landWeight !== undefined ? o.landWeight : o.weight;
-    // Track F5b: the proven plan answers the first tracker's first request (the search is not run twice)
+    // the proven plan answers the first tracker's first request (the search is not run twice)
     let first = from === 0 ? o.firstPlan : undefined;
     const plan: Planner = (req) => {
       if (first) {
@@ -139,7 +139,7 @@ export class TrackerChain {
     });
   }
 
-  /** Track F5b: the window flying has bailed out (the brake, the sink): no hand-over to the next window. */
+  /** the window flying has bailed out (the brake, the sink): no hand-over to the next window. */
   get bailing(): boolean {
     return this.active.bailing;
   }
@@ -183,7 +183,7 @@ export class TrackerChain {
   }
 
   /**
-   * Track F6: the rocket the active tracker asked for this tick was not used (the loop's burn still runs, no slot, the
+   * the rocket the active tracker asked for this tick was not used (the loop's burn still runs, no slot, the
    * cooldown): its belief drops the fresh burn it assumed (tracker.ts fireHeld). Without this the belief burnt a rocket
    * the body never had, read the body's plain step as "the burn ended after 1 tick" and re-timed the plan to it.
    */
@@ -203,7 +203,7 @@ export class TrackerChain {
 
   /** One tick: the control to fly now. */
   tick(body: ChainBody, now: number): TrackerOutput {
-    // (Track F19: a glide window's trackers see no rocket in the hand, so no plan of theirs fires one)
+    // (a glide window's trackers see no rocket in the hand, so no plan of theirs fires one)
     const b = this.o.rockets !== undefined && body.rockets > this.o.rockets ? { ...body, rockets: this.o.rockets } : body;
     const n = this.o.goals.length;
     // the next window, made CHAIN_AHEAD goals before the active one's end (it overlaps by one goal)
@@ -244,7 +244,7 @@ export class TrackerChain {
 }
 
 /**
- * Track F5b: the request that proves a window before its takeoff (executor.ts `prove`): the plan from standing at `from`
+ * the request that proves a window before its takeoff (executor.ts `prove`): the plan from standing at `from`
  * (the look towards the first goal) through every goal of the window at the live budget, with the stretch's margin,
  * weight and edge set; `proofOf` reads the answer.
  */
@@ -252,7 +252,7 @@ export function windowRequest(w: Pick<Window, 'goals'>, from: Vec3, rockets: num
   const first = w.goals[0] ? goalPoint(w.goals[0]) : { x: from.x, y: from.y, z: from.z + 1 };
   const yaw = (Math.atan2(-(first.x - from.x), first.z - from.z) * 180) / Math.PI;
   const start: RouteState = { pos: { x: from.x, y: from.y, z: from.z }, vel: { x: 0, y: 0, z: 0 }, yaw, boost: { ...NO_BOOST }, gliding: false, rockets: o.rockets !== undefined ? Math.min(rockets, o.rockets) : rockets, ...(o.kit ? { kit: o.kit } : {}), wp: 0 };
-  // (Track F6: the proof's search prices the risk, measures the way and runs in pieces as the trackers' do, so the plan proven is the plan flown)
+  // (the proof's search prices the risk, measures the way and runs in pieces as the trackers' do, so the plan proven is the plan flown)
   return {
     start,
     goals: w.goals,
@@ -281,12 +281,12 @@ export interface StretchDeps extends Omit<RocketDeps, 'loop'> {
   plan?: Planner;
   /** Chunk columns arriving (the world's onColumnLoaded); the trackers check their corridors again. */
   columnLoaded?: (fn: (cx: number, cz: number) => void) => () => void;
-  /** Track F7: the cells a body may stand on (the bail-out's dry floor; the live model's real solids). */
+  /** the cells a body may stand on (the bail-out's dry floor; the live model's real solids). */
   floor?: (x: number, y: number, z: number) => boolean | undefined;
   log?: Logger;
 }
 
-/** The landing window's edge set (Track F3's landing edges: the brake approaches and settles; 6 of 6 offline against 2 of 6 without at the bend). */
+/** The landing window's edge set (the landing edges: the brake approaches and settles; 6 of 6 offline against 2 of 6 without at the bend). */
 export const STRETCH_LAND_LIBRARY: RouteRequest['library'] = 'landing';
 
 export interface StretchOptions {
@@ -299,17 +299,17 @@ export interface StretchOptions {
   landLibrary?: RouteRequest['library'];
   maxTicks?: number;
   window?: number;
-  /** Track F5b: the cave style's rules on the trackers, the search's risk weight, and the window's plan proven before the takeoff. */
+  /** the cave style's rules on the trackers, the search's risk weight, and the window's plan proven before the takeoff. */
   rules?: TrackerRules;
   riskCost?: number;
   firstPlan?: RoutePlan;
-  /** Track F6: the searches' heuristic through the air (RouteRequest.geodesic) and their pieces (RouteRequest.pieces). */
+  /** the searches' heuristic through the air (RouteRequest.geodesic) and their pieces (RouteRequest.pieces). */
   geodesic?: boolean;
   pieces?: number;
   midBurns?: boolean;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's: the window's trackers plan and track on it. */
+  /** the burn of the rockets in the hand where it is not the plain one's: the window's trackers plan and track on it. */
   kit?: Readonly<KitBurn>;
-  /** Track F19: the window's plans begin their landing unpowered (RouteRequest.landUnpowered), and the rockets they may plan with at most (0: a glide window). */
+  /** the window's plans begin their landing unpowered (RouteRequest.landUnpowered), and the rockets they may plan with at most (0: a glide window). */
   landUnpowered?: boolean;
   rockets?: number;
   note?: (msg: string) => void;
@@ -319,7 +319,7 @@ export type StretchEnd = 'done' | 'ground' | 'failed' | 'timeout' | 'stopped';
 
 export interface StretchReport {
   end: StretchEnd;
-  /** Track F5b: the flight bailed out (stopped and sank to the floor) before its landing. */
+  /** the flight bailed out (stopped and sank to the floor) before its landing. */
   bailed: boolean;
   ticks: number;
   rockets: number;
@@ -395,8 +395,8 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       finish?.(out.done ? 'done' : 'ground');
       return;
     }
-    // Track F7: the glide ended in water (BDS ends it there): the window is over, the executor takes the body from the pool (a
-    // body in water has no takeoff, ADR 0068). Before, a bail-out that sank into a pool on bds-fly2 kept the window alive for
+    // the glide ended in water (BDS ends it there): the window is over, the executor takes the body from the pool (a
+    // body in water has no takeoff, decision 0068). Before, a bail-out that sank into a pool on bds-fly2 kept the window alive for
     // its 900 ticks (45 s in the water, 20 corrections) before the tick cap ended it.
     if (wasGliding && !state.gliding && state.inWater && chain.reached < chain.goals) {
       finish?.('ground');
@@ -416,16 +416,16 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
     }
     const c = out.control;
     hand.tick(tick);
-    // the glide from the first airborne tick (the loop holds the request one input; Track F0 / F3), as live.ts
+    // the glide from the first airborne tick (the loop holds the request one input), as live.ts
     const glide = state.gliding || !state.onGround;
     loop.setCommand({ yaw: c.yaw, pitch: c.pitch, jump: c.jump === true, glide, forward: 0, strafe: 0, sprint: false, sneak: false });
     if (c.fire) {
-      // Track F7: a rocket goes when the tracker asks for one, a burn still running or not (as route/live.ts fires): the tracker's
+      // a rocket goes when the tracker asks for one, a burn still running or not (as route/live.ts fires): the tracker's
       // belief applies the plans' rule (none before the burn's earliest end, primitives.ts inBurnTail) and the loop extends the
       // boost to the later end (F0: the union of the two lifetimes). Held until the running burn's end, which the plans never
       // assumed, the plan's reference boosted on while the body did not, and the window bailed out "off the plan".
       if (r.slot >= 0 && hand.canFire(tick) && serverGliding) hand.fire(r.slot, state.pos, tick);
-      else chain.fireHeld(); // Track F6: the belief must not burn a rocket the body never had
+      else chain.fireHeld(); // the belief must not burn a rocket the body never had
     }
     if (tick >= max) finish?.('timeout');
   });
@@ -437,7 +437,7 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       heldBy(e.local, e.server, e.error);
     } else if (e.kind === 'glide' && !(e as { refused?: true }).refused) serverGliding = e.gliding;
   });
-  /** ADR 0055's held body: the server's body behind the local one along the heading, a chunk edge named when it is at one. */
+  /** decision 0055's held body: the server's body behind the local one along the heading, a chunk edge named when it is at one. */
   const heldBy = (local: Vec3 | undefined, server: Vec3, error: number | undefined): void => {
     const s = loop.state;
     if (!s.gliding || !local || error === undefined || error < HELD_ERROR) return;

@@ -2,7 +2,7 @@
 // kill, and a resumable goto. PvE ONLY: nothing here ever targets a player (the combat skill refuses
 // players itself, and every target list below skips them).
 //
-// Since wave 6 (PLAN.md 7.8, Track Q) every behaviour is a process of the ProcessManager
+// Every behaviour (PLAN.md 7.8) is a process of the ProcessManager
 // (tasks/process/manager.ts, docs/processes.md), which gives control to one of them at a time:
 //   flee (100) > guard fighting in place (85) > night shelter (80) > guard fight (60)
 //   > the owner's command: goto / follow / come / kill / gather (40, newest on top) > home return (20)
@@ -11,7 +11,7 @@
 // followDistance, sprint, allowBreak, ...) are read live from RuntimeSettings (config/settings.ts).
 //
 // Rules (evaluated every tick by the manager through the processes' wants()):
-// - flee (v2, wave 7 Track W, docs/pve.md "Flee"): health below `fleeHealth` (default 8) with a
+// - flee (v2, docs/pve.md "Flee"): health below `fleeHealth` (default 8) with a
 //   hostile alive within 16 blocks, or a creeper within 6 with health below 10 -> first the runAway
 //   goal to 12 blocks from every threat; then the shelter (else home) only when no threat is between
 //   (its bearing more than 60 degrees off the home bearing, or it is farther than home); otherwise on
@@ -19,12 +19,12 @@
 //   hostile it eats below health 10. While the health stays low the bot only defends in place. Not
 //   while night safety is already walking to the shelter (same place; interrupting would count as a
 //   failed retreat). A kill job does not survive a flight.
-// - trip readiness (wave 7 Track W, tasks/process/readiness.ts): come / follow / kill / a walk of more
+// - trip readiness (tasks/process/readiness.ts): come / follow / kill / a walk of more
 //   than 16 blocks first eats and puts on armour when food or health is below 14.
 // - guard (when on): the hostile closest to the bot (or the one that hit it in the last 10 s, or one
 //   that targets it) within `guardRadius` of the home point (of the bot when no home is set or while
 //   a command runs) is fought. Neutral mobs only when they hit or target the bot. Players never. Not
-//   while a kill job is the active process (it is fighting already). Track AO: a mob not within reach
+//   while a kill job is the active process (it is fighting already). a mob not within reach
 //   needs a probe path of at most `guardReach` blocks (else ignored 30 s); during a user walk only mobs
 //   within reach or melee threats within 6 path blocks (`guardWhileWalking`; docs/pve.md).
 // - night: while night safety wants the shelter, inside it the bot only defends in place (85, above
@@ -37,36 +37,36 @@ import { silentLogger, type Logger } from '../log.ts';
 import { events } from '../events/bus.ts'; // decision 0059: combat.flee
 import { bladeScore, CombatController, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
 import { ARCHER_TYPES, bareType, classify, entityFeet, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
-import * as targeting from '../skills/combat/targeting.ts'; // Track V: reachability-aware targeting, creeper rank
-import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // Track AO: path-reachable guard targets
-import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // Track M1: the always-on strike layer
-import { dodgeStep, POTION_STEP_TICKS, potionSideStep, type DodgeShooter } from '../skills/combat/dodge.ts'; // Track M1 round 2: across the line of fire
-import { canSealHere, seal, sealCells, openSide, type SealDeps } from '../skills/survival/seal.ts'; // Track M1: the last floor
-import { clickableName } from '../skills/place/place.ts'; // Track E10: the seal's faces
+import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
+import { PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
+import { Reflex, REFLEX_REACH } from '../skills/combat/reflex.ts'; // the always-on strike layer
+import { dodgeStep, POTION_STEP_TICKS, potionSideStep, type DodgeShooter } from '../skills/combat/dodge.ts'; // across the line of fire
+import { canSealHere, seal, sealCells, openSide, type SealDeps } from '../skills/survival/seal.ts'; // the last floor
+import { clickableName } from '../skills/place/place.ts'; // the seal's faces
 import { FollowController, type FollowLoop, type FollowTarget } from '../skills/follow/follow.ts';
 import type { Goal, NavGoal } from '../skills/nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../skills/types.ts';
-import { headInWater } from '../skills/survival/surface.ts'; // Track BF
-import { chooseFood } from '../skills/survival/eat.ts'; // Track M1: the eat floor
-import { EAT_BEFORE_SPRINT_LOST } from '../skills/survival/index.ts'; // Track M2
-import { BladeProcess, type BladeSmith } from './process/blade.ts'; // Track M9
-import { RiseProcess, type RiseView } from './creeper-rise.ts'; // Track E12 (`creeperRise`)
-import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // Track K8 (`healHome`)
-/** Track K8 (`healHome`): a far leg of the flight on foot keeps within this of home (or of the flight's start if farther). */
+import { headInWater } from '../skills/survival/surface.ts';
+import { chooseFood } from '../skills/survival/eat.ts'; // the eat floor
+import { EAT_BEFORE_SPRINT_LOST } from '../skills/survival/index.ts';
+import { BladeProcess, type BladeSmith } from './process/blade.ts';
+import { RiseProcess, type RiseView } from './creeper-rise.ts'; // `creeperRise`
+import { HEAL_FAR, HealHomeProcess } from './heal-home.ts'; // `healHome`
+/** `healHome`: a far leg of the flight on foot keeps within this of home (or of the flight's start if farther). */
 export const FLEE_TETHER = 64;
-import { throwawayCount } from '../skills/mine/wire.ts'; // Track E12: the rise's blocks
-import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // Track E13 (`workArchers`)
+import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
+import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
 import { Hotbar } from '../world/hotbar.ts';
 import type { Inventory } from '../world/inventory.ts';
 import { armourScore, WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
-import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/inventory/junk.ts'; // Track B12
+import { dropOrders, junkOf, junkPickup, type JunkItem } from '../skills/inventory/junk.ts';
 import { etaFor, GotoProcess, navRemaining, settingsMover, type GotoProcessOptions, type ProcessMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type Process, type ProcessStatus, type StopReason } from './process/manager.ts';
 import { failed as failedResult, skillResult, type JobResult } from './process/result.ts'; // decision 0150
 import type { Progress } from './process/watchdog.ts'; // decision 0152
-import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts'; // Track W
-import { PlayerLocator } from './process/locator.ts'; // Track W
+import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts';
+import { PlayerLocator } from './process/locator.ts';
 
 export interface GuardSettings {
   on: boolean;
@@ -85,7 +85,7 @@ export interface PveNight {
   wantsShelter(): boolean;
   inside(): boolean;
   readonly state: string;
-  /** NightSafety.status() (`timeOfDay` for the trip rules; Track W). */
+  /** NightSafety.status() (`timeOfDay` for the trip rules). */
   status?(): Record<string, unknown>;
 }
 
@@ -94,7 +94,7 @@ export interface PveWorld {
   readonly entities: ReadonlyMap<bigint, EntityInfo>;
   readonly inventory: Inventory;
   readonly self: { readonly runtimeId: bigint; readonly health: number; readonly food?: number };
-  /** Track BF: drowning attribution (the eyes in water); optional. */
+  /** drowning attribution (the eyes in water); optional. */
   blockAt?(p: Vec3): { name: string } | undefined;
 }
 
@@ -103,8 +103,8 @@ export type PveLoop = CombatLoop & FollowLoop & { waitTicks?(n: number): Promise
 
 /** BotSkills as PvE uses it (`BotSkills` satisfies it). */
 export interface PveSkills extends CombatMover {
-  collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean }): Promise<unknown>; // Track B12: the filter (the junk stays on the ground)
-  /** Track M1: the seal-in floor places and digs (BotSkills has both). */
+  collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean }): Promise<unknown>; // the filter (the junk stays on the ground)
+  /** the seal-in floor places and digs (BotSkills has both). */
   place?(p: Vec3, opts?: { item?: string | string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }): Promise<{ ok: boolean; reason?: string }>;
   dig?(p: Vec3): Promise<{ ok: boolean; reason?: string }>;
 }
@@ -122,9 +122,9 @@ export interface PveDeps {
   log?: Logger;
   metrics?: Metrics;
   options?: PveOptions;
-  /** The task's process manager (Track Q). Default: an own one driven by the loop. */
+  /** The task's process manager. Default: an own one driven by the loop. */
   processes?: ProcessManager;
-  /** Live settings (Track Q). Default: in memory, with `options` applied as start-up values. */
+  /** Live settings. Default: in memory, with `options` applied as start-up values. */
   settings?: RuntimeSettings;
 }
 
@@ -137,15 +137,14 @@ export interface KillResult {
   fights: FightResult[];
 }
 
-export const DEFAULT_GUARD_RADIUS = 16;
 const CHASE_EXTRA = 16;
 const KILL_SEARCH = 32;
 const FLEE_SCAN = 16;
-/** Track B12: the rounds of throwing away the junk a collect after a fight picked up, and the ticks the inventory settles first. */
+/** the rounds of throwing away the junk a collect after a fight picked up, and the ticks the inventory settles first. */
 const JUNK_ROUNDS = 3;
 const JUNK_SETTLE_TICKS = 10;
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
-// ---- flee v2 (Track W) ----
+// ---- flee v2 ----
 /** First leg: at least this far from every threat. */
 export const FLEE_AWAY = 12;
 /** When home is blocked (or there is none): run on up to this far. */
@@ -159,29 +158,29 @@ export const FLEE_EAT_BELOW = 10;
 /** ... when every hostile is at least this far. */
 export const FLEE_EAT_CLEAR = 8;
 /** A creeper this close with health below FLEE_CREEPER_HEALTH: flee whatever fleeHealth says. */
-export const FLEE_CREEPER_RANGE = 8; // merge: same radius as targeting.wantsFlee (Track V, CREEPER_AVOID_RANGE)
+export const FLEE_CREEPER_RANGE = 8; // merge: same radius as targeting.wantsFlee (CREEPER_AVOID_RANGE)
 export const FLEE_CREEPER_HEALTH = 10;
 /**
- * Track E7 (`creeperReach`, docs/pve.md "A creeper in reach"): a creeper's blast hurts within this of the feet (3D):
+ * `creeperReach`, docs/pve.md "A creeper in reach": a creeper's blast hurts within this of the feet (3D):
  * measured 8.6 at 4 blocks and 2.0 at 5.5, no armour.
  */
 export const CREEPER_BLAST_REACH = 6;
 /**
- * Track E7: a fuse seen lit this many ticks, the creeper within CREEPER_BLAST_REACH: the body leaves. The fuse runs 31
+ * a fuse seen lit this many ticks, the creeper within CREEPER_BLAST_REACH: the body leaves. The fuse runs 31
  * ticks (every measured case). In the tunnel replica the reflex's strikes cut the fuse 9 times of 9 and the longest it
  * burned was 21 to 23 ticks: a strike that comes late leaves no time. From 12 the body has 19 ticks to run.
  */
 export const CREEPER_LIT_BACKOFF = 12;
 /**
- * Track E7: strikes that keep a creeper off: with these or fewer needed to kill it (a stone pickaxe or better on a full
+ * strikes that keep a creeper off: with these or fewer needed to kill it (a stone pickaxe or better on a full
  * creeper: 5), the reflex's strikes from reach killed it in 13 of 13 replica runs, no blast. A fist or a block (20) does
- * not keep it off (Track M1: 2 strikes, lit, 4.1 damage).
+ * not keep it off (2 strikes, lit, 4.1 damage).
  */
 export const CREEPER_STRIKES_MAX = 5;
-/** Track E7: with strikes that do not keep it off, a creeper this close (feet, 3D) starts the back-off. */
+/** with strikes that do not keep it off, a creeper this close (feet, 3D) starts the back-off. */
 export const CREEPER_BACKOFF_RANGE = 5;
 
-/** Track E7: the strikes needed for this creeper (health unknown or 0: a full 20) are few enough to keep it off. */
+/** the strikes needed for this creeper (health unknown or 0: a full 20) are few enough to keep it off. */
 export function creeperStrikesEnough(health: number | undefined, damage: number): boolean {
   if (!(damage > 0)) return false;
   const hp = health !== undefined && health > 0 ? health : 20;
@@ -195,7 +194,7 @@ const FLEE_RECOVER_MS = 60_000;
 /** While recovering, a melee hostile this close starts a flight. */
 const FLEE_RECOVER_SCAN = 12;
 /**
- * Ranged mobs: running from them in a line only gives them targets; not a reason for a recovery flight. Track E13: hostiles.ts
+ * Ranged mobs: running from them in a line only gives them targets; not a reason for a recovery flight. hostiles.ts
  * RANGED_TYPES itself (this list had no parched, breeze or shulker, and an `evoker` id the game does not have).
  */
 export const FLEE_RANGED: ReadonlySet<string> = RANGED_TYPES;
@@ -210,13 +209,13 @@ const FLEE_SAFE_MS = 2000;
 export const FLEE_CAUGHT_RANGE = 2.5;
 export const FLEE_CAUGHT_MS = 3000;
 
-// ---- Track M1: the floors (docs/pve.md "Never die to common mobs (Track M1)", ADR 0079) ----
+// ---- the floors (docs/pve.md "Never die to common mobs", decision 0079) ----
 /** Health at or below this with a melee mob within FLOOR_CRITICAL_RANGE: running is not working; the next floor. */
 export const FLOOR_CRITICAL = 4;
 export const FLOOR_CRITICAL_RANGE = 3;
 /** Health at or below this with a hit taken in the last 3 s (an archer, a witch) is critical too. */
 export const FLOOR_CRITICAL_HIT = 8;
-/** Track M1 round 2: with SEAL_CROWD shooters in sight and the shell possible, critical from this health (hit in the last 3 s). */
+/** with SEAL_CROWD shooters in sight and the shell possible, critical from this health (hit in the last 3 s). */
 export const FLOOR_CRITICAL_CROWD = 14;
 export const SEAL_CROWD = 3;
 /** A flight that ended caught or cornered this recently (ms) counts as failed (the next floor). */
@@ -224,14 +223,14 @@ export const FLOOR_FAILED_MS = 20_000;
 /** The elytra flee and the seal-in are tried at most once in this long (ms) each. */
 export const FLOOR_RETRY_MS = 30_000;
 /**
- * Track M3: with `fleeFly` on and a takeoff possible, the elytra flee is the first answer to a flee trigger with no blade
- * in the hotbar (a fist does not end a fight: every bare-handed death of Tracks M1 and M2 was a bot running on foot at
+ * with `fleeFly` on and a takeoff possible, the elytra flee is the first answer to a flee trigger with no blade
+ * in the hotbar (a fist does not end a fight: every bare-handed death in the mob tests was a bot running on foot at
  * low health), and with a blade once the health is at most this (the flight on foot first: a blade wins most fights, and
  * a takeoff costs the chestplate for the flight).
  */
 export const FLY_FIRST_HEALTH = 6;
 /**
- * Track M3 (docs/flight.md "The landing looks at hostile mobs"): the reflex's reach (eye to box) while a flight comes down
+ * docs/flight.md "The landing looks at hostile mobs": the reflex's reach (eye to box) while a flight comes down
  * onto its landing. The server takes a hit up to 6.2 (docs/pve.md "Server rules"); on the ground the reflex strikes at 3.9
  * because a strike there pushes the mob away. A body that sinks onto a mob pushes nothing aside (the knockback goes along
  * the line from the body, here straight down): what counts is the strikes that land before the mob can reach up, and a
@@ -239,7 +238,7 @@ export const FLY_FIRST_HEALTH = 6;
  * twice before that.
  */
 export const FLIGHT_STRIKE_REACH = 5.5;
-/** Track M3: with no blade and the elytra flee able, a shooter in sight within FLEE_SCAN starts it below this health (as WITCH_FLEE_HEALTH for the flight on foot). */
+/** with no blade and the elytra flee able, a shooter in sight within FLEE_SCAN starts it below this health (as WITCH_FLEE_HEALTH for the flight on foot). */
 export const FLY_SHOOTER_HEALTH = 14;
 /** Sealed in: open up again once the health is back to this and no mob is within 16 or it is day (at most after SEAL_MAX_MS). */
 export const SEAL_LEAVE_HEALTH = 20;
@@ -249,7 +248,7 @@ const POTION_AIM_COS = 0.65;
 /** Builds of a surface shell before the bot settles in it as it is (the second from where the body is then). */
 const SEAL_TRIES = 2;
 /**
- * Archers a lone duel closes in on (Track M1): running in the open from one keeps the bot in its range. Track E13: hostiles.ts
+ * Archers a lone duel closes in on: running in the open from one keeps the bot in its range. hostiles.ts
  * ARCHER_TYPES itself, the one archer list (this copy had no parched). By type only: a drowned with a trident is an archer for
  * the fight's sprint-in (isArcher) and a melee mob for these rules, as before (the duel, the work fight and the shooter
  * memory were measured on skeletons and pillagers; a drowned walks in and strikes as well as it throws).
@@ -274,32 +273,32 @@ export const WITCH_THROW_NEAR = 2.5;
 /** After her throw the next is 61 ticks (3 s) away: she is fought first at any health within WITCH_FIRST_RANGE for this (ms). */
 export const WITCH_WINDOW_MS = 2000;
 /**
- * Track E12 (`workGuard`, docs/early-game.md "The mine's dangers (Track E12)", ADR 0119): with guard off, an archer within
+ * `workGuard`, docs/early-game.md "The mine's dangers", decision 0119: with guard off, an archer within
  * this (feet, 3D) with a line on a bot at work that aims at it or hit it in the last 10 s is fought by guard's fight.
  */
 export const WORK_ARCHER_RANGE = 16;
-/** Track E12: the user processes that are not work for `workGuard` (a kill job fights already; a walk the owner sent goes on). */
+/** the user processes that are not work for `workGuard` (a kill job fights already; a walk the owner sent goes on). */
 export const WORK_GUARD_SKIP: ReadonlySet<string> = new Set(['kill', 'follow', 'come', 'goto']);
 /**
- * Track E12: an archer is fought for the work only while it is the only one in WORK_ARCHER_RANGE with a line on the bot,
+ * an archer is fought for the work only while it is the only one in WORK_ARCHER_RANGE with a line on the bot,
  * aiming or not (two: the fight on one left the other shooting, and a second fight begun at 12 health ended in a death).
  */
 export const WORK_ARCHERS_MAX = 1;
-/** Track E12: a fight for the work on an archer starts only at this health or more (an approach from 16 costs 4 to 8). */
+/** a fight for the work on an archer starts only at this health or more (an approach from 16 costs 4 to 8). */
 export const WORK_ARCHER_HEALTH = 14;
 /**
- * Track M11 (`workGuard`, docs/pve.md "workGuard"): a witch a fight for the work went for and did not kill is held: the work
+ * `workGuard`, docs/pve.md "workGuard": a witch a fight for the work went for and did not kill is held: the work
  * waits and she is fought again (not ignored for the fight's 30 s) while she is alive and within this (feet, 3D) or aiming
  * at the bot. On the Realm (2026-11-22) the fight's approach failed at once, she was ignored 30 s, and the job walked off
  * exploring with her following and throwing (13 damage).
  */
 export const WORK_WITCH_HOLD_RANGE = 16;
-/** Track M11: a hold lasts at most this from the first fight (a witch no fight reaches, behind a wall or over a ravine), ms. */
+/** a hold lasts at most this from the first fight (a witch no fight reaches, behind a wall or over a ravine), ms. */
 export const WORK_WITCH_HOLD_MS = 60_000;
-/** Track M11: a held witch is fought again this long after a fight on her ended, ms (the hold stands still in between). */
+/** a held witch is fought again this long after a fight on her ended, ms (the hold stands still in between). */
 export const WORK_WITCH_REFIGHT_MS = 1000;
 /**
- * Track M11: fights in a row on the held witch that ended `unreachable` end the hold (she stands where no fight gets to,
+ * fights in a row on the held witch that ended `unreachable` end the hold (she stands where no fight gets to,
  * on a pillar or over a gap: standing still in her throw range is worse than the job going on; the fight's 30 s ignore
  * then applies as before). The Realm's first fight was unreachable only because the body was inside a block.
  */
@@ -308,7 +307,7 @@ export const WORK_WITCH_UNREACHABLE_MAX = 2;
 export const DODGE_RANGE = 16;
 export const DODGE_MELEE = 6;
 
-// ---- Track M2: hold the ground against what a fist keeps out (docs/pve.md "Track M2") ----
+// ---- hold the ground against what a fist keeps out (docs/pve.md "Track M2") ----
 /** At most this many melee mobs within HOLD_RANGE are held off by the reflex (it strikes 3 a tick, each every 10 ticks). */
 export const HOLD_MAX = 3;
 export const HOLD_RANGE = 8;
@@ -329,7 +328,7 @@ export interface HoldInput {
 }
 
 /**
- * Track M2: stand and let the reflex strike instead of running with the back turned. The bare idle nights of Track M1 and the
+ * stand and let the reflex strike instead of running with the back turned. The bare idle nights and the
  * bare `mixed-8` runs with the reflex off died the same way: a bot at 1 to 4 health ran 40 blocks with a zombie at 2 to 4
  * behind it, hit every few seconds, until it was dead (a zombie is as fast as a running bot, and at food 6 or less the bot
  * cannot sprint). A fist strike every 10 ticks from 3.9 keeps one zombie out of its own reach (pve-rules `kite`: 16 to 23
@@ -341,9 +340,9 @@ export function holdGround(i: HoldInput): boolean {
   return i.reflex && i.melee >= 1 && i.melee <= HOLD_MAX && !i.other && i.meleeHits < 2;
 }
 
-// ---- Track M4: early-game kits (docs/pve.md "Track M4", ADR 0079 addendum) ----
+// ---- early-game kits (docs/pve.md "Track M4", decision 0079 addendum) ----
 /**
- * Track M4: the rules of this track, each a switch the gauntlet can turn off to measure it (test/e2e/gaunt-mobs.test.ts
+ * the early-kit rules, each a switch the gauntlet can turn off to measure it (test/e2e/gaunt-mobs.test.ts
  * MOBS_RULES, MOBS_AB_RULE). Not settings: they only change choices the guard and the flight on foot already make.
  */
 export interface PveRules {
@@ -361,49 +360,49 @@ export interface PveRules {
   /** Home is no place to flee to while an archer or a witch stands within SHOOTER_HOME of it (fleeLeg `homeShot`). */
   shooterHome: boolean;
   /**
-   * Track M5: at low health the way home has to be clear of archers and witches too, not only home (shooterOnWay): no live
+   * at low health the way home has to be clear of archers and witches too, not only home (shooterOnWay): no live
    * one within SHOOTER_WAY of the line from the bot to home, seen or not. The danger being over (nothing within FLEE_SCAN
    * for 2 s) no longer makes home clear on its own then.
    */
   shooterWay: boolean;
   /**
-   * Track M5: no bite in the flight on foot while the bot is poisoned and a witch or an archer is within FLEE_SCAN + 8, seen
+   * no bite in the flight on foot while the bot is poisoned and a witch or an archer is within FLEE_SCAN + 8, seen
    * or not (poisonBite), unless the food is down to FOOD_SPRINT_EAT. A bite slows the body for 1.6 s and heals nothing while
    * the poison holds the health down.
    */
   poisonBite: boolean;
   /**
-   * Track M5: the witch is not the first target at WITCH_CROWD_HEALTH or under while an archer with a line on the bot is
+   * the witch is not the first target at WITCH_CROWD_HEALTH or under while an archer with a line on the bot is
    * within FLEE_SCAN (firstTarget): her harming (6) and one arrow (4) are the health. The floors decide as for any mob.
    */
   witchCrowd: boolean;
   /**
-   * Track M6: the flight on foot also starts at fleeHealth or over when the health is at most one round of the shooters
+   * the flight on foot also starts at fleeHealth or over when the health is at most one round of the shooters
    * in sight (volleyLow): VOLLEY_MIN_SHOOTERS or more archers within FLEE_SCAN and a witch within VOLLEY_WITCH_RANGE, each
    * counted at its own last hit on the bot (before one: VOLLEY_ARROW less the armour worn, VOLLEY_HARMING). Only when the
    * flee starts.
    */
   volley: boolean;
   /**
-   * Track M6: with no blade in the hotbar an archer with a line on the bot within FLEE_SCAN is run from at any health
+   * with no blade in the hotbar an archer with a line on the bot within FLEE_SCAN is run from at any health
    * (bareArcher), not fought with a fist: a pillager hits every 47 ticks from 2 to 5 blocks while a fist chases it, and
    * about every 26 s from 8 to 10 once the flight on foot keeps it there.
    */
   bareArcher: boolean;
   /**
-   * Track M7: with a diamond or netherite sword and the reflex on, guard's fight on a witch it fights first is a rush
+   * with a diamond or netherite sword and the reflex on, guard's fight on a witch it fights first is a rush
    * (FightOptions.rush): the approach sprints, the shield stays down, no re-pick within reach, a creeper in between only lit
    * or within RUSH_CREEPER_NEAR. The witch's poison was the live kit's lowest health (witchRushes).
    */
   witchRush: boolean;
   /**
-   * Track M7: a carried milk bucket is drunk when the poison would still take more than CURE_MIN_LOSS, with no witch within
+   * a carried milk bucket is drunk when the poison would still take more than CURE_MIN_LOSS, with no witch within
    * CURE_WITCH_CLEAR (she poisons again a bot that is not poisoned) and every mob FLEE_EAT_CLEAR away (milkCure). The live
    * kit carries no milk: without it nothing changes.
    */
   milkCure: boolean;
   /**
-   * Track M9: with no blade carried, a `far` leg with an archer within FLEE_SCAN + 8 (followingArcher) runs FOLLOW_RUN past it (followRunRadius,
+   * with no blade carried, a `far` leg with an archer within FLEE_SCAN + 8 (followingArcher) runs FOLLOW_RUN past it (followRunRadius,
    * no FLEE_FAR cap), so the walk is long and straight enough to sprint the whole way: a pillager runs about as fast as a
    * sprint and stops to shoot only within 8, while the short legs before sprinted a third of the time and let it close in.
    * A long leg the planner cannot find falls back to fleeRadius for the rest of the flight. No home leg while that archer
@@ -414,19 +413,19 @@ export interface PveRules {
    */
   followRun: boolean;
   /**
-   * Track M9: with no blade carried, a `far` leg from an archer that follows (followingArcher) jumps while it sprints on straight level runs
+   * with no blade carried, a `far` leg from an archer that follows (followingArcher) jumps while it sprints on straight level runs
    * (GotoOptions.sprintJump, follower.ts sprintJumpOk) while the food is over SPRINT_JUMP_FOOD. A new way of moving the
    * body: off by default.
    */
   sprintJump: boolean;
   /**
-   * Track M9: no blade carried, a lone archer in sight (no other hostile within BLADE_LONE), health BLADE_CRAFT_HEALTH or
+   * no blade carried, a lone archer in sight (no other hostile within BLADE_LONE), health BLADE_CRAFT_HEALTH or
    * over and the materials for a sword: craft one where the bot stands (tasks/process/blade.ts) instead of running, then
    * guard fights with it. Places a crafting table and leaves it standing: off by default.
    */
   craftBlade: boolean;
   /**
-   * Track M10: with no blade carried, a flight on foot that started within BACK_HOME_ARM of home leaves the bot armed to go
+   * with no blade carried, a flight on foot that started within BACK_HOME_ARM of home leaves the bot armed to go
    * back; once nothing runs and the way is clear (backHomeBlock: no melee threat within FLEE_SCAN + 8 of the bot and no
    * archer or witch within FLEE_SCAN of it, seen or not; none within SHOOTER_HOME of home or SHOOTER_WAY of the way there)
    * it walks home as the home return (returnHome). In the flight the home leg is not taken past an archer or a witch on the
@@ -435,7 +434,7 @@ export interface PveRules {
    */
   backHome: boolean;
   /**
-   * Track M10: with no blade carried and an archer following, the flight on foot may take its home leg while home lies ahead
+   * with no blade carried and an archer following, the flight on foot may take its home leg while home lies ahead
    * (homeAhead: every archer and witch known is farther from home than the bot by FOLLOW_HOME_LEAD and none is on the way),
    * and that leg closes the doors and gates it opens behind it, so a home with walls and a door shuts the follower out. Guard
    * does not chase an archer out of reach with a fist (it backs off and shoots from 2 to 5 blocks). Off by default (a home
@@ -443,13 +442,13 @@ export interface PveRules {
    */
   followHome: boolean;
   /**
-   * Track E3 (docs/pve.md "The blade strike"): the reflex strikes with the hotbar's blade when the hand holds a block, a
+   * docs/pve.md "The blade strike": the reflex strikes with the hotbar's blade when the hand holds a block, a
    * digging tool between digs or nothing, and the hand goes back in the same tick (combat.ts swapHandOk). A pillar holds
    * its block: 0.9 a strike against a stone sword's 5.
    */
   bladeStrike: boolean;
   /**
-   * Track E7 (docs/pve.md "A creeper in reach", ADR 0079 decisions 70 and 71, ADR 0104): with guard off (nothing fights
+   * docs/pve.md "A creeper in reach", decision 0079 decisions 70 and 71, decision 0104: with guard off (nothing fights
    * the creeper: guard's own hit and run does when it is on), the body leaves a creeper that the reflex's strikes do not
    * deal with (the flight on foot, `creeper`, whatever the health): one within CREEPER_BLAST_REACH whose fuse has burned
    * CREEPER_LIT_BACKOFF ticks, or one within CREEPER_BACKOFF_RANGE while the strike in hand is too weak to keep it off
@@ -461,7 +460,7 @@ export interface PveRules {
    */
   creeperReach: boolean;
   /**
-   * Track K8 (docs/pve.md "After a flee: home to heal", ADR 0139): after a flee (on foot or by elytra), while the health is
+   * docs/pve.md "After a flee: home to heal", decision 0139: after a flee (on foot or by elytra), while the health is
    * under fleeHealth + FLEE_RECOVER, the body goes to the nearer of the shelter and home within HEAL_FAR (400) when
    * backHomeBlock is clear and holds there to heal (tasks/heal-home.ts); jobs and chores wait, a command after the flee
    * disarms it. The flee also eats under that mark with food under 18 (a bite's clearance holding).
@@ -469,19 +468,19 @@ export interface PveRules {
   healHome: boolean;
 }
 export const PVE_RULES_DEFAULT: Readonly<PveRules> = { legHold: true, archerDuel: true, fleeLong: true, poison: true, shooterHome: true, shooterWay: true, poisonBite: true, witchCrowd: true, volley: true, bareArcher: true, witchRush: true, milkCure: true, followRun: true, sprintJump: false, craftBlade: false, backHome: true, followHome: false, bladeStrike: true, creeperReach: false, healHome: true };
-/** Track M10 (`followHome`): home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
+/** `followHome`: home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
 export const FOLLOW_HOME_LEAD = 4;
-/** Track M10 (`backHome`): a flight on foot that starts within this of home (blocks, level) arms the way back. */
+/** `backHome`: a flight on foot that starts within this of home (blocks, level) arms the way back. */
 export const BACK_HOME_ARM = 48;
-/** Track M10 (`backHome`): armed this long after the last flight at most (ms); a bot still out then guards itself where it is. */
+/** `backHome`: armed this long after the last flight at most (ms); a bot still out then guards itself where it is. */
 export const BACK_HOME_MS = 10 * 60_000;
-/** Track M10 (`backHome`): within this of home (blocks, level) the bot is home: disarmed. */
+/** `backHome`: within this of home (blocks, level) the bot is home: disarmed. */
 export const BACK_HOME_AT = 3;
-/** Track M10 (`backHome`): looked at every this many ticks. */
+/** `backHome`: looked at every this many ticks. */
 const BACK_HOME_EVERY = 10;
 
 /**
- * Track M10 (`backHome`): why the bot may not walk home yet, or undefined when it may. `melee`: threats other than archers
+ * `backHome`: why the bot may not walk home yet, or undefined when it may. `melee`: threats other than archers
  * and witches within FLEE_SCAN + 8 of the bot; `shooter`: an archer or a witch within FLEE_SCAN of the bot (seen or not);
  * `homeShot`: one within SHOOTER_HOME of home; `wayShot`: one within SHOOTER_WAY of the way there (shooterOnWay, the
  * remembered ones too). An archer 16 to 24 off to the side does not hold the walk: the way does not pass within its range.
@@ -493,35 +492,35 @@ export function backHomeBlock(i: { melee: number; shooter: boolean; homeShot: bo
   if (i.wayShot) return `an archer or a witch within ${SHOOTER_WAY} of the way home`;
   return undefined;
 }
-/** Track M9 (`followRun`): a far leg from an archer that follows ends this far beyond the archer's distance (blocks). */
+/** `followRun`: a far leg from an archer that follows ends this far beyond the archer's distance (blocks). */
 export const FOLLOW_RUN = 32;
-/** Track M9 (`followRun`): the radius of such a leg (from every threat). */
+/** `followRun`: the radius of such a leg (from every threat). */
 export function followRunRadius(nearest: number): number {
   return (Number.isFinite(nearest) ? nearest : FLEE_AWAY) + FOLLOW_RUN;
 }
-/** Track M9 (`sprintJump`): the sprint-jump only while the food is over this (EAT_BEFORE_SPRINT_LOST: the flight eats from there down). */
+/** `sprintJump`: the sprint-jump only while the food is over this (EAT_BEFORE_SPRINT_LOST: the flight eats from there down). */
 export const SPRINT_JUMP_FOOD = EAT_BEFORE_SPRINT_LOST;
-/** Track M7 (`milkCure`): milk is drunk only when the poison would still take more than this (health). */
+/** `milkCure`: milk is drunk only when the poison would still take more than this (health). */
 export const CURE_MIN_LOSS = 3;
-/** Track M7 (`milkCure`): no milk with a live witch this close (blocks): she throws poison at a bot that is not poisoned. */
+/** `milkCure`: no milk with a live witch this close (blocks): she throws poison at a bot that is not poisoned. */
 export const CURE_WITCH_CLEAR = 16;
-/** Track M7 (`milkCure`): what is drunk. */
+/** `milkCure`: what is drunk. */
 export const CURE_ITEM = 'milk_bucket';
-/** Track M7 (`milkCure`): checked every this many ticks. */
+/** `milkCure`: checked every this many ticks. */
 const CURE_EVERY = 5;
-/** Track M6 (`volley`): an archer that has not hit the bot yet counts this much (an arrow or a bolt with no armour is 3 to 5). */
+/** `volley`: an archer that has not hit the bot yet counts this much (an arrow or a bolt with no armour is 3 to 5). */
 export const VOLLEY_ARROW = 4;
-/** Track M6 (`volley`): a witch that has not hit the bot yet counts her harming potion (6 through any armour). */
+/** `volley`: a witch that has not hit the bot yet counts her harming potion (6 through any armour). */
 export const VOLLEY_HARMING = 6;
-/** Track M6 (`volley`): one shooter's last hit counts at most this (an arrow or a bolt on normal is 3 to 5, her harming 6). */
+/** `volley`: one shooter's last hit counts at most this (an arrow or a bolt on normal is 3 to 5, her harming 6). */
 export const VOLLEY_SHOT_MAX = 6;
-/** Track M6 (`volley`): a witch counts within this (blocks): she throws from 8, not from 12. */
+/** `volley`: a witch counts within this (blocks): she throws from 8, not from 12. */
 export const VOLLEY_WITCH_RANGE = 10;
-/** Track M6 (`volley`): the rule is for a group: at least this many shooters in sight (one archer is the duel's). */
+/** `volley`: the rule is for a group: at least this many shooters in sight (one archer is the duel's). */
 export const VOLLEY_MIN_SHOOTERS = 2;
 
 /**
- * Track M6 (`volley`): one round of the shooters in sight: the sum of what each one did with its last hit, else its default.
+ * `volley`: one round of the shooters in sight: the sum of what each one did with its last hit, else its default.
  * An archer's default is VOLLEY_ARROW less the bot's own armour (`armour`: points worn, 0 to 20; each point takes 4 % off, as
  * the game's armour does), so a group of skeletons that has not hit yet is not taken for 4 a shot against the netherite set
  * (1.5 an arrow measured through it). Her harming is magic: no armour takes from it.
@@ -530,21 +529,21 @@ export function volleyRound(shots: readonly { kind: 'archer' | 'witch'; last?: n
   const arrow = VOLLEY_ARROW * (1 - Math.min(20, Math.max(0, armour)) / 25);
   return shots.reduce((s, x) => s + (x.last ?? (x.kind === 'witch' ? VOLLEY_HARMING : arrow)), 0);
 }
-/** Track M5 (`witchCrowd`): at this health or under, a witch with an archer shooting is not fought first (harming 6 + an arrow 4). */
+/** `witchCrowd`: at this health or under, a witch with an archer shooting is not fought first (harming 6 + an arrow 4). */
 export const WITCH_CROWD_HEALTH = 10;
-/** Track M5 (`witchCrowd`): only with a blade below this score (combat.ts bladeScore: a diamond sword's): stone and iron. */
+/** `witchCrowd`: only with a blade below this score (combat.ts bladeScore: a diamond sword's): stone and iron. */
 export const WITCH_CROWD_BLADE = 207;
-/** Track M5 (`shooterWay`): an archer or a witch this close to the way home (blocks, level) keeps a bot at low health from it: a skeleton's range. */
+/** `shooterWay`: an archer or a witch this close to the way home (blocks, level) keeps a bot at low health from it: a skeleton's range. */
 export const SHOOTER_WAY = 16;
 /**
- * Track M5: an archer or a witch the server stopped sending this far from the bot or more (blocks) is out of range, not
+ * an archer or a witch the server stopped sending this far from the bot or more (blocks) is out of range, not
  * dead: remembered. bds-pve sent skeletons 24, 40 and 56 off and not 72, 88 or 104 (pve-m5 `range`, 2026-11-16).
  */
 export const SHOOTER_LOST_FAR = 48;
-/** Track M5: how long such an archer or witch is remembered at its last place (ms). */
+/** how long such an archer or witch is remembered at its last place (ms). */
 export const SHOOTER_MEMORY_MS = 60_000;
 
-/** Track M5: the level distance from `p` to the segment a-b (blocks). */
+/** the level distance from `p` to the segment a-b (blocks). */
 export function segmentDistance(p: { x: number; z: number }, a: { x: number; z: number }, b: { x: number; z: number }): number {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -552,10 +551,10 @@ export function segmentDistance(p: { x: number; z: number }, a: { x: number; z: 
   const t = len2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2));
   return Math.hypot(p.x - (a.x + t * dx), p.z - (a.z + t * dz));
 }
-/** Track M4: an archer or a witch this close to home (blocks, level) keeps the flight on foot from going home. */
+/** an archer or a witch this close to home (blocks, level) keeps the flight on foot from going home. */
 export const SHOOTER_HOME = 16;
 /**
- * Track M4: the extra length of an away or far leg (blocks). The walk sprints only while more than 8 blocks of straight path
+ * the extra length of an away or far leg (blocks). The walk sprints only while more than 8 blocks of straight path
  * are left (follower.ts runLength: 5 plus the 3 it keeps to stop in), and a leg was about as long as that: in the traces of
  * the early-kit screen the flight on foot had the sprint in 13 % of its away ticks and 0 % of its far ticks and covered
  * 0.18 to 0.20 blocks a tick, under a walk's 0.216 (a sprint is 0.281).
@@ -567,16 +566,16 @@ export function fleeRadius(phase: 'away' | 'far', nearest: number, long: boolean
   const base = phase === 'far' ? Math.min(FLEE_FAR, Math.max(FLEE_AWAY + 4, nearest + 6)) : FLEE_AWAY + 4;
   return long ? Math.min(FLEE_FAR, base + FLEE_LONG) : base;
 }
-/** Track M4: the archer duel at home holds within this of home (blocks, level): the duel's own walk takes it this far out. */
+/** the archer duel at home holds within this of home (blocks, level): the duel's own walk takes it this far out. */
 export const ARCHER_DUEL_HOME = 16;
 /**
- * Track M4: no archer duel at this health or under (after the poison): an arrow is 3 to 5 with no armour. With the duel at
+ * no archer duel at this health or under (after the poison): an arrow is 3 to 5 with no armour. With the duel at
  * any health and the poison rule on, the stone kit's `seal-5` fought two skeletons at 2 to 5 health and died in 4 of 5.
  */
 export const ARCHER_DUEL_MIN = 5;
-/** Track M4: a new leg of the flight on foot holds this long (ms) unless a threat comes within FLEE_URGENT. */
+/** a new leg of the flight on foot holds this long (ms) unless a threat comes within FLEE_URGENT. */
 export const FLEE_LEG_HOLD_MS = 2000;
-/** Track M4: home or far is left for away only when the nearest threat is this much inside FLEE_AWAY. */
+/** home or far is left for away only when the nearest threat is this much inside FLEE_AWAY. */
 export const FLEE_LEG_BAND = 3;
 
 export type FleeLeg = 'away' | 'home' | 'far';
@@ -594,15 +593,15 @@ export interface FleeLegInput {
   sinceLeg: number;
   /** How long `homeOk` has held without a break (ms; undefined: not known, no wait). */
   homeOkMs?: number;
-  /** Track M4 (`shooterHome`): an archer or a witch within SHOOTER_HOME of home: no home leg, not even far enough out. */
+  /** `shooterHome`: an archer or a witch within SHOOTER_HOME of home: no home leg, not even far enough out. */
   homeShot?: boolean;
   /** The legHold rule (PveRules). */
   hold: boolean;
 }
 
 /**
- * The leg of the flight on foot. Without `hold` the rule of Track W: home once FLEE_AWAY clear and home clear (or cornered,
- * or safe), else far once FLEE_AWAY clear, else away. Track M4 (`hold`): on the gauntlet a bot at 1 to 3 health (a witch's
+ * The leg of the flight on foot. Without `hold` the rule of home once FLEE_AWAY clear and home clear (or cornered,
+ * or safe), else far once FLEE_AWAY clear, else away. `hold`: on the gauntlet a bot at 1 to 3 health (a witch's
  * poison stops at 1) changed leg every 10 to 20 ticks while a husk walked after it at 10 to 12 and a skeleton came in and out
  * of view at 15; every change is a new walk, and a new walk stops the body, so it ran at a walk and the next arrow killed it
  * (iron and no-kit `mixed-8`). So a leg holds FLEE_LEG_HOLD_MS unless a threat comes within FLEE_URGENT, and home or far
@@ -644,7 +643,7 @@ export interface FloorInput {
   critical: boolean;
   /** The elytra flee can go now (setting on, the kit at hand, open sky over the body, not tried within FLOOR_RETRY_MS). */
   fly: boolean;
-  /** Track M3: the elytra flee comes before the flight on foot (no blade in the hotbar, or the health at most FLY_FIRST_HEALTH). */
+  /** the elytra flee comes before the flight on foot (no blade in the hotbar, or the health at most FLY_FIRST_HEALTH). */
   flyFirst?: boolean;
   /** The seal-in can go now (setting on, enough blocks, a placer, not tried within FLOOR_RETRY_MS). */
   seal: boolean;
@@ -654,7 +653,7 @@ export interface FloorInput {
  * The health rule, in order: no danger (or a duel that is worth it): fight on; clear of every mob by FLEE_EAT_CLEAR with
  * food to eat: eat; else back off (the flight on foot, the reflex striking behind) unless running has failed (caught,
  * cornered) or the health is critical next to a melee mob; then the elytra flee, then the seal-in, then defend in place.
- * Track M3: where the elytra flee can go and `flyFirst` holds, it comes before the flight on foot.
+ * where the elytra flee can go and `flyFirst` holds, it comes before the flight on foot.
  */
 export function pveFloor(i: FloorInput): Floor {
   if (!i.danger || i.canDuel) return 'fight';
@@ -666,7 +665,7 @@ export function pveFloor(i: FloorInput): Floor {
   return 'defend';
 }
 
-/** Track M3: what an elytra flee came to, as the guard reads it (skills/fly/flee.ts FleeFlight). */
+/** what an elytra flee came to, as the guard reads it (skills/fly/flee.ts FleeFlight). */
 export interface FleeFlightResult {
   /** The body stands on ground again after a flight. */
   ok: boolean;
@@ -695,75 +694,75 @@ export class PveController {
   /** Mobs not to pick again until the time (performance.now()). */
   readonly ignore = new Map<bigint, number>();
   /**
-   * Track M11 (`workGuard`): the witch a fight for the work went for and has not killed: since (the first fight's end), the
+   * `workGuard`: the witch a fight for the work went for and has not killed: since (the first fight's end), the
    * last fight's end, the fights, the fights in a row that ended unreachable (performance.now() ms). Cleared at her death,
    * out of WORK_WITCH_HOLD_RANGE and not aiming, WORK_WITCH_HOLD_MS, WORK_WITCH_UNREACHABLE_MAX, or no job at work.
    */
   workWitch: { rid: bigint; since: number; endedAt: number; fights: number; unreachable: number } | undefined;
-  /** Track AO: why and since when each ignored mob is ignored (status, the hit rule). */
+  /** why and since when each ignored mob is ignored (status, the hit rule). */
   readonly ignoreWhy = new Map<bigint, targeting.IgnoreNote>();
-  /** Track AO: bounded probe plans to guard candidates (cached per mob for 5 s). */
+  /** bounded probe plans to guard candidates (cached per mob for 5 s). */
   readonly pathReach: PathReach;
   private readonly unsubs: (() => void)[] = [];
   readonly stats = { fights: 0, kills: 0, flees: 0, guardTriggers: 0 };
-  /** The survival kit (eat, equip) for flee eating and trip readiness; wired by chat/commands-pve.ts (Track W). */
+  /** The survival kit (eat, equip) for flee eating and trip readiness; wired by chat/commands-pve.ts. */
   kit: (() => TripKit | undefined) | undefined;
   /**
-   * The stock steps of the trip readiness, in order (`addTripStock`): Track K1 (chat/commands-milk.ts, ADR 0096) the milk
-   * buckets missing to `milkKeep` out of the carried boxes and (at home) the home chests; Track R9 (chat/commands-rockets.ts,
-   * ADR 0097) rockets crafted from what is carried before a long trip that may fly. `needed(to)`: the trip's goal, if known.
+   * The stock steps of the trip readiness, in order (`addTripStock`): milk (chat/commands-milk.ts, decision 0096), the milk
+   * buckets missing to `milkKeep` out of the carried boxes and (at home) the home chests; rockets (chat/commands-rockets.ts,
+   * decision 0097) rockets crafted from what is carried before a long trip that may fly. `needed(to)`: the trip's goal, if known.
    */
   readonly tripStocks: TripStock[] = [];
-  /** The last hit the bot took (Track W: how many more it can take). */
+  /** The last hit the bot took (how many more it can take). */
   lastHit: { damage: number; at: number } | undefined;
   private readonly recentHits: { damage: number; at: number }[] = [];
-  /** Track M6 (`volley`): the last hit each mob (by the hit guess) and each type did to the bot. */
+  /** `volley`: the last hit each mob (by the hit guess) and each type did to the bot. */
   private readonly lastDamageBy = new Map<bigint, number>();
   private readonly lastDamageByType = new Map<string, number>();
-  /** Track M2: when the last melee hits came (performance.now ms; the hit guess blamed a melee mob). */
+  /** when the last melee hits came (performance.now ms; the hit guess blamed a melee mob). */
   private readonly meleeHitTimes: number[] = [];
-  /** Far players from the locator bar (Track W): `!come` beyond the entity range. */
+  /** Far players from the locator bar: `!come` beyond the entity range. */
   readonly locator: PlayerLocator;
-  /** Track M1: strikes every hostile within reach under every activity (the `mobReflex` setting). */
+  /** strikes every hostile within reach under every activity (the `mobReflex` setting). */
   readonly reflex: Reflex;
-  /** Track M1: hits taken by mob type (the attacker guess; `unknown` without one), for !pve and the counters. */
+  /** hits taken by mob type (the attacker guess; `unknown` without one), for !pve and the counters. */
   readonly taken: Record<string, number> = {};
-  /** Track M1: the floors taken (backoff, eat, fly, seal, defend), for the counters. */
+  /** the floors taken (backoff, eat, fly, seal, defend), for the counters. */
   readonly floors: Record<string, number> = {};
-  /** Track M4: this track's rules (PveRules), all on; the gauntlet turns one off to measure it. */
+  /** this track's rules (PveRules), all on; the gauntlet turns one off to measure it. */
   readonly rules: PveRules = { ...PVE_RULES_DEFAULT };
   /**
-   * Track M3 (docs/pve.md "The elytra flee"): the elytra flee as a flight mode, wired by chat/commands-pve.ts from the
+   * docs/pve.md "The elytra flee": the elytra flee as a flight mode, wired by chat/commands-pve.ts from the
    * flight's own entry point (chat/commands-fly.ts `flee`). `ready`: a flee can take off where the body stands now (the
    * elytra and the rockets at hand, open sky over it, no flight in the air); `go`: take off and land on safe ground far
    * from the hostiles, resolving with what happened (at once when no takeoff was made); `cancel`: drop it on the ground,
    * land it in the air; `active`: from the ask until its flight has ended.
    */
   fleeFlight: { ready(): boolean; go(why: string): Promise<FleeFlightResult>; cancel(): boolean; active(): boolean } | undefined;
-  /** Track M3: what the last elytra flee came to (the status, the tests). */
+  /** what the last elytra flee came to (the status, the tests). */
   lastFleeFlight: FleeFlightResult | undefined;
-  /** Track M9 (`craftBlade`): the crafter's side of the blade craft, wired by chat/commands-craft.ts. */
+  /** `craftBlade`: the crafter's side of the blade craft, wired by chat/commands-craft.ts. */
   bladeSmith: BladeSmith | undefined;
-  /** Track M9 (`craftBlade`): the blade craft (tasks/process/blade.ts). */
+  /** `craftBlade`: the blade craft (tasks/process/blade.ts). */
   readonly bladeProcess: BladeProcess;
-  /** Track E12 (`creeperRise`): up from a creeper whose fuse burns under the feet (tasks/creeper-rise.ts). */
+  /** `creeperRise`: up from a creeper whose fuse burns under the feet (tasks/creeper-rise.ts). */
   readonly riseProcess: RiseProcess;
-  /** Track E13 (`workArchers`): two archers or more shooting at a job at work (tasks/work-archers.ts). */
+  /** `workArchers`: two archers or more shooting at a job at work (tasks/work-archers.ts). */
   readonly archersProcess: ArchersProcess;
-  /** Track K8 (`healHome`): home or the shelter to heal after a flee (tasks/heal-home.ts). */
+  /** `healHome`: home or the shelter to heal after a flee (tasks/heal-home.ts). */
   readonly healProcess: HealHomeProcess;
-  /** Track M3: an elytra flee was asked for and has not answered yet. */
+  /** an elytra flee was asked for and has not answered yet. */
   flyAsked = false;
   /**
-   * Track M3 (docs/flight.md "The landing looks at hostile mobs"): the reflex may strike under a flight right now (the
+   * docs/flight.md "The landing looks at hostile mobs": the reflex may strike under a flight right now (the
    * body is coming down onto its landing, or settling on it; wired by chat/commands-fly.ts with `flyLandMobs` on).
    */
   flightStrike: (() => boolean) | undefined;
 
   /**
-   * The elytra flee has the body: from the ask until its flight has ended. Track M2 found why this is needed: the flee
+   * The elytra flee has the body: from the ask until its flight has ended. Why this is needed: the flee
    * and guard outrank a trip on the ground and took the body straight back in 4 runs of 4 on bds-gaunt, and the takeoff
-   * never ran. Since Track M3 the flee's trip holds the body itself (a process over the flight on foot); this keeps the
+   * never ran. Now the flee's trip holds the body itself (a process over the flight on foot); this keeps the
    * flight on foot and guard from asking for it meanwhile.
    */
   flyHandover(): boolean {
@@ -789,7 +788,7 @@ export class PveController {
       selfRuntimeId: () => world.self.runtimeId,
       selfPos: () => (loop.state.ready ? loop.state.pos : undefined),
       headInWater: () => world.blockAt !== undefined && loop.state.ready && headInWater((p) => world.blockAt!(p), loop.state.pos),
-      poisonCause: () => this.rules.poison, // Track M4
+      poisonCause: () => this.rules.poison,
     });
     this.hotbar = new Hotbar(source, { inventory: world.inventory, runtimeId: () => world.self.runtimeId });
     this.combat = new CombatController({
@@ -804,15 +803,15 @@ export class PveController {
       logger: this.log,
     });
     this.follower = new FollowController({ loop, mover: this.mover, entities: () => world.entities, logger: this.log });
-    this.pathReach = new PathReach({ nav: () => probeNavOf(this.mover), log: this.log }); // Track AO
-    this.locator = new PlayerLocator(source); // Track W
+    this.pathReach = new PathReach({ nav: () => probeNavOf(this.mover), log: this.log });
+    this.locator = new PlayerLocator(source);
     this.reflex = new Reflex({
       loop,
       entities: () => world.entities,
       mobs: this.mobs,
       attack: (rid, o) => this.combat.attack(rid, o),
-      blade: () => this.rules.bladeStrike, // Track E3
-      // (Track M3: under a flight only while the body comes down onto its landing: flightStrike; from farther there)
+      blade: () => this.rules.bladeStrike,
+      // (under a flight only while the body comes down onto its landing: flightStrike; from farther there)
       enabled: () => this.settings.get('mobReflex') && !deps.inactive() && (this.processes.active?.name !== 'flight' || this.flightStrike?.() === true),
       reach: () => (this.processes.active?.name === 'flight' ? FLIGHT_STRIKE_REACH : REFLEX_REACH),
       grid: () => targeting.gridOf(this.mover),
@@ -833,8 +832,8 @@ export class PveController {
       });
     this.fleeProcess = this.processes.add(new FleeProcess(this));
     this.guardProcess = this.processes.add(new GuardProcess(this));
-    this.bladeProcess = this.processes.add(new BladeProcess(this)); // Track M9 (`craftBlade`, off by default)
-    // Track E12 (`creeperRise`, off by default): added after the flee, so a tie (both at the flee's priority) is the rise's
+    this.bladeProcess = this.processes.add(new BladeProcess(this)); // `craftBlade`, off by default
+    // `creeperRise`, off by default: added after the flee, so a tie (both at the flee's priority) is the rise's
     this.riseProcess = this.processes.add(
       new RiseProcess({
         on: () => this.settings.get('creeperRise'),
@@ -847,7 +846,7 @@ export class PveController {
         log: this.log,
       }),
     );
-    // Track E13 (`workArchers`, on by default; ADR 0120): added after the flee and the rise, so a tie at the flee's
+    // `workArchers`, on by default; decision 0120: added after the flee and the rise, so a tie at the flee's
     // priority is this rule's (walled in, no flight runs out of the shell)
     this.archersProcess = this.processes.add(
       new ArchersProcess({
@@ -877,7 +876,7 @@ export class PveController {
         log: this.log,
       }),
     );
-    // Track K8 (`healHome`): home or the shelter to heal after a flee, just over the user commands
+    // `healHome`: home or the shelter to heal after a flee, just over the user commands
     this.healProcess = this.processes.add(
       new HealHomeProcess({
         on: () => this.rules.healHome,
@@ -892,21 +891,21 @@ export class PveController {
         log: this.log,
       }),
     );
-    this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // Track M1 round 2: the shield while idle
-    this.unsubs.push(loop.onBeforeStep(() => this.noteWitchThrows())); // Track M1 round 2: the witch's throw window
-    this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // Track M1 round 2: out from under her potion
-    this.unsubs.push(loop.onBeforeStep(() => this.cureStep())); // Track M7: milk against the poison
-    this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // Track M10: home again after a flight
+    this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // the shield while idle
+    this.unsubs.push(loop.onBeforeStep(() => this.noteWitchThrows())); // the witch's throw window
+    this.unsubs.push(loop.onBeforeStep(() => this.potionStep())); // out from under her potion
+    this.unsubs.push(loop.onBeforeStep(() => this.cureStep())); // milk against the poison
+    this.unsubs.push(loop.onBeforeStep(() => this.backHomeStep())); // home again after a flight
     this.unsubs.push(
       this.mobs.onHit((g, damage, cause) => {
         if (cause === 'drowning') {
-          // Track BF: not a fight (no duel rule, no flee from a mob); the air came from the server's `air` value when it sent one
+          // not a fight (no duel rule, no flee from a mob); the air came from the server's `air` value when it sent one
           const air = this.mobs.selfAir;
           this.log.info(`pve: took ${damage.toFixed(1)} damage (drowning: head under water${air !== undefined ? `, air ${air}` : ''}), health ${this.health().toFixed(1)}`);
           return;
         }
         if (cause === 'poison') {
-          // Track M4: not a hit by a mob: no duel input (a tick of 1 made 2 x the last hit 2, and the duel went on at 3
+          // not a hit by a mob: no duel input (a tick of 1 made 2 x the last hit 2, and the duel went on at 3
           // health), counted apart
           this.taken.poison = (this.taken.poison ?? 0) + 1;
           this.d.metrics?.inc('pve.taken.poison');
@@ -914,13 +913,13 @@ export class PveController {
           return;
         }
         if (damage > 0) {
-          // Track M1: hits taken by type (the owner's counters)
+          // hits taken by type (the owner's counters)
           const k = g ? bareType(g.type) : 'unknown';
           this.taken[k] = (this.taken[k] ?? 0) + 1;
           this.d.metrics?.inc(`pve.taken.${k}`);
-          // Track W: the duel rule
+          // the duel rule
           this.lastHit = { damage, at: performance.now() };
-          // Track M6 (`volley`): what each shooter did with its last hit
+          // `volley`: what each shooter did with its last hit
           if (g) {
             this.lastDamageBy.set(g.runtimeId, damage);
             if (this.lastDamageBy.size > 64) this.lastDamageBy.delete(this.lastDamageBy.keys().next().value!);
@@ -940,7 +939,7 @@ export class PveController {
   }
 
   /**
-   * Track E12 (`creeperRise`): what the rise reads: the live creepers within 8 with their fuse, the throwaway blocks, the
+   * `creeperRise`: what the rise reads: the live creepers within 8 with their fuse, the throwaway blocks, the
    * two cells over the head (free: not solid in the planner's grid, or not known). undefined while inactive or dead.
    */
   riseView(): RiseView | undefined {
@@ -965,13 +964,13 @@ export class PveController {
     return { me, creepers, blocks: throwawayCount(this.d.world.inventory.slots), room: free(2) && free(3) };
   }
 
-  /** Track E13 (`workArchers`): the rule's counts (shells, cleared, jobs stopped, shells left open), for the e2e rows. */
+  /** `workArchers`: the rule's counts (shells, cleared, jobs stopped, shells left open), for the e2e rows. */
   get archerCounts(): Readonly<Record<string, number>> {
     return this.archersProcess.counts;
   }
 
   /**
-   * Track E13 (`workArchers`): the job at work for the archers rule: the active process is a user job that is work for
+   * `workArchers`: the job at work for the archers rule: the active process is a user job that is work for
    * `workGuard` (not a walk the owner sent, no kill job), guard off, not held by !pause.
    */
   workJob(): Process | undefined {
@@ -983,7 +982,7 @@ export class PveController {
   }
 
   /**
-   * Track E13: the live archers within ARCHERS_RANGE and MAX_DY of `me`, seen or not; `shooting`: it aims at the bot with
+   * the live archers within ARCHERS_RANGE and MAX_DY of `me`, seen or not; `shooting`: it aims at the bot with
    * a line on its eye, or hit it in the last 10 s (`workGuard`'s own test).
    */
   archersSeen(me: Vec3): ArcherSeen[] {
@@ -1004,7 +1003,7 @@ export class PveController {
     return out;
   }
 
-  /** Track E13: the live archers within r (feet, 3D) of p, seen or not. */
+  /** the live archers within r (feet, 3D) of p, seen or not. */
   archersNear(p: Vec3, r: number): Vec3[] {
     const out: Vec3[] = [];
     for (const e of this.d.world.entities.values()) {
@@ -1015,7 +1014,7 @@ export class PveController {
     return out;
   }
 
-  /** Track E13 (`workArchers`): what the rule reads; the costly parts only with a job at work and two archers in range, one shooting. */
+  /** `workArchers`: what the rule reads; the costly parts only with a job at work and two archers in range, one shooting. */
   archersView(): ArchersView | undefined {
     if (this.d.inactive() || !this.d.loop.state.ready || this.health() <= 0) return undefined;
     const me = this.position();
@@ -1034,7 +1033,7 @@ export class PveController {
     this.processes.stop(this.guardProcess);
     this.processes.stop(this.riseProcess);
     this.processes.stop(this.archersProcess);
-    this.processes.stop(this.healProcess); // Track K8
+    this.processes.stop(this.healProcess);
     if (this.ownManager) this.processes.dispose();
     for (const u of this.unsubs.splice(0)) u();
     this.reflex.dispose();
@@ -1042,7 +1041,7 @@ export class PveController {
     this.follower.dispose();
     this.mobs.dispose();
     this.hotbar.dispose();
-    this.locator.dispose(); // Track W
+    this.locator.dispose();
   }
 
   // ---- state -----------------------------------------------------------------------------------
@@ -1059,18 +1058,18 @@ export class PveController {
     return this.settings.get('fleeHealth');
   }
 
-  /** Track AO: max path blocks to a guard target not within reach (0 = terrain rule only). */
+  /** max path blocks to a guard target not within reach (0 = terrain rule only). */
   get guardReach(): number {
     return this.settings.get('guardReach');
   }
 
-  /** Track AO: who guard engages while a user process walks. */
+  /** who guard engages while a user process walks. */
   get guardWhileWalking(): targeting.WalkRule {
     const v = this.settings.get('guardWhileWalking');
     return v === 'reach' || v === 'all' ? v : 'near';
   }
 
-  /** Track AO: the mobs ignored now, with the reason and the seconds left (status, tests). */
+  /** the mobs ignored now, with the reason and the seconds left (status, tests). */
   ignored(): { runtimeId: string; type: string; reason: string; leftS: number }[] {
     const now = performance.now();
     const out: { runtimeId: string; type: string; reason: string; leftS: number }[] = [];
@@ -1110,10 +1109,10 @@ export class PveController {
       follow: this.follower.status(),
       lastHitBy: this.mobs.lastHitBy ? { type: this.mobs.lastHitBy.type, why: this.mobs.lastHitBy.why, runtimeId: String(this.mobs.lastHitBy.runtimeId) } : null,
       stats: { ...this.stats, ...this.combat.totals },
-      reflex: { hits: this.reflex.totals.hits, landed: this.reflex.totals.landed, kills: this.reflex.totals.kills, potionSteps: this.potionSteps }, // Track M1 (potionSteps: round 2)
-      taken: { ...this.taken }, // Track M1
-      ignored: this.ignored(), // Track AO
-      probes: { ...this.pathReach.stats }, // Track AO
+      reflex: { hits: this.reflex.totals.hits, landed: this.reflex.totals.landed, kills: this.reflex.totals.kills, potionSteps: this.potionSteps }, // potionSteps: round 2
+      taken: { ...this.taken },
+      ignored: this.ignored(),
+      probes: { ...this.pathReach.stats },
     };
   }
 
@@ -1143,7 +1142,7 @@ export class PveController {
    */
   stop(): string {
     const was = this.behaviour();
-    this.backHomeArmed = undefined; // Track M10
+    this.backHomeArmed = undefined;
     this.processes.stopUser(['home']);
     this.guardProcess.cancelEpisode();
     this.fleeProcess.cancelEpisode();
@@ -1152,7 +1151,7 @@ export class PveController {
 
   /** `!stop`: every command and what it pre-empted, plus a pending home return; guard, flee and night keep running. */
   stopCommands(): string {
-    this.fleeFlight?.cancel(); // Track M3: the owner's !stop ends an elytra flee too (in the air it lands)
+    this.fleeFlight?.cancel(); // the owner's !stop ends an elytra flee too (in the air it lands)
     const lines = this.processes.stopUser(['home']);
     return lines.length ? lines.join(', ') : this.behaviour();
   }
@@ -1160,7 +1159,7 @@ export class PveController {
   /** On death: drop the commands that do not survive it (gather does), the episodes and a home return (guard settings stay). */
   onDeath(): void {
     this.processes.onDeath(['home']);
-    this.backHomeArmed = undefined; // Track M10
+    this.backHomeArmed = undefined;
     this.guardProcess.cancelEpisode();
     this.fleeProcess.cancelEpisode();
   }
@@ -1177,12 +1176,12 @@ export class PveController {
     return this.processes.add(new ComeProcess(this, name, o.urgent ?? false)).result;
   }
 
-  /** goto as a user process: survives pre-emption (planned again afterwards); a walk of more than 16 blocks prepares first (Track W). */
+  /** goto as a user process: survives pre-emption (planned again afterwards); a walk of more than 16 blocks prepares first. */
   walk(goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> {
     return this.processes.add(new TripGotoProcess(this, { goal, opts, ...(label ? { label } : {}), mover: this.mover, position: () => this.position(), sprint: () => this.settings.get('sprint') })).result;
   }
 
-  // ---- trip readiness (Track W, tasks/process/readiness.ts) ---------------------------------------
+  // ---- trip readiness (tasks/process/readiness.ts) ---------------------------------------
 
   /** Food from the world model (20 when the model has none). */
   food(): number {
@@ -1225,10 +1224,10 @@ export class PveController {
   /** Food or health is below 14 and the kit is there to fix it. */
   prepNeeded(to: Vec3 | undefined): boolean {
     if (!longTrip(this.position(), to)) return false;
-    return (this.kit?.() !== undefined && needsPrep({ food: this.food(), health: this.health() })) || this.tripStocks.some((s) => s.needed(to)); // Track K1: milk; Track R9: rockets
+    return (this.kit?.() !== undefined && needsPrep({ food: this.food(), health: this.health() })) || this.tripStocks.some((s) => s.needed(to)); // milk; rockets
   }
 
-  /** Add a stock step to the trip readiness (Track K1 milk, Track R9 rockets); `removeTripStock` takes it out again. */
+  /** Add a stock step to the trip readiness (milk, rockets); `removeTripStock` takes it out again. */
   addTripStock(s: TripStock): void {
     if (!this.tripStocks.includes(s)) this.tripStocks.push(s);
   }
@@ -1239,7 +1238,7 @@ export class PveController {
   }
 
   /**
-   * Eat to full and put on armour (see readiness.ts), then the stock steps (Track K1 milk, Track R9 rockets; `to`: the
+   * Eat to full and put on armour (see readiness.ts), then the stock steps (milk, rockets; `to`: the
    * trip's goal); resolves at once when there is nothing to do.
    */
   async prepare(alive: () => boolean, phase: (p: PrepPhase) => void, to?: Vec3): Promise<void> {
@@ -1251,7 +1250,7 @@ export class PveController {
       const r = await prepareTrip(kit, self, { alive, phase, wait: (n) => (loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50))) });
       this.log.info(`trip: prepared (${r.bites} bites, food ${r.foodBefore} -> ${r.foodAfter}${r.equipped.length ? `, wearing ${r.equipped.join(', ')}` : ''}; ${r.stop})`);
     }
-    // Track K1: the milk buckets missing to milkKeep, out of the carried boxes and the chests at home; Track R9: rockets
+    // the milk buckets missing to milkKeep, out of the carried boxes and the chests at home; rockets
     for (const stock of [...this.tripStocks]) {
       if (!alive() || !stock.needed(to)) continue;
       phase(stock.name);
@@ -1302,7 +1301,7 @@ export class PveController {
   // ---- rules -----------------------------------------------------------------------------------
 
   /**
-   * Low health: below fleeHealth (and alive). The health itself, not what the poison will leave (Track M4): with the poison
+   * Low health: below fleeHealth (and alive). The health itself, not what the poison will leave: with the poison
    * counted here and a witch fled from at home, the stone kit fled from the witch who poisoned it in 4 of 5 `mixed-8` runs
    * (1 of 5 before), she walked after it at 12 to 15, and her harming killed it at 1 health 100 blocks out in 2 of 5 (0 of 5
    * before). The poison stops at 1; the duel's margin still counts it (canDuel).
@@ -1312,7 +1311,7 @@ export class PveController {
   }
 
   /**
-   * Track M4 (`poison`): the health once the poison on the bot has done what it still will (it stops at 1); the health
+   * `poison`: the health once the poison on the bot has done what it still will (it stops at 1); the health
    * itself without poison or with the rule off. On the gauntlet a witch's potion took the stone kit from 16 to 1 in 20 s
    * while it fought on (the duel rule judged 9 health enough for two skeletons), and the next arrow killed it.
    */
@@ -1322,19 +1321,19 @@ export class PveController {
     return h - poisonLeft(this.mobs.selfPoison, performance.now(), h);
   }
 
-  nearestHostile(me: Vec3, r: number): EntityInfo | undefined { return targeting.nearestHostile(this, me, r); } // Track V: skills/combat/targeting.ts
+  nearestHostile(me: Vec3, r: number): EntityInfo | undefined { return targeting.nearestHostile(this, me, r); } // skills/combat/targeting.ts
 
   /** Hostiles, plus neutral mobs that hit or target the bot. Never players, items or passive mobs. */
-  isThreat(e: EntityInfo): boolean { return targeting.isThreat(this, e); } // Track V
+  isThreat(e: EntityInfo): boolean { return targeting.isThreat(this, e); }
 
   /** The guard target, if any: reachability-aware, creepers first (skills/combat/targeting.ts). */
-  pickThreat(me: Vec3, low: boolean): { e: EntityInfo; inPlace: boolean } | undefined { return targeting.pickThreat(this, me, low); } // Track V
+  pickThreat(me: Vec3, low: boolean): { e: EntityInfo; inPlace: boolean } | undefined { return targeting.pickThreat(this, me, low); }
 
-  /** Track W hook: a creeper within 8 blocks below health 10 wants a flight (the bot does not engage it). */
-  wantsFlee(threat: EntityInfo): boolean { return targeting.wantsFlee(this, threat); } // Track V
+  /** the flee hook: a creeper within 8 blocks below health 10 wants a flight (the bot does not engage it). */
+  wantsFlee(threat: EntityInfo): boolean { return targeting.wantsFlee(this, threat); }
 
   /**
-   * Where a flight may end (Track W): the shelter, else home, unless the bot is already there (within
+   * Where a flight may end: the shelter, else home, unless the bot is already there (within
    * 2 blocks). `kind` is 'shelter' or 'home'. undefined = nowhere to go (run away only).
    */
   fleeTarget(me: Vec3): { to: Vec3; kind: string } | undefined {
@@ -1353,7 +1352,7 @@ export class PveController {
   }
 
   /**
-   * Track M4 (`archerDuel`): the archer to close in on instead of standing still at home, if any. With a blade, below
+   * `archerDuel`: the archer to close in on instead of standing still at home, if any. With a blade, below
    * fleeHealth, within ARCHER_DUEL_HOME of home (no shelter: a shelter's walls stop arrows), only archers within FLEE_SCAN
    * (DUEL_ARCHERS_MAX at most, no melee mob, no creeper, no witch) and one of them with a line on the bot. The case: the stone
    * kit's `skeleton-4` at night killed three and stood at home at 6 to 7 health while the last one shot it dead from 10 to 15
@@ -1387,7 +1386,7 @@ export class PveController {
   }
 
   /**
-   * Track B12 (ADR 0137, docs/inventory.md "Junk"): the collect after a fight leaves on the ground what it would only throw
+   * decision 0137, docs/inventory.md "Junk": the collect after a fight leaves on the ground what it would only throw
    * away again (skills/inventory/junk.ts junkPickup: rotten flesh, mob gear no better than what the bot has, arrows over
    * the cap), judged against the inventory and the armour worn when the collect starts.
    */
@@ -1396,7 +1395,7 @@ export class PveController {
     return { filter: (item) => !junkPickup(item, items, { worn, keepMobGear }) };
   }
 
-  /** Track B12: the inventory (shulker boxes left out), the worn armour and keepMobGear, as the junk rule reads them. */
+  /** the inventory (shulker boxes left out), the worn armour and keepMobGear, as the junk rule reads them. */
   private junkView(): { items: JunkItem[]; worn: string[]; keepMobGear: boolean } {
     const inv = this.d.world.inventory;
     const items = inv.slots.slice(0, 36).flatMap((s, i) => (s && s.count > 0 && !s.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, count: s.count, damage: s.damage, enchants: s.enchants }] : []));
@@ -1405,12 +1404,12 @@ export class PveController {
   }
 
   /**
-   * Track B12: throws junk away (commands-home wires the survival kit's drop through throwAway: the bot walks clear and
+   * throws junk away (commands-home wires the survival kit's drop through throwAway: the bot walks clear and
    * never picks its own throw up again). Unset, the collect after a fight only leaves the junk where it lies.
    */
   junkThrow: ((orders: { name: string; count: number; slots?: number[] }[]) => Promise<unknown>) | undefined;
 
-  /** Track B12: what the inventory holds by name (slots 0..35), taken before a fight for collectAfterFight. */
+  /** what the inventory holds by name (slots 0..35), taken before a fight for collectAfterFight. */
   junkSnapshot(): Map<string, number> {
     const m = new Map<string, number>();
     for (const s of this.d.world.inventory.slots.slice(0, 36)) if (s && s.count > 0) m.set(bare(s.name), (m.get(bare(s.name)) ?? 0) + s.count);
@@ -1418,7 +1417,7 @@ export class PveController {
   }
 
   /**
-   * Track B12: the collect after a fight. The filter keeps the walk off the junk, but the server hands over every drop
+   * the collect after a fight. The filter keeps the walk off the junk, but the server hands over every drop
    * within reach of the bot (the loot of one kill lies in a heap, measured: a plain iron sword and rotten flesh came
    * with the coal beside them), also during the fight itself (the bot stands on the kill) and on the walk out of reach
    * of a throw. So the junk of every kind the inventory gained since `before` (the snapshot taken when the fight
@@ -1447,7 +1446,7 @@ export class PveController {
     return loop.waitTicks ? loop.waitTicks(n) : new Promise((res) => setTimeout(res, n * 50));
   }
 
-  /** Track M1 round 2: a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
+  /** a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
   otherThreatWithin(me: Vec3, r: number, except: bigint): boolean {
     for (const e of this.d.world.entities.values()) {
       if (e.runtimeId === except || !this.isThreat(e) || this.mobs.get(e.runtimeId)?.dead) continue;
@@ -1468,7 +1467,7 @@ export class PveController {
   }
 
   /**
-   * Track M1: the distance that counts for "clear to eat": the nearest threat, and 0 while a ranged mob is within
+   * the distance that counts for "clear to eat": the nearest threat, and 0 while a ranged mob is within
    * FLEE_SCAN (an archer or a witch hits from 8 to 15: a bite in its range is a free target; the bare gauntlet's
    * skeletons and witch hit the bot through the eat floor's bites). Only for a bot with no blade: in the kit the bites
    * are worth an arrow (the live kit's mixed 8 died once with no bite while a witch was near).
@@ -1484,7 +1483,7 @@ export class PveController {
 
   private idleBlocking = false;
   /**
-   * Track M1 round 2: the shield while nothing runs. Two of the live kit's mixed 8 deaths (round 2) were a bot at home at 1
+   * the shield while nothing runs. Two of the live kit's mixed 8 deaths (round 2) were a bot at home at 1
    * health (the witch's poison stops there), no process running (guard in place does not chase an archer at 10, a flight does
    * not start at home for a threat farther than 6), shot by a skeleton for 10 s with the shield in the offhand and never
    * raised (the fight raises it, nothing else did). So with the reflex on, nothing running, nothing walking or fighting: when
@@ -1497,7 +1496,7 @@ export class PveController {
   /** Side steps from a witch's potion so far (the PvE status). */
   potionSteps = 0;
   /**
-   * Track M1 round 2: out from under a witch's potion. With the reflex killing the melee mobs where they stand, the bot stood
+   * out from under a witch's potion. With the reflex killing the melee mobs where they stand, the bot stood
    * still while she threw: her poison (it takes the health down to 1) landed in 9 of 13 live-kit mixed 8 runs against 6 of 15
    * with the reflex off (round 2). A side step at each throw puts the potion 3.7 blocks off and halves it (measured). With
    * `mobReflex` on, on the ground, no walk and no process but guard (a guard fight is overridden for the step), a splash or
@@ -1531,7 +1530,7 @@ export class PveController {
       if (t === 'splash_potion' || t === 'lingering_potion') this.potionPos.set(e.runtimeId, { x: e.pos.x, y: e.pos.y, z: e.pos.z });
     }
     if (!on || !loop.state.onGround || !keysFree()) return;
-    // Track M2: no step while guard fights the witch: the step takes the keys from the approach for 12 ticks a throw and she
+    // no step while guard fights the witch: the step takes the keys from the approach for 12 ticks a throw and she
     // lives longer. Live kit, mixed 8, 20 runs a side: potions within 4 of the bot 43 of 48 with the reflex (and the step) on,
     // 20 of 52 off; the witch's damage 22.7 a run on, 15.0 off
     if (this.processes.active === this.guardProcess && this.guardProcess.fighting === 'witch') return;
@@ -1563,7 +1562,7 @@ export class PveController {
     }
   }
 
-  /** Track M10 (`backHome`), Track K8 (`healHome`): why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or undefined. */
+  /** `backHome`, `healHome`: why a walk from `me` to `to` (home, the shelter) may not start now (backHomeBlock), or undefined. */
   homeWayBlock(me: Vec3, to: Vec3): string | undefined {
     let melee = 0;
     let shooter = false;
@@ -1577,14 +1576,14 @@ export class PveController {
     return backHomeBlock({ melee, shooter, homeShot: this.shooterNear(to, SHOOTER_HOME), wayShot: this.shooterOnWay(me, to, SHOOTER_WAY) });
   }
 
-  /** Track M10 (`backHome`): armed by a flight on foot from near home (when the last one started), undefined when not. */
+  /** `backHome`: armed by a flight on foot from near home (when the last one started), undefined when not. */
   backHomeArmed: { at: number } | undefined;
   private backHomeTick = 0;
   private backHomeSaid: string | undefined;
-  /** Track M10: walks home started by `backHome` so far (the PvE status, the gauntlet). */
+  /** walks home started by `backHome` so far (the PvE status, the gauntlet). */
   backHomes = 0;
 
-  /** Track M10 (`backHome`): a flight on foot starts at `me`: arm the way back when it starts near home with no blade carried. */
+  /** `backHome`: a flight on foot starts at `me`: arm the way back when it starts near home with no blade carried. */
   noteFlightStart(me: Vec3): void {
     if (!this.rules.backHome || this.carriesBlade()) return;
     const home = this.d.home();
@@ -1593,7 +1592,7 @@ export class PveController {
   }
 
   /**
-   * Track M10 (`backHome`): every BACK_HOME_EVERY ticks while armed: home reached, a death or a command disarm it; with
+   * `backHome`: every BACK_HOME_EVERY ticks while armed: home reached, a death or a command disarm it; with
    * nothing running and backHomeBlock clear, the home return walks the bot back (a flight that pre-empts it arms again).
    */
   private backHomeStep(): void {
@@ -1635,13 +1634,13 @@ export class PveController {
     void this.returnHome('flee: nothing near', { timeoutTicks: 6000, ifIdle: true });
   }
 
-  /** Track M7 (`milkCure`): a drink is under way, and the tick count (checked every CURE_EVERY ticks). */
+  /** `milkCure`: a drink is under way, and the tick count (checked every CURE_EVERY ticks). */
   private curing = false;
   private cureTick = 0;
-  /** Track M7: milk drunk against the poison so far (the PvE status). */
+  /** milk drunk against the poison so far (the PvE status). */
   cures = 0;
   /**
-   * Track M7 (`milkCure`): the witch's poison is 1 health every 25 ticks for up to 45 s and stops at 1, whatever the armour:
+   * `milkCure`: the witch's poison is 1 health every 25 ticks for up to 45 s and stops at 1, whatever the armour:
    * on the live kit's night `mixed-8` it was 17.4 of the 21.6 damage a run, and the health went under 6 in 10 of 15 runs, 7 of
    * them standing at home after the last fight with the poison still on (2026-11-16). A milk bucket clears every effect in
    * one drink (32 ticks). So with milk carried: drink once the poison would still take more than CURE_MIN_LOSS, no live
@@ -1662,7 +1661,7 @@ export class PveController {
     return true;
   }
 
-  /** Track M7: the health the poison will leave, counted whatever the `poison` rule (the cure's own reading). */
+  /** the health the poison will leave, counted whatever the `poison` rule (the cure's own reading). */
   private healthAfterPoisonAlways(): number {
     const h = this.health();
     return h - poisonLeft(this.mobs.selfPoison, performance.now(), h);
@@ -1712,7 +1711,7 @@ export class PveController {
   }
 
   /**
-   * Track M2: hold the ground (holdGround): the reflex able, 1 to HOLD_MAX melee mobs within HOLD_RANGE, no creeper within
+   * hold the ground (holdGround): the reflex able, 1 to HOLD_MAX melee mobs within HOLD_RANGE, no creeper within
    * FLEE_CREEPER_RANGE and no archer or witch within FLEE_SCAN in sight, fewer than 2 melee hits in HOLD_HITS_MS.
    */
   /** The reflex is on and able: `mobReflex`, the bot active and in the world, not in a flight. */
@@ -1740,14 +1739,14 @@ export class PveController {
     return holdGround({ reflex: true, melee, other, meleeHits });
   }
 
-  /** Track M1: a sword or an axe in the hotbar. */
+  /** a sword or an axe in the hotbar. */
   hasBlade(): boolean {
     return this.d.world.inventory.slots.slice(0, 9).some((it) => !!it && it.count > 0 && bladeScore(it) > 0);
   }
 
   /**
    * A blade anywhere in the inventory, the hotbar or the main slots (`bareArcher`): the fight fetches a blade from the
-   * main slots before its first strike (Track T2), so a sword out of the hotbar is not "no blade". On the Realm
+   * main slots before its first strike, so a sword out of the hotbar is not "no blade". On the Realm
    * (2026-11-17, `!test mobs skeleton 5 bare`, the sword in a main slot, netherite worn) the hotbar-only check fled from
    * one skeleton at 20 health and cleared 0 of 5, where the same series cleared 5 of 5 before.
    */
@@ -1755,10 +1754,10 @@ export class PveController {
     return this.d.world.inventory.slots.some((it) => !!it && it.count > 0 && bladeScore(it) > 0);
   }
 
-  /** Track M5 (`witchCrowd`): when its line was last said (at most every 30 s). */
+  /** `witchCrowd`: when its line was last said (at most every 30 s). */
   private crowdSaidAt = -Infinity;
 
-  /** Track M5: the best blade's score in the hotbar (combat.ts bladeScore; 0 with none). */
+  /** the best blade's score in the hotbar (combat.ts bladeScore; 0 with none). */
   bestBlade(): number {
     let best = 0;
     for (const it of this.d.world.inventory.slots.slice(0, 9)) if (it && it.count > 0) best = Math.max(best, bladeScore(it));
@@ -1766,20 +1765,20 @@ export class PveController {
   }
 
   /**
-   * Track M1: the witch goes first (guard's rank, targeting.ts firstTarget). Measured on BDS (ADR 0079): her harming potion is
+   * the witch goes first (guard's rank, targeting.ts firstTarget). Measured on BDS (decision 0079): her harming potion is
    * 6 whatever the armour, her poison 1 every 25 ticks for 45 s, a throw every 61 ticks from 8 blocks (none from 12, held in
    * place), and the netherite sword kills her in 3 hits, 1.7 s from 5 blocks (sprint hits the same, critical hits 2.1 s). So
    * with a blade, at WITCH_ENGAGE_HEALTH or more (one potion on the way still leaves health), within WITCH_FIRST_RANGE, in
    * sight, and the way to her clear of other melee mobs (none within WITCH_WAY_CLEAR of the line beyond the bot's own reach).
    */
   firstTarget(e: EntityInfo, me: Vec3): boolean {
-    // Track M4: the archer at home is fought with the approach, also at low health (archerDuelTarget)
+    // the archer at home is fought with the approach, also at low health (archerDuelTarget)
     if (DUEL_ARCHERS.has(bareType(e.type))) return this.rules.archerDuel && this.archerDuelTarget(me)?.runtimeId === e.runtimeId;
     if (bareType(e.type) !== 'witch' || this.mobs.get(e.runtimeId)?.dead || !this.hasBlade()) return false;
     const f = entityFeet(e);
     const d = dist(f, me);
     if (d > WITCH_FIRST_RANGE) return false;
-    // Track M5 (`witchCrowd`): not with an archer shooting and one throw and one arrow from dead. In the stone kit's seal-5
+    // `witchCrowd`: not with an archer shooting and one throw and one arrow from dead. In the stone kit's seal-5
     // deaths at home (2 of 4 on main, 2026-11-16) guard fought her at 7 to 10 health with two skeletons at 8 to 12 in sight;
     // her harming took it to 1 to 4 and the next arrow killed it
     // (a diamond or netherite sword kills her in 3 hits, under 2 s: on the live kit's mixed-8 the rule took the lowest
@@ -1799,7 +1798,7 @@ export class PveController {
     if (grid && !targeting.lineOfSight(grid, { x: me.x, y: me.y + 1.62, z: me.z }, e)) return false;
     const len = Math.hypot(f.x - me.x, f.z - me.z);
     if (len < 1e-3) return true;
-    // Track M2: with the reflex on, the melee mobs on the way are struck in passing, so the way need not be clear. With the
+    // with the reflex on, the melee mobs on the way are struck in passing, so the way need not be clear. With the
     // way rule the reflex kept the bot at home killing the ring while she threw at a still body: live mixed-8, 30 runs a side,
     // potions within 4 of the bot 54 of 62 on against 26 of 72 off, the witch's damage 20.5 against 14.9
     if (this.reflexOn()) return true;
@@ -1818,7 +1817,7 @@ export class PveController {
   }
 
   /**
-   * Track M7 (`witchRush`): guard's fight on `e` rushes her (FightOptions.rush): a witch it fights first (firstTarget), a
+   * `witchRush`: guard's fight on `e` rushes her (FightOptions.rush): a witch it fights first (firstTarget), a
    * diamond or netherite sword in the hotbar (WITCH_CROWD_BLADE: three hits, under 2 s), the reflex on (it strikes the mobs
    * in reach while the fight does not re-pick them). On the live kit's night `mixed-8` (2026-11-16, 15 runs) the fight had
    * her from tick 0 to 14 and she threw first at tick 57 to 80, but she died at tick 195 to 430: the creeper in between
@@ -1832,13 +1831,13 @@ export class PveController {
   }
 
   /**
-   * Track E12 (`workGuard`): with guard off and a job at work (a user process not in WORK_GUARD_SKIP, no kill job, not
+   * `workGuard`: with guard off and a job at work (a user process not in WORK_GUARD_SKIP, no kill job, not
    * held by !pause), the shooter for guard's fight, if any. A witch the bot fights first (firstTarget: a blade, her range,
    * the health, a line on her; within FIRST_MAX_DY): with guard off the flee leaves her alone for that same rule, so
    * nobody fought her and she threw at the work (the witch scene: 26 to 29 damage, lowest 1, 0 fights). Else, at
    * WORK_ARCHER_HEALTH or more, the nearest archer within WORK_ARCHER_RANGE and MAX_DY with a line on the bot that aims
    * at it or hit it in the last 10 s, while it is the only archer there (WORK_ARCHERS_MAX). Mobs guard ignores stay
-   * ignored, but for the held witch (Track M11, heldWorkWitch): she is fought again WORK_WITCH_REFIGHT_MS after a fight on
+   * ignored, but for the held witch (heldWorkWitch): she is fought again WORK_WITCH_REFIGHT_MS after a fight on
    * her ended.
    */
   workThreat(me: Vec3): EntityInfo | undefined {
@@ -1880,7 +1879,7 @@ export class PveController {
     return best;
   }
 
-  /** Track E12 / M11: workGuard can act: guard off, the setting on, not paused, a blade, a job at work and no kill job. */
+  /** workGuard can act: guard off, the setting on, not paused, a blade, a job at work and no kill job. */
   workGuardOn(): boolean {
     if (this.guardOn || !this.settings.get('workGuard') || this.processes.paused || !this.hasBlade()) return false;
     const users = this.processes.userProcesses();
@@ -1888,7 +1887,7 @@ export class PveController {
   }
 
   /**
-   * Track M11 (`workGuard`): the held witch (workWitch) while the hold goes on: she is alive, within WORK_WITCH_HOLD_RANGE
+   * `workGuard`: the held witch (workWitch) while the hold goes on: she is alive, within WORK_WITCH_HOLD_RANGE
    * or aiming at the bot, the first fight on her ended under WORK_WITCH_HOLD_MS ago, and workGuard can act. Otherwise the
    * hold ends (with a line) and undefined. Guard stands the work still while she is held and not fought (GuardProcess).
    */
@@ -1909,7 +1908,7 @@ export class PveController {
     return e;
   }
 
-  /** Track M11: a fight for the work on witch `e` ended with `r`: killed ends the hold, anything else starts or keeps it. */
+  /** a fight for the work on witch `e` ended with `r`: killed ends the hold, anything else starts or keeps it. */
   workWitchFought(e: EntityInfo, r: FightResult): void {
     const now = performance.now();
     if (r.reason === 'killed' || this.mobs.get(e.runtimeId)?.dead) {
@@ -1930,7 +1929,7 @@ export class PveController {
   }
 
   /**
-   * Track E12 (`workGuard`): the live archers within WORK_ARCHER_RANGE and MAX_DY of the bot, seen or not, aiming or not
+   * `workGuard`: the live archers within WORK_ARCHER_RANGE and MAX_DY of the bot, seen or not, aiming or not
    * (one in a hole the bot dug, or summoned a moment later, shoots as soon as the fight walks out).
    */
   workArchers(me: Vec3): number {
@@ -1943,13 +1942,13 @@ export class PveController {
     return n;
   }
 
-  /** Track M7 (targeting.ts pickThreat): while the probe of a witch to rush runs, guard starts no fight on a mob in reach. */
+  /** targeting.ts pickThreat: while the probe of a witch to rush runs, guard starts no fight on a mob in reach. */
   firstWaits(e: EntityInfo, me: Vec3): boolean {
     return this.witchRushes(e, me);
   }
 
   /**
-   * Track M1 round 2: the archers and witches within DODGE_RANGE with a line on the bot (skills/combat/dodge.ts), when the
+   * the archers and witches within DODGE_RANGE with a line on the bot (skills/combat/dodge.ts), when the
    * dodge is for this bot now: `mobDodge` on, no blade, no melee mob within DODGE_MELEE. Empty otherwise.
    */
   dodgeShooters(me: Vec3): DodgeShooter[] {
@@ -1970,7 +1969,7 @@ export class PveController {
     return out;
   }
 
-  /** Track M1 round 2: when each witch last threw (performance.now ms), from the splash potions seen next to her. */
+  /** when each witch last threw (performance.now ms), from the splash potions seen next to her. */
   private readonly witchThrow = new Map<bigint, number>();
   private readonly potionsSeen = new Set<bigint>();
   private noteWitchThrows(): void {
@@ -1994,7 +1993,7 @@ export class PveController {
   }
 
   /**
-   * Track M5 (`shooterWay`): the archers and witches the server stopped sending while they stood SHOOTER_LOST_FAR or more
+   * `shooterWay`: the archers and witches the server stopped sending while they stood SHOOTER_LOST_FAR or more
    * from the bot (out of the range it sends entities in, not killed: a kill is near), kept SHOOTER_MEMORY_MS at their last
    * place. In a stone-kit `seal-5` death the bot waited 53 blocks out at 1 health, then walked home into a skeleton it had
    * no entity for (2026-11-16).
@@ -2020,7 +2019,7 @@ export class PveController {
     }
   }
 
-  /** Track M5: where the archers and witches out of the server's range were last (shooterSeen). */
+  /** where the archers and witches out of the server's range were last (shooterSeen). */
   rememberedShooters(): Vec3[] {
     const out: Vec3[] = [];
     const now = performance.now();
@@ -2028,13 +2027,13 @@ export class PveController {
     return out;
   }
 
-  /** Track M1 round 2: this witch threw within WITCH_WINDOW_MS (her next throw is 61 ticks after the last). */
+  /** this witch threw within WITCH_WINDOW_MS (her next throw is 61 ticks after the last). */
   witchJustThrew(id: bigint): boolean {
     const at = this.witchThrow.get(id);
     return at !== undefined && performance.now() - at <= WITCH_WINDOW_MS;
   }
 
-  /** Track M1 round 2: an arrow or a splash potion in the air towards the bot (within 16, coming at it). */
+  /** an arrow or a splash potion in the air towards the bot (within 16, coming at it). */
   shotInFlight(me: Vec3): { any: boolean; ids: bigint[] } {
     const ids: bigint[] = [];
     let any = false;
@@ -2054,7 +2053,7 @@ export class PveController {
     return { any, ids };
   }
 
-  /** Track M1: the nearest threat within r whose bare type passes `kind`. */
+  /** the nearest threat within r whose bare type passes `kind`. */
   nearestOfKind(me: Vec3, r: number, kind: (type: string) => boolean): EntityInfo | undefined {
     let best: EntityInfo | undefined;
     let bd = r;
@@ -2073,24 +2072,24 @@ export class PveController {
   creeperNear(_me: Vec3): EntityInfo | undefined {
     for (const e of this.d.world.entities.values()) {
       if (bareType(e.type) !== 'creeper' || this.mobs.get(e.runtimeId)?.dead) continue;
-      if (targeting.wantsFlee(this, e)) return e; // Track V's rule (creeper within 8, health below 10): one rule for both sides
+      if (targeting.wantsFlee(this, e)) return e; // the creeper rule (within 8, health below 10): one rule for both sides
     }
     return undefined;
   }
 
   /**
-   * Track E7 (`creeperReach`): the strike a reflex would make now (the blade strike's blade, else the held item: combat.ts
+   * `creeperReach`: the strike a reflex would make now (the blade strike's blade, else the held item: combat.ts
    * strikeDamage) is too weak to keep this creeper off (creeperStrikesEnough).
    */
   creeperStrikeWeak(e: EntityInfo): boolean {
     return !creeperStrikesEnough(this.mobs.get(e.runtimeId)?.health, strikeDamage(this.combat.strikeItem(this.rules.bladeStrike)));
   }
 
-  /** Track E7: the creeper a back-off runs from (it holds until that creeper is FLEE_CREEPER_RANGE away or gone). */
+  /** the creeper a back-off runs from (it holds until that creeper is FLEE_CREEPER_RANGE away or gone). */
   private creeperBackingFrom: bigint | undefined;
 
   /**
-   * Track E7 (`creeperReach`): with guard off, the creeper to back off from now, if any: one within CREEPER_BLAST_REACH
+   * `creeperReach`: with guard off, the creeper to back off from now, if any: one within CREEPER_BLAST_REACH
    * whose fuse has burned CREEPER_LIT_BACKOFF ticks, or one within CREEPER_BACKOFF_RANGE while the strike is too weak.
    * Once backing off, until that creeper is FLEE_CREEPER_RANGE away (its fuse goes out at about 7) or gone. Not while
    * walled in (a night or smelt shell, a seal: running would dig out).
@@ -2136,48 +2135,48 @@ export class PveController {
       const cr = this.creeperNear(me);
       if (cr) out = { why: 'creeper', threat: cr };
     }
-    // Track E7 (`creeperReach`): guard off, a creeper whose fuse burns on or that the strike in hand does not keep off: back off at any health
+    // `creeperReach`: guard off, a creeper whose fuse burns on or that the strike in hand does not keep off: back off at any health
     if (!out) {
       const cr = this.creeperBackOff(me);
       if (cr) out = { why: 'creeper', threat: cr };
     }
-    out ??= ((t) => (t ? { why: 'low' as const, threat: t } : undefined))(targeting.crowdThreat(this, me)); // Track AH: crowd rule (3+ melee within 4, health < 12), like a creeper
-    // Track M2: up to HOLD_MAX melee mobs the reflex keeps out: stand and strike, do not run with the back turned
+    out ??= ((t) => (t ? { why: 'low' as const, threat: t } : undefined))(targeting.crowdThreat(this, me)); // crowd rule (3+ melee within 4, health < 12), like a creeper
+    // up to HOLD_MAX melee mobs the reflex keeps out: stand and strike, do not run with the back turned
     if (out?.why === 'low' && this.holds(me)) out = undefined;
-    // Track M1 round 2: a witch the bot fights first (firstTarget) is not run from at low health (she follows and throws)
+    // a witch the bot fights first (firstTarget) is not run from at low health (she follows and throws)
     const witchFirst = !out && this.hasBlade() ? this.nearestOfKind(me, WITCH_FIRST_RANGE, (t) => t === 'witch') : undefined;
     if (witchFirst && this.firstTarget(witchFirst, me)) return undefined;
-    // (Track M6, `volley`: also at fleeHealth or over when one round of the shooters in sight is the health)
+    // (`volley`: also at fleeHealth or over when one round of the shooters in sight is the health)
     if (!out && (this.low() || this.volleyLow(me)) && !this.canDuel(me) && !this.holds(me)) {
       const t = this.nearestHostile(me, FLEE_SCAN);
       if (t) out = { why: 'low', threat: t };
     }
-    // Track M6 (`bareArcher`): no blade and an archer with a line on the bot: the flight on foot at any health. At
-    // FLY_SHOOTER_HEALTH or over it stays on foot (`foot`): the elytra flee's rule for shooters (Track M3) starts below it
+    // `bareArcher`: no blade and an archer with a line on the bot: the flight on foot at any health. At
+    // FLY_SHOOTER_HEALTH or over it stays on foot (`foot`): the elytra flee's rule for shooters starts below it
     // and is not moved up (a takeoff costs rockets the Realm has to craft); below it the floors choose as before
-    // (Track M9, `craftBlade`: not while a blade is crafted for it, or is about to be)
+    // (`craftBlade`: not while a blade is crafted for it, or is about to be)
     if (!out && !(this.rules.craftBlade && (this.bladeProcess.busy() || this.bladeProcess.wants()))) {
       const a = this.bareArcher(me);
       if (a) out = h >= FLY_SHOOTER_HEALTH ? { why: 'low', threat: a, foot: true } : { why: 'low', threat: a };
     }
-    // Track M1: a witch's harming potion is 6 at once on top of its poison: below WITCH_FLEE_HEALTH a bot with no blade
+    // a witch's harming potion is 6 at once on top of its poison: below WITCH_FLEE_HEALTH a bot with no blade
     // runs from a witch within FLEE_SCAN (the bare gauntlet's witch killed the bot from 8 health through one flight; with
-    // a sword the fight is better: the live kit's mixed 8 died once running from it through the crowd, ADR 0079)
+    // a sword the fight is better: the live kit's mixed 8 died once running from it through the crowd, decision 0079)
     if (!out && h < WITCH_FLEE_HEALTH && !this.hasBlade()) {
       const w = this.nearestOfKind(me, FLEE_SCAN, (t) => t === 'witch');
       if (w) out = { why: 'low', threat: w };
     }
-    // (Track M4, `shooterHome`: not from an archer with a line on the bot: it shoots at home too. Not for a witch: she walks
-    // after a bot that runs, and guard at home kills her, Track M2)
+    // (`shooterHome`: not from an archer with a line on the bot: it shoots at home too. Not for a witch: she walks
+    // after a bot that runs, and guard at home kills her)
     if (out && this.atFleeDest(me) && dist(entityFeet(out.threat), me) > 6 && !(this.rules.shooterHome && this.shootersWithin(me, FLEE_SCAN, false) > 0)) out = undefined;
-    // Track M3: with the elytra flee able and no blade, an archer or a witch with a line on the bot is fled from the air
+    // with the elytra flee able and no blade, an archer or a witch with a line on the bot is fled from the air
     // below FLY_SHOOTER_HEALTH: a fist does not reach them, a run in the open stays in their range, and the takeoff takes
     // up to a second, which at fleeHealth is one arrow too late with two of them shooting (also at home: they shoot there too)
     if (!out && h < FLY_SHOOTER_HEALTH && !this.hasBlade() && this.settings.get('fleeFly') && this.fleeFlight?.ready() === true && this.shootersWithin(me, FLEE_SCAN) >= 1) {
       const n = this.nearestOfKind(me, FLEE_SCAN, (t) => DUEL_ARCHERS.has(t) || t === 'witch');
       if (n) out = { why: 'low', threat: n };
     }
-    // Track M1 round 2: no blade and an archer or a witch with a line on the bot: the dodge (also at home: they shoot there too)
+    // no blade and an archer or a witch with a line on the bot: the dodge (also at home: they shoot there too)
     if (!out) {
       const s = this.dodgeShooters(me);
       if (s.length) {
@@ -2196,7 +2195,7 @@ export class PveController {
    */
   canDuel(me: Vec3): boolean {
     if (!this.guardOn) return false; // nobody fights it
-    if (this.archerDuelTarget(me)) return true; // Track M4: at home the archer is closed in on whatever the health
+    if (this.archerDuelTarget(me)) return true; // at home the archer is closed in on whatever the health
     const now = performance.now();
     let lost = 0;
     for (const h of this.recentHits) if (now - h.at < 6000) lost += h.damage;
@@ -2211,17 +2210,17 @@ export class PveController {
       else if (FLEE_RANGED.has(t) || t === 'creeper') ranged = true;
       if ((this.ignore.get(e.runtimeId) ?? 0) > now) return false; // guard will not pick it
     }
-    // Track M1 round 2: a lone archer is closed in on only with a blade (a fist needs about 20 hits; bare, every such duel
+    // a lone archer is closed in on only with a blade (a fist needs about 20 hits; bare, every such duel
     // in the gauntlet died: the dodge or the flight instead)
     const archer = archers > 0 && archers === n && this.hasBlade();
     if (archers > 0 && !archer) ranged = true;
     if (ranged || n === 0 || n > (archer ? DUEL_ARCHERS_MAX : 1)) return false;
-    // losing: 4 or more health in the last 6 s (the fight is not going our way, or not happening). Track M1: archers
+    // losing: 4 or more health in the last 6 s (the fight is not going our way, or not happening). archers
     // alone (up to two) are closed in on to 8 in 6 s (an arrow is 3 to 5; running in the open keeps the bot in their
-    // range: the bare gauntlet's lone skeleton killed the bot through two flights, ADR 0079)
+    // range: the bare gauntlet's lone skeleton killed the bot through two flights, decision 0079)
     if (lost >= (archer ? DUEL_ARCHER_LOST : 4)) return false;
     const hit = this.lastHit && performance.now() - this.lastHit.at < 60_000 ? this.lastHit.damage : 3;
-    return this.healthAfterPoison() > (archer ? 2 : 3) * Math.max(hit, 1); // Track M4: what the poison will leave
+    return this.healthAfterPoison() > (archer ? 2 : 3) * Math.max(hit, 1); // what the poison will leave
   }
 
   nearestOfType(type: string): EntityInfo | undefined {
@@ -2241,22 +2240,22 @@ export class PveController {
     return best;
   }
 
-  /** Track M1: count a floor taken (metrics `pve.floor.<name>`). */
+  /** count a floor taken (metrics `pve.floor.<name>`). */
   floorUsed(f: Floor): void {
     this.floors[f] = (this.floors[f] ?? 0) + 1;
     this.d.metrics?.inc(`pve.floor.${f}`);
   }
 
-  /** Track M1: a melee threat within `r` (feet, 3D). */
+  /** a melee threat within `r` (feet, 3D). */
   /**
-   * Track M1: the health at most FLOOR_CRITICAL with a melee mob within FLOOR_CRITICAL_RANGE, or at most FLOOR_CRITICAL_HIT
+   * the health at most FLOOR_CRITICAL with a melee mob within FLOOR_CRITICAL_RANGE, or at most FLOOR_CRITICAL_HIT
    * with a hit taken in the last 3 s (an archer that keeps hitting a body that runs in the open): running is not working.
    */
   critical(me: Vec3): boolean {
     const h = this.health();
     const now = performance.now();
     const hit = this.recentHits.some((x) => now - x.at < 3000);
-    // Track M1 round 2: under SEAL_CROWD shooters or more the shell has to go up while there is health to build it (9
+    // under SEAL_CROWD shooters or more the shell has to go up while there is health to build it (9
     // blocks take about 2 s; round 2's seal-5 cell sealed at 7, 3 and 2 health and two of them died building it). Only
     // where the shell can go up (sealIn on), so the defaults (run) do not change.
     if (h <= FLOOR_CRITICAL_CROWD && hit && this.shootersWithin(me, 16) >= SEAL_CROWD && this.canSeal()) return true;
@@ -2266,7 +2265,7 @@ export class PveController {
   }
 
   /**
-   * Track M4 (`shooterHome`): a live archer or witch within r of `p` (level), seen or not. In 17 of 26 deaths of the stone
+   * `shooterHome`: a live archer or witch within r of `p` (level), seen or not. In 17 of 26 deaths of the stone
    * kit's `seal-5` the flight on foot had a leg home in its last 10 s, at 1 to 6 health: home was "clear" by the angle rule
    * (no threat nearer than home in its direction) while the skeletons stood 12 to 15 from it, beside it or beyond it.
    */
@@ -2282,7 +2281,7 @@ export class PveController {
   }
 
   /**
-   * Track M5 (`shooterWay`): a live archer or witch within r (level) of the way from `me` to the block `to`, seen or not.
+   * `shooterWay`: a live archer or witch within r (level) of the way from `me` to the block `to`, seen or not.
    * In the stone kit's night `mixed-8` and `seal-5` deaths the bot stood at 1 to 2 health 30 to 50 blocks out, poisoned,
    * with nothing within 16; the danger was over, so home counted as clear, and each leg home walked back into the
    * skeleton that had followed it out (seen again at 11 to 15, the next arrow the last).
@@ -2301,7 +2300,7 @@ export class PveController {
   }
 
   /**
-   * Track M5 (`poisonBite`): the flight on foot holds its bites. On the gauntlet a bot with no blade fled a witch at 1 to 2
+   * `poisonBite`: the flight on foot holds its bites. On the gauntlet a bot with no blade fled a witch at 1 to 2
    * health, poisoned, with her walking after it at 13 to 16; each bite slowed the body (an item in use) and she came to 10 to
    * 12 and threw (both witch deaths of `none` witch-2, 2026-11-16: `eating` in the last 3 s before the harming).
    */
@@ -2319,7 +2318,7 @@ export class PveController {
   }
 
   /**
-   * Track M10 (`followHome`): home lies ahead of the bot: at least one archer or witch known (seen or not, the remembered
+   * `followHome`: home lies ahead of the bot: at least one archer or witch known (seen or not, the remembered
    * ones too), every one of them FOLLOW_HOME_LEAD farther from home than the bot, and none within SHOOTER_WAY of the way.
    */
   homeAhead(me: Vec3, home: Vec3): boolean {
@@ -2336,7 +2335,7 @@ export class PveController {
     return !this.shooterOnWay(me, home, SHOOTER_WAY);
   }
 
-  /** Track M1 round 2: archers and witches within r (feet) with a line on the bot (Track M4: `witches` false, archers only). */
+  /** archers and witches within r (feet) with a line on the bot (`witches` false, archers only). */
   shootersWithin(me: Vec3, r: number, witches = true): number {
     const grid = targeting.gridOf(this.mover);
     const eye = { x: me.x, y: me.y + 1.62, z: me.z };
@@ -2352,7 +2351,7 @@ export class PveController {
   }
 
   /**
-   * Track M6 (`volley`): the shooters in sight and one round of their damage: archers within FLEE_SCAN and witches within
+   * `volley`: the shooters in sight and one round of their damage: archers within FLEE_SCAN and witches within
    * VOLLEY_WITCH_RANGE with a line on the bot, each at its own last hit on the bot (else the last hit of its type, else
    * VOLLEY_ARROW or VOLLEY_HARMING).
    */
@@ -2375,7 +2374,7 @@ export class PveController {
     return { shooters: shots.length, damage: volleyRound(shots, this.armourPoints()) };
   }
 
-  /** Track M6: the armour points the bot wears (0 to 20; the armour window, skills/survival/armour.ts armourScore). */
+  /** the armour points the bot wears (0 to 20; the armour window, skills/survival/armour.ts armourScore). */
   armourPoints(): number {
     const worn = this.d.world.inventory.window(WINDOW_ARMOR)?.slots ?? [];
     let n = 0;
@@ -2387,10 +2386,10 @@ export class PveController {
   }
 
   /**
-   * Track M6 (`volley`): at fleeHealth or over, the health is at most one round of the shooters in sight (VOLLEY_MIN_SHOOTERS
+   * `volley`: at fleeHealth or over, the health is at most one round of the shooters in sight (VOLLEY_MIN_SHOOTERS
    * or more). The case: the stone kit's night `seal-5` fought at home at 8 to 13 health with three skeletons and a witch in
    * sight; one throw (6) and one arrow (4) are more than the margin over fleeHealth 8, and the flight on foot started after
-   * the round that killed (Track M5's traces).
+   * the round that killed (from the traces).
    */
   volleyLow(me: Vec3): boolean {
     if (!this.rules.volley) return false;
@@ -2401,7 +2400,7 @@ export class PveController {
   }
 
   /**
-   * Track M6 (`bareArcher`): with no blade carried (carriesBlade: the hotbar or the main slots), the nearest archer (skeleton, stray, bogged, pillager) within
+   * `bareArcher`: with no blade carried (carriesBlade: the hotbar or the main slots), the nearest archer (skeleton, stray, bogged, pillager) within
    * FLEE_SCAN with a line on the bot, to run from at any health. The case: the no-kit `pillager-1` cell (6 runs, whole-run
    * traces, 2026-11-16): guard chased the pillager with a fist from 20 health, and it hit every 47 ticks from 2 to 5 blocks
    * (17 hits in 1 245 ticks of the fight: 20 to 9 in 7 s); the flight on foot started at 5 to 7 with the fourth bolt, and
@@ -2424,7 +2423,7 @@ export class PveController {
   }
 
   /**
-   * Track M9: the nearest live archer (skeleton, stray, bogged, pillager) within FLEE_SCAN + 8 of the bot, seen or not: the
+   * the nearest live archer (skeleton, stray, bogged, pillager) within FLEE_SCAN + 8 of the bot, seen or not: the
    * one a flight on foot has following it (`followRun`, `sprintJump`).
    */
   followingArcher(me: Vec3): EntityInfo | undefined {
@@ -2441,8 +2440,8 @@ export class PveController {
   }
 
   /**
-   * Track M10: the archer `followRun` keeps the home leg shut for: the one following (followingArcher), else the nearest live
-   * archer within FLEE_SCAN + 8 (level) of the way from `me` to the block `to`. Track M9 looked at the bot alone, so an archer
+   * the archer `followRun` keeps the home leg shut for: the one following (followingArcher), else the nearest live
+   * archer within FLEE_SCAN + 8 (level) of the way from `me` to the block `to`. With the bot alone checked, an archer
    * 24 to 26 off that stood towards home let the leg go home, and the first blocks of it walked back within 24 (pve-m9's
    * `home-leg samples with the pillager within 24`); in the long case 117 of 120 `home -> far` flips came that way.
    */
@@ -2470,12 +2469,12 @@ export class PveController {
     return false;
   }
 
-  /** Track M1: something the eat skill would eat now (skills/survival/eat.ts chooseFood). */
+  /** something the eat skill would eat now (skills/survival/eat.ts chooseFood). */
   hasFood(): boolean {
     return chooseFood(this.d.world.inventory.slots.slice(0, 36), { food: Math.min(this.food(), 19), health: this.health() }) !== undefined;
   }
 
-  /** Track M1: the seal-in's ports (undefined without a placer). */
+  /** the seal-in's ports (undefined without a placer). */
   sealDeps(): SealDeps | undefined {
     const m = this.mover;
     if (!m.place || !m.dig) return undefined;
@@ -2487,7 +2486,7 @@ export class PveController {
         const c = grid?.cls(x, y, z);
         return c === undefined ? undefined : c.boxes.length > 0 && c.top >= 1;
       },
-      // Track E10: what a click places against (a crafting table or a furnace opens instead)
+      // what a click places against (a crafting table or a furnace opens instead)
       face: (x, y, z) => {
         const c = grid?.cls(x, y, z);
         const n = this.d.world.blockAt?.({ x, y, z })?.name;
@@ -2523,7 +2522,7 @@ export class PveController {
     };
   }
 
-  /** Track M1: blocks enough for the shell where the bot stands, or ground to dig in (skills/survival/seal.ts). */
+  /** blocks enough for the shell where the bot stands, or ground to dig in (skills/survival/seal.ts). */
   canSeal(): boolean {
     if (!this.settings.get('sealIn')) return false;
     const d = this.sealDeps();
@@ -2544,7 +2543,7 @@ export class PveController {
 // ---- processes ------------------------------------------------------------------------------------
 
 /**
- * Flee v2 (priority 100; wave 7 Track W, docs/pve.md "Flee"). Every 5 ticks while active:
+ * Flee v2 (priority 100, docs/pve.md "Flee"). Every 5 ticks while active:
  *   away  runAway to FLEE_AWAY (12) from every threat within 24
  *   home  the shelter (else home) once 12 clear and no threat is between (bearing > 60 degrees off the
  *         home bearing, or farther than home)
@@ -2575,7 +2574,7 @@ class FleeProcess extends BaseProcess {
   /** Ticks left of a hand-steered run (the planner could not start). */
   private panic = 0;
   private recoverUntil = 0;
-  /** Track M1: the floors: when a flight last ended caught / cornered, the last elytra flee and seal-in, the floor asked for. */
+  /** the floors: when a flight last ended caught / cornered, the last elytra flee and seal-in, the floor asked for. */
   private failedAt = -Infinity;
   private flyAt = -Infinity;
   private sealAt = -Infinity;
@@ -2592,7 +2591,7 @@ class FleeProcess extends BaseProcess {
     return PRIORITY.flee;
   }
 
-  /** Track M1: the floor now (pveFloor with what the controller knows). */
+  /** the floor now (pveFloor with what the controller knows). */
   floorFor(me: Vec3, danger: boolean): Floor {
     const c = this.c;
     const now = performance.now();
@@ -2602,7 +2601,7 @@ class FleeProcess extends BaseProcess {
     const critical = c.critical(me);
     const late = failed || critical; // the seal-in is looked at only then (an inventory scan)
     const clear = c.eatClearance(me, nearest);
-    // Track M3: the elytra flee, asked whenever there is danger (the kit and the sky over the body: a hotbar scan and a column)
+    // the elytra flee, asked whenever there is danger (the kit and the sky over the body: a hotbar scan and a column)
     const fly = danger && c.settings.get('fleeFly') && now - this.flyAt > FLOOR_RETRY_MS && (c.fleeFlight?.ready() ?? false);
     return pveFloor({
       danger,
@@ -2620,7 +2619,7 @@ class FleeProcess extends BaseProcess {
   }
 
   /**
-   * Track M3: the elytra flee, through the flight's own entry point (chat/commands-fly.ts `flee`). Its trip holds the body
+   * the elytra flee, through the flight's own entry point (chat/commands-fly.ts `flee`). Its trip holds the body
    * from here until the flight has ended (flyHandover); a flee that made no takeoff answers at once and the other floors
    * go on (it is not asked again for FLOOR_RETRY_MS).
    */
@@ -2645,7 +2644,7 @@ class FleeProcess extends BaseProcess {
         c.lastFleeFlight = r;
         c.d.metrics?.inc(r.flew ? (r.ok ? 'pve.fleefly.landed' : 'pve.fleefly.ended') : 'pve.fleefly.refused');
         c.log.warn(`floor: ${r.line}`);
-        if (r.flew) c.healProcess.arm(); // Track K8 (`healHome`): down somewhere else, at low health
+        if (r.flew) c.healProcess.arm(); // `healHome`: down somewhere else, at low health
         if (r.flew) {
           // down somewhere else: the flight on foot's recovery rule holds from here (no fight below fleeHealth + 6)
           this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
@@ -2659,7 +2658,7 @@ class FleeProcess extends BaseProcess {
     this.plan = undefined;
     const c = this.c;
     if (c.d.night?.state === 'going') return false;
-    if (c.flyHandover()) return false; // Track M2: the elytra flee's takeoff has the body
+    if (c.flyHandover()) return false; // the elytra flee's takeoff has the body
     const me = c.position();
     // A hard trigger (health below fleeHealth, a creeper near at low health) with the threat within 6 blocks,
     // away from home / the shelter, ignores the cooldown after a flight: a zombie that catches up with the bot
@@ -2667,9 +2666,9 @@ class FleeProcess extends BaseProcess {
     // with the threat farther off, and after a cornered end, the cooldown holds and guard defends in place;
     // recovery flights always wait it out.
     let r = c.fleeReason(me);
-    // Track M1: running has failed (caught, cornered) or the health is critical next to a melee mob: the elytra flee or the
+    // running has failed (caught, cornered) or the health is critical next to a melee mob: the elytra flee or the
     // seal-in when they can go (whatever the cooldown says), else guard defends in place as before
-    // (Track M3: with `fleeFly` on the floor is asked at every flee trigger: the elytra flee may come before the run)
+    // (with `fleeFly` on the floor is asked at every flee trigger: the elytra flee may come before the run)
     if (r && !r.foot && (performance.now() - this.failedAt < FLOOR_FAILED_MS || c.critical(me) || c.settings.get('fleeFly'))) {
       const f = this.floorFor(me, true);
       if (f === 'fly' || f === 'seal') {
@@ -2722,9 +2721,9 @@ class FleeProcess extends BaseProcess {
       this.ep = { why: plan.why, from: plan.threat.type, start: { ...me }, startAt: performance.now(), phase: mode === 'seal' ? 'seal' : 'away', dest: c.fleeTarget(me), safeSince: undefined, planAt: 0, goalKey: '', bites: 0, stallUntil: 0, cornered: false, planNearest: Infinity, panics: 0, caughtSince: undefined };
       c.stats.flees++;
       c.d.metrics?.inc('pve.flees');
-      c.noteFlightStart(me); // Track M10 (`backHome`)
-      c.healProcess.arm(); // Track K8 (`healHome`)
-      c.floorUsed(mode === 'seal' ? 'seal' : 'backoff'); // Track M1
+      c.noteFlightStart(me); // `backHome`
+      c.healProcess.arm(); // `healHome`
+      c.floorUsed(mode === 'seal' ? 'seal' : 'backoff');
       events.emit('combat.flee', { why: plan.why, from: bareType(plan.threat.type), health: Math.round(c.health() * 10) / 10 }); // decision 0059
       this.cornered = false;
       this.recoverTo = Math.min(20, c.fleeHealth + FLEE_RECOVER);
@@ -2780,7 +2779,7 @@ class FleeProcess extends BaseProcess {
     if (++this.n % 5 === 0) this.step(this.token);
   }
 
-  /** Track M1 round 2: one tick of the dodge (skills/combat/dodge.ts): steer across the nearest shooter's line; eat between shots. */
+  /** one tick of the dodge (skills/combat/dodge.ts): steer across the nearest shooter's line; eat between shots. */
   private dodgeTick(ep: NonNullable<FleeProcess['ep']>): void {
     const c = this.c;
     const dz = ep.dodge!;
@@ -2847,7 +2846,7 @@ class FleeProcess extends BaseProcess {
       this.sealStep(ep, t, now, me);
       return;
     }
-    // Track M1 round 2: the dodge (no blade, only shooters near): across their line by hand
+    // the dodge (no blade, only shooters near): across their line by hand
     const shooters = c.dodgeShooters(me);
     if (ep.phase === 'dodge') {
       if (now - ep.startAt > FLEE_MAX_MS) {
@@ -2883,12 +2882,12 @@ class FleeProcess extends BaseProcess {
     }
     const threats = c.threatsNear(me, FLEE_SCAN + 8);
     const nearest = threats.reduce((m, f) => Math.min(m, Math.hypot(f.x - me.x, f.z - me.z)), Infinity);
-    // Track M1: running is not working (the health critical next to a melee mob): the next floor when it can go
+    // running is not working (the health critical next to a melee mob): the next floor when it can go
     if (c.critical(me)) {
       const f = this.floorFor(me, true);
       if (f === 'fly') {
         this.end('health critical next to a melee mob: the elytra flee', 0);
-        // (Track M3: ending the episode lets the manager ask the floors again at once, and that look asks for the flee
+        // (ending the episode lets the manager ask the floors again at once, and that look asks for the flee
         // itself: on bds-pve every flee from a running episode was asked twice in the same tick, the second answered
         // `a flee is on its way`)
         if (!c.flyHandover()) this.flyNow('health critical while running');
@@ -2925,13 +2924,13 @@ class FleeProcess extends BaseProcess {
     }
     if (fleeCaught(ep, now, nearest, c.mobs.lastHitBy?.at)) {
       this.cornered = true;
-      this.failedAt = now; // Track M1: the next floor
+      this.failedAt = now; // the next floor
       this.end(`caught (a threat within ${FLEE_CAUGHT_RANGE} hitting us for ${FLEE_CAUGHT_MS / 1000} s): defending`, 3000);
       return;
     }
     if (now - ep.startAt > FLEE_MAX_MS) {
       const follower = c.rules.followRun && !c.carriesBlade() ? c.followingArcher(me) : undefined;
-      // Track M9 (`followRun`): with no blade and the archer still following (within FLEE_SCAN + 8, seen or not: at the
+      // `followRun`: with no blade and the archer still following (within FLEE_SCAN + 8, seen or not: at the
       // minute's end it is often just out of sight, 16 to 18 behind) the next flight starts as soon as it is seen again,
       // with no cooldown (the 2 s cooldown was guard's fist chase: a bolt from 2 to 5 blocks each time, the long case's minute two)
       this.end('gave up (60 s)', follower ? 0 : 2000);
@@ -2946,24 +2945,24 @@ class FleeProcess extends BaseProcess {
     // home when clear; also when there is no farther place to run to (cornered: the planner's mob
     // avoidance takes the way around), or when the danger is over and nothing else waits
     const safeNow = ep.safeSince !== undefined && now - ep.safeSince >= FLEE_SAFE_MS;
-    // the leg (fleeLeg; Track M4: held against flapping)
+    // the leg (fleeLeg; held against flapping)
     const homeOk = dest !== undefined && (homeClear(me, dest.to, threats) || ep.cornered || safeNow);
     if (!homeOk) ep.homeOkAt = undefined;
     else ep.homeOkAt ??= now;
-    // Track M5 (`shooterWay`): at low health not home past an archer or a witch, seen or not
-    // Track M10 (`backHome`): with no blade carried, at any health (the way home past a skeleton that stands between: in the
+    // `shooterWay`: at low health not home past an archer or a witch, seen or not
+    // `backHome`: with no blade carried, at any health (the way home past a skeleton that stands between: in the
     // long case the leg went home whenever it stood just past 24 and back to far as soon as it was 23.8, every 3 s)
     const wayShot = dest !== undefined && ((c.rules.shooterWay && c.low()) || (c.rules.backHome && !c.carriesBlade())) && c.shooterOnWay(me, dest.to, SHOOTER_WAY);
     if (wayShot && !ep.wayShotSaid) {
       ep.wayShotSaid = true; // said once an episode
       c.log.info(`flee: an archer or a witch within ${SHOOTER_WAY} of the way to ${dest.kind}: staying out at health ${c.health().toFixed(1)}`);
     }
-    // Track M9 (`followRun`): with no blade, not home while an archer follows within FLEE_SCAN + 8: the way home turns the
+    // `followRun`: with no blade, not home while an archer follows within FLEE_SCAN + 8: the way home turns the
     // body back towards it (in the A/B traces 34 `home` legs in 17 runs, the pillager a median 13 behind, each turned back
-    // to `far` after about 15 ticks), and home is where it would follow the bot to. Track M10: nor while the way home passes
+    // to `far` after about 15 ticks), and home is where it would follow the bot to. nor while the way home passes
     // within 24 of one (archerNearWay: one 24 to 26 off towards home let the leg start and walk back within 24 of it)
     const follows = dest !== undefined && c.rules.followRun && !c.carriesBlade() ? c.archerNearWay(me, dest.to) : undefined;
-    // Track M10 (`followHome`): with home ahead (every archer behind the bot), the home leg is open, its doors closed behind
+    // `followHome`: with home ahead (every archer behind the bot), the home leg is open, its doors closed behind
     const ahead = dest !== undefined && c.rules.followHome && !c.carriesBlade() && c.homeAhead(me, dest.to);
     if (ahead && !ep.aheadSaid) {
       ep.aheadSaid = true; // said once an episode
@@ -2986,7 +2985,7 @@ class FleeProcess extends BaseProcess {
     });
     if (phase !== ep.phase) ep.legAt = now;
     if (c.rules.shooterHome && dest && !ep.homeShotSaid && c.shooterNear(dest.to, SHOOTER_HOME)) {
-      ep.homeShotSaid = true; // Track M4: said once an episode
+      ep.homeShotSaid = true; // said once an episode
       c.log.info(`flee: an archer or a witch within ${SHOOTER_HOME} of ${dest.kind}: not running there while it stays`);
     }
     if (phase !== ep.phase) c.log.info(`flee: ${ep.phase} -> ${phase}${phase === 'home' && dest ? ` (${dest.kind} clear)` : ''}, nearest threat ${nearest === Infinity ? '-' : nearest.toFixed(1)}`);
@@ -2994,7 +2993,7 @@ class FleeProcess extends BaseProcess {
     // (re)plan: a new leg, the last walk ended, or (checked every 2 s while running away) the nearest
     // threat gained on us since the plan. A plan that still works is kept: every new goto stops the body
     // for a moment, and a chasing zombie is almost as fast as a sprinting bot.
-    // Track M9: from an archer that follows a bot with no blade, a long far leg (`followRun`), the
+    // from an archer that follows a bot with no blade, a long far leg (`followRun`), the
     // sprint-jump (a bot with a blade, the live kit among them, flees as before: none of it measured on its rows)
     const archer = phase !== 'home' && (c.rules.followRun || c.rules.sprintJump) && !c.carriesBlade() ? c.followingArcher(me) : undefined;
     const longLeg = phase === 'far' && archer !== undefined && c.rules.followRun && !ep.runShort;
@@ -3010,7 +3009,7 @@ class FleeProcess extends BaseProcess {
     ep.goalKey = key;
     ep.planAt = now;
     ep.planNearest = nearest;
-    // Track K8 (`healHome`): a far leg keeps within FLEE_TETHER of home, or of where the flight began if that was farther
+    // `healHome`: a far leg keeps within FLEE_TETHER of home, or of where the flight began if that was farther
     // (sideways or nearer, never farther out); a tethered leg that finds no way drops the tether for the episode
     const home = c.d.home();
     const tether = phase === 'far' && c.rules.healHome && home && !ep.untethered && Math.hypot(home.x + 0.5 - ep.start.x, home.z + 0.5 - ep.start.z) <= HEAL_FAR ? { x: home.x + 0.5, z: home.z + 0.5, r: Math.max(FLEE_TETHER, Math.hypot(home.x + 0.5 - ep.start.x, home.z + 0.5 - ep.start.z)) } : undefined;
@@ -3020,7 +3019,7 @@ class FleeProcess extends BaseProcess {
         : { type: 'runAway', from: () => c.threatsNear(c.position(), FLEE_SCAN + 8), r: longLeg ? followRunRadius(nearest) : fleeRadius(phase === 'far' ? 'far' : 'away', nearest, c.rules.fleeLong), ...(tether ? { tether } : {}) };
 
     if (longLeg && !ep.longSaid) {
-      ep.longSaid = true; // Track M9, said once an episode
+      ep.longSaid = true; // said once an episode
       c.log.info(`flee: a long leg from ${bareType(archer.type)} at ${dist(entityFeet(archer), me).toFixed(1)} (to ${followRunRadius(nearest).toFixed(0)} from it)`);
     }
     const jump = phase === 'far' && archer !== undefined && c.rules.sprintJump && c.food() > SPRINT_JUMP_FOOD;
@@ -3040,17 +3039,17 @@ class FleeProcess extends BaseProcess {
       if (!r.ok && r.reason !== 'interrupted') {
         c.log.info(`flee: ${e.phase} leg ${r.reason}`);
         e.stallUntil = performance.now() + 1000;
-        // Track M9: a long leg not found: the usual legs for the rest of the flight
+        // a long leg not found: the usual legs for the rest of the flight
 
         if (e.phase === 'far' && r.reason === 'unreachable' && tether) {
-          e.untethered = true; // Track K8: no way within the tether: the leg as before
+          e.untethered = true; // no way within the tether: the leg as before
           c.log.info(`flee: no far leg within ${Math.round(tether.r)} of home: untethered for this flight`);
         } else if (e.phase === 'far' && r.reason === 'unreachable' && longLeg) e.runShort = true;
         else if (e.phase === 'far' && r.reason === 'unreachable') e.cornered = true; // no farther place: home around the threat next
         if (e.phase !== 'home' && c.threatsNear(c.position(), 8).length > 0) {
           if (++e.panics > 3 && c.threatsNear(c.position(), 4).length > 0) {
             this.cornered = true;
-            this.failedAt = performance.now(); // Track M1: the next floor
+            this.failedAt = performance.now(); // the next floor
             this.end('cornered (no way away, a threat within 4): defending', 3000);
             return;
           }
@@ -3065,7 +3064,7 @@ class FleeProcess extends BaseProcess {
   }
 
   /**
-   * Track M1: the seal-in. `seal`: place the shell (skills/survival/seal.ts), standing still; `sealed`: eat to full and
+   * the seal-in. `seal`: place the shell (skills/survival/seal.ts), standing still; `sealed`: eat to full and
    * wait until the health is back to SEAL_LEAVE_HEALTH (at most 5 min), then open the side away from the mobs and end.
    */
   private sealStep(ep: NonNullable<FleeProcess['ep']>, t: number, now: number, me: Vec3): void {
@@ -3093,7 +3092,7 @@ class FleeProcess extends BaseProcess {
           if (t !== this.token || this.ep !== ep) return;
           const tries = (ep.seal?.tries ?? 0) + 1;
           ep.seal = { placed: (ep.seal?.placed ?? 0) + r.placed.length, open: r.open, reason: r.reason, tries, openCells: r.openCells };
-          // Track M1 round 2: a surface shell left open (the body knocked off its cell, a cell that would not take a block)
+          // a surface shell left open (the body knocked off its cell, a cell that would not take a block)
           // is built again from where the body is, once; an open shell is no shelter from arrows
           if (!r.ok && !r.dugIn && tries < SEAL_TRIES) {
             c.log.warn(`floor: the shell is open (${r.open} cell(s)${r.reason ? `, ${r.reason}` : ''}), building it again`);
@@ -3123,7 +3122,7 @@ class FleeProcess extends BaseProcess {
       });
     }
     const at = ep.sealedAt ?? now;
-    // Track M1 round 2: out at full health once no mob is within 16 or it is day (the archers burn), else at SEAL_MAX_MS
+    // out at full health once no mob is within 16 or it is day (the archers burn), else at SEAL_MAX_MS
     const tod = c.timeOfDay();
     const day = tod !== undefined && (tod < 12_500 || tod > 23_500);
     const clear = c.threatsNear(me, 16).length === 0;
@@ -3149,13 +3148,13 @@ class FleeProcess extends BaseProcess {
     const kit = c.kit?.();
     const ep = this.ep;
     // below 10; or while recovering with food under 18 (no natural regeneration without it: the bot stayed at 12 health for minutes)
-    // Track K8 (`healHome`): under the recovery mark with food under 18 too (no regeneration at food 17 or less)
+    // `healHome`: under the recovery mark with food under 18 too (no regeneration at food 17 or less)
     const healBite = c.rules.healHome && c.health() < Math.min(20, c.fleeHealth + FLEE_RECOVER) && c.food() < 18;
-    const hungry = c.health() < FLEE_EAT_BELOW || (this.recovering() && c.food() < 18) || healBite || c.food() <= FOOD_SPRINT_EAT; // Track M2: before the food stops the sprint
+    const hungry = c.health() < FLEE_EAT_BELOW || (this.recovering() && c.food() < 18) || healBite || c.food() <= FOOD_SPRINT_EAT; // before the food stops the sprint
     if (!kit || !ep || !hungry || nearest < FLEE_EAT_CLEAR || c.food() >= 20) return;
     if ((kit as { busy?: boolean }).busy) return;
     if (c.biteHeld(c.position())) {
-      // Track M5 (`poisonBite`), said once an episode
+      // `poisonBite`, said once an episode
       if (!ep.biteHeldSaid) c.log.info(`flee: no bite while poisoned with an archer or a witch within ${FLEE_SCAN + 8} (health ${c.health().toFixed(1)}, food ${c.food()})`);
       ep.biteHeldSaid = true;
       return;
@@ -3163,7 +3162,7 @@ class FleeProcess extends BaseProcess {
     void kit.eat().then((r) => {
       if (r.ok && this.ep === ep) {
         ep.bites++;
-        c.floorUsed('eat'); // Track M1
+        c.floorUsed('eat');
       }
     });
   }
@@ -3222,7 +3221,7 @@ class FleeProcess extends BaseProcess {
     const ep = this.ep;
     if (!ep) return { line: 'flee: watching' };
     const left = this.controlled ? navRemaining(this.c.mover.nav, this.c.position()) : undefined;
-    if (ep.phase === 'seal' || ep.phase === 'sealed') return { line: ep.phase === 'seal' ? 'sealing in (mobs)' : 'sealed in, eating and waiting' }; // Track M1
+    if (ep.phase === 'seal' || ep.phase === 'sealed') return { line: ep.phase === 'seal' ? 'sealing in (mobs)' : 'sealed in, eating and waiting' };
     const where = ep.phase === 'home' && ep.dest ? `to ${ep.dest.kind} ${ep.dest.to.x} ${ep.dest.to.y} ${ep.dest.to.z}` : ep.phase === 'far' ? `away (up to ${FLEE_FAR})` : `away (${FLEE_AWAY})`;
     return { line: `fleeing ${where}${left !== undefined && ep.phase === 'home' ? `, ${Math.round(left)} blocks left` : ''}`, etaS: ep.phase === 'home' ? etaFor(left, this.c.mover.nav.lastReport, true) : undefined };
   }
@@ -3270,11 +3269,11 @@ class GuardProcess extends BaseProcess {
   protected override persistent = true;
   private ep: { e: EntityInfo; type: string; inPlace: boolean; phase: 'fight' | 'collect' | 'hold'; work?: boolean } | undefined;
   private pick: { e: EntityInfo; inPlace: boolean; work?: boolean; hold?: boolean } | undefined;
-  /** Track E12 (`workGuard`): fights started for a job at work with guard off. */
+  /** `workGuard`: fights started for a job at work with guard off. */
   workFights = 0;
-  /** Track M11 (`workGuard`): holds begun (the work stood still for a witch fought and not dead). */
+  /** `workGuard`: holds begun (the work stood still for a witch fought and not dead). */
   workHolds = 0;
-  /** Track M11: the witch the last hold line was said for (one line a hold, not one a step). */
+  /** the witch the last hold line was said for (one line a hold, not one a step). */
   private heldSaid: bigint | undefined;
   private readonly c: PveController;
 
@@ -3287,7 +3286,7 @@ class GuardProcess extends BaseProcess {
     return (this.ep?.inPlace ?? this.pick?.inPlace) ? PRIORITY.defend : PRIORITY.guard;
   }
 
-  /** Track M2: the mob type the guard fight went for (no namespace), undefined when not fighting. */
+  /** the mob type the guard fight went for (no namespace), undefined when not fighting. */
   get fighting(): string | undefined {
     return this.ep?.phase === 'fight' ? bareType(this.ep.type) : undefined;
   }
@@ -3297,13 +3296,13 @@ class GuardProcess extends BaseProcess {
     this.pick = undefined;
     const c = this.c;
     if (!c.guard.on) {
-      // Track E12 (`workGuard`): guard off, a job at work: the archer that shoots at it or the witch near it, by this fight
+      // `workGuard`: guard off, a job at work: the archer that shoots at it or the witch near it, by this fight
       if (c.flyHandover()) return false;
       const me = c.position();
       const w = c.workThreat(me);
       if (w) this.pick = { e: w, inPlace: false, work: true };
       else {
-        // Track M11: a witch fought for the work and not dead: the work stands still while she is held (heldWorkWitch)
+        // a witch fought for the work and not dead: the work stands still while she is held (heldWorkWitch)
         const h = c.heldWorkWitch(me);
         if (h) this.pick = { e: h, inPlace: false, work: true, hold: true };
         else this.heldSaid = undefined;
@@ -3312,10 +3311,10 @@ class GuardProcess extends BaseProcess {
     }
     // a kill job fights already (unless !pause holds it)
     if (!c.processes.paused && c.processes.find('kill').length > 0) return false;
-    if (c.flyHandover()) return false; // Track M2: the elytra flee's takeoff has the body
-    c.pathReach.prune(); // Track AO: drop stale probe verdicts
+    if (c.flyHandover()) return false; // the elytra flee's takeoff has the body
+    c.pathReach.prune(); // drop stale probe verdicts
     this.pick = c.pickThreat(c.position(), c.low());
-    // Track M10 (`followHome`): no fist chase of an archer (it backs off and shoots from 2 to 5 blocks); in place it is struck
+    // `followHome`: no fist chase of an archer (it backs off and shoots from 2 to 5 blocks); in place it is struck
     if (this.pick && !this.pick.inPlace && c.rules.followHome && !c.carriesBlade() && DUEL_ARCHERS.has(bareType(this.pick.e.type))) this.pick = undefined;
     return this.pick !== undefined;
   }
@@ -3327,7 +3326,7 @@ class GuardProcess extends BaseProcess {
     const { e, inPlace } = pick;
     const work = pick.work === true;
     if (pick.hold) {
-      // Track M11: stand the work still a moment (the reflex still strikes in reach), then ask again: a fight, the hold, or the work
+      // stand the work still a moment (the reflex still strikes in reach), then ask again: a fight, the hold, or the work
       this.ep = { e, type: e.type, inPlace: false, phase: 'hold', work: true };
       if (c.mover.nav.busy) c.mover.cancel();
       if (this.heldSaid !== e.runtimeId) {
@@ -3351,24 +3350,24 @@ class GuardProcess extends BaseProcess {
       this.workFights++;
       c.d.metrics?.inc('pve.workGuard');
     }
-    const archerAtHome = c.low() && c.archerDuelTarget(c.position())?.runtimeId === e.runtimeId; // Track M4
-    const rush = !inPlace && c.witchRushes(e, c.position()); // Track M7
+    const archerAtHome = c.low() && c.archerDuelTarget(c.position())?.runtimeId === e.runtimeId;
+    const rush = !inPlace && c.witchRushes(e, c.position());
     if (rush) c.d.metrics?.inc('pve.witchRush');
     const d = dist(entityFeet(e), c.position());
     c.log.info(`guard: ${bareType(e.type)} #${e.runtimeId} ${work ? `${d.toFixed(1)} off ${bareType(e.type) === 'witch' ? 'near the work' : 'shooting at the work'} (workGuard)` : inPlace ? 'within reach (defending in place)' : `within ${c.guardRadius} blocks`}, fighting${archerAtHome ? ` (the archer at home, health ${c.health().toFixed(1)}: not standing in its line)` : ''}${rush ? ' (a rush: before her next throw)' : ''}`);
     const opts: FightOptions = inPlace ? { approach: false, maxRange: 5, outOfRangeTicks: 20, timeoutTicks: 600 } : { maxRange: c.guardRadius + CHASE_EXTRA, ...(rush ? { rush: true } : {}) };
-    const held = c.junkSnapshot(); // Track B12: what the fight and its collect pick up is judged against this
+    const held = c.junkSnapshot(); // what the fight and its collect pick up is judged against this
     void c.combat.fight(e.runtimeId, opts).then(async (r) => {
       if (t !== this.token) return;
       c.countFight(r);
-      targeting.afterFight(c, e, r); // Track V: 10 s for out_of_range, none for creeper_avoided / interrupted; Track AO: 30 s for unreachable, with the reason
-      if (r.reason === 'unreachable') c.pathReach.forget(e.runtimeId); // Track AO: probe it afresh after the ignore
-      if (work && bareType(e.type) === 'witch') c.workWitchFought(e, r); // Track M11: not killed: held (the ignore does not apply to her)
-      // Track M1 round 2: the drops only with no other hostile within 16 (the collect walk ran 11 s next to a witch at 4.5
+      targeting.afterFight(c, e, r); // 10 s for out_of_range, none for creeper_avoided / interrupted; 30 s for unreachable, with the reason
+      if (r.reason === 'unreachable') c.pathReach.forget(e.runtimeId); // probe it afresh after the ignore
+      if (work && bareType(e.type) === 'witch') c.workWitchFought(e, r); // not killed: held (the ignore does not apply to her)
+      // the drops only with no other hostile within 16 (the collect walk ran 11 s next to a witch at 4.5
       // and a spider at 2 with no fight, a live-kit mixed-8 death with the reflex off)
       if (r.ok && !inPlace && !c.otherThreatWithin(c.position(), 16, e.runtimeId)) {
         ep.phase = 'collect';
-        await c.collectAfterFight(held); // Track B12: not the junk (and the junk the fight and the walk picked up thrown away again)
+        await c.collectAfterFight(held); // not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;
       }
       this.ep = undefined;
@@ -3391,7 +3390,7 @@ class GuardProcess extends BaseProcess {
     this.ep = undefined;
   }
 
-  /** Track E12 (`workGuard`): a fight for the work on an archer ends when a second archer comes within range. */
+  /** `workGuard`: a fight for the work on an archer ends when a second archer comes within range. */
   tick(): void {
     const ep = this.ep;
     if (!ep?.work || ep.phase !== 'fight' || !DUEL_ARCHERS.has(bareType(ep.type))) return;
@@ -3417,7 +3416,7 @@ class GuardProcess extends BaseProcess {
   behaviour(): string {
     const ep = this.ep;
     if (!ep) return `guarding r=${this.c.guardRadius}`;
-    if (ep.phase === 'hold') return `holding the work: ${bareType(ep.type)} fought and not dead`; // Track M11
+    if (ep.phase === 'hold') return `holding the work: ${bareType(ep.type)} fought and not dead`;
     return ep.phase === 'collect' ? 'collecting drops' : `fighting ${bareType(ep.type)}${ep.inPlace ? ' (in place)' : ''}`;
   }
 
@@ -3427,7 +3426,7 @@ class GuardProcess extends BaseProcess {
 }
 
 /**
- * Trip readiness for the user processes (Track W, tasks/process/readiness.ts): at every (re)start a
+ * Trip readiness for the user processes (tasks/process/readiness.ts): at every (re)start a
  * trip of more than 16 blocks first eats to full and puts on armour when food or health is below 14
  * (`preparing: eating` in the status line), then the real work starts.
  */
@@ -3479,7 +3478,7 @@ class FollowProcess extends BaseProcess {
   private readonly c: PveController;
   private readonly target: FollowTarget;
   readonly label: string;
-  /** `!follow ... now`: the night process yields to it (Track W). */
+  /** `!follow ... now`: the night process yields to it. */
   readonly urgent: boolean;
   private readonly prep: TripPrep;
   private started = false;
@@ -3558,13 +3557,13 @@ class ComeProcess extends BaseProcess {
   readonly kind = 'user' as const;
   readonly result: Promise<SkillResult>;
   readonly outcome: Promise<JobResult>;
-  /** `!come now`: the night process yields to it (Track W). */
+  /** `!come now`: the night process yields to it. */
   readonly urgent: boolean;
   private resolve!: (r: SkillResult) => void;
   private readonly c: PveController;
   private readonly who: string;
   private readonly prep: TripPrep;
-  /** Where the player was last tracked or reported (Track W). */
+  /** Where the player was last tracked or reported. */
   private lastKnown: Vec3 | undefined;
 
   constructor(c: PveController, who: string, urgent = false) {
@@ -3591,7 +3590,7 @@ class ComeProcess extends BaseProcess {
 
   /**
    * One leg: to the tracked player (the follower's come), or, beyond the entity range, towards the
-   * locator bar's position (Track W) and then on to the tracked player once it is in range.
+   * locator bar's position and then on to the tracked player once it is in range.
    */
   private leg(t: number, n: number): void {
     const c = this.c;
@@ -3646,7 +3645,7 @@ class ComeProcess extends BaseProcess {
   }
 }
 
-/** A goto through the PvE layer (`!goto`, `!home go`, `!top`) that prepares for a trip of more than 16 blocks first (Track W). */
+/** A goto through the PvE layer (`!goto`, `!home go`, `!top`) that prepares for a trip of more than 16 blocks first. */
 class TripGotoProcess extends GotoProcess {
   private readonly prep: TripPrep;
   private readonly to: Vec3 | undefined;
@@ -3696,7 +3695,7 @@ class KillProcess extends BaseProcess {
   readonly want: number;
   killed = 0;
   private readonly fights: FightResult[] = [];
-  /** `!kill ... now`: the night process yields to it (Track W). */
+  /** `!kill ... now`: the night process yields to it. */
   readonly urgent: boolean;
   private readonly prep: TripPrep;
 
@@ -3717,7 +3716,7 @@ class KillProcess extends BaseProcess {
   }
 
   protected run(t: number): void {
-    // a target beyond 16 blocks is a trip (Track W): prepare first
+    // a target beyond 16 blocks is a trip: prepare first
     const first = this.c.nearestOfType(this.type);
     this.prep.start(first ? entityFeet(first) : this.c.position(), () => t === this.token, () => {
       void this.loop(t);
@@ -3734,14 +3733,14 @@ class KillProcess extends BaseProcess {
         reason = 'none_left';
         break;
       }
-      const held = c.junkSnapshot(); // Track B12: what the fight and its collect pick up is judged against this
+      const held = c.junkSnapshot(); // what the fight and its collect pick up is judged against this
       const r = await c.combat.fight(target.runtimeId);
       if (t !== this.token) return;
       this.fights.push(r);
       c.countFight(r);
       if (r.ok) {
         this.killed++;
-        await c.collectAfterFight(held); // Track B12: not the junk (and the junk the fight and the walk picked up thrown away again)
+        await c.collectAfterFight(held); // not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;
       } else if (r.reason === 'interrupted') {
         return;
@@ -3833,7 +3832,7 @@ function dist(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-/** Track E7: every cell round the feet and the head is known solid (a shell, a seal): nothing walks up to the body. */
+/** every cell round the feet and the head is known solid (a shell, a seal): nothing walks up to the body. */
 export function walledIn(me: Vec3, grid: targeting.GridLike | undefined): boolean {
   if (!grid) return false;
   const solid = (x: number, y: number, z: number): boolean | undefined => {

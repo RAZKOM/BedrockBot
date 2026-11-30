@@ -15,12 +15,12 @@ export { WorldCache } from './cache.ts';
 export type { CacheHost, MapTile, WorldCacheOptions, WorldCacheStats } from './cache.ts';
 export { ChunkSummary, decodeSummary, encodeSummary, encodeRaw, summarizeColumn, currentRev } from './summary.ts';
 export { StateTable, isInteresting, cellClassOf, mapView, VIS_NONE, VIS_BLOCK, VIS_LIQUID, type MapVisibility } from './classes.ts';
-export { SurfaceData, NO_NAME, MAX_NAMES, MAX_DEPTH, roofedDimension, scanTop, scanUnderRoof, type SurfaceLayer, type SurfaceColumn, type ColumnSurface } from './surface.ts'; // Track PC
-export { parseRegion, serializeRegion, readRegion, regionFileName, regionOf, slotOf, REGION_SIZE } from './region.ts';
+export { SurfaceData, NO_NAME, MAX_NAMES, MAX_DEPTH, roofedDimension, scanTop, scanUnderRoof, type SurfaceLayer, type SurfaceColumn, type ColumnSurface } from './surface.ts';
+export { parseRegion, serializeRegion, readRegion, regionFileName, regionOf, slotOf } from './region.ts';
 export { findCachedTrees, cachedLookup, type CachedTree } from './trees.ts';
 export * from './types.ts';
-export { HerdMarks, HERD_FILE, type HerdMark, type HerdMarkStore, type HerdCounts } from './herds.ts'; // Track AF
-export { ChestMemory, CHEST_FILE, chestKey, type ChestRecord, type ChestMemoryStore } from './chests.ts'; // Track AG
+export { HerdMarks, HERD_FILE, type HerdMark, type HerdMarkStore, type HerdCounts } from './herds.ts';
+export { ChestMemory, CHEST_FILE, chestKey, type ChestRecord, type ChestMemoryStore } from './chests.ts';
 
 /**
  * A directory-safe id for a connection target, so caches of different servers never mix: a readable

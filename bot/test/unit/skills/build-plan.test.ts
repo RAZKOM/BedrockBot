@@ -1,4 +1,4 @@
-// Track AL (docs/build.md): the build planner (order, stands, scaffolds), materials and the runner on
+// docs/build.md: the build planner (order, stands, scaffolds), materials and the runner on
 // a flat fake world.
 import { describe, expect, it } from 'vitest';
 import { materialsLine, materialsOf, usable } from '../../../src/skills/build/materials.ts';
@@ -94,7 +94,7 @@ describe('planner', () => {
       for (const c of [f, { ...f, y: f.y + 1 }]) if (box(c)) expect(filled.has(key(c))).toBe(true);
       filled.add(key(st.pos));
     }
-    // bottom up: each column of cells from the bottom (Track B3: a stand places the layers above it reaches too, so
+    // bottom up: each column of cells from the bottom (a stand places the layers above it reaches too, so
     // a layer may start before the one under it is done elsewhere), and every cell on a block placed before it
     const seen = new Set<string>();
     for (const c of places(p)) {
@@ -138,7 +138,7 @@ describe('planner', () => {
 
   it('buildScaffold off skips what needs one', () => {
     const w = new FlatWorld();
-    // (Track B14: the 7th block is clicked on the 6th, which is in reach: placed from farther off, sim.ts LAST_REACH)
+    // (the 7th block is clicked on the 6th, which is in reach: placed from farther off, sim.ts LAST_REACH)
     const far = planBuild(w, spec(`pillar 3 ${F} 0 7 cobblestone`), { start: START, scaffold: false });
     expect(far.work).toBe(7);
     expect(far.skipped).toEqual([]);
@@ -175,7 +175,7 @@ describe('planner', () => {
     const door = parseSpec(`pillar 0 0 0 3 oak_door`.split(' '));
     expect(door.ok).toBe(false);
     expect(!door.ok && door.error).toMatch(/two-cell blocks need a structure file/);
-    // Track B3: 262 144 cells at most (a large build is planned a section at a time)
+    // 262 144 cells at most (a large build is planned a section at a time)
     expect(parseSpec(`fill 0 0 0 99 9 9 stone`.split(' ')).ok).toBe(true);
     const big = parseSpec(`fill 0 0 0 99 99 26 stone`.split(' '));
     expect(big.ok).toBe(false);

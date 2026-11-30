@@ -1,4 +1,4 @@
-// `!queue` and `!goals` (Track P4, ADR 0115, docs/queue.md): the job queue of the afk task and the list of standing
+// `!queue` and `!goals` (decision 0115, docs/queue.md): the job queue of the afk task and the list of standing
 // goals, in the game and (the same paths) in the panel's Jobs view.
 //
 //   !queue                         what runs, what waits, the last ends
@@ -24,7 +24,7 @@ import { waypointsLocation } from '../waypoints/store.ts';
 import { senderLabel, type OwnerConfig, type Sender } from './chat.ts';
 import { obtainControlOf } from './commands-kit.ts';
 import { mendControlOf } from './commands-mend.ts';
-import { askBoxOf } from './commands-ask.ts'; // Track P5
+import { askBoxOf } from './commands-ask.ts';
 import type { ChatLine } from './text.ts';
 import { obtainResult, type JobResult } from '../tasks/process/result.ts'; // decision 0150
 import { registerBrake } from '../tasks/brake.ts'; // decision 0152
@@ -82,7 +82,7 @@ export function saveQueueFile(file: string, d: QueueData): void {
   renameSync(tmp, file);
 }
 
-const viaOf = (sender: Sender): JobVia => sourceOf(sender); // Track D1: discord too
+const viaOf = (sender: Sender): JobVia => sourceOf(sender); // discord too
 
 export const QUEUE_HELP = 'add <command> | remove <id> | move <id> <pos> | clear [ended] | pause | resume | retry <id> | onfail next|stop';
 
@@ -152,7 +152,7 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
         if (file) saveQueueFile(file, data);
       },
       log: d.log,
-      // Track P5 (ADR 0116): askOwner asks after a failed job; `!yes` / `!no` taken by a question do not pause the queue
+      // decision 0116: askOwner asks after a failed job; `!yes` / `!no` taken by a question do not pause the queue
       ask: (spec) => (d.settings.get('askOwner') ? askBoxOf(task)?.ask({ ...spec, waitMs: Number(d.settings.get('askWaitS')) * 1000 }).answer : undefined),
       isAnswer: (name) => (name === 'yes' || name === 'no') && askBoxOf(task)?.takes(name) !== undefined,
     },

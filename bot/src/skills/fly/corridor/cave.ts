@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)", ADR 0068): a real place the bot has seen, as the
+// docs/flight.md "Real-cave benchmark", decision 0068: a real place the bot has seen, as the
 // flight benchmark's world. The world cache's extract of a box (world/cache/export.ts) is read into the worlds the
 // flight code plans and flies over offline, in world coordinates:
 //   - `grid` (route/grid.ts RouteGrid) and `solid` (stretches.ts CellSolid): solid and avoid cells, unknown chunks,
@@ -65,7 +65,7 @@ export interface CaveWorld {
   /** The class of a cell (outside the box: solid sideways and under it, air over it; unknown chunks solid). */
   cls(x: number, y: number, z: number): CellClass;
   grid: RouteGrid;
-  /** The flight's cells (Track F6: water is an obstacle here too) and, `floor`, what a body stands on (the real solids). */
+  /** The flight's cells (water is an obstacle here too) and, `floor`, what a body stands on (the real solids). */
   solid: CellSolid;
   floor: CellSolid;
   query: BlockQuery;
@@ -91,7 +91,7 @@ export function caveWorld(e: CacheExtract): CaveWorld {
     const c = cls(x, y, z);
     return c !== CLS_AIR && c !== CLS_WATER;
   };
-  // Track F6: the planner's grid has water as an obstacle too: a glide ends in water (the server's rule, stepBody's `water`
+  // the planner's grid has water as an obstacle too: a glide ends in water (the server's rule, stepBody's `water`
   // end), so a plan may not fly through a pool, and keeps the margin over its surface (three of six windows of one trip
   // through the owner's cave ended in its water floors before)
   const grid: RouteGrid = { solid: (x, y, z) => cls(x, y, z) !== CLS_AIR };
@@ -123,8 +123,8 @@ export function caveWorld(e: CacheExtract): CaveWorld {
     maxY: b.max.y + 1,
     blockAt: (x: number, y: number, z: number): BlockInfo | undefined => (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z ? undefined : blocks[cls(x, y, z)]),
   };
-  // Track F6: the flight's cells have water as an obstacle (the planner's grid above, the windows' floors and landings),
-  // what a body stands on is the real solid (so a cell over a pool is no landing and a body in a pool no takeoff: ADR 0068)
+  // the flight's cells have water as an obstacle (the planner's grid above, the windows' floors and landings),
+  // what a body stands on is the real solid (so a cell over a pool is no landing and a body in a pool no takeoff: decision 0068)
   const solid: CellSolid = (x, y, z) => grid.solid(x, y, z);
   const floor: CellSolid = isSolid;
   const feetCell = (p: Vec3): Vec3 | undefined => {
@@ -146,14 +146,14 @@ export function caveWorld(e: CacheExtract): CaveWorld {
   return { extract: e, cls, grid, solid, floor, query, coarse, terrain, feetCell };
 }
 
-/** Track F8: the flat world's feet height outside the replica's box (fly-truth.ts FEET_Y) and the stone shell's thickness round the box's sides. */
+/** the flat world's feet height outside the replica's box (fly-truth.ts FEET_Y) and the stone shell's thickness round the box's sides. */
 export const REPLICA_FLAT_FEET = -60;
 export const REPLICA_SHELL = 1;
-/** Track F8: no terrace within this many chunks of home (the owner's roofs are column tops there). */
+/** no terrace within this many chunks of home (the owner's roofs are column tops there). */
 export const REPLICA_HOME_CHUNKS = 1;
 
 /**
- * Track F8: the real terrain's heights round the box, a chunk at a time, from the extract's column tops (`--tops`, a wider
+ * the real terrain's heights round the box, a chunk at a time, from the extract's column tops (`--tops`, a wider
  * rectangle than the box): the chunk's LOWEST known column top (stone up to it is never higher than the real ground), for
  * the chunks of the rectangle not wholly inside the box; undefined elsewhere (the flat world). On the replica the box
  * stood as a mesa 160 blocks over the flat world: the cliff round it read as `cave` air to the layer (the chunk-local sky
@@ -193,7 +193,7 @@ export function replicaTerraces(e: CacheExtract, o: { home?: Vec3 } = {}): (cx: 
 }
 
 /**
- * Track F8: the world as the replica on bds-fly2 has it (fly-cave.test.ts), for the coarse layer offline: the box as the
+ * the world as the replica on bds-fly2 has it (fly-cave.test.ts), for the coarse layer offline: the box as the
  * extract, the flat world's ground outside it (feet at REPLICA_FLAT_FEET), the home pad (5 x 5 at the waypoint's height),
  * air above everything, every chunk known, and a stone shell REPLICA_SHELL thick round the box's sides from the flat
  * ground up to the box's top. The shell is what the e2e builds too: without it the box's edge slices the cave open to

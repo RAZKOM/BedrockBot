@@ -1,4 +1,4 @@
-// Track V (wave 7, docs/pve.md "Creepers", "Ranged mobs", "Weapon pull") on fakes: the creeper hit and
+// docs/pve.md "Creepers", "Ranged mobs", "Weapon pull", on fakes: the creeper hit and
 // run, creepers not engaged below health 10 (`creeper_avoided`), a creeper coming close fought first and
 // the fight going back to its target, flying targets never chased, arrow hits counted, the weapon moved
 // from the main inventory before the first strike, and cover from an archer below health 10.
@@ -119,7 +119,7 @@ describe('creepers', () => {
     const s = setup(ents);
     const fight = s.combat.fight(7n, { stallTicks: 0 });
     ents.set(8n, mob(8n, 'minecraft:creeper', { x: 4.5, y: -60, z: 0 })); // e.g. behind a wall
-    // Track AO: one failed approach ends it (was 3)
+    // one failed approach ends it (was 3)
     s.loop.step(10);
     expect(s.combat.target?.runtimeId).toBe(8n);
     s.mover.finish({ ok: false, reason: 'unreachable' });

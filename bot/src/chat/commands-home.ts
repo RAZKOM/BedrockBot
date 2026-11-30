@@ -1,19 +1,19 @@
-// Home logistics chat commands (wave 9, Track AG; docs/home.md), owner-only like every command:
+// Home logistics chat commands (docs/home.md), owner-only like every command:
 //
 //   !unload [all|junk]                 put what the bot carries into the chests at home (a user process):
 //                                      `unloading 12 stacks into 5 known containers`, then
 //                                      `unloaded: 64 coal -> chest 100 63 -48, 27 cobblestone -> barrel ...; kept ...`
-//                                      `junk` (Track B12): the junk out of the home chests, thrown away (junkCleanLine)
+//                                      `junk`: the junk out of the home chests, thrown away (junkCleanLine)
 //   !stock [item]                      from memory: `coal: 128 in chest 100 63 -48 (ores), 64 in barrel ...`
 //   !chests                            the remembered containers around home (counts by kind, labels, then each)
 //   !chests scan                       walk to every container within homeChestRadius of home that was not
-//                                      read in the last 10 minutes and look inside (a user process); Track AN:
+//                                      read in the last 10 minutes and look inside (a user process); 
 //                                      only those within homeChestWalk path blocks (probe plans first), at
 //                                      most 64 per scan, and the unreachable ones are probed again
-//   !chests unreachable                Track AN: the containers the bot could not get to, with the reasons
+//   !chests unreachable                the containers the bot could not get to, with the reasons
 //   !chests clear                      forget every container (read and unreachable)
 //   !chests label x y z <text>|none    give a container a label (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`)
-//   !boxes                             Track AV: the spare empty shulker boxes known (carried, in the chests) and
+//   !boxes                             the spare empty shulker boxes known (carried, in the chests) and
 //                                      the boxes named keepBoxName (bot_loot) carried
 //
 // The automatic part (tasks/process/unload.ts HomeChore, PRIORITY.chore): the first scan of a session
@@ -30,31 +30,31 @@ import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadR
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { probePath } from '../skills/home/reach.ts';
-import { stashFor } from '../skills/container/stash.ts'; // Track AV
-import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts'; // Track AV
+import { stashFor } from '../skills/container/stash.ts';
+import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
-import { buildBoxesOf, buildKeepsOf, buildKindsOf } from '../tasks/process/build.ts'; // Track B6, B9, B15
+import { buildBoxesOf, buildKeepsOf, buildKindsOf } from '../tasks/process/build.ts';
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
-import { respawnClaimed } from '../skills/test/recovery.ts'; // Track T1: no home chore while a test series runs
-import { heldBySave } from '../skills/test/guard.ts'; // Track T3 follow-up: no unload while a !test inv save waits
+import { respawnClaimed } from '../skills/test/recovery.ts'; // no home chore while a test series runs
+import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test inv save waits
 import { getControllerOf } from './commands-get.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { BoxOps } from '../skills/supply/boxes.ts'; // Track BJ
-import { setSupply, Supply } from '../skills/supply/supply.ts'; // Track BJ
-import { classify } from '../skills/combat/hostiles.ts'; // Track V1: the room chore
+import { BoxOps } from '../skills/supply/boxes.ts';
+import { setSupply, Supply } from '../skills/supply/supply.ts';
+import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
 import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { throwAway } from '../skills/inventory/thrown.ts'; // Track V1 follow-up 3
+import { throwAway } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
-import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts'; // Track K4
+import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 
-export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // Track AV: boxes
+export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // boxes
 
 export interface HomeExtra {
   /** The afk task's shared Containers (deposits are counted on it; inventory moves while a window is open). */
@@ -68,7 +68,7 @@ export interface HomeControl {
   memory(): ChestMemoryStore;
   /** Start a job as a user process; the reply line when it ends. */
   start(job: HomeJob): HomeJobProcess;
-  /** Track T3: the room chore (`!test inv status` reads its passes). */
+  /** the room chore (`!test inv status` reads its passes). */
   room?: RoomChore;
 }
 
@@ -79,7 +79,7 @@ export function homeControlOf(task: object): HomeControl | undefined {
   return controls.get(task);
 }
 
-/** Track AN: `chests: 181 within 16 blocks, 140 reachable within 32 path blocks, read 64 (76 pending), 41 unreachable, in 95 s` */
+/** `chests: 181 within 16 blocks, 140 reachable within 32 path blocks, read 64 (76 pending), 41 unreachable, in 95 s` */
 export function scanLine(r: ScanReport): string {
   if (r.reason === 'no_home') return 'chests: no home set (!home set)';
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
@@ -115,12 +115,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     const n = job.item.item;
     return new Set([n, ...(n === 'stone' ? ['cobblestone'] : n === 'deepslate' ? ['cobbled_deepslate'] : [])]);
   };
-  // Track B12 (ADR 0137): the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
+  // decision 0137: the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
   // build's bill, a `!get`'s item: never junk)
   const junkSettings = (): { junk: readonly string[]; keepMobGear: boolean; protect: string[] } => {
     return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...buildKeepsOf(d.task), ...getProduce()] };
   };
-  // Track B12: throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
+  // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
   const throwJunk = async (orders: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
     const k = survivalKitOf(d.task);
@@ -153,7 +153,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     return { dropped, ...(why ? { reason: why } : {}) };
   };
-  let closes = 0; // Track B16 (decision 0145): the connection's closes so far (a scan's session)
+  let closes = 0; // decision 0145: the connection's closes so far (a scan's session)
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -175,18 +175,18 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     settings: d.settings,
     ...(containers ? { containers } : {}),
     ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}),
-    probe: (goal, from) => probePath(mob.skills.nav, goal, from), // Track AN: walking distance
-    notify: (line) => d.chat.say(line), // Track BJ: where a box was left
-    held: () => heldBySave(d.task, 'the deposits into the chests at home'), // Track T3 follow-up
-    keep: () => buildKeepsOf(d.task), // Track B6: a running build's items are never unloaded for a take's room
-    build: () => buildKindsOf(d.task), // Track B15: a build's boxes are no spares, its items never boxed
-    session: () => closes, // Track B16: a drop ends a scan, nothing across it counts
-    stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // Track K4: the low spare elytra (elytraSpare off: every elytra stays, as before)
-    junkOptions: () => junkSettings(), // Track B12 (ADR 0137): the junk rule
-    dropJunk: (orders) => throwJunk(orders), // Track B12: junk is thrown away, never stored
+    probe: (goal, from) => probePath(mob.skills.nav, goal, from), // walking distance
+    notify: (line) => d.chat.say(line), // where a box was left
+    held: () => heldBySave(d.task, 'the deposits into the chests at home'),
+    keep: () => buildKeepsOf(d.task), // a running build's items are never unloaded for a take's room
+    build: () => buildKindsOf(d.task), // a build's boxes are no spares, its items never boxed
+    session: () => closes, // a drop ends a scan, nothing across it counts
+    stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // the low spare elytra (elytraSpare off: every elytra stays, as before)
+    junkOptions: () => junkSettings(), // decision 0137: the junk rule
+    dropJunk: (orders) => throwJunk(orders), // junk is thrown away, never stored
     log,
   });
-  // Track B12: the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
+  // the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
   if (d.task.pve) d.task.pve.junkThrow = (orders) => throwJunk(orders);
   // a long job's full inventory is a trip home and back (skills/home/trip.ts); a pre-emption stops it like the stash step
   const trip = new HomeTrip({ home, position: () => mob.position(), goto: (g, o) => mover.goto(g, o), logistics, free: () => world.inventory.freeSlots().length, held: () => heldBySave(d.task, 'the trip home'), cancel: () => mob.skills.cancel(), say: (m, t) => d.chat.say(m, t), log });
@@ -197,7 +197,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     unload: (c, o) => logistics.unload(c, o),
     scan: (c, o) => logistics.scan(c, o),
     tidy: (c) => logistics.tidy(c),
-    returnSpares: (c) => logistics.returnSpares(c), // Track V1 follow-up: the spares job
+    returnSpares: (c) => logistics.returnSpares(c), // the spares job
     cancel: () => mob.skills.cancel(),
   };
   // the !get job the chore has seen end (once per job)
@@ -212,8 +212,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       load: () => logistics.load(),
       known: () => logistics.records().filter((r) => r.readAt > 0).length,
       tidyDue: () => logistics.tidyDue(),
-      spareChest: () => logistics.spareChest(), // Track V1 follow-up
-      held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"), // Track T3 follow-up
+      spareChest: () => logistics.spareChest(),
+      held: () => heldBySave(d.task, "the home chore's unload, spares and tidy jobs"),
       say: (line) => d.chat.say(line),
       getEnded: () => {
         const job = getControllerOf(d.task)?.job;
@@ -222,7 +222,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         return true;
       },
       onGetUnload: (r: UnloadReport) => {
-        if (r.moved.length > 0 || r.boxes > 0 || (r.boxed?.length ?? 0) > 0) d.chat.say(unloadLine(r)); // Track AV: boxed
+        if (r.moved.length > 0 || r.boxes > 0 || (r.boxed?.length ?? 0) > 0) d.chat.say(unloadLine(r)); // boxed
       },
       log,
     }),
@@ -230,9 +230,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   // containers appearing / disappearing within the radius of home (not the bot's own box placing)
   const offBlocks = world.onBlockUpdate((p, before, after) => {
     if (logistics.busy) return;
-    const st = stashFor(processes); // Track AV: the stash step's own box (placed, filled, broken) is no container of home
+    const st = stashFor(processes); // the stash step's own box (placed, filled, broken) is no container of home
     if (st?.busy && st.boxAt?.x === p.x && st.boxAt.y === p.y && st.boxAt.z === p.z) return;
-    if (logistics.boxes.standing.has(`${p.x},${p.y},${p.z}`)) return; // Track BJ: a box of the logistics or the Supply (a build next to home)
+    if (logistics.boxes.standing.has(`${p.x},${p.y},${p.z}`)) return; // a box of the logistics or the Supply (a build next to home)
     const h = home();
     if (!h) return;
     const was = !!before && isHomeContainer(before.name);
@@ -243,8 +243,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     else if (memory().delete(p)) log.info(`chests: ${before?.name ?? 'container'} at ${fmtPos(p)} is gone, forgotten`);
   });
   const offSpawn = d.conn.onSpawn(() => chore.newSession());
-  const offClose = typeof d.conn.onClose === 'function' ? d.conn.onClose(() => closes++) : undefined; // Track B16
-  const offs: (() => void)[] = []; // Track V1: the room chore's inventory hook
+  const offClose = typeof d.conn.onClose === 'function' ? d.conn.onClose(() => closes++) : undefined;
+  const offs: (() => void)[] = []; // the room chore's inventory hook
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     offBlocks();
@@ -254,11 +254,11 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     stop();
   };
 
-  setKeepBoxName(d.task, () => d.settings.get('keepBoxName')); // Track AV: !drop all / items keep the named boxes
+  setKeepBoxName(d.task, () => d.settings.get('keepBoxName')); // !drop all / items keep the named boxes
   const start = (job: HomeJob): HomeJobProcess => processes.add(new HomeJobProcess(runner, job));
   const control: HomeControl = { logistics, chore, memory, start };
   controls.set(d.task, control);
-  // Track BJ (decision 0052): the task's supply layer: carried boxes first (placed wherever the bot is: the box goes into
+  // decision 0052: the task's supply layer: carried boxes first (placed wherever the bot is: the box goes into
   // the hotbar with the survival kit, never by a walk to a home chest), then the chests at home through `!bring`'s withdrawal.
   // It shares the logistics' box state (left and standing boxes) and serial lock.
   const ops = new BoxOps({
@@ -269,7 +269,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     position: () => mob.position(),
     keepName: () => logistics.keepName(),
     ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}),
-    // Track V1c: the kit's reason when the box does not come in (the Realm said only `the box is not in the hotbar`)
+    // the kit's reason when the box does not come in (the Realm said only `the box is not in the hotbar`)
     toHotbar: async (slot) => {
       const k = survivalKitOf(d.task);
       if (!k) return 'the box is not in the hotbar (no survival kit to move it)';
@@ -283,7 +283,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const supply = new Supply({ ops, inventory: world.inventory, keepName: () => logistics.keepName(), records: () => logistics.records(), withdraw: (c, req) => logistics.withdraw(c, req), owed: () => logistics.owedSlots(), serial: (fn) => logistics.exclusive(fn), log });
   setSupply(d.task, supply);
 
-  // Track V1 (ADR 0090, docs/inventory.md): the room chore keeps 4 inventory slots free when idle (tasks/process/room.ts)
+  // decision 0090, docs/inventory.md: the room chore keeps 4 inventory slots free when idle (tasks/process/room.ts)
   const kit = () => survivalKitOf(d.task);
   const numberSetting = (k: 'throwawayMin' | 'foodReserve' | 'seedReserve' | 'dropStone' | 'milkKeep' | 'fireworksKeep'): number | undefined => {
     const v = Number(d.settings.get(k));
@@ -313,14 +313,14 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   offs.push(world.inventory.onChange(() => (invChanged = Date.now())));
   const atHomeWithChests = (): boolean => !!home() && logistics.atHome() && d.settings.get('autoUnload') && logistics.records().some((r) => r.readAt > 0);
   const room: RoomChore = new RoomChore({
-    slots: () => roomSlotsOf(world.inventory, { keepName: logistics.keepName(), owed: logistics.owedSlots(), keepKinds: buildBoxesOf(d.task) }), // Track B9: never a box the build places
+    slots: () => roomSlotsOf(world.inventory, { keepName: logistics.keepName(), owed: logistics.owedSlots(), keepKinds: buildBoxesOf(d.task) }), // never a box the build places
     options: () => {
       const k = readKit(world.inventory);
       const reserve = numberSetting('throwawayMin');
       const food = numberSetting('foodReserve');
       const seeds = numberSetting('seedReserve');
-      const milk = numberSetting('milkKeep'); // Track K1
-      const rockets = numberSetting('fireworksKeep'); // Track R9: the rocket materials of one craft round
+      const milk = numberSetting('milkKeep');
+      const rockets = numberSetting('fireworksKeep'); // the rocket materials of one craft round
       return {
         junk: kit()?.settings().junk ?? DEFAULT_JUNK,
         ...(k.boxSlot >= 0 ? { kitBox: k.boxSlot } : {}),
@@ -335,7 +335,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         ...(milk !== undefined ? { milkKeep: milk } : {}),
         ...(rockets !== undefined ? { fireworksKeep: rockets } : {}),
         worn: (kit()?.armour.worn() ?? []).flatMap((x) => (x ? [x.name] : [])),
-        keepMobGear: d.settings.get('keepMobGear'), // Track B12: the junk rule (skills/inventory/junk.ts)
+        keepMobGear: d.settings.get('keepMobGear'), // the junk rule (skills/inventory/junk.ts)
         wanted: new Set(junkSettings().protect),
       };
     },
@@ -349,7 +349,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     homeFirst: () => chore.unloadDue(),
     changedAt: () => invChanged,
     merge: (from, to, count) => kit()?.merge(from, to, count) ?? Promise.resolve({ ok: false, reason: 'no survival kit' }),
-    // Track V1 follow-up 3: thrown towards a free direction and walked away from (skills/inventory/thrown.ts), so the
+    // thrown towards a free direction and walked away from (skills/inventory/thrown.ts), so the
     // stacks are not handed back when their pickup delay ends (the Realm 2026-11-16: 434 cobblestone dropped 3 times in 12 s)
     drop: async (name, count, slots) => {
       const k = kit();
@@ -362,7 +362,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         },
         lookAt: (p) => mob.skills.lookAt(p),
         waitTicks: (n) => mob.loop.waitTicks(n),
-        drop: () => k.drop(name, count, slots ? new Set(Array.from({ length: 36 }, (_, i) => i).filter((i) => !slots.includes(i))) : undefined), // Track B12: a piece of mob gear from its own slot
+        drop: () => k.drop(name, count, slots ? new Set(Array.from({ length: 36 }, (_, i) => i).filter((i) => !slots.includes(i))) : undefined), // a piece of mob gear from its own slot
         thrown: () => k.thrown,
         entities: () => world.entities,
         goto: (g, o) => mob.skills.goto(g, o),
@@ -383,12 +383,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     ask: (plan) => roomAskLine(plan, { home: !!home(), chests: logistics.records().some((r) => r.readAt > 0), radius: d.settings.get('homeChestRadius'), atHome: logistics.atHome() }),
     log,
   });
-  control.room = room; // Track T3
+  control.room = room;
   processes.add(room); // (after the construction: the manager asks wants() at once, and busy() reads `room`)
 
   d.chat.register({
     name: 'unload',
-    tier: 'front', group: 'home', example: '!unload', auto: 'the autoUnload chore: idle at home with more than 8 stacks to put away, a full shulker box, or under 4 free slots', // Track AM tiers (merge)
+    tier: 'front', group: 'home', example: '!unload', auto: 'the autoUnload chore: idle at home with more than 8 stacks to put away, a full shulker box, or under 4 free slots',
     help: '[all|junk] (put my stuff into the chests at home)',
     run: ({ args, reply }) => {
       const a = (args[0] ?? '').toLowerCase();
@@ -396,14 +396,14 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       if (!home()) return reply('unload: no home set (!home set)');
       const known = logistics.records().filter((r) => r.readAt > 0).length;
       if (known === 0) return reply('unload: I know no chest near home yet (!chests scan)');
-      // Track T3 follow-up: a preset's made-up items never go into the chests
+      // a preset's made-up items never go into the chests
       const held = heldBySave(d.task, '!unload');
       if (held) {
         log.info(`unload: refused: ${held}`);
         return reply(`unload: not now: ${held} (!test inv restore first)`);
       }
       if (a === 'junk') {
-        // Track B12 (ADR 0137): the junk out of the home chests and thrown away
+        // decision 0137: the junk out of the home chests and thrown away
         reply(`unload junk: taking the junk out of ${known} known container${known === 1 ? '' : 's'} and throwing it away${processes.paused ? ' (held: !resume)' : ''}`);
         const p = start({ kind: 'unload', junk: true });
         void p.result.then((r) => reply(r?.kind === 'unload' ? junkCleanLine(r.report) : 'unload junk: stopped', 'quiet'));
@@ -418,7 +418,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
 
   d.chat.register({
     name: 'stock',
-    tier: 'more', group: 'home', example: '!stock coal', // Track AM tiers (merge)
+    tier: 'more', group: 'home', example: '!stock coal',
     help: '[item] (what the chests at home hold, from memory; `!stock shulker` counts shulker boxes)',
     run: ({ args, reply }) => {
       if (args.length > 1) return reply('usage: !stock [item]');
@@ -429,7 +429,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
 
   d.chat.register({
     name: 'chests',
-    tier: 'more', group: 'home', example: '!chests scan', auto: 'the first time each session the bot stands near home it reads every container within homeChestRadius', // Track AM tiers (merge)
+    tier: 'more', group: 'home', example: '!chests scan', auto: 'the first time each session the bot stands near home it reads every container within homeChestRadius',
     help: '[scan | unreachable | clear | label x y z <text>|none] (the containers at home; scan: look inside again; unreachable: the ones I cannot walk to; clear: forget them all)',
     run: ({ args, reply }) => {
       const a = (args[0] ?? '').toLowerCase();
@@ -444,18 +444,18 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         if (!h) return reply('chests: no home set (!home set)');
         const walk = d.settings.get('homeChestWalk');
         reply(`chests: reading the containers within ${d.settings.get('homeChestRadius')} blocks of home${walk > 0 ? ` (walks of up to ${walk} blocks)` : ''}${processes.paused ? ' (held: !resume)' : ''}`);
-        // Track AN: the unreachable ones are probed again; Track B6: every one read again (a chest read a minute ago may
+        // the unreachable ones are probed again; every one read again (a chest read a minute ago may
         // have changed since: the owner's /replaceitem, a hopper), as the help says
         const p = start({ kind: 'scan', force: true, retry: true });
         void p.result.then((r) => {
           if (r?.kind !== 'scan') return reply('chests: scan stopped', 'quiet');
-          for (const q of r.report.pending ?? []) chore.appeared(q); // Track AN: read by the chore at the next idle moment
+          for (const q of r.report.pending ?? []) chore.appeared(q); // read by the chore at the next idle moment
           reply(scanLine(r.report), 'quiet');
         });
         return;
       }
       if (a === 'unreachable') {
-        // Track AN: the containers the bot could not get to (at most 3 lines)
+        // the containers the bot could not get to (at most 3 lines)
         const at = h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : mob.position();
         for (const line of unreachableLines(at ? memory().near(at, d.settings.get('homeChestRadius') + 1) : memory().all(), Date.now(), at)) reply(line);
         return;
@@ -491,7 +491,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   });
   d.chat.register({
     name: 'boxes',
-    tier: 'more', group: 'home', example: '!boxes', auto: 'unloading at home boxes the stacks of a full chest into spare boxes and empties the bot_loot boxes', // Track AV
+    tier: 'more', group: 'home', example: '!boxes', auto: 'unloading at home boxes the stacks of a full chest into spare boxes and empties the bot_loot boxes',
     help: '(the spare empty shulker boxes I know, carried and in the chests, and my bot_loot boxes)',
     run: ({ args, reply }) => {
       if (args.length > 0) return reply('usage: !boxes');

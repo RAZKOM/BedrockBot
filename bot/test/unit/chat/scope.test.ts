@@ -1,4 +1,4 @@
-// Track D2 (chat/scope.ts, ADR 0118 addendum): which command a line belongs to. Chat.handle runs every command line in a
+// chat/scope.ts, decision 0118 addendum: which command a line belongs to. Chat.handle runs every command line in a
 // scope of its own; its replies (during the call and later), its timers' and promises' lines and its user processes'
 // lines carry it; a step another command dispatches stays in that command's scope; a line from nobody's command has none.
 // (sayKept's scope: chat.test.ts.)

@@ -78,23 +78,23 @@ export const ENCH_MENDING = 26;
 export const DEFAULT_MEND_AT = 10;
 
 /**
- * The item carries Mending (ItemStack.enchants, world/inventory.ts itemEnchants; a box's items: tagEnchants). Track K5:
+ * The item carries Mending (ItemStack.enchants, world/inventory.ts itemEnchants; a box's items: tagEnchants). 
  * the one reader of Mending; checked on the server for every kind the bot uses, enchanted with `/enchant`.
  */
 export function hasMending(item: { enchants?: readonly { id: number }[] | undefined }): boolean {
   return (item.enchants ?? []).some((e) => e.id === ENCH_MENDING);
 }
 
-/** Bedrock's enchantment id of Unbreaking (NBT `ench` id 17; Track K5: read with Mending from `/enchant` on BDS 1.26.60.6). */
+/** Bedrock's enchantment id of Unbreaking (NBT `ench` id 17; read with Mending from `/enchant` on BDS 1.26.60.6). */
 export const ENCH_UNBREAKING = 17;
 
-/** Track K5: the level of enchantment `id` on the item (0 without); the levels from the one reader. */
+/** the level of enchantment `id` on the item (0 without); the levels from the one reader. */
 export function enchantLevel(item: { enchants?: readonly { id: number; lvl?: number }[] | undefined }, id: number): number {
   const e = (item.enchants ?? []).find((x) => x.id === id);
   return e ? Math.max(0, Math.floor(e.lvl ?? 1)) : 0;
 }
 
-/** Track F21: the item's Unbreaking level (ItemStack.enchants), 0 without it. */
+/** the item's Unbreaking level (ItemStack.enchants), 0 without it. */
 export function unbreakingLevel(item: { enchants?: readonly { id: number; lvl?: number }[] | undefined }): number {
   return enchantLevel(item, ENCH_UNBREAKING);
 }

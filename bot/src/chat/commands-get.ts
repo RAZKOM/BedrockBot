@@ -1,4 +1,4 @@
-// `!get <item> [n]` (wave 8, Track AD; docs/get.md), owner-only like every command: one front door
+// `!get <item> [n]` (docs/get.md), owner-only like every command: one front door
 // to gathering, mining, hunting and farming. The catalog (skills/items/catalog.ts) says how an item
 // is got; the command runs the existing command for it as the owner (`!gather 16`, `!mine coal_ore 8`,
 // `!food 6`, `!kill spider 6`, `!farm`), so the processes, their replies and !stop work as before:
@@ -7,8 +7,8 @@
 //   !get stop                       stops whichever job `!get` started (or any gather / mine / food / farm)
 //   !get status                     get: 4 coal via !mine coal_ore 4: mine coal_ore 2/4 (dig, 0 skipped); stash: ...
 //   !get bread                      get: I do not know how to get bread; I can get: wood (...), ores (...), ...
-//   !get iron 8 coal 16             Track AQ: several ores in one trip (`!mine iron_ore 8 coal_ore 16`)
-//   !get ores 32                    Track AQ: every ore kind, 32 blocks in all (`!mine ores 32`)
+//   !get iron 8 coal 16             several ores in one trip (`!mine iron_ore 8 coal_ore 16`)
+//   !get ores 32                    every ore kind, 32 blocks in all (`!mine ores 32`)
 //
 // Farming runs one round of the field around the bot (until nothing is left to do), or until n of
 // that crop were harvested, then the farm process is stopped. The stash step (skills/container/
@@ -26,7 +26,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import type { ChatLine } from './text.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { smeltInputsOf } from '../skills/food/smelt.ts'; // Track E2
+import { smeltInputsOf } from '../skills/food/smelt.ts';
 
 
 /** The processes `!get` may start (by the command it runs). */
@@ -70,10 +70,10 @@ export interface GetHost {
 export class GetController {
   private readonly h: GetHost;
   job: GetJob | undefined;
-  /** Track AS: `getting 16 iron: the chests hold 128 (!bring iron 16 fetches it)` when the chests already hold enough (set by commands-bring.ts; `!get` still makes new ones). */
+  /** `getting 16 iron: the chests hold 128 (!bring iron 16 fetches it)` when the chests already hold enough (set by commands-bring.ts; `!get` still makes new ones). */
   stockHint: ((f: Found, typed: string) => string | undefined) | undefined;
   /**
-   * Track E1: items the catalog does not know but a recipe makes (`stone_pickaxe`, `bed`) and `!get kit`: the obtain
+   * items the catalog does not know but a recipe makes (`stone_pickaxe`, `bed`) and `!get kit`: the obtain
    * job (chat/commands-kit.ts). Returns false when it does not take the item (the catalog's reply then).
    */
   obtain: { run(line: ChatLine, name: string, n: number | undefined, reply: (m: string) => void): boolean; stop(): string | undefined; status(): string | undefined; last?(): { line: string; at: number } | undefined } | undefined;
@@ -91,14 +91,14 @@ export class GetController {
       return reply(o ?? this.stop());
     }
     if (args.length === 1 && a === 'status') return reply(this.obtain?.status() ?? this.status());
-    const kit = a === 'kit' || (a === 'iron' && args.length === 2 && args[1]!.toLowerCase() === 'kit'); // Track E2: `!get kit iron`, `!get iron kit`
+    const kit = a === 'kit' || (a === 'iron' && args.length === 2 && args[1]!.toLowerCase() === 'kit'); // `!get kit iron`, `!get iron kit`
     if (kit && this.obtain?.run(line, args.map((x) => x.toLowerCase()).join('_'), undefined, reply)) return;
-    // Track AQ: several ores with a count each: one `!mine` job, one trip
+    // several ores with a count each: one `!mine` job, one trip
     const multi = lookupMulti(args);
     if (multi && 'error' in multi) return reply(`usage: !get <item> n <item> n ... (${multi.error})`);
     const p = multi ? undefined : parseGetArgs(args);
     if (p && 'error' in p) return reply(`usage: !get <item> [n] (${p.error})`);
-    // Track E2: a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
+    // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     const f: Lookup = multi ? { ...multi.items[0]!, item: multi.items.map((x) => `${x.count} ${x.item}`).join(', '), count: multi.items.reduce((a, x) => a + x.count, 0), command: multi.command, doing: `mining ${multi.items.map((x) => x.target).join(', ')} in one trip` } : lookup(p!.name, p!.count);
     if (f.strategy === 'unknown') {
@@ -107,7 +107,7 @@ export class GetController {
     }
     this.obtain?.stop();
     this.clearJob();
-    const hint = p ? this.stockHint?.(f, p.name) : undefined; // Track AS (a single kind; a multi-kind job has no hint)
+    const hint = p ? this.stockHint?.(f, p.name) : undefined; // a single kind; a multi-kind job has no hint
     const cut = p?.count !== undefined && p.count > f.count ? ` (asked ${p.count}, at most ${f.count})` : ''; // the catalog clamps to the command's maximum
     reply((hint ? `${hint}; ${f.doing} anyway` : multi ? `getting ${f.item}: ${f.doing}` : startLine(f)) + cut);
     const kind = f.command.split(' ')[0]!;
@@ -161,7 +161,7 @@ export class GetController {
     const s = this.h.stash;
     const last = s?.attempts[s.attempts.length - 1];
     const stash = s ? `; stash: ${s.stats.attempts} attempts (${s.stats.ok} ok, ${s.stats.full} full)${last ? `, last: ${last.steps.map(stepLine).join('; ') || 'nothing to move'}` : ''}` : '';
-    // Track E10: an obtain job that ended after the last plain `!get` is the last (seen: `get: idle (last: 8 oak_log via
+    // an obtain job that ended after the last plain `!get` is the last (seen: `get: idle (last: 8 oak_log via
     // !gather 8)` right after `get oak_planks: done in 111 s, 3 steps`)
     const ob = this.obtain?.last?.();
     if (!p && ob && (!this.job || ob.at >= this.job.startedAt)) return `get: idle (last: ${ob.line.length > 160 ? `${ob.line.slice(0, 157)}...` : ob.line})${stash}`;
@@ -207,11 +207,11 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
       drop: (name, n) => survivalKitOf(d.task)?.drop(name, n) ?? Promise.resolve({ ok: false, dropped: 0, reason: 'no survival kit' }),
       log,
       say: (m) => d.chat.say(m),
-      ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}), // Track AV: the chosen box is the one placed
+      ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}), // the chosen box is the one placed
       toHotbar: (slot) => survivalKitOf(d.task)?.hotbar(slot) ?? Promise.resolve(undefined), // same-coloured boxes: the chosen one into the hotbar
       waitTicks: (n) => mob.loop.waitTicks(n), // a busy junk drop is tried again
       breakBlocker: (p) => breakBlocker(mob.skills.nav.grid, p.x, p.y, p.z, mob.skills.nav.breakRules()), // a mine shaft: dig a cell for the box
-      held: () => heldBySave(d.task, 'the stash step'), // Track T3 follow-up: no stash while a !test inv save waits
+      held: () => heldBySave(d.task, 'the stash step'), // no stash while a !test inv save waits
     });
   setStash(processes, stash);
   // a pre-emption (guard, flee, night) or a new command moves control: the stash step stops
@@ -235,7 +235,7 @@ export function registerGetCommands(d: CommandDeps, extra: GetExtra = {}): GetCo
   d.chat.register({
     name: 'get',
     help: '<item> [n] [<item> n ...] | ores n | kit | stop | status (makes wood, ore, stone, food, crops, and what a recipe makes from them; never from chests)',
-    tier: 'front', group: 'work', example: '!get wood 16', auto: 'the stash step: a full inventory during a job goes into stashChest, the job chest or a carried shulker box, then junk is dropped', // Track AM
+    tier: 'front', group: 'work', example: '!get wood 16', auto: 'the stash step: a full inventory during a job goes into stashChest, the job chest or a carried shulker box, then junk is dropped',
     run: ({ line, args, reply }) => {
       c.run(line, args, reply);
     },

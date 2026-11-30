@@ -1,5 +1,5 @@
-// Track E9 (docs/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md): a walk that starts where a mining
-// walk left the body. The replicas are the places Track E7's fresh-world runs refused the walk home from, as the
+// docs/pathfinding.md "Shut in"; decisions/0111-way-home-and-morning.md: a walk that starts where a mining
+// walk left the body. The replicas are the places fresh-world runs refused the walk home from, as the
 // planner saw them (their world caches asked offline): the foot of a one-wide shaft dug straight down from the
 // surface with the body on its own cobblestone pillar part of the way up (plains: `no move from the start`, 1 node
 // expanded), and a pocket at the end of a dug way whose drops no jump takes back (a desert: 24 nodes expanded). The
@@ -217,7 +217,7 @@ describe('Track E9 navigator: shut in, closed loop', () => {
     expect(run.skills.status().lastGoto!.shutIn).toBe(true); // tried, with nothing to dig
   });
 
-  // Track M11 (navigator digInside): the Realm's scene of 2026-11-22 filled iron ore into the cell the body stood in
+  // navigator digInside: the Realm's scene of 2026-11-22 filled iron ore into the cell the body stood in
   it('the body inside a block (ore filled into its feet cell): dug out at once, no failure counted, and the walk goes', async () => {
     const gen = ground();
     gen.fill({ x: -2, y: S, z: -1 }, { x: 3, y: S, z: 2 }, 'air');

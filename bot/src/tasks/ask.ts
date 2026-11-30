@@ -1,4 +1,4 @@
-// Ask the owner (Track P5, ADR 0116, docs/away.md "Ask the owner"): a running job or the bot asks a question with a
+// Ask the owner (decision 0116, docs/away.md "Ask the owner"): a running job or the bot asks a question with a
 // few choices and waits a bounded time for the answer. The answer comes from the panel (a card with the choices and a
 // countdown: `!answer <id> <choice>` through POST /api/cmd) or from the game chat (`!answer [id] <choice|n>`, and
 // `!yes` / `!no` when the question has those words); unanswered, the default is taken when the wait runs out. The
@@ -25,9 +25,9 @@ export interface AskChoice {
   label: string;
   /** Other words that pick it: `yes` / `no` make `!yes` / `!no` answer the question. */
   aliases?: readonly string[];
-  /** Track D2: a button's label, one or two words (`Retry`); default: the id with a capital. */
+  /** a button's label, one or two words (`Retry`); default: the id with a capital. */
   short?: string;
-  /** Track D2: the outcome once chosen (`Retried`), for the answered message; default: `<short> chosen`. */
+  /** the outcome once chosen (`Retried`), for the answered message; default: `<short> chosen`. */
   done?: string;
 }
 
@@ -40,16 +40,16 @@ export interface AskSpec {
   /** The choice taken when nobody answers: what the bot did before questions existed. */
   default: string;
   waitMs: number;
-  /** Track D2: the matter, as a message title (`Job #7 failed: !goto zzqxtest`); default: the text. */
+  /** the matter, as a message title (`Job #7 failed: !goto zzqxtest`); default: the text. */
   title?: string;
-  /** Track D2: the cause in one line (`no waypoint zzqxtest`). */
+  /** the cause in one line (`no waypoint zzqxtest`). */
   detail?: string;
-  /** Track D2: what a phone's push shows (`Job #7 failed: retry, skip or pause the queue?`); default: the text. */
+  /** what a phone's push shows (`Job #7 failed: retry, skip or pause the queue?`); default: the text. */
   push?: string;
 }
 
 /**
- * Track D2 (docs/discord.md "What the messages look like"): the words a message card uses, kept out of AskView (the
+ * docs/discord.md "What the messages look like": the words a message card uses, kept out of AskView (the
  * panel's state carries the views; the card goes only to the note sinks).
  */
 export interface AskCard {
@@ -60,7 +60,7 @@ export interface AskCard {
   choices: Record<string, { short?: string; done?: string }>;
 }
 
-export type AskHow = 'panel' | 'chat' | 'console' | 'discord' | 'timeout' | 'replaced' | 'closed'; // Track D1: discord
+export type AskHow = 'panel' | 'chat' | 'console' | 'discord' | 'timeout' | 'replaced' | 'closed'; // discord
 /** Where an answer came from (a person's, not the timeout's). */
 export type AnswerHow = 'panel' | 'chat' | 'console' | 'discord';
 
@@ -92,7 +92,7 @@ export const ASK_OPEN_MAX = 4;
 /** A question's text and a choice's label at most (the chat line, the card). */
 export const ASK_TEXT_MAX = 160;
 export const ASK_LABEL_MAX = 40;
-/** Track D2: a card's button label and outcome word, and its one-line cause, at most. */
+/** a card's button label and outcome word, and its one-line cause, at most. */
 export const ASK_SHORT_MAX = 24;
 export const ASK_DETAIL_MAX = 200;
 
@@ -225,7 +225,7 @@ export class AskBox {
     return a;
   }
 
-  /** Track D2: the card words of an open question (undefined: none given, or not open). */
+  /** the card words of an open question (undefined: none given, or not open). */
   card(id: number): AskCard | undefined {
     return this.open.get(id)?.card;
   }

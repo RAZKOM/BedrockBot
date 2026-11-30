@@ -1,4 +1,4 @@
-// Track AR (docs/panel.md "Map"), decision 0062 (docs/map.md "Overlays"): GET /api/marks, what the map
+// docs/panel.md "Map", decision 0062 (docs/map.md "Overlays"): GET /api/marks, what the map
 // draws beyond the tiles and the live overlays: the remembered containers with what the chest memory
 // knows is in them (world/cache/chests.ts, second halves of double chests left out), the herd marks
 // (world/cache/herds.ts) and, from the world cache's block marks, ores by kind, spawners, beds,

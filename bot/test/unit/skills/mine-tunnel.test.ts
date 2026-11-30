@@ -1,4 +1,4 @@
-// Direct tunnels, shafts, veins and the floor sweep (wave 10 Track AQ; docs/mining.md, decision 0038) on
+// Direct tunnels, shafts, veins and the floor sweep (docs/mining.md, decision 0038) on
 // fixture voxel worlds: the plan's geometry (horizontal, staircase down / up, shaft), every dig and shaft
 // rule (protected blocks, liquids next to a cell, liquid / dripstone / a cave / unknown below a shaft,
 // gravity over the shaft, the world floor), the choice staircase vs shaft, the climb-back plan, the way
@@ -14,7 +14,7 @@ const LIQ = new Set(['water', 'lava']);
 const OPEN = new Set(['air']);
 const PROTECT = new Set(['stone_bricks', 'chest']);
 const GRAVITY = new Set(['sand', 'gravel']);
-const HAZARD = new Set(['fire', 'sweet_berry_bush']); // Track BB: no box, "air" to the break rules, never walked into
+const HAZARD = new Set(['fire', 'sweet_berry_bush']); // no box, "air" to the break rules, never walked into
 
 /** Stone below `surface` (air from it up), with overrides; `unknown` cells answer undefined. */
 class Voxels {

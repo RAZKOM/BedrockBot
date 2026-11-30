@@ -1,4 +1,4 @@
-// Track F2: the course generator of the route benchmark (docs/flight.md "Route planner", "Benchmark"): seeded
+// the course generator of the route benchmark (docs/flight.md "Route planner", "Benchmark"): seeded
 // random tunnels (cross-sections 1 x 2, 2 x 2, 3 x 3; curves of different radii, 90-degree corners, climbs
 // and drops, the 45-degree staircase 3 and 2 high, 1-high slots) and open-air obstacle fields. A course is a
 // fully known world over the flat ground (`world`), the fill boxes that build it on a server with the truth
@@ -6,7 +6,7 @@
 // along the bore, the exit last). The same course flies offline on stepBody (bench.ts) and on bds-fly3
 // (test/e2e/fly-route.test.ts).
 //
-// Track F4a (docs/flight.md "Obstacle course (Track F4a)", decisions/0067): the bore geometry lives in the truth
+// docs/flight.md "Obstacle course", decisions/0067: the bore geometry lives in the truth
 // pack's pure course-layout.ts, shared with the obstacle courses the pack builds (`truth:course`); `layoutCourses`
 // turns such a layout into one Course per leg over the same world.
 import type { Vec3 } from '../../../connection/types.ts';
@@ -47,12 +47,12 @@ export interface Course {
   section?: { w: number; h: number };
   /** The cells of the course for the report. */
   cells: number;
-  /** Track F4a: the edge set and the heuristic's weight the leg is flown with (a leg ending in a landing: `landing`, ROUTE_WEIGHT). */
+  /** the edge set and the heuristic's weight the leg is flown with (a leg ending in a landing: `landing`, ROUTE_WEIGHT). */
   library?: RouteRequest['library'];
   weight?: number;
-  /** Track F4a: the leg goes on from where the previous one ended (an obstacle course's chain). */
+  /** the leg goes on from where the previous one ended (an obstacle course's chain). */
   chained?: boolean;
-  /** Track F4a: a label per goal (the tables' "reached" column). */
+  /** a label per goal (the tables' "reached" column). */
   labels?: string[];
 }
 
@@ -226,7 +226,7 @@ export function shifted(c: Course, d: Vec3): Course {
   };
 }
 
-// ---------------------------------------------------------------- Track F4a: the obstacle courses
+// ---------------------------------------------------------------- the obstacle courses
 
 /** The world of a layout: its ops painted in order over the flat world inside its bounds (a voxel box), the flat world outside. */
 export function layoutWorld(l: CourseLayout): BlockQuery {

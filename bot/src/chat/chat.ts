@@ -4,13 +4,13 @@ import type { Connection } from '../connection/connection.ts';
 import type { TextPacket } from '../connection/types.ts';
 import { createLogger, type Logger } from '../log.ts';
 import { parseText, type ChatLine } from './text.ts';
-import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from './help.ts'; // Track AM
+import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from './help.ts';
 import { richHelpReplies } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { colorize, Doc, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
 import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute, tellCommand, type CommandOutputLike, type RouteStatus, type RouteStyle, type RouteVia } from './route.ts'; // the optional /me, /say, /tellraw routes
-import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (ADR 0151)
+import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
-import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // Track D2: which command a line is
+import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
 
 /** Longest multi-line block (visible text plus codes) say() lets through when `chatLines` is on; the wire limit is style.ts MAX_WIRE. */
 const MAX_BLOCK = 440;
@@ -24,19 +24,19 @@ export const COMMAND_KICK = /invalid_command_request/i;
 /** After such a kick, replies go out as plain chat this long (a restart or `!colors` tries the route again sooner). */
 export const KICK_OFF_MS = 10 * 60_000;
 
-/** Track E7: lines sayKept holds at most (the oldest goes first), and how long each waits for a free slot. */
+/** lines sayKept holds at most (the oldest goes first), and how long each waits for a free slot. */
 export const KEPT_MAX = 4;
 export const KEPT_MS = 120_000;
 
 /**
- * Track REL2: replies past the rate limit wait (oldest first) instead of being dropped: at most this many, each for at
+ * replies past the rate limit wait (oldest first) instead of being dropped: at most this many, each for at
  * most this long. The limit itself (maxReplies per replyWindowMs) is unchanged, so a reply loop still sends no more than
  * it did; the queue only turns "lost" into "a little later". Two windows' worth at the default 8 per 10 s.
  */
 export const REPLY_QUEUE_MAX = 16;
 export const REPLY_QUEUE_MS = 60_000;
 
-/** Track REL2: between waiting lines of one command merged into one message. */
+/** between waiting lines of one command merged into one message. */
 export const MERGE_SEP = ' | ';
 
 /** Who sent a chat line. The console is `say` / `tell` typed into the BDS console (or docker exec). */
@@ -130,9 +130,9 @@ export interface CommandContext {
   reply: (message: string, tag?: TagLike) => void;
 }
 
-/** Track AM (docs/ux.md): `front` commands are the short `!help`; everything else is `more` (`!help all`). */
+/** docs/ux.md: `front` commands are the short `!help`; everything else is `more` (`!help all`). */
 export type CommandTier = 'front' | 'more';
-/** Track AM: the help groups, in the order `!help` prints them. */
+/** the help groups, in the order `!help` prints them. */
 export type CommandGroup = 'go' | 'work' | 'fight' | 'home' | 'control' | 'info';
 
 export interface CommandDef {
@@ -150,7 +150,7 @@ export interface CommandDef {
 }
 
 export type CommandEvent =
-  /** Track P4: `typed` = the owner typed it (a game chat line or the panel's /api/cmd), not a job's own dispatch of a step. */
+  /** `typed` = the owner typed it (a game chat line or the panel's /api/cmd), not a job's own dispatch of a step. */
   | { kind: 'run'; name: string; sender: Sender; args?: readonly string[]; typed?: boolean }
   | { kind: 'denied'; name: string; sender: Sender }
   | { kind: 'unknown'; name: string; sender: Sender };
@@ -240,7 +240,7 @@ export class Chat {
     this.maxReplyLength = opts.maxReplyLength ?? 256;
     this.maxReplies = opts.maxReplies ?? 8;
     this.replyWindowMs = opts.replyWindowMs ?? 10_000;
-    // Track AM: `!commands` = `!help all` (`!help` itself is registered with the built-ins, commands.ts)
+    // `!commands` = `!help all` (`!help` itself is registered with the built-ins, commands.ts)
     this.register({
       name: 'commands',
       help: '(every command by group, names only: the same as !help all)',
@@ -260,7 +260,7 @@ export class Chat {
     return [...this.commands.keys()];
   }
 
-  /** Track AM: is the command registered (e.g. `!unload` once Track AG's lands). */
+  /** is the command registered (e.g. `!unload` before it was added). */
   has(name: string): boolean {
     return this.commands.has(name.toLowerCase());
   }
@@ -270,16 +270,16 @@ export class Chat {
     return [...this.commands.values()].map((c) => `${this.prefix}${c.name} ${c.help}${c.auto ? ` (also on its own: ${c.auto})` : ''}`).join(' | ');
   }
 
-  /** Track AM: every command with its tier, group, syntax, description, example and auto line. */
+  /** every command with its tier, group, syntax, description, example and auto line. */
   commandInfo(): CommandInfo[] {
     return [...this.commands.values()].map((c) => commandInfo(c));
   }
 
-  /** Track AM: the settings `!help settings` lists (set by the afk task's registration, help.ts registerUx). */
+  /** the settings `!help settings` lists (set by the afk task's registration, help.ts registerUx). */
   helpSettings: HelpSettings | undefined;
 
   /**
-   * Track AM: a next-step hint for a reply (help.ts hintFor); undefined = none. say() appends it when
+   * a next-step hint for a reply (help.ts hintFor); undefined = none. say() appends it when
    * the result still fits in one message.
    */
   hinter: ((message: string) => string | undefined) | undefined;
@@ -373,7 +373,7 @@ export class Chat {
     return d.messages();
   }
 
-  /** Track AM: the `!help [all | settings | <command>]` reply lines. */
+  /** the `!help [all | settings | <command>]` reply lines. */
   helpReplies(args: readonly string[] = []): string[] {
     const mode = this.styleMode();
     const infos = this.commandInfo();
@@ -384,7 +384,7 @@ export class Chat {
   start(): void {
     if (this.off) return;
     this.off = this.conn.on('text', (p) => {
-      this.handle(parseText(p), true); // Track P4: a line from the server is typed
+      this.handle(parseText(p), true); // a line from the server is typed
     });
     // a /say or /tellraw the server refused (the bot is not an operator) comes back here as command_output; the text goes out as chat instead
     this.offOutput = this.conn.on('command_output', (p) => {
@@ -497,20 +497,20 @@ export class Chat {
   }
 
   /**
-   * Lines waiting for a slot, oldest first (Track REL2: say() past the rate limit; Track E7: sayKept). `kept` lines are
+   * Lines waiting for a slot, oldest first (say() past the rate limit; sayKept). `kept` lines are
    * sayKept's: they also wait out a death or a reconnect, KEPT_MAX of them for KEPT_MS. The others are say()'s:
    * REPLY_QUEUE_MAX of them for REPLY_QUEUE_MS, each held as its finished wire text (lines of one command merged).
-   * Track D2: each carries the scope it was said in.
+   * each carries the scope it was said in.
    */
   private readonly waiting: { message: string; until: number; scope: CommandScope | undefined; kept: boolean; to?: string; tag?: TagLike }[] = [];
   private keptTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Track REL2: say() lines the full queue turned away since the last notice. */
+  /** say() lines the full queue turned away since the last notice. */
   private droppedFast = 0;
   /** True while flush() hands a kept line to say(): it goes out at once (the slot was checked). */
   private direct = false;
 
   /**
-   * Track E7 (docs/early-game.md "The end line"): a line that must reach the owner (a `!get` job's end line). Sent at once
+   * docs/early-game.md "The end line": a line that must reach the owner (a `!get` job's end line). Sent at once
    * when the rate limit has room; else (the limit full, or the bot not spawned: a death, a reconnect) it is kept and sent
    * as soon as it has, after the lines waiting before it. At most KEPT_MAX lines, each for KEPT_MS. Seen on fresh
    * worlds: a job's end line dropped by say() when its step's own replies had filled the window.
@@ -532,7 +532,7 @@ export class Chat {
     return this.waiting.filter((k) => k.kept).length;
   }
 
-  /** Track REL2: say() lines waiting for a slot. */
+  /** say() lines waiting for a slot. */
   get waitingCount(): number {
     return this.waiting.filter((k) => !k.kept).length;
   }
@@ -556,7 +556,7 @@ export class Chat {
       if (k.kept) {
         this.direct = true;
         try {
-          inScope(k.scope, () => this.say(k.message, k.tag)); // Track D2: still the command's line it was
+          inScope(k.scope, () => this.say(k.message, k.tag)); // still the command's line it was
         } finally {
           this.direct = false;
         }
@@ -601,7 +601,7 @@ export class Chat {
    * else `normal` while its command's handler runs, else `verbose`. Its game copy goes to the player who typed the
    * command (a whisper, `replyTo whisper`), to the chat for a console command, or to the chat for everyone else, each
    * at that channel's level; the panel and Discord read it through onSaid, the log at its own level. Past the rate limit
-   * the line waits for a slot (Track REL2, at most REPLY_QUEUE_MAX). Returns false when the game copy was dropped (not
+   * the line waits for a slot (at most REPLY_QUEUE_MAX). Returns false when the game copy was dropped (not
    * spawned, or the waiting queue full); a line the game channel's level hides returns true.
    */
   say(message: string, tag?: TagLike): boolean {
@@ -679,7 +679,7 @@ export class Chat {
     return true;
   }
 
-  /** A reply's wire text: the hint when it fits (Track AM), then finish(). */
+  /** A reply's wire text: the hint when it fits, then finish(). */
   private finishReply(message: string): string {
     const hint = this.hint(message);
     return this.finish(hint ? `${message} ${hint}` : message);
@@ -726,17 +726,17 @@ export class Chat {
     return mode.color ? fitWire(colorize(text), strip(text)) : fitWire(text, text); // bytes, not characters: see style.ts MAX_WIRE
   }
 
-  /** Track P4: handle() calls in progress (a job's step dispatched inside a typed command's handler is not typed). */
+  /** handle() calls in progress (a job's step dispatched inside a typed command's handler is not typed). */
   private depth = 0;
 
   /**
-   * Process one parsed line (exposed for tests). `typed` (Track P4): the line came from the server (the game chat, the
+   * Process one parsed line (exposed for tests). `typed`: the line came from the server (the game chat, the
    * console) or the panel's /api/cmd; its command event says so when it is not nested in another command's handler.
    * Every other caller (the obtain job, `!mend`, `!build`, the natural-language plan, the job queue) dispatches steps.
    */
   handle(line: ChatLine, typed = false, scope?: CommandScope): void {
     const outer = this.depth === 0;
-    // Track D2 (chat/scope.ts): a line typed (the game, the console, the panel, Discord) is a command of its own; a step
+    // chat/scope.ts: a line typed (the game, the console, the panel, Discord) is a command of its own; a step
     // another command dispatches (the obtain job, the queue, a plan) stays in that command's scope
     const via = fromDiscord() ? 'discord' : fromPanel() ? 'panel' : line.type === 'announcement' ? 'console' : 'chat';
     const s = scope ?? (typed && outer ? undefined : currentScope()) ?? newScope(via, line.body, Date.now(), via === 'chat' || via === 'console' ? askerOf(line, this.conn.username) : undefined);
@@ -769,7 +769,7 @@ export class Chat {
     this.emit({ kind: 'run', name: cmd.name, sender, args: cmd.args, typed });
     this.inRun.push(scope); // what the handler says before it returns is its start line or its answer: `normal` untagged
     try {
-      def.run({ line, sender, args: cmd.args, reply: (m, tag) => { inScope(scope, () => this.say(m, tag)); } }); // Track D2: a later reply is still this command's
+      def.run({ line, sender, args: cmd.args, reply: (m, tag) => { inScope(scope, () => this.say(m, tag)); } }); // a later reply is still this command's
     } catch (e) {
       this.log.error(`${this.prefix}${cmd.name} failed: ${e instanceof Error ? e.message : String(e)}`);
       this.say(`${this.prefix}${cmd.name} failed`, 'quiet');

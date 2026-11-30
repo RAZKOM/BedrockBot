@@ -1,4 +1,4 @@
-// Track BG (decisions/0048-trapdoor-moves.md, docs/pathfinding.md "Trapdoors"): the planner goes down and up
+// decisions/0048-trapdoor-moves.md, docs/pathfinding.md "Trapdoors": the planner goes down and up
 // through trapdoors in floors and ceilings (hatches): onto the ladder under a hatch, through a hatch onto a
 // floor or into water, up a ladder through a hatch above (a closed one opened first, closed behind), and
 // past an open trapdoor's panel like a ladder's thin box. Grid / planner checks on generated worlds, then

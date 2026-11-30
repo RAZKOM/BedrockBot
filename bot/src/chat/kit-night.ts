@@ -1,4 +1,4 @@
-// The obtain job at dusk (Track E7, docs/early-game.md "Dusk", ADR 0104). On five fresh worlds a `!get kit iron` that
+// The obtain job at dusk (docs/early-game.md "Dusk", decision 0104). On five fresh worlds a `!get kit iron` that
 // ran into the evening died there 6 times (every one an arrow): with a shelter set the night rule took the bot there and
 // held it with the step paused, and the step's 10-minute limit then ended the job in the night anyway. With `jobDusk` on,
 // a step that walks or waits (a mine, a gather, a hunt, the food step, a smelt, a cook, a walk to a herd) is ended when
@@ -10,10 +10,10 @@
 //
 // Crafts, the furnace and the bed are short and run on (a bed set down is where the night is slept). A job started by
 // night pauses at the next dusk only. A smelt stopped at dusk leaves its input in the furnace, which smelts on; at dawn
-// the job takes the output first (the Track E4 collect) and then plans. With nowhere to spend the night (no shelter, no
+// the job takes the output first (the furnace collect) and then plans. With nowhere to spend the night (no shelter, no
 // home, no bed, no roofed spot near, and no night shell to build) the job works on as before.
 //
-// Track E7 also keeps the shell's blocks (`shellBlocks`, skills/survival/shell-blocks.ts): from REFILL_LEAD ticks before
+// The night rule also keeps the shell's blocks (`shellBlocks`, skills/survival/shell-blocks.ts): from REFILL_LEAD ticks before
 // dusk a job short of them ends its step and digs them, and a job that ends short digs them before its end line.
 import type { Vec3 } from '../connection/types.ts';
 import { isNight, timeOfDay } from '../tasks/night.ts';
@@ -23,7 +23,7 @@ import type { ObtainAction } from '../skills/items/obtain.ts';
 
 /** The step kinds a dusk ends (they walk off or stand and wait); crafts, the furnace and the bed run on. */
 export const DUSK_STOPS: ReadonlySet<string> = new Set(['gather', 'mine', 'hunt', 'food', 'smelt', 'cook', 'goto']);
-/** Track E7: from this many ticks before dusk a job short of the shell's blocks digs them (60 s). */
+/** from this many ticks before dusk a job short of the shell's blocks digs them (60 s). */
 export const REFILL_LEAD = 1200;
 /** Poll while paused for the night (ms). */
 export const NIGHT_POLL_MS = 1000;
@@ -50,22 +50,22 @@ export interface ObtainNight {
   /** The night process wants the bot (on the way, inside, asleep, its shell still shut). */
   busy(): boolean;
   /**
-   * Track E9 (`jobMorning`, chat/kit-morning.ts morningBlock): why the job does not go on yet this morning, in words
+   * `jobMorning`, chat/kit-morning.ts morningBlock: why the job does not go on yet this morning, in words
    * (the sun not up, the undead burning, a hostile near); undefined: it goes on (or the rule is off).
    */
   morning?(): string | undefined;
-  /** Track E9: the nearest hostile that would hold the job, whatever the time (said when the wait ends at its cap). */
+  /** the nearest hostile that would hold the job, whatever the time (said when the wait ends at its cap). */
   holding?(): string | undefined;
-  /** Track E9: the hostiles near in a few words (the log's line at dawn and when the job goes on). */
+  /** the hostiles near in a few words (the log's line at dawn and when the job goes on). */
   census?(): string;
   /**
-   * Track E11 (`morningWay`, chat/kit-morning.ts): the job goes on after the night: the walk out plans wide of what is
+   * `morningWay`, chat/kit-morning.ts: the job goes on after the night: the walk out plans wide of what is
    * still near for a while. Says what it did (for the log), undefined when it did nothing.
    */
   wayOut?(): string | undefined;
 }
 
-/** Track E7: the shell's blocks (`shellBlocks`). */
+/** the shell's blocks (`shellBlocks`). */
 export interface ObtainBlocks {
   enabled(): boolean;
   /** Blocks the shell is short of now. */

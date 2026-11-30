@@ -1,4 +1,4 @@
-// Food gathering as processes (PLAN.md task 7.16, Track X, docs/food.md).
+// Food gathering as processes (PLAN.md task 7.16, docs/food.md).
 //
 // - `!food [n]` is a user process (priority 40): hunt passive food mobs until n food items were
 //   picked up or none is left (never below `foodLeave` adults of a kind within 48 blocks), then cook
@@ -11,7 +11,7 @@
 //   minutes before the next one. At night it pauses (wants() is false) and goes on the next day.
 // After a job the bot walks home (the home-return process) when a home is set and nothing is queued.
 //
-// Track AF (wave 8, food v2, docs/food.md, decision 0027):
+// food v2, docs/food.md, decision 0027: 
 // - remembered herds: when nothing is left within 48 blocks, the job walks to the nearest herd mark
 //   within 200 blocks that offers something (skills/food/herds.ts) and hunts there; at most 4 trips.
 // - pens: penned animals are taken only from the `chorePen` pen or with `!food n pen`, never below 2
@@ -20,7 +20,7 @@
 //   below the food chore): with `autoBreed` on it breeds the `chorePen` pen once per 10 minutes when a
 //   kind there has fewer than 8 adults and the bot carries its food.
 //
-// Track K8 (docs/food.md "When a hunt may start", ADR 0139; skills/food/stock.ts): the chore starts only by day with
+// docs/food.md "When a hunt may start", decision 0139; skills/food/stock.ts: the chore starts only by day with
 // time to come back (huntWindow) and, with a home, within HUNT_HOME_START of it; its walks to remembered herds stay
 // within HUNT_HOME_RADIUS of home and must be back by HUNT_BACK_BY (`FoodJob` opts.trip). A chore hunt still under way
 // at the end of the chore's day (11500) stops and the bot walks home (it used to pause where it stood until dawn).
@@ -30,15 +30,15 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { CookResult, Cooker } from '../../skills/food/cook.ts';
 import { inventoryFoodPoints, rawFoodCounts } from '../../skills/food/finder.ts';
 import type { Hunter, HuntResult } from '../../skills/food/hunter.ts';
-import { breedFoodOf, breedItemCount, type Breeder, type BreedResult } from '../../skills/food/breed.ts'; // Track AF
-import { foodKindOf } from '../../skills/food/finder.ts'; // Track AF
-import { isPlayerEntity } from '../../skills/combat/hostiles.ts'; // Track AF
-import { cellKey, HERD_RANGE, type HerdMemory } from '../../skills/food/herds.ts'; // Track AF
-import type { Pen } from '../../skills/food/pen.ts'; // Track AF
-import type { HerdMark } from '../../world/cache/herds.ts'; // Track AF
+import { breedFoodOf, breedItemCount, type Breeder, type BreedResult } from '../../skills/food/breed.ts';
+import { foodKindOf } from '../../skills/food/finder.ts';
+import { isPlayerEntity } from '../../skills/combat/hostiles.ts';
+import { cellKey, HERD_RANGE, type HerdMemory } from '../../skills/food/herds.ts';
+import type { Pen } from '../../skills/food/pen.ts';
+import type { HerdMark } from '../../world/cache/herds.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
-import { stashFor } from '../../skills/container/stash.ts'; // Track AD
-import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts'; // Track K8
+import { stashFor } from '../../skills/container/stash.ts';
+import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
@@ -63,15 +63,15 @@ export const RETRY_MS = 30_000;
 const CHECK_MS = 1000;
 /** Default `!food` count. */
 export const DEFAULT_FOOD_ITEMS = 8;
-/** Track AF: walks to remembered herds per job. */
+/** walks to remembered herds per job. */
 export const MAX_TRIPS = 4;
-/** Track AF: the breeding chore's period (ms) and its target size (adults of a kind in the pen). */
+/** the breeding chore's period (ms) and its target size (adults of a kind in the pen). */
 export const BREED_PERIOD_MS = 10 * 60_000;
 export const BREED_TARGET = 8;
-/** Track AF: `!breed` looks for adults within this many blocks of the bot. */
+/** `!breed` looks for adults within this many blocks of the bot. */
 export const BREED_RADIUS = 16;
 
-/** Track AF: the `chorePen` setting as a block position, or undefined for `none`. */
+/** the `chorePen` setting as a block position, or undefined for `none`. */
 /** Why the chore finds no pen at `chorePen` (status and log). */
 export function noPenLine(setting: string): string {
   return `no fenced pen at chorePen ${setting} (give a block inside the pen: where the animals stand, or the ground under them; !breed pen here)`;
@@ -102,48 +102,48 @@ export interface FoodDeps {
   afterJob?(from?: Vec3): void;
   log?: Logger;
   now?: () => number;
-  /** Track AF: remembered herds (beyond 48 blocks). */
+  /** remembered herds (beyond 48 blocks). */
   herds?: HerdMemory | undefined;
-  /** Track AF: the pen of the `chorePen` setting when its chunk is loaded (pen.ts). */
+  /** the pen of the `chorePen` setting when its chunk is loaded (pen.ts). */
   chorePen?(): Pen | undefined;
-  /** Track AF: wait n ticks (the tracker catches up after a walk). */
+  /** wait n ticks (the tracker catches up after a walk). */
   waitTicks?(n: number): Promise<void>;
   /**
-   * Track E2 (chat/commands-smelt.ts): no furnace where the cook step looks: set one down where the rule allows it (the
+   * chat/commands-smelt.ts: no furnace where the cook step looks: set one down where the rule allows it (the
    * `cookFurnace` setting; carried, or crafted from cobblestone beyond what the night shell keeps; `typed`: the owner's
    * `!cook`, which may use any cobblestone). True when one stands there now.
    */
   ensureFurnace?: ((cancelled: () => boolean, typed: boolean) => Promise<boolean>) | undefined;
-  /** Track AF: breeding (`!breed`, the breeding chore). */
+  /** breeding (`!breed`, the breeding chore). */
   breeder?: Breeder | undefined;
-  /** Track AF: the entity tracker and the pen of a mob (the breeding chore counts the pen's adults). */
+  /** the entity tracker and the pen of a mob (the breeding chore counts the pen's adults). */
   entities?: () => ReadonlyMap<bigint, EntityInfo>;
   penOf?(e: EntityInfo): Pen | undefined;
   /**
-   * Track T3 follow-up (skills/test/guard.ts SaveGuard.restoreFirst): the chore is about to start; true when a `!test inv`
+   * skills/test/guard.ts SaveGuard.restoreFirst: the chore is about to start; true when a `!test inv`
    * save waits and its restore runs first (the saved inventory has the food: the chore asks again after it). The hunt
    * would leave the spot and walk home with the preset's items (the Realm, 2026-11-16).
    */
   restoreFirst?(why: string): boolean;
-  /** Track E3: wild adults of a kind the hunt keeps beyond foodLeave (the sheep a bed needs while the bot has none). */
+  /** wild adults of a kind the hunt keeps beyond foodLeave (the sheep a bed needs while the bot has none). */
   keep?(kind: string): number;
-  /** Track K8: the time of day (undefined before the first sync): the chore's hunt window (skills/food/stock.ts huntWindow). */
+  /** the time of day (undefined before the first sync): the chore's hunt window (skills/food/stock.ts huntWindow). */
   timeOfDay?(): number | undefined;
-  /** Track K8: the home point: the chore's hunts start within HUNT_HOME_START of it and walk to herds within HUNT_HOME_RADIUS. */
+  /** the home point: the chore's hunts start within HUNT_HOME_START of it and walk to herds within HUNT_HOME_RADIUS. */
   home?(): Vec3 | undefined;
 }
 
-/** Track K8: the chore's (and the food stock's) rule for a walk to a remembered herd: near home and back in time. */
+/** the chore's (and the food stock's) rule for a walk to a remembered herd: near home and back in time. */
 export function choreTrip(d: Pick<FoodDeps, 'home' | 'timeOfDay'>): (m: HerdMark, from: Vec3) => boolean {
   return (m, from) => herdTripOk(m, from, d.home?.(), d.timeOfDay?.());
 }
 
-/** Track AF: may the hunt take penned animals of `pen`? `!food n pen` takes any pen, else only the chorePen pen. */
+/** may the hunt take penned animals of `pen`? `!food n pen` takes any pen, else only the chorePen pen. */
 function penRule(d: FoodDeps, anyPen: boolean): (pen: Pen) => boolean {
   return (pen) => anyPen || pen.id === d.chorePen?.()?.id;
 }
 
-/** Track AF: may penned animals of a herd mark be taken? (the mark's cell holds the chorePen, or `!food n pen`). */
+/** may penned animals of a herd mark be taken? (the mark's cell holds the chorePen, or `!food n pen`). */
 function markPenRule(d: FoodDeps, anyPen: boolean): (m: HerdMark) => boolean {
   return (m) => {
     if (anyPen) return true;
@@ -159,7 +159,7 @@ export interface FoodJobResult {
   killed: number;
   kinds: Record<string, number>;
   cook?: CookResult | undefined;
-  /** Track AF: walks to remembered herds (`x z: 120 blocks, reached in 31.2 s`). */
+  /** walks to remembered herds (`x z: 120 blocks, reached in 31.2 s`). */
   trips?: string[];
 }
 
@@ -180,13 +180,13 @@ export class FoodJob {
   /** Where the job started (the hunt's first centre; the herd trips move `center`). */
   startedAt: Vec3 | undefined;
   readonly want: number;
-  /** Track K8: `trip` vets a walk to a remembered herd (the chore's and the food stock's: near home, back in time); none: any. */
+  /** `trip` vets a walk to a remembered herd (the chore's and the food stock's: near home, back in time); none: any. */
   readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean };
-  /** Track AF: the herd mark being walked to, cells already visited, trips made (log lines). */
+  /** the herd mark being walked to, cells already visited, trips made (log lines). */
   trip: HerdMark | undefined;
   readonly visited = new Set<string>();
   readonly trips: string[] = [];
-  /** Track E2: a furnace was looked for and set down (true) or could not be (false) before the cook step; undefined: not needed. */
+  /** a furnace was looked for and set down (true) or could not be (false) before the cook step; undefined: not needed. */
   furnaceTried: boolean | undefined;
 
   constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean }) {
@@ -195,7 +195,7 @@ export class FoodJob {
     if (!opts.hunt) this.phase = 'cook';
   }
 
-  /** Track AD: the inventory stayed full after the stash step: the job is over. */
+  /** the inventory stayed full after the stash step: the job is over. */
   private full(): boolean {
     this.huntReason = 'inventory_full';
     this.phase = 'done';
@@ -210,7 +210,7 @@ export class FoodJob {
       const anyPen = this.opts.pens === true;
       for (;;) {
         if (!this.trip) {
-          // Track AD: the stash step (skills/container/stash.ts, docs/get.md); still full: the job ends
+          // the stash step (skills/container/stash.ts, docs/get.md); still full: the job ends
           if (!((await stashFor(d.processes)?.ifFull({ label: 'food' })) ?? true) && !cancelled()) return this.full();
           const r: HuntResult = await d.hunter.hunt(
             {
@@ -218,8 +218,8 @@ export class FoodJob {
               center: this.center,
               radius: FOOD_RADIUS,
               leave: () => d.settings.get('foodLeave'),
-              penAllowed: penRule(d, anyPen), // Track AF
-              ...(d.keep ? { keep: (k: string) => d.keep!(k) } : {}), // Track E3
+              penAllowed: penRule(d, anyPen),
+              ...(d.keep ? { keep: (k: string) => d.keep!(k) } : {}),
             },
             cancelled,
           );
@@ -228,12 +228,12 @@ export class FoodJob {
           for (const [k, v] of Object.entries(r.kinds)) this.kinds[k] = (this.kinds[k] ?? 0) + v;
           if (r.reason === 'interrupted') return false;
           this.huntReason = r.reason;
-          // Track AF: nothing left in range: the nearest remembered herd within 200 blocks
+          // nothing left in range: the nearest remembered herd within 200 blocks
           if (r.reason !== 'none_left' || this.gained >= this.want || !d.herds || this.trips.length >= MAX_TRIPS) break;
           const here = d.position();
           this.visited.add(cellKey(Math.floor(here.x) >> 4, Math.floor(here.z) >> 4));
           let m = d.herds.next(here, { leave: d.settings.get('foodLeave'), skip: this.visited, penAllowed: markPenRule(d, anyPen) });
-          // Track K8: a walk the job's rule refuses (too far from home, not back in time) is not made; the next mark is asked
+          // a walk the job's rule refuses (too far from home, not back in time) is not made; the next mark is asked
           for (let i = 0; m && this.opts.trip && !this.opts.trip(m, here) && i < 8; i++) {
             this.visited.add(cellKey(m.cx, m.cz));
             m = d.herds.next(here, { leave: d.settings.get('foodLeave'), skip: this.visited, penAllowed: markPenRule(d, anyPen) });
@@ -260,7 +260,7 @@ export class FoodJob {
     }
     if (this.phase === 'cook') {
       if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || !this.opts.hunt)) {
-        // Track E2: no furnace where this cook looks: one set down first when the rule allows it
+        // no furnace where this cook looks: one set down first when the rule allows it
         if (d.ensureFurnace && (this.opts.hunt ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
           this.furnaceTried = await d.ensureFurnace(cancelled, !this.opts.hunt);
           if (cancelled()) return false;
@@ -287,7 +287,7 @@ export class FoodJob {
     if (this.phase === 'cook') return d.cooker.phase === 'idle' ? 'cooking' : d.cooker.phase;
     if (!this.opts.hunt) return 'cook';
     const t = d.hunter.current;
-    if (this.trip) return `food ${this.gained}/${this.want} items (walking to the herd at ${Math.round(this.trip.x)} ${Math.round(this.trip.z)})`; // Track AF
+    if (this.trip) return `food ${this.gained}/${this.want} items (walking to the herd at ${Math.round(this.trip.x)} ${Math.round(this.trip.z)})`;
     return `food ${this.gained}/${this.want} items${t ? ` (hunting ${t.kind})` : ''}`;
   }
 }
@@ -370,7 +370,7 @@ export class FoodChore extends BaseProcess {
   readonly name = 'food';
   private job: FoodJob | undefined;
   private lastCheck = -Infinity;
-  /** Track E6: the bot's own farm can feed it now (the farm chore, `farmFood`): no hunt is started meanwhile. */
+  /** the bot's own farm can feed it now (the farm chore, `farmFood`): no hunt is started meanwhile. */
   farmFirst: (() => boolean) | undefined;
   /** No new attempt before this time (ms, deps.now()). */
   nextTry = -Infinity;
@@ -408,12 +408,12 @@ export class FoodChore extends BaseProcess {
     };
   }
 
-  /** Track K8: why the last look did not start a hunt (the window, the home radius); `!food status`. */
+  /** why the last look did not start a hunt (the window, the home radius); `!food status`. */
   lastWhy = '';
 
   override wants(): boolean {
     if (this.job) {
-      // Track K8: the cook at the end goes on past the day's end (the raw food is in the furnace): the hunt does not
+      // the cook at the end goes on past the day's end (the raw food is in the furnace): the hunt does not
       if (this.d.isDay() || this.job.phase === 'cook') return true;
       this.duskEnd(this.job);
       return false;
@@ -423,9 +423,9 @@ export class FoodChore extends BaseProcess {
     this.lastCheck = now;
     const c = this.check();
     if (!c.auto || !c.day || c.users > 0 || c.points >= c.min) return false;
-    if (this.farmFirst?.()) return false; // Track E6: the farm's wheat first, the hunt when it has none
+    if (this.farmFirst?.()) return false; // the farm's wheat first, the hunt when it has none
     const center = this.d.position();
-    // Track K8: by day with time to come back, and near home (skills/food/stock.ts)
+    // by day with time to come back, and near home (skills/food/stock.ts)
     const refused = huntRefusal({ time: this.d.timeOfDay?.(), home: this.d.home?.(), at: center });
     if (refused) {
       if (refused !== this.lastWhy) this.d.log?.info(`food chore: ${c.points} food points carried (< ${c.min}), ${refused}`);
@@ -433,11 +433,11 @@ export class FoodChore extends BaseProcess {
       return false;
     }
     this.lastWhy = '';
-    // Track T3 follow-up: a preset's inventory goes back before the chore leaves (the food is in the saved inventory)
+    // a preset's inventory goes back before the chore leaves (the food is in the saved inventory)
     if (this.d.restoreFirst?.(`the food chore: ${c.points} food points carried (< ${c.min})`)) return false;
     const leave = this.d.settings.get('foodLeave');
     const inRange = this.d.hunter.peek({ center, radius: FOOD_RADIUS, leave: () => leave, penAllowed: penRule(this.d, false) });
-    // Track AF: a remembered herd within 200 blocks counts too (Track K8: one the trip rule allows)
+    // a remembered herd within 200 blocks counts too (one the trip rule allows)
     const trip = choreTrip(this.d);
     const found = inRange ? undefined : this.d.herds?.next(center, { leave, penAllowed: markPenRule(this.d, false) });
     const mark = found && trip(found, center) ? found : undefined;
@@ -457,7 +457,7 @@ export class FoodChore extends BaseProcess {
   }
 
   /**
-   * Track K8: the chore's day is over (11500) with its hunt under way: the hunt ends where it is (the food gathered is
+   * the chore's day is over (11500) with its hunt under way: the hunt ends where it is (the food gathered is
    * kept; no cook) and the bot walks home. It used to pause where it stood until dawn, out in the open for the night.
    */
   private duskEnd(job: FoodJob): void {
@@ -528,17 +528,17 @@ export class FoodController {
   private readonly log: Logger;
   readonly d: FoodDeps;
 
-  /** Track AF: the breeding chore (when a breeder is wired). */
+  /** the breeding chore (when a breeder is wired). */
   readonly breedChore: BreedChore | undefined;
 
   constructor(d: FoodDeps) {
     this.d = d;
     this.log = d.log ?? silentLogger;
     this.chore = d.processes.add(new FoodChore(d));
-    this.breedChore = d.breeder ? d.processes.add(new BreedChore(d, this.chore)) : undefined; // Track AF
+    this.breedChore = d.breeder ? d.processes.add(new BreedChore(d, this.chore)) : undefined;
   }
 
-  /** `!food [n] [pen]` (Track AF: `pens` lets the hunt take penned animals down to 2 adults of a kind). */
+  /** `!food [n] [pen]` (`pens` lets the hunt take penned animals down to 2 adults of a kind). */
   food(n: number, pens = false): FoodProcess {
     this.chore.drop();
     this.breedChore?.drop();
@@ -546,7 +546,7 @@ export class FoodController {
     return this.d.processes.add(new FoodProcess(this.d, new FoodJob(n, { hunt: true, cook: true, pens })));
   }
 
-  /** Track AF: `!breed [type] [n]`. */
+  /** `!breed [type] [n]`. */
   breed(kind: string | undefined, pairs: number): BreedProcess | undefined {
     if (!this.d.breeder) return undefined;
     this.chore.drop();
@@ -568,7 +568,7 @@ export class FoodController {
   }
 }
 
-// ---- Track AF: breeding ------------------------------------------------------------------------------
+// ---- breeding ------------------------------------------------------------------------------
 
 export interface BreedJobOptions {
   kind: string | undefined;

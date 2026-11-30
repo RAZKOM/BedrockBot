@@ -1,4 +1,4 @@
-// Wave 9 Track AM (docs/ux.md): command tiers and the help formats on the real afk registry, !mode,
+// docs/ux.md: command tiers and the help formats on the real afk registry, !mode,
 // the welcome whisper, the three hint rules, natural-language answers, the panel's Help data, and
 // "!get never takes from chests".
 import { readFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ describe('tiers and !help on the afk registry', () => {
     for (const n of ['cook', 'eat', 'equip', 'sleep', 'food', 'get', 'drop', 'home', 'shelter', 'breed', 'wp']) expect(byName.get(n)?.auto, n).toBeTruthy();
     // the deletion candidates of docs/ux.md: `more` without an automatic trigger
     const candidates = infos.filter((c) => c.tier === 'more' && !c.auto).map((c) => c.name).sort();
-    expect(candidates).toEqual(['colors', 'commands', 'face', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'verbose', 'yes']); // + face (turns the head); ADR 0151: + verbose (the channels' levels) // merge: + stock (Track AG; unload and chests have auto lines); Track AT: + nether, overworld (portal has an auto line); Track AU: + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
+    expect(candidates).toEqual(['colors', 'commands', 'face', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'verbose', 'yes']); // + face (turns the head); decision 0151: + verbose (the channels' levels) // merge: + stock (unload and chests have auto lines); + nether, overworld (portal has an auto line); + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
   });
 
   it('!help: at most 4 messages of 256, the front door only, ending with !help all and !help <command>', () => {
@@ -98,7 +98,7 @@ describe('tiers and !help on the afk registry', () => {
     expect(cook[1]).toBe('example: !cook');
     expect(cook[2]).toMatch(/^also on its own: after every hunt/);
     const get = chat.helpReplies(['!get']);
-    expect(get[0]).toMatch(/^!get <item> \[n\] \[<item> n \.\.\.\] \| ores n | kit | stop | status: makes wood\| stop \| status: makes wood.*never from chests \[work, front door\]$/); // Track AQ: several kinds per trip
+    expect(get[0]).toMatch(/^!get <item> \[n\] \[<item> n \.\.\.\] \| ores n | kit | stop | status: makes wood\| stop \| status: makes wood.*never from chests \[work, front door\]$/); // several kinds per trip
     expect(get[1]).toBe('example: !get wood 16');
     expect(chat.helpReplies(['dance'])).toEqual(['no command !dance; !help all lists every command']);
   });
@@ -405,7 +405,7 @@ describe('!get never takes from chests', () => {
   it('no code path of !get or the stash step takes items out of a container', () => {
     // the chest skill has open / deposit / close only; the stash deposits; the catalog and !get never open one
     const src = (p: string) => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8');
-    // chest.ts has a generic `take` since Track AG (home logistics: !unload, spare boxes); the stash and !get never import or call it
+    // chest.ts has a generic `take` for the home logistics (!unload, spare boxes); the stash and !get never import or call it
     expect(src('skills/container/stash.ts')).not.toMatch(/\b(withdraw|takeOut|take)\s*\(/);
     expect(src('skills/container/stash.ts')).not.toMatch(/import \{[^}]*\btake\b[^}]*\} from '\.\/chest\.ts'/);
     expect(src('skills/items/catalog.ts')).not.toMatch(/container|chest\.|\.open\(/i);
@@ -430,13 +430,13 @@ describe('chat style on the afk registry (docs/chat-style.md)', () => {
     expect(frontText).not.toContain('!colors'); // a `more` command stays off the front door
 
     const all = chat.helpReplies(['all']);
-    expect(all.length).toBeLessThanOrEqual(5); // ADR 0151: !verbose took the headed list to 5 messages
+    expect(all.length).toBeLessThanOrEqual(5); // decision 0151: !verbose took the headed list to 5 messages
     for (const m of all) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const allText = all.map(strip).join('\n');
     for (const n of chat.commandNames()) expect(allText, n).toContain(`!${n}`);
 
     const sets = chat.helpReplies(['settings', 'all']);
-    expect(sets.length).toBeLessThanOrEqual(13); // ADR 0151: the messages group (replyTo and seven verbose* levels) to 13; Track K6: mendPost and autoMend in the work group to 12; Track E3: smeltShell in the mobs group to 11; Track BH: four glide / ledge settings took the list to 7 messages; Track T1: the test group (testMode, testKit) to 8; Track K1: the three milk settings in the food group to 10
+    expect(sets.length).toBeLessThanOrEqual(13); // decision 0151: the messages group (replyTo and seven verbose* levels) to 13; mendPost and autoMend in the work group to 12; smeltShell in the mobs group to 11; four glide / ledge settings took the list to 7 messages; the test group (testMode, testKit) to 8; the three milk settings in the food group to 10
     for (const m of sets) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const setsText = sets.map(strip).join('\n');
     for (const k of Object.keys(SETTING_DEFS)) expect(setsText, k).toContain(`${k} `);

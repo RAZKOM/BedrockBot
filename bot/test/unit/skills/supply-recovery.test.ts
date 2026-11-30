@@ -1,4 +1,4 @@
-// Track BJ (decision 0052, review of 24a8c9a): the supply layer never loses a box. `!bring`'s extract box goes back into
+// decision 0052, review of 24a8c9a: the supply layer never loses a box. `!bring`'s extract box goes back into
 // its chest also when the extract fails or is interrupted (at once, else as a debt the next withdrawal or unload settles;
 // a box that cannot be placed comes whole); a box whose break was interrupted stays `standing` until `recover` breaks
 // it; a cancel never leaves a box on the ground; ensure needs free slots, stops on any failure of a round and runs
@@ -319,7 +319,7 @@ describe('second review (75220ea): owed boxes, retries, far boxes, short clean-u
   });
 });
 
-// Track B13 (ADR 0138): every step at a placed box ends
+// decision 0138: every step at a placed box ends
 describe('a step at a placed box that never answers (Track B13)', () => {
   it('bounded: the value in time, else the fallback after the bound, said once', async () => {
     vi.useFakeTimers();

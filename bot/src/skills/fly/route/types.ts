@@ -1,4 +1,4 @@
-// Track F2 (docs/flight.md "Route planner"; decisions/0058-flight-planner.md): the problem statement of
+// docs/flight.md "Route planner"; decisions/0058-flight-planner.md: the problem statement of
 // the kinodynamic flight planner. Everything here is data: the state the search carries, the controls a
 // tick may hold, the goals, the edge an expansion produces and the plan the tracker flies. The physics is
 // the glide formula of skills/input/physics.ts (glideVelocity); the search is search.ts, the primitives
@@ -19,10 +19,10 @@ export interface BoostRange {
 }
 
 export const NO_BOOST: Readonly<BoostRange> = Object.freeze({ min: 0, max: 0, nom: 0 });
-/** The burn of the plain rocket (the one the script API gives: no flight duration), measured on bds-fly (Track F0, n 175: 9 to 21 ticks, mean 15.7), nominal 15 (GLIDE.boostTicks). A crafted rocket burns ten ticks longer (skills/fly/burn.ts); where the kit's burn is known a state carries it (`RouteState.kit`, Track F10). */
+/** The burn of the plain rocket (the one the script API gives: no flight duration), measured on bds-fly (n 175: 9 to 21 ticks, mean 15.7), nominal 15 (GLIDE.boostTicks). A crafted rocket burns ten ticks longer (skills/fly/burn.ts); where the kit's burn is known a state carries it (`RouteState.kit`). */
 export const BURN: Readonly<{ min: number; max: number; nominal: number }> = Object.freeze({ min: 9, max: 21, nominal: 15 });
 /**
- * Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand"): the burn of the rockets in the hand,
+ * docs/flight.md "The open-air flight on the burn of the rockets at hand": the burn of the rockets in the hand,
  * where it is not the plain rocket's (skills/fly/burn.ts: a crafted rocket burns 19 to 31 ticks). The same shape as `BURN`.
  */
 export interface KitBurn {
@@ -56,12 +56,12 @@ export interface RouteState {
    * gliding flag comes GLIDE_DELAY ticks after the jump; a rocket used before it does nothing).
    */
   glideIn?: number;
-  /** Track F4a: the next tick is the glide's first after a jump (the server's j2): a rocket used on it does nothing (F0). */
+  /** the next tick is the glide's first after a jump (the server's j2): a rocket used on it does nothing (F0). */
   glideFresh?: boolean;
   /** Rockets left in the hand. */
   rockets: number;
   /**
-   * Track F10: the burn of those rockets where it is not the plain one's (`BURN`). Every step, branch and check that begins
+   * the burn of those rockets where it is not the plain one's (`BURN`). Every step, branch and check that begins
    * a burn reads it from the state (primitives.ts stepState, robust.ts), so a request's start carries it to the search, to
    * the worker and into every state of the plan. Absent: 9 to 21, as before.
    */
@@ -77,8 +77,8 @@ export interface RouteState {
   early?: Branch;
   late?: Branch;
   /**
-   * Track F8: the burns between the extremes (`MID_BURNS`: 12 and 18 of 9 to 21), stepped and swept like `early` and `late`.
-   * Track F7 measured that a plan robust at 9 and 21 hit the margin open loop for the burns in between (one search of a
+   * the burns between the extremes (`MID_BURNS`: 12 and 18 of 9 to 21), stepped and swept like `early` and `late`.
+   * Measured: a plan robust at 9 and 21 hit the margin open loop for the burns in between (one search of a
    * tight-107 window: 10 to 16 hit at ticks 16 to 20): the controls are a timetable and a body the burn carried a little
    * farther or less far takes the bend off the nominal path. With the mids swept too, a burn end lies within 3 ticks of a
    * swept one (about 0.15 of drift at the boost's pull: within the margin). `left`: the ticks the branch's burn still runs.
@@ -95,15 +95,15 @@ export interface MidBranch extends Branch {
   left: number;
 }
 
-/** Track F8: the burns swept between BURN.min and BURN.max (the extremes are `early` / `late`) when `RouteRequest.midBurns` asks. */
+/** the burns swept between BURN.min and BURN.max (the extremes are `early` / `late`) when `RouteRequest.midBurns` asks. */
 export const MID_BURNS: readonly number[] = Object.freeze([12, 18]);
-/** Track F10: the same for the burn of the rockets in the hand: three ticks in from each end (12 and 18 of 9 to 21; 22 and 28 of 19 to 31). */
+/** the same for the burn of the rockets in the hand: three ticks in from each end (12 and 18 of 9 to 21; 22 and 28 of 19 to 31). */
 export function midBurnsOf(kit?: Readonly<KitBurn>): readonly number[] {
   return kit ? [kit.min + (MID_BURNS[0]! - BURN.min), kit.max - (BURN.max - MID_BURNS[1]!)] : MID_BURNS;
 }
 
 /**
- * Track F8: speed by clearance in the planner (Track F7's open point: the hits left are a brake or a turn at 1.4 to 1.6 a tick
+ * speed by clearance in the planner (the open point after the mid burns: the hits left are a brake or a turn at 1.4 to 1.6 a tick
  * next to a wall, with the burn ending a tick or two early). A tick of an edge flown with the swept box within `clear` of a
  * solid (beyond the margin) may not be faster than `slow` at clearance 0, rising to `fast` at `clear`; a faster tick refuses
  * the edge. `clear` 0 is the rule off (the default, SPEED_RULE_DEFAULT). Measured at 0.6 / 0.8 / 1.6 (SPEED_RULE_MEASURED, the
@@ -159,12 +159,12 @@ export type RouteGoal =
       top: number;
       maxSpeed?: number;
       /**
-       * Track F3: the other cells of the floor a touchdown may end in (a 3 x 3 platform, a 2 x 2 shaft floor); `cell`
+       * the other cells of the floor a touchdown may end in (a 3 x 3 platform, a 2 x 2 shaft floor); `cell`
        * is the one the heuristic measures to and the settle aims at. A contact inside any of them lands.
        */
       cells?: readonly { x: number; z: number }[];
       /**
-       * Track F3: the heuristic's hint for a cell that cannot be reached straight (the floor of a shaft, a cell under
+       * the heuristic's hint for a cell that cannot be reached straight (the floor of a shaft, a cell under
        * a low roof): the body must pass `pos` first, then covers the way from there at `speed` (the hover's sink down
        * a shaft, the creep into a slot). Without it the heuristic flies straight at the cell at the boosted speed
        * and a search for a shaft floor drowns in the open air over it (docs/flight.md "Route landings").
@@ -172,7 +172,7 @@ export type RouteGoal =
       via?: { pos: Vec3; speed: number };
     };
 
-/** Track F3: the cells of a landing goal (the cell and its `cells`). */
+/** the cells of a landing goal (the cell and its `cells`). */
 export function landingCells(g: Extract<RouteGoal, { kind: 'landing' }>): readonly { x: number; z: number }[] {
   return g.cells?.length ? g.cells : [g.cell];
 }
@@ -195,12 +195,12 @@ export interface RouteRequest {
   /** Which primitive families to use (default all; the benchmark's ablations). */
   families?: readonly PrimitiveFamily[];
   /**
-   * Track F3: the edge set by name, so a request can cross to the worker: `minimal` (default) is F2's library
-   * (primitives.ts libraryFor), `landing` is F2's glides, turns and rockets with Track F1's manoeuvres and the
+   * the edge set by name, so a request can cross to the worker: `minimal` (default) is the base library
+   * (primitives.ts libraryFor), `landing` is its glides, turns and rockets with the manoeuvre library and the
    * brake landing's approaches and settles onto every landing goal (maneuvers-route.ts routeLibrary).
    */
   library?: 'minimal' | 'landing';
-  /** Rockets may be fired while one burns (F0 measures whether they stack; default false: only when none burns for sure). */
+  /** Rockets may be fired while one burns (whether they stack is measured on the server; default false: only when none burns for sure). */
   stackRockets?: boolean;
   /**
    * Every edge after a rocket is swept for the shortest and the longest burn too (`RouteState.early` /
@@ -211,32 +211,32 @@ export interface RouteRequest {
   /** The search's seed (tie breaks; the search itself is deterministic). */
   seed?: number;
   /**
-   * Track F3: the heuristic's weight (f = g + weight x h; default 1). Over 1 the search is greedier towards
+   * the heuristic's weight (f = g + weight x h; default 1). Over 1 the search is greedier towards
    * the goal and finds a landing's long edges (an approach, a settle of 40 ticks) in far fewer nodes, for a
    * plan that may be a few ticks longer than the best one.
    */
   weight?: number;
   /**
-   * Track F6: the heuristic measures the way to the goals through the air (field.ts: a distance field over the request's
+   * the heuristic measures the way to the goals through the air (field.ts: a distance field over the request's
    * box from every goal) instead of the straight line, which runs through rock in a winding passage and left the search
    * partial there. Default false (the open-air drivers and the courses fly as before); the cave style turns it on.
    */
   geodesic?: boolean;
   /**
-   * Track F6: the search in pieces of this many goals, each from the state the piece before ends in, joined into one
+   * the search in pieces of this many goals, each from the state the piece before ends in, joined into one
    * plan (search.ts planPieces): a long window's proof completes where one search through every goal ran out of
    * budget far from the end. Undefined or 0: one search (the default).
    */
   pieces?: number;
   /**
-   * Track F8: the burns between the extremes (MID_BURNS) are swept too (`RouteState.mids`). The cave style asks for it (it is
+   * the burns between the extremes (MID_BURNS) are swept too (`RouteState.mids`). The cave style asks for it (it is
    * what made the generator set 96 % clean); the open-air drivers do not: a partial plan at a hard spot differs by chance with
    * them, and fly-corridor's clean 3 x 3 bore landed short on one seed through that (the open-air drivers carry no cave rule,
-   * as Tracks F6 and F7 decided). Default false.
+   * by design). Default false.
    */
   midBurns?: boolean;
   /**
-   * Track F19: when the last goal is a landing, its stage (from the tick the last waypoint before it is passed) begins with
+   * when the last goal is a landing, its stage (from the tick the last waypoint before it is passed) begins with
    * no burn left that may still run (`boost.max` 0) and fires no rocket: an edge that enters the stage under a burn, or fires
    * in it, is refused (primitives.ts edgeOf). The search then fires its rockets early enough, or not at all, for the burn's
    * latest end to come before the landing (cave/waywin.ts wayLandsUnpowered is the same test on a plan). A start already in
@@ -248,7 +248,7 @@ export interface RouteRequest {
 export type PrimitiveFamily = 'glide' | 'turn' | 'rocket' | 'brake' | 'hover' | 'takeoff' | 'maneuver';
 
 /**
- * What a manoeuvre exposes to become an edge of the search (the plug for Track F1's library). Pure: a control
+ * What a manoeuvre exposes to become an edge of the search (the plug for the manoeuvre library). Pure: a control
  * law over the state, a duration and the applicability; the planner simulates it on the glide formula
  * through the grid (primitives.ts `edgeOf`) and gets the swept boxes, ticks, rockets and robustness from
  * that, never from the manoeuvre's own estimate.
@@ -303,7 +303,7 @@ export interface RoutePlan {
   /** The least clearance along the plan (blocks, capped at RISK_RANGE). */
   clearance: number;
   /**
-   * Track F18: the least clearance after a standing start's takeoff edge (the edge the search sweeps on the bare box,
+   * the least clearance after a standing start's takeoff edge (the edge the search sweeps on the bare box,
    * search.ts startMarginFor; the standing body is 0.2 from a wall beside it on an uneven floor); the plan's clearance
    * for a start in the air. For the log and the window's rule's reason (cave/waywin.ts wayProven).
    */
@@ -336,9 +336,9 @@ export const RISK_RANGE = 1.0;
 export const EDGE_TICKS = 3;
 export const EDGE_MAX_TICKS = 40;
 /**
- * Airborne inputs of plain jump physics before the server's glide takes after a jump. Track F0 measured it on
+ * Airborne inputs of plain jump physics before the server's glide takes after a jump. Measured on
  * bds-fly (docs/flight-envelope.md section 8): the input right after the jump's is refused, the glide takes from
- * the 2nd airborne input on, while the body still rises (F2's "only once the body falls" was a teleport
+ * the 2nd airborne input on, while the body still rises (an earlier "only once the body falls" was a teleport
  * artefact). The input loop holds a request on the 1st airborne input and asks on the 2nd. A jump clipped by a
  * 2-high ceiling has only 2 airborne inputs: the body is back on the floor before any glide (no jump takeoff
  * there; CLIPPED_GLIDE_DELAY keeps the same one input of plain physics so the search finds that out).
@@ -348,15 +348,6 @@ export const CLIPPED_GLIDE_DELAY = 1;
 
 export function cloneState(s: Readonly<RouteState>): RouteState {
   return { ...s, pos: { ...s.pos }, vel: { ...s.vel }, boost: { ...s.boost }, ...(s.mids ? { mids: s.mids.map((m) => ({ pos: { ...m.pos }, vel: { ...m.vel }, left: m.left })) } : {}) };
-}
-
-/** Track F8: the state without its burn branches (a search's start, a piece's end re-flown without them). */
-export function withoutBranches(s: Readonly<RouteState>): RouteState {
-  const n = cloneState(s);
-  delete n.early;
-  delete n.late;
-  delete n.mids;
-  return n;
 }
 
 /** The distance between two feet positions. */

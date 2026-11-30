@@ -1,6 +1,6 @@
-// The night shell (Track E1, docs/early-game.md "The first night", ADR 0098): a shelter under the open sky is no
+// The night shell (docs/early-game.md "The first night", decision 0098): a shelter under the open sky is no
 // shelter. With `nightShell` on (default off), once the night rule has the bot inside its shelter after dusk and
-// the sky is open over it, the bot walls itself in there with throwaway blocks: Track M1's shell (skills/survival/
+// the sky is open over it, the bot walls itself in there with throwaway blocks: the seal-in shell (skills/survival/
 // seal.ts: the four cells round the feet, the four round the head, the one over the head; a solid cell is left as
 // it is). At dawn, before the walk home, it digs one side open again, the side farthest from the hostiles and only
 // cells it placed itself; with a hostile within 16 then it stays shut until none is or NIGHT_SHELL_DAWN_WAIT ticks
@@ -67,16 +67,16 @@ export function underOpenSky(me: Vec3, solid: SealDeps['solid'], name?: SealDeps
   return roofOver(me, solid, name, cells) === undefined;
 }
 
-/** Track E7: an enclosed spot's roof is within this many cells over the head. */
+/** an enclosed spot's roof is within this many cells over the head. */
 export const ENCLOSED_ROOF = 6;
-/** Track E7: at most this many of the 8 cells round the feet and the head open (one side: the way in). */
+/** at most this many of the 8 cells round the feet and the head open (one side: the way in). */
 export const ENCLOSED_OPEN_MAX = 2;
-/** Track E7: enclosed spots are looked for within this many blocks (horizontally) of the start, ENCLOSED_DY up and down. */
+/** enclosed spots are looked for within this many blocks (horizontally) of the start, ENCLOSED_DY up and down. */
 export const ENCLOSED_RADIUS = 12;
 export const ENCLOSED_DY = 8;
 
 /**
- * Track E7 (docs/early-game.md "Dusk"): the nearest cell the body can walk to from `near` where it stands enclosed: a
+ * docs/early-game.md "Dusk": the nearest cell the body can walk to from `near` where it stands enclosed: a
  * full floor, the feet and the head cells free, a roof that is no tree within ENCLOSED_ROOF over the head, and at most
  * ENCLOSED_OPEN_MAX of the 8 cells round the feet and the head open (a tunnel's end, a cave's niche, a hut with a door
  * gap). The search floods from the cell under `near` over cells a body stands in (a step up or down a cell at a time), so
@@ -161,7 +161,7 @@ export function shellExit(me: Vec3, placed: ReadonlySet<string>, solid: SealDeps
 }
 
 /**
- * Track E7: the way out when no side opens at the feet (shellExit found none): the body stands in a hole, every side's
+ * the way out when no side opens at the feet (shellExit found none): the body stands in a hole, every side's
  * feet cell a wall that was there. The body steps up through a side instead: that side's head cell, the roof over the
  * head and the cell over the side's head cell must each be free or placed by the shell; the solid ones of them are the
  * cells to dig (the shell's own, never a wall that was there). The side farthest from the threats; undefined when no
@@ -209,7 +209,7 @@ export class NightShell {
   private opening: Promise<void> | undefined;
   readonly stats = { closed: 0, opened: 0, refused: 0, dawnWaits: 0 };
   lastReason: string | undefined;
-  /** Track E10: the cells the last shell left open and why (`x y z no_face, ...`), undefined once one closed. */
+  /** the cells the last shell left open and why (`x y z no_face, ...`), undefined once one closed. */
   lastOpen: string | undefined;
 
   constructor(d: NightShellDeps) {
@@ -256,7 +256,7 @@ export class NightShell {
       return;
     }
     const have = sealItems(deps.slots()).total;
-    // Track E10: a support under a cell over a step down comes on top of the shell's own 10 (SEAL_CELLS + 1); a bot with
+    // a support under a cell over a step down comes on top of the shell's own 10 (SEAL_CELLS + 1); a bot with
     // the 10 walls in with what it has (the cells planned last stay open), as it did before the supports
     if (have < Math.min(cells.length, SEAL_CELLS + 1)) {
       if (this.lastReason !== 'blocks') this.d.log.info(`night shell: ${have} throwaway blocks for ${cells.length} open cells; standing in the open`);
@@ -288,7 +288,7 @@ export class NightShell {
           this.built.add(key(p));
         }
         if (r.ok) this.stats.closed++;
-        // Track E10: a shell that does not close says which cells stayed open and why (`x y z no_face`)
+        // a shell that does not close says which cells stayed open and why (`x y z no_face`)
         this.lastOpen = r.ok ? undefined : (r.reason ?? openCellsText(r)) || 'not placed';
         this.d.log.info(`night shell: ${r.ok ? 'walled in' : `${r.open} cell(s) open (${this.lastOpen})`}, ${r.placed.length} block(s) placed`);
       })
@@ -301,7 +301,7 @@ export class NightShell {
   }
 
   /**
-   * Dawn: dig one side open (cells placed by the shell only), then resolve (the walk home follows). Track E9: with
+   * Dawn: dig one side open (cells placed by the shell only), then resolve (the walk home follows). with
    * `waited` (the night rule held the dawn for a job's morning rule, longer than this wait) it opens at once.
    */
   open(o: { waited?: boolean } = {}): Promise<void> {
@@ -325,7 +325,7 @@ export class NightShell {
         this.stats.dawnWaits++;
       }
       const me = deps.position();
-      // a side at the feet; standing in a hole, a step up through a side (Track E7); else what the shell placed of a side
+      // a side at the feet; standing in a hole, a step up through a side; else what the shell placed of a side
       const side = shellExit(me, this.built, deps.solid, deps.threats()) ?? shellStepOut(me, this.built, deps.solid, deps.threats()) ?? openSide(me, deps.threats()).filter((c) => this.built.has(key(c)));
       let dug = 0;
       for (const c of side) {

@@ -1,4 +1,4 @@
-// Shared setup for the farming and mining e2e tests (PLAN.md tasks 7.13 and 7.14, Track U): the full
+// Shared setup for the farming and mining e2e tests (PLAN.md tasks 7.13 and 7.14): the full
 // bot stack (Connection -> World -> InputLoop -> Hotbar / Containers -> BotSkills) on the bds-farm
 // container (udp/19186, flat world, peaceful, truth pack with truth:field / truth:crops;
 // docker/compose.farm.yml).
@@ -149,7 +149,7 @@ export function killItemsNear(cx: number, cz: number, r: number, container = FAR
   return consoleCommand(container, 'kill', `@e[type=item,x=${cx - r},y=${FEET_Y - 4},z=${cz - r},dx=${2 * r},dy=24,dz=${2 * r}]`);
 }
 
-export async function connectFarmBot(prefix = 'Farm', at: { target?: ConnectTarget; container?: string } = {}): Promise<FarmBot> { // Track AQ: `at` (mine-tunnel / mine-vein on bds-dig)
+export async function connectFarmBot(prefix = 'Farm', at: { target?: ConnectTarget; container?: string } = {}): Promise<FarmBot> { // `at` (mine-tunnel / mine-vein on bds-dig)
   const name = uniqueName(prefix);
   const logger = VERBOSE ? createLogger('debug', 'farm') : silentLogger;
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: silentLogger, reconnect: false });
@@ -238,11 +238,6 @@ export async function connectFarmBot(prefix = 'Farm', at: { target?: ConnectTarg
   };
 
   return { name, logger, conn, world, loop, hotbar, containers, skills, truth, breaks, places, interacts, corrections, clicks: () => clicks, teleport, loadout, block, close };
-}
-
-/** Wait until the world model shows `name` at `p` (block updates may trail the truth reply). */
-export function waitBlock(bot: FarmBot, p: Vec3, name: string, timeoutMs = 3_000): Promise<number> {
-  return pollUntil(() => bot.world.blockAt(p)?.name === name, timeoutMs);
 }
 
 export function stats(xs: number[]): string {

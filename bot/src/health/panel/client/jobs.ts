@@ -1,4 +1,4 @@
-// The Jobs view (Track P4, docs/panel.md "Jobs", docs/queue.md): the fourth view beside the map, the cards and
+// The Jobs view (docs/panel.md "Jobs", docs/queue.md): the fourth view beside the map, the cards and
 // storage, phone first. The add box (with the command palette) queues a command; the queue shows the running job
 // with its live line and a Stop, the waiting jobs with up / down / remove, Pause / Resume / Clear and the failure
 // rule; the ended jobs show their state and end line with Retry; the standing goals show their switch (a `!set`),

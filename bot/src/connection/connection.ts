@@ -40,7 +40,7 @@ export interface ProtocolClient {
   serializer?: PacketSerializer;
   /** Read by bedrock-protocol when it sends request_chunk_radius (500 ms after resource_packs_info). */
   viewDistance?: number;
-  /** Track P1: bedrock-protocol's packet parse entry and batch hooks, wrapped to keep an unreadable packet's bytes. */
+  /** bedrock-protocol's packet parse entry and batch hooks, wrapped to keep an unreadable packet's bytes. */
   readPacket?: TappableClient['readPacket'];
   handle?: TappableClient['handle'];
   onDecryptedPacket?: TappableClient['onDecryptedPacket'];
@@ -96,7 +96,7 @@ export interface ConnectionOptions {
   logger?: Logger;
   recorder?: PacketRecorder;
   /**
-   * Track P1: where the bytes of a packet that fails to parse go (readErrors.ts). Default: a capture without a
+   * where the bytes of a packet that fails to parse go (readErrors.ts). Default: a capture without a
    * directory (the failure is told and counted, nothing written); the CLI gives it `<logDir>/read-errors`.
    */
   readErrors?: ReadErrorCapture;
@@ -190,7 +190,7 @@ export class Connection {
   readonly versions: readonly string[];
   readonly username: string;
   readonly recorder: PacketRecorder | undefined;
-  /** Track P1: the unreadable packets (bytes, counts). */
+  /** the unreadable packets (bytes, counts). */
   readonly readErrors: ReadErrorCapture;
   private readonly log: Logger;
   private readonly reconnectPolicy: ReconnectPolicy;
@@ -218,7 +218,7 @@ export class Connection {
   private spawnedVersion: string | undefined;
   /** Versions the server refused terminally since connect() or the last spawn. */
   private readonly refusedVersions = new Set<string>();
-  /** start_game's game_version of the last session (Track P1). */
+  /** start_game's game_version of the last session. */
   serverVersion: string | undefined;
   private _runtimeId = 0n;
   private _tick = 0n;
@@ -431,7 +431,7 @@ export class Connection {
   }
 
   /**
-   * Track P1: called for every packet of the current session that bedrock-protocol could not parse (after the WARN
+   * called for every packet of the current session that bedrock-protocol could not parse (after the WARN
    * line and the capture). The packet's effect never reached the model: a listener resyncs what it may have changed.
    */
   onReadError(fn: (f: ReadFailure) => void): () => void {
@@ -616,7 +616,7 @@ export class Connection {
       origQueue(name, params);
     };
 
-    // Track P1: an `error` emitted while readPacket parses is that packet's parse failure (readErrors.ts)
+    // an `error` emitted while readPacket parses is that packet's parse failure (readErrors.ts)
     const tap = tapReads(client);
     client.on('packet', (des: { data: { name: string; params: unknown }; fullBuffer?: Buffer; buffer?: Buffer }) => {
       tap.parsed();
@@ -627,7 +627,7 @@ export class Connection {
     // Spawn handshake (spike C): without it the server ignores all player input.
     client.on('start_game', (p: InboundPackets['start_game']) => {
       this._runtimeId = BigInt(p.runtime_entity_id);
-      // Track P1: the server's own version (a Realm may run a newer patch than the protocol data's), kept in a capture
+      // the server's own version (a Realm may run a newer patch than the protocol data's), kept in a capture
       if (current() && p.game_version) {
         if (p.game_version !== this.serverVersion) this.log.info(`server game version ${p.game_version}`);
         this.serverVersion = p.game_version;
@@ -662,7 +662,7 @@ export class Connection {
     client.on('error', (e: Error) => {
       const packet = tap.reading;
       if (packet) {
-        // Track P1: not the session's end reason (bedrock-protocol drops the packet and reads on); before, the first
+        // not the session's end reason (bedrock-protocol drops the packet and reads on); before, the first
         // read error was taken as the reason of a close that came minutes later for another cause
         tap.parsed();
         if (current()) this.onReadFailure(packet, e, session, tap.batch());
@@ -681,7 +681,7 @@ export class Connection {
     this.attachedNames = new Set(this.packetHandlers.keys());
   }
 
-  /** Track P1: one packet could not be parsed: keep its bytes, say so in one WARN line, tell the listeners. */
+  /** one packet could not be parsed: keep its bytes, say so in one WARN line, tell the listeners. */
   private onReadFailure(packet: Buffer, e: unknown, session: number, batch: Buffer | undefined): void {
     const t = this.target;
     const transport = t === undefined ? undefined : t.kind === 'realm' ? 'nethernet' : t.transport;

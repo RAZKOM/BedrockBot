@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)"): the walk navigator in a closed loop over the cave
+// docs/flight.md "Real-cave benchmark": the walk navigator in a closed loop over the cave
 // (FakeConnection -> InputLoop <- BotSkills, as nav-sim.test.ts), the cave benchmark's walk legs and its walk-only
 // baseline. The world is cave.ts's `terrain` (stone, water, air blocks).
 import type { Logger } from '../../../src/log.ts';
@@ -8,7 +8,7 @@ import type { CaveWorld } from '../../../src/skills/fly/corridor/cave.ts';
 import type { BlockInfo, Vec3 } from '../../../src/world/types.ts';
 import { harness } from './fakes.ts';
 
-/** The world BotSkills reads, over the cave's blocks (Track L2: also the landing probe bench's navigator, scripts/land-probe-bench.ts). */
+/** The world BotSkills reads, over the cave's blocks (also the landing probe bench's navigator, scripts/land-probe-bench.ts). */
 export function caveSkillsWorld(w: CaveWorld) {
   const t = w.terrain;
   const byState = new Map<number, BlockInfo>();

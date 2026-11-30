@@ -19,7 +19,7 @@ const DROPS: Record<string, string> = {
   grass_block: 'dirt',
   dirt: 'dirt',
   oak_log: 'oak_log',
-  // Track U2 (decision 0094): blocks whose block data minecraft-data 3.119.0 changed
+  // decision 0094: blocks whose block data minecraft-data 3.119.0 changed
   obsidian: 'obsidian',
   crying_obsidian: 'crying_obsidian',
   white_wool_slab: 'white_wool_slab',
@@ -196,7 +196,7 @@ describe.skipIf(!E2E)('@bds dig against bds-dig', () => {
     }, 60_000);
   });
 
-  // Track U2 (decision 0094): the blocks whose hardness, material or harvest tools changed with minecraft-data 3.119.0's
+  // decision 0094: the blocks whose hardness, material or harvest tools changed with minecraft-data 3.119.0's
   // regenerated 1.26.60 data (obsidian 50 -> 35; wool and concrete stairs and slabs and the poplar set: their own values
   // instead of an oak relative's), and two unchanged controls whose harvest tools are now decoded by item name.
   describe('Track U2: blocks whose block data changed', () => {

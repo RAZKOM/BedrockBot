@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU2 (docs/flight.md "Fly, then walk"): `!goto` to a goal that cannot be
+// e2e (tag @bds), docs/flight.md "Fly, then walk": `!goto` to a goal that cannot be
 // landed on lands on the nearest landable cell and walks the rest, as one command; on bds-fly (flat,
 // peaceful, fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the flight kit:
 //   pit     a goal 3 blocks under the floor 300 blocks away (a truth-built trench with a stair): the reply
@@ -47,7 +47,7 @@ describe.skipIf(!E2E)('@bds fly: fly, then walk (Track AU2)', () => {
     const flying = await b.reply((s) => s.startsWith('flying') || s.startsWith('fly: ') || s.startsWith('goto: '), from, 20_000);
     const arrived = await b.reply((s) => s.startsWith('arrived at ') || s.startsWith('goto: '), from, 240_000);
     const said = b.said.slice(from);
-    const decision = said.find((s) => /^flying \d+ blocks to \d+ blocks from .*, then walking$/.test(s) || /^fly: landing \d+ blocks from .*, then walking$/.test(s)); // Track BF: `(under the overhang)` or nothing
+    const decision = said.find((s) => /^flying \d+ blocks to \d+ blocks from .*, then walking$/.test(s) || /^fly: landing \d+ blocks from .*, then walking$/.test(s)); // `(under the overhang)` or nothing
     const g = await b.truth.glide(b.name);
     const dmg = await b.truth.damageSince(since, b.name);
     const logs = b.logs.slice(n0);

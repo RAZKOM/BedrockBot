@@ -1,4 +1,4 @@
-// Wave 9 Track AG: the per-window slot type of world/containers.ts and the chest skill's additions
+// the per-window slot type of world/containers.ts and the chest skill's additions
 // (skills/container/chest.ts): the slot type by block kind (barrel `barrel`, shulker box `shulker`,
 // chest `container`), snapshot (double chest, shulker boxes by NBT), depositSlots and take, against a
 // fake packet source that answers like BDS 1.26.60.6.

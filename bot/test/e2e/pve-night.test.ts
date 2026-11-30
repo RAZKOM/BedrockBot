@@ -21,7 +21,7 @@ describe.skipIf(!E2E || !NIGHT)('pve: a night at home with guard on (task 7.4)',
     await prepareServer({ time: 'noon' });
     bot = await startPveBot('PveNight', { home: HOME });
     await teleport(bot, centre(HOME));
-    await cleanSpot(bot, HOME, { r: 20, entities: 64 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(bot, HOME, { r: 20, entities: 64 }); // clean ground whatever earlier runs left
     await armWithIronSword(bot);
     await bot.truth.setHealth(bot.name, 20);
     bot.pve.setGuard({ on: true, radius: 16 });

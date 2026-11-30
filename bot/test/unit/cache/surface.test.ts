@@ -1,4 +1,4 @@
-// Track PC (decision 0060): the surface layer of the world cache. What a column's surface is (flowers
+// decision 0060: the surface layer of the world cache. What a column's surface is (flowers
 // count, glass and torches are looked through, liquids get a floor and a depth), encode / decode round
 // trips, records written before the layer (no trailer) and older readers of new records, updates on
 // block changes, the Nether's under-roof layer, and the rules that guard it.

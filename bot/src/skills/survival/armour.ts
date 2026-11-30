@@ -1,4 +1,4 @@
-// Armour (PLAN.md task 7.11, Track S, docs/survival.md): wear the best piece per slot from the
+// Armour (PLAN.md task 7.11, docs/survival.md): wear the best piece per slot from the
 // inventory. Verified on BDS 1.26.60.6 (truth:inv / truth:durability read the equipment through the
 // Script API):
 //
@@ -48,7 +48,7 @@ export function armourSlotOf(name: string): ArmourSlot | undefined {
   return slot !== undefined && MATERIALS[n.slice(0, us)] ? slot : undefined;
 }
 
-/** Track AU: the elytra sits in the chest slot but is not armour; while it is worn the armour pass leaves the slot alone. */
+/** the elytra sits in the chest slot but is not armour; while it is worn the armour pass leaves the slot alone. */
 export function wearsElytra(name: string | undefined): boolean {
   return name !== undefined && (name === 'elytra' || name === 'minecraft:elytra');
 }
@@ -88,7 +88,7 @@ export function planArmour(
   for (const s of [0, 1, 2, 3] as const) {
     if (keep.has(s)) continue; // a manual choice (pinned) stays on
     const cur = worn[s] ?? null;
-    if (s === 1 && cur && wearsElytra(cur.name)) continue; // Track AU: an elytra on the back stays on (the flight puts the chestplate back itself)
+    if (s === 1 && cur && wearsElytra(cur.name)) continue; // an elytra on the back stays on (the flight puts the chestplate back itself)
     let best: { from: number; item: ItemStack; score: number } | undefined;
     for (let i = 0; i < Math.min(slots.length, 36); i++) {
       const it = slots[i];
@@ -232,7 +232,7 @@ export class ArmourController {
   }
 
   /**
-   * Track AU: one explicit move (the elytra on, the chestplate back) under the inventory screen.
+   * one explicit move (the elytra on, the chestplate back) under the inventory screen.
    * `pin` (a manual choice) keeps the automatic pass off that slot; any other wear of the slot (the
    * flight kit) ends a pin there.
    */

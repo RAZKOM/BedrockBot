@@ -1,4 +1,4 @@
-// Track W2 way (docs/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md): the whole way
+// docs/pathfinding.md "A walk keeps to its way", decisions/0088-a-walk-keeps-to-its-way.md: the whole way
 // a goto walks, kept. The rules of nav/way.ts, then closed loops in made-up worlds (FakeConnection -> InputLoop with the
 // own physics <- BotSkills / Navigator): a handed way walked with no search, kept against a fresh plan within the
 // margin and replaced beyond it, not walked from elsewhere or when a node of it changed; the goto's own way rejoined

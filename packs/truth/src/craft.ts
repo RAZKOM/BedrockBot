@@ -1,4 +1,4 @@
-// Crafting e2e commands (wave 11, Track AW; docs/crafting.md "Truth commands"): give a whole kit in one
+// Crafting e2e commands (docs/crafting.md "Truth commands"): give a whole kit in one
 // request, read an inventory as plain counts, place or remove a crafting table. Stable
 // @minecraft/server 2.10.0 only. Registered by main.ts through `craftHandlers(deps)`.
 //
@@ -9,7 +9,7 @@
 //                                          without the namespace, stacks used, free slots
 //   table x y z [remove]                 -> {x, y, z, typeId}: a crafting table at the block (or air)
 //   itemmax [typeId ...]                 -> {max: {typeId: maxAmount}, failed: [typeId]}: the stack size BDS gives
-//                                          each item (every registered item type without arguments; Track U2,
+//                                          each item (every registered item type without arguments,
 //                                          the bot's stack sizes against the server's)
 import { EntityComponentTypes, EquipmentSlot, ItemStack, ItemTypes, type Block, type Dimension, type EntityEquippableComponent, type EntityInventoryComponent, type Player, world } from '@minecraft/server';
 import { TruthError, blockPos, box, nsId, type Box, type Vec3 } from './protocol.js';

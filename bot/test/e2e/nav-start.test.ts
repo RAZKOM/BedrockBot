@@ -1,10 +1,10 @@
-// e2e (tag @bds), Track AX (2026-10-30): moves out of a partial-floor node (docs/pathfinding.md
+// e2e (tag @bds), 2026-10-30: moves out of a partial-floor node (docs/pathfinding.md
 // "Stairs and partial blocks"). The owner's Realm reports: the bot stood in a 1 x 1 hole whose floor is
 // a chest (feet +0.95, the rim 1.05 higher) and every plan failed with no move from the start node;
 // and it would not step from a dirt path (+0.9375) into a doorway under a lintel. Here: the chest hole
 // (the bot teleported in, a goto to a cell 5 blocks away: a jump out) and a wall with an open door, a
 // dirt path in front of it (a goto through the door), each twice. Runs on bds-move by default; the
-// Track AX gate ran it on bds-dig (MOVE_BDS_PORT=19148 MOVE_BDS_CONTAINER=bds-dig, same flat world).
+// gate ran it on bds-dig (MOVE_BDS_PORT=19148 MOVE_BDS_CONTAINER=bds-dig, same flat world).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/world/types.ts';
 import { E2E, MOVE_CONTAINER, connectBot, describeCorrections, disconnectBot, fmt, teleport, truthDiff, waitForBlock, type MoveBot } from './move-truth.ts';

@@ -1,4 +1,4 @@
-// Breeding (Track AF, wave 8; docs/food.md "Breeding"): feed pairs of adult animals with their food so
+// Breeding (docs/food.md "Breeding"): feed pairs of adult animals with their food so
 // they make a baby. Per animal: walk next to it (a `near` goal, 1.8 blocks), put the food in the hand
 // (select the hotbar slot, or pull it from the main inventory with the combat skill's HotbarPuller),
 // look at it, and send the same packet the client sends for a right click on a mob:

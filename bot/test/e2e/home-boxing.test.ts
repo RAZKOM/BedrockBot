@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AV (docs/home.md "Boxing at the chests", decisions/0044-boxing.md): boxing a
+// e2e (tag @bds), docs/home.md "Boxing at the chests", decisions/0044-boxing.md: boxing a
 // full chest's stacks into spare shulker boxes at `!unload`, and the owner's named (`bot_loot`) boxes. On
 // bds-home (flat, peaceful, truth pack with truth:chestput / namebox / nameinv / boxdrop), one afk-task bot
 // in its own random area, `throwawayMin 0` (no reserve: "the bot carries 0 cobblestone"), autoUnload off.

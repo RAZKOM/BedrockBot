@@ -1,4 +1,4 @@
-// Track F2: robustness to the rocket's burn. A rocket burns 12 to 18 ticks at random and the plan is flown on
+// robustness to the rocket's burn. A rocket burns 12 to 18 ticks at random and the plan is flown on
 // the nominal 15. Every plan with rockets is re-flown open loop (its controls as planned) with every burn end
 // in [BURN.min, BURN.max] of each rocket (the others nominal), plus the branches where every rocket burns
 // shortest and longest; a branch that sweeps into a solid, or that no longer passes the goals, is reported.
@@ -32,9 +32,9 @@ export interface RobustReport {
 }
 
 export interface BranchOptions {
-  /** Track F18: the ticks before this (a standing start's takeoff edge, which the search sweeps on the bare box, search.ts startMarginFor) are swept at margin 0 and their clearance is not counted. */
+  /** the ticks before this (a standing start's takeoff edge, which the search sweeps on the bare box, search.ts startMarginFor) are swept at margin 0 and their clearance is not counted. */
   from?: number;
-  /** Track F18: the branch ends once it has passed this many goals (default all of them). */
+  /** the branch ends once it has passed this many goals (default all of them). */
   until?: number;
 }
 
@@ -87,7 +87,7 @@ export function checkRobust(start: Readonly<RouteState>, plan: RoutePlan, grid: 
     plan.robust = true;
     return { robust: true, reaches: true, clearance: plan.clearance, branches, fireTicks };
   }
-  // (Track F10: the range is that of the rockets in the hand, `RouteState.kit`; none: the plain rocket's)
+  // (the range is that of the rockets in the hand, `RouteState.kit`; none: the plain rocket's)
   const kit = start.kit ?? BURN;
   const nominal = Array<number>(n).fill(kit.nominal);
   for (let i = 0; i < n; i++) {

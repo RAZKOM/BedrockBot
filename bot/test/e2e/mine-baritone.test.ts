@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track BD (docs/mining.md "Mining v4: MineProcess (Track BD)") on bds-bari (flat
+// e2e (tag @bds), docs/mining.md "Mining v4: MineProcess", on bds-bari (flat
 // world, truth pack; BARI_BDS_HOST / BARI_BDS_PORT / BARI_BDS_CONTAINER), the planner worker attached (the
 // Realm's configuration). Every run builds the same truth-built stone block (17 x 17, 15 high, the bot on its
 // top) in its own 40-block row of a private area (x, z from 90 000, a random 128-block cell) and mines iron
@@ -7,7 +7,7 @@
 //   below   an ore straight below the start under a 3-block stone floor (depth 4)
 //   shallow an ore 2 deep, a single 6 deep, a single 8 deep
 //   lava    an ore behind a lava pocket (lava beside it): skipped with the reason (`next_to_liquid`), never dug
-//   gravel  an ore under gravel: skipped (gravity above, the Track BB rule), never dug
+//   gravel  an ore under gravel: skipped (gravity above, the gravel rule), never dug
 //   vein    a 5-ore vein 6 to 7 deep
 //   cave    3 ores in the walls / floor / ceiling of a closed cave 7 to 8 deep (exposed: an open face)
 // mineSeenOnly off: 12 minable (2 skipped); on: the 3 cave ores (plus any the run's own digs expose). The
@@ -87,7 +87,7 @@ describe.skipIf(!E2E)('@bds mine: Baritone MineProcess vs v3 on one stone block 
   beforeAll(async () => {
     await prepareServer(BARI_CONTAINER);
     bot = await connectFarmBot('MineBari', { target: BARI_TARGET, container: BARI_CONTAINER });
-    // the Realm's configuration: the planner worker (Track BC: a dig-heavy search is 10-20x per expansion)
+    // the Realm's configuration: the planner worker (a dig-heavy search is 10-20x per expansion)
     detach = bot.skills.nav.attachPlanner(bot.world);
     expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
   }, 180_000);

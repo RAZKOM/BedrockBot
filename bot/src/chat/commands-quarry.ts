@@ -1,4 +1,4 @@
-// `!quarry` and `!tunnel` (wave 11, Track BK; docs/mining.md "Quarry and tunnel", docs/decisions/0053),
+// `!quarry` and `!tunnel` (docs/mining.md "Quarry and tunnel", docs/decisions/0053),
 // owner-only like every command:
 //   !quarry here <w> <d> <depth> [north|south|east|west]   the box in front of the bot (the way it faces,
 //                                                          or the direction given): d forward, w wide,
@@ -27,7 +27,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { formatEta } from '../tasks/process/manager.ts';
 import { QuarryProcess } from '../tasks/process/quarry.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
-import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
 
 /** The running quarry / tunnel process by task (tests). */

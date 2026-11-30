@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md): the shared long-range layer.
+// decision 0066, docs/coarse.md: the shared long-range layer.
 //
 //   const { layer } = attachCoarseLayer(world)!;                 // over the world cache, kept current
 //   const c = await layer.plan({ start, goal, modes: ['walk'] }); // a corridor: legs, waypoints
@@ -10,4 +10,4 @@ export { CoarseGraph, chunkKey, type CoarseGraphOptions, type CoarseGraphStats }
 export { cacheSource, terrainSource, ClassGrid, type CoarseSource, type ChunkCells, type CacheLike } from './source.ts';
 export { walkCost, mineCost, walkable, PortalMarks, WALK_TICKS, DIG_TICKS, UNKNOWN_TICKS, PORTAL_TICKS, FAILED_DECAY_MS } from './costs.ts';
 export { planCorridor, DEFAULT_MAX_NODES, DEFAULT_MAX_MS, SLICE_MS, type SearchDeps } from './search.ts';
-export { buildKnownChunk, buildUnknownChunk, borderPortals, portalOf, largestRectangle, labelAt, volumeAtCell, SKY, type ChunkGraph } from './chunk.ts';
+export { buildKnownChunk, buildUnknownChunk, borderPortals, portalOf, largestRectangle, labelAt, SKY, type ChunkGraph } from './chunk.ts';

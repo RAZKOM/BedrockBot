@@ -1,9 +1,9 @@
-// Fire and lava reactions (wave 10, Track AT; docs/nether.md "Fire"): when the bot burns (its own
+// Fire and lava reactions (docs/nether.md "Fire"): when the bot burns (its own
 // `set_entity_data` flag `onfire`, or the body touches lava / fire) and loses health, it walks to the
 // nearest cell that is not burning and not next to fire or lava, then eats (tasks/process/portal.ts
 // FireProcess runs it as a process above flee). No water bucket: it would evaporate in the Nether and the
 // bot carries none on purpose.
-// Track M11 (docs/survival.md "The fire escape (Track M11)"): fireOuts ranks every way out (clear cells, water, powder
+// docs/survival.md "The fire escape": fireOuts ranks every way out (clear cells, water, powder
 // snow), fireToPutOut lists the fire to strike out (the own cell, the straight line to a way out), straightWalk says
 // whether a straight walk through fire has floor and room; BurnWatch also reads the bot's fire resistance.
 //
@@ -14,14 +14,14 @@ import type { PacketSource, Vec3 } from '../../world/types.ts';
 /** Blocks that set the body on fire or hurt it by heat (the planner already never stands in or on them). */
 export const HOT_BLOCKS: ReadonlySet<string> = new Set(['fire', 'soul_fire', 'lava', 'flowing_lava', 'magma', 'campfire', 'soul_campfire', 'lava_cauldron']);
 
-/** Track M11: the fire blocks a strike puts out (start_break on the fire block: gone at once; measured on BDS 1.26, docs/survival.md "The fire escape"). */
+/** the fire blocks a strike puts out (start_break on the fire block: gone at once; measured on BDS 1.26, docs/survival.md "The fire escape"). */
 export const FIRE_BLOCKS: ReadonlySet<string> = new Set(['fire', 'soul_fire']);
 
 /** What fireEscape reads (NavGrid satisfies it). */
 export interface FireGrid {
   /** Feet height of a body standing in cell (x, y, z); NaN = blocked, undefined = not loaded. */
   stand(x: number, y: number, z: number): number | undefined;
-  /** Track M11: `boxes` (empty = the body passes) and `floorShape` (a box top to stand on) when the grid knows them (NavGrid's TerrainClass). */
+  /** `boxes` (empty = the body passes) and `floorShape` (a box top to stand on) when the grid knows them (NavGrid's TerrainClass). */
   cls(x: number, y: number, z: number): { name: string; liquid?: string | undefined; boxes?: readonly unknown[]; floorShape?: boolean } | undefined;
 }
 
@@ -30,19 +30,19 @@ function hot(grid: FireGrid, x: number, y: number, z: number): boolean {
   return !!c && (c.liquid === 'lava' || HOT_BLOCKS.has(c.name));
 }
 
-/** Track M11: the cell holds fire or soul fire (a strike puts it out). */
+/** the cell holds fire or soul fire (a strike puts it out). */
 export function isFireCell(grid: FireGrid, p: Vec3): boolean {
   const c = grid.cls(p.x, p.y, p.z);
   return !!c && FIRE_BLOCKS.has(c.name);
 }
 
-/** Track M11: no block of the 3 x 3 x 3 cells round the feet cell burns (the escape's own test for a cell). */
+/** no block of the 3 x 3 x 3 cells round the feet cell burns (the escape's own test for a cell). */
 export function clearOfFire(grid: FireGrid, cell: Vec3): boolean {
   for (let ax = -1; ax <= 1; ax++) for (let az = -1; az <= 1; az++) for (let ay = -1; ay <= 1; ay++) if (hot(grid, cell.x + ax, cell.y + ay, cell.z + az)) return false;
   return true;
 }
 
-/** Track M11: the centre and the corners of the body's 0.6 x 0.6 footprint (0.29 off the centre: a corner on a cell edge stays inside the cell). */
+/** the centre and the corners of the body's 0.6 x 0.6 footprint (0.29 off the centre: a corner on a cell edge stays inside the cell). */
 const BODY_CORNERS: readonly (readonly [number, number])[] = [
   [0, 0],
   [0.29, 0.29],
@@ -51,7 +51,7 @@ const BODY_CORNERS: readonly (readonly [number, number])[] = [
   [-0.29, -0.29],
 ];
 
-/** Track M11: one way out of a fire, ranked by `rank` (lower first). */
+/** one way out of a fire, ranked by `rank` (lower first). */
 export interface FireOut {
   /** The feet cell. */
   p: Vec3;
@@ -63,7 +63,7 @@ export interface FireOut {
   rank: number;
 }
 
-/** Track M11: a water or powder snow cell the body can get its feet into (the head cell passable). */
+/** a water or powder snow cell the body can get its feet into (the head cell passable). */
 function quench(grid: FireGrid, x: number, y: number, z: number): 'water' | 'snow' | undefined {
   const c = grid.cls(x, y, z);
   if (!c) return undefined;
@@ -75,7 +75,7 @@ function quench(grid: FireGrid, x: number, y: number, z: number): 'water' | 'sno
 }
 
 /**
- * Track M11: every way out of a fire within `radius` (Chebyshev rings, feet levels y - 2 .. y + 2), ranked: cells clear
+ * every way out of a fire within `radius` (Chebyshev rings, feet levels y - 2 .. y + 2), ranked: cells clear
  * of fire (fireEscape's test) and water or powder snow cells, nearest first (water and snow ranked 2 nearer). At most
  * `max`. The own cell is left out (the caller tests it with clearOfFire).
  */
@@ -109,7 +109,7 @@ export function fireOuts(grid: FireGrid, from: Vec3, radius = 6, max = 24): Fire
 }
 
 /**
- * Track M11: the fire to put out: the body's own feet and head cells, then the cells under its footprint along the
+ * the fire to put out: the body's own feet and head cells, then the cells under its footprint along the
  * straight line to `to` (quarter-block steps) or, without `to`, the 3 x 3 columns round it; feet and head levels, nearest
  * first, each within `reach` of the eye (default 4).
  */
@@ -152,7 +152,7 @@ export function fireToPutOut(grid: FireGrid, from: Vec3, to?: Vec3, reach = 4): 
 }
 
 /**
- * Track M11: a straight walk from the body to the cell `to` at the same feet level: every half-block step's feet and head
+ * a straight walk from the body to the cell `to` at the same feet level: every half-block step's feet and head
  * cells have no box and no lava (fire is passed through), and a floor box under the feet. False when the grid does not
  * know the boxes (the fake grids of older tests).
  */
@@ -164,7 +164,7 @@ export function straightWalk(grid: FireGrid, from: Vec3, to: Vec3): boolean {
   const len = Math.hypot(ex - from.x, ez - from.z);
   if (len > 8) return false;
   // the cells the body stands over now: their floor is not asked in the first half block (the body stands there; a
-  // burnt plank under its back edge, seen in Track M11's lava scene, left no line at all); further on it is
+  // burnt plank under its back edge, seen in a lava scene test, left no line at all); further on it is
   const under = new Set(BODY_CORNERS.map(([ox, oz]) => `${Math.floor(from.x + ox)},${Math.floor(from.z + oz)}`));
   for (let s = 0; s <= len + 1e-6; s += 0.25) {
     const k = len < 1e-6 ? 0 : s / len;
@@ -183,11 +183,11 @@ export function straightWalk(grid: FireGrid, from: Vec3, to: Vec3): boolean {
   return true;
 }
 
-/** Track M11: levels a climb out of lava rises at most (lava 2 deep under the edge: the body swims up 2). */
+/** levels a climb out of lava rises at most (lava 2 deep under the edge: the body swims up 2). */
 export const CLIMB_UP = 2;
 
 /**
- * Track M11: a swim and climb out of lava (the planner has no node to start from in it) straight to the cell `to`, the
+ * a swim and climb out of lava (the planner has no node to start from in it) straight to the cell `to`, the
  * same level up to `CLIMB_UP` levels up, at most 3 off: room over the body's own cell to rise (no box up to the cell
  * over `to`'s head level; lava is swum up through), room for the body at `to`'s level all the way (no box, no lava;
  * fire is passed through) and a floor under `to` (the edge it climbs out onto). With the jump key held the body rises
@@ -267,9 +267,9 @@ export interface BurnWatchOptions {
   now?: () => number;
 }
 
-/** Track M11: Bedrock's effect id of Fire Resistance (mob_effect effect_id; Poison is 19, hostiles.ts). */
+/** Bedrock's effect id of Fire Resistance (mob_effect effect_id; Poison is 19, hostiles.ts). */
 export const FIRE_RESISTANCE_EFFECT = 12;
-/** Track M11: the item metadata of a fire resistance potion (`potion`: 12 three minutes, 13 eight minutes). */
+/** the item metadata of a fire resistance potion (`potion`: 12 three minutes, 13 eight minutes). */
 export const FIRE_RESISTANCE_POTIONS: readonly number[] = [12, 13];
 
 /** Tracks the bot's own `onfire` flag and its health drops. */
@@ -278,7 +278,7 @@ export class BurnWatch {
   onFire = false;
   /** now() of the last health drop while burning (or touching lava). */
   lastFireHurtAt = -Infinity;
-  /** Track M11: now() when the bot's fire resistance ends (mob_effect), -Infinity with none. */
+  /** now() when the bot's fire resistance ends (mob_effect), -Infinity with none. */
   fireResistantUntil = -Infinity;
   readonly stats = { burns: 0, fireHurts: 0 };
   private readonly o: BurnWatchOptions;
@@ -315,12 +315,12 @@ export class BurnWatch {
     );
   }
 
-  /** Track M11: the body touches lava now (InputLoop state.inLava; false without the option). */
+  /** the body touches lava now (InputLoop state.inLava; false without the option). */
   touchesLava(): boolean {
     return this.o.inLava?.() ?? false;
   }
 
-  /** Track M11: the bot has fire resistance now (fire and lava do not hurt it). */
+  /** the bot has fire resistance now (fire and lava do not hurt it). */
   fireResistant(): boolean {
     return this.now() < this.fireResistantUntil;
   }

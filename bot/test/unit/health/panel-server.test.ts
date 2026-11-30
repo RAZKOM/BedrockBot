@@ -1,4 +1,4 @@
-// Track AE: the control panel over HTTP (docs/panel.md): token on every path but /healthz, the
+// the control panel over HTTP (docs/panel.md): token on every path but /healthz, the
 // cookie flow, the state JSON shape, commands through Chat.handle as the first owner, the rate
 // limit, the page markers, and !panel.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -87,13 +87,13 @@ describe('panel state JSON', () => {
   it('has the documented shape', () => {
     const { panel } = makePanel({ healthPort: 9999 });
     const s: PanelState = panel.state();
-    expect(Object.keys(s).sort()).toEqual(['bot', 'chat', 'commands', 'logs', 'quick', 'self', 'settings', 'stack', 'status', 'ts', 'v', 'inventory', 'icons', 'job', 'combat', 'memory', 'planner', 'conn', 'paused', 'link', 'away'].sort()); // Track AP: inventory .. conn; Track AR: paused; icons: decision 0046; link: the offline banner; Track P5: away
+    expect(Object.keys(s).sort()).toEqual(['bot', 'chat', 'commands', 'logs', 'quick', 'self', 'settings', 'stack', 'status', 'ts', 'v', 'inventory', 'icons', 'job', 'combat', 'memory', 'planner', 'conn', 'paused', 'link', 'away'].sort()); // inventory .. conn; paused; icons: decision 0046; link: the offline banner; away
     expect(s.v).toBe(1);
     expect(s.bot).toEqual({ name: 'UnitBot', server: '127.0.0.1:19180 (raknet)', task: 'afk', state: 'idle', healthy: false, gameVersion: '1.26.51' });
     expect(s.status[0]).toMatch(/^status: up .*pos 1\.00 -60\.00 2\.00, version 1\.26\.51, tick 0, task afk, nudges 0$/);
     expect(s.status[1]).toBe('processes: idle');
     expect(s.stack).toEqual([{ name: 'guard', kind: 'guard', priority: 60, state: 'active', line: 'guarding r=16', etaS: null }]);
-    expect(s.self).toEqual({ health: 17, food: 18, pos: { x: 1, y: -60, z: 2 }, dimension: 'overworld', timeOfDay: 13500, phase: 'night', saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // Track AU: flight; Track K1: milk; Track K4: elytra
+    expect(s.self).toEqual({ health: 17, food: 18, pos: { x: 1, y: -60, z: 2 }, dimension: 'overworld', timeOfDay: 13500, phase: 'night', saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
     expect(s.job).toBeNull(); // the fake stack has only the guard (an auto process)
     expect(s.conn).toMatchObject({ server: '127.0.0.1:19180 (raknet)', state: 'idle', reconnects: 0, kicks: 0 });
     const guard = s.settings.find((r) => r.key === 'guardRadius');
@@ -110,7 +110,7 @@ describe('panel state JSON', () => {
     };
     const s = buildPanelState({ name: boom, server: 's', task: 't', connState: boom, healthy: boom, gameVersion: boom, statusLines: boom, vitals: boom, position: boom, dimension: boom, timeOfDay: boom, logs: boom, chat: boom, commands: boom });
     expect(s.bot.state).toBe('unknown');
-    expect(s.self).toEqual({ health: null, food: null, pos: null, dimension: null, timeOfDay: null, phase: null, saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // Track AU: flight; Track K1: milk; Track K4: elytra
+    expect(s.self).toEqual({ health: null, food: null, pos: null, dimension: null, timeOfDay: null, phase: null, saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
     expect(s.settings).toEqual([]);
   });
 
@@ -267,7 +267,7 @@ describe('panel over HTTP', () => {
     const auth = { authorization: `Bearer ${TOKEN}` };
     expect((await fetch(`${base}/api/stream`)).status).toBe(401);
     // what another module does (docs/panel.md "Add a topic"): its topic on the hub, its route behind the token
-    const farm = panel.hub.topic('farm', { kind: 'event' }); // (Track P4 has the `jobs` topic itself)
+    const farm = panel.hub.topic('farm', { kind: 'event' }); // (the queue has the `jobs` topic itself)
     expect(() => panel.hub.topic('events', { kind: 'event' })).toThrow(/exists/); // the panel's own (decision 0059 events)
     panel.use((path, _req, res) => {
       if (path !== '/api/farm') return false;
@@ -279,7 +279,7 @@ describe('panel over HTTP', () => {
     expect((await fetch(`${base}/api/farm`, { headers: auth })).status).toBe(200);
     const s = await openSse(`${base}/api/stream`, auth);
     try {
-      expect((JSON.parse((await s.next('hello')).data) as { topics: string[] }).topics).toEqual(['state', 'events', 'map', 'map-live', 'storage', 'jobs', 'farm']); // decision 0062: the map's topics; 0065: storage; Track P4: jobs
+      expect((JSON.parse((await s.next('hello')).data) as { topics: string[] }).topics).toEqual(['state', 'events', 'map', 'map-live', 'storage', 'jobs', 'farm']); // decision 0062: the map's topics; 0065: storage; jobs
       interface Lite {
         lite: boolean;
         settings: { key: string; value: string; source: string }[];
@@ -348,7 +348,7 @@ describe('panel over HTTP', () => {
     expect((await fetch(`${base}/metrics`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
     expect((await fetch(`${base}/api/state`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
     expect((await fetch(`${base}/healthz`)).status).toBe(503);
-    // Track AR: the map's markers behind the same token (no world cache here: empty lists)
+    // the map's markers behind the same token (no world cache here: empty lists)
     expect((await fetch(`${base}/api/marks`)).status).toBe(401);
     expect(await fetch(`${base}/api/marks`, { headers: { authorization: `Bearer ${TOKEN}` } }).then((r) => r.json())).toEqual({ chests: [], herds: [] });
   });

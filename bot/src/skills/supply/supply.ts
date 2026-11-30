@@ -1,4 +1,4 @@
-// Track BJ (wave 12, decision 0052, docs/home.md "Supply"): one answer to "how many of this do I have, and
+// decision 0052, docs/home.md "Supply": one answer to "how many of this do I have, and
 // get me n of it loose" for every job, so no feature hand-rolls its own shulker logic. The owner noticed that
 // the smart shulker box features were not applied to every feature.
 //
@@ -19,7 +19,7 @@
 //                          the ground): broken, picked up, fetched (boxes.ts recover); ensure and stow start with it
 //   room(item)             how many more of it fit loose (4 slots kept free): the build caps a refill to it
 //
-// Track B4 (decision 0129, docs/build.md "Shulker boxes"), for a large build fed from boxes:
+// decision 0129, docs/build.md "Shulker boxes", for a large build fed from boxes:
 //   contents(), boxRoom()  what the carried boxes hold by item, and their free slots
 //   takeMany(want)         several kinds out of the carried boxes, a box at a time, each set down once (takeBack)
 //   stowMany(keep)         the loose surplus of several kinds into the boxes with room
@@ -80,13 +80,13 @@ export interface EnsureOptions {
   /** Fetch what the carried boxes lack from the chests at home (walks there). Default false. */
   home?: boolean;
   /**
-   * Track K3: free inventory slots the job needs after a take from home (the crafted rockets, the milk a bucket stack
+   * free inventory slots the job needs after a take from home (the crafted rockets, the milk a bucket stack
    * turns into): with no room for the take and these, the withdrawal unloads that many stacks at home first.
    */
   spare?: number;
-  /** Track K4: the home route's choice of stacks, read at the chest (logistics.ts WithdrawRequest.pick: an elytra's uses). */
+  /** the home route's choice of stacks, read at the chest (logistics.ts WithdrawRequest.pick: an elytra's uses). */
   pick?: WithdrawRequest['pick'];
-  /** Track K4: false skips the carried boxes (the stock rule chose the home chests: a box would give any elytra, worn too). Default true. */
+  /** false skips the carried boxes (the stock rule chose the home chests: a box would give any elytra, worn too). Default true. */
   boxes?: boolean;
 }
 
@@ -98,7 +98,7 @@ export interface EnsureResult {
   fromBoxes: number;
   fromHome: number;
   reason?: string;
-  /** Track K3: the room the home route made first (logistics.ts roomLine: `made room: unloaded 1 stack (64 andesite)`). */
+  /** the room the home route made first (logistics.ts roomLine: `made room: unloaded 1 stack (64 andesite)`). */
   room?: string;
 }
 
@@ -177,7 +177,7 @@ export class Supply {
     return this.serial(() => this.d.ops.recover(cancelled));
   }
 
-  /** Track T3 follow-up 2: BoxOps.takeBack under the serial lock (`!test inv restore` takes a preset's boxed items back). */
+  /** BoxOps.takeBack under the serial lock (`!test inv restore` takes a preset's boxed items back). */
   unbox(slot: number, want: Readonly<Record<string, number>>, cancelled: () => boolean = () => false): Promise<{ taken: Record<string, number>; slot?: number; why?: string }> {
     return this.serial(() => this.d.ops.takeBack(slot, want, { requests: 0 }, cancelled));
   }
@@ -198,8 +198,8 @@ export class Supply {
       res.fromHome = Math.max(0, res.loose - before);
       const room = roomLine(w);
       if (room) res.room = room;
-      // Track K2: a withdrawal that ended "done" with fewer (the chests held fewer than remembered) says so too;
-      // Track K3: a full inventory in words, with why no room was made
+      // a withdrawal that ended "done" with fewer (the chests held fewer than remembered) says so too;
+      // a full inventory in words, with why no room was made
       const why = w.reason === 'inventory_full' ? `my inventory is full${w.room?.why ? ` (${w.room.unloaded > 0 ? 'room made short: ' : 'no room made: '}${w.room.why})` : ''}` : w.reason;
       if (!w.ok || res.loose < n) res.reason = why ?? (res.fromHome > 0 ? `the chests at home gave ${res.fromHome} of ${n - before}` : 'the chests at home gave none (fewer there than remembered)');
     }
@@ -280,7 +280,7 @@ export class Supply {
   }
 
   /**
-   * Track V1 (the room chore, tasks/process/room.ts): put the stacks `moves()` names into the carried box of `slot` (any
+   * the room chore, tasks/process/room.ts: put the stacks `moves()` names into the carried box of `slot` (any
    * box, the fireworks box included: the rockets beyond two stacks go there), under the serial lock after the recovery of
    * a box left behind; `moves` is asked again for each deposit pass (the box's own slot and a hotbar exchange move stacks).
    * The items moved, and why it stopped short (the box not placed, not opened, not carried again).
@@ -298,7 +298,7 @@ export class Supply {
   }
 
   /**
-   * Track K4 (ADR 0108): one item out of one carried box, the stack in that box's slot `inBox` only (the elytra the stock
+   * decision 0108: one item out of one carried box, the stack in that box's slot `inBox` only (the elytra the stock
    * rule chose by its uses), under the serial lock after the recovery of a box left behind: the box placed, opened, the
    * stack taken, closed, broken, picked up (boxes.ts takeOut). The step's word (`emptied partly`, or why not) and how many
    * of `name` came loose.
@@ -323,7 +323,7 @@ export class Supply {
     return this.ensure(THROWAWAY_BLOCKS, min, opts);
   }
 
-  // ---- Track B4 (decision 0129): a large build fed from the carried boxes
+  // ---- decision 0129: a large build fed from the carried boxes
 
   /** Everything the usable carried boxes hold, by item (the same boxes as `carried`). */
   contents(): Map<string, number> {
@@ -340,12 +340,12 @@ export class Supply {
   /** Free slots in the usable carried boxes (what a stow can put in, in stacks). */
   boxRoom(notInto?: (name: string) => boolean): number {
     return this.boxes()
-      .filter((b) => !(notInto && b.used === 0 && notInto(b.name))) // Track B6: an empty box that is itself a build block
+      .filter((b) => !(notInto && b.used === 0 && notInto(b.name))) // an empty box that is itself a build block
       .reduce((a, b) => a + Math.max(0, BOX_SLOTS - b.used), 0);
   }
 
   /**
-   * Track B13 (decision 0138): the inventory slots of the usable carried boxes that hold nothing, a bot_loot box and one
+   * decision 0138: the inventory slots of the usable carried boxes that hold nothing, a bot_loot box and one
    * `notInto` names (a block of the build) left out: the stow's spare room, of which a build's fetch round parks what
    * it does not need.
    */
@@ -426,7 +426,7 @@ export class Supply {
           break;
         }
         const box = this.boxes()
-          .filter((b) => b.used < BOX_SLOTS && !tried.has(b.slot) && !(opts.notInto && b.used === 0 && opts.notInto(b.name))) // Track B6: not a build's own empty box
+          .filter((b) => b.used < BOX_SLOTS && !tried.has(b.slot) && !(opts.notInto && b.used === 0 && opts.notInto(b.name))) // not a build's own empty box
           .sort((a, b) => Number(b.named) - Number(a.named) || a.used - b.used || a.slot - b.slot)[0];
         if (!box) {
           reason = 'no carried box with room';
@@ -473,7 +473,7 @@ export class Supply {
     });
   }
 
-  /** Track B4: the boxes a job left in the world now: still standing (an interrupted break) and on the ground. */
+  /** the boxes a job left in the world now: still standing (an interrupted break) and on the ground. */
   outstanding(): { standing: Vec3[]; left: Vec3[] } {
     const st = this.d.ops.state;
     const cell = (k: string): Vec3 => {
@@ -484,7 +484,7 @@ export class Supply {
   }
 
   /**
-   * Track B4: watch the boxes out in the world (`outstanding` changed: a box set down, broken, left, picked up), called
+   * watch the boxes out in the world (`outstanding` changed: a box set down, broken, left, picked up), called
    * synchronously before the place request goes. One watcher; undefined clears it.
    */
   watch(fn: (() => void) | undefined): void {
@@ -492,7 +492,7 @@ export class Supply {
   }
 
   /**
-   * Track B4: boxes another session left (a build's progress file after a restart): standing cells are broken and picked
+   * boxes another session left (a build's progress file after a restart): standing cells are broken and picked
    * up, left cells walked to and the box picked up, by the next `recover` (each within RECOVER_RANGE of the bot then).
    */
   adopt(cells: { standing?: readonly Vec3[]; left?: readonly Vec3[] }): void {

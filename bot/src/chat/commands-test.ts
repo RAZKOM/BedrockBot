@@ -1,4 +1,4 @@
-// Track T1 (docs/runbook.md "The Realm as a test server (Track T1)", ADR 0075): the bot as its own test operator, owner-only
+// docs/runbook.md "The Realm as a test server", decision 0075: the bot as its own test operator, owner-only
 // like every command, everything behind `testMode` (default off) and the bot's operator rights:
 //   !test [status]                                     testMode, the op verdict, the series running or the last summary
 //   !test op                                           probe the rights now (`/testfor @s`)
@@ -7,14 +7,14 @@
 //   !test cave [n]                                     /tp to cave_start, `!fly cave_end`
 //   !test route <prefix> [n] [noshortcut]              /tp to <prefix>_start, `!fly route <prefix> [noshortcut]`
 //   !test goto <x y z | wp> from <x y z | wp> [n]      /tp to the start, `!goto <goal>`
-//   !test mobs <set> [n] [<s>s] [force] [bare]         Track M1: summon a named set of mobs round the bot (at least 150 blocks
+//   !test mobs <set> [n] [<s>s] [force] [bare]         summon a named set of mobs round the bot (at least 150 blocks
 //                                                      from home), count deaths, damage and time; removes only its own mobs.
-//                                                      Track M2: asks for keepInventory and mobGriefing first and refuses
+//                                                      asks for keepInventory and mobGriefing first and refuses
 //                                                      without keepInventory, a creeper set under mobGriefing (unless force)
-//                                                      and a ring of mostly unstandable ground. Track T2: `bare` moves the
+//                                                      and a ring of mostly unstandable ground. `bare` moves the
 //                                                      hotbar's blades into the main inventory for the series and back after
 //                                                      (skills/test/bare.ts)
-//   !test inv <full|early|split|rockets|fullbar>       Track T3: save the inventory, clear the slots a command gives back
+//   !test inv <full|early|split|rockets|fullbar>       save the inventory, clear the slots a command gives back
 //                                                      exactly (gear, the elytra, boxes and items with NBT stay in place)
 //                                                      and fill them with a preset for the room chore (skills/test/inv.ts)
 //   !test inv restore [sweep] | status                 the saved inventory back; what the room chore did since
@@ -35,8 +35,8 @@ import { formatKit, kitView, parseKitText, snapshotKit, type KitEntry } from '..
 import { NEEDS_OP, OpDetector, type OpSource, type OpStatus } from '../skills/test/ops.ts';
 import { claimRespawn, fmtCell, Harness, Recovery, type HarnessPorts } from '../skills/test/recovery.ts';
 import { summaryLine, TEST_LIMITS, TestSeries, type RunKind, type RunSpec, type SeriesSummary } from '../skills/test/series.ts';
-import { MobSeries, mobSummaryLine, parseMobsArgs, type MobsSpec } from '../skills/test/mobs.ts'; // Track M1
-import { safeCell } from '../skills/combat/dodge.ts'; // Track M2: the ring's ground
+import { MobSeries, mobSummaryLine, parseMobsArgs, type MobsSpec } from '../skills/test/mobs.ts';
+import { safeCell } from '../skills/combat/dodge.ts'; // the ring's ground
 import { gridOf } from '../skills/combat/targeting.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { RespawnController } from '../tasks/respawn.ts';
@@ -44,16 +44,15 @@ import type { ChatLine } from './text.ts';
 import { flyControlOf } from './commands-fly.ts';
 import { corridorTripRunning, stopCorridorTrip } from './commands-corridor.ts';
 import { waypointStoreOf } from './commands-nav.ts';
-import { survivalKitOf } from './commands-survival.ts'; // Track T2: the bare series' moves
+import { survivalKitOf } from './commands-survival.ts'; // the bare series' moves
 import { isBlade } from '../skills/test/bare.ts';
-import { INV_SAVE_FILE, InvTest, parseInvArgs, type InvSnapshot } from '../skills/test/inv.ts'; // Track T3
-import { setSaveGuard } from '../skills/test/guard.ts'; // Track T3 follow-up
-import { supplyOf } from '../skills/supply/supply.ts'; // Track T3 follow-up 2
+import { INV_SAVE_FILE, InvTest, parseInvArgs, type InvSnapshot } from '../skills/test/inv.ts';
+import { setSaveGuard } from '../skills/test/guard.ts';
+import { supplyOf } from '../skills/supply/supply.ts';
 import { BaseProcess, PRIORITY, type ProcessKind } from '../tasks/process/manager.ts';
 import { homeControlOf } from './commands-home.ts';
 import { readKit } from '../skills/fly/kit.ts';
 
-export const TEST_COMMANDS = ['test'] as const;
 /** At most this many runs in one series. */
 export const MAX_RUNS = 50;
 
@@ -78,7 +77,7 @@ export function parseSlash(words: readonly string[]): { command: string } | { er
 }
 /** The kit file in the tests folder (testKit `file`). */
 export const KIT_FILE = 'kit.json';
-/** Track T3 follow-up: how often the save's time limit is looked at (ms). */
+/** how often the save's time limit is looked at (ms). */
 const INV_TICK_MS = 5000;
 
 export interface TestExtra {
@@ -96,7 +95,7 @@ export interface TestControl {
   harness: Harness;
   /** The series running, if any. */
   current(): TestSeries | undefined;
-  /** Track M1: the mob series running, if any. */
+  /** the mob series running, if any. */
   mobs(): MobSeries | undefined;
   /** The last finished series' summary. */
   last(): SeriesSummary | undefined;
@@ -104,11 +103,11 @@ export interface TestControl {
   done(): Promise<SeriesSummary | undefined>;
   /** The tests folder in use, if any. */
   dir(): string | undefined;
-  /** Track T3: the inventory presets. */
+  /** the inventory presets. */
   inv: InvTest;
 }
 
-/** Track T3: a user process that does nothing, so no chore moves items while the preset's or the restore's commands go out. */
+/** a user process that does nothing, so no chore moves items while the preset's or the restore's commands go out. */
 class InvHold extends BaseProcess {
   readonly name = 'test inv';
   readonly kind: ProcessKind = 'user';
@@ -122,7 +121,7 @@ class InvHold extends BaseProcess {
   }
 }
 
-/** Track T3: a save file read back (undefined when missing or not one). */
+/** a save file read back (undefined when missing or not one). */
 export function readInvSave(file: string): InvSnapshot | undefined {
   if (!existsSync(file)) return undefined;
   try {
@@ -288,7 +287,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
   const harness = new Harness(harnessPorts);
 
   let series: TestSeries | undefined;
-  let mobSeries: MobSeries | undefined; // Track M1
+  let mobSeries: MobSeries | undefined;
   let seriesDone: Promise<SeriesSummary | undefined> = Promise.resolve(undefined);
   let lastSummary: SeriesSummary | undefined;
   /** The kit of the last series (the death path outside a series restores it too). */
@@ -351,7 +350,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
     d.pve?.stopCommands();
   };
 
-  // ---- Track T3: !test inv ----
+  // ---- !test inv ----
   const invFile = (): string | undefined => {
     const f = dir();
     return f ? join(f, INV_SAVE_FILE) : undefined;
@@ -407,7 +406,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       await new Promise((r) => setTimeout(r, 800));
       await loop?.waitTicks(4);
     },
-    // Track T3 follow-up: a restore waits out what keeps the bot safe, takes control from a chore below the owner's
+    // a restore waits out what keeps the bot safe, takes control from a chore below the owner's
     // commands, and is refused by the owner's own work (a series, a flight, a command)
     restoreBlock: () => {
       if (series || mobSeries) return { line: 'a test series runs (!test stop)', wait: false };
@@ -430,7 +429,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       const op = await ops.ensure();
       return op.state === 'op' ? undefined : op.line;
     },
-    // Track T3 follow-up 2: the preset's boxed items back out (the Supply's BoxOps: the room chore's place, open, pick up)
+    // the preset's boxed items back out (the Supply's BoxOps: the room chore's place, open, pick up)
     unbox: async (slot, want) => {
       const s = supplyOf(task);
       if (!s) return { taken: {}, why: 'no supply layer (the home task is not loaded)' };
@@ -438,7 +437,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
     },
     log,
   });
-  // Track T3 follow-up (skills/test/guard.ts): the movers of items ask here while a save waits
+  // skills/test/guard.ts: the movers of items ask here while a save waits
   setSaveGuard(task, {
     waiting: (who) => inv.waiting(who),
     // the food chore: the restore first (the saved inventory has the food), unless no command can go (then it goes on)
@@ -461,7 +460,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
   }, INV_TICK_MS);
   invTick.unref();
 
-  // ---- Track M1: !test mobs ----
+  // ---- !test mobs ----
   let mobStart: Vec3 | undefined;
   const startMobs = async (spec: MobsSpec, reply: (m: string) => void): Promise<void> => {
     const pve = d.pve;
@@ -509,7 +508,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       },
       now: () => Date.now(),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      // Track T2: the survival kit's slot move (its inventory screen, the containers' predicted move) and the combat
+      // the survival kit's slot move (its inventory screen, the containers' predicted move) and the combat
       // skill's hotbar puller, whose hold keeps the stowed blades out of the fight's weapon pull until the series ends
       ...(survivalKitOf(task)
         ? {
@@ -536,7 +535,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       return;
     }
     mobSeries = s;
-    // Track M2: the server's keepInventory and mobGriefing and the ring's ground, said in the first line; a refusal ends it here
+    // the server's keepInventory and mobGriefing and the ring's ground, said in the first line; a refusal ends it here
     const pf = await s.preflight();
     log.info(`test mobs ${spec.set}: ${pf.line}${pf.refusal ? `; refused: ${pf.refusal}` : ''}`);
     if (pf.refusal) {
@@ -544,7 +543,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       reply(`${pf.refusal} (${pf.line})`);
       return;
     }
-    // Track T2: `bare`: the blades out of the hotbar now (refused when no slot can take a blade); run() puts them back
+    // `bare`: the blades out of the hotbar now (refused when no slot can take a blade); run() puts them back
     const bare = await s.stowBlades();
     if (bare.refusal) {
       mobSeries = undefined;
@@ -669,7 +668,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
       }
       if (sub === 'stop') {
         if (mobSeries) {
-          mobSeries.stop(); // Track M1: its mobs go at once
+          mobSeries.stop(); // its mobs go at once
           reply(`test: stopping mobs ${mobSeries.spec.set} after run ${mobSeries.current}; its mobs removed`);
           return;
         }
@@ -682,11 +681,11 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
         return;
       }
       if (sub === 'inv') {
-        // Track T3: status answers always; a preset or a restore needs testMode, the walking task and the bot op'd
+        // status answers always; a preset or a restore needs testMode, the walking task and the bot op'd
         const a = parseInvArgs(args.slice(1));
         if ('error' in a) return reply(a.error);
         if (a.kind === 'status') return reply(inv.status());
-        // Track T3 follow-up: every refusal is one INFO line with its reason, and the first reply is said before this
+        // every refusal is one INFO line with its reason, and the first reply is said before this
         // handler returns (the panel's command route takes the replies said meanwhile: the Realm's refusals came after an
         // await and the panel showed `replies: []`)
         const refuse = (m: string): void => {

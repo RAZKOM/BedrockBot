@@ -1,4 +1,4 @@
-// The flight controller (wave 11, Track AU; docs/flight.md "The controller"): flies one flight of the
+// The flight controller (docs/flight.md "The controller"): flies one flight of the
 // FlightBrain on the real body. Every tick (InputLoop.onBeforeStep) it reads the loop's state, asks
 // the brain for the controls and applies them as a vanilla client would: yaw and pitch, the jump key,
 // the glide request (`cmd.glide`: start_gliding goes out with a jump press, see flags.ts) and the
@@ -6,13 +6,13 @@
 // useItemTransaction). Packet facts measured on BDS 1.26.60.6 (docs/flight.md "Packets"):
 //
 //   - the rocket's `add_entity` (minecraft:fireworks_rocket) arrives 1 to 3 ticks after the use, at the
-//     body; the boost lasts until its `remove_entity` (Track F0: 9 to 21 ticks of burn for the plain rocket, ten more
+//     body; the boost lasts until its `remove_entity` (9 to 21 ticks of burn for the plain rocket, ten more
 //     for a crafted one (burn.ts), the removal 2 to 3 inputs after the last boosted tick; the loop boosts up to the
 //     rocket's longest burn and a tick until told: rocket.ts). A second
 //     rocket while one burns extends the boost to the longer of the two (the server's union), so the boost
 //     ends with the removal of the LAST of the own rockets; a use no add_entity answers within
-//     ROCKET_ADD_WITHIN boosted nothing and is taken back (`loop.endBoost(ticks since the use)`). Track F3
-//     lifted this plumbing into rocket.ts RocketHand, shared with the route driver (route/live.ts)
+//     ROCKET_ADD_WITHIN boosted nothing and is taken back (`loop.endBoost(ticks since the use)`). This
+//     plumbing lives in rocket.ts RocketHand, shared with the route driver (route/live.ts)
 //   - the own `gliding` actor flag confirms the glide (the loop handles it: GlideEvent) and ends it on
 //     ground or water contact; a voluntary stop in the air is ignored by the server
 //   - the glide uses the elytra: the controller never flies without one in the chest slot (`canGlide`)
@@ -27,9 +27,9 @@ import type { InputLoopEvent, InputLoopState } from '../input/inputLoop.ts';
 import type { BlockQuery } from '../input/types.ts';
 import { FlightBrain, type BrainOptions, type FlightEnd, type FlightEndReason as BrainEndReason, type FlightPhase, type FlightStats } from './brain.ts';
 import { hdist, type FlightBody, type LandingTarget } from './plan.ts';
-import { ROCKET_COOLDOWN, RocketHand, type RocketInventory, type RocketLag } from './rocket.ts'; // Track F3: the rocket plumbing shared with route/live.ts
+import { ROCKET_COOLDOWN, RocketHand, type RocketInventory, type RocketLag } from './rocket.ts'; // the rocket plumbing shared with route/live.ts
 import type { TerrainQuery } from './terrain.ts';
-import { UNANSWERED_ROCKETS, wetAt } from './takeoff-water.ts'; // Track F5a: no flight from water
+import { UNANSWERED_ROCKETS, wetAt } from './takeoff-water.ts'; // no flight from water
 
 export { ROCKET_COOLDOWN };
 /** A takeoff that has not started a confirmed glide after this many ticks fails (`no_glide`). */
@@ -40,17 +40,17 @@ export const TAKEOFF_TIMEOUT = 120;
  */
 export const SETTLE_TICKS = 10;
 /**
- * Track F9a (docs/flight.md "Cave exit", the first rocket): no rocket goes while the server has not confirmed the glide
+ * docs/flight.md "Cave exit", the first rocket: no rocket goes while the server has not confirmed the glide
  * (its own `gliding` flag for the body: the loop's GlideEvent), in every takeoff. The server ignores a rocket used before
- * it has taken the glide (Track F0) and the loop only predicts that it has: at a takeoff the rocket then fires nothing and
+ * it has taken the glide and the loop only predicts that it has: at a takeoff the rocket then fires nothing and
  * the body drops back. The wait ends after this many predicted gliding ticks without the flag (a flag that is late by
  * more than a takeoff's glide can spare: the rocket goes as it did before, and UNANSWERED_ROCKETS still bounds those).
  */
 export const ROCKET_GLIDE_WAIT = 6;
-/** Track BF: sneak goes on this far above the landing cell in the approach / land phase (FlightDeps.sneakLanding). */
+/** sneak goes on this far above the landing cell in the approach / land phase (FlightDeps.sneakLanding). */
 export const SNEAK_ABOVE = 2.5;
 /**
- * Track M3 (docs/flight.md "The landing looks at hostile mobs"): the reflex may strike under a flight while the body is
+ * docs/flight.md "The landing looks at hostile mobs": the reflex may strike under a flight while the body is
  * coming down onto its landing: within this many blocks over the landing's top and no faster than STRIKE_SPEED (the
  * brake's station keeping and the elevator: brake.ts BRAKE_FAST), and through the settle after the touchdown. Not in a
  * flare's run in: a strike knocks the mob 1.3 to 1.7 blocks along the line from the body, which for a body flying in
@@ -59,7 +59,7 @@ export const SNEAK_ABOVE = 2.5;
  */
 export const STRIKE_ABOVE = 8;
 export const STRIKE_SPEED = 0.35;
-/** Track BL: a correction this far behind the local body along the heading (blocks) is the server holding it; one note per HELD_NOTE_TICKS. */
+/** a correction this far behind the local body along the heading (blocks) is the server holding it; one note per HELD_NOTE_TICKS. */
 const HELD_ERROR = 2;
 const HELD_NOTE_TICKS = 40;
 
@@ -89,19 +89,19 @@ export interface FlightDeps {
   health(): number;
   /** Uses left on the worn elytra (undefined when unknown). */
   elytraLeft(): number | undefined;
-  /** Safe ground under (x, z) for the emergency landing, looking down from `fromY` (Track AU2: under a roof the roof is not the ground): the feet height of a body standing there, undefined = unknown or unsafe. */
+  /** Safe ground under (x, z) for the emergency landing, looking down from `fromY` (under a roof the roof is not the ground): the feet height of a body standing there, undefined = unknown or unsafe. */
   groundAt?(x: number, z: number, fromY?: number): number | undefined;
-  /** Track AU2: the highest solid block of a column (the world model) for the descent geometry; undefined = unknown. */
+  /** the highest solid block of a column (the world model) for the descent geometry; undefined = unknown. */
   skyTop?(x: number, z: number): number | undefined;
-  /** Track BF: hold sneak through the touchdown and the settle (the server's sneak edge rule stops the slide at an edge); released when the flight ends. */
+  /** hold sneak through the touchdown and the settle (the server's sneak edge rule stops the slide at an edge); released when the flight ends. */
   sneakLanding?(): boolean;
-  /** Track BL: the column query of the terrain floor and the dive (live, else cache, else unknown); ticked once a game tick (`tick`). */
+  /** the column query of the terrain floor and the dive (live, else cache, else unknown); ticked once a game tick (`tick`). */
   terrain?: { query: TerrainQuery; tick(): void };
-  /** Track BL: a cell the live model has not received is solid in the world cache (the path-ahead check sees cache-only terrain). */
+  /** a cell the live model has not received is solid in the world cache (the path-ahead check sees cache-only terrain). */
   cachedSolid?(x: number, y: number, z: number): boolean;
-  /** Track BL: what the model believes about a cell, for the crash notes (`live stone`, `unknown (chunk not loaded); cache: column top 175`). */
+  /** what the model believes about a cell, for the crash notes (`live stone`, `unknown (chunk not loaded); cache: column top 175`). */
   describeCell?(x: number, y: number, z: number): string;
-  /** Track F20: false keeps asking for the glide after the server ended it in the air on an elytra at its last use (as before the track; the e2e's probe). */
+  /** false keeps asking for the glide after the server ended it in the air on an elytra at its last use (as before the track; the e2e's probe). */
   lostGlideEnds?: boolean;
   log?: Logger;
 }
@@ -121,10 +121,10 @@ export function skyQuery(base: BlockQuery): BlockQuery {
   };
 }
 
-/** (Track F20: `glide_lost`: the server ended the glide in the air on an elytra at its last use; the body fell.) */
+/** (`glide_lost`: the server ended the glide in the air on an elytra at its last use; the body fell.) */
 export type FlightEndReason = BrainEndReason | 'no_glide' | 'no_elytra' | 'in_water' | 'glide_lost';
 
-/** Track BF: a landing target for the log (`12.5 64 -3.5 (half 1)`, `... (12 cells, walk, in from 270)`, `... (hold)`). */
+/** a landing target for the log (`12.5 64 -3.5 (half 1)`, `... (12 cells, walk, in from 270)`, `... (hold)`). */
 export function describeTarget(t: LandingTarget): string {
   const how = t.hold ? 'hold' : t.cells ? `${t.cells.size} cells${t.walk ? ', walk' : ''}${t.bearing !== undefined ? `, in from ${Math.round(t.bearing)} under the roof at y ${t.ceiling ?? '?'}` : ''}` : `half ${t.half}`;
   return `${t.x.toFixed(1)} ${t.top} ${t.z.toFixed(1)} (${how})`;
@@ -137,17 +137,17 @@ export interface FlightReport {
   /** Horizontal distance from the target centre at the end. */
   off: number | undefined;
   onTarget: boolean;
-  /** Track F11: a flight that stands off its landing with no reason of its own: where the glide ended, on what, what it needed (brain.ts whyOff). */
+  /** a flight that stands off its landing with no reason of its own: where the glide ended, on what, what it needed (brain.ts whyOff). */
   why?: string;
   rockets: number;
-  /** Track AU2: rockets by the phase that fired them. */
+  /** rockets by the phase that fired them. */
   rocketsBy: { climb: number; cruise: number; goaround: number; land: number };
-  /** Track AU2: the descent geometry flown (`spiral r12 at 0 out from 50 above`, `S-turns from 48 above`). */
+  /** the descent geometry flown (`spiral r12 at 0 out from 50 above`, `S-turns from 48 above`). */
   descents: string[];
-  /** Track AU2: ticks the path-ahead check steered away from a solid. */
+  /** ticks the path-ahead check steered away from a solid. */
   steered: number;
   goArounds: number;
-  /** Track L1: each missed approach's price line (landing now against the go-around). */
+  /** each missed approach's price line (landing now against the go-around). */
   landingPrices?: string[];
   ticks: number;
   /** Corrections, glide events and motions seen during the flight (the loop's counters). */
@@ -157,40 +157,40 @@ export interface FlightReport {
   /** Touchdown speeds (the velocity of the last airborne tick), blocks per tick. */
   touchdown: { vy: number; h: number } | undefined;
   maxY: number;
-  /** Track F10: the flight's first top and the height the climb went for (brain.ts FlightStats.climbTop / climbGoal). */
+  /** the flight's first top and the height the climb went for (brain.ts FlightStats.climbTop / climbGoal). */
   climbTop?: number;
   climbGoal?: number;
-  /** Track BF: ticks held over a goal that was not landable yet. */
+  /** ticks held over a goal that was not landable yet. */
   holdTicks?: number;
-  /** Track BF: horizontal distance from the predicted touchdown to where the body stood when the flight ended (the post-landing slide). */
+  /** horizontal distance from the predicted touchdown to where the body stood when the flight ended (the post-landing slide). */
   slide?: number;
-  /** Track BF: sneak was held through the touchdown (FlightDeps.sneakLanding). */
+  /** sneak was held through the touchdown (FlightDeps.sneakLanding). */
   sneak?: boolean;
-  /** Track BH: a ledge takeoff's fall until the glide flew (blocks under the edge). */
+  /** a ledge takeoff's fall until the glide flew (blocks under the edge). */
   ledgeDrop?: number;
-  /** Track BL: the terrain avoidances (one line each) and the dive descents flown; the server held the body (a wall or a chunk it had not loaded) this many times. */
+  /** the terrain avoidances (one line each) and the dive descents flown; the server held the body (a wall or a chunk it had not loaded) this many times. */
   avoidances?: string[];
   dives?: number;
   held?: number;
-  /** Track F1: the landing family flown (`flare`, `brake`), the approaches the brake took over from a missing flare, the ticks in the brake's K. */
+  /** the landing family flown (`flare`, `brake`), the approaches the brake took over from a missing flare, the ticks in the brake's K. */
   landStyle?: 'flare' | 'brake';
   brakeRescues?: number;
   brakeTicks?: number;
-  /** Track F3: the route tracker flew the landing this many ticks (its plans, re-plans and largest error), and the route takeoff's ticks. */
+  /** the route tracker flew the landing this many ticks (its plans, re-plans and largest error), and the route takeoff's ticks. */
   routeTicks?: number;
   routePlans?: number;
   routeReplans?: number;
   routeMaxError?: number;
   routeTakeoffTicks?: number;
-  /** Track F9c: the flight's learned entry (brain.ts FlightStats.entry): the recording, the joins and the misses, how it ended. */
+  /** the flight's learned entry (brain.ts FlightStats.entry): the recording, the joins and the misses, how it ended. */
   entry?: FlightStats['entry'];
-  /** Track M3: the times the landing was moved off a creeper (each a go-around to the moved landing), and the look's lines. */
+  /** the times the landing was moved off a creeper (each a go-around to the moved landing), and the look's lines. */
   mobRounds?: number;
   mobNotes?: string[];
 }
 
 export interface FlightOptions extends Omit<BrainOptions, 'groundAt' | 'obstacle' | 'skyTop' | 'terrain'> {
-  /** Track BL: keep the terrain floor (default true; a glide down flies its simulated plan without it). */
+  /** keep the terrain floor (default true; a glide down flies its simulated plan without it). */
   terrainFloor?: boolean;
   /** The brain's seed (deterministic planning per flight). */
   seed?: number;
@@ -205,7 +205,7 @@ export interface FlightStatus {
   rockets: number;
   goArounds: number;
   ticks: number;
-  /** Track AU2: the descent geometry being flown, if any. */
+  /** the descent geometry being flown, if any. */
   descending: string | undefined;
 }
 
@@ -219,14 +219,14 @@ export class FlightController {
   /** The promise of the flight that runs (`flight`). */
   private current: Promise<FlightReport> | undefined;
   private tickNo = 0;
-  /** Track F3: the rocket hand (rocket.ts): the uses, the cooldown, the rocket entity's life. */
+  /** the rocket hand (rocket.ts): the uses, the cooldown, the rocket entity's life. */
   private readonly rockets: RocketHand;
   private corrections0 = 0;
   private glideEnds = 0;
   private everGlided = false;
-  /** Track F5a: rockets fired before the server ever confirmed the glide (UNANSWERED_ROCKETS at most). */
+  /** rockets fired before the server ever confirmed the glide (UNANSWERED_ROCKETS at most). */
   private unanswered = 0;
-  /** Track F9a: the server's `gliding` flag says the body glides now (the tick it said so); the loop's gliding ticks in a row; the first rocket's line was written. */
+  /** the server's `gliding` flag says the body glides now (the tick it said so); the loop's gliding ticks in a row; the first rocket's line was written. */
   private glideOn = false;
   private glideOnAt: number | undefined;
   private glidingTicks = 0;
@@ -237,7 +237,7 @@ export class FlightController {
   /** The brain called the landing done: ticks the body has stood since (the server may still disagree). */
   private settling: { ticks: number; end: FlightEnd; at: Vec3 } | undefined;
   private sneaked = false;
-  /** Track BL: the server held the body back (a crash note each, at most one per HELD_NOTE_TICKS). */
+  /** the server held the body back (a crash note each, at most one per HELD_NOTE_TICKS). */
   private held = 0;
   private heldNoteAt = -1000;
   /** Landings the server undid (the body was corrected back into the air). */
@@ -249,7 +249,7 @@ export class FlightController {
     this.rockets = new RocketHand({ loop: deps.loop, queue: (n, p) => deps.queue(n, p), inventory: deps.inventory, hotbar: deps.hotbar, entities: deps.entities, ...(deps.log ? { log: deps.log } : {}) });
   }
 
-  /** Track F22: how late this connection's rockets are seen (rocket.ts RocketLag): every flight's rockets add to it. */
+  /** how late this connection's rockets are seen (rocket.ts RocketLag): every flight's rockets add to it. */
   get lag(): RocketLag {
     return this.rockets.lag;
   }
@@ -270,7 +270,7 @@ export class FlightController {
   }
 
   /**
-   * Track M3: the body is coming down onto its landing or has just touched it (the approach or a forced landing, within
+   * the body is coming down onto its landing or has just touched it (the approach or a forced landing, within
    * STRIKE_ABOVE of the landing's top and slower than STRIKE_SPEED; the settle after the touchdown): the seconds in which
    * a mob in reach can be struck and the flight has nothing else for the hand to do.
    */
@@ -317,7 +317,7 @@ export class FlightController {
   flyTo(target: LandingTarget, opts: FlightOptions): Promise<FlightReport> {
     if (this.brain) return Promise.resolve(this.report(false, 'stopped'));
     const { loop } = this.d;
-    // Track F5a: a takeoff from water never glides on the server (the climb fired 20 rockets into it on the Realm)
+    // a takeoff from water never glides on the server (the climb fired 20 rockets into it on the Realm)
     if (!loop.state.gliding && wetAt(loop.world, loop.state) === 'water') {
       this.log.warn(`flight: not taking off from water at ${loop.state.pos.x.toFixed(1)} ${loop.state.pos.y.toFixed(1)} ${loop.state.pos.z.toFixed(1)}`);
       this.endReason = 'in_water';
@@ -325,7 +325,7 @@ export class FlightController {
     }
     this.target = target;
     const base = loop.world;
-    // Track BL: the obstacle sees the live model, and the cache where the live model has nothing (unknown stays air for the physics)
+    // the obstacle sees the live model, and the cache where the live model has nothing (unknown stays air for the physics)
     const cached = this.d.cachedSolid?.bind(this.d);
     const obstacle = (x: number, y: number, z: number): boolean => {
       const s = base.solidAt(x, y, z);
@@ -361,12 +361,12 @@ export class FlightController {
           this.tick(state);
         }),
         loop.onEvent((e) => {
-          // Track F9a: the server's word on the glide (its flag on, its end, the loop taking back a request never confirmed)
+          // the server's word on the glide (its flag on, its end, the loop taking back a request never confirmed)
           if (e.kind === 'glide') {
             if (e.gliding && !this.glideOn) this.glideOnAt = this.tickNo;
             this.glideOn = e.gliding;
           }
-          // (Track F0: the loop taking back a request the server never confirmed is no glide end)
+          // (the loop taking back a request the server never confirmed is no glide end)
           if (e.kind === 'glide' && e.refused !== true) {
             if (e.gliding) this.everGlided = true;
             else {
@@ -385,7 +385,7 @@ export class FlightController {
   }
 
   /**
-   * Track AU2: move the landing target while the flight is on its way (before the approach); false once the approach has begun.
+   * move the landing target while the flight is on its way (before the approach); false once the approach has begun.
    * `cruiseY`: a new trip taken over in the air may need a higher cruise than the one the flight started with (never lowered).
    */
   retarget(target: LandingTarget, o: { cruiseY?: number } = {}): boolean {
@@ -395,7 +395,7 @@ export class FlightController {
     return true;
   }
 
-  /** Track F9c: what the live world says of a learned entry's proof made on the world cache (brain.ts confirmEntry). */
+  /** what the live world says of a learned entry's proof made on the world cache (brain.ts confirmEntry). */
   confirmEntry(ok: boolean, why?: string): void {
     this.brain?.confirmEntry(ok, why, this.body(this.d.loop.state));
   }
@@ -416,7 +416,7 @@ export class FlightController {
   }
 
   /**
-   * Track BL, deliverable 5: a correction that puts the server's body more than HELD_ERROR behind the local
+   * deliverable 5: a correction that puts the server's body more than HELD_ERROR behind the local
    * one along the heading while gliding is a wall the model did not have (or a chunk the server had not
    * loaded: BDS holds a body at the edge of a chunk it has not loaded, the Realm's z 656.3 and 832.3): one
    * note naming the cell ahead of the server's body and what the model believed there.
@@ -445,7 +445,7 @@ export class FlightController {
     );
   }
 
-  /** Track BL, deliverable 5: the glide ended by contact away from the landing (mid-route): the cells around and ahead of the body and what the model believed there. */
+  /** deliverable 5: the glide ended by contact away from the landing (mid-route): the cells around and ahead of the body and what the model believed there. */
   private contactNote(): void {
     const b = this.brain;
     const s = this.d.loop.state;
@@ -490,7 +490,7 @@ export class FlightController {
         return;
       }
     }
-    // Track F20: the server ended the glide in the air and the elytra is at its last use: no request starts another (each
+    // the server ended the glide in the air and the elytra is at its last use: no request starts another (each
     // one is predicted for ten ticks and taken back: the Realm's fall had 13 of them, the local body up to 37 blocks from
     // the server's). The flight is over; the fall is the fall guard's (skills/fall/clutch.ts), which arms only once nothing
     // asks for the glide
@@ -500,7 +500,7 @@ export class FlightController {
       return;
     }
     const rockets = this.rockets.rocketsInHotbar();
-    // Track F9a: a rocket only into a glide the server has confirmed (ROCKET_GLIDE_WAIT)
+    // a rocket only into a glide the server has confirmed (ROCKET_GLIDE_WAIT)
     this.glidingTicks = state.gliding ? this.glidingTicks + 1 : 0;
     const glideSure = this.glideOn || this.glidingTicks > ROCKET_GLIDE_WAIT;
     const out = brain.step({
@@ -509,26 +509,26 @@ export class FlightController {
       yaw: loop.command.yaw,
       pitch: loop.command.pitch,
       rockets: rockets.count,
-      // (Track F5a: no rocket once UNANSWERED_ROCKETS went without the server ever confirming the glide: in water, the
+      // (no rocket once UNANSWERED_ROCKETS went without the server ever confirming the glide: in water, the
       // elytra refused; the takeoff ends `no_glide` on its timeout instead of spending the hotbar)
       canFire: this.rockets.canFire(this.tickNo) && rockets.slot >= 0 && glideSure && (this.everGlided || this.unanswered < UNANSWERED_ROCKETS),
       health: this.d.health(),
       elytraLeft: this.d.elytraLeft(),
     });
     const c = out.control;
-    // Track L1: the brain took one of the target's alternatives instead of a go-around (landprice.ts): the flight's target is that one now
-    // (Track F9c: or it gave a learned entry up for the entry's fallback, the landing as without a recording)
+    // the brain took one of the target's alternatives instead of a go-around (landprice.ts): the flight's target is that one now
+    // (or it gave a learned entry up for the entry's fallback, the landing as without a recording)
     if (brain.target !== this.target) {
       const gaveUp = this.target?.entry?.fallback === brain.target;
       this.target = brain.target;
-      // (Track F11: or it flies the same landing in over what stands round it: `targetWhy`)
+      // (or it flies the same landing in over what stands round it: `targetWhy`)
       this.log.info(`flight: retargeted to ${describeTarget(brain.target)} (${gaveUp ? 'the learned entry given up' : (brain.targetWhy ?? 'an alternative landing instead of a go-around')})`);
       brain.targetWhy = undefined;
     }
-    // Track BF: sneak through the touchdown (docs/flight.md "Sneak at the touchdown")
+    // sneak through the touchdown (docs/flight.md "Sneak at the touchdown")
     const low = this.target !== undefined && state.pos.y - this.target.top < SNEAK_ABOVE && (brain.phase === 'land' || brain.phase === 'approach' || brain.phase === 'done');
     if (low && this.d.sneakLanding?.() === true) this.sneaked = true;
-    // (Track BH: the ledge takeoff walks to the edge sneaking and steps off: `forward`, `sneak` from the brain)
+    // (the ledge takeoff walks to the edge sneaking and steps off: `forward`, `sneak` from the brain)
     loop.setCommand({ yaw: c.yaw, pitch: c.pitch, jump: c.jump, glide: c.glide, forward: c.forward ?? 0, strafe: 0, sprint: false, sneak: (this.sneaked && low) || c.sneak === true });
     if (c.fire && rockets.slot >= 0 && glideSure && (this.everGlided || this.unanswered < UNANSWERED_ROCKETS)) {
       if (!this.firstRocket) {
@@ -584,7 +584,7 @@ export class FlightController {
     for (const u of this.unsubs) u();
     this.unsubs = [];
     this.d.loop.setCommand({ glide: false, jump: false, pitch: 0, forward: 0, strafe: 0, sneak: this.sneaked });
-    // Track BF: sneak stays on until the slide has stopped (the settle ends after 10 ticks with the body still
+    // sneak stays on until the slide has stopped (the settle ends after 10 ticks with the body still
     // moving: bds-fly measured 0.6 to 2.2 blocks more after the report), then is released (at most 40 ticks)
     if (this.sneaked) {
       let n = 0;
@@ -597,7 +597,7 @@ export class FlightController {
     if (this.baseWorld) this.d.loop.world = this.baseWorld;
     this.baseWorld = undefined;
     this.endReason = reason;
-    // Track F22: how late this flight's rockets were seen (the entity after the use), and what a hop's proof takes from it
+    // how late this flight's rockets were seen (the entity after the use), and what a hop's proof takes from it
     const adds = this.rockets.adds;
     if (adds.length) this.log.info(`flight: rocket lag: ${adds.length === 1 ? 'the entity' : `the ${adds.length} entities`} came ${adds.join(', ')} tick${adds.length === 1 && adds[0] === 1 ? '' : 's'} after ${adds.length === 1 ? 'its use' : 'their uses'}${this.rockets.lasted.length ? ` and went ${this.rockets.lasted.join(', ')} ticks after` : ''}; of the last ${this.lag.count} rockets nine in ten within ${this.lag.usual ?? '?'}, the longest ${this.lag.worst ?? '?'}: a burn's end is taken as seen ${this.lag.late} ticks late`);
     this.log.info(

@@ -1,11 +1,11 @@
-// The smelt shell (Track E3, docs/early-game.md "The furnace wait", ADR 0100): a smelt that will not end before dusk,
+// The smelt shell (docs/early-game.md "The furnace wait", decision 0100): a smelt that will not end before dusk,
 // or one started by night, waits inside a shell instead of in the open. With `smeltShell` on (default off: it builds and
 // digs), and no shelter or home within SMELT_SHELL_SHELTER of the furnace (with one, the night rule takes the bot there
 // and the smelt goes on from where it was left), the bot steps onto a cell next to the furnace (a cardinal neighbour at
-// its height, two free cells and a full top under them), walls itself in with Track M1's shell (skills/survival/
+// its height, two free cells and a full top under them), walls itself in with the seal-in shell (skills/survival/
 // seal.ts; the furnace is one of its walls, so its window still opens), smelts, and at the end digs one side it placed
 // open again: by day at once, by night at dawn (with a hostile within 16 then, after NIGHT_SHELL_DAWN_WAIT ticks at most,
-// as the night shell). Measured on a fresh world (Track E2): the bot died at its furnace at dusk 186 s into a 33-item
+// as the night shell). Measured on a fresh world: the bot died at its furnace at dusk 186 s into a 33-item
 // smelt (arrows, a witch's poison, a creeper; the flight at 1 health).
 //
 // The rule of when (for any world): the smelt takes 200 ticks an item in a furnace; it is shelled when it is night now

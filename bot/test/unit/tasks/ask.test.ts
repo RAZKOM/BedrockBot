@@ -1,4 +1,4 @@
-// Track P5: ask the owner (tasks/ask.ts, chat/commands-ask.ts, `!yes` / `!no` in chat/commands-nl.ts; ADR 0116, docs/away.md).
+// ask the owner (tasks/ask.ts, chat/commands-ask.ts, `!yes` / `!no` in chat/commands-nl.ts; decision 0116, docs/away.md).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, isOwner, parseOwners, type Sender } from '../../../src/chat/chat.ts';
 import { askBoxOf, registerAskCommands } from '../../../src/chat/commands-ask.ts';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dumps a BDS's block palette into bot/data/block-palette/<version>.json (wave 8, Track AC; docs/versions.md
+// Dumps a BDS's block palette into bot/data/block-palette/<version>.json (docs/versions.md
 // "Block states"). The world registry builds its runtime-id table from that file for that game version.
 //
 //   node tools/bump-version/dump-palette.mjs --profile reg              bds-reg (udp/19192, truth pack deployed)

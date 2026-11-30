@@ -1,4 +1,4 @@
-// Track F2: hybrid A* over the glide state with motion primitives as edges (docs/flight.md "Route planner").
+// hybrid A* over the glide state with motion primitives as edges (docs/flight.md "Route planner").
 //
 // The state is continuous (position, velocity, the boost range, the rockets, the waypoints passed); the
 // closed set lives on a lattice over it (half-block cells, 15-degree heading buckets, speed and sink buckets,
@@ -9,15 +9,15 @@
 // beyond the body's energy height (a body without a rocket cannot reach a point above its energy height;
 // infeasible when the rockets in the hand cannot buy it). Budgets in nodes and ms; a partial plan (the node
 // nearest the next goal) when they run out.
-import { routeLibrary } from '../maneuvers-route.ts'; // Track F3: the landing library by name
-import { buildField, fieldDistance, type DistanceField } from './field.ts'; // Track F6: the geodesic heuristic
+import { routeLibrary } from '../maneuvers-route.ts'; // the landing library by name
+import { buildField, fieldDistance, type DistanceField } from './field.ts'; // the geodesic heuristic
 import { HEURISTIC_SPEED, edgeOf, libraryFor, replay } from './primitives.ts';
 import { boxClear, type RouteGrid } from './grid.ts';
 import { BURN, EDGE_TICKS, MID_BURNS, RISK_COST, RISK_RANGE, ROCKET_COST, cloneState, goalPoint, hspeed, type Maneuver, type RouteControl, type RouteEdge, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
 
 /** Blocks of height one rocket can buy at most (straight up: 22 while burning, coasting to 33; at -55 with the momentum 44). */
 export const ROCKET_UP = 45;
-/** Track F10: and a tick of burn more is this much more of it (a boosted body rises 1.6 a tick straight up). */
+/** and a tick of burn more is this much more of it (a boosted body rises 1.6 a tick straight up). */
 export const ROCKET_UP_A_TICK = 1.6;
 /** The height a flare converts the horizontal speed into, per (blocks a tick)^2 (from 1.5 b/t a -45 flare gains 24). */
 export const ZOOM_PER_H2 = 11;
@@ -96,7 +96,7 @@ export function latticeKey(s: Readonly<RouteState>): string {
 
 /**
  * The heuristic: ticks to the end through the remaining goals, plus the rockets the climb needs; Infinity when the rockets
- * cannot buy it. Track F6: with a distance `field` the way is measured through the air (the geodesic from the body's cell to
+ * cannot buy it. with a distance `field` the way is measured through the air (the geodesic from the body's cell to
  * the next goal and on through the rest, field.ts) where the field knows the cell; the straight line elsewhere.
  */
 export function heuristic(s: Readonly<RouteState>, req: RouteRequest, field?: DistanceField): number {
@@ -105,7 +105,7 @@ export function heuristic(s: Readonly<RouteState>, req: RouteRequest, field?: Di
   let from = s.pos;
   let top = s.pos.y + energyHeight(s);
   let climb = 0;
-  // Track F3: the slow leg of a landing with a `via` point (down a shaft, into a slot), in ticks
+  // the slow leg of a landing with a `via` point (down a shaft, into a slot), in ticks
   let slow = 0;
   const geo = field ? fieldDistance(field, s.wp, s.pos) : undefined;
   for (let i = s.wp; i < req.goals.length; i++) {
@@ -163,7 +163,7 @@ function unwind(n: Node, req: RouteRequest, effort: { nodes: number; expanded: n
   const edges: RoutePlan['edges'] = [];
   let rockets = 0;
   let clearance = RISK_RANGE;
-  // (Track F18: a standing start's first edge, swept on the bare box, left out)
+  // (a standing start's first edge, swept on the bare box, left out)
   let flight = RISK_RANGE;
   let flown = 0;
   let robust = true;
@@ -201,7 +201,7 @@ function unwind(n: Node, req: RouteRequest, effort: { nodes: number; expanded: n
   };
 }
 
-/** Track F8: the ticks left of the burns swept between a running burn's earliest and latest end (MID_BURNS spread over [min, max]). */
+/** the ticks left of the burns swept between a running burn's earliest and latest end (MID_BURNS spread over [min, max]). */
 export function midLefts(min: number, max: number): number[] {
   return MID_BURNS.map((b) => Math.round(min + ((b - BURN.min) / (BURN.max - BURN.min)) * (max - min)));
 }
@@ -216,17 +216,17 @@ export function startMarginFor(grid: RouteGrid, start: Readonly<RouteState>, mar
 export interface SearchOptions {
   /** The library (default libraryFor(req.families); the takeoff yaws come from the first goal's bearing). */
   library?: Maneuver[];
-  /** Track F6: the distance field the heuristic reads (built by planRoute when `req.geodesic`). */
+  /** the distance field the heuristic reads (built by planRoute when `req.geodesic`). */
   field?: DistanceField;
 }
 
 /**
- * Track F3: the edge set a request names (`RouteRequest.library`): `landing` is F2's glides, turns and rockets
- * (no brake, hover, settle or takeoff of its own) with Track F1's manoeuvres and the brake landing's approaches
- * and settles onto every landing goal; `minimal` (default) is F2's whole library.
+ * the edge set a request names (`RouteRequest.library`): `landing` is the base library's glides, turns and rockets
+ * (no brake, hover, settle or takeoff of its own) with the manoeuvre library and the brake landing's approaches
+ * and settles onto every landing goal; `minimal` (default) is the whole base library.
  */
 export function libraryNamed(req: RouteRequest, edgeTicks: number, takeoffYaws: readonly number[]): Maneuver[] {
-  // (Track F4a: a standing start gets F2's jump takeoffs too: a leg from a ledge to a landing, the obstacle course's finish)
+  // (a standing start gets the base library's jump takeoffs too: a leg from a ledge to a landing, the obstacle course's finish)
   if (req.library === 'landing') return [...libraryFor(['glide', 'turn', 'rocket', 'takeoff'], edgeTicks, takeoffYaws, req.goals), ...(routeLibrary(req.goals) as Maneuver[])];
   return libraryFor(req.families, edgeTicks, takeoffYaws, req.goals);
 }
@@ -238,7 +238,7 @@ export function libraryNamed(req: RouteRequest, edgeTicks: number, takeoffYaws: 
  */
 export function planRoute(req: RouteRequest, grid: RouteGrid, o: SearchOptions = {}): RoutePlan {
   const t0 = performance.now();
-  // Track F6: the geodesic field once for both searches (its time counts against the budget: the worker's answer is what the loop waits for)
+  // the geodesic field once for both searches (its time counts against the budget: the worker's answer is what the loop waits for)
   if (req.geodesic && !o.field && req.goals.length > 0) o = { ...o, field: buildField(grid, req.start.pos, req.goals, req.margin) };
   if (req.pieces !== undefined && req.pieces > 0 && req.goals.length > req.pieces) return planPieces(req, grid, o, t0);
   return planWhole(req, grid, o, t0);
@@ -250,7 +250,7 @@ function planWhole(req: RouteRequest, grid: RouteGrid, o: SearchOptions, t0: num
   if (req.burnBranches === false) return withFieldMs(searchOnce({ ...req, maxMs: Math.max(1, req.maxMs - fieldMs) }, grid, o), fieldMs);
   const robust = searchOnce({ ...req, burnBranches: true, maxMs: Math.max(1, req.maxMs - fieldMs) }, grid, o);
   robust.ms += fieldMs;
-  // (a plan without rockets has no branches, unless a burn already runs from the start: Track F4a)
+  // (a plan without rockets has no branches, unless a burn already runs from the start)
   const burning = req.start.boost.max > 0 && req.start.boost.min < req.start.boost.max;
   if (robust.complete || (robust.rockets === 0 && !burning)) return robust;
   const left = req.maxMs - (performance.now() - t0);
@@ -269,7 +269,7 @@ function withFieldMs(p: RoutePlan, ms: number): RoutePlan {
 }
 
 /**
- * Track F6: the search in pieces of `req.pieces` goals, each from the state the piece before ends in, the plans joined
+ * the search in pieces of `req.pieces` goals, each from the state the piece before ends in, the plans joined
  * into one. One search through a long window's goals spends its budget on the states far from the end (a 75-block
  * cave window with 7 goals needed about 100 000 expansions, 30 s, to complete in one search: the lattice holds every
  * speed and heading of every half-block cell the body may be in); a piece of a few goals completes in a few hundred
@@ -316,9 +316,9 @@ function planPieces(req: RouteRequest, grid: RouteGrid, o: SearchOptions, t0: nu
     merged = false;
     from = to;
     if (!p.states.length) break;
-    // Track F7: the piece's end state WITH its burn branches (the controls re-flown from the piece's start with the branches
+    // the piece's end state WITH its burn branches (the controls re-flown from the piece's start with the branches
     // on: primitives.ts stepState keeps `early` / `late` until they have converged back onto the nominal), so the next piece's
-    // edges are swept for the bodies the piece before's rockets may have left behind or ahead. Track F6 dropped them here
+    // edges are swept for the bodies the piece before's rockets may have left behind or ahead. They were once dropped here
     // (the plan's states are a plain replay), and a joined plan "robust by construction" hit open loop at the burn's own
     // extremes (tight-107's first window: the first rocket at 9 and at 21 both hit about 20 ticks on, in the piece after).
     const withBranches = p.rockets > 0 || (start.boost.max > 0 && start.boost.min < start.boost.max) || start.early !== undefined;
@@ -328,7 +328,7 @@ function planPieces(req: RouteRequest, grid: RouteGrid, o: SearchOptions, t0: nu
     else delete start.early;
     if (end.late) start.late = { pos: { ...end.late.pos }, vel: { ...end.late.vel } };
     else delete start.late;
-    if (!end.mids) delete start.mids; // (cloneState copied them when there are any: Track F8)
+    if (!end.mids) delete start.mids; // (cloneState copied them when there are any)
   }
   return joinPlans(req, pieces.map((x) => x.plan), stack);
 }
@@ -413,10 +413,10 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
   const open = new Heap();
   const closed = new Set<string>();
   const h0 = heuristic(req.start, req, o.field);
-  // Track F4a: a burn already running whose end is unknown (the tracker re-plans mid-burn: its range is [min, max]) is
+  // a burn already running whose end is unknown (the tracker re-plans mid-burn: its range is [min, max]) is
   // branched from the start, as a rocket fired in the plan is, so the plan clears for its every end
   const b0 = req.start.boost;
-  // (Track F8: with `midBurns` the burns in between too, their ends spread over the range still open)
+  // (with `midBurns` the burns in between too, their ends spread over the range still open)
   const s0 = ctx.burnBranches && b0.max > 0 && b0.min < b0.max && !req.start.early ? { ...req.start, early: { pos: { ...req.start.pos }, vel: { ...req.start.vel } }, late: { pos: { ...req.start.pos }, vel: { ...req.start.vel } }, ...(ctx.midBurns ? { mids: midLefts(b0.min, b0.max).map((left) => ({ pos: { ...req.start.pos }, vel: { ...req.start.vel }, left })) } : {}) } : req.start;
   const start: Node = { s: s0, g: 0, f: weight * h0, h: h0, parent: undefined, edge: undefined, tick: 0 };
   const effort = { nodes: 1, expanded: 0, ms: 0, budget: 'none' as RoutePlan['budget'] };

@@ -1,4 +1,4 @@
-// Track AS (wave 10, docs/home.md "Bring", decision 0040): `!bring` as a user process (PRIORITY.user 40).
+// docs/home.md "Bring", decision 0040: `!bring` as a user process (PRIORITY.user 40).
 // Two phases, each run again from scratch after a pre-emption (flee, guard, night, a newer command,
 // !pause): the withdrawal plans from the chest memory and the inventory (what is already carried
 // counts, so a resumed withdrawal only takes what is still missing), the delivery walks to the player
@@ -61,7 +61,7 @@ export function mergeWithdraw(a: WithdrawReport | undefined, b: WithdrawReport):
   for (const [k, v] of Object.entries(b.taken)) taken[k] = (taken[k] ?? 0) + v;
   return {
     ...b,
-    ...(a.room && !b.room ? { room: a.room } : {}), // Track K3: the room an interrupted run made
+    ...(a.room && !b.room ? { room: a.room } : {}), // the room an interrupted run made
     taken,
     from: [...new Set([...a.from, ...b.from])],
     boxes: [...a.boxes, ...b.boxes],

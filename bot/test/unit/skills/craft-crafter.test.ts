@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Track AW (wave 11, docs/crafting.md): the Crafter on fakes with a small BDS-like server for item
+// docs/crafting.md: the Crafter on fakes with a small BDS-like server for item
 // stack requests: the exact request shapes (the fill, then craft_recipe with the wire type 12,
 // one consume per cell, the output placed from creative_output slot 50 with the request id as its
 // stack id), shaped patterns with holes (chest, furnace), batching, the model kept equal to the
@@ -18,7 +18,7 @@ import type { ItemV4 } from '../../../src/world/packets.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
-// Track R9: the paper and rocket recipes of the same server (the plain rocket, one with a firework star, paper from cane)
+// the paper and rocket recipes of the same server (the plain rocket, one with a firework star, paper from cane)
 const rocketFixture = JSON.parse(readFileSync(new URL('../fixtures/crafting-rockets-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
 fixture.shaped_recipes!.push(...rocketFixture.shaped_recipes!);
 fixture.shapeless_recipes!.push(...rocketFixture.shapeless_recipes!);
@@ -218,7 +218,7 @@ interface Opts {
   cancelAfterBatches?: number;
   /** Deliver the server's held responses after this many waitTicks calls (a late response); default never. */
   lateAfter?: number;
-  /** Track E4: the first N clicks on a table go unanswered. */
+  /** the first N clicks on a table go unanswered. */
   dropClicks?: number;
 }
 
@@ -284,7 +284,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
       }
     },
   };
-  const raws = new Map<number, ItemV4 | undefined>(); // Track R9: the wire items of the player slots (the crafter writes a crafted rocket's)
+  const raws = new Map<number, ItemV4 | undefined>(); // the wire items of the player slots (the crafter writes a crafted rocket's)
   const inventory = {
     get slots() {
       return slots;
@@ -745,7 +745,7 @@ describe('Crafter on a fake server', () => {
     expect(h.sent.at(-1)!.name).toBe('container_close');
   });
 
-  // Track R9 (ADR 0097): the rocket stock's craft
+  // decision 0097: the rocket stock's craft
   const plainRocket = { recipe: (r: Parameters<typeof isPlainRocketRecipe>[0]) => isPlainRocketRecipe(r) && recipeFlight(r) === 1 };
 
   it('rockets: 1 paper + 1 gunpowder -> 3 in the 2 x 2 grid (paper_sulphur_recipeId); the slot carries the recipe output NBT (flight 1) before the server sends it', async () => {
@@ -801,7 +801,7 @@ describe('Track E4: the obtain job holds its table (holdTables) and sweeps it up
     expect(h.server.counts()).toEqual({ iron_block: 2, crafting_table: 1 });
   });
 
-  // Track E5: measured on a fresh mountain world, the held table stood in the pit the stone step dug; the line from the
+  // measured on a fresh mountain world, the held table stood in the pit the stone step dug; the line from the
   // eye to its nearest face crossed stone and the next craft refused it (no planks for another: no_table)
   it('held: the own table in reach is used again with no clear line to its nearest face; a stranger table there is not', async () => {
     const h = harness([item('iron_ingot', 18, 1), item('crafting_table', 1, 2)], { goto: true });

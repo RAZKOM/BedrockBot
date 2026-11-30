@@ -1,4 +1,4 @@
-// The Away view (Track P5, ADR 0116, docs/away.md, docs/panel.md "Away view"): the fifth view, phone first. What the bot
+// The Away view (decision 0116, docs/away.md, docs/panel.md "Away view"): the fifth view, phone first. What the bot
 // did while the owner was away (GET /api/timeline: grouped by job or by hour, the notable and alert lines shown, the rest
 // folded and fetched on a tap), the summary line, the questions the bot asks (a card with the choices and a countdown:
 // a tap sends `!answer <id> <choice>`), and the notifications (the bot's `notify` switch, this device's switch, what the
@@ -46,7 +46,7 @@ export function deviceText(n: NotifyLike | undefined, on: boolean): string {
 }
 
 /**
- * Track D3: the Discord lines of the Away view, from GET /api/away (the same words as `!notify` and `!discord`): the
+ * the Discord lines of the Away view, from GET /api/away (the same words as `!notify` and `!discord`): the
  * webhook's line and the bot's, each without its `discord: ` / `discord bot: ` head (the section says it).
  */
 export function discordRows(a: AwayDiscord | null): { what: string; text: string }[] {
@@ -279,7 +279,7 @@ export function setupAway(page: Page, views: Views): AwayView {
     }
   }
 
-  // ---- Track D3: Discord (the webhook and the bot), read while the view shows: never in the streamed state
+  // ---- Discord (the webhook and the bot), read while the view shows: never in the streamed state
   let discordT: unknown;
   function renderDiscord(a: AwayDiscord | null, failed?: string): void {
     const box = el('aw-discord');

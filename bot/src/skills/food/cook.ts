@@ -1,4 +1,4 @@
-// Cooking in a furnace or smoker (PLAN.md task 7.16, Track X, docs/food.md "Furnace packets").
+// Cooking in a furnace or smoker (PLAN.md task 7.16, docs/food.md "Furnace packets").
 // Verified on BDS 1.26.60.6 (bds-food, probe and e2e):
 //
 //   open    look at the block, inventory_transaction item_use / click_block on it (the chest click of
@@ -27,12 +27,12 @@ import type { NavGoal } from '../nav/goals.ts';
 import { wireItemOf } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { cookedOf, findCookers, fuelRank, fuelValue, isCooker, rawFoodCounts, type CookerFinder } from './finder.ts';
-import { cookerTakes, smeltedOf, smeltTicksOf } from './smelt.ts'; // Track E2
+import { cookerTakes, smeltedOf, smeltTicksOf } from './smelt.ts';
 
 export const FURNACE_INPUT = 0;
 export const FURNACE_FUEL = 1;
 export const FURNACE_OUTPUT = 2;
-/** Track E10: fuellings a batch may add after its first once the slot runs empty (a kind each time it runs out). */
+/** fuellings a batch may add after its first once the slot runs empty (a kind each time it runs out). */
 export const COOK_REFUELS = 3;
 
 /** Ticks per item: furnace 200, smoker 100. */
@@ -57,7 +57,7 @@ export interface FuelPlan {
 /**
  * The fuel to add for `items` more items: enough to smelt them all, counting what lies in the fuel
  * slot already. One kind (the slot holds one): of the kinds that can go into the slot (empty, or the same
- * item with room), the best (fuelRank) of those that cover the whole batch alone; Track E10: when none
+ * item with room), the best (fuelRank) of those that cover the whole batch alone; when none
  * does, the one that covers most (measured: 3 planks chosen over 2 logs for 6 beef, 4.5 items, the cook
  * ended `no fuel` at 4 of 6 with the logs carried; the rest goes in once the slot is empty: the cooker's
  * second fuelling). Undefined when nothing is needed or nothing fits.
@@ -76,7 +76,7 @@ export function planFuel(items: number, slots: readonly (ItemStack | null | unde
   }
   const roomOf = (n: string): number => maxStackOf(n) - (inSlot?.count ?? 0);
   const covers = (n: string): number => have + Math.min(roomOf(n), byName.get(n)!.reduce((a, s) => a + s.count, 0)) * fuelValue(n);
-  // Track B15 (decision 0144): with `needed` (a running build's cells still to place), a kind the build does not place
+  // decision 0144: with `needed` (a running build's cells still to place), a kind the build does not place
   // burns first, then one carried beyond that need, a build's block only when nothing else burns: on a test server a
   // smelt of 3 cobblestone burned the house's last spruce planks (planks are fuel, the coal was parked) and the build
   // stopped `!get spruce_log 1 changed nothing`
@@ -205,17 +205,17 @@ export interface CookerDeps {
   /** Where furnaces are looked for (within `radius`); the bot's position without a home. */
   home: () => Vec3 | undefined;
   /**
-   * Track K5 (tasks/mend-hand.ts): a damaged Mending piece the bot only carries is held while an output is taken (the
+   * tasks/mend-hand.ts: a damaged Mending piece the bot only carries is held while an output is taken (the
    * furnace pays its experience as orbs at the body then). `before` runs before the furnace opens (a piece in the main
    * inventory comes into the hotbar), `take` around each output take, `after` once the furnace is closed.
    */
   mend?: CookMend | undefined;
-  /** Track B15: how many of an item a running build still places (fuel of other kinds burns first). */
+  /** how many of an item a running build still places (fuel of other kinds burns first). */
   needed?: (name: string) => number;
   log?: Logger;
 }
 
-/** Track K5: the hold around a furnace's output takes (CookerDeps.mend). */
+/** the hold around a furnace's output takes (CookerDeps.mend). */
 export interface CookMend {
   before(): Promise<unknown>;
   take<T>(handle: unknown, act: () => Promise<T>): Promise<T>;
@@ -233,23 +233,23 @@ export interface CookOptions {
   /** Give up waiting this many ticks after the expected end. Default 200. */
   slackTicks?: number;
   /**
-   * Track E2 (`!smelt`): what goes in, name -> count carried (default: the raw food, `rawFoodCounts`). The cookers
+   * `!smelt`: what goes in, name -> count carried (default: the raw food, `rawFoodCounts`). The cookers
    * tried are the ones that take the first of these (`cookerTakes`: a smoker food only, a blast furnace ores only).
    */
   inputs?: (slots: readonly (ItemStack | null)[]) => Map<string, number>;
   /**
-   * Track E2: an input slot holding this is ours to wait out (default: a raw food; with `inputs`, anything a furnace
+   * an input slot holding this is ours to wait out (default: a raw food; with `inputs`, anything a furnace
    * smelts). Anything else: `furnace_busy`.
    */
   accepts?: (name: string) => boolean;
-  /** Track E2: put at most this many items in all (default: everything `inputs` gives). */
+  /** put at most this many items in all (default: everything `inputs` gives). */
   limit?: number;
   /**
-   * Track E2: the furnace of an interrupted run (a flee, a guard fight): tried first, and opened even with nothing left
+   * the furnace of an interrupted run (a flee, a guard fight): tried first, and opened even with nothing left
    * to put in, to wait out the input still in it and take the output.
    */
   at?: Vec3;
-  /** Track E4: a furnace tried first when it is one (the one the job set down), with no other effect. */
+  /** a furnace tried first when it is one (the one the job set down), with no other effect. */
   prefer?: Vec3;
 }
 
@@ -264,7 +264,7 @@ export interface CookResult {
   block?: string;
   /** Fuel put in, by name. */
   fuel: Record<string, number>;
-  /** Track E2: items put into the input slot by this run (a limit across a pause counts them). */
+  /** items put into the input slot by this run (a limit across a pause counts them). */
   put?: number;
   ticks: number;
 }
@@ -289,14 +289,14 @@ export class Cooker {
     this.req.dispose();
   }
 
-  /** Track K5: the Mending hold around the output takes (chat/commands-mend.ts sets it once the hand exists). */
+  /** the Mending hold around the output takes (chat/commands-mend.ts sets it once the hand exists). */
   setMend(m: CookMend | undefined): void {
     this.d.mend = m;
   }
 
   /**
    * Furnaces / smokers within the radius of home (else the bot; `near`: of the bot), nearest to the bot first.
-   * Track E2: `takes`, only the cookers that take that input (a smoker cooks food only).
+   * `takes`, only the cookers that take that input (a smoker cooks food only).
    */
   furnaces(radius = 16, near = false, takes?: string): Vec3[] {
     const me = this.d.loop.state.pos;
@@ -324,7 +324,7 @@ export class Cooker {
   private put = 0;
 
   /**
-   * Walk to the nearest furnace near home, cook every raw food carried, take the output. Track E2: with `inputs`, the
+   * Walk to the nearest furnace near home, cook every raw food carried, take the output. with `inputs`, the
    * same for any furnace input (`!smelt`: raw iron into ingots), at most `limit` items.
    */
   async cook(o: CookOptions, cancelled: () => boolean): Promise<CookResult> {
@@ -347,12 +347,12 @@ export class Cooker {
     if (!back && (first === undefined || (o.limit !== undefined && o.limit <= 0))) return done('nothing_to_cook');
     const takes = o.inputs ? first : undefined;
     const found = o.near !== undefined ? this.furnaces(o.near, true, takes) : this.furnaces(o.radius ?? 16, false, takes);
-    // Track E2: back to the furnace an interrupted run left its input in
+    // back to the furnace an interrupted run left its input in
     const prefBlock = !back && o.prefer ? world.blockAt(o.prefer) : undefined;
-    const lead = back ?? (o.prefer && prefBlock && isCooker(prefBlock) && (takes === undefined || cookerTakes(prefBlock.name, takes)) ? o.prefer : undefined); // Track E4: prefer
+    const lead = back ?? (o.prefer && prefBlock && isCooker(prefBlock) && (takes === undefined || cookerTakes(prefBlock.name, takes)) ? o.prefer : undefined); // prefer
     const list = lead ? [lead, ...found.filter((p) => p.x !== lead.x || p.y !== lead.y || p.z !== lead.z)] : found;
     if (list.length === 0) return done(o.near !== undefined ? 'no_furnace_near' : 'no_furnace');
-    // Track K5: the Mending piece to hold at the takes comes into the hotbar before a furnace screen is open: at the
+    // the Mending piece to hold at the takes comes into the hotbar before a furnace screen is open: at the
     // furnace, after the walk (cookAt). Asked where the smelt was started, a hostile with a line on the bot there refused
     // the hold for a furnace 50 blocks away and the take's points went to the bar (seen on a live world)
     this.mendHandle = undefined;
@@ -365,7 +365,7 @@ export class Cooker {
     }
   }
 
-  /** Track K5: the handle of the Mending hold for this run (CookerDeps.mend). */
+  /** the handle of the Mending hold for this run (CookerDeps.mend). */
   private mendHandle: unknown;
 
   /** cook()'s walk to a furnace, the open and the batches (split off for the Mending hold around them). */
@@ -417,7 +417,7 @@ export class Cooker {
       if (!pick || room() <= 0) return 'done';
       const n = Math.min(pick[1], room(), maxStackOf(pick[0]));
       this.phase = `${o.inputs ? 'smelting' : 'cooking'} ${n} ${pick[0]}`;
-      // Track C2: the fuel first. A furnace with fuel in its slot and nothing burning takes a fuel item the moment an
+      // the fuel first. A furnace with fuel in its slot and nothing burning takes a fuel item the moment an
       // input goes in (measured on BDS: the slot's change came about 1 tick after the input's ok, after the bot's
       // fuel move had gone out naming the old stack: refused, 50). With the input slot empty nothing burns, so the
       // fuel slot holds still while the fuel goes in.
@@ -465,7 +465,7 @@ export class Cooker {
       if (n === 0) break;
       if (view()[FURNACE_FUEL]) lastFuel = this.tick();
       else {
-        // Track E10 (docs/food.md "Fuel for the whole batch"): the fuel slot empty with input left. The slot takes one
+        // docs/food.md "Fuel for the whole batch": the fuel slot empty with input left. The slot takes one
         // kind, so the first kind ran out: once the furnace has gone out (unlit a second after the slot emptied) or
         // nothing has cooked for an item's time, a second fuelling for what is left, of another kind
         const out = (!this.burning(w) && this.tick() - lastFuel > 20) || this.tick() - lastChange > per + 20;
@@ -490,11 +490,11 @@ export class Cooker {
         }
       }
       if (this.tick() > deadline) {
-        // Track E11: the batch's time is up. With the fuel slot empty and the furnace out, the fuel ran out with the last
+        // the batch's time is up. With the fuel slot empty and the furnace out, the fuel ran out with the last
         // item in (nothing carried burns: the second fuelling found none), and that is `no fuel`. The check above needs
         // two items' time without progress, which for the last item ends at the deadline itself: when the server's cook
         // ran a poll behind the bot's clock the deadline came first and the reply was `timeout` with the cooked item
-        // left in the furnace (Track E9's river run: 2 beef on 1 plank, 30 s after the furnace opened). Either way what
+        // left in the furnace (seen on a river run: 2 beef on 1 plank, 30 s after the furnace opened). Either way what
         // cooked is taken and the raw input comes back, so a step tried again starts clean
         const out = !view()[FURNACE_FUEL] && !this.burning(w);
         this.log.info(`cook: ${n} ${now!.name} left at the batch's time (${out ? 'the fuel ran out, nothing carried burns' : `the furnace ${this.burning(w) ? 'still lit' : 'unlit'}, fuel ${view()[FURNACE_FUEL]?.count ?? 0}`})`);
@@ -511,9 +511,9 @@ export class Cooker {
   }
 
   /**
-   * Fuel for `items` items (`planFuel`, counting what the fuel slot holds). Track E4: a burning furnace takes its next
+   * Fuel for `items` items (`planFuel`, counting what the fuel slot holds). a burning furnace takes its next
    * fuel item whenever its burn runs out, also while a fuel move is on its way, and the server refuses the move (it names
-   * the old stack; measured `place 3 oak_planks -> furnace_fuel: 50` 1.3 s after a smelt at the same furnace). Track C2:
+   * the old stack; measured `place 3 oak_planks -> furnace_fuel: 50` 1.3 s after a smelt at the same furnace). 
    * the slot's change reaches the model with or just after the refusal, and the refused guess is not put back over it
    * (`place`), so a second plan 10 ticks later is made from what the slot holds then.
    */
@@ -588,7 +588,7 @@ export class Cooker {
     inv.setItem(w.id, dst, predicted);
     const r = await this.req.send({ type_id: 'place', legacy_type_id: 1, count, source: slotInfo(playerSlotType(slot), slot, it.stackId), destination: slotInfo(containerId, dst, cur?.stackId) });
     if (!isOkResponse(r)) {
-      // Track C2: only the guess is undone; a slot the server rewrote meanwhile (inventory_slot: the furnace took the
+      // only the guess is undone; a slot the server rewrote meanwhile (inventory_slot: the furnace took the
       // fuel item the request named) keeps the server's state. Put back over it, the stale stack made the retry name
       // the same stack and be refused again (`place 3 oak_planks 9 -> furnace_fuel 1: 50` twice, 0.65 s apart)
       const now = inv.window(w.id)?.slots[dst] ?? null;
@@ -606,7 +606,7 @@ export class Cooker {
   private async takeOutput(w: { id: number }, res: CookResult): Promise<void> {
     const out = this.d.world.inventory.window(w.id)?.slots[FURNACE_OUTPUT] ?? null;
     if (!out) return;
-    // Track K5: a carried Mending piece held for the take (the orbs come at the body)
+    // a carried Mending piece held for the take (the orbs come at the body)
     const h = this.mendHandle;
     const n = this.d.mend && h !== undefined ? await this.d.mend.take(h, () => this.take(w, FURNACE_OUTPUT, 'furnace_output', out)) : await this.take(w, FURNACE_OUTPUT, 'furnace_output', out);
     if (n > 0) res.cooked[out.name] = (res.cooked[out.name] ?? 0) + n;
@@ -634,7 +634,7 @@ export class Cooker {
     inv.setItem(0, dst, predicted);
     const r = await this.req.send({ type_id: 'take', legacy_type_id: 0, count: n, source: slotInfo(containerId, src, item.stackId), destination: slotInfo(playerSlotType(dst), dst, cur?.stackId) });
     if (!isOkResponse(r)) {
-      if ((inv.slots[dst] ?? null) === predicted) inv.setItem(0, dst, cur); // Track C2: the guess only, as in place
+      if ((inv.slots[dst] ?? null) === predicted) inv.setItem(0, dst, cur); // the guess only, as in place
       this.log.warn(`cook: take ${n} ${item.name} ${containerId} ${src} -> ${dst}: ${String(r.status)}`);
       return 0;
     }

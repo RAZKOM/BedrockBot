@@ -72,7 +72,7 @@ describe.skipIf(!E2E)('pve: event history (decision 0059)', () => {
     cacheDir = mkdtempSync(join(tmpdir(), 'bot-e2e-events-cache-'));
     cli = await start(uniqueName('EvBot'));
     await truth.tp(cli.name, centre(HOME), 0, 0);
-    await cleanSpot({ truth }, HOME, { r: 12, entities: 32 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot({ truth }, HOME, { r: 12, entities: 32 }); // clean ground whatever earlier runs left
   }, 120_000);
 
   afterAll(async () => {

@@ -1,4 +1,4 @@
-// Track T1 (docs/runbook.md "The Realm as a test server", ADR 0075): slash commands sent BY THE BOT with their answer read
+// docs/runbook.md "The Realm as a test server", decision 0075: slash commands sent BY THE BOT with their answer read
 // back. Every command goes out as `command_request` (chat/route.ts commandRequestPacket: `version` 'latest' and a
 // `player_entity_id`, or the server drops it) under a fresh origin uuid, and the server's `command_output` with the same
 // uuid is the answer: `success_count` and the first message's id and parameters.
@@ -151,7 +151,7 @@ export class CommandRunner {
   /** Send `command` (with or without the slash) after the ones before it; resolves with the answer, never rejects. */
   /**
    * Send `command` (with or without the slash) after the ones before it; resolves with the answer, never rejects.
-   * `pace` (Track T3, the inventory presets' 30 to 70 commands): at the minute's limit wait for room instead of
+   * `pace` (the inventory presets' 30 to 70 commands): at the minute's limit wait for room instead of
    * failing with `rate_limited`.
    */
   run(command: string, opts: { timeoutMs?: number; pace?: boolean } = {}): Promise<CommandResult> {

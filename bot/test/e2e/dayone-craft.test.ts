@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E1 (docs/early-game.md "Craft chains"): `!craft` on a flat, peaceful server with the truth pack
+// e2e (tag @bds), docs/early-game.md "Craft chains": `!craft` on a flat, peaceful server with the truth pack
 // (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another one). One afk-task bot in its own area.
 //   chain    6 oak logs, `!craft wooden_pickaxe`: the planks, the table and the sticks are crafted first in the same
 //            process, then the pickaxe (before: `craft: no oak_planks for wooden_pickaxe (need 3, have 0)`)

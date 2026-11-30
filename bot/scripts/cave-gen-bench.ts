@@ -1,11 +1,11 @@
-// Track F5b: the cave bench from the command line (docs/flight.md "Cave flight (Track F5b)").
+// the cave bench from the command line (docs/flight.md "Cave flight").
 //
 //   node scripts/cave-gen-bench.ts [--mode corridor|waypoints|both] [--style <variant>[,<variant>...]] [--burns all|nominal|random]
 //                              [--ms 600] [--nodes 40000] [--caves 12] [--only 0,3,5] [--workers 8] [--verbose]
 //
 // Flies the GENERALISATION set (route/caves.ts caveSet) with the executor over the coarse layer's own corridor
 // (`corridor`: no waypoints) and / or over the generator's waypoints (`waypoints`), with the cave style on
-// (`on`: CAVE_STYLE), off (`off`: Track F4b's windows and no rules) or a named variant of the style (VARIANTS
+// (`on`: CAVE_STYLE), off (`off`: the plain corridor windows and no rules) or a named variant of the style (VARIANTS
 // below: one number changed at a time), over CAVE_BURNS (every rocket 9 / 12 / 15 / 18 / 21 ticks, then three
 // random draws) at the planner budget given, in worker threads (one trip per job). Prints a line per trip and
 // the score per (mode, style) and per cave.
@@ -19,7 +19,7 @@ import type { CaveStyle } from '../src/skills/fly/cave/style.ts';
 import { caveSet } from '../src/skills/fly/route/caves.ts';
 import { SPEED_RULE, SPEED_RULE_DEFAULT, type SpeedRule } from '../src/skills/fly/route/types.ts';
 
-/** The style's variants: `on` is CAVE_STYLE, `off` Track F4b's flight, the rest one change each. */
+/** The style's variants: `on` is CAVE_STYLE, `off` the plain corridor flight, the rest one change each. */
 const VARIANTS: Record<string, { style: boolean; variant?: Partial<CaveStyle>; speed?: SpeedRule }> = {
   on: { style: true },
   off: { style: false },
@@ -43,7 +43,7 @@ const VARIANTS: Record<string, { style: boolean; variant?: Partial<CaveStyle>; s
   speed11: { style: true, variant: { rules: { fireSpeedMax: 1.1 } } },
   blocks64: { style: true, variant: { windowBlocks: 64 } },
   blocks160: { style: true, variant: { windowBlocks: 160 } },
-  // Track F6: the pieces, the field, the re-timed reference, the margin rule, the landing zone, the proof budget
+  // the pieces, the field, the re-timed reference, the margin rule, the landing zone, the proof budget
   f5b: { style: true, variant: { pieces: 0, geodesic: false, landReach: 2, marginExtraFrom: 0, rules: { retime: false } } },
   nopieces: { style: true, variant: { pieces: 0 } },
   pieces2: { style: true, variant: { pieces: 2 } },
@@ -53,19 +53,19 @@ const VARIANTS: Record<string, { style: boolean; variant?: Partial<CaveStyle>; s
   reach2: { style: true, variant: { landReach: 2 } },
   err10: { style: true, variant: { rules: { bailError: 1.0 } } },
   prove6s: { style: true, variant: { proveMs: 6000, proveNodes: 200_000 } },
-  // Track F7: the tube controller off (F6's tracker on this code), and its pieces
+  // the tube controller off (F6's tracker on this code), and its pieces
   notube: { style: true, variant: { rules: { tube: false } } },
   bbail: { style: true, variant: { rules: { blockedBail: true } } },
   nobbail: { style: true, variant: { rules: { blockedBail: false } } },
   err15: { style: true, variant: { rules: { bailError: 1.5 } } },
   err20: { style: true, variant: { rules: { bailError: 2.0 } } },
-  // Track F8: the planner without the burns between the extremes (types.ts MID_BURNS; `on` sweeps them)
+  // the planner without the burns between the extremes (types.ts MID_BURNS; `on` sweeps them)
   nomids: { style: true, variant: { midBurns: false } },
-  // Track F8: speed by clearance (types.ts SPEED_RULE): within 0.6 of a solid no faster than 0.8 rising to 1.6
+  // speed by clearance (types.ts SPEED_RULE): within 0.6 of a solid no faster than 0.8 rising to 1.6
   slow06: { style: true, speed: { clear: 0.6, slow: 0.8, fast: 1.6 } },
   nospeed: { style: true, speed: { clear: 0, slow: 0.8, fast: 1.6 } },
   slow04: { style: true, speed: { clear: 0.4, slow: 0.9, fast: 1.6 } },
-  // Track F17: a reference inside a solid's reach is no reference (tracker.ts TrackerRules.refClear)
+  // a reference inside a solid's reach is no reference (tracker.ts TrackerRules.refClear)
   refclear: { style: true, variant: { rules: { refClear: true } } },
 };
 
@@ -84,7 +84,7 @@ type Done = Omit<CaveTrip, 'report' | 'windows'> & { windows: number; job: Job }
 async function runJob(j: Job): Promise<Done> {
   const cave = caveSet()[j.cave]!;
   const v = VARIANTS[j.style] ?? VARIANTS.on!;
-  Object.assign(SPEED_RULE, v.speed ?? SPEED_RULE_DEFAULT); // Track F8: speed by clearance
+  Object.assign(SPEED_RULE, v.speed ?? SPEED_RULE_DEFAULT); // speed by clearance
   const o: CaveBenchOptions = { seed: j.seed, burn: j.burn, maxMs: j.ms, maxNodes: j.nodes, style: v.style, ...(v.variant ? { variant: v.variant } : {}) };
   const t = j.mode === 'corridor' ? await flyCaveCorridor(cave, o) : await flyCaveWaypoints(cave, o);
   const { report: _r, windows, ...rest } = t;

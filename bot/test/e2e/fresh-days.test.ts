@@ -1,4 +1,4 @@
-// e2e measure (tag @bds), Track E6 (docs/early-game.md "Food over days"): the bot left alone for game days on a
+// e2e measure (tag @bds), docs/early-game.md "Food over days": the bot left alone for game days on a
 // freshly generated default world, one process a day. Skipped unless FRESH_DAYS=1 (it needs a fresh world, not the
 // flat test servers). The world is reset outside this file (a fresh copy of one seed, the truth pack on).
 //
@@ -254,7 +254,7 @@ describe.skipIf(!E2E || !RUN)('@bds fresh days: the bot left alone on a fresh wo
       let lastEffect = 0;
       let lastSample = 0;
       let lastFarm = 0;
-      // the farm (Track E6): its cells and ripe crops when loaded, the farm chore's counters and why it waits
+      // the farm: its cells and ripe crops when loaded, the farm chore's counters and why it waits
       const farmOf = (): Record<string, unknown> | undefined => {
         const w = waypointStoreOf(b.task)?.get(FARM_WAYPOINT);
         if (typeof w?.y !== 'number') return undefined;

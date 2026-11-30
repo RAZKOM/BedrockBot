@@ -1,4 +1,4 @@
-// Track F9e (docs/flight.md "Drawn lines, the way in and under one roof (Track F9e)"): what a drawn line's decision costs
+// docs/flight.md "Drawn lines, the way in and under one roof": what a drawn line's decision costs
 // on this host, on a synthetic cave (nothing of anybody's world): a mountain with halls joined by a winding tunnel with
 // ramps, the last hall open to the sky by a mouth. From the first hall: the drawn way out (the flood, the lines, the roll
 // and the proof of the first line that rolls) and the hop to the last hall (the flood, the lines, the proof), each timed.

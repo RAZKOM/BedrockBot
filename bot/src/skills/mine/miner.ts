@@ -16,7 +16,7 @@
 //
 // Lights nothing, places nothing (a pillar back up a shaft places throwaway blocks).
 //
-// Wave 10 Track AQ (mining v3, decision 0038; `mineDirect`, default on): before an approach a cheap walk
+// mining v3, decision 0038; `mineDirect`, default on: before an approach a cheap walk
 // probe (4 000 nodes / 300 ms, no digging); no walk, or one longer than 3 x the straight line + 8: a
 // direct tunnel (tunnel.ts: staircase, or a shaft when it saves 8 blocks or more), every cell under the
 // break rules, blocked = the ore is skipped with the reason at once. After the first block of a vein the
@@ -25,17 +25,17 @@
 // first across kinds. Before each target the job's kind of items within 8 blocks is picked up
 // (collect/sweep.ts). A run that tunnelled down walks (or pillars, or digs a staircase) back up at the end.
 //
-// Wave 11 Track BD (mining v4, docs/mining.md "Mining v4: MineProcess"; setting `mineMode`): in mode `baritone`
+// mining v4, docs/mining.md "Mining v4: MineProcess"; setting `mineMode`: in mode `baritone`
 // the probe, the detour ratio and the straight tunnel planner are not used. Every candidate the memory knows
 // (pruned by Baritone's rules, mine/baritone/mineProcess.ts) goes into ONE composite goal of Baritone's column
-// goals and one goto with the dig moves (Track BC) finds the cheapest reachable ore by itself: tunnels,
+// goals and one goto with the dig moves finds the cheapest reachable ore by itself: tunnels,
 // staircases and shafts fall out of the search. On arrival the reached ore is mined as before (sight digs,
 // requireHarvest, the vein, the collect); a goto without a path blacklists the nearest candidate
 // (blacklistClosestOnFailure); the candidates are pruned again every MINE_GOAL_UPDATE_TICKS on the way. With
 // nothing known the job explores (branch mining) and resumes when the memory knows ore again, round after
 // round, until n ("mine until n", both modes); `none_left` only when the explorer gives up.
 import { blockMining, toolOf } from '../../data/mining.ts';
-import { canHarvest } from '../dig/breakTime.ts'; // Track BD review: the harvest rule for ores the walk digs
+import { canHarvest } from '../dig/breakTime.ts'; // the harvest rule for ores the walk digs
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
@@ -43,15 +43,15 @@ import type { DigOptions, DigResult } from '../dig/digger.ts';
 import { EYE_HEIGHT } from '../dig/look.ts';
 import type { AnyGoal, Goal, NavGoal } from '../nav/goals.ts';
 import { closestDistance } from '../place/place.ts';
-import { BLACKLIST_CLOSEST_ON_FAILURE, MINE_GOAL_UPDATE_TICKS, compositeOf, droppedItems, estimate, headingMember, memberAt, nearestCandidate, prune, type MineCandidate, type MineGoalContext, type PruneResult } from './baritone/mineProcess.ts'; // Track BD
+import { BLACKLIST_CLOSEST_ON_FAILURE, MINE_GOAL_UPDATE_TICKS, compositeOf, droppedItems, estimate, headingMember, memberAt, nearestCandidate, prune, type MineCandidate, type MineGoalContext, type PruneResult } from './baritone/mineProcess.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { LIQUIDS, lineOfSight, type OreMemory, type SeenOre } from './seen.ts';
-import { branchMore, branchRunOf } from './branch.ts'; // Track AI: branch mining when no target is known
-import { pathBlocks } from '../home/reach.ts'; // Track AQ
-import { sweepItems, SWEEP_RADIUS } from '../collect/sweep.ts'; // Track AQ
+import { branchMore, branchRunOf } from './branch.ts'; // branch mining when no target is known
+import { pathBlocks } from '../home/reach.ts';
+import { sweepItems, SWEEP_RADIUS } from '../collect/sweep.ts';
 import type { EntityInfo } from '../../world/types.ts';
-import { chooseTunnel, climbTo, PILLAR_SPARE, planTunnel, runTunnel, type TunnelPlan, type TunnelWorld } from './tunnel.ts'; // Track AQ; Track BK: climbTo
-import { oreKind, veinCentre, veinFrom, veinRadius } from './vein.ts'; // Track AQ
+import { chooseTunnel, climbTo, PILLAR_SPARE, planTunnel, runTunnel, type TunnelPlan, type TunnelWorld } from './tunnel.ts'; // climbTo
+import { oreKind, veinCentre, veinFrom, veinRadius } from './vein.ts';
 import { DEFAULT_JUNK } from '../survival/keeper.ts';
 import { classify } from '../terrain/classify.ts';
 import { DIG_SETTLE_TICKS } from '../nav/actions.ts';
@@ -71,13 +71,13 @@ export interface MineOptions {
   /** Failures before a target is blacklisted. Default 3. */
   attempts?: number;
   /**
-   * Track AQ: several kinds in one trip, each with its quota (`!mine iron_ore 8 coal_ore 16`); `block` and
+   * several kinds in one trip, each with its quota (`!mine iron_ore 8 coal_ore 16`); `block` and
    * `count` are then the first kind and the sum. A kind named `ores` is every ore kind (one quota for all).
    */
   kinds?: { block: string; count: number }[];
 }
 
-/** Track AQ: one kind of a job and its quota. */
+/** one kind of a job and its quota. */
 export interface MineQuota {
   /** `iron`, `coal`, `ores` */
   label: string;
@@ -86,7 +86,7 @@ export interface MineQuota {
   got: number;
 }
 
-/** Track AQ: a direct tunnel (or the climb back) of a run. */
+/** a direct tunnel (or the climb back) of a run. */
 export interface TunnelRecord {
   mode: 'stairs' | 'shaft' | 'climb';
   target: Vec3;
@@ -98,7 +98,7 @@ export interface TunnelRecord {
   why?: string;
 }
 
-/** Track AQ: one vein group. */
+/** one vein group. */
 export interface VeinRecord {
   at: Vec3;
   size: number;
@@ -132,22 +132,22 @@ export interface MineStats {
   scans: number;
   scanMs: number;
   buriedSeen: number;
-  /** Track Z: targets skipped as unreachable after one plan (no route / no progress), and the probe plans made. */
+  /** targets skipped as unreachable after one plan (no route / no progress), and the probe plans made. */
   unreachable: Vec3[];
-  /** Track Z: ms from the start of the run at which each of them was skipped. */
+  /** ms from the start of the run at which each of them was skipped. */
   unreachableMs: number[];
-  /** Track Z: ms from the start of the run at which each block was mined. */
+  /** ms from the start of the run at which each block was mined. */
   minedMs: number[];
   probes: number;
   probeMs: number;
-  /** Track AQ: direct tunnels, vein groups, ores skipped with the reason. */
+  /** direct tunnels, vein groups, ores skipped with the reason. */
   tunnels: TunnelRecord[];
   veins: VeinRecord[];
   skipped: { p: Vec3; why: string }[];
-  /** Track BD: explore rounds (nothing known -> branch mining -> ore known again) and the blocks the explorer dug. */
+  /** explore rounds (nothing known -> branch mining -> ore known again) and the blocks the explorer dug. */
   rounds: number;
   exploreBlocks: number;
-  /** Track BD (mode baritone): composite gotos and their members in all, re-scans on the way, walks restarted after one, ores dug by the walk itself, gotos without a path (the nearest candidate blacklisted). */
+  /** mode baritone: composite gotos and their members in all, re-scans on the way, walks restarted after one, ores dug by the walk itself, gotos without a path (the nearest candidate blacklisted). */
   composites: number;
   compositeMembers: number;
   rescans: number;
@@ -156,7 +156,7 @@ export interface MineStats {
   calcFailed: number;
 }
 
-/** Track BD: a target as the loop handles it (a memory record, or a composite member). */
+/** a target as the loop handles it (a memory record, or a composite member). */
 export type MineTarget = Pick<SeenOre, 'p' | 'name'>;
 
 export interface MinePlan {
@@ -167,16 +167,16 @@ export interface MinePlan {
 }
 
 /**
- * Track Z: the plan leads nowhere: no route at all, or a partial plan that does not leave the start
+ * the plan leads nowhere: no route at all, or a partial plan that does not leave the start
  * node (the navigator's "no progress possible", which it retries for about 3 s before giving up).
  */
 export function noProgress(plan: MinePlan | undefined): boolean {
   return !plan || plan.status === 'none' || (plan.status !== 'found' && plan.path.length <= 1);
 }
 
-/** Track Z: candidates probed with a cheap bounded plan before one is chosen. */
+/** candidates probed with a cheap bounded plan before one is chosen. */
 export const PROBE_CANDIDATES = 3;
-/** Track B18 (decision 0147): examples a scan's skip line names (flushSkips). */
+/** decision 0147: examples a scan's skip line names (flushSkips). */
 export const SKIP_EXAMPLES = 3;
 
 export interface MineSkills {
@@ -184,7 +184,7 @@ export interface MineSkills {
   dig(p: Vec3, opts?: DigOptions): Promise<DigResult>;
   collect(radius: number, timeoutTicks: number, opts?: CollectOptions): Promise<CollectResult>;
   cancel(): void;
-  /** The navigator's report of the last goto (actions.dig counts its tunnel digs; segments 0 = it never moved; Track BD: `reached` = the member of an `any` goal the walk ended in). */
+  /** The navigator's report of the last goto (actions.dig counts its tunnel digs; segments 0 = it never moved; `reached` = the member of an `any` goal the walk ended in). */
   status?(): { lastGoto?: { actions: { dig: number; place?: number }; segments?: number; reached?: { index: number } | undefined; plans?: readonly { status: string; noProgress?: boolean; unknown?: boolean }[] } | undefined };
 }
 
@@ -195,9 +195,9 @@ export interface MineDeps {
   memory: OreMemory;
   /** Plan only (Navigator.plan) with the given goto options: the tunnel-length check. */
   plan?: (goal: Goal, opts: GotoOptions) => MinePlan | undefined;
-  /** Track Z: a cheap bounded plan (few thousand nodes) to rank candidates; default `plan`. */
+  /** a cheap bounded plan (few thousand nodes) to rank candidates; default `plan`. */
   probe?: (goal: Goal, opts: GotoOptions) => MinePlan | undefined;
-  /** Track Z: Track R's navigator blacklist; an unreachable ore goes on it at once. */
+  /** the navigator's blacklist; an unreachable ore goes on it at once. */
   blacklist?: { failBlock(p: Vec3, why?: string): boolean; blocked(p: Vec3): boolean; readonly failures?: number };
   /** Why the block at p may not be broken (nav/actions.ts breakBlocker), undefined when it may. */
   breakRule: (p: Vec3) => string | undefined;
@@ -212,41 +212,41 @@ export interface MineDeps {
   /** Setting `mineTunnelLen` (default 32), read for every target. */
   tunnelLen?: () => number;
   /**
-   * Track Z: setting `mineSeenOnly` (default false), read at every scan. True: only blocks with a seen
+   * setting `mineSeenOnly` (default false), read at every scan. True: only blocks with a seen
    * open face are targets (the legit rule). False: every known matching block (buried ones of the
    * loaded chunks, the world cache's marks), tunnelling to it under the same safety rules.
    */
   seenOnly?: () => boolean;
-  /** Track AQ: setting `mineDirect` (default true): direct tunnels after a cheap walk probe. */
+  /** setting `mineDirect` (default true): direct tunnels after a cheap walk probe. */
   direct?: () => boolean;
-  /** Track AQ: the walk probe (no digging, 4 000 nodes / 300 ms, sliced); without it every approach is a tunnel. */
+  /** the walk probe (no digging, 4 000 nodes / 300 ms, sliced); without it every approach is a tunnel. */
   walkProbe?: (goal: Goal) => Promise<MinePlan | undefined>;
-  /** Track AQ: the world model for the tunnel planner (without it no direct tunnels). */
+  /** the world model for the tunnel planner (without it no direct tunnels). */
   tunnelWorld?: TunnelWorld;
-  /** Track AQ: throwaway blocks carried (a pillar back up a shaft). */
+  /** throwaway blocks carried (a pillar back up a shaft). */
   throwaways?: () => number;
-  /** Track AQ: the entities (the floor sweep's cheap check, drops left in holes). */
+  /** the entities (the floor sweep's cheap check, drops left in holes). */
   entities?: () => ReadonlyMap<bigint, EntityInfo>;
   /**
-   * Track K5 (tasks/mend-hand.ts): after each ore the job digs, before its next dig: the `!mend` mine step holds a
+   * tasks/mend-hand.ts: after each ore the job digs, before its next dig: the `!mend` mine step holds a
    * carried Mending piece in the hand while the ore's orbs come (undefined: no pause, the pickaxe and the armour take them).
    */
   afterOre?: (() => Promise<void>) | undefined;
-  /** Track BD: setting `mineMode` (`v3` | `baritone`, default v3), read at every scan. */
+  /** setting `mineMode` (`v3` | `baritone`, default v3), read at every scan. */
   mode?: () => string;
-  /** Track BD: ticks between re-scans of the candidates on the way (default MINE_GOAL_UPDATE_TICKS; 0 = none). */
+  /** ticks between re-scans of the candidates on the way (default MINE_GOAL_UPDATE_TICKS; 0 = none). */
   rescanTicks?: () => number;
-  /** Track BD: ours, the shaft hazards under a candidate below the feet (mine/tunnel.ts shaftHazard); undefined = none. */
+  /** ours, the shaft hazards under a candidate below the feet (mine/tunnel.ts shaftHazard); undefined = none. */
   belowRule?: (p: Vec3) => string | undefined;
-  /** Track BD: the explore fallback with nothing known (one step per call, true = scan again); default branch mining (mine/branch.ts branchMore). */
+  /** the explore fallback with nothing known (one step per call, true = scan again); default branch mining (mine/branch.ts branchMore). */
   explore?: (task: MineTask) => Promise<boolean>;
-  /** Track BD: blocks the explore fallback dug so far (the status line); default the branch run's count. */
+  /** blocks the explore fallback dug so far (the status line); default the branch run's count. */
   exploredBlocks?: () => number;
   log?: Logger;
   now?: () => number;
 }
 
-/** Track AQ: a walk longer than this factor x the straight line (+ WALK_SLACK) is a detour: tunnel instead. */
+/** a walk longer than this factor x the straight line (+ WALK_SLACK) is a detour: tunnel instead. */
 export const WALK_DETOUR = 3;
 export const WALK_SLACK = 8;
 
@@ -264,14 +264,14 @@ export function resolveTargets(input: string): Set<string> {
   const out = new Set([n]);
   if (n.endsWith('_ore') && known(`deepslate_${n}`)) out.add(`deepslate_${n}`);
   if (n === 'redstone_ore') out.add('lit_redstone_ore').add('lit_deepslate_redstone_ore');
-  if (n === 'snow') out.add('snow_layer'); // Track B17: snowballs come from snow layers too
+  if (n === 'snow') out.add('snow_layer'); // snowballs come from snow layers too
   return out;
 }
 
-/** Track AQ: every ore kind (`!mine ores 32`, `!get ores 32`). */
+/** every ore kind (`!mine ores 32`, `!get ores 32`). */
 export const ORE_BASES = ['coal', 'iron', 'copper', 'gold', 'redstone', 'lapis', 'diamond', 'emerald', 'nether_gold', 'nether_quartz'] as const;
 
-/** Track AQ: the names of a kind as typed: `ores` = every ore, else resolveTargets. */
+/** the names of a kind as typed: `ores` = every ore, else resolveTargets. */
 export function kindNames(input: string): Set<string> {
   const n = input.trim().toLowerCase().replace(/^minecraft:/, '');
   if (n === 'ores' || n === 'ore') {
@@ -282,7 +282,7 @@ export function kindNames(input: string): Set<string> {
   return resolveTargets(n);
 }
 
-/** Track AQ: `iron_ore` -> `iron`, `ores` -> `ores`. */
+/** `iron_ore` -> `iron`, `ores` -> `ores`. */
 export function kindLabel(input: string): string {
   const n = input.trim().toLowerCase().replace(/^minecraft:/, '').replace(/^deepslate_/, '');
   return n === 'ores' || n === 'ore' ? 'ores' : n.replace(/_ore$/, '');
@@ -368,21 +368,21 @@ export class MineTask {
   private readonly black = new Set<string>();
   /** Targets skipped for a reason that goes away (`waitingSkip`): position -> the reason last reported, so each is logged once. */
   private readonly waiting = new Map<string, string>();
-  /** Track BD: the feet cell (and the dig tallies) of the last composite goto that found no path at all, until one walks. */
+  /** the feet cell (and the dig tallies) of the last composite goto that found no path at all, until one walks. */
   private calcFailedAt: string | undefined;
-  /** Track Z: ores found unreachable (one plan without progress): skipped for the rest of the session. */
+  /** ores found unreachable (one plan without progress): skipped for the rest of the session. */
   private readonly unreachable = new Set<string>();
   private readonly doneFns = new Set<(s: MineState) => void>();
   private paused = false;
-  /** Track AQ: the job's kinds and quotas; `active` the names of the kinds still below their quota. */
+  /** the job's kinds and quotas; `active` the names of the kinds still below their quota. */
   quotas: MineQuota[] = [];
   private active = new Set<string>();
-  /** Track AQ: the vein group being mined (`vein 3/5` in the status line). */
+  /** the vein group being mined (`vein 3/5` in the status line). */
   vein: { done: number; size: number } | undefined;
-  /** Track AQ: the feet cell where the run's first tunnel started (the way back up), and the deepest shaft. */
+  /** the feet cell where the run's first tunnel started (the way back up), and the deepest shaft. */
   private surface: Vec3 | undefined;
   private shaftDepth = 0;
-  /** Track BD: the explore fallback runs (nothing known): its round; undefined while ore is known. */
+  /** the explore fallback runs (nothing known): its round; undefined while ore is known. */
   exploring: { round: number } | undefined;
 
   constructor(deps: MineDeps) {
@@ -395,7 +395,7 @@ export class MineTask {
     return ['scan', 'walk', 'dig', 'collect', 'waiting', 'paused'].includes(this.state);
   }
 
-  /** Track Z: pre-empted (process manager): cancel the running skill at once and hold the loop until resume(). */
+  /** pre-empted (process manager): cancel the running skill at once and hold the loop until resume(). */
   pause(): void {
     if (!this.running || this.paused) return;
     this.paused = true;
@@ -404,7 +404,7 @@ export class MineTask {
     this.log.info('mine: paused');
   }
 
-  /** Track Z: go on after pause() (a fresh scan picks the target again). */
+  /** go on after pause() (a fresh scan picks the target again). */
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
@@ -415,7 +415,7 @@ export class MineTask {
     return this.paused;
   }
 
-  /** Track Z: ores skipped as unreachable this session. */
+  /** ores skipped as unreachable this session. */
   get unreachableCount(): number {
     return this.unreachable.size;
   }
@@ -427,7 +427,7 @@ export class MineTask {
     this.paused = false; // a new job never inherits a pause (a stale one held the next !mine forever)
     this.d.skills.cancel();
     this.opts = { ...opts, count };
-    // Track AQ: kinds and quotas (one for a plain `!mine <block> n`)
+    // kinds and quotas (one for a plain `!mine <block> n`)
     const kinds = opts.kinds?.length ? opts.kinds : [{ block: opts.block, count }];
     this.quotas = kinds.map((k) => ({ label: kindLabel(k.block), names: kindNames(k.block), want: k.count, got: 0 }));
     if (opts.kinds?.length) this.opts.count = this.quotas.reduce((a, q) => a + q.want, 0);
@@ -437,7 +437,7 @@ export class MineTask {
     this.vein = undefined;
     this.surface = undefined;
     this.shaftDepth = 0;
-    this.exploring = undefined; // Track BD
+    this.exploring = undefined;
     this.d.memory.watch(this.names);
     Object.assign(this.stats, newStats());
     this.stats.startedAt = this.now();
@@ -478,7 +478,7 @@ export class MineTask {
     return () => this.doneFns.delete(fn);
   }
 
-  /** Track AQ: `iron 5/8, coal 16/16, diamond 0/4` (the quotas). */
+  /** `iron 5/8, coal 16/16, diamond 0/4` (the quotas). */
   quotaLine(): string {
     return this.quotas.map((q) => `${q.label} ${q.got}/${q.want}`).join(', ');
   }
@@ -487,22 +487,22 @@ export class MineTask {
     this.active = new Set(this.quotas.filter((q) => q.got < q.want).flatMap((q) => [...q.names]));
   }
 
-  /** Track AQ: the quota a mined block of `name` counts for (the first kind below its quota that has it). */
+  /** the quota a mined block of `name` counts for (the first kind below its quota that has it). */
   private quotaOf(name: string): MineQuota | undefined {
     return this.quotas.find((q) => q.got < q.want && q.names.has(name));
   }
 
-  /** Track AQ: direct tunnels on (`mineDirect`) and wired. */
+  /** direct tunnels on (`mineDirect`) and wired. */
   private directOn(): boolean {
     return (this.d.direct?.() ?? true) && !!this.d.tunnelWorld;
   }
 
-  /** Track BD: the approach (setting `mineMode`): `baritone` = the composite goal, else `v3`. */
+  /** the approach (setting `mineMode`): `baritone` = the composite goal, else `v3`. */
   modeOf(): 'baritone' | 'v3' {
     return this.d.mode?.() === 'baritone' ? 'baritone' : 'v3';
   }
 
-  /** Track BD: `exploring (round 3, 420 blocks)` while the explore fallback runs, else undefined. */
+  /** `exploring (round 3, 420 blocks)` while the explore fallback runs, else undefined. */
   exploreLine(): string | undefined {
     return this.exploring ? `exploring (round ${this.exploring.round}, ${this.exploredBlocks()} blocks)` : undefined;
   }
@@ -532,7 +532,7 @@ export class MineTask {
     return gen === this.gen && !this.paused;
   }
 
-  /** Track Z: unreachable after one plan: blacklisted for this run, skipped for the session, and on Track R's blacklist. */
+  /** unreachable after one plan: blacklisted for this run, skipped for the session, and on the navigator's blacklist. */
   private markUnreachable(t: MineTarget, why: string): void {
     const k = key(t.p);
     if (!this.unreachable.has(k)) {
@@ -550,7 +550,7 @@ export class MineTask {
     if (gen !== this.gen && state !== 'stopped') return this.state;
     this.state = state;
     this.stats.finishedAt = this.now();
-    this.exploredBlocks(); // Track BD: the end line's count
+    this.exploredBlocks(); // the end line's count
     this.log.info(`${this.summary()}${this.lastError ? ` (${this.lastError})` : ''}`);
     for (const fn of [...this.doneFns]) fn(state);
     return state;
@@ -591,12 +591,12 @@ export class MineTask {
       }
       // own drops lying around (a diamond left in a hole, a drop that rolled): a short sweep before the next target
       // (Realm 2026-10-30: the bot walked past one of its own diamonds on the way to the next ore)
-      await this.sweepDrops(gen, SWEEP_RADIUS, 200); // Track AQ: the job's kind within 8 blocks, one entity scan when none
+      await this.sweepDrops(gen, SWEEP_RADIUS, 200); // the job's kind within 8 blocks, one entity scan when none
       if (!this.alive(gen)) continue; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
       if (this.stats.mined >= o.count!) {
         await this.sweepDrops(gen, 12, 200); // the job ends with every nearby drop picked up
-        await this.pickupLeft(gen); // Track AQ: drops still lying in the holes of this run
-        await this.returnUp(gen); // Track AQ
+        await this.pickupLeft(gen); // drops still lying in the holes of this run
+        await this.returnUp(gen);
         if (!this.alive(gen)) continue; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
         return this.end(gen, 'done');
       }
@@ -615,10 +615,10 @@ export class MineTask {
       this.stats.scanMs += this.d.memory.lastScanMs;
       this.stats.buriedSeen = Math.max(this.stats.buriedSeen, this.d.memory.lastBuried);
       if (this.modeOf() === 'baritone') {
-        // Track BD: every candidate into one composite goal; the planner picks the cheapest reachable one
+        // every candidate into one composite goal; the planner picks the cheapest reachable one
         const pr = this.pruneNow(pos);
         if (pr.candidates.length === 0 && this.noTool && [...this.active].every((n) => !this.harvestable(n))) {
-          // Track BD review: no carried tool harvests any kind the job still wants (v3: the dig's no_tool);
+          // no carried tool harvests any kind the job still wants (v3: the dig's no_tool);
           // with one harvestable kind left the job explores for it instead
           this.lastError = `no tool in the inventory harvests ${this.noTool}`;
           return this.end(gen, 'no_pickaxe');
@@ -633,7 +633,7 @@ export class MineTask {
         if (end) return this.end(gen, end);
         continue;
       }
-      // the nearest safe candidates; Track Z: up to PROBE_CANDIDATES of them are probed with a cheap
+      // the nearest safe candidates; up to PROBE_CANDIDATES of them are probed with a cheap
       // bounded plan and the first that leads somewhere wins (no route / no progress: skipped at once)
       const cands: SeenOre[] = [];
       for (const t of this.d.memory.targets(this.active, pos, { seenOnly: this.d.seenOnly?.() ?? false })) {
@@ -651,15 +651,15 @@ export class MineTask {
         cands.push(t);
         if (cands.length >= PROBE_CANDIDATES) break;
       }
-      this.flushSkips(); // Track B18
+      this.flushSkips();
       if (cands.length === 0) {
-        // Track AI: no known target: branch mining (skills/mine/branch.ts); Track BD: round after round until n
+        // no known target: branch mining (skills/mine/branch.ts); round after round until n
         const r = await this.nothingKnown(gen);
         if (r === 'continue') continue;
         return r;
       }
-      this.exploring = undefined; // Track BD: ore known again
-      const target = this.directOn() ? cands[0] : this.pickReachable(cands); // Track AQ: the approach itself probes (walk or tunnel)
+      this.exploring = undefined; // ore known again
+      const target = this.directOn() ? cands[0] : this.pickReachable(cands); // the approach itself probes (walk or tunnel)
       if (!target) continue; // all probed candidates unreachable: the next scan takes the next ones
       if (needsPickaxe(target.name) && !hasPickaxe(this.d.inventory.slots, this.d.toolOk)) {
         this.lastError = this.pickaxeWhy(target.name);
@@ -673,7 +673,7 @@ export class MineTask {
     return this.state;
   }
 
-  /** Track Z: the first candidate that is in reach already or whose bounded plan leads somewhere; the others probed are marked unreachable. */
+  /** the first candidate that is in reach already or whose bounded plan leads somewhere; the others probed are marked unreachable. */
   private pickReachable(cands: SeenOre[]): SeenOre | undefined {
     const probe = this.d.probe ?? this.d.plan;
     let doubtful: SeenOre | undefined;
@@ -685,7 +685,7 @@ export class MineTask {
       const plan = probe(eyeGoal(t.p), { allowBreak: true });
       this.stats.probes++;
       this.stats.probeMs += performance.now() - t0;
-      // Track R6: no start where the body is (still in the air, swimming): the probe says nothing about the ore, so it is
+      // no start where the body is (still in the air, swimming): the probe says nothing about the ore, so it is
       // not marked unreachable; taken when no other leads anywhere, and the goto (which waits for the body to settle) decides
       if (!plan) {
         doubtful ??= t;
@@ -700,7 +700,7 @@ export class MineTask {
     return doubtful;
   }
 
-  /** The approach before Track AQ (and with `mineDirect` off; the walk once the probe found one): a goto with dig-through, its plan checked against the tunnel cap. */
+  /** The approach before and with `mineDirect` off; the walk once the probe found one: a goto with dig-through, its plan checked against the tunnel cap. */
   private async approachWalk(gen: number, t: SeenOre): Promise<'ok' | 'skip'> {
     const sk = this.d.skills;
     const near = () => this.near(t.p);
@@ -711,11 +711,11 @@ export class MineTask {
       if (this.d.plan) {
         const plan = this.d.plan(goal, opts);
         if (!plan || noProgress(plan)) {
-          // Track Z: one plan that leads nowhere is enough (the navigator would retry it for seconds)
+          // one plan that leads nowhere is enough (the navigator would retry it for seconds)
           if (r === APPROACH_EYE_RANGE && !near()) {
             this.markUnreachable(t, plan?.status === 'none' ? 'no route' : 'no progress possible');
             return 'skip';
-          } // Track AD: in reach already (ore under the floor): dig the sight line instead
+          } // in reach already (ore under the floor): dig the sight line instead
           break; // the closer approach is not possible: dig from where the first one ended
         }
         const digs = plan.path.reduce((a, n) => a + (n.act?.dig?.length ?? 0), 0);
@@ -733,7 +733,7 @@ export class MineTask {
       this.stats.tunnelled += rep?.actions.dig ?? 0;
       if (!g.ok) {
         if (g.reason === 'interrupted') return 'skip';
-        // Track Z: the navigator never got a segment going: unreachable, not worth two more tries
+        // the navigator never got a segment going: unreachable, not worth two more tries
         if (rep?.segments === 0) {
           this.markUnreachable(t, `goto: ${g.reason}, no segment`);
           return 'skip';
@@ -767,7 +767,7 @@ export class MineTask {
 
   /**
    * The ore within reach: the sight digs, the dig with requireHarvest, the vein, the collect (the tail of
-   * `mineOne`; Track BD: mode baritone's arrival too). `dugByWalk`: the planner's path may have dug the ore
+   * `mineOne`; mode baritone's arrival too). `dugByWalk`: the planner's path may have dug the ore
    * itself (Baritone's column goals put the feet into its cell): an ore that is gone now counts as mined.
    */
   private async takeOre(gen: number, t: MineTarget, dugByWalk: boolean): Promise<void> {
@@ -781,16 +781,16 @@ export class MineTask {
       const e = this.eye();
       return !!e && lineOfSight(blockAt, e, t.p).clear;
     };
-    // Track Z: a target remembered by the cache (unloaded when chosen) is checked now that it is loaded
+    // a target remembered by the cache (unloaded when chosen) is checked now that it is loaded
     const now = blockAt(t.p);
     if (!now) return this.fail(t, 'not loaded after the approach');
     if (now.name !== t.name) {
       if (dugByWalk && now.boxes.length === 0 && !LIQUIDS.has(now.name) && this.harvestable(t.name)) {
-        // Track BD: the walk's own dig took it (the body stands in or under its cell): counted, its drop collected below
+        // the walk's own dig took it (the body stands in or under its cell): counted, its drop collected below
         this.stats.walkDug++;
         this.counted(t.p, t.name, undefined);
         this.log.info(`mine: ${t.name} at ${fmt(t.p)} dug by the walk`);
-        if (this.d.afterOre) await this.d.afterOre(); // Track K5
+        if (this.d.afterOre) await this.d.afterOre();
         if (!this.alive(gen)) return;
       } else {
         this.blacklist(t.p);
@@ -826,10 +826,10 @@ export class MineTask {
         return this.fail(t, `dig: ${r.reason}`);
       }
       this.counted(t.p, t.name, r.ticks);
-      if (this.d.afterOre) await this.d.afterOre(); // Track K5
+      if (this.d.afterOre) await this.d.afterOre();
       if (!this.alive(gen)) return;
     }
-    // Track AQ: the rest of the vein from here, then every drop of the group
+    // the rest of the vein from here, then every drop of the group
     if (await this.mineVein(gen, t)) return;
     this.state = 'collect';
     const origin = { x: t.p.x + 0.5, y: t.p.y, z: t.p.z + 0.5 };
@@ -837,13 +837,13 @@ export class MineTask {
     const notJunk = (i: ItemStack) => !DEFAULT_JUNK.includes(i.name);
     const c = await sk.collect(5, 120, { origin, near: 1.2, filter: notJunk, hard: true, hardFilter: (i) => isJobDrop(this.drops, i.name) });
     this.addCollected(c.gained);
-    this.log.info(`mine: ${t.name} at ${fmt(t.p)} mined, collect ${c.ok ? 'ok' : c.reason}: ${JSON.stringify(c.gained)}`); // Track AQ
+    this.log.info(`mine: ${t.name} at ${fmt(t.p)} mined, collect ${c.ok ? 'ok' : c.reason}: ${JSON.stringify(c.gained)}`);
     if (!this.alive(gen) || c.pickedUp > 0 || !this.d.stand) return;
     // The drop usually stays in the hole the ore left (in a wall: no cell to stand in next to it).
     // Stand on the floor right next to the hole, where the server's pickup reach covers it.
     if (!this.besideHole(t.p) && !this.itemsNear(t.p, 1.6)) return;
     this.stats.pickupWalks++;
-    const g = await this.intoHole(gen, t.p); // Track AQ: digs the rock over the hole when there is no head room
+    const g = await this.intoHole(gen, t.p); // digs the rock over the hole when there is no head room
     if (!this.alive(gen) || !g.ok) return;
     await this.d.waitTicks(15);
     const c2 = await sk.collect(4, 60, { origin, near: 1.2, filter: notJunk, hard: true, hardFilter: (i) => isJobDrop(this.drops, i.name) });
@@ -852,7 +852,7 @@ export class MineTask {
 
   /** Pick up the job's kind of drops within `radius` (quick when none is there: one scan of the entities). */
   private async sweepDrops(gen: number, radius: number, ticks: number): Promise<void> {
-    // Track AQ (collect/sweep.ts): one entity scan when nothing of the kind is near, no grace wait
+    // collect/sweep.ts: one entity scan when nothing of the kind is near, no grace wait
     const ents = this.d.entities;
     const c = await sweepItems((r, t, o) => this.d.skills.collect(r, t, o), (n) => isJobDrop(this.drops, n), { radius, ticks, position: this.d.position, hard: (n) => isJobDrop(this.drops, n), ...(ents ? { entities: ents } : {}) });
     if (c && this.alive(gen)) this.addCollected(c.gained);
@@ -893,10 +893,10 @@ export class MineTask {
     return p ? cellOf(p) : undefined;
   }
 
-  // ---- Track BD: nothing known -> explore, round after round ------------------------------------------------
+  // ---- nothing known -> explore, round after round ------------------------------------------------
 
   /**
-   * Track BD (both modes): no candidate known. While the job is below n the explore fallback runs one step
+   * both modes: no candidate known. While the job is below n the explore fallback runs one step
    * (`explore`, default branch mining: mine/branch.ts `branchMore`, which digs one step of its layout and
    * returns true to scan again); the memory learning ore ends the round (the loop mines again) and the next
    * dead end starts round + 1. The explorer giving up (its own budget: `mineTunnelLen` blocks of tunnel
@@ -904,8 +904,8 @@ export class MineTask {
    */
   private async nothingKnown(gen: number): Promise<'continue' | MineState> {
     if (await this.exploreMore()) return 'continue';
-    await this.pickupLeft(gen); // Track AQ
-    await this.returnUp(gen); // Track AQ
+    await this.pickupLeft(gen);
+    await this.returnUp(gen);
     if (!this.alive(gen)) return 'continue'; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
     return this.end(gen, 'none_left');
   }
@@ -918,7 +918,7 @@ export class MineTask {
       return false;
     }
     if (!this.exploring) {
-      // Track BD review: a round counts once the explorer took a step (a refused branch run is no round)
+      // a round counts once the explorer took a step (a refused branch run is no round)
       this.stats.rounds++;
       this.exploring = { round: this.stats.rounds };
       this.log.info(`mine: nothing known, ${this.stats.mined}/${this.opts?.count ?? 0} mined: exploring (round ${this.stats.rounds})`);
@@ -926,7 +926,7 @@ export class MineTask {
     return true;
   }
 
-  // ---- Track BD: mode baritone, the composite goal ----------------------------------------------------------
+  // ---- mode baritone, the composite goal ----------------------------------------------------------
 
   private rescanTicks(): number {
     const n = this.d.rescanTicks?.() ?? MINE_GOAL_UPDATE_TICKS;
@@ -937,7 +937,7 @@ export class MineTask {
   private goalCtx(feet: Vec3): MineGoalContext {
     return {
       blockAt: (p) => this.d.blockAt(p),
-      // without the under-feet rule (the tunnel planner's view): the dig-down move is the one move that digs the floor (Track BC)
+      // without the under-feet rule (the tunnel planner's view): the dig-down move is the one move that digs the floor
       breakRule: (p) => (this.d.tunnelWorld ? this.d.tunnelWorld.breakRule(p) : this.d.breakRule(p)),
       ...(this.d.belowRule ? { belowRule: this.d.belowRule } : {}),
       names: this.active,
@@ -948,7 +948,7 @@ export class MineTask {
   }
 
   /** Baritone `prune` over the memory's candidates (under `mineSeenOnly`) and the job's dropped items; the skipped ones reported once and blacklisted. */
-  /** Track BD review: the last prune left out an ore of this name because no carried tool harvests it. */
+  /** the last prune left out an ore of this name because no carried tool harvests it. */
   private noTool: string | undefined;
 
   /** Why no pickaxe counts: none carried, or the ones carried are worn out or set aside to be mended. */
@@ -959,7 +959,7 @@ export class MineTask {
     return mending ? `the ${mending.name} is set aside to be mended (${durabilityLeft(mending) ?? '?'} uses left; !mend)` : `the pickaxe is worn out (${all.map((s) => `${s.name} ${durabilityLeft(s) ?? '?'} left`).join(', ')})`;
   }
 
-  /** Track BD review: a carried tool (or the hand) harvests the block `name` (dig/breakTime.ts `canHarvest`, the Digger's rule; the Digger's pullTool brings a main-inventory tool into the hotbar). */
+  /** a carried tool (or the hand) harvests the block `name` (dig/breakTime.ts `canHarvest`, the Digger's rule; the Digger's pullTool brings a main-inventory tool into the hotbar). */
   private harvestable(name: string): boolean {
     const b = blockMining(name);
     if (!b?.harvest) return true;
@@ -970,7 +970,7 @@ export class MineTask {
   private pruneNow(pos: Vec3): PruneResult {
     const feet = cellOf(pos);
     const seenOnly = this.d.seenOnly?.() ?? false;
-    // Track BD review: an ore no carried tool harvests is no candidate (the planner's path would dig it for
+    // an ore no carried tool harvests is no candidate (the planner's path would dig it for
     // nothing: the dig with requireHarvest refuses it in v3, the walk's own dig would not)
     this.noTool = undefined;
     const ores: MineCandidate[] = [];
@@ -992,12 +992,12 @@ export class MineTask {
   }
 
   /**
-   * Track B18 (decision 0147): the skips of one scan, by reason (`skipRule`), said in one line with a few examples. A
+   * decision 0147: the skips of one scan, by reason (`skipRule`), said in one line with a few examples. A
    * mine beside home said one `skipping stone at x y z: protected_area` line a block: 80 253 lines in 10 s.
    */
   private skipTally = new Map<string, { n: number; waits: boolean; ex: string[] }>();
 
-  /** Track B18: the scan's skips in one line (`mine: skipped 3120 blocks: protected_area 3000, gravity_above 120 (...)`). */
+  /** the scan's skips in one line (`mine: skipped 3120 blocks: protected_area 3000, gravity_above 120 (...)`). */
   private flushSkips(): void {
     if (this.skipTally.size === 0) return;
     const rows = [...this.skipTally].sort((a, b) => b[1].n - a[1].n);
@@ -1015,7 +1015,7 @@ export class MineTask {
   private skipRule(p: Vec3, name: string, why: string): void {
     const k = key(p);
     const tally = (waits: boolean) => {
-      // Track B18 (decision 0147): counted, said once a scan (flushSkips)
+      // decision 0147: counted, said once a scan (flushSkips)
       const t = this.skipTally.get(why) ?? { n: 0, waits, ex: [] };
       t.n++;
       if (t.ex.length < SKIP_EXAMPLES) t.ex.push(`${name} at ${fmt(p)}`);
@@ -1068,7 +1068,7 @@ export class MineTask {
     const walkDug = this.stats.walkDug;
     if (gen === this.gen && (rep?.actions.dig ?? 0) > 0) this.dugOnTheWay(before, reached >= 0 ? cands[reached] : undefined); // not after a stop (its end line is out)
     if (!this.alive(gen)) return undefined;
-    // Track K5: ores the walk dug: their orbs come now (the hold is not made mid-walk)
+    // ores the walk dug: their orbs come now (the hold is not made mid-walk)
     if (this.stats.walkDug > walkDug && this.d.afterOre) {
       await this.d.afterOre();
       if (!this.alive(gen)) return undefined;
@@ -1083,7 +1083,7 @@ export class MineTask {
     if (!g.ok) {
       if (g.reason === 'interrupted') return undefined;
       if (g.reason === 'blacklisted') {
-        for (const c of cands) this.blacklist(c.p); // every member on Track R's blacklist already
+        for (const c of cands) this.blacklist(c.p); // every member on the navigator's blacklist already
         return undefined;
       }
       if (!rep || rep.segments === 0 || rep.plans?.at(-1)?.status === 'none') {
@@ -1109,7 +1109,7 @@ export class MineTask {
         const n = BLACKLIST_CLOSEST_ON_FAILURE ? nearestCandidate(feet, cands) : undefined;
         if (n) {
           this.markUnreachable(n, `goto: ${g.reason}, no segment (closest of ${cands.length} blacklisted)`);
-          // Track E2: a 2-minute timeout with no segment leaves the closest ore's vein as unreachable as it: its members
+          // a 2-minute timeout with no segment leaves the closest ore's vein as unreachable as it: its members
           // touching it go too, for this run (a fresh world: a vein of 4 iron ore cost 4 timeouts, 8 of the step's 10 minutes)
           if (g.reason === 'timeout') {
             const vein = cands.filter((c) => c !== n && c.name === n.name && Math.max(Math.abs(c.p.x - n.p.x), Math.abs(c.p.y - n.p.y), Math.abs(c.p.z - n.p.z)) <= 1);
@@ -1134,7 +1134,7 @@ export class MineTask {
       const col = await sk.collect(2, 60, { origin: { x: c.p.x + 0.5, y: c.p.y, z: c.p.z + 0.5 }, near: 1.2, filter: (i) => isJobDrop(this.drops, i.name), hard: true });
       if (!this.alive(gen)) return undefined;
       this.addCollected(col.gained);
-      // Track BD review: a drop goal that gives nothing counts as a failure (3 blacklist it), or the same goal comes back forever
+      // a drop goal that gives nothing counts as a failure (3 blacklist it), or the same goal comes back forever
       if (!Object.values(col.gained).some((v) => v > 0)) this.fail(c, 'drop not picked up');
       return undefined;
     }
@@ -1201,7 +1201,7 @@ export class MineTask {
     return { result, restart: restart && !result.ok && result.reason === 'interrupted' };
   }
 
-  /** Track E5: why a composite member left the candidates on a rescan (the re-plan line says it). */
+  /** why a composite member left the candidates on a rescan (the re-plan line says it). */
   private goneWhy(c: MineCandidate, pr: PruneResult): string {
     const k = key(c.p);
     if (this.black.has(k)) return 'skipped for this run';
@@ -1209,7 +1209,7 @@ export class MineTask {
     if (this.d.blacklist?.blocked(c.p)) return 'on the navigator blacklist';
     const s = pr.skipped.find((x) => key(x.p) === k);
     if (s) return s.why;
-    // Track B18: a drop is an item lying in a cell (air): its block says nothing (`air there now` on the Realm)
+    // a drop is an item lying in a cell (air): its block says nothing (`air there now` on the Realm)
     if (c.kind === 'drop') return 'the drop is gone';
     const b = this.d.blockAt(c.p);
     if (!b) return 'unloaded';
@@ -1219,8 +1219,8 @@ export class MineTask {
   }
 
   /**
-   * Track AQ: the cheap walk probe first (no digging); a walk that exists and is no long detour is
-   * walked (the approach before Track AQ, dig-through allowed); otherwise the direct tunnel.
+   * the cheap walk probe first (no digging); a walk that exists and is no long detour is
+   * walked (the approach before dig-through allowed); otherwise the direct tunnel.
    */
   private async approachDirect(gen: number, t: SeenOre): Promise<'ok' | 'skip' | 'ore'> {
     const pos = this.d.position();
@@ -1242,7 +1242,7 @@ export class MineTask {
     return this.tunnelTo(gen, t);
   }
 
-  /** Track AQ: plan the direct tunnel (staircase / shaft, the way back), dig it, or skip the ore with the reason. */
+  /** plan the direct tunnel (staircase / shaft, the way back), dig it, or skip the ore with the reason. */
   private async tunnelTo(gen: number, t: SeenOre): Promise<'ok' | 'skip' | 'ore'> {
     const w = this.d.tunnelWorld!;
     const feet = this.feetCell();
@@ -1326,7 +1326,7 @@ export class MineTask {
   }
 
   /**
-   * Track AQ: the rest of the vein of the block just mined at `t`, from where the bot stands (no re-plan
+   * the rest of the vein of the block just mined at `t`, from where the bot stands (no re-plan
    * between blocks; a step into the mined cells when the next block is out of reach), while its kind's
    * quota is open; then every drop of the group. False when the block was alone (the caller collects).
    */
@@ -1406,7 +1406,7 @@ export class MineTask {
       this.counted(next, b.name, r.ticks);
       cells.push(next);
       rec.mined++;
-      if (this.d.afterOre) await this.d.afterOre(); // Track K5
+      if (this.d.afterOre) await this.d.afterOre();
       if (!this.alive(gen)) break;
       if (column) {
         await this.d.waitTicks(DIG_SETTLE_TICKS);
@@ -1441,7 +1441,7 @@ export class MineTask {
   }
 
   /**
-   * Track AQ: before the run ends, the holes of this run whose drop is still there (an item entity of the
+   * before the run ends, the holes of this run whose drop is still there (an item entity of the
    * mine's kind within 1.6 blocks): walk into the hole (the planner may dig the head room, same rules),
    * wait for the pickup. The last block's drop may arrive a moment after its block update: a short collect
    * with the grace wait first.
@@ -1466,7 +1466,7 @@ export class MineTask {
   }
 
   /**
-   * Track AQ: stand beside or in the hole at p (a drop lies there). The hole of an ore in a tunnel wall
+   * stand beside or in the hole at p (a drop lies there). The hole of an ore in a tunnel wall
    * often has rock over it (no head room to step in): that block is dug first when the rules allow it
    * and it is in reach, then the walk is tried again.
    */
@@ -1504,7 +1504,7 @@ export class MineTask {
   }
 
   /**
-   * Track AQ: the run tunnelled down: back to where its first tunnel started. A walk (the staircases are
+   * the run tunnelled down: back to where its first tunnel started. A walk (the staircases are
    * climbable), a pillar up a shaft with throwaway blocks, or a staircase dug up from the bottom.
    */
   private async returnUp(gen: number): Promise<void> {
@@ -1515,7 +1515,7 @@ export class MineTask {
     const sk = this.d.skills;
     const w = this.d.tunnelWorld;
     this.log.info(`mine: back up to ${fmt(top)}`);
-    // Track BK: the walk / pillar / staircase sequence lives in tunnel.ts climbTo (shared with !quarry)
+    // the walk / pillar / staircase sequence lives in tunnel.ts climbTo (shared with !quarry)
     const g = await climbTo(
       {
         dig: (p, o) => sk.dig(p, o),

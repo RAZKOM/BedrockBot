@@ -1,4 +1,4 @@
-// Wave 11 Track BF (docs/flight.md "Landing v3"): where a flight that ends in a walk lands, offline on
+// docs/flight.md "Landing v3": where a flight that ends in a walk lands, offline on
 // synthetic worlds and the physics engine (stepBody): dry ground only (the Realm's sea floor), a
 // confirmed walking path (the Realm's spawning-box roof), the overhang landing on the owner's farm
 // replica (a 9 x 7 platform under a 30 x 30 box, the goal in a room below it), the hold while the
@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { cellsAround, ColumnView, corridorLands, corridorsOf, findLanding, floorsOf, walkTarget, type BlockLookup, type LandingDeps, type LandingOptions, type ProbeOutcome } from '../../../src/skills/fly/landing.ts';
 import { columnKey, onTarget, simulateProfile, slideOut, touchdownCost, type LandingTarget } from '../../../src/skills/fly/plan.ts';
-import { FEET, farm, trip, world } from './fly-worlds.ts'; // Track F1: the worlds and the trip harness shared with fly-brake.test.ts
+import { FEET, farm, trip, world } from './fly-worlds.ts'; // the worlds and the trip harness shared with fly-brake.test.ts
 
 const OPTS: LandingOptions = { radius: 48, headroom: 4, maxUnder: 12, probes: 16, budgetMs: 60_000 };
 

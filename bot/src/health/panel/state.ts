@@ -1,20 +1,20 @@
-// LAN control panel (Track AE): GET /api/state, the JSON the page polls every 2 s. Built from
+// LAN control panel: GET /api/state, the JSON the page polls every 2 s. Built from
 // closures so it is testable without a connection (test/unit/health/panel-state.test.ts).
 import type { Vec3 } from '../../connection/types.ts';
 import { SETTING_DEFS, SETTING_KEYS, formatSettingValue, type SettingDef, type SettingKey, type SettingSource } from '../../config/settings.ts';
 import type { StackEntry } from '../../tasks/process/manager.ts';
-import { GROUP_ORDER, settingGroups, type CommandInfo } from '../../chat/help.ts'; // Track AM: Help tab
-import { MODE_KEYS, MODE_NAMES, modeLine, modeValues } from '../../chat/modes.ts'; // Track AM
-import type { SettingValue } from '../../config/settings.ts'; // Track AM
-import { buildInventory, type InventorySource, type PanelInventory } from './inventory.ts'; // Track AP
-import type { PanelMemory } from './memory.ts'; // Track AP
-import type { PanelAway } from './away.ts'; // Track P5
+import { GROUP_ORDER, settingGroups, type CommandInfo } from '../../chat/help.ts'; // Help tab
+import { MODE_KEYS, MODE_NAMES, modeLine, modeValues } from '../../chat/modes.ts';
+import type { SettingValue } from '../../config/settings.ts';
+import { buildInventory, type InventorySource, type PanelInventory } from './inventory.ts';
+import type { PanelMemory } from './memory.ts';
+import type { PanelAway } from './away.ts';
 
 export const PANEL_STATE_VERSION = 1;
 
 export interface PanelSetting {
   key: string;
-  kind: 'boolean' | 'number' | 'text'; // text: Tracks AD / AF (stashChest, chorePen)
+  kind: 'boolean' | 'number' | 'text'; // text: stashChest, chorePen
   value: string;
   default: string;
   min?: number;
@@ -40,7 +40,7 @@ export interface PanelState {
   /** The `!status` reply: status line, then the process line(s). */
   status: string[];
   stack: { name: string; kind: string; priority: number; state: string; line: string; etaS: number | null }[];
-  /** Track AR: `!pause` holds the commands (the Pause / Resume buttons); null without a process manager. */
+  /** `!pause` holds the commands (the Pause / Resume buttons); null without a process manager. */
   paused: boolean | null;
   self: {
     health: number | null;
@@ -49,41 +49,41 @@ export interface PanelState {
     dimension: string | null;
     timeOfDay: number | null;
     phase: 'day' | 'dusk' | 'night' | 'dawn' | null;
-    /** Track AP: player.saturation (update_attributes), null until the server sent it. */
+    /** player.saturation (update_attributes), null until the server sent it. */
     saturation: number | null;
-    /** Track AU: `gliding, 23 rockets` while a flight runs, else `on the ground, 23 rockets`; null without the fly commands. */
+    /** `gliding, 23 rockets` while a flight runs, else `on the ground, 23 rockets`; null without the fly commands. */
     flight: string | null;
-    /** Track K1: `1 of 2 milk buckets, 1 empty` (chat/commands-milk.ts); null without the milk commands or with milkKeep 0 and no milk. */
+    /** `1 of 2 milk buckets, 1 empty` (chat/commands-milk.ts); null without the milk commands or with milkKeep 0 and no milk. */
     milk: string | null;
-    /** Track R9: `40 of 64 (10 loose, 30 in the box), 0 gunpowder, 0 paper` (chat/commands-rockets.ts); null without the rockets commands. */
+    /** `40 of 64 (10 loose, 30 in the box), 0 gunpowder, 0 paper` (chat/commands-rockets.ts); null without the rockets commands. */
     rockets: string | null;
-    /** Track K4: `410/432 on, spares 432 (box)` (chat/commands-elytra.ts); null without the elytra commands or any elytra. */
+    /** `410/432 on, spares 432 (box)` (chat/commands-elytra.ts); null without the elytra commands or any elytra. */
     elytra: string | null;
-    /** Track AP: from level_event start / stop rain / thunder; null until one arrived. */
+    /** from level_event start / stop rain / thunder; null until one arrived. */
     weather: 'clear' | 'rain' | 'thunder' | null;
-    /** Track AP: the world's day number (absolute time / 24000). */
+    /** the world's day number (absolute time / 24000). */
     day: number | null;
-    /** Track AP: deaths this run and the last one (RespawnController). */
+    /** deaths this run and the last one (RespawnController). */
     deaths: number | null;
     lastDeath: { cause: string; ts: string; messages: string[] } | null;
   };
-  /** Track AP: the graphical inventory (inventory.ts); null without the world model. */
+  /** the graphical inventory (inventory.ts); null without the world model. */
   inventory: PanelInventory | null;
   /** The item pictures (GET /icons/<name>.png, icons/book.ts) are served: false when the minecraft-assets package is not installed, then the cells keep their drawn glyphs. */
   icons: boolean;
-  /** Track AP: the current job: the active user process (else the first user process) of the stack. */
+  /** the current job: the active user process (else the first user process) of the stack. */
   job: { name: string; state: string; line: string; etaS: number | null } | null;
-  /** Track AP: PvE totals (PveController.stats + CombatController.totals) and the damage taken while the panel ran. */
+  /** PvE totals (PveController.stats + CombatController.totals) and the damage taken while the panel ran. */
   combat: PanelCombat | null;
-  /** Track AP: what the bot remembers (memory.ts), counts only; null without a world cache. */
+  /** what the bot remembers (memory.ts), counts only; null without a world cache. */
   memory: PanelMemory | null;
-  /** Track AP: the planner worker (skills/nav/worker.ts PlannerStats); null without one. */
+  /** the planner worker (skills/nav/worker.ts PlannerStats); null without one. */
   planner: PanelPlanner | null;
-  /** Track AP: the connection (metrics). */
+  /** the connection (metrics). */
   conn: PanelConn | null;
   /** Whether the bot is in the game, and if not why and until when (the page's offline banner, link() below). */
   link: PanelLink;
-  /** Track P5: away mode (health/panel/away.ts): the notify switch, the timeline's mark, the newest notes, the open questions; null without the panel's away wiring. */
+  /** away mode (health/panel/away.ts): the notify switch, the timeline's mark, the newest notes, the open questions; null without the panel's away wiring. */
   away: PanelAway | null;
   settings: PanelSetting[];
   logs: string[];
@@ -213,18 +213,18 @@ export interface PanelStateSource {
   logs: () => string[];
   chat: () => PanelChatLine[];
   commands: () => string[];
-  // ---- Track AP (all optional; a missing or throwing one gives null) ----
+  // ---- all optional; a missing or throwing one gives null ----
   inventory?: () => InventorySource | undefined;
   /** Whether /icons/<name>.png is served. */
   icons?: () => boolean;
   saturation?: () => number | undefined;
-  /** Track AU: the flight state (chat/commands-fly.ts FlyControl.state). */
+  /** the flight state (chat/commands-fly.ts FlyControl.state). */
   flight?: () => { gliding: boolean; rockets: number; phase: string | undefined } | undefined;
-  /** Track K1: the milk on hand (MilkController.panelLine). */
+  /** the milk on hand (MilkController.panelLine). */
   milk?: () => string | undefined;
-  /** Track R9: the rockets on hand (RocketsController.panelLine). */
+  /** the rockets on hand (RocketsController.panelLine). */
   rockets?: () => string | undefined;
-  /** Track K4: the elytra on hand (ElytraController.panelLine). */
+  /** the elytra on hand (ElytraController.panelLine). */
   elytra?: () => string | undefined;
   weather?: () => 'clear' | 'rain' | 'thunder' | undefined;
   day?: () => number | undefined;
@@ -233,11 +233,11 @@ export interface PanelStateSource {
   memory?: () => PanelMemory | undefined;
   planner?: () => PanelPlanner | undefined;
   conn?: () => PanelConn | undefined;
-  /** Track AR: ProcessManager.paused. */
+  /** ProcessManager.paused. */
   paused?: () => boolean | undefined;
   /** The offline banner's facts (absent: from connState alone). */
   link?: () => PanelLinkSource;
-  /** Track P5: away mode (AwayLive.state). */
+  /** away mode (AwayLive.state). */
   away?: () => PanelAway | undefined;
 }
 
@@ -311,7 +311,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     },
     status: safe(src.statusLines, []),
     stack,
-    paused: opt(src.paused), // Track AR
+    paused: opt(src.paused),
     self: {
       health: v.health ?? null,
       food: v.food ?? null,
@@ -320,10 +320,10 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
       timeOfDay: tod ?? null,
       phase: phaseOf(tod),
       saturation: opt(src.saturation),
-      flight: (() => { const f = safe(() => src.flight?.(), undefined); return f ? `${f.gliding ? 'gliding' : f.phase ? `flight: ${f.phase}` : 'on the ground'}, ${f.rockets} rocket${f.rockets === 1 ? '' : 's'}` : null; })(), // Track AU
-      milk: opt(src.milk), // Track K1
-      rockets: opt(src.rockets), // Track R9
-      elytra: opt(src.elytra), // Track K4
+      flight: (() => { const f = safe(() => src.flight?.(), undefined); return f ? `${f.gliding ? 'gliding' : f.phase ? `flight: ${f.phase}` : 'on the ground'}, ${f.rockets} rocket${f.rockets === 1 ? '' : 's'}` : null; })(),
+      milk: opt(src.milk),
+      rockets: opt(src.rockets),
+      elytra: opt(src.elytra),
       weather: opt(src.weather),
       day: opt(src.day),
       deaths: typeof deaths?.deaths === 'number' ? deaths.deaths : null,
@@ -337,7 +337,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     planner: opt(src.planner),
     conn: opt(src.conn),
     link: panelLink(safe(() => src.link?.() ?? { state: safe(src.connState, 'unknown') }, { state: safe(src.connState, 'unknown') }), now),
-    away: opt(src.away), // Track P5
+    away: opt(src.away),
     settings: settings ? SETTING_KEYS.map((k) => safe(() => settingRow(k, settings), undefined)).filter((r): r is PanelSetting => r !== undefined) : [],
     logs: safe(src.logs, []),
     chat: safe(src.chat, []),
@@ -346,7 +346,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
   };
 }
 
-// ---- Track AP: the page's poll (GET /api/state?lite=1) ----------------------------------------------
+// ---- the page's poll (GET /api/state?lite=1) ----------------------------------------------
 
 /** The state without what never changes while the bot runs (setting descriptions, defaults, ranges; the command names; the quick buttons): the page has those from its first render. */
 export type PanelStateLite = Omit<PanelState, 'settings' | 'commands' | 'quick'> & { lite: true; settings: Pick<PanelSetting, 'key' | 'value' | 'source'>[] };
@@ -356,7 +356,7 @@ export function liteState(s: PanelState): PanelStateLite {
   return { ...rest, lite: true, settings: settings.map((r) => ({ key: r.key, value: r.value, source: r.source })) };
 }
 
-// ---- Track AM: the Help tab (GET /api/help, fetched once when the tab is opened; docs/ux.md) --------
+// ---- the Help tab (GET /api/help, fetched once when the tab is opened; docs/ux.md) --------
 
 export interface PanelHelpCommand {
   name: string;

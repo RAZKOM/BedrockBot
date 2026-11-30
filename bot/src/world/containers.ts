@@ -15,7 +15,7 @@
 //                        containers?: [{ slot_type, slots: [{ slot, hotbar_slot, count, item_stack_id, ... }] }] }] }
 // Request ids are negative and odd, counting down (-1, -3, -5 ...), as the vanilla client does.
 //
-// Track AG (wave 9, docs/home.md "Slot types"): the container_id of a window's slots depends on the
+// docs/home.md "Slot types": the container_id of a window's slots depends on the
 // block behind it, not on the window type (every one of them opens as window_type `container`):
 // chests `container` (level entity, 7), shulker boxes `shulker` (30), barrels `barrel` (58), verified
 // on BDS 1.26.60.6. The chest skill sets it per window (`setSlotType`) when it opens one; windows
@@ -96,10 +96,10 @@ export class Containers {
   private readonly opts: Required<Omit<ContainersOptions, 'logger'>>;
   private _open: OpenContainer | undefined;
   private nextRequestId = -1;
-  /** Track AG: the slot type of each open window's slots (set by the opener, dropped on close). */
+  /** the slot type of each open window's slots (set by the opener, dropped on close). */
   private readonly windowSlotTypes = new Map<number, string>();
   private readonly pending = new Map<number, (r: StackResponse) => void>();
-  /** Track AG: what each pending request predicted per slot (an ok response refills a slot another request's rollback emptied). */
+  /** what each pending request predicted per slot (an ok response refills a slot another request's rollback emptied). */
   private readonly predicted = new Map<number, { window: number; slot: number; item: ItemStack; raw?: ItemV4 }[]>();
   private readonly openFns = new Set<(c: OpenContainer) => void>();
   private readonly closeFns = new Set<(id: number, byServer: boolean) => void>();
@@ -129,8 +129,8 @@ export class Containers {
       source.on('start_game', () => {
         this._open = undefined;
         this.pending.clear();
-        this.windowSlotTypes.clear(); // Track AG
-        this.predicted.clear(); // Track AG
+        this.windowSlotTypes.clear();
+        this.predicted.clear();
       }),
     );
   }
@@ -153,15 +153,15 @@ export class Containers {
   dispose(): void {
     for (const u of this.unsubs.splice(0)) u();
     this.pending.clear();
-    this.predicted.clear(); // Track AG
+    this.predicted.clear();
   }
 
-  /** Track AG: address the slots of window `id` as `slotType` in item stack requests (until it closes). */
+  /** address the slots of window `id` as `slotType` in item stack requests (until it closes). */
   setSlotType(id: number, slotType: string): void {
     this.windowSlotTypes.set(id, slotType);
   }
 
-  /** Track AG: the slot type requests use for window `id` (its own, else the `chestSlotType` option). */
+  /** the slot type requests use for window `id` (its own, else the `chestSlotType` option). */
   slotTypeOf(id: number): string {
     return this.windowSlotTypes.get(id) ?? this.opts.chestSlotType;
   }
@@ -175,7 +175,7 @@ export class Containers {
   slotInfo(ref: SlotRef, stackId: number): Record<string, unknown> {
     let containerId: string;
     if (ref.window === WINDOW_INVENTORY) containerId = ref.slot < 9 ? this.opts.hotbarSlotType : this.opts.inventorySlotType;
-    else containerId = this.slotTypeOf(ref.window); // Track AG: per window
+    else containerId = this.slotTypeOf(ref.window); // per window
     return { slot_type: { container_id: containerId }, slot: ref.slot, stack_id: stackId };
   }
 
@@ -185,7 +185,7 @@ export class Containers {
    * response or a timeout the prediction is rolled back.
    */
   move(src: SlotRef, dst: SlotRef, count: number, timeoutMs = 3000): Promise<MoveResult> {
-    // Track P1 (world/resync.ts): never built on a model that may be stale: the server's inventory first (3 s at most)
+    // world/resync.ts: never built on a model that may be stale: the server's inventory first (3 s at most)
     if (this.inventory.unsure !== undefined) return this.inventory.whenSure(3000).then(() => this.moveNow(src, dst, count, timeoutMs));
     return this.moveNow(src, dst, count, timeoutMs);
   }
@@ -212,10 +212,10 @@ export class Containers {
     const before = { src: item, dst: target, srcRaw: this.inventory.rawItem(src.window, src.slot), dstRaw: this.inventory.rawItem(dst.window, dst.slot) };
     const left = item.count - count;
     const srcNow = left > 0 ? { ...item, count: left } : null;
-    // Track F12: the wire items follow the stacks (the NBT stays, the count and the stack id are the model's;
+    // the wire items follow the stacks (the NBT stays, the count and the stack id are the model's;
     // the response's counts and ids then rewrite them in apply): the source's rest keeps its own, a merge the
     // target's, a stack moved or split into an empty slot the source's. Before, only a whole stack moved into
-    // an empty slot kept one (Track AG), and a hotbar stack topped up from a box was used with a wire item
+    // an empty slot kept one, and a hotbar stack topped up from a box was used with a wire item
     // rebuilt from the model, its NBT lost (a firework's `Fireworks`): the server refused the use
     const srcItemRaw = before.srcRaw ?? this.inventory.rawOfStack(item);
     const srcRawNow = srcNow && srcItemRaw ? rawLike(srcItemRaw, srcNow) : undefined;
@@ -235,7 +235,7 @@ export class Containers {
     this.source.queue('item_stack_request', { requests: [{ request_id: requestId, actions: [action], custom_names: [], cause: 'chat_public' }] });
     this.log.debug(`item_stack_request ${requestId}: place ${count} ${item.name} ${fmtRef(src)} -> ${fmtRef(dst)}`);
     return new Promise((resolve) => {
-      // Track AG: a slot the server rewrote meanwhile (inventory_slot: an item picked up into the slot
+      // a slot the server rewrote meanwhile (inventory_slot: an item picked up into the slot
       // the request aimed at) keeps the server's state; only the prediction itself is undone
       const unchanged = (ref: SlotRef, item: ItemStack | null, raw: ItemV4 | undefined) =>
         (this.slotsOf(ref.window)?.[ref.slot] ?? null) === item && this.inventory.rawItem(ref.window, ref.slot) === raw;
@@ -245,9 +245,9 @@ export class Containers {
       };
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
-        this.predicted.delete(requestId); // Track AG
+        this.predicted.delete(requestId);
         rollback();
-        // Track P1: perhaps the response was the lost packet: the server's inventory undoes a wrong rollback
+        // perhaps the response was the lost packet: the server's inventory undoes a wrong rollback
         if (this.inventory.lostPackets !== lost0) this.inventory.requestResync('a request got no response after a lost packet');
         resolve({ ok: false, reason: 'timeout', requestId });
       }, timeoutMs);
@@ -282,7 +282,7 @@ export class Containers {
     const id = windowId(p.window_id);
     this.stats.closes++;
     if (this._open?.id === id) this._open = undefined;
-    this.windowSlotTypes.delete(id); // Track AG
+    this.windowSlotTypes.delete(id);
     this.inventory.removeWindow(id);
     this.log.debug(`container_close window ${id} (server ${p.server})`);
     for (const fn of [...this.closeFns]) fn(id, p.server);
@@ -295,7 +295,7 @@ export class Containers {
       else this.stats.error++;
       if (ok) this.apply(r);
       else this.log.warn(`item_stack_response ${r.request_id}: ${String(r.status)}`);
-      this.predicted.delete(r.request_id); // Track AG
+      this.predicted.delete(r.request_id);
       const fn = this.pending.get(r.request_id);
       if (fn) {
         this.pending.delete(r.request_id);
@@ -317,11 +317,11 @@ export class Containers {
         } else if (cur) {
           const next: ItemStack = { ...cur, count: s.count };
           if (s.item_stack_id !== undefined) next.stackId = s.item_stack_id;
-          // Track AG: keep the wire item (NBT); Track F12: with the server's count and stack id, so a use echoes the stack as it holds it
+          // keep the wire item (NBT); with the server's count and stack id, so a use echoes the stack as it holds it
           const raw = this.inventory.rawItem(window, s.slot) ?? this.inventory.rawOfStack(cur);
           this.inventory.setItem(window, s.slot, next, raw ? rawLike(raw, next) : undefined);
         } else if (this.predicted.get(r.request_id)?.find((x) => x.window === window && x.slot === s.slot)) {
-          // Track AG: the slot this request filled was emptied meanwhile (another request's rollback): the server says it holds the item
+          // the slot this request filled was emptied meanwhile (another request's rollback): the server says it holds the item
           const was = this.predicted.get(r.request_id)!.find((x) => x.window === window && x.slot === s.slot)!;
           const next: ItemStack = { ...was.item, count: s.count };
           if (s.item_stack_id !== undefined) next.stackId = s.item_stack_id;
@@ -336,7 +336,7 @@ export class Containers {
 
   private windowOf(containerId: string | number): number | undefined {
     if (PLAYER_SLOT_TYPES.has(containerId)) return WINDOW_INVENTORY;
-    // Track F12: the armour and offhand containers are their own windows (120, 119), never the open one: the
+    // the armour and offhand containers are their own windows (120, 119), never the open one: the
     // elytra's swap was applied to slot 1 of the inventory screen's window ("1 items in unknown slot W:1" on
     // every flight), and with a chest open it would have rewritten the chest's slot 1
     if (containerId === 'armor' || containerId === 6) return WINDOW_ARMOR;

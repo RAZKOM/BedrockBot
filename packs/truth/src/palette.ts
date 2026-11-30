@@ -1,4 +1,4 @@
-// Block palette dump (wave 8, Track AC: block registry for 1.26.60; docs/versions.md "Block states").
+// Block palette dump (block registry for 1.26.60; docs/versions.md "Block states").
 // Stable @minecraft/server 2.10.0 only. Registered by main.ts through `paletteHandlers()`.
 //
 //   palette [from] [count] [maxPerms]   block types from..from+count-1 (BlockTypes.getAll() sorted by id;

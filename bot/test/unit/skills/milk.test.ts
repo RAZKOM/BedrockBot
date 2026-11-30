@@ -1,4 +1,4 @@
-// Track K1 (ADR 0096, docs/pve.md "Milk on hand") on fakes: the stock rule (planMilk), the early game's craft choice, the
+// Decision 0096, docs/pve.md "Milk on hand", on fakes: the stock rule (planMilk), the early game's craft choice, the
 // refill choice (milkTargets), the click packet, the Milker (a cow fills the buckets, a hostile ends it, a refusal is left
 // alone), the unloader's milk reserve, the job's order of sources, the chore's trigger and the settings.
 import { describe, expect, it } from 'vitest';

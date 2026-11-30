@@ -1,4 +1,4 @@
-// Track F2: the per-tick tracker that flies a route plan (docs/flight.md "Route planner", "The tracker").
+// the per-tick tracker that flies a route plan (docs/flight.md "Route planner", "The tracker").
 //
 // Every tick the real body (the loop's state, or stepBody's in the benchmark) is matched to the plan's
 // reference state nearest in time, and the next control is re-optimised around the plan's over a short
@@ -28,11 +28,11 @@ export const HORIZON = 8;
 export const REPLAN_ERROR = 1.0;
 const YAW_STEPS = [0, -4, 4, -8, 8, -16, 16];
 const PITCH_STEPS = [0, -6, 6, -12, 12];
-/** Track F7 (tube): the wider offsets, held over the horizon, tried only when the plan's own best control collides. */
+/** tube: the wider offsets, held over the horizon, tried only when the plan's own best control collides. */
 const WIDE_YAWS = [-25, 25, -35, 35, -50, 50, -70, 70];
 const WIDE_PITCHES = [0, -20, 20];
 const HIT_PENALTY = 1000;
-/** Track F4a: the held candidates while the burn's end is unknown and the plan's tail hits for one of its ends (offsets from the heading; pitches). */
+/** the held candidates while the burn's end is unknown and the plan's tail hits for one of its ends (offsets from the heading; pitches). */
 const HOLD_YAWS = [0, -15, 15, -30, 30, -50, 50, -90, 90];
 const HOLD_PITCHES = [-20, 0, 15, 35];
 /** Consecutive ticks without any plan (every answer empty) before the tracker gives up. */
@@ -46,7 +46,7 @@ const PLANLESS_MAX = 40;
 export const PLAN_CLEAR_MIN = 0.05;
 
 /**
- * Track F5b (docs/flight.md "Cave flight"): the cave style's rules on the tracker, all off by default (the open-air
+ * docs/flight.md "Cave flight": the cave style's rules on the tracker, all off by default (the open-air
  * drivers and the courses fly as before). A cave is flown in short committed pieces: a rocket only where the plan
  * is cleared far enough ahead to stop in, never on top of speed, and a body left without a plan stops and comes down
  * rather than gliding on into what no plan has swept.
@@ -94,14 +94,14 @@ export interface TrackerRules {
   /** Bail out when the body is this far off its reference (blocks) and no fresh plan has come: the brake, not a chase. */
   bailError?: number;
   /**
-   * Track F6: the plan's reference states are re-timed to the burn read off the body (`retime`): a burn that ended early
+   * the plan's reference states are re-timed to the burn read off the body (`retime`): a burn that ended early
    * or runs on past the nominal re-flies the plan's controls with that burn, so the body is tracked against where its
    * controls really take it instead of a reference it left (F5b's hits: 1 to 1.5 off a proven plan under a burn other than
    * the plan's nominal, before `bailError` fired).
    */
   retime?: boolean;
   /**
-   * Track F7: the tube controller (docs/flight.md "Tight passages"). The body is matched to the plan by POSITION (up to
+   * the tube controller (docs/flight.md "Tight passages"). The body is matched to the plan by POSITION (up to
    * LOCATE_AHEAD ticks ahead of the time index, never behind the last match: a burn longer or shorter than the plan's
    * nominal shifts the body along the path, not off it), the horizon's tracking cost is the distance to the nearest point
    * of the reference path (not the point at the same tick), the candidates hold a yaw or pitch offset over the whole
@@ -112,13 +112,13 @@ export interface TrackerRules {
    */
   tube?: boolean;
   /**
-   * Track F7: a complete plan whose corridor is blocked ahead (`completeOnly`) and whose re-plan comes back partial bails out
+   * a complete plan whose corridor is blocked ahead (`completeOnly`) and whose re-plan comes back partial bails out
    * (F5b's rule; default true). With the tube the body's own forecast guards every tick, so the style measures the rule off:
    * the partial answer is ignored and the body flies on while its forecast is clear.
    */
   blockedBail?: boolean;
   /**
-   * Track F17 (docs/flight.md "Windows beside the walk (Track F17)"): a re-plan asked from ahead (`replanLead`) is asked from
+   * docs/flight.md "Windows beside the walk": a re-plan asked from ahead (`replanLead`) is asked from
    * the body's own forecast when the plan's reference there is no state a body can be in. A reference re-timed to a burn
    * shorter or longer than the plan's nominal runs into the floor or the roof of a bore (the plans are robust to the burn's
    * extremes, not to the burns between); the search from it had no edge at all ("1 expanded of 1"), every re-plan of the
@@ -130,32 +130,32 @@ export interface TrackerRules {
   refClear?: boolean;
 }
 
-/** Track F7: the plan states the body may be matched to ahead of the time index (ticks), and the reference points round the matched tick the tracking cost measures to. */
+/** the plan states the body may be matched to ahead of the time index (ticks), and the reference points round the matched tick the tracking cost measures to. */
 export const LOCATE_AHEAD = 8;
 export const TRACK_SLACK = 3;
 
-/** Track F5b: the brake's pitches tried at a bail-out (the envelope: -30 holds the height over the 10 ticks, 0 loses 1.2). */
+/** the brake's pitches tried at a bail-out (the envelope: -30 holds the height over the 10 ticks, 0 loses 1.2). */
 const BAIL_PITCHES = [-30, -15, 0, 15];
-/** Track F5b: this many partial plans in a row under `commitTicks` long (`partialStop`) bail the body out, when the body has at least SHORT_PARTIAL_SPEED (blocks a tick). */
+/** this many partial plans in a row under `commitTicks` long (`partialStop`) bail the body out, when the body has at least SHORT_PARTIAL_SPEED (blocks a tick). */
 export const SHORT_PARTIALS = 2;
 export const SHORT_PARTIAL_SPEED = 0.5;
 /** Under this horizontal speed the bail-out sinks (the hover flip). */
 const BAIL_SLOW = 0.3;
-/** Track F7 (tube): ticks in a row over `bailError` before the bail-out. */
+/** tube: ticks in a row over `bailError` before the bail-out. */
 export const LOST_TICKS = 3;
-/** Track F7 (tube): the ticks no candidate may keep clear for, should the burn end now, before the bail-out. */
+/** tube: the ticks no candidate may keep clear for, should the burn end now, before the bail-out. */
 export const END_FORECAST = 5;
-/** Track F7 (tube): a plan asked from ahead whose start is farther than this from the body when it is due is dropped (blocks). */
+/** tube: a plan asked from ahead whose start is farther than this from the body when it is due is dropped (blocks). */
 export const NEXT_PLAN_FAR = 1.5;
-/** Track F7 (tube): the closed-loop settle: within this of the landing cell (blocks, horizontal) and under this speed the tracker flies the station keeping onto the cell itself. */
+/** tube: the closed-loop settle: within this of the landing cell (blocks, horizontal) and under this speed the tracker flies the station keeping onto the cell itself. */
 export const SETTLE_LOOP_NEAR = 4;
 export const SETTLE_LOOP_SPEED = 0.5;
-/** Track F7: the closed-loop settle's phases: over this speed the brake holds the height (pitch -30), farther than this from the cell the creep looks at it nose up (pitch -15: 0.4 a tick for 0.07 of sink), else the station keeping's flip sinks (0.149). */
+/** the closed-loop settle's phases: over this speed the brake holds the height (pitch -30), farther than this from the cell the creep looks at it nose up (pitch -15: 0.4 a tick for 0.07 of sink), else the station keeping's flip sinks (0.149). */
 const SETTLE_BRAKE_SPEED = 0.35;
 const SETTLE_CREEP_FROM = 0.6;
 
 /**
- * Track F7 (tube): the landing's last blocks flown from the real state (brake.ts keepLook's phases, the creep nose up): a
+ * tube: the landing's last blocks flown from the real state (brake.ts keepLook's phases, the creep nose up): a
  * body stopped 1.6 blocks short of its cell at 0.6 over it sank into the pool beside the cell under the station keeping's
  * flip alone (0.3 a tick at most, 0.149 of sink).
  */
@@ -166,7 +166,7 @@ export function settleControl(cur: Readonly<RouteState>, at: { x: number; z: num
   if (d > SETTLE_CREEP_FROM) return { yaw: (Math.atan2(-(at.x - cur.pos.x), at.z - cur.pos.z) * 180) / Math.PI, pitch: -15, fire: false };
   return { yaw: keepYaw(cur, at), pitch: 0, fire: false };
 }
-/** Track F7: the sink looks for a dry floor this many cells round the body's column, this far down, and chooses again every SINK_RETARGET ticks. */
+/** the sink looks for a dry floor this many cells round the body's column, this far down, and chooses again every SINK_RETARGET ticks. */
 export const SINK_REACH = 3;
 export const SINK_DEPTH = 16;
 const SINK_RETARGET = 8;
@@ -197,37 +197,37 @@ export interface TrackerOptions {
   /** The initial look yaw (a standing body has no heading). */
   yaw?: number;
   note?: (msg: string) => void;
-  /** Track F3: the heuristic's weight and the edge set by name (RouteRequest.weight / .library) of every request. */
+  /** the heuristic's weight and the edge set by name (RouteRequest.weight / .library) of every request. */
   weight?: number;
   library?: RouteRequest['library'];
   /**
-   * Track F4a: ticks ahead the first plan of a gliding body is asked for (a worker answers some ticks after the
+   * ticks ahead the first plan of a gliding body is asked for (a worker answers some ticks after the
    * ask): the plan starts at the state the hold reaches then and the hold flies until then, so the plan meets the
    * body where it is. 0 (the default): the plan starts at the body now and meets it wherever the hold took it
    * (the e2e's courses started in the air at 0.3 a tick and fell off every first plan).
    */
   lead?: number;
-  /** Track F5b: the cave style's rules (default none: the tracker flies as Track F4a left it). */
+  /** the cave style's rules (default none: the tracker flies with no cave rule). */
   rules?: TrackerRules;
   /**
-   * Track F7: a cell the body may stand on (the real solids; the grid has water as solid too). With it the bail-out's sink
+   * a cell the body may stand on (the real solids; the grid has water as solid too). With it the bail-out's sink
    * creeps onto the nearest dry floor within SINK_REACH (the hover's station keeping, maneuvers.ts keepYaw) instead of
    * coming down wherever it stopped: on the owner's cave half the bail-outs sank into the pools, and a body in a pool has
-   * no takeoff (ADR 0068), so the next window was walked.
+   * no takeoff (decision 0068), so the next window was walked.
    */
   floor?: (x: number, y: number, z: number) => boolean | undefined;
-  /** Track F6: every request's heuristic measures through the air (RouteRequest.geodesic), and the search's pieces (RouteRequest.pieces). */
+  /** every request's heuristic measures through the air (RouteRequest.geodesic), and the search's pieces (RouteRequest.pieces). */
   geodesic?: boolean;
   pieces?: number;
-  /** Track F8: the requests sweep the burns between the extremes (RouteRequest.midBurns; the cave style's). */
+  /** the requests sweep the burns between the extremes (RouteRequest.midBurns; the cave style's). */
   midBurns?: boolean;
   /**
-   * Track F10: the burn of the rockets in the hand where it is not the plain one's (skills/fly/burn.ts): the belief after
+   * the burn of the rockets in the hand where it is not the plain one's (skills/fly/burn.ts): the belief after
    * a rocket of the tracker's own, and every state it makes of the body (`stateOf`: the requests' starts, the horizon's
    * rollouts), so the plans are searched, branched and checked on that range. Absent: 9 to 21, as before.
    */
   kit?: Readonly<KitBurn>;
-  /** Track F19: every request's landing stage begins unpowered (RouteRequest.landUnpowered: the window's proof was made so, and its re-plans keep it). */
+  /** every request's landing stage begins unpowered (RouteRequest.landUnpowered: the window's proof was made so, and its re-plans keep it). */
   landUnpowered?: boolean;
 }
 
@@ -242,7 +242,7 @@ export interface TrackerOutput {
   replan?: string;
   /** The distance from the reference this tick. */
   error: number;
-  /** Track F7: what the tracker saw this tick (the benches' traces): the reference matched, the plan's own control, the burn believed. */
+  /** what the tracker saw this tick (the benches' traces): the reference matched, the plan's own control, the burn believed. */
   debug?: TrackerDebug;
 }
 
@@ -256,7 +256,7 @@ export interface TrackerDebug {
   refBoost: number;
   planned?: RouteControl;
   complete?: boolean;
-  /** Track F7: the landing flown closed loop this tick. */
+  /** the landing flown closed loop this tick. */
   settle?: boolean;
   /** The plan's goals (its own list) and where its last state is. */
   goals?: number;
@@ -281,25 +281,25 @@ export interface TrackerStats {
   ticks: number;
   /** Rockets not fired: asked for with no plan being tracked, or on a plan under PLAN_CLEAR_MIN. */
   refused?: number;
-  /** Track F5b (completeOnly): partial answers ignored while a complete plan was flown. */
+  /** completeOnly: partial answers ignored while a complete plan was flown. */
   partialIgnored?: number;
-  /** Track F5b: rockets not fired by the cave rules (a partial plan short of the commit horizon, the body over the speed cap). */
+  /** rockets not fired by the cave rules (a partial plan short of the commit horizon, the body over the speed cap). */
   uncommitted?: number;
-  /** Track F5b: ticks flown by the bail-out (the brake and the sink). */
+  /** ticks flown by the bail-out (the brake and the sink). */
   bailTicks?: number;
-  /** Track F6: the plan's reference re-timed to a burn read off the body (`retime`). */
+  /** the plan's reference re-timed to a burn read off the body (`retime`). */
   retimed?: number;
-  /** Track F7 (tube): ticks the landing was flown closed loop (the station keeping onto the cell), and plans asked from ahead dropped for starting far from the body. */
+  /** tube: ticks the landing was flown closed loop (the station keeping onto the cell), and plans asked from ahead dropped for starting far from the body. */
   settleTicks?: number;
   dropped?: number;
-  /** Track F7 (tube): ticks a wider held offset was flown because the plan's own control collided, and bail-outs for no control keeping clear should the burn end now. */
+  /** tube: ticks a wider held offset was flown because the plan's own control collided, and bail-outs for no control keeping clear should the burn end now. */
   wide?: number;
   endBails?: number;
-  /** Track F7 (tube): ticks a candidate clear both with and without the boost was flown instead of the plan's best, which met a wall should the burn end now. */
+  /** tube: ticks a candidate clear both with and without the boost was flown instead of the plan's best, which met a wall should the burn end now. */
   endSaves?: number;
   /** The first plan's effort. */
   first?: { nodes: number; expanded: number; ms: number; ticks: number; rockets: number; complete: boolean; robust: boolean; clearance: number };
-  /** Track F17 (refClear): re-plans asked from the body's forecast instead of a reference inside a solid's reach. */
+  /** refClear: re-plans asked from the body's forecast instead of a reference inside a solid's reach. */
   leadForecasts?: number;
 }
 
@@ -326,57 +326,57 @@ export class RouteTracker {
   private failed: string | undefined;
   private lastControl: RouteControl | undefined;
   /**
-   * Track F3: a rocket the plan asked for on a tick the body was not gliding yet (the server starts a glide a
+   * a rocket the plan asked for on a tick the body was not gliding yet (the server starts a glide a
    * tick or two after the model: F2's measurement): used on the first gliding tick instead of never.
    */
   private fireLater = false;
-  /** Track F4a: the last optimise found the plan's tail hitting for an end of the running burn (asks for a re-plan once a burn). */
+  /** the last optimise found the plan's tail hitting for an end of the running burn (asks for a re-plan once a burn). */
   private burnUnsafe = false;
   private burnReplanned = false;
-  /** Track F4a: the belief before the last rocket asked for (a stacked rocket the driver held leaves the running burn). */
+  /** the belief before the last rocket asked for (a stacked rocket the driver held leaves the running burn). */
   private boostBefore: BoostRange = { ...NO_BOOST };
-  /** Track F4a: the plan whose control `flownNext` the last tracking tick flew (a skipped rocket is fired late). */
+  /** the plan whose control `flownNext` the last tracking tick flew (a skipped rocket is fired late). */
   private flownPlan: RoutePlan | undefined;
   private flownNext = -1;
   /** The plan (null: none) the last refused rocket was noted for (one note each). */
   private refusedFor: RoutePlan | null | undefined;
-  /** Track F5b: consecutive gliding ticks without a plan being tracked, and the bail-out's phase once it began. */
+  /** consecutive gliding ticks without a plan being tracked, and the bail-out's phase once it began. */
   private planlessGliding = 0;
   private bail: 'brake' | 'sink' | undefined;
-  /** Track F7: the dry cell the sink creeps onto (undefined: none found, the hover sinks straight down), and when it was chosen. */
+  /** the dry cell the sink creeps onto (undefined: none found, the hover sinks straight down), and when it was chosen. */
   private sinkAt: { x: number; z: number; dry: boolean } | undefined;
   private sinkChosen = -1000;
   /** The tick of the last `tick` call (a plan adopted between ticks is placed against it). */
   private now = 0;
-  /** Track F5b: partial plans in a row adopted for a gliding body that were shorter than the commit horizon. */
+  /** partial plans in a row adopted for a gliding body that were shorter than the commit horizon. */
   private shortPartials = 0;
-  /** Track F5b (completeOnly): the complete plan being flown is blocked ahead: only a complete answer may replace it, a partial one bails. */
+  /** completeOnly: the complete plan being flown is blocked ahead: only a complete answer may replace it, a partial one bails. */
   private needComplete = false;
-  /** Track F5b (replanLead): a plan asked from ahead that starts later than now: the old plan is flown until its start tick. */
+  /** replanLead: a plan asked from ahead that starts later than now: the old plan is flown until its start tick. */
   private nextPlan: { p: RoutePlan; start: RouteState; goals: RouteGoal[]; wp0: number; at: number } | undefined;
-  /** Track F6 (retime): the tick the burning rocket was fired at (the belief's fresh burn), undefined when none burns. */
+  /** retime: the tick the burning rocket was fired at (the belief's fresh burn), undefined when none burns. */
   private firedAt: number | undefined;
-  /** Track F6: the plan's controls under the burn read off the body hit at this index (the reference kept nominal), -1 when clear. */
+  /** the plan's controls under the burn read off the body hit at this index (the reference kept nominal), -1 when clear. */
   private burnHazard = -1;
-  /** Track F6: the belief's nominal ticks left when the last control was flown (the step `readBoost` judges was boosted iff this was over 0). */
+  /** the belief's nominal ticks left when the last control was flown (the step `readBoost` judges was boosted iff this was over 0). */
   private nomBefore = 0;
-  /** Track F7 (tube): the tick of the horizon the body's own forecast on the control chosen collides at (-1: clear), and whether every candidate hit the margin. */
+  /** tube: the tick of the horizon the body's own forecast on the control chosen collides at (-1: clear), and whether every candidate hit the margin. */
   private forecastHit = -1;
   private forecastUnsafe = false;
   private forecastReplanned = false;
-  /** Track F7 (tube): the plan under the burn read was asked for once for the current hazard. */
+  /** tube: the plan under the burn read was asked for once for the current hazard. */
   private hazardAsked = false;
   /**
-   * Track F7: the burns read so far for the plan's rockets, in fire order (`retime` re-flies the plan with all of them: before,
+   * the burns read so far for the plan's rockets, in fire order (`retime` re-flies the plan with all of them: before,
    * each re-timing gave the rockets read earlier their nominal back, and the reference jumped 1.5 off a body tracking at 0.00
    * when a window's second rocket ended early).
    */
   private burnsRead: number[] = [];
-  /** Track F7 (tube): the forecast's collision speed (blocks a tick) on the control chosen, when it collides. */
+  /** tube: the forecast's collision speed (blocks a tick) on the control chosen, when it collides. */
   private forecastSpeed = 0;
-  /** Track F7 (tube): ticks in a row the body has been over `bailError` off its reference. */
+  /** tube: ticks in a row the body has been over `bailError` off its reference. */
   private lostTicks = 0;
-  /** Track F17 (refClear): the reference matched this tick lies within PLAN_CLEAR_MIN of a solid. */
+  /** refClear: the reference matched this tick lies within PLAN_CLEAR_MIN of a solid. */
   private refSolid = false;
   readonly stats: TrackerStats = { plans: 0, replans: 0, planMs: 0, partial: 0, fired: 0, corrections: 0, holdTicks: 0, evadeTicks: 0, burnsRead: 0, maxError: 0, ticks: 0 };
 
@@ -400,13 +400,13 @@ export class RouteTracker {
     return this.boost;
   }
 
-  /** Track F5b: the bail-out has begun (the brake, then the sink); the tracker flies nothing else from here. */
+  /** the bail-out has begun (the brake, then the sink); the tracker flies nothing else from here. */
   get bailing(): boolean {
     return this.bail !== undefined;
   }
 
   /**
-   * Track F5b: the bail-out's control. The 180 brake while the body still has speed, at the pitch of BAIL_PITCHES that
+   * the bail-out's control. The 180 brake while the body still has speed, at the pitch of BAIL_PITCHES that
    * sweeps clear (no margin) the longest over the horizon, then the hover flip (the elevator descent, 0.149 a tick)
    * until the floor.
    */
@@ -414,7 +414,7 @@ export class RouteTracker {
     this.stats.bailTicks = (this.stats.bailTicks ?? 0) + 1;
     if (this.bail === 'brake' && hspeed(cur.vel) < BAIL_SLOW) this.bail = 'sink';
     if (this.bail === 'sink') {
-      // Track F7: onto a dry floor when one is within reach (the station keeping's creep: a look towards the cell while
+      // onto a dry floor when one is within reach (the station keeping's creep: a look towards the cell while
       // off it, the flip over it), else the hover's sink where the body is
       if (this.o.floor && now - this.sinkChosen >= SINK_RETARGET) {
         this.sinkAt = this.sinkTarget(cur);
@@ -456,7 +456,7 @@ export class RouteTracker {
   }
 
   /**
-   * Track F7: the cell the sink aims at: the column under the body when its first solid is a floor (dry), else the nearest
+   * the cell the sink aims at: the column under the body when its first solid is a floor (dry), else the nearest
    * column within SINK_REACH whose first solid under the body's height is a floor, with air at the body's height and all the
    * way down (the creep must not cross a wall). The body's own column when nothing dry is in reach (`dry` false).
    */
@@ -497,7 +497,7 @@ export class RouteTracker {
   }
 
   /**
-   * Track F7 (tube): the landing cell's centre when the body is to settle onto it closed loop: the next goal is the landing,
+   * tube: the landing cell's centre when the body is to settle onto it closed loop: the next goal is the landing,
    * no burn may run, the body is slow, above the cell and within SETTLE_LOOP_NEAR of it.
    */
   private settleCell(cur: RouteState): { x: number; z: number } | undefined {
@@ -521,14 +521,14 @@ export class RouteTracker {
 
   /** The server removed the burning rocket (its end is known now): the plan assumed the nominal burn, so it is asked for again. */
   rocketEnded(): void {
-    // (Track F6: the notice comes about 3 ticks after the end; the body's velocity already told the tracker and re-timed the plan)
+    // (the notice comes about 3 ticks after the end; the body's velocity already told the tracker and re-timed the plan)
     this.boost = { ...NO_BOOST };
     this.burnEnded = true;
     this.firedAt = undefined;
   }
 
   /**
-   * Track F6 (`rules.retime`): the plan's reference states re-flown with the burn read off the body: `burn` ticks for the
+   * `rules.retime`: the plan's reference states re-flown with the burn read off the body: `burn` ticks for the
    * rocket fired at `firedAt` (the plan's own rocket at that tick, or the burn the plan started under), every other rocket
    * nominal. The controls are unchanged; `locate`, the horizon's tracking cost and `replanLead` then read where the plan's
    * controls take a body under this burn. A rocket fired outside the plan (a hold's late rocket) leaves it alone.
@@ -572,7 +572,7 @@ export class RouteTracker {
         this.o.note?.(`route: the plan's controls under a burn of ${burn} ticks hit at tick ${hit + 1} of ${states.length}: the reference stays nominal`);
         return;
       }
-      // Track F7 (tube): the re-timed reference is where the body is; it is adopted, the hazard asks for a plan (tick) and the
+      // tube: the re-timed reference is where the body is; it is adopted, the hazard asks for a plan (tick) and the
       // horizon steers round it from the body's real state (kept nominal, the reference ran away from the body and the error
       // bail stopped the body, in the open, for a wall it was not going to hit: 5 of 5 bail-outs of a tight-107 trip)
       this.o.note?.(`route: the plan's controls under a burn of ${burn} ticks hit at tick ${hit + 1} of ${states.length}: the reference re-timed, a plan asked`);
@@ -583,7 +583,7 @@ export class RouteTracker {
     this.o.note?.(`route: the plan's reference re-timed to a burn of ${burn} ticks (fired at tick ${F}, now ${now})`);
   }
 
-  /** Track F3: a rocket of the flight already burns when the tracker takes the body over: `ticks` expected left (the loop's `boostTicks`), up to BURN.max - BURN.nominal more. */
+  /** a rocket of the flight already burns when the tracker takes the body over: `ticks` expected left (the loop's `boostTicks`), up to BURN.max - BURN.nominal more. */
   seedBoost(ticks: number): void {
     if (ticks <= 0) return;
     this.boost = { min: Math.max(1, ticks - 3), max: ticks + (BURN.max - BURN.nominal), nom: ticks };
@@ -634,7 +634,7 @@ export class RouteTracker {
   private request(b: TrackerBody, now: number, why: string): void {
     if (this.pending || this.bail) return;
     let start = this.stateOf(b);
-    // Track F4a: the first plan of a gliding body from where the hold takes it in `lead` ticks (TrackerOptions.lead)
+    // the first plan of a gliding body from where the hold takes it in `lead` ticks (TrackerOptions.lead)
     const lead = !this.plan && b.gliding ? Math.max(0, this.o.lead ?? 0) : 0;
     for (let k = 0, yaw = this.yaw; k < lead; k++) {
       yaw = headingOf(start.vel, yaw);
@@ -643,7 +643,7 @@ export class RouteTracker {
     let at = now + lead;
     let wp0 = this.wp;
     let goals = this.remainingGoals();
-    // Track F5b (replanLead): a re-plan in flight from the plan's reference `replanLead` ticks ahead of the body
+    // replanLead: a re-plan in flight from the plan's reference `replanLead` ticks ahead of the body
     const rl = this.o.rules?.replanLead ?? 0;
     if (this.plan && b.gliding && rl > 0 && this.cursor >= 0 && this.cursor < this.plan.states.length - 1) {
       const p = this.plan;
@@ -657,9 +657,9 @@ export class RouteTracker {
       start = { ...cloneState(ref), rockets: Math.max(0, b.rockets - used), wp: 0 };
       delete start.early;
       delete start.late;
-      delete start.mids; // (Track F8)
+      delete start.mids;
       at = now + (j - this.cursor);
-      // Track F17 (refClear): a reference ahead inside a solid's reach is no start: the body's own forecast instead (when that
+      // refClear: a reference ahead inside a solid's reach is no start: the body's own forecast instead (when that
       // meets a solid too, the request is as before: a plan asked from the body now comes back 12 ticks late and is dropped)
       if (this.o.rules?.refClear && boxClear(this.o.grid, ref.pos, 0).clearance < PLAN_CLEAR_MIN) {
         const f = this.forecastFrom(this.stateOf(b), this.cursor + 1, j - this.cursor);
@@ -707,12 +707,12 @@ export class RouteTracker {
         // no edge from the body's state (within the margin of a solid): the evade rule flies, the planner is asked again
         if (!this.plan) this.planless++;
         if (this.planless > PLANLESS_MAX) this.failed = p.why ?? 'no plan';
-        // Track F5b: a standing body whose search emptied its open list (no takeoff fits here) fails at once, not after 40 ticks
+        // a standing body whose search emptied its open list (no takeoff fits here) fails at once, not after 40 ticks
         if (!start.gliding && p.budget === 'none' && this.o.rules) this.failed = p.why ?? 'no takeoff from here';
         return;
       }
       this.planless = 0;
-      // Track F5b (completeOnly): a complete plan is never replaced by a partial one; blocked ahead, a partial answer bails
+      // completeOnly: a complete plan is never replaced by a partial one; blocked ahead, a partial answer bails
       if (this.o.rules?.completeOnly && !p.complete && this.plan?.complete && b.gliding) {
         if (this.needComplete && this.o.rules.blockedBail !== false) {
           this.bail = 'brake';
@@ -721,17 +721,17 @@ export class RouteTracker {
         return;
       }
       this.needComplete = false;
-      // Track F5b: a partial plan for a body gliding with speed shorter than the commit horizon (partialStop counts them; a
+      // a partial plan for a body gliding with speed shorter than the commit horizon (partialStop counts them; a
       // slow body near a landing gets short partial settles and is no danger)
       const commit = this.o.rules?.commitTicks ?? 0;
       if (start.gliding && hspeed(start.vel) >= SHORT_PARTIAL_SPEED && !p.complete && commit > 0 && p.controls.length < commit) this.shortPartials++;
       else this.shortPartials = 0;
       if (rl > 0 && this.plan && at > this.now + 1 && this.cursor < this.plan.states.length - 2) {
-        // Track F5b: asked from ahead and back early: the old plan flies on until the new one's start tick
+        // asked from ahead and back early: the old plan flies on until the new one's start tick
         this.nextPlan = { p, start, goals: req.goals, wp0: asked, at };
         return;
       }
-      // Track F7 (tube): a plan asked from the reference ahead meets the body only where the body still goes (tick: the same
+      // tube: a plan asked from the reference ahead meets the body only where the body still goes (tick: the same
       // check when it is due); back late, it would be adopted now, 4.5 blocks from a body whose reference was re-timed since
       // (checked here only when it is adopted now: back early, the body has not reached its start yet)
       if (this.o.rules?.tube && rl > 0 && this.plan && start.gliding && this.lastPos && this.farFrom(p, start, this.lastPos)) {
@@ -767,7 +767,7 @@ export class RouteTracker {
   }
 
   /**
-   * Track F17 (refClear): the body's forecast `ticks` on: the plan's controls from index `idx` flown from `cur` (the state of
+   * refClear: the body's forecast `ticks` on: the plan's controls from index `idx` flown from `cur` (the state of
    * the real body), each step swept at PLAN_CLEAR_MIN; the state reached and the goal it is due at next (an index of the
    * tracker's goals), or undefined when a step meets a solid or the plan's controls run out first.
    */
@@ -793,7 +793,7 @@ export class RouteTracker {
     return { state: { ...out, wp: 0 }, wp: this.planWp0 + s.wp };
   }
 
-  /** Track F7: the body at `pos` is farther than NEXT_PLAN_FAR from a plan's start and its first states. */
+  /** the body at `pos` is farther than NEXT_PLAN_FAR from a plan's start and its first states. */
   private farFrom(p: RoutePlan, start: RouteState, pos: Vec3): boolean {
     let d = Infinity;
     for (const q of [start.pos, ...p.states.slice(0, 4).map((x) => x.pos)]) d = Math.min(d, Math.hypot(q.x - pos.x, q.y - pos.y, q.z - pos.z));
@@ -813,7 +813,7 @@ export class RouteTracker {
     // a plan just adopted from a worker answers for a state some ticks old: the body is matched anywhere up to the
     // expected index (the hold flown meanwhile is not the plan's start)
     const tube = this.o.rules?.tube === true;
-    // (Track F7, tube: the match never goes back: a body sinking beside a descending path matched earlier and earlier states)
+    // (tube: the match never goes back: a body sinking beside a descending path matched earlier and earlier states)
     const lo = this.cursor === -1 ? -1 : Math.max(-1, Math.min(expect, this.cursor) - (tube ? 0 : 2));
     const hi = Math.min(p.states.length - 1, Math.max(expect, this.cursor) + (tube ? LOCATE_AHEAD : 3));
     let best = Math.max(-1, Math.min(p.states.length - 1, expect));
@@ -831,7 +831,7 @@ export class RouteTracker {
 
   /**
    * The plan's corridor over the next LOOKAHEAD ticks from index `i` sweeps clear in the grid now: a solid that was not
-   * there when the plan was made (a chunk loaded, a block set). Track F5b: swept with the plan's own least clearance when
+   * there when the plan was made (a chunk loaded, a block set). swept with the plan's own least clearance when
    * that is under the margin (a plan from a standing start, or from a body already within the margin of a solid, keeps
    * less than the margin on its first edges by construction: `startMarginFor`), so a plan is never "blocked" by the
    * walls it was planned past (F4b's windows re-planned "the corridor ahead is blocked" over and over on such plans).
@@ -840,10 +840,10 @@ export class RouteTracker {
     return this.firstBlocked(i) < 0;
   }
 
-  /** Track F6: the index of the first state of `states` (the plan's by default) within LOOKAHEAD of `i` whose step hits, -1 when the corridor is clear. */
+  /** the index of the first state of `states` (the plan's by default) within LOOKAHEAD of `i` whose step hits, -1 when the corridor is clear. */
   private firstBlocked(i: number, states: readonly RouteState[] = this.plan!.states, marginOverride?: number): number {
     const p = this.plan!;
-    // (the cave rules only: the open-air drivers keep Track F4a's check as measured; with the plan's clearance as the margin
+    // (the cave rules only: the open-air drivers keep the plain check as measured; with the plan's clearance as the margin
     // the obstacle course's rings and tunnel re-planned less on bds-fly2 and scraped)
     const cave = this.o.rules !== undefined;
     const margin = marginOverride ?? (cave ? Math.min(this.o.margin, Math.max(0, p.clearance - 0.02)) : this.o.margin);
@@ -852,7 +852,7 @@ export class RouteTracker {
       const a = at(k);
       if (cave && !a.gliding) continue; // the takeoff tick leaves the floor it stands on
       // (the landing cell's floor is no obstacle near it, as the search had it: primitives.ts sweepGridFor)
-      // (Track F9d: for a route landing in the open too. Its tracker swept the whole grid, so every landing plan was "blocked"
+      // (for a route landing in the open too. Its tracker swept the whole grid, so every landing plan was "blocked"
       // two ticks before its end by its own touchdown and searched again from the middle of its last manoeuvre, five to
       // eight times a landing; where one of those searches found nothing (the stacked platforms' slot: plans that pass its
       // lip with 0.13 to 0.17 of clearance) the tracker fired a rocket and flew round the platform. From hand-overs inside
@@ -906,11 +906,11 @@ export class RouteTracker {
     }
     for (let t = 0; t < ticks; t++) {
       const idx = next + t;
-      // (Track F7: the forecast ends with the plan: past its last control the body is on its landing, or the next plan's; the
+      // (the forecast ends with the plan: past its last control the body is on its landing, or the next plan's; the
       // last control repeated sank the forecast through the landing's floor and bailed every window out 8 ticks before its cell)
       if (out && t > 0 && idx >= p.controls.length) break;
       let c = t === 0 ? c0 : hold ? { ...c0, fire: false } : idx < p.controls.length ? p.controls[idx]! : { ...p.controls[p.controls.length - 1]!, fire: false };
-      // Track F7: the offset held over the horizon (a sustained correction, not a one-tick nudge)
+      // the offset held over the horizon (a sustained correction, not a one-tick nudge)
       if (delta && t > 0) c = { ...c, yaw: c.yaw + delta.dy, pitch: Math.max(-90, Math.min(90, c.pitch + delta.dp)) };
       const r = stepState(s, c, stack, undefined, this.o.grid);
       const g = goals[r.next.wp];
@@ -933,7 +933,7 @@ export class RouteTracker {
       if (track) {
         const w = 1 / (1 + t * 0.25);
         if (tube) {
-          // Track F7: the distance to the nearest reference point round the tick (the path, not the timetable: a body
+          // the distance to the nearest reference point round the tick (the path, not the timetable: a body
           // slower or faster than the plan's nominal is not pulled along the track, only onto it)
           let best = Infinity;
           for (let k = Math.max(0, idx - TRACK_SLACK); k <= Math.min(p.states.length - 1, idx + TRACK_SLACK); k++) {
@@ -970,7 +970,7 @@ export class RouteTracker {
     const goals = this.planGoals;
     const stack = this.o.stackRockets === true;
     const margin = startMarginFor(this.o.grid, cur, this.o.margin);
-    // Track F4a: the burn's end is not known while it may still come (F0: 9 to 21 ticks): each candidate is flown on the
+    // the burn's end is not known while it may still come (F0: 9 to 21 ticks): each candidate is flown on the
     // belief's nominal for the tracking cost and on the earliest and the latest end for the hits too, followed by the
     // plan's controls and, while the end is unknown, also held (a turn begun early, before a turn the plan flies on a boost
     // that may be over by then). The e2e's 3 x 3 tunnel scraped its arc on a burn that ended 6 ticks before the nominal and
@@ -979,7 +979,7 @@ export class RouteTracker {
     const ends = b.max > 0 && b.min < b.max ? [b.min, Math.min(b.max, HORIZON + 1)].filter((e) => e !== b.nom) : [];
     const costOf = (c0: RouteControl, hold: boolean, delta?: { dy: number; dp: number }): number => {
       let cost = this.horizonCost(cur, c0, next, margin, goals, stack, true, hold, delta);
-      // (Track F6: in a cave the ends are judged on half the margin: a plan robust to the burn by construction keeps the margin at
+      // (in a cave the ends are judged on half the margin: a plan robust to the burn by construction keeps the margin at
       // the extremes, and a tail "hit" at the full margin for an end in between stopped windows that were tracking at 0.00)
       const endMargin = this.o.rules ? margin * 0.5 : margin;
       for (const e of ends) cost += this.horizonCost({ ...cur, boost: { ...b, nom: e } }, c0, next, endMargin, goals, stack, false, hold, delta);
@@ -999,7 +999,7 @@ export class RouteTracker {
           best = c0;
           bestDelta = undefined;
         }
-        // Track F7 (tube): the same offset held over the horizon
+        // tube: the same offset held over the horizon
         if (tube && (dy !== 0 || dp !== 0)) {
           const delta = { dy, dp };
           const held = costOf(c0, false, delta) + Math.abs(dy) * 0.003 + Math.abs(dp) * 0.003;
@@ -1012,7 +1012,7 @@ export class RouteTracker {
       }
     }
     if (tube) {
-      // Track F7: the body's own forecast on the control chosen: a collision (PLAN_CLEAR_MIN, not the margin) within the horizon
+      // the body's own forecast on the control chosen: a collision (PLAN_CLEAR_MIN, not the margin) within the horizon
       // is what the bail-out is decided on (tick), and every candidate hitting the margin asks for a plan
       const fc = { hitAt: -1, speed: 0 };
       this.horizonCost(cur, best, next, PLAN_CLEAR_MIN, goals, stack, false, false, bestDelta, fc);
@@ -1087,7 +1087,7 @@ export class RouteTracker {
     }
     if (ends.length && bestCost >= HIT_PENALTY) {
       // every candidate followed by the plan hits for some end of the burn: the held ones, with wider turns, and a re-plan.
-      // Track F6: not in a cave. There the plan is robust to the burn by construction and the body was on it (error 0.00
+      // not in a cave. There the plan is robust to the burn by construction and the body was on it (error 0.00
       // for 36 ticks in the owner's cave); the held candidate (a yaw 90 off the heading) took it 1.3 off the plan in one
       // tick and the window bailed out 2 blocks off. The cave rules keep the plan's own best control and ask for the
       // complete re-plan (`burnUnsafe`); a burn that does end where the tail hits is met by the re-timed reference and
@@ -1121,11 +1121,11 @@ export class RouteTracker {
     const off = glideVelocity(this.lastVel, c.yaw, c.pitch, false);
     const dOn = Math.hypot(on.x - b.vel.x, on.y - b.vel.y, on.z - b.vel.z);
     const dOff = Math.hypot(off.x - b.vel.x, off.y - b.vel.y, off.z - b.vel.z);
-    // (Track F6: the step judged was flown with `nomBefore` ticks of the nominal left: boosted iff over 0. Judged on the
+    // (the step judged was flown with `nomBefore` ticks of the nominal left: boosted iff over 0. Judged on the
     // belief after its tick, the last nominal tick read as "burns on past the plan" and the next as "ended early": two
     // re-plans a nominal burn)
     if (dOff < dOn * 0.5 && this.nomBefore > 0) {
-      // the burn ended before the nominal: the body flew a plain glide tick (Track F6: the step at now - 1 was plain, so the
+      // the burn ended before the nominal: the body flew a plain glide tick (the step at now - 1 was plain, so the
       // rocket fired at F burnt now - 1 - F ticks: the plan's reference is re-timed to that)
       if (this.firedAt !== undefined) this.retime(Math.max(1, now - 1 - this.firedAt), now);
       this.boost = { ...NO_BOOST };
@@ -1133,11 +1133,11 @@ export class RouteTracker {
       this.firedAt = undefined;
       this.stats.burnsRead++;
     } else if (dOn < dOff * 0.5 && this.nomBefore === 0 && this.boost.max > 0) {
-      // the burn goes on past the nominal: the plan assumed it over. Track F4a: the belief's nominal moves to the middle
+      // the burn goes on past the nominal: the plan assumed it over. the belief's nominal moves to the middle
       // of what may be left (an end before it is read at once; one after it is read again), and the re-plan this asks
       // for branches the rest of the range (search.ts)
       this.boost = { ...this.boost, nom: Math.max(1, Math.ceil(this.boost.max / 2)) };
-      // (Track F6: the reference re-timed to the burn so far plus the belief's middle; re-timed again when the end is read)
+      // (the reference re-timed to the burn so far plus the belief's middle; re-timed again when the end is read)
       if (this.firedAt !== undefined) this.retime(now - this.firedAt + this.boost.nom, now);
       this.burnEnded = true;
       this.stats.burnsRead++;
@@ -1145,7 +1145,7 @@ export class RouteTracker {
   }
 
   /**
-   * Track F4a: the rocket the last tick asked for was not used (the driver held it: the server's gliding flag had not
+   * the rocket the last tick asked for was not used (the driver held it: the server's gliding flag had not
    * come yet, or the hand was busy): the belief drops the burn it assumed and the rocket goes on the next tick it can.
    */
   fireHeld(): void {
@@ -1158,16 +1158,16 @@ export class RouteTracker {
   }
 
   /**
-   * One tick: the control to fly now from the real body. `shadow` (Track F5b): the tracker is ticked alongside the one
+   * One tick: the control to fly now from the real body. `shadow`: the tracker is ticked alongside the one
    * flying (the chain's next window planning ahead): its ticks without a plan are not the body's, so they never bail.
    */
   tick(b: TrackerBody, now: number, shadow = false): TrackerOutput {
     this.stats.ticks++;
     this.now = now;
-    // Track F5b (replanLead): the plan asked from ahead takes over at its start tick, or when the old one is out
+    // replanLead: the plan asked from ahead takes over at its start tick, or when the old one is out
     if (this.nextPlan && !this.bail && (now >= this.nextPlan.at || !this.plan || this.cursor >= this.plan.states.length - 2)) {
       const n = this.nextPlan;
-      // Track F7 (tube): a plan asked from the reference ahead meets the body only if the body is still going there: the
+      // tube: a plan asked from the reference ahead meets the body only if the body is still going there: the
       // reference may have been re-timed since (a burn read), and a plan adopted 4.5 blocks from its start bailed the body out
       // "off the plan" in the open. Far from its start, the plan is dropped (the usual reasons ask again)
       const far = this.o.rules?.tube === true && n.start.gliding && this.farFrom(n.p, n.start, b.pos);
@@ -1217,7 +1217,7 @@ export class RouteTracker {
     let status: TrackerStatus = 'planning';
     let debug: TrackerDebug | undefined;
     if (this.plan && now < this.planTick) {
-      // Track F4a: a plan asked ahead (`lead`) starts later: the hold it was made from flies until then
+      // a plan asked ahead (`lead`) starts later: the hold it was made from flies until then
       control = this.holdClear(b);
     } else if (this.plan) {
       const p = this.plan;
@@ -1226,17 +1226,17 @@ export class RouteTracker {
       const ref = this.ref(i).pos;
       error = Math.hypot(ref.x - b.pos.x, ref.y - b.pos.y, ref.z - b.pos.z);
       if (error > this.stats.maxError) this.stats.maxError = error;
-      // Track F17 (refClear): the matched reference lies within PLAN_CLEAR_MIN of a solid (re-timed into a floor or a roof): the
+      // refClear: the matched reference lies within PLAN_CLEAR_MIN of a solid (re-timed into a floor or a roof): the
       // body cannot be there, so its distance from it is no sign of a body lost (the bail-out below)
       this.refSolid = this.o.rules?.refClear === true && boxClear(this.o.grid, ref, 0).clearance < PLAN_CLEAR_MIN;
       const cur = this.stateOf(b);
-      // Track F6: a burn read off the body whose controls would hit ahead (retime) asks for a complete plan as a loaded chunk
+      // a burn read off the body whose controls would hit ahead (retime) asks for a complete plan as a loaded chunk
       // would, but never the bail-out on its own: it is an open-loop forecast the horizon corrects (a plan robust to the
       // burn's extremes grazes the floor of a clean bore for the burns between, flown open loop; closed loop it lands)
       const tube = this.o.rules?.tube === true;
       const blockedAt = this.changed || (now & 3) === 0 ? this.firstBlocked(i) : -1;
       if (this.burnHazard >= 0 && this.burnHazard < i) this.burnHazard = -1; // (the body is past it)
-      // (Track F7, tube: the hazard under the burn read is a re-plan's reason, not a blocked corridor: the body is tracked on the re-timed reference and its own forecast decides the bail-out)
+      // (tube: the hazard under the burn read is a re-plan's reason, not a blocked corridor: the body is tracked on the re-timed reference and its own forecast decides the bail-out)
       const hazard = this.burnHazard >= i;
       const blocked = blockedAt >= 0 || (hazard && !tube);
       const out = i >= p.states.length - 2;
@@ -1247,11 +1247,11 @@ export class RouteTracker {
       else if (blocked) again = 'the corridor ahead is blocked';
       else if (tube && hazard && !this.pending && !this.hazardAsked) again = "the plan's controls under the burn read hit ahead";
       else if (this.burnEnded && planBoost && this.boost.nom === 0) again = 'the rocket ended before the plan assumed';
-      // Track F4a: a burn past the plan's nominal (F0: 9 to 21 ticks) was never re-planned (F2 asked only for an early end)
+      // a burn past the plan's nominal (F0: 9 to 21 ticks) was never re-planned (F2 asked only for an early end)
       else if (this.burnEnded && !planBoost && this.boost.nom > 0) again = 'the rocket burns on past the plan';
       else if (out && !p.complete) again = 'the partial plan ran out';
       else if (out) again = 'the plan ran out';
-      // Track F5b: a partial plan is asked again `commitTicks` before its end (the stop at its end is the fallback)
+      // a partial plan is asked again `commitTicks` before its end (the stop at its end is the fallback)
       else if (this.o.rules?.partialStop && !p.complete && (this.o.rules.commitTicks ?? 0) > 0 && p.states.length - 1 - i <= this.o.rules.commitTicks!) again = 'the partial plan is nearly out';
       this.corrected = false;
       this.changed = false;
@@ -1259,17 +1259,17 @@ export class RouteTracker {
       if (again && !replan) {
         replan = again;
         if (tube && hazard) this.hazardAsked = true; // (once per hazard: the answer may be "no edge" every tick)
-        // Track F5b (completeOnly): a complete plan blocked ahead wants a complete replacement, else the bail-out
+        // completeOnly: a complete plan blocked ahead wants a complete replacement, else the bail-out
         if (this.o.rules?.completeOnly && p.complete && blocked) this.needComplete = true;
         this.request(b, now, again);
       }
-      // Track F6: a plan blocked within the commit horizon in a cave: no plan can come back in time (the worker's 12 ticks),
+      // a plan blocked within the commit horizon in a cave: no plan can come back in time (the worker's 12 ticks),
       // and the horizon's small perturbations cannot steer round a wall in a 3-wide passage: the bail-out now (the brake
       // stops the body in about 5 blocks). tight-107 at burn 12: the wall 5 ticks ahead, the re-plan asked, 12 of damage.
       const commit = this.o.rules?.commitTicks ?? 0;
       // (judged on a collision course, PLAN_CLEAR_MIN, not the margin: a re-timed reference that comes within the margin of the
       // floor before its settle asked for a plan and must not stop the body for that)
-      // (Track F7, tube: the reference's collision course is the open-loop forecast; the body's own, on the control chosen, decides below)
+      // (tube: the reference's collision course is the open-loop forecast; the body's own, on the control chosen, decides below)
       const collisionAt = !tube && blockedAt >= 0 && blockedAt - i <= commit ? this.firstBlocked(i, p.states, PLAN_CLEAR_MIN) : -1;
       if (this.o.rules?.completeOnly && collisionAt >= 0 && b.gliding && commit > 0 && collisionAt - i <= commit && this.plan === p) {
         this.bail = 'brake';
@@ -1287,7 +1287,7 @@ export class RouteTracker {
       const settleAt = tube ? this.settleCell(cur) : undefined;
       if (blocked && !this.plan.complete && out && this.plan === p) control = this.holdClear(b);
       else if (settleAt) {
-        // Track F7 (tube): the landing flown closed loop: a slow body near its landing cell keeps station over the cell and sinks
+        // tube: the landing flown closed loop: a slow body near its landing cell keeps station over the cell and sinks
         // (maneuvers.ts keepYaw, the settle's own law from the REAL state), instead of replaying the plan's recorded flips,
         // which land the plan's body and leave the real one hovering down beside the cell (the owner's cave: windows that
         // reached their last goal and stopped 0.5 off it, then bailed out "off the plan" into a pool)
@@ -1300,7 +1300,7 @@ export class RouteTracker {
       } else {
         control = this.optimise(cur, j);
         status = 'tracking';
-        // Track F7 (tube): the body's own forecast on the control chosen collides within the commit horizon: the brake now
+        // tube: the body's own forecast on the control chosen collides within the commit horizon: the brake now
         // (at any speed: a slow body's touch costs nothing, but what it touches may be a pool: the owner's cave's second window
         // sank into one at 0.2 a tick on a re-timed reference; the bail-out's sink looks for a dry floor instead)
         if (tube && this.forecastHit >= 0 && this.forecastHit < commit && b.gliding && this.plan === p) {
@@ -1313,14 +1313,14 @@ export class RouteTracker {
           this.boost = burnTick(this.boost);
           return { control: c, status: 'bailing', done: false, ...(replan ? { replan } : {}), error };
         }
-        // Track F7 (tube): every candidate hits the margin within the horizon: a plan from here, once a plan
+        // tube: every candidate hits the margin within the horizon: a plan from here, once a plan
         if (tube && this.forecastUnsafe && !this.forecastReplanned && !replan && !this.pending) {
           this.forecastReplanned = true;
           replan = "the body's forecast hits the margin ahead";
           this.request(b, now, replan);
         }
         debug = { ref: this.ref(j).pos, cursor: j, len: this.plan.states.length, belief: { ...this.boost }, refBoost: this.ref(j).boost.nom, ...(j + 1 < this.plan.controls.length ? { planned: this.plan.controls[j + 1]! } : {}), complete: this.plan.complete, goals: this.planGoals.length, end: this.plan.states[this.plan.states.length - 1]?.pos ?? this.planStart!.pos };
-        // Track F4a: the body matched a state past the next control (it runs a tick ahead of the reference): a rocket
+        // the body matched a state past the next control (it runs a tick ahead of the reference): a rocket
         // the plan fires on a control skipped so is fired now (the e2e's tunnel lost its corner's rocket so)
         const plan = this.plan;
         const k = j + 1;
@@ -1335,10 +1335,10 @@ export class RouteTracker {
         }
         this.flownNext = k;
         if (this.burnUnsafe && !this.burnReplanned && !replan) {
-          // Track F4a: a plan from here with the burn's whole range branched (search.ts), once a burn
+          // a plan from here with the burn's whole range branched (search.ts), once a burn
           this.burnReplanned = true;
           replan = "the plan's tail hits for an end of the burn";
-          // Track F6 (completeOnly): the plan ahead is unsafe for an end of the burn: a partial answer bails, as when blocked
+          // completeOnly: the plan ahead is unsafe for an end of the burn: a partial answer bails, as when blocked
           if (this.o.rules?.completeOnly && this.plan.complete) this.needComplete = true;
           this.request(b, now, replan);
         }
@@ -1352,16 +1352,16 @@ export class RouteTracker {
       control = this.holdClear(b);
       status = this.pending ? 'planning' : 'holding';
     }
-    // Track F5b: a body gliding without a plan being tracked for `bailAfter` ticks stops and comes down (the bail-out);
+    // a body gliding without a plan being tracked for `bailAfter` ticks stops and comes down (the bail-out);
     // the ticks of a shadow tracker (the chain's next window) are not the body's
     const rules = this.o.rules;
     if (!shadow && b.gliding && status !== 'tracking') this.planlessGliding++;
     else if (status === 'tracking') this.planlessGliding = 0;
     const planless = rules?.bailAfter !== undefined && this.planlessGliding >= rules.bailAfter && status !== 'tracking';
-    // Track F5b: the planner is not sure (partialStop): SHORT_PARTIALS partial plans in a row under the commit horizon
+    // the planner is not sure (partialStop): SHORT_PARTIALS partial plans in a row under the commit horizon
     const partialOut = rules?.partialStop === true && this.shortPartials >= SHORT_PARTIALS;
-    // Track F5b: the body far off its reference (bailError): the stop, not a chase of a plan it has left
-    // (Track F7, tube: the error must stay over `bailError` for LOST_TICKS ticks: a re-timed reference moves the reference, not
+    // the body far off its reference (bailError): the stop, not a chase of a plan it has left
+    // (tube: the error must stay over `bailError` for LOST_TICKS ticks: a re-timed reference moves the reference, not
     // the body, and the horizon converges on it in a few ticks; the body's own forecast guards the walls meanwhile)
     const over = rules?.bailError !== undefined && status === 'tracking' && error > rules.bailError && !this.refSolid;
     this.lostTicks = over ? this.lostTicks + 1 : 0;
@@ -1379,7 +1379,7 @@ export class RouteTracker {
     // no powered flight without a plan being tracked, or on one that grazes a solid (PLAN_CLEAR_MIN): the plan's rocket,
     // a late one and a held one are dropped (the next safe plan fires its own), and the glide bleeds the speed
     const flying = status === 'tracking' ? this.plan : undefined;
-    // Track F5b: the cave rules: a partial plan must be cleared `commitTicks` past the body (room to stop in), and no
+    // the cave rules: a partial plan must be cleared `commitTicks` past the body (room to stop in), and no
     // rocket on top of speed (`fireSpeedMax`)
     if (rules && flying && (control.fire || this.fireLater) && flying.clearance >= PLAN_CLEAR_MIN) {
       const left = flying.states.length - 1 - Math.max(0, this.cursor);
@@ -1417,7 +1417,7 @@ export class RouteTracker {
       if (b.rockets > 0 && b.gliding && (mayFire(this.boost) || this.o.stackRockets === true)) {
         this.boostBefore = { ...this.boost };
         this.boost = freshBurn(this.o.kit);
-        this.firedAt = now; // Track F6 (retime): the plan's reference follows this rocket's real burn
+        this.firedAt = now; // retime: the plan's reference follows this rocket's real burn
         this.stats.fired++;
         this.fireLater = false;
         this.burnReplanned = false;
@@ -1435,7 +1435,7 @@ export class RouteTracker {
 }
 
 /**
- * Track F4a: whether the tracker may fire a rocket on the body's burn belief: no burn, or one that may be over
+ * whether the tracker may fire a rocket on the body's burn belief: no burn, or one that may be over
  * (`inBurnTail`, the rule the plans are made with). With the union of the two lifetimes (F0) the burn after the
  * rocket is the fresh one the plan assumed, however long the old one runs on.
  */
@@ -1443,7 +1443,3 @@ function mayFire(b: Readonly<BoostRange>): boolean {
   return b.max === 0 || inBurnTail(b);
 }
 
-/** The plan's horizontal speed at an index, for the log. */
-export function planSpeedAt(p: RoutePlan, i: number): number {
-  return hspeed(p.states[Math.min(p.states.length - 1, Math.max(0, i))]!.vel);
-}

@@ -22,9 +22,6 @@ import { partnerKeys } from './stock.ts';
 /** A container read longer ago than this is stale (its contents may have changed since). */
 export const STALE_MS = 24 * 3_600_000;
 
-/** Bedrock dimension ids (the chest memory keeps one file per dimension). */
-export const DIMENSIONS: Readonly<Record<number, string>> = { 0: 'overworld', 1: 'nether', 2: 'the_end' };
-
 /** A position in a dimension. */
 export interface Placed extends Vec3 {
   dim: number;

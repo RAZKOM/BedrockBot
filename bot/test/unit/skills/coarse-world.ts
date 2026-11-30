@@ -1,4 +1,4 @@
-// The coarse layer's generated test world (Track CB): value-noise hills with ponds over a square of cached chunks, for
+// The coarse layer's generated test world: value-noise hills with ponds over a square of cached chunks, for
 // coarse-perf.test.ts (the work side) and test/perf/coarse.perf.test.ts (the wall clock).
 import { ClassGrid, type CoarseSource } from '../../../src/skills/coarse/index.ts';
 import { CLS_SOLID, CLS_WATER } from '../../../src/world/cache/types.ts';

@@ -1,7 +1,7 @@
-// Track F6 (docs/flight.md "Tight cave flight (Track F6)", ADR 0071): the geodesic distance field the route search's
-// heuristic reads in a cave. Track F2's heuristic is the straight-line distance through the remaining goals; in a
+// docs/flight.md "Tight cave flight", decision 0071: the geodesic distance field the route search's
+// heuristic reads in a cave. The plain heuristic is the straight-line distance through the remaining goals; in a
 // winding passage the straight line runs through rock, so the search climbs towards the wall between it and the
-// goal, exhausts the lattice there and comes back partial (F5b: the proof of a window in a 3 to 5 block passage
+// goal, exhausts the lattice there and comes back partial (measured: the proof of a window in a 3 to 5 block passage
 // almost never completed in 2 s, and the windows were walked). The field is a breadth-first search over the air
 // cells of the request's box from every goal (6-connected, one block a step): the distance it gives follows the
 // passage round its bends, so the search is pulled along the cave instead of into its walls. One field per goal,

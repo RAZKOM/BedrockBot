@@ -1,5 +1,5 @@
-// Track F9d (docs/flight.md "Drawn lines (Track F9d)"): the takeoff out of the owner's cave with NO recording (Track F5a's
-// private fixture), offline, from the command line: from each waypoint asked for, the lines drawn from the flood to the
+// docs/flight.md "Drawn lines": the takeoff out of the owner's cave with NO recording (the private
+// cave fixture), offline, from the command line: from each waypoint asked for, the lines drawn from the flood to the
 // open sky (learn/draw.ts), their rolls, the proof of each as the bot proves it (glide.ts routeTakeoff: every burn, the
 // mixes, a first rocket that fires nothing), and the proven line flown at every burn. One row a waypoint. Prints counts,
 // times and positions relative to the waypoint only, never a coordinate of the fixture.
@@ -103,7 +103,7 @@ for (const name of names) {
     sims += r.sims;
     return r;
   };
-  // Track F9e, `--trace <burn>`: every drawn line that rolls (proven or not) flown once at that burn, the brain's notes and
+  // `--trace <burn>`: every drawn line that rolls (proven or not) flown once at that burn, the brain's notes and
   // the last `--last` ticks before the line is left or lost: the place on the line, the distance from it, the speed, the
   // burn left, the room, and the line's own heading and slope there
   if (has('trace')) {
@@ -208,7 +208,7 @@ for (const name of names) {
   );
   if (has('tried')) for (const t of got.tried) console.log(`      ${rel(t)}`);
   if (has('each')) console.log(rows.join('\n'));
-  // Track F9e, `--fuzz n`: n more flights of the proven line, every rocket of each burning its own number of ticks (9 to
+  // `--fuzz n`: n more flights of the proven line, every rocket of each burning its own number of ticks (9 to
   // 21, drawn from a seeded generator: `--seed`), which no proof flies: the proof's burns are one length for all the
   // rockets of a flight, and two mixes
   if (has('fuzz')) {

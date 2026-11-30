@@ -68,37 +68,37 @@ const env: NodeJS.ProcessEnv = {
   ACT_BDS_PORT: port,
   PVE_BDS_CONTAINER: p.container,
   PVE_BDS_PORT: port,
-  SURV_BDS_CONTAINER: p.container, // Track S
+  SURV_BDS_CONTAINER: p.container,
   SURV_BDS_PORT: port,
-  CORE_BDS_CONTAINER: p.container, // Track Q: core-* (process manager, settings)
+  CORE_BDS_CONTAINER: p.container, // core-* (process manager, settings)
   CORE_BDS_PORT: port,
   CACHE_BDS_CONTAINER: p.container,
   CACHE_BDS_PORT: port,
-  FARM_BDS_CONTAINER: p.container, // Track U: farm-*, mine-* (farm-truth.ts)
+  FARM_BDS_CONTAINER: p.container, // farm-*, mine-* (farm-truth.ts)
   FARM_BDS_PORT: port,
-  FOOD_BDS_CONTAINER: p.container, // Track X: food-* (food-truth.ts)
+  FOOD_BDS_CONTAINER: p.container, // food-* (food-truth.ts)
   FOOD_BDS_PORT: port,
-  ...{ REG_BDS_CONTAINER: p.container, REG_BDS_PORT: port }, // Track AC: world-registry
-  GAUNT_BDS_CONTAINER: p.container, // Track W: gaunt-* (gaunt-truth.ts)
+  ...{ REG_BDS_CONTAINER: p.container, REG_BDS_PORT: port }, // world-registry
+  GAUNT_BDS_CONTAINER: p.container, // gaunt-* (gaunt-truth.ts)
   GAUNT_BDS_PORT: port,
-  GET_BDS_CONTAINER: p.container, // Track AD: get-* (get-truth.ts)
+  GET_BDS_CONTAINER: p.container, // get-* (get-truth.ts)
   GET_BDS_PORT: port,
-  ...{ BUILD_BDS_CONTAINER: p.container, BUILD_BDS_PORT: port }, // Track AL: build-* (build-truth.ts)
-  ...{ HOME_BDS_CONTAINER: p.container, HOME_BDS_PORT: port }, // Track AG: home-* (home-truth.ts)
-  ...{ EXPLORE_BDS_CONTAINER: p.container, EXPLORE_BDS_PORT: port }, // Track AI: explore-* (explore-truth.ts)
-  ...{ NETHER_BDS_CONTAINER: p.container, NETHER_BDS_PORT: port }, // Track AT: nether-* (nether-truth.ts)
-  ...{ BARI_BDS_CONTAINER: p.container, BARI_BDS_PORT: port }, // Track BB: nav-rules (bds-bari)
-  ...{ CRAFT_BDS_CONTAINER: p.container, CRAFT_BDS_PORT: port }, // Track AW: craft-* (craft-truth.ts)
+  ...{ BUILD_BDS_CONTAINER: p.container, BUILD_BDS_PORT: port }, // build-* (build-truth.ts)
+  ...{ HOME_BDS_CONTAINER: p.container, HOME_BDS_PORT: port }, // home-* (home-truth.ts)
+  ...{ EXPLORE_BDS_CONTAINER: p.container, EXPLORE_BDS_PORT: port }, // explore-* (explore-truth.ts)
+  ...{ NETHER_BDS_CONTAINER: p.container, NETHER_BDS_PORT: port }, // nether-* (nether-truth.ts)
+  ...{ BARI_BDS_CONTAINER: p.container, BARI_BDS_PORT: port }, // nav-rules (bds-bari)
+  ...{ CRAFT_BDS_CONTAINER: p.container, CRAFT_BDS_PORT: port }, // craft-* (craft-truth.ts)
   // Suites whose default server is one of the flight servers: without these a profile run of nav-water,
-  // nav-reach, nav-pillar, the fly-*/fall-* suites, test-harness or the quarry suites joined bds-fly (Track U2,
+  // nav-reach, nav-pillar, the fly-*/fall-* suites, test-harness or the quarry suites joined bds-fly (
   // 2026-11-16). test/unit/e2e-profile.test.ts fails when a suite reads a server variable missing here.
-  ...{ WATER_BDS_CONTAINER: p.container, WATER_BDS_PORT: port }, // Track W1: nav-water
+  ...{ WATER_BDS_CONTAINER: p.container, WATER_BDS_PORT: port }, // nav-water
   ...{ REACH_BDS_CONTAINER: p.container, REACH_BDS_PORT: port }, // nav-reach, nav-pillar
   ...{ FLY_BDS_CONTAINER: p.container, FLY_BDS_PORT: port }, // fly-truth.ts, test-harness
   ...{ FALL_BDS_CONTAINER: p.container, FALL_BDS_PORT: port }, // fall-truth.ts
   ...{ T1_BDS_CONTAINER: p.container, T1_BDS_PORT: port }, // test-harness
   ...{ QUARRY_BDS_CONTAINER: p.container, QUARRY_BDS_PORT: port }, // quarry-env.ts
-  ...{ BENCH_BDS_CONTAINER: p.container, BENCH_BDS_PORT: port }, // Track EF1: bench-* (bench-truth.ts; docs/benchmarks.md)
+  ...{ BENCH_BDS_CONTAINER: p.container, BENCH_BDS_PORT: port }, // bench-* (bench-truth.ts; docs/benchmarks.md)
 };
 console.error(`[e2e-profile] ${name}: ${p.container} (BDS ${p.build}) port ${port}, version ${p.version}, transport ${p.transport}`);
 const botDir = fileURLToPath(new URL('..', import.meta.url));

@@ -1,4 +1,4 @@
-// Tables fetched on demand: the Help tab (Track AM, GET /api/help, once) and the chest list (Track
+// Tables fetched on demand: the Help tab (GET /api/help, once) and the chest list (Track
 // AP, GET /api/chests, again on every open: it changes).
 import type { PanelChestRow } from '../shared.ts';
 import { nice, why, type El } from './dom.ts';

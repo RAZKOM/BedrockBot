@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track EF1 (docs/benchmarks.md "The protocol"): the common jobs side by side on a generated world
+// e2e (tag @bds), docs/benchmarks.md "The protocol": the common jobs side by side on a generated world
 // (seed 7, bds-world by default; the flight on bds-fly3 with the same world). Not a gate: a measurement. Each run is a
 // fresh bot (wired like the CLI, its world cache in a fresh directory: it has seen nothing of this world) at a fixed spot
 // of the job (SPOTS, chosen by bench-survey.test.ts), given the job's kit, the job's command typed by the console, and

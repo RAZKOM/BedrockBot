@@ -1,4 +1,4 @@
-// Sleeping in a bed (wave 7, Track W; docs/survival.md "Sleep"). Verified on BDS 1.26.60.6 with the
+// Sleeping in a bed (docs/survival.md "Sleep"). Verified on BDS 1.26.60.6 with the
 // truth pack (`truth:bed`, `truth:sleeping` = Player.isSleeping):
 //
 //   click   inventory_transaction item_use / click_block on either half of the bed (the chest / door
@@ -20,7 +20,7 @@
 //
 // While asleep the movement model does not know the sleeping pose: the input loop would report its
 // own body (1 correction per 16 ticks, measured: 37 in 30 s). The controller therefore holds the
-// reported position at the server's (InputLoop.setPose, Track AK: its own slot, so a dig or hotbar
+// reported position at the server's (InputLoop.setPose, its own slot, so a dig or hotbar
 // move that takes or clears the single setTickExtras slot leaves the pose alone): 0 corrections while asleep.
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
@@ -122,7 +122,7 @@ export interface SleepLoop {
   setCommand(c: { yaw?: number; pitch?: number }): void;
   waitTicks(n: number): Promise<void>;
   setTickExtras?(fn: ((tick: bigint) => Record<string, unknown> | undefined) | undefined): void;
-  /** Track AK: the pose slot (InputLoop.setPose); loops without it fall back to setTickExtras. */
+  /** the pose slot (InputLoop.setPose); loops without it fall back to setTickExtras. */
   setPose?(fn: ((tick: bigint) => Record<string, unknown> | undefined) | undefined): void;
 }
 
@@ -345,7 +345,7 @@ export class SleepController {
     this.holding = false;
   }
 
-  /** Track AK: the loop's pose slot, else (fakes, older loops) the tick-extras slot. */
+  /** the loop's pose slot, else (fakes, older loops) the tick-extras slot. */
   private poseSlot(): ((fn: ((tick: bigint) => Record<string, unknown> | undefined) | undefined) => void) | undefined {
     const l = this.d.loop;
     if (l.setPose) return l.setPose.bind(l);

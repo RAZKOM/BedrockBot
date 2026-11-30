@@ -1,4 +1,4 @@
-// Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)"): the world cache's box extract (world/cache/export.ts),
+// docs/flight.md "Real-cave benchmark": the world cache's box extract (world/cache/export.ts),
 // the cave worlds over it (corridor/cave.ts) and the cave bench's flight (corridor/cave-bench.ts) on a made-up cave,
 // and, when the private fixture is there (bot/fixtures-private/cave, CAVE_FIXTURE_DIR), a smoke run over the real one:
 // the routes resolve to standable cells and one leg of each mode flies. The scoreboard itself is the script's
@@ -54,7 +54,7 @@ describe('the box extract (world/cache/export.ts)', () => {
     expect(w.grid.solid(10, 95, 7)).toBe(false); // over it: the sky
     expect(w.grid.solid(10, 61, 18)).toBe(true); // an unknown chunk
     expect(w.query.liquidAt!(53, 60, 7)).toEqual({ liquid: 'water', height: 8 / 9 });
-    // Track F6: water is an obstacle to the flight (the grid and `solid`), not a floor (`floor`)
+    // water is an obstacle to the flight (the grid and `solid`), not a floor (`floor`)
     expect(w.grid.solid(53, 60, 7)).toBe(true);
     expect(w.solid(53, 60, 7)).toBe(true);
     expect(w.floor(53, 60, 7)).toBe(false);

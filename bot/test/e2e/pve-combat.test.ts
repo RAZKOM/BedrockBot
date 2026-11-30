@@ -2,10 +2,10 @@
 // another, a skeleton, and handles a creeper without explosion damage; guard mode fights a zombie
 // summoned 10 blocks from home and walks back home; flee runs to the shelter when the health is set
 // low with a hostile alive; `!kill player` is refused. Every hit is checked on the server side
-// (truth:hurtlog). Track V (wave 7) adds: a summoned phantom is not chased while a zombie walking up
+// (truth:hurtlog). Also: a summoned phantom is not chased while a zombie walking up
 // meanwhile is killed; 5 skeleton duels in iron armour with the arrow hits counted (truth:combatlog
 // projectile hits); a sword only in the main inventory is moved into the hotbar before the first strike
-// (truth:combatlog records the held item of every hit). Track AH (wave 9) adds re-targeting within reach
+// (truth:combatlog records the held item of every hit). Combat v3 adds re-targeting within reach
 // against the old single target, runs alternating (`PVE_RETARGET_RUNS` each, default 5; zombies with
 // resistance `PVE_RETARGET_RESISTANCE`, default 1 = 40 %): two zombies 2 blocks apart with the bot between
 // them (both die, the fight switches, hits printed), and a zombie behind the bot while it is sent at one
@@ -42,7 +42,7 @@ import {
 } from './pve-truth.ts';
 import type { Vec3 } from '../../src/world/types.ts';
 
-/** truth:combatlog records (packs/truth/src/combat.ts, Track V). */
+/** truth:combatlog records (packs/truth/src/combat.ts). */
 interface CombatRecord {
   tick: number;
   kind: 'hit' | 'trigger' | 'explosion' | 'projectile';
@@ -61,7 +61,7 @@ async function combatlog(b: PveBot, since: number): Promise<CombatRecord[]> {
 const SKELETON_RUNS = Number(process.env.PVE_SKELETON_RUNS ?? 5);
 const RETARGET_RUNS = Number(process.env.PVE_RETARGET_RUNS ?? 5);
 const RETARGET_RESISTANCE = Number(process.env.PVE_RETARGET_RESISTANCE ?? 1);
-/** Track M6: the re-targeting pair's gear: `strip` (the default: no armour, no weapon), `keep` (as summoned), `diamond` (the first zombie in diamond armour). */
+/** the re-targeting pair's gear: `strip` (the default: no armour, no weapon), `keep` (as summoned), `diamond` (the first zombie in diamond armour). */
 const FLANK_GEAR = process.env.PVE_FLANK_GEAR ?? 'strip';
 
 describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
@@ -73,9 +73,9 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
   beforeAll(async () => {
     await prepareServer();
     bot = await startPveBot('PveFight');
-    bot.pve.settings.set('mobReflex', false); // Track M1: these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
+    bot.pve.settings.set('mobReflex', false); // these measure the fight, the shield and the crowd rule alone (the reflex strikes on its own)
     await teleport(bot, centre(HOME));
-    // Track M5: the cells are shared by every bds-pve suite and run: the home spot is laid and cleared first (blocks left there
+    // the cells are shared by every bds-pve suite and run: the home spot is laid and cleared first (blocks left there
     // suffocated the bot in every case of one run)
     await cleanSpot(bot, HOME, { r: 18, entities: 48 });
     await armWithIronSword(bot);
@@ -84,7 +84,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
 
   afterAll(async () => {
     if (bot) {
-      measurements.push(deathLine(bot)); // Track M5: every death with its cause, the ones no mob caused marked
+      measurements.push(deathLine(bot)); // every death with its cause, the ones no mob caused marked
       await bot.truth.cleanup().catch(() => undefined);
       await bot.truth.clearAround(centre(HOME), 48).catch(() => undefined);
       await bot.stop();
@@ -131,7 +131,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     expect(b.built.respawn!.dead).toBe(false);
   }, 180_000);
 
-  // Track M1: the same fights with the reflex on (the default it ships with): killed, the bot alive
+  // the same fights with the reflex on (the default it ships with): killed, the bot alive
   it('kills 3 summoned zombies one after another with the reflex on (the default)', async () => {
     const b = bot!;
     const deaths0 = b.built.respawn!.deaths;
@@ -218,7 +218,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     const fleeMs = Date.now() - t0;
     const at = await until(async () => {
       const p = await b.truth.pos(b.name);
-      return hdist(p.location, centre(SHELTER)) < 2.1 ? p : undefined; // flee v2 (Track W) ends 'arrived' within 2 blocks
+      return hdist(p.location, centre(SHELTER)) < 2.1 ? p : undefined; // flee v2 ends 'arrived' within 2 blocks
     }, 30_000, 'at the shelter', 250);
     const line = `flee: fleeing ${fleeMs} ms after health 5, at the shelter ${fmt(at.location)} after ${Date.now() - t0} ms (${hdist(centre(HOME), centre(SHELTER)).toFixed(1)} blocks)`;
     console.log(line);
@@ -258,12 +258,12 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     }
   }, 60_000);
 
-  // ---- Track V (wave 7): targeting, weapon pull, archers -------------------------------------------
+  // ---- targeting, weapon pull, archers -------------------------------------------
 
   it('a sword only in the main inventory is moved into the hotbar before the first strike', async () => {
     const b = bot!;
     await b.truth.setHealth(b.name, 20);
-    // full food: the survival kit's own bite selects the beef after the fight and the held-after check read it (Track M5 runs)
+    // full food: the survival kit's own bite selects the beef after the fight and the held-after check read it (seen in earlier runs)
     await b.truth.ok('setfood', [b.name, 20, 5]);
     await teleport(b, centre(HOME));
     await b.truth.ok('clear', [b.name]);
@@ -290,7 +290,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     expect(held.typeId).toBe('minecraft:iron_sword');
   }, 120_000);
 
-  // Track T2 follow-up: the same with every slot full (a bot that fights mobs fills its inventory with their drops): no free
+  // the same with every slot full (a bot that fights mobs fills its inventory with their drops): no free
   // slot to park a hotbar item in, so the sword and the hotbar's least useful stack exchange places in one request
   // (skills/container/hotbar-moves.ts, the survival kit's exchange). Before, this pull failed `no_space` without a word and
   // the fight went on with whatever the hotbar held.
@@ -418,9 +418,9 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     await teleport(b, centre(HOME));
   }, 120_000 * SKELETON_RUNS);
 
-  // ---- Track AH (wave 9): re-targeting within reach ------------------------------------------------
+  // ---- re-targeting within reach ------------------------------------------------
 
-  /** Track M6: the gear of the pair's zombies (PVE_FLANK_GEAR: strip, the default; keep; diamond on the first). */
+  /** the gear of the pair's zombies (PVE_FLANK_GEAR: strip, the default; keep; diamond on the first). */
   async function zombieGear(zs: MobInfo[], spots: { x: number; z: number }[]): Promise<void> {
     const gear = FLANK_GEAR;
     if (gear === 'keep') return;
@@ -449,11 +449,11 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     await b.truth.cleanup();
     await teleport(b, centre(at));
     // the cells are shared by every bds-pve suite: blocks left at the spot (a seal-in's walls) suffocated the bot
-    // (2026-11-16: `death.attack.inWall` in 2 of 5 runs, counted as zombie hits); Track M5: cleanSpot for every case
+    // (2026-11-16: `death.attack.inWall` in 2 of 5 runs, counted as zombie hits); cleanSpot for every case
     await cleanSpot(b, at, { r: 12, entities: 16 });
     await b.truth.setHealth(b.name, 20);
     await until(() => (b.pve.health() >= 20 ? true : undefined), 5_000, 'health 20');
-    // Track M5: a flight on foot the last run started (its zombies took the bot under 14) still walked home 90 blocks away
+    // a flight on foot the last run started (its zombies took the bot under 14) still walked home 90 blocks away
     // after the teleport, and the next run's zombies were never in view (`timed out waiting for tracked`, 2026-11-16)
     b.pve.stop();
     const since = await b.truth.now();
@@ -463,15 +463,15 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     const spots = layout === 'flank' ? [{ x: c.x + 1, z: c.z }, { x: c.x - 1, z: c.z }] : [{ x: c.x + 8, z: c.z }, { x: c.x - 1.5, z: c.z }];
     const zs: MobInfo[] = [];
     for (const p of spots) zs.push(await b.truth.summon('zombie', { x: p.x, y: FEET_Y, z: p.z }));
-    // Track M6: a summoned zombie may come with armour or a weapon (the server's own chances: of 60 summoned on 2026-11-16
-    // one took 8 hits at 2.8 where the rest took 4 or 5 at 4.1 to 4.6; Track M5 saw one deal 24 in 5 hits). The resistance
+    // a summoned zombie may come with armour or a weapon (the server's own chances: of 60 summoned on 2026-11-16
+    // one took 8 hits at 2.8 where the rest took 4 or 5 at 4.1 to 4.6; an earlier run saw one deal 24 in 5 hits). The resistance
     // stands in for armour, so the gear goes and every run is the same (PVE_FLANK_GEAR=keep: as summoned; diamond: the
     // first zombie in diamond armour, the slow kill that took the bot under fleeHealth)
     await zombieGear(zs, spots);
     for (const z of zs) await b.truth.effect(z.entityId, 'resistance', 120, RETARGET_RESISTANCE);
     if (layout === 'far') await b.truth.effect(zs[0]!.entityId, 'slowness', 120, 255);
     const rids = [await tracked(b, zs[0]!), await tracked(b, zs[1]!)];
-    // Track M6: the flank flake was the bot's own flight on foot. Two zombies hit 3 at a time; after 5 hits (15, as in the
+    // the flank flake was the bot's own flight on foot. Two zombies hit 3 at a time; after 5 hits (15, as in the
     // failed runs) the health is 5, under fleeHealth 8, and the controller's flight takes the body out of the fight: the
     // fight keeps going to its 600-tick timeout with the bot walking away, three fights pass 40 s with one zombie left
     // (reproduced at will with PVE_FLANK_GEAR=diamond: the slower kill takes the bot under 8 in every run). The case
@@ -513,7 +513,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
     const dead = states.filter((x) => x.valid === false || (x.health ?? 1) <= 0).length;
     const log = (await b.truth.hurtlog(since)).events;
     const hurt = log.filter((h) => h.victimName === b.name);
-    // Track M6: what the bot's hits did to each zombie (armour shows as a lower damage a hit)
+    // what the bot's hits did to each zombie (armour shows as a lower damage a hit)
     const struck = zs
       .map((z, i) => {
         const hs = log.filter((h) => h.damagerName === b.name && h.victimId === z.entityId);
@@ -558,8 +558,8 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
           console.log(died);
           measurements.push(died);
         }
-        if (mode === 'on') expect(r.dead).toBe(2); // the shipped behaviour must finish both; the single-target baseline is a comparison only (it lost one of two in 1 of 5 runs after Track AO's watchdog)
-        // far: what re-targeting guarantees is the switch to the zombie behind, in every run (Track M2: 10 runs each, 11 retargets in 10 runs)
+        if (mode === 'on') expect(r.dead).toBe(2); // the shipped behaviour must finish both; the single-target baseline is a comparison only (it lost one of two in 1 of 5 runs after the stall watchdog came in)
+        // far: what re-targeting guarantees is the switch to the zombie behind, in every run (10 runs each, 11 retargets in 10 runs)
         if (mode === 'on' && layout === 'far') expect(r.retargets).toBeGreaterThanOrEqual(1);
       }
       const line = `${layout} over ${RETARGET_RUNS} runs each: re-targeting on ${sum.on.hits} hits (${sum.on.damage.toFixed(1)} damage, ${sum.on.retargets} retargets, ${sum.on.ticks} fight ticks), single target ${sum.off.hits} hits (${sum.off.damage.toFixed(1)} damage, ${sum.off.ticks} fight ticks)`;
@@ -567,7 +567,7 @@ describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
       measurements.push(line);
       expect(sum.on.retargets).toBeGreaterThanOrEqual(1);
       // flank: no reduction measured (docs/pve.md "Targeting": knockback keeps both zombies off either way); not worse beyond noise.
-      // far: the two sides overlap run by run (Track M2, 10 runs each: on 0 or 1 hit a run, 7 in all; off 1 or 2, 14 in all; Track
+      // far: the two sides overlap run by run (10 runs each: on 0 or 1 hit a run, 7 in all; off 1 or 2, 14 in all; Track
       // M1 saw 7 against 5 over 5), so a sum compared with no margin fails by chance; the bar is the same as flank's
       expect(sum.on.hits).toBeLessThanOrEqual(sum.off.hits + RETARGET_RUNS);
       await b.truth.cleanup();

@@ -1,5 +1,5 @@
-// Track K4 (ADR 0108, docs/flight.md "An elytra on hand"): a flyable elytra on hand. Track F20 made the takeoff ask
-// whether the elytra covers the trip (fly/wear.ts tripCover) and walk a trip it does not cover; nothing renewed an elytra,
+// decision 0108, docs/flight.md "An elytra on hand": a flyable elytra on hand. The takeoff asks
+// whether the elytra covers the trip (fly/wear.ts tripCover) and walks a trip it does not cover; nothing renewed an elytra,
 // so once the one on the back was worn every long trip was walked although a better one lay in the inventory, in a
 // carried shulker box or in a chest at home. Pure rules here (the wiring: chat/commands-elytra.ts, the process and the
 // chore: tasks/process/elytra.ts):
@@ -35,7 +35,7 @@ export interface ElytraPiece {
   inBox?: number;
   left: number;
   mending: boolean;
-  /** Track F21: the Unbreaking level (0 or absent: none): a trip costs it a share of the uses (fly/wear.ts useShare). */
+  /** the Unbreaking level (0 or absent: none): a trip costs it a share of the uses (fly/wear.ts useShare). */
   unbreaking?: number;
 }
 
@@ -67,7 +67,7 @@ export function boxElytra(raw: unknown): { inBox: number; left: number; mending:
     if (typeof name !== 'string' || !isElytra(name)) return;
     const slot = e.Slot?.value;
     const dmg = e.tag?.value?.Damage?.value;
-    const it = { enchants: tagEnchants(e.tag?.value) }; // Track K5: the one enchantment reader
+    const it = { enchants: tagEnchants(e.tag?.value) }; // the one enchantment reader
     const mending = hasMending(it);
     const ub = unbreakingLevel(it);
     out.push({ inBox: typeof slot === 'number' ? slot : i, left: Math.max(0, elytraMax() - (typeof dmg === 'number' ? dmg : 0)), mending, ...(ub > 0 ? { unbreaking: ub } : {}) });
@@ -113,7 +113,7 @@ export function limitOf(p: Pick<ElytraPiece, 'mending'>, toolWearLimit: number):
 }
 
 /**
- * Track F21: the uses of a bare elytra the piece is worth over its worn limit: its uses over the limit over the share of
+ * the uses of a bare elytra the piece is worth over its worn limit: its uses over the limit over the share of
  * the gliding seconds that cost it a use (an Unbreaking III elytra with 60 over the limit flies what a bare one with 230
  * does). The stock rule ranks and compares pieces by this, and `{ uses }` needs are counted in it.
  */
@@ -130,7 +130,7 @@ export function covers(p: Pick<ElytraPiece, 'left' | 'mending' | 'unbreaking'>, 
 
 /**
  * The trip no elytra covers (more than a new one has over the limit): no spare helps. `unbreaking`: the highest
- * Unbreaking level of the elytra to hand (Track F21: a new one of that level is what the question is asked of).
+ * Unbreaking level of the elytra to hand (a new one of that level is what the question is asked of).
  */
 export function neverCovered(toolWearLimit: number, need: ElytraNeed, unbreaking = 0): boolean {
   if ('uses' in need) return need.uses > (elytraMax() - limitOf({ mending: false }, toolWearLimit)) / useShare(unbreaking);
@@ -162,7 +162,7 @@ export type ElytraChoice =
  */
 export function chooseElytra(s: ElytraState, toolWearLimit: number, need: ElytraNeed, allow: ElytraAllow): ElytraChoice {
   if (s.current && covers(s.current, toolWearLimit, need)) return { kind: 'ok', current: s.current };
-  // (Track F21: a far trip is asked of the best Unbreaking level to hand; the pieces are ranked by what they fly, not their uses)
+  // (a far trip is asked of the best Unbreaking level to hand; the pieces are ranked by what they fly, not their uses)
   const level = Math.max(0, s.current?.unbreaking ?? 0, ...s.spares.map((p) => p.unbreaking ?? 0));
   if (neverCovered(toolWearLimit, need, level)) return { kind: 'none', why: 'no elytra covers it (more than a new one has)', never: true };
   const worth = (p: ElytraPiece): number => spendable(p, toolWearLimit);
@@ -199,7 +199,7 @@ export function pieceLine(p: Pick<ElytraPiece, 'left' | 'mending' | 'unbreaking'
 
 const roundBlocks = (n: number): number => (n >= 1000 ? Math.round(n / 100) * 100 : Math.round(n / 10) * 10);
 
-/** The longest flight (blocks, over flat ground, no hold) the uses over the limit cover: tripUses searched (tripReach counts a held goal, so it says 0 for a short reach); `unbreaking`: the level (Track F21). */
+/** The longest flight (blocks, over flat ground, no hold) the uses over the limit cover: tripUses searched (tripReach counts a held goal, so it says 0 for a short reach); `unbreaking`: the level. */
 export function reachBlocks(left: number, limit: number, unbreaking = 0): number {
   if (left <= limit) return 0;
   let lo = 0;
@@ -232,7 +232,7 @@ export function elytraLine(s: ElytraState, toolWearLimit: number): string {
 }
 
 /**
- * Track K4: what the unloader stores of the carried elytra (inventory slots). The elytra with the most uses (worn or
+ * what the unloader stores of the carried elytra (inventory slots). The elytra with the most uses (worn or
  * carried) always stays: it is the one the stock rule puts on. Every other carried one that is low (under ELYTRA_LOW_USES
  * over its worn limit: it covers a flight of about 1 500 blocks at most) and has no Mending is stored: it is what a swap left
  * behind, and nothing but a trip shorter than that would ever put it on again. A spare above that line is kept (a fresh
@@ -241,7 +241,7 @@ export function elytraLine(s: ElytraState, toolWearLimit: number): string {
  */
 export function elytraToStore(s: Pick<ElytraState, 'current' | 'spares'>, toolWearLimit: number): Set<number> {
   const all = [...(s.current ? [s.current] : []), ...s.spares.filter((p) => p.source === 'loose')];
-  // the best: the most it flies (Track F21: an Unbreaking one's uses count for more), the one on the back on a tie, then the first slot
+  // the best: the most it flies (an Unbreaking one's uses count for more), the one on the back on a tie, then the first slot
   const worth = (p: ElytraPiece): number => spendable(p, toolWearLimit);
   const best = [...all].sort((a, b) => worth(b) - worth(a) || (a.source === 'back' ? -1 : b.source === 'back' ? 1 : (a.slot ?? 0) - (b.slot ?? 0)))[0];
   const low = (p: ElytraPiece): boolean => !p.mending && worth(p) < ELYTRA_LOW_USES;

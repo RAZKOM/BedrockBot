@@ -1,4 +1,4 @@
-// Helpers for the builder e2e tests (wave 9, Track AL; docs/build.md) against bds-build (udp/19200,
+// Helpers for the builder e2e tests (docs/build.md) against bds-build (udp/19200,
 // flat world, DIFFICULTY peaceful, truth pack with truth:blocksdiff; docker/compose.build.yml). Each
 // test file runs the real afk task (tasks/registry.ts, wired by tasks/context.ts like the CLI) on its
 // own connection with a unique name, waypoints and settings in memory (--no-config), structure files
@@ -125,7 +125,7 @@ export interface BuildBot {
   stop(): Promise<void>;
 }
 
-/** Track B6: BUILD_LOG_FILE=<file>: every captured line appended to it as it comes (vitest holds a test's console until it ends). */
+/** BUILD_LOG_FILE=<file>: every captured line appended to it as it comes (vitest holds a test's console until it ends). */
 const LOG_FILE = process.env.BUILD_LOG_FILE;
 
 function capture(scope: string, into: string[]) {
@@ -152,7 +152,7 @@ function capture(scope: string, into: string[]) {
   };
 }
 
-/** Track B3: more for a bot: its name (a restart reconnects as the same player), CLI values, settings set before it connects. */
+/** more for a bot: its name (a restart reconnects as the same player), CLI values, settings set before it connects. */
 export interface BuildBotExtra {
   name?: string;
   values?: Record<string, unknown>;
@@ -160,11 +160,11 @@ export interface BuildBotExtra {
   /** Called with the bot's context before it connects (a world cache attached, as the CLI does). */
   attach?: (built: BuiltContext) => void;
   /**
-   * Track B3: put the bot here as soon as it has spawned (a server keeps a returning player where it left; the test
+   * put the bot here as soon as it has spawned (a server keeps a returning player where it left; the test
    * server's offline players come back at the world spawn).
    */
   at?: Vec3;
-  /** Track B16: reconnect after a kick or a drop (a short backoff); off by default, as before. */
+  /** reconnect after a kick or a drop (a short backoff); off by default, as before. */
   reconnect?: boolean;
 }
 

@@ -1,8 +1,8 @@
-// Track T2 follow-up (docs/pve.md "Weapon pull"): the hotbar puller with a full inventory. With no free main-inventory slot
+// docs/pve.md "Weapon pull": the hotbar puller with a full inventory. With no free main-inventory slot
 // the wanted item and the hotbar item the pull would have parked exchange places by one `swap` (the survival kit's
 // `exchange`, under the screen the pull holds), for a weapon, a dig tool and a breeding item; the item given up is chosen as
 // for parking (never a candidate of the job, never `keep`, the held slot last); a refused exchange leaves the slots as they
-// were; a failed pull is said in the log once a minute a job and reason. The hotbar-moves tests of Track V are unchanged.
+// were; a failed pull is said in the log once a minute a job and reason. The hotbar-moves tests are unchanged.
 import { describe, expect, it } from 'vitest';
 import { bladeScore } from '../../../src/skills/combat/combat.ts';
 import { ensureInHotbar, HotbarPuller, PULL_LOG_MS, type HotbarMoveContainers } from '../../../src/skills/container/hotbar-moves.ts';

@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU (docs/flight.md): the glide itself on bds-fly (flat, peaceful,
+// e2e (tag @bds), docs/flight.md: the glide itself on bds-fly (flat, peaceful,
 // fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the flight kit:
 //   glide   `!fly x y z` 100 blocks over flat ground: a takeoff from flat ground (a jump, start_gliding
 //           while falling, one rocket), the cruise and a landing on the ground with 0 damage (the

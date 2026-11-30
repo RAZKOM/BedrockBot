@@ -1,4 +1,4 @@
-// Track I1 (docs/runbook.md "Tests on the Mac (Track I1)"): the test-host runner's guards, without ssh. The bench worker
+// docs/runbook.md "Tests on the Mac": the test-host runner's guards, without ssh. The bench worker
 // cap (bot/scripts/workers.ts), the runner's refusals and its --dry-run, the live bot's `!test` series read from its
 // log (scripts/mac/live.mjs), and that the committed files name no machine or home folder.
 import { spawnSync } from 'node:child_process';

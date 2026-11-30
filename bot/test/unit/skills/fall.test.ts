@@ -1,4 +1,4 @@
-// Track BI: long falls and the water bucket clutch without a server: the measured Bedrock damage model
+// long falls and the water bucket clutch without a server: the measured Bedrock damage model
 // (skills/fall/damage.ts), the waterloggable table and the clutch target rule (waterlog.ts), the live policy
 // (policy.ts), the planner's long drops and their costs (fall/plan.ts through nav/astar.ts), the note on a
 // refused fall (explain.ts), and the FallGuard's clutch in a closed loop: the click's tick and reach, the
@@ -257,7 +257,7 @@ describe('the note on a refused fall', () => {
     expect(explainFallRefusal(nav, guard(undefined), undefined, BELOW)).toBeUndefined();
     // the budget: a big world is cut off, never a long block of the tick
     const big = new NavGrid(hillyGen(7));
-    // (Track REL3: on the unit run's work clock the plan stops at its EXPLAIN_MS of work; the wall-clock bound, under
+    // (on the unit run's work clock the plan stops at its EXPLAIN_MS of work; the wall-clock bound, under
     // 8 x EXPLAIN_MS, is in the perf project: test/perf/fall.perf.test.ts)
     const w0 = workNow();
     explainFallRefusal({ grid: big, planOptions: () => ({}) }, guard(policy()), { x: -60, y: -40, z: -60 }, { type: 'block', p: { x: 60, y: -40, z: 60 } });
@@ -558,7 +558,7 @@ describe('closed loop: the navigator drops 12 blocks; the FallGuard clutches', (
 });
 
 describe('planner cost of the long-drop scan', () => {
-  // Track REL3: the work side (nodes expanded with falls on against off). The wall-clock bound (falls on p99 under
+  // the work side (nodes expanded with falls on against off). The wall-clock bound (falls on p99 under
   // max(80 ms, 2.5 x off)) is in the perf project (test/perf/fall.perf.test.ts): under load this case timed out (42 s)
   it('300 random paths on the hilly world: with falls on the searches stay in the node budget', () => {
     const w = hillyGen(42);

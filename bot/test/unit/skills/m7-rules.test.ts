@@ -1,5 +1,5 @@
-// Track M7 (docs/pve.md "Track M7", ADR 0079 addendum): the live kit's margin. The rush on a witch (FightOptions.rush,
-// PveController.witchRushes) and the guard tests for this track's rules.
+// docs/pve.md "Track M7", decision 0079 addendum: the live kit's margin. The rush on a witch (FightOptions.rush,
+// PveController.witchRushes) and the guard tests for these rules.
 import { describe, expect, it } from 'vitest';
 import { CombatController, RUSH_CREEPER_NEAR } from '../../../src/skills/combat/combat.ts';
 import { MobTracker } from '../../../src/skills/combat/hostiles.ts';
@@ -216,7 +216,7 @@ describe('guard rushes a witch it fights first (witchRush)', () => {
     s.pve.d.world.inventory.setItem(0, 0, { name: 'diamond_sword', networkId: 2, count: 1, metadata: 0 });
     expect(s.pve.witchRushes(w, me)).toBe(true);
     s.pve.d.world.inventory.setItem(0, 0, { name: 'iron_sword', networkId: 3, count: 1, metadata: 0 });
-    expect(s.pve.witchRushes(w, me)).toBe(false); // five hits or more: Track M5's witchCrowd rows
+    expect(s.pve.witchRushes(w, me)).toBe(false); // five hits or more: the witchCrowd rows
     s.pve.d.world.inventory.setItem(0, 0, { name: 'netherite_sword', networkId: 1, count: 1, metadata: 0 });
     s.pve.settings.set('mobReflex', false);
     expect(s.pve.witchRushes(w, me)).toBe(false); // nothing strikes the mobs in reach the fight leaves alone

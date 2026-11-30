@@ -1,4 +1,4 @@
-// Track M3 (docs/flight.md "The landing looks at hostile mobs"): the offline harness of the landing's look at hostile
+// docs/flight.md "The landing looks at hostile mobs": the offline harness of the landing's look at hostile
 // mobs. The FlightBrain flies a whole trip on the physics engine (stepBody) as in fly-worlds.ts, with scripted hostiles
 // on the ground round the landing and the trip's own late look (tasks/process/fly.ts watchLanding: the chosen cell asked
 // against the hostiles, the landing searched again and the flight retargeted). The hostiles follow the server's rules

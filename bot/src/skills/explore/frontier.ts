@@ -1,4 +1,4 @@
-// The frontier of `!explore` (wave 9, Track AI; docs/explore.md): which 16-block cell (= chunk
+// The frontier of `!explore` (docs/explore.md): which 16-block cell (= chunk
 // column) to walk to next, and where in it to stand. Pure functions over what the world cache knows.
 //
 //   cells      the chunk columns whose centre lies within the radius of the centre (home, else where
@@ -39,7 +39,7 @@ export interface ExploreCache {
   known(cx: number, cz: number): boolean;
   /** The loaded column's summary, else the cached one. */
   summary(cx: number, cz: number): ColumnSummary | undefined;
-  /** Track AF's herd marks. */
+  /** The herd marks. */
   readonly herds?: { readonly size: number } | undefined;
 }
 

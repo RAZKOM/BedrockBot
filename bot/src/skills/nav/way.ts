@@ -1,4 +1,4 @@
-// Track W2 way (docs/pathfinding.md "A walk keeps to its way"; decisions/0088-a-walk-keeps-to-its-way.md): the whole way a
+// docs/pathfinding.md "A walk keeps to its way"; decisions/0088-a-walk-keeps-to-its-way.md: the whole way a
 // goto walks, kept. A way handed in (GotoOptions.way: the landing probe's path from the cell a flight landed on), the
 // way of an interrupted goto taken up again (GotoOptions.resume), or the goto's own plan once it reaches the goal. A
 // re-plan after a correction or off the path walks on along it from the node the body stands on, or rejoins it a few
@@ -17,7 +17,7 @@ import type { NavGrid } from './grid.ts';
 
 /**
  * The body stands on a node of its way when its feet are within these of the node: by the plane its cell or the next
- * one's centre, by height its level (Track BE's skip-ahead, 0.6). Not a level off: a body 1 block over a node that is
+ * one's centre, by height its level (the follower's skip-ahead, 0.6). Not a level off: a body 1 block over a node that is
  * left by a drop of 3 falls 4 and is hurt (the closed loop over the cave, a resume after a detour: 1 HP every run with
  * 1.1 here).
  */

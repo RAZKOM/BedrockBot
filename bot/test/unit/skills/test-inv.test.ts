@@ -1,4 +1,4 @@
-// Track T3: `!test inv` (skills/test/inv.ts): what stays in place, the presets, the plans, and the runner against a fake
+// `!test inv` (skills/test/inv.ts): what stays in place, the presets, the plans, and the runner against a fake
 // server that runs /replaceitem, /give and /clear on a fake inventory the way BDS 1.26.60 does (docs/inventory.md).
 import { describe, expect, it } from 'vitest';
 import type { CommandResult } from '../../../src/skills/test/command.ts';
@@ -208,7 +208,7 @@ describe('the plans', () => {
     const snap = snapshotInv(s);
     const plan = planPreset(snap, 'full');
     const kept = new Set([0, 1, 4, 9, 10, 11, 12]);
-    const food = new Set([3, 13]); // Track T3 follow-up: the cooked beef and the bread stay where they are
+    const food = new Set([3, 13]); // the cooked beef and the bread stay where they are
     expect(plan.free).toHaveLength(27);
     expect(plan.fed.map((f) => f.slot)).toEqual([3, 13]);
     for (const c of plan.commands) {
@@ -252,7 +252,7 @@ describe('the plans', () => {
     expect(r.commands.every((c) => /slot\.(hotbar|inventory) /.test(c))).toBe(true);
     // the potion's metadata comes back as data
     expect(r.commands.some((c) => c.endsWith('potion 1 5'))).toBe(true);
-    // Track T3 follow-up: every slot to empty before any saved stack (no saved partial stack beside a preset's stack of its item)
+    // every slot to empty before any saved stack (no saved partial stack beside a preset's stack of its item)
     const lastAir = r.commands.map((c) => c.endsWith(' air')).lastIndexOf(true);
     const firstSet = r.commands.findIndex((c) => !c.endsWith(' air'));
     expect(lastAir).toBeGreaterThanOrEqual(0);

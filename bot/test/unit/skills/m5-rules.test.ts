@@ -1,4 +1,4 @@
-// Track M5 (docs/pve.md "Track M5: witches and arrows under poison", ADR 0079 addendum): the guard tests for this track's rules.
+// docs/pve.md "witches and arrows under poison", decision 0079 addendum: the guard tests for this track's rules.
 import { describe, expect, it, vi } from 'vitest';
 import { FOOD_SPRINT_EAT, PveController, PVE_RULES_DEFAULT, segmentDistance, SHOOTER_LOST_FAR, SHOOTER_MEMORY_MS, SHOOTER_WAY, WITCH_CROWD_HEALTH } from '../../../src/tasks/pve.ts';
 import { Inventory } from '../../../src/world/inventory.ts';

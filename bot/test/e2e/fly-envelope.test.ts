@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F0 (docs/flight-envelope.md): what bds-fly does for the flight-v2 manoeuvres,
+// e2e (tag @bds), docs/flight-envelope.md: what bds-fly does for the flight-v2 manoeuvres,
 // flown by scripts (fly-envelope-harness.ts) and compared tick by tick with the model stepped from the
 // server's state. FLY_ENV=<case,case> picks cases (default: smoke, the quick check; all: the whole envelope, about 90 min); FLY_ENV_N scales the repetitions;
 // FLY_ENV_OUT=<dir> keeps every run's JSON (default: the OS temp dir's fly-envelope folder).

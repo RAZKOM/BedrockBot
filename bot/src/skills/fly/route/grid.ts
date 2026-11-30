@@ -1,4 +1,4 @@
-// Track F2: the voxel grid the route planner searches and the swept collision of the gliding box through it.
+// the voxel grid the route planner searches and the swept collision of the gliding box through it.
 //
 // The body while gliding is a 0.6 x 0.6 x 0.6 box over the feet (physics.ts GLIDE.height; moveBody moves
 // that box). One tick of flight moves it up to about 2.5 blocks, more than a cell, so a check at the tick's
@@ -14,7 +14,7 @@ import { RISK_RANGE } from './types.ts';
 /** The grid the search reads: `solid` is true for a solid or unknown cell. */
 export interface RouteGrid {
   solid(x: number, y: number, z: number): boolean;
-  /** Track F6: the box the grid knows (a worker's snapshot: everything outside is solid), so a distance field (field.ts) can stay inside it. */
+  /** the box the grid knows (a worker's snapshot: everything outside is solid), so a distance field (field.ts) can stay inside it. */
   bounds?: { min: Vec3; size: Vec3 };
 }
 
@@ -120,10 +120,3 @@ export function boxClear(grid: RouteGrid, p: Vec3, margin: number): SweepResult 
   return sweep(grid, p, p, margin);
 }
 
-/** The lowest solid cell at or under `y` in column (x, z) within `depth` cells, as the feet height on it; undefined when none. */
-export function floorUnder(grid: RouteGrid, x: number, y: number, z: number, depth = 64): number | undefined {
-  const cx = Math.floor(x);
-  const cz = Math.floor(z);
-  for (let cy = Math.floor(y) - 1; cy >= Math.floor(y) - depth; cy--) if (grid.solid(cx, cy, cz)) return cy + 1;
-  return undefined;
-}

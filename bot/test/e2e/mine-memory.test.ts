@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track Z (PLAN.md 7.14 + 7.12; docs/mining.md "Ore memory across restarts") on bds-dig
+// e2e (tag @bds), ore memory (PLAN.md 7.14 + 7.12; docs/mining.md "Ore memory across restarts") on bds-dig
 // (flat world, truth pack):
 //   run 1   an in-process bot with a world cache (the CLI's layout: <root>/<server id>) stands next to a
 //           small cave with 4 exposed coal ores; its OreMemory scan records them, which flags their
@@ -176,7 +176,7 @@ describe.skipIf(!E2E)('@bds mine: ore memory survives a restart (Track Z)', () =
     const logDir = mkdtempSync(join(tmpdir(), 'bb-mine-log-'));
     cli = spawn(
       process.execPath,
-      ['src/index.ts', '--task', 'afk', '--walk', '--host', DIG_HOST, '--port', String(DIG_PORT), ...CLI_TARGET_ARGS, '--username', name2, '--no-reconnect', '--log-dir', logDir, '--set', 'mineSeenOnly=on', ...(process.env.MINE_MODE ? ['--set', `mineMode=${process.env.MINE_MODE}`] : [])], // Track BD: MINE_MODE
+      ['src/index.ts', '--task', 'afk', '--walk', '--host', DIG_HOST, '--port', String(DIG_PORT), ...CLI_TARGET_ARGS, '--username', name2, '--no-reconnect', '--log-dir', logDir, '--set', 'mineSeenOnly=on', ...(process.env.MINE_MODE ? ['--set', `mineMode=${process.env.MINE_MODE}`] : [])], // MINE_MODE
       { cwd: BOT_DIR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, BEDROCKBOT_CACHE_DIR: root } },
     );
     cli.stdout?.on('data', (d: Buffer) => (out += d.toString()));
@@ -208,7 +208,7 @@ describe.skipIf(!E2E)('@bds mine: ore memory survives a restart (Track Z)', () =
       return (i.counts['minecraft:coal'] ?? 0) >= 4 || Date.now() - tCmd > minedMs + 20_000 ? i : undefined;
     }, 30_000, 'coal collected', 500);
     const controlLeft = await Promise.all(control.map(blockName));
-    const BARITONE = (process.env.MINE_MODE ?? 'baritone') === 'baritone'; // Track BD (the CLI's default mode): mode baritone logs one composite per goto (`nearest coal_ore at x y z, 48 blocks`)
+    const BARITONE = (process.env.MINE_MODE ?? 'baritone') === 'baritone'; // the CLI's default mode: mode baritone logs one composite per goto (`nearest coal_ore at x y z, 48 blocks`)
     const targets = out.split('\n').filter((l) => l.includes(BARITONE ? 'mine: composite' : 'mine: target'));
     const first = targets[0] ?? '';
     notes.push(`run 2: 4 remembered ores mined ${minedMs} ms after !mine; inventory ${JSON.stringify(inv.counts)}; control ${controlLeft.join(',')}`);

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B14 (ADR 0140, docs/build.md "Every block of a file"): a small structure file holding every
+// e2e (tag @bds), decision 0140, docs/build.md "Every block of a file": a small structure file holding every
 // kind the builder used to refuse or skip, built to the end with nothing refused and nothing skipped. On bds-build
 // (flat, peaceful, truth pack), in its own random area, with the default `buildColumnMax` (6):
 //

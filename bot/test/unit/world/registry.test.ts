@@ -154,7 +154,7 @@ describe(`world registry shim (${FIXTURE_VERSION})`, () => {
   it('falls back to the default (newest) shim for an unknown version, with a warning', () => {
     const warnings: string[] = [];
     const reg = new BlockRegistry({ version: '9.9.9', logger: { ...silentLogger, warn: (m: string) => warnings.push(m) } });
-    expect(reg.shim).toBe(SHIMS[0]); // the newest (1.26.70 since Track U2)
+    expect(reg.shim).toBe(SHIMS[0]); // the newest (1.26.70)
     expect(warnings[0]).toContain('no world version shim for 9.9.9');
   });
 });

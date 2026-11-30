@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track BI: the water bucket clutch on bds-gaunt (fall-truth.ts), each case twice:
+// e2e (tag @bds), the water bucket clutch on bds-gaunt (fall-truth.ts), each case twice:
 //   planned    a 15-block stone tower, the goal on the ground east of it, a water bucket in the hotbar, health
 //              20 and no Health Boost: the 12 HP fit the budget (20 - margin 8), so the walk plans the drop; it
 //              is more than half the budget, so the FallGuard clutches it: the water on the landing block, 0

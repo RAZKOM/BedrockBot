@@ -61,7 +61,7 @@ export class FakeLoop implements CombatLoop {
 
 export class FakeMover implements CombatMover {
   gotos: { goal: Goal; sprint: boolean | undefined }[] = [];
-  /** Track M9: each goto's options, in the order of `gotos`. */
+  /** each goto's options, in the order of `gotos`. */
   readonly gotoOpts: (GotoOptions | undefined)[] = [];
   cancels = 0;
   private pending: ((r: SkillResult) => void) | undefined;

@@ -1,4 +1,4 @@
-// A starter farm as processes (Track E6, docs/farming.md "A starter farm", ADR 0102).
+// A starter farm as processes (docs/farming.md "A starter farm", decision 0102).
 //
 // - FarmNewProcess (user, priority 40): the plot work of `!farm new` (skills/farm/setup.ts FarmPlotJob: seeds, water,
 //   clear, till, plant, fence). Guard, flee and night pre-empt it; a resume goes on with the phase it was in.
@@ -6,7 +6,7 @@
 //   user process and the food chore idle, at the bot's own farm (the `farm` waypoint within FARM_CHORE_RANGE): when
 //   FARM_RIPE crops (or a quarter of the crops) are ripe, or the food carried is under `foodMin` and the ripe crops and
 //   the wheat carried make a loaf, it harvests and replants the field (the farmer's loop) and crafts bread from the wheat.
-//   The food chore lets it go first (`farmFirst`): the hunt runs only when the farm has nothing to give. Track E8: with
+//   The food chore lets it go first (`farmFirst`): the hunt runs only when the farm has nothing to give. with
 //   SEED_TOPUP_BARE farmland cells bare and nothing to harvest, it breaks grass round the plot for seeds and plants them.
 import type { RuntimeSettings } from '../../config/settings.ts';
 import type { Vec3 } from '../../connection/types.ts';
@@ -42,7 +42,7 @@ export function hungryRipeOf(wheat: number): number {
 const CHECK_MS = 5000;
 export const FARM_IDLE_MS = 5 * 60_000;
 /**
- * Track E8, the seed top-up: with this many farmland cells bare (no crop), a run breaks grass round the plot for seeds
+ * the seed top-up: with this many farmland cells bare (no crop), a run breaks grass round the plot for seeds
  * (at most SEED_TOPUP_MS) and plants them; at most once every SEED_TOPUP_EVERY. A fresh world's watered 9 x 9 kept 80
  * cells tilled with 21 planted, and replanting from the harvests grew it to 29 in six days.
  */
@@ -123,9 +123,9 @@ export interface FarmChoreDeps {
   /** Ripe crops and farmland cells of the field round `water` (loaded cells only); undefined when not loaded. */
   field(water: Vec3, n: number): { ripe: number; cells: number; crops?: number; bare?: number } | undefined;
   wheat(): number;
-  /** Track E8: wheat seeds carried. */
+  /** wheat seeds carried. */
   seeds?(): number;
-  /** Track E8: break grass round the plot for at most SEED_TOPUP_MS until `want` seeds are carried; the seeds got. */
+  /** break grass round the plot for at most SEED_TOPUP_MS until `want` seeds are carried; the seeds got. */
   seedPass?(water: Vec3, n: number, want: number, cancelled: () => boolean): Promise<number>;
   /** The food chore runs now. */
   foodBusy(): boolean;
@@ -150,7 +150,7 @@ export class FarmChore extends BaseProcess {
   private job: { water: Vec3; n: number; got: number; why: string; bare: number } | undefined;
   private lastCheck = -Infinity;
   nextTry = -Infinity;
-  /** Track E8: the next seed top-up no sooner than this. */
+  /** the next seed top-up no sooner than this. */
   nextSeeds = -Infinity;
   readonly stats = { started: 0, harvested: 0, planted: 0, bread: 0, finished: 0, seedRuns: 0, seedsGot: 0 };
   /** The last check's reason (status). */
@@ -223,7 +223,7 @@ export class FarmChore extends BaseProcess {
     if (field && ripe >= ripeMin) why = `${ripe} of ${field.crops ?? field.cells} crops ripe`;
     else if (hungry && field && ripe >= hungryRipeOf(d.wheat())) why = `${d.foodPoints()} food points carried (< ${d.settings.get('foodMin')}), ${ripe} crops ripe`;
     else if (hungry && d.wheat() >= BREAD_WHEAT) why = `${d.foodPoints()} food points carried, ${d.wheat()} wheat for bread`;
-    // Track E8: bare farmland and no harvest due: seeds from the grass round the plot, then planted
+    // bare farmland and no harvest due: seeds from the grass round the plot, then planted
     const bare = field?.bare ?? 0;
     let seeds = false;
     if (!why && field && d.seedPass && bare >= SEED_TOPUP_BARE && now >= this.nextSeeds) {

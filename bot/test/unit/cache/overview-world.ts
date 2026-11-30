@@ -1,4 +1,4 @@
-// Track P6 (decision 0141): synthetic world caches for the overview tests. Chunk summaries with a surface
+// decision 0141: synthetic world caches for the overview tests. Chunk summaries with a surface
 // layer are written straight into region files (no world, no BDS), so a test can hold thousands of chunks:
 //   - `natural`: rolling hills (grass, sand by the water line, stone on the tops, snow higher up), water
 //     below y 62 with its depth and floor, a few flowers: about what a generated world gives;

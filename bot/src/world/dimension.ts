@@ -1,4 +1,4 @@
-// Dimensions (wave 10, Track AT; docs/nether.md): names, the per-dimension rules other modules ask
+// Dimensions (docs/nether.md): names, the per-dimension rules other modules ask
 // about, the per-dimension waypoint names, and the client side of a dimension change.
 //
 // A dimension change on BDS 1.26.60.6 (recorded on bds-nether, docs/nether.md "Packets"), the same for a

@@ -1,4 +1,4 @@
-// e2e (tag @bds), flight v2 Track F1 (docs/flight.md "Manoeuvres (flight v2, Track F1)", decisions/0057):
+// e2e (tag @bds), flight manoeuvres (docs/flight.md "Manoeuvres (flight v2)", decisions/0057):
 // the brake / elevator landings on a fly server (flat, peaceful, fall damage ON, truth pack). One afk-task
 // bot flies `!fly x y z` (an exact goal) to truth-built cells 150 blocks from its start in a private area;
 // every case flies RUNS times (default 2) and each landing is measured: the damage (truth), the distance

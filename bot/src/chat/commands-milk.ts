@@ -1,8 +1,8 @@
-// Track K1 (ADR 0096, docs/pve.md "Milk on hand"): milk on hand for Track M7's `milkCure`, owner-only like every command:
+// decision 0096, docs/pve.md "Milk on hand": milk on hand for the `milkCure` rule, owner-only like every command:
 //   !milk [n]       fill every empty bucket carried at the cows, mooshrooms and goats within 24 blocks, and stock up to
 //                   milkKeep (or n) milk buckets: out of the carried boxes, the chests at home when the bot is there, a
 //                   bucket crafted from 3 iron ingots with none anywhere (milkCraft); the reply says what it got
-//   !milk far [n]   Track K3: the same with the mobs within milkRange (default 24, up to 96) of the bot, in view or seen
+//   !milk far [n]   the same with the mobs within milkRange (default 24, up to 96) of the bot, in view or seen
 //                   (the sightings are fed here from the entity tracker's removals), walked to by day, then home
 //   !milk status    the counts (carried, in the boxes, at home), the mobs near, the chore, what the next pass would do
 // Also wired here: the milk chore (autoMilk, default off; tasks/process/milk.ts), the trip readiness's milk step
@@ -93,20 +93,20 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     leavePen: (pen, cancelled) => leavePen(penMove, pen, cancelled),
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     threat,
-    isDay: () => isChoreTime(extra.clock?.time), // Track K3: a walk beyond 24 blocks runs by day
+    isDay: () => isChoreTime(extra.clock?.time), // a walk beyond 24 blocks runs by day
     stopWalk: () => {
       if (pve.mover.nav.busy) pve.mover.cancel();
     },
     log,
   });
-  // Track K3: the milkable adults seen, where they were when they went out of view (`!milk far`)
+  // the milkable adults seen, where they were when they went out of view (`!milk far`)
   const offGone = world.entityTracker.onRemove((e) => milker.sightings.gone(e, babies.isBaby(e.runtimeId), isDead(e.runtimeId)));
   const loose = (name: string): number => world.inventory.slots.slice(0, 36).reduce((a, s) => a + (s?.name.replace(/^minecraft:/, '') === name ? s.count : 0), 0);
   const take = async (item: string, n: number, cancelled: () => boolean, home: boolean): Promise<{ got: number; why?: string | undefined; room?: string | undefined }> => {
     const s = supplyOf(task);
     if (!s) return { got: 0, why: 'no supply layer' };
     const before = s.loose(item);
-    // Track K3: a stack of k empty buckets turns into k milk buckets, k - 1 of them in new slots: a take from home with no
+    // a stack of k empty buckets turns into k milk buckets, k - 1 of them in new slots: a take from home with no
     // room for that unloads the stacks first (the withdrawal's room step)
     const spare = home && item === BUCKET ? Math.max(0, bucketCounts(world.inventory.slots).empty + n - 1) : 0;
     const r = await s.ensure(item, before + n, { cancelled, home, ...(spare > 0 ? { spare } : {}) });
@@ -123,7 +123,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
         const hm = s?.available(MILK);
         const hb = s?.available(BUCKET);
         const cc = craftControlOf(task);
-        // Track K2: the chests at home within their radius of home, not only the logistics' 8 blocks (homeChestReach)
+        // the chests at home within their radius of home, not only the logistics' 8 blocks (homeChestReach)
         const reach = homeChestReach(task.home?.get(), mobility.loop.state.pos, d.settings.get('homeChestRadius'));
         const atHome = (homeControlOf(task)?.logistics.atHome() ?? false) || reach.inReach;
         return {
@@ -163,7 +163,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
     afterJob: () => {
       if (task.home?.get()) void pve.returnHome('milk', { ifIdle: true, timeoutTicks: 6000 });
     },
-    // Track K3: the walk home inside the milk process (pve.returnHome queues the low-priority home process, which never
+    // the walk home inside the milk process (pve.returnHome queues the low-priority home process, which never
     // runs while this user process holds control: the job would wait on itself)
     goHome: async () => {
       const h = task.home?.get();
@@ -182,7 +182,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
       await controller.tripRun(alive);
     },
   };
-  pve.addTripStock(tripStock); // Track R9: one of the readiness's stock steps (the rockets' is the other)
+  pve.addTripStock(tripStock); // one of the readiness's stock steps (the rockets' is the other)
   const stop = task.stop.bind(task);
   task.stop = () => {
     controller.dispose();
@@ -204,7 +204,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
         reply(controller.statusLine());
         return;
       }
-      // Track K3: `!milk far [n]` (or `!milk n far`): the mobs within milkRange, seen or in view, by day
+      // `!milk far [n]` (or `!milk n far`): the mobs within milkRange, seen or in view, by day
       const far = words.includes('far');
       const rest = words.filter((x) => x !== 'far');
       const n = rest.length === 0 ? undefined : Number(rest[0]);

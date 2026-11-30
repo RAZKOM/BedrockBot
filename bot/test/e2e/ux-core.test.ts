@@ -1,4 +1,4 @@
-// Wave 9 Track AM on bds-core (docs/ux.md, decision 0034): the UX layer on the real afk task and chat.
+// On bds-core (docs/ux.md, decision 0034): the UX layer on the real afk task and chat.
 //   1. `!help` is at most 4 messages and names exactly the front-door commands registered here;
 //      `!help cook` has the example and the auto line; `!help all` contains cook and mine;
 //   2. `!mode careful` sets fleeHealth 12 (reply and `!set fleeHealth`), `!mode status` says careful,
@@ -6,7 +6,7 @@
 //   3. the welcome whisper reaches an owner once after their first chat line, and not again after
 //      the bot reconnects with the same (in-memory) settings;
 //   4. `!do what can you do` with the FakeProvider replies one line and starts nothing;
-//   5. (ADR 0151) a player's command on a bot without operator rights: the reply is whispered to that player and
+//   5. (decision 0151) a player's command on a bot without operator rights: the reply is whispered to that player and
 //      another player sees nothing of it; with `!set replyTo chat` it is in the chat for everyone;
 //   6. `!status` is the newcomer's two lines (`!status all` the details); `!face north` / `!face east` turn the bot's
 //      head (its yaw read from the server); `!mine 2 coal_ore` (the count first) mines 2 placed coal ore.

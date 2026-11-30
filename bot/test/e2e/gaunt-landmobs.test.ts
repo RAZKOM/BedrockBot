@@ -1,4 +1,4 @@
-// Track M3 (docs/flight.md "The landing looks at hostile mobs", decisions/0086): a flight's landing with hostile mobs on
+// docs/flight.md "The landing looks at hostile mobs", decisions/0086: a flight's landing with hostile mobs on
 // and beside its landing cell, on a mob test server (bds-gaunt, or bds-pve with GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER):
 // flat world, midnight with the clock frozen, no natural spawns. Per run: the bot (no armour, a netherite sword, the
 // elytra, rockets; guard on, radius 16; the reflex as it ships) stands LANDMOBS_DIST (default 120) blocks from a landing

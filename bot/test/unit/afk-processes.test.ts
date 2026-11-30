@@ -1,4 +1,4 @@
-// The afk task's behaviours as processes (PLAN.md 7.8 / 7.9, Track Q; docs/processes.md) on fakes:
+// The afk task's behaviours as processes (PLAN.md 7.8 / 7.9; docs/processes.md) on fakes:
 // a guard fight interrupts a gather that resumes and finishes, !pause / !resume / !stop during a
 // walk, flee pre-empts a fight, guardRadius changes the guard live, night shelter pre-empts a command
 // and a fight in place pre-empts the night, and the afk task wires it all (registrations, nudge).
@@ -42,7 +42,7 @@ function world(opts: { home?: Vec3; shelter?: Vec3; guard?: boolean; night?: Nig
   const ents = new Map<bigint, EntityInfo>();
   const inventory = new Inventory(() => null, () => 1n);
   const settings = new RuntimeSettings();
-  settings.set('mobReflex', false); // the flee and guard as they run without the reflex (on by default since Track M2)
+  settings.set('mobReflex', false); // the flee and guard as they run without the reflex (on by default)
   const pve = new PveController({
     source: src,
     world: { entities: ents, inventory, self: { runtimeId: 1n, health: 20 } },
@@ -181,14 +181,14 @@ describe('afk processes', () => {
 
   it('flee pre-empts a guard fight; afterwards the bot only defends in place while the health is low', async () => {
     const s = world({ home: { x: 0, y: -60, z: 0 }, shelter: { x: -12, y: -60, z: 0 } });
-    s.pve.rules.legHold = false; // Track W's legs (Track M4's hold: early-kit.test.ts)
+    s.pve.rules.legHold = false; // the flee's legs (the leg hold: early-kit.test.ts)
     s.ents.set(7n, mob(7n, 'minecraft:zombie', { x: 0.5, y: -60, z: 6.5 }));
     s.loop.step(1);
     expect(s.pve.behaviour()).toBe('fighting zombie');
     s.src.emit('set_health', { health: 5 });
     s.loop.step(1);
     expect(s.pve.behaviour()).toBe('fleeing');
-    // flee v2 (Track W): away from the zombie first, then the shelter once 12 clear and not behind it
+    // flee v2: away from the zombie first, then the shelter once 12 clear and not behind it
     expect(s.mover.gotos.at(-1)).toMatchObject({ goal: { type: 'runAway', r: 16 + FLEE_LONG }, sprint: true });
     expect(s.pve.combat.busy).toBe(false);
     s.loop.pos = { x: -2, y: -60, z: -6 };
@@ -198,7 +198,7 @@ describe('afk processes', () => {
     await tick();
     s.loop.pos = { x: -11.5, y: -60, z: 0.5 };
     s.loop.step(1);
-    // the zombie is 13 blocks away: out of reach, no fight while the health is low; Track K8 (`healHome`): the body holds
+    // the zombie is 13 blocks away: out of reach, no fight while the health is low; `healHome`: the body holds
     // at the shelter to heal (guard's fight in place still pre-empts it)
     expect(s.pve.behaviour()).toBe('heal: holding at shelter');
     s.ents.get(7n)!.pos = { x: -10.5, y: -60, z: 0.5 };
@@ -207,8 +207,8 @@ describe('afk processes', () => {
     expect(s.pve.stats.flees).toBe(1);
   });
 
-  // core-process e2e case 3 failed from Track M2 on (f6e44f7e) because it ran with the reflex on: this is that case's
-  // process-level twin with the reflex on, the rule's own choice (ADR 0079 decision 23)
+  // core-process e2e case 3 failed once the reflex was on by default (f6e44f7e) because it ran with the reflex on: this is that case's
+  // process-level twin with the reflex on, the rule's own choice (decision 0079 decision 23)
   it('with the reflex on, one zombie in reach at low health: guard keeps the body (the hold); a second melee hit within 3 s and flee pre-empts the fight', () => {
     const s = world({ home: { x: 0, y: -60, z: 0 } });
     s.pve.rules.legHold = false;

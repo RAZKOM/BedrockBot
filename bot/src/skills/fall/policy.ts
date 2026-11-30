@@ -1,4 +1,4 @@
-// Track BI (docs/pathfinding.md "Long falls"): what the planner may do with falls deeper than the 3
+// docs/pathfinding.md "Long falls": what the planner may do with falls deeper than the 3
 // harmless blocks, read live before every plan (BotSkills -> Navigator.fallPolicy) and handed to the
 // planner (also in the worker: a plain object). Built from the bot's health, absorption, armour
 // enchantments, burning flag, nearby hostiles, the water bucket in the hotbar, the dimension and the
@@ -29,13 +29,13 @@ export interface FallPolicy {
   /** Why damaging falls (and clutches) are off, for the reply when a goto fails ("health 9 with margin 8"). */
   blocked?: string;
   /**
-   * Track R4: `blocked` is a reason that passes by itself within seconds (a hostile near, burning, the health not sent
+   * `blocked` is a reason that passes by itself within seconds (a hostile near, burning, the health not sent
    * yet), or `hostileCap` holds the budget down: the budget the policy gives once it has passed. A goto whose only way
    * is such a fall holds and asks again (nav/navigator.ts `startHold`) instead of ending unreachable. Undefined: the
    * block does not pass by itself (the health is under the margin: it comes back with food, in minutes).
    */
   afterBlock?: number;
-  /** Track R4: a hostile is within FALL_HOSTILE_RADIUS and `hostileFallHp` capped the budget to this (not blocked). */
+  /** a hostile is within FALL_HOSTILE_RADIUS and `hostileFallHp` capped the budget to this (not blocked). */
   hostileCap?: number;
   /** Review L1: landing cells (nav/grid.ts cellKey) of drops the step-off check refused lately: not planned. */
   refused?: number[];
@@ -45,10 +45,10 @@ export interface FallPolicy {
 export const FALL_HP_COST = 40;
 export const CLUTCH_COST = 40;
 export const FALL_MAX_SCAN = 48;
-/** Hostiles within this distance turn damaging falls and clutches off (Track R4: or cap them, `hostileFallHp`). */
+/** Hostiles within this distance turn damaging falls and clutches off (or cap them, `hostileFallHp`). */
 export const FALL_HOSTILE_RADIUS = 16;
 /**
- * Track R4: with a hostile near and `hostileFallHp` on, a fall must also leave this much above `fallMargin`: the
+ * with a hostile near and `hostileFallHp` on, a fall must also leave this much above `fallMargin`: the
  * hardest single melee hit measured on the bot (an enderman, 7 a hit: docs/pve.md), so one more hit after the landing
  * still leaves the margin (8 by default, the flee health).
  */
@@ -78,7 +78,7 @@ export interface FallPolicyInputs {
   /** Setting `clutchMaxDrop`. */
   clutchMax: number;
   /**
-   * Track R4, setting `hostileFallHp` (0: off, the rule before): HP a planned fall may cost while a hostile is within
+   * setting `hostileFallHp` (0: off, the rule before): HP a planned fall may cost while a hostile is within
    * FALL_HOSTILE_RADIUS, the health after it at least margin + HOSTILE_FALL_RESERVE; never a clutch then.
    */
   hostileFallHp?: number;
@@ -91,7 +91,7 @@ export interface FallPolicyInputs {
 export function fallPolicy(i: FallPolicyInputs): FallPolicy | undefined {
   if (!i.enabled) return undefined;
   let blocked: string | undefined;
-  // Track R4: the three blocks below pass by themselves within seconds (the server sends the health, the fire goes
+  // the three blocks below pass by themselves within seconds (the server sends the health, the fire goes
   // out, the hostile leaves or is struck down): `afterBlock` says what the budget is then
   let passes = false;
   let hostileCap: number | undefined;
@@ -103,7 +103,7 @@ export function fallPolicy(i: FallPolicyInputs): FallPolicy | undefined {
     blocked = 'on fire';
     passes = true;
   } else if (i.hostileDistance <= FALL_HOSTILE_RADIUS) {
-    // Track R4: a fall that costs little against the health at hand stays allowed when `hostileFallHp` says so
+    // a fall that costs little against the health at hand stays allowed when `hostileFallHp` says so
     const cap = i.noDamage ? 0 : Math.min(i.hostileFallHp ?? 0, budget - HOSTILE_FALL_RESERVE);
     if (cap > 0) hostileCap = cap;
     else {

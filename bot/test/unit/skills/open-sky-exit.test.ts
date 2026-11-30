@@ -1,4 +1,4 @@
-// Track CA: the walk out's first leg (commands-fly.ts openSkyLeg) is the nearest open sky by walking
+// the walk out's first leg (commands-fly.ts openSkyLeg) is the nearest open sky by walking
 // (skills/home/reach.ts probeOpenSky). The owner's case (2026-11-06): at the foot of a diagonal mineshaft
 // the straight line to home points at the surface over the bot's head; the only way there is up the
 // shaft, which comes out near home, so the walk climbed out and walked back. The exit is the shaft's top.

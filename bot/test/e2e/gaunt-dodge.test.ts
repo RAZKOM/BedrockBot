@@ -1,4 +1,4 @@
-// Track M2 (docs/pve.md "Track M2", ADR 0079 addendum): the dodge (skills/combat/dodge.ts, setting `mobDodge`) on real ground,
+// docs/pve.md "Track M2", decision 0079 addendum: the dodge (skills/combat/dodge.ts, setting `mobDodge`) on real ground,
 // so it can be judged for on by default for a bot with no blade. On bds-gaunt (flat world), each cell built with the truth
 // pack's fill round a fresh spot (nothing of any real world): trees, a slope, a cliff edge, water, a lava pool, a cave mouth,
 // a narrow ledge. The bot bare-handed (no weapon, no armour, 8 bread), guard on (radius 16), `mobDodge` on, one or two
@@ -10,7 +10,7 @@
 // Env: DODGE_CELLS (a comma list, default all), DODGE_RUNS (default 3), DODGE_SECONDS, MOBS_SET (key=value settings),
 // MOBS_OUT, MOBS_LABEL. About 1 min a run.
 // DODGE_KIT: `live` (the default: the hillside cells, a witch, a spider or a skeleton below or above a bot with the netherite
-// kit; none written off as unreachable, no fall: ADR 0079 decision 20) or `bare` (the dodge's cells above: a measurement, its
+// kit; none written off as unreachable, no fall: decision 0079 decision 20) or `bare` (the dodge's cells above: a measurement, its
 // bar is not met yet, the falls at a cliff and a cave mouth, docs/pve.md "Track M2"; `mobDodge` ships off).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ import { safeCell } from '../../src/skills/combat/dodge.ts';
 import { gridOf } from '../../src/skills/combat/targeting.ts';
 import { centre, E2E, FEET_Y, fill, gauntCmd, prepareServer, privateArea, sleep, startGauntBot, teleport, uniqueName, until, type GauntBot } from './gaunt-truth.ts';
 
-/** Track M2: the kit, `bare` (the dodge's cells) or `live` (the hillside cells: a mob below the bot down the hill). */
+/** the kit, `bare` (the dodge's cells) or `live` (the hillside cells: a mob below the bot down the hill). */
 const KIT = process.env.DODGE_KIT === 'bare' ? 'bare' : 'live';
 const CELLS = (process.env.DODGE_CELLS ?? (KIT === 'live' ? 'slope-witch,steps-witch,steps-spider,steps-skeleton,ledge-witch,ledge-spider' : 'trees,slope,cliff,water,lava,cave,ledge')).split(',').map((s) => s.trim()).filter(Boolean);
 const RUNS = Number(process.env.DODGE_RUNS ?? 3);
@@ -93,7 +93,7 @@ const CELL_DEFS: Record<string, DodgeCell> = {
     },
     shooters: [{ dx: 10, up: 6, dz: 0 }],
   },
-  // Track M2 (the Realm's hillside, live kit): the mob below the bot down the hill: a witch, a spider, a skeleton, on a slope
+  // the Realm's hillside, live kit: the mob below the bot down the hill: a witch, a spider, a skeleton, on a slope
   // (1 block every 2) and on steps (1 a block); the bot with a blade closes in (guard's first target for the witch)
   'slope-witch': { name: 'slope-witch', kit: 'live', up: 6, build: (b, at) => hillside(b, at, 2), shooters: [{ dx: 1, up: hillUp(-7, 2), dz: -7, type: 'witch' }] },
   'steps-witch': { name: 'steps-witch', kit: 'live', up: 6, build: (b, at) => hillside(b, at, 1), shooters: [{ dx: 1, up: hillUp(-6, 1), dz: -6, type: 'witch' }] },
@@ -251,7 +251,7 @@ describe.skipIf(!E2E)('gaunt: the dodge on real ground (Track M2)', () => {
       const m = await b.truth.ok<{ entityId?: string }>('summonx', [s.type ?? 'skeleton', (at.x + 0.5 + s.dx).toFixed(2), FEET_Y + s.up, (at.z + 0.5 + s.dz).toFixed(2), b.truth.runTag, '-']);
       if (m.entityId) ids.push(m.entityId);
     }
-    // Track M2: guard's verdicts on the cell's mobs (an `unreachable` that wrote a witch off on the Realm's hillside)
+    // guard's verdicts on the cell's mobs (an `unreachable` that wrote a witch off on the Realm's hillside)
     const verdicts = new Map<string, string>();
     b.pve.ignore.clear();
     b.pve.ignoreWhy.clear();

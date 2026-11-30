@@ -1,4 +1,4 @@
-// Farming commands (PLAN.md Phase 7 task 7.13, Track U): build a crop field and read it back in one
+// Farming commands (PLAN.md Phase 7 task 7.13): build a crop field and read it back in one
 // request each (one console command per block would take ~150 ms x 162 for a 9 x 9 field). Stable
 // @minecraft/server 2.10.0 only. Registered by main.ts through `farmHandlers(deps)`; documented in
 // docs/farming.md ("Truth commands").

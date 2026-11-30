@@ -1,4 +1,4 @@
-// Track M7 (docs/pve.md "Track M7: the live kit's margin", ADR 0079 addendum): what the rules stand on. The full task (the
+// docs/pve.md "the live kit's margin", decision 0079 addendum: what the rules stand on. The full task (the
 // survival kit drinks the milk), on bds-gaunt by default (GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER pick another server).
 //   rush   the live kit (netherite set and sword, a shield), a witch summoned 7 off with a zombie 2 off and a skeleton 10 off
 //          (both slowed so they stay where they are), guard on, 25 s a side: with `witchRush` guard rushes the witch (the

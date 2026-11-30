@@ -1,4 +1,4 @@
-// Track F9d (docs/flight.md "Drawn lines (Track F9d)", "The route landing that arrived too high"): the e2e gate
+// docs/flight.md "Drawn lines", "The route landing that arrived too high": the e2e gate
 // fly-route-land's flights offline, every tick of them, so that two trees can be compared without a server's noise:
 // the brain on stepBody over the gate's synthetic cells (the stacked platforms with 2 of air, the 1 x 1 hole 2 deep),
 // 150 blocks out, at every pair of burns for the first two rockets (9 to 21 ticks each: the climb's rocket and the
@@ -9,7 +9,7 @@
 //        [--trace <burn>/<burn>] [--quiet] [--stop handover] [--nodes 40000] [--ticks 1500] [--seed 5,6] [--live] [--lag 2] [--notes]
 //        [--told 1]
 //
-// Track F10: `--told 1` (or 2, 3): the brain, the landing's plan and its tracker are told the rockets burn as those of that
+// `--told 1` (or 2, 3): the brain, the landing's plan and its tracker are told the rockets burn as those of that
 // flight duration do (19 to 31 for 1: `flyKitBurn` on with crafted rockets); the burns flown are still `--burns`. Without
 // it nothing is told, as before (the flights of this probe are the same tick for tick as they were).
 //

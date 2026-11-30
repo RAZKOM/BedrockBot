@@ -1,4 +1,4 @@
-// The landing's look at hostile mobs (Track M3; docs/flight.md "The landing looks at hostile mobs",
+// The landing's look at hostile mobs (docs/flight.md "The landing looks at hostile mobs",
 // decisions/0086-landing-looks-at-mobs.md; the setting `flyLandMobs`, default off).
 //
 // A flight's last seconds are the ones in which the body cannot defend itself: the brake and the elevator hold it

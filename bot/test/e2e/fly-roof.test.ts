@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 11 Track AU2 (docs/flight.md "Takeoff and roofs"): no takeoff under a roof, the walk
+// e2e (tag @bds), docs/flight.md "Takeoff and roofs": no takeoff under a roof, the walk
 // to open sky, the path ahead of the climb; on bds-fly (flat, peaceful, fall damage ON, truth pack). One
 // afk-task bot (walking, the CLI's wiring) with the flight kit; truth-built structures in a private area:
 //   roof      a room (roof 4 above the floor, a doorway) around the start: `!fly` refuses with the roof line;
@@ -55,7 +55,7 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     from = b.said.length;
     await b.command(`!goto ${target.x} ${target.y} ${target.z}`);
     // (`walking to ...` is !goto's own first line; the flight's decision follows it)
-    // Track BL: the takeoff-site search finds the open sky outside the door first (`walking N blocks to take off from X Y Z, then flying`)
+    // the takeoff-site search finds the open sky outside the door first (`walking N blocks to take off from X Y Z, then flying`)
     const first = await b.reply((s) => s.startsWith('fly: ') || s.startsWith('flying') || s.startsWith('goto: ') || s.startsWith('walking ') && s.includes('to take off from'), from, 15_000);
     notes.push(`roof: !goto -> ${first}`);
     expect(first).toMatch(/^fly: no open sky here \(roof at y -56, 4 blocks up\); walking towards \S+ \S+ \S+ and taking off outside$|^walking \d+ blocks to take off from -?\d+ -?\d+ -?\d+, then flying/);
@@ -108,7 +108,7 @@ describe.skipIf(!E2E)('@bds fly: roofs and the path ahead (Track AU2)', () => {
     const n0 = b.logs.length;
     const from = b.said.length;
     await b.command(`!goto ${target.x} ${target.y} ${target.z}`);
-    // Track BL: the takeoff-site search finds the slab's top up the stair first (`walking N blocks to take off from X Y Z, then flying`)
+    // the takeoff-site search finds the slab's top up the stair first (`walking N blocks to take off from X Y Z, then flying`)
     const first = await b.reply((s) => s.startsWith('fly: ') || s.startsWith('flying') || s.startsWith('goto: ') || s.startsWith('walking ') && s.includes('to take off from'), from, 15_000);
     notes.push(`tunnel: !goto -> ${first}`);
     expect(first).toMatch(/^fly: no open sky here \(roof at y -58, 2 blocks up\); walking towards \S+ \S+ \S+ and taking off outside$|^walking \d+ blocks to take off from -?\d+ -?\d+ -?\d+, then flying/);

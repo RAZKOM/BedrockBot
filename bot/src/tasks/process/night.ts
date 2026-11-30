@@ -1,4 +1,4 @@
-// Night shelter as a process (PLAN.md 7.8, Track Q; docs/processes.md). NightSafety (tasks/night.ts)
+// Night shelter as a process (PLAN.md 7.8; docs/processes.md). NightSafety (tasks/night.ts)
 // keeps its clock and state machine and its 1 s timer (dusk / dawn transitions, attempt budget); this
 // process only decides when it may move: it wants control from dusk to dawn while a shelter is set and
 // the bot walks there, a retreat is due, or the bot is inside (it then holds the bot there: user
@@ -6,7 +6,7 @@
 // owner's commands run. Pre-empted (a flight, a fight in place) = the retreat is cancelled without
 // counting as a failed attempt and planned again when control comes back.
 //
-// Sleeping (wave 7, Track W; docs/survival.md "Sleep"): with a bed attached (`attachBed`), the
+// Sleeping (docs/survival.md "Sleep"): with a bed attached (`attachBed`), the
 // process prefers the bed to standing in the shelter. In the sleep window (time of day 12542 to
 // 23459) and with a bed known (within 8 blocks of the shelter or home, or at the `bed` waypoint) it
 // wants control, walks next to the bed, clicks it and stays asleep until the server wakes the bot (the
@@ -16,7 +16,7 @@
 // (the shelter rule takes over). `!sleep` asks for it once tonight even with auto-sleep off.
 // A user command marked urgent (`!come now`) makes the process yield (`yieldWhile`).
 //
-// Track K8 (docs/survival.md "Phantoms", ADR 0139): phantoms spawn over a player who has not slept for 3 nights. The bot
+// docs/survival.md "Phantoms", decision 0139: phantoms spawn over a player who has not slept for 3 nights. The bot
 // sleeps only in a bed this rule finds (within 8 of the shelter or home, or at the bed waypoint, in loaded chunks):
 // with home moved to a far build site and no bed there it never sleeps, and phantoms come from the fourth night on.
 // The process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep; a death resets the server's
@@ -38,7 +38,7 @@ export const BED_MAX_FAILS = 3;
 export const BED_SEARCH_RADIUS = 8;
 /** Walk to within this distance of the bed (the server refuses beyond about 3). */
 export const BED_STAND_RADIUS = 1.8;
-/** Track K8: phantoms come after 3 nights without sleep; the warning starts after this many. */
+/** phantoms come after 3 nights without sleep; the warning starts after this many. */
 export const PHANTOM_WARN_NIGHTS = 2;
 
 /** What the night process needs for sleeping (wired by chat/commands-pve.ts). */
@@ -71,7 +71,7 @@ export class NightProcess extends BaseProcess {
   private readonly night: NightSafety;
   private readonly mover: ProcessMover | undefined;
   private readonly position: () => Vec3 | undefined;
-  // ---- sleeping (Track W) ----
+  // ---- sleeping ----
   private bedDeps: NightBed | undefined;
   /** Sleep automatically at night when a bed is known. */
   autoSleep = true;
@@ -91,10 +91,10 @@ export class NightProcess extends BaseProcess {
   private offSleeper: (() => void) | undefined;
   private readonly listeners = new Set<(e: NightBedEvent) => void>();
   readonly sleepStats = { attempts: 0, slept: 0, refusals: 0, mornings: 0 };
-  /** Track K8: nights in a row that ended without sleep (phantoms after 3). */
+  /** nights in a row that ended without sleep (phantoms after 3). */
   nightsAwake = 0;
   private sleptTonight = false;
-  /** Track K8: the warning was said this night. */
+  /** the warning was said this night. */
   private warnedTonight = false;
 
   constructor(night: NightSafety, opts: { mover?: ProcessMover; position?: () => Vec3 | undefined } = {}) {
@@ -113,7 +113,7 @@ export class NightProcess extends BaseProcess {
     return this.controlled && !this.bedMode;
   }
 
-  /** Sleeping support (Track W). */
+  /** Sleeping support. */
   attachBed(b: NightBed | undefined): void {
     this.offSleeper?.();
     this.offSleeper = undefined;
@@ -137,12 +137,12 @@ export class NightProcess extends BaseProcess {
     return this.bedDeps !== undefined;
   }
 
-  /** Track E3: the bed clicker (`!bed` clicks a new bed by day to move the respawn point). */
+  /** the bed clicker (`!bed` clicks a new bed by day to move the respawn point). */
   get sleeper(): SleepController | undefined {
     return this.bedDeps?.sleeper;
   }
 
-  /** Track E3: a bed was placed or broken: the next `beds()` searches again. */
+  /** a bed was placed or broken: the next `beds()` searches again. */
   bedsChanged(): void {
     this.bedCache = undefined;
   }
@@ -219,7 +219,7 @@ export class NightProcess extends BaseProcess {
     return this.bedMode || this.beds().length > 0;
   }
 
-  /** Track K8: the sleep window began: the phantom warning, once a night. */
+  /** the sleep window began: the phantom warning, once a night. */
   private nightStarts(): void {
     if (this.warnedTonight || this.nightsAwake < PHANTOM_WARN_NIGHTS) return;
     this.warnedTonight = true;
@@ -230,7 +230,7 @@ export class NightProcess extends BaseProcess {
 
   /** Reset the per-night bed state (the window ended). */
   private newNight(): void {
-    // Track K8: a night that ended without sleep
+    // a night that ended without sleep
     this.nightsAwake = this.sleptTonight ? 0 : this.nightsAwake + 1;
     this.sleptTonight = false;
     this.warnedTonight = false;
@@ -388,7 +388,7 @@ export class NightProcess extends BaseProcess {
       if (t !== this.token) return;
       if (res.ok) {
         this.sleepStats.slept++;
-        this.sleptTonight = true; // Track K8
+        this.sleptTonight = true;
         this.nightsAwake = 0;
         this.fails = 0;
         this.lastReason = undefined;
@@ -472,7 +472,7 @@ export class NightProcess extends BaseProcess {
       fails: this.fails,
       gaveUp: this.gaveUp,
       lastReason: this.lastReason ?? null,
-      nightsAwake: this.nightsAwake, // Track K8
+      nightsAwake: this.nightsAwake,
       ...this.sleepStats,
     };
   }

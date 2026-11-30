@@ -1,4 +1,4 @@
-// Shared helpers for the world cache and debug map e2e tests (PLAN.md tasks 7.12 and 7.15, Track T)
+// Shared helpers for the world cache and debug map e2e tests (PLAN.md tasks 7.12 and 7.15)
 // against bds-cache (udp/19184, docker/compose.cache.yml): a generated DEFAULT world, seed 7, peaceful.
 // Each test connects a bot with the real stack (Connection -> World + WorldCache -> InputLoop ->
 // BotSkills), a cache directory of its own under the OS temp dir (removed at the end), and works in a

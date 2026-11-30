@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track K1 (ADR 0096, docs/pve.md "Milk on hand"): milk on hand on bds-home (flat, peaceful, truth
+// e2e (tag @bds), decision 0096, docs/pve.md "Milk on hand": milk on hand on bds-home (flat, peaceful, truth
 // pack). One afk-task bot (walking, the CLI's wiring, settings in memory, autoFood and autoUnload off) in its own random
 // area; home at the area's centre, a 7 x 7 oak-fence pen 6 blocks east of it with two adult cows, a chest 3 blocks west.
 //   milk     `!milk` with 3 empty buckets: all three filled at the cows in the pen (the click is breed.ts's
@@ -8,7 +8,7 @@
 //   refill   2 milk buckets carried, autoMilk on: the server poisons the bot for 30 s, milkCure drinks one (an empty bucket
 //            is left), and the milk chore fills it again at the cows by itself (truth: 2 milk buckets, 0 empty)
 //   craft    nothing but 3 iron ingots and a crafting table next to home: `!milk` crafts one bucket (milkCraft) and milks it
-// Track K2 (the Realm bug: empty buckets only in the home chests, the bot more than 8 blocks from the home point):
+// the Realm bug: empty buckets only in the home chests, the bot more than 8 blocks from the home point: 
 //   bring    16 empty buckets in the home chest, the bot by the pen: `!bring bucket 2 home` takes 2 (withdraw takes buckets)
 //   fromhome the same: `!milk` takes 2 buckets out of the chest and fills both at the cows
 //   failed   the chest emptied behind the memory: the reply names the failed step and its reason; 40 blocks from home the
@@ -39,9 +39,9 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
     chest: { x: c.x - 3, y: F, z: c.z },
     table: { x: c.x, y: F, z: c.z + 3 },
     away: { x: c.x - 20, y: F, z: c.z },
-    /** Track K2: outside the pen's north fence, 11.7 blocks from home (the logistics' "at home" is 8). */
+    /** outside the pen's north fence, 11.7 blocks from home (the logistics' "at home" is 8). */
     byPen: { x: c.x + 10, y: F, z: c.z - 6 },
-    /** Track K2: 40 blocks from home, out of reach of the home chests (homeChestRadius 16 + 8). */
+    /** 40 blocks from home, out of reach of the home chests (homeChestRadius 16 + 8). */
     far: { x: c.x + 40, y: F, z: c.z },
   };
   const gate = { x: L.pen.x + 3, y: F, z: L.pen.z };
@@ -212,7 +212,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
     }
   }, 200_000);
 
-  // Track K2: the Realm's case. Empty buckets only in the home chest (read by a scan), nothing carried, the bot next to the
+  // the Realm's case. Empty buckets only in the home chest (read by a scan), nothing carried, the bot next to the
   // pen (11.7 blocks from home: outside the home logistics' 8-block "at home", inside homeChestRadius + 8).
   async function bucketsAtHome(b: HomeBot, n: number): Promise<void> {
     await reset(b);
@@ -317,7 +317,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
     }
   }, 240_000);
 
-  // Track K3 (the Realm's case: home with a full inventory after test series): every slot holds a stack of loot
+  // the Realm's case: home with a full inventory after test series: every slot holds a stack of loot
   async function fillInventory(b: HomeBot): Promise<void> {
     const loot = ['andesite', 'granite', 'diorite', 'tuff', 'calcite', 'cobbled_deepslate'];
     const inv = b.built.mobility!.world.inventory;
@@ -388,7 +388,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
   }, 600_000);
 });
 
-// Track K3: cows farther out. Its own area: home at the centre, no pen, one adult cow 50 blocks east held in place
+// cows farther out. Its own area: home at the centre, no pen, one adult cow 50 blocks east held in place
 // (slowness), milkRange 64; `!milk far` with 2 empty buckets walks there by the normal walk, fills both and walks home.
 describe.skipIf(!E2E)('@bds home: milk farther out (Track K3)', () => {
   const area = privateArea();

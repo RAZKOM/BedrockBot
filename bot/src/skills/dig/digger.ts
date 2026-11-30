@@ -24,7 +24,7 @@ import type { SkillResult } from '../types.ts';
 import { estimateBreak, type BreakConditions } from './breakTime.ts';
 import { EYE_HEIGHT, blockCenter, checkReach, faceToward, lookAngles, type Face } from './look.ts';
 import { HOTBAR_SIZE } from './tools.ts';
-import { bestTool } from '../nav/baritone/helper.ts'; // Track BB: the shared break rule set's tool choice (Baritone ToolSet.getBestSlot)
+import { bestTool } from '../nav/baritone/helper.ts'; // the shared break rule set's tool choice (Baritone ToolSet.getBestSlot)
 
 /** Survival delay between two breaks (250 ms, Minecraft Wiki "Breaking" / Mojang build-action guide). */
 export const BREAK_COOLDOWN_TICKS = 5;
@@ -68,7 +68,7 @@ export interface DigOptions {
   /** Override the expected tick count (tests). */
   expectedTicks?: number;
   /**
-   * Track K6: called once the input with predict_break (the break's own tick) has gone out (a macrotask later), before
+   * called once the input with predict_break (the break's own tick) has gone out (a macrotask later), before
    * the server's update_block: a hold that must be in the hand when the block's orbs come (the `!mend` ore hold).
    */
   onPredict?: () => void;
@@ -130,16 +130,16 @@ export class Digger {
   private lastBreakTick: bigint | undefined;
   /** Closing actions (stop_break / abort_break) for a finished job, sent with the next input. */
   private pending: BlockAction[] = [];
-  /** Track S: tool choice skips slots whose item fails this (worn tools, skills/survival/tools.ts); default all ok. */
+  /** tool choice skips slots whose item fails this (worn tools, skills/survival/tools.ts); default all ok. */
   toolOk: (item: ItemStack) => boolean;
-  pullTool?: (block: string) => Promise<unknown> | undefined; // Track V: pulls a better pickaxe / axe / shovel from the main inventory (skills/container/hotbar-moves.ts HotbarPuller.digHook); undefined = nothing to pull
+  pullTool?: (block: string) => Promise<unknown> | undefined; // pulls a better pickaxe / axe / shovel from the main inventory (skills/container/hotbar-moves.ts HotbarPuller.digHook); undefined = nothing to pull
 
-  /** Track K6: told the block of every dig whose break input has gone out (SkillSet.digPredict: the `!mend` ore hold). */
+  /** told the block of every dig whose break input has gone out (SkillSet.digPredict: the `!mend` ore hold). */
   private readonly predictHook: (() => ((block: string) => void) | undefined) | undefined;
 
   constructor(opts: { loop: DigLoop; world: DigWorld; hotbar?: SlotSelector; logger?: Logger; toolOk?: (item: ItemStack) => boolean; predictHook?: () => ((block: string) => void) | undefined }) {
     this.predictHook = opts.predictHook;
-    this.toolOk = opts.toolOk ?? (() => true); // Track S
+    this.toolOk = opts.toolOk ?? (() => true);
     this.loop = opts.loop;
     this.world = opts.world;
     this.hotbar = opts.hotbar;
@@ -147,7 +147,7 @@ export class Digger {
   }
 
   /**
-   * Track EF1 (docs/benchmarks.md): every dig that got as far as a job added up: done and failed (by reason), the ticks
+   * docs/benchmarks.md: every dig that got as far as a job added up: done and failed (by reason), the ticks
    * from start_break to the block's update and the break-time table's ticks of the done ones (the benchmark's ideal).
    */
   readonly stats = { digs: 0, done: 0, failed: {} as Record<string, number>, ticks: 0, expected: 0 };
@@ -196,11 +196,11 @@ export class Digger {
     }
 
     // Tool.
-    const pulling = opts.tool === undefined || opts.tool === 'best' ? this.pullTool?.(block.name) : undefined; if (pulling) return pulling.then(() => this.dig(pos, opts), () => this.dig(pos, opts)); // Track V
+    const pulling = opts.tool === undefined || opts.tool === 'best' ? this.pullTool?.(block.name) : undefined; if (pulling) return pulling.then(() => this.dig(pos, opts), () => this.dig(pos, opts));
     const inv = this.world.inventory;
     let slot = inv.selected;
     if (opts.tool === undefined || opts.tool === 'best') {
-      slot = bestTool(mining.name, inv.slots, inv.selected, opts.conditions, this.toolOk)?.slot ?? inv.selected; // Track S: worn tools count as an empty hand; Track BB: helper bestTool
+      slot = bestTool(mining.name, inv.slots, inv.selected, opts.conditions, this.toolOk)?.slot ?? inv.selected; // worn tools count as an empty hand; helper bestTool
     } else if (typeof opts.tool === 'number') {
       if (!Number.isInteger(opts.tool) || opts.tool < 0 || opts.tool >= HOTBAR_SIZE) return Promise.resolve({ ok: false, reason: 'bad_slot' });
       slot = opts.tool;
@@ -284,7 +284,7 @@ export class Digger {
     job.phase = 'done';
     if (this.job === job) this.job = undefined;
     if (close) this.pending.push({ action: close, position: job.p, face: job.face });
-    const st = this.stats; // Track EF1
+    const st = this.stats;
     st.digs++;
     if (r.ok) {
       st.done++;
@@ -302,7 +302,7 @@ export class Digger {
     return actions.length ? { input_data: ['block_action'], block_action: actions } : undefined;
   }
 
-  /** Track K6: the job's onPredict after this tick's input has gone out (the input is sent when onTick returns). */
+  /** the job's onPredict after this tick's input has gone out (the input is sent when onTick returns). */
   private predicted(job: Job): void {
     const f = job.onPredict;
     const g = this.predictHook?.();

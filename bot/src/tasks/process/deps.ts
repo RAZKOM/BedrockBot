@@ -1,9 +1,9 @@
-// The one object every chat-command registration of the AFK task receives (PLAN.md 7.8, Track Q).
+// The one object every chat-command registration of the AFK task receives (PLAN.md 7.8).
 // Built once in tasks/registry.ts (afk task) and handed to each `register...(deps)` in the list
-// marked "command registrations" there. Other tracks add one import and one list entry:
-//   registerNavCommands(deps)       Track R (goals, waypoints)
-//   registerSurvivalCommands(deps)  Track S (eat, armour, ...)
-//   registerFarmCommands(deps)      Track U (farming)
+// marked "command registrations" there. A new command group adds one import and one list entry:
+//   registerNavCommands(deps)       goals, waypoints
+//   registerSurvivalCommands(deps)  eat, armour, ...
+//   registerFarmCommands(deps)      farming
 // Everything that moves the bot should be a process (deps.processes.add(...), tasks/process/manager.ts)
 // and read its knobs live from deps.settings (config/settings.ts). Without walking (`--task afk`
 // without --walk/--home/--shelter) the movement parts are undefined: reply with deps.needsWalking(cmd).

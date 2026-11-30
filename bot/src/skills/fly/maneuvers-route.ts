@@ -1,5 +1,5 @@
-// Track F1 -> Track F2 (docs/flight.md "Manoeuvres (flight v2, Track F1)": the planner's edges;
-// decisions/0057-flight-manoeuvres.md): the manoeuvre library as edges of the route planner. Track F2's
+// docs/flight.md "Manoeuvres (flight v2)": the planner's edges;
+// decisions/0057-flight-manoeuvres.md: the manoeuvre library as edges of the route planner. The route
 // search (route/types.ts `Maneuver`, route/primitives.ts `edgeOf`) flies an edge's law itself, on its
 // tick-exact stepState, and sweeps the box through its grid. What it takes from a manoeuvre is the law
 // only:

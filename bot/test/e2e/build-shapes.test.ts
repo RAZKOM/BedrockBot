@@ -1,4 +1,4 @@
-// e2e (tag @bds), wave 9 Track AL (docs/build.md): scaffolding and structure files on bds-build (flat,
+// e2e (tag @bds), docs/build.md: scaffolding and structure files on bds-build (flat,
 // peaceful, truth pack). One afk-task bot (walking, the CLI's wiring) in its own random area:
 //   overhang  a JSON layer structure (a 3-high post and a block one cell beside its top, nothing under
 //             it) needs one support scaffold: built, blocksdiff 0 with the scaffold cell air again

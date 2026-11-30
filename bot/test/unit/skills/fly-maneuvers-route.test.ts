@@ -1,10 +1,10 @@
-// Track F1 -> Track F2 (docs/flight.md "Manoeuvres (flight v2, Track F1)": the planner's edges): the
-// manoeuvre library as route-planner edges (maneuvers-route.ts). An edge is flown here the way Track F2's
+// docs/flight.md "Manoeuvres (flight v2)", the planner's edges: the
+// manoeuvre library as route-planner edges (maneuvers-route.ts). An edge is flown here the way
 // route/primitives.ts edgeOf flies one: applies, then control(s, now, i) / step / done(s, now, i) tick by
 // tick on the glide formula, the boost on the nominal burn, a landing goal ending the edge on a soft
 // contact inside its cell. The adapter must hand the planner the same flight as the library's own
 // rollout (runManeuver), keep no memory from one edge to the next, refuse what the law cannot fly, and
-// its settle edges, chained, must land on a 1 x 1 cell as F2's landing test asks (|vy|, h under 0.3).
+// its settle edges, chained, must land on a 1 x 1 cell as the route landing test asks (|vy|, h under 0.3).
 import { describe, expect, it } from 'vitest';
 import { GLIDE, glideVelocity } from '../../../src/skills/input/physics.ts';
 import { brake180, glideTurn, runManeuver, zoomClimb, speedOf } from '../../../src/skills/fly/maneuvers.ts';

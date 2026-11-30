@@ -8,14 +8,14 @@
 // WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 // See the GNU Lesser General Public License (./LICENSE) for more details.
 //
-// Track BE, the path executor's off-path checks (docs/pathfinding.md "Segments, re-planning and
+// the path executor's off-path checks (docs/pathfinding.md "Segments, re-planning and
 // stuck handling"): the pure rules PathExecutor.onTick applies between movements, over our node list
 // and the body's feet position. `distanceFromPath` (closestPathPos, but to the polyline of node
 // centres in a bounded window around the current node instead of every position of the path),
 // `offPathState` (possiblyOffPath with MAX_DIST_FROM_PATH / MAX_MAX_DIST_FROM_PATH and the ticks-away
 // grace), `nodeOverrun` (the ticksOnCurrent > cost + movementTimeoutTicks rule), `nodeAt` /
 // `skipAhead` (the pathPosition snap to the movement whose valid positions hold the feet). The
-// navigator calls them per tick (nav/navigator.ts, `// Track BE`); when they apply (not during a dig,
+// navigator calls them per tick (nav/navigator.ts); when they apply (not during a dig,
 // a place, a swim, a climb, a jump or fall, a glide) is the follower's and the navigator's business.
 // No allocation: plain numbers in, plain numbers out.
 

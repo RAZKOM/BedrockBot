@@ -1,4 +1,4 @@
-// Track M4 (docs/pve.md "Track M4: early-game kits", ADR 0079 addendum) on bds-pve: what the early-kit rules stand on.
+// docs/pve.md "early-game kits", decision 0079 addendum, on bds-pve: what the early-kit rules stand on.
 //   poison     the server's /effect poison on the bot: the bot sees its own mob_effect (level, length), the ticks of 1
 //              come as the `poison` cause (not a hit by the skeleton standing 18 off: no duel input), and the health the
 //              poison will leave is what low() counts; with the rule off the tick is blamed on the skeleton, as before
@@ -29,7 +29,7 @@ describe.skipIf(!E2E)('pve: Track M4 early-kit rules', () => {
     const at = nextSpot();
     const c = centre(at);
     await teleport(b, c);
-    await cleanSpot(b, c, { r: 24, up: 5, entities: 60 }); // Track M5: clean ground whatever earlier runs left
+    await cleanSpot(b, c, { r: 24, up: 5, entities: 60 }); // clean ground whatever earlier runs left
     await b.truth.ok('cleareffects', [b.name]).catch(() => undefined);
     b.task.home?.set(at);
     await b.truth.setHealth(b.name, 20);
@@ -40,7 +40,7 @@ describe.skipIf(!E2E)('pve: Track M4 early-kit rules', () => {
   beforeAll(async () => {
     await prepareServer({ time: 'midnight' });
     bot = await startPveBot('PveM4', {}, { owners: [ownerName] });
-    // the rules are on by default: each case starts from the code before Track M4 and turns on the rule it is about
+    // the rules are on by default: each case starts from the code before the early-kit rules and turns on the rule it is about
     for (const k of Object.keys(bot.pve.rules) as (keyof typeof bot.pve.rules)[]) bot.pve.rules[k] = false;
     await bot.truth.ok('clear', [bot.name]);
     await bot.truth.ok('unequip', [bot.name]);

@@ -1,4 +1,4 @@
-// The dodge (Track M1 round 2, docs/pve.md "Never die to common mobs (Track M1)", ADR 0079): a bot with no blade does not
+// The dodge (docs/pve.md "Never die to common mobs", decision 0079): a bot with no blade does not
 // stand and trade with an archer or a witch, and does not run from one in a straight line either (its arrows come along
 // the line it runs on). It runs across their line of fire, by hand, a step at a time where the ground is known to be safe.
 //
@@ -30,7 +30,7 @@ export const DODGE_BAND: Readonly<Record<ShooterKind, readonly [number, number]>
 export const DODGE_CLOSE = 6;
 /** Turn round at most this often (ticks) without a reason: keeps the bot near where it was. */
 export const DODGE_FLIP_TICKS = 60;
-/** Track M2: the dodge keeps this much safe ground behind it on the way away from the shooters (an arrow's knockback). */
+/** the dodge keeps this much safe ground behind it on the way away from the shooters (an arrow's knockback). */
 export const EDGE_MARGIN = 1.3;
 
 export interface DodgeShooter {
@@ -143,7 +143,7 @@ export function dodgeStep(i: DodgeInput): DodgeStep | undefined {
   // arrow from 3 blocks flies 2 ticks, too short to step out of its way)
   const witch = i.shooters.some((o) => o.kind === 'witch' && Math.hypot(o.pos.x - i.me.x, o.pos.z - i.me.z) < DODGE_BAND.witch[0]);
   const [lo, hi] = DODGE_BAND[witch ? 'witch' : s.kind];
-  // Track M2: an edge behind (no safe cell 1.3 out on the way away from them, the way an arrow knocks the body): drift back
+  // an edge behind (no safe cell 1.3 out on the way away from them, the way an arrow knocks the body): drift back
   // in, whatever the band says. On bds-gaunt the dodge stood at a plateau's edge and an arrow put it over (8 blocks, 6 health)
   const yb = Math.floor(i.me.y + 1e-3);
   const edgeBehind = !safeCell(i.grid, i.me.x + ux * EDGE_MARGIN, yb, i.me.z + uz * EDGE_MARGIN);
@@ -174,7 +174,7 @@ export function dodgeStep(i: DodgeInput): DodgeStep | undefined {
     } else if (clearAlong(i.grid, i.me, ux, uz)) {
       h = { x: ux, z: uz };
     } else {
-      // Track M2: at an edge on the way out (a cliff, a ledge's end, water): straight across with no drift out, this way or
+      // at an edge on the way out (a cliff, a ledge's end, water): straight across with no drift out, this way or
       // the other, so the bot runs along the edge instead of giving the body to the ordinary flight (on bds-gaunt that
       // flight took the 8-block drop off a plateau's edge in 3 runs of 3, 6 health each)
       const along = ([dir, other] as const).map((d) => ({ d, x: -uz * d, z: ux * d })).find((a) => clearAlong(i.grid!, i.me, a.x, a.z));

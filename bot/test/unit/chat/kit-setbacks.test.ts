@@ -1,4 +1,4 @@
-// Track E4 (docs/early-game.md "Wear and setbacks", ADR 0101): the obtain job's controller with a fake host through
+// docs/early-game.md "Wear and setbacks", decision 0101: the obtain job's controller with a fake host through
 // wear and setbacks: a pickaxe that wears out in a mine step is replaced and the rest mined (the material is not
 // capped); the job's crafting table stands between its crafts, counts as carried (no second one) and is picked up
 // before a step that walks off and at the end; a death ends the job with `deathReturn` off, and with it on the job
@@ -31,7 +31,7 @@ interface HostOpts {
   wearAt?: number;
   /** The stone pickaxe reaches the limit mid-step after 2 iron ore and the step runs on until stopped (the miner digs on with a worn pickaxe in hand). */
   wearMid?: boolean;
-  /** The crafter holds its table standing between crafts (Track E4's ObtainTables). */
+  /** The crafter holds its table standing between crafts (ObtainTables). */
   tables?: boolean;
   /** A death in the first step whose command starts with this. */
   dieIn?: string;
@@ -187,7 +187,7 @@ function host(start: readonly (readonly [string, number, number?])[], o: HostOpt
               const p = planCraft(recipes, st.item, st.n, slots, keep)!;
               for (const [k, v] of Object.entries(p.perCraft)) take(k, v * p.crafts);
               add(p.item, p.crafts * p.outputPer);
-              // the crafter sets its table down and holds it standing (Track E4)
+              // the crafter sets its table down and holds it standing
               if (o.tables && p.table && slots.some((s) => s?.name === 'crafting_table')) {
                 take('crafting_table', 1);
                 standing++;

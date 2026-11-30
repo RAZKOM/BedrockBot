@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md "The search"): A* over the coarse graph. A node is "standing at a
+// decision 0066, docs/coarse.md "The search": A* over the coarse graph. A node is "standing at a
 // portal's centre, about to cross it into a volume, in a mode"; an edge crosses that portal and travels
 // inside the volume to one of its other portals (the next node), priced by the entered mode's
 // CoarseCost.edgeCost plus the switch cost when the mode changes. The start is a pseudo-portal at the
@@ -16,7 +16,7 @@ export const DEFAULT_MAX_MS = 500;
 export const SLICE_MS = 6;
 
 /**
- * The search's clock: performance.now() in the bot. Track REL3 (docs/testing.md "Time in the unit run"): the unit run's
+ * The search's clock: performance.now() in the bot. docs/testing.md "Time in the unit run": the unit run's
  * setup file replaces it with a work clock (a fixed step a reading; the search reads it once an expansion), so the
  * maxMs budget ends after the same work on a loaded machine as on an idle one. Nothing else assigns it.
  */

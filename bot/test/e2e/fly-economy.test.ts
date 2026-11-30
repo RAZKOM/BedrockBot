@@ -1,7 +1,7 @@
-// e2e (tag @bds), wave 11 Track AU2 (docs/flight.md "Rocket economy"): rockets per flight on bds-fly
+// e2e (tag @bds), docs/flight.md "Rocket economy": rockets per flight on bds-fly
 // (flat, peaceful, fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the
 // flight kit flies 300, 600 and 1200 blocks over flat ground to a ground target and lands:
-//   economy   rockets after the change <= the numbers measured before it (BEFORE, Track AU's cruise rule:
+//   economy   rockets after the change <= the numbers measured before it (BEFORE, the first cruise rule:
 //             a rocket whenever the height fell 7 under the slope), at most one cruise rocket per 150
 //             blocks of cruise beyond the climb (a rocket climbs about 18 blocks, the glide ratio is
 //             about 8.5), the landing within 3 blocks with 0 damage; the table is printed
@@ -13,7 +13,7 @@ import { E2E, FEET_Y, giveFlightKit, hdist, prepareServer, privateArea, startFly
 
 const F = FEET_Y;
 const BASELINE = process.env.FLY_ECON_BASELINE === '1';
-/** Rockets the unchanged Track AU code took on bds-fly (measured 2026-10-30, the "before" column of docs/flight.md "Rocket economy"). */
+/** Rockets the code before the economy change took on bds-fly (measured 2026-10-30, the "before" column of docs/flight.md "Rocket economy"). */
 const BEFORE: Record<number, number> = { 300: 1, 600: 5, 1200: 13 };
 /** Blocks of cruise one top-up rocket must cover at least beyond the climb (the brief's floor: 18 blocks of climb x a glide ratio of 8.5; a rocket from a level glide buys about 31 blocks, 310 of glide). */
 const CRUISE_PER_ROCKET = 150;

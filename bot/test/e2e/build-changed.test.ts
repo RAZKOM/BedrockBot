@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track B19 (docs/build.md "What changes under a build", decision 0148). On the Realm a build cell that
+// e2e (tag @bds), docs/build.md "What changes under a build", decision 0148. On the Realm a build cell that
 // held water was left as `occupied`, cells a creeper blew away after they were placed were never placed again, and an
 // end line listed a cell the melt round had topped up and was cut at the chat limit before its melt count. On a flat,
 // peaceful server with the truth pack (bds-build), whose blocksdiff compares the states it is given.

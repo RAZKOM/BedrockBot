@@ -5,7 +5,7 @@
 import type { El, Ev } from './dom.ts';
 import type { MapBox } from './mapdefs.ts';
 
-/** Zoom limits in CSS pixels per block. Track P6: out to 1/16 (a chunk a CSS pixel; the overview's coarse level), was 0.25. */
+/** Zoom limits in CSS pixels per block. out to 1/16 (a chunk a CSS pixel; the overview's coarse level), was 0.25. */
 export const MIN_SCALE = 1 / 16;
 export const MAX_SCALE = 48;
 /** A press that moves less than this many CSS pixels is a tap. */

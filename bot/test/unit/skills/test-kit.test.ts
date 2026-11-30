@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): the test kit (skills/test/kit.ts) and the testKit setting.
+// decision 0075: the test kit (skills/test/kit.ts) and the testKit setting.
 import { describe, expect, it } from 'vitest';
 import { parseSettingValue, SettingError } from '../../../src/config/settings.ts';
 import { formatKit, KitError, kitView, parseKitText, planKit, snapshotKit, type KitView } from '../../../src/skills/test/kit.ts';

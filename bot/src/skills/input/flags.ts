@@ -63,7 +63,7 @@ export function buildInputFlags(ctx: FlagContext): string[] {
   if (state.sneaking && !wasSneaking) flags.push('start_sneaking');
   if (!state.sneaking && wasSneaking) flags.push('stop_sneaking');
 
-  // Track AU: the elytra glide. BDS 1.26.60 starts a glide only when `start_gliding` comes with a jump
+  // the elytra glide. BDS 1.26.60 starts a glide only when `start_gliding` comes with a jump
   // press (the vanilla client presses jump in the air; measured on bds-fly: the flag alone is ignored,
   // player_action start_glide too), and confirms it with the `gliding` actor flag. `stop_gliding` on
   // the tick the glide ends (ground, water).
@@ -79,7 +79,7 @@ export function buildInputFlags(ctx: FlagContext): string[] {
   return flags;
 }
 
-/** Track AU: what the tick that starts a glide carries (start_gliding plus the jump press BDS needs). */
+/** what the tick that starts a glide carries (start_gliding plus the jump press BDS needs). */
 export const GLIDE_START_FLAGS: readonly string[] = ['jump_down', 'jumping', 'want_up', 'jump_current_raw', 'jump_pressed_raw', 'start_gliding', 'start_jumping'];
 
 /** Unit view vector for Bedrock yaw/pitch degrees (pitch +90 = down). */

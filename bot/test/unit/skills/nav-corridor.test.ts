@@ -1,4 +1,4 @@
-// Track CB (ADR 0066, docs/coarse.md "Following a corridor on foot"): the navigator on a coarse corridor.
+// decision 0066, docs/coarse.md "Following a corridor on foot": the navigator on a coarse corridor.
 // The helper's windowing (the farthest waypoint within 32 blocks of corridor, the real goal once the
 // rest is short, waypoints passed within 4 blocks, changes near the corridor), then closed loops on a
 // generated world: a wall on a chunk border with one gap 40 blocks off the straight line (the fine

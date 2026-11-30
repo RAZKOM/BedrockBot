@@ -1,5 +1,5 @@
-// e2e (tag @bds), Track E3 (docs/early-game.md "The furnace wait", ADR 0100): a smelt by night with hostiles coming, no
-// home or shelter. On a fresh world (Track E2) the bot died at its furnace at dusk 186 s into a 33-item smelt (arrows, a
+// e2e (tag @bds), docs/early-game.md "The furnace wait", decision 0100: a smelt by night with hostiles coming, no
+// home or shelter. On a fresh world the bot died at its furnace at dusk 186 s into a 33-item smelt (arrows, a
 // witch's poison, a creeper; the flight ran at 1 health).
 //
 // The case: the flat world, a furnace next to the bot, 8 raw iron, 1 coal, 32 cobblestone, a stone sword and bread;

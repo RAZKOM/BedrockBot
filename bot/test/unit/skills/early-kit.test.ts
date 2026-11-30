@@ -1,4 +1,4 @@
-// Track M4 (docs/pve.md "Track M4: early-game kits", ADR 0079 addendum): the guard tests for this track's rules.
+// docs/pve.md "early-game kits", decision 0079 addendum: the guard tests for its rules.
 import { describe, expect, it } from 'vitest';
 import { POISON_EFFECT, poisonLeft } from '../../../src/skills/combat/hostiles.ts';
 import { ARCHER_DUEL_HOME, ARCHER_DUEL_MIN, SHOOTER_HOME, FLEE_AWAY, FLEE_FAR, FLEE_LONG, fleeRadius, FLEE_LEG_BAND, FLEE_LEG_HOLD_MS, FLEE_URGENT, fleeLeg, PveController, PVE_RULES_DEFAULT, type FleeLegInput } from '../../../src/tasks/pve.ts';
@@ -7,23 +7,23 @@ import type { EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 import { FakeLoop, FakeMover, FakeSource, mob } from './pve-fakes.ts';
 
 const stack = (name: string, count: number): ItemStack => ({ name, networkId: 1, count, metadata: 0 });
-/** The rules are on by default (PVE_RULES_DEFAULT); these tests start from the code before Track M4. */
+/** The rules are on by default (PVE_RULES_DEFAULT); these tests start from the code before the early-kit rules. */
 const allOff = (pve: PveController): void => {
   for (const k of Object.keys(pve.rules) as (keyof typeof pve.rules)[]) pve.rules[k] = false;
 };
 
-/** Track M9's rules and their defaults (m9-rules.test.ts): the ones that ship off stay off. */
+/** The archer-loss rules and their defaults (m9-rules.test.ts): the ones that ship off stay off. */
 const M9_DEFAULTS: Record<string, boolean> = { followRun: true, sprintJump: false, craftBlade: false };
-/** Track M10's rules and their defaults (m10-rules.test.ts). */
+/** The after-the-flight rules and their defaults (m10-rules.test.ts). */
 const M10_DEFAULTS: Record<string, boolean> = { backHome: true, followHome: false };
-/** Track E7's rule (creeper-reach.test.ts): measured not better in the tunnel replica, it ships off. */
+/** The creeper-reach rule (creeper-reach.test.ts): measured not better in the tunnel replica, it ships off. */
 const E7_DEFAULTS: Record<string, boolean> = { creeperReach: false };
 const OWN_DEFAULTS: Record<string, boolean> = { ...M9_DEFAULTS, ...M10_DEFAULTS, ...E7_DEFAULTS };
 
 it('the rules are on by default (Tracks M9, M10 and E7: their own defaults)', () => {
   const rules = PVE_RULES_DEFAULT as unknown as Record<string, boolean>;
   expect(Object.entries(rules).every(([k, v]) => (k in OWN_DEFAULTS ? v === OWN_DEFAULTS[k] : v))).toBe(true);
-  expect(Object.keys(PVE_RULES_DEFAULT).sort()).toEqual(['archerDuel', 'bareArcher', 'fleeLong', 'legHold', 'poison', 'poisonBite', 'shooterHome', 'shooterWay', 'volley', 'witchCrowd', 'witchRush', 'milkCure', 'bladeStrike', 'healHome', ...Object.keys(OWN_DEFAULTS)].sort()); // Track K8: + healHome (food-safety.test.ts); Track E7: + creeperReach, off (creeper-reach.test.ts); Track E3: + bladeStrike (blade-strike.test.ts); Track M5: + shooterWay, poisonBite, witchCrowd (m5-rules.test.ts); Track M6: + volley, bareArcher (m6-rules.test.ts); Track M7: + witchRush, milkCure (m7-rules.test.ts); Track M9: + followRun, sprintJump, craftBlade (m9-rules.test.ts); Track M10: + backHome, followHome (m10-rules.test.ts)
+  expect(Object.keys(PVE_RULES_DEFAULT).sort()).toEqual(['archerDuel', 'bareArcher', 'fleeLong', 'legHold', 'poison', 'poisonBite', 'shooterHome', 'shooterWay', 'volley', 'witchCrowd', 'witchRush', 'milkCure', 'bladeStrike', 'healHome', ...Object.keys(OWN_DEFAULTS)].sort()); // + healHome (food-safety.test.ts); + creeperReach, off (creeper-reach.test.ts); + bladeStrike (blade-strike.test.ts); + shooterWay, poisonBite, witchCrowd (m5-rules.test.ts); + volley, bareArcher (m6-rules.test.ts); + witchRush, milkCure (m7-rules.test.ts); + followRun, sprintJump, craftBlade (m9-rules.test.ts); + backHome, followHome (m10-rules.test.ts)
 });
 
 describe('the archer at home (archerDuel)', () => {
@@ -40,7 +40,7 @@ describe('the archer at home (archerDuel)', () => {
     src.emit('start_game', { entity_id: -42n });
     src.emit('set_health', { health });
     inventory.setItem(0, 0, stack('stone_sword', 1));
-    // the last hit an arrow of 4: 2 x 4 = 8 > 6, so the duel of Track M1 is refused
+    // the last hit an arrow of 4: 2 x 4 = 8 > 6, so the duel is refused
     pve.lastHit = { damage: 4, at: performance.now() };
     return { ents, pve, me, inventory };
   }
@@ -212,7 +212,7 @@ describe('the leg of the flight on foot (fleeLeg)', () => {
     expect(leg({ phase: 'away', nearest: 13, homeOk: true, sinceLeg: FLEE_LEG_HOLD_MS })).toBe('home');
     expect(leg({ phase: 'far', nearest: FLEE_URGENT, sinceLeg: 100 })).toBe('far');
     expect(leg({ phase: 'far', nearest: 2 })).toBe('far');
-    // home with a clear home and the threat inside the band: home (it walks round it: Track W)
+    // home with a clear home and the threat inside the band: home (it walks round it: the flee legs)
     expect(leg({ phase: 'home', nearest: FLEE_AWAY - FLEE_LEG_BAND - 1, homeOk: true })).toBe('home');
   });
 

@@ -1,4 +1,4 @@
-// Track BL, deliverable 6 (docs/flight.md "The dive descent", decisions/0055): from high above the
+// deliverable 6 (docs/flight.md "The dive descent", decisions/0055): from high above the
 // approach entry, dive steeply at the target, pull out above the entry and bleed the speed, then hand over
 // to the ApproachPlanner, instead of the descent circle that sinks 0.15 to 0.2 blocks a tick. Measured on
 // glideVelocity (the formula the server matches within 0.002 a tick): a dive at pitch 75 to 85 falls 2 to
@@ -93,7 +93,7 @@ export function simulateDive(body: FlightBody, yaw: number, target: LandingTarge
   let maxSpeed = 0;
   const entry = entryTop(target) + APPROACH_HEIGHT;
   const fail = (why: string, t: number, pos: Vec3, vel: Vec3): DiveSim => ({ ok: false, why, ticks: t, end: { ...pos, d: hdist(pos, target), h: Math.hypot(vel.x, vel.z), vy: vel.y }, minClear, maxSpeed });
-  // Track F1: on the shared rollout (plan.ts glideRollout): the dive law, the hand-over its `done`
+  // on the shared rollout (plan.ts glideRollout): the dive law, the hand-over its `done`
   const r = glideRollout<DiveSim>(
     body,
     yaw,

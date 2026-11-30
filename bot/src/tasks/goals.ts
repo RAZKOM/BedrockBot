@@ -1,4 +1,4 @@
-// Standing goals (Track P4, ADR 0115, docs/queue.md "Standing goals"): one list of what the bot keeps up by itself.
+// Standing goals (decision 0115, docs/queue.md "Standing goals"): one list of what the bot keeps up by itself.
 // Each is an existing chore (an auto process at PRIORITY.chore behind its own setting): the food reserve, the milk,
 // the rockets, the elytra, the farm, the night shell's blocks, the unload at home, the breeding. The list shows its
 // switch (the setting, changed only by `!set`), its target (read from the settings), its last run and that run's

@@ -1,4 +1,4 @@
-// Track R4 (docs/pathfinding.md "A fall closed for a moment (Track R4)"; decisions/0072-reachability.md "R4"): a goto
+// docs/pathfinding.md "A fall closed for a moment"; decisions/0072-reachability.md "R4": a goto
 // whose only way is a small fall that hurts, with a hostile brought near while it walks. Before R4 the long-fall
 // policy turned every fall that hurts off while a hostile was within 16 blocks and the goto ended `unreachable (rule
 // falls ...)` at once, at full health, a few blocks from its goal (the Realm, 2026-11-12). Now it holds where it stands

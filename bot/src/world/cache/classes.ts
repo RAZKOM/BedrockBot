@@ -34,10 +34,10 @@ const KEEP_NAMES = new Set([
 export function isInteresting(name: string): boolean {
   if (KEEP_NAMES.has(name)) return true;
   if (name.endsWith('_log')) return !name.startsWith('stripped_');
-  return name.endsWith('_ore') || name.endsWith('_bed') || name.endsWith('_door') || name.endsWith('shulker_box'); // Track AG: shulker boxes are container marks like chests and barrels
+  return name.endsWith('_ore') || name.endsWith('_bed') || name.endsWith('_door') || name.endsWith('shulker_box'); // shulker boxes are container marks like chests and barrels
 }
 
-// ---- Track PC (decision 0060): what the 2D map sees of a block --------------------------------------
+// ---- decision 0060: what the 2D map sees of a block --------------------------------------
 
 /** The map looks past it (the surface is the block below). */
 export const VIS_NONE = 0;
@@ -51,7 +51,7 @@ export type MapVisibility = typeof VIS_NONE | typeof VIS_BLOCK | typeof VIS_LIQU
 const SEE_THROUGH = new Set(['air', 'cave_air', 'void_air', 'light_block', 'barrier', 'structure_void', 'invisible_bedrock', 'moving_block', 'glass', 'glass_pane', 'hard_glass', 'hard_glass_pane', 'lever', 'trip_wire', 'tripwire', 'tripwire_hook', 'unknown_air']);
 
 /**
- * How the map sees a block (Track PC, docs/world-cache.md "Surface layer"): liquids (water, lava and
+ * How the map sees a block (docs/world-cache.md "Surface layer"): liquids (water, lava and
  * the water plants the planner treats as water: seagrass, kelp, bubble columns) are a liquid surface,
  * named by their fluid; air, technical blocks, clear glass, torches, buttons, levers and tripwire are
  * looked through; everything else is visible, including what has no collision box (flowers, grass,
@@ -82,9 +82,9 @@ export interface StateFacts {
   mark: string | undefined;
   /** Small integer per distinct movement signature. */
   sig: number;
-  /** Track PC: how the map sees it (VIS_NONE / VIS_BLOCK / VIS_LIQUID). */
+  /** how the map sees it (VIS_NONE / VIS_BLOCK / VIS_LIQUID). */
   vis: MapVisibility;
-  /** Track PC: the name the map records (the fluid for liquids: `water`, `lava`). */
+  /** the name the map records (the fluid for liquids: `water`, `lava`). */
   mapName: string;
 }
 
@@ -123,7 +123,7 @@ export class StateTable {
 
   private make(info: BlockInfo): StateFacts {
     const c = classify(info);
-    const view = mapView(info.name, c); // Track PC
+    const view = mapView(info.name, c);
     return { cls: cellClassOf(c), roof: c.roof, mark: isInteresting(info.name) ? info.name : undefined, sig: this.sigId(c), vis: view.vis, mapName: view.name };
   }
 

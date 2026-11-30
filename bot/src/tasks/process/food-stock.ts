@@ -1,4 +1,4 @@
-// Track K8 (docs/food.md "A job's food stock", ADR 0139): a long job never runs the bot out of food.
+// docs/food.md "A job's food stock", decision 0139: a long job never runs the bot out of food.
 //
 // The food chore starts only with no user process at all, and a long job (a build and its build-hold, a quarry, a
 // loop of jobs) holds the chores for hours: on the Realm the bot ate its last beef while it built, and the chore ran
@@ -299,7 +299,7 @@ export class FoodStockProcess extends BaseProcess {
   }
 }
 
-/** Track K8: per task, the food stock process (status, tests). */
+/** per task, the food stock process (status, tests). */
 const stocks = new WeakMap<object, FoodStockProcess>();
 export function setFoodStock(task: object, p: FoodStockProcess): void {
   stocks.set(task, p);

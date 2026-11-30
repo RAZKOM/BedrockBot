@@ -1,4 +1,4 @@
-// Water for a starter plot (Track E8, docs/farming.md "Water for the plot", ADR 0105), pure over block lookups so the
+// Water for a starter plot (docs/farming.md "Water for the plot", decision 0105), pure over block lookups so the
 // unit tests need no server. The rules, for any world:
 //
 //   surface   a still source with no water over it and nothing solid in the WATER_SKY cells above (air, plants and

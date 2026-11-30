@@ -1,4 +1,4 @@
-// Track K5 (ADR 0110, docs/survival.md "Mending (Track K5)"): which hostiles stop a Mending hold. A hold puts a piece
+// decision 0110, docs/survival.md "Mending": which hostiles stop a Mending hold. A hold puts a piece
 // that is no blade (an elytra, a spare tool) in the main hand for 0.3 to 3.5 s while the bot stands where it is, the
 // armour on and the shield in the offhand. Before, any hostile within 16 stopped it; at a home by a lake and caves that is
 // every hour (on the Realm 3 drowned within 16 at noon, 11 hostiles within 32, none able to reach the bot), so nothing
@@ -41,7 +41,7 @@ export const PENDING_NEAR = 6;
 export const LIT_CREEPER = 8;
 /**
  * Mobs that hurt from afar besides isArcher's archers and a drowned with a trident: hostiles.ts SHOOTER_TYPES without the
- * drowned (Track E13: one list; `evoker` was here, an id the game does not have: Bedrock's evoker is `evocation_illager`).
+ * drowned (one list; `evoker` was here, an id the game does not have: Bedrock's evoker is `evocation_illager`).
  */
 export const SHOOTERS: ReadonlySet<string> = new Set([...SHOOTER_TYPES].filter((t) => t !== 'drowned'));
 
@@ -126,7 +126,7 @@ export function holdThreat(d: HoldThreatDeps, me: Vec3, ticks: number): HoldThre
 }
 
 /**
- * Track K6 (docs/survival.md "The walk to a kill's orbs"): the walk to orbs that lie (at most ORB_NEAR off, no digging,
+ * docs/survival.md "The walk to a kill's orbs": the walk to orbs that lie (at most ORB_NEAR off, no digging,
  * 5 s at most) with hostiles within MEND_THREAT, by the hold rule's own tests over the hold and the walk together (`ticks`):
  * a hostile within `r` of the bot or of the orb stops it when it hit the bot, is in strike reach, is a lit creeper, a shooter
  * or a flying mob with a line on the bot or on the orb, or a walker with a path to the bot within its bound or whose way is

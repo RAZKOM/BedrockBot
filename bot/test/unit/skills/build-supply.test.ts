@@ -1,4 +1,4 @@
-// Track BJ (decision 0052, docs/build.md "Materials"): the build and the carried shulker boxes: the materials
+// decision 0052, docs/build.md "Materials": the build and the carried shulker boxes: the materials
 // count what the boxes hold; the runner refills a block it ran out of on the ground (the box never on a cell of the
 // build), tops up the column's places and scaffold blocks before a pillar (no box from a column top), and stows
 // what it took out and did not use at the end.
@@ -65,7 +65,7 @@ class FakeSupply implements RunnerSupply {
   }
 }
 
-/** Track B4: the multi-kind take and stow (Supply.takeMany / stowMany) over the fake bot; `slots` inventory slots in all. */
+/** the multi-kind take and stow (Supply.takeMany / stowMany) over the fake bot; `slots` inventory slots in all. */
 class BoxSupply extends FakeSupply {
   slots = 36;
   /** Each take's or stow's feet and whether the cells checked are avoided. */

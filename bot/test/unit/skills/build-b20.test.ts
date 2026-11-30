@@ -1,4 +1,4 @@
-// Track B20 (ADR 0149, docs/build.md "Cells no walk of the plan reaches"): a plan made where no walk of the planner gets
+// decision 0149, docs/build.md "Cells no walk of the plan reaches": a plan made where no walk of the planner gets
 // near some cells (the bot outside a walled house) says so with a stand that would place each, and a job walks there by
 // the navigator and plans the section again; a block the mine digs as it is is got, not crafted from raw materials that
 // must be got too; a block of another dimension is no raw material; a get that brought none is no raw of a craft.

@@ -77,13 +77,13 @@ export interface PathCosts {
   dig: number;
   /** Ticks per placed block (pillar-up) on top of the jump. */
   place: number;
-  /** Track BC: extra ticks per dig-down move (the stance over the block, the drop into its cell, settling) on top of fall[1] and the break. */
+  /** extra ticks per dig-down move (the stance over the block, the drop into its cell, settling) on top of fall[1] and the break. */
   digDown: number;
-  /** Track BC: ticks per block walked sneaking (into, through and out of a cell the body only fits sneaking): walk / sneakScale. */
+  /** ticks per block walked sneaking (into, through and out of a cell the body only fits sneaking): walk / sneakScale. */
   sneakWalk: number;
   /** Ticks to open a door or fence gate (stop, use, wait for the state). */
   door: number;
-  // Track AJ: movement variety (docs/pathfinding.md "Movement variety", measured on bds-move)
+  // movement variety (docs/pathfinding.md "Movement variety", measured on bds-move)
   /** Ticks per block swimming on the surface (forward + jump held). */
   swim: number;
   /** Extra ticks for getting into water (a preference for dry paths). */
@@ -105,7 +105,7 @@ export interface PathCosts {
   parkourRunUp: number;
   /** Extra ticks per parkour jump (a preference for walking around). */
   parkourRisk: number;
-  // Track W1: under water (docs/pathfinding.md "Water (Track W1)", measured on bds-fly)
+  // under water (docs/pathfinding.md "Water", measured on bds-fly)
   /** Ticks per block swum under water across (forward held: 0.098 blocks per tick steady, 0.089 from rest). */
   dive: number;
   /** Ticks per block rising under water (jump held: 0.135 per tick in still water, 0.17 in a waterfall). */
@@ -130,10 +130,10 @@ export const DEFAULT_COSTS: Readonly<PathCosts> = Object.freeze({
   irreversibleDrop: 30,
   dig: 12,
   place: 10,
-  digDown: 6, // Track BC: bds-bari cave course, 11 shaft blocks in about 250 ticks = 23 per block with the 15-tick dirt break: about 8 of stance and drop against the planned fall[1] 5 + 6
-  sneakWalk: TICKS.walk / PHYSICS.sneakScale, // Track BC: 15.44 (Baritone SNEAK_ONE_BLOCK_COST 15.385)
+  digDown: 6, // bds-bari cave course, 11 shaft blocks in about 250 ticks = 23 per block with the 15-tick dirt break: about 8 of stance and drop against the planned fall[1] 5 + 6
+  sneakWalk: TICKS.walk / PHYSICS.sneakScale, // 15.44 (Baritone SNEAK_ONE_BLOCK_COST 15.385)
   door: 10,
-  // Track AJ (measured on bds-move, docs/pathfinding.md "Movement variety")
+  // measured on bds-move, docs/pathfinding.md "Movement variety"
   swim: 8.6,
   swimEnter: 10,
   swimOut: 14,
@@ -145,7 +145,7 @@ export const DEFAULT_COSTS: Readonly<PathCosts> = Object.freeze({
   parkourAirDown: 14,
   parkourRunUp: 12,
   parkourRisk: 10,
-  // Track W1 (measured on bds-fly, docs/pathfinding.md "Water (Track W1)")
+  // measured on bds-fly, docs/pathfinding.md "Water"
   dive: 10.5,
   diveUp: 8,
   diveDown: 6,

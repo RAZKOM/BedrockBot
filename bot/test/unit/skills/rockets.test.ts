@@ -1,4 +1,4 @@
-// Track R9 (ADR 0097, docs/flight.md "Rockets on hand"): the rocket stock's pure rules (skills/fly/rockets.ts) and its
+// decision 0097, docs/flight.md "Rockets on hand": the rocket stock's pure rules (skills/fly/rockets.ts) and its
 // job, process, chore and readiness pass (tasks/process/rockets.ts) on fakes.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';

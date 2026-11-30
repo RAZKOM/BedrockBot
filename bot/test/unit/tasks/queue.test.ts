@@ -1,4 +1,4 @@
-// Track P4: the job queue's rules (tasks/queue.ts; ADR 0115, docs/queue.md).
+// the job queue's rules (tasks/queue.ts; decision 0115, docs/queue.md).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Process } from '../../../src/tasks/process/manager.ts';
 import { events } from '../../../src/events/bus.ts';
@@ -97,7 +97,7 @@ function harness(commands: Record<string, (h: H, args: string[]) => void> = {}, 
     save: (d) => {
       h.saved = d;
     },
-    ...extra, // Track P5: ask, isAnswer
+    ...extra, // ask, isAnswer
   };
   h.q = new JobQueue(ports, saved);
   return h;
@@ -118,7 +118,7 @@ const walkFor = (ms: number, ok = true, line = 'arrived at 1 2 3') => (h: H): vo
 const timers = new WeakMap<object, { at: number; fn: () => void }[]>();
 function setTimeoutFake(h: H, ms: number, fn: () => void): void {
   const list = timers.get(h) ?? [];
-  const scope = currentScope(); // as a real timer: it runs in the scope it was made in (Track D2)
+  const scope = currentScope(); // as a real timer: it runs in the scope it was made in
   list.push({ at: h.t + ms, fn: () => inScope(scope, fn) });
   timers.set(h, list);
 }
@@ -521,7 +521,7 @@ describe('the queue', () => {
   });
 });
 
-// ---- Track P5: a failed job asks the owner (askOwner; ADR 0116, docs/away.md)
+// ---- a failed job asks the owner (askOwner; decision 0116, docs/away.md)
 describe('a failed job asks the owner', () => {
   afterEach(() => {
     vi.useRealTimers();

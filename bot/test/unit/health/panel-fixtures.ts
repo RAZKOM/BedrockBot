@@ -1,5 +1,5 @@
-// Track AP: shared fixtures for the panel's unit tests: a full inventory (36 stacks, iron armour, a
-// shield, shulker boxes with NBT contents), a state source with every Track AP status, and the raw
+// shared fixtures for the panel's unit tests: a full inventory (36 stacks, iron armour, a
+// shield, shulker boxes with NBT contents), a state source with every panel status, and the raw
 // wire items as BDS 1.26.60.6 sends them (`extra.nbt.nbt.value.Items` / `Damage`).
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import type { InventorySource } from '../../../src/health/panel/inventory.ts';
@@ -74,7 +74,7 @@ export function fullInventory(): InventorySource & { raws: Map<string, unknown> 
 
 const LOG = (i: number): string => `2026-10-29T18:52:${String(i % 60).padStart(2, '0')}.123Z INFO  [move] goto 18311 -60 17027: arrived after 41 ticks, 12.3 blocks, 0 corrections (plan ${i})`;
 
-/** A source with everything Track AP shows (and a busy log and chat). */
+/** A source with everything the panel shows (and a busy log and chat). */
 export function fullSource(over: Partial<PanelStateSource> = {}): PanelStateSource {
   const settings = new RuntimeSettings();
   const inv = fullInventory();

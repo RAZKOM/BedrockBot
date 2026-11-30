@@ -1,4 +1,4 @@
-// Track B11 (ADR 0136, docs/build.md "Cells that wait (Track B11)"): a column's load sized to the room and the rest
+// decision 0136, docs/build.md "Cells that wait": a column's load sized to the room and the rest
 // placed on a climb after a refill, cells that wait for the cell under or beside them, the reach proof (sim.ts walkReach)
 // that spares a walk no goto can make, [again] sections that try their own skips while they place something, the room
 // made for a block by the kinds placed last, and no stow in a round that has nothing left needing the room.
@@ -138,7 +138,7 @@ describe('the runner: cells that wait (Track B11)', () => {
   });
 });
 
-/** Track B4's box supply over the fake bot with a room that knows the slots (ROOM_MARGIN 4). */
+/** The box supply over the fake bot with a room that knows the slots (ROOM_MARGIN 4). */
 class SlotSupply implements RunnerSupply {
   readonly boxed = new Map<string, number>();
   readonly calls: string[] = [];
@@ -767,7 +767,7 @@ describe('blocks nothing holds are refused up front (Track B11, hang.ts)', () =>
       at(1, 2, 4, 'end_rod', { facing_direction: 1 }),
       at(4, 1, 4, 'torch', { torch_facing_direction: 'top' }),
     ];
-    // Track B14 (decision 0140): the sign on the cauldron, the carpet on the crafter and the rod on the button are
+    // decision 0140: the sign on the cauldron, the carpet on the crafter and the rod on the button are
     // clicked with the sneak key, and the two rods need no holder: only the button on nothing is left
     expect(why(blocks)).toEqual(['4,2,2 stone_button: it hangs on nothing in the file']);
     // two blocks that do fall without their holder and hold each other are still refused
@@ -788,7 +788,7 @@ describe('blocks nothing holds are refused up front (Track B11, hang.ts)', () =>
     expect(why(loose)).toEqual(['1,1,0 stone_button: it hangs on nothing in the file', '2,1,0 stone_button: it hangs on stone_button, which is refused']);
     // a carpet over air inside the box: no realSupport, the planner scaffolds
     expect(why([at(0, 0, 0, 'stone'), at(2, 1, 0, 'gray_carpet'), at(2, 2, 0, 'stone')])).toEqual([]);
-    // Track B14: a block whose click opens or uses it is clicked with the sneak key; a tripwire hook, string, a button
+    // a block whose click opens or uses it is clicked with the sneak key; a tripwire hook, string, a button
     // and a lever take a click without a box (measured)
     expect(neverClicked('minecraft:chest')).toBe(false);
     for (const n of ['tripwire_hook', 'trip_wire', 'lever', 'stone_button']) expect(neverClicked(n), n).toBe(false);
@@ -799,7 +799,7 @@ describe('blocks nothing holds are refused up front (Track B11, hang.ts)', () =>
   });
 
   it('withoutUnheld: the blocks leave the spec and are listed with its refusals; a file build’s spec has them out', () => {
-    // (Track B14: a sign on a cauldron is placed; one on a torch has no face to click)
+    // (a sign on a cauldron is placed; one on a torch has no face to click)
     const blocks = [at(0, 0, 0, 'stone'), at(1, 0, 0, 'torch', { torch_facing_direction: 'west' }), at(2, 0, 0, 'oak_wall_sign', { facing_direction: 5 }), at(2, 1, 0, 'stone')];
     const spec = withoutUnheld({ kind: 'file', label: 'f', places: blocks });
     expect(spec.places.map((b) => b.name)).toEqual(['stone', 'torch', 'stone']);
@@ -949,7 +949,7 @@ describe('cut off from the plan’s stands: planned again from where the bot sta
     const said: boolean[] = [];
     const r = new BuildRunner(placePlan(cells), { ...bot.deps(), planAgain: () => (said.push(false), false) });
     expect(await r.run()).toEqual({ state: 'done' });
-    expect(said).toEqual([false, false]); // asked at the second walk, and once more before every cell waits (Track B13)
+    expect(said).toEqual([false, false]); // asked at the second walk, and once more before every cell waits
     expect(r.stats.placed).toBe(0);
     expect(r.stats.skipped).toHaveLength(10);
     // 4 cells walked for, 2 probes; the other 6 cells cost no walk (before: a search each)
@@ -1147,8 +1147,8 @@ describe('a scaffold block of an earlier plan in a target cell (Track B11)', () 
 
 describe('a shelf takes the stack in the hand: clicked with the sneak key only (Track B11, Track B14)', () => {
   it('a shelf is a block a plain click uses (place.ts isInteractive) and the sneak key places against (sneakClickable)', () => {
-    // Track B11 measured a plain click: the 14 blocks of the stack went into the shelf. Track B14 measured the sneak key
-    // on every face of a shelf, a chiseled bookshelf and a decorated pot: the block was placed and nothing was taken.
+    // measured: a plain click put the 14 blocks of the stack into the shelf; with the sneak key
+    // held on every face of a shelf, a chiseled bookshelf and a decorated pot the block was placed and nothing was taken.
     for (const n of ['pale_oak_shelf', 'jungle_shelf', 'dark_oak_shelf', 'oak_shelf', 'chiseled_bookshelf']) {
       expect(isInteractive(n), n).toBe(true);
       expect(sneakClickable({ name: n, boxes: [[0, 0, 0, 1, 1, 1]] }), n).toBe(true);

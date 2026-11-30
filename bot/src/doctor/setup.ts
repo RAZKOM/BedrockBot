@@ -1,4 +1,4 @@
-// `pnpm bot:check` (Track REL1), the second half: the config file and its settings, the owners list, walking, the files
+// `pnpm bot:check`, the second half: the config file and its settings, the owners list, walking, the files
 // that hold secrets (present or not: never read, never printed), the panel, the Realm sign-in cache, and the server
 // (pinged only with --ping, and only the host the config or the command line names). Nothing here contacts Microsoft,
 // Xbox Live, the Realm service, Discord or the Claude API. Pure apart from the injected I/O; unit-tested in test/unit/doctor.test.ts.
@@ -27,7 +27,7 @@ export interface DoctorOptions {
   port?: string | undefined;
   transport?: string | undefined;
   /**
-   * Track REL2: every flag given, as `pnpm bot:afk` parses them (config/cli-options.ts): merged with the config file the
+   * every flag given, as `pnpm bot:afk` parses them (config/cli-options.ts): merged with the config file the
    * way the bot merges them (`--walk`, `--health-port`, `--host`, `--set` ...). host / port / transport above win.
    */
   cli?: Readonly<Record<string, unknown>> | undefined;
@@ -337,7 +337,7 @@ export async function setupChecks(i: SetupInput): Promise<Check[]> {
   if (dbot && (users === '' || users === 'none')) out.push({ name: 'discord', level: 'warn', text: 'discordBot is on but discordUsers is empty: nobody may command it from Discord', fix: 'set discordUsers to your Discord user id (docs/discord.md)' });
   if (dir && i.repoRoot && isInside(dir, i.repoRoot) && (hook.includes('(discord') || tok.includes('(discord'))) out.push({ name: 'discord', level: 'warn', text: 'a Discord secret file lies inside the repository', fix: 'move the config directory outside the repository; never commit those files' });
   out.push({ name: 'discord', level: 'info', text: `webhook ${hook}, bot token ${tok}; notifyDiscord ${notify ? 'on' : 'off'}, discordBot ${dbot ? 'on' : 'off'} (both off by default)` });
-  // Track D3: what the settings alone say about the Discord bot; the rest needs Discord (`!discord setup` in the game)
+  // what the settings alone say about the Discord bot; the rest needs Discord (`!discord setup` in the game)
   if (dbot) {
     const text = runtime.get('discordText') !== false;
     const chans = String(runtime.get('discordChannels') ?? '').trim();

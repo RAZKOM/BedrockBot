@@ -1,4 +1,4 @@
-// Fakes for the Track V combat unit tests (targeting.test.ts, combat-survive.test.ts): a flat grid
+// Fakes for the combat unit tests (targeting.test.ts, combat-survive.test.ts): a flat grid
 // with solid cells, shaped like NavGrid for reachability and cover.
 import type { GridLike } from '../../../src/skills/combat/targeting.ts';
 import type { TerrainClass } from '../../../src/skills/terrain/classify.ts';

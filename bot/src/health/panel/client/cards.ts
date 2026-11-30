@@ -1,5 +1,5 @@
-// Track AP (docs/panel.md "Status blocks"): the header, Bot (vitals, clock), Status (job, process
-// stack with Stop, Pause / Resume, Track AR), Combat, Memory, Planner, Connection and the bot chat. Each
+// docs/panel.md "Status blocks": the header, Bot (vitals, clock), Status (job, process
+// stack with Stop, Pause / Resume), Combat, Memory, Planner, Connection and the bot chat. Each
 // node is written only when its text, width or (for the stack) its signature changed.
 import { atBottom, dur, nice, num } from './dom.ts';
 import { stackActions } from './menu.ts';
@@ -20,7 +20,7 @@ export function setupCards(page: Page): (s: Lite) => void {
     text('ver', s.bot.gameVersion);
   }
 
-  /** Track REL2: a goal row (page.ts kv `opt`) shows only with a value: a newcomer's card has no milk, rockets or elytra row. */
+  /** a goal row (page.ts kv `opt`) shows only with a value: a newcomer's card has no milk, rockets or elytra row. */
   function optRow(id: string, v: string | null | undefined): void {
     const off = v == null;
     for (const e of [ui.$(`${id}-k`), ui.$(id)]) if (e && e.hidden !== off) e.hidden = off;
@@ -56,9 +56,9 @@ export function setupCards(page: Page): (s: Lite) => void {
     }
     text('v-weather', v.weather ?? 'unknown');
     text('v-flight', v.flight ?? '-');
-    optRow('v-milk', v.milk); // Track K1
-    optRow('v-rockets', v.rockets); // Track R9
-    optRow('v-elytra', v.elytra); // Track K4
+    optRow('v-milk', v.milk);
+    optRow('v-rockets', v.rockets);
+    optRow('v-elytra', v.elytra);
     text('v-deaths', v.deaths == null ? '-' : String(v.deaths));
     text('v-lastdeath', v.lastDeath ? `${v.lastDeath.cause}${v.lastDeath.messages.length ? ` (${v.lastDeath.messages.join(', ')})` : ''}, ${new Date(v.lastDeath.ts).toLocaleTimeString()}` : 'none');
   }

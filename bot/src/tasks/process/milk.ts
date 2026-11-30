@@ -1,4 +1,4 @@
-// Track K1 (ADR 0096, docs/pve.md "Milk on hand"): milk on hand for `milkCure` (tasks/pve.ts), as processes:
+// decision 0096, docs/pve.md "Milk on hand": milk on hand for `milkCure` (tasks/pve.ts), as processes:
 //
 // - MilkJob: one pass of the stock rule (skills/food/milk.ts planMilk) through the existing machinery: milk and empty
 //   buckets out of the carried boxes (Supply.ensure), out of the chests at home when the bot is there (Supply.ensure's
@@ -13,7 +13,7 @@
 //   return walks home.
 // - The trip readiness (tasks/pve.ts tripStocks, wired by chat/commands-milk.ts): before a long trip, the same pass with no
 //   cows and no craft (milk out of the boxes, and out of the chests when at home).
-// - Track K3: `!milk far` (a MilkProcess with `far`): the mobs within `milkRange` of the bot, in view or seen, walked to by
+// - `!milk far` (a MilkProcess with `far`): the mobs within `milkRange` of the bot, in view or seen, walked to by
 //   day, and home again after a far walk (`goHome`); the chore looks within `milkRange` of home (default 24: as before).
 //   A take from the chests at home with a full inventory makes room there first (logistics.ts withdraw); the reply says it.
 import type { Vec3 } from '../../connection/types.ts';
@@ -38,7 +38,7 @@ export interface MilkSource {
   input(keep: number): MilkStockInput;
   /** n more of `item` loose out of the carried boxes; how many came and why fewer. */
   fromBoxes(item: string, n: number, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined }>;
-  /** n more of `item` loose out of the carried boxes, then the chests at home (walks there); `room`: the room made there first (Track K3). */
+  /** n more of `item` loose out of the carried boxes, then the chests at home (walks there); `room`: the room made there first. */
   fromHome(item: string, n: number, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined; room?: string | undefined }>;
   /** One bucket from 3 iron ingots at a crafting table (the crafter's reply line). */
   craft(cancelled: () => boolean): Promise<{ ok: boolean; line: string }>;
@@ -50,7 +50,7 @@ export interface MilkDeps {
   milker: {
     milk(o: { center: Vec3; radius: number; want: number; far?: boolean }, cancelled: () => boolean): Promise<MilkResult>;
     targets(center: Vec3, radius: number): EntityInfo[];
-    /** Track K3: the range choice (in view and seen); without it `!milk far` looks at the mobs in view only. */
+    /** the range choice (in view and seen); without it `!milk far` looks at the mobs in view only. */
     farChoice?(center: Vec3, radius: number): { target?: FarCandidate; nearest?: FarCandidate };
     readonly current?: { kind: string } | undefined;
   };
@@ -67,7 +67,7 @@ export interface MilkDeps {
   cancel(): void;
   /** After a chore's attempt: walk home when nothing is queued. */
   afterJob?(): void;
-  /** Track K3: after `!milk far` walked out: the walk home (the normal walk); why it ended short. */
+  /** after `!milk far` walked out: the walk home (the normal walk); why it ended short. */
   goHome?(cancelled: () => boolean): Promise<{ ok: boolean; reason?: string | undefined }>;
   /** The chore may start (not while a `!test` series or a `!test inv` save holds the bot); default true. */
   idle?(): boolean;
@@ -90,11 +90,11 @@ export interface MilkReport {
   kinds: Record<string, number>;
   /** Why it stopped short of `keep` (the plan's short, a source's why, the milker's reason). */
   short?: string;
-  /** Track K2: the first step that got less than it wanted and why (`buckets out of the chests at home: ...`); the reply says it before `short`. */
+  /** the first step that got less than it wanted and why (`buckets out of the chests at home: ...`); the reply says it before `short`. */
   failed?: string;
-  /** Track K3: the room a take from the chests at home made first (`made room: unloaded 1 stack (64 andesite)`). */
+  /** the room a take from the chests at home made first (`made room: unloaded 1 stack (64 andesite)`). */
   room?: string;
-  /** Track K3: the far walk (`a cow 50 blocks away`) and how the walk home ended (`walked home`, `the walk home: timeout`). */
+  /** the far walk (`a cow 50 blocks away`) and how the walk home ended (`walked home`, `the walk home: timeout`). */
   walked?: string;
   home?: string;
   /** The milker ended on a hostile, or the pass was interrupted. */
@@ -109,11 +109,11 @@ export interface MilkJobOptions {
   /** Where the mobs are looked for (the bot for `!milk`, home for the chore) and how far. */
   center: () => Vec3;
   radius: number;
-  /** Track K3: `!milk far`: the mobs seen count too, the nearest known one is named, and the bot walks home after a far walk. */
+  /** `!milk far`: the mobs seen count too, the nearest known one is named, and the bot walks home after a far walk. */
   far?: boolean;
 }
 
-/** Track K3: why the milker milked fewer, in words (the radius of the job). */
+/** why the milker milked fewer, in words (the radius of the job). */
 function milkWhy(r: MilkResult, radius: number, far: boolean): string | undefined {
   switch (r.reason) {
     case 'no_bucket':
@@ -137,7 +137,7 @@ function stepLine(s: MilkStep): string {
   return s.kind === 'cows' ? `${s.n} at the cows` : s.kind === 'craft' ? 'a bucket crafted' : `${s.n} ${s.item} from ${s.kind === 'boxes' ? 'a carried box' : 'the chests at home'}`;
 }
 
-/** Track K3: the `milkRange` setting (default 24 = MILK_RADIUS), clamped to MILK_RADIUS..MILK_RANGE_MAX. */
+/** the `milkRange` setting (default 24 = MILK_RADIUS), clamped to MILK_RADIUS..MILK_RANGE_MAX. */
 export function milkRange(settings: Pick<RuntimeSettings, 'get'>): number {
   const r = Number(settings.get('milkRange'));
   return Number.isFinite(r) ? Math.max(MILK_RADIUS, Math.min(MILK_RANGE_MAX, Math.round(r))) : MILK_RADIUS;
@@ -167,7 +167,7 @@ export class MilkJob {
     };
     const plan = planMilk(d.source.input(o.keep), { cows: o.cows });
     if (plan.short) rep.short = plan.short;
-    // Track K2: the plan in the log, so an empty one (nothing to take: the reason) is seen as well as a short step
+    // the plan in the log, so an empty one (nothing to take: the reason) is seen as well as a short step
     if (plan.want > 0) d.log?.info(`milk: plan for ${plan.want}: ${plan.steps.length ? plan.steps.map(stepLine).join(', ') : 'nothing to do'}${plan.short ? ` (${plan.short})` : ''}`);
     for (const step of plan.steps) {
       if (cancelled()) return end('interrupted');
@@ -183,7 +183,7 @@ export class MilkJob {
           else rep.fromHome += r.got;
         }
         if (r.got < step.n) {
-          // Track K2: a step that got less is the reason the reply gives (the plan's short only described the plan)
+          // a step that got less is the reason the reply gives (the plan's short only described the plan)
           const why = r.why ?? `got ${r.got} of ${step.n}`;
           d.log?.info(`milk: ${this.phase}: got ${r.got} of ${step.n} (${why})`);
           rep.failed ??= `${this.phase}: ${why}`;
@@ -223,7 +223,7 @@ export class MilkJob {
     return end();
   }
 
-  /** Track K3: `!milk far` walked out: home again (the normal walk), when a home is set and the bot is away from it. */
+  /** `!milk far` walked out: home again (the normal walk), when a home is set and the bot is away from it. */
   private async walkHome(d: MilkDeps, rep: MilkReport, cancelled: () => boolean): Promise<void> {
     if (!this.opts.far || !rep.walked || !d.goHome || cancelled()) return;
     const h = d.home();
@@ -252,11 +252,11 @@ export function milkReply(r: MilkReport): string {
   const what = got.length ? ` (${got.join(', ')})` : r.after === r.before ? ' (nothing new)' : '';
   const tail: string[] = [];
   if (r.reason === 'interrupted') tail.push('stopped');
-  const why = r.failed ?? r.short; // Track K2: what failed first, before what the plan expected
+  const why = r.failed ?? r.short; // what failed first, before what the plan expected
   if (r.after < r.keep) tail.push(`${r.keep - r.after} short of ${r.keep}${why ? `: ${why}` : ''}`);
   if (r.empty > 0) tail.push(`${r.empty} empty bucket${r.empty === 1 ? '' : 's'} left`);
-  if (r.room) tail.push(r.room); // Track K3: the stacks unloaded at home for the take
-  if (r.walked) tail.push(`went to ${r.walked}${r.home ? `; ${r.home}` : ''}`); // Track K3: `!milk far`
+  if (r.room) tail.push(r.room); // the stacks unloaded at home for the take
+  if (r.walked) tail.push(`went to ${r.walked}${r.home ? `; ${r.home}` : ''}`); // `!milk far`
   return `${head}${what}${tail.length ? `; ${tail.join('; ')}` : ''}`;
 }
 
@@ -389,7 +389,7 @@ export class MilkChore extends BaseProcess {
     const plan = planMilk(d.source.input(keep), { cows: true });
     if (plan.steps.length === 0) return skip(plan.short ?? 'nothing to do');
     const storage = plan.steps.some((s) => s.kind !== 'cows');
-    // Track K3: within milkRange of home (default 24, MILK_RADIUS: as before)
+    // within milkRange of home (default 24, MILK_RADIUS: as before)
     const range = milkRange(d.settings);
     if (!storage && d.milker.targets(home, range).length === 0) return skip(`no cow, mooshroom or goat within ${range} blocks of home`);
     this.job = new MilkJob({ keep, cows: true, center: () => home, radius: range });
@@ -471,7 +471,7 @@ export class MilkController {
   }
 
   /**
-   * `!milk [n]`: n milk buckets carried (default: milkKeep, or every empty bucket carried when that is more). Track K3:
+   * `!milk [n]`: n milk buckets carried (default: milkKeep, or every empty bucket carried when that is more). 
    * `far`: the mobs within milkRange, in view or seen, walked to by day, and the walk home after.
    */
   milk(n?: number, far = false): MilkProcess {
@@ -483,7 +483,7 @@ export class MilkController {
     return this.d.processes.add(new MilkProcess(this.d, { keep, cows: true, center: () => this.d.position(), radius, ...(far ? { far: true } : {}) }));
   }
 
-  /** Track K3: `!milk far`'s look before it starts: the mob it would go to, or the nearest known one (or none). */
+  /** `!milk far`'s look before it starts: the mob it would go to, or the nearest known one (or none). */
   farLook(): { range: number; target?: FarCandidate; nearest?: FarCandidate } {
     const range = milkRange(this.d.settings);
     const ch = this.d.milker.farChoice?.(this.d.position(), range) ?? {};
@@ -508,7 +508,7 @@ export class MilkController {
   }
 
   /**
-   * Track REL2: the `!status` part and the panel's row show while there is something to say: milk buckets carried, or
+   * the `!status` part and the panel's row show while there is something to say: milk buckets carried, or
    * autoMilk on with milkKeep over 0 (a newcomer with the chore off never set a milk goal). `!milk status` says it all.
    */
   private shown(milk: number): boolean {
@@ -546,7 +546,7 @@ export class MilkController {
     const near = d.milker.targets(d.position(), MILK_RADIUS).length;
     const ch = this.chore;
     const waitS = Math.max(0, Math.ceil((ch.nextTry - (d.now ?? (() => performance.now()))()) / 1000));
-    // Track K3: with milkRange raised, what `!milk far` would go to
+    // with milkRange raised, what `!milk far` would go to
     const look = this.farLook();
     const far = look.range > MILK_RADIUS ? `; milkRange ${look.range}: ${look.target ? `next ${candidateLine(look.target)}` : look.nearest ? `none within, the nearest ${candidateLine(look.nearest)}` : 'none seen'}` : '';
     const parts = [

@@ -1,4 +1,4 @@
-// Track B4 (ADR 0129, docs/build.md "Shulker boxes"): a large build fed from shulker boxes on the flat fake world: the
+// decision 0129, docs/build.md "Shulker boxes": a large build fed from shulker boxes on the flat fake world: the
 // boxes out kept in the progress file, the job's cells no box goes on, the boxes a run before left picked up before
 // anything is built, the box work as a user process of its own.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

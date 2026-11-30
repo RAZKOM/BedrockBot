@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track F5a (docs/flight.md "Real-cave benchmark (Track F5a)", decisions/0068): a real cave from the
+// e2e (tag @bds), docs/flight.md "Real-cave benchmark", decisions/0068: a real cave from the
 // bot's world cache rebuilt on bds-fly2 (udp/19210, FLAT, peaceful, fall damage ON, truth pack) and travelled the
 // three ways the owner's waypoints name. The cave is PRIVATE data: the extract and the waypoints come from the private
 // fixture (bot/fixtures-private/cave, CAVE_FIXTURE_DIR; git-ignored) and this suite skips without it. Nothing of the
@@ -14,19 +14,19 @@
 // Seen first, as fly-corridor: a scripted fly-over of the box (teleports onto its surface) into a fresh world cache,
 // the coarse layer over that cache attached to the navigator (index.ts's wiring), FlightCost registered.
 //   tripC  `!fly` from the home pad to cave_start (the entrance by cave_2): today's live behaviour (UNDER_FLY as is)
-//   tripOut  Track F9a: `!goto` from cave_start to the home pad (the Realm's `!test goto home from cave_start`): the takeoff
+//   tripOut  `!goto` from cave_start to the home pad (the Realm's `!test goto home from cave_start`): the takeoff
 //          from inside the cave; flights, `roof` ends, rockets that fired nothing and the seconds in the row's `how`
 //   walkA  route A walked stop to stop (`skills.goto` near each waypoint); a failed leg is teleported over
-//   walkB  route B walked the same way (Track W3: as far as walking goes; the shortcut itself is flight only)
+//   walkB  route B walked the same way (as far as walking goes; the shortcut itself is flight only)
 //   flyA / flyB  every leg of routes A and B as a corridor trip with the underground stretches flown (underFly on)
-//   flyC   Track F6: cave_start to cave_end as one corridor trip on the layer's own corridor (no waypoints), FLY_CAVE_RUNS times
-//   flyS   Track F6: the shortcut (cave_5, cave_shortcut, cave_end as a waypoint route, flight only), FLY_CAVE_RUNS times,
+//   flyC   cave_start to cave_end as one corridor trip on the layer's own corridor (no waypoints), FLY_CAVE_RUNS times
+//   flyS   the shortcut (cave_5, cave_shortcut, cave_end as a waypoint route, flight only), FLY_CAVE_RUNS times,
 //          after the model's proof of it (cave/proof.ts) on the fixture
 // Scored per run (the table goes to the log, docs/flight.md has the measured ones): arrived, the distance left, the
 // time, rockets, damage (truth hurtlog), corrections, re-plans, corridor plans / windows / walks, ticks in water.
 // Gated: the build, the fly-over and every run completing. The numbers themselves are measured, not gated.
 // Env: FLY_BDS_HOST / FLY_BDS_PORT / FLY_BDS_CONTAINER (fly-truth.ts; run with 19210 / bds-fly2), FLY_CAVE_AT="x,z",
-// FLY_CAVE_REUSE=1, FLY_CAVE_ONLY=tripC,tripOut,walkA,walkB,flyA,flyB,flyC,flyS, FLY_CAVE_EXIT=1 (Track F9a: tripOut with flyCaveExit on; Track F9d: that is the way out along a line drawn from the flood, with no recording), FLY_CAVE_LEARNED=<folder> (Track F9b: tripOut with flyLearned on and that folder's `!learn` recordings of the real cave, moved with the replica; private, read only), FLY_CAVE_ENTRY=1 (Track F9c, with FLY_CAVE_LEARNED: trip C with flyLearnedEntry on, its end along a recorded way in; and FLY_CAVE_ONLY=round: in along a learned entry, then out from where it stands along a learned exit), FLY_CAVE_LEGS=3,4 (the legs of A and B by index, walked or flown), FLY_CAVE_STYLE=1 (the cave style on the flown runs), FLY_CAVE_PLAIN=1 (Track L1: trip C with flyCorridor off, the `!test cavestart` way: go-arounds, the flight and the landing in the table),
+// FLY_CAVE_REUSE=1, FLY_CAVE_ONLY=tripC,tripOut,walkA,walkB,flyA,flyB,flyC,flyS, FLY_CAVE_EXIT=1 (tripOut with flyCaveExit on; that is the way out along a line drawn from the flood, with no recording), FLY_CAVE_LEARNED=<folder> (tripOut with flyLearned on and that folder's `!learn` recordings of the real cave, moved with the replica; private, read only), FLY_CAVE_ENTRY=1 (with FLY_CAVE_LEARNED: trip C with flyLearnedEntry on, its end along a recorded way in; and FLY_CAVE_ONLY=round: in along a learned entry, then out from where it stands along a learned exit), FLY_CAVE_LEGS=3,4 (the legs of A and B by index, walked or flown), FLY_CAVE_STYLE=1 (the cave style on the flown runs), FLY_CAVE_PLAIN=1 (trip C with flyCorridor off, the `!test cavestart` way: go-arounds, the flight and the landing in the table),
 // FLY_CAVE_RUNS (flyC / flyS runs, default 5 / 3), FLY_CAVE_LEG_S (the time a run may take, default 180), FLY_CAVE_REPORT=file (the table written there too), FLY_VERBOSE=1.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,46 +36,46 @@ import { boxMessages, CAVE_AIR, CAVE_STONE, CAVE_WATER, greedyBoxes } from '../.
 import type { Vec3 } from '../../src/connection/types.ts';
 import { silentLogger } from '../../src/log.ts';
 import { attachCoarseLayer, type CoarseLayerImpl } from '../../src/skills/coarse/index.ts';
-import { proveShortcut } from '../../src/skills/fly/cave/proof.ts'; // Track F6
-import { WaypointProvider, type RoutePoint } from '../../src/skills/fly/cave/route.ts'; // Track F6
+import { proveShortcut } from '../../src/skills/fly/cave/proof.ts';
+import { WaypointProvider, type RoutePoint } from '../../src/skills/fly/cave/route.ts';
 import { fixtureExportedAt, fixtureFreshness } from '../../src/skills/fly/learn/fresh.ts';
 import { caveLegs, caveWorld, loadCaveFixture, REPLICA_SHELL, replicaTerraces, ROUTE_A, ROUTE_B, shift, type CaveLeg } from '../../src/skills/fly/corridor/cave.ts';
 import { setCorridorProvider, setCorridorUnderFly } from '../../src/skills/fly/corridor/registry.ts';
-import { PathStore } from '../../src/skills/fly/learn/store.ts'; // Track F9b
+import { PathStore } from '../../src/skills/fly/learn/store.ts';
 import { CLS_AIR, CLS_WATER } from '../../src/world/cache/types.ts';
 import { WorldCache } from '../../src/world/cache/cache.ts';
 import { buildPlatform, E2E, FEET_Y, giveFlightKit, prepareServer, sleep, startFlyBot, teleport, truthLoaded, type FlyBot } from './fly-truth.ts';
 import { BURN_SWITCH } from '../../src/skills/fly/burn.ts';
-import { HOP_WALK } from '../../src/chat/commands-fly.ts'; // Track F22
-import { PROOF_SWITCH } from '../../src/skills/fly/glide.ts'; // Track F22
-import { ENTRY_SWITCH } from '../../src/skills/fly/learn/entry.ts'; // Track F22
+import { HOP_WALK } from '../../src/chat/commands-fly.ts';
+import { PROOF_SWITCH } from '../../src/skills/fly/glide.ts';
+import { ENTRY_SWITCH } from '../../src/skills/fly/learn/entry.ts';
 
 const fix = loadCaveFixture();
 const ONLY = new Set((process.env.FLY_CAVE_ONLY ?? '').split(',').filter(Boolean));
 const LEGS = new Set((process.env.FLY_CAVE_LEGS ?? '').split(',').filter(Boolean).map(Number));
-/** Track F6: the runs of flyC and flyS (the brief's bars: 5 of 5 and 3 of 3). */
+/** the runs of flyC and flyS (the brief's bars: 5 of 5 and 3 of 3). */
 const RUNS = process.env.FLY_CAVE_RUNS ? Number(process.env.FLY_CAVE_RUNS) : undefined;
 const LEG_MS = Number(process.env.FLY_CAVE_LEG_S ?? 180) * 1000;
 const REUSE = process.env.FLY_CAVE_REUSE === '1';
 /**
- * Track F9c round 2: FLY_CAVE_REUSE=surroundings builds the box again and leaves the shell and the terraces as they stand
+ * FLY_CAVE_REUSE=surroundings builds the box again and leaves the shell and the terraces as they stand
  * (a newer fixture of the same box: the terraces come from the same column tops). A whole build over a replica that
  * stands does not work: `buildSurroundings` sends its fills from stops on the flat ground, which a standing replica has
  * under stone (the bot is put inside a terrace, and the fills' chunks are never loaded for it).
  */
 const BOX_ONLY = process.env.FLY_CAVE_REUSE === 'surroundings';
-/** Track F9b: a folder of `!learn` recordings of the real cave (private, read only): tripOut flies with them (moved with the replica into a temp folder the bot reads) and `flyLearned` on. */
+/** a folder of `!learn` recordings of the real cave (private, read only): tripOut flies with them (moved with the replica into a temp folder the bot reads) and `flyLearned` on. */
 const LEARNED = process.env.FLY_CAVE_LEARNED;
-/** Track F9c: with FLY_CAVE_LEARNED, trip C flies with `flyLearnedEntry` on (the recorded ways in), and `round` flies in and out. */
+/** with FLY_CAVE_LEARNED, trip C flies with `flyLearnedEntry` on (the recorded ways in), and `round` flies in and out. */
 const ENTRY = process.env.FLY_CAVE_ENTRY === '1';
-/** Track F9e: FLY_CAVE_DRAWN_ENTRY=1: trip C and `round` fly with `flyCaveEntry` on (a way in drawn from the world; with no FLY_CAVE_LEARNED there is no recording at all). FLY_CAVE_ONLY=under: cave_start to cave_end by `!goto`, with `flyCaveHop` on unless FLY_CAVE_HOP=0. */
+/** FLY_CAVE_DRAWN_ENTRY=1: trip C and `round` fly with `flyCaveEntry` on (a way in drawn from the world; with no FLY_CAVE_LEARNED there is no recording at all). FLY_CAVE_ONLY=under: cave_start to cave_end by `!goto`, with `flyCaveHop` on unless FLY_CAVE_HOP=0. */
 const DRAWN_IN = process.env.FLY_CAVE_DRAWN_ENTRY === '1';
-// Track F9e round 2: FLY_ROCKETS=crafted (fly-truth.ts): the kit's rockets are a player's (flight duration 1: a burn of 19
+// FLY_ROCKETS=crafted (fly-truth.ts): the kit's rockets are a player's (flight duration 1: a burn of 19
 // to 31 ticks). FLY_CAVE_PLAIN_BURN=1: the bot takes them for the plain rocket all the same (9 to 21), as before this round.
 if (process.env.FLY_CAVE_PLAIN_BURN === '1') BURN_SWITCH.kit = false;
 /** A trip in ends along a line (a recorded one, or a drawn one): flown the plain way, its end line the walk's or the arrival's. */
 const ENTERING = (ENTRY && LEARNED !== undefined) || DRAWN_IN;
-/** Track L1: trip C the Realm's way (`!test cavestart`): flyCorridor off, the plain flight, then the rest from the landing. */
+/** trip C the Realm's way (`!test cavestart`): flyCorridor off, the plain flight, then the rest from the landing. */
 const PLAIN = process.env.FLY_CAVE_PLAIN === '1';
 const want = (c: string): boolean => ONLY.size === 0 || ONLY.has(c);
 const wantLeg = (i: number): boolean => LEGS.size === 0 || LEGS.has(i);
@@ -187,7 +187,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   }
 
   /**
-   * Track F8: the box's surroundings as the Realm has them, not a mesa on the flat world: a stone shell REPLICA_SHELL thick
+   * the box's surroundings as the Realm has them, not a mesa on the flat world: a stone shell REPLICA_SHELL thick
    * round the box's sides (the box's edge slices the cave open: the layer's corridor into cave_start went in through that
    * cut face, where the fixture and the Realm have rock) and the real terrain's heights round it, a chunk at a time, from
    * the extract's column tops (`replicaTerraces`: the chunk's lowest known top). Built before the box (the box's own cells
@@ -274,7 +274,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
     notes.push(`surroundings: ${terraces} terrace chunks at the real heights and the shell round the box in ${fills} fills from ${groups.size} stops, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   }
 
-  /** Track F8: the feet height of the replica's ground at a real column outside the box (a terrace, else the flat world). */
+  /** the feet height of the replica's ground at a real column outside the box (a terrace, else the flat world). */
   const groundFeet = (x: number, z: number): number => {
     const t = replicaTerraces(e, homeReal ? { home: homeReal } : {})(x >> 4, z >> 4);
     return t !== undefined && t >= FEET_Y - 1 ? t + 1 : FEET_Y;
@@ -297,7 +297,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
         n++;
       }
     }
-    // the ground between home and the box (the cruise of trip C; the live bot has seen its own terrain there): Track F8, the
+    // the ground between home and the box (the cruise of trip C; the live bot has seen its own terrain there): the
     // terraces' heights where the real tops are known, the flat world's elsewhere
     let m = 0;
     if (home) {
@@ -330,7 +330,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
     else await teleport(bot, away);
     if (!REUSE) {
       if (BOX_ONLY) notes.push('build: the surroundings reused, the box built again (FLY_CAVE_REUSE=surroundings)');
-      else await buildSurroundings(bot); // Track F8: before the box (a chunk the box cuts is filled whole, the box's cells set after)
+      else await buildSurroundings(bot); // before the box (a chunk the box cuts is filled whole, the box's cells set after)
       await buildReplica(bot);
     } else notes.push('build: reused (FLY_CAVE_REUSE=1)');
     cacheDir = mkdtempSync(join(tmpdir(), 'bb-cave-e2e-'));
@@ -380,7 +380,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   }
 
   /**
-   * Track F9b / F9c: the recorded paths (FLY_CAVE_LEARNED), moved as the replica is (x and z; the heights are the real ones),
+   * the recorded paths (FLY_CAVE_LEARNED), moved as the replica is (x and z; the heights are the real ones),
    * in a temporary folder the bot reads as its paths folder; `done` puts the environment back and removes the folder.
    */
   function learnedPaths(run: string): { done(): void } | undefined {
@@ -404,15 +404,15 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
     };
   }
 
-  /** One trip in: `!fly` from the home pad to cave_start (trip C's run; Track F9c: with FLY_CAVE_ENTRY=1 and the recordings, its end along the learned entry). */
+  /** One trip in: `!fly` from the home pad to cave_start (trip C's run; with FLY_CAVE_ENTRY=1 and the recordings, its end along the learned entry). */
   async function tripIn(run: string, i: number): Promise<void> {
     const b = bot!;
     {
       setCorridorUnderFly(b.task, undefined);
-      if (process.env.FLY_CAVE_STYLE === '1') b.settings.set('flyCave', 'on'); // Track F8: the trip in flies underground in the cave style
-      b.settings.set('flyLearnedEntry', LEARNED !== undefined && ENTRY); // Track F9c: the recorded ways in (default off)
-      b.settings.set('flyCaveEntry', DRAWN_IN); // Track F9e: the drawn way in (default off)
-      // Track L1: FLY_CAVE_PLAIN=1 flies the Realm's way (`!test cavestart`: no corridor for the trip, the plain flight to the
+      if (process.env.FLY_CAVE_STYLE === '1') b.settings.set('flyCave', 'on'); // the trip in flies underground in the cave style
+      b.settings.set('flyLearnedEntry', LEARNED !== undefined && ENTRY); // the recorded ways in (default off)
+      b.settings.set('flyCaveEntry', DRAWN_IN); // the drawn way in (default off)
+      // FLY_CAVE_PLAIN=1 flies the Realm's way (`!test cavestart`: no corridor for the trip, the plain flight to the
       // goal's landing, then the rest from there: the corridor's windows with flyCave on, else the walk)
       if (PLAIN) b.settings.set('flyCorridor', 'off');
       await b.command('!stop');
@@ -426,15 +426,15 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
       const from = b.said.length;
       const w0 = water;
       const t0 = performance.now();
-      // Track L1: when the flight ended (its `flight: ended` line), for the flight's share of the trip's time
+      // when the flight ended (its `flight: ended` line), for the flight's share of the trip's time
       let flightEnd: number | undefined;
       const watch = setInterval(() => {
         if (flightEnd === undefined && b.logs.slice(n0).some((l) => /flight: (landed|ended \()/.test(l))) flightEnd = performance.now();
       }, 100);
       await b.command(`!fly ${goal.x - 0.5} ${goal.y} ${goal.z - 0.5}`);
-      // Track R1: the trip's own end line (the corridor's arrival or failure, a landing's), not any `fly:` line on the way
-      // (Track L1, plain: a landing near the goal is not the end; the walk or the corridor from there is)
-      // (Track F9c: a goal with a recorded way in is flown the plain way too)
+      // the trip's own end line (the corridor's arrival or failure, a landing's), not any `fly:` line on the way
+      // (plain: a landing near the goal is not the end; the walk or the corridor from there is)
+      // (a goal with a recorded way in is flown the plain way too)
       const endOf = PLAIN || ENTERING
         ? (s: string) => s.startsWith('arrived') || s.startsWith('walked to') || s.startsWith('fly: the corridor to ') || s.startsWith('fly: landed, but') || s.startsWith('fly: the trip to')
         : (s: string) => s.startsWith('arrived') || s.startsWith('landed') || s.startsWith('fly: the corridor to ') || s.startsWith('fly: landed, but');
@@ -448,7 +448,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
       const dmg = await b.truth.damageSince(since, b.name);
       const off = await offFrom(b, goal);
       const parsed = parseEnd(line);
-      // Track L1: the flight's go-arounds, its landing's distance from the goal and the decisions it priced
+      // the flight's go-arounds, its landing's distance from the goal and the decisions it priced
       const ended = logs.find((l) => /^flight: (landed|ended \()/.test(l));
       const gas = Number(/, (\d+) go-arounds?[ ,]/.exec(ended ?? '')?.[1] ?? -1);
       const at = /^flight: (?:landed|ended \([^)]*\)) at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)/.exec(ended ?? '');
@@ -457,7 +457,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
       const flightS = flightEnd !== undefined ? (flightEnd - t0) / 1000 : -1;
       const totalS = (tEnd - t0) / 1000;
       const ok = (end.startsWith('arrived') || end.startsWith('walked to')) && off < 3;
-      // Track F9c: the learned entry's own numbers (the brain's line when the body stands), the flights and the bail-outs
+      // the learned entry's own numbers (the brain's line when the body stands), the flights and the bail-outs
       const stood = logs.find((l) => /^flight: (learned|drawn) entry: standing/.test(l));
       const entry = ENTERING ? `; ${stood?.startsWith('flight: drawn') ? 'drawn ' : ''}entry ${stood ? `${/(\d+) ticks after the commit/.exec(stood)?.[1] ?? '?'} ticks from the commit, ${/(\d+) from the line's last open sky/.exec(stood)?.[1] ?? '?'} from the last open sky, ${/standing ([\d.]+) from the goal/.exec(stood)?.[1] ?? '?'} from the goal` : (logs.find((l) => /(learned|drawn) entry: .*(given up|lost)|no learned entry|no drawn entry|comes too late|could not be taken/.test(l))?.slice(0, 160) ?? 'not flown')}` : '';
       const flights = logs.filter((l) => /^flight: (landed|ended \()/.test(l)).length;
@@ -485,7 +485,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   /**
    * The ground beside the line home, as the live bot has seen its own (the fly-over's stops lie on the line itself, 96 apart: a
    * climb that leaves the cave by its mouth flies some 40 blocks beside it, over columns no stop had loaded, and a takeoff's
-   * proof counts a climb into columns the model does not know as a hit: Track BL). Once a suite.
+   * proof counts a climb into columns the model does not know as a hit). Once a suite.
    */
   let seenBeside = false;
   async function seeBeside(run: string): Promise<void> {
@@ -514,7 +514,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   async function tripBack(run: string, i: number, stand: boolean): Promise<void> {
     const b = bot!;
     const goal = home!;
-    // (Track F9e round 2: FLY_CAVE_OUT_FROM=<waypoint>: the trip out begins there instead of on cave_start: the deep cave's ways out)
+    // (FLY_CAVE_OUT_FROM=<waypoint>: the trip out begins there instead of on cave_start: the deep cave's ways out)
     const fromName = process.env.FLY_CAVE_OUT_FROM ?? 'cave_start';
     const outCell = process.env.FLY_CAVE_OUT_FROM ? world.feetCell(fix!.waypoints.get(fromName)!) : undefined;
     if (process.env.FLY_CAVE_OUT_FROM && !outCell) throw new Error(`no waypoint ${fromName} with a floor`);
@@ -535,7 +535,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
         b.settings.set('allowBreak', true);
         if (process.env.FLY_CAVE_STYLE === '1') b.settings.set('flyCave', 'on');
         b.settings.set('flyCaveExit', process.env.FLY_CAVE_EXIT === '1'); // the way out under the roof (default off)
-        b.settings.set('flyLearned', LEARNED !== undefined); // Track F9b: the recorded paths as ways out (default off)
+        b.settings.set('flyLearned', LEARNED !== undefined); // the recorded paths as ways out (default off)
         const since = await b.truth.now();
         const n0 = b.logs.length;
         const from = b.said.length;
@@ -543,7 +543,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
         const t0 = performance.now();
         // when each flight ended, for the time the takeoff out of the cave took (the first flight that did not end `roof` or short)
         const ends: number[] = [];
-        // (Track F9b: and how far from cave_start the first flight left the ground: the walk before the takeoff)
+        // (and how far from cave_start the first flight left the ground: the walk before the takeoff)
         let walked: number | undefined;
         const at0 = centre(begin);
         const watch = setInterval(() => {
@@ -577,7 +577,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
         const totalS = (tEnd - t0) / 1000;
         rows.push({ run, leg: `${i} ${fromName} -> home`, ok: end.startsWith('arrived at') && off < 3, off, seconds: totalS, rockets, damage: dmg.total, corrections: -1, replans: -1, plans: -1, windows: flights.length, walks: -1, water: water - w0, how: `${flights.length} flights (${takeoffs.join(', ')}${logs.some((l) => l.includes('out along the learned line')) ? ', along a learned line' : ''}${logs.some((l) => l.includes('out along the drawn line')) ? ', along a drawn line' : ''}), the first ${walked === undefined ? '?' : walked.toFixed(0)} blocks from cave_start, ${roofs} roof, ${wasted} rockets fired nothing, the flight home down after ${outS.toFixed(0)} s, total ${totalS.toFixed(0)} s` });
         notes.push(`${run} ${i}: ${end}\n    ${logs.filter((l) => /takeoff|^flight: (to |landed|ended|nothing clears|route: (start|the corridor|the plan's corridor)|the rocket used)|^fly: (to |the walk|no takeoff|the takeoff|the flight came|leg )|fired nothing|the first rocket|learned line|drawn line|up out of the pit|straight up until/.test(l)).slice(0, 60).map((l) => l.slice(0, l.startsWith("fly: route takeoff") ? 1800 : 330)).join('\n    ')}`);
-        // (Track F9b: a run that did not arrive: everything the flight and the trip said, to see where it went wrong)
+        // (a run that did not arrive: everything the flight and the trip said, to see where it went wrong)
         if (!end.startsWith('arrived at')) notes.push(`${run} ${i}, the whole log (${logs.length} lines, the first 200):\n    ${logs.slice(0, 200).map((l) => l.slice(0, 400)).join('\n    ')}`);
         expect(end.length).toBeGreaterThan(0);
       }
@@ -592,7 +592,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   it.skipIf(!want('tripOut') || !home)('trip out (Track F9a): `!goto` from cave_start to the home pad, the takeoff from inside the cave (measured, FLY_CAVE_RUNS times)', async () => {
     const runs = RUNS ?? 5;
     await seeBeside('tripOut');
-    // Track F9b: the recorded paths, where the bot looks for them (flyLearned on)
+    // the recorded paths, where the bot looks for them (flyLearned on)
     const paths = learnedPaths('tripOut');
     try {
       for (let i = 0; i < runs; i++) await tripBack('tripOut', i, true);
@@ -623,7 +623,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   }, 7_200_000);
 
   /**
-   * Track F9e: one trip under the roof: `!goto` from cave_start to cave_end with the Realm's settings (autoFly, walks may dig,
+   * one trip under the roof: `!goto` from cave_start to cave_end with the Realm's settings (autoFly, walks may dig,
    * flyCave with FLY_CAVE_STYLE=1) and `flyCaveHop` on or off. The row: arrived, the seconds, the damage, the flights, and
    * of the hop: its line's length, the ticks to the flier's place and to standing.
    */
@@ -684,7 +684,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
   }, 7_200_000);
 
   /**
-   * Track F22 (docs/flight.md "The hop asked from a walk (Track F22)"): one trip under the roof asked FROM A WALK, as the
+   * docs/flight.md "The hop asked from a walk": one trip under the roof asked FROM A WALK, as the
    * Realm met it: an older command walks the body (`!goto` to the next waypoint of the route), and a second later the
    * trip itself is asked for (`!goto` to the far waypoint) with the Realm's settings and `flyCaveHop` on. Before the
    * track the hop's decision ran while the older walk went on, and its answer was for a place the body had left (`not
@@ -787,7 +787,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
 
   /**
    * A route walked stop to stop (`skills.goto` near each waypoint); a failed leg, or the leg after one FLY_CAVE_LEGS
-   * skips, starts from its own stop (teleported). Track W3: the legs filter, route B, the nav log of each leg in the notes.
+   * skips, starts from its own stop (teleported). the legs filter, route B, the nav log of each leg in the notes.
    */
   async function walkRoute(run: string, legs: CaveLeg[]): Promise<number> {
     const b = bot!;
@@ -836,12 +836,12 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
     await flyBetween(run, `${i} ${leg.name}`, leg.from, leg.to);
   }
 
-  /** Track F6: a corridor trip from `from` to `to` (replica feet cells of the fixture's) with the underground stretches flown, as one row. */
+  /** a corridor trip from `from` to `to` (replica feet cells of the fixture's) with the underground stretches flown, as one row. */
   async function flyBetween(run: string, name: string, fromCell: Vec3, toCell: Vec3): Promise<void> {
     const b = bot!;
     await standAt(b, fromCell);
     setCorridorUnderFly(b.task, true);
-    if (process.env.FLY_CAVE_STYLE === '1') b.settings.set('flyCave', 'on'); // Track F5b: the cave style on the measured runs
+    if (process.env.FLY_CAVE_STYLE === '1') b.settings.set('flyCave', 'on'); // the cave style on the measured runs
     const goal = centre(toCell);
     const since = await b.truth.now();
     const n0 = b.logs.length;
@@ -882,7 +882,7 @@ describe.skipIf(!E2E || !fix)('@bds fly: a real cave rebuilt from the world cach
     notes.push(`${run} ${name}: ${rep ? (rep.ok ? 'arrived' : `gave up: ${rep.reason ?? ''}`) : 'timeout'}\n    ${logs.filter((l) => /^corridor: |route: .*bailing|flight: (landed|ended)|takeoff|fly: no takeoff/.test(l)).slice(0, 24).map((l) => l.slice(0, 220)).join('\n    ')}`);
   }
 
-  /** Track F6: a real cell of the fixture is covered (a solid cell of the extract above it). */
+  /** a real cell of the fixture is covered (a solid cell of the extract above it). */
   function coveredReal(cell: Vec3): boolean {
     if (cell.x < e.box.min.x || cell.x > e.box.max.x || cell.z < e.box.min.z || cell.z > e.box.max.z) return false;
     for (let y = e.box.max.y; y > cell.y + 1; y--) if (world.solid(Math.floor(cell.x), y, Math.floor(cell.z)) === true) return true;

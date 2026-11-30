@@ -1,4 +1,4 @@
-// Walking as a process (PLAN.md 7.8, Track Q; docs/processes.md): `!goto x y z`, `!home go`, the
+// Walking as a process (PLAN.md 7.8; docs/processes.md): `!goto x y z`, `!home go`, the
 // return home after a guard fight / at dawn / after a respawn. Pre-empted = the navigator is
 // cancelled and the goal kept; resumed = the same goal is planned again from where the bot stands.
 // The caller's promise resolves once, when the walk really ends (or is stopped: `interrupted`).
@@ -33,7 +33,7 @@ export function settingsMover<M extends ProcessMover>(skills: M, settings: Runti
       allowBreak: settings.get('allowBreak'),
       allowPlace: settings.get('allowPlace'),
       closeDoors: settings.get('closeDoors'),
-      closeTrapdoors: settings.get('closeTrapdoors'), // Track BG
+      closeTrapdoors: settings.get('closeTrapdoors'),
       ...opts,
       sprint: (opts.sprint ?? true) && settings.get('sprint'),
     });
@@ -152,7 +152,7 @@ export class GotoProcess extends BaseProcess {
       this.end({ ok: true });
       return;
     }
-    // Track W2 way (docs/pathfinding.md "A walk keeps to its way"): taken up again after a pre-emption, the walk goes on
+    // docs/pathfinding.md "A walk keeps to its way": taken up again after a pre-emption, the walk goes on
     // along the way it was on (the navigator kept it), not along whatever a fresh plan from here finds
     void this.o.mover.goto(g, resumed ? { ...this.o.opts, resume: true } : this.o.opts).then(
       (r) => {

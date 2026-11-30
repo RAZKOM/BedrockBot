@@ -8,9 +8,9 @@ import { boxesAtCell, type TerrainSource } from '../terrain/query.ts';
 import { blockInfoOf, doorBoxes, partialBoxes } from '../terrain/shapes.ts';
 import { PHYSICS } from '../input/physics.ts';
 import type { Box } from '../../world/types.ts';
-import { YES, avoidWalkingInto, canWalkOn, canWalkThroughClass, fullFloor, isClimbable, isStillWater } from './baritone/helper.ts'; // Track BB: the shared rule set
-import { handUsable } from '../interact/use.ts'; // Track BB: iron doors / trapdoors are redstone only (UseSkill refuses them at run time)
-import { EYE, diveWater } from './water.ts'; // Track W1: under water
+import { YES, avoidWalkingInto, canWalkOn, canWalkThroughClass, fullFloor, isClimbable, isStillWater } from './baritone/helper.ts'; // the shared rule set
+import { handUsable } from '../interact/use.ts'; // iron doors / trapdoors are redstone only (UseSkill refuses them at run time)
+import { EYE, diveWater } from './water.ts'; // under water
 
 /** Packs integer block coordinates into one exact double (x, z within +-2^20, y within +-512). */
 export function cellKey(x: number, y: number, z: number): number {
@@ -51,15 +51,15 @@ function blocksCorridor(boxes: readonly Box[], axis: 0 | 2): boolean {
 /** A door or fence gate: a cell the body may stand in once it is open. */
 const isPassage = (c: TerrainClass): boolean => c.openable === 'door' || c.openable === 'gate';
 
-/** Track AJ: NavGrid.variety bits: water, a climber, a climber with a collision box (ladder) was classified. */
+/** NavGrid.variety bits: water, a climber, a climber with a collision box (ladder) was classified. */
 export const VARIETY_WATER = 1;
 export const VARIETY_CLIMBER = 2;
 export const VARIETY_LADDER = 4;
-/** Track BG: a trapdoor (open or closed) was classified (the planner's hatch moves run from then on). */
+/** a trapdoor (open or closed) was classified (the planner's hatch moves run from then on). */
 export const VARIETY_TRAPDOOR = 8;
 
 /**
- * Track BG: an open trapdoor whose panel stands at one side of its cell (one box, full height, at most 0.25
+ * an open trapdoor whose panel stands at one side of its cell (one box, full height, at most 0.25
  * thick): the body passes it like a ladder's thin box (decision 0048). Measured on BDS 1.26.60: it is not
  * climbed (not even right above a ladder), and minecraft-data's per-direction boxes match the server.
  */
@@ -68,15 +68,15 @@ export function isPanel(c: TerrainClass): boolean {
   return thinPanel(c.boxes[0]!);
 }
 
-/** Track BG: a full-height box at most 0.25 thick along x or z (an open trapdoor's panel). */
+/** a full-height box at most 0.25 thick along x or z (an open trapdoor's panel). */
 function thinPanel(b: Box): boolean {
   if (b[1] > EPS || b[4] < 1 - EPS) return false;
   return b[3] - b[0] <= 0.25 + EPS || b[5] - b[2] <= 0.25 + EPS;
 }
 
 /**
- * Track BG: thin boxes let a cardinal walk along (dx, dz) enter (`enter`) or leave their cell through the
- * cell's centre (Track AJ's `climberLets` rule: a box on the far side when entering is fine, the body
+ * thin boxes let a cardinal walk along (dx, dz) enter (`enter`) or leave their cell through the
+ * cell's centre (the `climberLets` rule: a box on the far side when entering is fine, the body
  * stops in front of it; leaving towards it is not).
  */
 function thinLets(boxes: readonly Box[], dx: number, dz: number, enter: boolean): boolean {
@@ -98,7 +98,7 @@ function thinLets(boxes: readonly Box[], dx: number, dz: number, enter: boolean)
 
 const toggledTrapdoors = new Map<string, readonly Box[]>();
 
-/** Track BG: boxes of a trapdoor with `open_bit` flipped (minecraft-data's shape, else the donor's by name suffix). */
+/** boxes of a trapdoor with `open_bit` flipped (minecraft-data's shape, else the donor's by name suffix). */
 export function toggledTrapdoorBoxes(c: TerrainClass): readonly Box[] {
   const key = `${c.name}|${JSON.stringify(c.states)}`;
   let hit = toggledTrapdoors.get(key);
@@ -114,18 +114,18 @@ export function toggledTrapdoorBoxes(c: TerrainClass): readonly Box[] {
   return hit;
 }
 
-/** Track AJ: a block the body climbs on BDS 1.26.60 (terrain/query.ts CLIMBERS). Track BB: the helper's `isClimbable`. */
+/** a block the body climbs on BDS 1.26.60 (terrain/query.ts CLIMBERS). the helper's `isClimbable`. */
 export const isClimber = (c: TerrainClass): boolean => isClimbable(c);
-/** Track AJ: scaffolding (stood on unless sneaking, climbed by jump / sneak: not modelled; an obstacle). */
+/** scaffolding (stood on unless sneaking, climbed by jump / sneak: not modelled; an obstacle). */
 const isScaffold = (c: TerrainClass): boolean => c.name === 'scaffolding';
 /**
- * Track AJ: the body may occupy the cell: no collision box (a climber's thin box aside), no liquid, no
- * hazard, no scaffolding. Track BB: Baritone's `canWalkThrough` class rule (nav/baritone/helper.ts); a
- * still water source answers MAYBE there and is entered by the swim moves only (`swim`). Track BG: an
+ * the body may occupy the cell: no collision box (a climber's thin box aside), no liquid, no
+ * hazard, no scaffolding. Baritone's `canWalkThrough` class rule (nav/baritone/helper.ts); a
+ * still water source answers MAYBE there and is entered by the swim moves only (`swim`). an
  * open trapdoor's panel is a thin box like a ladder's (`isPanel`; the helper's rule is unchanged).
  */
 const passable = (c: TerrainClass): boolean => canWalkThroughClass(c) === YES || isPanel(c);
-/** Track AJ: water the body swims on: a source (or a waterlogged plant without depth), not a bubble column. Track BB: helper `isStillWater`. */
+/** water the body swims on: a source (or a waterlogged plant without depth), not a bubble column. helper `isStillWater`. */
 const stillWater = (c: TerrainClass): boolean => isStillWater(c);
 const SIDES: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -157,9 +157,9 @@ export class NavGrid {
   private readonly cells = new Map<number, TerrainClass>();
   /** stand() results (feet or NaN); unknown results are not cached. */
   private readonly stands = new Map<number, number>();
-  /** Track AJ: swim() results (feet or NaN), like `stands`. */
+  /** swim() results (feet or NaN), like `stands`. */
   private readonly swims = new Map<number, number>();
-  /** Track W1: dive() results (feet or NaN), like `swims` (dive reads swim's cells and the head cell). */
+  /** dive() results (feet or NaN), like `swims` (dive reads swim's cells and the head cell). */
   private readonly dives = new Map<number, number>();
   /** Highest roof block per column, 16 x 16 per chunk (SKY_UNSET = not computed). */
   private readonly sky = new Map<number, Int32Array>();
@@ -168,7 +168,7 @@ export class NavGrid {
   lookups = 0;
   /** Sky columns scanned (for perf reports). */
   skyScans = 0;
-  /** Track AJ: VARIETY_* bits of the cells classified so far (sticky). */
+  /** VARIETY_* bits of the cells classified so far (sticky). */
   variety = 0;
 
   constructor(source: TerrainSource, opts: { minY?: number } = {}) {
@@ -186,10 +186,10 @@ export class NavGrid {
     if (!b) return undefined; // not cached: chunks arrive later
     const c = classify(b);
     this.cells.set(k, c);
-    // Track AJ: what kinds of movement-variety cells this grid has seen (the planner skips the checks until then)
+    // what kinds of movement-variety cells this grid has seen (the planner skips the checks until then)
     if (c.liquid === 'water') this.variety |= VARIETY_WATER;
     if (c.climbable && isClimber(c)) this.variety |= c.boxes.length ? VARIETY_CLIMBER | VARIETY_LADDER : VARIETY_CLIMBER;
-    // Track BG: trapdoors; an open one's panel is a thin box the ladder checks (climberLets) look at
+    // trapdoors; an open one's panel is a thin box the ladder checks (climberLets) look at
     if (c.openable === 'trapdoor') this.variety |= isPanel(c) ? VARIETY_TRAPDOOR | VARIETY_LADDER : VARIETY_TRAPDOOR;
     return c;
   }
@@ -201,12 +201,12 @@ export class NavGrid {
     for (let dy = -2; dy <= 1; dy++) this.stands.delete(cellKey(x, y + dy, z));
     const col = this.sky.get(chunkKey(x, z));
     if (col) col[(x & 15) * 16 + (z & 15)] = SKY_UNSET;
-    // Track AJ: swim(x, y', z) reads cells y' .. y' + 2 of its column and the 4 cells beside y'
+    // swim(x, y', z) reads cells y' .. y' + 2 of its column and the 4 cells beside y'
     if (this.swims.size) {
       for (let dy = -2; dy <= 0; dy++) this.swims.delete(cellKey(x, y + dy, z));
       for (const [dx, dz] of SIDES) this.swims.delete(cellKey(x + dx, y, z + dz));
     }
-    // Track W1: dive(x, y', z) reads swim(x, y', z) and cell y' + 1
+    // dive(x, y', z) reads swim(x, y', z) and cell y' + 1
     if (this.dives.size) {
       for (let dy = -2; dy <= 0; dy++) this.dives.delete(cellKey(x, y + dy, z));
       for (const [dx, dz] of SIDES) this.dives.delete(cellKey(x + dx, y, z + dz));
@@ -216,8 +216,8 @@ export class NavGrid {
   clear(): void {
     this.cells.clear();
     this.stands.clear();
-    this.swims.clear(); // Track AJ
-    this.dives.clear(); // Track W1
+    this.swims.clear();
+    this.dives.clear();
     this.sky.clear();
   }
 
@@ -228,16 +228,16 @@ export class NavGrid {
     return passable(c);
   }
 
-  // ---- Track AJ: movement variety (docs/pathfinding.md "Movement variety") ----------------------
+  // ---- movement variety (docs/pathfinding.md "Movement variety") ----------------------
 
-  /** Track AJ: the cell holds a block the body climbs (ladder, vines; not scaffolding). undefined = unknown. */
+  /** the cell holds a block the body climbs (ladder, vines; not scaffolding). undefined = unknown. */
   climbable(x: number, y: number, z: number): boolean | undefined {
     const c = this.cls(x, y, z);
     return c && isClimber(c);
   }
 
   /**
-   * Track AJ: feet height (y) of a body climbing in cell (x, y, z): the cell holds a climber and the
+   * feet height (y) of a body climbing in cell (x, y, z): the cell holds a climber and the
    * body's cells (y, y + 1) are passable. BLOCKED / UNKNOWN as for `stand`.
    */
   climb(x: number, y: number, z: number): number | undefined {
@@ -250,7 +250,7 @@ export class NavGrid {
   }
 
   /**
-   * Track AJ: feet height (y) of a body swimming on the surface of cell (x, y, z): a still water cell
+   * feet height (y) of a body swimming on the surface of cell (x, y, z): a still water cell
    * (a source: no flow push, which the physics does not model, and no bubble column) with free air
    * in the two cells above (the body bobs up to 0.6 out of the water), and no flowing water or lava
    * next to it. Depth-1 water over a floor (wading) counts too. BLOCKED / UNKNOWN as for `stand`.
@@ -271,7 +271,7 @@ export class NavGrid {
     for (let dy = 1; dy <= 2; dy++) {
       const a = this.cls(x, y + dy, z);
       if (!a) return UNKNOWN;
-      if (a.boxes.length || avoidWalkingInto(a)) return BLOCKED; // Track BB: helper avoidWalkingInto (liquids, hazards)
+      if (a.boxes.length || avoidWalkingInto(a)) return BLOCKED; // helper avoidWalkingInto (liquids, hazards)
     }
     for (const [dx, dz] of SIDES) {
       const n = this.cls(x + dx, y, z + dz);
@@ -283,7 +283,7 @@ export class NavGrid {
   }
 
   /**
-   * Track W1: feet height (y) of a body under water in cell (x, y, z) (a dive node): the feet cell holds
+   * feet height (y) of a body under water in cell (x, y, z) (a dive node): the feet cell holds
    * water the body moves through (water.ts `diveWater`: a source, flowing or falling water, kelp, seagrass;
    * no bubble column, no box) and the head cell (y + 1) holds such water or is passable; a cell that is a
    * surface swim node (`swim`) is not a dive node. The body floats there on the jump and sneak keys (the
@@ -310,43 +310,43 @@ export class NavGrid {
     return Number.isNaN(s) ? y : BLOCKED;
   }
 
-  /** Track W1: cell (x, y, z) is water a body moves through (water.ts `diveWater`). undefined = not loaded. */
+  /** cell (x, y, z) is water a body moves through (water.ts `diveWater`). undefined = not loaded. */
   water(x: number, y: number, z: number): boolean | undefined {
     const c = this.cls(x, y, z);
     return c && diveWater(c);
   }
 
-  /** Track W1: the eye of a body with its feet at the bottom of cell (x, y, z) is under water (the air runs down there). */
+  /** the eye of a body with its feet at the bottom of cell (x, y, z) is under water (the air runs down there). */
   submerged(x: number, y: number, z: number): boolean {
     const c = this.cls(x, y + 1, z);
     if (c?.liquid === 'water') return EYE - 1 < c.liquidHeight;
-    // Track R2: a passable cell without liquid under water is a waterlogged block (the world model does not read
+    // a passable cell without liquid under water is a waterlogged block (the world model does not read
     // the water layer, docs/world-model.md "Known gaps"; water over a free cell would flow into it): the head is wet
     // (Realm 2026-11-08: a partial plan ended on a lake's floor with the head "dry" in such a cell, the body drowned)
     return c !== undefined && c.liquid === undefined && c.boxes.length === 0 && this.cls(x, y + 2, z)?.liquid === 'water';
   }
 
   /**
-   * Track AJ: a cardinal walk along (dx, dz) that enters (`enter`) or leaves cell (x, y, z) through
+   * a cardinal walk along (dx, dz) that enters (`enter`) or leaves cell (x, y, z) through
    * its centre is not stopped by a climber's thin box there (a ladder on the far side when entering is
    * fine: the body stops in front of it; leaving towards it is not).
    */
   climberLets(x: number, y: number, z: number, dx: number, dz: number, enter: boolean): boolean {
     const c = this.cls(x, y, z);
-    if (!c || !(isClimber(c) || isPanel(c)) || !c.boxes.length) return true; // Track BG: an open trapdoor's panel too
+    if (!c || !(isClimber(c) || isPanel(c)) || !c.boxes.length) return true; // an open trapdoor's panel too
     return thinLets(c.boxes, dx, dz, enter);
   }
 
-  /** Track AJ: the cell holds a climber with a collision box (a ladder). Track BG: or an open trapdoor's panel. */
+  /** the cell holds a climber with a collision box (a ladder). or an open trapdoor's panel. */
   thinClimber(x: number, y: number, z: number): boolean {
     const c = this.cls(x, y, z);
     return !!c && ((isClimber(c) && c.boxes.length > 0) || isPanel(c));
   }
 
-  // ---- Track BG: trapdoors in floors and ceilings (hatches; decision 0048) -----------------------------
+  // ---- trapdoors in floors and ceilings (hatches; decision 0048) -----------------------------
 
   /**
-   * Track BG: how the body passes vertically through trapdoor cell (x, y, z): CROSS_CLEAR (open: its panel
+   * how the body passes vertically through trapdoor cell (x, y, z): CROSS_CLEAR (open: its panel
    * stands at one side and the 0.6-wide body fits beside it and beside a ladder's box above or below),
    * CROSS_TOGGLE (closed, opened by hand, and open it would be CROSS_CLEAR), CROSS_BLOCKED (not a trapdoor,
    * a closed iron one, no room). undefined = not loaded.
@@ -361,7 +361,7 @@ export class NavGrid {
     return handUsable(c.name) ? CROSS_TOGGLE : CROSS_BLOCKED; // an iron trapdoor is redstone only
   }
 
-  /** Track BG: the free width beside panel `b` and beside a ladder's box in the cells above / below fits the body (+0.02). */
+  /** the free width beside panel `b` and beside a ladder's box in the cells above / below fits the body (+0.02). */
   private hatchRoom(x: number, y: number, z: number, b: Box): boolean {
     for (const axis of [0, 2] as const) {
       let lo = 0;
@@ -384,7 +384,7 @@ export class NavGrid {
   }
 
   /**
-   * Track BG: a cardinal walk along (dx, dz) entering (`enter`) or leaving trapdoor cell (x, y, z) is not
+   * a cardinal walk along (dx, dz) entering (`enter`) or leaving trapdoor cell (x, y, z) is not
    * stopped by its panel once the trapdoor is open (its boxes now, or toggled when it is closed). True for
    * other cells.
    */
@@ -426,14 +426,14 @@ export class NavGrid {
   }
 
   /**
-   * Track R5: feet height of a body resting in cell (x, y, z) on a top the stand rule takes for no floor: a box top of
+   * feet height of a body resting in cell (x, y, z) on a top the stand rule takes for no floor: a box top of
    * 1 to 1.5 in the cell below (a fence's, a wall's or a closed gate's 1.5; a cauldron's or a composter's rim, whose top
    * does not cover the centre; magma, a cactus) or a top under 1 in the cell itself that is no floor (it does not cover
    * the centre, or a hazard: pointed dripstone), or the inside of a bowl in the cell itself (a hopper's funnel). The
    * cells from the feet to the head are free (as for `stand`); no liquid, climber or
    * scaffolding in the floor or the feet cell. BLOCKED / UNKNOWN as for `stand`. Never a node the planner walks into:
    * only a start (PathOptions.startFeet).
-   * Track R7: `height` the body's height the head room is asked for: 1.8 standing (the default), `PHYSICS.sneakHeight`
+   * `height` the body's height the head room is asked for: 1.8 standing (the default), `PHYSICS.sneakHeight`
    * 1.49 for a body the server holds crouched there (`lowPerch`).
    */
   perch(x: number, y: number, z: number, height: number = PHYSICS.height): number | undefined {
@@ -471,7 +471,7 @@ export class NavGrid {
   }
 
   /**
-   * Track R7: feet height of a body resting on a perch (`perch`) where the head room is under 1.8 and at least the
+   * feet height of a body resting on a perch (`perch`) where the head room is under 1.8 and at least the
    * crouched box's 1.49 (a fence's top under a roof's eave 1.5 over it): BDS holds a body there crouched, its box 1.49
    * high, with no sneak key (physics.ts `heldLow`). BLOCKED where `perch` gives a feet height (the head room is free:
    * no low perch) or none fits; UNKNOWN as for `stand`. Only a start (PathOptions.startFeet), as a perch is.
@@ -497,16 +497,16 @@ export class NavGrid {
     const c = this.cls(x, y, z);
     if (!c) return UNKNOWN;
     let feet: number;
-    if (isScaffold(c)) return BLOCKED; // Track AJ: scaffolding's own rules are not modelled
-    if (c.boxes.length && !(through && isPassage(c)) && !isClimber(c) && !isPanel(c)) { // Track BG: a panel is a thin box
-      // a partial block in the cell itself is the floor (slab, carpet, snow layers, soul sand ...): Track BB helper canWalkOn
+    if (isScaffold(c)) return BLOCKED; // scaffolding's own rules are not modelled
+    if (c.boxes.length && !(through && isPassage(c)) && !isClimber(c) && !isPanel(c)) { // a panel is a thin box
+      // a partial block in the cell itself is the floor (slab, carpet, snow layers, soul sand ...): the helper's canWalkOn
       if (!canWalkOn(c) || c.top >= 1) return BLOCKED;
       feet = y + c.top;
     } else {
-      if (avoidWalkingInto(c)) return BLOCKED; // Track BB: liquids and hazards (magma, berry bushes, powder snow, fire ...)
+      if (avoidWalkingInto(c)) return BLOCKED; // liquids and hazards (magma, berry bushes, powder snow, fire ...)
       const below = this.cls(x, y - 1, z);
       if (!below) return UNKNOWN;
-      if (!fullFloor(below)) return BLOCKED; // Track BB: a floor whose top is exactly 1 (helper fullFloor)
+      if (!fullFloor(below)) return BLOCKED; // a floor whose top is exactly 1 (helper fullFloor)
       feet = y;
     }
     const headTop = Math.floor(feet + PHYSICS.height - 1e-6);
@@ -514,7 +514,7 @@ export class NavGrid {
       const h = this.cls(x, cy, z);
       if (!h) return UNKNOWN;
       if (through && isPassage(h)) continue;
-      if (!passable(h)) return BLOCKED; // Track AJ: a ladder's thin box is no obstacle
+      if (!passable(h)) return BLOCKED; // a ladder's thin box is no obstacle
     }
     return feet;
   }
@@ -528,11 +528,11 @@ export class NavGrid {
   crossing(x: number, y: number, z: number, axis: 0 | 2): Crossing | undefined {
     const c = this.cls(x, y, z);
     if (!c) return undefined;
-    if (c.boxes.length === 0) return avoidWalkingInto(c) ? CROSS_BLOCKED : CROSS_CLEAR; // Track BB
+    if (c.boxes.length === 0) return avoidWalkingInto(c) ? CROSS_BLOCKED : CROSS_CLEAR;
     if (!isPassage(c)) return CROSS_BLOCKED;
     const now = boxesAtCell(this.source, x, y, z, c) ?? c.boxes;
     if (!blocksCorridor(now, axis)) return CROSS_CLEAR;
-    if (!handUsable(c.name)) return CROSS_BLOCKED; // Track BB: an iron door in the way cannot be opened by hand
+    if (!handUsable(c.name)) return CROSS_BLOCKED; // an iron door in the way cannot be opened by hand
     let toggled: readonly Box[];
     if (c.openable === 'gate') {
       toggled = toggledGateBoxes(c);

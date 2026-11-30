@@ -22,11 +22,11 @@ import { StateTable } from './classes.ts';
 import { readRegion, regionFileName, regionMtime, regionOf, slotOf, writeRegion, writeRegionSync, RegionFormatError } from './region.ts';
 import type { ChunkSummary } from './summary.ts';
 import { cellKey, decodeSummary, encodeRaw, encodeSummary, summarizeColumn, type CellDiff } from './summary.ts';
-import { decodeSeenMarks } from './summary.ts'; // Track Z: ore memory (seen marks)
-import { HerdMarks } from './herds.ts'; // Track AF: herd marks (food v2), a sidecar of the cache dir
-import { ChestMemory } from './chests.ts'; // Track AG: chest memory (home logistics), a sidecar of the cache dir
+import { decodeSeenMarks } from './summary.ts'; // ore memory (seen marks)
+import { HerdMarks } from './herds.ts'; // herd marks (food v2), a sidecar of the cache dir
+import { ChestMemory } from './chests.ts'; // chest memory (home logistics), a sidecar of the cache dir
 import { Y_NONE, type CachedMark, type CachedTerrain } from './types.ts';
-import { roofedDimension, type SurfaceData } from './surface.ts'; // Track PC: the map's surface layer
+import { roofedDimension, type SurfaceData } from './surface.ts'; // the map's surface layer
 
 export interface WorldCacheOptions {
   /** Directory of this server's region files (`<config dir>/cache/<server id>`). */
@@ -73,7 +73,7 @@ export interface MapTile {
   updatedAt: number;
   y: Int16Array;
   cls: Uint8Array;
-  /** Track PC: the surface layer (names compacted, a copy); undefined for a record without one. */
+  /** the surface layer (names compacted, a copy); undefined for a record without one. */
   surf?: SurfaceData;
 }
 
@@ -102,7 +102,7 @@ export interface WorldCacheStats {
   evictedRegions: number;
   flushes: number;
   errors: number;
-  /** Track Z: seen flags carried onto loading columns, and the time it took (ms). */
+  /** seen flags carried onto loading columns, and the time it took (ms). */
   seenCarried: number;
   seenCarryMs: number;
 }
@@ -140,7 +140,7 @@ export class WorldCache implements CachedTerrain {
     evictedRegions: 0,
     flushes: 0,
     errors: 0,
-    seenCarried: 0, // Track Z
+    seenCarried: 0,
     seenCarryMs: 0,
   };
   private readonly log: Logger;
@@ -162,7 +162,7 @@ export class WorldCache implements CachedTerrain {
   private readonly tiles = new Map<number, MapTile>();
   /** Per unloaded column, the cells (and roofs) the planner read as stand-ins since it was last loaded. */
   private readonly touched = new Map<number, { cells: Set<number>; roofCols: Set<number> }>();
-  /** Track P6: a change counter per region (rkey), bumped when any of its chunks changes (the map's overview rebuilds on it). */
+  /** a change counter per region (rkey), bumped when any of its chunks changes (the map's overview rebuilds on it). */
   private readonly regionVer = new Map<number, number>();
   private memoKey = Number.NaN;
   private memo: ChunkSummary | undefined;
@@ -170,15 +170,15 @@ export class WorldCache implements CachedTerrain {
   private flushing: Promise<void> | undefined;
   private closed = false;
   private dimOverride: number | undefined;
-  /** Track AF: herd marks (passive food mobs per 16-block cell), written with every flush. */
+  /** herd marks (passive food mobs per 16-block cell), written with every flush. */
   readonly herds: HerdMarks;
-  /** Track AG: the containers at home (chests.ts), written with every flush. */
+  /** the containers at home (chests.ts), written with every flush. */
   readonly chests: ChestMemory;
 
   constructor(opts: WorldCacheOptions) {
     this.dir = opts.dir;
-    this.herds = new HerdMarks({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false }); // Track AF
-    this.chests = new ChestMemory({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false }); // Track AG
+    this.herds = new HerdMarks({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false });
+    this.chests = new ChestMemory({ dir: opts.dir, dimension: () => this.dimension, readOnly: opts.readOnly ?? false });
     this.log = opts.logger ?? silentLogger;
     this.flushIntervalMs = opts.flushIntervalMs ?? 30_000;
     this.maxChunks = opts.maxChunks ?? 1024;
@@ -286,10 +286,10 @@ export class WorldCache implements CachedTerrain {
     const { summary, diffs } = summarizeColumn(col, table, old, Date.now(), roofedDimension(dim));
     this.stats.summarized++;
     this.stats.summarizeMs += performance.now() - t0;
-    this.carrySeen(dim, cx, cz, k, summary, oldSummary); // Track Z: remembered seen ores stay seen
+    this.carrySeen(dim, cx, cz, k, summary, oldSummary); // remembered seen ores stay seen
     this.live.set(k, summary);
     this.dirtyLive.add(k);
-    this.bumpRegion(dim, cx, cz); // Track P6
+    this.bumpRegion(dim, cx, cz);
     this.decodedLru.delete(k);
     this.touched.delete(k);
     if (this.memoKey === k) this.memoKey = Number.NaN;
@@ -308,12 +308,12 @@ export class WorldCache implements CachedTerrain {
     if (!prev) return;
     const t0 = performance.now();
     const next = summarizeColumn(col, table, undefined, Date.now(), roofedDimension(h.chunks.dimension)).summary;
-    next.applySeen(prev.seenMarks()); // Track Z
+    next.applySeen(prev.seenMarks());
     this.live.set(k, next);
     this.stats.summarized++;
     this.stats.summarizeMs += performance.now() - t0;
     this.dirtyLive.add(k);
-    this.bumpRegion(h.chunks.dimension, col.cx, col.cz); // Track P6
+    this.bumpRegion(h.chunks.dimension, col.cx, col.cz);
   }
 
   private onBlockSet(col: Column, rel: number, i: number, after: number): void {
@@ -337,7 +337,7 @@ export class WorldCache implements CachedTerrain {
     });
     s.setMark(x, y, z, f.mark);
     const air = h.registry.airStateId;
-    s.rescanSurface(x, z, (yy) => h.chunks.stateIdAt(bx, yy, bz) ?? air, (st) => table.of(st)); // Track PC
+    s.rescanSurface(x, z, (yy) => h.chunks.stateIdAt(bx, yy, bz) ?? air, (st) => table.of(st));
     // neighbours' exposed flags
     for (const [dx, dy, dz] of NEIGHBOURS) {
       const nx = x + dx;
@@ -348,7 +348,7 @@ export class WorldCache implements CachedTerrain {
     }
     s.touch();
     this.dirtyLive.add(k);
-    this.bumpRegion(h.chunks.dimension, col.cx, col.cz); // Track P6
+    this.bumpRegion(h.chunks.dimension, col.cx, col.cz);
   }
 
   private onUnloaded(cx: number, cz: number): void {
@@ -393,7 +393,7 @@ export class WorldCache implements CachedTerrain {
     const slot = slotOf(s.cx, s.cz);
     r.chunks.set(slot, data);
     r.changed.add(slot);
-    this.bumpRegion(dim, s.cx, s.cz); // Track P6
+    this.bumpRegion(dim, s.cx, s.cz);
     this.setTile(ckey(dim, s.cx, s.cz), s, false);
   }
 
@@ -464,7 +464,7 @@ export class WorldCache implements CachedTerrain {
         const cx = r.rx * 32 + (slot & 31);
         const cz = r.rz * 32 + (slot >> 5);
         const k = ckey(r.dim, cx, cz);
-        this.bumpRegion(r.dim, cx, cz); // Track P6
+        this.bumpRegion(r.dim, cx, cz);
         this.decodedLru.delete(k);
         this.tiles.delete(k);
         if (this.memoKey === k) this.memoKey = Number.NaN;
@@ -536,8 +536,8 @@ export class WorldCache implements CachedTerrain {
     const p = (async () => {
       this.encodeDirty();
       for (const r of [...this.regions.values()]) if (r.changed.size > 0) await this.writeAsync(r);
-      await this.herds.flush(); // Track AF
-      await this.chests.flush(); // Track AG
+      await this.herds.flush();
+      await this.chests.flush();
       this.stats.flushes++;
     })().finally(() => {
       this.flushing = undefined;
@@ -551,8 +551,8 @@ export class WorldCache implements CachedTerrain {
     if (this.readOnly) return;
     this.encodeDirty();
     for (const r of this.regions.values()) this.writeSync(r);
-    this.herds.flushSync(); // Track AF
-    this.chests.flushSync(); // Track AG
+    this.herds.flushSync();
+    this.chests.flushSync();
     this.stats.flushes++;
   }
 
@@ -644,7 +644,7 @@ export class WorldCache implements CachedTerrain {
     return this.cachedSummary(cx, cz) !== undefined;
   }
 
-  /** Track E8: the surface of column (x, z) from the map layer, a loaded column's or a remembered one's (CachedTerrain). */
+  /** the surface of column (x, z) from the map layer, a loaded column's or a remembered one's (CachedTerrain). */
   surfaceAt(x: number, z: number): { name: string; y: number } | undefined {
     const cx = x >> 4;
     const cz = z >> 4;
@@ -669,7 +669,7 @@ export class WorldCache implements CachedTerrain {
     return this.region(dim, regionOf(cx), regionOf(cz)).chunks.has(slotOf(cx, cz));
   }
 
-  // ---- Track Z: ore memory (seen marks, docs/world-cache.md "Seen marks") ----------------------------
+  // ---- ore memory (seen marks, docs/world-cache.md "Seen marks") ----------------------------
 
   /** A loading column takes the seen flags of what the cache remembered for it (decoded summary, else only the record's marks). */
   private carrySeen(dim: number, cx: number, cz: number, k: number, s: ChunkSummary, old: ChunkSummary | undefined): void {
@@ -744,7 +744,7 @@ export class WorldCache implements CachedTerrain {
 
   private setTile(k: number, s: ChunkSummary, live: boolean): MapTile {
     const surf = s.surface();
-    const t: MapTile = { cx: s.cx, cz: s.cz, live, rev: s.rev, updatedAt: s.updatedAt, y: surf.y, cls: surf.cls, ...(s.surf ? { surf: s.surf.compact() } : {}) }; // Track PC: surface names
+    const t: MapTile = { cx: s.cx, cz: s.cz, live, rev: s.rev, updatedAt: s.updatedAt, y: surf.y, cls: surf.cls, ...(s.surf ? { surf: s.surf.compact() } : {}) }; // surface names
     touchLru(this.tiles, k, t);
     while (this.tiles.size > this.maxTiles) this.tiles.delete(this.tiles.keys().next().value!);
     return t;
@@ -768,11 +768,11 @@ export class WorldCache implements CachedTerrain {
   /** Counts for status pages. */
   info(): { live: number; dirty: number; decoded: number; regions: number; tiles: number; approxBytes: number } {
     let bytes = 0;
-    const surfBytes = (s: ChunkSummary): number => (s.surf ? (s.surf.under ? 2600 : 1300) : 0); // Track PC
+    const surfBytes = (s: ChunkSummary): number => (s.surf ? (s.surf.under ? 2600 : 1300) : 0);
     for (const s of this.live.values()) bytes += s.cells.length + 1024 + s.marks.size * 48 + surfBytes(s);
     for (const s of this.decodedLru.values()) bytes += s.cells.length + 1024 + s.marks.size * 48 + surfBytes(s);
     for (const r of this.regions.values()) for (const d of r.chunks.values()) bytes += d.length;
-    for (const t of this.tiles.values()) bytes += 800 + (t.surf ? (t.surf.under ? 2600 : 1300) : 0); // Track PC: surface layers
+    for (const t of this.tiles.values()) bytes += 800 + (t.surf ? (t.surf.under ? 2600 : 1300) : 0); // surface layers
     return { live: this.live.size, dirty: this.dirtyLive.size, decoded: this.decodedLru.size, regions: this.regions.size, tiles: this.tiles.size, approxBytes: bytes };
   }
 
@@ -796,7 +796,7 @@ export class WorldCache implements CachedTerrain {
     return this.region(dim, rx, rz).chunks.size;
   }
 
-  // ---- Track P6: the map's overview (health/map/overview.ts, decision 0141) ---------------------------
+  // ---- the map's overview (health/map/overview.ts, decision 0141) ---------------------------
 
   private bumpRegion(dim: number, cx: number, cz: number): void {
     const k = rkey(dim, regionOf(cx), regionOf(cz));

@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track E2 (docs/early-game.md "The iron age"): the furnace set down and smelting, on a flat, peaceful
+// e2e (tag @bds), docs/early-game.md "The iron age": the furnace set down and smelting, on a flat, peaceful
 // server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another one).
 //   furnace  8 cobblestone and 2 logs carried, no home: `!furnace` crafts the table's chain and the furnace and sets it
 //            down next to the bot (truth: a furnace block there); a second `!furnace` places nothing

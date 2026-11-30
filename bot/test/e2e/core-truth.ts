@@ -1,4 +1,4 @@
-// Helpers for the process manager / runtime settings e2e tests (PLAN.md 7.8 and 7.9, Track Q;
+// Helpers for the process manager / runtime settings e2e tests (PLAN.md 7.8 and 7.9;
 // docs/processes.md) against bds-core (udp/19180, flat world, DIFFICULTY normal, truth pack;
 // docker/compose.core.yml). Each test file runs the real afk task (tasks/registry.ts, wired by
 // tasks/context.ts like the CLI, with the CLI's !status / !pos / !help) on its own connection with a
@@ -44,7 +44,6 @@ const BOT_DIR = fileURLToPath(new URL('../..', import.meta.url));
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 export const hdist = (a: Vec3, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
-export const fmt = (v: Vec3): string => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
 export const centre = (p: Vec3): Vec3 => ({ x: Math.floor(p.x) + 0.5, y: Math.floor(p.y), z: Math.floor(p.z) + 0.5 });
 
 export function uniqueName(prefix: string): string {
@@ -147,7 +146,7 @@ export async function startCoreBot(prefix: string, options: Partial<CommonTaskOp
     if ((p.source_name ?? '').startsWith(name)) said.push(p.message);
   });
   chat.onSaid((l) => {
-    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (ADR 0151)
+    if (l.sent && l.to) said.push(l.text); // a reply whispered to a player has no chat echo (decision 0151)
   });
   await t.start();
   chat.start();

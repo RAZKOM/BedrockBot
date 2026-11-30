@@ -1,5 +1,5 @@
-// Track BL (docs/flight.md "Terrain-safe cruise", "High cruise", "Dive descent", "Takeoff sites", "Flight
-// re-check on long walks"): the terrain floor, unknown-is-not-air, the dive, the takeoff-site search's
+// docs/flight.md "Terrain-safe cruise", "High cruise", "Dive descent", "Takeoff sites", "Flight
+// re-check on long walks": the terrain floor, unknown-is-not-air, the dive, the takeoff-site search's
 // pure parts, and whole trips on the offline simulator over ridges and towers partly unknown or cache-only.
 import { describe, expect, it } from 'vitest';
 import { assumedTop, BUILD_TOP, HIGH_CRUISE_Y, highCruiseWanted, strictObstacle, terrainFloor, TerrainMemo, UNKNOWN_SLACK, type TerrainColumn } from '../../../src/skills/fly/terrain.ts';

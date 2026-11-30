@@ -1,4 +1,4 @@
-// Track E13 (docs/pve.md "One archer list (Track E13)", ADR 0120): the archer types are one list. The parched (the
+// docs/pve.md "One archer list", decision 0120: the archer types are one list. The parched (the
 // desert's skeleton) was in hostiles.ts ARCHER_TYPES and missing from pve.ts's own copy, so no pve rule (the duel, the
 // work fight, the shooter memory, the volley, the dodge) treated it as an archer. These tests hold the list against the
 // game's own mob list (the server's available_entity_identifiers in the recorded login) and against copies elsewhere.

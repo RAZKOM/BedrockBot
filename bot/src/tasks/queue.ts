@@ -1,4 +1,4 @@
-// The job queue (Track P4, ADR 0115, docs/queue.md): an ordered list of the owner's commands that the bot runs one
+// The job queue (decision 0115, docs/queue.md): an ordered list of the owner's commands that the bot runs one
 // after another, as if the owner typed each one when the one before it had ended. It lives in the bot, not in the
 // page: the chat (`!queue`, chat/commands-queue.ts) and the panel's Jobs view (health/panel/jobs.ts) use the same
 // object, and it is kept in the config directory across restarts.
@@ -24,10 +24,10 @@
 // - A job that fails: the next one runs (onFail `next`, the default), or the queue pauses (`stop`).
 // - A restart: the job that was running is not run again (it may have half done its work): it is ended `cancelled`
 //   with the reason, and the queue goes on by its onFail rule (`!queue retry <id>` puts it back).
-// - Track P5 (ADR 0116): every job's start and end is an event (queue.started, queue.finished, queue.failed: the away
+// - decision 0116: every job's start and end is an event (queue.started, queue.finished, queue.failed: the away
 //   timeline groups by them). With `ask` (askOwner on) a failed job asks the owner retry / next / stop and the queue
 //   holds until the answer; unanswered, the onFail rule decides, as without the question.
-// - Track D2 (ADR 0115 addendum): a job runs in its own command scope (chat/scope.ts), and only the lines said in it
+// - decision 0115 addendum: a job runs in its own command scope (chat/scope.ts), and only the lines said in it
 //   (its replies, its processes', its multi-step job's) are the job's: a reply to a command typed meanwhile in the game,
 //   the panel or Discord is never a job's end line.
 // - Decision 0153 (tasks/retry.ts): a try that a restart, a lost connection, a death or a failure that passes by itself
@@ -46,7 +46,7 @@ import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, 
 
 /** Decision 0150: `partial` = ended by itself short of its goal (it counts as a failure for onfail and askOwner). */
 export type JobState = 'waiting' | 'running' | 'done' | 'partial' | 'failed' | 'skipped' | 'cancelled';
-export type JobVia = 'chat' | 'panel' | 'console' | 'discord'; // Track D1: discord
+export type JobVia = 'chat' | 'panel' | 'console' | 'discord'; // discord
 /** How a job's end was known: its processes, a multi-step job's end line, its reply, or the queue ended it. */
 export type JobEndHow = 'process' | 'job' | 'reply' | 'restart' | 'limit' | 'removed' | 'brake' | 'none';
 export type OnFail = 'next' | 'stop';
@@ -160,7 +160,7 @@ export const QUEUE_REFUSE: Readonly<Record<string, string>> = {
   do: 'a plan of commands waits for !yes: queue the commands themselves',
   yes: 'it answers a plan that waits',
   no: 'it answers a plan that waits',
-  answer: 'it answers a question that waits', // Track P5
+  answer: 'it answers a question that waits',
   brake: 'it acts on the running work: type it when you want it', // decision 0152
 };
 
@@ -235,30 +235,30 @@ export interface QueuePorts {
   resumeTyped?(): boolean;
   /** Decision 0153: the command scope a user process was added in (a typed command's own work). */
   scopeOf?(p: Process): CommandScope | undefined;
-  /** One line to the owner (past the chat's rate limit); `level` (ADR 0151) quiet unless given. */
+  /** One line to the owner (past the chat's rate limit); `level` (decision 0151) quiet unless given. */
   say(m: string, level?: 'quiet' | 'normal'): void;
   now?(): number;
   /** Keep the data (the file); called after every change. */
   save?(d: QueueData): void;
   log?: Logger;
   /**
-   * Track P5: ask the owner (askOwner on: tasks/ask.ts with the askWaitS wait); undefined = do not ask (off). The
+   * ask the owner (askOwner on: tasks/ask.ts with the askWaitS wait); undefined = do not ask (off). The
    * promise always resolves: with the answer, or with the default when the wait runs out.
    */
   ask?(spec: Omit<AskSpec, 'waitMs'>): Promise<AskAnswer> | undefined;
-  /** Track P5: a typed `!name args` is the answer to a question (`!yes` / `!no` taken by one): it does not pause the queue. */
+  /** a typed `!name args` is the answer to a question (`!yes` / `!no` taken by one): it does not pause the queue. */
   isAnswer?(name: string, args: readonly string[]): boolean;
   /** Decision 0152: the brake is on (why): no job starts (tasks/brake.ts); the queue's own pause is left as it is. */
   braked?(): string | undefined;
 }
 
-/** Track P5: the question's key when a queued job failed (a newer failure replaces an older question). */
+/** the question's key when a queued job failed (a newer failure replaces an older question). */
 export const ASK_KEY = 'queue-fail';
 
 /** The running job's watch: what its dispatch started and what was said meanwhile. */
 interface Watch {
   job: QueueJob;
-  /** Track D2: the job's own command scope: only the lines said in it are the job's. */
+  /** the job's own command scope: only the lines said in it are the job's. */
   scope: CommandScope;
   t0: number;
   /** START_MS or START_WORK_MS. */
@@ -351,7 +351,7 @@ export class JobQueue {
   /** Jobs ended since the queue last ran empty (the summary line). */
   private run = { done: 0, partial: 0, failed: 0, other: 0 };
   private readonly listeners = new Set<() => void>();
-  /** Track P5: a failed job's question to the owner is open: no job starts until it is answered or its wait ran out. */
+  /** a failed job's question to the owner is open: no job starts until it is answered or its wait ran out. */
   private asking: { job: QueueJob; since: number; held: string | undefined } | undefined;
   /** Decision 0153: the typed commands whose work is followed (the newest TYPED_MAX). */
   private typedW: TypedWatch[] = [];
@@ -616,7 +616,7 @@ export class JobQueue {
   observeReply(m: string): void {
     const w = this.w;
     if (!w || w.frozen || m.startsWith('queue:')) return; // after a typed command the replies are its own
-    if (currentScope() !== w.scope) return; // Track D2: another command's line (typed in the game, the panel, Discord)
+    if (currentScope() !== w.scope) return; // another command's line (typed in the game, the panel, Discord)
     w.replies.push({ m, at: this.now() });
     if (w.replies.length > 20) w.replies.shift();
   }
@@ -763,7 +763,7 @@ export class JobQueue {
     this.heldSince = undefined;
     this.holdWhy = null;
     this.log.info(`queue: #${job.id} ${job.command} starts${(job.try ?? 1) > 1 ? ` (${tryText(job)}${adopt ? `: going on with the ${adopt.name} that runs` : line !== job.command ? `: ${line}` : ''})` : ''}`);
-    if (first) events.emit('queue.started', { id: job.id, command: job.command, by: clipText(job.by, 60) }); // Track P5; decision 0153: a next try is the same job
+    if (first) events.emit('queue.started', { id: job.id, command: job.command, by: clipText(job.by, 60) }); // decision 0153: a next try is the same job
     this.changed();
     if (!line) {
       this.attach(w);
@@ -772,7 +772,7 @@ export class JobQueue {
     let ran: boolean;
     this.dispatching = true;
     try {
-      ran = inScope(w.scope, () => this.p.run(line)); // Track D2: the dispatch (not typed) takes this scope
+      ran = inScope(w.scope, () => this.p.run(line)); // the dispatch (not typed) takes this scope
     } catch (e) {
       w.replies.push({ m: `${line} failed: ${e instanceof Error ? e.message : String(e)}`, at: this.now() });
       ran = true;
@@ -1002,7 +1002,7 @@ export class JobQueue {
     else this.run.other++;
     const s = job.startedAt !== undefined ? Math.round((now - job.startedAt) / 100) / 10 : 0;
     this.log.info(`queue: #${job.id} ${job.command} ${state} after ${s} s (${how}): ${job.end}${job.why ? ` [${job.why}]` : ''}`);
-    // Track P5: one event per end (the away timeline's job groups); decision 0150: with why and who ended it
+    // one event per end (the away timeline's job groups); decision 0150: with why and who ended it
     const tries = t > 1 ? { tries: t } : {}; // decision 0153
     const extra = { ...(job.why ? { why: job.why } : {}), ...(job.endedBy ? { endedBy: job.endedBy } : {}), ...tries };
     if (state === 'failed') events.emit('queue.failed', { id: job.id, command: job.command, end: job.end, durationS: s, ...extra });
@@ -1012,7 +1012,7 @@ export class JobQueue {
     const failed = state === 'failed' || state === 'partial' || state === 'skipped';
     // decision 0152: a job the brake ended asks nobody and pauses nothing (the brake holds the queue)
     const braked = job.endedBy === 'brake';
-    // Track P5: a failed job asks the owner (askOwner on); the queue holds until the answer, the default is the onFail rule
+    // a failed job asks the owner (askOwner on); the queue holds until the answer, the default is the onFail rule
     const asked = !braked && (state === 'failed' || state === 'partial') && this.askOwner(job);
     if (!asked && !braked && failed && this.data.onFail === 'stop' && !this.data.paused) {
       this.setPaused(true, `#${job.id} ${stateWord(state)}`);
@@ -1029,7 +1029,7 @@ export class JobQueue {
   }
 
   /**
-   * Track P5: ask the owner what to do after a failed job (retry it, go on with the next, pause the queue). Returns
+   * ask the owner what to do after a failed job (retry it, go on with the next, pause the queue). Returns
    * false when nobody is asked (askOwner off): the onFail rule acts at once, as before. The default is the onFail rule,
    * so a question nobody answers ends exactly as the queue did without it, only later by the wait.
    */
@@ -1048,7 +1048,7 @@ export class JobQueue {
         { id: 'stop', label: 'pause the queue', aliases: def === 'stop' ? ['no', 'pause'] : ['pause'], short: 'Pause queue', done: 'Queue paused' },
       ],
       default: def,
-      // Track D2: the message card's words (Discord): the matter, the cause, the push line
+      // the message card's words (Discord): the matter, the cause, the push line
       title: `Job #${job.id} ${head}: ${job.command}`,
       detail: job.why && job.end && job.why !== job.end ? `${job.why} (${job.end})` : cause,
       push: `Job #${job.id} ${head}: retry, skip or pause the queue?`,
@@ -1089,7 +1089,7 @@ export class JobQueue {
     this.changed();
   }
 
-  /** Track P5: the job a question waits on (the panel's hold line, tests). */
+  /** the job a question waits on (the panel's hold line, tests). */
   askingAbout(): QueueJob | undefined {
     return this.asking?.job;
   }

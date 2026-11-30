@@ -1,4 +1,4 @@
-// Track P4 on bds-core (docs/queue.md, docs/panel.md "Jobs", ADR 0115): the job queue and the standing goals on a real
+// On bds-core (docs/queue.md, docs/panel.md "Jobs", decision 0115): the job queue and the standing goals on a real
 // bot process, driven through the panel's API (POST /api/cmd, GET /api/jobs) as the Jobs view does.
 //   order     four jobs (a walk, a waypoint, a walk, a position) run one after another, each with its end line, the
 //             gap between them measured
@@ -134,7 +134,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     await truth.fill({ x: HOME.x - 24, y: F - 1, z: HOME.z - 24 }, { x: HOME.x + 24, y: F - 1, z: HOME.z + 24 }, 'grass_block');
     await start();
     await truth.tp(cli!.name, centre(HOME), 0, 0);
-    await cmd('!set autoFood off'); // the food chore would hunt on the flat world's empty plain (not this track's)
+    await cmd('!set autoFood off'); // the food chore would hunt on the flat world's empty plain (not what this suite tests)
   }, 120_000);
 
   afterAll(async () => {

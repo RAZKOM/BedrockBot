@@ -1,9 +1,9 @@
-// Track BA (docs/pathfinding.md "Segments, re-planning and stuck handling"): partial-path selection
+// docs/pathfinding.md "Segments, re-planning and stuck handling": partial-path selection
 // ported from Baritone's AbstractNodeCostSearch (nav/baritone/bestSoFar.ts). The module's bookkeeping;
 // where a node-limited search ends next to a U wall, in a dead-end corridor and on open ground; the
 // `no_progress` answer; and closed loops that walk out of a U wall and a cup with tiny node budgets.
 // The numbers of main's scoring (the lowest h + trap) quoted in comments were measured on the same
-// layouts with main's astar.ts (Track BA report).
+// layouts with main's astar.ts.
 import { describe, expect, it } from 'vitest';
 import { BotSkills } from '../../../src/skills/index.ts';
 import { findPath, type PathResult } from '../../../src/skills/nav/astar.ts';

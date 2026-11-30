@@ -1,5 +1,5 @@
-// The opt-in perf project (`pnpm test:perf`, Track REL3, docs/testing.md "The perf project"): fly-land-mobs.test.ts's
-// former time bound (Track M3: the landing's look at the hostiles over 200 entities under a millisecond a tick), as it
+// The opt-in perf project (`pnpm test:perf`, docs/testing.md "The perf project"): fly-land-mobs.test.ts's
+// former time bound (the landing's look at the hostiles over 200 entities under a millisecond a tick), as it
 // was. The unit case keeps the look over 50, 200 and 800 entities.
 import { describe, expect, it } from 'vitest';
 import { cellPrice, LAND_MOBS, landMobsNear, touchdownThreat, type CreeperTrack } from '../../src/skills/fly/landmobs.ts';

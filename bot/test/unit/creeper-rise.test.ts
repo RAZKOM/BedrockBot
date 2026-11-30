@@ -1,4 +1,4 @@
-// Track E12 (`creeperRise`): a creeper whose fuse burns under the bot is let blow below it (tasks/creeper-rise.ts).
+// `creeperRise`: a creeper whose fuse burns under the bot is let blow below it (tasks/creeper-rise.ts).
 import { describe, expect, it } from 'vitest';
 import { RISE_BLOCKS, RISE_HOLD_MS, RISE_RETRY_MS, riseFrom, RiseProcess, type RiseHost, type RiseView } from '../../src/tasks/creeper-rise.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../../src/tasks/process/manager.ts';

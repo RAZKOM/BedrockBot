@@ -1,10 +1,10 @@
-// Track AE on bds-core (docs/panel.md, decision 0026): the LAN control panel on a real bot process.
+// On bds-core (docs/panel.md, decision 0026): the LAN control panel on a real bot process.
 //   1. the CLI with --health-port (9640..9649) and a token (BEDROCKBOT_PANEL_TOKEN): GET /api/state
 //      without the token is 401, with it the status and the process stack;
 //   2. the page renders (markers, cookie flow from ?token=);
 //   3. POST /api/cmd `!wp set panel` creates the waypoint (reply, then `!wp panel`), `!goto` from the
 //      panel moves the bot (truth position), and the log tail shows the command lines;
-//   4. Track AP: with iron armour, a sword, 20 cobblestone stacks and a shulker box holding items
+//   4. with iron armour, a sword, 20 cobblestone stacks and a shulker box holding items
 //      (placed, filled, broken, picked up), `/api/state` carries them in `inventory` (counts, the
 //      armour in its slots, durability, the box's contents), the page has the 41-cell grid and every
 //      status block, and `!set` from the panel shows in the settings block;
@@ -14,7 +14,7 @@
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PANEL_BUDGETS } from '../../src/health/panel/budgets.ts';
-import { STATUS_BLOCKS } from '../../src/health/panel/page.ts'; // Track AP
+import { STATUS_BLOCKS } from '../../src/health/panel/page.ts';
 import type { PveTruth } from './pve-truth.ts';
 import { centre, clearArea, coreCmd, CORE_CONTAINER, CORE_TARGET, E2E, FEET_Y, hdist, prepareServer, privateArea, sleep, until, waitOnline, type CoreCli } from './core-truth.ts';
 import { connectObserver, panelClient, panelPort, startPanelCli, type Observer, type PanelCli } from './panel-e2e.ts';
@@ -40,7 +40,7 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
     await truth.tp(observer.name, { x: HOME.x + 0.5, y: FEET_Y, z: HOME.z - 24 + 0.5 }, 0, 0);
     await clearArea(truth, HOME, 12, 4);
     // panel-e2e.ts: the token, a config file (`!wp set panel` writes <tmp>/waypoints/) and the world cache
-    // (Track AP: the memory block) in a temporary directory, never under the user's config directory
+    // (the memory block) in a temporary directory, never under the user's config directory
     run = startPanelCli(panel, { prefix: 'bot-e2e-panel-cache-', args: ['--walk'] });
     cli = run.cli;
     await waitOnline(truth, cli.name);
@@ -230,7 +230,7 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
   }, 90_000);
 
   it('!panel prints the loopback URL; 5 commands per second', async () => {
-    await sleep(1100); // Track AP: past the rate-limit window of the previous test
+    await sleep(1100); // past the rate-limit window of the previous test
     const r = await cmd('!panel');
     expect(r.body.replies[0]).toBe(`panel: http://127.0.0.1:${PORT}/ (this machine only; panel.host 0.0.0.0 + panel.token for the LAN)`);
     expect(r.body.replies[0]).not.toContain(TOKEN);

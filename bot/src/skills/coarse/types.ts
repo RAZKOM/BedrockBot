@@ -1,10 +1,10 @@
-// Track CB (ADR 0066, docs/coarse.md): the shared long-range layer. A coarse graph over every chunk the
-// bot has seen (the live world plus the persistent world cache, ADR 0015 / 0060): volumes of open space
+// decision 0066, docs/coarse.md: the shared long-range layer. A coarse graph over every chunk the
+// bot has seen (the live world plus the persistent world cache, decision 0015 / 0060): volumes of open space
 // (open sky over the column tops, caves, tunnels, water) per chunk section, and portals where two volumes
 // touch (a cave mouth, a shaft, a tunnel crossing a chunk border). One query, `CoarseLayer.plan`, returns
 // a corridor: legs with a mode each (walk, mine, fly), the portals they cross and waypoints in world
 // coordinates. The fine planners follow it a window at a time: nav/ (walk, mine) and fly/corridor/
-// (Track F4b, the flight session). This file is the contract between them; change it only together.
+// (the flight session). This file is the contract between them; change it only together.
 //
 // Unknown space (columns never loaded) is not blocked: it costs `unknownCost` per block and every leg
 // says how much of it runs through unknown space (`unknownFraction`). The executor decides whether to
@@ -95,7 +95,7 @@ export interface Portal {
   floorY?: number;
   known: Knowledge;
   /**
-   * Track CB addition (optional, docs/coarse.md "Dig portals"): a synthetic portal the layer offers to
+   * optional, docs/coarse.md "Dig portals": a synthetic portal the layer offers to
    * the `mine` mode only, where two volumes are separated by solid: the number of solid blocks to dig
    * through (rough, at least 1). Its id ends in `:dig`; `CoarseLayer.portal` does not find it. Absent on
    * every real opening. Every other mode's cost must return Infinity for it.
@@ -108,7 +108,7 @@ export type PortalOutcome = 'ok' | 'failed';
 
 /**
  * A mode's prices on the coarse graph. The layer ships `walk` and `mine`; flight registers its own
- * (`CoarseLayer.setCost('fly', ...)`, Track F4b). Every cost is in ticks, so modes compare directly.
+ * (`CoarseLayer.setCost('fly', ...)`). Every cost is in ticks, so modes compare directly.
  */
 export interface CoarseCost {
   mode: CoarseMode;
@@ -133,7 +133,7 @@ export interface CoarseCost {
    */
   switchCost?(from: CoarseMode, at: Volume, near?: Portal): number;
   /**
-   * Track CB addition (optional): the mode's best ticks per block in the open (the search heuristic's
+   * optional: the mode's best ticks per block in the open (the search heuristic's
    * slope: the smallest over the requested modes scales the straight-line distance). Must not be above
    * the real best, or the corridor is no longer the cheapest. Absent: 0.5 (a fast flight; a weak but safe
    * estimate for walking, which then expands more nodes).

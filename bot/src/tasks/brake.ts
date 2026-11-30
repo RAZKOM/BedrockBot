@@ -249,11 +249,6 @@ export function saveBrakeFile(file: string, d: BrakeData): void {
 
 const brakes = new WeakMap<object, Brake>();
 
-/** The brake of a task (the panel, tests). */
-export function brakeOf(task: object): Brake | undefined {
-  return brakes.get(task);
-}
-
 /**
  * The afk task's brake and `!brake` (from registerQueueCommands: the queue's file locates the brake's). `queue` is read
  * when the brake trips (the queue is made after the brake, whose `braked` it reads).

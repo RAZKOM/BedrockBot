@@ -1,4 +1,4 @@
-// Nether wiring (wave 10, Track AT; docs/nether.md), owner-only like every command:
+// Nether wiring (docs/nether.md), owner-only like every command:
 //   !nether            through the nearest known nether portal into the Nether (a user process,
 //                      tasks/process/portal.ts); replies what is missing when no portal is known
 //   !overworld         back through the paired portal (`nether_portal` waypoint, else the nearest)
@@ -20,9 +20,9 @@ import { BurnWatch, FIRE_BLOCKS, FIRE_RESISTANCE_POTIONS } from '../skills/survi
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { FireProcess, PortalProcess, type PortalOutcome } from '../tasks/process/portal.ts';
-import { SurfaceProcess } from '../tasks/process/surface.ts'; // Track BF
+import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
-import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 
 export const PORTAL_COMMANDS = ['nether', 'overworld', 'portal'] as const;
 
@@ -100,7 +100,7 @@ export function registerPortalCommands(d: CommandDeps): void {
   }
   // the End: no irreversible drops (an edge over the void is never taken)
   skills.nav.costsOverride = () => (voidBelow(dim()) ? { maxDrop: 1 } : undefined);
-  skills.nav.air = () => pve?.mobs.selfAir; // Track W1: the server's air supply for plans under water (nav/water.ts)
+  skills.nav.air = () => pve?.mobs.selfAir; // the server's air supply for plans under water (nav/water.ts)
 
   // ---- fire / lava escape ------------------------------------------------------------------------
   const watch = new BurnWatch(d.conn, { selfRuntimeId: () => world.self.runtimeId, health: () => world.self.health, inLava: () => loop.state.inLava });
@@ -112,7 +112,7 @@ export function registerPortalCommands(d: CommandDeps): void {
       position,
       eat: () => survivalKitOf(task)?.eat() ?? Promise.resolve(undefined),
       log,
-      // Track M11 (docs/survival.md "The fire escape (Track M11)"): a strike puts fire out; the planner asked before a walk;
+      // docs/survival.md "The fire escape": a strike puts fire out; the planner asked before a walk;
       // a straight walk by hand through fire; a fire resistance potion; a pillar out of the fire or the lava
       extinguish: async (p) => {
         await skills.dig(p).catch(() => undefined);
@@ -136,7 +136,7 @@ export function registerPortalCommands(d: CommandDeps): void {
     }),
   );
   fires.set(task, fire);
-  // ---- underwater escape (Track BF): head under water too long -> swim up, walk to the nearest dry ground
+  // ---- underwater escape: head under water too long -> swim up, walk to the nearest dry ground
   processes.add(
     new SurfaceProcess({
       loop,

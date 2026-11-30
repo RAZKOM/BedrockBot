@@ -1,4 +1,4 @@
-// Track AL (docs/build.md "Formats"): the .mcstructure reader (a hand-built fixture, the truth pack's
+// docs/build.md "Formats": the .mcstructure reader (a hand-built fixture, the truth pack's
 // probe structure that BDS loads, a write / read round trip), the JSON layer format, rotation and the
 // structure lookup.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

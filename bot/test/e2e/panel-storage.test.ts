@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track P3 (decision 0065, docs/storage.md): the storage view's wire on a real bot process
+// e2e (tag @bds), decision 0065, docs/storage.md: the storage view's wire on a real bot process
 // against bds-home (flat, peaceful, truth pack). The CLI (`--walk`, the panel on a port in 9980..9989,
 // `--owner` the observer, so panel commands run as that player and "to me" is that player; every file in a
 // temporary directory, the event store too) and an observer connection that sends the truth commands:

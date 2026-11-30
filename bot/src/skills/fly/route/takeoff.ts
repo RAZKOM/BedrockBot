@@ -1,4 +1,4 @@
-// Track F3 (docs/flight.md "Route landings and takeoffs (Track F3)", decisions/0064): the route takeoff. When
+// docs/flight.md "Route landings and takeoffs", decisions/0064: the route takeoff. When
 // the jump, the ledge and the vertical takeoff are all refused (the walls of a hole, a low roof, the flat
 // section of a staircase, the inner platform of a stack), the route planner is asked for a way out: the air
 // around the start is flooded (6-connected, through cells the body could be in) for the nearest cells under
@@ -8,7 +8,7 @@
 // `routeTakeoff`). It is the last step of the takeoff chain before the walk-out legs (commands-fly.ts
 // takeoffFor).
 //
-// Track F9a (docs/flight.md "Cave exit (Track F9a)", decisions/0077): an exit is a cell with EXIT_OPEN_SKY of air over
+// docs/flight.md "Cave exit", decisions/0077: an exit is a cell with EXIT_OPEN_SKY of air over
 // it, which the hall of a cave has too, and a plan to it proves nothing after it. A route takeoff is now offered only
 // with a proof of what follows (`TakeoffRouteOptions.prove`: glide.ts routeTakeoff, the whole takeoff simulated, the
 // climb as it will be flown: the exit's line kept until the sky is open over the body, then the heading turned to the
@@ -18,21 +18,21 @@
 // with `flyCave` on): a flood that stays under the roof, through cells with room round the box, to the cells under the
 // real sky, the plan through waypoints along the flood's way (`wayGoals`), searched in pieces.
 //
-// Track F9b (docs/flight.md "Learned exits (Track F9b)", decisions/0078): before any of that, a recorded flight that left
+// docs/flight.md "Learned exits", decisions/0078: before any of that, a recorded flight that left
 // the ground where the body stands and came out under open sky (`TakeoffRouteOptions.learned`: learn/match.ts) is the way
 // out, flown along its own line by the guide follower and proven as every other route takeoff is; the caller passes the
 // recordings only with `flyCave` and `flyLearned` on.
 //
-// Track F9d (docs/flight.md "Drawn lines (Track F9d)", decisions/0081): where no recording matches, a line DRAWN from the
+// docs/flight.md "Drawn lines", decisions/0081: where no recording matches, a line DRAWN from the
 // flood to the open sky (`TakeoffRouteOptions.drawn`: learn/draw.ts) is the way out, proven and flown exactly as a
 // recorded one is. It comes after the recordings and before the exits and takes the searched ways out's place: the
 // caller passes it with `flyCave` and `flyCaveExit` on, where it passed `far` before.
 import type { Vec3 } from '../../../connection/types.ts';
-import { drawWays, rollDraft, type DrawnLine } from '../learn/draw.ts'; // Track F9d, F9e
-import type { BurnRange } from '../burn.ts'; // Track F9e round 2
-import { FOLLOW_MARGIN, LINE_ROOM_MAX, lineRoom } from '../learn/follow.ts'; // Track F9b
-import type { Guide } from '../learn/guide.ts'; // Track F9b
-import type { GuideMatch } from '../learn/match.ts'; // Track F9b
+import { drawWays, rollDraft, type DrawnLine } from '../learn/draw.ts';
+import type { BurnRange } from '../burn.ts';
+import { FOLLOW_MARGIN, LINE_ROOM_MAX, lineRoom } from '../learn/follow.ts';
+import type { Guide } from '../learn/guide.ts';
+import type { GuideMatch } from '../learn/match.ts';
 import { yawTo } from '../plan.ts';
 import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
@@ -52,29 +52,29 @@ export const EXIT_BOX_UP = 6;
 export const TAKEOFF_PLAN_NODES = 40_000;
 export const TAKEOFF_PLAN_MS = 800;
 export const TAKEOFF_WEIGHT = 2;
-/** The margin round the box for a takeoff route (the staircase's 0.15 of Track F2). */
+/** The margin round the box for a takeoff route (the staircase's 0.15). */
 export const TAKEOFF_MARGIN = 0.15;
-/** Track F9a: the exits tried lie at least this far apart while there are such (three cells of one opening were three tries of the same plan). */
+/** the exits tried lie at least this far apart while there are such (three cells of one opening were three tries of the same plan). */
 export const EXIT_APART = 8;
-/** Track F9a: the proofs and plans of one takeoff stop being started after this long (ms): the body stands meanwhile. */
+/** the proofs and plans of one takeoff stop being started after this long (ms): the body stands meanwhile. */
 export const TAKEOFF_BUDGET_MS = 6000;
-/** Track F9a, the ways out: the flood's reach (blocks, straight) and cells, the steps from the start that need no room (the jump), the room a cell must have round it (cells each side, two high). */
+/** the ways out: the flood's reach (blocks, straight) and cells, the steps from the start that need no room (the jump), the room a cell must have round it (cells each side, two high). */
 export const WAY_RADIUS = 96;
 export const WAY_FLOOD_MAX = 60_000;
 export const WAY_THIN = 3;
 export const WAY_ROOM = 1;
-/** Track F9a: ways out tried at most, at least WAY_APART apart; a waypoint every WAY_STEP cells of the flood's way. */
+/** ways out tried at most, at least WAY_APART apart; a waypoint every WAY_STEP cells of the flood's way. */
 export const WAY_TRIES = 2;
 export const WAY_APART = 12;
 export const WAY_STEP = 24;
-/** Track F9a: a way's waypoint box reaches this high over its cell at most (measured on the owner's cave at 3 and at 12, the air over the cell: the same 48 ticks and 4 rockets, the search 200 ms against 650). */
+/** a way's waypoint box reaches this high over its cell at most (measured on the owner's cave at 3 and at 12, the air over the cell: the same 48 ticks and 4 rockets, the search 200 ms against 650). */
 export const WAY_BOX_UP = 3;
-/** Track F9a: the search of a way out: its pieces (goals each), budget and rockets. */
+/** the search of a way out: its pieces (goals each), budget and rockets. */
 export const WAY_PIECES = 1;
 export const WAY_PLAN_NODES = 80_000;
 export const WAY_PLAN_MS = 2000;
 export const WAY_ROCKETS = 6;
-/** Track F9a: the margin a way out keeps round the box and its risk weight (ticks of cost a tick flown within a block of a solid; the exits' own are TAKEOFF_MARGIN and the planner's 0.5). */
+/** the margin a way out keeps round the box and its risk weight (ticks of cost a tick flown within a block of a solid; the exits' own are TAKEOFF_MARGIN and the planner's 0.5). */
 export const WAY_MARGIN = 0.15;
 export const WAY_RISK = 0.5;
 
@@ -152,14 +152,14 @@ export interface WayOut extends Exit {
   open?: { x: number; y: number; z: number; run: number };
 }
 
-/** Track F9a: the open point of a way out: the run looked at (blocks), the least that counts, how far out the point lies and the line's rise a block. */
+/** the open point of a way out: the run looked at (blocks), the least that counts, how far out the point lies and the line's rise a block. */
 export const OPEN_RUN = 40;
 export const OPEN_MIN = 14;
 export const OPEN_OUT = 12;
 export const OPEN_RISE = 0.3;
 
 /**
- * Track F9a: the ways out from under a roof: a flood from the start's feet cell through the air (6-connected) that STAYS
+ * the ways out from under a roof: a flood from the start's feet cell through the air (6-connected) that STAYS
  * under the roof: a cell under the real sky (no solid over it up to `top`, the cruise height; unknown is solid, the
  * grid's rule) is a way out and is not flooded past, so the flood is the cave's own size and not the sky's. Past the
  * first WAY_THIN steps (the jump) a cell needs room round it (WAY_ROOM cells each side, two high): the way is one a
@@ -236,7 +236,7 @@ export function waysOut(grid: RouteGrid, from: Vec3, top: number, o: { radius?: 
 }
 
 /**
- * Track F9a: the goals of a way out: a waypoint box every `step` cells of the flood's way, 3 x 3 round the cell and as
+ * the goals of a way out: a waypoint box every `step` cells of the flood's way, 3 x 3 round the cell and as
  * high as the air over it up to WAY_BOX_UP (at least 3), then the exit's (over the cell from its feet up: the body
  * arrives flying), then the way's open point (`WayOut.open`).
  */
@@ -266,26 +266,26 @@ export interface TakeoffRoute {
   edges: string;
   nodes: number;
   ms: number;
-  /** Track F9a: a way out under the roof through several goals: searched in pieces of this many goals, with this risk weight. */
+  /** a way out under the roof through several goals: searched in pieces of this many goals, with this risk weight. */
   pieces?: number;
   riskCost?: number;
-  /** Track F9a: the takeoff was proven (the whole of it simulated): the tick the body has open sky over it (the ranking: the quickest way OUT) and its time to the goal in ticks (the tie-break). */
+  /** the takeoff was proven (the whole of it simulated): the tick the body has open sky over it (the ranking: the quickest way OUT) and its time to the goal in ticks (the tie-break). */
   proven?: boolean;
   out?: number;
   score?: number;
   /**
-   * Track F9b (docs/flight.md "Learned exits"): the way out is a recorded flight's line, flown by the guide follower with no
+   * docs/flight.md "Learned exits": the way out is a recorded flight's line, flown by the guide follower with no
    * plan (`goals` is empty, `ticks` the recording's own to its first open sky, `rockets` those it fired on the line): the
    * line, the blocks along it to its first point under open sky, and how far from the body the recording left the ground.
    */
   guide?: { line: Guide; open: number; off: number };
-  /** Track F9d: `guide` is a drawn line (learn/draw.ts): the flood's cells to its exit, the berth it was drawn with and the room its roll kept. */
+  /** `guide` is a drawn line (learn/draw.ts): the flood's cells to its exit, the berth it was drawn with and the room its roll kept. */
   drawn?: { steps: number; berth: number; room: number };
-  /** Track F9e: `guide` is a hop's line (learn/hop.ts): where the entry's flier takes the body (blocks along it). The flight's target carries the line as its entry. */
+  /** `guide` is a hop's line (learn/hop.ts): where the entry's flier takes the body (blocks along it). The flight's target carries the line as its entry. */
   hop?: { hand: number };
 }
 
-/** Track F9a: the proof of a route takeoff's plan: whether what follows it clears, with the time to the goal (ticks), and the line saying what was flown or met. */
+/** the proof of a route takeoff's plan: whether what follows it clears, with the time to the goal (ticks), and the line saying what was flown or met. */
 export type TakeoffProof = (route: TakeoffRoute) => Promise<{ ok: boolean; ticks?: number; out?: number; line: string; dud?: boolean }>;
 
 export interface TakeoffRouteOptions {
@@ -296,40 +296,40 @@ export interface TakeoffRouteOptions {
   maxNodes?: number;
   maxMs?: number;
   weight?: number;
-  /** Track F9a: a plan is offered only when this proves what follows it (glide.ts routeTakeoff); without it the first complete plan is taken, unproven (Track F3's rule: the tests and the benches). */
+  /** a plan is offered only when this proves what follows it (glide.ts routeTakeoff); without it the first complete plan is taken, unproven (the rule of the tests and the benches). */
   prove?: TakeoffProof;
-  /** Track F9a: when no exit's climb clears, the ways out under the roof (`waysOut` up to `top`, the cruise height): powered flight under a roof, so the caller asks only with `flyCave` on. */
+  /** when no exit's climb clears, the ways out under the roof (`waysOut` up to `top`, the cruise height): powered flight under a roof, so the caller asks only with `flyCave` on. */
   far?: { top: number; radius?: number; tries?: number; rockets?: number; margin?: number; riskCost?: number; maxNodes?: number; maxMs?: number };
-  /** Track F9a: no new plan or proof once this long has gone (default TAKEOFF_BUDGET_MS). */
+  /** no new plan or proof once this long has gone (default TAKEOFF_BUDGET_MS). */
   budgetMs?: number;
   now?: () => number;
   /**
-   * Track F9b: the recorded flights that leave the ground where the body stands and come out under open sky (learn/match.ts
+   * the recorded flights that leave the ground where the body stands and come out under open sky (learn/match.ts
    * matchExits, the nearest first). Each is tried before anything else, up to LEARNED_TRIES, and only with `prove`: a
    * recording is a guide, not a licence, and nothing learned is offered unproven. Powered flight under a roof: the caller
    * passes them only with `flyCave` and `flyLearned` on.
    */
   learned?: { matches: readonly GuideMatch[]; tries?: number };
   /**
-   * Track F9d: the ways out drawn from the flood under the roof up to `top` (the cruise height; learn/draw.ts drawExits),
+   * the ways out drawn from the flood under the roof up to `top` (the cruise height; learn/draw.ts drawExits),
    * tried after the recordings and before the exits, up to DRAWN_TRIES, and only with `prove`. Powered flight under a
    * roof with no recording at all: the caller passes it only with `flyCave` and `flyCaveExit` on.
    */
   drawn?: { top: number; radius?: number; max?: number; tries?: number };
-  /** Track F9e round 2: the burn of the rockets at hand (burn.ts): the recorded and the drawn lines are proven and flown with it (none: the plain rocket's). */
+  /** the burn of the rockets at hand (burn.ts): the recorded and the drawn lines are proven and flown with it (none: the plain rocket's). */
   burn?: BurnRange;
   /**
-   * Track F10: the burn the searched ways out are planned with (the exits under open sky, the ways under the roof): the
+   * the burn the searched ways out are planned with (the exits under open sky, the ways under the roof): the
    * kit's where the open-air flight plans with it (`flyKitBurn`), else none (the plain rocket's, as before). The proof of
    * such a plan flies that range too (glide.ts routeTakeoff: `BrainOptions.burn`).
    */
   kit?: Readonly<KitBurn>;
 }
 
-/** Track F9d: the drawn ways out proven at most for one takeoff. */
+/** the drawn ways out proven at most for one takeoff. */
 export const DRAWN_TRIES = 3;
 
-/** Track F9d: a drawn line as a takeoff route: its exit is the flood's cell under open sky, its ticks and rockets the roll's. */
+/** a drawn line as a takeoff route: its exit is the flood's cell under open sky, its ticks and rockets the roll's. */
 export function drawnRoute(l: DrawnLine, from: Vec3, yaw: number): TakeoffRoute {
   return {
     exit: { x: l.exit.x, y: l.exit.y, z: l.exit.z, steps: l.steps, dist: Math.hypot(l.exit.x + 0.5 - from.x, l.exit.y - from.y, l.exit.z + 0.5 - from.z) },
@@ -347,10 +347,10 @@ export function drawnRoute(l: DrawnLine, from: Vec3, yaw: number): TakeoffRoute 
   };
 }
 
-/** Track F9b: the learned ways out proven at most for one takeoff (each proof is up to fifteen simulations, about a twentieth of a second each). */
+/** the learned ways out proven at most for one takeoff (each proof is up to fifteen simulations, about a twentieth of a second each). */
 export const LEARNED_TRIES = 3;
 
-/** Track F9b: a recorded line as a takeoff route: its exit is the line's first point under open sky, its ticks the recording's own to there. */
+/** a recorded line as a takeoff route: its exit is the line's first point under open sky, its ticks the recording's own to there. */
 export function learnedRoute(m: GuideMatch, from: Vec3, yaw: number): TakeoffRoute {
   const g = m.guide;
   const k = Math.min(g.points.length - 1, Math.round(m.open));
@@ -370,7 +370,7 @@ export function learnedRoute(m: GuideMatch, from: Vec3, yaw: number): TakeoffRou
   };
 }
 
-/** Track F9a: the exits to try: the nearest, then those at least `apart` from every one chosen, then (fewer than `tries` such) the nearest in other columns, as before. */
+/** the exits to try: the nearest, then those at least `apart` from every one chosen, then (fewer than `tries` such) the nearest in other columns, as before. */
 export function exitsToTry(exits: readonly Exit[], tries: number, apart = EXIT_APART): Exit[] {
   const out: Exit[] = [];
   for (const e of exits) {
@@ -389,10 +389,10 @@ export function exitsToTry(exits: readonly Exit[], tries: number, apart = EXIT_A
 
 /**
  * Plan a takeoff route from standing at `from` to the nearest exits under open sky (exitsFrom), towards `target`.
- * `plan` runs the search (the worker's planner, or the in-thread one). Track F9a: with `prove` every complete plan
+ * `plan` runs the search (the worker's planner, or the in-thread one). with `prove` every complete plan
  * is proven (the climb after it) and the proven one that is out under open sky soonest wins (the time to the goal
  * breaks a tie: a takeoff from under a roof first gets OUT, then flies to the goal); none proven and `far`: the ways out under the roof (`waysOut`), the first proven. Without `prove` the first
- * exit with a complete plan wins (Track F3). Undefined route: no exit, no plan, or nothing proven; `tried` says why.
+ * exit with a complete plan wins. Undefined route: no exit, no plan, or nothing proven; `tried` says why.
  */
 export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x: number; z: number }, o: TakeoffRouteOptions = {}, plan?: Planner): Promise<{ route: TakeoffRoute | undefined; exits: number; tried: string[]; ways?: number; learned?: number; drawn?: { lines: number; ways: number; cells: number; ms: number } }> {
   const exits = exitsFrom(grid, from);
@@ -443,7 +443,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
     tried.push(`${planned}; the climb after it: ${proof.line}`);
     return { ...route, proven: true, ...(proof.out !== undefined ? { out: proof.out } : {}), ...(proof.ticks !== undefined ? { score: proof.ticks } : {}) };
   };
-  // Track F9b: the learned ways out first: a recorded flight that left the ground here and came out under open sky, flown
+  // the learned ways out first: a recorded flight that left the ground here and came out under open sky, flown
   // along its own line. The first whose whole takeoff proves clear is taken; one that does not (the world changed since, the
   // line does not suit this body) is refused in a line and the takeoff goes on as it would without a recording.
   let learned: number | undefined;
@@ -454,7 +454,7 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
     // beside its start at a quarter of a block)
     const takes = o.learned.matches.map((m) => ({ m, room: lineRoom(grid, m.guide, m.open) }));
     takes.sort((a, b) => Number(a.room < FOLLOW_MARGIN) - Number(b.room < FOLLOW_MARGIN) || a.m.off - b.m.off);
-    // Track F9c: a take that proves clear but would not survive a first rocket that fires nothing (the proof says: `dud`
+    // a take that proves clear but would not survive a first rocket that fires nothing (the proof says: `dud`
     // false) is kept in hand and the next take is tried; it is flown only when none of the takes tried survives one
     let frail: TakeoffRoute | undefined;
     for (const { m, room } of takes.slice(0, o.learned.tries ?? LEARNED_TRIES)) {
@@ -479,13 +479,13 @@ export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x:
     }
     if (frail) return { route: frail, exits: exits.length, tried, learned };
   }
-  // Track F9d: then the drawn ways out: no recording here (or none that proves clear), so the line is drawn from the flood
+  // then the drawn ways out: no recording here (or none that proves clear), so the line is drawn from the flood
   // under the roof to the open sky and rolled; the first whose whole takeoff proves clear is taken (one that would not
   // survive a first rocket that fires nothing only when no other does, as with the recordings)
   let drawn: { lines: number; ways: number; cells: number; ms: number } | undefined;
   if (o.drawn && o.prove) {
     const t1 = now();
-    // (Track F9e: the lines are drawn at once and rolled one after another, each proven as soon as it rolls: a long line's
+    // (the lines are drawn at once and rolled one after another, each proven as soon as it rolls: a long line's
     // roll costs as much as one of its proof's simulations, and the first line that clears is flown)
     const d = drawWays(grid, from, o.drawn.top, { ...(o.drawn.radius !== undefined ? { radius: o.drawn.radius } : {}), ...(o.drawn.max !== undefined ? { max: o.drawn.max } : {}), ...(o.burn ? { burn: o.burn } : {}) });
     drawn = { lines: d.drafts.length, ways: d.ways, cells: d.cells, ms: now() - t1 };

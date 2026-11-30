@@ -1,4 +1,4 @@
-// A bed set down where the night rule sleeps in it (Track E3, docs/early-game.md "A bed", ADR 0100).
+// A bed set down where the night rule sleeps in it (docs/early-game.md "A bed", decision 0100).
 //
 // The night process (tasks/process/night.ts) looks for beds within 8 blocks of the shelter or home and at the `bed`
 // waypoint. So the bed goes by home when one is set (the bot walks there first), else by the shelter, else next to the
@@ -96,7 +96,7 @@ export function bedsCarried(slots: readonly (ItemStack | null | undefined)[]): n
 export const BED_WOOL = 3;
 
 /**
- * Track E3: wild sheep the food hunt keeps for a bed: with no bed known where the bot sleeps and none carried, the
+ * wild sheep the food hunt keeps for a bed: with no bed known where the bot sleeps and none carried, the
  * wool still short of a bed (of the colour carried most); else none. On a fresh world the day's food hunt took the
  * sheep and `!kill sheep 3` then found none.
  */
@@ -171,7 +171,7 @@ export async function placeBed(d: BedPlaceDeps, cancelled: () => boolean): Promi
     const me = d.loop.state.pos;
     const far = Math.hypot(c.x - me.x, c.y - me.y, c.z - me.z);
     if (far > BED_HOME_REACH + 0.5) {
-      const w = await d.skills.goto({ type: 'near', p: c, r: BED_HOME_REACH }, { timeoutTicks: Math.max(600, Math.ceil(far * 20)), explain: true }); // Track E9: a refused walk says why
+      const w = await d.skills.goto({ type: 'near', p: c, r: BED_HOME_REACH }, { timeoutTicks: Math.max(600, Math.ceil(far * 20)), explain: true }); // a refused walk says why
       if (cancelled()) return { ok: false, reason: 'interrupted' };
       if (!w.ok) return { ok: false, reason: 'walk_failed', detail: walkFailWords(w) };
       walked = true;

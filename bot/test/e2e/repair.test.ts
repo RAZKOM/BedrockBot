@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track K7: renewing a worn elytra at an anvil, on a flat, peaceful server with the truth pack (bds-craft by
+// e2e (tag @bds), renewing a worn elytra at an anvil, on a flat, peaceful server with the truth pack (bds-craft by
 // default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another, the track ran on bds-farm). The bot's own `!repair`:
 // a worn elytra renewed with phantom membranes (taken off, repaired, put on again), two elytras combined (the Mending one
 // the base), a refusal for too few levels, the penalty after four renewals and a refusal as too expensive (40 levels).

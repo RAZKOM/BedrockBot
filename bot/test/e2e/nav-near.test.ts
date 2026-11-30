@@ -1,10 +1,10 @@
-// Track R8 (docs/pathfinding.md "A `!goto` that stands as near as it gets (Track R8)"; decisions/0072-reachability.md
-// "R8") on bds-pve: a `!goto` (GotoOptions.beside) whose goal's cell no walk gets into, 15 blocks off.
+// docs/pathfinding.md "A `!goto` that stands as near as it gets"; decisions/0072-reachability.md
+// "R8"; on bds-pve: a `!goto` (GotoOptions.beside) whose goal's cell no walk gets into, 15 blocks off.
 //   portal-*  the goal's cell is the lower cell of a lit nether portal, its frame's bottom row flush with the grass
 //   pit-*     the goal's cell is open air where the ground was, over a pit 11 wide and 12 deep dug round it with one
 //             post left standing in it, its top 3 under the cell (R7's `in the air` end: the node on the post)
 //   *-live    allowBreak on (the live settings' digging; the default settings dig nothing)
-//   *-before  Navigator.nearEnds off: the answer as before Track R8
+//   *-before  Navigator.nearEnds off: the answer as before near ends
 // Per run: the reply, the ticks of the walk, `still` (the ticks from the body's last move to the answer), the end's
 // distance from the goal's cell floor centre, the damage. R8_RUNS runs a case (default 10), R8_CASES a comma list,
 // R8_OUT a JSONL of the rows. Needs BDS_E2E=1 and bds-pve with the truth pack (PVE_BDS_PORT / PVE_BDS_CONTAINER for

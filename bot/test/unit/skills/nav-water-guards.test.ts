@@ -1,4 +1,4 @@
-// Decision 0070 guards (docs/pathfinding.md "Water (Track W1)"): the air budget keeps the SurfaceProcess out of
+// Decision 0070 guards (docs/pathfinding.md "Water"): the air budget keeps the SurfaceProcess out of
 // a planned dive, the coarse layer's swim price stays within the fine planner's water prices, and the guide names
 // every station of the water course and every water cost with its shipped value.
 import { readFileSync } from 'node:fs';

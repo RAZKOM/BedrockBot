@@ -71,7 +71,7 @@ export class CommandClient {
 
   /**
    * Sends a slash command as this player (`command_request`, origin player; chat/route.ts commandRequestPacket). Fire and
-   * forget: a command whose `command_output` is wanted goes through skills/test/command.ts CommandRunner (Track T1).
+   * forget: a command whose `command_output` is wanted goes through skills/test/command.ts CommandRunner.
    */
   command(text: string): void {
     this.conn.queue('command_request', commandRequestPacket(text));

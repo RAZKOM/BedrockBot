@@ -1,11 +1,11 @@
-// Track F3 (docs/flight.md "Route landings and takeoffs (Track F3)", decisions/0064): the route landing.
+// docs/flight.md "Route landings and takeoffs", decisions/0064: the route landing.
 // A cell the flare and the brake families refuse or fly badly (a cell under a roof 2 above: the inner platform
 // of a stack, a hole in the ground, the floor of a 1 x 1 shaft, a pocket in a cliff face) is handed to the
 // route planner: `planLandingRoute` searches a plan from the entry the brain hands over at (ROUTE_ENTRY_OUT
 // blocks out along a bearing, ROUTE_ENTRY_UP over the cell's top or rim, heading in at ROUTE_ENTRY_SPEED) onto
-// the cell with Track F1's edges (`library: 'landing'`), bearing by bearing, and the first complete plan makes
+// the cell with the manoeuvre library's edges (`library: 'landing'`), bearing by bearing, and the first complete plan makes
 // the cell landable (`LandingTarget.route`). The brain then flies the cruise to that bearing's corridor entry
-// (the overhang machinery of Track BF: `bearing`), and within ROUTE_HANDOVER of the cell the RouteTracker
+// (the overhang machinery of `bearing`), and within ROUTE_HANDOVER of the cell the RouteTracker
 // (tracker.ts) flies the body onto it from its real state, re-planning as it goes (brain.ts `route`).
 //
 // The planner decides what is landable: the 2-high slot of the owner's stacked platforms (the gliding box is
@@ -54,7 +54,7 @@ export interface LandingRouteSpec {
 
 /** The route the landing is flown by (plan.ts LandingTarget.route): the hand-over and the planner's problem. */
 export interface RouteHandoff {
-  /** The bearing (from the cell outwards) the brain comes in along (the corridor entry, Track BF). */
+  /** The bearing (from the cell outwards) the brain comes in along (the corridor entry). */
   bearing: number;
   /** The planned entry state (feet, the heading in, the speed): the hand-over is near it. */
   entry: Vec3;
@@ -189,7 +189,7 @@ export interface LandingRouteOptions {
   tries?: number;
   /** No `via` hint on the goal (the tests' ablation). */
   noVia?: boolean;
-  /** Track F10: the burn of the rockets in the hand where it is not the plain one's: the plan is searched and branched on it (RouteState.kit). */
+  /** the burn of the rockets in the hand where it is not the plain one's: the plan is searched and branched on it (RouteState.kit). */
   kit?: Readonly<KitBurn>;
 }
 

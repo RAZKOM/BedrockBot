@@ -1,4 +1,4 @@
-// Track AR (wave 10, docs/panel.md "Interaction", decision 0039): the two inventory actions the control
+// docs/panel.md "Interaction", decision 0039: the two inventory actions the control
 // panel's context menu needs that had no chat command yet. Both are ordinary owner commands (the panel
 // sends them through POST /api/cmd like any other), tier `more`, group `control`:
 //   !select <slot>             make hotbar slot 0..8 the held item (mob_equipment, world/hotbar.ts)

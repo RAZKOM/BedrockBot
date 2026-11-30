@@ -1,4 +1,4 @@
-// e2e (tag @bds), Track BA: partial-path selection (Baritone's coefficient bests, nav/baritone/bestSoFar.ts).
+// e2e (tag @bds), partial-path selection (Baritone's coefficient bests, nav/baritone/bestSoFar.ts).
 // A truth-built 3-high U wall (base 20 wide across the line, arms 10 long, open away from the start)
 // stands between the start and a goal 30 blocks out; the navigator's node budget (`path.maxNodes`,
 // a NavigatorOptions field) is forced to 100 so the first plan is partial and ends at the wall's

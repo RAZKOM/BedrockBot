@@ -10,7 +10,7 @@ describe('awaitIdle', () => {
     expect(await awaitIdle(() => op, 1000)).toBe(true);
     let bad: Promise<unknown> | undefined = new Promise((_, j) => setTimeout(() => { bad = undefined; j(new Error('x')); }, 10));
     expect(await awaitIdle(() => bad, 1000)).toBe(true);
-    // a stuck op: false when its 30 ms are up, not before (Track REL3: on fake timers, not a wall-clock bound)
+    // a stuck op: false when its 30 ms are up, not before (on fake timers, not a wall-clock bound)
     const stuck = new Promise(() => {});
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {

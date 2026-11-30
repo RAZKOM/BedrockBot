@@ -1,4 +1,4 @@
-// Track T1 (ADR 0075): the run loop (skills/test/series.ts) against a scripted bot on a virtual clock.
+// decision 0075: the run loop (skills/test/series.ts) against a scripted bot on a virtual clock.
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../../src/connection/types.ts';
 import type { RestoreResult } from '../../../src/skills/test/recovery.ts';

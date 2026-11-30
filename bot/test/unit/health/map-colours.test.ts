@@ -1,4 +1,4 @@
-// Track PC (decision 0060): map colours of blocks (health/panel/icons/colours.ts) and the shared map
+// decision 0060: map colours of blocks (health/panel/icons/colours.ts) and the shared map
 // painting (health/map/paint.ts PAINT_JS): the top-face average (alpha-aware, tinted), the model and
 // state lookups, the class fallbacks, the relief rule and the guard that the common overworld surface
 // blocks all get a colour from the installed package.

@@ -1,4 +1,4 @@
-// Track F10 (docs/flight.md "The open-air flight on the burn of the rockets at hand", decisions/0083): the flight in the
+// docs/flight.md "The open-air flight on the burn of the rockets at hand", decisions/0083: the flight in the
 // open planned with the burn of the rockets at hand (`flyKitBurn`). Guarded on synthetic ground (nothing of anybody's
 // world): the setting is off by default; what a rocket buys by its burn; the kit's range in the route planner's states,
 // branches and robust check, and in the tracker's belief; whole flights with crafted burns (19 to 31 ticks, drawn by a

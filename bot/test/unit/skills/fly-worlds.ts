@@ -1,5 +1,5 @@
-// The synthetic worlds and the whole-trip harness of the landing tests (Track BF's fly-landing.test.ts,
-// Track F1's fly-brake.test.ts): boxes of solids (and water) over the flat ground, the owner's farm
+// The synthetic worlds and the whole-trip harness of the landing tests (fly-landing.test.ts,
+// fly-brake.test.ts): boxes of solids (and water) over the flat ground, the owner's farm
 // replica, and the FlightBrain flying a trip on stepBody to a target.
 import { FlightBrain, type BrainOptions } from '../../../src/skills/fly/brain.ts';
 import { floorsOf, type BlockLookup, type CellBlock, type ProbeOutcome } from '../../../src/skills/fly/landing.ts';
@@ -67,16 +67,16 @@ export interface TripOptions {
   seed?: number;
   retarget?: (t: number, pos: { x: number; y: number; z: number }) => LandingTarget | undefined;
   maxTicks?: number;
-  /** Track F1: the landing family (flyLandStyle). */
+  /** the landing family (flyLandStyle). */
   landStyle?: BrainOptions['landStyle'];
-  /** Track F3: the route planner (the route landings' tracker, the route takeoff). */
+  /** the route planner (the route landings' tracker, the route takeoff). */
   route?: BrainOptions['route'];
   routeTakeoff?: BrainOptions['routeTakeoff'];
   takeoffYaw?: number;
   rockets?: number;
-  /** Track F14: the way down (flyWayDown). */
+  /** the way down (flyWayDown). */
   wayDown?: boolean;
-  /** Track M3: the hostiles the landing looks at (flyLandMobs). */
+  /** the hostiles the landing looks at (flyLandMobs). */
   landMobs?: BrainOptions['landMobs'];
 }
 

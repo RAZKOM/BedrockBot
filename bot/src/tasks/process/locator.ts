@@ -1,4 +1,4 @@
-// Where far players are (wave 7, Track W; docs/pve.md "Trip readiness"). BDS only sends a player as an
+// Where far players are (docs/pve.md "Trip readiness"). BDS only sends a player as an
 // entity (add_player, move_player) within about 75 blocks (measured on bds-gaunt: tracked at 70, not at
 // 80, whatever chunk radius the client asks for), so `!come` from farther away had no position. The
 // locator bar fills the gap (BDS 1.26.60.6, verified): for every other player the server sends

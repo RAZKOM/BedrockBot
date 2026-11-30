@@ -1,5 +1,5 @@
-// Track F4b (docs/flight.md "Corridor flight", ADR 0067): the corridor executor's side of the coarse layer
-// (Track CB, ADR 0066, docs/coarse.md). The layer's contract (skills/coarse/types.ts) is re-exported as it is,
+// docs/flight.md "Corridor flight", decision 0067: the corridor executor's side of the coarse layer
+// (decision 0066, docs/coarse.md). The layer's contract (skills/coarse/types.ts) is re-exported as it is,
 // so FlightCost implements the layer's CoarseCost directly and the real CoarseLayer is a CorridorProvider
 // without an adapter. The stub provider and the builders below are the tests' and the e2e's corridors.
 import type { Vec3 } from '../../../world/types.ts';
