@@ -14,6 +14,8 @@ import { createFarmer } from '../skills/farm/index.ts';
 import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
 import { homeControlOf } from './commands-home.ts';
 import { kindNames, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
+import { itemCountPairs, resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
+import { blockMining } from '../data/mining.ts';
 import type { OreMemory } from '../skills/mine/seen.ts';
 import { createMinerFor } from '../skills/mine/wire.ts';
 import { useCachedForests, type GatherWoodTask } from '../tasks/gatherWood.ts';
@@ -76,21 +78,24 @@ export type MineKinds = { block: string; count: number }[];
  */
 export function parseMineArgs(args: readonly string[]): { kinds: MineKinds } | { error: string } {
   const name = /^[a-z0-9_:]+$/i;
-  if (args.length === 0 || !name.test(args[0]!)) return { error: 'usage: !mine <block> [n] | <block> n <block> n ... | stop | status' };
-  if (args.length <= 2) {
-    const n = args[1] === undefined ? 1 : Number(args[1]);
-    if (!Number.isInteger(n) || n < 1 || n > MAX_MINE) return { error: `usage: !mine <block> [n 1..${MAX_MINE}]` };
-    return { kinds: [{ block: args[0]!, count: n }] };
+  // the shared item grammar (catalog.ts): the count before or after the block, a plural (`diamonds`) as the block it names
+  const block = (w: string): string => resolveItemWord(w, (x) => x === 'ores' || x === 'ore' || [...kindNames(x)].some((b) => blockMining(b) !== undefined));
+  const pairs = itemCountPairs(args);
+  if (pairs && 'error' in pairs) return { error: `usage: !mine <block> n <block> n ... (${pairs.error})` };
+  if (!pairs) {
+    const s = splitItemCount(args);
+    if ('error' in s || s.words.length === 0 || !name.test(s.words.join('_'))) return { error: 'usage: !mine <block> [n] | <block> n <block> n ... | stop | status' };
+    const n = s.count ?? 1;
+    if (n < 1 || n > MAX_MINE) return { error: `usage: !mine <block> [n 1..${MAX_MINE}]` };
+    return { kinds: [{ block: block(s.words.join('_')), count: n }] };
   }
-  if (args.length % 2 !== 0) return { error: 'usage: !mine <block> n <block> n ... (a count after every block)' };
   const kinds: MineKinds = [];
-  for (let i = 0; i < args.length; i += 2) {
-    const b = args[i]!;
-    const n = Number(args[i + 1]);
-    if (!name.test(b) || /^\d+$/.test(b)) return { error: `usage: !mine <block> n <block> n ... ("${b}" is no block)` };
-    if (!Number.isInteger(n) || n < 1 || n > MAX_MINE) return { error: `usage: !mine <block> n ... (n 1..${MAX_MINE}, got "${args[i + 1]}")` };
+  for (const p of pairs) {
+    if (!name.test(p.name)) return { error: `usage: !mine <block> n <block> n ... ("${p.name}" is no block)` };
+    if (p.count < 1 || p.count > MAX_MINE) return { error: `usage: !mine <block> n ... (n 1..${MAX_MINE}, got "${p.count}")` };
+    const b = block(p.name);
     if (kinds.some((k) => [...kindNames(k.block)].some((x) => kindNames(b).has(x)))) return { error: `usage: !mine ... (${b} named twice)` };
-    kinds.push({ block: b, count: n });
+    kinds.push({ block: b, count: p.count });
   }
   return { kinds };
 }

@@ -286,6 +286,7 @@ async function main(argv: string[]): Promise<number> {
     position: () => runningTask.position(),
     extraStatus: () => runningTask.statusLine?.() ?? { task: def.name },
     extraLines: () => walking.processLines?.() ?? [], // Track Q: process stack and ETAs
+    now: () => walking.statusNow?.(), // !status for a newcomer (commands.ts statusNowLines); !status all: the lines above
     quit: (by) => void finish(0, `!quit from ${senderLabel(by)}`),
   });
   registerHardeningCommands(chat, {

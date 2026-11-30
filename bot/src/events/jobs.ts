@@ -11,6 +11,7 @@
 import type { Process, StopReason } from '../tasks/process/manager.ts';
 import { done, failed, isJobResult, isStopReason, lineResult, reasonWords, stopped, type JobResult } from '../tasks/process/result.ts';
 import { currentActor } from './actor.ts';
+import { currentScope } from '../chat/scope.ts';
 import { events } from './bus.ts';
 import { clipText as clip } from './registry.ts';
 
@@ -18,6 +19,8 @@ interface Tracked {
   t0: number;
   settled: boolean;
   hasResult: boolean;
+  /** Who started it: the player who typed the command, else where it came from (`console`, `panel`, `discord`, `queue`). */
+  by: string | undefined;
 }
 
 const tracked = new WeakMap<Process, Tracked>();
@@ -126,8 +129,9 @@ export function jobAdded(p: Process): void {
   if (isPersistent(p) || tracked.has(p)) return;
   const result = resultPromise(p);
   const hasResult = result !== undefined;
-  tracked.set(p, { t0: Date.now(), settled: false, hasResult });
   const by = currentActor()?.name;
+  const scope = currentScope();
+  tracked.set(p, { t0: Date.now(), settled: false, hasResult, by: scope?.asker?.kind === 'player' ? scope.asker.name : (by ?? scope?.via) });
   events.emit('job.started', { job: p.name, kind: p.kind, line: lineOf(p), ...(by ? { by } : {}) });
   if (result) {
     result.then(
@@ -139,6 +143,11 @@ export function jobAdded(p: Process): void {
       },
     );
   }
+}
+
+/** Who started a job (a player's name, `console`, `panel`, `discord`, `queue`); undefined: nobody's command (a chore). `!status` says it. */
+export function jobBy(p: Process): string | undefined {
+  return tracked.get(p)?.by;
 }
 
 /** ProcessManager.finished: it ended by itself; the result promise says how (a process without one: done). */

@@ -23,6 +23,8 @@ import { Containers } from '../world/containers.ts';
 import type { PacketSource, Vec3 } from '../world/types.ts';
 import { findPlayer } from '../skills/follow/follow.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
+import { isItemName } from '../skills/container/chest.ts';
 import type { Chat } from './chat.ts';
 import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // Track AU: the flight kit is kept by !drop all / items
 import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // Track AV: the named (bot_loot) boxes are kept by !drop all / items
@@ -286,17 +288,20 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
         })();
         return;
       }
-      const n = count === undefined ? undefined : Number(count);
-      if (n !== undefined && (!Number.isInteger(n) || n < 1 || n > 36 * 64)) {
+      // the shared item grammar (catalog.ts): `!drop 5 cobblestone` too, an item of several words, a plural
+      const s = splitItemCount(args);
+      const n = 'error' in s ? NaN : s.count;
+      if ('error' in s || s.words.length === 0 || (n !== undefined && (n < 1 || n > 36 * 64))) {
         reply('usage: !drop <item> [n >= 1]');
         return;
       }
-      // Track AV: `!drop <colour>_shulker_box` never throws the bot_loot boxes either (rename one to drop it)
       const invAll = deps.mob?.world.inventory;
+      const what = resolveItemWord(s.words.join('_'), (x) => !!invAll?.slots.some((st) => st?.name === x) || isItemName(x));
+      // Track AV: `!drop <colour>_shulker_box` never throws the bot_loot boxes either (rename one to drop it)
       const loot1 = invAll ? keptBoxSlots(invAll, keepBoxNameOf(deps.task)) : new Set<number>();
-      const keptLoot1 = [...loot1].filter((i) => invAll?.slots[i]?.name === item.replace(/^minecraft:/, '')).length;
+      const keptLoot1 = [...loot1].filter((i) => invAll?.slots[i]?.name === what).length;
       const tail = keptLoot1 ? `; ${keptBoxesLine(keptLoot1, keepBoxNameOf(deps.task))}` : '';
-      void facing().then(() => kit.drop(item, n, loot1)).then((r) => {
+      void facing().then(() => kit.drop(what, n, loot1)).then((r) => {
         if (r.ok) reply(`dropped ${r.dropped} ${r.item}${tail}`, 'quiet');
         else if (r.reason === 'none') reply(`drop: no ${r.item}${tail}`, 'quiet');
         else reply(`drop ${r.item}: ${r.reason ?? 'failed'} after ${r.dropped}${tail}`, 'quiet');

@@ -40,6 +40,7 @@ command registered without a tier is `more` (so `!unload`, `!stock`, `!chests`, 
 | `!stop` | front | control | `!stop` | |
 | `!do` | front with natural language set up, else more | control | `!do walk home then guard` | |
 | `!status` | front | info | `!status` | |
+| `!face` | more | go | `!face north` | |
 | `!help` | front | info | `!help get` | |
 | `!wp` | more | go | `!wp set base` | the death, home and spawn waypoints keep themselves up to date |
 | `!fly` | more | go | `!fly home` | `!come` and `!goto` fly by themselves over `flyMin` blocks (`autoFly`), land on the nearest landable cell and walk the rest; the flight kit is never dropped, stashed or unloaded (wave 11 Track AU had it on the front door; Track AU2 moved it here: the owner never needs to say "fly", `!come` and `!goto` decide) |
@@ -102,30 +103,41 @@ blocks built from the same metadata (`help-rich.ts`); with `chatColor` on they a
 ```
 front door: go: !follow (follow a player; default you), !come (walk to you, or to the named player) | work: !get (makes wood, ores, stone, food, crops; never takes from chests) | fight: !guard (fight hostiles near home)
 home: !home (home point; go walks there) | control: !stop (stop every command; guard and night keep running), !do (say it in plain words: a plan, !yes runs it; or ask me something)
-info: !status (what it is doing: uptime, position, the process stack), !help (this list; all: every command) | more: !mode careful|normal|bold, !help settings, !help all, !help <command>
+info: !status (what I am doing and what is next; all: the details), !help (this list; all: every command) | more: !mode careful|normal|bold, !help settings, !help all, !help <command>
 ```
 
 When the front door grows past 3 messages (more front commands after a merge) the phrases are
 dropped and only the names stay.
 
-`!help all` / `!commands` (every command by group, names only, front door first; at most 4 messages):
+`!help all` / `!commands` (every command, at most 4 messages): what an owner asks for by group, front door first,
+then what the bot does by itself, then the tools (see "What `!help` shows"):
 
 ```
-all commands (35): go: follow come wp goto top; work: get gather farm mine food cook breed; fight: guard kill; home: home sleep eat equip drop shelter; control: stop do pause resume set yes no mode quit; info: status help commands inv pos health
+all commands (69): go: follow come wp goto top face nether overworld fly land learn; work: get build explore gather farm mine food breed quarry tunnel craft smelt; fight: guard kill; home: unload bring home drop stock
+control: stop pause resume set do yes no mode verbose answer queue; info: status help commands inv goals health; I do these by myself; you can also ask: sleep eat equip cook chests select offhand compact furnace mend milk elytra repair rockets bed shelter
+for testing and checks: colors boxes portal test pos quit; !help <command> explains one
 ```
 
 `!help <command>` (syntax and description, example, the auto line):
 
 ```
-!cook: cook the raw food carried in the furnace or smoker within 16 blocks of home [work, more]
+!cook: cook the raw food carried in the furnace or smoker within 16 blocks of home [work, by itself]
 example: !cook
 also on its own: after every hunt (!food, !get beef, the food chore) when it carries raw food and fuel and a furnace or smoker is within 16 blocks of home
 ```
 
 The description is the last parenthesis of the command's `help` text, the syntax what comes before
-it. `!help nosuch`: `no command !nosuch; !help all lists every command`.
+it. The bracket names the group and where the command sits: `front door`, `more`, `by itself` or `a tool`. `!help nosuch`: `no command !nosuch; !help all lists every command`.
 
-`!help settings` (the mode first, then the settings by group with their values):
+`!help settings` and a bare `!set` (the mode first, then the settings you may want to change by group with
+their values, then the way to the rest):
+
+```
+settings you may want to change: mode normal (!mode careful|normal|bold); safety: fleeHealth 8, guardRadius 16, protectRadius 48, autoSleep on; walking: allowBreak off, allowPlace off; work: deathReturn off; food: autoFood on, foodMin 10
+home: autoUnload on; flight: autoFly on, flyMin 200; chat: chatColor off; messages: replyTo whisper, verboseChat quiet; !set <key> explains one, !set all lists all 154
+```
+
+`!help settings all` and `!set all` (every setting, as `!help settings` was before):
 
 ```
 settings: mode normal (!mode careful|normal|bold); safety: fleeHealth 8, guardRadius 16, avoidMobRadius 4, avoidSpawnerRadius 8; walking: allowBreak off, allowPlace off, closeDoors off, sprint on, followDistance 3, plannerThreads 1
@@ -152,6 +164,70 @@ Replies: `mode careful: fleeHealth 12, guardRadius 8, avoidMobRadius 8, avoidSpa
 allowBreak off, allowPlace off (was normal)`; `!mode status`: `mode careful (...)`, or after
 `!set fleeHealth 9`: `mode custom (careful but fleeHealth 9 instead of 12) (...)` (the nearest mode
 and the keys that differ).
+
+## What `!help` shows
+
+Plain `!help` is what an owner asks for. Two kinds of command stay typeable and in `!help all` but under
+headings of their own (help.ts `BY_ITSELF`, `TOOLS`; `!help <command>` says `by itself` or `a tool`):
+
+**I do these by myself; you can also ask** (a behaviour the bot runs on its own; typing it does the
+same thing now):
+
+| Command | Why |
+|---|---|
+| `!shelter` | it walks to the shelter at dusk by itself; the command only sets one |
+| `!sleep` | it sleeps at night by itself when a bed is known (`autoSleep`) |
+| `!eat` | it eats when food drops below 18 or health is low |
+| `!equip`, `!select`, `!offhand` | it puts on better armour, holds the right tool or weapon and puts a shield in the offhand by itself |
+| `!cook` | it cooks after every hunt when a furnace is near home |
+| `!compact` | `!unload` compacts a kind by itself when its chest cannot take the load (`compactOnUnload`) |
+| `!furnace` | the cooker sets one down when raw food waits and none stands near; `!get furnace` and `!get kit iron` run it |
+| `!bed` | `!get bed` and `!get kit iron` run it as a step; the night rule sleeps in it |
+| `!elytra`, `!repair`, `!rockets`, `!mend` | the flight kit's upkeep: a trip puts on a better elytra and crafts the rockets it needs first; Mending pieces are mended at the furnace takes; `autoElytra`, `autoRepair`, `autoRockets` do the rest at home by day |
+| `!milk` | a long trip takes the milk buckets it needs first; `autoMilk` fills them at the cows near home |
+| `!chests` | the first time each session it stands near home it reads every container there; `scan` and `label` are rarely needed |
+
+**for testing and checks** (no owner needs them for a task): `!test`, `!colors`, `!quit`, `!pos` (`!status`
+says where it is), `!boxes`, `!portal`.
+
+## `!status`
+
+Two quiet lines (chat-style.md "Levels and channels": they show on every channel):
+
+```
+doing: walking to 10 -60 3, 24 blocks left for Steve; next: !mine coal_ore 8 (+2 more)
+near home (12 blocks); health 6 of 20 (low); !status all: details
+```
+
+- **doing**: the running job's own line; `for <player>` when a player typed it, `for the console`, `the panel`
+  or `Discord`, the name of whoever queued it for a queued job, `(by itself)` for a chore, a fight or a
+  flight the bot started; `(held by !pause: !resume)` while paused; `nothing` when idle.
+- **next**: the next waiting command of the queue (`+N more`), else the job paused behind the running one.
+- **where**: `at <waypoint>` within 3 blocks, `near <waypoint> (N blocks)` within 32 (the nearest of this
+  dimension, never a death point), else `at x y z`; `in the Nether` / `in the End` outside the overworld.
+- **health and food** only when either is 13 or under.
+
+`!status all` is the old reply (uptime, position, the process stack, the extra lines).
+
+## Settings a newcomer sees
+
+`!set` and `!help settings` show 15 settings (help.ts `FIRST_SETTINGS`; `settings.ts` is unchanged); `!set all`
+and `!help settings all` show every one, and `!set <key>` works for every key as before.
+
+| Setting | Why it is shown first |
+|---|---|
+| `fleeHealth` | when it runs from a fight: the first safety knob |
+| `guardRadius` | how far from home `!guard` fights |
+| `protectRadius` | the base it never digs or builds in |
+| `allowBreak`, `allowPlace` | whether a walk may dig through or pillar up: the owner's world |
+| `autoSleep` | sleeping at night (it skips the night for everyone on a server) |
+| `autoFood`, `foodMin` | the food chore: whether it hunts by itself and when |
+| `autoUnload` | whether it empties its inventory into the home chests by itself |
+| `autoFly`, `flyMin` | whether trips are flown and from how far |
+| `deathReturn` | whether it goes back for its things after a death |
+| `replyTo` | replies whispered to the asker or said in the chat |
+| `verboseChat` | how much it says in the public chat |
+| `chatColor` | coloured replies |
 
 ## Welcome
 
@@ -241,7 +317,17 @@ pnpm --filter bot exec vitest run --project unit chat/ux chat.test nl           
 BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e ux-core                 # bds-core (udp 19180)
 ```
 
+## Measured (bds-reg, BDS 1.26.65.1, 2026-11-30, ux-core, 2 runs)
+
+| Step | Result |
+|---|---|
+| `!status` (idle, at spawn) | `doing: nothing` / `at spawn; !status all: details`; `!status all` as before (`processes: idle`) |
+| `!face north` / `east` / `south` (console) | `facing north` in 0.5 to 0.6 s; the server's yaw of the bot -180, -90, 0 (0 degrees off) |
+| `!mine 2 coal_ore` (2 placed ore 2 and 3 blocks away, a stone pickaxe) | `mining 2 coal_ore/deepslate_coal_ore`, then `mine coal_ore: 2/2 done` in 7.4 s |
+
 ## Open points
+
+- The left and right of the direction hint are not measured with a real player's yaw (unit tests only).
 
 - `/tell` with cheats off is not measured (see the bds-reg table).
 - The hint is appended inside `Chat.say`, after the wrappers of the panel (ChatTap) and the

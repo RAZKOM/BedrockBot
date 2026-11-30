@@ -19,10 +19,26 @@ export const FRONT_DOOR: readonly string[] = ['come', 'follow', 'stop', 'home', 
 
 export const GROUP_ORDER: readonly CommandGroup[] = ['go', 'work', 'fight', 'home', 'control', 'info'];
 
+/**
+ * Behaviours: what the bot does by itself (its `auto` line says when), typeable to make it happen now or to set it up.
+ * `!help all` lists them under their own heading, after what an owner asks for (docs/commands.md "What !help shows").
+ */
+export const BY_ITSELF: readonly string[] = ['shelter', 'sleep', 'eat', 'equip', 'select', 'offhand', 'cook', 'compact', 'furnace', 'bed', 'elytra', 'repair', 'rockets', 'mend', 'milk', 'chests'];
+/** Tools for testing and checking the bot, not jobs: the last heading of `!help all`. */
+export const TOOLS: readonly string[] = ['test', 'colors', 'quit', 'pos', 'boxes', 'portal'];
+
+/** `ask`: what an owner asks for; `self`: a behaviour (BY_ITSELF); `tool`: testing and checks (TOOLS). */
+export type CommandKind = 'ask' | 'self' | 'tool';
+export const kindOf = (name: string): CommandKind => (BY_ITSELF.includes(name) ? 'self' : TOOLS.includes(name) ? 'tool' : 'ask');
+/** The headings of `!help all` for the two lists. */
+export const KIND_HEADING: Readonly<Record<Exclude<CommandKind, 'ask'>, string>> = { self: 'I do these by myself; you can also ask', tool: 'for testing and checks' };
+
 export interface CommandInfo {
   name: string;
   tier: CommandTier;
   group: CommandGroup;
+  /** What an owner asks for, a behaviour, or a tool (BY_ITSELF, TOOLS). */
+  kind?: CommandKind;
   /** The registered help, unchanged. */
   help: string;
   /** The arguments part of help (`<item> [n] | stop | status`), may be empty. */
@@ -56,6 +72,7 @@ export function commandInfo(def: Pick<CommandDef, 'name' | 'help' | 'tier' | 'gr
     name,
     tier: def.tier ?? (FRONT_DOOR.includes(name) ? 'front' : 'more'),
     group: def.group ?? 'control',
+    kind: kindOf(name),
     help: def.help,
     syntax,
     phrase: phrase || syntax,
@@ -90,8 +107,31 @@ export const SETTING_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ['test', ['testMode', 'testKit']], // Track T1 (ADR 0075)
 ];
 
-/** [group, keys] for every setting key that exists (unknown names dropped, the rest in `other`). */
-export function settingGroups(): [string, SettingKey[]][] {
+/**
+ * The settings `!set` and `!help settings` show first: the ones an owner may want to change (docs/commands.md "Settings
+ * a newcomer sees"). Every other setting is listed by `!set all` and `!help settings all`; a setting needs no row here.
+ */
+export const FIRST_SETTINGS: readonly SettingKey[] = [
+  'fleeHealth', // when it runs from a fight
+  'guardRadius', // how far from home it fights
+  'protectRadius', // the base it never digs into
+  'allowBreak', // walks may dig through what is in the way
+  'allowPlace', // walks may build up with throwaway blocks
+  'autoSleep', // to bed at night
+  'autoFood', // hunts when its food runs low
+  'foodMin', // how much food it keeps
+  'autoUnload', // puts its things in the home chests
+  'autoFly', // flies long trips with the elytra
+  'flyMin', // how far a trip is before it flies
+  'deathReturn', // goes back for its things after a death
+  'replyTo', // replies whispered or in the chat
+  'verboseChat', // how much it says in the public chat
+  'chatColor', // coloured replies
+];
+
+/** [group, keys] for every setting key that exists (unknown names dropped, the rest in `other`). `only`: just these keys. */
+export function settingGroups(only?: readonly SettingKey[]): [string, SettingKey[]][] {
+  if (only) return settingGroups().map(([g, ks]) => [g, ks.filter((k) => only.includes(k))] as [string, SettingKey[]]).filter(([, ks]) => ks.length > 0);
   const known = new Set<string>(SETTING_KEYS);
   const used = new Set<string>();
   const out: [string, SettingKey[]][] = [];
@@ -163,41 +203,62 @@ export function frontHelp(infos: readonly CommandInfo[], o: HelpOptions = {}): s
   return lines.length <= 4 ? lines : [...lines.slice(0, 3), footer];
 }
 
-/** `!help all` / `!commands`: every command by group, names only (front-door names first in each group). At most 4 messages. */
+/** The commands of one kind: what an owner asks for by group, then the behaviours, then the tools (help.ts BY_ITSELF, TOOLS). */
+export function byKind(infos: readonly CommandInfo[]): { ask: CommandInfo[]; self: CommandInfo[]; tool: CommandInfo[] } {
+  const k = (c: CommandInfo): CommandKind => c.kind ?? kindOf(c.name);
+  return { ask: infos.filter((c) => k(c) === 'ask'), self: infos.filter((c) => k(c) === 'self'), tool: infos.filter((c) => k(c) === 'tool') };
+}
+
+/**
+ * `!help all` / `!commands`: every command, names only: what an owner asks for by group (front-door names first in each
+ * group), then the behaviours under their own heading, then the tools. At most 4 messages.
+ */
 export function allHelp(infos: readonly CommandInfo[], o: HelpOptions = {}): string[] {
   const p = o.prefix ?? '!';
   const max = o.maxLength ?? 256;
-  const parts = byGroup(infos).map(([g, list]) => {
+  const kinds = byKind(infos);
+  const parts = byGroup(kinds.ask).map(([g, list]) => {
     const sorted = [...list].sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'front' ? -1 : 1));
     return `${g}: ${sorted.map((c) => c.name).join(' ')}`;
   });
+  for (const kind of ['self', 'tool'] as const) if (kinds[kind].length) parts.push(`${KIND_HEADING[kind]}: ${kinds[kind].map((c) => c.name).join(' ')}`);
   const lines = pack(parts, max, `all commands (${infos.length}): `);
   const tail = `; ${p}help <command> explains one`;
   if (lines.length < 4 && lines[lines.length - 1]!.length + tail.length <= max) lines[lines.length - 1] += tail;
   return lines.slice(0, 4);
 }
 
+/** Where `!help` lists a command: `front door`, `more`, `by itself` (a behaviour) or `a tool`. */
+export function placeLabel(info: CommandInfo): string {
+  const k = info.kind ?? kindOf(info.name);
+  return info.tier === 'front' ? 'front door' : k === 'self' ? 'by itself' : k === 'tool' ? 'a tool' : 'more';
+}
+
 /** `!help <command>`: syntax and description, the example, the "also on its own" line. */
 export function commandHelp(info: CommandInfo, o: HelpOptions = {}): string[] {
   const p = o.prefix ?? '!';
   const max = o.maxLength ?? 256;
-  const head = `${p}${info.name}${info.syntax && info.syntax !== info.phrase ? ` ${info.syntax}` : ''}: ${info.phrase} [${info.group}, ${info.tier === 'front' ? 'front door' : 'more'}]`;
+  const head = `${p}${info.name}${info.syntax && info.syntax !== info.phrase ? ` ${info.syntax}` : ''}: ${info.phrase} [${info.group}, ${placeLabel(info)}]`;
   const lines = [head];
   lines.push(`example: ${info.example ?? `${p}${info.name}`}`);
   if (info.auto) lines.push(`also on its own: ${info.auto}`);
   return lines.map((l) => (l.length > max ? `${l.slice(0, max - 3)}...` : l));
 }
 
-/** `!help settings`: the mode first, then the settings by group with their current values. */
-export function settingsHelp(s: HelpSettings | undefined, o: HelpOptions = {}): string[] {
+/**
+ * `!help settings` (and a bare `!set`): the mode, then the settings an owner may want to change (FIRST_SETTINGS) with
+ * their values, and the way to the rest. `all` (`!help settings all`, `!set all`): every setting by group.
+ */
+export function settingsHelp(s: HelpSettings | undefined, o: HelpOptions = {}, all = false): string[] {
   const p = o.prefix ?? '!';
   const max = o.maxLength ?? 256;
   if (!s) return [`settings need a task with runtime settings (the afk task); ${p}help all lists the commands`];
   const parts = [`mode ${s.mode?.() ?? 'unknown'} (${p}mode careful|normal|bold)`];
-  for (const [g, keys] of settingGroups()) parts.push(`${g}: ${keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`).join(', ')}`);
-  const lines = pack(parts, max, 'settings: ');
-  const tail = `; ${p}set <key> explains one`;
+  for (const [g, keys] of settingGroups(all ? undefined : FIRST_SETTINGS)) parts.push(`${g}: ${keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`).join(', ')}`);
+  const lines = pack(parts, max, all ? 'settings: ' : 'settings you may want to change: ');
+  const tail = all ? `; ${p}set <key> explains one` : `; ${p}set <key> explains one, ${p}set all lists all ${SETTING_KEYS.length}`;
   if (lines[lines.length - 1]!.length + tail.length <= max) lines[lines.length - 1] += tail;
+  else lines.push(tail.slice(2));
   return lines;
 }
 
@@ -207,7 +268,7 @@ export function helpReplies(infos: readonly CommandInfo[], args: readonly string
   const a = (args[0] ?? '').toLowerCase().replace(/^!+/, '');
   if (a === '') return frontHelp(infos, o);
   if (a === 'all' || a === 'commands') return allHelp(infos, o);
-  if (a === 'settings' || a === 'setting') return settingsHelp(o.settings, o);
+  if (a === 'settings' || a === 'setting') return settingsHelp(o.settings, o, (args[1] ?? '').toLowerCase() === 'all');
   const info = infos.find((c) => c.name === a);
   if (!info) return [`no command ${p}${a}; ${p}help all lists every command`];
   return commandHelp(info, o);

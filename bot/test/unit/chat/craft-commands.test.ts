@@ -42,7 +42,11 @@ describe('craft commands', () => {
     expect(parseCraftArgs(['iron_block', '0'])).toBeUndefined();
     expect(parseCraftArgs(['iron_block', '2305'])).toBeUndefined();
     expect(parseCraftArgs(['iron block'])).toBeUndefined();
-    expect(parseCraftArgs(['a', 'b', 'c'])).toBeUndefined();
+    expect(parseCraftArgs(['1', 'a', '2'])).toBeUndefined(); // one count only
+    // the shared item grammar (catalog.ts): several words are one item, a plural is the item it names
+    expect(parseCraftArgs(['oak', 'planks', '4'])).toEqual({ item: 'oak_planks', n: 4 });
+    expect(parseCraftArgs(['8', 'torches'])).toEqual({ item: 'torch', n: 8 });
+    expect(parseCraftArgs(['sticks'])).toEqual({ item: 'stick', n: 1 });
   });
 
   it('never consumes tools, armour, food, totems, shulker boxes, the flight kit', () => {

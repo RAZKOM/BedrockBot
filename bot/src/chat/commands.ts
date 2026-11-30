@@ -6,7 +6,7 @@ import type { Chat, Sender } from './chat.ts';
 import { senderLabel } from './chat.ts';
 import { describeSetting, formatSettingValue, SETTING_KEYS, SettingError, settingKey } from '../config/settings.ts'; // Track Q
 import type { CommandDeps } from '../tasks/process/deps.ts'; // Track Q
-import type { HelpSettings } from './help.ts';
+import { FIRST_SETTINGS, type HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { commandRequestPacket } from './route.ts';
 import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
@@ -24,6 +24,8 @@ export interface BuiltinDeps {
   extraStatus?: () => Record<string, string | number>;
   /** Extra reply lines after the !status line (Track Q: the process stack). */
   extraLines?: () => string[];
+  /** What `!status` tells a newcomer (statusNowLines); undefined: the detail lines, as `!status all`. */
+  now?: () => StatusNow | undefined;
   /** Delay between the !quit reply and quit(), so the reply is flushed (> 1 tick). Default 300 ms. */
   quitDelayMs?: number;
 }
@@ -58,13 +60,60 @@ export function formatStatus(s: StatusParts): string {
   return `status: ${parts.join(', ')}`;
 }
 
+/** What `!status` tells a newcomer (statusNowLines): read live by the task that walks (commands-nav.ts nowFacts). */
+export interface StatusNow {
+  /** The job or behaviour in control: its line and who asked for it (a name, `console`, `the panel`, ...; undefined: by itself). */
+  doing?: { line: string; by?: string | undefined; byItself?: boolean } | undefined;
+  /** The commands are held by `!pause`. */
+  held?: boolean;
+  /** What comes next: the first queued command (or a paused job), and how many more wait. */
+  next?: { what: string; more: number } | undefined;
+  health?: number | undefined;
+  food?: number | undefined;
+  /** The waypoint near the feet (within NEAR_WAYPOINT) and how far, else the feet; the dimension when not the overworld. */
+  where?: { waypoint?: string; dist?: number; pos?: Vec3; dimension?: string } | undefined;
+}
+
+/** Health or food at or under this is said by `!status` (the trip readiness eats first below 14). */
+export const STATUS_LOW = 13;
+
+/**
+ * `!status` for a newcomer: one or two lines, what the bot does and for whom, what is next, health and food when low,
+ * where it is (a near waypoint by name and distance, else coordinates). `!status all` keeps the old detail lines.
+ */
+export function statusNowLines(s: StatusNow, prefix = '!'): string[] {
+  const d = s.doing;
+  const who = d?.byItself ? ' (by itself)' : d?.by ? ` for ${d.by}` : '';
+  const first = [`doing: ${d ? `${d.line}${who}` : 'nothing'}${s.held ? ` (held by ${prefix}pause: ${prefix}resume)` : ''}`];
+  if (s.next) first.push(`next: ${s.next.what}${s.next.more > 0 ? ` (+${s.next.more} more)` : ''}`);
+  const second: string[] = [];
+  const w = s.where;
+  if (w) {
+    const dim = w.dimension ? ` in ${w.dimension}` : '';
+    if (w.waypoint !== undefined && w.dist !== undefined) second.push(w.dist <= 3 ? `at ${w.waypoint}${dim}` : `near ${w.waypoint}${dim} (${Math.round(w.dist)} blocks)`);
+    else if (w.pos) second.push(`at ${Math.floor(w.pos.x)} ${Math.floor(w.pos.y)} ${Math.floor(w.pos.z)}${dim}`);
+  }
+  const low: string[] = [];
+  if (s.health !== undefined && s.health <= STATUS_LOW) low.push(`health ${Math.round(s.health)} of 20`);
+  if (s.food !== undefined && s.food <= STATUS_LOW) low.push(`food ${Math.round(s.food)} of 20`);
+  if (low.length) second.push(`${low.join(', ')} (low)`);
+  second.push(`${prefix}status all: details`);
+  return [first.join('; '), second.join('; ')];
+}
+
 export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
   const { conn, metrics } = deps;
   chat.register({
     name: 'status',
-    help: '(what it is doing now)',
+    help: '[all] (what I am doing and what is next; all: the details)',
     tier: 'front', group: 'info', example: '!status', // Track AM
-    run: ({ reply }) => {
+    run: ({ reply, args }) => {
+      // a newcomer's two lines when the task can tell them (it walks); `!status all` and other tasks: the details
+      const now = (args[0] ?? '').toLowerCase() === 'all' ? undefined : deps.now?.();
+      if (now) {
+        for (const line of statusNowLines(now, chat.prefix)) reply(line, 'quiet');
+        return;
+      }
       const snap = metrics.snapshot();
       reply(
         formatStatus({
@@ -400,20 +449,26 @@ export function registerSettingsCommands(deps: CommandDeps): void {
   const s = deps.settings;
   deps.chat.register({
     name: 'set',
-    help: '[<key> [<value>|default]] (runtime settings; no args = list)',
+    help: '[all | <key> [<value>|default]] (runtime settings; no args: the ones you may want to change; all: every one)',
     group: 'control', example: '!set fleeHealth 10',
     run: ({ reply, args }) => {
       const [name, ...rest] = args;
-      if (name === undefined) {
+      // no args: the settings an owner may want to change (help.ts FIRST_SETTINGS); `all`: every setting
+      const all = name?.toLowerCase() === 'all' && rest.length === 0;
+      if (name === undefined || all) {
         const mode = deps.chat.styleMode();
         if (mode.lines) {
           // chatLines on: grouped, one heading per group (the same Doc as `!help settings`)
           const modeLine = deps.chat.helpSettings?.mode;
           const hs: HelpSettings = { get: (k) => s.get(k), ...(modeLine ? { mode: modeLine } : {}) };
-          for (const m of richSettings(hs, { prefix: deps.chat.prefix, mode })) reply(m);
+          for (const m of richSettings(hs, { prefix: deps.chat.prefix, mode }, all)) reply(m);
           return;
         }
-        for (const line of chunkLine('settings: ', SETTING_KEYS.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`))) reply(line);
+        const p = deps.chat.prefix;
+        const keys = all ? SETTING_KEYS : FIRST_SETTINGS;
+        const lines = chunkLine(all ? 'settings: ' : 'settings you may want to change: ', keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`));
+        if (!all) lines.push(`${p}set <key> explains one, ${p}set <key> <value> changes it, ${p}set all lists all ${SETTING_KEYS.length}`);
+        for (const line of lines) reply(line);
         return;
       }
       const key = settingKey(name);

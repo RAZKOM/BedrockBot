@@ -24,6 +24,13 @@ import { attachAutoWaypoints, blockOf } from '../waypoints/auto.ts';
 import { WaypointStore, waypointName, waypointsLocation, type Waypoint } from '../waypoints/store.ts';
 import { parseCommand, type Chat, type CommandDef } from './chat.ts';
 import { dimensionName, dimWaypointName, surfaceRefusal, waypointDimension } from '../world/dimension.ts'; // Track AT
+import { findPlayer } from '../skills/follow/follow.ts';
+import { stripFormatting } from './text.ts';
+import { entityFeet } from '../skills/combat/hostiles.ts';
+import type { Process, ProcessManager } from '../tasks/process/manager.ts';
+import { jobBy } from '../events/jobs.ts';
+import type { StatusNow } from './commands.ts';
+import { queueOf } from './commands-queue.ts';
 
 export const NAV_COMMANDS = ['wp', 'goto', 'top'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
@@ -206,6 +213,204 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
   });
 }
 
+// ---- directions a player understands (docs/commands.md "Directions"; docs/ux.md) ---------------------------------
+//
+// Bedrock yaw: 0 faces south (+z), 90 west (-x), 180 / -180 north (-z), -90 east (+x); a larger yaw is a turn to the
+// right. A compass direction (dx, dz) lies `ahead of you` within 45 degrees of where a player faces, `behind you`
+// within 45 degrees of the opposite, else `to your right` (the yaw towards it is larger by 45 to 135) or `to your left`.
+
+export const COMPASS = { north: { x: 0, z: -1 }, south: { x: 0, z: 1 }, east: { x: 1, z: 0 }, west: { x: -1, z: 0 } } as const;
+export type CompassName = keyof typeof COMPASS;
+
+/** The Bedrock yaw that faces along (dx, dz). */
+export function yawAlong(dx: number, dz: number): number {
+  return (Math.atan2(-dx, dz) * 180) / Math.PI;
+}
+
+/** `a` - `b` in degrees, in [-180, 180). */
+const turn = (a: number, b: number): number => ((((a - b + 180) % 360) + 360) % 360) - 180;
+
+/** `ahead of you`, `to your right`, `behind you` or `to your left`: where (dx, dz) lies for a player whose yaw is `yaw`. */
+export function relativeTo(yaw: number, dx: number, dz: number): string {
+  const d = turn(yawAlong(dx, dz), yaw);
+  if (Math.abs(d) <= 45) return 'ahead of you';
+  if (Math.abs(d) >= 135) return 'behind you';
+  return d > 0 ? 'to your right' : 'to your left';
+}
+
+/** One of 8 compass words for (dx, dz): `north`, `north-east`, ... */
+export function compass8(dx: number, dz: number): string {
+  const names = ['south', 'south-west', 'west', 'north-west', 'north', 'north-east', 'east', 'south-east'];
+  return names[(((Math.round(yawAlong(dx, dz) / 45) % 8) + 8) % 8)]!;
+}
+
+/** What a direction hint looks at: the player who asked (when the bot sees them within ASKER_RANGE), the bot's feet, the waypoints. */
+export interface DirectionFacts {
+  asker?: { pos: Vec3; yaw: number } | undefined;
+  from?: Vec3 | undefined;
+  waypoints?: readonly Pick<Waypoint, 'name' | 'x' | 'z'>[];
+}
+
+/** The asker's facing counts within this many blocks of the bot. */
+export const ASKER_RANGE = 64;
+/** A waypoint names a direction when it lies within this many degrees of it, at least WAYPOINT_HINT_MIN blocks off. */
+const WAYPOINT_HINT_DEG = 30;
+const WAYPOINT_HINT_MIN = 8;
+
+/**
+ * A plain hint for a compass direction (dx, dz): relative to the asker when the bot sees them (`to your left`), else the
+ * nearest waypoint that lies that way (`towards spawn`), else undefined. The death waypoints are never named.
+ */
+export function directionHint(dx: number, dz: number, f: DirectionFacts): string | undefined {
+  if (f.asker) return relativeTo(f.asker.yaw, dx, dz);
+  if (!f.from) return undefined;
+  let best: { name: string; d: number } | undefined;
+  for (const w of f.waypoints ?? []) {
+    if (w.name.startsWith('death')) continue;
+    const wx = w.x + 0.5 - f.from.x;
+    const wz = w.z + 0.5 - f.from.z;
+    const d = Math.hypot(wx, wz);
+    if (d < WAYPOINT_HINT_MIN) continue;
+    if (Math.abs(turn(yawAlong(wx, wz), yawAlong(dx, dz))) <= WAYPOINT_HINT_DEG && (!best || d < best.d)) best = { name: w.name, d };
+  }
+  return best ? `towards ${best.name}` : undefined;
+}
+
+interface SenderLike { kind: string; name?: string }
+
+/** The asker as the hint needs them: a player the bot sees within ASKER_RANGE, with their yaw. */
+export function askerFacts(mob: Mobility | undefined, sender: SenderLike): DirectionFacts['asker'] {
+  if (!mob || sender.kind !== 'player' || !sender.name) return undefined;
+  const e = findPlayer(mob.world.entities, stripFormatting(sender.name));
+  const me = mob.position();
+  if (!e || !me) return undefined;
+  const f = entityFeet(e);
+  if (Math.hypot(f.x - me.x, f.z - me.z) > ASKER_RANGE) return undefined;
+  return { pos: f, yaw: e.headYaw ?? e.yaw ?? 0 };
+}
+
+/** `!face` arguments: what to look at. `me` / nothing: the player who asked. */
+export type FaceTarget = { kind: 'compass'; name: CompassName } | { kind: 'up' } | { kind: 'down' } | { kind: 'waypoint'; w: Waypoint } | { kind: 'player'; name: string };
+
+export const FACE_USAGE = 'usage: !face north | south | east | west | up | down | <waypoint> | <player> (nothing: you)';
+
+export function parseFaceArgs(args: readonly string[], o: { store: WaypointStore; sender: SenderLike; dimension?: number | undefined }): FaceTarget | { error: string } {
+  if (args.length > 1) return { error: FACE_USAGE };
+  const a = (args[0] ?? '').toLowerCase();
+  const short: Record<string, CompassName> = { n: 'north', s: 'south', e: 'east', w: 'west' };
+  if (a in COMPASS || a in short) return { kind: 'compass', name: (short[a] ?? a) as CompassName };
+  if (a === 'up') return { kind: 'up' };
+  if (a === 'down') return { kind: 'down' };
+  if (a === '' || a === 'me') return o.sender.kind === 'player' && o.sender.name ? { kind: 'player', name: o.sender.name } : { error: FACE_USAGE };
+  const dim = o.dimension ?? 0;
+  const w = (dim !== 0 ? o.store.get(dimWaypointName(dim, a)) : undefined) ?? o.store.get(a);
+  if (w && waypointDimension(w.name) === dim) return { kind: 'waypoint', w };
+  return { kind: 'player', name: args[0]! };
+}
+
+/** Registers `!face`: it turns the head only, and not while a job walks or digs (that job keeps its own view). */
+export function registerFaceCommand(chat: Chat, mob: Mobility, store: WaypointStore): void {
+  chat.register({
+    name: 'face',
+    help: 'north | south | east | west | up | down | <waypoint> | <player> (turn my head that way; nothing: towards you)',
+    group: 'go', example: '!face north',
+    run: ({ reply, args, sender }) => {
+      const s = sender as SenderLike;
+      const t = parseFaceArgs(args, { store, sender: s, dimension: mob.world.self.dimension });
+      if ('error' in t) return reply(t.error);
+      const me = mob.position();
+      if (!me) return reply('face: not ready yet');
+      if (mob.skills.status().busy) return reply(`face: busy with a job right now; ${chat.prefix}stop first`);
+      const eye = { x: me.x, y: me.y + 1.62, z: me.z };
+      const yaw = (mob.loop.command.yaw * Math.PI) / 180;
+      const ahead = { x: -Math.sin(yaw) * 0.05, z: Math.cos(yaw) * 0.05 }; // up / down keep the way the bot faces
+      let to: Vec3;
+      let said: string;
+      if (t.kind === 'compass') {
+        const c = COMPASS[t.name];
+        to = { x: eye.x + c.x * 8, y: eye.y, z: eye.z + c.z * 8 };
+        const hint = directionHint(c.x, c.z, { asker: askerFacts(mob, s), from: me, waypoints: store.list() });
+        said = `facing ${t.name}${hint ? ` (${hint})` : ''}`;
+      } else if (t.kind === 'up' || t.kind === 'down') {
+        to = { x: eye.x + ahead.x, y: eye.y + (t.kind === 'up' ? 8 : -8), z: eye.z + ahead.z };
+        said = `looking ${t.kind}`;
+      } else if (t.kind === 'waypoint') {
+        const w = t.w;
+        to = { x: w.x + 0.5, y: w.y === null ? eye.y : w.y + 1.5, z: w.z + 0.5 };
+        const d = Math.hypot(to.x - me.x, to.z - me.z);
+        said = d < 1 ? `standing on ${w.name}` : `facing ${w.name} (${compass8(to.x - me.x, to.z - me.z)}, ${Math.round(d)} blocks)`;
+      } else {
+        const e = findPlayer(mob.world.entities, stripFormatting(t.name));
+        if (!e) return reply(`face: I do not see ${t.name}, and no waypoint has that name (${chat.prefix}wp list)`);
+        const f = entityFeet(e);
+        to = { x: f.x, y: f.y + 1.62, z: f.z };
+        const d = Math.hypot(f.x - me.x, f.z - me.z);
+        said = `facing ${stripFormatting(e.username ?? t.name)} (${compass8(f.x - me.x, f.z - me.z)}, ${Math.round(d)} blocks)`;
+      }
+      void mob.skills.lookAt(to).then(() => reply(said, 'quiet'));
+    },
+  });
+}
+
+// ---- `!status` for a newcomer (chat/commands.ts statusNowLines) ---------------------------------------------------
+
+/** A waypoint within this many blocks names where the bot is (`near home (12 blocks)`), else its coordinates. */
+export const NEAR_WAYPOINT = 32;
+
+/** Who started a job, in words: a player's name, `the console`, `the panel`, `Discord`, the queue's owner of the job. */
+function startedBy(by: string | undefined, queued: () => string | undefined): string | undefined {
+  if (by === undefined || by === 'chat') return undefined;
+  if (by === 'queue') return queued();
+  return by === 'console' ? 'the console' : by === 'panel' ? 'the panel' : by === 'discord' ? 'Discord' : by;
+}
+
+export interface StatusSource {
+  processes: Pick<ProcessManager, 'active' | 'paused' | 'stack'> | undefined;
+  /** The job queue's running job's owner and waiting commands (commands-queue.ts queueOf). */
+  queue?: () => { running?: { by: string } | null; waiting: readonly { command: string }[] } | undefined;
+  /** Who started a process (events/jobs.ts jobBy). */
+  by?: (p: Process) => string | undefined;
+  health?: () => number | undefined;
+  food?: () => number | undefined;
+  position: () => Vec3 | undefined;
+  dimension?: () => number | undefined;
+  waypoints: () => readonly Waypoint[];
+}
+
+/** The facts of `!status` (pure over the source). */
+export function statusNow(s: StatusSource): StatusNow {
+  const pm = s.processes;
+  const a = pm?.active;
+  const q = s.queue?.();
+  const out: StatusNow = {};
+  if (a) {
+    const line = a.behaviour?.() ?? a.status().line;
+    out.doing = a.kind === 'auto' ? { line, byItself: true } : { line, by: startedBy(s.by?.(a), () => q?.running?.by) };
+  }
+  if (pm?.paused) out.held = true;
+  const waiting = q?.waiting ?? [];
+  if (waiting.length) out.next = { what: waiting[0]!.command, more: waiting.length - 1 };
+  else {
+    const paused = (pm?.stack() ?? []).filter((e) => e.kind === 'user' && e.state !== 'active');
+    if (paused.length) out.next = { what: paused[0]!.line, more: paused.length - 1 };
+  }
+  out.health = s.health?.();
+  out.food = s.food?.();
+  const pos = s.position();
+  const dim = s.dimension?.() ?? 0;
+  if (pos) {
+    let near: { name: string; d: number } | undefined;
+    for (const w of s.waypoints()) {
+      if (w.name.startsWith('death') || waypointDimension(w.name) !== dim) continue;
+      const d = w.y === null ? Math.hypot(w.x + 0.5 - pos.x, w.z + 0.5 - pos.z) : Math.hypot(w.x + 0.5 - pos.x, w.y - pos.y, w.z + 0.5 - pos.z);
+      if (d <= NEAR_WAYPOINT && (!near || d < near.d)) near = { name: w.name, d };
+    }
+    const dimension = dim === 0 ? undefined : dimensionWords(dim);
+    out.where = near ? { waypoint: near.name, dist: near.d, ...(dimension ? { dimension } : {}) } : { pos, ...(dimension ? { dimension } : {}) };
+  }
+  return out;
+}
+
 /**
  * Track AK: `!goto ... now` marks the goto process urgent, the flag the night process yields to
  * (commands-pve.ts `yieldWhile`: a user process with `urgent` true), like `!come now`.
@@ -294,6 +499,17 @@ export function registerNavCommands(d: NavCommandDeps): WaypointStore {
     ...(home ? { home } : {}),
     ...(mob ? { dimension: () => mob.world.self.dimension } : {}), // Track AT
   });
+
+  if (mob) registerFaceCommand(ctx.chat, mob, st);
+  task.statusNow = () =>
+    statusNow({
+      processes: task.processes,
+      queue: () => queueOf(task)?.view(0),
+      by: jobBy,
+      ...(mob ? { health: () => mob.world.self.health, food: () => mob.world.self.food, dimension: () => mob.world.self.dimension } : {}),
+      position: () => task.position(),
+      waypoints: () => st.list(),
+    });
 
   const baseLine = task.statusLine?.bind(task);
   task.statusLine = () => ({ ...(baseLine?.() ?? { task: task.name }), ...(mob ? { blacklist: mob.skills.nav.blacklist.size } : {}), waypoints: st.size });

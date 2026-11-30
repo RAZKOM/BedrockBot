@@ -26,9 +26,9 @@ room in its inventory by itself.
 | `!bring <item> [n] [to <player>\|home]` | Brings things already stored in the chests at home to you (`!bring torch 64`, `!bring diamonds`, `!bring coal home`): what it carries counts first, then the nearest chests by what it remembers; for half a shulker box or more it takes whole boxes of it, for less it takes just what you asked for out of a box and puts the box back. `!get` makes new things and never takes from chests; when the chests already hold enough, `!get` says so and names `!bring` (`getSuggestsBring`). |
 | `!guard on` / `off` / `<radius>` / `!guard` | Fights hostile mobs within the radius of home (of itself without a home), picks up drops, walks back. |
 | `!stop` | Cancels every command (goto, follow, come, kill, gather, farm, mine) and a pending home return. Guard and night keep running. |
-| `!status` | Uptime, position, and the process stack: what runs now, what is paused behind it, with an ETA for walks. |
+| `!status` / `!status all` | Two short lines: what it is doing and for whom (`doing: walking to 10 -60 3, 24 blocks left for Steve`, or `(by itself)` for a chore or a fight), what is next in the queue (or a job paused behind it), where it is (`at home`, `near home (12 blocks)` within 32 blocks of a waypoint, else the coordinates, and the dimension outside the overworld), and health and food when either is 13 or under. `!status all` gives the details as before: uptime, position, the process stack with what is paused behind it and an ETA for walks. |
 | `!do <text>` then `!yes` / `!no` | Natural language: `!do walk home then guard` is turned into a plan of the commands above by a model, shown as one line, and run on `!yes`; a question (`!do can you cook?`) gets a one-line answer and runs nothing. Needs `nl.provider` in the config: the Claude API with your own key, or Ollama on the machine. Also answers chat addressed to it (`BotName, come here`). |
-| `!help` / `!help all` / `!help <command>` / `!help settings` | The front door; every command by group; one command with its example and automatic behaviour; the settings with their values. `!commands` = `!help all`. |
+| `!help` / `!help all` / `!help <command>` / `!help settings [all]` | The front door; every command by group, then what the bot does by itself and the testing tools under headings of their own; one command with its example and automatic behaviour; the settings you may want to change with their values (`all`: every setting). `!commands` = `!help all`. |
 
 ## More
 
@@ -38,6 +38,7 @@ room in its inventory by itself.
 |---|---|
 | `!goto x y z` / `!goto <waypoint>` `[now]` | Walks to a feet block or a saved waypoint. Doors are opened; digging through and pillaring up need `allowBreak` / `allowPlace` (see settings). Drops deeper than 3 blocks are taken when the fall leaves `fallMargin` health (8), or with a water bucket clutch; when a fall was the only way and it refused, it says why (`goto: unreachable (the way down is a 12-block drop (8 HP), refused: ...)`). `now`: the night shelter waits for the walk, like `!come now`. <!-- Track BI --> |
 | `!top` | Climbs out of a cave or pit to the nearest spot under the sky. |
+| `!face north\|south\|east\|west\|up\|down\|<waypoint>\|<player>` | Turns its head that way and says where that is for you: `facing north (to your left)`, `facing home (north-east, 40 blocks)`; with nothing it faces you. It refuses while it is busy with a job (the job turns its head itself). See "Directions" below. |
 | `!shelter` / `!shelter set [x y z]` / `!shelter clear` | Where it waits out the night (from time 12000 to 23000). |
 | `!wp` / `!wp set <name> [x y z]` / `!wp del <name>` | Named waypoints per server; `death`, `home` and `spawn` are kept automatically. |
 
@@ -78,10 +79,48 @@ room in its inventory by itself.
 | `!pause` / `!resume` | Hold the current command where it stands and continue later. Guard, flee and night keep working. |
 | `!mode careful` / `normal` / `bold` / `status` | Several safety settings at once (`fleeHealth`, `guardRadius`, `avoidMobRadius`, `avoidSpawnerRadius`, `allowBreak`, `allowPlace`; table in docs/ux.md); `status` says which one the settings match, or `custom`. |
 | `!colors` | Shows the chat colours and the multi-line layout, to check your client draws them, and which route replies take. Then `!set chatColor on` (coloured replies), `!set chatLines on` (`!help` / `!set` as headed multi-line blocks instead of one packed blob) and `!set chatVia me` (replies as `/me`: `* Bot text`, no operator needed), `say` (`[Bot] text`) or `tellraw` (no name in front); the last two need the bot to be an operator, a refused one falls back to chat and the bot says why, and `!colors` tries again after you op the bot. Long blocks are framed with `====` rules and numbered pages. Guide: docs/chat-style.md. |
-| `!set` / `!set <key>` / `!set <key> <value>` | Runtime settings, saved next to the config file and kept across restarts: `allowBreak` and `allowPlace` (digging through and pillaring up on walks, off by default), `closeDoors`, `sprint`, `guardRadius`, `fleeHealth` (flee below this health, 8), `followDistance`, `avoidMobRadius`, `avoidSpawnerRadius`, `toolWearLimit`, `throwawayMin`, `useBoneMeal`, `farmRoute` (on: `!farm` finds the whole field and works it along one route, see farming.md), `mineTunnelLen`, `nudgeInterval`, `nlConfirm`, `plannerThreads` (1: plan paths in a worker thread; 0: on the main thread), `protectRadius` (no digging within this distance of home, 48; built blocks are never dug anywhere), `digPenalty` (ticks per dug block, 60: walking wins unless the detour is long), `stashChest` (`x y z` or `none`) and `stashShulker` (on), `autoBreed`, `chorePen`, `mineSeenOnly`, `mineMode` (`v3` or `baritone`), `autoFood`, `foodMin`, `foodLeave`, `longFalls` (on: drops deeper than 3 blocks within the health budget), `fallMargin` (8 HP a planned fall must leave), `clutch` (on: water bucket clutch from the hotbar) and `clutchMaxDrop` (40); the builder's `buildScaffold` (on), `buildColumnMax` (6: the highest scaffold column), `buildBurst` (4 blocks a tick from one spot) and `buildResume` (on: a build running at a restart goes on). `!set <key> default` resets one. |
+| `!set` / `!set all` / `!set <key>` / `!set <key> <value>` | `!set` lists the settings you may want to change (see docs/ux.md "Settings a newcomer sees"), `!set all` every one. Runtime settings, saved next to the config file and kept across restarts: `allowBreak` and `allowPlace` (digging through and pillaring up on walks, off by default), `closeDoors`, `sprint`, `guardRadius`, `fleeHealth` (flee below this health, 8), `followDistance`, `avoidMobRadius`, `avoidSpawnerRadius`, `toolWearLimit`, `throwawayMin`, `useBoneMeal`, `farmRoute` (on: `!farm` finds the whole field and works it along one route, see farming.md), `mineTunnelLen`, `nudgeInterval`, `nlConfirm`, `plannerThreads` (1: plan paths in a worker thread; 0: on the main thread), `protectRadius` (no digging within this distance of home, 48; built blocks are never dug anywhere), `digPenalty` (ticks per dug block, 60: walking wins unless the detour is long), `stashChest` (`x y z` or `none`) and `stashShulker` (on), `autoBreed`, `chorePen`, `mineSeenOnly`, `mineMode` (`v3` or `baritone`), `autoFood`, `foodMin`, `foodLeave`, `longFalls` (on: drops deeper than 3 blocks within the health budget), `fallMargin` (8 HP a planned fall must leave), `clutch` (on: water bucket clutch from the hotbar) and `clutchMaxDrop` (40); the builder's `buildScaffold` (on), `buildColumnMax` (6: the highest scaffold column), `buildBurst` (4 blocks a tick from one spot) and `buildResume` (on: a build running at a restart goes on). `!set <key> default` resets one. |
 | `!pos` / `!quit` | Feet position; clean disconnect. |
 | `!panel` | The control panel's URL(s): a web page with status, log, map, settings and a command box, for your phone or another machine on your LAN (`panel` config block; docs/panel.md). No token in chat. |
 
 Priorities when things overlap: fleeing at low health beats everything; the night shelter beats your
 commands once one is set; a guard fight beats your command only while the mob is in reach; your command
 resumes afterwards; a pending home return is dropped by any new command.
+
+## Items and counts
+
+Every command that takes an item (or a block or a mob) and a count reads them the same way
+(`skills/items/catalog.ts` `splitItemCount`, `itemCountPairs`, `resolveItemWord`): `!get`, `!bring`,
+`!mine`, `!craft`, `!smelt`, `!drop`, `!kill` and `!breed`.
+
+- The count goes before or after the item: `!mine 2 coal_ore` is `!mine coal_ore 2`, `!kill 3 zombies` is
+  `!kill zombie 3`. One count only: `!mine coal 4 ore` is refused with the command's usage line.
+- Several words are one item: `!bring ender pearl 4`, `!craft 4 oak planks`.
+- A plural or another form names the item when the word itself is not one: `torches`, `logs`,
+  `cobblestones`, `diamonds`, `cows`, `berries`. A word that is already a name is kept (`glass`, `sweet_berries`).
+- Where a command takes several items (`!get iron 8 coal 16`, `!mine iron_ore 8 coal_ore 16`), each item has
+  its count after it or each before it (`!get 8 iron and 16 coal`); `and` and commas are skipped.
+- The rest of each command is as before: `!get`'s categories and kits, `!bring ... to <player>` / `home`,
+  `!drop all` / `items` / `slot`, `!breed`'s default of one pair, `!kill` never naming a player.
+
+Not item and count: `!food [n]` and `!gather [n]` take a count only; `!milk`, `!rockets`, `!stock`,
+`!compact`, `!equip`, `!offhand` an item only; `!tunnel` a length; `!mend` minutes; `!build` coordinates,
+sizes and a block (its own parser in `chat/commands-build.ts`: positional, so a count in either place would
+be read as a coordinate; it is not moved onto the helper).
+
+## Directions
+
+Bedrock's yaw is 0 facing south (+z), 90 west (-x), 180 (or -180) north (-z) and -90 east (+x); a
+larger yaw is a turn to the right. `!face north` turns the bot's head to yaw 180.
+
+A command that starts a walk or a dig in a compass direction says where that is in plain words, on its
+start line only (`!quarry here 8 8 4 north`: `... going north (to your left)`; `!tunnel north 20`:
+`... (north is ahead)`):
+
+- When the player who asked is within 64 blocks, it is worked out from that player's head yaw: the angle
+  from the direction they face to the compass direction, wrapped to -180..180; within 45 degrees is
+  `ahead of you`, 135 or more `behind you`, a positive angle (a turn right) `to your right`, a negative one
+  `to your left`. Facing north, east is on the right; facing south, east is on the left.
+- Otherwise (the console, the panel, Discord, a player out of range) it names a waypoint that lies that
+  way from the bot: within 30 degrees of the direction and at least 8 blocks off, never a death point
+  (`north (towards spawn)`); with none, the direction alone.

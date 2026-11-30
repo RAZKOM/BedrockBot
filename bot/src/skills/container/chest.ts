@@ -198,6 +198,13 @@ export function maxStackOf(name: string): number {
   return stackSizes.get(short) ?? NEWER_ITEM_STACKS[short] ?? 64;
 }
 
+/** An item name the block and item data (or NEWER_ITEM_STACKS) knows: what a typed plural is held against (`torches` -> torch). */
+export function isItemName(name: string): boolean {
+  maxStackOf('stone'); // fills the table once
+  const short = name.startsWith('minecraft:') ? name.slice(10) : name;
+  return stackSizes!.has(short) || NEWER_ITEM_STACKS[short] !== undefined;
+}
+
 /** The point on face `face` of block `p` the click lands on (block-relative, 0..1), its centre. */
 export function clickPoint(face: Face): Vec3 {
   switch (face) {

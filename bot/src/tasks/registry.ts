@@ -10,7 +10,7 @@
 import type { Chat } from '../chat/chat.ts';
 import { isOwner } from '../chat/chat.ts';
 import { AFK_OPTIONS } from '../config/cli-options.ts'; // Track REL2
-import { registerGatherCommands, registerProcessCommands, registerSettingsCommands } from '../chat/commands.ts';
+import { registerGatherCommands, registerProcessCommands, registerSettingsCommands, type StatusNow } from '../chat/commands.ts';
 import { registerPveCommandsFor } from '../chat/commands-pve.ts';
 import { registerSurvivalCommands, survivalKitOf } from '../chat/commands-survival.ts'; // Track S
 import { registerNavCommands } from '../chat/commands-nav.ts'; // Track R
@@ -104,6 +104,8 @@ export interface WalkingTask extends RunningTask {
   gather?: AfkGather;
   /** Extra !status lines: the process stack with ETAs (Track Q). */
   processLines?(): string[];
+  /** What `!status` tells a newcomer (chat/commands.ts statusNowLines; set by commands-nav.ts). */
+  statusNow?(): StatusNow | undefined;
 }
 
 // ---- built-in tasks ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ import { formatEta } from '../tasks/process/manager.ts';
 import { QuarryProcess } from '../tasks/process/quarry.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
 import type { TagLike } from './levels.ts'; // a line's level (ADR 0151)
+import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
 
 /** The running quarry / tunnel process by task (tests). */
 const current = new WeakMap<object, () => QuarryProcess | undefined>();
@@ -91,7 +92,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
   const live = (): QuarryProcess | undefined => (proc && !proc.done ? proc : undefined);
   current.set(d.task, live);
 
-  const start = (spec: QuarrySpec, reply: (m: string, tag?: TagLike) => void): void => {
+  const start = (spec: QuarrySpec, reply: (m: string, tag?: TagLike) => void, sender: { kind: string; name?: string } = { kind: 'console' }): void => {
     if (!carriesPickaxe(world.inventory.slots)) return reply(`${spec.kind} needs a pickaxe`);
     if (spec.kind === 'quarry') {
       const why = checkQuarrySite(spec.box, spec.start, (p) => world.blockAt(p));
@@ -111,11 +112,14 @@ export function registerQuarryCommands(d: CommandDeps): void {
     });
     const b = spec.box;
     const stairs = spec.keep.length ? `, stairs from ${fmtCell(spec.keep[0]!)}` : '';
-    const facing = spec.dir ? ` going ${dirName(spec.dir)}` : '';
+    // the compass word in plain words too: relative to the asker, else a waypoint that lies that way (commands-nav.ts)
+    const dir = spec.dir ?? spec.tunnel?.dir;
+    const hint = dir ? directionHint(dir[0], dir[1], { asker: askerFacts(mob, sender), from: mob.position(), waypoints: waypointStoreOf(d.task)?.list() ?? [] }) : undefined;
+    const facing = spec.dir ? ` going ${dirName(spec.dir)}${hint ? ` (${hint})` : ''}` : dir && hint ? ` (${dirName(dir)} is ${hint.replace(/^to your /, 'on your ').replace(/ of you$/, '')})` : '';
     reply(`${spec.label}${facing}: ${fmtCell(b.min)} to ${fmtCell(b.max)}, ${spec.slices.length} ${spec.kind === 'quarry' ? 'layers' : 'blocks'}${stairs}${processes.paused ? ' (held: !resume)' : ''}`);
   };
 
-  const command = (kind: QuarryKind) => ({ reply, args }: { reply: (m: string, tag?: TagLike) => void; args: string[] }) => {
+  const command = (kind: QuarryKind) => ({ reply, args, sender }: { reply: (m: string, tag?: TagLike) => void; args: string[]; sender: { kind: string; name?: string } }) => {
     const a = (args[0] ?? '').toLowerCase();
     const mine = (): QuarryProcess | undefined => {
       const p = live();
@@ -141,7 +145,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const open = (p: { x: number; y: number; z: number }) => [p, { ...p, y: p.y + 1 }].every((c) => world.blockAt(c)?.boxes.length === 0 && !isLiquid(world.blockAt(c)));
     const r = kind === 'quarry' ? parseQuarryArgs(args, feet, world.self.yaw, open) : parseTunnelArgs(args, feet, world.self.yaw);
     if ('error' in r) return reply(r.error);
-    start(r.spec, reply);
+    start(r.spec, reply, sender);
   };
 
   d.chat.register({

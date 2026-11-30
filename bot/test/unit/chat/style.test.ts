@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, KICK_OFF_MS, type CommandDef } from '../../../src/chat/chat.ts';
 import { colorsDemo, registerStyleCommands } from '../../../src/chat/commands-style.ts';
-import { settingGroups, SETTING_GROUPS } from '../../../src/chat/help.ts';
+import { FIRST_SETTINGS, settingGroups, SETTING_GROUPS } from '../../../src/chat/help.ts';
 import { SETTING_DEFS, SETTING_KEYS } from '../../../src/config/settings.ts';
 import { colorize, DOC_MESSAGE, DOC_TELLRAW, Doc, fitWire, isStyled, MAX_WIRE, paint, RULE_WIDTH, strip, wireSize } from '../../../src/chat/style.ts';
 import { commandRequestPacket, fitsTellraw, isRouteStyle, ROUTE_INFO, ROUTE_VIAS, routeCommand, SLASH_MAX, SlashRoute, tellrawCommand } from '../../../src/chat/route.ts';
@@ -294,11 +294,16 @@ describe('Chat.say, layout and the rich help', () => {
     expect(one).toContain('!get');
     expect(one).toContain('work · front door');
 
-    const settings = chat.helpReplies(['settings']);
+    const settings = chat.helpReplies(['settings', 'all']);
     expect(settings.length).toBeLessThanOrEqual(13); // ADR 0151: the messages group (replyTo and seven verbose* levels) to 13; Track K6: mendPost and autoMend in the work group to 12; Track E3: smeltShell in the mobs group to 11; Track BH: four glide / ledge settings took the list to 7 messages; Track T1: the test group (testMode, testKit) to 8; Track K1: the three milk settings in the food group to 10
     for (const m of settings) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const text = settings.map(strip).join('\n');
     for (const k of SETTING_KEYS) expect(text, `setting ${k} missing from the rich settings list`).toContain(`${k} `);
+    // without `all`: only the settings a newcomer may want to change, and the way to the rest
+    const first = chat.helpReplies(['settings']).map(strip).join('\n');
+    for (const k of FIRST_SETTINGS) expect(first, k).toContain(`${k} `);
+    expect(first).not.toContain('closeDoors ');
+    expect(first).toContain(`!set all lists all ${SETTING_KEYS.length}`);
   });
 
   it('!colors prints in colour whatever the switches say, in messages that fit, and names the switches', () => {
@@ -497,7 +502,7 @@ describe('Chat.say, layout and the rich help', () => {
       mode = { color: true, lines: true };
       chat.helpSettings = { get: (k) => SETTING_DEFS[k].default };
       expect(chat.styleMode().tellraw).toBe(true);
-      const msgs = chat.helpReplies(['settings']);
+      const msgs = chat.helpReplies(['settings', 'all']);
       for (const m of msgs) expect(wireSize(tellrawCommand(m))).toBeLessThanOrEqual(SLASH_MAX);
       const lines = msgs.map(strip).join('\n').split('\n');
       for (const k of SETTING_KEYS) expect(lines.filter((l) => l.startsWith(`${k} `)), `${k} on a line of its own`).toHaveLength(1);

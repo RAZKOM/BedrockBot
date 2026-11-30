@@ -7,7 +7,9 @@
 //      the bot reconnects with the same (in-memory) settings;
 //   4. `!do what can you do` with the FakeProvider replies one line and starts nothing;
 //   5. (ADR 0151) a player's command on a bot without operator rights: the reply is whispered to that player and
-//      another player sees nothing of it; with `!set replyTo chat` it is in the chat for everyone.
+//      another player sees nothing of it; with `!set replyTo chat` it is in the chat for everyone;
+//   6. `!status` is the newcomer's two lines (`!status all` the details); `!face north` / `!face east` turn the bot's
+//      head (its yaw read from the server); `!mine 2 coal_ore` (the count first) mines 2 placed coal ore.
 // Needs BDS_E2E=1 and bds-core with the truth pack (`node scripts/bds.mjs --profile core up` and `... pack`).
 // Env: CORE_BDS_HOST / CORE_BDS_PORT / CORE_BDS_CONTAINER (core-truth.ts): any core-like server, e.g. bds-reg on 19192.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,7 +19,7 @@ import { RuntimeSettings } from '../../src/config/settings.ts';
 import { FakeProvider } from '../../src/nl/fake.ts';
 import { EXAMPLES } from '../../src/nl/prompt.ts';
 import { NL_PROVIDER_KEY } from '../../src/nl/provider.ts';
-import { connectPlayer, coreCmd, E2E, prepareServer, sleep, startCoreBot, uniqueName, until, type CoreBot } from './core-truth.ts';
+import { clearArea, connectPlayer, coreCmd, E2E, FEET_Y, prepareServer, privateArea, sleep, startCoreBot, teleport, uniqueName, until, type CoreBot } from './core-truth.ts';
 
 type Player = Awaited<ReturnType<typeof connectPlayer>>;
 
@@ -41,7 +43,7 @@ describe.skipIf(!E2E)('core: UX (wave 9 Track AM)', () => {
     }
   }
 
-  const start = () => startCoreBot('CoreUx', {}, { values: { 'no-config': true, [NL_PROVIDER_KEY]: provider }, settings });
+  const start = () => startCoreBot('CoreUx', {}, { values: { 'no-config': true, [NL_PROVIDER_KEY]: provider }, settings, statusNow: true });
 
   beforeAll(async () => {
     await prepareServer();
@@ -223,9 +225,58 @@ describe.skipIf(!E2E)('core: UX (wave 9 Track AM)', () => {
     expect(b.processes.userProcesses()).toHaveLength(0);
     n = b.said.length;
     await b.command('!status');
+    const now = await burst(b, n);
+    expect(now).toHaveLength(2);
+    expect(now[0]).toBe('doing: nothing');
+    expect(now[1]).toMatch(/^(at|near) .+; !status all: details$/); // a waypoint near (spawn here), else the coordinates
+    n = b.said.length;
+    await b.command('!status all');
     const st = await burst(b, n);
     expect(st[0]).toMatch(/behaviour idle/);
     expect(st[1]).toBe('processes: idle');
-    measurements.push(`!do what can you do: "${lines[0]}"; !status: ${st[1]}`);
+    measurements.push(`!do what can you do: "${lines[0]}"; !status: ${now.join(' | ')}; !status all: ${st[1]}`);
   }, 60_000);
+
+  it('!face north and !face east turn the head (the yaw the server has); !mine 2 coal_ore mines 2 placed ore', async () => {
+    const b = bot!;
+    const area = privateArea();
+    const feet = { x: area.x + 0.5, y: FEET_Y, z: area.z + 0.5 };
+    await teleport(b, feet);
+    await clearArea(b.truth, feet, 4, 4);
+    await sleep(1000);
+    const yawOf = async (): Promise<number> => (await b.truth.cmd<{ rotation: { yaw: number } }>('pos', [b.name])).data.rotation.yaw;
+    const faced: string[] = [];
+    for (const [dir, want] of [['north', 180], ['east', -90], ['south', 0]] as const) {
+      const n = b.said.length;
+      const t0 = Date.now();
+      await b.command(`!face ${dir}`);
+      const r = await b.reply((x) => x.startsWith(`facing ${dir}`) || x.startsWith('face:'), n);
+      expect(r).toMatch(new RegExp(`^facing ${dir}`));
+      const ms = Date.now() - t0;
+      await sleep(800);
+      const yaw = await yawOf();
+      const off = Math.abs(((((yaw - want + 180) % 360) + 360) % 360) - 180);
+      faced.push(`!face ${dir}: "${r}" in ${ms} ms, server yaw ${yaw.toFixed(1)} (${off.toFixed(1)} off)`);
+      expect(off, `!face ${dir}: server yaw ${yaw}`).toBeLessThan(10);
+    }
+    measurements.push(...faced);
+
+    // the count first: `!mine 2 coal_ore` is `!mine coal_ore 2` (the shared item grammar)
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await until(() => (b.built.mobility!.world.inventory.slots.some((x) => x?.name === 'stone_pickaxe') ? true : undefined), 5_000, 'the pickaxe in the inventory model');
+    for (const dx of [2, 3]) await coreCmd('setblock', String(Math.floor(feet.x) + dx), String(FEET_Y), String(Math.floor(feet.z)), 'coal_ore');
+    await sleep(1000);
+    let n = b.said.length;
+    const t0 = Date.now();
+    await b.command('!mine 2 coal_ore');
+    const startLine = await b.reply((x) => x.startsWith('mining ') || x.startsWith('usage') || x.startsWith('mine '), n);
+    expect(startLine).toMatch(/^mining 2 coal_ore/);
+    const end = await b.reply((x) => x.startsWith('mine coal_ore: '), n, 90_000);
+    measurements.push(`!mine 2 coal_ore: "${startLine}", then "${end}" in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    expect(end).toMatch(/^mine coal_ore: 2\/2 done/);
+    n = b.said.length;
+    await b.command('!mine 0 coal_ore');
+    expect(await b.reply((x) => x.startsWith('usage'), n)).toMatch(/^usage: !mine/);
+  }, 180_000);
 });

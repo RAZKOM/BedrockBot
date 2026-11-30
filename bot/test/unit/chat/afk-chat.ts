@@ -9,7 +9,7 @@ import { silentLogger } from '../../../src/log.ts';
 import type { CommonTaskOptions, TaskContext } from '../../../src/tasks/base.ts';
 import { createMobility, type Mobility } from '../../../src/tasks/mobility.ts';
 import { WorldClock } from '../../../src/tasks/night.ts';
-import { afkTask } from '../../../src/tasks/registry.ts';
+import { afkTask, type WalkingTask } from '../../../src/tasks/registry.ts';
 import { RespawnController } from '../../../src/tasks/respawn.ts';
 import { setup as connSetup } from '../connection-fakes.ts';
 
@@ -35,7 +35,7 @@ export function afkChat(settings = new RuntimeSettings(), values: Readonly<Recor
     clock: () => new WorldClock(conn),
   };
   const task = afkTask.create(ctx);
-  registerBuiltinCommands(chat, { conn, metrics: new Metrics(), position: () => undefined, quit: () => undefined });
+  registerBuiltinCommands(chat, { conn, metrics: new Metrics(), position: () => undefined, quit: () => undefined, now: () => (task as WalkingTask).statusNow?.() });
   registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false, healthy: true }), position: () => undefined });
   return { chat, task, settings };
 }

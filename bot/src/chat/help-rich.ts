@@ -9,7 +9,7 @@
 // (tier, group, help, example, auto) and settings from SETTING_DEFS grouped by SETTING_GROUPS. A new command
 // or setting shows up with the right heading without anyone touching this file.
 import { formatSettingValue, SETTING_KEYS } from '../config/settings.ts';
-import { byGroup, FOOTER, settingGroups, type CommandInfo, type HelpOptions, type HelpSettings } from './help.ts';
+import { byGroup, byKind, FIRST_SETTINGS, FOOTER, KIND_HEADING, placeLabel, settingGroups, type CommandInfo, type HelpOptions, type HelpSettings } from './help.ts';
 import { Doc, type StyleMode } from './style.ts';
 
 export interface RichHelpOptions extends HelpOptions {
@@ -34,10 +34,16 @@ export function richAll(infos: readonly CommandInfo[], o: RichHelpOptions): stri
   const p = o.prefix ?? '!';
   const d = new Doc(o.mode);
   d.title('all commands', `${infos.length}`);
-  for (const [g, list] of byGroup(infos)) {
+  const kinds = byKind(infos); // what an owner asks for by group, then the behaviours, then the tools (help.ts)
+  for (const [g, list] of byGroup(kinds.ask)) {
     const sorted = [...list].sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'front' ? -1 : 1));
     d.section(g);
     d.tokens(sorted.map((c) => `${p}${c.name}`));
+  }
+  for (const kind of ['self', 'tool'] as const) {
+    if (!kinds[kind].length) continue;
+    d.section(KIND_HEADING[kind]);
+    d.tokens(kinds[kind].map((c) => `${p}${c.name}`));
   }
   d.note(`${p}help <command> explains one`);
   return d.messages();
@@ -49,24 +55,25 @@ export function richCommand(info: CommandInfo, o: RichHelpOptions): string[] {
   const d = new Doc(o.mode);
   d.item(`${p}${info.name}`, info.syntax && info.syntax !== info.phrase ? info.syntax : '');
   d.line(info.phrase);
-  d.dim(`${info.group} · ${info.tier === 'front' ? 'front door' : 'more'}`);
+  d.dim(`${info.group} · ${placeLabel(info)}`);
   d.line(`example: ${info.example ?? `${p}${info.name}`}`);
   if (info.auto) d.line(`also on its own: ${info.auto}`);
   return d.messages();
 }
 
 /** `!help settings` and a bare `!set`: the mode, then every setting by group with its value. */
-export function richSettings(s: HelpSettings | undefined, o: RichHelpOptions): string[] {
+export function richSettings(s: HelpSettings | undefined, o: RichHelpOptions, all = false): string[] {
   const p = o.prefix ?? '!';
   if (!s) return [`settings need a task with runtime settings (the afk task); ${p}help all lists the commands`];
   const d = new Doc(o.mode);
   const mode = s.mode?.();
-  d.title('settings', `${SETTING_KEYS.length}${mode ? ` · mode ${mode}` : ''}`);
-  for (const [g, keys] of settingGroups()) {
+  // without `all`: the settings an owner may want to change (help.ts FIRST_SETTINGS), and the way to the rest
+  d.title('settings', `${all ? SETTING_KEYS.length : `${FIRST_SETTINGS.length} of ${SETTING_KEYS.length}`}${mode ? ` · mode ${mode}` : ''}`);
+  for (const [g, keys] of settingGroups(all ? undefined : FIRST_SETTINGS)) {
     d.section(g);
     d.pairs(keys.map((k) => ({ key: k, value: formatSettingValue(k, s.get(k)) })));
   }
-  d.note(`${p}set <key> explains one · ${p}set <key> <value> changes it · ${p}set <key> default resets it`);
+  d.note(`${p}set <key> explains one · ${p}set <key> <value> changes it · ${p}set <key> default resets it${all ? '' : ` · ${p}set all lists all ${SETTING_KEYS.length}`}`);
   return d.messages();
 }
 
@@ -76,7 +83,7 @@ export function richHelpReplies(infos: readonly CommandInfo[], args: readonly st
   const a = (args[0] ?? '').toLowerCase().replace(/^!+/, '');
   if (a === '') return richFront(infos, o);
   if (a === 'all' || a === 'commands') return richAll(infos, o);
-  if (a === 'settings' || a === 'setting') return richSettings(o.settings, o);
+  if (a === 'settings' || a === 'setting') return richSettings(o.settings, o, (args[1] ?? '').toLowerCase() === 'all');
   const info = infos.find((c) => c.name === a);
   if (!info) return [`no command ${p}${a}; ${p}help all lists every command`];
   return richCommand(info, o);

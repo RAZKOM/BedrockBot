@@ -4,7 +4,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
-import { FRONT_DOOR, frontHelp, hintFor, splitHelp, type HintFacts } from '../../../src/chat/help.ts';
+import { BY_ITSELF, FIRST_SETTINGS, FRONT_DOOR, frontHelp, hintFor, KIND_HEADING, splitHelp, TOOLS, type HintFacts } from '../../../src/chat/help.ts';
+import { statusNowLines } from '../../../src/chat/commands.ts';
+import { compass8, directionHint, parseFaceArgs, registerFaceCommand, relativeTo, statusNow } from '../../../src/chat/commands-nav.ts';
+import { WaypointStore } from '../../../src/waypoints/store.ts';
 import { MAX_WIRE, strip, wireSize } from '../../../src/chat/style.ts';
 import { applyMode, currentMode, MODE_KEYS, modeCommand, modeLine, modeValues } from '../../../src/chat/modes.ts';
 import { attachWelcome, welcomeLines, welcomeVersion } from '../../../src/chat/welcome.ts';
@@ -51,7 +54,7 @@ describe('tiers and !help on the afk registry', () => {
     for (const n of ['cook', 'eat', 'equip', 'sleep', 'food', 'get', 'drop', 'home', 'shelter', 'breed', 'wp']) expect(byName.get(n)?.auto, n).toBeTruthy();
     // the deletion candidates of docs/ux.md: `more` without an automatic trigger
     const candidates = infos.filter((c) => c.tier === 'more' && !c.auto).map((c) => c.name).sort();
-    expect(candidates).toEqual(['colors', 'commands', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'verbose', 'yes']); // ADR 0151: + verbose (the channels' levels) // merge: + stock (Track AG; unload and chests have auto lines); Track AT: + nether, overworld (portal has an auto line); Track AU: + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
+    expect(candidates).toEqual(['colors', 'commands', 'face', 'farm', 'gather', 'goto', 'health', 'inv', 'kill', 'land', 'learn', 'mine', 'mode', 'nether', 'no', 'overworld', 'pause', 'pos', 'quarry', 'quit', 'resume', 'set', 'stock', 'top', 'tunnel', 'verbose', 'yes']); // + face (turns the head); ADR 0151: + verbose (the channels' levels) // merge: + stock (Track AG; unload and chests have auto lines); Track AT: + nether, overworld (portal has an auto line); Track AU: + land (fly has the auto line); chat style: + colors (a demo, nothing runs by itself); + learn (a recording the owner starts)
   });
 
   it('!help: at most 4 messages of 256, the front door only, ending with !help all and !help <command>', () => {
@@ -91,7 +94,7 @@ describe('tiers and !help on the afk registry', () => {
   it('!help <command>: syntax and description, the example, the auto line', () => {
     const cook = chat.helpReplies(['cook']);
     console.log(cook.join('\n'));
-    expect(cook[0]).toBe('!cook: cook the raw food carried in the furnace or smoker within 16 blocks of home [work, more]');
+    expect(cook[0]).toBe('!cook: cook the raw food carried in the furnace or smoker within 16 blocks of home [work, by itself]'); // a behaviour (help.ts BY_ITSELF)
     expect(cook[1]).toBe('example: !cook');
     expect(cook[2]).toMatch(/^also on its own: after every hunt/);
     const get = chat.helpReplies(['!get']);
@@ -104,9 +107,15 @@ describe('tiers and !help on the afk registry', () => {
     const { chat: c2 } = afkChat();
     const lines = c2.helpReplies(['settings']);
     console.log(lines.join('\n'));
-    expect(lines[0]).toMatch(/^settings: mode normal \(!mode careful\|normal\|bold\); safety: fleeHealth 8, guardRadius 16/);
-    expect(lines.join(' ')).toContain('lastWelcomed none');
+    // the settings a newcomer may want to change (help.ts FIRST_SETTINGS), then the way to the rest
+    expect(lines[0]).toMatch(/^settings you may want to change: mode normal \(!mode careful\|normal\|bold\); safety: fleeHealth 8, guardRadius 16/);
+    expect(lines.join(' ')).not.toContain('lastWelcomed');
+    expect(lines.join(' ')).toContain(`!set all lists all ${Object.keys(SETTING_DEFS).length}`);
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(256);
+    const all = c2.helpReplies(['settings', 'all']);
+    expect(all[0]).toMatch(/^settings: mode normal \(!mode careful\|normal\|bold\); safety: fleeHealth 8, guardRadius 16/);
+    expect(all.join(' ')).toContain('lastWelcomed none');
+    for (const l of all) expect(l.length).toBeLessThanOrEqual(256);
   });
 
   it('splitHelp takes the last top-level parenthesis', () => {
@@ -128,7 +137,7 @@ describe('!mode', () => {
     expect(modeLine(s)).toBe('normal');
     expect(modeCommand(s, ['careful'])).toBe('mode careful: fleeHealth 12, guardRadius 8, avoidMobRadius 8, avoidSpawnerRadius 16, allowBreak off, allowPlace off (was normal), not saved (no settings file)');
     expect(s.get('fleeHealth')).toBe(12);
-    expect(modeCommand(s, ['status'])).toBe('mode careful (!mode careful|normal|bold; !help settings lists every setting)');
+    expect(modeCommand(s, ['status'])).toBe('mode careful (!mode careful|normal|bold; !set all lists every setting)');
     s.set('fleeHealth', '9');
     expect(currentMode(s)).toEqual({ mode: 'custom', nearest: 'careful', differ: ['fleeHealth'] });
     expect(modeLine(s)).toBe('custom (careful but fleeHealth 9 instead of 12)');
@@ -150,7 +159,7 @@ describe('!mode', () => {
     (chat as unknown as { commands: Map<string, { run(c: unknown): void }> }).commands.get('mode')!.run({ args: ['careful'], reply: (m: string) => said.push(m) });
     expect(said[0]).toMatch(/^mode careful: fleeHealth 12/);
     expect(settings.get('guardRadius')).toBe(8);
-    expect(chat.helpReplies(['settings'])[0]).toMatch(/^settings: mode careful/);
+    expect(chat.helpReplies(['settings'])[0]).toMatch(/^settings you may want to change: mode careful/);
   });
 });
 
@@ -426,10 +435,188 @@ describe('chat style on the afk registry (docs/chat-style.md)', () => {
     const allText = all.map(strip).join('\n');
     for (const n of chat.commandNames()) expect(allText, n).toContain(`!${n}`);
 
-    const sets = chat.helpReplies(['settings']);
+    const sets = chat.helpReplies(['settings', 'all']);
     expect(sets.length).toBeLessThanOrEqual(13); // ADR 0151: the messages group (replyTo and seven verbose* levels) to 13; Track K6: mendPost and autoMend in the work group to 12; Track E3: smeltShell in the mobs group to 11; Track BH: four glide / ledge settings took the list to 7 messages; Track T1: the test group (testMode, testKit) to 8; Track K1: the three milk settings in the food group to 10
     for (const m of sets) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const setsText = sets.map(strip).join('\n');
     for (const k of Object.keys(SETTING_DEFS)) expect(setsText, k).toContain(`${k} `);
+  });
+});
+
+describe('the help split: what an owner asks for, what the bot does by itself, the tools', () => {
+  const { chat } = afkChat(undefined, WITH_NL);
+  const infos = chat.commandInfo();
+
+  it('every registered command is in !help all (plain and multi-line); the behaviours and tools under their own headings', () => {
+    const plain = chat.helpReplies(['all']);
+    expect(plain.length).toBeLessThanOrEqual(4);
+    for (const l of plain) expect(l.length).toBeLessThanOrEqual(256);
+    const words = new Set(plain.join(' ').split(/[\s:;,()]+/));
+    for (const n of chat.commandNames()) expect(words.has(n), n).toBe(true);
+    const text = plain.join(' ');
+    const self = text.indexOf(`${KIND_HEADING.self}: `);
+    const tool = text.indexOf(`${KIND_HEADING.tool}: `);
+    expect(self).toBeGreaterThan(0);
+    expect(tool).toBeGreaterThan(self);
+    const selfList = text.slice(self, tool).split(/[\s:;]+/);
+    for (const n of BY_ITSELF) expect(selfList, n).toContain(n);
+    for (const n of TOOLS) expect(text.slice(tool).split(/[\s:;]+/), n).toContain(n);
+    expect(text.slice(0, self).split(/[\s:;]+/)).not.toContain('shelter'); // not among what an owner asks for
+    // multi-line: the same headings
+    const { chat: c2, settings } = afkChat(undefined, WITH_NL);
+    settings.set('chatLines', 'on');
+    const rich = c2.helpReplies(['all']).map(strip).join('\n');
+    expect(rich).toContain(`${KIND_HEADING.self}\n`);
+    for (const n of c2.commandNames()) expect(rich, n).toContain(`!${n}`);
+  });
+
+  it('the lists name registered commands only, none on the front door; !help <command> says where it sits', () => {
+    const names = new Set(chat.commandNames());
+    for (const n of [...BY_ITSELF, ...TOOLS]) {
+      expect(names.has(n), n).toBe(true);
+      expect(FRONT_DOOR, n).not.toContain(n);
+    }
+    expect(infos.find((c) => c.name === 'shelter')?.kind).toBe('self');
+    expect(infos.find((c) => c.name === 'test')?.kind).toBe('tool');
+    expect(infos.find((c) => c.name === 'get')?.kind).toBe('ask');
+    expect(chat.helpReplies(['shelter'])[0]).toMatch(/\[home, by itself\]$/);
+    expect(chat.helpReplies(['quit'])[0]).toMatch(/\[control, a tool\]$/);
+    const front = chat.helpReplies([]).join(' ');
+    for (const n of [...BY_ITSELF, ...TOOLS]) expect(front, n).not.toContain(`!${n} `);
+  });
+});
+
+describe('settings a newcomer sees', () => {
+  it('about 15, each a real setting; !help settings shows them and the way to the rest, all shows the groups', () => {
+    expect(FIRST_SETTINGS.length).toBeGreaterThanOrEqual(12);
+    expect(FIRST_SETTINGS.length).toBeLessThanOrEqual(18);
+    expect(new Set(FIRST_SETTINGS).size).toBe(FIRST_SETTINGS.length);
+    for (const k of FIRST_SETTINGS) expect(Object.keys(SETTING_DEFS), k).toContain(k);
+    const { chat } = afkChat();
+    const first = chat.helpReplies(['settings']).join(' ');
+    const shown = Object.keys(SETTING_DEFS).filter((k) => first.includes(` ${k} `));
+    expect(shown.sort()).toEqual([...FIRST_SETTINGS].sort());
+    expect(first).toContain(`!set all lists all ${Object.keys(SETTING_DEFS).length}`);
+    // `all`: every group as before (the plain lines are cut at the reply limit; !set all and the multi-line form list every key, settings.test.ts, style.test.ts)
+    const all = chat.helpReplies(['settings', 'all']).join(' ');
+    for (const k of ['closeDoors', 'lastWelcomed', 'testMode', 'fleeHealth', 'replyTo']) expect(all, k).toContain(`${k} `);
+  });
+});
+
+describe('!status for a newcomer', () => {
+  it('idle: one line of what it does, one of where it is', () => {
+    expect(statusNowLines({ where: { pos: { x: 10.7, y: 64, z: -3.2 } } })).toEqual(['doing: nothing', 'at 10 64 -4; !status all: details']);
+  });
+
+  it('a job for a player, the next queued command, low health and food, a waypoint near', () => {
+    const l = statusNowLines({ doing: { line: 'walking to 10 -60 3, 24 blocks left', by: 'Steve' }, next: { what: '!mine coal_ore 8', more: 2 }, health: 6, food: 18, where: { waypoint: 'home', dist: 12.4 } });
+    expect(l).toEqual(['doing: walking to 10 -60 3, 24 blocks left for Steve; next: !mine coal_ore 8 (+2 more)', 'near home (12 blocks); health 6 of 20 (low); !status all: details']);
+    expect(statusNowLines({ doing: { line: 'fighting zombie', byItself: true }, held: true, where: { waypoint: 'home', dist: 2 }, food: 4 })).toEqual([
+      'doing: fighting zombie (by itself) (held by !pause: !resume)',
+      'at home; food 4 of 20 (low); !status all: details',
+    ]);
+    for (const x of l) expect(x.length).toBeLessThanOrEqual(200);
+  });
+
+  it('statusNow: the active process and who started it, the queue first then a paused job, the nearest waypoint of this dimension', () => {
+    const proc = (name: string, kind: 'user' | 'auto', line: string) => ({ name, kind, status: () => ({ line }) }) as never;
+    const active = proc('goto', 'user', 'walking to 1 2 3');
+    const s = statusNow({
+      processes: { active, paused: false, stack: () => [{ name: 'goto', kind: 'user', priority: 50, state: 'active', held: false, line: 'walking to 1 2 3', etaS: undefined }, { name: 'kill', kind: 'user', priority: 50, state: 'paused', held: false, line: 'killing zombie', etaS: undefined }] } as never,
+      by: () => 'queue',
+      queue: () => ({ running: { by: 'Alex' }, waiting: [] }),
+      health: () => 20,
+      food: () => 20,
+      position: () => ({ x: 100, y: 64, z: 100 }),
+      dimension: () => 0,
+      waypoints: () => [{ name: 'death', x: 100, y: 64, z: 101, at: '', auto: true }, { name: 'home', x: 110, y: 64, z: 100, at: '' }, { name: 'nether_base', x: 100, y: 64, z: 100, at: '' }] as never,
+    });
+    expect(s.doing).toEqual({ line: 'walking to 1 2 3', by: 'Alex' });
+    expect(s.next).toEqual({ what: 'killing zombie', more: 0 });
+    expect(s.where?.waypoint).toBe('home');
+    const far = statusNow({ processes: undefined, position: () => ({ x: 0, y: 70, z: 0 }), waypoints: () => [{ name: 'home', x: 500, y: 64, z: 0, at: '' }] as never });
+    expect(far).toMatchObject({ where: { pos: { x: 0, y: 70, z: 0 } } });
+    expect(far.doing).toBeUndefined();
+  });
+
+  it('!status on the afk registry is the two quiet lines; !status all the details', () => {
+    const { chat } = afkChat();
+    const def = (chat as unknown as { commands: Map<string, { run(c: unknown): void }> }).commands.get('status')!;
+    const said: [string, unknown][] = [];
+    def.run({ args: [], reply: (m: string, tag?: unknown) => said.push([m, tag]) });
+    expect(said.map(([m]) => m)).toEqual(['doing: nothing', '!status all: details']);
+    expect(said.every(([, t]) => t === 'quiet')).toBe(true);
+    const all: string[] = [];
+    def.run({ args: ['all'], reply: (m: string) => all.push(m) });
+    expect(all[0]).toMatch(/^status: up /);
+  });
+});
+
+describe('!face and the direction hint', () => {
+  it('relativeTo: from the asker\'s yaw (0 south, 90 west, 180 north, -90 east; a larger yaw turns right)', () => {
+    // facing north: east is on the right, west on the left
+    expect(relativeTo(180, 1, 0)).toBe('to your right');
+    expect(relativeTo(180, -1, 0)).toBe('to your left');
+    expect(relativeTo(-180, 0, -1)).toBe('ahead of you');
+    expect(relativeTo(180, 0, 1)).toBe('behind you');
+    // facing south: east is on the left; facing west: north is on the right; facing east: north is on the left
+    expect(relativeTo(0, 1, 0)).toBe('to your left');
+    expect(relativeTo(90, 0, -1)).toBe('to your right');
+    expect(relativeTo(-90, 0, -1)).toBe('to your left');
+    expect(relativeTo(30, 0, 1)).toBe('ahead of you');
+    expect(compass8(1, -1)).toBe('north-east');
+    expect(compass8(0, 5)).toBe('south');
+  });
+
+  it('directionHint: the asker first, else a waypoint that lies that way (never a death point, not one under 8 blocks)', () => {
+    const from = { x: 0.5, y: 64, z: 0.5 };
+    const wps = [{ name: 'death', x: 0, z: -50 }, { name: 'spawn', x: 5, z: -120 }, { name: 'shed', x: 0, z: -3 }, { name: 'farm', x: 100, z: 0 }];
+    expect(directionHint(0, -1, { asker: { pos: from, yaw: -90 }, from, waypoints: wps })).toBe('to your left');
+    expect(directionHint(0, -1, { from, waypoints: wps })).toBe('towards spawn');
+    expect(directionHint(1, 0, { from, waypoints: wps })).toBe('towards farm');
+    expect(directionHint(0, 1, { from, waypoints: wps })).toBeUndefined();
+  });
+
+  it('parseFaceArgs: compass words, up, down, a waypoint, a player; nothing faces the asker', () => {
+    const store = new WaypointStore({ log: silentLogger });
+    store.set('base', { x: 10, y: 64, z: 10 });
+    const p = { kind: 'player', name: 'Steve' };
+    expect(parseFaceArgs(['North'], { store, sender: p })).toEqual({ kind: 'compass', name: 'north' });
+    expect(parseFaceArgs(['w'], { store, sender: p })).toEqual({ kind: 'compass', name: 'west' });
+    expect(parseFaceArgs(['up'], { store, sender: p })).toEqual({ kind: 'up' });
+    expect(parseFaceArgs(['base'], { store, sender: p })).toMatchObject({ kind: 'waypoint', w: { name: 'base' } });
+    expect(parseFaceArgs(['Alex'], { store, sender: p })).toEqual({ kind: 'player', name: 'Alex' });
+    expect(parseFaceArgs([], { store, sender: p })).toEqual({ kind: 'player', name: 'Steve' });
+    expect(parseFaceArgs([], { store, sender: { kind: 'console' } })).toHaveProperty('error');
+    expect(parseFaceArgs(['a', 'b'], { store, sender: p })).toHaveProperty('error');
+  });
+
+  it('!face north turns the head north and says where north is for the asker; busy: refused', async () => {
+    const defs = new Map<string, { run(c: unknown): void }>();
+    const chat = { prefix: '!', register: (d: { name: string; run(c: unknown): void }) => defs.set(d.name, d) } as never;
+    const looked: { x: number; y: number; z: number }[] = [];
+    let busy = false;
+    const steve = { runtimeId: 2n, type: 'minecraft:player', username: 'Steve', pos: { x: 3.5, y: 65.62, z: 0.5 }, yaw: -90, headYaw: -90 };
+    const mob = {
+      position: () => ({ x: 0.5, y: 64, z: 0.5 }),
+      world: { entities: new Map([[2n, steve]]), self: { dimension: 0 } },
+      skills: { status: () => ({ busy }), lookAt: (p: { x: number; y: number; z: number }) => (looked.push(p), Promise.resolve()) },
+      loop: { command: { yaw: 0 } },
+    } as never;
+    const store = new WaypointStore({ log: silentLogger });
+    registerFaceCommand(chat, mob, store);
+    const run = async (args: string[], sender: unknown = { kind: 'player', name: 'Steve' }) => {
+      const said: string[] = [];
+      defs.get('face')!.run({ args, sender, reply: (m: string) => said.push(m) });
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+      return said;
+    };
+    expect(await run(['north'])).toEqual(['facing north (to your left)']); // Steve faces east
+    expect(looked[0]!.z).toBeLessThan(0);
+    expect(looked[0]!.x).toBeCloseTo(0.5);
+    expect(await run(['north'], { kind: 'console' })).toEqual(['facing north']);
+    expect(await run([])).toEqual(['facing Steve (east, 3 blocks)']);
+    busy = true;
+    expect((await run(['south']))[0]).toMatch(/^face: busy/);
   });
 });
