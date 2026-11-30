@@ -11,7 +11,8 @@
 //   !queue onfail next | stop      after a failed job: the next one runs (default) or the queue pauses
 //   !goals                         the standing goals: switch, target, last run, how they share the body with the queue
 //
-// The queue runs each job through the chat handler as the first owner (the line the panel's commands become), keeps
+// The queue runs each job through the chat handler as the first owner (the line the panel's commands become) with the
+// role of whoever queued it (decision 0155: a member's job is checked as a member's, and adding it is too), keeps
 // its data in <config dir>/queue/<server id>.json (BEDROCKBOT_QUEUE_DIR for tests; memory only with --no-config), and
 // ticks every POLL_MS. Registered last by the afk task, so every command a job may name is there.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,8 @@ import { askBoxOf } from './commands-ask.ts';
 import type { ChatLine } from './text.ts';
 import { obtainResult, type JobResult } from '../tasks/process/result.ts'; // decision 0150
 import { registerBrake } from '../tasks/brake.ts'; // decision 0152
+import { currentScope } from './scope.ts';
+import { queuedLineRefusal } from './roles.ts'; // decision 0155: a queued line is checked against the adder's role
 
 const queues = new WeakMap<object, JobQueue>();
 const goalLists = new WeakMap<object, StandingGoals>();
@@ -174,7 +177,7 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
     queue.observeReply(m);
     return say(m, tag);
   };
-  // a command the owner typed (the game, the panel) that does work pauses the queue
+  // a command typed (the game, the panel, Discord) that does work holds the queue until that work has ended
   const offCommand = d.chat.onCommand((e) => {
     if (e.kind === 'run' && e.typed) queue.onTyped(e.name, e.args ?? [], senderLabel(e.sender), viaOf(e.sender));
   });
@@ -207,7 +210,7 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
 
   d.chat.register({
     name: 'queue',
-    help: `[${QUEUE_HELP}] (jobs run one after another, each as if typed when the one before ended; a command typed meanwhile pauses the queue)`,
+    help: `[${QUEUE_HELP}] (jobs run one after another, each as if typed when the one before ended; a command typed meanwhile runs first, then the queue goes on)`,
     tier: 'more',
     group: 'control',
     example: '!queue add !get kit iron',
@@ -216,12 +219,15 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
       const a = (args[0] ?? '').toLowerCase();
       const id = Number(args[1]);
       const who = senderLabel(sender);
+      const role = currentScope()?.role ?? d.chat.roleOf(sender); // the dispatch's role (the panel device's, Discord's)
       if (a === '' || a === 'list' || a === 'status') {
         for (const l of queue.lines()) reply(l);
         return;
       }
       if (a === 'add') {
-        const r = queue.add(args.slice(1).join(' '), who, viaOf(sender));
+        const no = queuedLineRefusal(args.slice(1).join(' '), role, d.chat.prefix);
+        if (no) return reply(`queue: ${no}`);
+        const r = queue.add(args.slice(1).join(' '), who, viaOf(sender), false, role);
         reply(r.ok ? `queue: added #${r.job.id} ${r.job.command} (${r.pos} of ${queue.waiting().length}${queue.paused ? '; the queue is paused: !queue resume' : ''})` : `queue: ${r.why}`);
         return;
       }
@@ -251,7 +257,10 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
           reply('usage: !queue retry <id>');
           return;
         }
-        const r = queue.retry(id, who, viaOf(sender));
+        const old = queue.get(id);
+        const no = old ? queuedLineRefusal(old.command, role, d.chat.prefix) : undefined;
+        if (no) return reply(`queue: ${no}`);
+        const r = queue.retry(id, who, viaOf(sender), role);
         reply(r.ok ? `queue: #${id} again as #${r.job.id} ${r.job.command} (next)` : r.why);
         return;
       }

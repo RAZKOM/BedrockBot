@@ -4,8 +4,8 @@
 //             gap between them measured
 //   failure   a walk into a sealed bedrock box fails and the next job runs (`onfail next`, the default); with
 //             `onfail stop` the same failure pauses the queue and `!queue resume` goes on
-//   preempt   a `!goto` typed in the panel while a queued walk runs: the queue pauses and says so, the walk is
-//             replaced (cancelled), the typed walk arrives, the next job waits until `!queue resume`
+//   preempt   a `!goto` typed in the panel (Run now) while a queued walk runs: the walk is replaced (cancelled), the
+//             queue holds while the typed walk runs, and goes on by itself when it has arrived, in one line (decision 0155)
 //   partial   `!bring iron 20 home` with 8 in the one chest at home and `onfail stop`: the job ends partly done with why
 //             (decision 0150), the queue pauses and says so, `!queue resume` goes on
 //   restart   `!quit` while a queued walk runs, the CLI started again on the same config directory: the walk goes on
@@ -252,7 +252,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     }
   }, 300_000);
 
-  it.runIf(want('preempt'))('preempt: a command typed in the panel pauses the queue; the queued walk is replaced, the next waits for !queue resume', async () => {
+  it.runIf(want('preempt'))('preempt: a command typed in the panel runs first; the queued walk is replaced; the queue goes on by itself when the typed walk ends, in one line', async () => {
     await fresh();
     const d = at(20, 20);
     const e = at(-12, 6);
@@ -263,21 +263,22 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     const t0 = Date.now();
     const replies = await cmd(`!goto ${e.x} ${e.y} ${e.z}`);
     const q = (await jobs()).queue!;
-    expect(q.paused).toBe(true);
-    expect(q.why).toBe('!goto was typed');
+    expect(q.paused).toBe(false); // decision 0155: held, never paused
     const j1 = await waitEnd(w1, 30_000);
     expect(j1.state).toBe('cancelled');
     expect(j1.end).toMatch(/^!goto was typed/);
+    const held = await until(async () => (await jobs()).queue!.hold ?? undefined, 10_000, 'the hold while the typed walk runs', 200);
+    expect(held).toBe('!goto runs: the queue goes on when it ends');
+    expect((await job(w2))?.state).toBe('waiting');
     await until(async () => (hdist(await pos(), { x: e.x + 0.5, z: e.z + 0.5 }) < 1.5 ? true : undefined), 60_000, 'the typed walk arrived');
     const arrived = Date.now() - t0;
-    await sleep(8000);
-    expect((await job(w2))?.state).toBe('waiting');
-    await cmd('!queue resume');
     const j2 = await waitEnd(w2, 30_000);
     expect(j2.state).toBe('done');
-    const said = (await panel.state()).chat.map((c) => c.text).find((t) => t.startsWith('queue: paused: !goto was typed'));
-    expect(said).toMatch(/^queue: paused: !goto was typed; #\d+ !goto .* is left to it; !queue resume goes on with #\d+ !pos$/);
-    note(`preempt: the typed !goto replied ${JSON.stringify(replies)}; the queue said "${said}"; #${j1.id} ${j1.state} (${j1.end}); the typed walk arrived ${s(arrived)} s after it was sent; #${w2} waited 8 s paused, then ${j2.state} after !queue resume`);
+    const lines = (await panel.state()).chat.filter((c) => c.ts >= t0).map((c) => c.text); // this case's lines only
+    const said = lines.find((t) => t.startsWith('queue: !goto has ended'));
+    expect(said).toBe(`queue: !goto has ended, so the queue goes on (next #${w2} !pos)`);
+    expect(lines.some((t) => t.startsWith('queue: paused'))).toBe(false);
+    note(`preempt: the typed !goto replied ${JSON.stringify(replies)}; #${j1.id} ${j1.state} (${j1.end}); held "${held}"; the typed walk arrived ${s(arrived)} s after it was sent; the queue said "${said}"; #${w2} started ${s(j2.startedAt! - t0 - arrived)} s after the arrival, ${j2.state}`);
   }, 180_000);
 
   it.runIf(want('restart'))('restart: the running walk goes on after a restart as its next try; the next job runs', async () => {

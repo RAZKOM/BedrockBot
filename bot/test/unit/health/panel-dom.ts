@@ -202,10 +202,12 @@ export interface PageOptions {
   notify?: NotifyLike;
   /** A desktop (1280 wide: the map beside the dock); else a phone (390 wide). */
   desktop?: boolean;
+  /** The role the server wrote into the page (decision 0155); none: the page starts as the owner. */
+  role?: string;
   /**
    * Paths the test answers from the queue though the page fetches them by itself as a part shows (the timeline,
    * the jobs, the away block, the storage, the help, who is signed in, the devices): unserved, who is signed in and
-   * the devices answer 404 (no roles yet: the owner) and the rest never answer.
+   * the devices answer 404 (the page keeps the role it started with) and the rest never answer.
    */
   serve?: string[];
   /** Answers by URL from the start (before start() fetches who is signed in); the harness's `route` after. */
@@ -358,6 +360,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     activeElement: null,
   };
   h.doc.documentElement.dataset.theme = opts.prefersLight ? 'light' : 'dark';
+  if (opts.role) h.doc.documentElement.dataset.role = opts.role; // the server writes it on <html> (renderPanelPage's role)
   const localStorage = {
     getItem: (k: string) => {
       if (opts.storageThrows) throw new Error('SecurityError');

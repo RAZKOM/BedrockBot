@@ -14,6 +14,7 @@
 // time (the Discord follow ends after FOLLOW_MS; a queued job's watch ends with the job) and the places known to do it
 // open their resources outside any scope (outsideScope).
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Role } from './roles.ts';
 
 /** Where a command line came from: the game chat, the server console, the panel, Discord, the job queue. */
 export type ScopeVia = 'chat' | 'console' | 'panel' | 'discord' | 'queue';
@@ -30,13 +31,18 @@ export interface CommandScope {
    * replies are whispered to them (chat.ts, docs/chat-style.md "Levels and channels"), the console's go to the chat.
    */
   readonly asker?: { readonly kind: 'player'; readonly name: string } | { readonly kind: 'console' };
+  /**
+   * The role of whoever sent the line (chat/roles.ts): the dispatch checks every command of the scope against it, so a
+   * step the command dispatches later (an obtain job's, a plan's) is checked as that command. Undefined: the sender's.
+   */
+  readonly role?: Role;
 }
 
 const store = new AsyncLocalStorage<CommandScope>();
 let nextId = 1;
 
-export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?: CommandScope['asker']): CommandScope {
-  return { id: nextId++, via, command: command.length > 120 ? `${command.slice(0, 117)}...` : command, at, ...(asker ? { asker } : {}) };
+export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?: CommandScope['asker'], role?: Role): CommandScope {
+  return { id: nextId++, via, command: command.length > 120 ? `${command.slice(0, 117)}...` : command, at, ...(asker ? { asker } : {}), ...(role ? { role } : {}) };
 }
 
 /** The command the running code belongs to, or undefined (a line from nobody's command). */

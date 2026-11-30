@@ -457,7 +457,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     expect(p.body).toEqual({ content: 'at 1 64 2 @everyone', allowed_mentions: { parse: [] }, message_reference: { message_id: id, fail_if_not_exists: false } }); // plain text; no ping (allowed_mentions)
     expect(p.auth).toBe(`Bot ${FAKE_TOKEN}`);
     expect(w.sources).toEqual(['discord Steve']);
-    expect(w.log.lines).toContain(`discord: !pos (as Steve, from ${OWNER})`);
+    expect(w.log.lines).toContain(`discord: !pos (as Steve, an owner, from ${OWNER})`);
     fake.message({ author: STRANGER, channel: CHAN, guild: GUILD, content: '!pos' });
     fake.message({ author: STRANGER, channel: '999999999999999999', content: '!pos' }); // a stranger's DM
     fake.message({ author: OWNER, channel: OTHER_CHAN, guild: GUILD, content: '!pos' });
@@ -524,6 +524,28 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     for (const not of ['discord bot:', 'slow: done', 'food: ate', '@everyone']) expect(all).not.toContain(not);
   }, 20_000);
 
+  it('roles (decision 0155): a bare id is an owner, =member a member, =<gamertag> that player\'s role; the dispatch refuses what the role does not reach', async () => {
+    fake = await fakeDiscord({ token: FAKE_TOKEN, ports: [0, 0] });
+    const w = world({ users: `${OWNER},${OWNER2}=member,${STRANGER}=Mallory` });
+    w.bot.start();
+    await vi.waitFor(() => expect(fake!.readies).toBe(1), { timeout: 5000 });
+    const ask = async (author: string, content: string): Promise<string> => {
+      const n = postsTo(CHAN).length;
+      fake!.message({ author, channel: CHAN, guild: GUILD, content });
+      await vi.waitFor(() => expect(postsTo(CHAN).length).toBe(n + 1), { timeout: 5000 });
+      return String((postsTo(CHAN).at(-1)!.body as { content: string }).content);
+    };
+    expect(await ask(OWNER2, '!set guardRadius 8')).toContain("only the bot's owner may do that"); // (Discord's own layout of a `name: text` line)
+    expect(await ask(OWNER2, '!goto base')).toBe('walking to base');
+    expect(await ask(STRANGER, '!goto base')).toContain("only the bot's owners and members may use it");
+    expect(await ask(STRANGER, '!status')).toBe('status: idle');
+    expect(await ask(OWNER, '!run /time set day')).toContain('it sends a slash command as an operator: type it in the game or the panel');
+    expect(w.runtime.get('guardRadius')).toBe(16);
+    expect(await ask(OWNER, '!set guardRadius 8')).toContain('guardRadius = 8');
+    expect(w.log.lines).toContain(`discord: !goto base (as Mallory, a guest, from ${STRANGER})`);
+    expect(w.log.lines).toContain(`discord: !goto base (as Steve, a member, from ${OWNER2})`);
+  });
+
   it('a question: buttons in the notes channel; a stranger\'s press refused privately; the owner\'s press answers it (discord) and the message shows it; a closed one is edited', async () => {
     fake = await fakeDiscord({ token: FAKE_TOKEN, ports: [0, 0] });
     const w = world();
@@ -571,7 +593,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     expect(fake.edits[0]!.path).not.toContain(message.id);
     expect(JSON.stringify(fake.edits[0]!.body)).toContain('Closed by a newer question: next chosen');
     expect(fake.edits[0]!.body.components).toEqual([]);
-    expect(w.log.lines.some((l) => l === `discord: !answer ${q2.id} next (a button, as Steve, from ${OWNER})`)).toBe(true);
+    expect(w.log.lines.some((l) => l === `discord: !answer ${q2.id} next (a button, as Steve, an owner, from ${OWNER})`)).toBe(true);
     // pressed again: the question is gone, said privately
     fake.press({ user: OWNER, customId: ids[1]!, message, guild: GUILD });
     await vi.waitFor(() => expect(fake!.callbacks).toHaveLength(4), { timeout: 5000 });
@@ -682,7 +704,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     expect(cb(s)!.body).toEqual({ type: 4, data: { allowed_mentions: { parse: [] }, content: 'status: idle' } }); // not ephemeral: the channel sees it
     expect(cb(s)!.auth).toBeUndefined();
     expect(w.sources).toEqual(['discord Steve']);
-    expect(w.log.lines).toContain(`discord: !status (a slash command, as Steve, from ${OWNER})`);
+    expect(w.log.lines).toContain(`discord: !status (a slash command, as Steve, an owner, from ${OWNER})`);
     // later lines: follow-ups on the interaction's own webhook, no bot token
     const l = fake.slash({ user: OWNER, name: 'run', options: { line: 'later' }, channel: CHAN, guild: GUILD });
     await vi.waitFor(() => expect(ups(l)).toHaveLength(1), { timeout: 6000 });

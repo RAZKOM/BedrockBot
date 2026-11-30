@@ -42,6 +42,7 @@ import { registerQueueCommands } from '../chat/commands-queue.ts';
 import { registerAskCommands } from '../chat/commands-ask.ts';
 import { registerTestCommands } from '../chat/commands-test.ts';
 import { registerLearnCommands } from '../chat/commands-learn.ts'; // !learn: recorded flight paths
+import { registerRoleCommands } from '../chat/roles.ts'; // decision 0155: members, !role, !say
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { formatChatLine } from '../chat/text.ts';
 import type { RuntimeSettings } from '../config/settings.ts';
@@ -395,6 +396,7 @@ export const afkTask: TaskDefinition = {
       (d) => void (d.skills && d.world && d.skills.nav.attachPlanner(d.world, { threads: () => d.settings.get('plannerThreads') })), // planner worker (plannerThreads)
       (d) => void registerGetCommands(d, { containers, logger: ctx.logger('stash') }), // !get, the stash step (after gather / farm / survival / food)
       registerUxCommands, // !mode, !help settings, next-step hints, the welcome whisper (docs/ux.md)
+      registerRoleCommands, // decision 0155: the members list read live, !role, !say
       (d) => void registerBuildCommands(d, { values: ctx.values, logger: ctx.logger('build') }), // !build (fill, clear, replace, wall, floor, pillar, file)
       (d) => void registerHomeCommands(d, { containers, logger: ctx.logger('home') }), // !unload, !stock, !chests, the home chore (after !get)
       (d) => void registerExploreCommands(d), // !explore, branch mining for !mine

@@ -319,8 +319,8 @@ export async function setupChecks(i: SetupInput): Promise<Check[]> {
     if (port === undefined) out.push({ name: 'panel', level: 'info', text: 'off (set "healthPort", e.g. 9464, or start with --health-port 9464 for the page on http://127.0.0.1:<port>/)' });
     else {
       const lan = !LOOPBACK.has(settings.panel.host);
-      if (lan && token === 'not set') out.push({ name: 'panel', level: 'fail', text: `panel.host ${settings.panel.host} without a token: the bot serves on 127.0.0.1 only`, fix: 'add a panel.token (`pnpm config:init --print` shows one) or keep panel.host 127.0.0.1' });
-      else out.push({ name: 'panel', level: 'ok', text: `port ${port} on ${lan ? `${settings.panel.host} (your network; never port-forward it)` : '127.0.0.1 (this machine only)'}, token ${token}` });
+      // decision 0155: every device signs in (a code typed in the game, Discord, or another device); the token is recovery
+      out.push({ name: 'panel', level: 'ok', text: `port ${port} on ${lan ? `${settings.panel.host} (your network; never port-forward it)` : '127.0.0.1 (this machine only)'}, each device signs in (!panel login <code>), token ${token}${token === 'not set' ? '' : ' (recovery)'}` });
       if (i.portFree && !(await i.portFree(port))) out.push({ name: 'panel', level: 'warn', text: `port ${port} is in use (another bot, or another program)`, fix: 'stop it, or pick another "healthPort" / --health-port' });
     }
   }

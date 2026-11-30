@@ -105,6 +105,7 @@ export const SETTING_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ['messages', ['replyTo', 'verboseChat', 'verboseWhisper', 'verboseDiscord', 'verbosePanel', 'verboseConsole', 'verboseLog', 'verboseTopics']], // decision 0151: levels per channel, !verbose
   ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // away mode (decision 0116); notifyDiscord; the discord* rows; discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped
   ['test', ['testMode', 'testKit']], // decision 0075
+  ['access', ['members', 'panelTokenLogin']], // decision 0155: roles, the panel's token link
 ];
 
 /**

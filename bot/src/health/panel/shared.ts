@@ -98,7 +98,7 @@ export type PhoneTab = (typeof PHONE_TABS)[number];
 export const ADVANCED = ['all', 'log', 'proc', 'diag', 'access', 'ref'] as const;
 /** A page this wide or narrower is a phone (the CSS media query and views.ts use the same number). */
 export const PHONE_MAX_PX = 799;
-/** Who is signed in ({ role, name, device }; a 404 before roles exist means the owner) and the signed-in devices. */
+/** Who is signed in ({ role, name, device }; 401: not signed in, decision 0155) and the signed-in devices. */
 export const ME_PATH = '/api/me';
 export const DEVICES_PATH = '/api/devices';
 /** localStorage key: the theme. */

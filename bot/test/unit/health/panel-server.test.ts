@@ -1,8 +1,10 @@
-// the control panel over HTTP (docs/panel.md): token on every path but /healthz, the
-// cookie flow, the state JSON shape, commands through Chat.handle as the first owner, the rate
-// limit, the page markers, and !panel.
+// the control panel over HTTP (docs/panel.md): sign-in on every path but /healthz (decision 0155: a device signed in
+// from the game, by Discord or by another device; the token as recovery), the state JSON shape, commands through
+// Chat.handle with the device's role, the rate limit, the page markers, and !panel.
 import { afterEach, describe, expect, it } from 'vitest';
-import { Chat, parseOwners } from '../../../src/chat/chat.ts';
+import { Chat, parseOwners, type SaidLine } from '../../../src/chat/chat.ts';
+import type { Role } from '../../../src/chat/roles.ts';
+import type { ChatLine } from '../../../src/chat/text.ts';
 import { registerBuiltinCommands, registerSettingsCommands } from '../../../src/chat/commands.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { HealthServer } from '../../../src/connection/health.ts';
@@ -28,7 +30,7 @@ afterEach(async () => {
   health = undefined;
 });
 
-function makePanel(opts: { healthPort?: number; port?: number; token?: string; owners?: string[]; icons?: PanelDeps['icons']; events?: PanelDeps['events'] }) {
+function makePanel(opts: { healthPort?: number; port?: number; token?: string; owners?: string[]; icons?: PanelDeps['icons']; events?: PanelDeps['events']; discordLogin?: PanelDeps['discordLogin'] }) {
   const { conn } = setup();
   const metrics = new Metrics();
   metrics.attach(conn);
@@ -62,6 +64,7 @@ function makePanel(opts: { healthPort?: number; port?: number; token?: string; o
     log: createLogger('info', 'panel-test'),
     ...(opts.icons !== undefined ? { icons: opts.icons } : {}),
     events: opts.events ?? new EventBus(), // never the process's bus in a unit test
+    ...(opts.discordLogin ? { discordLogin: opts.discordLogin } : {}),
   };
   panel = setupPanel(deps);
   return { panel, chat, runtime };
@@ -139,7 +142,9 @@ describe('panel over HTTP', () => {
     expect(s.stack[0]?.line).toBe('guarding r=16');
     const login = await fetch(`${base}/`);
     expect(login.status).toBe(401);
-    expect(await login.text()).toContain('name="token"');
+    const page = await login.text();
+    expect(page).toContain('!panel login'); // the sign-in page (decision 0155)
+    expect(page).not.toMatch(/token/i); // the old token is not shown where a newcomer looks
   });
 
   it('?token= once sets a cookie and redirects; the cookie opens the page', async () => {
@@ -148,7 +153,8 @@ describe('panel over HTTP', () => {
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toBe('/');
     const cookie = r.headers.get('set-cookie')!;
-    expect(cookie).toMatch(/^bbpanel=\w+; HttpOnly; SameSite=Strict; Path=\//);
+    expect(cookie).toMatch(/^bbdev=[\w-]+; HttpOnly; SameSite=Strict; Path=\//); // a device of the owner's, never the token in a cookie
+    expect(cookie).not.toContain(TOKEN);
     const page = await fetch(`${base}/`, { headers: { cookie: cookie.split(';')[0]! } });
     expect(page.status).toBe(200);
     const html = await page.text();
@@ -235,9 +241,9 @@ describe('panel over HTTP', () => {
   });
 
   it('without the pictures (package missing): no route, state.icons false', async () => {
-    const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, icons: null }), startOwn, (m) => m.panel.stop());
+    const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, icons: null, token: TOKEN }), startOwn, (m) => m.panel.stop());
     const base = `http://127.0.0.1:${port}`;
-    expect((await fetch(`${base}/icons/iron_sword.png`)).status).toBe(404);
+    expect((await fetch(`${base}/icons/iron_sword.png`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(404);
     expect(made.panel.state().icons).toBe(false);
   });
 
@@ -254,10 +260,34 @@ describe('panel over HTTP', () => {
     expect(s.settings.find((x) => x.key === 'guardRadius')).toMatchObject({ value: '8', source: 'chat' });
     expect(s.chat.map((c) => c.text)).toEqual(['pos 1.00 -60.00 2.00', 'guardRadius = 8 (was 16), not saved (no settings file)']);
     expect(s.chat[0]!.sent).toBe(false); // not spawned: shown in the panel only
-    expect(s.logs.some((l) => l.includes('panel: !pos (as Steve)'))).toBe(true);
+    expect(s.logs.some((l) => l.includes('panel: !pos (as Steve, the token, an owner)'))).toBe(true);
     expect((await post(base, '!nosuch', auth).then(json)).replies).toEqual(['unknown command !nosuch; try !help']);
     expect((await fetch(`${base}/api/cmd`, { method: 'POST', headers: { ...auth, 'content-type': 'text/plain' }, body: '{"text":"!pos"}' })).status).toBe(403);
     expect((await fetch(`${base}/api/cmd`, { headers: auth })).status).toBe(405);
+  });
+
+  it('the scripts\' route (decision 0155): a Bearer POST /api/cmd runs the owner\'s !test cmd as an owner; with panelTokenLogin off it is 401', async () => {
+    const { base, chat, runtime } = await startSeparate(TOKEN);
+    const ran: string[] = [];
+    chat.register({ name: 'test', help: 'the test bench', group: 'control', run: ({ args, reply }) => {
+      ran.push(args.join(' '));
+      reply(`test ${args.join(' ')}: ran`);
+    } });
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const r = await post(base, '!test cmd /time query daytime', auth);
+    expect(r.status).toBe(200);
+    expect(await json(r)).toEqual({ command: '!test cmd /time query daytime', ok: true, replies: ['test cmd /time query daytime: ran'] });
+    expect((await json(await post(`${base}`, '!test status', auth))).replies).toEqual(['test status: ran']);
+    // the token in the query, as an old script may send it: the same, and no device made
+    const q = await fetch(`${base}/api/cmd?token=${TOKEN}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '!test op' }) });
+    expect(q.status).toBe(200);
+    expect(q.headers.get('set-cookie')).toBeNull();
+    expect(ran).toEqual(['cmd /time query daytime', 'status', 'op']);
+    const devices = (await (await fetch(`${base}/api/devices`, { headers: auth })).json()) as { devices: unknown[] };
+    expect(devices.devices).toEqual([]);
+    runtime.set('panelTokenLogin', false);
+    expect((await post(base, '!test cmd /time query daytime', auth)).status).toBe(401);
+    expect(ran).toHaveLength(3);
   });
 
   it('decision 0061: /api/stream behind the token: the lite state as a snapshot, a command pushes its effect, bot events on the events topic, a module adds a topic and a route', async () => {
@@ -325,14 +355,17 @@ describe('panel over HTTP', () => {
     expect((await post(base, '!pos', auth)).status).toBe(200);
   });
 
-  it('no token: loopback only, no auth needed from 127.0.0.1; console as owner when no names', async () => {
+  it('no token: even from 127.0.0.1 nothing but the sign-in page; the console runs as owner when no names', async () => {
     const { base, panel } = await startSeparate(undefined, []);
     expect(base).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect((await fetch(`${base}/api/state`)).status).toBe(200);
-    expect(await post(base, '!pos').then(json)).toMatchObject({ ok: true, replies: ['pos 1.00 -60.00 2.00'] });
-    expect(panel.state().logs.some((l) => l.includes('panel: !pos (as console)'))).toBe(true);
-    const bang = await post(base, '!panel').then(json);
-    expect((bang.replies as string[])[0]).toMatch(/^panel: http:\/\/127\.0\.0\.1:\d+\/ \(this machine only/);
+    expect((await fetch(`${base}/api/state`)).status).toBe(401);
+    expect((await post(base, '!pos')).status).toBe(401);
+    expect((await fetch(`${base}/api/stream`)).status).toBe(401);
+    expect((await fetch(`${base}/`)).status).toBe(401);
+    expect(panel.run('!pos')).toMatchObject({ ok: true, replies: ['pos 1.00 -60.00 2.00'] }); // the bot's own caller
+    expect(panel.state().logs.some((l) => l.includes('panel: !pos (as console'))).toBe(true);
+    const bang = panel.run('!panel');
+    expect(bang.replies[0]).toMatch(/^panel: http:\/\/127\.0\.0\.1:\d+\/ \(the page shows a code: whisper it to me with !panel login <code>\)$/);
   });
 
   it('shared: the health server carries the panel and the token covers /metrics', async () => {
@@ -364,5 +397,223 @@ describe('panel over HTTP', () => {
     const { panel } = makePanel({});
     expect(panel.plan.mode).toBe('off');
     expect(panel.run('!panel').replies).toEqual(['panel is off: set healthPort (or panel.port) in the config; see docs/panel.md']);
+  });
+});
+
+// ---- decision 0155: sign-in without the token (docs/panel.md "Sign-in")
+describe('panel sign-in (decision 0155)', () => {
+  const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36';
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile/15E148 Safari/604.1';
+  const whisper = (from: string, body: string): ChatLine => ({ type: 'whisper', source: from, message: body, body, xuid: '', truth: false });
+  /** `name=value` of a Set-Cookie the response carries. */
+  const cookieOf = (r: Response, name: string): string => r.headers.getSetCookie().map((c) => c.split(';')[0]!).find((c) => c.startsWith(`${name}=`)) ?? '';
+  const postJson = (base: string, path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+  async function signInPanel(token?: string) {
+    const made = await startSeparate(token);
+    const { chat } = made;
+    chat.memberSource = () => ['Alex'];
+    const said: SaidLine[] = [];
+    chat.onSaid((l) => said.push(l));
+    /** A page asks for a code: its code and its pending cookie. */
+    const page = async (ua = CHROME) => {
+      const r = await postJson(made.base, '/api/login/start', {}, { 'user-agent': ua });
+      expect(r.status).toBe(200);
+      const b = (await r.json()) as { code: string; expiresAt: number };
+      return { code: b.code, pend: cookieOf(r, 'bbpend') };
+    };
+    /** The page's poll: 200 and the device cookie once someone let it in. */
+    const me = (cookie: string) => fetch(`${made.base}/api/me`, { headers: { cookie } });
+    /** A player signs a page in from the game: the code whispered, then yes; the device cookie. */
+    const inGame = async (player: string, ua = CHROME) => {
+      const p = await page(ua);
+      chat.handle(whisper(player, `!panel login ${p.code}`), true);
+      chat.handle(whisper(player, '!panel login yes'), true);
+      const r = await me(p.pend);
+      expect(r.status).toBe(200);
+      return cookieOf(r, 'bbdev');
+    };
+    return { ...made, said, page, me, inGame };
+  }
+
+  it('in the game: the code is whispered, the bot whispers back what it would sign in (never the code), yes lets it in', async () => {
+    const s = await signInPanel();
+    const p = await s.page();
+    expect(p.code).toMatch(/^\d{6}$/);
+    expect(p.pend).toMatch(/^bbpend=[\w-]{43}$/);
+    const waiting = await s.me(p.pend);
+    expect(waiting.status).toBe(401);
+    expect(await waiting.json()).toMatchObject({ error: 'not signed in', pending: { code: p.code, sent: false }, discord: false });
+    s.chat.handle(whisper('Steve', `!panel login ${p.code}`), true);
+    const preview = s.said.at(-1)!;
+    expect(preview).toMatchObject({ level: 'quiet', channel: 'whisper', to: 'Steve', private: true });
+    expect(preview.text).toMatch(/^panel login: Chrome on Windows from this machine, asked \d+ s ago, would open the panel as an owner for 90 days\. If that is your device: !panel login yes within 2 min\. If not, do nothing\.$/);
+    expect((await s.me(p.pend)).status).toBe(401); // not yet
+    s.chat.handle(whisper('Steve', '!panel login yes'), true);
+    expect(s.said.at(-1)).toMatchObject({ text: 'signed in: Chrome on Windows opens the panel as an owner for 90 days (!panel devices lists the devices)', to: 'Steve', private: true });
+    for (const l of s.said) expect(l.text).not.toContain(p.code); // never the code
+    const r = await s.me(p.pend);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ role: 'owner', name: 'Steve', device: { name: 'chrome-windows', label: 'Chrome on Windows', by: 'in game by Steve', current: true } });
+    const dev = cookieOf(r, 'bbdev');
+    expect(r.headers.getSetCookie().find((c) => c.startsWith('bbdev='))).toMatch(/; HttpOnly; SameSite=Strict; Path=\/; Max-Age=7776000$/);
+    expect((await s.me(p.pend)).status).toBe(401); // the pending one is used up
+    expect((await fetch(`${s.base}/api/state`, { headers: { cookie: dev } })).status).toBe(200);
+    expect(await post(s.base, '!pos', { cookie: dev }).then(json)).toMatchObject({ ok: true, replies: ['pos 1.00 -60.00 2.00'] });
+    expect(s.panel.state().logs.some((l) => l.includes('panel: !pos (as Steve, device chrome-windows, an owner)'))).toBe(true);
+    expect(s.panel.state().chat.map((c) => c.text).join(' ')).not.toMatch(/panel login|signed in/); // the private lines are in no list
+    expect(s.panel.state().logs.join(' ')).not.toContain(p.code);
+  });
+
+  it('typing a code is no blind accept: yes without a preview, a wrong code, a guest, the console and the panel are refused', async () => {
+    const s = await signInPanel();
+    const p = await s.page();
+    s.chat.handle(whisper('Steve', '!panel login yes'), true);
+    expect(s.said.at(-1)?.text).toBe('usage: !panel login <code> (the code the sign-in page shows; whisper it)');
+    s.chat.handle(whisper('Steve', '!panel login 12345'), true);
+    expect(s.said.at(-1)?.text).toBe('panel login: that is not a code a sign-in page shows now (a code works 5 minutes, once): open the page again for a new one');
+    s.chat.handle(whisper('Mallory', `!panel login ${p.code}`), true);
+    expect(s.said.at(-1)?.text).toMatch(/^!panel: only the bot's owners and members may use it/);
+    const fromPanel = s.panel.run(`!panel login ${p.code}`).replies;
+    expect(fromPanel).toEqual(['!panel login works from the game only: whisper /tell UnitBot !panel login <code> with the code the sign-in page shows']);
+    s.chat.handle({ type: 'announcement', source: 'Server', message: `[Server] !panel login ${p.code}`, body: `!panel login ${p.code}`, xuid: '', truth: false }, true);
+    expect(s.said.at(-1)?.text).toMatch(/^!panel login works from the game only: whisper \/tell UnitBot !panel login <code>/);
+    expect((await s.me(p.pend)).status).toBe(401);
+    for (const l of s.said) expect(l.text).not.toContain(p.code);
+  });
+
+  it('a member\'s device: the member\'s role; refused !set and !run from the panel; sees and revokes only its own', async () => {
+    const s = await signInPanel(TOKEN);
+    const alex = await s.inGame('Alex', SAFARI);
+    const me = (await (await s.me(alex)).json()) as { role: string; name: string };
+    expect(me).toMatchObject({ role: 'member', name: 'Alex' });
+    expect((await post(s.base, '!set guardRadius 8', { cookie: alex }).then(json)).replies).toEqual(["!set: only the bot's owner may do that (settings, roles, the brake, !run, !test and !quit are theirs); ask the owner"]);
+    expect((await post(s.base, '!quit', { cookie: alex }).then(json)).replies).toEqual(["!quit: only the bot's owner may do that (settings, roles, the brake, !run, !test and !quit are theirs); ask the owner"]);
+    expect((await post(s.base, '!panel devices', { cookie: alex }).then(json)).replies).toEqual(["!panel: only the bot's owner may do that (settings, roles, the brake, !run, !test and !quit are theirs); ask the owner"]);
+    expect(s.runtime.get('guardRadius')).toBe(16);
+    const steve = await s.inGame('Steve');
+    const own = (await (await fetch(`${s.base}/api/devices`, { headers: { cookie: alex } })).json()) as { devices: { name: string }[] };
+    expect(own.devices.map((d) => d.name)).toEqual(['safari-iphone']);
+    const all = (await (await fetch(`${s.base}/api/devices`, { headers: { cookie: steve } })).json()) as { devices: { name: string; role: string }[] };
+    expect(all.devices.map((d) => `${d.name} ${d.role}`)).toEqual(['safari-iphone member', 'chrome-windows owner']);
+    expect(JSON.stringify(all)).not.toMatch(/hash|secret/);
+    expect((await postJson(s.base, '/api/devices/revoke', { name: 'chrome-windows' }, { cookie: alex })).status).toBe(403);
+    // a member taken off the list: the device is out at once
+    s.chat.memberSource = () => [];
+    expect((await fetch(`${s.base}/api/state`, { headers: { cookie: alex } })).status).toBe(401);
+    s.chat.memberSource = () => ['Alex'];
+    const r = await postJson(s.base, '/api/devices/revoke', { name: 'safari-iphone' }, { cookie: alex });
+    expect(r.status).toBe(200);
+    expect(cookieOf(r, 'bbdev')).toBe('bbdev='); // its own: the cookie cleared
+    expect((await fetch(`${s.base}/api/state`, { headers: { cookie: alex } })).status).toBe(401);
+  });
+
+  it('approval: a signed-in device lets a new one in, after a preview, with at most its own role', async () => {
+    const s = await signInPanel();
+    const alex = await s.inGame('Alex');
+    const p = await s.page(SAFARI);
+    const preview = (await (await postJson(s.base, '/api/devices/approve', { code: p.code, role: 'owner' }, { cookie: alex })).json()) as Record<string, unknown>;
+    expect(preview).toMatchObject({ ok: true, confirmed: false, role: 'member', device: { label: 'Safari on iPhone', address: 'this machine' } });
+    expect(JSON.stringify(preview)).not.toContain(p.code);
+    expect((await s.me(p.pend)).status).toBe(401);
+    expect(await (await postJson(s.base, '/api/devices/approve', { code: p.code, role: 'owner', confirm: true }, { cookie: alex })).json()).toMatchObject({ ok: true, confirmed: true, role: 'member' });
+    const r = await s.me(p.pend);
+    expect(await r.json()).toMatchObject({ role: 'member', device: { name: 'safari-iphone', by: 'approved by chrome-windows' } });
+    // not signed in: no approval; a used code is no code
+    expect((await postJson(s.base, '/api/devices/approve', { code: p.code })).status).toBe(401);
+    expect((await postJson(s.base, '/api/devices/approve', { code: p.code }, { cookie: alex })).status).toBe(400);
+  });
+
+  it('the panel page\'s calls: approve { code } twice confirms, the list carries id and player, revoke takes { id, name }', async () => {
+    const s = await signInPanel();
+    const steve = await s.inGame('Steve');
+    const p = await s.page(SAFARI);
+    const first = (await (await postJson(s.base, '/api/devices/approve', { code: p.code }, { cookie: steve })).json()) as Record<string, unknown>;
+    expect(first).toMatchObject({ ok: true, confirmed: false, role: 'owner' });
+    expect(first.message).toMatch(/^Safari on iPhone from this machine, asked \d+ s ago, would open the panel as an owner for 90 days\. If that is the device you mean, approve the same code again within 2 min; if not, do nothing\.$/);
+    expect(JSON.stringify(first)).not.toContain(p.code);
+    expect((await s.me(p.pend)).status).toBe(401);
+    const second = (await (await postJson(s.base, '/api/devices/approve', { code: p.code }, { cookie: steve })).json()) as Record<string, unknown>;
+    expect(second).toMatchObject({ ok: true, confirmed: true, role: 'owner', message: 'signed in: Safari on iPhone opens the panel as an owner for 90 days' });
+    expect((await s.me(p.pend)).status).toBe(200);
+    const list = (await (await fetch(`${s.base}/api/devices`, { headers: { cookie: steve } })).json()) as { devices: Record<string, unknown>[] };
+    expect(list.devices.map((d) => [d.id, d.name, d.player, d.role, d.current ?? false])).toEqual([
+      ['chrome-windows', 'chrome-windows', 'Steve', 'owner', true],
+      ['safari-iphone', 'safari-iphone', 'Steve', 'owner', false],
+    ]);
+    for (const d of list.devices) expect(typeof d.createdAt === 'number' && typeof d.lastSeen === 'number').toBe(true);
+    expect((await postJson(s.base, '/api/devices/revoke', { id: 'safari-iphone', name: 'safari-iphone' }, { cookie: steve })).status).toBe(200);
+    expect((await s.me(p.pend)).status).toBe(401);
+    // a preview from another device, or another code, does not confirm
+    const q = await s.page(SAFARI);
+    const alexDevice = await s.inGame('Alex');
+    expect(await (await postJson(s.base, '/api/devices/approve', { code: q.code }, { cookie: steve })).json()).toMatchObject({ confirmed: false });
+    expect(await (await postJson(s.base, '/api/devices/approve', { code: q.code }, { cookie: alexDevice })).json()).toMatchObject({ confirmed: false });
+  });
+
+  it('revoked from the game: the device is out, its open stream ends; !panel devices lists them, by name, never a secret', async () => {
+    const s = await signInPanel();
+    const dev = await s.inGame('Steve');
+    const stream = await openSse(`${s.base}/api/stream`, { cookie: dev });
+    expect(stream.status).toBe(200);
+    s.chat.handle(whisper('Steve', '!panel devices'), true);
+    expect(s.said.at(-1)).toMatchObject({ private: true, to: 'Steve' });
+    expect(s.said.at(-1)?.text).toMatch(/^panel devices: chrome-windows \(owner, in game by Steve, seen \d+ s ago\); !panel revoke <name> signs one out$/);
+    s.chat.handle(whisper('Steve', '!panel revoke chrome-windows'), true);
+    expect(s.said.at(-1)?.text).toBe('panel: signed out chrome-windows');
+    await stream.ended;
+    expect((await fetch(`${s.base}/api/state`, { headers: { cookie: dev } })).status).toBe(401);
+  });
+
+  it('by Discord: the page asks, the code goes by direct message to a listed user, typed into the page: the user\'s role', async () => {
+    const sent: string[] = [];
+    const discordLogin: NonNullable<PanelDeps['discordLogin']> = {
+      loginAvailable: () => true,
+      whoIs: (id: string) => ({ role: id === '99' ? 'member' : 'guest' }),
+      sendLoginCode: (query: string, text: (u: { id: string; role: Role }) => string) => {
+        if (query !== '0099') return Promise.resolve({ ok: false, why: 'no Discord user 0099 in discordUsers' });
+        sent.push(text({ id: '99', role: 'member' }));
+        return Promise.resolve({ ok: true, id: '99', role: 'member' });
+      },
+    };
+    const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, discordLogin }), startOwn, (m) => m.panel.stop());
+    const base = `http://127.0.0.1:${port}`;
+    const r0 = await postJson(base, '/api/login/start', {}, { 'user-agent': CHROME });
+    const pend = cookieOf(r0, 'bbpend');
+    expect(await r0.json()).toMatchObject({ discord: true });
+    expect((await postJson(base, '/api/login/discord', { user: 'nobody' }, { cookie: pend })).status).toBe(404);
+    expect((await postJson(base, '/api/login/discord', { user: '0099' }, { cookie: pend })).status).toBe(200);
+    expect((await postJson(base, '/api/login/discord', { user: '0099' }, { cookie: pend })).status).toBe(429); // one per page while it lasts
+    const pend2 = pend;
+    expect(sent[0]).toMatch(/^Your sign-in code for UnitBot's panel: \d{6}\nFor Chrome on Windows from this machine, asked \d+ s ago; it signs that device in as a member, works once, for 5 minutes\.\nIf you did not ask for it, ignore this message\.$/);
+    const code = /: (\d{6})\n/.exec(sent[0]!)![1]!;
+    expect((await postJson(base, '/api/login/finish', { code: code === '000000' ? '000001' : '000000' }, { cookie: pend2 })).status).toBe(401);
+    const fin = await postJson(base, '/api/login/finish', { code }, { cookie: pend2 });
+    expect(fin.status).toBe(200);
+    expect(await fin.json()).toMatchObject({ role: 'member', device: { by: 'Discord ...99' } });
+    const dev = cookieOf(fin, 'bbdev');
+    expect((await fetch(`${base}/api/state`, { headers: { cookie: dev } })).status).toBe(200);
+    expect(made.panel.devices.list()).toHaveLength(1);
+  });
+
+  it('the token as recovery: on by default, not on the sign-in page; panelTokenLogin off turns it off, devices stay in', async () => {
+    const s = await signInPanel(TOKEN);
+    const dev = await s.inGame('Steve');
+    expect((await fetch(`${s.base}/api/state`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(200);
+    s.runtime.set('panelTokenLogin', false);
+    expect((await fetch(`${s.base}/api/state`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(401);
+    expect((await fetch(`${s.base}/?token=${TOKEN}`, { redirect: 'manual' })).status).toBe(401);
+    expect((await fetch(`${s.base}/api/state`, { headers: { cookie: dev } })).status).toBe(200);
+    const page = await (await fetch(`${s.base}/`)).text();
+    expect(page).not.toMatch(/token/i);
+    expect(page).toContain('/tell ');
+  });
+
+  it('starting sign-ins is limited (10 a minute)', async () => {
+    const s = await signInPanel();
+    const codes: number[] = [];
+    for (let i = 0; i < 11; i++) codes.push((await postJson(s.base, '/api/login/start', {})).status);
+    expect(codes.slice(0, 10).every((c) => c === 200)).toBe(true);
+    expect(codes[10]).toBe(429);
   });
 });

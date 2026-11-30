@@ -237,9 +237,10 @@ describe('bot:check, the config checks', () => {
     expect(tokenCachePrefix('bot')).toBe(`${auth.createHash('bot')}_`);
   });
 
-  it('the panel: a LAN host without a token fails, the token is named by where it is, a busy port warns', async () => {
+  it('the panel: a LAN host without a token is fine (each device signs in, decision 0155), the token is named by where it is, a busy port warns', async () => {
     const lan = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true, "healthPort": 9464, "panel": { "host": "0.0.0.0" } }').config));
-    expect(by(lan, 'panel')[0]!.level).toBe('fail');
+    expect(by(lan, 'panel')[0]!.level).toBe('ok');
+    expect(by(lan, 'panel')[0]!.text).toContain('each device signs in (!panel login <code>), token not set');
     const tok = await setupChecks(input(home('{ "owners": ["Alex"], "walk": true, "healthPort": 9464, "panel": { "token": "abcdefghijklmnopqrstuvwx" } }').config, { portFree: () => Promise.resolve(false) }));
     expect(by(tok, 'panel')[0]!.text).toContain('token set (config panel.token)');
     expect(formatReport(tok)).not.toContain('abcdefghijklmnopqrstuvwx');

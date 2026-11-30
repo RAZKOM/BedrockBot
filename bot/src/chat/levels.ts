@@ -51,6 +51,12 @@ export interface LineTag {
   level: Level;
   /** The command or area; default the line's command (scope), else `other`. */
   topic?: string;
+  /**
+   * Where the game copy goes, whatever `replyTo` says: `asker` only to the player who typed the command, as a whisper,
+   * never the public chat (no game copy for a console, panel, Discord or queue command; the sign-in replies); `chat` the
+   * public chat for everyone (`!say`). Default: the line's channel (chat.ts destination).
+   */
+  to?: 'asker' | 'chat';
 }
 
 /** What callers pass: a level alone, or a level and a topic. */

@@ -222,9 +222,9 @@ function advancedHtml(s: PanelState): string {
   <div class="adv" id="a-access">
     <p class="note" id="ac-me">-</p>
     <div class="tw"><table><thead><tr><th>Device</th><th>Player</th><th>Role</th><th>Last seen</th><th></th></tr></thead><tbody id="ac-devs"></tbody></table></div>
-    <div class="row" data-need="owner"><label for="ac-code">Sign in another device: type the code it shows</label><input id="ac-code" type="text" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="K7M-2QX"><button type="button" id="ac-approve" class="btn small">Approve</button></div>
+    <div class="row" data-need="member"><label for="ac-code">Sign in another device: type the code it shows</label><input id="ac-code" type="text" maxlength="9" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="123456"><select id="ac-role" class="in" aria-label="the role it gets" data-need="owner"><option value="owner">as an owner</option><option value="member">as a member</option></select><button type="button" id="ac-approve" class="btn small">Approve</button><button type="button" id="ac-confirm" class="btn small primary" hidden>Confirm</button></div>
     <pre id="ac-reply" class="small muted"></pre>
-    <div class="tw"><table><thead><tr><th>Role</th><th>May</th></tr></thead><tbody><tr><td>owner</td><td>Everything: every command, the settings, the roles and the brake.</td></tr><tr><td>member</td><td>Every command except changing the settings, the roles and the brake.</td></tr><tr><td>anyone else</td><td>Sees the panel; runs nothing.</td></tr></tbody></table></div>
+    <div class="tw"><table><thead><tr><th>Role</th><th>May</th></tr></thead><tbody><tr><td>owner</td><td>Everything: every command, the settings, the roles and the brake.</td></tr><tr><td>member</td><td>Every command except changing the settings, the roles and the brake.</td></tr><tr><td>anyone else</td><td>No panel (the sign-in page only); in the game !help, !status, !pos and the other read-only commands.</td></tr></tbody></table></div>
     <p class="note">Scripts keep the token from the config file (Authorization: Bearer); no page asks for it.</p>
   </div>
   <div class="adv" id="a-ref"><details id="helpbox"><summary>The command reference: every command, mode and setting (!help)</summary><div id="helpwrap" class="tw"></div></details></div>
@@ -430,9 +430,9 @@ tr.changed>td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 .kv h3,.kv .wide{grid-column:1/3}.kv dt{color:var(--ink3)}.kv dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 ol.stack li{padding:6px 0;border-bottom:1px solid var(--soft);overflow-wrap:anywhere}
 .stopbtn{margin-left:6px}
-.ro{display:none}[data-role="member"] .ro,[data-role="viewer"] .ro{display:inline}
-[data-role="member"] [data-need="owner"],[data-role="viewer"] [data-need]{display:none!important}
-[data-role="member"] .setctl,[data-role="viewer"] .setctl,[data-role="member"] #aw-bot,[data-role="viewer"] #aw-bot{pointer-events:none;opacity:.55}
+.ro{display:none}[data-role="member"] .ro,[data-role="guest"] .ro{display:inline}
+[data-role="member"] [data-need="owner"],[data-role="guest"] [data-need]{display:none!important}
+[data-role="member"] .setctl,[data-role="guest"] .setctl,[data-role="member"] #aw-bot,[data-role="guest"] #aw-bot{pointer-events:none;opacity:.55}
 .menu{position:fixed;z-index:20;min-width:200px;max-width:min(300px,calc(100vw - 8px));background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column;gap:2px}
 .menu .mt{font-size:12px;color:var(--ink3);padding:4px 8px;overflow-wrap:anywhere}
 .menu .mi{text-align:left;min-height:38px;border-color:transparent;background:none}.menu .mi:hover{background:var(--raised)}
@@ -485,10 +485,11 @@ export function pageModules(): PageModules {
   return { entry: m.url(ENTRY_MODULE), preload: m.urls() };
 }
 
-export function renderPanelPage(s: PanelState, mods: PageModules = pageModules()): string {
+/** `role`: the signed-in device's (decision 0155), so the page hides what it may not use before GET /api/me answers. */
+export function renderPanelPage(s: PanelState, mods: PageModules = pageModules(), role?: 'owner' | 'member' | 'guest'): string {
   const name = esc(s.bot.name || 'BedrockBot');
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark"${role ? ` data-role="${role}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

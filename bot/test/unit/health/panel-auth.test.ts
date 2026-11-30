@@ -1,59 +1,122 @@
-// the control panel's token check, rate limit, bind plan and log ring (docs/panel.md).
+// the control panel's sign-in check (decision 0155), rate limit, bind plan and log ring (docs/panel.md).
 import { describe, expect, it } from 'vitest';
-import { checkRequest, isLoopbackHostHeader, isLoopbackInterface, parseCookies, RateLimiter, tokenEquals, type AuthRequest } from '../../../src/health/panel/auth.ts';
+import { checkRequest, isLoopbackHostHeader, isLoopbackInterface, parseCookies, RateLimiter, tokenEquals, type AuthOptions, type AuthRequest } from '../../../src/health/panel/auth.ts';
+import { DeviceBook } from '../../../src/health/panel/devices.ts';
 import { panelLine, panelUrls, planPanel } from '../../../src/health/panel/index.ts';
 import { LogRing, redact } from '../../../src/health/panel/logRing.ts';
 
 const TOKEN = 'Abcdefghijklmnopqrstuvwx';
 const req = (p: Partial<AuthRequest> & { headers?: AuthRequest['headers'] } = {}): AuthRequest => ({ method: 'GET', url: '/api/state', ...p, headers: { host: '192.168.1.20:9464', ...p.headers } });
 
-describe('panel token check', () => {
-  it('missing token: 401', () => {
-    expect(checkRequest(req(), TOKEN)).toEqual({ ok: false, status: 401, reason: 'token required' });
+describe('panel sign-in check (decision 0155)', () => {
+  const book = (): DeviceBook => new DeviceBook({ roleOf: (sub) => (sub.kind === 'player' && sub.name === 'Alex' ? 'member' : 'owner') });
+  const o = (b?: DeviceBook): AuthOptions => ({ token: TOKEN, ...(b ? { book: b } : {}) });
+
+  it('nothing signed in: 401 for every path but the sign-in page\'s own', () => {
+    expect(checkRequest(req(), o())).toEqual({ ok: false, status: 401, reason: 'sign in first (the page at / shows how)' });
+    expect(checkRequest(req({ url: '/api/stream' }), o())).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ url: '/metrics' }), o())).toMatchObject({ ok: false, status: 401 });
+    for (const path of ['/api/me', '/api/login/start', '/api/login/discord', '/api/login/finish']) expect(checkRequest(req({ url: path }), o())).toEqual({ ok: true });
+    expect(checkRequest(req({ url: '/api/devices' }), o())).toMatchObject({ ok: false, status: 401 });
   });
 
-  it('wrong token: 401 (bearer, query, cookie)', () => {
-    expect(checkRequest(req({ headers: { authorization: 'Bearer nope' } }), TOKEN)).toMatchObject({ ok: false, status: 401 });
-    expect(checkRequest(req({ headers: { authorization: `Basic ${TOKEN}` } }), TOKEN)).toMatchObject({ ok: false, status: 401 });
-    expect(checkRequest(req({ url: '/?token=nope' }), TOKEN)).toMatchObject({ ok: false, status: 401 });
-    expect(checkRequest(req({ headers: { cookie: 'bbpanel=nope' } }), TOKEN)).toMatchObject({ ok: false, status: 401 });
-    expect(checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}x` } }), TOKEN)).toMatchObject({ ok: false, status: 401 });
+  it('wrong token: 401 (bearer, query); a wrong old cookie is cleared and signs nothing in', () => {
+    expect(checkRequest(req({ headers: { authorization: 'Bearer nope' } }), o())).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ headers: { authorization: `Basic ${TOKEN}` } }), o())).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ url: '/?token=nope' }), o())).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ headers: { cookie: 'bbpanel=nope' } }), o())).toMatchObject({ ok: false, status: 401, setCookie: ['bbpanel=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'] });
+    expect(checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}x` } }), o())).toMatchObject({ ok: false, status: 401 });
   });
 
-  it('right token: bearer passes', () => {
-    expect(checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}` } }), TOKEN)).toEqual({ ok: true });
-    expect(checkRequest(req({ headers: { authorization: `bearer   ${TOKEN}` } }), TOKEN)).toEqual({ ok: true });
-  });
-
-  it('?token= once: sets the cookie and redirects a GET to the URL without the token', () => {
-    const v = checkRequest(req({ url: `/?token=${TOKEN}&x=1` }), TOKEN);
-    expect(v).toEqual({ ok: true, setCookie: `bbpanel=${TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`, redirect: '/?x=1' });
-    expect(checkRequest(req({ url: `/?token=${TOKEN}` }), TOKEN)).toMatchObject({ redirect: '/' });
-  });
-
-  it('cookie afterwards passes', () => {
-    expect(checkRequest(req({ headers: { cookie: `other=1; bbpanel=${TOKEN}` } }), TOKEN)).toEqual({ ok: true });
+  it('the token as recovery: a Bearer is an owner; ?token= signs the browser in as an owner\'s device and redirects', () => {
+    expect(checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}` } }), o())).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    expect(checkRequest(req({ headers: { authorization: `bearer   ${TOKEN}` } }), o())).toMatchObject({ ok: true, who: { role: 'owner' } });
+    const b = book();
+    const v = checkRequest(req({ url: `/?token=${TOKEN}&x=1`, headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120' } }), o(b));
+    expect(v).toMatchObject({ ok: true, redirect: '/?x=1', who: { role: 'owner', name: 'chrome-windows' } });
+    const set = (v as { setCookie: string[] }).setCookie[0]!;
+    expect(set).toMatch(/^bbdev=[\w-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=7776000$/);
+    expect(set).not.toContain(TOKEN); // never the token in a cookie
+    const secret = /^bbdev=([^;]+)/.exec(set)![1]!;
+    expect(checkRequest(req({ headers: { cookie: `other=1; bbdev=${secret}` } }), o(b))).toMatchObject({ ok: true, who: { role: 'owner', name: 'chrome-windows' } });
     expect(parseCookies(`a=1; bbpanel=${TOKEN}; a=2`)).toEqual({ a: '1', bbpanel: TOKEN });
   });
 
-  it('without a token only loopback Host headers pass (no DNS rebinding)', () => {
-    expect(checkRequest(req({ headers: { host: '127.0.0.1:9464' } }), undefined)).toEqual({ ok: true });
-    expect(checkRequest(req({ headers: { host: 'localhost:9464' } }), undefined)).toEqual({ ok: true });
-    expect(checkRequest(req({ headers: { host: 'evil.example:9464' } }), undefined)).toMatchObject({ ok: false, status: 403 });
+  it('the old token cookie becomes a device once, on a page load, and is cleared', () => {
+    const b = book();
+    // an API call first (the page's poll): an owner, nothing made, nothing cleared
+    expect(checkRequest(req({ headers: { cookie: `bbpanel=${TOKEN}` } }), o(b))).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    expect(b.list()).toHaveLength(0);
+    const v = checkRequest(req({ url: '/', headers: { cookie: `bbpanel=${TOKEN}` } }), o(b));
+    expect(v).toMatchObject({ ok: true, who: { role: 'owner' } });
+    const set = (v as { setCookie: string[] }).setCookie;
+    expect(set).toHaveLength(2);
+    expect(set[0]).toBe('bbpanel=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    expect(set[1]).toMatch(/^bbdev=/);
+    expect(b.list()).toHaveLength(1);
+  });
+
+  it('the scripts\' route: with panelTokenLogin on, a Bearer is an owner on every path, POST /api/cmd included, and makes no device', () => {
+    const b = book();
+    const bearer = { authorization: `Bearer ${TOKEN}` };
+    const post = (url: string, headers: Record<string, string> = {}): AuthRequest => req({ method: 'POST', url, headers: { 'content-type': 'application/json', ...headers } });
+    for (const r of [post('/api/cmd', bearer), post('/api/devices/approve', bearer), post('/api/devices/revoke', bearer)]) expect(checkRequest(r, o(b)), r.url).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    for (const url of ['/api/state', '/api/jobs', '/api/stream', '/api/map/meta', '/api/devices', '/api/timeline', '/metrics', '/map', '/']) {
+      expect(checkRequest(req({ url, headers: bearer }), o(b)), url).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    }
+    // the token in an API call's query: taken as a Bearer (no redirect, no device), as `curl .../api/state?token=` did
+    expect(checkRequest(post(`/api/cmd?token=${TOKEN}`), o(b))).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    expect(checkRequest(req({ url: `/api/state?token=${TOKEN}` }), o(b))).toEqual({ ok: true, who: { role: 'owner', name: 'token' } });
+    expect(b.list()).toHaveLength(0);
+    // a wrong token on the same route: 401
+    expect(checkRequest(post('/api/cmd', { authorization: 'Bearer wrong' }), o(b))).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('panelTokenLogin off: the token signs nothing in, a device still does', () => {
+    const b = book();
+    const d = b.tokenDevice('192.168.1.5', 'curl/8');
+    const off = { ...o(b), tokenLogin: false };
+    const v = checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}` } }), off);
+    expect(v).toMatchObject({ ok: false, status: 401 });
+    expect((v as { reason: string }).reason).toContain('off');
+    expect(checkRequest(req({ url: `/?token=${TOKEN}` }), off)).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ headers: { cookie: `bbpanel=${TOKEN}` } }), off)).toMatchObject({ ok: false, status: 401 });
+    expect(checkRequest(req({ headers: { cookie: `bbdev=${d.secret}` } }), off)).toMatchObject({ ok: true, who: { role: 'owner' } });
+    // no token at all: the same
+    expect(checkRequest(req({ headers: { authorization: `Bearer ${TOKEN}` } }), { book: b })).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('a revoked or unknown device cookie is cleared and signs nothing in', () => {
+    const b = book();
+    const d = b.tokenDevice('', undefined);
+    b.revoke(d.device.name);
+    expect(checkRequest(req({ headers: { cookie: `bbdev=${d.secret}` } }), o(b))).toMatchObject({ ok: false, status: 401, setCookie: ['bbdev=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'] });
+    expect(checkRequest(req({ headers: { cookie: 'bbdev=madeup' } }), o(b))).toMatchObject({ ok: false, status: 401 });
+  });
+
+  it('served on the loopback: only loopback Host headers pass (no DNS rebinding)', () => {
+    const lo = { ...o(), loopback: true };
+    const bearer = { authorization: `Bearer ${TOKEN}` };
+    expect(checkRequest(req({ headers: { host: '127.0.0.1:9464', ...bearer } }), lo)).toMatchObject({ ok: true });
+    expect(checkRequest(req({ headers: { host: 'localhost:9464', ...bearer } }), lo)).toMatchObject({ ok: true });
+    expect(checkRequest(req({ headers: { host: 'evil.example:9464', ...bearer } }), lo)).toMatchObject({ ok: false, status: 403 });
+    expect(checkRequest(req({ url: '/api/login/start', method: 'POST', headers: { host: 'evil.example:9464', 'content-type': 'application/json' } }), lo)).toMatchObject({ ok: false, status: 403 });
     expect(isLoopbackHostHeader('[::1]:9464')).toBe(true);
     expect(isLoopbackHostHeader(undefined)).toBe(false);
   });
 
   it('POST needs application/json and a same-origin Origin', () => {
-    const post = (headers: AuthRequest['headers']) => checkRequest(req({ method: 'POST', url: '/api/cmd', headers: { authorization: `Bearer ${TOKEN}`, ...headers } }), TOKEN);
-    expect(post({ 'content-type': 'application/json' })).toEqual({ ok: true });
-    expect(post({ 'content-type': 'application/json; charset=utf-8', origin: 'http://192.168.1.20:9464' })).toEqual({ ok: true });
+    const post = (headers: AuthRequest['headers']) => checkRequest(req({ method: 'POST', url: '/api/cmd', headers: { authorization: `Bearer ${TOKEN}`, ...headers } }), o());
+    expect(post({ 'content-type': 'application/json' })).toMatchObject({ ok: true });
+    expect(post({ 'content-type': 'application/json; charset=utf-8', origin: 'http://192.168.1.20:9464' })).toMatchObject({ ok: true });
     expect(post({ 'content-type': 'text/plain' })).toMatchObject({ ok: false, status: 403 });
     expect(post({ 'content-type': 'application/json', origin: 'http://evil.example' })).toMatchObject({ ok: false, status: 403 });
     expect(post({ 'content-type': 'application/json', origin: 'null' })).toMatchObject({ ok: false, status: 403 });
     // the same host behind an HTTPS front (tailscale serve) sends an https Origin
-    expect(post({ 'content-type': 'application/json', host: 'bot.example.ts.net', origin: 'https://bot.example.ts.net' })).toEqual({ ok: true });
+    expect(post({ 'content-type': 'application/json', host: 'bot.example.ts.net', origin: 'https://bot.example.ts.net' })).toMatchObject({ ok: true });
     expect(post({ 'content-type': 'application/json', host: 'bot.example.ts.net', origin: 'https://evil.example' })).toMatchObject({ ok: false, status: 403 });
+    // the sign-in POSTs too
+    expect(checkRequest(req({ method: 'POST', url: '/api/login/start', headers: { 'content-type': 'text/plain' } }), o())).toMatchObject({ ok: false, status: 403 });
   });
 
   it('tokenEquals is exact', () => {
@@ -89,10 +152,9 @@ describe('panel bind plan', () => {
     expect(planPanel(undefined, panel({ port: 9466 }))).toMatchObject({ mode: 'separate', port: 9466 });
   });
 
-  it('refuses a LAN interface without a token (falls back to 127.0.0.1)', () => {
+  it('serves a LAN interface without a token too: every request needs a signed-in device (decision 0155)', () => {
     const p = planPanel(9464, panel({ host: '0.0.0.0' }));
-    expect(p.host).toBe('127.0.0.1');
-    expect(p.refused).toMatch(/refusing to serve on 0\.0\.0\.0 without panel\.token/);
+    expect(p.host).toBe('0.0.0.0');
     expect(isLoopbackInterface('127.0.0.1')).toBe(true);
     expect(isLoopbackInterface('192.168.1.2')).toBe(false);
   });

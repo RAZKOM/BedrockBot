@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in: bot panel</title>
+<style>
+:root{--bg:#111418;--fg:#d8dee6;--dim:#8b96a3;--box:#1b2027;--line:#3a4350;--ok:#5fb878;--bad:#e07a6a}
+@media (prefers-color-scheme: light){:root{--bg:#f6f7f9;--fg:#1d232b;--dim:#5b6673;--box:#fff;--line:#c9d0d8;--ok:#2f8a4a;--bad:#b4442f}}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:440px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 6px}
+p{margin:6px 0}.dim{color:var(--dim)}
+#code{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:4px;padding:12px 16px;margin:12px 0;background:var(--box);border:1px solid var(--line);border-radius:8px;text-align:center}
+code{background:var(--box);border:1px solid var(--line);border-radius:4px;padding:1px 5px;word-break:break-all}
+input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--box);color:inherit}
+button{cursor:pointer}form{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}input{flex:1;min-width:0}
+#msg{min-height:1.5em}.ok{color:var(--ok)}.bad{color:var(--bad)}
+</style></head>
+<body><main>
+<h1>Sign in to the bot's panel</h1>
+<p class="dim">This device stays signed in for 90 days. Your sign-in code:</p>
+<div id="code" aria-live="polite">......</div>
+<p class="dim" id="left">It works once, for 5 minutes, and only on this device.</p>
+<p id="msg" aria-live="polite"></p>
+
+<h2>In the game</h2>
+<p>Whisper the bot the code (others in the chat do not see a whisper):</p>
+<p><code id="tell">/tell &lt;bot's name&gt; !panel login ......</code></p>
+<p>The bot whispers back which device and address asked. If it is this one, type <code>!panel login yes</code>. If it is not, do nothing.</p>
+
+<section id="discord" hidden>
+<h2>By Discord</h2>
+<p>The bot sends a code to your direct messages. Leave the box empty if the bot knows only you, or type your gamertag or the last 4 digits of your Discord id.</p>
+<form id="dmform"><input id="user" autocomplete="off" placeholder="gamertag or last 4 digits (optional)" aria-label="who"><button>Send me a code</button></form>
+<form id="finform"><input id="dmcode" inputmode="numeric" autocomplete="one-time-code" placeholder="the code from Discord" aria-label="the code from Discord"><button>Sign in</button></form>
+</section>
+
+<h2>From a device already signed in</h2>
+<p>Open the panel there, find the devices list and enter this page's code. It signs this device in with at most that device's rights.</p>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const msg = (t, cls) => { $('msg').textContent = t; $('msg').className = cls || ''; };
+  const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }).then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => ({})) }));
+  let until = 0;
+  const show = (code, expiresAt) => {
+    until = expiresAt;
+    const c = String(code).replace(/^(\d{3})(\d{3})$/, '$1 $2');
+    $('code').textContent = c;
+    $('tell').textContent = `/tell <bot's name> !panel login ${code}`;
+  };
+  const start = async () => {
+    const r = await post('/api/login/start');
+    if (!r.ok) { msg(r.body.error || 'the sign-in could not start', 'bad'); return; }
+    show(r.body.code, r.body.expiresAt);
+    $('discord').hidden = !r.body.discord;
+    msg('');
+  };
+  const poll = async () => {
+    try {
+      const r = await fetch('/api/me', { cache: 'no-store' });
+      if (r.ok) { msg('Signed in. Opening the panel...', 'ok'); location.replace('/'); return; }
+      if (Date.now() > until) await start();
+    } catch { /* the bot restarts: try again */ }
+    const s = Math.max(0, Math.round((until - Date.now()) / 1000));
+    $('left').textContent = `It works once, for ${Math.floor(s / 60)} min ${s % 60} s more, and only on this device.`;
+    setTimeout(poll, 2000);
+  };
+  $('dmform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await post('/api/login/discord', { user: $('user').value.trim() });
+    msg(r.ok ? 'Sent: look in your Discord direct messages.' : r.body.error || 'not sent', r.ok ? 'ok' : 'bad');
+  });
+  $('finform').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await post('/api/login/finish', { code: $('dmcode').value.replace(/\s/g, '') });
+    if (r.ok) { msg('Signed in. Opening the panel...', 'ok'); location.replace('/'); return; }
+    msg(r.body.error || 'not signed in', 'bad');
+  });
+  // a reload keeps the code it showed (a confirmation in the game may be on its way)
+  fetch('/api/me', { cache: 'no-store' }).then((r) => (r.ok ? location.replace('/') : r.json())).then((b) => {
+    const p = b && b.pending;
+    if (!p || !p.code || p.expiresAt <= Date.now()) return start();
+    show(p.code, p.expiresAt);
+    $('discord').hidden = !b.discord;
+  }).catch(start).then(poll);
+})();
+</script>
+</body></html>

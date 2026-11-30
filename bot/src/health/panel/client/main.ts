@@ -33,7 +33,22 @@ export interface Started {
   transport: Transport;
 }
 
+/**
+ * Decision 0155: a 401 from any panel API call means this browser is not signed in (any more: signed out, expired, its
+ * person's role gone): the page goes to `/`, which serves the sign-in page. The stream's 401 ends in polling, whose
+ * 401 lands here too.
+ */
+export function signInOn401(env: Env): void {
+  const raw = env.fetch.bind(env);
+  env.fetch = (url, init) =>
+    raw(url, init).then((r) => {
+      if (r.status === 401 && url.startsWith('/api/')) env.location.href = '/';
+      return r;
+    });
+}
+
 export function start(env: Env): Started {
+  signInOn401(env);
   const ui = makeUi(env);
   const initial = ui.need('initial').textContent ?? '{}';
   const last = JSON.parse(initial) as Lite;

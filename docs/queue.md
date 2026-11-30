@@ -64,8 +64,10 @@ with the reason:
 ## How a job runs
 
 - **One at a time, as the owner.** A job's line goes through the chat handler as the first owner (or the console when
-  the bot has no owner and `consoleOwner` is on; with neither it is `skipped`). So it does exactly what the typed
-  command does, with the same replies.
+  the bot has no owner and `consoleOwner` is on; with neither it is `skipped`), with the role of whoever queued it
+  (decision 0155: a member's job is checked as the member's, and `!queue add` refuses what their role does not
+  reach; [commands.md](commands.md) "Who may do what"). So it does exactly what the typed command does, with the same
+  replies.
 - **The queue never moves the body.** The process manager decides who has the body as before: the flight (101), the
   flee (100), the blade (90), the defence (85), the night (80), the guard (60). The reflex is not a process and acts
   under all of them. The queue only chooses when to send the next line.
@@ -114,15 +116,28 @@ most), the processes and SETTLE_MS, a multi-step job's end line.
 
 ### A command typed meanwhile
 
-A command the owner types that does work (in the game or the panel) **pauses the queue** and says so: `queue: paused:
-!goto was typed; #6 !goto 30 64 30 is left to it; !queue resume goes on with #7 !pos`. Typed means from a chat line
-(the panel's `POST /api/cmd` counts); a job's own steps and a plan's dispatch are not typed. The running job is left
-to the process manager: a `!goto` replaces a queued `!goto` (the job ends `cancelled`, `!goto was typed (last:
-walking to ...)`), and a different command stacks over it, so the job goes on after it and is watched to its end.
-Commands that only answer or switch never pause it: `!status`, `!pos`, `!help`, `!inv`, `!stock`, `!set`, `!wp`,
-`!shelter`, `!queue`, `!goals`, `!guard`, `!pause`, `!resume` and the others in `QUEUE_REPLY_ONLY`. `!home` pauses
-it only with `go`, `!chests` only with `scan`. `!quit` does not pause it: the restart has its own rule (below).
-Nothing resumes the queue by itself: `!queue resume`.
+A command typed meanwhile that does work (in the game, the panel's "Run now" or Discord) **runs first, and the
+queue goes on by itself when it has ended**, in one line: `queue: !goto has ended, so the queue goes on (next #7
+!pos)` (decision 0155). Typed means from a chat line (the panel's `POST /api/cmd` and Discord count); a job's own steps
+and a plan's dispatch are not typed. While the typed command works, `!queue` and the panel say why nothing starts:
+`!goto runs: the queue goes on when it ends`.
+
+- **Its end** is when the user processes it added (in its own command scope) and the multi-step job it started (a
+  `!get`) are gone and have stayed gone for SETTLE_MS (2 s); a command that starts no work (it only answered, or was
+  refused) holds the queue START_WORK_MS (5 s) at most.
+- **The running job** is left to the process manager: a `!goto` replaces a queued `!goto` (the job ends `cancelled`,
+  `!goto was typed (last: walking to ...)`), and a different command stacks over it, so the job goes on after it and
+  is watched to its end; the line then says `(#6 !goto 30 64 30 runs on)`.
+- **A bare `!stop` pauses the queue** instead (the owner wants the bot still) and says so: `queue: paused: !stop was
+  typed; !queue resume goes on with #7 !pos`. A paused queue stays paused after a typed command; `!queue resume` goes
+  on, and ends a hold at once (`queue: goes on now; next #7 !pos`).
+- **Commands that only answer or switch** never hold it: `!status`, `!pos`, `!help`, `!inv`, `!stock`, `!set`, `!wp`,
+  `!shelter`, `!queue`, `!goals`, `!guard`, `!pause`, `!resume`, `!say`, `!role`, `!run` and the others in
+  `QUEUE_REPLY_ONLY`. `!home` holds it only with `go`, `!chests` only with `scan`. `!quit` does not: the restart has
+  its own rule (below).
+
+Before decision 0155 every such command paused the queue until `!queue resume`; an owner who pressed "Run now" in the
+panel for one walk found the queue still stopped hours later.
 
 ### The night
 
@@ -346,7 +361,7 @@ Three runs, 6 of 6 cases each (2026-11-20):
 |---|---|
 | order | four jobs (`!goto`, `!wp set`, `!goto`, `!pos`) `done` in order, each with its end line (`arrived at ...`, `waypoint p4q set to ...`, `pos ...`). The gap from a job's end to the next start was 7.7 to 7.9 s after a walk (the 2 s settle, then the 5 s gap) and 5.4 to 5.5 s after an answer. 36.5 to 36.7 s for all four |
 | failure | a walk to a cell sealed in bedrock `failed` in 2.3 to 2.5 s (`goto: stopped short (6.1 blocks from the goal's cell ...)`), then a `!craft` with no materials `failed`, then `!pos` `done`. With `onfail stop` the failure paused the queue (`#8 failed`), the next job waited 8 s, and after `!queue resume` it ran (13.3 to 13.4 s after the failure) |
-| preempt | a `!goto` typed in the panel during a queued walk: the queue paused and said so; the queued walk ended `cancelled` (`!goto was typed (last: walking to ...)`); the typed walk arrived 3.2 to 3.3 s later; the next job waited 8 s and ran after `!queue resume` |
+| preempt | a `!goto` typed in the panel during a queued walk: the queued walk ended `cancelled` (`!goto was typed (last: walking to ...)`); the typed walk arrived 3.2 to 3.7 s later. Decision 0155 (n = 4, the last on the panel page of decision 0156): the queue held (`!goto runs: the queue goes on when it ends`) and never paused; after the arrival it said `queue: !goto has ended, so the queue goes on (next #14 !pos)` and the next job started 7.3 to 8.0 s after the arrival (the 2 s settle, then the 5 s gap) |
 | restart | `!quit` during a queued walk, the CLI started again on the same queue file (before decision 0153: the walk was ended and not run again). Back online 3.4 to 4.0 s after `!quit` |
 | night | `!get iron_chestplate` queued with `jobDusk` on and a shelter 6 off. Dusk came after the first ore: `paused for the night at step 1 (mine iron_ore 8: 1 of 8), at the shelter ...`, 9.5 to 10.1 s after the add. Through the night the job stayed `running`, the second job waited and the queue was not paused. At dawn the job went on and ended `done` 108 to 111 s after the clock was set to dawn (`done in 127 to 131 s, 6 steps; paused for 1 night; ...`); the second job ran 7.8 s after it |
 | goal | `!set autoMilk on` from the panel, a cow by home, an empty bucket. A queued walk home ended, and the milk chore started 0.0 to 0.3 s after the walk's end and ran 1.6 to 3.0 s. The second job started 6.8 to 8.3 s after the chore ended; 1 milk bucket carried |

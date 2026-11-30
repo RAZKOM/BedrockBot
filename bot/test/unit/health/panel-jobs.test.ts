@@ -281,7 +281,7 @@ describe('the queue in Activity and the goals in Settings (decision 0156, fake D
     h.streams[0]!.emit('jobs', { snap: summary() }, 'b.1');
     h.els.get('cmd')!.value = '!get bed';
     h.els.get('cmdform')!.fireWith('submit', {});
-    expect(h.els.get('pv-checks')!.children.map((c) => c.textContent)).toEqual(['Run now goes first: #3 !goto 1 2 3 waits and goes on after it. Add to queue puts it behind #5.']);
+    expect(h.els.get('pv-checks')!.children.map((c) => c.textContent)).toEqual(['Run now goes first: #3 !goto 1 2 3 waits and goes on after it. The queue waits while it runs and goes on by itself when it has ended. Add to queue puts it behind #5.']);
     h.fetchQueue.push(ok(['queue: added #6 !get bed (3 of 3)']));
     h.tap('pv-queue');
     await flush();

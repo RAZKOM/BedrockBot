@@ -74,15 +74,15 @@ two-factor login on that account. If the token leaks, Reset Token in the portal 
 | Setting | Default | What it does |
 |---|---|---|
 | `discordBot` | off | connect to Discord with the token and take commands, send notes and buttons |
-| `discordUsers` | none | up to 10 Discord user ids that may command the bot; `none`: nobody |
+| `discordUsers` | none | up to 10 Discord user ids that may command the bot, comma separated; `none`: nobody. A bare id is an owner; `<id>=member` a member; `<id>=<gamertag>` has that player's role and its commands run as that player ([commands.md](commands.md) "Who may do what"). The same users may get a panel sign-in code by direct message ([panel.md](panel.md) "Sign-in") |
 | `discordChannels` | none | up to 10 server channel ids where commands are taken; direct messages from listed users always are |
 | `discordNotes` | dm | where notes go: `dm` (a direct message to each listed user), a channel id, or `none` |
 | `discordText` | on | commands typed as messages too; off: slash commands only, and the Message Content intent is not needed |
 | `verboseDiscord` | normal | how much of a command's talk follows into Discord ("How much follows" below) |
 
-`!set` shows the lists as `2 ids (...1111, ...2222)`. The panel's settings editor holds the whole value it edits (the
-panel needs its own token). These five `discord*` settings can be changed in the game, the panel or `settings.json`,
-never from Discord itself.
+`!set` shows the lists as `2 ids (...1111 member, ...2222)`. The panel's settings editor holds the whole value it
+edits (the panel needs a signed-in device of its own). These five `discord*` settings, `members` and
+`panelTokenLogin` can be changed in the game, the panel or `settings.json`, never from Discord itself.
 
 ## Commands
 
@@ -216,13 +216,16 @@ of many `key value` pairs becomes a short list. `!pos` is `pos 10.50 64.00 -3.50
   system messages. They are counted (`!discord`) and logged as one count line at most every 10 minutes. A slash
   command or a button from a stranger gets a private answer instead (Discord would show an error otherwise), which
   says nothing about who is listed.
-- **A command from Discord runs as the first owner**, exactly as typed in the game or the panel, marked `discord` in
-  the history; the log names both sides: `discord: !goto home (as <owner>, from <discord user id>)`. It pauses the
-  queue as a typed command does ([queue.md](queue.md)).
-- **Refused, with the reason**: `!quit` (nothing on Discord could start the bot again), `!test` (it sends slash
-  commands as an operator), `!learn` (it records a flight flown in the game), and `!set` with a value for any of the
-  five `discord*` settings (Discord may not widen or move its own door). `!queue add` from Discord checks the line it
-  queues by the same rule, and a `!do` plan cannot set those five settings from anywhere.
+- **A command from Discord runs as the first owner** (or the player `discordUsers` maps you to), with your role:
+  what that role may not do is refused, as in the game or the panel ([commands.md](commands.md) "Who may do what").
+  It is marked `discord` in the history; the log names both sides:
+  `discord: !goto home (as <owner>, an owner, from <discord user id>)`. It holds the queue until it has ended, as a
+  typed command does ([queue.md](queue.md) "A command typed meanwhile").
+- **Refused, with the reason**: `!quit` (nothing on Discord could start the bot again), `!test` and `!run` (they send
+  slash commands as an operator), `!learn` (it records a flight flown in the game), and `!set` with a value for any of
+  the five `discord*` settings, `members` or `panelTokenLogin` (Discord may not widen or move its own door, nor change
+  how it is taken). `!queue add` from Discord checks the line it queues by the same rule, and a `!do` plan cannot set
+  those settings from anywhere.
 - **Per user**: 5 commands (button presses and slash commands too) in 20 s.
 - **No pings**: nothing the bot repeats (a player's chat, `@everyone`) pings anyone.
 - **The token** is never a setting, a command or chat. Every output says only `set (<where>)`, `not set` or
