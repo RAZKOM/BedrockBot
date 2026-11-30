@@ -1,0 +1,907 @@
+// Operator mode (decision 0157, docs/operator.md, docs/dev/operator.md): on a world where the bot is op'd, the owner's
+// box jobs done with the game's own commands, `/fill`, `/clone` and `/structure`, in one go instead of block by block.
+// Everything here is pure but the book's file: the words of each command, the parts a box is sent in, what the preview
+// counts and warns about (read from the world model), the commands themselves, and the undo book.
+//
+//   words     !fill <box> <block> [hollow|outline|keep|replace <block>], !empty <box>, !clone <box> to <corner> [masked]
+//             [move], !structure save|load|list|delete, !undo; a box is read as !quarry reads it (quarry.ts
+//             parseBoxWords) or as two waypoints; a trailing `yes` runs at once (the panel's Run now, a queued job)
+//   parts     the game takes at most 32 768 blocks a /fill or /clone, and one structure is at most 64 x 384 x 64, so a
+//             larger box goes in parts: tiles of at most 64 x 64 as the quarry's layers (layerParts), as many layers
+//             each as 32 768 allow; air top first (nothing falls into a part already done), a block bottom first.
+//             hollow and outline over several parts are sent as their faces (and the inside as air)
+//   preview   the box, its size and the blocks it replaces by kind; warnings for containers, blocks someone built and
+//             a site the builder keeps; refused: a player in or on the box (the bot too), a running build's site, a box
+//             not loaded, outside the world or over OPERATOR_MAX_BLOCKS
+//   undo      before a change what is there is saved as structures bbundo_<n> (bbundo_<n>_<k> in parts); !undo loads
+//             them back and deletes them; the book keeps the newest UNDO_KEEP (the older ones' structures are deleted)
+//   commands  only /fill, /clone and /structure (sendable()); never /clear, never anything else
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { Vec3 } from '../../world/types.ts';
+import { waypointsLocation } from '../../waypoints/store.ts';
+import { boxCells, boxSize, layerParts, parseBoxWords, playerOver, runs, type Box } from '../mine/quarry.ts';
+import { isBuiltBlock } from '../terrain/classify.ts';
+
+/** The most blocks one /fill or /clone takes (the game's limit). */
+export const COMMAND_BLOCKS = 32_768;
+/** The largest structure one /structure save holds (the game's limit), so the most an undo part may be. */
+export const STRUCTURE_MAX: Readonly<Vec3> = { x: 64, y: 384, z: 64 };
+/** A part's tile side (the quarry's part side: a layer of 64 x 64, 8 of them a part). */
+export const PART_SIDE = 64;
+/** The most blocks one operator command changes (the builder's largest build): a larger box is refused. */
+export const OPERATOR_MAX_BLOCKS = 262_144;
+/** Undo entries kept; an older one's structures are deleted. */
+export const UNDO_KEEP = 10;
+/** The structures of the undo book: `bbundo_<n>` (`bbundo_<n>_<k>` in parts); a `!structure` name may not start so. */
+export const UNDO_PREFIX = 'bbundo_';
+/** A preview waits this long for its `yes`. */
+export const PREVIEW_TTL_MS = 5 * 60_000;
+export const WORLD_MIN_Y = -64;
+export const WORLD_MAX_Y = 319;
+/** The commands of operator mode (the owner's: chat/roles.ts). */
+export const OPERATOR_COMMANDS = ['fill', 'empty', 'clone', 'structure', 'undo'] as const;
+export type OperatorCommand = (typeof OPERATOR_COMMANDS)[number];
+
+export const BOX_WORDS = 'a box is x1 y1 z1 x2 y2 z2, here <w> <d> <depth> [direction], or two waypoints';
+export const FILL_USAGE = `usage: !fill <box> <block> [hollow|outline|keep|replace <block>] (${BOX_WORDS}); it shows what changes, !fill yes runs it`;
+export const EMPTY_USAGE = `usage: !empty <box> (every block in it becomes air; ${BOX_WORDS}); it shows what changes, !empty yes runs it`;
+export const CLONE_USAGE = `usage: !clone <box> to <x y z | waypoint> [masked] [move] (the corner is the copy's lowest north-west one; ${BOX_WORDS}); !clone yes runs it`;
+export const STRUCTURE_USAGE = 'usage: !structure save <name> <box> | load <name> <x y z | waypoint> [rotate 90|180|270] [mirror x|z|xz] | list | delete <name>; !structure yes runs a load it showed';
+export const UNDO_USAGE = 'usage: !undo [yes|list] (shows what the last !fill, !empty, !clone or !structure load changed; !undo yes puts it back)';
+
+// ---- words ----------------------------------------------------------------------------------------------------------
+
+export interface ParseCtx {
+  /** The bot's feet cell (a `here` box starts from it). */
+  feet: Vec3;
+  yaw: number | undefined;
+  /** A waypoint's cell, a string that says why not, or undefined when there is none. */
+  waypoint?: (name: string) => Vec3 | string | undefined;
+  /** The game knows the block (the registry); not given: not checked. */
+  known?: (name: string) => boolean;
+}
+
+export interface Confirm {
+  confirm: 'yes' | 'no';
+}
+export type FillMode = { kind: 'all' } | { kind: 'keep' } | { kind: 'hollow' } | { kind: 'outline' } | { kind: 'replace'; from: string };
+export interface FillAsk {
+  op: 'fill';
+  box: Box;
+  block: string;
+  mode: FillMode;
+  yes: boolean;
+  /** `!empty`: the same as a fill with air, said as an empty. */
+  empty: boolean;
+}
+export interface CloneAsk {
+  op: 'clone';
+  box: Box;
+  /** The copy's lowest north-west corner. */
+  to: Vec3;
+  masked: boolean;
+  move: boolean;
+  yes: boolean;
+}
+export type Rotation = 0 | 90 | 180 | 270;
+export type Mirror = 'none' | 'x' | 'z' | 'xz';
+export interface LoadAsk {
+  op: 'load';
+  name: string;
+  to: Vec3;
+  rotate: Rotation;
+  mirror: Mirror;
+  yes: boolean;
+}
+export interface SaveAsk {
+  op: 'save';
+  name: string;
+  box: Box;
+}
+export type StructureAsk = SaveAsk | LoadAsk | { op: 'list' } | { op: 'delete'; name: string } | Confirm;
+export type UndoAsk = { op: 'preview' } | { op: 'list' } | Confirm;
+interface Err {
+  error: string;
+}
+
+const lower = (s: string | undefined): string => (s ?? '').toLowerCase();
+const isInt = (s: string | undefined): boolean => s !== undefined && /^-?\d+$/.test(s);
+
+/** A block word as the game takes it (`minecraft:` dropped), or undefined. */
+export function blockWord(s: string | undefined): string | undefined {
+  const t = lower(s).replace(/^minecraft:/, '');
+  return /^[a-z][a-z0-9_]{0,63}$/.test(t) ? t : undefined;
+}
+
+/** A name for `!structure`: 1 to 32 of a-z 0-9 _, or why not. */
+export function structureName(s: string | undefined): string | Err {
+  const t = lower(s);
+  if (!/^[a-z0-9_]{1,32}$/.test(t)) return { error: `structure: cannot use "${(s ?? '').slice(0, 40)}" as a name (1 to 32 of a-z, 0-9 and _)` };
+  if (t.startsWith(UNDO_PREFIX)) return { error: `structure: cannot use ${t}: names starting ${UNDO_PREFIX} are kept for !undo` };
+  return t;
+}
+
+/** `yes` / `no` alone, else the words with a trailing `yes` taken off. */
+function confirmOf(args: readonly string[]): Confirm | { words: string[]; yes: boolean } {
+  if (args.length === 1 && (lower(args[0]) === 'yes' || lower(args[0]) === 'no')) return { confirm: lower(args[0]) as 'yes' | 'no' };
+  const yes = args.length > 1 && lower(args.at(-1)) === 'yes';
+  return { words: yes ? args.slice(0, -1) : [...args], yes };
+}
+
+/** A corner: `x y z` or a waypoint name, and the words it took. */
+export function parseCorner(args: readonly string[], ctx: ParseCtx, usage: string): { at: Vec3; used: number } | Err {
+  if (isInt(args[0])) {
+    if (!isInt(args[1]) || !isInt(args[2])) return { error: usage };
+    return { at: { x: Number(args[0]), y: Number(args[1]), z: Number(args[2]) }, used: 3 };
+  }
+  if (!args[0] || !ctx.waypoint) return { error: usage };
+  const c = ctx.waypoint(args[0]);
+  if (c === undefined) return { error: `no waypoint "${args[0]}" (!wp lists them); ${usage}` };
+  if (typeof c === 'string') return { error: c };
+  return { at: { x: Math.floor(c.x), y: Math.floor(c.y), z: Math.floor(c.z) }, used: 1 };
+}
+
+const unknownBlock = (cmd: string, b: string): Err => ({ error: `${cmd}: cannot run it: no block called "${b}" (a block id such as oak_planks, stone or glass)` });
+
+/** `!fill` (and `!empty`, `empty` true) words. */
+export function parseFillArgs(args: readonly string[], ctx: ParseCtx, empty = false): FillAsk | Confirm | Err {
+  const usage = empty ? EMPTY_USAGE : FILL_USAGE;
+  if (args.length === 0) return { error: usage };
+  const c = confirmOf(args);
+  if ('confirm' in c) return c;
+  const b = parseBoxWords(c.words, ctx.feet, ctx.yaw, usage, ctx.waypoint);
+  if ('error' in b) return b;
+  const rest = c.words.slice(b.used);
+  if (empty) return rest.length ? { error: usage } : { op: 'fill', box: b.box, block: 'air', mode: { kind: 'all' }, yes: c.yes, empty: true };
+  const block = blockWord(rest[0]);
+  if (!block) return { error: usage };
+  let mode: FillMode = { kind: 'all' };
+  const m = lower(rest[1]);
+  if (rest.length === 2 && (m === 'hollow' || m === 'outline' || m === 'keep')) mode = { kind: m };
+  else if (rest.length === 3 && m === 'replace') {
+    const from = blockWord(rest[2]);
+    if (!from) return { error: usage };
+    mode = { kind: 'replace', from };
+  } else if (rest.length !== 1) return { error: usage };
+  for (const n of [block, ...(mode.kind === 'replace' ? [mode.from] : [])]) if (ctx.known && !ctx.known(n)) return unknownBlock('fill', n);
+  return { op: 'fill', box: b.box, block, mode, yes: c.yes, empty: false };
+}
+
+/** `!clone` words. */
+export function parseCloneArgs(args: readonly string[], ctx: ParseCtx): CloneAsk | Confirm | Err {
+  if (args.length === 0) return { error: CLONE_USAGE };
+  const c = confirmOf(args);
+  if ('confirm' in c) return c;
+  const b = parseBoxWords(c.words, ctx.feet, ctx.yaw, CLONE_USAGE, ctx.waypoint);
+  if ('error' in b) return b;
+  const rest = c.words.slice(b.used);
+  if (lower(rest[0]) !== 'to') return { error: CLONE_USAGE };
+  const at = parseCorner(rest.slice(1), ctx, CLONE_USAGE);
+  if ('error' in at) return at;
+  const flags = rest.slice(1 + at.used).map(lower);
+  if (flags.some((f) => f !== 'masked' && f !== 'move') || new Set(flags).size !== flags.length) return { error: CLONE_USAGE };
+  return { op: 'clone', box: b.box, to: at.at, masked: flags.includes('masked'), move: flags.includes('move'), yes: c.yes };
+}
+
+/** `!structure` words. */
+export function parseStructureArgs(args: readonly string[], ctx: ParseCtx): StructureAsk | Err {
+  const sub = lower(args[0]);
+  if (args.length === 1 && (sub === 'yes' || sub === 'no')) return { confirm: sub };
+  if (sub === 'list' && args.length === 1) return { op: 'list' };
+  if (sub === 'delete' && args.length === 2) {
+    const n = structureName(args[1]);
+    return typeof n === 'string' ? { op: 'delete', name: n } : n;
+  }
+  if (sub === 'save') {
+    const n = structureName(args[1]);
+    if (typeof n !== 'string') return n;
+    const b = parseBoxWords(args.slice(2), ctx.feet, ctx.yaw, STRUCTURE_USAGE, ctx.waypoint);
+    if ('error' in b) return b;
+    if (2 + b.used !== args.length) return { error: STRUCTURE_USAGE };
+    return { op: 'save', name: n, box: b.box };
+  }
+  if (sub === 'load') {
+    const c = confirmOf(args.slice(1));
+    if ('confirm' in c) return { error: STRUCTURE_USAGE };
+    const n = structureName(c.words[0]);
+    if (typeof n !== 'string') return n;
+    const at = parseCorner(c.words.slice(1), ctx, STRUCTURE_USAGE);
+    if ('error' in at) return at;
+    let rotate: Rotation = 0;
+    let mirror: Mirror = 'none';
+    const rest = c.words.slice(1 + at.used).map(lower);
+    for (let i = 0; i < rest.length; i += 2) {
+      const [k, v] = [rest[i], rest[i + 1]];
+      if (k === 'rotate' && (v === '90' || v === '180' || v === '270')) rotate = Number(v) as Rotation;
+      else if (k === 'mirror' && (v === 'x' || v === 'z' || v === 'xz')) mirror = v;
+      else return { error: STRUCTURE_USAGE };
+    }
+    return { op: 'load', name: n, to: at.at, rotate, mirror, yes: c.yes };
+  }
+  return { error: STRUCTURE_USAGE };
+}
+
+/** `!undo` words. */
+export function parseUndoArgs(args: readonly string[]): UndoAsk | Err {
+  const a = lower(args[0]);
+  if (args.length === 0) return { op: 'preview' };
+  if (args.length === 1 && (a === 'yes' || a === 'no')) return { confirm: a };
+  if (args.length === 1 && a === 'list') return { op: 'list' };
+  return { error: UNDO_USAGE };
+}
+
+// ---- boxes and parts ------------------------------------------------------------------------------------------------
+
+const at = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
+const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+
+/** `12 x 4 x 9` (x, y, z). */
+export function sizeWords(b: Box): string {
+  const s = boxSize(b);
+  return `${s.x} x ${s.y} x ${s.z}`;
+}
+
+/** `12 x 4 x 9 (432 blocks) at 1 2 3 to 12 5 11`. */
+export function boxWords(b: Box): string {
+  return `${sizeWords(b)} (${boxCells(b)} block${boxCells(b) === 1 ? '' : 's'}) at ${at(b.min)} to ${at(b.max)}`;
+}
+
+export function boxesOverlap(a: Box, b: Box): boolean {
+  return a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y && a.min.z <= b.max.z && b.min.z <= a.max.z;
+}
+
+/** One command and one structure take the whole box. */
+export function fitsOne(b: Box): boolean {
+  const s = boxSize(b);
+  return s.x * s.y * s.z <= COMMAND_BLOCKS && s.x <= STRUCTURE_MAX.x && s.y <= STRUCTURE_MAX.y && s.z <= STRUCTURE_MAX.z;
+}
+
+/**
+ * The parts box `b` is sent in: the box itself when it fits one command and one structure; else tiles of at most
+ * `side` a side (the quarry's layerParts, row by row) and as many layers each as `max` blocks allow (a structure's
+ * height at most), the layers top first (`topFirst`: a part made air never gets what falls from the one above it) or
+ * bottom first.
+ */
+export function splitBox(b: Box, topFirst: boolean, max = COMMAND_BLOCKS, side = PART_SIDE): Box[] {
+  if (fitsOne(b) && boxCells(b) <= max) return [b];
+  const s = boxSize(b);
+  const tiles = layerParts(b, b.min.y, undefined, side);
+  const tx = Math.max(...tiles.map((t) => t.max.x - t.min.x + 1));
+  const tz = Math.max(...tiles.map((t) => t.max.z - t.min.z + 1));
+  const h = Math.max(1, Math.min(STRUCTURE_MAX.y, Math.floor(max / (tx * tz))));
+  const slabs = runs(b.min.y, s.y, h);
+  if (topFirst) slabs.reverse();
+  const out: Box[] = [];
+  for (const [y0, y1] of slabs) for (const t of tiles) out.push({ min: { ...t.min, y: y0 }, max: { ...t.max, y: y1 } });
+  return out;
+}
+
+/** The faces of a box (bottom, top, then the four sides between them), none overlapping; a box 2 or less thick is all face. */
+export function shellBoxes(b: Box): Box[] {
+  const s = boxSize(b);
+  if (s.x <= 2 || s.y <= 2 || s.z <= 2) return [b];
+  const { min, max } = b;
+  const y0 = min.y + 1;
+  const y1 = max.y - 1;
+  return [
+    { min, max: { ...max, y: min.y } },
+    { min: { ...min, y: max.y }, max },
+    { min: { x: min.x, y: y0, z: min.z }, max: { x: max.x, y: y1, z: min.z } },
+    { min: { x: min.x, y: y0, z: max.z }, max: { x: max.x, y: y1, z: max.z } },
+    { min: { x: min.x, y: y0, z: min.z + 1 }, max: { x: min.x, y: y1, z: max.z - 1 } },
+    { min: { x: max.x, y: y0, z: min.z + 1 }, max: { x: max.x, y: y1, z: max.z - 1 } },
+  ];
+}
+
+/** The inside of a box (undefined when it has none). */
+export function innerBox(b: Box): Box | undefined {
+  const s = boxSize(b);
+  if (s.x <= 2 || s.y <= 2 || s.z <= 2) return undefined;
+  return { min: add(b.min, { x: 1, y: 1, z: 1 }), max: sub(b.max, { x: 1, y: 1, z: 1 }) };
+}
+
+const onShell = (b: Box, c: Vec3): boolean => c.x === b.min.x || c.x === b.max.x || c.y === b.min.y || c.y === b.max.y || c.z === b.min.z || c.z === b.max.z;
+
+// ---- commands -------------------------------------------------------------------------------------------------------
+
+/** Every command operator mode sends starts so: never /clear (the inventory command), never anything of !run's refusals. */
+const SENDABLE = /^\/(fill|clone|structure) /;
+
+export function sendable(cmd: string): boolean {
+  return SENDABLE.test(cmd) && !/[\r\n]/.test(cmd);
+}
+
+export function fillCommand(b: Box, block: string, mode: FillMode): string {
+  const m = mode.kind === 'all' ? '' : mode.kind === 'replace' ? ` replace ${mode.from}` : ` ${mode.kind}`;
+  return `/fill ${at(b.min)} ${at(b.max)} ${block}${m}`;
+}
+
+export function cloneCommand(src: Box, dest: Vec3, masked: boolean, move: boolean): string {
+  return `/clone ${at(src.min)} ${at(src.max)} ${at(dest)} ${masked ? 'masked' : 'replace'} ${move ? 'move' : 'normal'}`;
+}
+
+/** Blocks and their block entities (chests keep what they hold), no entities, on the world's disk. */
+export function saveCommand(name: string, b: Box): string {
+  return `/structure save ${name} ${at(b.min)} ${at(b.max)} false disk true`;
+}
+
+export function loadCommand(name: string, to: Vec3, rotate: Rotation = 0, mirror: Mirror = 'none'): string {
+  return `/structure load ${name} ${at(to)} ${rotate}_degrees ${mirror} false true`;
+}
+
+export function deleteCommand(name: string): string {
+  return `/structure delete ${name}`;
+}
+
+/** The structure names of undo entry `n` in `parts` parts. */
+export function undoNames(n: number, parts: number): string[] {
+  return parts === 1 ? [`${UNDO_PREFIX}${n}`] : Array.from({ length: parts }, (_, k) => `${UNDO_PREFIX}${n}_${k + 1}`);
+}
+
+// ---- plans ----------------------------------------------------------------------------------------------------------
+
+export interface OpStep {
+  cmd: string;
+  /** The box the command changes. */
+  box: Box;
+  /** A fill's block and mode, and the box its mode reads (a hollow's shell is the whole box's). */
+  fill?: { block: string; mode: FillMode; whole: Box };
+}
+
+export type PlanKind = 'fill' | 'clone' | 'load' | 'undo';
+
+export interface OpPlan {
+  kind: PlanKind;
+  /** The chat command (`fill`, `empty`, `clone`, `structure`, `undo`). */
+  command: OperatorCommand;
+  /** What it does, in a few words: `fill 12 x 4 x 9 at 1 2 3 to 12 5 11 with oak_planks`. */
+  label: string;
+  /** The boxes it changes (checked, counted, saved for undo). */
+  changes: Box[];
+  /** The boxes it only reads (a clone's source, unless `move`). */
+  reads: Box[];
+  steps: OpStep[];
+  /** What is saved for !undo first (none for !undo itself). */
+  saves: Box[];
+  /** Cells the changed boxes hold. */
+  blocks: number;
+  fill?: FillAsk;
+  clone?: CloneAsk;
+  load?: LoadAsk & { size: Vec3 };
+  undo?: UndoEntry;
+}
+
+const total = (bs: readonly Box[]): number => bs.reduce((n, b) => n + boxCells(b), 0);
+
+function modeWords(m: FillMode): string {
+  return m.kind === 'all' ? '' : m.kind === 'replace' ? ` in place of ${m.from}` : ` (${m.kind})`;
+}
+
+/** The fills a fill asks for: the box itself in one command, else hollow and outline as their faces (and the inside as air). */
+export function fillOps(a: Pick<FillAsk, 'box' | 'block' | 'mode'>): { box: Box; block: string; mode: FillMode }[] {
+  const { box, block, mode } = a;
+  if (fitsOne(box) || (mode.kind !== 'hollow' && mode.kind !== 'outline')) return [{ box, block, mode }];
+  const out: { box: Box; block: string; mode: FillMode }[] = [];
+  const inner = mode.kind === 'hollow' ? innerBox(box) : undefined;
+  if (inner) out.push({ box: inner, block: 'air', mode: { kind: 'all' } });
+  for (const f of shellBoxes(box)) out.push({ box: f, block, mode: { kind: 'all' } });
+  return out;
+}
+
+export function fillPlan(a: FillAsk): OpPlan {
+  const steps: OpStep[] = [];
+  for (const op of fillOps(a)) for (const p of splitBox(op.box, op.block === 'air')) steps.push({ cmd: fillCommand(p, op.block, op.mode), box: p, fill: { block: op.block, mode: op.mode, whole: op.box } });
+  const where = `${sizeWords(a.box)} at ${at(a.box.min)} to ${at(a.box.max)}`;
+  return {
+    kind: 'fill',
+    command: a.empty ? 'empty' : 'fill',
+    label: a.empty ? `empty ${where}` : `fill ${where} with ${a.block}${modeWords(a.mode)}`,
+    changes: [a.box],
+    reads: [],
+    steps,
+    saves: steps.map((s) => s.box),
+    blocks: boxCells(a.box),
+    fill: a,
+  };
+}
+
+/** The copy's box: the source's size from the corner `to`. */
+export function cloneDest(a: Pick<CloneAsk, 'box' | 'to'>): Box {
+  return { min: { ...a.to }, max: add(a.to, sub(a.box.max, a.box.min)) };
+}
+
+export function clonePlan(a: CloneAsk): OpPlan {
+  const dest = cloneDest(a);
+  const parts = splitBox(a.box, false);
+  const steps = parts.map((p) => {
+    const d = add(a.to, sub(p.min, a.box.min));
+    return { cmd: cloneCommand(p, d, a.masked, a.move), box: { min: d, max: add(d, sub(p.max, p.min)) } };
+  });
+  const flags = [a.masked ? 'masked' : '', a.move ? 'move' : ''].filter(Boolean).join(', ');
+  return {
+    kind: 'clone',
+    command: 'clone',
+    label: `clone ${sizeWords(a.box)} at ${at(a.box.min)} to ${at(a.box.max)} onto ${at(dest.min)} to ${at(dest.max)}${flags ? ` (${flags})` : ''}`,
+    changes: a.move ? [dest, a.box] : [dest],
+    reads: a.move ? [] : [a.box],
+    steps,
+    saves: [...steps.map((s) => s.box), ...(a.move ? parts : [])],
+    blocks: boxCells(dest) + (a.move ? boxCells(a.box) : 0),
+    clone: a,
+  };
+}
+
+/** The size a structure of size `s` takes once rotated. */
+export function rotatedSize(s: Vec3, rotate: Rotation): Vec3 {
+  return rotate === 90 || rotate === 270 ? { x: s.z, y: s.y, z: s.x } : { ...s };
+}
+
+export function loadPlan(a: LoadAsk, size: Vec3): OpPlan {
+  const r = rotatedSize(size, a.rotate);
+  const target = { min: { ...a.to }, max: add(a.to, { x: r.x - 1, y: r.y - 1, z: r.z - 1 }) };
+  const turned = [a.rotate ? `rotated ${a.rotate}` : '', a.mirror !== 'none' ? `mirrored ${a.mirror}` : ''].filter(Boolean).join(', ');
+  return {
+    kind: 'load',
+    command: 'structure',
+    label: `structure ${a.name} (${sizeWords(target)}${turned ? `, ${turned}` : ''}) at ${at(target.min)} to ${at(target.max)}`,
+    changes: [target],
+    reads: [],
+    steps: [{ cmd: loadCommand(a.name, a.to, a.rotate, a.mirror), box: target }],
+    saves: splitBox(target, false),
+    blocks: boxCells(target),
+    load: { ...a, size },
+  };
+}
+
+export function undoPlan(e: UndoEntry): OpPlan {
+  const boxes = e.parts.map((p) => ({ min: p.min, max: p.max }));
+  return {
+    kind: 'undo',
+    command: 'undo',
+    label: `undo ${e.label}`,
+    changes: boxes,
+    reads: [],
+    steps: e.parts.map((p) => ({ cmd: loadCommand(p.name, p.min), box: { min: p.min, max: p.max } })),
+    saves: [],
+    blocks: total(boxes),
+    undo: e,
+  };
+}
+
+// ---- what changes, read from the world model ------------------------------------------------------------------------
+
+export type BlockAt = (p: Vec3) => { name: string } | undefined;
+
+/** What a plan does to the cells: per new block the blocks it replaces, the cells left as they are, the first cell not loaded. */
+export interface Tally {
+  /** New block -> (block there now -> cells). `?` for a structure (the bot cannot see what it holds). */
+  into: Map<string, Map<string, number>>;
+  /** Cells that already are the new block. */
+  same: number;
+  /** Cells the command leaves (keep, replace, masked air). */
+  kept: number;
+  unloaded?: Vec3;
+  /** A clone: the blocks the copy puts down where something else is (by kind). */
+  copy?: Map<string, number>;
+}
+
+/** The group key of a clone's cells in Tally.into (the copy's blocks are in Tally.copy). */
+export const COPY = '@copy';
+
+const bare = (n: string): string => n.replace(/^minecraft:/, '');
+
+function bump(m: Map<string, Map<string, number>>, to: string, from: string): void {
+  let g = m.get(to);
+  if (!g) m.set(to, (g = new Map<string, number>()));
+  g.set(from, (g.get(from) ?? 0) + 1);
+}
+
+/** Walk box `b` (y, z, x), calling `fn` with each cell's block; the first cell not loaded stops it. */
+function walk(b: Box, blockAt: BlockAt, fn: (c: Vec3, name: string) => void): Vec3 | undefined {
+  for (let y = b.min.y; y <= b.max.y; y++)
+    for (let z = b.min.z; z <= b.max.z; z++)
+      for (let x = b.min.x; x <= b.max.x; x++) {
+        const c = { x, y, z };
+        const blk = blockAt(c);
+        if (!blk) return c;
+        fn(c, bare(blk.name));
+      }
+  return undefined;
+}
+
+/** The new block of one cell of a fill of `block` over `whole` (undefined: the cell is left). */
+export function cellTarget(block: string, mode: FillMode, whole: Box, c: Vec3, name: string): string | undefined {
+  switch (mode.kind) {
+    case 'all':
+      return block;
+    case 'keep':
+      return name === 'air' ? block : undefined;
+    case 'replace':
+      return name === mode.from ? block : undefined;
+    case 'hollow':
+      return onShell(whole, c) ? block : 'air';
+    case 'outline':
+      return onShell(whole, c) ? block : undefined;
+  }
+}
+
+/** The cells a fill step changes by the world model (undefined: not a fill, or a cell not loaded). */
+export function stepChanges(s: OpStep, blockAt: BlockAt): number | undefined {
+  const f = s.fill;
+  if (!f) return undefined;
+  let n = 0;
+  const u = walk(s.box, blockAt, (c, name) => {
+    const to = cellTarget(f.block, f.mode, f.whole, c, name);
+    if (to !== undefined && to !== name) n++;
+  });
+  return u ? undefined : n;
+}
+
+/** What plan `p` changes, cell by cell, from the world model. */
+export function tallyPlan(p: OpPlan, blockAt: BlockAt): Tally {
+  const t: Tally = { into: new Map(), same: 0, kept: 0 };
+  const count = (to: string | undefined, from: string): void => {
+    if (to === undefined) t.kept++;
+    else if (to === from) t.same++;
+    else bump(t.into, to, from);
+  };
+  const go = (b: Box, fn: (c: Vec3, name: string) => void): boolean => {
+    const u = walk(b, blockAt, fn);
+    if (u) t.unloaded = u;
+    return !u;
+  };
+  if (p.fill) {
+    const a = p.fill;
+    go(a.box, (c, n) => count(cellTarget(a.block, a.mode, a.box, c, n), n));
+  } else if (p.clone) {
+    const a = p.clone;
+    const off = sub(a.box.min, a.to);
+    // the source is read first (it must be loaded too)
+    const src = new Map<string, string>();
+    if (!go(a.box, (c, n) => src.set(`${c.x},${c.y},${c.z}`, n))) return t;
+    const copy = new Map<string, number>();
+    if (!go(cloneDest(a), (c, n) => {
+      const s = src.get(`${c.x + off.x},${c.y + off.y},${c.z + off.z}`) ?? 'air';
+      if (a.masked && s === 'air') t.kept++;
+      else if (s === n) t.same++;
+      else {
+        bump(t.into, COPY, n);
+        copy.set(s, (copy.get(s) ?? 0) + 1);
+      }
+    })) return t;
+    t.copy = copy;
+    // a move leaves air where the box was (the copy never overlaps it: refused)
+    if (a.move) for (const n of src.values()) count('air', n);
+  } else {
+    for (const b of p.changes) if (!go(b, (_c, n) => bump(t.into, '?', n))) return t;
+  }
+  return t;
+}
+
+/** `301 stone, 88 dirt, 43 air` (the most first; past `n` kinds: `and 12 more of 3 kinds`). */
+export function kindsWords(m: ReadonlyMap<string, number>, n = 4): string {
+  const rows = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const shown = rows.slice(0, n).map(([k, v]) => `${v} ${k}`);
+  const rest = rows.slice(n);
+  const more = rest.reduce((s, [, v]) => s + v, 0);
+  return `${shown.join(', ')}${rest.length ? ` and ${more} more of ${rest.length} kind${rest.length === 1 ? '' : 's'}` : ''}`;
+}
+
+/** The changes in words: `301 stone, 88 dirt, 43 air -> oak_planks`; groups joined by `; `. */
+export function changeWords(t: Tally, structure?: string): string {
+  const groups = [...t.into].sort((a, b) => sumOf(b[1]) - sumOf(a[1]));
+  const parts = groups.map(([to, from]) => (to === '?' ? `${kindsWords(from)} -> ${structure ?? 'what was saved'}` : to === COPY ? `${kindsWords(from)} -> the copy's ${kindsWords(t.copy ?? new Map(), 3)}` : `${kindsWords(from)} -> ${to}`));
+  return parts.join('; ');
+}
+
+const sumOf = (m: ReadonlyMap<string, number>): number => [...m.values()].reduce((s, v) => s + v, 0);
+
+/** Cells the plan changes (by the tally). */
+export function changedCells(t: Tally): number {
+  let n = 0;
+  for (const g of t.into.values()) n += sumOf(g);
+  return n;
+}
+
+// ---- refusals and warnings ------------------------------------------------------------------------------------------
+
+/** Blocks whose items go with them when a command replaces them (an ender chest's are the player's own, kept). */
+const HOLDS_ITEMS = new Set(['chest', 'trapped_chest', 'barrel', 'furnace', 'lit_furnace', 'blast_furnace', 'lit_blast_furnace', 'smoker', 'lit_smoker', 'hopper', 'dispenser', 'dropper', 'crafter', 'brewing_stand', 'lectern', 'jukebox', 'chiseled_bookshelf', 'decorated_pot']);
+
+export function holdsItems(name: string): boolean {
+  const n = bare(name);
+  return HOLDS_ITEMS.has(n) || n.endsWith('shulker_box');
+}
+
+export interface Site {
+  /** `file house`, `fill 5x3x5`. */
+  label: string;
+  box: Box;
+  /** The builder is working on it now (or it goes on by itself after a restart). */
+  running: boolean;
+  /** `running`, `stopped`, `done`. */
+  state: string;
+}
+
+export interface Facts {
+  blockAt: BlockAt;
+  /** The other players the bot sees: names and feet. */
+  players: readonly { name: string; feet: Vec3 }[];
+  /** The bot's feet. */
+  self: Vec3 | undefined;
+  sites: readonly Site[];
+}
+
+export interface Checked {
+  /** Why it may not run (undefined: it may). */
+  refusal?: string;
+  warnings: string[];
+  tally?: Tally;
+}
+
+/** The first chunk column of `b` the world model does not have (a cell of it), undefined when all are loaded. */
+export function unloadedIn(b: Box, blockAt: BlockAt): Vec3 | undefined {
+  const y = Math.max(WORLD_MIN_Y, Math.min(WORLD_MAX_Y, b.min.y));
+  const xs: number[] = [];
+  for (let x = b.min.x; x <= b.max.x; x = (Math.floor(x / 16) + 1) * 16) xs.push(x);
+  const zs: number[] = [];
+  for (let z = b.min.z; z <= b.max.z; z = (Math.floor(z / 16) + 1) * 16) zs.push(z);
+  for (const x of xs) for (const z of zs) if (!blockAt({ x, y, z })) return { x, y, z };
+  return undefined;
+}
+
+/**
+ * May plan `p` run, and what should the owner know first. Refused: a box outside the world or over
+ * OPERATOR_MAX_BLOCKS, not loaded, with a player in or on a changed box (the bot too), or over a running build's site;
+ * a fill with nothing to change. Warned: containers and blocks someone built among the cells it replaces, a site the
+ * builder keeps. `tally`: false for the checks without the count (a quick recheck).
+ */
+export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
+  const no = (why: string): Checked => ({ refusal: `${p.command}: cannot run it: ${why}`, warnings: [] });
+  const all = [...p.changes, ...p.reads];
+  for (const b of all) {
+    if (b.min.y < WORLD_MIN_Y) return no(`the box reaches below the world (y ${WORLD_MIN_Y} is the lowest)`);
+    if (b.max.y > WORLD_MAX_Y) return no(`the box reaches above the world (y ${WORLD_MAX_Y} is the highest)`);
+  }
+  if (p.blocks > OPERATOR_MAX_BLOCKS) return no(`${p.blocks} blocks is more than one go takes (${OPERATOR_MAX_BLOCKS}): do it in smaller boxes`);
+  for (const b of all) {
+    const u = unloadedIn(b, f.blockAt);
+    if (u) return no(`the box is not loaded (${at(u)}): !goto near it first, then ask again`);
+  }
+  for (const b of p.changes) {
+    const pl = f.players.find((q) => playerOver(b, [q.feet]));
+    if (pl) return no(`${pl.name} is in or on the box (at ${at(floorV(pl.feet))}): ask them to step off, then ask again`);
+    if (f.self && playerOver(b, [f.self])) return no(`I am in or on the box (at ${at(floorV(f.self))}): move me off it first (!goto), then ask again`);
+  }
+  if (p.clone && boxesOverlap(p.clone.box, cloneDest(p.clone))) return no('the copy would overlap its own box: put the corner farther away');
+  const warnings: string[] = [];
+  for (const s of f.sites) {
+    if (!p.changes.some((b) => boxesOverlap(b, s.box))) continue;
+    if (s.running) return no(`the box overlaps the build running at ${at(s.box.min)} to ${at(s.box.max)} (${s.label}): !build stop first, or pick another box`);
+    warnings.push(`it overlaps the site of the build ${s.label} (${s.state}) at ${at(s.box.min)} to ${at(s.box.max)}`);
+  }
+  if (!tally) return { warnings };
+  const t = tallyPlan(p, f.blockAt);
+  if (t.unloaded) return no(`the box is not loaded (${at(t.unloaded)}): !goto near it first, then ask again`);
+  if (p.kind !== 'load' && p.kind !== 'undo' && changedCells(t) === 0) return { refusal: `${p.command}: nothing to change (${t.same ? `${t.same} already as asked` : 'no block there matches'}${t.kept ? `, ${t.kept} left as they are` : ''})`, warnings: [], tally: t };
+  const replaced = new Map<string, number>();
+  for (const g of t.into.values()) for (const [k, v] of g) replaced.set(k, (replaced.get(k) ?? 0) + v);
+  const items = new Map([...replaced].filter(([k]) => holdsItems(k)));
+  // an undo replaces what the change put there: only what holds items is worth a word
+  const built = new Map([...replaced].filter(([k]) => p.kind !== 'undo' && !holdsItems(k) && isBuiltBlock(k)));
+  const careful: string[] = [];
+  if (items.size) careful.push(`${kindsWords(items, 3)} (what they hold goes too; !undo puts it back)`);
+  if (built.size) careful.push(`${sumOf(built)} block${sumOf(built) === 1 ? '' : 's'} someone built (${kindsWords(built, 3)})`);
+  if (careful.length) warnings.unshift(`it replaces ${careful.join(' and ')}`);
+  return { warnings, tally: t };
+}
+
+const floorV = (p: Vec3): Vec3 => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) });
+
+// ---- the lines ------------------------------------------------------------------------------------------------------
+
+/** How many commands a plan sends, in words: `1 command` / `4 parts, 8 commands with the undo saves`. */
+export function commandWords(p: OpPlan): string {
+  const n = p.steps.length + p.saves.length;
+  if (p.kind === 'undo') return `${p.steps.length} command${p.steps.length === 1 ? '' : 's'}`;
+  if (p.steps.length === 1 && p.saves.length <= 1) return 'one command, after saving what is there for !undo';
+  return `${p.steps.length} part${p.steps.length === 1 ? '' : 's'} of at most ${COMMAND_BLOCKS} blocks, ${n} commands with the saves for !undo`;
+}
+
+/** The preview: what changes (one line), the warnings (one line or none), and what runs it. */
+export function previewLines(p: OpPlan, c: Checked, ago?: string): { summary: string; careful: string | undefined; hint: string } {
+  const cmd = p.command;
+  const t = c.tally;
+  let summary: string;
+  if (p.fill) summary = `${cmd}: ${boxWords(p.fill.box)}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} already ${p.fill.block}` : ''}${t?.kept ? `; ${t.kept} left as they are` : ''}`;
+  else if (p.clone) summary = `clone: ${boxWords(p.clone.box)} onto ${at(cloneDest(p.clone).min)} to ${at(cloneDest(p.clone).max)}${p.clone.move ? ' (moved: the box becomes air)' : ''}: ${t ? changeWords(t) : '?'}${t?.same ? `; ${t.same} the same already` : ''}${t?.kept ? `; ${t.kept} left as they are (masked)` : ''}`;
+  else if (p.load) summary = `structure: load ${p.load.name} at ${boxWords(p.changes[0]!)}${p.load.rotate ? `, rotated ${p.load.rotate}` : ''}${p.load.mirror !== 'none' ? `, mirrored ${p.load.mirror}` : ''}: ${t ? changeWords(t, p.load.name) : '?'}`;
+  else summary = `undo: puts back what ${p.undo?.label ?? 'the last command'} changed${ago ? ` ${ago}` : ''}: ${p.changes.map((b) => `${at(b.min)} to ${at(b.max)}`).slice(0, 2).join(', ')}${p.changes.length > 2 ? ` and ${p.changes.length - 2} more parts` : ''} (${p.blocks} blocks${t ? `, now ${kindsWords(t.into.get('?') ?? new Map(), 3)}` : ''})`;
+  const careful = c.warnings.length ? `${cmd}: careful: ${c.warnings.join('; ')}` : undefined;
+  const hint = `${cmd}: !${cmd} yes runs it (${commandWords(p)}); !${cmd} no drops it`;
+  return { summary, careful, hint };
+}
+
+// ---- the server's answer --------------------------------------------------------------------------------------------
+
+export interface Answer {
+  ok: boolean;
+  successCount: number;
+  messageId?: string;
+  params: readonly string[];
+  error?: string;
+}
+
+/** A refused or unanswered command in words a player reads, with the server's own words in brackets. */
+export function serverWords(r: Answer): string {
+  if (r.error) return r.error === 'timeout' ? 'the server did not answer in time' : r.error === 'not_spawned' ? 'I am not in the game' : r.error === 'rate_limited' ? 'too many commands this minute' : r.error.replace(/_/g, ' ');
+  const id = r.messageId ?? 'no message';
+  const words = r.params.length ? `${id} [${r.params.join(', ').slice(0, 80)}]` : id;
+  let plain = '';
+  if (/permission|not\s*op/i.test(id)) plain = "I am not op'd: op me, then ask again";
+  else if (/cheat|disabled/i.test(id)) plain = 'cheats are off on this world';
+  else if (/toomany/i.test(id)) plain = 'too many blocks for one command';
+  else if (/outofworld|notloaded|unloaded|loaded/i.test(id)) plain = 'that place is not loaded: !goto near it';
+  else if (/overlap/i.test(id)) plain = 'the copy overlaps its own box';
+  else if (/notfound|doesnotexist|unknown/i.test(id)) plain = 'the server does not know it';
+  return plain ? `${plain} (${words})` : words;
+}
+
+/** The blocks a /fill or /clone answer says it changed (its first number), else its success count. */
+export function changedOf(r: Answer): number {
+  const n = r.params.map(Number).find((v) => Number.isFinite(v));
+  return n ?? r.successCount;
+}
+
+// ---- the book: the undo entries and the structures saved by name ----------------------------------------------------
+
+export interface UndoPart {
+  name: string;
+  min: Vec3;
+  max: Vec3;
+}
+
+export interface UndoEntry {
+  n: number;
+  /** The plan's label (`fill 12 x 4 x 9 at ... with oak_planks`). */
+  label: string;
+  /** Date.now() of the save. */
+  at: number;
+  parts: UndoPart[];
+}
+
+export interface StructureEntry {
+  name: string;
+  size: Vec3;
+  /** Where it was saved from. */
+  from: Box;
+  at: number;
+}
+
+export interface BookData {
+  v: 1;
+  next: number;
+  undo: UndoEntry[];
+  structures: StructureEntry[];
+}
+
+/** The book's file: BEDROCKBOT_OPERATOR_DIR/<server>.json, else <config dir>/operator/<server>.json, else none (memory). */
+export function operatorFile(values: Readonly<Record<string, unknown>> | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (!values) return undefined;
+  const loc = waypointsLocation(values, env);
+  const name = `${loc.server.replace(/[^\w.-]/g, '_')}.json`;
+  if (env.BEDROCKBOT_OPERATOR_DIR) return join(env.BEDROCKBOT_OPERATOR_DIR, name);
+  return loc.file ? join(dirname(dirname(loc.file)), 'operator', name) : undefined;
+}
+
+const isVec = (v: unknown): v is Vec3 => typeof v === 'object' && v !== null && ['x', 'y', 'z'].every((k) => Number.isInteger((v as Record<string, unknown>)[k]));
+
+/**
+ * What the bot saved: the undo entries (newest last, at most UNDO_KEEP) and the structures `!structure save` made. Kept
+ * in a file (atomically: a temporary file, then a rename) so a restart still knows what `!undo` puts back.
+ */
+export class OperatorBook {
+  private data: BookData = { v: 1, next: 1, undo: [], structures: [] };
+  private readonly file: string | undefined;
+  private readonly warn: (m: string) => void;
+
+  constructor(file: string | undefined, warn: (m: string) => void = () => undefined) {
+    this.file = file;
+    this.warn = warn;
+    this.load();
+  }
+
+  private load(): void {
+    if (!this.file || !existsSync(this.file)) return;
+    try {
+      const d = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<BookData>;
+      if (d?.v !== 1) throw new Error('not an operator book (v 1)');
+      const undo = (Array.isArray(d.undo) ? d.undo : []).filter((e) => Number.isInteger(e?.n) && Array.isArray(e.parts) && e.parts.every((p) => typeof p?.name === 'string' && isVec(p.min) && isVec(p.max)));
+      const structures = (Array.isArray(d.structures) ? d.structures : []).filter((s) => typeof s?.name === 'string' && isVec(s.size) && isVec(s.from?.min) && isVec(s.from?.max));
+      const next = Math.max(Number.isInteger(d.next) ? d.next! : 1, ...undo.map((e) => e.n + 1));
+      this.data = { v: 1, next, undo, structures };
+    } catch (e) {
+      this.warn(`operator: ${this.file} could not be read (${e instanceof Error ? e.message : String(e)}): starting an empty book`);
+    }
+  }
+
+  private save(): void {
+    if (!this.file) return;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(this.data)}\n`);
+      renameSync(tmp, this.file);
+    } catch (e) {
+      this.warn(`operator: the book was not saved to ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  get path(): string | undefined {
+    return this.file;
+  }
+
+  /** The number of the next undo entry (taken: never given twice). */
+  takeNumber(): number {
+    const n = this.data.next++;
+    this.save();
+    return n;
+  }
+
+  /** Add an undo entry; the entries it pushes out (older than the newest UNDO_KEEP) are returned for their structures to go. */
+  addUndo(e: UndoEntry): UndoEntry[] {
+    this.data.undo.push(e);
+    const out = this.data.undo.length > UNDO_KEEP ? this.data.undo.splice(0, this.data.undo.length - UNDO_KEEP) : [];
+    this.save();
+    return out;
+  }
+
+  dropUndo(n: number): void {
+    const before = this.data.undo.length;
+    this.data.undo = this.data.undo.filter((e) => e.n !== n);
+    if (this.data.undo.length !== before) this.save();
+  }
+
+  lastUndo(): UndoEntry | undefined {
+    return this.data.undo.at(-1);
+  }
+
+  undoEntry(n: number): UndoEntry | undefined {
+    return this.data.undo.find((e) => e.n === n);
+  }
+
+  undos(): readonly UndoEntry[] {
+    return this.data.undo;
+  }
+
+  structure(name: string): StructureEntry | undefined {
+    return this.data.structures.find((s) => s.name === name);
+  }
+
+  structures(): readonly StructureEntry[] {
+    return this.data.structures;
+  }
+
+  putStructure(s: StructureEntry): void {
+    this.data.structures = [...this.data.structures.filter((x) => x.name !== s.name), s];
+    this.save();
+  }
+
+  dropStructure(name: string): void {
+    this.data.structures = this.data.structures.filter((s) => s.name !== name);
+    this.save();
+  }
+}
+
+/** `3 min ago`, `2 h ago`, `just now`. */
+export function agoWords(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 10) return 'just now';
+  if (s < 90) return `${s} s ago`;
+  const m = Math.round(s / 60);
+  if (m < 90) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}

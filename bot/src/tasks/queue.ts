@@ -182,6 +182,19 @@ export function queueRefusal(name: string, args: readonly string[], has: (name: 
   if (r) return r;
   if (a === 'stop') return 'it acts on the running work: type it when you want it';
   if (n === 'farm' && a !== 'new' && a !== 'status') return 'it farms until stopped (!farm new sets a plot up and ends)';
+  return operatorRefusal(n, args);
+}
+
+/**
+ * Decision 0157: an operator command changes the world at once, so the queue holds it only with `yes` at the end (its
+ * preview seen first: typed, or the panel's); a bare `yes` / `no` answers a preview that waits.
+ */
+function operatorRefusal(n: string, args: readonly string[]): string | undefined {
+  const a = (args[0] ?? '').toLowerCase();
+  const changes = n === 'fill' || n === 'empty' || n === 'clone' || n === 'undo' || (n === 'structure' && (a === 'load' || a === 'yes' || a === 'no'));
+  if (!changes || (n === 'undo' && (a === 'list' || a === 'yes') && args.length === 1)) return undefined;
+  if (args.length === 1 && (a === 'yes' || a === 'no')) return 'it answers a preview that waits: type it';
+  if ((args.at(-1) ?? '').toLowerCase() !== 'yes') return `it changes the world at once: see its preview first (type !${n} ...), then queue it with yes at the end`;
   return undefined;
 }
 

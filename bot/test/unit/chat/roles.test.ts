@@ -171,11 +171,13 @@ describe('the one check in the dispatch (the afk registry; the console an owner,
       expect(b.send(line(type, 'Alex', '!test cmd /time set day'))[0]).toMatch(/^!test: only the bot's owner/);
       expect(b.send(line(type, 'Alex', '!quit'))[0]).toMatch(/^!quit: only the bot's owner/);
       expect(b.send(line(type, 'Alex', '!brake on'))[0]).toMatch(/^!brake: only the bot's owner/);
+      // decision 0157: the world commands of operator mode are the owner's, with their own words
+      for (const c of ['!fill 1 60 1 3 62 3 stone yes', '!empty here 3 3 1', '!clone 0 60 0 1 61 1 to 9 60 0', '!structure list', '!undo yes']) expect(b.send(line(type, 'Alex', c))[0]).toBe(`!${c.slice(1).split(' ')[0]}: only the bot's owner may change the world with the game's commands (!fill, !empty, !clone, !structure, !undo); ask the owner`);
       expect(b.send(line(type, 'Alex', '!set guardRadius'))[0]).toMatch(/^guardRadius 16 /);
     }
     expect(b.settings.get('guardRadius')).toBe(16);
     expect(b.settings.get('members')).toBe('Alex');
-    expect(b.send(line('chat', 'Alex', '!role'))).toEqual(['you are a member: every command except settings, roles, the brake, !run, !test and !quit']);
+    expect(b.send(line('chat', 'Alex', '!role'))).toEqual(['you are a member: every command except settings, roles, the brake, !run, !test, !quit and the world commands (!fill, !empty, !clone, !structure, !undo)']);
   });
 
   it('a guest: the read-only commands; anything else refused once per 10 min, an unknown command ignored', () => {

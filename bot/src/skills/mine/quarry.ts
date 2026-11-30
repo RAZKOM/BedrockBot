@@ -215,7 +215,7 @@ export function tunnelSlice(feet: Vec3, dir: Dir, k: number, w: number, h: numbe
 }
 
 /** `n` blocks from `lo` cut into the fewest even runs of at most `side`: [start, end] each. */
-function runs(lo: number, n: number, side: number): [number, number][] {
+export function runs(lo: number, n: number, side: number): [number, number][] {
   const k = Math.max(1, Math.ceil(n / side));
   const out: [number, number][] = [];
   for (let i = 0; i < k; i++) out.push([lo + Math.floor((i * n) / k), lo + Math.floor(((i + 1) * n) / k) - 1]);
@@ -356,28 +356,54 @@ export function quarrySpec(box: Box, feet: Vec3, open?: (p: Vec3) => boolean): Q
   return { kind: 'quarry', label: `quarry ${sizeLabel(box)}`, box, slices: quarrySlices(box, corner), keep: staircase(box, near), start: { ...feet }, exit: stairHead(box, near, open), ...(parts > 1 ? { parts } : {}) };
 }
 
+/** A box read from the start of a command's words: the box, how many words it took, and the direction of a `here` box. */
+export type BoxWords = { box: Box; used: number; dir?: Dir } | { error: string };
+
+/**
+ * The box the first words of `args` give (`!quarry`'s, and the operator commands' of decision 0157):
+ *   here <w> <d> <depth> [north|south|east|west]   hereBox from the feet, the direction given or the way the bot faces
+ *   <x1> <y1> <z1> <x2> <y2> <z2>                   any box, the two corners inclusive and in any order
+ *   <waypoint> <waypoint>                           the box between two waypoints (only with `waypoint`)
+ * `usage` is the error of words that start a box but do not finish one. `waypoint` reads a name: its cell, a string
+ * that says why not (`waypoint x has no height`), or undefined when there is none.
+ */
+export function parseBoxWords(args: readonly string[], feet: Vec3, yaw: number | undefined, usage: string, waypoint?: (name: string) => Vec3 | string | undefined): BoxWords {
+  const a0 = (args[0] ?? '').toLowerCase();
+  if (a0 === 'here') {
+    const [w, d, depth] = [int(args[1]), int(args[2]), int(args[3])];
+    if (w === undefined || d === undefined || depth === undefined || w < 1 || d < 1 || depth < 1) return { error: usage };
+    const given = args[4] !== undefined ? parseDir(args[4]) : undefined;
+    const dir = given ?? dirFromYaw(yaw);
+    if (!dir) return { error: usage };
+    return { box: hereBox(feet, dir, w, d, depth), used: given ? 5 : 4, dir };
+  }
+  if (int(args[0]) !== undefined) {
+    const n = args.slice(0, 6).map(int);
+    if (n.length < 6 || n.some((v) => v === undefined)) return { error: usage };
+    return { box: boxOf({ x: n[0]!, y: n[1]!, z: n[2]! }, { x: n[3]!, y: n[4]!, z: n[5]! }), used: 6 };
+  }
+  if (!waypoint || args.length < 2) return { error: usage };
+  const cells: Vec3[] = [];
+  for (const name of args.slice(0, 2)) {
+    const c = waypoint(name);
+    if (c === undefined) return { error: `no waypoint "${name}" (!wp lists them); ${usage}` };
+    if (typeof c === 'string') return { error: c };
+    cells.push({ x: Math.floor(c.x), y: Math.floor(c.y), z: Math.floor(c.z) });
+  }
+  return { box: boxOf(cells[0]!, cells[1]!), used: 2 };
+}
+
 /** `!quarry` arguments (without stop / status). `yaw`: the bot's (the direction of `here` without one); `open`: stairHead's. */
 export function parseQuarryArgs(args: readonly string[], feet: Vec3, yaw: number | undefined, open?: (p: Vec3) => boolean): ParseResult {
-  let box: Box;
-  let facing: Dir | undefined;
-  if ((args[0] ?? '').toLowerCase() === 'here') {
-    if (args.length < 4 || args.length > 5) return { error: QUARRY_USAGE };
-    const [w, d, depth] = [int(args[1]), int(args[2]), int(args[3])];
-    if (w === undefined || d === undefined || depth === undefined || w < 1 || d < 1 || depth < 1) return { error: QUARRY_USAGE };
-    const dir = args[4] !== undefined ? parseDir(args[4]) : dirFromYaw(yaw);
-    if (!dir) return { error: `quarry: "${args[4]}" is no direction (north, south, east, west)` };
-    box = hereBox(feet, dir, w, d, depth);
-    facing = dir;
-  } else {
-    if (args.length !== 6) return { error: QUARRY_USAGE };
-    const n = args.map(int);
-    if (n.some((v) => v === undefined)) return { error: QUARRY_USAGE };
-    box = boxOf({ x: n[0]!, y: n[1]!, z: n[2]! }, { x: n[3]!, y: n[4]!, z: n[5]! });
-  }
-  const why = checkQuarryBox(box);
+  const here = (args[0] ?? '').toLowerCase() === 'here';
+  if (here ? args.length < 4 || args.length > 5 : args.length !== 6) return { error: QUARRY_USAGE };
+  const r = parseBoxWords(args, feet, yaw, QUARRY_USAGE);
+  if ('error' in r) return r;
+  if (r.used < args.length) return { error: `quarry: "${args[r.used]}" is no direction (north, south, east, west)` };
+  const why = checkQuarryBox(r.box);
   if (why) return { error: `quarry: ${why}` };
-  const spec = quarrySpec(box, feet, open);
-  return { spec: facing ? { ...spec, dir: facing } : spec };
+  const spec = quarrySpec(r.box, feet, open);
+  return { spec: here && r.dir ? { ...spec, dir: r.dir } : spec };
 }
 
 /** `!tunnel` arguments (without stop / status). */

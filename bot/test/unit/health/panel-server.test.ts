@@ -499,6 +499,12 @@ describe('panel sign-in (decision 0155)', () => {
     expect((await post(s.base, '!panel devices', { cookie: alex }).then(json)).replies).toEqual(["!panel: only the bot's owner may do that (settings, roles, the brake, !run, !test and !quit are theirs); ask the owner"]);
     expect(s.runtime.get('guardRadius')).toBe(16);
     const steve = await s.inGame('Steve');
+    // decision 0157: the preview of a world command is the owner's (the dispatch refuses a member the command itself: roles.test.ts)
+    const preview = (cookie: string) => fetch(`${s.base}/api/preview?cmd=${encodeURIComponent('!fill 1 60 1 3 60 3 stone')}`, { headers: { cookie } });
+    expect((await preview(alex)).status).toBe(403);
+    const pv = await preview(steve);
+    expect(pv.status).toBe(200);
+    expect(await pv.json()).toEqual({ ok: true, lines: [] }); // this task has no world commands
     const own = (await (await fetch(`${s.base}/api/devices`, { headers: { cookie: alex } })).json()) as { devices: { name: string }[] };
     expect(own.devices.map((d) => d.name)).toEqual(['safari-iphone']);
     const all = (await (await fetch(`${s.base}/api/devices`, { headers: { cookie: steve } })).json()) as { devices: { name: string; role: string }[] };

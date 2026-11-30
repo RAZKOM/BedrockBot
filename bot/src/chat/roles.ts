@@ -1,7 +1,8 @@
 // Who may do what (decision 0155, docs/commands.md "Who may do what"). Three roles:
 //
 //   owner    the `owners` of the config file (and the server console while consoleOwner is on): every command
-//   member   the `members` setting: every command except settings, roles, the brake, !run, !test and !quit
+//   member   the `members` setting: every command except settings, roles, the brake, !run, !test, !quit and the world
+//            commands (!fill, !empty, !clone, !structure, !undo: decision 0157)
 //   guest    everyone else: the read-only commands only (GUEST_COMMANDS)
 //
 // The role of every command line is decided in one place, Chat.handleLine (the dispatch), whatever door the line came
@@ -79,11 +80,14 @@ const first = (args: readonly string[]): string => (args[0] ?? '').toLowerCase()
 /** Reading is a member's, anything else an owner's (`!brake`, `!mode`). */
 const readOr = (read: readonly string[]) => (args: readonly string[]): Role => (read.includes(first(args)) ? 'member' : 'owner');
 
+/** Operator mode's world commands (decision 0157): the owner's alone. */
+export const WORLD_COMMANDS: readonly string[] = ['fill', 'empty', 'clone', 'structure', 'undo'];
+
 /**
  * Every command's required role. A member may do everything but change settings (`!set` with a value, `!mode`, the
  * `!verbose` levels, the settings a command sets on the side: `!sleep on|off` autoSleep, `!guard <radius>`
- * guardRadius, `!breed pen` chorePen), roles (the `members` setting, through `!set`), the brake, `!run`, `!test`
- * and `!quit`. A guest only the read-only commands. A command missing here needs an owner (closed by default).
+ * guardRadius, `!breed pen` chorePen), roles (the `members` setting, through `!set`), the brake, `!run`, `!test`,
+ * `!quit` and the world commands (WORLD_COMMANDS). A guest only the read-only commands. A command missing here needs an owner (closed by default).
  */
 export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   // read-only: everyone
@@ -99,6 +103,12 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   run: 'owner',
   test: 'owner',
   quit: 'owner',
+  // the world commands of operator mode (decision 0157): the game's /fill, /clone and /structure
+  fill: 'owner',
+  empty: 'owner',
+  clone: 'owner',
+  structure: 'owner',
+  undo: 'owner',
   set: (a) => (a.length <= 1 ? 'member' : 'owner'),
   mode: readOr(['', 'status']),
   verbose: (a) => (a.length <= 1 ? 'member' : 'owner'),
@@ -134,7 +144,7 @@ export const GUEST_COMMANDS: readonly string[] = Object.keys(COMMAND_ROLES).filt
 /** What `have` may do, in words (`!role`). */
 export function roleWords(r: Role, prefix = '!'): string {
   if (r === 'owner') return 'every command';
-  if (r === 'member') return `every command except settings, roles, the brake, ${prefix}run, ${prefix}test and ${prefix}quit`;
+  if (r === 'member') return `every command except settings, roles, the brake, ${prefix}run, ${prefix}test, ${prefix}quit and the world commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')})`;
   return `only ${GUEST_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}`;
 }
 
@@ -150,6 +160,7 @@ export function aRole(r: Role): string {
 
 /** The reply to a command the sender's role does not reach: what it needs and what they can do. */
 export function refusalText(prefix: string, name: string, need: Role): string {
+  if (WORLD_COMMANDS.includes(name)) return `${prefix}${name}: only the bot's owner may change the world with the game's commands (${WORLD_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}); ask the owner`;
   if (need === 'owner') return `${prefix}${name}: only the bot's owner may do that (settings, roles, the brake, ${prefix}run, ${prefix}test and ${prefix}quit are theirs); ask the owner`;
   return `${prefix}${name}: only the bot's owners and members may use it; you may use ${GUEST_COMMANDS.map((c) => `${prefix}${c}`).join(', ')} (an owner adds members with ${prefix}set members)`;
 }

@@ -7,6 +7,7 @@
 //   GET  /api/chests  the remembered containers (panel/memory.ts chestRows), the memory block's list
 //   GET  /api/marks  chests and herds near the bot (panel/marks.ts), the panel map's markers; decision 0062: ?cx=&cz=&r= a window, plus the block marks
 //   GET  /api/build  the full texts of the `!build` replies that left something out (the bill of a large build)
+//   GET  /api/preview?cmd=!fill...  decision 0157: the bot's own preview of an operator command ({ok, lines}; the owner's)
 //   GET  /tex/<block>.png  decision 0062: the block's top face (16 x 16) for the map's closest zooms; 404 = the map keeps the colour
 //   GET  /icons/<item>.png  the item's picture for the inventory cells (panel/icons/, decision 0046); 404 = the cell keeps its glyph
 //   POST /api/cmd    {"text":"!wp set panel"} -> {"ok":true,"replies":[...]}; 5 per second (429 beyond)
@@ -42,6 +43,8 @@ export interface PanelRouteDeps {
   tex?: (name: string) => Promise<Buffer | undefined>;
   /** GET /api/build: the full texts of the `!build` replies that left something out (chat/commands-build.ts texts()). */
   build?: () => unknown;
+  /** Decision 0157: GET /api/preview?cmd=: the preview of an operator command (chat/commands-operator.ts), for an owner. */
+  preview?: (cmd: string) => unknown;
 }
 
 /** Longest command line accepted (game chat is 512). */
@@ -146,6 +149,19 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
     if (path === '/api/build' && deps.build && read) { // the full texts of the build replies (the bill of a large build)
       try {
         send(res, 200, deps.build(), method === 'HEAD');
+      } catch (e) {
+        send(res, 500, { error: e instanceof Error ? e.message : String(e) });
+      }
+      return true;
+    }
+    if (path === '/api/preview' && deps.preview && read) { // decision 0157: what an operator command would change
+      if (principalOf(req)?.role !== 'owner') {
+        send(res, 403, { error: "the world commands are the owner's" });
+        return true;
+      }
+      try {
+        const cmd = new URL(req.url ?? '', 'http://panel').searchParams.get('cmd') ?? '';
+        send(res, 200, cmd.length > MAX_COMMAND_LENGTH ? { ok: false, lines: [`command longer than ${MAX_COMMAND_LENGTH} characters`] } : (deps.preview(cmd) ?? { ok: true, lines: [] }), method === 'HEAD');
       } catch (e) {
         send(res, 500, { error: e instanceof Error ? e.message : String(e) });
       }

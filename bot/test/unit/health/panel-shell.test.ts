@@ -5,7 +5,7 @@
 // job); who is signed in (GET /api/me) and the devices (Advanced, Access); the phone layout's CSS.
 import { describe, expect, it } from 'vitest';
 import { boxLimit, BUILD_MAX_BLOCKS, QUARRY_MAX_ACROSS } from '../../../src/health/panel/client/mapdefs.ts';
-import { allowed, NOT_QUEUED, readOnly, refusedLine, roleOf, runningLine } from '../../../src/health/panel/client/preview.ts';
+import { allowed, asksBot, NOT_QUEUED, readOnly, refusedLine, roleOf, runningLine } from '../../../src/health/panel/client/preview.ts';
 import { clockOf, countOf, meLine } from '../../../src/health/panel/client/shell.ts';
 import { argSuggestions, barCommand } from '../../../src/health/panel/client/commands.ts';
 import { codeOf, devicesOf } from '../../../src/health/panel/client/access.ts';
@@ -133,7 +133,7 @@ describe('the preview rules', () => {
     for (const c of ['!set fleeHealth 8', '!mode careful', '!brake release', '!queue add !set x 1', '!panel revoke x', '!run x', '!test cmd x', '!quit']) expect([c, allowed('member', c)]).toEqual([c, false]);
     for (const c of ['!status', '!pos', '!queue', '!role']) expect([c, allowed('guest', c)]).toEqual([c, true]);
     for (const c of ['!goto 1 2 3', '!queue add !pos', '!stock', '!say hi']) expect([c, allowed('guest', c)]).toEqual([c, false]);
-    expect(refusedLine('member')).toBe('A member may not change the settings, the roles or the brake, nor use !run, !test or !quit: the owner can.');
+    expect(refusedLine('member')).toBe('A member may not change the settings, the roles or the brake, nor use !run, !test, !quit or the world commands (!fill, !empty, !clone, !structure, !undo): the owner can.');
   });
 
   it('the preview says what the command dispatch says: every command of chat/roles.ts, for a member and a guest (a guard)', () => {
@@ -274,6 +274,35 @@ describe('who is signed in, and the devices', () => {
     expect(m.els.get('pv-run')!.disabled).toBe(false);
     // the CSS hides what a role may not do
     expect(renderPanelPage(fullState())).toContain('[data-role="member"] [data-need="owner"],[data-role="guest"] [data-need]{display:none!important}');
+  });
+
+  it("decision 0157: an operator command shows the bot's own preview; Run now sends it with yes, and is off while the bot refuses", async () => {
+    let body: unknown = { ok: true, lines: ['fill: 3 x 1 x 3 (9 blocks) at 1 60 1 to 3 60 3: 8 dirt, 1 chest -> glass', 'fill: careful: it replaces 1 chest (what they hold goes too; !undo puts it back)', 'What is there is saved first: !undo puts it back.'] };
+    const h = runPage(renderPanelPage(fullState()), { stream: true, route: (u) => (u.startsWith('/api/preview?') ? me(body) : u === '/api/cmd' ? me({ ok: true, command: '', replies: [] }) : undefined) });
+    await flush();
+    h.els.get('cmd')!.value = '!fill 1 60 1 3 60 3 glass';
+    h.els.get('cmdform')!.fireWith('submit', {});
+    expect(h.els.get('pv-run')!.disabled).toBe(true); // while the bot is asked
+    await flush();
+    expect(h.fetched).toContain('/api/preview?cmd=!fill%201%2060%201%203%2060%203%20glass');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!fill 1 60 1 3 60 3 glass yes');
+    const rows = h.els.get('pv-checks')!.children.map((c) => [c.className, c.textContent]);
+    expect(rows.slice(0, 3)).toEqual([['info', 'fill: 3 x 1 x 3 (9 blocks) at 1 60 1 to 3 60 3: 8 dirt, 1 chest -> glass'], ['warn', 'fill: careful: it replaces 1 chest (what they hold goes too; !undo puts it back)'], ['info', 'What is there is saved first: !undo puts it back.']]);
+    expect(h.els.get('pv-run')!.disabled).toBe(false);
+    expect(h.els.get('pv-run')!.className).toBe('btn danger');
+    h.tap('pv-run');
+    await flush();
+    expect(h.posted).toEqual(['!fill 1 60 1 3 60 3 glass yes']);
+    body = { ok: false, lines: ['fill: cannot run it: Alex is in or on the box (at 2 61 2): ask them to step off, then ask again'] };
+    h.els.get('cmd')!.value = '!empty here 3 3 1';
+    h.els.get('cmdform')!.fireWith('submit', {});
+    await flush();
+    expect(h.els.get('pv-checks')!.children[0]!.className).toBe('no');
+    expect(h.els.get('pv-run')!.disabled).toBe(true);
+    expect(h.els.get('pv-queue')!.disabled).toBe(true);
+    // a member never gets as far: the world commands are the owner's
+    for (const c of ['!fill 1 2 3 4 5 6 stone', '!empty here 3 3 1', '!clone 1 2 3 4 5 6 to 9 9 9', '!structure load hut 1 2 3', '!undo']) expect([c, allowed('member', c), asksBot(c)]).toEqual([c, false, true]);
+    for (const c of ['!fill yes', '!undo list', '!structure save hut 1 2 3 4 5 6', '!structure list', '!fill 1 2 3 4 5 6 stone yes']) expect([c, asksBot(c)]).toEqual([c, false]);
   });
 
   it('a guest: every control hidden, the preview sends nothing but what reads', async () => {

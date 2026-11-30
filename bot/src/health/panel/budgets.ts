@@ -82,8 +82,10 @@ export const PANEL_BUDGETS = {
    * took it from 265 016 to 270 542 (90 794 gzip): raised to 272 000.
    * Decision 0158: Access's Discord list with Remove and Add (access.ts 6 250 -> 8 801) took it from 270 542 to
    * 273 290 (91 522 gzip): raised to 274 000.
+   * Decision 0157: the bot's own preview of an operator command, fetched before Run now (preview.ts 9 026 -> 10 490),
+   * took it from 273 290 to 274 754 (92 046 gzip): raised to 276 000.
    */
-  modules: 274_000,
+  modules: 276_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000.

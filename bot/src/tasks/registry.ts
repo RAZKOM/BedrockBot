@@ -41,6 +41,7 @@ import { registerRepairCommands } from '../chat/commands-repair.ts';
 import { registerQueueCommands } from '../chat/commands-queue.ts';
 import { registerAskCommands } from '../chat/commands-ask.ts';
 import { registerTestCommands } from '../chat/commands-test.ts';
+import { registerOperatorCommands } from '../chat/commands-operator.ts'; // decision 0157: !fill, !empty, !clone, !structure, !undo
 import { registerLearnCommands } from '../chat/commands-learn.ts'; // !learn: recorded flight paths
 import { registerRoleCommands } from '../chat/roles.ts'; // decision 0155: members, !role, !say
 import { respawnClaimed } from '../skills/test/recovery.ts';
@@ -417,6 +418,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerBedCommands(d), // !bed, the bed set down where the night rule sleeps (after the PvE commands; docs/dev/early-game.md "A bed", decision 0100)
       (d) => void registerFarmNewCommands(d, { clock }), // !farm new, the farm chore (farmFood), bread (after the farm, food, crafting, obtain and bed commands; docs/dev/farming.md "A starter farm", decision 0102)
       (d) => void registerTestCommands(d, { respawn, logger: ctx.logger('test') }), // !test, the op check, the recovery after a death behind testMode (after !fly; docs/runbook.md "The Realm as a test server")
+      (d) => void registerOperatorCommands(d, { values: ctx.values }), // !fill, !empty, !clone, !structure, !undo: the game's commands, previewed, with an undo (after !run's runner and op check; decision 0157)
       (d) => void registerAskCommands(d), // !answer, the task's question box (the queue asks with askOwner; !yes / !no answer; the panel's alert slot and Activity; decision 0116, docs/away.md)
       (d) => void registerQueueCommands(d, { values: ctx.values }), // !queue, !goals, the job queue kept in <config dir>/queue (last: it wraps chat.say and !status; decision 0115, docs/queue.md)
     ];

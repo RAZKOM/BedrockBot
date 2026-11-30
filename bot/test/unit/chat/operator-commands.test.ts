@@ -1,0 +1,441 @@
+// Operator mode in the chat (decision 0157, chat/commands-operator.ts) on a fake world and a fake server that runs
+// /fill, /clone and /structure on it: the preview first and nothing sent, `yes` runs it (the save for !undo, then the
+// parts), !undo puts it back, a large box in parts, the refusals (a player, not op'd, the server's own), the queue's
+// rule (only with `yes`), the panel's preview, and that nothing but /fill, /clone and /structure is ever sent.
+import { describe, expect, it } from 'vitest';
+import { Chat } from '../../../src/chat/chat.ts';
+import { registerOperatorCommands, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
+import type { ChatLine } from '../../../src/chat/text.ts';
+import { RuntimeSettings } from '../../../src/config/settings.ts';
+import { Metrics } from '../../../src/connection/metrics.ts';
+import { silentLogger } from '../../../src/log.ts';
+import { OperatorBook } from '../../../src/skills/operator/operator.ts';
+import { fmtBlockPos, NEEDS_WALKING, parseBlockArgs, type CommandDeps } from '../../../src/tasks/process/deps.ts';
+import { ProcessManager } from '../../../src/tasks/process/manager.ts';
+import type { JobResult } from '../../../src/tasks/process/result.ts';
+import { queueRefusal } from '../../../src/tasks/queue.ts';
+import type { World } from '../../../src/world/index.ts';
+import type { Vec3 } from '../../../src/world/types.ts';
+import { setup as connSetup } from '../connection-fakes.ts';
+
+const consoleLine = (body: string): ChatLine => ({
+  type: 'announcement',
+  source: 'Server',
+  message: `[Server] ${body}`,
+  body,
+  xuid: '',
+  truth: false,
+});
+const settle = async (n = 20) => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+};
+const KNOWN = new Set(['stone', 'dirt', 'air', 'oak_planks', 'glass', 'cobblestone']);
+const k = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+/** A world (stone below y 60, dirt at 60, air above, loaded within 100 of 0 0) and a server that changes it. */
+function rig(
+  o: {
+    op?: 'op' | 'not_op';
+    refuse?: (cmd: string) => string | undefined;
+    /** A command the fake server never answers (the runner waiting for room or for its timeout). */
+    hang?: (cmd: string) => boolean;
+  } = {},
+) {
+  const { conn } = connSetup();
+  const chat = new Chat(conn, { log: silentLogger });
+  const said: string[] = [];
+  const say = chat.say.bind(chat);
+  chat.say = (m, tag) => {
+    said.push(m);
+    return say(m, tag);
+  };
+  const cells = new Map<string, string>();
+  const nameAt = (x: number, y: number, z: number) => cells.get(k(x, y, z)) ?? (y < 60 ? 'stone' : y === 60 ? 'dirt' : 'air');
+  const entities = new Map<bigint, unknown>();
+  const world = {
+    blockAt: (p: Vec3) => (Math.abs(p.x) > 100 || Math.abs(p.z) > 100 ? undefined : { name: nameAt(p.x, p.y, p.z), stateId: 1, states: {}, boxes: [] }),
+    entities,
+    self: { yaw: 0 },
+    registry: {
+      stateIdOf: (n: string) => (KNOWN.has(n.replace(/^minecraft:/, '')) ? 1 : undefined),
+    },
+  } as unknown as World;
+  const structures = new Map<string, { size: Vec3; cells: string[] }>();
+  const sent: string[] = [];
+  const each = (a: Vec3, b: Vec3, fn: (x: number, y: number, z: number, i: number) => void) => {
+    let i = 0;
+    for (let y = a.y; y <= b.y; y++) for (let z = a.z; z <= b.z; z++) for (let x = a.x; x <= b.x; x++) fn(x, y, z, i++);
+  };
+  const v = (w: string[], i: number): Vec3 => ({
+    x: Number(w[i]),
+    y: Number(w[i + 1]),
+    z: Number(w[i + 2]),
+  });
+  const ports: OperatorPorts = {
+    runner: {
+      run: async (cmd) => {
+        sent.push(cmd);
+        if (o.hang?.(cmd)) return new Promise(() => undefined);
+        const no = o.refuse?.(cmd);
+        if (no)
+          return {
+            ok: false,
+            successCount: 0,
+            messageId: no,
+            params: [],
+            ms: 2,
+          };
+        const w = cmd.split(' ');
+        let n = 0;
+        if (w[0] === '/fill') {
+          each(v(w, 1), v(w, 4), (x, y, z) => {
+            if (nameAt(x, y, z) !== w[7]) n++;
+            cells.set(k(x, y, z), w[7]!);
+          });
+          return {
+            ok: true,
+            successCount: 1,
+            messageId: 'commands.fill.success',
+            params: [String(n)],
+            ms: 3,
+          };
+        }
+        if (w[0] === '/clone') {
+          const a = v(w, 1);
+          const d = v(w, 7);
+          const copy: [string, string][] = [];
+          each(a, v(w, 4), (x, y, z) => copy.push([k(d.x + x - a.x, d.y + y - a.y, d.z + z - a.z), nameAt(x, y, z)]));
+          for (const [key, name] of copy) cells.set(key, name);
+          return {
+            ok: true,
+            successCount: 1,
+            messageId: 'commands.clone.success',
+            params: [String(copy.length)],
+            ms: 3,
+          };
+        }
+        if (w[1] === 'save') {
+          const a = v(w, 3);
+          const b = v(w, 6);
+          const got: string[] = [];
+          each(a, b, (x, y, z) => got.push(nameAt(x, y, z)));
+          structures.set(w[2]!, {
+            size: { x: b.x - a.x + 1, y: b.y - a.y + 1, z: b.z - a.z + 1 },
+            cells: got,
+          });
+          return {
+            ok: true,
+            successCount: 1,
+            messageId: 'commands.structure.save.success',
+            params: [w[2]!],
+            ms: 4,
+          };
+        }
+        if (w[1] === 'load') {
+          const s = structures.get(w[2]!);
+          if (!s)
+            return {
+              ok: false,
+              successCount: 0,
+              messageId: 'commands.structure.load.notFound',
+              params: [w[2]!],
+              ms: 2,
+            };
+          const a = v(w, 3);
+          each(
+            a,
+            {
+              x: a.x + s.size.x - 1,
+              y: a.y + s.size.y - 1,
+              z: a.z + s.size.z - 1,
+            },
+            (x, y, z, i) => cells.set(k(x, y, z), s.cells[i]!),
+          );
+          return {
+            ok: true,
+            successCount: 1,
+            messageId: 'commands.structure.load.success',
+            params: [w[2]!],
+            ms: 4,
+          };
+        }
+        if (w[1] === 'delete') {
+          const had = structures.delete(w[2]!);
+          return had
+            ? {
+                ok: true,
+                successCount: 1,
+                messageId: 'commands.structure.delete.success',
+                params: [w[2]!],
+                ms: 2,
+              }
+            : {
+                ok: false,
+                successCount: 0,
+                messageId: 'commands.structure.delete.notFound',
+                params: [w[2]!],
+                ms: 2,
+              };
+        }
+        return {
+          ok: false,
+          successCount: 0,
+          messageId: 'commands.generic.unknown',
+          params: [],
+          ms: 1,
+        };
+      },
+    },
+    ops: {
+      ensure: () =>
+        Promise.resolve(
+          o.op === 'not_op'
+            ? {
+                state: 'not_op' as const,
+                line: "the test harness needs cheats on and the bot op'd: the server gives me member rights (permission member, commands normal, cheats on)",
+              }
+            : { state: 'op' as const, line: 'op: yes' },
+        ),
+    },
+  };
+  const processes = new ProcessManager();
+  let pos: Vec3 = { x: -50.5, y: 61, z: -50.5 };
+  const d = {
+    chat,
+    task: {},
+    conn,
+    metrics: new Metrics(),
+    mobility: undefined,
+    skills: undefined,
+    world,
+    processes,
+    settings: new RuntimeSettings(),
+    pve: undefined,
+    log: silentLogger,
+    isOwner: () => true,
+    selfName: () => 'UnitBot',
+    position: () => pos,
+    parseBlock: parseBlockArgs,
+    fmtBlock: fmtBlockPos,
+    needsWalking: (c: string) => `${c} ${NEEDS_WALKING}`,
+  } as unknown as CommandDeps;
+  const book = new OperatorBook(undefined);
+  const control = registerOperatorCommands(d, { book, control: () => ports })!;
+  const outcomes: JobResult[] = [];
+  const send = async (text: string): Promise<string[]> => {
+    const n = said.length;
+    const before = processes.userProcesses().length;
+    chat.handle(consoleLine(text), true);
+    const p = processes.userProcesses().at(-1) as { outcome?: Promise<JobResult> } | undefined;
+    if (processes.userProcesses().length > before && p?.outcome) void p.outcome.then((r) => outcomes.push(r));
+    await settle();
+    return said.slice(n);
+  };
+  return {
+    chat,
+    said,
+    sent,
+    cells,
+    nameAt,
+    structures,
+    book,
+    control,
+    processes,
+    entities,
+    outcomes,
+    send,
+    moveTo: (p: Vec3) => (pos = p),
+  };
+}
+
+describe('!fill, !empty and !undo: the preview first, yes runs it, undo puts it back', () => {
+  it('!fill: the preview, nothing sent; !fill yes: what is there saved, then the fill; the end line; !undo puts it back', async () => {
+    const r = rig();
+    expect(await r.send('!fill 2 59 2 4 61 4 oak_planks')).toEqual([
+      'fill: 3 x 3 x 3 (27 blocks) at 2 59 2 to 4 61 4: 9 air, 9 dirt, 9 stone -> oak_planks',
+      'fill: !fill yes runs it (one command, after saving what is there for !undo); !fill no drops it',
+    ]);
+    expect(r.sent).toEqual([]);
+    const ran = await r.send('!fill yes');
+    expect(ran[0]).toBe('fill: running fill 3 x 3 x 3 at 2 59 2 to 4 61 4 with oak_planks');
+    expect(r.sent).toEqual(['/structure save bbundo_1 2 59 2 4 61 4 false disk true', '/fill 2 59 2 4 61 4 oak_planks']);
+    expect(ran[1]).toMatch(/^fill: done: 27 blocks in \d+\.\d s \(1 command; saving for !undo took \d+\.\d s\); !undo puts it back$/);
+    expect(r.outcomes[0]).toMatchObject({ state: 'done', got: 1, wanted: 1 });
+    expect(r.nameAt(3, 60, 3)).toBe('oak_planks');
+    expect(r.book.undos()).toHaveLength(1);
+    expect(await r.send('!undo list')).toEqual(['undo: 1 kept, newest first: next: fill 3 x 3 x 3 at 2 59 2 to 4 61 4 with oak_planks (just now)']);
+    expect(await r.send('!undo')).toEqual([
+      'undo: puts back what fill 3 x 3 x 3 at 2 59 2 to 4 61 4 with oak_planks changed just now: 2 59 2 to 4 61 4 (27 blocks, now 27 oak_planks)',
+      'undo: !undo yes runs it (1 command); !undo no drops it',
+    ]);
+    const back = await r.send('!undo yes');
+    expect(r.sent.slice(2)).toEqual(['/structure load bbundo_1 2 59 2 0_degrees none false true', '/structure delete bbundo_1']);
+    expect(back.at(-1)).toMatch(/^undo: put back 27 blocks of fill 3 x 3 x 3 at 2 59 2 to 4 61 4 with oak_planks in \d+\.\d s$/);
+    expect([r.nameAt(3, 59, 3), r.nameAt(3, 60, 3), r.nameAt(3, 61, 3)]).toEqual(['stone', 'dirt', 'air']);
+    expect(r.book.undos()).toHaveLength(0);
+    expect(r.structures.size).toBe(0);
+    expect(await r.send('!undo')).toEqual(['undo: nothing to undo (the last 10 changes of !fill, !empty, !clone and !structure load are kept)']);
+    expect(r.sent.every((c) => /^\/(fill|clone|structure) /.test(c))).toBe(true);
+  });
+
+  it("the end line comes when the blocks are back, not after the saves' deletes (they wait for room in the runner)", async () => {
+    const r = rig({ hang: (c) => c.startsWith('/structure delete') });
+    await r.send('!fill 2 60 2 4 60 4 glass yes');
+    const back = await r.send('!undo yes');
+    expect(back.at(-1)).toMatch(/^undo: put back 9 blocks of fill /);
+    expect(r.outcomes.at(-1)).toMatchObject({ state: 'done' });
+    expect(r.sent.at(-1)).toBe('/structure delete bbundo_1'); // sent, still unanswered
+    expect(r.book.undos()).toHaveLength(0);
+    // the job has ended: the next one is not refused as busy (in the game its commands queue behind the deletes)
+    expect((await r.send('!fill 2 60 2 4 60 4 stone yes')).at(-1)).toMatch(/^fill: done: 9 blocks/);
+  });
+
+  it('!empty with a trailing yes runs at once; a box over 32 768 blocks goes in parts, each saved first, air top first', async () => {
+    const r = rig();
+    const lines = await r.send('!empty 0 30 0 99 59 99 yes'); // 100 x 30 x 100 = 300 000: over the limit of one go
+    expect(lines).toEqual(['empty: cannot run it: 300000 blocks is more than one go takes (262144): do it in smaller boxes']);
+    const ok = await r.send('!empty 0 40 0 99 59 99 yes'); // 200 000: 4 tiles of 50 x 50, 2 layers of 10
+    expect(ok[0]).toBe('empty: 100 x 20 x 100 (200000 blocks) at 0 40 0 to 99 59 99: 200000 stone -> air');
+    expect(r.sent.filter((c) => c.startsWith('/structure save'))).toHaveLength(8);
+    const fills = r.sent.filter((c) => c.startsWith('/fill'));
+    expect(fills).toHaveLength(8);
+    expect(fills[0]).toBe('/fill 0 50 0 49 59 49 air'); // the top layer first
+    expect(r.sent.indexOf(fills[0]!)).toBe(8); // after every save
+    expect(ok.at(-1)).toMatch(/^empty: done: 200000 blocks in \d+\.\d s \(8 commands; saving for !undo took/);
+    expect(r.book.lastUndo()?.parts.map((p) => p.name)).toEqual(['bbundo_1_1', 'bbundo_1_2', 'bbundo_1_3', 'bbundo_1_4', 'bbundo_1_5', 'bbundo_1_6', 'bbundo_1_7', 'bbundo_1_8']);
+    expect(r.nameAt(10, 45, 10)).toBe('air');
+    await r.send('!undo yes');
+    expect(r.nameAt(10, 45, 10)).toBe('stone');
+    expect(r.sent.filter((c) => c.startsWith('/structure load'))).toHaveLength(8);
+  });
+
+  it('!fill no drops the preview; a yes with nothing waiting says so; a player in the box and the bot on it are refused', async () => {
+    const r = rig();
+    await r.send('!fill 2 59 2 4 61 4 glass');
+    expect(await r.send('!fill no')).toEqual(['fill: dropped; nothing was changed']);
+    expect(await r.send('!fill yes')).toEqual(['fill: cannot run it: nothing waits for a yes (a preview is kept 5 minutes): type the whole command again']);
+    r.entities.set(1n, {
+      type: 'minecraft:player',
+      username: 'Alex',
+      pos: { x: 3.5, y: 61 + 1.62, z: 3.5 },
+    });
+    expect(await r.send('!fill 2 59 2 4 61 4 glass')).toEqual(['fill: cannot run it: Alex is in or on the box (at 3 61 3): ask them to step off, then ask again']);
+    r.entities.clear();
+    r.moveTo({ x: 3.5, y: 62, z: 3.5 });
+    expect(await r.send('!fill 2 59 2 4 61 4 glass yes')).toEqual(['fill: cannot run it: I am in or on the box (at 3 62 3): move me off it first (!goto), then ask again']);
+    expect(await r.send('!fill 200 59 2 204 61 4 glass')).toEqual(['fill: cannot run it: the box is not loaded (200 59 2): !goto near it first, then ask again']);
+    expect(await r.send('!fill 2 59 2 4 61 4 unobtanium')).toEqual(['fill: cannot run it: no block called "unobtanium" (a block id such as oak_planks, stone or glass)']);
+    expect(r.sent).toEqual([]);
+  });
+
+  it("not op'd: failed with what to do, nothing sent; a refusal from the server: failed with its words, the save undone", async () => {
+    const a = rig({ op: 'not_op' });
+    const out = await a.send('!fill 2 59 2 4 61 4 glass yes');
+    expect(out.at(-1)).toBe("fill: failed: the server gives me member rights: operator commands need cheats on and me op'd (/op <my name> in the server console); nothing was changed");
+    expect(a.outcomes[0]).toMatchObject({ state: 'failed' });
+    expect(a.sent).toEqual([]);
+    const b = rig({
+      refuse: (c) => (c.startsWith('/fill') ? 'commands.generic.permission.selector' : undefined),
+    });
+    const said = await b.send('!fill 2 59 2 4 61 4 glass yes');
+    expect(said.at(-1)).toBe("fill: failed: the server refused part 1: I am not op'd: op me, then ask again (commands.generic.permission.selector); nothing was changed");
+    expect(b.sent).toEqual(['/structure save bbundo_1 2 59 2 4 61 4 false disk true', '/fill 2 59 2 4 61 4 glass', '/structure delete bbundo_1']);
+    expect(b.book.undos()).toHaveLength(0);
+    expect(b.outcomes[0]).toMatchObject({ state: 'failed', got: 0, wanted: 1 });
+  });
+
+  it('a part refused after others: partly done, with what !undo does', async () => {
+    let n = 0;
+    const r = rig({
+      refuse: (c) => (c.startsWith('/fill') && ++n === 3 ? 'commands.fill.outOfWorld' : undefined),
+    });
+    const said = await r.send('!fill 0 40 0 99 49 99 glass yes');
+    expect(said.at(-1)).toBe('fill: 2 of 4 parts done, then the server refused part 3: that place is not loaded: !goto near it (commands.fill.outOfWorld); !undo puts back what changed');
+    expect(r.outcomes[0]).toMatchObject({
+      state: 'partial',
+      got: 2,
+      wanted: 4,
+    });
+    expect(r.book.undos()).toHaveLength(1);
+  });
+});
+
+describe('!clone and !structure', () => {
+  it('!clone: the preview, then the copy; !undo puts the place back', async () => {
+    const r = rig();
+    r.cells.set(k(0, 61, 0), 'glass');
+    const pv = await r.send('!clone 0 60 0 1 61 1 to 10 60 0');
+    expect(pv[0]).toBe("clone: 2 x 2 x 2 (8 blocks) at 0 60 0 to 1 61 1 onto 10 60 0 to 11 61 1: 1 air -> the copy's 1 glass; 7 the same already");
+    await r.send('!clone yes');
+    expect(r.sent).toEqual(['/structure save bbundo_1 10 60 0 11 61 1 false disk true', '/clone 0 60 0 1 61 1 10 60 0 replace normal']);
+    expect(r.nameAt(10, 61, 0)).toBe('glass');
+    await r.send('!undo yes');
+    expect(r.nameAt(10, 61, 0)).toBe('air');
+  });
+
+  it('!structure save, list, load (previewed, with an undo), delete; a name not saved by the bot', async () => {
+    const r = rig();
+    r.cells.set(k(0, 61, 0), 'glass');
+    expect(await r.send('!structure save hut 0 60 0 2 62 2')).toEqual([
+      'structure: saving 3 x 3 x 3 (27 blocks) at 0 60 0 to 2 62 2 as hut',
+      'structure: saved hut (3 x 3 x 3): !structure load hut <x y z> puts it down',
+    ]);
+    expect(r.sent).toEqual(['/structure save hut 0 60 0 2 62 2 false disk true']);
+    expect(await r.send('!structure save hut 0 60 0 2 62 2')).toEqual(['structure: cannot run it: hut is saved already: !structure delete hut first, or pick another name']);
+    expect(await r.send('!structure list')).toEqual(['structure: 1 saved: hut 3 x 3 x 3']);
+    expect((await r.send('!structure load hut 20 60 0'))[0]).toBe('structure: load hut at 3 x 3 x 3 (27 blocks) at 20 60 0 to 22 62 2: 18 air, 9 dirt -> hut');
+    await r.send('!structure yes');
+    expect(r.sent.slice(1)).toEqual(['/structure save bbundo_1 20 60 0 22 62 2 false disk true', '/structure load hut 20 60 0 0_degrees none false true']);
+    expect(r.nameAt(20, 61, 0)).toBe('glass');
+    expect(await r.send('!structure load barn 20 60 0')).toEqual([
+      'structure: cannot run it: I saved no structure called barn (!structure list); one saved another way: !run /structure load barn <x y z>',
+    ]);
+    expect(await r.send('!structure delete hut')).toEqual(['structure: deleted hut']);
+    expect(await r.send('!structure list')).toEqual(['structure: none saved yet (!structure save <name> <box>)']);
+    expect(await r.send('!structure save big 0 0 0 64 0 0')).toEqual(['structure: cannot run it: 65 x 1 x 1 is larger than a structure holds (64 x 384 x 64): save it in smaller boxes']);
+  });
+});
+
+describe('the queue and the panel', () => {
+  it('the queue holds an operator command only with its yes; a bare yes or no answers a preview', () => {
+    const has = () => true;
+    const box = ['1', '60', '1', '3', '62', '3'];
+    expect(queueRefusal('fill', [...box, 'stone'], has)).toBe('it changes the world at once: see its preview first (type !fill ...), then queue it with yes at the end');
+    expect(queueRefusal('fill', [...box, 'stone', 'yes'], has)).toBeUndefined();
+    expect(queueRefusal('empty', ['yes'], has)).toBe('it answers a preview that waits: type it');
+    expect(queueRefusal('clone', [...box, 'to', '9', '60', '1'], has)).toMatch(/^it changes the world at once/);
+    expect(queueRefusal('undo', [], has)).toMatch(/^it changes the world at once/);
+    expect(queueRefusal('undo', ['yes'], has)).toBeUndefined();
+    expect(queueRefusal('undo', ['list'], has)).toBeUndefined();
+    expect(queueRefusal('structure', ['load', 'hut', '1', '2', '3'], has)).toMatch(/^it changes the world at once/);
+    expect(queueRefusal('structure', ['save', 'hut', ...box], has)).toBeUndefined();
+    expect(queueRefusal('structure', ['no'], has)).toBe('it answers a preview that waits: type it');
+  });
+
+  it("the panel's preview: the same lines, Run now off when refused; nothing waits for a yes and nothing is sent", async () => {
+    const r = rig();
+    expect(r.control.preview('!fill 2 59 2 4 61 4 glass')).toEqual({
+      ok: true,
+      lines: ['fill: 3 x 3 x 3 (27 blocks) at 2 59 2 to 4 61 4: 9 air, 9 dirt, 9 stone -> glass', 'What is there is saved first: !undo puts it back.'],
+    });
+    expect(r.control.preview('!empty 0 40 0 99 49 99')?.lines.at(-1)).toBe('What is there is saved first: !undo puts it back. It goes in 4 parts of at most 32768 blocks.');
+    expect(r.control.preview('!fill 2 59 2 4 61 4 nothing_real')).toEqual({
+      ok: false,
+      lines: ['fill: cannot run it: no block called "nothing_real" (a block id such as oak_planks, stone or glass)'],
+    });
+    expect(r.control.preview('!goto 1 2 3')).toBeUndefined();
+    expect(await r.send('!fill yes')).toEqual(['fill: cannot run it: nothing waits for a yes (a preview is kept 5 minutes): type the whole command again']);
+    expect(r.sent).toEqual([]);
+  });
+
+  it('one job at a time: a second one waits for the first or a !stop', async () => {
+    const r = rig();
+    // a job the bot holds (paused): it does not end, so the next one is refused while it lives
+    r.processes.hold();
+    await r.send('!fill 2 59 2 4 61 4 glass yes');
+    expect(await r.send('!empty 2 59 2 4 61 4 yes')).toEqual(['empty: cannot run it now: fill 3 x 3 x 3 at 2 59 2 to 4 61 4 with glass: starting (waiting): wait for it to end, or !stop it']);
+    r.processes.unhold();
+    await settle();
+    expect(r.outcomes.at(-1)).toMatchObject({ state: 'done' });
+  });
+});
