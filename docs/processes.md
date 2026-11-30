@@ -12,6 +12,7 @@ control gets it).
 | Path | What |
 |---|---|
 | `bot/src/tasks/process/manager.ts` | `ProcessManager`, the `Process` interface, `BaseProcess`, `PRIORITY`, `formatStack` |
+| `bot/src/tasks/process/result.ts` | `JobResult` and its helpers (`counted`, `stopped`, `skillResult`, `lineState`, `obtainResult`, `buildResult`): how a job ended ("How a job ended") |
 | `bot/src/tasks/process/goto.ts` | `GotoProcess` (`!goto`, `!home go`, the home return), `settingsMover`, the ETA (`navRemaining`, `etaFor`) |
 | `bot/src/tasks/process/night.ts` | `NightProcess` around `NightSafety` (tasks/night.ts) |
 | `bot/src/tasks/process/gather.ts` | `GatherProcess` and `AfkGather`: `!gather N [x y z]` on the afk task |
@@ -140,6 +141,48 @@ goto (distance / ticks of the navigator's report, once it ran 40 ticks; before t
 sprint or walk speed, 1/3.564 or 1/4.633 blocks per tick), at 20 ticks per second. `gather`: logs
 left times the time per log so far (paused time excluded). The navigator has no public accessor for
 its plan yet; `navRemaining` reads its `active` record read-only (an open issue for the nav track).
+
+## How a job ended
+
+Decision [0150](decisions/0150-how-a-job-ended.md). A process that ends hands out one result beside its old `result`
+promise: `outcome`, a `JobResult` (tasks/process/result.ts) with
+
+- `state`: `done` (the goal reached), `partial` (it got some of it, or skipped some, and stopped by itself),
+  `failed` (it got none of it, or something other than the owner ended it) or `cancelled` (the owner or a newer command
+  stopped it);
+- `by`: who or what ended it when it did not end by itself: `owner`, `newer command`, `death`, `disconnect`,
+  `restart`, `time limit`;
+- `wanted`, `got`: the counts, when the job counts something;
+- `why`: one plain sentence that says what would let the job finish (`got 3 of 8 iron_ore: no more iron_ore known
+  near: explore further, or mine elsewhere`), at most 200 characters;
+- `step`: the result of a step of a larger job (a build's fetch hand-over, its box work), which never decides the job
+  over a non-step result.
+
+How the manager's stop maps: `stopped` (`!stop`, `!queue remove`) is cancelled by the owner; `replaced` and `dropped`
+are cancelled by a newer command; `death` fails, by death; `dispose` (the bot exiting) fails, by restart. A process that
+throws fails with the error's message. `BaseProcess.outcomeFrom` does this for every process; each one gives only its
+own mapping of its old result.
+
+| Process | done | partial | failed |
+|---|---|---|---|
+| `gather`, `mine`, `quarry`/`tunnel` | the count reached; every cell dug | some got, then none left, no tool, full inventory, or cells skipped | none got, or a death |
+| `farm` | its rounds ended | - | the farmer's error |
+| `food` (hunt, cook) | the food wanted | some got or cooked, then the cause | nothing got, nothing raw to cook |
+| `smelt` | all smelted | some, then out of fuel or input | none |
+| `goto`, `come`, `fly`, `home` | arrived | - | why not, in words (`no way there was found: pick a nearer place, or open a way`) |
+| `bring` | all brought | fewer in the chests than asked, or brought home instead of to the player | none in the chests, or the walk failed |
+| `unload`, `!chests scan` | all stored, every container read | items left carried, containers not read | nothing done |
+| the `!mend` job | every Mending piece mended | some uses mended, then the bound or no source | none mended |
+| the `!get` job | its end line done | stopped after a step gained something, or `short:` / `got nothing` in its line | stopped with nothing gained, or `failed (` |
+| `build` (an adapter over the build's end) | every cell placed | cells skipped, or stopped by a cause (`cannot get`) after placing some | stopped by a cause with none placed |
+
+A build is read through its end and its progress line only (`buildResult` in result.ts, used by
+tasks/process/build.ts): a build stopped by a cause other than the manager is never a cancel by the owner. The build's
+fetch hand-over (`restock`) and its box steps are steps.
+
+The old shapes stay readable (`events/jobs.ts` `outcomeOf`): `{ok, reason}`, a state word, `{state, reason}` and free
+text. Free text is read by its words (`lineState`); a lone reason word is a failure in plain words. A process with an
+`outcome` is read from it, never from the words.
 
 ## Settings
 

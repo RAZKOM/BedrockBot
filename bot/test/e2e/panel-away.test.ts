@@ -162,7 +162,7 @@ describe.skipIf(!E2E)('core: away mode (Track P5)', () => {
     expect(gw!.head.some((l) => l.kind === 'life.died')).toBe(true);
     const failed = jw.state === 'failed' ? 2 : 1;
     const cancelled = jw.state === 'cancelled' ? 1 : 0;
-    expect(tl.counts.jobs).toEqual({ done: 1, failed, cancelled });
+    expect(tl.counts.jobs).toEqual({ done: 1, partial: 0, failed, cancelled });
     expect(tl.counts.deaths).toBe(1);
     expect(tl.line).toMatch(new RegExp(`^1 job done, ${failed} failed, ${cancelled ? '1 cancelled, ' : ''}1 death, \\d+ reconnects?`));
     const lite = await panel.get<{ away: PanelAway }>('/api/state?lite=1');

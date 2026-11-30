@@ -22,6 +22,7 @@ import type { Metrics } from '../../connection/metrics.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // decision 0059: job events
 import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // Track D2: a user process says its lines in its command's scope
+import { errorResult, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
 
 export const PRIORITY = {
   flee: 100,
@@ -69,6 +70,8 @@ export interface Process {
   behaviour?(): string;
   /** Called by the manager when the process is added (BaseProcess keeps it for finish()). */
   attach?(m: ProcessManager): void;
+  /** How the job ended (decision 0150, result.ts): the job events and the queue read it before `result`. */
+  readonly outcome?: Promise<JobResult>;
 }
 
 export type EntryState = 'new' | 'active' | 'paused' | 'idle';
@@ -415,6 +418,8 @@ export abstract class BaseProcess implements Process {
   protected token = 0;
   /** Has control right now. */
   protected controlled = false;
+  /** Why the manager stopped it before it ended (undefined: it ended by itself, or it runs). */
+  protected stopReason: StopReason | undefined;
 
   attach(m: ProcessManager): void {
     this.manager = m;
@@ -455,8 +460,28 @@ export abstract class BaseProcess implements Process {
     }
     if (!this.done) {
       this.done = true;
+      this.stopReason = reason;
       this.onStopped(reason);
     }
+  }
+
+  /**
+   * Decision 0150: the job's result from its `result` promise (`map` reads the value and the process's counts); a stop
+   * by the manager makes it `stopped(reason)`, keeping what it had got. Called in the constructor after `result`.
+   */
+  protected outcomeFrom<T>(result: Promise<T>, map: (v: T) => JobResult): Promise<JobResult> {
+    return result.then(
+      (v) => {
+        let r: JobResult;
+        try {
+          r = map(v);
+        } catch (e) {
+          r = errorResult(e);
+        }
+        return this.stopReason ? stoppedResult(this.stopReason, r) : r;
+      },
+      (e: unknown) => errorResult(e),
+    );
   }
 
   /** Begin (or continue after a pause) with this token; async results must check `t === this.token`. */

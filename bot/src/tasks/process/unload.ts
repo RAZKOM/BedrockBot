@@ -24,6 +24,24 @@
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
+import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how `!unload` or `!chests scan` ended: what stayed carried, the containers it could not read. */
+export function homeJobResult(r: HomeJobResult | undefined): JobResult {
+  if (!r) return failed('the walk home or a chest failed: run it again from near home');
+  if (r.kind === 'scan') {
+    const s = r.report;
+    if (!s.ok) return failed(reasonWords(s.reason, 'the scan failed'));
+    const bad = s.failed.length + (s.unreachable?.length ?? 0);
+    return bad > 0 ? partial(`read ${s.read.length} of ${s.found}; ${bad} I could not open or reach: clear the way to them`, { got: s.read.length, wanted: s.found }) : done(`read ${s.read.length} of ${s.found}`, { got: s.read.length, wanted: s.found });
+  }
+  const u = r.report;
+  if (!u.ok) return failed(reasonWords(u.reason, 'it failed'));
+  const left = u.left.reduce((a, l) => a + l.count, 0);
+  const moved = u.moved.length;
+  if (left > 0) return (moved > 0 ? partial : failed)(`${left} item${left === 1 ? '' : 's'} stayed carried (${u.left.slice(0, 3).map((l) => l.name).join(', ')}): no room in the home chests: add a chest or an empty shulker box`);
+  return done();
+}
 
 /** The chore unloads above this many stacks of unloadable items (or with any full shulker box). */
 export const AUTO_UNLOAD_STACKS = 8;
@@ -95,6 +113,7 @@ export class HomeJobProcess extends BaseProcess {
   readonly name: string;
   readonly kind: ProcessKind = 'user';
   readonly result: Promise<HomeJobResult | undefined>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (r: HomeJobResult | undefined) => void;
   private readonly runner: HomeRunner;
   readonly job: HomeJob;
@@ -108,6 +127,7 @@ export class HomeJobProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, homeJobResult);
   }
 
   get priority(): number {

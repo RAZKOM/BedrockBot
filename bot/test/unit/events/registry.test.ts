@@ -27,6 +27,7 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'combat.damage': { hits: 3, damage: 7.5, by: { zombie: 7.5 }, periodS: 60 },
   'job.started': { job: 'kill', kind: 'user', line: 'kill zombie 0/1', by: 'console' },
   'job.finished': { job: 'kill', result: 'done (killed 1, want 1)', durationS: 4.2 },
+  'job.partial': { job: 'mine', why: 'got 3 of 8 iron_ore: no more iron_ore known near: explore further, or mine elsewhere', durationS: 95, got: 3, wanted: 8 }, // decision 0150
   'job.failed': { job: 'mine', reason: 'no_pickaxe', durationS: 185 },
   'job.stopped': { job: 'goto', reason: 'stopped', durationS: 12, by: 'Steve' },
   'items.changed': { gained: { cobblestone: 32 }, lost: { torch: 4 }, jobs: ['mine'], periodS: 60 },
@@ -38,6 +39,7 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   // Track P5 (ADR 0116)
   'queue.started': { id: 4, command: '!craft diamond_sword', by: 'Steve' },
   'queue.finished': { id: 3, command: '!goto 10 64 -20', state: 'done', end: 'arrived at 10 64 -20', durationS: 12.4 },
+  'queue.partial': { id: 5, command: '!get quartz 16', end: 'get quartz: stopped after 90 s, 3 steps: !mine got nothing', why: '!mine nether_quartz_ore 12 got nothing', durationS: 90 },
   'queue.failed': { id: 4, command: '!craft diamond_sword', end: 'craft: no diamond for diamond_sword', durationS: 2.1 },
   'ask.asked': { id: 2, key: 'queue-fail', text: 'job #4 !craft diamond_sword failed: retry it, go on, or pause the queue?', choices: ['retry', 'next', 'stop'], default: 'next', waitS: 120 },
   'ask.answered': { id: 2, choice: 'retry', how: 'panel', by: 'Steve', afterS: 14 },

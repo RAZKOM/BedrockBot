@@ -1,13 +1,15 @@
 // Job events from the process manager (decision 0059, docs/events.md "Jobs"). The manager calls one
 // line at each transition (tasks/process/manager.ts: add, finished, remove); this file turns them into
-// job.started / job.finished / job.failed / job.stopped (and home.arrived for the home return).
+// job.started / job.finished / job.partial / job.failed / job.stopped (and home.arrived for the home return).
 //
 // A job is any process that ends: the owner's commands, a chore's episode, the home return. The
 // persistent auto processes (flee, guard, night, the chore watchers) are registered once and never
-// end, so they are not jobs (flee has its own event). The outcome comes from the process's `result`
-// promise when it has one (every job process does: SkillResult `{ok, reason}`, a state string like
-// `done` / `failed` / `none_left`, `{state}` for a build); a process without one finishes `done`.
+// end, so they are not jobs (flee has its own event). How it ended is one result (decision 0150,
+// tasks/process/result.ts JobResult): the process's `outcome` promise when it has one, else its
+// `result` promise read by `outcomeOf` (the old shapes: SkillResult `{ok, reason}`, a state string like
+// `done` / `failed` / `none_left`, `{state, reason}` of a build); a process without either finishes `done`.
 import type { Process, StopReason } from '../tasks/process/manager.ts';
+import { done, failed, isJobResult, isStopReason, lineResult, reasonWords, stopped, type JobResult } from '../tasks/process/result.ts';
 import { currentActor } from './actor.ts';
 import { events } from './bus.ts';
 import { clipText as clip } from './registry.ts';
@@ -20,41 +22,57 @@ interface Tracked {
 
 const tracked = new WeakMap<Process, Tracked>();
 
+/** Old stop words (a death and the bot stopping have their own rule: stopped()). */
 const STOP_WORDS = new Set(['stopped', 'interrupted', 'replaced', 'cancelled', 'canceled', 'preempted', 'death', 'dispose', 'dropped']);
 const OK_WORDS = new Set(['done', 'finished', 'complete', 'completed', 'arrived', 'ok', 'full']);
 /** Numbers worth showing next to a result (`killed 3, want 3`). */
 const DETAIL_KEYS = ['killed', 'want', 'gained', 'crafted', 'wanted', 'fed', 'pairs', 'deposited', 'taken', 'placed', 'dug', 'distance', 'seconds'];
-
-export type JobOutcome = { kind: 'finished'; result: string } | { kind: 'failed'; reason: string } | { kind: 'stopped'; reason: string };
 
 function details(o: Record<string, unknown>): string {
   const parts = DETAIL_KEYS.filter((k) => typeof o[k] === 'number').slice(0, 4).map((k) => `${k} ${String(o[k])}`);
   return parts.length ? ` (${parts.join(', ')})` : '';
 }
 
-/** Classify a process result (pure; unit-tested). */
-export function outcomeOf(v: unknown): JobOutcome {
-  if (v === undefined || v === null) return { kind: 'finished', result: 'done' };
+/** A stop word of an old shape as a result. */
+function stopWord(w: string): JobResult {
+  if (isStopReason(w)) return stopped(w);
+  if (w === 'preempted') return stopped('replaced');
+  return { state: 'cancelled', why: w };
+}
+
+/**
+ * Classify a process result (pure; unit-tested): a JobResult as it is, and the old shapes of the processes that hand
+ * out no `outcome`. A free-form line (a box step's `took 64 stone out of 2 chests`) is read by its words, never
+ * taken for a failure because it is not one word.
+ */
+export function outcomeOf(v: unknown): JobResult {
+  if (v === undefined || v === null) return done();
+  if (isJobResult(v)) return v;
   if (typeof v === 'string') {
-    if (STOP_WORDS.has(v)) return { kind: 'stopped', reason: v };
-    if (OK_WORDS.has(v)) return { kind: 'finished', result: v };
-    return { kind: 'failed', reason: clip(v) };
+    if (STOP_WORDS.has(v)) return stopWord(v);
+    if (OK_WORDS.has(v)) return done(v === 'done' ? undefined : v);
+    if (/\s/.test(v)) return lineResult(clip(v));
+    return failed(reasonWords(v));
   }
   if (typeof v === 'object') {
     const o = v as Record<string, unknown>;
     const reason = o.reason === undefined ? undefined : typeof o.reason === 'string' ? o.reason : JSON.stringify(o.reason);
     if (typeof o.ok === 'boolean') {
-      if (o.ok) return { kind: 'finished', result: clip(`${reason ?? 'ok'}${details(o)}`) };
-      if (reason && STOP_WORDS.has(reason)) return { kind: 'stopped', reason };
-      return { kind: 'failed', reason: clip(`${reason ?? 'failed'}${details(o)}`) };
+      if (o.ok) return done(clip(`${reason ?? 'ok'}${details(o)}`));
+      if (reason && STOP_WORDS.has(reason)) return stopWord(reason);
+      return failed(clip(`${reasonWords(reason, 'failed')}${details(o)}`));
     }
     if (typeof o.state === 'string') {
+      // a build's `{state: 'cancelled', reason}` (the manager's reason); `{state: 'stopped', reason}` says why it stopped
+      if (reason && isStopReason(reason) && STOP_WORDS.has(o.state)) return stopped(reason);
+      if (o.state === 'stopped' && reason) return failed(clip(reason));
       const r = outcomeOf(o.state);
-      return r.kind === 'failed' && reason ? { kind: 'failed', reason: clip(`${o.state}: ${reason}`) } : r;
+      return r.state === 'failed' && reason ? failed(clip(`${r.why ?? o.state}: ${reason}`)) : r;
     }
-    return { kind: 'finished', result: `done${details(o)}` };
+    const d = details(o).trim();
+    return done(d ? `done ${d}` : undefined);
   }
-  return { kind: 'finished', result: clip(typeof v === 'number' || typeof v === 'boolean' ? String(v) : 'done') };
+  return done(typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined);
 }
 
 function isPersistent(p: Process): boolean {
@@ -71,37 +89,53 @@ function lineOf(p: Process): string {
 
 const seconds = (t: Tracked): number => Math.round((Date.now() - t.t0) / 100) / 10;
 
-function settle(p: Process, o: JobOutcome): void {
+/** The counts of a result for an event (only when the job counts). */
+const countsOf = (r: JobResult): { got?: number; wanted?: number } => (r.got !== undefined && r.wanted !== undefined ? { got: r.got, wanted: r.wanted } : {});
+
+/** `token`: the manager's stop reason when it removed the job (job.stopped's `reason`). */
+function settle(p: Process, r: JobResult, token?: StopReason): void {
   const t = tracked.get(p);
   if (!t || t.settled) return;
   t.settled = true;
   const durationS = seconds(t);
-  if (o.kind === 'finished') {
-    events.emit('job.finished', { job: p.name, result: o.result, durationS });
+  const why = r.why ? clip(r.why) : undefined;
+  const endedBy = r.by ? { endedBy: r.by } : {};
+  if (r.state === 'done') {
+    events.emit('job.finished', { job: p.name, result: why ?? 'done', durationS, ...countsOf(r) });
     if (p.name === 'home') events.emit('home.arrived', { durationS });
-  } else if (o.kind === 'failed') {
-    events.emit('job.failed', { job: p.name, reason: o.reason, durationS });
+  } else if (r.state === 'partial') {
+    events.emit('job.partial', { job: p.name, why: why ?? 'it fell short', durationS, ...countsOf(r) });
+  } else if (r.state === 'failed') {
+    events.emit('job.failed', { job: p.name, reason: why ?? 'failed', durationS, ...countsOf(r), ...endedBy });
   } else {
     const by = currentActor()?.name;
-    events.emit('job.stopped', { job: p.name, reason: o.reason, durationS, ...(by ? { by } : {}) });
+    events.emit('job.stopped', { job: p.name, reason: token ?? 'stopped', durationS, ...(by ? { by } : {}), ...endedBy, ...(why ? { why } : {}) });
   }
+}
+
+/** The process's result: its `outcome` (a JobResult) first, else its `result` read by outcomeOf; undefined: neither. */
+export function resultPromise(p: Process): Promise<JobResult> | undefined {
+  const o = (p as unknown as { outcome?: unknown }).outcome;
+  if (o instanceof Promise) return o as Promise<JobResult>;
+  const r = (p as unknown as { result?: unknown }).result;
+  return r instanceof Promise ? (r as Promise<unknown>).then(outcomeOf) : undefined;
 }
 
 /** ProcessManager.add: a job started (persistent processes are not jobs). */
 export function jobAdded(p: Process): void {
   if (isPersistent(p) || tracked.has(p)) return;
-  const result = (p as unknown as { result?: unknown }).result;
-  const hasResult = result instanceof Promise;
+  const result = resultPromise(p);
+  const hasResult = result !== undefined;
   tracked.set(p, { t0: Date.now(), settled: false, hasResult });
   const by = currentActor()?.name;
   events.emit('job.started', { job: p.name, kind: p.kind, line: lineOf(p), ...(by ? { by } : {}) });
-  if (hasResult) {
-    (result as Promise<unknown>).then(
+  if (result) {
+    result.then(
       (v) => {
-        settle(p, outcomeOf(v));
+        settle(p, v);
       },
       (e: unknown) => {
-        settle(p, { kind: 'failed', reason: clip(e instanceof Error ? e.message : String(e)) });
+        settle(p, failed(clip(e instanceof Error ? e.message : String(e))));
       },
     );
   }
@@ -110,10 +144,10 @@ export function jobAdded(p: Process): void {
 /** ProcessManager.finished: it ended by itself; the result promise says how (a process without one: done). */
 export function jobFinished(p: Process): void {
   const t = tracked.get(p);
-  if (t && !t.hasResult) settle(p, { kind: 'finished', result: 'done' });
+  if (t && !t.hasResult) settle(p, done());
 }
 
 /** ProcessManager.remove: stopped before it ended (`!stop`, replaced, a death, the bot exiting). */
 export function jobRemoved(p: Process, reason: StopReason): void {
-  settle(p, { kind: 'stopped', reason });
+  settle(p, stopped(reason), reason);
 }

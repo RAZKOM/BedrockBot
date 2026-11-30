@@ -7,12 +7,20 @@
 import type { Vec3 } from '../../connection/types.ts';
 import type { FarmOptions, FarmState, FarmTask } from '../../skills/farm/farmer.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
+import { done, failed, type JobResult } from './result.ts';
+
+/** Decision 0150: how a farm run ended (it runs until stopped; `done` after its rounds, `failed` with the farmer's error). */
+export function farmResult(s: FarmState, harvested: number, err: string | undefined): JobResult {
+  if (s === 'failed') return failed(`farming stopped: ${err ?? 'an error (the log has it)'}`, { got: harvested });
+  return done(`${harvested} harvested`, { got: harvested });
+}
 
 export class FarmProcess extends BaseProcess {
   readonly name = 'farm';
   readonly kind = 'user' as const;
   override readonly survivesDeath = true;
   readonly result: Promise<FarmState>;
+  readonly outcome: Promise<JobResult>;
   readonly task: FarmTask;
   readonly opts: FarmOptions;
   private resolve!: (s: FarmState) => void;
@@ -25,6 +33,7 @@ export class FarmProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (s) => farmResult(s, this.task.stats.harvested, this.task.lastError));
   }
 
   get priority(): number {

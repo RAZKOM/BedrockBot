@@ -7,6 +7,7 @@
 import type { BuildWork, RunnerEnd } from '../../skills/build/runner.ts';
 import { etaText, progressLine } from '../../skills/build/runner.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
+import { buildResult, stepLine, type JobResult } from './result.ts'; // decision 0150: the build's end as one result
 
 export type BuildEnd = RunnerEnd | { state: 'cancelled'; reason: StopReason };
 
@@ -15,6 +16,7 @@ export class BuildProcess extends BaseProcess {
   readonly kind = 'user' as const;
   readonly runner: BuildWork;
   readonly result: Promise<BuildEnd>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (e: BuildEnd) => void;
   readonly startedAt = Date.now();
 
@@ -24,6 +26,7 @@ export class BuildProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.result.then((e) => buildResult(e, progressLine(this.runner)));
   }
 
   get priority(): number {
@@ -213,6 +216,7 @@ export class BoxWorkProcess extends BaseProcess {
   readonly name = 'build-boxes';
   readonly kind = 'user' as const;
   readonly result: Promise<string>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (line: string) => void;
   private busy = false;
   private readonly what: string;
@@ -227,6 +231,7 @@ export class BoxWorkProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.result.then(stepLine);
   }
 
   get priority(): number {

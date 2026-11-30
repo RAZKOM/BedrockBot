@@ -13,6 +13,15 @@ import type { FurnaceResult } from '../../skills/food/furnace.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import type { SmeltShell } from '../smelt-shell.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
+import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how a smelt (or a furnace set down) ended: what it smelted, and why it stopped short. */
+export function smeltResult(r: SmeltJobResult): JobResult {
+  const n = Object.values(r.cook?.cooked ?? {}).reduce((a, b) => a + b, 0);
+  if (r.ok) return done(n > 0 ? `smelted ${n}` : undefined, n > 0 ? { got: n } : {});
+  const why = reasonWords(r.reason);
+  return n > 0 ? partial(`smelted ${n}, then: ${why}`, { got: n }) : failed(why);
+}
 
 export interface SmeltDeps {
   cooker: { cook(o: CookOptions, cancelled: () => boolean): Promise<CookResult>; readonly phase: string };
@@ -176,6 +185,7 @@ export class SmeltProcess extends BaseProcess {
   readonly kind = 'user' as const;
   readonly name: string;
   readonly result: Promise<SmeltJobResult>;
+  readonly outcome: Promise<JobResult>;
   private resolve!: (r: SmeltJobResult) => void;
   readonly job: SmeltJob;
   private readonly d: SmeltDeps;
@@ -188,6 +198,7 @@ export class SmeltProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, smeltResult);
   }
 
   get priority(): number {

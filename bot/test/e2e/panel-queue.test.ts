@@ -6,8 +6,10 @@
 //             `onfail stop` the same failure pauses the queue and `!queue resume` goes on
 //   preempt   a `!goto` typed in the panel while a queued walk runs: the queue pauses and says so, the walk is
 //             replaced (cancelled), the typed walk arrives, the next job waits until `!queue resume`
+//   partial   `!bring iron 20 home` with 8 in the one chest at home and `onfail stop`: the job ends partly done with why
+//             (decision 0150), the queue pauses and says so, `!queue resume` goes on
 //   restart   `!quit` while a queued walk runs, the CLI started again on the same config directory: the walk is ended
-//             `cancelled` (not run again), the next job runs
+//             `failed`, ended by the restart (not run again), the next job runs
 //   night     `!get iron_chestplate` as a queued job with `jobDusk` on: dusk ends its mine step and the bot walls in at
 //             the shelter; the job stays running and the next job waits all night; at dawn the job goes on, ends, and
 //             the next job runs
@@ -205,6 +207,41 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     }
   }, 300_000);
 
+  it.runIf(want('partial'))('partial: a job that gets less than it was asked for ends partly done; onfail stop pauses the queue and says why', async () => {
+    await fresh();
+    // home with one chest of 8 iron ingots: `!bring iron 20` can bring 8 of 20
+    const chest = at(3, 0);
+    await cmd(`!home set ${HOME.x} ${HOME.y} ${HOME.z}`);
+    await truth!.fill(chest, chest, 'chest');
+    await coreCmd('replaceitem', 'block', String(chest.x), String(chest.y), String(chest.z), 'slot.container', '0', 'iron_ingot', '8');
+    try {
+      const sc = await add('!chests scan');
+      const js = await waitEnd(sc, 120_000);
+      note(`partial: the scan ${js.state} (${js.end})`);
+      await cmd('!queue onfail stop');
+      const t0 = Date.now();
+      const b1 = await add('!bring iron 20 home');
+      const n1 = await add('!pos');
+      const j1 = await waitEnd(b1, 180_000);
+      await sleep(3000);
+      const q = (await jobs()).queue!;
+      const said = (await panel.state()).chat.map((c) => c.text).find((t) => t.startsWith(`queue: paused: #${b1} `));
+      note(`partial: #${j1.id} ${j1.command} ${j1.state} in ${s(j1.endedAt! - j1.startedAt!)} s (why: ${j1.why}; end: ${j1.end}); the queue ${q.paused ? `paused (${q.why})` : 'not paused'}; said "${said}"; ${s(Date.now() - t0)} s in all`);
+      expect(j1.state).toBe('partial');
+      expect(j1.why).toMatch(/^got 8 of 20 iron: only 8 were in the chests I know/);
+      expect(q.paused).toBe(true);
+      expect(q.why).toBe(`#${b1} partly done`);
+      expect(said).toMatch(new RegExp(`^queue: paused: #${b1} !bring iron 20 home partly done \\(got 8 of 20`));
+      expect((await job(n1))?.state).toBe('waiting');
+      await cmd('!queue resume');
+      expect((await waitEnd(n1, 30_000)).state).toBe('done');
+    } finally {
+      await truth!.fill(chest, chest, 'air');
+      await cmd('!queue onfail next');
+      await cmd('!home clear');
+    }
+  }, 300_000);
+
   it.runIf(want('preempt'))('preempt: a command typed in the panel pauses the queue; the queued walk is replaced, the next waits for !queue resume', async () => {
     await fresh();
     const d = at(20, 20);
@@ -253,7 +290,9 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     const back = Date.now() - t0;
     const stoppedAt = await pos(); // where it joined (this server puts a joining offline player at the world spawn)
     const j1 = await job(r1);
-    expect(j1?.state).toBe('cancelled');
+    // decision 0150: a restart is not the owner stopping it: the job failed, ended by the restart
+    expect(j1?.state).toBe('failed');
+    expect(j1?.endedBy).toBe('restart');
     expect(j1?.end).toMatch(/^stopped by a restart \(started \d+ s before\); not run again \(!queue retry \d+ puts it back\)$/);
     const j2 = await waitEnd(r2, 60_000).catch(async (e: unknown) => {
       note(`restart: no end: ${JSON.stringify((await jobs()).queue)}; log: ${cli!.output().split('\n').filter((l) => /queue|WARN|ERROR/.test(l)).slice(-15).join(' | ')}`);

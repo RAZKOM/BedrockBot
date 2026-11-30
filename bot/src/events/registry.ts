@@ -8,6 +8,7 @@
 // docs/events.md, one line of doc, a zod schema, a formatter), regenerate the table in docs/events.md
 // (the guard test prints it), then one emit line at the seam. Never rename a kind: stored lines keep it.
 import { z } from 'zod';
+import { ENDED_BY } from '../tasks/process/result.ts';
 
 export const SEVERITIES = ['info', 'notable', 'alert'] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -20,6 +21,8 @@ const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
 /** Item (or cause) name -> count. */
 const counts = z.record(z.string(), z.number());
 const text = z.string().max(400);
+/** Decision 0150: who or what ended a job that did not end by itself (tasks/process/result.ts ENDED_BY). */
+const endedBy = z.enum(ENDED_BY);
 
 export interface EventDef<S extends z.ZodType = z.ZodType> {
   category: Category;
@@ -147,22 +150,29 @@ export const EVENT_KINDS = {
   'job.finished': def({
     category: 'job',
     severity: 'info',
-    doc: 'a job ended by itself with a good result',
-    schema: z.object({ job: text, result: text, durationS: z.number() }),
+    doc: 'a job reached its goal (decision 0150: state done), with what it got when it counts',
+    schema: z.object({ job: text, result: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
     format: (d) => `finished ${d.job}: ${d.result} (${durationText(d.durationS)})`,
+  }),
+  'job.partial': def({
+    category: 'job',
+    severity: 'notable',
+    doc: 'a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it',
+    schema: z.object({ job: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
+    format: (d) => `${d.job} partly done: ${d.why} (${durationText(d.durationS)})`,
   }),
   'job.failed': def({
     category: 'job',
     severity: 'notable',
-    doc: 'a job ended by itself without its goal, with the reason',
-    schema: z.object({ job: text, reason: text, durationS: z.number() }),
+    doc: 'a job ended without its goal (state failed), with why; `endedBy` when a death, a restart or a limit ended it',
+    schema: z.object({ job: text, reason: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional(), endedBy: endedBy.optional() }),
     format: (d) => `${d.job} failed: ${d.reason} (${durationText(d.durationS)})`,
   }),
   'job.stopped': def({
     category: 'job',
     severity: 'info',
-    doc: 'a job was stopped before it ended (!stop, replaced, a death), and by whom when a command did it',
-    schema: z.object({ job: text, reason: text, durationS: z.number(), by: text.optional() }),
+    doc: 'the owner or a newer command stopped a job before it ended (state cancelled; `reason` the manager\'s), and by whom when a command did it',
+    schema: z.object({ job: text, reason: text, durationS: z.number(), by: text.optional(), endedBy: endedBy.optional(), why: text.optional() }),
     format: (d) => `${d.job} stopped (${d.reason})${by(d.by)} after ${durationText(d.durationS)}`,
   }),
   // ---- items (inventory diffs outside storage containers, batched) -------------------------------
@@ -223,16 +233,23 @@ export const EVENT_KINDS = {
   'queue.finished': def({
     category: 'queue',
     severity: 'info',
-    doc: 'a queued job ended done, cancelled or skipped, with its end line',
-    schema: z.object({ id: z.number(), command: text, state: z.enum(['done', 'cancelled', 'skipped']), end: text, durationS: z.number() }),
+    doc: 'a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why',
+    schema: z.object({ id: z.number(), command: text, state: z.enum(['done', 'cancelled', 'skipped']), end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional() }),
     format: (d) => `queue #${d.id} ${d.command} ${d.state} (${durationText(d.durationS)}): ${d.end}`,
+  }),
+  'queue.partial': def({
+    category: 'queue',
+    severity: 'notable',
+    doc: 'a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner',
+    schema: z.object({ id: z.number(), command: text, end: text, why: text, durationS: z.number(), got: z.number().optional(), wanted: z.number().optional() }),
+    format: (d) => `queue #${d.id} ${d.command} partly done (${durationText(d.durationS)}): ${d.why}`,
   }),
   'queue.failed': def({
     category: 'queue',
     severity: 'notable',
-    doc: 'a queued job ended without its goal, with its end line',
-    schema: z.object({ id: z.number(), command: text, end: text, durationS: z.number() }),
-    format: (d) => `queue #${d.id} ${d.command} failed (${durationText(d.durationS)}): ${d.end}`,
+    doc: 'a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart or the time limit)',
+    schema: z.object({ id: z.number(), command: text, end: text, durationS: z.number(), why: text.optional(), endedBy: endedBy.optional() }),
+    format: (d) => `queue #${d.id} ${d.command} failed (${durationText(d.durationS)}): ${d.why ?? d.end}`,
   }),
   // ---- ask (tasks/ask.ts: a question to the owner with choices and a bounded wait; Track P5) -----------------------
   'ask.asked': def({

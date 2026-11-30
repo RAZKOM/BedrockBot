@@ -9,11 +9,24 @@ import type { MineOptions, MineState, MineTask } from '../../skills/mine/miner.t
 import { minedItem } from '../../skills/items/catalog.ts'; // Track AD
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { StashStep } from './stashStep.ts'; // Track BK: the stash step, shared with the quarry
+import { counted, reasonWords, type JobResult } from './result.ts';
+
+/** Decision 0150: how a mine ended (`got` the blocks mined of `want`), with what would let it finish. */
+export function mineResult(s: MineState, got: number, want: number, block: string, err: string | undefined): JobResult {
+  const short =
+    s === 'none_left' ? `no more ${block} known near: explore further, or mine elsewhere`
+    : s === 'no_pickaxe' ? `no pickaxe that can mine ${block} is carried: craft or bring one`
+    : s === 'low_health' ? reasonWords('low_health')
+    : err === 'inventory full' ? reasonWords('inventory_full')
+    : (err ?? 'it stopped before the count');
+  return counted(got, want, short, block);
+}
 
 export class MineProcess extends BaseProcess {
   readonly name = 'mine';
   readonly kind = 'user' as const;
   readonly result: Promise<MineState>;
+  readonly outcome: Promise<JobResult>;
   readonly task: MineTask;
   readonly opts: MineOptions;
   private resolve!: (s: MineState) => void;
@@ -26,6 +39,7 @@ export class MineProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
+    this.outcome = this.outcomeFrom(this.result, (s) => mineResult(s, this.task.stats.mined, this.opts.count ?? 1, [...this.task.names][0] ?? this.opts.block, this.task.lastError));
   }
 
   get priority(): number {

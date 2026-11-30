@@ -4,7 +4,7 @@
 // of the map's sheet, storage and Bring, the poll without a stream, and the rules that keep it usable at phone width).
 import { describe, expect, it } from 'vitest';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
-import { goalText, queueLine } from '../../../src/health/panel/client/jobs.ts';
+import { endText, goalText, queueLine } from '../../../src/health/panel/client/jobs.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
 import { JobsLive, TOPIC_ENDED } from '../../../src/health/panel/jobs.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
@@ -28,7 +28,7 @@ function worstCase() {
   const now = Date.now();
   const jobs: QueueJob[] = [];
   let id = 1;
-  for (let i = 0; i < HISTORY_KEEP; i++) jobs.push({ id: id++, command: long('!get kit iron', COMMAND_MAX), by: 'AVeryLongGamerTg', via: 'panel', addedAt: now - 9e6, startedAt: now - 8e6, endedAt: now - 7e6, state: i % 2 ? 'failed' : 'done', end: long('get iron_pickaxe: done in 12 min 3 s, 9 steps', LINE_MAX), how: 'job' });
+  for (let i = 0; i < HISTORY_KEEP; i++) jobs.push({ id: id++, command: long('!get kit iron', COMMAND_MAX), by: 'AVeryLongGamerTg', via: 'panel', addedAt: now - 9e6, startedAt: now - 8e6, endedAt: now - 7e6, state: i % 2 ? 'partial' : 'done', end: long('get iron_pickaxe: done in 12 min 3 s, 9 steps', LINE_MAX), how: 'job', ...(i % 2 ? { why: long('got 3 of 8 iron_ore: no more iron_ore known near: explore further, or mine elsewhere', LINE_MAX), endedBy: 'time limit' as const, got: 3, wanted: 8 } : {}) });
   for (let i = 0; i < QUEUE_MAX + 1; i++) jobs.push({ id: id++, command: long(`!goto ${i} 64 -${i}`, COMMAND_MAX), by: 'AVeryLongGamerTg', via: 'chat', addedAt: now - 1000, state: 'waiting' });
   const saved: QueueData = { v: 1, paused: false, onFail: 'next', nextId: id, jobs };
   const proc = { name: 'goto', kind: 'user', priority: 40, done: false, result: new Promise(() => undefined), status: () => ({ line: long('walking to 100 64 -50: 120 blocks left, ETA 1 min 4 s', 160) }) } as unknown as Process;
@@ -119,6 +119,13 @@ describe('jobs topic (Track P4)', () => {
     expect(d2).toBeLessThan(PANEL_BUDGETS.jobsDelta);
     live.stop();
     hub.close();
+  });
+
+  it('an ended job shows its state and why first, then who ended it and the end line (decision 0150)', () => {
+    const base = { id: 3, command: '!bring iron 20 home', by: 'Steve', via: 'chat', addedAt: 0, startedAt: 1, endedAt: 2, how: 'process' } as const;
+    expect(endText({ ...base, state: 'partial', why: 'got 8 of 20 iron: only 8 were in the chests I know', endedBy: null, end: 'brought 8 iron_ingots (12 short)' } as never)).toBe('got 8 of 20 iron: only 8 were in the chests I know · brought 8 iron_ingots (12 short)');
+    expect(endText({ ...base, state: 'failed', why: 'the bot died before it was finished: run it again', endedBy: 'death', end: 'the bot died before it was finished: run it again' } as never)).toBe('the bot died before it was finished: run it again (death)');
+    expect(endText({ ...base, state: 'done', why: null, endedBy: null, end: 'brought 20 iron_ingots' } as never)).toBe('brought 20 iron_ingots');
   });
 
   it('GET /api/jobs answers the summary; another method is refused; no queue: on false', () => {
