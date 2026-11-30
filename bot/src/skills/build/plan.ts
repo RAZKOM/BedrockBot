@@ -17,7 +17,7 @@
 // Cells already holding the wanted block count as done; cells holding another solid block are left
 // (`occupied`) by fill-type builds. The planner is synchronous; `planBuildAsync` yields to the event
 // loop between chunks so a big plan does not stall the bot's ticks.
-import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
+import { centreDistance, BUILD_REACH, canCross, canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, LAST_REACH, canStand, clickable, edgeDrop, inBody, isLiquid, NEIGHBOURS6, passable, placeInto, reachableStands, replaceable, SimWorld, standTop, supportsOf, areaAround, type Area, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
@@ -123,6 +123,11 @@ export interface Plan {
   safeEdge?: number;
   /** Track B3: cells left as they are (PlanOptions.skip: changed by someone since a resumed build did them). */
   left?: number;
+  /**
+   * Track B19 (decision 0148): a drain plan (planDrain): the empty cells of the file holding liquid it fills with a
+   * throwaway block and digs again, and the ones it cannot reach (left, never in `skipped`: they are no build cells).
+   */
+  drain?: { filled: number; left: Skip[] };
 }
 
 /** A turned view costs this much more than walking a block further (Planner.standFor `penalty`). */
@@ -649,6 +654,57 @@ export function planBuild(world: BlockReader, spec: BuildSpec, o: PlanOptions): 
   }
 }
 
+/**
+ * Track B19 (decision 0148, drain.ts): the plan that drains `cells` (liquid in cells a structure file leaves empty): a
+ * throwaway block into each, the lowest first (each one the next one's support), then each dug again, the highest first.
+ * Scaffold steps: the runner places them from the throwaway blocks carried and digs them like any support. A cell no
+ * stand reaches is left (said by the job), and so is one with nothing to click yet when no other cell gives it one.
+ */
+export function planDrain(world: BlockReader, spec: BuildSpec, cells: readonly Cell[], o: PlanOptions): Plan {
+  const t0 = performance.now();
+  const start = { x: Math.floor(o.start.x), y: Math.floor(o.start.y), z: Math.floor(o.start.z) };
+  const plan: Plan = { spec, steps: [], work: 0, already: 0, occupied: 0, skipped: [], scaffolds: 0, scaffoldPeak: 0, materials: {}, ms: 0, drain: { filled: 0, left: [] } };
+  const p = new Planner(world, o.area ?? areaAround(cells, 6, 4, start), { ...o, start });
+  const filled: Cell[] = [];
+  let todo = [...cells].sort((a, b) => a.y - b.y || hdist(b, start) - hdist(a, start));
+  // passes while one places something: a cell beside one filled in this pass has its support then
+  for (let progress = true; progress && todo.length; ) {
+    progress = false;
+    const next: Cell[] = [];
+    for (const c of todo) {
+      const stand = supportsOf(p.sim, c).length > 0 ? p.placeStand(c) : undefined;
+      if (!stand) {
+        next.push(c);
+        continue;
+      }
+      p.steps.push({ op: 'scaffold', pos: c, stand });
+      p.addScaffold(c);
+      p.cur = stand;
+      filled.push(c);
+      progress = true;
+    }
+    todo = next;
+  }
+  for (const c of todo) plan.drain!.left.push({ pos: c, reason: 'drain: out of reach' });
+  // dug again, the highest first (from a stand that reaches it; one that none reaches stays and is said)
+  for (const c of [...filled].sort((a, b) => b.y - a.y || dist(a, p.cur) - dist(b, p.cur))) {
+    const stand = p.digStand(c);
+    if (!stand) {
+      plan.drain!.left.push({ pos: c, reason: 'drain: its block cannot be dug again (out of reach)' });
+      continue;
+    }
+    p.steps.push({ op: 'unscaffold', pos: c, stand });
+    p.removeScaffold(c);
+    p.cur = stand;
+  }
+  plan.steps = p.steps;
+  plan.drain!.filled = filled.length;
+  plan.scaffolds = p.scaffolds;
+  plan.scaffoldPeak = p.peak;
+  plan.ms = performance.now() - t0;
+  return plan;
+}
+
 /** planBuild, yielding to the event loop every `chunk` cells. */
 export async function planBuildAsync(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 64): Promise<Plan> {
   const gen = planSteps(world, spec, o, chunk);
@@ -835,12 +891,13 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       continue;
     }
     // (Track B14: a source goes into a cell of flowing water too; a bubble column that is still plain water waits for the game)
-    if (lf?.fill !== 'low' && !replaceable(w) && !(pl.water && isWaterBlock(w))) {
+    // (Track B19, decision 0148: any other block goes into water or lava, a source or flowing: sim.ts placeInto)
+    if (lf?.fill !== 'low' && !(pl.water ? replaceable(w) || isWaterBlock(w) : placeInto(w))) {
       if (o.ours?.has(key(b.pos))) plan.skipped.push({ pos: b.pos, reason: OURS_IN_IT });
       else plan.occupied++;
       continue;
     }
-    if (!cellsOf(b.pos, pl).every((c) => replaceable(world.blockAt(c)))) {
+    if (!cellsOf(b.pos, pl).every((c) => placeInto(world.blockAt(c)))) {
       plan.skipped.push({ pos: b.pos, reason: `${pl.family}: its second cell is taken` });
       continue;
     }
@@ -1520,7 +1577,7 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
       for (const [item, n] of it.left ?? itemsLeft(pl, undefined)) for (let k = 0; k < n; k++) count(item);
       plan.work++;
     };
-    if (!extras.every((c) => replaceable(p.sim.blockAt(c)))) return void skip('its second cell is taken');
+    if (!extras.every((c) => placeInto(p.sim.blockAt(c)))) return void skip('its second cell is taken');
     const hf = headFloor(it);
     if (hf && !standTop(p.sim.blockAt(hf))) return void skip('no floor under its head');
     // from the column top while it reaches (Track B3: or grown a little, not for a door)
@@ -1626,7 +1683,12 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
           column = tall;
           p.cur = tall.top;
           done({ top: tall.top, ...(can(tall.top, use) ? {} : { far: true }) });
-        } else skip('no stand that gives its states');
+        } else {
+          // Track B19 (decision 0148): said apart from no stand at all: the house's cells of this kind were planned from a
+          // place no walk joins to their stands (150 of 150 last blocks of a finished house from a start outside it)
+          const any = p.standFor(t, (f) => centreDistance(f, t) <= LAST_REACH);
+          skip(any ? 'no stand that gives its states' : NO_STAND_REACHED);
+        }
       } else {
         p.steps.push({ op: 'pillar', base: col.base, height: col.height });
         for (let k = 0; k < col.height; k++) p.addScaffold(add(col.base, 0, k, 0));
@@ -1721,6 +1783,12 @@ export function refusedLine(refused: readonly { name: string; reason: string }[]
   const rest = by.size - max;
   return `${refused.length} refused (${parts.join('; ')}${rest > 0 ? `; +${rest} more reason${rest === 1 ? '' : 's'}` : ''})`;
 }
+
+/**
+ * Track B19 (decision 0148): the skip reason of a block with states when no stand the walks from the plan's start join
+ * reaches its cell at all (not one that fails its states): the plan was made from a place cut off from that part.
+ */
+export const NO_STAND_REACHED = 'no stand in reach (no walk from where I stood gets to one)';
 
 /** Track B11: the skip reason of a target cell a scaffold block of an earlier plan stands in (PlanOptions.ours). */
 export const OURS_IN_IT = 'a scaffold block left out stands in it';

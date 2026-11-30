@@ -41,7 +41,7 @@ import { EYE_HEIGHT } from '../dig/look.ts';
 import { maxStackOf } from '../container/chest.ts';
 import { usable, type InventoryCounts, type ReserveOptions } from './materials.ts';
 import { plainPlacement, type Plan, type Step } from './plan.ts';
-import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
+import { canDigFrom, canPlaceFar, canPlaceFrom, canPlaceWith, canStand, LAST_REACH, clickable, clickFor, digWayOut, edgeDrop, parseKey, placeInto, replaceable, walkReach, wayOut, BUILD_REACH, DIG_MAX, NEIGHBOURS6 as SIDES6, type Area, type BlockLike, type BlockReader, type Footprint, type StandRules } from './sim.ts';
 import { isInteractive as isInteractiveBlock } from '../place/place.ts';
 
 /** Track B9: the widest footprint (x or z) whose way out a placement checks (runner.footprint). */
@@ -1235,7 +1235,7 @@ export class BuildRunner implements BuildWork {
     this.stats.skipped.push({ pos, reason: `${step.op}: ${why}` });
     this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped${waited ? '' : ` after ${STEP_ATTEMPTS} attempts`}: ${why}`);
     // Track B11: a cell left open that later cells may stand on or click
-    if ((step.op === 'place' || step.op === 'scaffold') && replaceable(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
+    if ((step.op === 'place' || step.op === 'scaffold') && placeInto(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
     if (step.op === 'pillar') {
       // without the column the places from its top cannot be reached: skip them, the descend digs what was built
       let j = this.index + 1;
@@ -1246,7 +1246,7 @@ export class BuildRunner implements BuildWork {
           if (s.op === 'place') for (const c of cellsOf(s)) this.pending.delete(key(c));
           this.stats.processed++;
           this.stats.skipped.push({ pos: s.pos, reason: `${s.op}: the scaffold column failed` });
-          if (s.op === 'place' && replaceable(this.d.blockAt(s.pos))) this.missing.add(key(s.pos)); // Track B11
+          if (s.op === 'place' && placeInto(this.d.blockAt(s.pos))) this.missing.add(key(s.pos)); // Track B11
           this.waiting.delete(j);
         }
         j++;
@@ -1286,7 +1286,7 @@ export class BuildRunner implements BuildWork {
     this.waiting.set(at, why);
     this.stats.waited = (this.stats.waited ?? 0) + 1;
     // (its cells stay pending: the build fills them later, no stand is planned in them)
-    if (step.op === 'place' && replaceable(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
+    if (step.op === 'place' && placeInto(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
     this.log.info(`build: ${step.op} ${fmtCell('pos' in step ? step.pos : step.base)} waits: ${why}`);
   }
 
@@ -2018,7 +2018,8 @@ export class BuildRunner implements BuildWork {
     const here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     if (name && blockId(here.name) === name) return true;
-    if (!replaceable(here)) return scaffold && here.boxes.length > 0 ? true : `occupied (${here.name})`;
+    // (Track B19, decision 0148: into water or lava too, a source or flowing: sim.ts placeInto)
+    if (!placeInto(here)) return scaffold && here.boxes.length > 0 ? true : `occupied (${here.name})`;
     let items: string[];
     if (scaffold) {
       items = this.scaffoldItems().slice(0, 1); // one kind: the PlaceSkill would keep the held block of any listed kind
@@ -2096,7 +2097,7 @@ export class BuildRunner implements BuildWork {
       if (s.op !== 'place' || s.item !== item || (s.pl && !plainPlacement(s.pl)) || this.finished.has(j)) break;
       if ((s.top ? key(s.top) : '') !== (top ? key(top) : '')) break;
       const here = this.d.blockAt(s.pos);
-      if (!here || !replaceable(here) || !canPlaceFrom(view, feet, s.pos) || (top ? !this.baseOut(s.pos, top, view) : !wayOut(view, feet, s.pos, this.wayFoot()))) break;
+      if (!here || !placeInto(here) || !canPlaceFrom(view, feet, s.pos) || (top ? !this.baseOut(s.pos, top, view) : !wayOut(view, feet, s.pos, this.wayFoot()))) break;
       cells.push(s.pos);
       coming.set(key(s.pos), solid(s.name));
       left--;
@@ -2388,7 +2389,7 @@ export class BuildRunner implements BuildWork {
       await this.collectNow(4, 60);
       here = this.d.blockAt(t);
       if (!here) return 'unloaded';
-    } else if (!ours && !replaceable(here)) return `occupied (${here.name})`;
+    } else if (!ours && !placeInto(here)) return `occupied (${here.name})`; // (Track B19: water or lava taken in)
     if (lf?.fill === 'low' && remaining(pl, here).merges > 0) {
       // Track B17: no first click (the block is there): the clicks go on the block itself, from where it is in reach
       if (top) {
@@ -2407,7 +2408,7 @@ export class BuildRunner implements BuildWork {
       if (has !== true) return has;
       for (const e of pl.extra) {
         const c = add(t, e.offset.x, e.offset.y, e.offset.z);
-        if (!replaceable(this.d.blockAt(c))) return `its second cell ${fmtCell(c)} is taken`;
+        if (!placeInto(this.d.blockAt(c))) return `its second cell ${fmtCell(c)} is taken`;
       }
       if (top) {
         if (!this.atTop(top)) return 'not on the scaffold column';

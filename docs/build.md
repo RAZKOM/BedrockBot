@@ -43,6 +43,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/mapart.ts` | Track B7: the map grid (`mapCorner`), a map art's layout with its noob line (`mapLayout`), the y over the ground (`mapArtY`, `groundTop`), the kinds whose Bedrock map colour differs (`MAP_COLOUR_DIFFERS`) |
 | `bot/src/skills/build/hang.ts` | Track B11: the blocks of a structure file that nothing holds (`unheld`, `withoutUnheld`, `neverClicked`): refused before planning; Track B14: the vines that hang under a vine (`hung`) |
 | `bot/src/skills/build/water.ts`, `bucket.ts` | Track B14: a file's water (`isSource`, `bucketsFor`, `fillsBySelf`, `comesBack`), the empty buckets filled at the world's water (`fillAtWorldWater`) |
+| `bot/src/skills/build/drain.ts` | Track B19: the liquid in the cells a structure file leaves empty (`drainCells`: bodies closed in and at most `DRAIN_MAX`, `hasDrain`); the drain's plan is plan.ts `planDrain` |
+| `bot/test/unit/skills/build-b19.test.ts`, `bot/test/e2e/build-changed.test.ts` | Track B19: liquid cells placed into or drained, cells undone since placed, the end line's counts, the resume's examples (`BUILD_CHANGED=1`) |
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
@@ -86,7 +88,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
 | `!build status` | `build: 212 / 640 placed, 3 skipped, eta 4 min` (`(paused)` while pre-empted), `build: idle (last: ...)`; Track B3: a large build adds its section (`, section 2 of 3`), a fetch round its step (`build: fetching materials for ... (round 4): step 2, !bring ...; 1710 / 5801 placed, ...`) |
 | `!build stop` | `stopped build fill 5x3x5 cobblestone: 40 / 75 placed, 0 skipped`; `build: nothing to stop`; Track B3: with scaffold blocks out (the bot on a column) `...; taking 9 scaffold blocks down`: they come down in a process of their own; Track B4: with a shulker box set down `...; picking up 1 shulker box` (also after the scaffold) |
-| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again), 1 another block (left): x y z stone`), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume)` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again), `build: cannot resume ...: castle.schem changed since it started` |
+| `!build resume` | Track B3: `resuming build file castle at 36967 -60 38508: 1474 of 5801 done`, then as a new build; the cells done before are checked against the world first (`; 3 changed since, 2 air again (placed again): x y z air, x y z air, 1 another block (left): x y z stone`; Track B19: each count with its own examples), scaffold blocks a restart left are dug first (`; 14 scaffold blocks left from before (dug first)`), Track B4: shulker boxes the progress names are picked up before anything is built (`; 1 shulker box left out (picked up first)`); `build: nothing to resume`, `build: ... is done (nothing to resume)` (Track B13: only with every cell done; a build that ended `done` with cells skipped goes on and tries them again), `build: cannot resume ...: castle.schem changed since it started` |
 
 A build that needs more blocks than the inventory holds is refused with the materials line and `(add
 fetch to get, craft and smelt them first)`, then the bill. With `fetch` the bot works through the bill
@@ -426,7 +428,8 @@ are done, within 1 s of a scaffold block going up, and at once when the state ch
 - **`!build resume`** goes on with the last build: the file must be the same (its hash), and every cell marked done
   is checked against the world first: air again is placed again, another block is left and reported (never dug:
   someone changed it), so the reply says what it found (`resuming build ...: 1474 of 5801 done; 2 changed since, 1 air
-  again (placed again), 1 another block (left): 36970 -59 38510 stone`).
+  again (placed again): 36968 -60 38508 air, 1 another block (left): 36970 -59 38510 stone`; each count gives its own
+  examples since Track B19).
 - **A build that ended with cells left** (Track B13): `done` with fewer cells done than it has (skipped: out of
   reach, a block in the way) resumes too and tries them again; with every cell done the reply is `build: ... is done
   (nothing to resume)`.
@@ -1856,6 +1859,99 @@ older than the state-aware blocksdiff (Track B1) and compares type ids only.
 - The cause of the floor's skipped cells (above).
 - The craft's peak counts whole stacks of each kind; a crafter that fills a part stack it does not count could need a
   slot more than the plan said. The crafter's own check still refuses then, and the round stops with why.
+- None of this has run on the Realm.
+
+## What changes under a build (Track B19, decision [0148](decisions/0148-what-changes-under-a-build.md))
+
+A build's site can hold water or lava, and its cells can change while it runs: a creeper's blast, a player, snow that
+melts. On the Realm a build cell that held water was left as `occupied`, cells a blast took after they were placed
+stayed holes until a resume, and an end line was cut at the chat limit before its melt count. Fixed in general, each
+with a unit test (bot/test/unit/skills/build-b19.test.ts):
+
+- **A block goes into water or lava.** A cell that holds a liquid, a source or flowing, takes the build's block like an
+  air cell (`placeInto` in sim.ts: `replaceable` or a liquid). The plan, the second cells of two-cell blocks, the
+  runner's occupied checks, bursts and blocks with states use it. The place skill always clicked into liquids; only
+  the builder's own test left them out. A water cell of the file over lava stays `occupied` (it would make obsidian).
+- **The liquid in the file's empty cells is drained.** A structure file's air cells are no cells of the build, so the
+  liquid in them stayed. A job of a file now looks through the build's box, once, before its own water sections or at
+  the end (drain.ts `drainCells`). The liquid in cells the file leaves empty is split into bodies (6-connected). A
+  body is drained when no cell of it touches liquid outside the body and it has at most `DRAIN_MAX` (256) cells. The
+  drain is a section of scaffold steps (`planDrain`): a throwaway block into each cell, the lowest first (each one the
+  next one's support), then each dug, the highest first. Its blocks are scaffold blocks, counted as scaffolds and not
+  as the build's. A body fed from outside the build (a river through the site, the sea under a pier) would flow back
+  the moment its block is dug; it is left, like a larger one. The end line says it:
+  `; liquid in 13 cells the file leaves empty: 13 drained`, or `..., 0 drained, 2 left (it flows in from outside the
+  build)`, `N left (more than 256 in one body)`, `N left (out of reach, or it came back)`. A file build with such
+  liquid in its box runs as a job (`hasDrain`), so a small one drains too.
+- **Cells undone since placed are placed again.** After each section, and before `done` at most `UNDONE_END_ROUNDS`
+  (2) times, the job reads each cell its progress marks done (`findUndone`). A cell is gone when it holds air, a liquid
+  or a block without a box where the build's block was, or fewer layers than the file. Snow is left to the melt rounds
+  ("Layered blocks"); another block is left as well (a resume names it). The cells found are unmarked and placed again
+  by a section of their own (`[undone]`), next, with what is carried or fetched in rounds. A cell placed again counts
+  once in the placed total. No check runs right after such a section, so a cell broken again each time is placed at
+  most twice more and then said: `; 3 cells undone since placed, 3 placed again, 1 gone again (left after 2 rounds)`.
+  The check is one block read for each done cell, never one for each block placed (100 000 cells in well under a
+  second in the unit test).
+- **A stop names the cells it cannot get.** A round that cannot get an item adds the cells undone since placed of its
+  kinds: `build file x: stopped at 24 / 30 placed, 0 skipped: fetch round 3: ...; 10 quartz_block cells undone since
+  placed (a blast or a player?)`.
+- **The end line keeps its counts.** The done line is the counts first (placed, skipped, sections, scaffolds, plain
+  banners, the layer and snow notes, the drain and the undone cells), then the lists: the missing kinds, the skipped
+  cells, the cells with other states and the refused blocks. When it does not fit 3 lines (`REPLY_LINES`), the lists
+  are cut from the last, each leaving its count (`; 3 with other states`, `; 8 refused`), and the line ends `(all:
+  !build more)` (reply.ts `endLine`); `!build more` still has the full text. Before, a long list came before the melt
+  count and the chat's cut took it. An entry a later section's runner placed is dropped from the earlier ones, and a
+  snow cell with fewer layers at the end is counted as melted, not listed `with other states`.
+- **Each resume count has its own examples.** `; 3 changed since, 2 air again (placed again): x y z air, x y z
+  flowing_water, 1 another block (left): x y z stone` (`resumeChanges`). Before, one list of examples followed the last
+  count, so an air cell placed again read as `1 another block (left): x y z air`. A done cell that holds a liquid is
+  named as the liquid and placed again.
+- **A cell no stand reaches says so.** A block with states that no stand the plan's walks reach is skipped with
+  `<family>: no stand in reach (no walk from where I stood gets to one)` (`NO_STAND_REACHED`). `no stand that gives its
+  states` now means a stand was reached and none of them gave the block its states.
+
+The 6 cells of one wall skipped `pillar: no stand that gives its states` on the Realm were looked at again offline. The
+house's file was planned in its 5 sections over a flat world, each from the stand the section before ended on, with
+an ideal runner, from 6 starts round the house: 0 pillar cells skipped. With the start fixed outside a closed part of
+the house, every cell with states of a section that no walk from there reaches is skipped with that reason. So a
+section planned from a place cut off from that wall gives exactly the Realm's line; the reason now says which it was.
+The Realm's start and cells are not known.
+
+### Measured (Track B19)
+
+On bds-build (flat, peaceful, BDS 1.26.60.6). The e2e build-changed (gated `BUILD_CHANGED`, `BUILD_CHANGED_ONLY` picks
+cases):
+
+- **water:** a 5 x 2 x 5 file whose lower layer is a pit in the ground: a ring of stone on both layers, the pit's middle
+  cell stone, the rest empty. The pit held two water sources, one in a ring cell and one in an empty cell, flowing over
+  the rest at depths 1 to 5: 17 cells the file wants solid held water, 8 empty ones too. Done, 33 of 33 placed, 0
+  skipped, in 27 s; `8 scaffolds placed / 8 removed; liquid in 8 cells the file leaves empty: 8 drained`; blocksdiff 0
+  of 50. A 3 x 2 x 3 file over lava (a source in a ring cell and in the empty middle, flowing lava at depths 2 to 6 in 7
+  ring cells): done, 16 of 16, 0 skipped, in 10 s, 1 drained, blocksdiff 0 of 18. Before, every such cell was
+  `occupied` and left.
+- **undone:** a fetch build of 10 quartz blocks, 20 stone and a snow layer (a job, its first fetch round for stone).
+  The 10 placed quartz cells were set to air once the first section was done; 3 spare quartz carried, 3 in a home
+  chest, none anywhere else. The check before `done` found the 10, placed the 3 carried, took the chest's 3 in a round
+  and stopped: `stopped at 27 / 31 placed, 0 skipped: fetch round 3: !get quartz 16 changed nothing; 10 quartz_block
+  cells undone since placed (a blast or a player?)`, the row 6 of 10. After a /give of 4 and `!build resume`
+  (`27 of 31 done`): done, 31 of 31, blocksdiff 0 of 180.
+- **layers:** 4 snow cells of 4 layers by a froglight with randomTickSpeed 60, and 8 kinds nothing has (`fetch skip
+  missing`). The done line kept its counts whole and came in 3 chat lines (513 bytes): `done, 4 / 4 placed, 8 skipped in
+  15 s ...; snow: 4 melted and topped up, 3 by a block light over 11 (they melt again); missing: ... +2 more kinds; 8
+  refused (...)`, with nothing listed `with other states`.
+
+The house of Track B16 (9 573 cells, the Realm kit, 30 % of it): 2 872 placed in 1 065 s (9 707 an hour) on the base
+code, 2 874 in 1 050 s (9 857 an hour) with the checks. No cell was found undone and no liquid in the house's box.
+The same server ran build-layers 3 of 3, build-craft 2 of 2, build-room 4 of 4, build-start 4 of 4, build-box 3 of 3,
+build-boxes 1 of 1, build-java 1 of 1 and build-kit 1 of 1.
+
+### Still missing
+
+- A plain (not job) run does not read its cells again; only a job does (a build with snow, liquid to drain, more than
+  4 096 cells, or a fetch that does not fit runs as one).
+- A body of liquid fed through a cell the build places is drained only when that cell is placed by the end; a liquid
+  that comes back after `done` is not read again.
+- The cause of the Realm wall's skips is narrowed down, not proved.
 - None of this has run on the Realm.
 
 ## Formats

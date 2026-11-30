@@ -13,13 +13,14 @@
 // on at the same step. Progress (progress.ts) is marked as cells are done.
 import { silentLogger, type Logger } from '../../log.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
-import { PlanError, type Plan, type PlanOptions } from './plan.ts';
+import { planDrain, PlanError, type Plan, type PlanOptions, type Skip } from './plan.ts';
 import { cleanerWork, TIME_KINDS, type BuildRunner, type BuildWork, type RunnerEnd, type RunnerHooks, type RunnerStats } from './runner.ts';
-import type { Area, BlockReader } from './sim.ts';
+import { isLiquid, type Area, type BlockReader } from './sim.ts';
 import { hung } from './hang.ts';
 import { itemsLeft, itemsUsed, layerFill, layerText, placementOf, resolveBlocks, sameBlock, statesMatch, stateDiff, type Placement } from './states.ts';
 import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
 import { bucketsFor } from './water.ts';
+import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
 import { blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 
@@ -61,6 +62,17 @@ export interface JobSection {
   before?: number;
   /** Scaffold blocks a stopped run left (a restart): dug first, not the build's work. */
   cleanup?: boolean;
+  /** Track B14: a section of the build's own water (poured last; the drain goes before it). */
+  water?: boolean;
+  /** Track B19 (decision 0148): the liquid cells the file leaves empty, drained (drain.ts): no work of the build's. */
+  drain?: Cell[];
+  /** Track B19: snow that melted, topped up: not counted as placed twice (nor in the total). */
+  redo?: boolean;
+  /**
+   * Track B19: cells placed before and found gone since (a blast, a player): taken off the placed count when found,
+   * placed again by this section (counted again as they go in; not in the total twice).
+   */
+  undone?: boolean;
   /** Once planned: its work steps; run: its runner's end. */
   work?: number;
   ran?: boolean;
@@ -101,7 +113,12 @@ export interface Survey {
   air: number;
   /** Done but another block now (left as it is, reported). */
   other: number;
-  examples: { pos: Cell; name: string }[];
+  /**
+   * A few cells of each kind of change, with what is there now. Track B19 (decision 0148): with the kind they are an
+   * example of (`air`, `low`, `other`): the line gives each count its own (`1 another block (left): x y z air` named an
+   * air cell placed again as the other block).
+   */
+  examples: { pos: Cell; name: string; kind?: 'air' | 'low' | 'other' }[];
   /** Scaffold blocks the run before left out (still there): dug first. */
   leftovers: number;
   /** Track B9: cells not marked done that hold their block already (a placement a stop interrupted): marked, in `done`. */
@@ -135,6 +152,21 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
+
+/**
+ * What a section's runner did that is the build's work: a left scaffold's digs are not (Track B3), nor a drain's blocks
+ * (Track B19: they are scaffold steps, placed and dug), nor the second placing of a cell placed before (a redo: undone
+ * since placed, or melted): it counted once already.
+ */
+function workOf(sec: JobSection | undefined, st: RunnerStats): RunnerStats {
+  if (sec?.cleanup) return { ...st, dug: 0, processed: 0, skipped: [] };
+  if (sec?.drain) return { ...st, placed: 0, processed: 0, skipped: [] };
+  if (sec?.redo) return { ...st, placed: 0 };
+  return st;
+}
+
+/** Track B19 (decision 0148): at the build's end the done cells are read again for ones gone, this many rounds at most. */
+export const UNDONE_END_ROUNDS = 2;
 
 const boxOf = (cells: Iterable<Cell>): { min: Cell; max: Cell } | undefined => {
   let min: Cell | undefined;
@@ -319,7 +351,7 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
   for (const c of resolved.cells) (c.placement.water ? water : c.placement.source || c.placement.extra.length > 0 || c.placement.hinge !== undefined || hangs(c) || melts(c.placement) ? late : normal).push(c);
   const waterCells = water.map((c) => c.block.pos);
   const pushWater = (): void => {
-    for (let i = 0; i < water.length; i += max) push(water.slice(i, i + max), true);
+    for (let i = 0; i < water.length; i += max) push(water.slice(i, i + max), true, true);
   };
   // a section's blocks: its main cells and their second cells (resolved again in its plan)
   const blocksOf = (cs: readonly R[]): BuildBlock[] => {
@@ -333,11 +365,11 @@ export function placeSections(spec: BuildSpec, start: Cell, max = SECTION_CELLS)
     }
     return out;
   };
-  const push = (cs: R[], isLate: boolean) => {
+  const push = (cs: R[], isLate: boolean, isWater = false) => {
     if (!cs.length) return;
     const n = sections.length + 1;
     const b = boxOf(cs.map((c) => c.block.pos))!;
-    sections.push({ spec: { kind: spec.kind, label: `${spec.label} [${n}]`, places: blocksOf(cs) }, area: isLate ? insideArea(b, box, floorY) : sectionArea(b, floorY), cells: cs.length, items: itemsOf(cs), ...(isLate ? { late: true } : {}) });
+    sections.push({ spec: { kind: spec.kind, label: `${spec.label} [${n}]`, places: blocksOf(cs) }, area: isLate ? insideArea(b, box, floorY) : sectionArea(b, floorY), cells: cs.length, items: itemsOf(cs), ...(isLate ? { late: true } : {}), ...(isWater ? { water: true } : {}) });
   };
   // Track B7: a sparse build in tiles of whole columns (sparseBuild)
   if (sparseBuild(resolved.cells.length, box)) {
@@ -493,6 +525,28 @@ export function layersNote(r: BuildWork): string {
   return parts.map((p) => `; ${p}`).join('');
 }
 
+/**
+ * Track B19 (decision 0148): the end line's note on what changed under the build: the cells undone since placed and
+ * placed again (`; 10 cells undone since placed, 10 placed again`), the liquid in the cells the file leaves empty (`;
+ * liquid in 6 cells the file leaves empty: 6 drained`, and what was left and why). Empty when there is nothing to say.
+ */
+export function changedNote(r: BuildWork): string {
+  if (!(r instanceof BuildJob)) return '';
+  const parts: string[] = [];
+  const u = r.undoneCount;
+  if (u) parts.push(`${u} cell${u === 1 ? '' : 's'} undone since placed, ${r.placedAgain} placed again${r.goneAgain ? `, ${r.goneAgain} gone again (left after ${UNDONE_END_ROUNDS} rounds)` : ''}`);
+  const d = r.drained;
+  const all = d.found.length + d.fed + d.big;
+  if (all) {
+    const left: string[] = [];
+    if (d.fed) left.push(`${d.fed} left (it flows in from outside the build)`);
+    if (d.big) left.push(`${d.big} left (more than ${DRAIN_MAX} in one body)`);
+    if (d.wet) left.push(`${d.wet} left (out of reach, or it came back)`);
+    parts.push(`liquid in ${all} cell${all === 1 ? '' : 's'} the file leaves empty: ${d.found.length - d.wet} drained${left.length ? `, ${left.join(', ')}` : ''}`);
+  }
+  return parts.map((p) => `; ${p}`).join('');
+}
+
 export class BuildJob implements BuildWork {
   /** The whole build: its spec, materials, refusals (no steps: each section's plan has them). */
   readonly plan: Plan;
@@ -506,6 +560,8 @@ export class BuildJob implements BuildWork {
   private readonly agg = emptyStats();
   /** Done before this job started (a resume). */
   readonly base: number;
+  /** Track B19: cells of `base` found gone since (undone since placed): not placed now. */
+  private baseGone = 0;
   private running = false;
   private epoch = 0;
   /** Sections whose start asked for a restock already. */
@@ -659,18 +715,18 @@ export class BuildJob implements BuildWork {
   get stats(): RunnerStats {
     const out = emptyStats();
     addStats(out, this.agg);
-    if (this.runner) addStats(out, this.runner.stats);
+    if (this.runner) addStats(out, workOf(this.sections[this.index], this.runner.stats));
     const k = this.plan.spec.kind;
     if (k === 'clear') out.dug += this.base;
     else if (k === 'replace') out.replaced += this.base;
-    else out.placed += this.base;
+    else out.placed += this.base - this.baseGone;
     return out;
   }
 
   /** Work in all: what is done before, the planned sections' work, the cells of the sections not planned yet. */
   get total(): number {
     let n = this.base;
-    for (const s of this.sections) if (!s.sweep && !s.cleanup) n += s.work ?? s.cells;
+    for (const s of this.sections) if (!s.sweep && !s.cleanup && !s.drain && !s.redo && !s.undone) n += s.work ?? s.cells;
     return n;
   }
 
@@ -678,7 +734,7 @@ export class BuildJob implements BuildWork {
     let n = 0;
     for (let i = this.index; i < this.sections.length; i++) {
       const s = this.sections[i]!;
-      if (s.sweep || s.cleanup) continue;
+      if (s.sweep || s.cleanup || s.drain) continue;
       if (i === this.index && this.runner) n += Math.max(0, this.runner.total - this.runner.stats.processed);
       else n += s.work ?? s.cells;
     }
@@ -866,7 +922,10 @@ export class BuildJob implements BuildWork {
       for (;;) {
         if (epoch !== this.epoch) return { state: 'paused' };
         if (!this.runner) {
-          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addSweep() && !this.addCleanup() && !this.addMelted()) break;
+          // Track B19 (decision 0148): before the build's own water (or the end), the liquid in the cells the file leaves
+          // empty is drained, once; at the end the cells placed before are read again for ones gone (undone since placed)
+          if (this.index >= this.sections.length || this.sections[this.index]!.water) this.addDrain();
+          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addUndone(true) && !this.addSweep() && !this.addCleanup() && !this.addMelted()) break;
           const s = this.sections[this.index]!;
           await this.nearSection(s);
           if (epoch !== this.epoch) return { state: 'paused' };
@@ -987,9 +1046,15 @@ export class BuildJob implements BuildWork {
         if (undone.length) this.undoneRounds++;
         const retry = [...skippedNow, ...undone.map((pos) => ({ pos, reason: 'dug to get out' }))];
         if (retry.length) this.tryAgain(retry, depth);
+        // Track B19: the section check: cells placed before and gone since, placed again next (not after a section that
+        // placed such cells again: a cell broken again each time is checked by the end's bounded rounds, never in a loop)
+        if (!ran?.redo && !ran?.undone) this.addUndone(false);
         this.d.progress?.flush();
       }
       this.recheck();
+      this.drainEnd(); // Track B19
+      // (Track B19: the end's rounds spent and cells still gone: said, never placed in a loop)
+      if (this.undoneEndRounds >= UNDONE_END_ROUNDS) this.goneAgain = this.findUndone().length;
       return { state: 'done' };
     } finally {
       this.running = false;
@@ -1091,11 +1156,12 @@ export class BuildJob implements BuildWork {
       return b !== undefined && THROWAWAY_BLOCKS.includes(blockId(b.name));
     });
     // what the runner did counts; its skips and its plan's are the next plan's to try
-    addStats(this.agg, s.cleanup ? { ...r.stats, dug: 0, processed: 0, skipped: [] } : { ...r.stats, skipped: [] });
-    if (!s.cleanup) {
+    addStats(this.agg, { ...workOf(s, r.stats), skipped: [] });
+    if (s.undone) this.placedAgain += r.stats.placed; // Track B19
+    if (!s.cleanup && !s.drain) {
       const gone = new Set(r.plan.skipped.map((k) => key(k.pos)));
       if (gone.size) this.agg.skipped = this.agg.skipped.filter((k) => !gone.has(key(k.pos)));
-      s.before = (s.before ?? 0) + this.doneOf(r.stats);
+      s.before = (s.before ?? 0) + this.doneOf(workOf(s, r.stats));
     }
     this.steps += r.stats.processed;
     this.runner = undefined;
@@ -1104,7 +1170,7 @@ export class BuildJob implements BuildWork {
     // reachable from outside, and a section's own area (its cells and 6 round them) can end over the floor below (an
     // upper floor narrower than the house: planned again from a nook on the ground, its first stands were on the floor
     // 2 up, `reachable` through such a face, and no walk got there)
-    const b = s.cleanup ? undefined : (s.spec.box ?? boxOf(s.spec.places.map((p) => p.pos)));
+    const b = s.cleanup ? undefined : s.drain ? boxOf(s.drain) : (s.spec.box ?? boxOf(s.spec.places.map((p) => p.pos)));
     if (b) s.area = insideArea(b, this.wholeBox(), this.box.min.y);
     if (out.length) {
       this.log.info(`build: ${out.length} scaffold block${out.length === 1 ? '' : 's'} of the plan before left out: dug first`);
@@ -1207,8 +1273,15 @@ export class BuildJob implements BuildWork {
     const r = this.runner;
     if (!r) return;
     const sec0 = this.sections[this.index];
-    // a left scaffold dug is not the build's work: its time counts, its digs do not
-    addStats(this.agg, sec0?.cleanup ? { ...r.stats, dug: 0, processed: 0, skipped: [] } : r.stats);
+    // Track B19 (decision 0148): an entry this runner's cells settle is dropped from the ones before (a snow cell found
+    // melted with other states, then topped up: the end line listed it still)
+    const redone = new Set<string>();
+    const kept = new Set([...r.stats.skipped, ...(r.stats.wrong ?? [])].map((x) => key(x.pos)));
+    for (const st of r.plan.steps) if (st.op === 'place' && !kept.has(key(st.pos))) redone.add(key(st.pos));
+    if (redone.size && this.agg.wrong?.length) this.agg.wrong = this.agg.wrong.filter((w) => !redone.has(key(w.pos)));
+    // a left scaffold dug is not the build's work: its time counts, its digs do not (nor a drain's, nor a redo's places)
+    addStats(this.agg, workOf(sec0, r.stats));
+    if (sec0?.undone) this.placedAgain += r.stats.placed; // Track B19
     for (const w of r.stats.wrong ?? []) {
       const s = r.plan.steps.find((x) => x.op === 'place' && key(x.pos) === key(w.pos));
       if (s?.op === 'place' && s.pl) this.wants.set(key(w.pos), { ...s.pl.final, ...s.pl.derived });
@@ -1224,6 +1297,15 @@ export class BuildJob implements BuildWork {
   private async planSection(s: JobSection): Promise<Plan | undefined> {
     const start = this.d.position() ?? s.area.min;
     const t0 = performance.now();
+    if (s.drain) {
+      // Track B19 (decision 0148): the file's empty cells that hold liquid: a block into each and dug again (planDrain)
+      const plan = planDrain(this.d.world, s.spec, s.drain, { ...this.d.options, start: { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) }, area: s.area });
+      this.planMs += performance.now() - t0;
+      s.work = 0;
+      this.drained.left.push(...(plan.drain?.left ?? []));
+      this.log.info(`build: drain of ${s.drain.length} liquid cell${s.drain.length === 1 ? '' : 's'} the file leaves empty: ${plan.drain?.filled ?? 0} to fill and dig again, ${plan.drain?.left.length ?? 0} out of reach`);
+      return plan;
+    }
     const skip = this.left.size && (s.spec.kind === 'clear' || s.spec.kind === 'replace') ? (c: Cell) => this.left.has(key(c)) : undefined;
     try {
       // Track B8 (decision 0133): a valley map art is planned free (a stand places every ready cell it reaches)
@@ -1363,6 +1445,13 @@ export class BuildJob implements BuildWork {
     this.agg.wrong = this.agg.wrong.filter((w) => {
       const want = this.wants.get(key(w.pos));
       const now = this.d.world.blockAt(w.pos);
+      // Track B19 (decision 0148): a snow cell with fewer layers than the file is the snow note's (melted), not a state
+      // left wrong: found melted, topped up by a melt round and melted again, it was listed `with other states` too
+      if (now && melts(w.name) && sameBlock(w.name, now.name)) {
+        const pl = this.placementAt(w.pos);
+        const lf = pl ? layerFill(pl, now) : undefined;
+        if (lf?.fill === 'done' || lf?.fill === 'low') return false; // (a low one is counted as melted again: addMelted)
+      }
       if (!want || !now || !sameBlock(w.name, now.name)) return true;
       const diff = stateDiff(want, now.states);
       if (diff.length === 0) return false;
@@ -1408,8 +1497,8 @@ export class BuildJob implements BuildWork {
       else if (b) progress.scaffold(c, false);
     }
     out.leftovers = leftovers.length;
-    const note = (pos: Cell, name: string) => {
-      if (out.examples.length < 3) out.examples.push({ pos, name });
+    const note = (pos: Cell, name: string, kind: 'air' | 'low' | 'other' = 'other') => {
+      if (out.examples.filter((e) => (e.kind ?? 'other') === kind).length < 3) out.examples.push({ pos, name, kind });
     };
     const cells = [...progress.cells()];
     if (spec.kind === 'clear' || spec.kind === 'replace') {
@@ -1450,7 +1539,7 @@ export class BuildJob implements BuildWork {
       if (lf?.fill === 'low') {
         out.low = (out.low ?? 0) + 1;
         progress.unmark(c);
-        note(c, `${blockId(b.name)} ${layerText(lf)} (topped up)`);
+        note(c, `${blockId(b.name)} ${layerText(lf)} (topped up)`, 'low');
       } else if (lf?.fill === 'high') {
         out.other++;
         left.push(c);
@@ -1459,7 +1548,7 @@ export class BuildJob implements BuildWork {
       else if (isAirName(b.name) || b.boxes.length === 0) {
         out.air++;
         progress.unmark(c);
-        note(c, 'air');
+        note(c, isAirName(b.name) ? 'air' : blockId(b.name), 'air'); // (Track B19: water or lava named as it is)
       } else {
         out.other++;
         left.push(c);
@@ -1534,8 +1623,132 @@ export class BuildJob implements BuildWork {
     // (its items: what each cell lacks now, states.ts itemsLeft)
     const items = new Map<string, number>();
     for (const r of resolveBlocks(low).cells) for (const [k, n] of itemsLeft(r.placement, this.d.world.blockAt(r.block.pos))) items.set(k, (items.get(k) ?? 0) + n);
-    this.sections.push({ spec: { kind: spec.kind, label: `${spec.label} [snow again]`, places: low }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: low.length, items, late: true });
+    this.sections.push({ spec: { kind: spec.kind, label: `${spec.label} [snow again]`, places: low }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: low.length, items, late: true, redo: true });
     return true;
+  }
+
+  // ---- Track B19 (decision 0148): cells undone since placed, the liquid in the file's empty cells
+
+  /** Cells placed before that a check found gone, by the item that places them (in all, over the job). */
+  readonly undoneSince = new Map<string, number>();
+  /** Of the cells undone since placed, how many were placed again. */
+  placedAgain = 0;
+  /** Cells found gone again after the end's UNDONE_END_ROUNDS rounds (left, said). */
+  goneAgain = 0;
+  private undoneEndRounds = 0;
+  private resolvedAll: Map<string, { block: BuildBlock; placement: Placement }> | undefined;
+
+  /** The placement of the build's cell at `c` (resolved once for the whole build). */
+  private placementAt(c: Cell): Placement | undefined {
+    return this.resolved().get(key(c))?.placement;
+  }
+
+  private resolved(): Map<string, { block: BuildBlock; placement: Placement }> {
+    this.resolvedAll ??= new Map(resolveBlocks(this.plan.spec.places).cells.map((r) => [key(r.block.pos), r] as const));
+    return this.resolvedAll;
+  }
+
+  /**
+   * The cells the progress marks done whose block is gone: air or a liquid where the build's block was (a blast, a
+   * player, a block the game broke), or a layered cell with fewer than the file (not snow: it melts, the melt rounds read
+   * it). Another block in the cell is left (a resume says it). One read of each done cell, no read per placed block.
+   */
+  findUndone(): BuildBlock[] {
+    const spec = this.plan.spec;
+    const pr = this.d.progress;
+    if (!pr || spec.kind === 'clear' || spec.kind === 'replace') return [];
+    const out: BuildBlock[] = [];
+    for (const { block, placement: pl } of this.resolved().values()) {
+      if (pl.water || melts(pl) || !pr.has(block.pos)) continue;
+      const w = this.d.world.blockAt(block.pos);
+      if (!w || w.name === 'unknown') continue;
+      const lf = layerFill(pl, w);
+      if (lf) {
+        if (lf.fill === 'low') out.push(block);
+        continue;
+      }
+      if (sameBlock(pl.name, w.name) || sameBlock(pl.placed, w.name)) continue;
+      if (isAirName(w.name) || w.boxes.length === 0) out.push(block);
+    }
+    return out;
+  }
+
+  /**
+   * The section check (after each section, and before `done` at most UNDONE_END_ROUNDS times): the cells placed before
+   * and gone since are unmarked and placed again by a section of their own, next; they are counted by kind for the stop
+   * that cannot get their items. False when none is gone (or the end's rounds are spent).
+   */
+  private addUndone(atEnd: boolean): boolean {
+    if (atEnd && this.undoneEndRounds >= UNDONE_END_ROUNDS) return false;
+    const gone = this.findUndone();
+    if (!gone.length) return false;
+    if (atEnd) this.undoneEndRounds++;
+    const spec = this.plan.spec;
+    const items = new Map<string, number>();
+    const kinds = new Map<string, number>();
+    for (const b of gone) {
+      this.d.progress?.unmark(b.pos);
+      const r = this.resolved().get(key(b.pos))!;
+      kinds.set(r.placement.item, (kinds.get(r.placement.item) ?? 0) + 1);
+      for (const [k, n] of itemsLeft(r.placement, this.d.world.blockAt(b.pos))) items.set(k, (items.get(k) ?? 0) + n);
+    }
+    for (const [k, n] of kinds) this.undoneSince.set(k, (this.undoneSince.get(k) ?? 0) + n);
+    // (they are not placed now: off the count, which they go back on as the section places them; at a resume they are
+    // the survey's `air again`)
+    const fromRun = Math.min(this.agg.placed, gone.length);
+    this.agg.placed -= fromRun;
+    this.agg.processed = Math.max(0, this.agg.processed - fromRun);
+    this.baseGone = Math.min(this.base, this.baseGone + gone.length - fromRun); // (cells done before a resume)
+    const one = gone.length === 1;
+    this.log.info(`build: ${gone.length} cell${one ? '' : 's'} placed before ${one ? 'is' : 'are'} gone since (${[...kinds].map(([k, n]) => `${n} ${k}`).join(', ')}; first at ${gone.slice(0, 3).map((b) => `${b.pos.x} ${b.pos.y} ${b.pos.z}`).join(', ')}): placed again next`);
+    const box = boxOf(gone.map((b) => b.pos))!;
+    this.sections.splice(this.index, 0, { spec: { kind: spec.kind, label: `${spec.label} [undone]`, places: gone }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: gone.length, items, undone: true });
+    return true;
+  }
+
+  /**
+   * `12 quartz_block cells undone since placed (a blast or a player?)`: the cells of the kinds `items` names (all, with
+   * none given) a check found gone since placed; empty when none.
+   */
+  undoneNote(items?: readonly string[]): string {
+    const want = items?.length ? new Set(items) : undefined;
+    const parts = [...this.undoneSince].filter(([k]) => !want || want.has(k)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (!parts.length) return '';
+    const n = parts.reduce((a, [, v]) => a + v, 0);
+    return `${parts.map(([k, v]) => `${v} ${k}`).join(', ')} cell${n === 1 ? '' : 's'} undone since placed (a blast or a player?)`;
+  }
+
+  /** The cells undone since placed in all. */
+  get undoneCount(): number {
+    let n = 0;
+    for (const v of this.undoneSince.values()) n += v;
+    return n;
+  }
+
+  private drainChecked = false;
+  /** Track B19: the liquid in the cells the file leaves empty: found, left (planDrain's), still there at the end. */
+  readonly drained = { found: [] as Cell[], fed: 0, big: 0, left: [] as Skip[], wet: 0 };
+
+  /** Once, before the build's own water or the end: a drain section for the liquid in the file's empty cells (drain.ts). */
+  private addDrain(): boolean {
+    if (this.drainChecked) return false;
+    this.drainChecked = true;
+    const spec = this.plan.spec;
+    if (spec.kind !== 'file') return false;
+    const f = drainCells(this.d.world, this.box, (c) => this.isBuildCell(c));
+    this.drained.fed = f.fed;
+    this.drained.big = f.big;
+    this.drained.found = f.cells;
+    if (f.fed || f.big) this.log.info(`build: liquid left in cells the file leaves empty: ${f.fed ? `${f.fed} it flows into from outside the build` : ''}${f.fed && f.big ? ', ' : ''}${f.big ? `${f.big} in bodies of more than ${DRAIN_MAX}` : ''}`);
+    if (!f.cells.length) return false;
+    const box = boxOf(f.cells)!;
+    this.sections.splice(this.index, 0, { spec: { kind: 'file', label: `${spec.label} [drain]`, places: [] }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: f.cells.length, items: new Map(), drain: f.cells, late: true });
+    return true;
+  }
+
+  /** The drained cells still holding liquid at the end (out of reach, or it came back). */
+  private drainEnd(): void {
+    this.drained.wet = this.drained.found.filter((c) => isLiquid(this.d.world.blockAt(c))).length;
   }
 
   /** The blocks of `blocks` whose cell holds them already, with the states a placement gives and every cell they fill. */
