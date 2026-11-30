@@ -28,6 +28,27 @@ describe('craft chains (Track E1)', () => {
     expect(p.left?.get('oak_planks')).toBe(4);
   });
 
+  it('a recipe whose named input a build still places comes after one that takes none (before: planks from the house’s stripped logs)', () => {
+    const fx = JSON.parse(readFileSync(new URL('../fixtures/crafting-data-build-1.26.60.json', import.meta.url), 'utf8')) as CraftingDataPacket & { items: Record<string, string> };
+    const idx = new RecipeIndex((id) => fx.items[String(id)]);
+    idx.handle(fx);
+    const needed = (n: string) => (n === 'stripped_oak_log' ? 4 : 0);
+    // 12 planks (3 logs) with 2 oak logs and the build's 4 stripped ones: the oak logs and one got, the stripped kept
+    // (before: the stripped recipe had nothing missing and took 3 of the build's)
+    const slots = inv(item('stripped_oak_log', 4), item('oak_log', 2));
+    const p = planChain(idx, [{ item: 'oak_planks', n: 12 }], slots, { ...keep, needed, raw: () => true });
+    expect(p.missing).toEqual([{ item: 'oak_log', n: 1 }]);
+    expect(p.left?.get('stripped_oak_log')).toBe(4);
+    // stripped logs past what the build needs are spare: used
+    const spare = planChain(idx, [{ item: 'oak_planks', n: 4 }], inv(item('stripped_oak_log', 6)), { ...keep, needed, raw: () => true });
+    expect(spare.missing).toEqual([]);
+    expect(spare.left?.get('stripped_oak_log')).toBe(5);
+    // an oak log that cannot be got: the build's stripped logs are used rather than nothing made
+    const only = planChain(idx, [{ item: 'oak_planks', n: 4 }], inv(item('stripped_oak_log', 4)), { ...keep, needed, raw: () => false });
+    expect(only.missing).toEqual([]);
+    expect(only.left?.get('stripped_oak_log')).toBe(3);
+  });
+
   it('a wooden pickaxe from logs: planks, then a table and sticks, then the pickaxe', () => {
     const p = planChain(index(), [{ item: 'wooden_pickaxe', n: 1 }], inv(item('oak_log', 6)), keep);
     expect(p.missing).toEqual([]);

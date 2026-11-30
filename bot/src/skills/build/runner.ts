@@ -888,7 +888,7 @@ export class BuildRunner implements BuildWork {
     for (const st of this.plan.steps) if (st.op === 'replace' || st.op === 'place') for (const [item] of usedBy(st)) kinds.add(item);
     // (Track B14: never a bucket: a full one is another item, which no box counts)
     // (Track B16: a throwaway kind the build places, past the reserve's share of it: stowKeep keeps that share loose)
-    return [...kinds].filter((k) => (!throwaway.includes(k) || this.d.inventory.count(k) > this.reserveFor(k)) && !k.endsWith('shulker_box') && k !== 'bucket' && !k.includes('/') && this.d.inventory.count(k) > 0);
+    return [...kinds].filter((k) => (!throwaway.includes(k) || this.d.inventory.count(k) > this.stowKeep(k)) && !k.endsWith('shulker_box') && k !== 'bucket' && !k.includes('/') && this.d.inventory.count(k) > 0);
   }
 
   /**
@@ -897,7 +897,17 @@ export class BuildRunner implements BuildWork {
    * all of it loose in 6 slots (a throwaway kind was never stowed), and the runner was left 2 free slots.
    */
   private stowKeep(k: string): number {
-    return (this.d.reserve().throwaway ?? THROWAWAY_BLOCKS).includes(k) ? this.reserveFor(k) : 0;
+    if (!(this.d.reserve().throwaway ?? THROWAWAY_BLOCKS).includes(k)) return 0;
+    // the reserve is kept across the kinds, the scaffold kind first: each kind's own share (reserveFor) counts the
+    // others as the reserve, so with 29 cobblestone and 39 dirt on the Realm both shares were 0 and a stow for room put
+    // every scaffold block into a box (the build then stopped `out of throwaway blocks for scaffolding`)
+    let left = this.reserve().throwawayMin;
+    for (const x of this.scaffoldItems()) {
+      const n = Math.min(this.d.inventory.count(x), left);
+      if (x === k) return n;
+      left -= n;
+    }
+    return 0;
   }
 
   /** Track B16: the slots a stowable kind would free in a box (its loose stacks past stowKeep). */
@@ -1102,8 +1112,20 @@ export class BuildRunner implements BuildWork {
     const kinds = this.scaffoldItems(true); // a kind the build does not need first
     const loose = kinds.reduce((a, k) => a + this.d.inventory.count(k), 0);
     const target = n + this.reserve().throwawayMin;
-    if (loose < target) await this.refill(kinds, target, epoch);
+    if (loose >= target) return;
+    // the scaffold blocks are in a box and the inventory has no room past the box margin: room made first, by the kinds
+    // placed last, once a step (on the Realm the refill took nothing with 4 free slots and the column stopped the build)
+    const sup = this.d.supply;
+    if (loose === 0 && sup?.stowMany && sup.carried(kinds) > 0 && (sup.room?.(kinds) ?? 1) <= 0 && !this.scaffoldRoomMade.has(this.index)) {
+      this.scaffoldRoomMade.add(this.index);
+      await this.evict(Math.max(1, 1 + LOAD_MARGIN - (sup.freeSlots?.() ?? 0)), new Set(kinds), this.stretch(this.index, 0).next, epoch, ' for scaffold blocks');
+      if (epoch !== this.epoch) return;
+    }
+    await this.refill(kinds, target, epoch);
   }
+
+  /** The steps a room-making stow for scaffold blocks ran for (once a step). */
+  private readonly scaffoldRoomMade = new Set<number>();
 
   /** Before a pillar, on the ground: the column's places and its scaffold blocks (no box can stand on a column top). */
   private async prepareColumn(height: number, epoch: number): Promise<void> {

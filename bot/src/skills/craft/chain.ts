@@ -96,6 +96,22 @@ const badMissing = (t: State, s: State, o: ChainOptions): number => {
   for (const [k, v] of t.missing) if (v > (s.missing.get(k) ?? 0) && !o.raw(k)) n++;
   return n;
 };
+/**
+ * What `t` took out of the pool that is needed elsewhere (`needed`: a build's cells still to place), at any depth of
+ * its chain. On the Realm a round crafted oak planks from the house's stripped oak logs (by way of stripped oak wood)
+ * with oak logs to get, and the house then stopped short of them. A recipe that eats none comes before one with a raw
+ * missing that can be got; with nothing else it is still used.
+ */
+const eaten = (t: State, s: State, o: ChainOptions): number => {
+  if (!o.needed) return 0;
+  let n = 0;
+  for (const [k, v] of s.pool) {
+    if (v <= 0) continue;
+    const need = o.needed(k);
+    if (need > 0) n += Math.max(0, Math.min(v, need) - Math.min(t.pool.get(k) ?? 0, need));
+  }
+  return n;
+};
 const less = (a: readonly number[], b: readonly number[]): boolean => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
   return false;
@@ -165,7 +181,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
   if (short <= 0) return;
   const recipes = depth >= (o.maxDepth ?? MAX_DEPTH) || path.has(item) ? [] : index.byOutput(item).filter((r) => (o.recipe?.(r) ?? true) && !r.input.some((i) => i && (i.name === item || (i.name !== undefined && path.has(i.name)))));
   let best: State | undefined;
-  let bestKey: [number, number, number, number] | undefined;
+  let bestKey: [number, number, number, number, number] | undefined;
   const next = new Set(path).add(item);
   for (const r of recipes) {
     const out = r.output[0];
@@ -220,12 +236,12 @@ function need(index: Index, s: State, item: string, count: number, depth: number
     for (const [k, v] of uses) u.set(k, (u.get(k) ?? 0) + v);
     t.uses.set(item, u);
     t.pool.set(item, (t.pool.get(item) ?? 0) + crafts * out.count - short);
-    const key: [number, number, number, number] = [badMissing(t, s, o), missingTotal(t), r.priority, -prefScore(used)];
+    const key: [number, number, number, number, number] = [badMissing(t, s, o), eaten(t, s, o), missingTotal(t), r.priority, -prefScore(used)];
     if (!bestKey || less(key, bestKey)) {
       best = t;
       bestKey = key;
     }
-    if (key[0] === 0 && key[1] === missingTotal(s) && key[2] <= 0) break; // a clean plain recipe: good enough
+    if (key[0] === 0 && key[1] === 0 && key[2] === missingTotal(s) && key[3] <= 0) break; // a clean plain recipe: good enough
   }
   if (best && bestKey?.[0] === 0) {
     Object.assign(s, best);

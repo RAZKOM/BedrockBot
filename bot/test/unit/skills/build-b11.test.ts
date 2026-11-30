@@ -296,6 +296,51 @@ describe('a column never starts with a load it cannot carry (Track B11)', () => 
     expect(r.stats.climbs ?? 0).toBe(0);
   });
 
+  it('two throwaway kinds the build places, both past the reserve: the stow keeps the reserve loose across them (before: each kind counted the other as the reserve and both went)', async () => {
+    const { plan, cells, kinds } = columnPlan();
+    plan.steps.push({ op: 'place', pos: { x: 12, y: F, z: 0 }, name: 'dirt', item: 'dirt' }, { op: 'place', pos: { x: 12, y: F, z: 2 }, name: 'cobblestone', item: 'cobblestone' });
+    plan.spec.places.push({ pos: { x: 12, y: F, z: 0 }, name: 'dirt' }, { pos: { x: 12, y: F, z: 2 }, name: 'cobblestone' });
+    plan.materials.dirt = 1;
+    plan.materials.cobblestone = 1;
+    const w = new FlatWorld();
+    posts(w, cells);
+    // the Realm's stop: 39 dirt and 29 cobblestone loose, no room for the column's take without a stow
+    const bot = new FakeBot(w, new FakeInventory({ dirt: 39, cobblestone: 29, oak_planks: 64, stone_bricks: 64, bread: 64, arrow: 64 }), { x: 0.5, y: F, z: 0.5 });
+    const sup = new SlotSupply(bot, Object.fromEntries(kinds.map((k) => [k, 64])));
+    sup.slots = 10; // 6 used: 4 free, 4 wanted (and the margin)
+    let lowest = Number.MAX_SAFE_INTEGER;
+    const stowMany = sup.stowMany.bind(sup);
+    sup.stowMany = (keep: Record<string, number>) => {
+      const r = stowMany(keep);
+      lowest = Math.min(lowest, bot.inv.count('dirt') + bot.inv.count('cobblestone'));
+      return r;
+    };
+    const r = new BuildRunner(plan, { ...bot.deps(), supply: sup });
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(r.stats.skipped).toEqual([]);
+    // never fewer loose than the reserve (16) after a stow; before: `29 cobblestone, 39 dirt into my shulker boxes`, 0 loose
+    expect(lowest).toBeGreaterThanOrEqual(16);
+  });
+
+  it('the scaffold blocks only in a box and no room under the box margin: room is made for them first (before: `out of throwaway blocks for scaffolding`)', async () => {
+    const { plan, cells, kinds } = columnPlan();
+    plan.steps.push({ op: 'place', pos: { x: 12, y: F, z: 0 }, name: 'stone_bricks', item: 'stone_bricks' }, { op: 'place', pos: { x: 12, y: F, z: 2 }, name: 'oak_planks', item: 'oak_planks' });
+    plan.spec.places.push({ pos: { x: 12, y: F, z: 0 }, name: 'stone_bricks' }, { pos: { x: 12, y: F, z: 2 }, name: 'oak_planks' });
+    const w = new FlatWorld();
+    posts(w, cells);
+    // the column's kinds loose, two later kinds loose, no scaffold block loose: 6 used of 10, 4 free (room 0)
+    const bot = new FakeBot(w, new FakeInventory({ ...Object.fromEntries(kinds.map((k) => [k, 1])), oak_planks: 64, stone_bricks: 64 }), { x: 0.5, y: F, z: 0.5 });
+    const sup = new SlotSupply(bot, { dirt: 64 });
+    sup.slots = 10;
+    const r = new BuildRunner(plan, { ...bot.deps(), supply: sup });
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(r.stats.skipped).toEqual([]);
+    const i = sup.calls.findIndex((c) => c.startsWith('ensure dirt'));
+    expect(i).toBeGreaterThan(0);
+    expect(sup.calls.slice(0, i).some((c) => /^stowMany .*(oak_planks|stone_bricks)/.test(c))).toBe(true);
+    for (const [j, c] of cells.entries()) expect(w.name(c)).toBe(kinds[j]);
+  });
+
   it('makeRoomFor: the kinds placed last go first, only as many as the block needs', async () => {
     // out of the coral on the ground with a full inventory: the room for it comes from the kind placed last
     const w = new FlatWorld();
