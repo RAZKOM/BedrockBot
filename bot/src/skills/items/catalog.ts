@@ -109,6 +109,78 @@ function forms(n: string): string[] {
   return out;
 }
 
+// ---- the argument grammar of the commands that take an item and a count (docs/commands.md "Items and counts") ----
+//
+// !get, !bring, !mine, !craft, !smelt, !drop, !kill and !breed read their item and count here, so `!mine 8 coal_ore` and
+// `!mine coal_ore 8` are the same command everywhere, an item of several words (`oak planks`) is one item, and a plural
+// (`torches`, `zombies`) means the thing the command knows by its singular name.
+
+const isCount = (s: string | undefined): boolean => s !== undefined && /^\d+$/.test(s);
+
+/**
+ * Item words and at most one count, in either order (`oak_log 20`, `20 oak_log`, `iron ore 4`): the words in their order
+ * and the count (undefined: none given). A count between the words, or two counts, is `one count only`.
+ */
+export function splitItemCount(args: readonly string[]): { words: string[]; count: number | undefined } | { error: string } {
+  const words = args.filter((w) => w !== '');
+  let count: number | undefined;
+  if (isCount(words[words.length - 1])) count = Number(words.pop());
+  else if (isCount(words[0])) count = Number(words.shift());
+  if (words.some((w) => isCount(w))) return { error: 'one count only' };
+  return { words, count };
+}
+
+/**
+ * Several items with a count each, the count after each item (`iron 8 coal 16`) or before it (`8 iron 16 coal`); `and`
+ * and commas between them are skipped. undefined with fewer than two counts (one item: splitItemCount); an error when
+ * the counts do not pair up with the items.
+ */
+export function itemCountPairs(args: readonly string[]): { name: string; count: number }[] | { error: string } | undefined {
+  const words = args.filter((w) => w !== '' && w.toLowerCase() !== 'and' && w !== ',' && w !== '&').map((w) => (isCount(w) ? w : w.replace(/,$/, '')));
+  if (words.filter((w) => isCount(w)).length < 2) return undefined;
+  const after = isCount(words[words.length - 1]);
+  if (!after && !isCount(words[0])) return { error: 'a count after every item, or before every item' };
+  const pairs: { name: string; count: number }[] = [];
+  let name: string[] = [];
+  let count: number | undefined;
+  for (const w of words) {
+    if (!isCount(w)) {
+      name.push(w);
+      continue;
+    }
+    if (after) {
+      if (name.length === 0) return { error: 'a count without an item' };
+      pairs.push({ name: name.join('_'), count: Number(w) });
+      name = [];
+    } else {
+      if (count !== undefined) {
+        if (name.length === 0) return { error: 'a count without an item' };
+        pairs.push({ name: name.join('_'), count });
+        name = [];
+      }
+      count = Number(w);
+    }
+  }
+  if (!after) {
+    if (name.length === 0) return { error: 'a count without an item' };
+    pairs.push({ name: name.join('_'), count: count! });
+  }
+  return pairs;
+}
+
+/**
+ * A typed item word as the command knows it: normalised (`minecraft:Oak Planks` -> `oak_planks`), and when `known` does
+ * not know it, the first singular form it knows (`torches` -> `torch`, `zombies` -> `zombie`, `berries` -> `berry`). A word
+ * nothing knows comes back normalised, so the command's own reply names it. A word `known` accepts is never changed.
+ */
+export function resolveItemWord(raw: string, known: (name: string) => boolean): string {
+  const n = normaliseName(raw);
+  if (n === '' || known(n)) return n;
+  const more = n.endsWith('ies') ? [`${n.slice(0, -3)}y`] : [];
+  for (const f of [...forms(n).slice(1), ...more]) if (known(f)) return f;
+  return n;
+}
+
 /** The catalog entry for an item name, or undefined. */
 export function entryFor(input: string): CatalogEntry | undefined {
   const raw = normaliseName(input);
@@ -152,15 +224,11 @@ export function commandFor(e: CatalogEntry, count: number): string {
 
 /** `!get` arguments (`oak_log 20`, `20 oak_log`, `iron ore 4`) -> the item words and the count (undefined: default). */
 export function parseGetArgs(args: readonly string[]): { name: string; count: number | undefined } | { error: string } {
-  const words = [...args];
-  let count: number | undefined;
-  const isNum = (s: string | undefined) => s !== undefined && /^\d+$/.test(s);
-  if (isNum(words[words.length - 1])) count = Number(words.pop());
-  else if (isNum(words[0])) count = Number(words.shift());
-  if (words.length === 0) return { error: 'no item' };
-  if (words.some((w) => /^\d+$/.test(w))) return { error: 'one count only' };
-  if (count !== undefined && count < 1) return { error: 'count must be 1 or more' };
-  return { name: words.join('_'), count };
+  const s = splitItemCount(args);
+  if ('error' in s) return s;
+  if (s.words.length === 0) return { error: 'no item' };
+  if (s.count !== undefined && s.count < 1) return { error: 'count must be 1 or more' };
+  return { name: s.words.join('_'), count: s.count };
 }
 
 /**
@@ -169,33 +237,9 @@ export function parseGetArgs(args: readonly string[]): { name: string; count: nu
  * lookup); an error when they are but an item is unknown or not mined.
  */
 export function lookupMulti(args: readonly string[]): { items: Extract<Lookup, { command: string }>[]; command: string } | { error: string } | undefined {
-  const isNum = (s: string | undefined) => s !== undefined && /^\d+$/.test(s);
-  const nums = args.filter((w) => isNum(w)).length;
-  if (nums < 2) return undefined;
-  const words = args.filter((w) => w.toLowerCase() !== 'and' && w !== ',' && w !== '&');
   // count after the name (`iron 8 coal 16`) or before it (`8 iron 16 coal`)
-  const after = isNum(words[words.length - 1]);
-  const pairs: { name: string; count: number }[] = [];
-  let name: string[] = [];
-  let count: number | undefined;
-  for (const w of words) {
-    if (isNum(w)) {
-      if (after) {
-        if (name.length === 0) return { error: 'a count without an item' };
-        pairs.push({ name: name.join('_'), count: Number(w) });
-        name = [];
-      } else {
-        if (count !== undefined) {
-          if (name.length === 0) return { error: 'a count without an item' };
-          pairs.push({ name: name.join('_'), count });
-          name = [];
-        }
-        count = Number(w);
-      }
-    } else name.push(w.replace(/,$/, ''));
-  }
-  if (!after && count !== undefined && name.length > 0) pairs.push({ name: name.join('_'), count });
-  else if (name.length > 0) return { error: `no count for ${name.join(' ')}` };
+  const pairs = itemCountPairs(args);
+  if (!pairs || 'error' in pairs) return pairs;
   const items: Extract<Lookup, { command: string }>[] = [];
   for (const p of pairs) {
     if (p.count < 1) return { error: 'count must be 1 or more' };

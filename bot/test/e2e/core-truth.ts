@@ -99,7 +99,7 @@ export interface CoreBot {
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts) incl. the process stack on !status. */
-export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings } = {}): Promise<CoreBot> {
+export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings; statusNow?: boolean } = {}): Promise<CoreBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
@@ -129,6 +129,7 @@ export async function startCoreBot(prefix: string, options: Partial<CommonTaskOp
     position: () => t.position(),
     extraStatus: () => t.statusLine?.() ?? { task: 'afk' },
     extraLines: () => t.processLines?.() ?? [],
+    ...(extra.statusNow ? { now: () => t.statusNow?.() } : {}), // the newcomer's !status (index.ts wires it); off: the detail lines the suites read
     quit: () => undefined,
   });
   // !goto / !home / !shelter / !health as index.ts registers them

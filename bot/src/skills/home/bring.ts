@@ -30,7 +30,7 @@ import type { ChestRecord } from '../../world/cache/chests.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, maxStackOf } from '../container/chest.ts';
 import { BOX_SLOTS } from './boxing.ts'; // Track BJ
-import { entryFor, normaliseName } from '../items/catalog.ts';
+import { entryFor, normaliseName, splitItemCount } from '../items/catalog.ts';
 import { chestKey, itemMatches, itemQuery, partnerKeys } from './memory.ts';
 
 /** What `!bring` looks for. */
@@ -262,14 +262,11 @@ export function parseBringArgs(args: readonly string[]): { name: string; count: 
   // `me` = the sender (`!bring me 64 torches`, `!bring torches to me`)
   if (to?.toLowerCase() === 'me') to = undefined;
   if (words[0]?.toLowerCase() === 'me') words.shift();
-  let count: number | undefined;
-  const isNum = (s: string | undefined) => s !== undefined && /^\d+$/.test(s);
-  if (isNum(words[words.length - 1])) count = Number(words.pop());
-  else if (isNum(words[0])) count = Number(words.shift());
-  if (words.length === 0) return { error: 'no item' };
-  if (words.some((w) => /^\d+$/.test(w))) return { error: 'one count only' };
-  if (count !== undefined && (count < 1 || count > 2304)) return { error: 'count must be 1 to 2304' };
-  return { name: words.join('_'), count, to };
+  const s = splitItemCount(words); // either order, like every command that takes an item and a count (catalog.ts)
+  if ('error' in s) return s;
+  if (s.words.length === 0) return { error: 'no item' };
+  if (s.count !== undefined && (s.count < 1 || s.count > 2304)) return { error: 'count must be 1 to 2304' };
+  return { name: s.words.join('_'), count: s.count, to };
 }
 
 const MASS = new Set(['coal', 'charcoal', 'redstone', 'dirt', 'sand', 'red_sand', 'gravel', 'cobblestone', 'stone', 'cobbled_deepslate', 'netherrack', 'clay', 'glass', 'wheat', 'string', 'gunpowder', 'sugar', 'lapis_lazuli', 'quartz', 'bread', 'leather', 'iron', 'gold', 'copper', 'obsidian', 'tuff', 'deepslate', 'andesite', 'diorite', 'granite', 'calcite', 'flint', 'beef', 'mutton', 'chicken', 'rabbit', 'wood', 'logs']);

@@ -17,7 +17,7 @@ import { craftControlOf } from './commands-craft.ts';
 import type { CookResult } from '../skills/food/cook.ts';
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
 import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
-import { normaliseName } from '../skills/items/catalog.ts';
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { FURNACE_RECALL, placedOf } from '../skills/items/placed.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
@@ -39,14 +39,13 @@ const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
  * `iron_ingot` and `iron_ore` all smelt the iron carried (raw first); `glass` and `sand` the sand.
  */
 export function parseSmeltArgs(args: readonly string[]): { names: readonly string[] | undefined; label: string; n: number | undefined } | { error: string } {
-  const words = args.filter((w) => w !== '');
-  let n: number | undefined;
-  const num = (s: string | undefined) => s !== undefined && /^\d+$/.test(s);
-  if (num(words[words.length - 1])) n = Number(words.pop());
-  else if (num(words[0])) n = Number(words.shift());
+  const s = splitItemCount(args); // the shared item grammar (catalog.ts): either order
+  if ('error' in s) return s;
+  const { words } = s;
+  const n = s.count;
   if (n !== undefined && (n < 1 || n > MAX_SMELT)) return { error: `n is 1..${MAX_SMELT}` };
   if (words.length === 0) return { names: undefined, label: 'everything smeltable', n };
-  const w = normaliseName(words.join('_'));
+  const w = resolveItemWord(words.join('_'), (x) => /^(raw_)?(iron|gold|copper)(_ingot|_ore)?$/.test(x.replace(/^deepslate_/, '')) || x === 'sand' || x === 'red_sand' || smeltInputsOf(x) !== undefined || SMELTS[x] !== undefined);
   const metal = /^(raw_)?(iron|gold|copper)(_ingot|_ore)?$/.exec(w.replace(/^deepslate_/, ''));
   const output = metal ? `${metal[2]}_ingot` : w === 'sand' || w === 'red_sand' ? 'glass' : w;
   const inputs = smeltInputsOf(output);

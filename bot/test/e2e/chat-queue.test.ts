@@ -11,8 +11,8 @@ import { connectPlayer, E2E, sleep, startCli, uniqueName, until, type CoreCli } 
 /** The commands typed, and a pattern each one's first reply line matches. */
 const BURST: [string, RegExp][] = [
   ['!help all', /^all commands \(\d+\): /],
-  ['!help settings', /^settings: mode /],
-  ['!status', /^status: up /],
+  ['!help settings all', /^settings: mode /], // all: every setting (the plain form shows the first ones)
+  ['!status all', /^status: up /], // all: the details (the plain form is two lines)
   ['!pos', /^pos -?\d/],
   ['!help', /^front door: /],
 ];
@@ -41,7 +41,7 @@ describe.skipIf(!E2E)('core: the reply queue (Track REL2)', () => {
     const at: { t: number; m: string }[] = [];
     const mark = owner!.heard.length;
     owner!.conn.on('text', (p) => {
-      if ((p.source_name ?? '').replace(/§./g, '') === from && p.type === 'chat') at.push({ t: Date.now() - t0, m: p.message.replace(/§./g, '') });
+      if ((p.source_name ?? '').replace(/§./g, '') === from && (p.type === 'chat' || p.type === 'whisper')) at.push({ t: Date.now() - t0, m: p.message.replace(/§./g, '') });
     });
     for (const [c] of BURST) {
       owner!.say(c);

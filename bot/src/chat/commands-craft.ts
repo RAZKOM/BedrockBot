@@ -16,6 +16,8 @@ import type { Logger } from '../log.ts';
 import { compactAll, compactLine, installCompactPlanner, COMPACT_KINDS, type CompactDone } from '../skills/craft/compact.ts';
 import { carried, chainText, planChain, type ChainOptions, type ChainPlan, type ChainStep } from '../skills/craft/chain.ts';
 import { itemAlias, nextAction } from '../skills/items/obtain.ts';
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
+import { isItemName } from '../skills/container/chest.ts';
 import { Crafter, craftLine, type CraftResult } from '../skills/craft/crafter.ts';
 import { BLADE_ITEMS } from '../tasks/process/blade.ts'; // Track M9
 import { buildNeedOf } from '../tasks/process/build.ts'; // Track B15
@@ -68,18 +70,14 @@ export function neverConsume(name: string): boolean {
 
 /** `!craft <item> [n]` -> { item, n } (n 1..2304), or undefined. */
 export function parseCraftArgs(args: readonly string[]): { item: string; n: number } | undefined {
-  const a = args.filter((x) => x !== '');
-  if (a.length === 0 || a.length > 2) return undefined;
-  let item = a[0]!.toLowerCase();
-  let count: string | undefined = a[1];
-  if (/^\d+$/.test(item) && a[1] !== undefined) {
-    count = item;
-    item = a[1].toLowerCase();
-  }
+  // the shared item grammar (catalog.ts): either order, several words are one item, a plural is the item (`torches`)
+  const s = splitItemCount(args);
+  if ('error' in s || s.words.length === 0) return undefined;
+  const item = s.words.join('_').toLowerCase();
   if (!/^(minecraft:)?[a-z][a-z0-9_]{0,63}$/.test(item)) return undefined;
-  const n = count === undefined ? 1 : Number(count);
-  if (!Number.isInteger(n) || n < 1 || n > 2304) return undefined;
-  return { item: item.replace(/^minecraft:/, ''), n };
+  const n = s.count ?? 1;
+  if (n < 1 || n > 2304) return undefined;
+  return { item: resolveItemWord(item, isItemName), n };
 }
 
 /** `!craft` and `!compact` as a user process: one craft (or the compaction list) per run; a resumed run makes what is still missing. */

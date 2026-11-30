@@ -19,6 +19,7 @@
 import type { Vec3 } from '../connection/types.ts';
 import { strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { Breeder, BREED_FOOD, breedItemCount, type BreedResult } from '../skills/food/breed.ts'; // Track AF
 import { countsLine, HerdMemory, HERD_RANGE } from '../skills/food/herds.ts'; // Track AF
 import { closePenGates, leavePen, PenDetector, penNear, type Pen } from '../skills/food/pen.ts'; // Track AF
@@ -392,12 +393,13 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
         reply(`breed: chorePen ${cell.x} ${cell.y} ${cell.z}, ${penLine(pen)}, ${penAnimals(pen)}${d.settings.get('autoBreed') ? '' : '; !set autoBreed on to breed it by itself'}`);
         return;
       }
+      // the shared item grammar (catalog.ts): the count before or after the kind, a plural as the kind
       let kind: string | undefined;
-      let n = 1;
-      for (const w of args.map((x) => x.toLowerCase())) {
-        const k = foodKindOf(w.replace(/s$/, '')) ?? foodKindOf(w);
+      const s = splitItemCount(args);
+      const n = 'error' in s ? 0 : (s.count ?? 1);
+      for (const w of 'error' in s ? [] : s.words) {
+        const k = foodKindOf(resolveItemWord(w, (x) => foodKindOf(x) !== undefined));
         if (k) kind = k;
-        else if (/^\d+$/.test(w)) n = Number(w);
         else {
           reply(`usage: !breed [${Object.keys(FOOD_ANIMALS).join('|')}] [n 1..8]`);
           return;

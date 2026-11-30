@@ -78,7 +78,7 @@ export function applyMode(s: RuntimeSettings, mode: ModeName): string {
 /** `!mode careful | normal | bold | status`. */
 export function modeCommand(s: RuntimeSettings, args: readonly string[], prefix = '!'): string {
   const a = (args[0] ?? 'status').toLowerCase();
-  if (a === 'status') return `mode ${modeLine(s)} (${prefix}mode careful|normal|bold; ${prefix}help settings lists every setting)`;
+  if (a === 'status') return `mode ${modeLine(s)} (${prefix}mode careful|normal|bold; ${prefix}set all lists every setting)`;
   if ((MODE_NAMES as readonly string[]).includes(a)) return applyMode(s, a as ModeName);
   return `usage: ${prefix}mode careful | normal | bold | status`;
 }

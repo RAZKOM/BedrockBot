@@ -227,7 +227,7 @@ describe.skipIf(!E2E)('@bds waypoints and !top through chat (task 7.10, bds-move
     summary.push(`after the restart: ${list}; !goto base: "${arrived}" after ${((performance.now() - t1) / 1000).toFixed(1)} s, truth ${fmt(p)}`);
     expect(arrived).toMatch(/^arrived at base/);
     expect(hdist(p, { x: L.base.x + 0.5, z: L.base.z + 0.5 })).toBeLessThan(0.6);
-    const status = await command('!status', /^status:/);
+    const status = await command('!status all', /^status:/);
     summary.push(`!status: ${status}`);
     expect(status).toMatch(/blacklist 0, waypoints \d+$/);
   }, 180_000);

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../src/chat/chat.ts';
 import { chunkLine, registerSettingsCommands } from '../../src/chat/commands.ts';
+import { FIRST_SETTINGS } from '../../src/chat/help.ts';
 import { PLAIN_MODE } from '../../src/chat/style.ts';
 import { parseConfig } from '../../src/config/config.ts';
 import {
@@ -175,11 +176,20 @@ describe('!set', () => {
   it('lists, describes, validates, applies and persists', () => {
     const file = join(tmp(), 'settings.json');
     const { run, settings } = setup(file);
-    const list = run();
+    // a bare !set: the settings a newcomer may want to change (help.ts FIRST_SETTINGS), then the way to the rest
+    const first = run();
+    expect(first.slice(0, -1).every((l) => l.length <= 240 && l.startsWith('settings you may want to change: '))).toBe(true);
+    expect(first.join(' ')).toContain('guardRadius 16');
+    expect(first.join(' ')).not.toContain('mineTunnelLen');
+    expect(first.at(-1)).toBe(`!set <key> explains one, !set <key> <value> changes it, !set all lists all ${SETTING_KEYS.length}`);
+    for (const k of FIRST_SETTINGS) expect(first.join(' '), k).toContain(`${k} `);
+    // !set all: every setting, as the bare !set listed them before
+    const list = run('all');
     expect(list.length).toBeGreaterThanOrEqual(1);
     expect(list.every((l) => l.length <= 240 && l.startsWith('settings: '))).toBe(true);
     expect(list.join(' ')).toContain('guardRadius 16');
     expect(list.join(' ')).toContain('mineTunnelLen 32');
+    for (const k of SETTING_KEYS) expect(list.join(' '), k).toContain(`${k} `);
     expect(run('guardradius')).toEqual(['guardRadius 16 (2..64 blocks, default 16): guard: fight hostiles within this radius of home']);
     expect(run('guardRadius', '8')).toEqual(['guardRadius = 8 (was 16)']);
     expect(settings.get('guardRadius')).toBe(8);

@@ -274,6 +274,12 @@ describe('chat commands', () => {
     expect(c.run('kill', ['zombie', 'x'])[0]).toMatch(/^usage/);
     expect(c.run('kill', ['zombie', '3'])).toEqual(['killing 3 zombie']);
     expect(calls).toEqual(['follow Steve', 'come Steve', 'kill zombie 3']);
+    // the shared item grammar (catalog.ts): the count first, a plural, a type of two words
+    expect(c.run('kill', ['3', 'zombies'])).toEqual(['killing 3 zombie']);
+    expect(c.run('kill', ['2', 'cave', 'spiders'])).toEqual(['killing 2 cave_spider']);
+    expect(c.run('kill', ['3', 'Steve'])).toEqual([KILL_REFUSED]);
+    expect(c.run('kill', ['1', 'zombie', '2'])[0]).toMatch(/^usage/);
+    expect(calls.slice(3)).toEqual(['kill zombie 3', 'kill cave_spider 2']);
   });
 });
 

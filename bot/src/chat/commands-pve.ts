@@ -16,7 +16,8 @@ import type { Chat, Sender } from './chat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { refusedKillType } from '../tasks/pve.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { entityFeet, reachDistance } from '../skills/combat/hostiles.ts';
+import { classify, entityFeet, normalizeTypeName, reachDistance } from '../skills/combat/hostiles.ts';
+import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { EYE_HEIGHT } from '../skills/combat/combat.ts';
 import { SleepController, SLEEP_FROM, SLEEP_UNTIL } from '../skills/survival/sleep.ts';
 import { NightProcess, type NightBedEvent } from '../tasks/process/night.ts';
@@ -299,16 +300,24 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
     group: 'fight', example: '!kill zombie 3',
     run: ({ reply, args: raw }) => {
       const { args, now } = splitNow(raw);
-      const [type, count] = args;
-      if (!type) {
+      // the shared item grammar (catalog.ts): `!kill 3 zombies` too
+      const s = splitItemCount(args);
+      if (!('error' in s) && s.words.length === 0) {
         reply('usage: !kill <mob type> [n]');
         return;
       }
+      if ('error' in s ? args.some((w) => deps.refused(w)) : deps.refused(s.words.join(' ')) || deps.refused(s.words.join('_'))) {
+        reply(KILL_REFUSED);
+        return;
+      }
+      const knownMob = (x: string): boolean => classify(normalizeTypeName(x)) !== 'other';
+      const type = 'error' in s ? '' : resolveItemWord(s.words.join('_'), knownMob);
       if (deps.refused(type)) {
         reply(KILL_REFUSED);
         return;
       }
-      const n = count === undefined ? 1 : Number(count);
+      // several words are one mob type only when it is one the bot knows (`cave spider`); `zombie x` stays a usage error
+      const n = 'error' in s || (s.words.length > 1 && !knownMob(type)) ? NaN : (s.count ?? 1);
       if (!Number.isInteger(n) || n < 1 || n > MAX_KILL) {
         reply(`usage: !kill <mob type> [n 1..${MAX_KILL}]`);
         return;
