@@ -290,6 +290,20 @@ describe('Chat: levels per channel and whispered replies', () => {
     client.receive('text', steveSays('!shout'));
     expect(await sent()).toEqual(['chat: hello all']);
   });
+
+  it('a secret whisper (decision 0158: a Discord link code): to that player alone, never to the chat, the listeners or a resend', async () => {
+    await start();
+    settings.set('replyTo', 'chat');
+    expect(chat.whisperSecret('Alex', 'your code: 123456')).toBeUndefined();
+    expect(await sent()).toEqual(['tell Alex: your code: 123456']);
+    expect(said).toEqual([]); // the panel's chat list, Discord and the events never see it
+    const uuid = (client.sent.find((s) => s.name === 'command_request')!.params.origin as { uuid: string }).uuid;
+    client.sent.length = 0;
+    client.receive('command_output', { origin: { uuid }, success_count: 0, output: [{ message_id: 'commands.generic.error.permissions' }] });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(wire()).toEqual([]); // refused: not resent to the chat
+    expect(chat.whisperSecret('Alex', 'mail me @everyone')).toBe('that cannot be whispered');
+  });
 });
 
 describe('guard: a wrapper of chat.say passes the level on', () => {

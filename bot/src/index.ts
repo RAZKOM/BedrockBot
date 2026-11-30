@@ -34,6 +34,7 @@ import { mapRoutes } from './health/map/routes.ts';
 import { setupPanel } from './health/panel/index.ts'; // LAN control panel (docs/panel.md)
 import { DISCORD_TEST_ORIGIN_ENV, DiscordSink, testOrigin, webhookSource, webhookText } from './health/notify/discord.ts';
 import { DiscordBot } from './health/notify/discord-bot.ts'; // docs/discord.md
+import { OnlinePlayers } from './health/notify/discord-people.ts'; // decision 0158: /link finds the player in the game
 import { tokenSource, tokenText } from './health/notify/discord-access.ts';
 import { waypointStoreOf } from './chat/commands-nav.ts'; // /goto's autocomplete
 import { events, eventsRoot, openEventStore, wireEvents } from './events/index.ts'; // decision 0059: the bot's history (docs/events.md)
@@ -321,7 +322,7 @@ async function main(argv: string[]): Promise<number> {
   const tokNow = tokens.get();
   if (tokNow.state !== 'unset') healthLog[tokNow.state === 'set' ? 'info' : 'warn'](`discord bot: token ${tokenText(tokNow)}`);
   if (tokNow.state === 'set' && tokNow.source === 'file' && loaded?.path && isInside(loaded.path, REPO_ROOT)) healthLog.warn('discord bot: the token file is inside the repository; keep it next to a config file outside it');
-  const dBot = (discordBot = new DiscordBot({ chat, settings: runtime, tokens, log: healthLog, bot: () => conn.username, waypoints: () => waypointStoreOf(runningTask)?.list().map((w) => w.name) ?? [], stateDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()), ...(origin ? { origin } : {}), ...(rawOrigin && !origin ? { blocked: `${DISCORD_TEST_ORIGIN_ENV} is not a loopback origin: nothing connects` } : {}) }));
+  const dBot = (discordBot = new DiscordBot({ chat, settings: runtime, tokens, log: healthLog, bot: () => conn.username, waypoints: () => waypointStoreOf(runningTask)?.list().map((w) => w.name) ?? [], stateDir: values['no-config'] ? undefined : dirname(loaded?.path ?? defaultConfigPath()), players: new OnlinePlayers(conn), whisper: (n: string, t: string) => chat.whisperSecret(n, t), ...(origin ? { origin } : {}), ...(rawOrigin && !origin ? { blocked: `${DISCORD_TEST_ORIGIN_ENV} is not a loopback origin: nothing connects` } : {}) }));
   const panel = setupPanel({ settings, conn, metrics, chat, built, runningTask, runtime, worldCache, log: healthLog, discord, noteSinks: [dBot], discordLogin: dBot }); // discord; the bot; decision 0155: sign-in codes by Discord
   if (settings.healthPort !== undefined) {
     // GET /map and /map.json (health/map)

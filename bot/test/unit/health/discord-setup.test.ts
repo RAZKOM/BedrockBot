@@ -131,7 +131,7 @@ describe('the set-up check', () => {
     const refused = await setupCheck(input({ slash: [{ scope: 'global', state: 'ok', at: 0 }, { scope: GUILD, state: 'failed', status: 403, why: 'Missing Access', at: 0 }] }));
     expect(step(refused.steps, 'slash')).toMatchObject({ state: 'missing', text: 'registering in server ...4444 failed (403 Missing Access)', fix: 'invite the bot again with the link below (it adds the applications.commands scope)' });
     const lack = await setupCheck(input({}, table({ [`/applications/${SELF}/guilds/${GUILD}/commands`]: { ok: true, status: 200, body: [{ name: 'status' }] } })));
-    expect(step(lack.steps, 'slash')).toMatchObject({ state: 'missing', text: 'server ...4444 lacks /come, /goto, /queue, /run, /stop', fix: '!discord commands sync registers them again' });
+    expect(step(lack.steps, 'slash')).toMatchObject({ state: 'missing', text: 'server ...4444 lacks /add, /come, /goto, /link, /people, /queue, /remove, /run, /stop', fix: '!discord commands sync registers them again' });
   });
 
   it('the lines: the counts, each step not ok with its fix, the rest by name, the invite last; each fits a chat line', async () => {

@@ -497,6 +497,28 @@ export class Chat {
     return this.whisperRoute.status();
   }
 
+  /**
+   * A secret for one player (a Discord link code, decision 0158): a `/tell` to that player alone. Never the chat (not
+   * even when the server refuses the whisper), never a SaidLine (no panel list, no Discord), never logged with its text.
+   * Returns why it was not sent, or undefined.
+   */
+  whisperSecret(name: string, text: string): string | undefined {
+    if (this.conn.state !== 'spawned') return 'the bot is not in the game now';
+    let hold: boolean;
+    try {
+      hold = this.slashHold?.() === true;
+    } catch {
+      hold = true;
+    }
+    if (hold) return 'the bot cannot whisper now (the server takes no command from it for a while): try again in a few minutes';
+    const tell = tellCommand(name, text);
+    if (tell === undefined) return 'that cannot be whispered';
+    this.replyTimes.push(Date.now());
+    this.conn.queue('command_request', commandRequestPacket(tell)); // not tracked: a refusal pauses no whisper and is never resent
+    this.log.info(`whispered a private line to ${name} (its text is not logged)`);
+    return undefined;
+  }
+
   /** Every parsed chat line (including truth lines and our own echo). */
   onLine(fn: (line: ChatLine) => void): () => void {
     this.lineListeners.add(fn);

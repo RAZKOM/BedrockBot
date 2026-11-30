@@ -436,7 +436,7 @@ describe('chat style on the afk registry (docs/chat-style.md)', () => {
     for (const n of chat.commandNames()) expect(allText, n).toContain(`!${n}`);
 
     const sets = chat.helpReplies(['settings', 'all']);
-    expect(sets.length).toBeLessThanOrEqual(13); // decision 0151: the messages group (replyTo and seven verbose* levels) to 13; mendPost and autoMend in the work group to 12; smeltShell in the mobs group to 11; four glide / ledge settings took the list to 7 messages; the test group (testMode, testKit) to 8; the three milk settings in the food group to 10
+    expect(sets.length).toBeLessThanOrEqual(14); // decision 0158: the four Discord role settings in the system group to 14; decision 0151: the messages group (replyTo and seven verbose* levels) to 13; mendPost and autoMend in the work group to 12; smeltShell in the mobs group to 11; four glide / ledge settings took the list to 7 messages; the test group (testMode, testKit) to 8; the three milk settings in the food group to 10
     for (const m of sets) expect(wireSize(m)).toBeLessThanOrEqual(MAX_WIRE);
     const setsText = sets.map(strip).join('\n');
     for (const k of Object.keys(SETTING_DEFS)) expect(setsText, k).toContain(`${k} `);

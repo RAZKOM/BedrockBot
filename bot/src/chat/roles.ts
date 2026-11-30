@@ -106,7 +106,8 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   sleep: (a) => (first(a) === 'on' || first(a) === 'off' ? 'owner' : 'member'),
   guard: (a) => (/^\d/.test(first(a)) ? 'owner' : 'member'),
   breed: (a) => (first(a) === 'pen' ? 'owner' : 'member'),
-  discord: (a) => (first(a) === 'commands' && ['sync', 'remove'].includes((a[1] ?? '').toLowerCase()) ? 'owner' : 'member'),
+  // decision 0158: adding, removing and listing Discord people is changing roles; the role sync changes the server's roles
+  discord: (a) => (['add', 'remove', 'people', 'sync'].includes(first(a)) || (first(a) === 'commands' && ['sync', 'remove'].includes((a[1] ?? '').toLowerCase())) ? 'owner' : 'member'),
   panel: (a) => (first(a) === 'devices' || first(a) === 'revoke' ? 'owner' : 'member'), // the devices: the owner's
   // the rest: a member's
   answer: 'member', bed: 'member', boxes: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
@@ -137,9 +138,9 @@ export function roleWords(r: Role, prefix = '!'): string {
   return `only ${GUEST_COMMANDS.map((c) => `${prefix}${c}`).join(', ')}`;
 }
 
-/** A command line with any panel sign-in code hidden (`!panel login 123456` -> `!panel login ******`): for the events and the logs. */
+/** A command line with any sign-in or link code hidden (`!panel login 123456` -> `!panel login ******`, `!link 123456`): for the events and the logs. */
 export function hideSignInCode(text: string): string {
-  return text.replace(/(panel\s+login\s+)\d+/gi, '$1******');
+  return text.replace(/(panel\s+login\s+)\d+/gi, '$1******').replace(/((?:^|[\s!/])link\s+)\d{6}\b/gi, '$1******');
 }
 
 /** The role with its article, for logs: `an owner`, `a member`, `a guest`. */

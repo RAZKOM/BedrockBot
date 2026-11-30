@@ -18,8 +18,8 @@ const GUILD2 = '454545454545454545';
 const APP = '1000000000000000001';
 
 describe('the registration bodies (JSON)', () => {
-  it('six commands; global ones only in DMs with the bot; guild ones plain; every option a string with autocomplete', () => {
-    expect(JSON.stringify(slashPayload('guild'), null, 1)).toBe(JSON.stringify(
+  it('ten commands; global ones only in DMs with the bot; guild ones plain; the first six options strings with autocomplete', () => {
+    expect(JSON.stringify(slashPayload('guild').slice(0, 6), null, 1)).toBe(JSON.stringify(
       [
         { name: 'status', type: 1, description: 'What the bot is doing now (!status)' },
         { name: 'stop', type: 1, description: 'Stop every command now; guard and night keep running (!stop)' },
@@ -31,8 +31,15 @@ describe('the registration bodies (JSON)', () => {
       null,
       1,
     ));
+    // decision 0158: who may command the bot (Discord's own user picker) and a player linking their account (plain text, no suggestions)
+    expect(slashPayload('guild').slice(6)).toEqual([
+      { name: 'add', type: 1, description: 'Let a Discord user command the bot (the owner only; !discord add)', options: [{ type: 6, name: 'user', description: 'Who', required: true }, { type: 3, name: 'as', description: 'member (when left out), owner, or the gamertag they act as', max_length: 32 }] },
+      { name: 'remove', type: 1, description: 'Take a Discord user off the bot (the owner only; !discord remove)', options: [{ type: 6, name: 'user', description: 'Who', required: true }] },
+      { name: 'people', type: 1, description: 'Who may command the bot from Discord, with their roles (the owner only)' },
+      { name: 'link', type: 1, description: 'Act as your player: your gamertag first, then the code the bot whispers you in the game', options: [{ type: 3, name: 'gamertag_or_code', description: 'Your gamertag; then the 6-digit code from the game', required: true, max_length: 32 }] },
+    ]);
     const global = slashPayload('global');
-    expect(global.map((c) => c.name)).toEqual(['status', 'stop', 'come', 'goto', 'queue', 'run']);
+    expect(global.map((c) => c.name)).toEqual(['status', 'stop', 'come', 'goto', 'queue', 'run', 'add', 'remove', 'people', 'link']);
     for (const c of global) expect(c).toMatchObject({ contexts: [1], integration_types: [0] });
     // Discord's limits: names 1 to 32 lower-case, descriptions 1 to 100
     for (const c of [...slashPayload('guild'), ...SLASH_DEFS.flatMap((d) => d.cmd.options ?? [])]) {
@@ -169,7 +176,7 @@ describe('the registration and its hash', () => {
     expect(f.calls[0]!.body).toEqual(slashPayload('global'));
     expect(f.calls[1]!.body).toEqual(slashPayload('guild'));
     expect(st.map((s) => `${s.scope} ${s.state} ${s.how}`)).toEqual([`global ok registered`, `${GUILD} ok registered`]);
-    expect(slashText(st)).toBe('6 for DMs and 1 server');
+    expect(slashText(st)).toBe('10 for DMs and 1 server');
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { v: number; scopes: Record<string, string> };
     expect(saved).toEqual({ v: 1, scopes: { global: commandsHash(APP, 'global', slashPayload('global')), [GUILD]: commandsHash(APP, GUILD, slashPayload('guild')) } });
     // the same set: no call; a new registry (a restart) reads the file
@@ -194,7 +201,7 @@ describe('the registration and its hash', () => {
     const reg = new SlashRegistry({ call: f.call });
     const st = await reg.sync(APP, [GUILD]);
     expect(st[1]).toMatchObject({ scope: GUILD, state: 'failed', status: 403, why: 'Missing Access' });
-    expect(slashText(st)).toBe('6 for DMs; 1 failed (403 Missing Access)');
+    expect(slashText(st)).toBe('10 for DMs; 1 failed (403 Missing Access)');
     fail = false;
     await reg.sync(APP, [GUILD]);
     expect(f.calls.map((c) => c.path)).toEqual([`/applications/${APP}/commands`, `/applications/${APP}/guilds/${GUILD}/commands`, `/applications/${APP}/guilds/${GUILD}/commands`]);

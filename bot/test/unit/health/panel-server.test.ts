@@ -1,6 +1,9 @@
 // the control panel over HTTP (docs/panel.md): sign-in on every path but /healthz (decision 0155: a device signed in
 // from the game, by Discord or by another device; the token as recovery), the state JSON shape, commands through
 // Chat.handle with the device's role, the rate limit, the page markers, and !panel.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Chat, parseOwners, type SaidLine } from '../../../src/chat/chat.ts';
 import type { Role } from '../../../src/chat/roles.ts';
@@ -19,8 +22,12 @@ import { applyDelta, type DeltaOp, type Json } from '../../../src/health/panel/c
 import { onFetchablePort, openSse } from './panel-sse.ts';
 import { decodePng } from '../../../src/health/panel/icons/png.ts'; // decision 0062: the textures
 import { EventBus } from '../../../src/events/bus.ts'; // decision 0059: the events topic
+import { BOT_TOKEN_ENV, tokenSource } from '../../../src/health/notify/discord-access.ts';
+import { DiscordBot } from '../../../src/health/notify/discord-bot.ts';
 
 const TOKEN = 'Abcdefghijklmnopqrstuvwx';
+/** A Discord bot token's shape, obviously fake (nothing connects in these tests). */
+const FAKE_TOKEN = 'NOT-A-REAL-TOKEN-unit-test-dc1.fake00.NOT-A-REAL-TOKEN-just-for-the-tests';
 let panel: Panel | undefined;
 let health: HealthServer | undefined;
 afterEach(async () => {
@@ -365,7 +372,7 @@ describe('panel over HTTP', () => {
     expect(panel.run('!pos')).toMatchObject({ ok: true, replies: ['pos 1.00 -60.00 2.00'] }); // the bot's own caller
     expect(panel.state().logs.some((l) => l.includes('panel: !pos (as console'))).toBe(true);
     const bang = panel.run('!panel');
-    expect(bang.replies[0]).toMatch(/^panel: http:\/\/127\.0\.0\.1:\d+\/ \(the page shows a code: whisper it to me with !panel login <code>\)$/);
+    expect(bang.replies[0]).toMatch(/^panel: http:\/\/127\.0\.0\.1:\d+\/ \(the page shows a code: whisper it to me with !panel login <code>, or get it by Discord once your Discord account is added\)$/);
   });
 
   it('shared: the health server carries the panel and the token covers /metrics', async () => {
@@ -575,8 +582,9 @@ describe('panel sign-in (decision 0155)', () => {
         sent.push(text({ id: '99', role: 'member' }));
         return Promise.resolve({ ok: true, id: '99', role: 'member' });
       },
+      people: () => Promise.resolve({ people: [{ id: '99', name: 'Alex', role: 'member', player: null }] }),
     };
-    const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, discordLogin }), startOwn, (m) => m.panel.stop());
+    const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, discordLogin, token: TOKEN }), startOwn, (m) => m.panel.stop());
     const base = `http://127.0.0.1:${port}`;
     const r0 = await postJson(base, '/api/login/start', {}, { 'user-agent': CHROME });
     const pend = cookieOf(r0, 'bbpend');
@@ -594,6 +602,68 @@ describe('panel sign-in (decision 0155)', () => {
     const dev = cookieOf(fin, 'bbdev');
     expect((await fetch(`${base}/api/state`, { headers: { cookie: dev } })).status).toBe(200);
     expect(made.panel.devices.list()).toHaveLength(1);
+    // decision 0158: Access's Discord list is the owner's
+    expect((await fetch(`${base}/api/discord/people`)).status).toBe(401);
+    expect((await fetch(`${base}/api/discord/people`, { headers: { cookie: dev } })).status).toBe(403);
+    const ppl = await fetch(`${base}/api/discord/people`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(await ppl.json()).toEqual({ people: [{ id: '99', name: 'Alex', role: 'member', player: null }] });
+  });
+
+  it('decision 0158: when Discord cannot send a code the sign-in page shows no Discord way and says nothing about why', async () => {
+    const BANNED = ['not connected', 'not known', 'intent', 'discordusers', 'token'];
+    const banned = (t: string): string[] => BANNED.filter((w) => t.toLowerCase().includes(w));
+    /** The real Discord bot, never started (nothing connects): off; on with no token; on with a token and nobody listed. */
+    const bots = (['off', 'no token', 'nobody'] as const).map((kind) => {
+      const { conn } = setup();
+      const chat = new Chat(conn, { owners: parseOwners(['Steve']), log: silentLogger });
+      const runtime = new RuntimeSettings();
+      if (kind !== 'off') runtime.set('discordBot', true);
+      const tokens = tokenSource({ env: kind === 'no token' ? {} : { [BOT_TOKEN_ENV]: FAKE_TOKEN }, configDir: undefined });
+      return { kind, bot: new DiscordBot({ chat, settings: runtime, tokens, log: silentLogger, bot: () => 'UnitBot' }) };
+    });
+    const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../src/health/panel/signin.html'), 'utf8');
+    const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
+    for (const { kind, bot } of bots) {
+      expect([kind, bot.loginAvailable()]).toEqual([kind, false]);
+      const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, discordLogin: bot }), startOwn, (m) => m.panel.stop());
+      const base = `http://127.0.0.1:${port}`;
+      // the server: the page, and the answers the page reads, carry no reason
+      const page = await fetch(`${base}/`, { headers: { 'user-agent': CHROME } });
+      expect(page.status).toBe(401);
+      const body = await page.text();
+      expect(body).toContain('<section id="discord" hidden>');
+      const outside = body.replace(/<section id="discord" hidden>[\s\S]*?<\/section>/, '').replace(/<script>[\s\S]*<\/script>/, '');
+      expect([kind, banned(outside)]).toEqual([kind, []]);
+      const me = await fetch(`${base}/api/me`);
+      const meBody = await json(me);
+      expect(Object.keys(meBody).sort()).toEqual(['discord', 'error', 'pending']);
+      expect(meBody.discord).toBe(false);
+      const start = await postJson(base, '/api/login/start', {}, { 'user-agent': CHROME });
+      const startBody = await json(start);
+      expect(Object.keys(startBody).sort()).toEqual(['code', 'discord', 'expiresAt']);
+      expect(startBody.discord).toBe(false);
+      // a direct request for a code by Discord (the page offers none): what to do, no reason
+      const dm = await postJson(base, '/api/login/discord', { user: '' }, { cookie: cookieOf(start, 'bbpend') });
+      const dmBody = JSON.stringify(await json(dm));
+      expect([kind, banned(dmBody)]).toEqual([kind, []]);
+      for (const t of [JSON.stringify(meBody), JSON.stringify(startBody)]) expect([kind, banned(t)]).toEqual([kind, []]);
+      // the page's own script against this server: the Discord section stays hidden and the message line says nothing
+      const els = new Map<string, { hidden: boolean; textContent: string; className: string; value: string; addEventListener: () => void }>();
+      const el = (id: string) => {
+        let e = els.get(id);
+        if (!e) els.set(id, (e = { hidden: id === 'discord', textContent: '', className: '', value: '', addEventListener: () => undefined }));
+        return e;
+      };
+      const timers: (() => unknown)[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the page's own inline script, run against a fake DOM
+      const run = new Function('document', 'fetch', 'location', 'setTimeout', script) as (...a: unknown[]) => void;
+      run({ getElementById: el }, (path: string, init?: RequestInit) => fetch(`${base}${path}`, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'user-agent': CHROME } }), { replace: () => undefined }, (fn: () => unknown) => timers.push(fn));
+      await expect.poll(() => el('code').textContent, { timeout: 5000 }).toMatch(/^\d{3} \d{3}$/);
+      expect([kind, el('discord').hidden]).toEqual([kind, true]);
+      expect([kind, el('msg').textContent]).toEqual([kind, '']);
+      expect([kind, banned([...els.values()].map((e) => e.textContent).join(' '))]).toEqual([kind, []]);
+      await made.panel.stop();
+    }
   });
 
   it('the token as recovery: on by default, not on the sign-in page; panelTokenLogin off turns it off, devices stay in', async () => {

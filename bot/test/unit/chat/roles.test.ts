@@ -74,6 +74,12 @@ describe('roles: the pure parts', () => {
     expect(requiredRole('guard', ['here'])).toBe('member');
     expect(requiredRole('breed', ['pen'])).toBe('owner');
     expect(requiredRole('discord', ['commands', 'sync'])).toBe('owner');
+    // decision 0158: who may command the bot from Discord is a role change; the role sync changes the server's roles
+    for (const a of [['add', '<@1>'], ['remove', '1234'], ['people'], ['sync'], ['ADD', 'x']]) expect([a, requiredRole('discord', a)]).toEqual([a, 'owner']);
+    for (const a of [[], ['status'], ['setup'], ['test'], ['commands']]) expect([a, requiredRole('discord', a)]).toEqual([a, 'member']);
+    expect(hideSignInCode('!link 123456')).toBe('!link ******');
+    expect(hideSignInCode('/link 654321')).toBe('/link ******');
+    expect(hideSignInCode('!wp set link 10 64 3')).toBe('!wp set link 10 64 3');
     expect(requiredRole('panel', ['devices'])).toBe('owner');
     expect(requiredRole('panel', ['revoke', 'all'])).toBe('owner');
     expect(requiredRole('panel', ['login', '123456'])).toBe('member');

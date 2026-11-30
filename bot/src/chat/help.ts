@@ -103,7 +103,7 @@ export const SETTING_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ['flight', ['autoFly', 'flyMin', 'flyClearance', 'flyCruise', 'flyGoArounds', 'fireworksMin', 'fireworksKeep', 'autoRockets', 'elytraSpare', 'autoElytra', 'autoRepair', 'flyTakeoffRun', 'flyRetryBlocks', 'flyMaxClimb', 'flyMargin', 'flyLandSearch', 'flyLandProbes', 'flyHoldS', 'flyHeadroom', 'flyOverhangDepth', 'flySneakLand', 'flyLedgeTakeoff', 'flyVerticalTakeoff', 'glideDown', 'glideDownMinDrop', 'glideDownMinDistance', 'flyHighCruise', 'flyDescent', 'flyLandStyle', 'flyRoute', 'flyCorridor', 'flyCave', 'flyCaveExit', 'flyLearned', 'flyLearnedEntry', 'flyCaveEntry', 'flyCaveHop', 'flyCaveWindows', 'flyKitBurn', 'flyLandOver', 'flyWayDown', 'flyLandMobs', 'flyRecheckBlocks', 'flyPreferRatio', 'flySiteSearch']],
   ['chat', ['nlConfirm', 'chatColor', 'chatLines', 'chatVia', 'lastWelcomed']],
   ['messages', ['replyTo', 'verboseChat', 'verboseWhisper', 'verboseDiscord', 'verbosePanel', 'verboseConsole', 'verboseLog', 'verboseTopics']], // decision 0151: levels per channel, !verbose
-  ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // away mode (decision 0116); notifyDiscord; the discord* rows; discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped
+  ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'discordSync', 'discordOwnerRole', 'discordMemberRole', 'discordNicknames', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // away mode (decision 0116); notifyDiscord; the discord* rows; discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped; decision 0158: discordSync and its three
   ['test', ['testMode', 'testKit']], // decision 0075
   ['access', ['members', 'panelTokenLogin']], // decision 0155: roles, the panel's token link
 ];
@@ -181,7 +181,8 @@ export interface HelpOptions {
   settings?: HelpSettings | undefined;
 }
 
-export const FOOTER = (p: string, mode: boolean): string => `more: ${mode ? `${p}mode careful|normal|bold, ` : ''}${p}help settings, ${p}help all, ${p}help <command>`;
+/** The last line of `!help`: the way to the rest, and the panel with its sign-in (in the game or by Discord: decision 0158). */
+export const FOOTER = (p: string, mode: boolean): string => `more: ${mode ? `${p}mode careful|normal|bold, ` : ''}${p}help settings, ${p}panel (on a phone: sign in from the game or Discord), ${p}help all, ${p}help <command>`;
 
 /** `!help`: the front door by group, one phrase each; the last line names `!help all` and `!help <command>`. At most 3 messages. */
 export function frontHelp(infos: readonly CommandInfo[], o: HelpOptions = {}): string[] {

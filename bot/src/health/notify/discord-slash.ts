@@ -27,6 +27,8 @@ export const CALLBACK = { message: 4, deferred: 5, update: 7, autocomplete: 8 } 
 export const EPHEMERAL = 64;
 /** A command's option type STRING; the command type CHAT_INPUT. */
 export const OPTION_STRING = 3;
+/** A command's option type USER: Discord's own user picker; the value is the user's id (decision 0158). */
+export const OPTION_USER = 6;
 export const CHAT_INPUT = 1;
 /** Interaction contexts (global commands only): a server (0), a direct message with the bot (1). */
 export const CONTEXT = { guild: 0, botDm: 1 } as const;
@@ -39,12 +41,12 @@ export const CHOICE_MAX = 100;
 export const COMMANDS_FILE = 'discord-commands.json';
 
 export interface SlashOption {
-  type: typeof OPTION_STRING;
+  type: typeof OPTION_STRING | typeof OPTION_USER;
   name: string;
   description: string;
   required?: true;
-  autocomplete: true;
-  max_length: number;
+  autocomplete?: true;
+  max_length?: number;
 }
 
 export interface SlashCommand {
@@ -61,6 +63,9 @@ interface SlashDef {
 }
 
 const opt = (name: string, description: string, required: boolean): SlashOption => ({ type: OPTION_STRING, name, description, ...(required ? { required: true as const } : {}), autocomplete: true, max_length: COMMAND_MAX });
+/** A plain text option (no suggestions) and Discord's user picker (decision 0158). */
+const text = (name: string, description: string, required: boolean, max: number): SlashOption => ({ type: OPTION_STRING, name, description, ...(required ? { required: true as const } : {}), max_length: max });
+const userOpt = (name: string, description: string): SlashOption => ({ type: OPTION_USER, name, description, required: true });
 
 /**
  * The slash commands, in the order Discord lists them. Why these: `/status` and `/stop` are the two a phone user needs
@@ -77,6 +82,11 @@ export const SLASH_DEFS: readonly SlashDef[] = [
   { cmd: { name: 'goto', type: CHAT_INPUT, description: 'Walk to a waypoint or to x y z (!goto)', options: [opt('place', 'A waypoint name (offered as you type), or x y z', true)] }, line: (o) => `goto ${o.place ?? ''}` },
   { cmd: { name: 'queue', type: CHAT_INPUT, description: 'The job queue: show it, or add, pause, resume, clear (!queue)', options: [opt('do', 'Empty: show the queue; or add <command>, pause, resume, clear, retry <id>', false)] }, line: (o) => (o.do ? `queue ${o.do}` : 'queue') },
   { cmd: { name: 'run', type: CHAT_INPUT, description: 'Run any bot command line, as typed after ! in the game', options: [opt('line', 'The command and its arguments, e.g. get wood 16 (offered as you type)', true)] }, line: (o) => o.line ?? '' },
+  // decision 0158: who may command the bot (the owner's; the dispatch checks it), and a player linking their own account
+  { cmd: { name: 'add', type: CHAT_INPUT, description: 'Let a Discord user command the bot (the owner only; !discord add)', options: [userOpt('user', 'Who'), text('as', 'member (when left out), owner, or the gamertag they act as', false, 32)] }, line: (o) => `discord add ${o.user ?? ''} ${o.as ?? ''}` },
+  { cmd: { name: 'remove', type: CHAT_INPUT, description: 'Take a Discord user off the bot (the owner only; !discord remove)', options: [userOpt('user', 'Who')] }, line: (o) => `discord remove ${o.user ?? ''}` },
+  { cmd: { name: 'people', type: CHAT_INPUT, description: 'Who may command the bot from Discord, with their roles (the owner only)' }, line: () => 'discord people' },
+  { cmd: { name: 'link', type: CHAT_INPUT, description: 'Act as your player: your gamertag first, then the code the bot whispers you in the game', options: [text('gamertag_or_code', 'Your gamertag; then the 6-digit code from the game', true, 32)] }, line: (o) => `link ${o.gamertag_or_code ?? ''}` },
 ];
 
 export type SlashScope = 'global' | 'guild';

@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts';
-import { idsText, notesText, parseIdList, parseNotesTarget, parseUserList } from '../health/notify/discord-access.ts';
+import { idsText, notesText, parseIdList, parseNotesTarget, parseRoleName, parseUserList } from '../health/notify/discord-access.ts';
 import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (decision 0151)
 import { parseMembers } from '../chat/roles.ts'; // decision 0155: who may do what
 
@@ -113,6 +113,11 @@ export const SETTING_DEFS = {
   discordChannels: { kind: 'text', default: 'none', values: 'ids|none', parse: (raw: string) => parseIdList(raw, 'discordChannels'), show: idsText, description: 'server channels commands are taken in (DMs from allowed users always)' },
   discordNotes: { kind: 'text', default: 'dm', values: 'dm|none|channel id', parse: parseNotesTarget, show: notesText, description: 'where the Discord bot sends notes: DMs to the allowed users, a channel or none' },
   discordText: { kind: 'boolean', default: true, description: 'Discord commands as typed messages too (off: slash commands only, and the Message Content intent is not needed)' },
+  // decision 0158: Discord roles and nicknames kept in step with the bot's roles (needs Manage Roles; docs/discord.md "Roles and nicknames in Discord")
+  discordSync: { kind: 'boolean', default: false, description: 'give each Discord person a server role for their bot role; needs Manage Roles' },
+  discordOwnerRole: { kind: 'text', default: 'Bot owner', values: 'a role name|none', parse: (raw: string) => parseRoleName(raw, 'discordOwnerRole'), description: 'the Discord role discordSync gives owners' },
+  discordMemberRole: { kind: 'text', default: 'Bot member', values: 'a role name|none', parse: (raw: string) => parseRoleName(raw, 'discordMemberRole'), description: 'the Discord role discordSync gives members' },
+  discordNicknames: { kind: 'boolean', default: false, description: 'with discordSync: nickname = gamertag; needs Manage Nicknames' },
   askOwner: { kind: 'boolean', default: false, description: 'a failed queued job asks the owner: retry, go on or pause; unanswered after askWaitS the !queue onfail rule decides' },
   askWaitS: { kind: 'number', default: 120, min: 10, max: 1800, integer: true, unit: 's', description: 'how long a question waits for the answer before its default is taken' },
   followDistance: { kind: 'number', default: 3, min: 1, max: 16, unit: 'blocks', description: '!follow stops this close to the target' },

@@ -108,6 +108,22 @@ export function discordUserAs(text: string, id: string): { role: 'owner' | 'memb
   return { player: as };
 }
 
+/** A Discord user named in a command: `<@123...>` or `<@!123...>` (a mention), or the bare id; undefined otherwise. */
+export function mentionId(word: string | undefined): string | undefined {
+  const m = /^<@!?(\d{17,20})>$/.exec((word ?? '').trim());
+  const id = m ? m[1]! : (word ?? '').trim();
+  return SNOWFLAKE_RE.test(id) ? id : undefined;
+}
+
+/** A Discord role's name for `discordOwnerRole` / `discordMemberRole` (decision 0158): 1 to 32 characters, no `@`, or `none`. */
+export function parseRoleName(raw: string, key: string): string {
+  // eslint-disable-next-line no-control-regex
+  const s = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s === '' || s.toLowerCase() === 'none') return 'none';
+  if (s.length > 32 || s.includes('@') || s.includes('#')) throw new SettingError(`${key} must be a role name of 1 to 32 characters without @ or #, or none; got "${s.slice(0, 40)}"`);
+  return s;
+}
+
 /** `dm`, `none` or a channel id (the `discordNotes` setting's parse). */
 export function parseNotesTarget(raw: string): string {
   const s = raw.trim().toLowerCase();
@@ -184,7 +200,7 @@ export interface InteractionWho {
 
 /** The refusals an interaction gets (only the user sees them: an ephemeral answer). */
 export const INTERACTION_REFUSAL = {
-  stranger: 'Only the users this bot was told to take commands from may use it.',
+  stranger: 'Only the users this bot was told to take commands from may use it. A player of the game can link their account: /link <gamertag>.',
   channel: 'Not taken in this channel: use a channel the bot was given, or a direct message to the bot.',
 } as const;
 
@@ -356,6 +372,9 @@ export function scrubToken(text: string, token?: string): string {
  * Read Message History (65 536: a reply points at the user's message).
  */
 export const INVITE_PERMISSIONS = 1024 + 2048 + 16384 + 65536;
+/** Decision 0158: Manage Nicknames (1 << 27) and Manage Roles (1 << 28), for discordSync only. */
+export const MANAGE_NICKNAMES = 1n << 27n;
+export const MANAGE_ROLES = 1n << 28n;
 
 /**
  * The bot's user id from a token's first part (base64 of the id; not a secret: the portal shows it as the Client ID). A
@@ -369,8 +388,8 @@ export function appIdFromToken(token: string | undefined): string | undefined {
 }
 
 /** The invite link: the bot user and its slash commands (`applications.commands`) with the four permissions. */
-export function inviteUrl(app: string | undefined): string {
-  return `https://discord.com/oauth2/authorize?client_id=${app && SNOWFLAKE_RE.test(app) ? app : '<application id>'}&scope=bot+applications.commands&permissions=${INVITE_PERMISSIONS}`;
+export function inviteUrl(app: string | undefined, extra = 0n): string {
+  return `https://discord.com/oauth2/authorize?client_id=${app && SNOWFLAKE_RE.test(app) ? app : '<application id>'}&scope=bot+applications.commands&permissions=${BigInt(INVITE_PERMISSIONS) | extra}`;
 }
 
 // ---- the reply -----------------------------------------------------------------------------------------------------
