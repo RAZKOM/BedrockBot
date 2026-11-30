@@ -56,9 +56,10 @@ this table and the registry differ and prints the new table. `?` = optional fiel
 | `resource.low` | notable | `resource` `left` `detail` | carried food, a tool class or rockets (with an elytra) ran low; once until it recovers |
 | `command.received` | info | `command` `text` `source` `sender` | an owner command ran (from the game chat, the server console, the panel or Discord) |
 | `queue.started` | info | `id` `command` `by` | a queued job started (its command line runs as the owner) |
-| `queue.finished` | info | `id` `command` `state` `end` `durationS` `why?` `endedBy?` | a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why |
-| `queue.partial` | alert | `id` `command` `end` `why` `durationS` `got?` `wanted?` | a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner |
-| `queue.failed` | alert | `id` `command` `end` `durationS` `why?` `endedBy?` | a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake) |
+| `queue.finished` | info | `id` `command` `state` `end` `durationS` `why?` `endedBy?` `tries?` | a queued job ended done, cancelled (by the owner or a newer command: `endedBy`) or skipped, with its end line and why |
+| `queue.partial` | alert | `id` `command` `end` `why` `durationS` `got?` `wanted?` `tries?` | a queued job ended short of its goal (decision 0150), with its end line and why; it counts as a failure for onfail and askOwner |
+| `queue.failed` | alert | `id` `command` `end` `durationS` `why?` `endedBy?` `tries?` | a queued job ended without its goal, with its end line and why (`endedBy` a death, a restart, the time limit, the watchdog or the brake); `tries` when it was tried more than once |
+| `queue.retry` | notable | `id` `command` `try` `tries` `cause` `why` `inS` `next?` | a try of a queued job ended short by a restart, a lost connection, a death or a passing fault: the same job goes on as its next try after `inS` (decision 0153), with the line it runs when that is not its command (`next`) |
 | `brake.tripped` | alert | `trigger` `why` `count` `windowS?` `stopped` | the brake tripped (deaths, failed jobs in a row or reconnects in a short time): the queue holds, the commands and chores stop, survival runs on |
 | `brake.released` | notable | `how` `by?` `afterS` | the brake was released (`!brake release`, the panel or Discord, or the `brake` setting turned off) |
 | `ask.asked` | notable | `id` `key` `text` `choices` `default` `waitS` | the bot asked the owner a question with choices; unanswered, the default is taken after the wait |

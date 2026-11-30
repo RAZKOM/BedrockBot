@@ -142,7 +142,12 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
       holders,
       ready: () => d.conn.state === 'spawned' && mobility.loop.state.ready && (task.alive?.() ?? true),
       dead: () => d.conn.state === 'spawned' && task.alive?.() === false,
-      say: (m) => void d.chat.sayKept(m),
+      // decision 0153: retries (retryMax), a typed command's work followed (resumeTyped), the connection seen down
+      online: () => d.conn.state === 'spawned',
+      retryMax: () => Number(d.settings.get('retryMax')),
+      resumeTyped: () => d.settings.get('resumeTyped') === true,
+      scopeOf: (p) => processes.scopeOf(p),
+      say: (m, level) => void d.chat.sayKept(m, level ?? 'quiet'),
       save: (data) => {
         if (file) saveQueueFile(file, data);
       },
@@ -171,7 +176,7 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
   };
   // a command the owner typed (the game, the panel) that does work pauses the queue
   const offCommand = d.chat.onCommand((e) => {
-    if (e.kind === 'run' && e.typed) queue.onTyped(e.name, e.args ?? []);
+    if (e.kind === 'run' && e.typed) queue.onTyped(e.name, e.args ?? [], senderLabel(e.sender), viaOf(e.sender));
   });
   const timer = setInterval(() => {
     try {

@@ -78,6 +78,8 @@ export interface Process {
   stallSignal?(): Progress | undefined;
   /** Decision 0152: it waits on purpose now (what for): the watchdog's clock stands still. */
   waitingFor?(): string | undefined;
+  /** Decision 0153: what it got so far of what it was asked for (a job that counts): the queue keeps it for a resume. */
+  jobCounts?(): { got: number; wanted: number } | undefined;
 }
 
 export type EntryState = 'new' | 'active' | 'paused' | 'idle';
@@ -178,6 +180,11 @@ export class ProcessManager {
 
   userProcesses(): Process[] {
     return this.entries.filter((e) => e.p.kind === 'user').map((e) => e.p);
+  }
+
+  /** The command a user process was added for (its scope), undefined for an auto process (decision 0153: typed work). */
+  scopeOf(p: Process): CommandScope | undefined {
+    return this.entries.find((e) => e.p === p)?.scope;
   }
 
   onControl(fn: (e: { kind: 'control'; from: string | undefined; to: string | undefined }) => void): () => void {

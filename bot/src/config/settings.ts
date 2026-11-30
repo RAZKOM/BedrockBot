@@ -262,6 +262,9 @@ export const SETTING_DEFS = {
   // decision 0152 (docs/processes.md "The watchdog", docs/queue.md "The brake")
   stallMinutes: { kind: 'number', default: 10, min: 0, max: 240, integer: true, unit: 'min', description: 'a job that gets nowhere this long is stopped as failed (0 = never); waiting on purpose does not count' },
   brake: { kind: 'boolean', default: true, description: 'after 3 deaths in 30 min, 3 failed queued jobs in a row or 6 reconnects in 10 min, stop working until !brake release' },
+  // decision 0153 (docs/queue.md "Retries")
+  retryMax: { kind: 'number', default: 2, min: 0, max: 5, integer: true, description: 'a queued job a restart, a lost connection, a death or a passing fault cut short goes on again this many times (0 = never)' },
+  resumeTyped: { kind: 'boolean', default: false, description: 'a typed command a restart or a death cut short goes into the queue and on (off: the bot says how to go on)' },
 
 } as const satisfies Record<string, SettingDef>;
 

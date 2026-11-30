@@ -8,8 +8,8 @@
 //             replaced (cancelled), the typed walk arrives, the next job waits until `!queue resume`
 //   partial   `!bring iron 20 home` with 8 in the one chest at home and `onfail stop`: the job ends partly done with why
 //             (decision 0150), the queue pauses and says so, `!queue resume` goes on
-//   restart   `!quit` while a queued walk runs, the CLI started again on the same config directory: the walk is ended
-//             `failed`, ended by the restart (not run again), the next job runs
+//   restart   `!quit` while a queued walk runs, the CLI started again on the same config directory: the walk goes on
+//             as its try 2 of 3 (decision 0153) and arrives, the next job runs
 //   night     `!get iron_chestplate` as a queued job with `jobDusk` on: dusk ends its mine step and the bot walls in at
 //             the shelter; the job stays running and the next job waits all night; at dawn the job goes on, ends, and
 //             the next job runs
@@ -20,6 +20,10 @@
 //             job runs; the stop is said in chat and is a note in the away block
 //   brake     decision 0152: 3 deaths by `/kill` within the window, the last while a queued walk runs: the brake trips
 //             (said once in chat, a note, its file beside the queue's), the next job waits; `!brake release` goes on
+//   resume    decision 0153: a queued `!mine 16 iron_ore` restarted part way: the count mined is in the queue file while
+//             it runs, the next try asks for the rest and the job ends done with 16 of 16 over 2 tries
+//   death     decision 0153: a queued walk during which the bot is killed by `/kill`: after the respawn it goes on as its
+//             try 2 of 3 and arrives (run after `brake`: its death would count towards that case's three)
 // Env: P4_PANEL_PORT (default a random port in 10100..10109), P4_CASE=order,failure,... (a subset), P4_OUT=<file> (the
 // measured lines appended), core-truth.ts (CORE_BDS_*). Needs BDS_E2E=1 and bds-core with the truth pack.
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -276,7 +280,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     note(`preempt: the typed !goto replied ${JSON.stringify(replies)}; the queue said "${said}"; #${j1.id} ${j1.state} (${j1.end}); the typed walk arrived ${s(arrived)} s after it was sent; #${w2} waited 8 s paused, then ${j2.state} after !queue resume`);
   }, 180_000);
 
-  it.runIf(want('restart'))('restart: the running job is not run again after a restart; the next runs', async () => {
+  it.runIf(want('restart'))('restart: the running walk goes on after a restart as its next try; the next job runs', async () => {
     await fresh();
     const g = at(-20, -20);
     const r1 = await add(`!goto ${g.x} ${g.y} ${g.z}`);
@@ -290,27 +294,32 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     const file = kept!;
     const before = JSON.parse(readFileSync(file, 'utf8')) as QueueData;
     expect(before.jobs.find((j) => j.id === r1)?.state).toBe('running');
+    const was = await pos();
     const t0 = Date.now();
     await quitPanelCli(panel, cli);
-    await start(dir, cli!.name); // the same player: it joins where it logged off
+    await start(dir, cli!.name); // the same player
     const back = Date.now() - t0;
-    const stoppedAt = await pos(); // where it joined (this server puts a joining offline player at the world spawn)
-    const j1 = await job(r1);
-    // decision 0150: a restart is not the owner stopping it: the job failed, ended by the restart
-    expect(j1?.state).toBe('failed');
-    expect(j1?.endedBy).toBe('restart');
-    expect(j1?.end).toMatch(/^stopped by a restart \(started \d+ s before\); not run again \(!queue retry \d+ puts it back\)$/);
-    const j2 = await waitEnd(r2, 60_000).catch(async (e: unknown) => {
+    await truth!.tp(cli!.name, centre({ x: Math.floor(was.x), y: F, z: Math.floor(was.z) }), 0, 0); // where it was (a joining player may be put at the world spawn)
+    // decision 0153: the walk is the same job going on: its try 2 of 3 after 10 s
+    const w1 = await job(r1);
+    const j1 = await waitEnd(r1, 120_000).catch(async (e: unknown) => {
       note(`restart: no end: ${JSON.stringify((await jobs()).queue)}; log: ${cli!.output().split('\n').filter((l) => /queue|WARN|ERROR/.test(l)).slice(-15).join(' | ')}`);
       throw e;
     });
+    const j2 = await waitEnd(r2, 60_000);
+    const said = await chatLine((t) => t.startsWith(`queue: #${r1} `) && t.includes('try 2 of 3'));
+    const end = await chatLine((t) => t.startsWith(`queue: #${r1} `) && t.includes(' after '));
+    const log = cli!.output().split('\n').filter((l) => l.includes(`queue: #${r1} `)).slice(0, 6);
+    note(`restart: back online ${s(back)} s after !quit, #${r1} ${w1?.state} (try ${w1?.try} of ${w1?.tries}); chat "${said}" then "${end}"; #${r1} ${j1.state} (${j1.end}) ${s(j1.endedAt! - t0)} s after the quit; #${r2} ${j2.state} ${s(j2.startedAt! - j1.endedAt!)} s after it; log: ${log.map((l) => l.replace(/^.*?queue:/, 'queue:')).join(' | ')}`);
+    expect(w1?.state).toBe('waiting');
+    expect(w1?.try).toBe(2);
+    expect(said).toBe(`queue: #${r1} !goto ${g.x} ${g.y} ${g.z}: try 2 of 3 in 10 s (the bot restarted)`);
+    expect(j1.state, `${j1.end} / ${j1.why}`).toBe('done');
+    expect(j1.try).toBeGreaterThanOrEqual(2);
+    expect(j1.end).toMatch(/\(\d tries\)$/);
+    expect(hdist(await pos(), { x: g.x + 0.5, z: g.z + 0.5 })).toBeLessThan(1.5);
     expect(j2.state).toBe('done');
-    // the walk was not run again: the bot did not go on to its goal
-    expect(hdist(await pos(), { x: g.x + 0.5, z: g.z + 0.5 })).toBeGreaterThan(2);
-    expect(hdist(await pos(), stoppedAt)).toBeLessThan(2);
-    const log = cli!.output().split('\n').filter((l) => l.includes('queue:')).slice(0, 4);
-    note(`restart: back online ${s(back)} s after !quit; #${r1} ${j1?.state} (${j1?.end}); #${r2} ${j2.state} ${s(j2.startedAt! - t0 - back)} s after the panel answered; log: ${log.map((l) => l.replace(/^.*?queue:/, 'queue:')).join(' | ')}`);
-  }, 180_000);
+  }, 240_000);
 
   it.runIf(want('night'))('night: a queued !get job pauses for the night with jobDusk; the queue waits; both go on at dawn', async () => {
     await fresh();
@@ -379,6 +388,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     expect(j2.state).toBe('done');
     const v = await jobs();
     const milk = v.goals.find((g) => g.id === 'milk')!;
+    if (milk.lastS === null) note(`goal: the chore did not run: ${JSON.stringify(milk)}; relations seen ${[...relations].join(', ')}; #${a1} ${j1.endedAt} #${a2} ${j2.startedAt}; log: ${cli!.output().split('\n').filter((l) => /milk|chore|queue|WARN/.test(l)).slice(-20).join(' | ')}`);
     expect(milk.on).toBe(true);
     expect(milk.lastS).not.toBeNull();
     const choreEnd = milk.lastAt! + milk.lastS! * 1000;
@@ -490,5 +500,79 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     expect(after).toMatch(/^brake: off; deaths 0 of 3 in 30 min/);
     expect(brakeFile()?.on).toBe(false);
     note(`brake: !brake release "${rel[0]}"; #${j2.id} ${j2.state} ${s(j2.startedAt! - tRel)} s after the release; then "${after}"`);
+  }, 240_000);
+
+  it.runIf(want('resume'))('resume: a queued mine restarted part way goes on with the count still wanted and ends done with the total', async () => {
+    await fresh();
+    const N = 16;
+    // 16 iron ore in the ground in a 4 x 4 patch beside home, a stone pickaxe
+    await truth!.fill({ x: HOME.x + 3, y: F - 1, z: HOME.z - 2 }, { x: HOME.x + 6, y: F - 1, z: HOME.z + 1 }, 'iron_ore');
+    await coreCmd('give', cli!.name, 'stone_pickaxe');
+    await sleep(1500);
+    const m = await add(`!mine ${N} iron_ore`);
+    await waitState(m, 'running', 30_000);
+    const kept = /queue: kept in (.+?\.json)/.exec(cli!.output())?.[1];
+    expect(kept).toBeDefined();
+    const fileJob = (): QueueData['jobs'][number] | undefined => (JSON.parse(readFileSync(kept!, 'utf8')) as QueueData).jobs.find((j) => j.id === m);
+    // the count mined is in the file while it runs
+    const mid = await until(() => {
+      const j = fileJob();
+      return j?.state === 'running' && (j.got ?? 0) >= 5 ? j : undefined;
+    }, 120_000, 'five mined (the queue file)', 200);
+    const dir = run!.dir;
+    const was = await pos();
+    const t0 = Date.now();
+    await quitPanelCli(panel, cli);
+    const atQuit = fileJob();
+    await start(dir, cli!.name);
+    await truth!.tp(cli!.name, centre({ x: Math.floor(was.x), y: F, z: Math.floor(was.z) }), 0, 0);
+    // this server takes the rejoined bot for a new player (the world spawn, an empty inventory: seen 2026-11-30), so the
+    // pickaxe is given again when it is gone; the mine counts blocks mined, not what is carried
+    await sleep(1500);
+    const carried = ((await panel.state()).inventory?.slots ?? []).filter((x) => x !== null).map((x) => `${x.name} ${x.count}`);
+    if (!carried.some((x) => x.startsWith('stone_pickaxe'))) await coreCmd('give', cli!.name, 'stone_pickaxe');
+    const w = await job(m);
+    const said = await until(() => chatLine((t) => t.startsWith(`queue: #${m} `) && t.includes('try 2 of 3')), 20_000, 'the retry line', 250);
+    const j = await waitEnd(m, 180_000).catch(async (e: unknown) => {
+      note(`resume: no end: ${JSON.stringify((await jobs()).queue)}; log: ${cli!.output().split('\n').filter((l) => /queue|mine|WARN|ERROR/.test(l)).slice(-15).join(' | ')}`);
+      throw e;
+    });
+    const end = await chatLine((t) => t.startsWith(`queue: #${m} `) && t.includes(' after 2 tries'));
+    const left = N - (atQuit?.got ?? 0);
+    const ran = cli!.output().split('\n').find((l) => l.includes(`queue: #${m} `) && l.includes('starts ('));
+    note(`resume: ${mid.got} of ${N} in the file while it ran, ${atQuit?.got} at the quit; carried after the rejoin: ${carried.join(', ') || 'nothing'}; #${m} ${w?.state} after the start; chat "${said}"; the next try "${ran?.replace(/^.*?queue:/, 'queue:')}"; #${m} ${j.state} (${j.end}) ${s(j.endedAt! - t0)} s after the quit; chat "${end}"`);
+    expect(w?.state).toBe('waiting');
+    expect(said).toBe(`queue: #${m} !mine ${N} iron_ore: try 2 of 3 in 10 s (the bot restarted; ${atQuit?.got} of ${N} done: going on with !mine ${left} iron_ore)`);
+    expect(ran).toContain(`!mine ${left} iron_ore`);
+    expect(j.state, `${j.end} / ${j.why}`).toBe('done');
+    expect(j.try).toBe(2);
+    expect(j.end).toMatch(new RegExp(`\\(2 tries, ${N} of ${N} in all\\)$`));
+    expect(end).toBe(`queue: #${m} !mine ${N} iron_ore done after 2 tries (${N} of ${N})`);
+  }, 360_000);
+
+  it.runIf(want('death'))('death: a queued walk the bot dies in goes on after the respawn as its next try and arrives', async () => {
+    await fresh();
+    const g = at(20, -15);
+    const w1 = await add(`!goto ${g.x} ${g.y} ${g.z}`);
+    const n1 = await add('!pos');
+    await waitState(w1, 'running', 30_000);
+    await until(async () => (hdist(await pos(), { x: HOME.x + 0.5, z: HOME.z + 0.5 }) > 3 ? true : undefined), 30_000, 'the queued walk under way');
+    const was = await pos();
+    const tKill = Date.now();
+    await coreCmd('kill', cli!.name);
+    const w = await waitState(w1, 'waiting', 30_000);
+    const tWait = Date.now();
+    await sleep(4000);
+    await truth!.tp(cli!.name, centre({ x: Math.floor(was.x), y: F, z: Math.floor(was.z) }), 0, 0); // back from the world spawn
+    const said = await until(() => chatLine((t) => t.startsWith(`queue: #${w1} `) && t.includes('try 2 of 3')), 20_000, 'the retry line', 250);
+    const j1 = await waitEnd(w1, 120_000);
+    const j2 = await waitEnd(n1, 60_000);
+    const started = cli!.output().split('\n').find((l) => l.includes(`queue: #${w1} `) && l.includes('starts (try 2'));
+    note(`death: the walk #${w1} waited for its next try ${s(tWait - tKill)} s after the kill (try ${w.try} of ${w.tries}); chat "${said}"; "${started?.replace(/^.*?queue:/, 'queue:')}"; #${w1} ${j1.state} (${j1.end}) ${s(j1.endedAt! - tKill)} s after the kill; #${n1} ${j2.state}`);
+    expect(said).toBe(`queue: #${w1} !goto ${g.x} ${g.y} ${g.z}: try 2 of 3 in 10 s (the bot died)`);
+    expect(j1.state, `${j1.end} / ${j1.why}`).toBe('done');
+    expect(j1.try).toBe(2);
+    expect(hdist(await pos(), { x: g.x + 0.5, z: g.z + 0.5 })).toBeLessThan(1.5);
+    expect(j2.state).toBe('done');
   }, 240_000);
 });

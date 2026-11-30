@@ -50,8 +50,9 @@ export const PANEL_BUDGETS = {
    * The message levels' `replyTo` and seven `verbose*` rows (ADR 0151) took it to 175 334: raised to
    * 176 000.
    * Decision 0152's `stallMinutes` and `brake` rows took it to 176 853: raised to 177 500.
+   * Decision 0153's `retryMax` and `resumeTyped` rows took it to 178 124: raised to 179 000.
    */
-  html: 177_500,
+  html: 179_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
