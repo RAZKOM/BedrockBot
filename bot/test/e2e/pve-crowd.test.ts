@@ -1,4 +1,4 @@
-// Combat v3 (docs/pve.md "Targeting" and "Shield") on bds-pve (difficulty normal):
+// Combat v3 (docs/dev/pve.md "Targeting" and "Shield") on bds-pve (difficulty normal):
 // - crowd rule: guard on, health 10, 4 zombies around the bot -> the fight ends `crowded` and a flight
 //   starts; then 3 zombies at health 11 in iron armour with the rule on and off (`PVE_CROWD_RUNS` each,
 //   default 3): damage, lowest health, deaths, kills and flights in a 45 s window;

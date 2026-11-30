@@ -1,4 +1,4 @@
-// `healHome`, a PvE rule, on; docs/pve.md "After a flee: home to heal", decision 0139: a flee at low health ends
+// `healHome`, a PvE rule, on; docs/dev/pve.md "Healing at home after a flee", decision 0139: a flee at low health ends
 // at home or in the shelter, never out in the open.
 //
 // On the Realm the bot fled at night from 13.5 to 1.0 health: each flight on foot or by elytra ran it to "safe ground"

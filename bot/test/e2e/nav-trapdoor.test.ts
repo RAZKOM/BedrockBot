@@ -1,4 +1,4 @@
-// e2e (tag @bds), decisions/0048-trapdoor-moves.md, docs/pathfinding.md "Trapdoors": hatches on
+// e2e (tag @bds), decisions/0048-trapdoor-moves.md, docs/dev/pathfinding.md "Trapdoors": hatches on
 // bds-move. Three rooms (6 high, x 7 x 7 inside) under a stone roof whose top is a platform (feet -53):
 //   B  a ladder on the north wall reaching up into the roof (the hole), a trapdoor on it in the walking
 //      layer (-53): down from the platform into the room and back up and out, closed (opened, closed behind)

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "The furnace wait", decision 0100: a smelt by night with hostiles coming, no
+// e2e (tag @bds), docs/dev/early-game.md "The furnace wait", decision 0100: a smelt by night with hostiles coming, no
 // home or shelter. On a fresh world the bot died at its furnace at dusk 186 s into a 33-item smelt (arrows, a
 // witch's poison, a creeper; the flight ran at 1 health).
 //

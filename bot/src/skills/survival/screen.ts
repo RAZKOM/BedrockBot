@@ -1,5 +1,5 @@
 // Item stack requests the survival kit sends itself (armour into the armour container, drops), and the
-// inventory screen they need. Verified on BDS 1.26.60.6 (docs/survival.md "Packets"):
+// inventory screen they need. Verified on BDS 1.26.60.6 (docs/dev/survival.md "Packets"):
 //   - a request that touches a main-inventory slot (9..35) or the armour container is refused unless
 //     the inventory screen is open (status 49 / 50, as for PlaceSkill's main -> hotbar move,
 //     docs/interaction.md): `interact open_inventory` -> container_open (type 'inventory', window 2,3..)

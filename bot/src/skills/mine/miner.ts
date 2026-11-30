@@ -25,7 +25,7 @@
 // first across kinds. Before each target the job's kind of items within 8 blocks is picked up
 // (collect/sweep.ts). A run that tunnelled down walks (or pillars, or digs a staircase) back up at the end.
 //
-// mining v4, docs/mining.md "Mining v4: MineProcess"; setting `mineMode`: in mode `baritone`
+// mining v4, docs/dev/mining.md "Mining v4: MineProcess"; setting `mineMode`: in mode `baritone`
 // the probe, the detour ratio and the straight tunnel planner are not used. Every candidate the memory knows
 // (pruned by Baritone's rules, mine/baritone/mineProcess.ts) goes into ONE composite goal of Baritone's column
 // goals and one goto with the dig moves finds the cheapest reachable ore by itself: tunnels,

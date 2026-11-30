@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Long dig ways"; decisions/0072-reachability.md decisions 24+: the guards of
+// docs/dev/pathfinding.md "Long dig ways"; decisions/0072-reachability.md decisions 24+: the guards of
 // the long dig ways. A ravine too deep to fall into and too wide to jump is crossed by a stair dug down one wall and up
 // the other: the plain search at the owner's price goes nowhere in the live budget, the long dig search (digs at their
 // time, the heuristic weighted) finds the stair in a fraction of it, with no fall that hurts; the closed loop walks a

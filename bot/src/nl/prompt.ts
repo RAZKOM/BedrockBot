@@ -1,4 +1,4 @@
-// The prompt for the model (docs/natural-language.md "The prompt"): rules, the
+// The prompt for the model (docs/dev/natural-language.md "The prompt"): rules, the
 // command reference (each step kind with the chat's own help text), the bot's state (status line,
 // process stack, waypoint names, inventory, settings) and the worked examples. The user message is
 // `request from <sender>: <text>`.

@@ -1,4 +1,4 @@
-// Smelting knowledge (docs/early-game.md "The iron age"): what a furnace makes of an item, which cooker
+// Smelting knowledge (docs/dev/early-game.md "The iron age"): what a furnace makes of an item, which cooker
 // takes it, how much the carried fuel smelts. Pure; the furnace window itself is skills/food/cook.ts (the cooker
 // smelts ores the way it cooks food), the planner that asks for it is skills/items/obtain.ts.
 //

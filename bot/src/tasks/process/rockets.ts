@@ -1,4 +1,4 @@
-// decision 0097, docs/flight.md "Rockets on hand": rockets on hand, as processes (the shape of the milk on hand):
+// decision 0097, docs/dev/flight-kit.md "Rockets on hand": rockets on hand, as processes (the shape of the milk on hand):
 //
 // - RocketJob: one pass of the stock rule (skills/fly/rockets.ts planRockets) through the existing machinery: rockets out
 //   of the chests at home when the bot is there, gunpowder, paper and sugar cane out of the carried boxes (Supply.ensure)

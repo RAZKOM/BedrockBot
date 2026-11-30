@@ -1,4 +1,4 @@
-// The seams the bot already has, turned into events (decision 0059, docs/events.md "Seams"). Called
+// The seams the bot already has, turned into events (decision 0059, docs/dev/events.md "Seams"). Called
 // once from index.ts after the task exists; every hook here is a listener on an existing observer API,
 // so no logic moves into the event module and nothing else changes:
 //

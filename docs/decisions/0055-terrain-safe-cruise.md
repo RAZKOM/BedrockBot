@@ -99,3 +99,70 @@ The owner also asked for three more changes:
 - Unknown columns that stay unknown up to the body (a server that never sends the chunk) are not covered by
   the 24-block slack against a mountain over 24 high. The held-by-the-server note shows them.
 - The walk re-check does not run during `follow`, only `walk` (`!goto`) and `come`.
+
+## Measured
+
+How it works: [../dev/flight.md](../dev/flight.md) "Terrain-safe cruise", "Dive descent", "Takeoff sites", "Flight
+re-check on long walks". Offline, the whole-trip simulator (`fly-terrain.test.ts`):
+
+| trip | before: end, rockets, steered ticks | after: end, rockets, steered ticks |
+|---|---|---|
+| ridge 100 high at 560..710 of 1200 | `roof` at 566 ticks, 8, 34 | landed, 9, 0 |
+| ridge 80 high at 860..1010 of 1200 | landed, 9, 116 | landed, 11, 0 |
+| the same ridge 100 unknown until 96 blocks away | `roof`, 8, 34 | landed, 10, 0 |
+| the same ridge 100 known only to the cache | `roof`, 8, 34 | landed, 9, 0 |
+| tower 90 high at 200 of 300 | landed, 6, 0 | landed, 8, 0 |
+| flat 300 / 1200 | 2 / 7 | 2 / 7 |
+
+The dive against the circle offline (ticks to touchdown, 0 hits, 0 go-arounds) and the high cruise's cost are tables in
+the developer guide.
+
+e2e (`fly-terrain`, bds-fly, each case twice, the final code):
+
+| case | rockets | s | damage | crashes (held / contact notes) |
+|---|---|---|---|---|
+| wall 80 high, 81 wide, 180 out of 300, built after the takeoff | 3, 3 | 19, 22 | 0, 0 | 0, 0 |
+| tower 9x9, 100 high, 220 out of 300 | 8, 9 | 50, 49 | 0, 0 | 0, 0 |
+| mountain profile up to 100 high, 300..420 out of 700 | 8, 9 | 32, 55 | 0, 0 | 0, 0 |
+| dive from a 3x3 platform 100 up, 250 out | 1, 1 | 42, 42 | 0, 0 | 0, 0 |
+| circle, the same | 1, 1 | 40, 40 | 0, 0 | 0, 0 |
+| dive from a 3x3 platform 200 up, 350 out | 1, 1 | 71, 74 | 0, 0 | 0, 0 |
+| circle, the same | 1, 1 | 74, 72 | 0, 0 | 0, 0 |
+
+- **Dive timing.** In the final run the "dive" rows fell back to the circle (Open points). Two earlier runs that did
+  dive from 100 up landed in 15 to 17 s, against 40 to 49 s for the circle, with 1 to 2 rockets and 0 damage. In
+  `fly-descent` (60 above, 100 out) the open platform dives 10 of 10 (9 to 11 s, every landing on the platform, 0
+  damage). The walled platform keeps the circle 10 of 10 (23 s, 0 damage).
+- **site** (2 of 2). The roof is 91 x 86, 3 up; the only open sky is 27 or more blocks behind the start. The owner hears
+  `walking 28 blocks to take off from X -60 Z, then flying (400 blocks; ...)`. The search took 83 to 90 ms (289 cells,
+  1 takeoff simulated, 1 walk probed). The takeoff went away from the goal (heading 90 off), turned back, and arrived
+  with 2 rockets and 0 damage. Since the route takeoff (decision 0064) comes before the site search, the case flies out
+  from under the roof by the route takeoff instead (0 damage); it accepts either way out.
+- **nosite** (2 of 2). Roof 121 x 121: `0 open-sky cells within 48`. The fallback walk-out legs ran, then the flight,
+  then the arrival, 0 damage.
+- **recheck** (2 of 2). The walk started with 2 rockets; 64 were given after 6 s. The log says
+  `fly: the walk to ... stopped at ... for a flight (the flight kit is ready)`, then the flight and the arrival, 0 damage.
+- **Regressions:** `fly-land` 5/5, `fly-walk` 2/2, `fly-overhang` 5/5, `fly-roof` 3/3, `fly-glide-down` 5/5,
+  `fly-economy` 3/3 (300 / 600 / 1200: 2 / 5 / 8 rockets), `fly-descent` 2/2 (20 landings).
+- **Changed expectations.** `fly-roof` accepts the site line, because the room's door and the tunnel's stair top are
+  found as takeoff sites (`walking 16 / 23 blocks to take off from ...`). `fly-descent` accepts a dive on the open
+  platform.
+
+On the Realm the high cruise was accepted over 320 (a flight reached y 389 with 4 corrections); the flights that ended
+`roof` / `landed_off` / `lost` 250 to 340 blocks out against mountains, and the server holding the body at two chunk
+edges while the model ran on, are what this decision answers.
+
+## Open points
+
+- A column that stays unknown until the body reaches it (a server that never sends the chunk) is assumed only 24
+  blocks over the highest known top. A taller mountain there is met by `steerClear` and logged as a held / contact
+  note.
+- No lateral dodge round a single tower; the detour heading only when no climb clears in time.
+- The walk re-check covers `!goto` and `!come`, not `follow`. The takeoff-site search runs only when the takeoff here
+  is refused, not for every walk over `flyMin`. The walk-out legs (the fallback) still stop and start every
+  `flyRetryBlocks`.
+- The dive from a 3x3 platform 100 / 200 up in `fly-terrain` engaged in earlier runs but fell back to the circle in the
+  final one. The flights start with the target held (its ground not loaded), and after the retarget the 200-up flight
+  never logged a dive attempt. Not analysed further; the fallback is the safe circle (0 damage).
+- `flyHighCruise auto` is conservative (offline the high cruise cost 2 to 3 times the rockets). Whether the Realm's
+  chunk-edge holds go away at y 328 is not measured.

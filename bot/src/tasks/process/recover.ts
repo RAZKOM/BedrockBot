@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: the walk back to a death spot and the pick-up of the
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: the walk back to a death spot and the pick-up of the
 // drops, as a user process (`recover`, priority 40): the flee, a guard fight and the night rule pre-empt it like any
 // command; a resume plans the walk again from where the bot stands. It ends once the items within `radius` of the spot
 // are picked up (or the collect's ticks run out), or when the walk fails. Started by the obtain job after a death with

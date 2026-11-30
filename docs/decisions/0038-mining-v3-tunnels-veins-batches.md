@@ -73,3 +73,43 @@ blocks never dug, `digPenalty` on walks) protect the owner's base and stay.
 - A shaft without throwaway blocks needs a staircase back, which is dug only at the end of the run.
 - Open: farm and build do not sweep their produce yet; the vein flood fill trusts the world model (BDS
   sends every block, so it is exact on BDS; a Realm behaves the same).
+
+## Measured
+
+BDS 1.26.60.6: e2e `mine-tunnel`, `mine-vein` (bds-dig, flat, truth-built shapes) and `mine-rock` (bds-explore, seed
+7). "Before" is the code before this decision (`MINE_BEFORE=1`: the same cases, no assertions); "after" two runs where
+both are given.
+
+| Case | Before | After |
+|---|---|---|
+| ore 4 under the floor, 4 across | not reached: unreachable after 0.5 s | staircase of 12 blocks, mined at 10.6 / 10.6 s, back on the floor 2.7 s later (job 15.7 / 15.7 s) |
+| ore 8 into a wall at head height, iron pickaxe | mined at 9.3 s (7 blocks dug through + 3 sight digs, a walk around the wall's side; job 25.3 s) | straight tunnel 14 blocks in 11.3 / 11.3 s = 74 / 74 blocks per minute, mined at 12.2 / 12.2 s (job 14.5 / 14.5 s) |
+| the same, netherite pickaxe | mined at 8.1 s (job 24.1 s) | 14 blocks in 9.1 / 9.3 s = 92 / 90 blocks per minute, mined at 9.7 / 9.9 s (job 12.1 / 12.3 s) |
+| ore 6 up inside a hill, 4 in | not reached: unreachable after 7.45 s (1 failed goto) | staircase up of 11 blocks, mined at 10.8 / 11.0 s, no block placed |
+| ore 10 straight down (stone tower) | not reached: unreachable after 0.5 s | shaft 9 blocks in 7.4 / 7.5 s = 73 / 72 blocks per minute down, mined at 8.3 / 8.4 s; pillar back up 10 blocks in 6.1 / 6.1 s = 98 blocks per minute (cobblestone carried); the staircase back without throwaway blocks is unit-tested only |
+| the same, lava 2 under the ore | (unreachable after 0.5 s) | skipped in 0.00 / 0.01 s: `tunnel blocked: liquid_below at x -60 z`, nothing dug |
+| the same, dripstone cave under the ore | (unreachable after 0.5 s) | skipped in 0.00 s: `tunnel blocked: dripstone_below at x -61 z` |
+| stone bricks in the tunnel's line | the dig-through walk went around the brick (mined) | skipped in 0.02 s: `tunnel blocked: protected at ...`, nothing opened, brick and ore intact |
+| water over / lava under the line, 2 ores | both mined (43.5 s), no liquid next to an opened cell | straight line blocked (`next_to_liquid`), the walk mined one, a 6-block tunnel round the other side the second (28.9 / 29.0 s), no liquid next to any opened cell (truth:find) |
+| unreachable verdict (ore walled in by stone bricks under the floor) | 0.49 s (one bounded probe + one full plan in-thread; the flat test world is small) | 0.00 s (probe 1 ms + tunnel plan); a live log before: 10 minutes for 6 ores (3 failed gotos of 3 plans each) |
+| 7-block diamond vein in a wall, plain iron pickaxe | 17.8 s from the first to the last block, a re-scan between blocks, 6 of 7 diamonds picked up (job 32.5 s) | one group (`vein 7/7`), 9.0 / 9.1 s first to last, 7 of 7 diamonds (truth), job 12.0 / 12.0 s |
+| 4 logs spawned 5 blocks away, `gather 4`, no tree | failed after 5 s (`no trees within 16 blocks`), 0 logs | done in 1.2 / 1.1 s, 4 logs (truth) |
+| 4 iron + 6 coal + 2 diamond within 20 blocks | three single jobs: 154.3 blocks walked, 76.0 s | three single jobs (new code) 152.0 / 156.3 blocks walked in 63.1 / 64.4 s; one job `!mine iron_ore 4 coal_ore 6 diamond_ore 2`: 112.3 / 105.9 blocks in 57.2 / 53.1 s (28 % / 32 % less walking), nearest first across kinds (`iron diamond coal iron iron diamond coal coal iron coal coal coal`), 4 raw iron, 6 coal, 2 diamonds (truth) |
+| bds-explore: `!mine iron_ore 4` from a cave, iron 5 to 10 into the rock | (not run) | `4/4 done` in 89.7 / 23.7 s (run 1: a staircase of 9, a shaft of 17, a pillar of 13 back up; run 2: a staircase of 14 to a vein of 4, walked back up), 4 raw iron, no liquid next to the 33 / 21 opened cells; two earlier runs (44.8 and 52.4 s) left one drop in a hole without head room: fixed by digging the rock over the hole and the end-of-run hole walk |
+
+The walk probe costs 1 to 21 ms on the flat world (3 probes in 53 ms in the cave). The direct tunnel's pace (73 to 74
+blocks per minute with iron, 90 with netherite on stone) includes the walk into each new cell; the Digger's break time
+alone is 8 / 5 ticks per stone block.
+
+## Open points
+
+- The tunnel is straight by design: a protected block in its line skips the ore even when a detour through other rock
+  exists (the owner wants the stop); a liquid in its line falls back to the dig-through walk. A shaft without throwaway
+  blocks digs its staircase back only at the end of the run.
+- The floor sweep is wired for mine, gather wood and the food hunt; farm and build clear do not sweep their produce
+  yet.
+- A natural cave can hold built blocks (mineshaft planks): they are never dug, so a vein member behind one costs 3
+  failed sight digs before it is skipped.
+- Closed by this decision: a seen ore deep below the bot in a cave the navigator could not dig down to cost 3 failed
+  gotos of 3 plans per target (about 10 minutes for 6 ores, seen in the branch-mining e2e, decision 0030); the walk
+  probe and the direct tunnel / shaft reach it, or skip it at once with the reason.

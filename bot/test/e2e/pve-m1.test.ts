@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079, on bds-pve: the reflex never strikes a friend, and
+// docs/dev/pve.md "Never die to common mobs", decision 0079, on bds-pve: the reflex never strikes a friend, and
 // the bot's work goes on while mobs attack it.
 //   friendly   a player (a second client), a villager, a wolf tamed to that player, a cow, an iron golem and an enderman
 //              that has not attacked, all held in reach (slowness 255), while three zombies come in: guard on, the reflex

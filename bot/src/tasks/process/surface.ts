@@ -1,4 +1,4 @@
-// SurfaceProcess, the underwater escape (docs/flight.md "Underwater recovery"). A body
+// SurfaceProcess, the underwater escape (docs/dev/flight-landing.md "Underwater recovery"). A body
 // whose head stays under water (a flight's emergency landing in the sea, a fall into a lake, a
 // knock-back) swims straight up and walks to the nearest dry ground, instead of sitting on the bottom
 // until the air runs out (the Realm, 2026-10-30: the bot sat 15 blocks down for minutes because every

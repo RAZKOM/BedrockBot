@@ -1,5 +1,5 @@
 // Version shim for Bedrock 1.26.60 (protocol 2225; BDS 1.26.65.1 speaks the same protocol and sends the same
-// block palette, docs/versions.md "1.26.65"). minecraft-data ships 1.26.60 since 3.118.0 (from 2026-10-28 to
+// block palette, docs/dev/versions.md "1.26.65 and the npm releases"). minecraft-data ships 1.26.60 since 3.118.0 (from 2026-10-28 to
 // 2026-11-16 it came from a patch of 3.117.0; tools/bump-version).
 //
 // Same as 1.26.51 for everything the world model touches. `node tools/bump-version/schema-diff.mjs

@@ -426,7 +426,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
  * (and its jump impulse) apply only while the body box shrunk by 0.4 at the feet and at the head
  * (`waterInset`) reaches into a water cell (whole cells); above that the body moves with air
  * physics. Flow push is not modelled: the planner swims only on still water (nav/grid.ts `swim`).
- * measured on BDS 1.26.60 (bds-fly, docs/pathfinding.md "Water"): the sneak key in
+ * measured on BDS 1.26.60 (bds-fly, docs/dev/pathfinding.md "Water"): the sneak key in
  * water adds -0.04 a tick the way the jump key adds +0.04 (a descent of about 0.2 a tick: after 8 ticks
  * from a slow sink the server's velocity was -0.158, the model's -0.158). Under water the flow push is
  * still not modelled (a waterfall lifts faster than the model: 0.17 a tick against 0.135, a current
@@ -518,7 +518,7 @@ function overlaps(a: Box, b: Box, e: number = E): boolean {
 }
 
 /**
- * climbing, measured on BDS 1.26.60 (docs/pathfinding.md "Movement variety"). On a climbable
+ * climbing, measured on BDS 1.26.60 (docs/dev/pathfinding.md "Movement variety"). On a climbable
  * block (the block containing the feet: ladder, vines) the fall speed is clamped to `maxFall` before
  * the move (a slide of 0.2 blocks per tick), sneaking holds the body (no slide), the jump key sets
  * vy = `up` before the move (also replacing a faster rise), and a body that hit a wall during the move
@@ -566,7 +566,7 @@ export function backOffFromEdge(world: BlockQuery, p: Vec3, dx: number, dz: numb
 }
 
 /**
- * the elytra glide, measured on BDS 1.26.60.6 (docs/flight.md "Physics"): the vanilla
+ * the elytra glide, measured on BDS 1.26.60.6 (docs/dev/flight.md "Physics"): the vanilla
  * (Java) fall-flying formula, bit for bit in float32, with the firework boost applied inside the
  * step after the lift, dive and heading terms and BEFORE the drag (per-tick server samples: every
  * boosted tick within 0.001 of the server; the Java order "boost in the rocket's tick" is off by 0.01

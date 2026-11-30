@@ -1,4 +1,4 @@
-// The flight brain (docs/flight.md "The controller"): a pure per-tick state
+// The flight brain (docs/dev/flight.md "The controller"): a pure per-tick state
 // machine from the body (position, velocity, gliding, boost) to the controls a vanilla player has
 // (yaw, pitch, the jump key, the glide request, a rocket). Phases:
 //
@@ -94,8 +94,8 @@ import { ENTRY_JOIN, EntryFlier, entryJoin } from './learn/entry.ts';
 import { clearGround, clearOfCreepers, LAND_MOBS, touchdownThreat, type CreeperTrack, type LandMob } from './landmobs.ts';
 import { descentUses, ROCKET_RISE, ROCKET_USES, useShare, UsesCount, WEAR, wornLimitAt } from './wear.ts'; // useShare
 
-/** `route`: the RouteTracker flies the last blocks onto a route landing (docs/flight.md "Route landings and takeoffs"). */
-/** `entry`: the entry's flier flies a recorded way in under a roof to its touchdown (docs/flight.md "Learned entries"). */
+/** `route`: the RouteTracker flies the last blocks onto a route landing (docs/dev/flight-routes.md "Route landings and takeoffs"). */
+/** `entry`: the entry's flier flies a recorded way in under a roof to its touchdown (docs/dev/flight-cave-learning.md "Flying in along a learned line"). */
 export type FlightPhase = 'takeoff' | 'climb' | 'cruise' | 'approach' | 'route' | 'entry' | 'goaround' | 'land' | 'done';
 
 export interface BrainInput {
@@ -165,20 +165,20 @@ export interface BrainOptions {
   /** the takeoff heading the sky check chose (held until the climb is above the obstacles); default towards the target. */
   takeoffYaw?: number;
   /**
-   * a ledge takeoff instead of the jump (docs/flight.md "Ledge takeoff"): the body stands on the
+   * a ledge takeoff instead of the jump (docs/dev/flight.md "Ledge takeoff"): the body stands on the
    * edge cell; `yaw` is the heading off the edge (the fall corridor checked along it). The takeoff and the
    * climb hold it until TAKEOFF_HOLD above the start, like the sky check's heading.
    */
   ledge?: { yaw: number };
   /**
-   * The vertical takeoff (docs/flight.md "Vertical takeoff"): jump, start the glide looking straight up and
+   * The vertical takeoff (docs/dev/flight.md "Vertical takeoff"): jump, start the glide looking straight up and
    * fire rockets until the climb's momentum carries the body `top` blocks over the start, then the usual
    * climb along `takeoffYaw` (held until TAKEOFF_HOLD above that point). Needs only the column over the
    * start to be open up to there: a clearing in a forest, a courtyard, a shaft.
    */
   vertical?: { top: number };
   /**
-   * docs/flight.md "Terrain-safe cruise": the column query (live, else cache, else unknown) the
+   * docs/dev/flight.md "Terrain-safe cruise": the column query (live, else cache, else unknown) the
    * climb and the cruise keep their terrain floor over (the sink line never goes under it), the dive descent
    * checks its corridor against (unknown is not air there), and the crash notes read.
    */
@@ -201,7 +201,7 @@ export interface BrainOptions {
    */
   landStyle?: 'auto' | LandStyle;
   /**
-   * docs/flight.md "Route landings and takeoffs": the route planner in flight: the grid (the live
+   * docs/dev/flight-routes.md "Route landings and takeoffs": the route planner in flight: the grid (the live
    * model, unknown = solid), the search (the worker's planner) and its budgets. With it a target that carries
    * a `route` is landed by the RouteTracker from ROUTE_HANDOVER out, and `routeTakeoff` is flown; without it
    * such a target is approached by the landing families (which refuse what the route was found for).
@@ -216,7 +216,7 @@ export interface BrainOptions {
     margin: number;
     weight?: number;
     /**
-     * docs/flight.md "Cave exit": after the exit the climb keeps the line the body leaves the exit on until it
+     * docs/dev/flight-caves.md "Cave exit": after the exit the climb keeps the line the body leaves the exit on until it
      * has open sky over it, then turns to the target only as the path ahead stays clear (`climbYaw`); set for a takeoff that
      * was proven so (glide.ts routeTakeoff). Without it the climb turns to `takeoffYaw` and, TAKEOFF_HOLD over the start, to
      * the target, as before.
@@ -231,14 +231,14 @@ export interface BrainOptions {
     underRoof?: boolean;
     riskCost?: number;
     /**
-     * docs/flight.md "Learned exits": the way out is a recorded flight's line (learn/guide.ts) and the guide
+     * docs/dev/flight-cave-learning.md "Flying out along a learned line": the way out is a recorded flight's line (learn/guide.ts) and the guide
      * follower flies it in the tracker's place (learn/follow.ts: no plan, no search; `goals` is empty). `open`: the blocks
      * along the line to its first point under open sky: from there on the takeoff is out as soon as the body has open sky
      * over it, or at the line's end. A body that loses the line lands, as under `underRoof`.
      */
     guide?: { line: Guide; open: number };
     /**
-     * docs/flight.md "Drawn lines, the way in and under one roof": the line is a HOP (learn/hop.ts): it ends on a
+     * docs/dev/flight-lines.md "Where drawn lines are tried": the line is a HOP (learn/hop.ts): it ends on a
      * touchdown under the same roof, not in the open. The follower flies it to `hand` blocks along it; there the entry's
      * flier takes the body on the same line, committed (the flight's target carries the line as its `entry`), and the
      * flight ends standing. Open sky over the body is no end of it, and there is no climb after it.
@@ -246,7 +246,7 @@ export interface BrainOptions {
     hop?: { hand: number };
   };
   /**
-   * docs/flight.md "Learned entries": a target that carries a learned entry (`LandingTarget.entry`) is missed
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line": a target that carries a learned entry (`LandingTarget.entry`) is missed
    * at most this many times (the body past the hand-over window without being inside what the proof flew: a go-around
    * each) before the flight goes to the entry's fallback, the landing as without a recording (default ENTRY_TRIES).
    */
@@ -254,7 +254,7 @@ export interface BrainOptions {
   /** hold sneak through an entry's touchdown (the sneak landing's rule, flySneakLand). */
   entrySneak?: boolean;
   /**
-   * docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn of the
+   * docs/dev/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn of the
    * rockets at hand where it is not the plain rocket's (burn.ts: a crafted rocket burns 19 to 31 ticks), for the flight in
    * the open (`flyKitBurn`). With it: a burning rocket of the climb or of a top-up is flown no higher than the height it
    * was fired for, however long it burns (KIT_CAP_OVER); a top-up's pitch is the one whose shortest burn buys the height
@@ -264,14 +264,14 @@ export interface BrainOptions {
    */
   burn?: BurnRange;
   /**
-   * docs/flight.md "The flight comes down where it planned to"; decisions/0084; the setting `flyLandOver`,
+   * docs/dev/flight-landing.md "Coming down on the chosen landing"; decisions/0084; the setting `flyLandOver`,
    * default on: a descent circle is flown no lower than its floor (plan.ts spiralFloor: over what stands under it), and a
    * landing whose circle was left for that is flown in over what stands round it, the brake over its centre and the
    * elevator down (`leftOver`). False: the circle down to 10 under its exit height whatever stands there, as before.
    */
   landOver?: boolean;
   /**
-   * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`, default off: a
+   * docs/dev/flight-landing.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`, default off: a
    * landing with something standing round it (plan.ts landingRim: a column within 14 blocks more than 2 over its floor)
    * is flown in over that and straight down from the start: it gets that column's height as its rim as soon as the
    * columns round it are known (`lookRim`), so the cruise, the descent circle and a go-around stay over it, the brake
@@ -282,7 +282,7 @@ export interface BrainOptions {
    */
   wayDown?: boolean;
   /**
-   * docs/flight.md "The landing looks at hostile mobs"; decisions/0086; the setting `flyLandMobs`, default off: 
+   * docs/dev/flight-landing.md "Hostile mobs at the landing"; decisions/0086; the setting `flyLandMobs`, default off: 
    * the hostiles known round a place (landmobs.ts `landMobsNear`), asked every tick of the approach and the elevator. A
    * creeper that is, or by the touchdown will be, inside its blast range of where the feet come down moves the landing to
    * ground clear of every creeper (one of the target's alternatives, else the nearest safe ground that far from them) and
@@ -291,7 +291,7 @@ export interface BrainOptions {
    */
   landMobs?: (near: { x: number; z: number }) => readonly LandMob[];
   /**
-   * docs/pve.md "The elytra flee": the jump takeoff is made from the ground and from rest. A flight asked for
+   * docs/dev/pve.md "The elytra flee": the jump takeoff is made from the ground and from rest. A flight asked for
    * while the body is in the air or moving (the elytra flee, asked in the middle of a walk's jump or a knockback) waits,
    * FROM_GROUND_WAIT ticks at the most, until the body stands and has slowed under FROM_GROUND_SPEED, and jumps then. On
    * bds-pve a flee asked in a sprint jump started its glide a fifth of a block over the ground at 0.83 a tick along the
@@ -299,7 +299,7 @@ export interface BrainOptions {
    */
   fromGround?: boolean;
   /**
-   * docs/flight.md "A flight never outlasts its elytra"; decisions/0107; no setting, on: the way
+   * docs/dev/flight-kit.md "A flight never outlasts its elytra"; decisions/0107; no setting, on: the way
    * down is always covered. The worn landing begins while the uses left still cover the descent from the body's height
    * over the ground (wear.ts wornLimitAt: `elytraWornAt` and what the way down needs beyond the landing's own reserve);
    * the uses are the brain's own count where the server's word is late (wear.ts UsesCount); no rocket is fired for height
@@ -350,7 +350,7 @@ export const ENTRY_TRIES = 2;
 /** a body this near the entry's line (blocks, beside or over it) that is past its window has missed it; farther off it is still on its way round. */
 export const ENTRY_PASS_NEAR = 24;
 /**
- * docs/flight.md "Drawn lines", "The entry's first pass": the cruise's way down onto a learned
+ * docs/dev/flight-lines.md "The drawn way out", "The way down onto a learned entry's lead-in": the cruise's way down onto a learned
  * entry's lead-in (brain.ts entrySink). A glide's fall a tick depends on its look alone, whatever its speed (the formula:
  * 0.149 at pitch 0, 0.339 at pitch 30), so the slope a body flies is that fall divided by its speed: a fast body cannot
  * come down steeply by looking down (it only gets faster: at pitch 20 from 1.5 a tick it sinks 0.13 of a block a block
@@ -560,7 +560,7 @@ export const ROUTE_LEVEL_SINK = 0.15;
 export const ROUTE_SINK_MAX = 0.2;
 export const ROUTE_STURN_MAX = 0.24;
 /**
- * docs/flight.md "Drawn lines", "The route landing that arrived too high": a route landing within
+ * docs/dev/flight-lines.md "The drawn way out", "The route landing's hand-over": a route landing within
  * ROUTE_CAP_RANGE of its cell has no room to glide off a climb that tops out high (a level glide sinks a tenth of a block
  * a block; the S-turns a quarter at most): 150 blocks out the gate's flight was handed over 10 to 27 over the cell,
  * depending on how long its first two rockets happened to burn, where the tracker lands from 5 to 13. Inside that range
@@ -875,7 +875,7 @@ export class FlightBrain {
   private rimGiven: LandingTarget | undefined;
 
   /**
-   * docs/flight.md "The way down to the landing": the landing's rim. A landing that is no corridor's, no
+   * docs/dev/flight-landing.md "The way down to the landing": the landing's rim. A landing that is no corridor's, no
    * route's and no entry's, and has no rim of its own, is looked at once the columns within OVER.reach of it are known
    * (every RIM_LOOK_EVERY ticks until then): where one of them stands more than OVER.min over its floor, the highest is
    * its rim from here on (plan.ts landingRim), and with it the rules a shaft's floor has had since the glide
@@ -1063,7 +1063,7 @@ export class FlightBrain {
     if (reason === 'elytra_worn' && this.endReason === 'elytra_worn' && this.o.wornCover) this.beginWornDive(body);
   }
 
-  // ---- the way down is always covered (docs/flight.md "A flight never outlasts its elytra") --------
+  // ---- the way down is always covered (docs/dev/flight-kit.md "A flight never outlasts its elytra") --------
 
   /**
    * the ground round the body, for the worn landing: the lowest and the highest column top within WEAR.reach
@@ -1175,7 +1175,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Learned entries": what the live world says of a learned entry's proof that was made on the
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line": what the live world says of a learned entry's proof that was made on the
    * world cache (learn/entry.ts entryWorldSame): `true`, the live model answers every cell the proof asked as the cache
    * did, so the proof stands and the flier may commit; `false`, a cell differs: the entry is given up and the flight
    * goes to its fallback (the landing as without a recording).
@@ -1392,7 +1392,7 @@ export class FlightBrain {
 
   /** The heading the takeoff and the early climb hold: the sky check's heading until TAKEOFF_HOLD above the start, else the target's. */
   private climbYaw(b: FlightBody): number {
-    // docs/flight.md "Cave exit": a takeoff from under a roof is two phases (the owner: "first getting out of the
+    // docs/dev/flight-caves.md "Cave exit": a takeoff from under a roof is two phases (the owner: "first getting out of the
     // cave, then flying home"). Out of a proven route takeoff the climb keeps the line the body leaves the exit on, whatever
     // the target's bearing, until the body has open sky over it (the sky check's 3 x 3 up to the cruise height); only then
     // does the heading turn to the target, and only as fast as the path ahead stays clear: CURVE_STEP a tick when the glide
@@ -1466,7 +1466,7 @@ export class FlightBrain {
   }
 
   /**
-   * The vertical takeoff (docs/flight.md "Vertical takeoff"): the jump, the glide requested on the first
+   * The vertical takeoff (docs/dev/flight.md "Vertical takeoff"): the jump, the glide requested on the first
    * falling tick with the look straight up, a rocket whenever none burns, until the body plus its climb's
    * momentum reaches `top` over the start (or no rocket is left); then the usual climb, which pitches down
    * a little to gain speed from the near hover and fires its next rocket at the climb pitch.
@@ -1504,7 +1504,7 @@ export class FlightBrain {
   }
 
   /**
-   * the ledge takeoff (docs/flight.md "Ledge takeoff"): turn to the edge's heading, walk to the
+   * the ledge takeoff (docs/dev/flight.md "Ledge takeoff"): turn to the edge's heading, walk to the
    * edge sneaking (the edge rule holds the body there whatever happens), release the sneak once it stands
    * still at the edge and walk off; the glide is requested on the first falling tick ("from a ledge the
    * fall is the takeoff") and dived at LEDGE_DIVE along the heading until it flies at LEDGE_SPEED, then
@@ -1695,7 +1695,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Drawn lines": the climb out of a pit. A way out of a cave may end at the bottom
+   * docs/dev/flight-lines.md "The drawn way out": the climb out of a pit. A way out of a cave may end at the bottom
    * of a pit or a shaft (the owner: "even if the way out of the cave is straight up as soon as it has open sky above it, it
    * can then just glide home"): the sky is open straight over the body and every heading has a wall. After a proven route
    * takeoff, where the path ahead at the climb's pitch meets a solid on the held heading and on the seven others 45 degrees
@@ -1744,7 +1744,7 @@ export class FlightBrain {
   }
 
   /**
-   * The cruise (the energy model of docs/flight.md "Rocket economy"): glide level along the
+   * The cruise (the energy model of docs/dev/flight-kit.md "Rocket economy"): glide level along the
    * line that reaches the approach entry at GLIDE_RATIO; a rocket only when the projected height (the
    * climb's momentum included) falls under that line plus the margin, pitched up for the height it
    * should buy (the whole rocket's worth when the glide ahead is long, just enough to arrive a little
@@ -1809,7 +1809,7 @@ export class FlightBrain {
     }
     // a route landing: within ROUTE_HANDOVER on the bearing's side (within 60 degrees of it from the cell) the
     // tracker takes over (linedUp wants 36 along the bearing, which the hand-over is inside of)
-    // docs/flight.md "Learned entries": a learned entry is come to as a route landing's hand-over is: out to the
+    // docs/dev/flight-cave-learning.md "Flying in along a learned line": a learned entry is come to as a route landing's hand-over is: out to the
     // corridor's entry on the lead-in's line, in along it, down to the hand-over's height (routeSink). On the way in the body
     // is given to the entry's flier as soon as it is on the lead-in (entryJoin: near the line, heading along it); a body that
     // gets past the hand-over window beside the line without that has missed it (a go-around, or the fallback)
@@ -2066,7 +2066,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Drawn lines", "The entry's first pass": the cruise's way down onto a learned
+   * docs/dev/flight-lines.md "The drawn way out", "The way down onto a learned entry's lead-in": the cruise's way down onto a learned
    * entry's lead-in, so that the body comes to the lead-in's start inside what the flier takes there and the first pass is
    * the hand-over. The plan is the route landing's (the height of the cruise's aim at ROUTE_HANDOVER before it, which for
    * an entry is a point on the lead-in or the flight's clearance over the ground under it); what differs is where it
@@ -2417,7 +2417,7 @@ export class FlightBrain {
   }
 
   /**
-   * the descent geometry (docs/flight.md "Descent geometry"): far too high near `aim`, come
+   * the descent geometry (docs/dev/flight.md "Descent geometry"): far too high near `aim`, come
    * down to SPIRAL_UNTIL above the glide line without going anywhere. A circle of the largest radius
    * (6 to 24) whose columns are all lower than the exit height less 3 is flown around the aim; when
    * none fits there, around a point on the approach line 30 to 80 blocks before it; when none fits
@@ -2441,7 +2441,7 @@ export class FlightBrain {
     // 0.15 to 0.2 a tick): with only the 10 blocks under the exit height the body reached them on the far side
     // of a 24-block circle and was forced out anywhere, too low and off the line (bds-fly, the farm: go-around)
     const lapSink = dsc.kind === 'spiral' && dsc.exitAt ? ((2 * Math.PI * dsc.fit.radius) / Math.max(0.8, h)) * 0.18 : 0;
-    // docs/flight.md "The flight comes down where it planned to": the lowest the circle is flown: 10 under its exit
+    // docs/dev/flight-landing.md "Coming down on the chosen landing": the lowest the circle is flown: 10 under its exit
     // height as before, and never lower than its floor (plan.ts spiralFloor: over what stands under it; for a circle round
     // the aim the way in to the centre higher). The fit asks only that the columns under the circle are lower than where it
     // begins, and a circle round the aim has no other leave than the lowest one (it is never 28 out heading in): on the
@@ -2639,7 +2639,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "The landing looks at hostile mobs": the look at the hostiles round the touchdown, every
+   * docs/dev/flight-landing.md "Hostile mobs at the landing": the look at the hostiles round the touchdown, every
    * tick of the approach, the brake and the elevator. Nothing hostile known: nothing (no state kept, no control touched).
    * A creeper inside its blast range of where the feet will come down, now or by the touchdown at the pace it closes
    * (landmobs.ts touchdownThreat): the landing is moved to ground clear of every creeper (`clearLanding`) and the body
@@ -2767,7 +2767,7 @@ export class FlightBrain {
           return this.approach(i, ctl, t);
         }
       }
-      // docs/flight.md "Landing by time": a walk landing prices the go-around against landing now nearby
+      // docs/dev/flight-landing.md "Landing by time": a walk landing prices the go-around against landing now nearby
       const canGoAround = this.stats.goArounds < this.o.goArounds && i.rockets > 0;
       if (canGoAround && this.target.walkS !== undefined) {
         const kind: MissKind = td.kind;
@@ -2913,7 +2913,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Route landings and takeoffs": the route landing. From the hand-over the
+   * docs/dev/flight-routes.md "Route landings and takeoffs": the route landing. From the hand-over the
    * RouteTracker flies the body onto the target's cells from its real state with the planner's edges (the library's
    * manoeuvres and the brake landing's approaches and settles; the search in the worker), re-planning as it
    * goes; the brain passes its controls through (the rocket counted as the landing's). The flight ends as any
@@ -3029,7 +3029,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Learned exits"; decisions/0078: the route takeoff along a recorded flight's line. The guide
+   * docs/dev/flight-cave-learning.md "Flying out along a learned line"; decisions/0078: the route takeoff along a recorded flight's line. The guide
    * follower (learn/follow.ts) flies the body from standing along the line (the jump, the glide, the first rocket where the
    * recording fired it and not before the glide takes one, the look that keeps the glide ahead on the line and clear), with no
    * plan and no search. It is out, and the climb takes over as after any proven route takeoff (the line the body is on kept,
@@ -3104,7 +3104,7 @@ export class FlightBrain {
   }
 
   /**
-   * docs/flight.md "Learned entries"; decisions/0080: the flight's end along a recorded way in. The
+   * docs/dev/flight-cave-learning.md "Flying in along a learned line"; decisions/0080: the flight's end along a recorded way in. The
    * entry's flier (learn/entry.ts EntryFlier) has the body from the lead-in on: the guide follower along the line with no
    * rocket and never faster than the recording, the commit in the hand-over window (the body inside what the proof flew,
    * the proof standing on the live world), the line under the roof, the brake and the sink onto the touchdown. A window

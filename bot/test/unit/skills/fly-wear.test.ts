@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// docs/flight.md "A flight never outlasts its elytra"; decisions/0107. The Realm's fall of
+// docs/dev/flight-kit.md "A flight never outlasts its elytra"; decisions/0107. The Realm's fall of
 // 2026-11-18 first, offline, as it was: an elytra with 58 uses, a goal 141 km away, the fixed worn limit and the forced
 // landing's circle; then the three rules that end it (the takeoff asks, the way down is covered, the cruise's cap), the
 // second Realm case (a trip that needs what is left, a hold over a goal whose ground loads late), the server's word on
@@ -559,7 +559,7 @@ describe('Unbreaking at the takeoff (Track F21: wear.ts useShare, tripCover with
   it('the share of the gliding seconds that cost a use: 1 bare, then never under 1 / (level + 1) and at least what was measured; over III as III', () => {
     expect(useShare(0)).toBe(1);
     for (const l of [1, 2, 3]) expect(useShare(l)).toBeGreaterThanOrEqual(1 / (l + 1));
-    // the most measured on bds-fly (docs/flight.md "Unbreaking at the takeoff"): I 0.546, II 0.338, III 0.26
+    // the most measured on bds-fly (docs/dev/flight-kit.md "Unbreaking at the takeoff"): I 0.546, II 0.338, III 0.26
     expect(useShare(1)).toBeGreaterThanOrEqual(0.546);
     expect(useShare(2)).toBeGreaterThanOrEqual(0.338);
     expect(useShare(3)).toBeGreaterThanOrEqual(0.26);
@@ -645,11 +645,11 @@ describe('the test kit\'s line for a replaced elytra (skills/test/kit.ts)', () =
   });
 });
 
-// ---- the follow-up (docs/flight.md "The takeoff and the flight count the same"; decisions/0107, 2026-11-20) --
+// ---- the follow-up (docs/dev/flight-kit.md "The takeoff and the flight count the same"; decisions/0107, 2026-11-20) --
 /** The gliding ticks a use at each level's most measured rate (bare: the Realm's 1.17 a second; I 0.546, II 0.339, III 0.257). */
 const USE_TICKS = [17, 36, 59, 77] as const;
 /**
- * The calibration (docs/flight.md "Where a held flight is when its hold ends"): a held goal's ground loads as a server
+ * The calibration (docs/dev/flight-kit.md "Where a held flight is when its hold ends"): a held goal's ground loads as a server
  * loads it, VIEW blocks out (the Realm: not loaded 152 to 157 out, confirmed before 116), and the trip's next look takes
  * the landing LOOK_LAG ticks after (a look every 40 ticks, LOOK_EVERY, and a look of up to 1.2 s).
  */

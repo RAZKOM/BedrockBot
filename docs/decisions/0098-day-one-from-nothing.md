@@ -63,3 +63,106 @@ world (BDS 1.26.60.6), the commands as they were:
   nights, no death, no damage by night in 6 (a spider bit through the corners in one); numbers in the doc.
 - Not covered: a bed placed and slept in, iron, armour, a furnace and cooked food, a farm; the order these come in is
   the doc's "Still missing".
+
+## Measured
+
+BDS 1.26.60.6 (itzg/minecraft-bedrock-server 2026.10.2), a default-generated world (a forest with stone under it near
+spawn), difficulty normal, the daylight cycle and mob spawning on, the bot alone with an owner in spectator mode far
+away; each run on a freshly generated copy of the same world. The e2e cases on a flat, peaceful test server with the
+truth pack. The rules: [../dev/early-game.md](../dev/early-game.md) "From nothing: the obtain job", "The first night and the night
+shell".
+
+Day one before the obtain job: an empty bot, the owner's commands in the order a player would ask, each read before
+the next (time from the command to the reply that ends it):
+
+| Command | Time | What it said |
+|---|---|---|
+| `!inv` | 1.8 s | `inv 0/36 ... items none` |
+| `!get crafting_table` | 1.8 s | `get: I do not know how to get crafting_table; I can get: wood, ores (...), stone, ...` |
+| `!get wood 8` | 45 s | `gather done: 12/8 logs` (two trees by hand) |
+| `!craft crafting_table` | 1.8 s | `craft: no oak_planks for crafting_table (need 4, have 0)` |
+| `!craft oak_planks 12`, `!craft crafting_table` | 2.3 s each | crafted |
+| `!craft wooden_pickaxe` | 1.8 s | `craft: no stick for wooden_pickaxe (need 2, have 0)` |
+| `!craft stick 4` | 2.3 s | crafted |
+| `!craft wooden_pickaxe` | (no end line) | `crafting 1 wooden_pickaxe (...)`, then `craft: made no wooden_pickaxe (no_table)`: no cell round the feet took the table (leaf litter round it, leaves over it); the end line was lost to the reply limit |
+| `!get stone 16` | 1.8 s | `mine stone: stopped at 0/16, no tool in the inventory harvests stone` |
+| `!craft stone_pickaxe` | 1.8 s | `craft: no stone_tool_materials for stone_pickaxe (need 3, have 0)` (a recipe tag) |
+| `!get food` | 47 to 83 s | `food: 6/6 items from 1 cow, 1 pig, 1 sheep; cook: no furnace or smoker within 32 blocks; the raw food is kept` |
+| `!craft furnace` | 1.8 s | `craft: no stone_crafting_materials for furnace (need 8, have 0)` |
+| `!home set`, `!shelter set` | 1.8 s | `home set to ...`, `shelter set to ...` (where the bot stands) |
+| `!kill sheep 3` | 1.8 s | `kill sheep: 0/3, no more within 32 blocks` (the food hunt had taken them) |
+| `!craft white_bed` | 1.8 s | `craft: no recipe for white_bed ...` (the item is `bed` on Bedrock) |
+
+At the end of that day: logs, planks, sticks, a crafting table, raw meat; no pickaxe, no sword. The night after (the
+bot alone at the shelter on open grass): skeletons shot it from beyond reach while zombies closed in; it fled, came back
+to the shelter, was shot again (health 3 at one point), and died to an arrow two thirds through the night; it ended the
+night alive after the respawn, 138 blocks from home, fleeing.
+
+With the obtain job, the same day:
+
+| Command | Time | What it says |
+|---|---|---|
+| `!get kit` | 124 to 213 s (13 runs) | `getting the kit (crafting_table, stone_sword, stone_pickaxe, stone_axe, 16 cobblestone, 6 food): first !gather 4`, each step's own replies, then `get kit: done in 124 s, 7 steps (gather 4, craft wooden_pickaxe 1, mine stone 24, craft stone_sword 1, craft stone_pickaxe 1, craft stone_axe 1, food 5)` |
+| `!get stone_pickaxe` | 43 s (test patch) | `getting stone_pickaxe: first !gather 3`, then `get stone_pickaxe: done in 43 s, 4 steps (gather 3, craft wooden_pickaxe 1, mine stone 3, craft stone_pickaxe 1)` |
+| `!craft wooden_pickaxe` with 6 logs | 7.7 s | `crafting 1 wooden_pickaxe (first 12 oak_planks, 1 crafting_table, 4 stick, crafting table)`, `crafted 1 wooden_pickaxe (3 oak_planks, 2 stick used) in 1.2 s; crafting table placed and picked up; first crafted 12 oak_planks, 1 crafting_table, 4 stick` |
+| `!craft stone_pickaxe` with planks only | at once | `craft: no cobblestone for stone_pickaxe (3 cobblestone missing; it would craft 1 crafting_table, 4 stick first; !get stone_pickaxe gets it all)` |
+| `!craft wooden_pickaxe` on leaf litter | 5.7 s | crafted; the table on a litter cell cleared first, picked up after |
+| `!get iron_pickaxe` | at once | `get iron_pickaxe: no way to get iron_pickaxe yet: it needs iron_ingot, which is not gathered, mined, hunted or crafted from those` (before decision 0099) |
+
+The table spot on a flat server, litter in every cell round the feet and leaves over them: before `craft: made no
+wooden_pickaxe (no_table)` at once; after, crafted in 5.7 s, the table picked up again.
+
+The kit on the fresh world, 13 runs from an empty inventory, each from a new copy of the world: all done, in 124 to
+213 s (7 to 9 steps); one log trip each (4 logs asked, 5 or 6 felled), `mine stone 24` 49 to 58 s, each stone tool 3.3
+to 8.4 s (the table placed and picked up each time), the food hunt 20 to 90 s. A first kit without the cobblestone and
+with food as a hard target ended `stopped ...: !food 2 got nothing` with 4 of 6 food and no animal left within 48:
+food became the soft target. In some runs the dug table's drop was not picked up before the next step planned, so the
+job crafted a second table (and mined 3 more stone for the sticks' planks); both were picked up two steps later
+(decision 0101 holds the table standing and counts it).
+
+## Measured: the first night
+
+`!get kit`, then `!home set` and `!shelter set` where the kit ended (the forest's edge, open grass or a clearing), the
+clock to 11000, the bot alone until 500 the next morning, no armour, a stone sword. Monsters within 16: the server's
+own count every 10 s by night (samples with one / samples, most at once), where it was taken.
+
+| Run | Shell | Monsters within 16 | Deaths | Damage | End |
+|---|---|---|---|---|---|
+| owner, no kit (no tools, raw food) | none | - | 1 (arrow) | 45 in 11 hits, health 3 before the death | alive, 145 from home, fleeing |
+| kit 1 | off | - | 1 (arrow) | 34 in 9 | alive, 66 from home (the food chore) |
+| kit 2 | off | - | 1 (arrow) | 45 in 11 | alive, 119 from home, fleeing |
+| kit 3 | off | 13 / 57, 5 | 3 (a witch's potions) | 106 in 59 | health 5, 24 from home, fleeing |
+| kit 4 | on, not built (leaves over the head: the first rule took them for a roof) | - | 0 | 4, after dawn | home |
+| kit 5 | on, 9 blocks | - | 0 | 0 | home |
+| kit 6 | on, 10 | 40 / 56, 6 | 0 | 0 by night; 19 after it opened at 23000 (a skeleton at the open side, 20 to 6) | 24 from home (a hunt) |
+| kit 7 | on, 10 | 7 / 55, 3 | 0 | 0 | home |
+| kit 8 | on, 10, the dawn wait | 9 / 56, 2 | 0 | 0 | home |
+| kit 9 | on, 2 placed, 5 cells open (leaf litter, before the cover rule) | 33 / 56, 5 | 1 (arrow) | 51 in 17 | health 8, 13 from home, fleeing |
+| kit 10 | on, 5 placed, 3 open (leaf litter) | 56 / 56, 6 | 0 | 0 | shut at the end (4 hostiles at dawn) |
+| kit 11 | on, 10, the cover rule | 32 / 55, 3 | 0 | 0 | shut at the end (1 hostile at dawn) |
+| kit 12 | on, a leaf litter cell dug, 7 placed | 44 / 56, 9 | 0 | 12 in 6: a spider's bites through the shell, 20 to 9 | home |
+| kit 13 | on, 9 | 13 / 56, 2 | 0 | 0 | home |
+
+Off (and the owner's day without a kit): a death in each of the 4 nights. With the shell closed: 7 nights, no death,
+no damage by night in 6 of them with up to 6 monsters within 16; in the 7th (9 within 16 at once) a spider bit the bot
+6 times from outside the shell. The shells that stayed open came from leaves over the head (kit 4: the canopy rule) and
+leaf litter in the cells (kits 9 and 10: the cover rule; with litter round the feet on the test server, 0 placed and 10
+open in 3 of 3 before, walled in with 10 after the 4 litter cells were dug); the dawn wait came from kit 6.
+
+The shell on a flat test server, 4 runs: walled in 2.4 to 4.4 s after the clock went to dusk (10 blocks, 6 of 16
+cobblestone left), out and home 4.0 to 4.9 s after the clock went to dawn (2 of 2 cells dug, 8 left standing); under a
+leaf canopy 3 over the head walled in with 9 (the leaves hold the roof, no support); under planks nothing placed
+(`a roof over the shelter (oak_planks ...)`); off, nothing placed after 8 s inside.
+
+## Open points
+
+- A shelter that is one: `!shelter set` marks a point; on open grass it holds the bot where skeletons shoot it. The
+  night shell (off) closes that gap where it was measured; on by default it needs runs on slopes, ledges and in water (a
+  cell with no floor under it stays open) and a creeper's blast (it opens the shell).
+- Not proven: the night shell on real terrain beyond the one forest; a creeper at the shell (the blast opens it); a
+  shelter on a slope or a ledge; the corners (a spider reached through them once). The dawn wait on the fresh world past
+  the run's end: three times it held the shell shut with hostiles near until the run stopped at 500; whether it opens at
+  the cap with mobs still near was seen only on the test server. The cover rule on the fresh world: one night (kit 12)
+  dug a litter cell and closed; the before and after numbers are the test server's. The obtain job with other wood kinds
+  than oak and birch, in a desert or on snow, or with the stone deep under the surface (decision 0103 ran other ground);
+  `!get bed` on real terrain (decision 0100). Anything on the Realm.

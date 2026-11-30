@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Nodes and moves": the moves that dig (nav/baritone/moves.ts,
+// docs/dev/pathfinding.md "Nodes and moves": the moves that dig (nav/baritone/moves.ts,
 // Baritone's MovementTraverse / Ascend / Descend / Downward / Pillar over our grid and rules). Planner
 // side: the break set and its order, the cost (our movement ticks + getMiningDurationTicks per cell), the
 // refusals (liquid beside, a gravity block above with and without allowGravityAbove, the protected area, a

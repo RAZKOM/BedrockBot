@@ -363,7 +363,7 @@ export function setupPanel(d: PanelDeps): Panel {
   // ---- decision 0061: the push channel (GET /api/stream) and its state topic
   const hub = new StreamHub({ log });
   const stateTopic = hub.topic(STATE_TOPIC, { kind: 'state', read: () => liteState(state()), sampleMs: STATE_SAMPLE_MS, budget: PANEL_BUDGETS.snapshot, deltaBudget: PANEL_BUDGETS.delta });
-  // the events topic (decision 0059, docs/events.md "Live subscription"): every new event as it is
+  // the events topic (decision 0059, docs/dev/events.md "Live subscription"): every new event as it is
   // recorded, with its display text; a page that connects late asks GET /api/events?since=<id> once
   const eventsTopic = hub.topic(EVENTS_TOPIC, { kind: 'event', budget: PANEL_BUDGETS.event });
   if (plan.mode !== 'off') unsubs.push((d.events ?? eventBus).subscribe((e) => eventsTopic.publish({ ...e, text: formatEvent(e) })));

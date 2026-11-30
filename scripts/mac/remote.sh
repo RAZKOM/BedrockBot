@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The test host's side of scripts/mac-run.mjs (docs/runbook.md "Tests on the Mac (Track I1)"). Started over ssh in
+# The test host's side of scripts/mac-run.mjs (docs/dev/runbook.md "Tests on the Mac"). Started over ssh in
 # the host's home directory with its settings as environment variables (MR_*, set by mac-run.mjs):
 #   bash <test dir>/checkouts/<name>/scripts/mac/remote.sh run | bds <words...> | status
 # run: wait while the live bot runs a `!test` series or the load is high, take a slot, install when asked, run the

@@ -101,7 +101,7 @@ trips`: no free slot for the buckets. After an `!unload` the take worked, and th
 (`MILK_RADIUS`): `milk: 0 of 2 milked (none; ...)`.
 
 12. **A take at home makes its own room** (`HomeLogistics.withdraw`, skills/home/logistics.ts; the rules
-    `slotsForTake` and `roomChoice` in skills/home/unloader.ts; docs/home.md "Room for a take"). Before each chest trip,
+    `slotsForTake` and `roomChoice` in skills/home/unloader.ts; docs/dev/home.md "Making room for a take"). Before each chest trip,
     with fewer free slots than the take needs (its stacks beyond the carried partial stacks, one per whole box, three to
     take out of a box, plus the caller's `spare`), and in reach of home (decision 9's `homeChestReach`, now in
     skills/home/reach.ts), the missing number of stacks is unloaded into the home chests first, then the take runs;
@@ -149,3 +149,48 @@ A newcomer's `!status` and panel card carried `milk 0/2 (no bucket and no iron .
     are carried, or `autoMilk` is on with `milkKeep` over 0 (`MilkController.shown`). Empty buckets alone do not show
     it. `!milk status` says everything as before, and `milkKeep` still drives the trip readiness and `!unload` with the
     chore off. The panel hides the row (and its label) instead of showing `-`.
+
+## Measured
+
+How it works: docs/dev/pve.md "Milk on hand". e2e `home-milk` on bds-home (BDS 1.26.60, flat, peaceful, 2026-11-17, 3 of
+3 runs, 4 of 4 cases each; a 7 x 7 pen 6 blocks from home with two adult cows, a chest 3 blocks from home):
+
+| case | what | result (3 runs) |
+|---|---|---|
+| `!milk`, 3 empty buckets | the bot walks into the pen, fills all three, closes the gate behind it | 3 milk buckets and 0 empty (truth) in 7.6 to 10.0 s; the gate closed; both cows alive |
+| the trip readiness | 2 milk buckets in the home chest, nothing carried, a 20-block `!goto` | `trip: milk: 2 milk buckets carried (2 from the chests at home)`, then the walk; at the goal 5.4 s after the command; the chest empty |
+| the refill | 2 milk buckets carried, `autoMilk` on, the server poisons the bot for 30 s | `milkCure` drank 2.2 to 2.6 s after the poison; the chore filled the empty bucket at the cows: 2 milk buckets again 7.6 to 8.5 s after the poison |
+| the early game | nothing carried | `!status` `milk 0/2 (no bucket and no iron (3 iron ingots make one))`; `!milk` did nothing and said so |
+| | then 3 iron ingots, a crafting table next to home | `milk: 1 milk bucket carried (a bucket crafted from 3 iron ingots, 1 from a cow); 1 short of 2: 1 more need a bucket`; the iron gone; `!status` `milk 1/2 (1 more need a bucket)` |
+
+The home chests in reach (bds-farm, the same setup, 2026-11-17, 3 of 3 runs, 7 of 7 cases each): 16 empty buckets in
+the home chest, nothing carried, the bot by the pen 11.7 blocks from the home point (outside the home logistics' 8).
+
+| case | what | result (3 runs) |
+|---|---|---|
+| `!bring bucket 2 home` | the withdrawal itself | `bring: withdraw done: took 2 bucket ...`; 2 buckets carried, 14 left in the chest |
+| `!milk` | before decision 9 the plan had no step (`2 more: 16 buckets in the chests at home, taken there`, the bot did not move: the Realm's reply) | 2 buckets out of the chest, both filled: `milk: 2 milk buckets carried (2 from a cow)` 6.5 to 13.0 s after the command; 14 buckets left; the gate closed |
+| the take fails | the chest emptied behind the memory | `... 2 short of 2: buckets out of the chests at home: the chests at home gave none (fewer there than remembered)` |
+| out of reach | the same chest, the bot 40 blocks from home | `... out of reach: I am 40 blocks from home (they count within 24)`; the bot did not move |
+
+Room for a take and cows farther out (e2e `home-milk` and `home-rockets`, bds-farm and bds-cache, the same setup,
+2026-11-17, 3 of 3 runs each; the full inventory is 36 stacks of six stone kinds):
+
+| case | what | result (3 runs) |
+|---|---|---|
+| `!bring bucket 2 home`, full | 16 buckets in the home chest | `withdraw: no room for 1 stack: unloading 1 first`, 1 stack unloaded in 1.1 to 1.2 s, 2 buckets taken; `brought 2 buckets home (from 1 chest; made room: unloaded 1 stack (64 granite))` 2.0 to 2.2 s after the command |
+| `!milk`, full | the same chest, cows in the pen | 2 stacks unloaded (one for the buckets, one for the milk), 2 buckets taken and filled: `milk: 2 milk buckets carried (2 from a cow); made room: unloaded 2 stacks (...)` in 10.7 to 11.5 s; the gate closed |
+| `!rockets 6`, full | 2 paper and 2 gunpowder in the home chest | 2 stacks unloaded before the gunpowder, 1 before the paper, 6 crafted: `rockets: 6 carried (6 crafted, 2 gunpowder, 2 paper fetched); made room: ...` in 3.6 to 3.7 s |
+| `!milk far`, `milkRange 64` | 2 empty buckets, a cow 50 blocks from home, the bot on the home point | the walk ended 2.8 to 2.9 blocks from the cow; both filled; on the home point again 19.6 to 20.4 s after the command |
+| `!milk far`, `milkRange 30` | the same cow 49 blocks away | the reply names it as the nearest known; the bot did not move |
+
+## Open points
+
+- Mooshrooms and goats (the same click; only cows ran).
+- Milking on broken ground, near water, or with a hostile near (bds-home is peaceful: the hostile stop is covered by unit
+  tests only).
+- The chore on the Realm.
+- A crafting table placed from the inventory for the craft (one stood next to home).
+- The home chests' reach on a base with floors (the 16 up or down was not run: the e2e world is flat) or from a shelter.
+- A walk to a cow seen out of view (the e2e cow 50 blocks out stayed in view); the far walk on broken ground, near water
+  or with a hostile (the hostile and night stops by unit tests only); the chore with `milkRange` raised.

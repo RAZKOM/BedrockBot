@@ -1,5 +1,5 @@
-// docs/food.md "A job's food stock" and "When a hunt may start", docs/survival.md "Rotten flesh" and
-// "Phantoms", docs/pve.md "After a flee: home to heal" and "The elytra flee keeps near home", decision 0139: each rule on fakes.
+// docs/dev/food.md "A job's food stock" and "When a hunt may start", docs/dev/survival.md "Rotten flesh" and
+// "Phantoms", docs/dev/pve.md "Healing at home after a flee" and "The elytra flee keeps near home", decision 0139: each rule on fakes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeSettings } from '../../src/config/settings.ts';
 import type { Logger } from '../../src/log.ts';

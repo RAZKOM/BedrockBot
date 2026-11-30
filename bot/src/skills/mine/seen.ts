@@ -17,7 +17,7 @@
 // to an ore only through blocks on the line of sight (see lineOfSight), so it never digs into rock
 // towards an ore it has not got a face of.
 //
-// Persistence (docs/mining.md "Ore memory across restarts"): with a world cache attached
+// Persistence (docs/dev/mining.md "Ore memory across restarts"): with a world cache attached
 // (`world.cache`, world/cache) every recorded ore also flags its cache mark as `seen` (flags bit 1 of
 // the region record), so the record survives a restart; `recall(origin, radius)` (called by every
 // `scan`) brings the remembered ones back without seeing them again. `scanMarks` is the cheap passive

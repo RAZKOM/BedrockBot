@@ -1,4 +1,4 @@
-// docs/pve.md "The blade strike", decision 0100: a reflex strike made with the hotbar's blade while the hand holds
+// docs/dev/pve.md "The blade strike", decision 0100: a reflex strike made with the hotbar's blade while the hand holds
 // a pillar's block, a digging tool between digs or nothing, the hand back in the same tick. On a fresh world a zombie came
 // down a one-wide shaft onto a bot pillaring up: 14 strikes with the cobblestone (0.9 each on the server) and the bot died.
 import { describe, expect, it } from 'vitest';

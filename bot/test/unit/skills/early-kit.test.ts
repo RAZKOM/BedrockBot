@@ -1,4 +1,4 @@
-// docs/pve.md "early-game kits", decision 0079 addendum: the guard tests for its rules.
+// docs/dev/pve.md "early-game kits", decision 0079 addendum: the guard tests for its rules.
 import { describe, expect, it } from 'vitest';
 import { POISON_EFFECT, poisonLeft } from '../../../src/skills/combat/hostiles.ts';
 import { ARCHER_DUEL_HOME, ARCHER_DUEL_MIN, SHOOTER_HOME, FLEE_AWAY, FLEE_FAR, FLEE_LONG, fleeRadius, FLEE_LEG_BAND, FLEE_LEG_HOLD_MS, FLEE_URGENT, fleeLeg, PveController, PVE_RULES_DEFAULT, type FleeLegInput } from '../../../src/tasks/pve.ts';

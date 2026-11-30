@@ -1,4 +1,4 @@
-// A fake Discord for the Discord bot's tests (docs/discord.md "Testing without Discord"): one HTTP server on
+// A fake Discord for the Discord bot's tests (docs/dev/discord.md "Testing without Discord"): one HTTP server on
 // the loopback that answers the REST calls the bot makes and speaks the gateway over a websocket (a minimal RFC 6455
 // server: text frames, close, ping; no extensions). Never Discord: the bot reaches it through
 // BEDROCKBOT_DISCORD_TEST_ORIGIN = http://127.0.0.1:<port>, and GET /api/v10/gateway/bot hands out ws://127.0.0.1:<port>.

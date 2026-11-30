@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "Dusk", decision 0104: the obtain job at dusk (`jobDusk`), on a flat,
+// e2e (tag @bds), docs/dev/early-game.md "Dusk", decision 0104: the obtain job at dusk (`jobDusk`), on a flat,
 // peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another).
 // One afk-task bot in its own area, no home set.
 //   pause    a shelter 6 blocks off under the open sky, `nightShell` on, 26 cobblestone, 8 iron ore in the floor, the

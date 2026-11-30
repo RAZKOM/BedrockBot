@@ -1,4 +1,4 @@
-// e2e (tag @bds), mining v3 (docs/mining.md "Veins", "Produce on the floor", "Several kinds in one
+// e2e (tag @bds), mining v3 (docs/dev/mining.md "Veins", "Produce on the floor", "Several kinds in one
 // trip"; decision 0038) on bds-dig (flat world, truth pack; DIG_BDS_HOST / DIG_BDS_PORT / DIG_BDS_CONTAINER),
 // in a private area (x, z from 80 000, a random 128-block cell; one 48-block row per case):
 //   vein     a 7-block diamond vein in a stone wall (face and edge neighbours); `!mine diamond_ore 7` with a

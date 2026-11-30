@@ -1,4 +1,4 @@
-// docs/flight.md "Cave exit": the takeoff out of the owner's cave (the private cave fixture),
+// docs/dev/flight-caves.md "Cave exit": the takeoff out of the owner's cave (the private cave fixture),
 // offline, from the command line: the route takeoff's decision from a waypoint towards another (the exits, the plans,
 // the proofs, the ways out under the roof) and the chosen takeoff flown on stepBody at every burn. Prints counts, times
 // and positions relative to the start only, never a coordinate of the fixture.
@@ -19,7 +19,7 @@
 // as first measured. `--end-lag n`: the brain sees every burn's end n ticks late (a learned line's proof and flights
 // have 2 without it). A burn written `a/b` is a first rocket of a ticks and b for the later ones.
 //
-// docs/flight.md "Learned exits": the recorded paths as ways out.
+// docs/dev/flight-cave-learning.md "Flying out along a learned line": the recorded paths as ways out.
 //
 //   node scripts/cave-exit-probe.ts --paths <dir> [--learned follow|waypoints|off] [--takes [--each]] [--way-step 12]
 //
@@ -210,7 +210,7 @@ async function flyBurns(route: TakeoffRoute, quiet = false): Promise<{ clean: nu
   return sum;
 }
 
-// docs/flight.md "Learned exits": the recorded paths (`--paths <dir>` or BEDROCKBOT_PATHS_DIR: the
+// docs/dev/flight-cave-learning.md "Flying out along a learned line": the recorded paths (`--paths <dir>` or BEDROCKBOT_PATHS_DIR: the
 // owner's own, private and read only) as ways out from the start
 const pathsDir = has('paths') ? arg('paths', '') : process.env.BEDROCKBOT_PATHS_DIR;
 const learnedMode = arg('learned', pathsDir ? 'follow' : 'off');

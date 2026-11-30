@@ -1,4 +1,4 @@
-// e2e (tag @bds), decision 0096, docs/pve.md "Milk on hand": milk on hand on bds-home (flat, peaceful, truth
+// e2e (tag @bds), decision 0096, docs/dev/pve.md "Milk on hand": milk on hand on bds-home (flat, peaceful, truth
 // pack). One afk-task bot (walking, the CLI's wiring, settings in memory, autoFood and autoUnload off) in its own random
 // area; home at the area's centre, a 7 x 7 oak-fence pen 6 blocks east of it with two adult cows, a chest 3 blocks west.
 //   milk     `!milk` with 3 empty buckets: all three filled at the cows in the pen (the click is breed.ts's

@@ -1,4 +1,4 @@
-// docs/flight.md "Route planner"; decisions/0058-flight-planner.md: the problem statement of
+// docs/dev/flight-routes.md "The route planner"; decisions/0058-flight-planner.md: the problem statement of
 // the kinodynamic flight planner. Everything here is data: the state the search carries, the controls a
 // tick may hold, the goals, the edge an expansion produces and the plan the tracker flies. The physics is
 // the glide formula of skills/input/physics.ts (glideVelocity); the search is search.ts, the primitives
@@ -22,7 +22,7 @@ export const NO_BOOST: Readonly<BoostRange> = Object.freeze({ min: 0, max: 0, no
 /** The burn of the plain rocket (the one the script API gives: no flight duration), measured on bds-fly (n 175: 9 to 21 ticks, mean 15.7), nominal 15 (GLIDE.boostTicks). A crafted rocket burns ten ticks longer (skills/fly/burn.ts); where the kit's burn is known a state carries it (`RouteState.kit`). */
 export const BURN: Readonly<{ min: number; max: number; nominal: number }> = Object.freeze({ min: 9, max: 21, nominal: 15 });
 /**
- * docs/flight.md "The open-air flight on the burn of the rockets at hand": the burn of the rockets in the hand,
+ * docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": the burn of the rockets in the hand,
  * where it is not the plain rocket's (skills/fly/burn.ts: a crafted rocket burns 19 to 31 ticks). The same shape as `BURN`.
  */
 export interface KitBurn {
@@ -167,7 +167,7 @@ export type RouteGoal =
        * the heuristic's hint for a cell that cannot be reached straight (the floor of a shaft, a cell under
        * a low roof): the body must pass `pos` first, then covers the way from there at `speed` (the hover's sink down
        * a shaft, the creep into a slot). Without it the heuristic flies straight at the cell at the boosted speed
-       * and a search for a shaft floor drowns in the open air over it (docs/flight.md "Route landings").
+       * and a search for a shaft floor drowns in the open air over it (docs/dev/flight-routes.md "Route landings").
        */
       via?: { pos: Vec3; speed: number };
     };

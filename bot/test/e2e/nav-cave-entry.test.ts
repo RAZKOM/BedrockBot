@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
+// e2e (tag @bds), docs/dev/pathfinding.md "Reachability", its R2 part; decisions/0072-reachability.md
 // "R2": the walk into a real cave with the owner's live walking settings. A box of the bot's world cache round a
 // surface landing and a cave's entrance is rebuilt on bds-fly (udp 19204; NAV_ENTRY_BDS_PORT / FLY_BDS_CONTAINER move
 // it) as fly-cave.test.ts rebuilds its cave (`truth:cave`, packs/truth/src/cave.ts: stone over the box, then its air

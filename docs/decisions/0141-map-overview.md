@@ -55,3 +55,37 @@ is about 1.4 KB on the wire, so a wider window would cost too much on a phone.
 - A fine square costs about 100 KB on the server and about 150 KB in a browser. The fine level is
   therefore an LRU, and a far zoom uses only the coarse one.
 - The modules' budget rose from 218 500 to 240 000 (the overview and squares modules, about 15 KB).
+
+## Measured
+
+Synthetic, from `PANEL_MEASURE=1 ... test/unit/cache/map-overview.test.ts` on the PC. The cache was written to region
+files, and its "natural" terrain is noise heights with a few names, water and sand. Gzip is level 6; sizes in bytes.
+
+| Cache | Level | Answer | Raw | Gzip | Build |
+|---|---|---|---|---|---|
+| 8 400 chunks, a 21-chunk trail over 27 squares | index | 27 squares | 271 | - | - |
+| the same | coarse | all 27 squares, 1 answer | 197 055 | 19 962 | 427 to 542 ms in slices (44 to 56 us a chunk, longest slice 8 ms) |
+| the same | fine | 6 squares, 1 answer | 443 119 | 36 724 | - |
+| 4 096 chunks, a block of 4 squares | coarse | 4 squares | 29 425 | 6 342 | 206 to 227 ms (48 to 51 us a chunk) |
+| the same | fine | 4 squares | 295 425 | 57 846 | - |
+| the same, random names (worst case) | fine | 4 squares | 296 065 | 201 030 | - |
+
+One full square (1 024 chunks) took 51 ms in all, with the longest slice 5 ms, and timers ran between the slices.
+Reading a region file (about 350 KB) takes about 2 ms, and the decode 25 to 28 us a chunk once warm. On a cold process
+the first build has one event-loop gap of about 40 ms, which is code warm-up and not a GC pause; after that the
+longest gap is about 8 ms. The server's memory is about 1.1 MB for 27 coarse and 6 fine squares. On the Mac (the test
+host, at nice 10) the same test built the trail's 27 coarse squares in 272 ms (28 us a chunk, longest slice 8.2 ms)
+and the block's 4 in 121 ms (longest slice 4.5 ms); the sizes were the same to a few bytes.
+
+On a flat test server (e2e `panel-overview`), a bot was teleported over a grid of 8 x 8 hops, 20 chunks apart: 23 936
+chunks seen, in 36 squares.
+
+- index 609 B, 3 ms;
+- all 36 coarse squares in one answer: 212 805 B raw, 5 929 B gzip, 464 ms;
+- the server's work: 414 ms, 17 us a chunk, longest slice 4.8 ms;
+- the bot's `/healthz` meanwhile answered in at most 5 ms;
+- 12 fine squares in 2 answers: 8 135 B gzip, the larger 4 109;
+- asked again with their `ver`s: 36 of 36 `same`, 2 097 B.
+
+A flat world compresses far better than real terrain, so the synthetic natural terrain above is the guide for sizes.
+The budget `mapOverview` (256 000 gzip) is over the worst case.

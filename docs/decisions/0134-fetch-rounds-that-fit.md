@@ -90,7 +90,7 @@ command, after one stow of 2 stacks:
 
 ## Consequences
 
-- e2e build-house (the house's file and boxes, from env vars, never committed; docs/build.md "Measured (Track B9)"):
+- e2e build-house (the house's file and boxes, from env vars, never committed; docs/build.md "Measured (Track B9, e2e build-house, 2026-11-24, BDS 1.26.60.6, flat, peaceful)"):
   from 0 placed to 9 186 of 9 270 placed and 140 skipped in 8 037 s through a stop, a resume and a restart, 26 rounds,
   blocksdiff 181 of 42 228, no box left out, no death; it still ends one round short (`cannot get 12 smooth_quartz, 1
   pale_oak_shelf` in the sweep). Unit guards: `build-b9.test.ts` (the park step, the round, the logistics' park, the

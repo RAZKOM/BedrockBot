@@ -1,4 +1,4 @@
-// The event API (decision 0059, docs/events.md "Query API"), mounted on the panel's server next to
+// The event API (decision 0059, docs/dev/events.md "Query API"), mounted on the panel's server next to
 // /api/state (health/panel/index.ts), behind the same token check:
 //   GET /api/events?since=<id|ms>&until=<id|ms>&kinds=job,combat.kill&min=notable&limit=200
 //       -> {"events":[{id,ts,kind,sev,data,text}],"more":false,"next":<last id>}

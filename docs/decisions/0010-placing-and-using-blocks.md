@@ -43,3 +43,33 @@ flat world, truth pack). Details and numbers: [../interaction.md](../interaction
    navigation track's change (skills/nav and skills/terrain are being rewritten in parallel). Until
    then the "goto through a door" e2e is an `it.fails` that flips when the fix lands; gates (no box
    when open) already work.
+
+## Measured
+
+On BDS 1.26.60.6 (`bds-act`, local, flat, peaceful) with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 + the
+1.26.60 patch (the rules: docs/interaction.md):
+
+| what | ticks |
+|---|---|
+| click -> block in the world model | 1 to 2 (median 2, n = 46) |
+| call -> block (2 look ticks + mob_equipment + answer) | 3 to 4 typically (median 4), 11 to 12 with a fetch from the main inventory |
+| pillar step (jump, click, land on the new block) | 6 every time (click at jump tick 4, feet 1.17 above the cell; landed 2 ticks later) |
+| use (door, gate, trapdoor, button, lever): call -> new state | 4 to 5 (click +2 to +3) |
+
+## Open points
+
+- Point 6 has since landed: `terrain/shapes.ts` `doorBoxes` gives the door panel by state (its `boxesOf` for door
+  states, the block below for upper halves) and the nav grid passes doors (docs/pathfinding.md). Before, the grid
+  (`NavGrid.free`: no boxes) never let a path through a door cell and a goto through an open door answered
+  `unreachable` after 1 tick. The "goto through the open door" e2e is a plain `it` now (its comment still calls it a
+  known gap). Trapdoor shapes from minecraft-data are not verified here (open trapdoors, top-half trapdoors; the
+  trapdoor moves are decision 0048).
+- The prediction is a full cube at `p` whatever the block (slabs, fences ...); it only matters until the server's
+  answer (2 ticks locally).
+- Placement of blocks with orientation (stairs, logs, doors from an item) uses the face-centre click point and the
+  current yaw; not checked beyond doors / levers set by the truth pack.
+- Not tested on a Realm: the pillar margin (click at feet + 1.17, body back at + 1.0 four ticks later) is covered by
+  the prediction, but a refused click there costs a fall of one block.
+- Sneaking (to place against an interactive block) is not implemented: such supports are skipped.
+- The planner's half (opening closed doors and gates, `closeDoors`, neighbour-aware fence and wall shapes) belongs to
+  the navigator (docs/pathfinding.md).

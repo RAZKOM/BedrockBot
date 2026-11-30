@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/home.md "Spare shulker boxes": when every chest at home is
+// e2e (tag @bds), docs/dev/home.md "Spare shulker boxes": when every chest at home is
 // full, `!unload` takes an empty shulker box from the box chest, places it next to the bot, fills it,
 // breaks it, picks it up and stores the full box in the box chest. On bds-home (flat, peaceful, truth
 // pack), one afk-task bot in its own random area, the home of home-truth.ts buildHome read by
@@ -46,7 +46,7 @@ describe.skipIf(!E2E)('@bds home: spare shulker boxes when the chests are full (
     const mob = b.built.mobility!;
     // every container full (truth), the box chest with its 3 empty boxes
     // (the empty double chest gets 3 kinds, fewer than 27 stacks each: 27 stacks of one kind would make it a tidy
-    // step's chest after the unload, docs/home.md "Full boxes out of the chests", and use the last spare)
+    // step's chest after the unload, docs/dev/home.md "Full boxes out of the chests", and use the last spare)
     await b.truth.chestPut(l.empty, 'stone', 64, 26);
     await b.truth.chestPut(l.empty, 'dirt', 64, 26);
     await b.truth.chestPut(l.empty, 'gravel', 64, 'all');

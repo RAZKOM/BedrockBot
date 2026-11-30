@@ -1,4 +1,4 @@
-// e2e (tag @bds), ore memory (docs/mining.md "Ore memory across restarts") on bds-dig
+// e2e (tag @bds), ore memory (docs/dev/mining.md "Ore memory across restarts") on bds-dig
 // (flat world, truth pack):
 //   run 1   an in-process bot with a world cache (the CLI's layout: <root>/<server id>) stands next to a
 //           small cave with 4 exposed coal ores; its OreMemory scan records them, which flags their

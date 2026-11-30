@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/home.md "Walking distance": containers chosen by walking
+// e2e (tag @bds), docs/dev/home.md "Walking distance": containers chosen by walking
 // distance on bds-home (flat, peaceful, truth pack). One afk-task bot in its own random area with a
 // home of 6 chests:
 //   a, b      on the floor 3 to 4 blocks from home (a holds 5 coal)

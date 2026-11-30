@@ -1,4 +1,4 @@
-// Worker threads (decision 0089, docs/pathfinding.md "Compute"): every `worker_threads` Worker the bot starts goes
+// Worker threads (decision 0089, docs/dev/pathfinding.md "Compute"): every `worker_threads` Worker the bot starts goes
 // through `startWorker`, which first turns V8's wasm code GC off on the Node line where it races with worker exits.
 //
 // Why: Node strips the types of every .ts file a thread loads with a WebAssembly module (amaro: swc built to wasm), so

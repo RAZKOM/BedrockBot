@@ -1,4 +1,4 @@
-# BDS for the Baritone-port nav rule e2e tests (wave 11, Track BB; docs/pathfinding.md "Rules"). Same
+# BDS for the Baritone-port nav rule e2e tests (wave 11, Track BB; docs/dev/pathfinding.md "Rules"). Same
 # settings as compose.move.yml (offline, RakNet, flat, peaceful, operator, TICK_DISTANCE 10), own project
 # name, container bds-bari on udp/19206, data in docker/data/bari (seeded from docker/data/move without
 # its `worlds/` and `server.properties`, so the server generated its own flat world and BDS was not

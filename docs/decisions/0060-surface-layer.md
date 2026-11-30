@@ -65,3 +65,16 @@ the bot walks past from today on.
 - An older build that rewrites a chunk drops its layer until the column loads again under a new build.
 - The panel's map-first screen (step 2) gets names, colours and the painting code from here; the
   Y-slice view will need a cell query over `/map.json` or a new route, not a change to this layer.
+
+## Measured
+
+On bds-cache (BDS 1.26.60.6, seed 7; 5 e2e runs, `cache-surface.test.ts`; the layer: docs/world-cache.md "Surface
+layer"):
+
+| What | Result |
+|---|---|
+| correctness | 48 random columns per run within 40 blocks of the bot compared with the server's own blocks (`truth:blocks` over y -64..319, scanned with the same rule): 48 / 48 in every run (plains and ocean, badlands, frozen ocean, ice spikes); a pumpkin set on the ground showed as the surface, and after its removal the block under it; the `/map.json` names equal the cache for every sampled column; after a hop of 600 blocks and a quit, fresh processes (`cli.ts surface`) read the same 49 columns from the regions |
+| record growth per chunk | raw +1 310 to +1 376 B; **deflated +99 to +203 B, +6.7 to +11.1 %** (1 425 -> 1 570 and 1 635 -> 1 817 ocean, 2 229 -> 2 432 badlands, 1 554 -> 1 707 and 1 492 -> 1 592 frozen ocean) over 369 to 396 live chunks per run; 1 to 12 surface names per chunk (mean 3.4 to 6.7). `cache-world` after the change: region files 1 752 B per chunk on disk, every checksum equal after the reload |
+| summarize on load | 0.68 to 0.80 ms per column (the surface scan included; before: 0.64 to 0.90) |
+| `/map.json` tile growth | +1 082 to +1 337 B per tile as JSON: r = 4 (81 tiles) 158 to 179 kB uncompressed, **16 to 21 kB gzipped on the wire**; `sy` in 3 to 81 of the 81 tiles, floor / depth in 2 to 79 (ocean). `cache-map` (the CLI, r = 12, 369 tiles): 756 kB uncompressed (was 236 to 315 kB) |
+| colours | the first `/map.json` after a start: 33 to 44 ms with the colours of 18 to 31 names read and averaged; the next one 4 to 6 ms; every palette name had a colour in every run |

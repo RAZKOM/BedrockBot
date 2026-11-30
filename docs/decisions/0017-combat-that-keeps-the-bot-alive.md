@@ -75,3 +75,19 @@ outranks finishing any command.
   panes does not count, and the path to it is the navigator's (it may cross the line of fire).
 - `took_cover` returns control to the guard process, which may walk home after it (in the archer's
   sight). Track W's flee and the home-return rules decide what follows.
+
+## Measured
+
+e2e on bds-pve, from the two final gate runs (pve-combat + pve-creeper, 12 of 12 green each, 181 s and 188 s) plus three
+earlier runs of the same suites:
+
+| What | Result |
+|---|---|
+| Creeper duels at full health, no armour, iron sword | 25 of 25 killed (95 to 142 ticks, 3 hits each), **0 explosions, 0 damage**; fuse lit 2 to 4 times per duel (one per strike), always out again |
+| Creeper fuse (truth:combatlog) | lights at 2.80 to 3.34 blocks, goes out at 6.65 to 7.26, explosion 31 ticks after the trigger in every measured case |
+| Explosion damage, bot standing, no armour, normal | 8.55 to 8.59 at 4 blocks, 1.97 to 2.00 at 5.5 blocks |
+| Creeper at health 8 | `creeper_avoided` after 26 to 47 ticks, 0 strikes, 0 explosions; 10.3 to 10.4 blocks away by the server with the final 11-block rule (7.5 to 9.4 with 10 blocks: it keeps walking after the bot) |
+| Skeleton duels, full iron armour (worn by the survival kit) | 15 of 15 killed in 55 to 99 ticks; 0 or 1 arrow hit per duel (1.38 to 2.5 health each; 4 to 5 per duel without armour in the older single duel); the bot's arrow count matched the server's projectile hits in every duel |
+| Sword only in main-inventory slot 20, beef in slot 0 | moved to slot 1 and selected before the first strike; every server-side hit held `minecraft:iron_sword`; zombie killed in 36 to 49 ticks (2.6 to 3.2 s with the approach) |
+| Guard with a phantom 12 blocks up, then a zombie 8 blocks away | 0.00 blocks moved in 8 s (one strike when it swooped, one `unreachable` fight); zombie dead 3.4 to 4.4 s after its summon; 0 to 3 damage (the zombie) |
+| Regression (same runs) | 3 zombies 36 to 75 ticks, skeleton 88 to 107, creeper 128 to 141, guard home 8.2 to 9.7 s, flee shelter 3.4 to 3.7 s, refusals unchanged |

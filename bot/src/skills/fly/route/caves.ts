@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight": a procedural generator of irregular caves in the style of
+// docs/dev/flight-caves.md "Cave flight": a procedural generator of irregular caves in the style of
 // the game's own cave carvers: a worm that wanders from a mouth in a rock face, its radius swelling and shrinking
 // along the way, bending left and right, dipping and climbing, with vertical drops, pillars left standing in the
 // rooms and water in the dips. The courses of courses.ts are clean bores; a cave is not. The GENERALISATION set

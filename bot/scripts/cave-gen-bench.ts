@@ -1,4 +1,4 @@
-// the cave bench from the command line (docs/flight.md "Cave flight").
+// the cave bench from the command line (docs/dev/flight-caves.md "Cave flight").
 //
 //   node scripts/cave-gen-bench.ts [--mode corridor|waypoints|both] [--style <variant>[,<variant>...]] [--burns all|nominal|random]
 //                              [--ms 600] [--nodes 40000] [--caves 12] [--only 0,3,5] [--workers 8] [--verbose]

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "A flight from the box alone": `!fly` with no loose rockets
+// e2e (tag @bds), docs/dev/flight.md "A flight from the box alone": `!fly` with no loose rockets
 // and the fireworks box carried, and the kit cases next to it. Rockets with the NBT a `/give` or the crafting table
 // puts on them (the box is filled with /replaceitem, as on the Realm; the truth pack's setslot makes rockets with
 // none). Each case sets the kit up, sends `!fly` 70 blocks away and records every line with its time from the
@@ -30,7 +30,7 @@ const RUNS = Number(process.env.F13_RUNS ?? 1);
 const OUT = process.env.F13_OUT;
 /** F13_EXPECT=0: record only (the tree before the change). */
 const EXPECT = process.env.F13_EXPECT !== '0';
-/** The first line of every case within this (docs/flight.md "A flight from the box alone"). */
+/** The first line of every case within this (docs/dev/flight.md "A flight from the box alone"). */
 const ANSWER_MS = 5_000;
 /** The cases that must take off (the kit can be made ready where the body stands). */
 const FLIES: readonly Case[] = ['boxonly', 'boxinv', 'one', 'hotbarfull', 'invroom', 'worn', 'ledgeone', 'goto'];

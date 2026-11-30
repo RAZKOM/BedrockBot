@@ -1,4 +1,4 @@
-// Item and container events from inventory diffs (decision 0059, docs/events.md "Batching"). No skill
+// Item and container events from inventory diffs (decision 0059, docs/dev/events.md "Batching"). No skill
 // reports what it picked up, crafted or stored, and none has to: the tally watches the inventory
 // model (slots 0..35, the offhand and the armour) and turns every change into a delta per item name.
 //

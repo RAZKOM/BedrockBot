@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the server's numbers for the witch and the
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the server's numbers for the witch and the
 // archers, measured on bds-gaunt (or bds-pve with GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER), flat world, midnight, no natural
 // spawns. Every case is a measurement: it prints one `probe ...` line (and appends it to PROBE_OUT) and asserts only that it
 // ran. PROBE_ONLY=witch,arrow,... runs only the named cases (the first word of each title).

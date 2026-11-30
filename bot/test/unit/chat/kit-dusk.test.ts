@@ -1,4 +1,4 @@
-// docs/early-game.md "Dusk", "The shell's blocks", "The end line", decision 0104: the obtain job's controller with
+// docs/dev/early-game.md "Dusk", "The shell's blocks", "The end line", decision 0104: the obtain job's controller with
 // a fake host at dusk: a mine step running when dusk comes is ended, the job says where it spends the night and waits,
 // at dawn it says so and mines the rest; a job started by night runs on; the shell's blocks are dug before dusk and at
 // the end; the end line goes through sayEnd (past the chat rate limit).

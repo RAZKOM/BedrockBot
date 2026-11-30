@@ -1,4 +1,4 @@
-// docs/flight.md "Glide down" and "Ledge takeoff": the ledge search, the ledge takeoff of the
+// docs/dev/flight.md "Glide down" and "Ledge takeoff": the ledge search, the ledge takeoff of the
 // brain on stepBody, the glide down simulated from a pillar / a cliff, the glide that cannot reach, and the
 // takeoff from under an overhang (the Realm's farm platform under the spawning box).
 import { describe, expect, it } from 'vitest';

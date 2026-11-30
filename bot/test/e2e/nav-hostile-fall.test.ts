@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A fall closed for a moment"; decisions/0072-reachability.md "R4"; on bds-pve:
+// docs/dev/pathfinding.md "A fall closed for a moment"; decisions/0072-reachability.md "R4"; on bds-pve:
 // a goto whose only way is a small fall that hurts, with a hostile near. A tower of planks 5 high (4 x 4: the dig way
 // never digs a built block) on a grass floor; the bot on its top, the goal on the floor 10 blocks from its edge; night.
 //   gone      a zombie on the floor 8 blocks out, taken away (struck down elsewhere, or gone) 2 to 10 s into the walk:

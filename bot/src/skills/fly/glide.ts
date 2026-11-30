@@ -1,4 +1,4 @@
-// docs/flight.md "Glide down" and "Ledge takeoff"; decisions/0054-glide-down-and-ledge-takeoff.md: 
+// docs/dev/flight.md "Glide down" and "Ledge takeoff"; decisions/0054-glide-down-and-ledge-takeoff.md: 
 //
 //   - the ledge takeoff: an edge of the start's platform whose fall corridor is clear (no wall or overhang
 //     along the heading for LEDGE_CORRIDOR blocks, nothing under the edge closer than the glide needs to
@@ -118,7 +118,7 @@ export function dropAt(q: CellQuery, x: number, feet: number, z: number, max = 9
 }
 
 /**
- * The edges of the start's platform to step off (docs/flight.md "Ledge takeoff"), the best first: for
+ * The edges of the start's platform to step off (docs/dev/flight.md "Ledge takeoff"), the best first: for
  * every cell of the platform and each of the 8 headings, the cell beside it must be a drop of at least
  * `minDrop` (a diagonal also needs both side cells open, the body's box passes their corner), and the
  * corridor along the heading must be clear: LEDGE_CORRIDOR blocks out, a block either side, from the
@@ -198,7 +198,7 @@ export interface SimDeps {
   skyTop?: (x: number, z: number) => number | undefined;
   yieldNow?: () => Promise<void>;
   /**
-   * docs/flight.md "Takeoff sites": the terrain columns for the takeoff's climbing turn. The
+   * docs/dev/flight.md "Takeoff sites": the terrain columns for the takeoff's climbing turn. The
    * simulated brain gets the terrain floor (as the real flight does), and the body inside a cache-only
    * column's terrain or under an unknown column's assumed top (terrain.ts assumedTop over the highest live
    * top passed) counts as a hit: unknown is not air for the corridor check.
@@ -467,7 +467,7 @@ export async function ledgeFall(deps: SimDeps, ledge: Ledge): Promise<{ ok: bool
 export const TAKEOFF_SIM_TICKS = 300;
 
 /**
- * the ledge takeoff of a flight (docs/flight.md "Ledge takeoff"): the edges of the start's
+ * the ledge takeoff of a flight (docs/dev/flight.md "Ledge takeoff"): the edges of the start's
  * platform (findLedges, towards the target first), each tried by simulating the flight's first
  * TAKEOFF_SIM_TICKS ticks from it with the real options and rockets (the walk to the edge, the step off,
  * the glide out from under an overhang, the climb): the first whose takeoff meets no solid, stays dry and
@@ -536,7 +536,7 @@ export const PROOF_BURNS: readonly number[] = Object.freeze([9, 21, 12, 18]);
  * a takeoff along a learned line is proven at every burn a rocket can have (9 to 21 ticks; PROOF_BURNS first, so a
  * refusal comes as soon as it did). Its simulations need no search and cost about a twentieth of a second each, and the burns
  * between the five do differ: a line drawn from the flood and flown by the same follower cleared the five and met a wall at
- * a burn of 11 (docs/flight.md "Learned exits").
+ * a burn of 11 (docs/dev/flight-cave-learning.md "Flying out along a learned line").
  */
 export const LEARNED_PROOF_BURNS: readonly number[] = Object.freeze([...PROOF_BURNS, 10, 11, 13, 14, 16, 17, 19, 20]);
 /**
@@ -604,7 +604,7 @@ export function routeTakeoffOptions(route: Pick<TakeoffRoute, 'goals' | 'margin'
 }
 
 /**
- * docs/flight.md "Cave exit"; decisions/0077-cave-exit.md: a route takeoff proven as the jump and the
+ * docs/dev/flight-caves.md "Cave exit"; decisions/0077-cave-exit.md: a route takeoff proven as the jump and the
  * vertical takeoff are: the whole takeoff simulated from standing with the real options and rockets, the route's
  * tracker flying its plan out to the exit, then the climb as the brain will fly it (the exit's line kept until the sky is
  * open over the body, then the heading turned to the target as the path ahead clears), for TAKEOFF_SIM_TICKS after the plan's ticks. It clears when the
@@ -728,7 +728,7 @@ export const HOP_LATE_SEED = 0x9e3779b9;
 export const HOP_LATE_FREE = 3;
 
 /**
- * docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082: a HOP proven: the whole
+ * docs/dev/flight-lines.md "Where drawn lines are tried"; decisions/0082: a HOP proven: the whole
  * flight simulated from standing to standing (the follower along the line, the entry's flier from its hand-over place,
  * the touchdown), at the nominal burn, at every burn from 9 to 21 (LEARNED_PROOF_BURNS), the two mixes
  * (LEARNED_PROOF_MIXES) and with a first rocket that fires nothing (LEARNED_PROOF_DUDS), each burn's end seen
@@ -790,7 +790,7 @@ export async function routeHop(
     sims++;
     if (x !== undefined) return { ok: false, line: `clear at every single burn; ${x} with a first rocket of ${first} ticks and ${rest} for the later ones`, sims };
   }
-  // docs/flight.md "The hop asked from a walk": the burn's end seen LATE. The loop learns of a
+  // docs/dev/flight-lines.md "A flight under a roof is decided standing": the burn's end seen LATE. The loop learns of a
   // burn's end from the rocket's removal, a round trip after the server's body flew its first input without the boost;
   // until then the follower's looks are chosen for a body that follows its look, and flown by one that turns slowly. No
   // flight above flies that (each sees the end GLIDE.boostEndLag late, on the true body). `o.late`: the ticks this
@@ -836,7 +836,7 @@ export const VERTICAL_SPARE = 3;
 const VERTICAL_SIMS = 3;
 
 /**
- * The vertical takeoff (docs/flight.md "Vertical takeoff"): when the jump takeoff is refused (trees, walls, a
+ * The vertical takeoff (docs/dev/flight.md "Vertical takeoff"): when the jump takeoff is refused (trees, walls, a
  * courtyard, a shaft; any heading), go straight up the start's column and take off from above it. The column
  * over the head must be open (an unknown cell counts as blocked) up to the hand-over height plus
  * VERTICAL_SPARE; the hand-over height is the lowest from VERTICAL_MIN up whose sky check (plan.ts
@@ -905,7 +905,7 @@ export function glideOptions(target: LandingTarget, ledge: Ledge, extra: Pick<Br
 export type GlideDownPlan = { ok: true; ledge: Ledge; sim: SimResult; line: string } | { ok: false; why: string; line: string };
 
 /**
- * the glide down (docs/flight.md "Glide down"): from `from` to the landing `target` (findLanding's,
+ * the glide down (docs/dev/flight.md "Glide down"): from `from` to the landing `target` (findLanding's,
  * confirmed walk to the goal), without a rocket: the goal at least `minDrop` below and `minDistance` away,
  * an edge of the platform with a clear fall corridor (findLedges), and the whole flight simulated from it
  * (rockets 0) landing on the target's cells. The first ledge whose flight lands wins; the why of each

@@ -96,7 +96,7 @@ said `goto: unreachable` with no reason, so the owner could not tell a closed wo
 
 ## Consequences
 
-- The bench numbers (docs/pathfinding.md "Reachability (Track R1)", "Measured") are the gate for later navigator work:
+- The bench numbers (docs/dev/pathfinding.md "Reachability", docs/decisions/0009-navigation-v2.md "Measured") are the gate for later navigator work:
   a change that adds false unreachables shows there before the Realm does.
 - An unreachable `!goto` takes a few seconds longer: the "why" searches run before the reply.
 - The 'unknown' class has no coarse layer: a goal past a maze of cliffs can still time out (no memory of where the
@@ -179,7 +179,7 @@ stranded end was measured with the fixes, so it is left until one is.
 
 Track R3 took on R2's weak part: at the live settings (`allowBreak` on, `allowPlace` off, `digPenalty` 500) 35 of
 the bench's 95 long trips (200 to 330 blocks along the coarse corridor) answered unreachable where the oracle's way
-digs 36 to 57 blocks (docs/pathfinding.md "Long dig ways (Track R3)").
+digs 36 to 57 blocks (docs/dev/pathfinding.md "Long dig ways").
 
 24. **A dug way of tens of blocks gets its own search.** When a goto that digs anyway (`allowBreak`) has a main plan
     and its BIG_SEARCH retry both cut by the budget with no progress, it runs the long dig search once for that
@@ -234,7 +234,7 @@ digs 36 to 57 blocks (docs/pathfinding.md "Long dig ways (Track R3)").
 
 ## R4: a fall closed for a moment
 
-Track R4 (2026-11-12, docs/pathfinding.md "A fall closed for a moment (Track R4)"). On the Realm a goto set off over a
+Track R4 (2026-11-12, docs/dev/pathfinding.md "A fall closed for a moment"). On the Realm a goto set off over a
 5.2-block drop (0.4 HP with the bot's armour), a hostile came within 16 blocks 1.2 s later, the step-off check refused
 the drop, and the goto ended `unreachable (rule falls ...)` at 19.7 health, a few blocks from its goal. The owner's rule:
 "unreachable" only when the way is completely blocked, and the bot never dies to mobs.
@@ -285,7 +285,7 @@ the drop, and the goto ended `unreachable (rule falls ...)` at 19.7 health, a fe
 
 ## R5: a walk starts from wherever the body stands
 
-Track R5 (2026-11-13, docs/pathfinding.md "A walk starts from wherever the body stands (Track R5)"). On the Realm a
+Track R5 (2026-11-13, docs/dev/pathfinding.md "A walk starts from wherever the body stands"). On the Realm a
 flight set the body down on the top of a fence; the goto found `no standable node` at the feet three times and ended
 `unreachable` with no plan and no cause. Walks that began on other fence tops started only because the body's
 footprint overlapped a column with a node 0.5 lower.
@@ -334,7 +334,7 @@ footprint overlapped a column with a node 0.5 lower.
 
 ## R6: a goal on a top the stand rule has no node for
 
-Track R6 (2026-11-13, docs/pathfinding.md "A goal on a top the stand rule has no node for (Track R6)"). The owner's
+Track R6 (2026-11-13, docs/dev/pathfinding.md "A goal on a top the stand rule has no node for"). The owner's
 rule: `!goto` answers `unreachable` only when the goal is closed off. After R5 a goal on a fence, wall or closed gate
 top was still `not standable`: `unreachable (rule place)` in 1 tick, or with `allowBreak` on `unreachable (world)`
 after 28 plans. A column goal over a fence took 27 plans to the same answer.
@@ -410,7 +410,7 @@ after 28 plans. A column goal over a fence took 27 plans to the same answer.
 
 ## R7: a body held low, and a goal nobody stands in
 
-Context (docs/pathfinding.md "A walk that starts or ends where the body is held low (Track R7)"). The fence of decision
+Context (docs/dev/pathfinding.md "A walk that starts where the body is held low"). The fence of decision
 50: on the Realm a walk from its top found no standable node three times and ended unreachable after 41 ticks with no
 plan. As a goal, the cell over it took 17 plans in 1248 ticks to the same answer. Apart from perches, a `block` goal
 inside a block, under a block where the head goes, or in the air answered `unreachable`, in 1 tick or after about 330
@@ -480,7 +480,7 @@ ticks with `allowBreak` on. A player walks up to such a goal.
 
 ## R8: a `!goto` that stands as near as it gets
 
-Context (docs/pathfinding.md "A `!goto` that stands as near as it gets (Track R8)"). The owner's rule: `!goto` says
+Context (docs/dev/pathfinding.md "A `!goto` that stands as near as it gets"). The owner's rule: `!goto` says
 `unreachable` only when the goal is completely closed off; a player sent somewhere goes as near as they can and says
 where they are. In a Realm sweep of 45 `!test goto` trips (2026-11-14), two walks came within 1.1 and 6 blocks of
 their goal, then stood for 65 s and 44 s while the ladder ran, and answered `unreachable`. One goal cell held a nether
@@ -561,3 +561,647 @@ portal; the other was open air over a lone block left in a dug-out pit.
     building stands under the wider roof). It then walked for home, which no walk reaches from a building in the
     air, and the reply was that walk's. Open, and the flight's: a ledge on a floor the walk reaches is a takeoff
     site.
+
+## Measured: the reach bench and the cause classes
+
+The rules: docs/dev/pathfinding.md "Reachability". The bench on this PC, the worker's budgets scaled to the owner's
+M4 x 1.25, `--jobs 5`; damage in health points of 20.
+
+Before (the first bench, 837 pairs, worlds 1 to 7 of each class, the generators before `settleLiquid`): 27 false
+unreachables of 627 reachable pairs (4.3 %), 1 death (lava), cause agreement 0 (no causes).
+
+| class | before: false of reachable | before: deaths |
+|---|---|---|
+| hills | 0 of 93 | 0 |
+| ravine | 4 of 49 | 0 |
+| lava | 1 of 78 | 1 |
+| water | 0 of 72 | 0 |
+| builds | 0 of 66 | 0 |
+| caves | 1 of 62 | 0 |
+| pits | 8 of 48 | 0 |
+| unknown | 1 of 126 | 0 |
+| long | 12 of 33 | 0 |
+
+After (worlds 1 to 20 of every class but long, 2194 pairs):
+
+| class | pairs | oracle reachable | rule (b) | world (a) | arrived of reachable | false unreachable | deaths | cause agrees |
+|---|---|---|---|---|---|---|---|---|
+| hills | 280 | 258 | 22 | 0 | 257 (99.6 %) | 1 | 0 | 22 of 22 |
+| ravine | 232 | 156 | 76 | 0 | 156 (100 %) | 0 | 0 | 76 of 76 |
+| water | 222 | 220 | 0 | 2 | 220 (100 %) | 0 | 0 | 2 of 2 |
+| lava | 260 | 225 | 35 | 0 | 225 (100 %) | 0 | 0 | 35 of 35 |
+| builds | 260 | 212 | 28 | 20 | 212 (100 %) | 0 | 0 | 48 of 48 |
+| caves | 260 | 176 | 84 | 0 | 175 (99.4 %) | 1 | 0 | 83 of 84 |
+| pits | 320 | 167 | 153 | 0 | 165 (98.8 %) | 2 | 0 | 149 of 149 |
+| unknown | 360 | 360 | 0 | 0 | 358 (99.4 %) | 2 | 0 | - |
+| **all** | 2194 | 1774 | 398 | 22 | 1768 (99.7 %) | **6 (0.27 % of pairs)** | 0 | 415 of 416 (99.8 %) |
+
+Damage on the arrived pairs: 0 on 1664, 1-2 on 12, 3-5 on 27, 6-10 on 53, 11-12 on 16. Everything over 2 is in pits,
+ravines and hills (level 2's falls, within the fall budget; 11-12 in pits and ravines only); lava, water, caves and
+builds stay at 2 or less (3 lava pairs took 1 or 2; the bench does not record the source). Four pairs the navigator
+reached where the oracle says a rule closes them: three dug 21 blocks (the dig-out of water is not counted in the dig
+budget), one dug exactly 12 where the oracle needs a 13th (the two count the last stair step differently). The one
+cause that does not agree (caves:5:4) ran to the bench's cap of 6600 ticks without an answer.
+
+The six left: unknown:6:1 and unknown:18:1 (goals 136 and 156 blocks into unloaded world past cliffs, no coarse layer:
+the walk spends the dig budget or the partial ends lead back; `rule:dig_budget`), caves:6:2 (a goal in the loaded
+world whose only way runs through unloaded world: no frontier end for it, point 12), pits:17:5 (a dig spent before a
+refused fall; the per-goto dig budget, point 12), pits:16:11 (the planner finds no 12-dig stair up the tower that the
+oracle finds: the last step's count), hills:16:1 (the body freezes at the bench world's edge: a bench artefact).
+
+The long class (trips of 200 to 330 blocks along the coarse corridor, worlds 1 to 6, 95 pairs; world 1 has 5 pairs
+only), run apart, four at a time: 35 reachable, 31 arrived, 4 false (long:2:5, long:2:11 and long:6:5
+`rule:dig_budget` after digs spent on the way; long:3:2 `rule:dig_budget` where the oracle's way needs exactly 12
+digs). long:6:5 arrives when run alone (the searches' budgets are wall-clock: four trips at once plus an e2e cut them
+short), so the class's number moves with the load. Before: 12 false of 33 reachable. Causes agree on 47 of 60 rule
+pairs (15 before the "why" searches also asked for a way to the unloaded world after partial plans that loop: they
+answered `unloaded`); the rest name another rule the loaded world shows (`liquid`, `gravity`, `built`) or ran to the
+cap, the oracle's answer being the dig budget or a place, 200 blocks away in unloaded world. No deaths, no damage.
+
+On bds-fly (e2e, this PC): nav-reach 4 of 4 (`lavaRun` walked unhurt, `tower3` climbed with its top kept, `vault`
+`world`, `brickRoom` `rule:built`); nav-water 17 of 17. fly-cave on a cave replica with `flyCave` off, three runs:
+trip C arrived 3 of 3 (0.1 from the goal, 52 to 70 s, no damage); flyC 0 of 9: the flight's underground windows
+failing (one run stopped at health 10.8 after 16.6 damage in flight) and the corridor's walk underground answering
+unreachable at the roof opening (open points).
+
+## Measured: the live settings
+
+Points 13 to 23. Every number here is from the owner's Mac (the live machine, an M4), through `scripts/mac-run.mjs`,
+at `--speed 1`: the live wall-clock budgets (2000 ms a search, 500 ms a corridor). The Mac was shared with the live
+bot and a `!test` series while they ran (load averages up to about 30; the runner drops a run to nice 20 during a
+series), so the walks are, if anything, slower than on a quiet machine.
+
+The incident fixtures (`--fixture incident --repeat 3`, twice with `allowPlace` off, once on; damage in HP of 20):
+
+| fixture | `allowPlace` off, 6 runs | `allowPlace` on, 3 runs |
+|---|---|---|
+| the pillar, from where it stood (`incident-resume`) | 6 of 6 arrived, 4863-5095 ticks, damage 0-1, placed 0, dug 0-1 | 3 of 3 arrived, 4809-5491 ticks, damage 0-2, placed 5-27, dug 0-7 |
+| the pillar, from the start (`incident-base`) | 6 of 6 arrived, 4890-5112 ticks, damage 0-3, placed 0, dug 1 | 3 of 3 arrived, 3798-4280 ticks, damage 0, placed 5-22, dug 0-5 |
+| the pillar, from the slope (`incident-slope`) | 6 of 6 arrived, 4012-5124 ticks, damage 0-3, placed 0, dug 1-2 | 3 of 3 arrived, 3477-3978 ticks, damage 0, placed 6-7, dug 2 |
+| the lake, the cave entry (`cave-entry`) | 6 of 6 arrived, 1795-1824 ticks, damage 0, placed 0, dug 0 | 3 of 3 arrived, 1993-1998 ticks, damage 0, placed 1, dug 0 |
+
+No end stranded, no death. Before the fixes the pillar ended on its top answering unreachable, and the lake drowned at
+the incident's planner speed (the head under water from the lake's floor until the air ran out). With `allowPlace`
+off the walks take 2 to 3 times the wall time (15 to 53 s against 5 to 21 s: more and longer searches) and about the
+same ticks. The third incident (the long walk out of a cave) has no fixture (its cache box was not kept).
+
+The bench at the live settings (`--config live --place off`, worlds 1 to 20 of every class but long, `--jobs 4`;
+4000 s):
+
+| class | pairs | oracle reachable | rule (b) | world (a) | arrived of reachable | false unreachable | deaths | stranded | cause agrees | placed / dug p90 | damage max |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hills | 280 | 280 | 0 | 0 | 279 (99.6 %) | 1 | 0 | 0 | - | 0 / 18 | 1 |
+| ravine | 232 | 232 | 0 | 0 | 232 (100.0 %) | 0 | 0 | 0 | - | 0 / 49 | 2 |
+| water | 222 | 220 | 0 | 2 | 220 (100.0 %) | 0 | 0 | 0 | 1 of 2 | 0 / 0 | 0 |
+| lava | 260 | 260 | 0 | 0 | 259 (99.6 %) | 1 | 0 | 0 | - | 0 / 23 | 0 |
+| builds | 260 | 212 | 28 | 20 | 212 (100.0 %) | 0 | 0 | 0 | 48 of 48 | 0 / 0 | 2 |
+| caves | 260 | 259 | 1 | 0 | 257 (99.2 %) | 2 | 0 | 0 | 1 of 1 | 0 / 108 | 1 |
+| pits | 320 | 295 | 25 | 0 | 294 (99.7 %) | 1 | 0 | 0 | 21 of 21 | 0 / 59 | 8 |
+| unknown | 360 | 360 | 0 | 0 | 359 (99.7 %) | 1 | 0 | 0 | - | 0 / 9 | 0 |
+| **all** | 2194 | 2118 | 54 | 22 | 2112 (99.7 %) | **6 (0.27 % of pairs)** | 0 | 0 | 71 of 72 (98.6 %) | 0 / 37 | 8 |
+
+Ticks p50 411, p90 1241. With `allowBreak` almost every pair is reachable (the oracle's rule pairs are built blocks
+and the pillars a goto without `allowPlace` may not build: towers and pit walls). The six: pits:2:13 and
+unknown:13:17 (`rule place`: the "why" way pillars, where the oracle's way digs a stair the searches did not finish),
+caves:2:12 and caves:17:11 (`unloaded`: the only way runs through unloaded world, point 12), hills:16:1 (the
+bench-edge artefact) and lava:20:5 (a timeout: the found plans walk a long way round a hill, the body leaves the path
+at the same corner every lap, 30 times, and the interim plans lead back; it arrived twice on a PC at 1.25). The cause
+that does not agree (water:7:9, the oracle's `world`) ran to the cap. In 4 pits pairs the navigator arrived where the
+oracle said `rule place` (it dug a stair round the tower's side, placed nothing). Damage 8 is two pits pairs whose
+only way is an 8 HP fall (the oracle's way too). Dug blocks: 30 cave pairs dig 100 or more (the most 291 where the
+oracle's way digs 122).
+
+The first configuration (`--config r1`; 3050 s):
+
+| class | pairs | oracle reachable | rule (b) | world (a) | arrived of reachable | false unreachable | deaths | stranded | cause agrees | placed / dug p90 | damage max |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hills | 280 | 258 | 22 | 0 | 257 (99.6 %) | 1 | 0 | 0 | 22 of 22 | 0 / 6 | 8 |
+| ravine | 232 | 156 | 76 | 0 | 156 (100.0 %) | 0 | 0 | 0 | 76 of 76 | 0 / 6 | 12 |
+| water | 222 | 220 | 0 | 2 | 220 (100.0 %) | 0 | 0 | 0 | 2 of 2 | 0 / 0 | 1 |
+| lava | 260 | 225 | 35 | 0 | 224 (99.6 %) | 1 | 0 | 0 | 35 of 35 | 0 / 0 | 1 |
+| builds | 260 | 212 | 28 | 20 | 212 (100.0 %) | 0 | 0 | 0 | 48 of 48 | 0 / 0 | 2 |
+| caves | 260 | 176 | 84 | 0 | 175 (99.4 %) | 1 | 0 | 0 | 84 of 84 | 0 / 6 | 1 |
+| pits | 320 | 167 | 153 | 0 | 165 (98.8 %) | 2 | 0 | 0 | 149 of 149 | 0 / 9 | 12 |
+| unknown | 360 | 360 | 0 | 0 | 358 (99.4 %) | 2 | 0 | 0 | - | 0 / 9 | 0 |
+| **all** | 2194 | 1774 | 398 | 22 | 1767 (99.6 %) | **7 (0.32 % of pairs)** | 0 | 0 | 416 of 416 | 0 / 6 | 12 |
+
+Ticks p50 376, p90 1113. The same seven pairs as on a PC at 1.25: the six of the first bench and lava:14:12, a dig
+way of 8 blocks whose partial plans lead back and forth (`dig_budget` from there); it arrives at `--speed 1.6` on a PC
+and fails at 1.0 and 1.25, a pair on the edge of the searches' budget (in this configuration no pillar is tried, and
+its ends are dry).
+
+The long class (worlds 1 to 6, 95 pairs, `--jobs 3`):
+
+| configuration | pairs | oracle reachable | arrived of reachable | false unreachable | deaths | stranded | cause agrees | dug p90 / max | damage max | time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| live (`--place off`) | 95 | 95 | 60 (63.2 %) | **35** | 0 | 0 | - | 168 / 230 | 1 | 3158 s |
+| `--config r1` | 95 | 35 | 32 (91.4 %) | **3** | 0 | 0 | 46 of 60 | 10 / 12 | 8 | 5036 s |
+
+`--config r1` matches the first long run (4 false then: long:2:5, long:2:11 and long:3:2 again, long:6:5 arrives here;
+causes 47 of 60 then). With `allowBreak` every long pair is reachable for the oracle; the 35 given up on are all pairs
+whose oracle way digs 36 to 57 blocks and takes a fall of 11 or 12 HP (the fall budget's edge): `budget` 17 (the "why"
+search with every rule lifted found only a way towards the unloaded world), `rule liquid` 6, `rule place` 4, `rule
+built` 4, `rule gravity` 2 (the "why" search from where the walk stood named a rule the oracle's way avoids), 2 at the
+bench's cap. The walks behind them: corridor waypoints the fine planner cannot reach (failed and replaced), searches
+cut by the 2000 ms budget and re-run at 4 x, the dig way and the hurting falls tried, then partial plans that lead back
+and forth. None died and none was stranded (points 24 to 28 fixed them).
+
+Which settings to run live (each switch alone, worlds 1 to 5 of every class but long):
+
+| settings (`--config live` and) | pairs | oracle reachable | arrived of reachable | false unreachable | deaths | stranded | cause agrees | placed p90 / max | dug p90 / max | damage p90 / max | wall s p50 / p90 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **live**: `allowBreak` on, `allowPlace` off, `digPenalty` 500 (`--place off`) | 553 | 533 | 531 (99.6 %) | 2 (0.36 %) | 0 | 0 | 20 of 20 | 0 / 0 | 42 / 291 | 0 / 8 | 0.3 / 10.8 |
+| `allowPlace` on | 553 | 537 | 536 (99.8 %) | 1 (0.18 %) | 0 | 0 | 16 of 16 | 5 / 28 | 10 / 152 | 0 / 0 | 0.1 / 10.3 |
+| `allowPlace` on, `allowBreak` off | 553 | 509 | 508 (99.8 %) | 1 (0.18 %) | 0 | 0 | 44 of 44 | 5 / 28 | 5 / 12 | 0 / 12 | 0.1 / 21.2 |
+| `allowPlace` off, `digPenalty` 60 | 553 | 533 | 529 (99.2 %) | 4 (0.72 %) | 0 | 0 | 19 of 19 | 0 / 0 | 39 / 288 | 0 / 12 | 0.2 / 9.3 |
+| `allowPlace` off, `allowBreak` off | 553 | 441 | 441 (100.0 %) | 0 | 0 | 0 | 111 of 112 | 0 / 0 | 6 / 12 | 0 / 12 | 0.2 / 4.7 |
+| the first configuration (both off, `digPenalty` 60) | 553 | 441 | 441 (100.0 %) | 0 | 0 | 0 | 112 of 112 | 0 / 0 | 6 / 12 | 0 / 12 | 0.2 / 5.5 |
+
+The false ones: live, pits:2:13 (`rule place`) and caves:2:12 (`unloaded`); `allowPlace` on, caves:2:12; `allowBreak`
+off, pits:5:2 (`rule dig_budget`: the dig way's 12 blocks); `digPenalty` 60, those two of the live row, caves:5:10
+(`unloaded`) and caves:2:8 (231 blocks dug, at the bench's cap of 6600 ticks). With `allowBreak` off the dig way of 12
+blocks is all a goto digs: fewer goals are reachable (441 or 509 of 553 against 533 or 537), the falls take more
+(damage to 12 HP) and the walks take longer (the dig way after the plain searches: p90 21 s). Before the dig way's
+price cap (point 17) `allowBreak` off answered `dig_budget` on 22 of these pairs; now on 1. `allowPlace` on digs a
+quarter as much (p90 10 against 42) and takes no fall damage on these worlds, but leaves the blocks in the world (5 a
+goto at p90, 28 at most; up to 27 on the incident fixtures).
+
+On bds-fly (e2e, the Mac's bds-fly through the runner, the live budgets): `nav-cave-entry` (`!goto` with the live
+settings, `allowPlace` off) arrived 3 of 3 (71 s each, no damage, nothing placed or broken, 54 ticks with the head
+under water crossing the lake; one move timeout on the hillside, then on); on a PC with `allowPlace` on it arrived 9 of
+9, and 10 of 12 before the open walks (two runs stuck on a hillside's jumps: three move timeouts, then `budget`).
+`nav-pillar` (`allowPlace` on) 3 of 3 each: the plateau climbed (5 blocks placed, 112 ticks, no damage); the walled
+yard `rule:falls`, naming the 20-block fall (16 HP over the budget of 12 HP), the body back on the ground. Before the
+column-top fix the walled yard answered `budget`: the ring, built over the chunks' sent sections, was not in the column
+tops. `nav-reach` 4 of 4 and `nav-water` 17 of 17 as before.
+
+## Measured: long dig ways
+
+Points 24 to 28; the planner experiments on long:1:2's crossing are in docs/dev/pathfinding.md "Long dig ways". The
+Mac, `--speed 1`, the live wall-clock budgets, `--config live --place off`.
+
+The long class (worlds 1 to 6, 95 pairs, `--jobs 3`):
+
+| run | pairs | oracle reachable | arrived of reachable | false unreachable | deaths | stranded | dug p50 / p90 / max | damage max | wall s p50 / p90 | time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| before (the live settings' fixes only) | 95 | 95 | 60 (63.2 %) | **35** | 0 | 0 | 11 / 179 / 230 (arrived) | 1 | 65 / 102 | 3158 s |
+| **with the long dig search** | 95 | 95 | 94 (98.9 %) | **1** | 0 | 0 | 74 / 99 / 120 | 1 | 25 / 48 | 2137 s |
+| the long dig search alone (no bounds yet) | 95 | 95 | 95 (100.0 %) | **0** | 0 | 0 | 79 / 104 / 120 | 4 | 27 / 52 | 2400 s |
+| without the long dig search (the first 12 false pairs) | 12 | 12 | 0 | **12** | 0 | 0 | 5 / 13 / 16 | 0 | 85 / 113 | 483 s |
+
+Of the 35 answered unreachable before, 34 arrive; they dig 85 blocks at p50 (104 at p90; the oracle's ways 49), in 31
+s (51 s at p90). The one left, long:2:13, ran to the bench's cap of 6600 ticks: 1119 blocks walked, three of its
+corridor's waypoints failed one after another (a partial dug way towards the first, then partial plans that lead back
+and forth), the frontier legs after them too slow for the cap. The 37 that dug and arrived before too dig 70 / 105 at
+p50 / p90 now against 70 / 195, in 26 s at p50 against 61. Damage 1 on one pair. Of the 23 pairs a walk reaches, 10
+dig 1 to 6 blocks (6 before, as few blocks). The third row is the long dig search before its three bounds; with them,
+on a Mac loaded by two benches and a `!test` series at once (2 s bought 58 000 nodes instead of 130 000) and no
+partial answer walked at all, 5 long pairs failed their waypoints, which is why a partial answer towards a corridor
+waypoint is walked. The ablation is the same code with the long dig search off: the corridor and interim fixes alone
+arrive at none of the 12 (`budget` 4, `rule liquid` 3, `rule place` 2, `unloaded` 1, 2 at the bench's cap).
+
+The bench (worlds 1 to 20 of every class but long, 2194 pairs, `--jobs 4`; 3596 s):
+
+| class | pairs | oracle reachable | rule (b) | world (a) | arrived of reachable | false unreachable | deaths | stranded | cause agrees | placed / dug p90 | damage max |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hills | 280 | 280 | 0 | 0 | 279 (99.6 %) | 1 | 0 | 0 | - | 0 / 18 | 1 |
+| ravine | 232 | 232 | 0 | 0 | 232 (100.0 %) | 0 | 0 | 0 | - | 0 / 49 | 2 |
+| water | 222 | 220 | 0 | 2 | 220 (100.0 %) | 0 | 0 | 0 | 1 of 2 | 0 / 0 | 0 |
+| lava | 260 | 260 | 0 | 0 | 260 (100.0 %) | 0 | 0 | 0 | - | 0 / 23 | 0 |
+| builds | 260 | 212 | 28 | 20 | 212 (100.0 %) | 0 | 0 | 0 | 48 of 48 | 0 / 0 | 2 |
+| caves | 260 | 259 | 1 | 0 | 257 (99.2 %) | 2 | 0 | 0 | 1 of 1 | 0 / 103 | 1 |
+| pits | 320 | 295 | 25 | 0 | 294 (99.7 %) | 1 | 0 | 0 | 20 of 20 | 0 / 59 | 8 |
+| unknown | 360 | 360 | 0 | 0 | 359 (99.7 %) | 1 | 0 | 0 | - | 0 / 9 | 0 |
+| **all** | 2194 | 2118 | 54 | 22 | 2113 (99.8 %) | **5 (0.23 % of pairs)** | 0 | 0 | 70 of 71 (98.6 %) | 0 / 38 | 8 |
+| before | 2194 | 2118 | 54 | 22 | 2112 (99.7 %) | 6 (0.27 %) | 0 | 0 | 71 of 72 (98.6 %) | 0 / 37 | 8 |
+
+Ticks p50 391, p90 1213. The five: hills:16:1 (the bench-edge artefact) and caves:17:11 (`unloaded`, point 12) as
+before; pits:2:13 (`rule place`: a 2 x 2 tower 9 high whose only way up is a stair cut inside it; the level's searches
+are cut, the long dig search finds no whole way, the "why" way pillars), unknown:13:17 (`rule place`, as before; it
+arrived in 2 of 4 runs of it) and caves:2:12 (`budget`: `unloaded` before, the only way through unloaded world).
+lava:20:5 and lava:1:10 arrive. The cause that does not agree is water:7:9 again. Dug blocks: the p90 over all pairs is
+38 against 37, from pairs that arrive now and dug nothing then (lava:20:5 23 blocks, caves:2:12 21); over the 2116
+pairs that arrived in both runs it is 39 in both, and the bench digs 381 blocks fewer in all (22 420 against 22 801).
+The long dig search ran on 82 pairs, 72 of them the oracle's rule or world answers (built-up goals, the pits'
+towers): an honest unreachable answer takes 47 s at p50 now against 41 (61 against 53 at p90).
+
+On a loaded Mac (the long class and the bench at once, a `!test` series running too: a search's 2 s bought about
+58 000 nodes instead of 130 000), before the partial answers towards a waypoint were walked: long 90 of 95, the bench 8
+false and one death. The death, lava:7:10, is older than the long dig search: the same pair dies at `--speed 0.4` 3 of
+3 with the navigator before it too (and arrives at 0.7 and above, 2 of 2 at 1). Its path walks east along a lava
+pool's edge and turns south at a node with lava straight ahead, the turn the joint of two plan-aheads; the body comes
+into the turn too fast and its box reaches 0.22 into the lava cell. The lava turn rules of point 8 do not catch it
+there (open points).
+
+On bds-fly (e2e, the Mac's bds-fly through the runner, the live budgets): `nav-cave-entry` arrived 3 of 3 (70 s each,
+no damage, 54 ticks with the head under water crossing the lake, nothing placed or broken), `nav-pillar` 2 of 2 (the
+plateau climbed, the walled yard `rule:falls`, 3 runs each), `nav-reach` 4 of 4, `nav-water` 17 of 17.
+
+## Measured: a fall closed for a moment
+
+Points 29 to 35. The Realm case they answer: the goto planned the drop at its last level and set off; 1.2 s
+later a hostile came within 16 blocks, the step-off check refused the drop (`the 5.2-block drop ahead is no longer safe`),
+the re-plan had no fall that hurts to give, and the goto ended
+`unreachable (rule falls: a 5.2-block fall (0.4 HP), no fall that hurts now: a hostile ...)` at 19.7 health.
+
+Offline (`test/unit/skills/nav-r4.test.ts`, the real navigator in the closed loop of the reach
+bench): a tower of planks 5 high on a grass floor (the dig way never digs a built block, so the only way off is a
+5-block fall, 2 HP), the goal 10 blocks from its edge, a zombie 12 blocks off brought in by the "server" and taken
+away again.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| no zombie (the control) | 1 | arrived | 2 (the fall) | 85 ticks |
+| no hold, the zombie from the start | 1 | `unreachable (rule falls: a 5-block fall (2 HP), no fall that hurts now: a hostile 13 blocks away)` | 0 | 8 ticks |
+| no hold, the zombie while the body walks to the edge (`no longer safe`, re-plan, unreachable) | 1 | unreachable, the same words | 0 | 23 ticks |
+| the zombie from tick 0 to 25 for 40 to 300 ticks | 10 | arrived 10 of 10, 9 held (6 of them refused at the edge first, 5 in an earlier run: the timing moves it; the tenth stepped off before the zombie came) | 2 each (the fall), 0 deaths | held 40 to 310 ticks, the zombie's stay and up to 0.5 s; 84 to 403 ticks in all |
+| a zombie that stays | 1 | held 600 ticks, then `unreachable (rule falls: ...; held 30 s for a hostile 13 blocks away)` | 0 | 609 ticks |
+| `hostileFallHp` 2, a zombie that stays | 1 | arrived, no hold | 2 | 85 ticks |
+| `hostileFallHp` 2 at 15 health, the zombie for 60 ticks | 1 | held 70 ticks (15 - 8 - 7 leaves nothing to fall with), arrived | 2 | 159 ticks |
+
+On bds-pve (`test/e2e/nav-hostile-fall.test.ts`, BDS 1.26.60, midnight, the bot with an iron sword and no armour, the
+reflex on): the same tower and goal built on the server, a real zombie summoned on the floor 8 blocks out (it cannot
+climb to the bot), the walk through the PvE layer with `explain` as `!goto` has it.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| no hold (`Navigator.fallHoldTicks` 0) | 10 | 10 unreachable, `rule falls: a 5-block fall (2 HP), no fall that hurts now: a hostile 12 blocks away` | 0 | |
+| the zombie taken away 2, 4, 6, 8 or 10 s into the walk (twice each) | 10 | arrived 10 of 10 | 2 each (the fall), 0 from the zombie, 0 deaths | 7.1 to 15.1 s (the zombie's time and 5 s); held 55 to 215 ticks |
+| the zombie stays | 10 | 10 unreachable after 30.3 to 30.4 s, `...; held 30 s for a hostile 12 blocks away` | 0 | |
+| `hostileFallHp` 2, the zombie stays | 10 | arrived 10 of 10, no hold | 2 each (the fall), 0 from the zombie | 4.2 s |
+
+A zombie summoned on the tower's top beside the bot (tried once) never struck it in 30 s and the reflex never struck it
+either: the goto held the 30 s and answered unreachable. A hostile that neither leaves nor comes within reach keeps the
+fall closed for the whole hold; with `hostileFallHp` the bot would have dropped.
+
+The reach bench (no mobs in its worlds; `--config live --speed 1 --worlds 20`, the owner's Mac): 2194 pairs, 5 false
+unreachable (the five of the long dig search's run), 0 deaths, damage 8 at most. The base the same day on the 2083
+pairs both runs finished (one of its workers ran out of memory in the long class, stopped there): 6 false, the sixth
+lava:7:10, the open lava-turn death, which arrived in this run; no other pair changed its answer or its cause. The mob
+e2e on the same tree: `pve-m1`, `pve-combat` and `pve-creeper` on bds-pve 20 of 20 (the goto under attack arrived in
+8.1 s at 20 health); the gauntlet's live kit on bds-gaunt, 33 cells, one death in the first run (husk-1, by
+suffocation, no mob hit, no goto running), the cell 3 of 3 alive when run again.
+
+On the Realm (deployed with the hold on and `hostileFallHp` 0): ten walks home after a flight
+(`!test goto home from cave_start 5`, twice), nine arrived, the way down from the landing spot costing up to 1.3 HP. No hold arose there:
+no hostile came within 16 while a fall was the only way. The tenth walk began on a fence top with no start node (the
+perch, points 36 to 41). The hold was first seen there with the perch's deploy: the only way down a 5.2-block fall
+(0.4 HP), a hostile 15 to 16 blocks away, the goto held its 30 s, the hostile did not leave and the answer was
+unreachable with the wait in it, at full health (`hostileFallHp`, off there, is the setting for that case; with
+`flyLandOver` on the flight stands on the landing's floor and the walk in needs no fall).
+
+## Measured: a walk from a perch
+
+Points 36 to 41. Offline (`nav-r5.test.ts`, the real navigator in the closed loop of the reach bench): a fence line on
+a grass floor, the goal 20 blocks off. Each run puts the body at a slightly different spot along the line.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| no perch, no wait, the Realm's spot on a post | 1 | `no standable node` 3 times, unreachable with no plan | 0 | 41 ticks |
+| the control: the same walk from the grass | 10 | arrived 10 of 10 | 0 | 84 ticks |
+| a post's centre | 10 | arrived 10 of 10, a perch start | 0 | 92 to 95 ticks |
+| the rail between two posts | 10 | arrived 10 of 10 | 0 | 94 to 95 |
+| the Realm's spot (the middle of a post) | 10 | arrived 10 of 10 | 0 | 93 to 94 |
+| the edge of a post | 10 | arrived 10 of 10 | 0 | 92 to 93 |
+| the end of the line | 10 | arrived 10 of 10 | 0 | 94 to 95 |
+| landing: 1 over a post, the goto asked at once | 10 | arrived 10 of 10, settled first | 0 | 97 to 101 |
+| landing, no perch | 1 | unreachable with no plan | 0 | 41 |
+| a fence on a wall of planks 4 high, a stair of planks down | 10 | arrived 10 of 10 by the stair | 0 | 142 to 145 |
+| the same wall with no stair (a 5.5-block drop) | 10 | arrived 10 of 10 | 2 each (the fall) | 106 to 109 |
+| the drop, a zombie 12 blocks off for a while | 10 | arrived 10 of 10, held for it first | 2 each (the fall) | 178 to 268 |
+| the drop at 8 health | 1 | `unreachable (rule falls: a 5.5-block fall (2 HP), no fall that hurts now: health 8 with margin 8 ...)` | 0 | 6 |
+
+On bds-pve (`test/e2e/nav-perch.test.ts`, BDS 1.26.60, noon, no mobs): a spruce fence line built by the console's
+`fill` (the server joins the posts north and south: the rows record the connection states), the goal on the grass 20
+blocks off, the walk through the PvE layer with `explain` as `!goto` has it.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| `Navigator.perch` off, `settleTicks` 0, the middle of a post | 10 | 10 unreachable, `no standable node` 3 times, no plan | 0 | 2.0 to 2.1 s (41 ticks) |
+| a post's centre | 10 | arrived 10 of 10, one plan from a perch | 0 | 4.5 to 4.7 s (91 to 93 ticks) |
+| the rail between two posts | 10 | arrived 10 of 10 | 0 | 4.6 to 4.7 s |
+| the Realm's spot (the middle of a post) | 10 | arrived 10 of 10 | 0 | 4.6 s |
+| the edge of a post (0.01 over its side) | 10 | arrived 10 of 10 | 0 | 4.5 to 4.6 s |
+| the end of the line (joined on one side only) | 10 | arrived 10 of 10 | 0 | 4.6 to 4.7 s |
+| landing: teleported 1 over a post, the walk asked at once | 10 | arrived 10 of 10, 2 to 4 ticks settling first | 0 | 4.6 to 4.8 s |
+| the fence on a wall of planks 4 high, a stair of planks down | 10 | arrived 10 of 10 by the stair | 0 | 7.0 to 7.2 s |
+| the same wall with no stair (a 5.5-block drop) | 10 | arrived 10 of 10, 3 plans from the perch (the levels up to the one that takes the fall) | 2 each (the fall), 0 deaths | 5.2 to 5.4 s |
+
+The same walk from the grass took 84 ticks offline (4.2 s; not run on the server), so a start on a fence costs the
+step down, about 8 ticks.
+
+The reach bench (`--config live --speed 1 --worlds 20`, the owner's Mac): 2541 pairs with the long class, 6 false
+unreachable, 0 deaths. On the 2194 pairs of the fall hold's run (no long class), the same 5 false unreachable and no
+pair with another answer. The sixth, a long pair interrupted at its 6600-tick budget after 107 dug blocks, is the same
+tick for tick on the base before the fall hold. On the 2394 pairs this run shares with that base, the base had one
+more false unreachable and one death: the lava pair. One worker ran out of memory (a 6 GB heap) on the sixth pair of
+long world 1, so 13 of that world's 18 pairs did not run; the base run stopped at the same pair, and a rerun of that
+world alone was still on it after 15 minutes. The mob gates on the same tree: `pve-m1`, `pve-combat` and `pve-creeper`
+on bds-pve 20 of 20. The gauntlet's live kit on bds-gaunt, 33 cells: 0 deaths and 55.3 damage in all; the lowest
+health was 1.1 in `mixed-8`, 28 of its 29.9 from a witch's potions. `nav-hostile-fall` on bds-pve passed 4 of 4.
+
+On the Realm (deployed): eight walks home after a flight (`!test goto home from cave_start`, five with `flyLandOver`
+off so that the flights end on the roofs and fence tops round the landing, three with it on). No walk began from a
+perch and none waited to settle: every body had a node under its footprint, so the perch has run on the test server
+only. Seven arrived; the eighth held for a fall (above). Four walks that began on a fence top before the perch had
+started because the body's footprint overlapped a column with a node.
+
+## Measured: a goal on a perch
+
+Points 42 to 50. Offline (`test/unit/skills/nav-r6.test.ts`, the real navigator in the closed loop of the reach
+bench, a 48 x 48 grass floor, the goal 15 blocks east; "default" is `allowBreak` off, "live" is `allowBreak` on and
+`digPenalty` 500; before n = 1, after n = 10 for each changed row, both configurations the same unless stated):
+
+| Goal | Before | After |
+|---|---|---|
+| inside a solid (planks) | unreachable: `world` (default), `rule built` after 330 ticks (live) | the same |
+| in the air | unreachable: `rule place` (live after 323 ticks) | the same |
+| no head room | unreachable: `rule place` (default), `rule built` (live) | the same |
+| a slab's upper half | arrived, on the node over the slab, 80 ticks | the same |
+| over a fence, a wall or a closed gate | unreachable: `rule place` in 1 tick (default), `world` after 333 ticks and 28 plans (live) | arrived next to it with the note, 1.73 to 1.84 from the top's centre, 66 to 67 ticks, 1 plan |
+| the same with a block of planks beside it | unreachable, as above | arrived on the top, 0.01 to 0.17 from its centre, 74 to 78 ticks, 1 plan |
+| a fence with a bottom slab beside it (a jump of 1.0) | unreachable | arrived on the top by a jump, 0.10 to 0.24 from its centre, 78 to 80 ticks |
+| a fence, the block beside it walled in (no head room for the step) | unreachable | arrived next to it with the note, 306 to 308 ticks, 24 plans, 0 failures counted |
+| a fence in a line of fences | unreachable | arrived next to it, 66 to 67 ticks |
+| a fence at a pit's edge, a block beside it (live) | unreachable | arrived on the top, 0 damage |
+| in a cauldron | unreachable: `world` (default), `rule built` (live) | arrived next to it with the note, 0.91 to 1.09 from the inside's centre, 66 to 67 ticks |
+| a column goal (a waypoint with no height) over a fence | unreachable after 328 ticks and 27 plans | arrived next to it, 66 to 67 ticks |
+| the same with a block beside it | unreachable after 324 ticks | arrived on the top, 74 to 78 ticks |
+| a fence in a deck, its four cardinal neighbours fences too (no step onto it) | unreachable: `rule place` (default), `world` after 320 ticks (live) | arrived next to it on the deck, 1.45 to 1.53 from the top's centre, 74 to 77 ticks |
+| a column goal with a fence on a roof 2 over a floor (a node under the fence) | arrived on the floor under the roof, 70 to 71 ticks | the same end and plans in 10 of 10 a configuration; ticks the same within 1, as the same run twice |
+| a fence on a tower of planks 3 high | unreachable: `rule place` (default), `world` (live) | unreachable `rule place` in both: nothing in reach of it is a node, and a goto places no blocks |
+
+Damage 0 and no death in every row.
+
+On bds-pve (`test/e2e/nav-perch.test.ts` goal cases, BDS 1.26.60, noon, no mobs): one post built by the console's
+`fill` on the grass, the walk from 20 blocks off through the PvE layer with `explain` as `!goto` has it, the default
+settings.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| `Navigator.perchGoals` off, a goal over a spruce fence | 10 | 10 unreachable, `rule place` | 0 | 1 tick |
+| a goal over a spruce fence | 10 | arrived 10 of 10 next to it with the note, 1.72 to 1.82 from the top's centre | 0 | 4.1 to 4.2 s (83 to 84 ticks) |
+| a goal over a cobblestone wall | 10 | arrived 10 of 10 next to it, the same | 0 | 4.1 to 4.2 s |
+| a goal over a closed fence gate | 10 | arrived 10 of 10 next to it, the same | 0 | 4.1 to 4.2 s |
+| the fence with a block of planks beside it | 10 | arrived 10 of 10 on the top, 0.00 to 0.17 from its centre | 0 | 4.5 to 4.7 s (91 to 95 ticks) |
+| the wall with a block beside it | 10 | arrived 10 of 10 on the top, the same | 0 | 4.5 to 4.7 s |
+| the gate with a block beside it | 10 | arrived 10 of 10 on the top, the same | 0 | 4.5 to 4.7 s |
+
+Starting inside a bowl (point 47), 10 starts a block, at the centre and at offsets up to 0.25 along x and z, the goal
+15 blocks off: cauldron 10 of 10 in 70 to 94 ticks, composter 10 of 10 in 69 to 93, no damage.
+
+The 249 rows of `nav-r5.test.ts`'s shapes table (`R5_SHAPES_OUT`) were written on the base tree and on this one: the
+files are byte for byte the same.
+
+The reach bench (`--config live --speed 1 --worlds 20`, the owner's Mac): 2541 pairs, 0 deaths, max damage 8,
+compared pair by pair with the perch's run. Its six (five false unreachable and long:18:3 interrupted at its 6600-tick
+budget) are the same pairs with the same causes. One more pair, caves:5:10, ended `unloaded` after 1109 ticks and 30 s
+of wall time; in the perch's run it arrived in 2781 ticks. It ran while three unit suites shared the host. Run alone it
+arrived 3 of 3 on the Mac (2655 to 2657 ticks, 9.7 s) and once each on the PC on this tree and on the base (2797 and
+2796 ticks). No other pair changed its answer or its cause. As before, one worker ran out of memory (a 6 GB heap) in
+the long class. On the final tree (the column rule and the beside goal) the bench again: 2541 pairs, 0 deaths, max
+damage 8; four pairs changed. caves:5:10 is `unloaded` again, and the base ends it the same way when its whole world
+runs (1206 and 1208 ticks, 15 dug). long:2:13 (interrupted at its budget) and long:7:16 (`budget`) arrived in the
+perch's run, and long:18:3 (interrupted there) arrived. On the PC, three pairs at a time, the base and this tree gave
+long:2:13 interrupted and long:18:3 arrived on both, and long:7:16 arrived on the base and not here; run alone on this
+tree long:7:16 arrived (3796 ticks against the base's 3765, 90 dug both). No bench record carries the note of a walk
+that ended next to a perch goal.
+
+The mob gates on the same tree: `pve-m1`, `pve-combat` and `pve-creeper` on bds-pve 20 of 20; `nav-hostile-fall` 4 of
+4; `nav-perch`'s start cases 90 of 90 with the perch's times; the gauntlet's live kit on bds-gaunt, 33 cells, 0 deaths,
+52.2 damage in all, the lowest health 1.9 in `mixed-8` (28 of its damage from a witch's potions); `gaunt-mine` 2 of 2
+and `mine-cave` on bds-farm 4 of 4. On the final tree: `pve-m1` and `pve-creeper` passed and `nav-hostile-fall` 4 of 4.
+`pve-combat` failed one or two of its 12 tests in 3 of 4 runs, the base in 2 of 3 the same evening, the two-zombie
+flank test failing on both, so the server was flaky that evening. The gauntlet had one death, creeper-4 by
+suffocation with no goto running; run again, 5 of 5 alive on this tree and 5 of 5 on the base. On the merged tree:
+the unit suite three times on the test host, `nav-perch`'s goal cases 35 of 35 with the same numbers, `pve-combat` 12
+of 12.
+
+On the Realm (deployed): a goal on the cell over a closed fence gate that stands in a fence line on the ground, walked
+to from the home: 5 of 5 arrived next to it with the note, 2.03 to 2.07 from the top's centre, no damage; one walk in
+112 ticks and four longer ones in 147 to 152, 1 plan in four and 3 in one. Ordinary walks on the same build: home
+from a roof's deck 2 of 2 (14.1 s a run) and home from the gate 3 of 3 (10.4 s), no damage; the home's chest probe
+found 90 of 193 containers in reach, as before the change. Not seen there: a walk that ends on a top and a column goal
+(none can be asked for in chat). Found there: a fence under a roof's eave (a block 1.5 over the fence's top) is no
+perch: as a start (the body put on the top by `/tp`) the server holds the body there in its 1.49-high pose, `no
+standable node` three times and unreachable after 41 ticks with no plan; as a goal the walk went up to the deck and
+stood one block from the fence, then planned 17 times in 1248 ticks (62 s) and answered unreachable (points 51 to 54
+fixed both).
+
+## Measured: a body held low and a block goal nobody stands in
+
+Points 51 to 59. The server's behaviour under an eave (the probe cases of `test/e2e/nav-low.test.ts`, bds-pve, BDS
+1.26.60, 1 run a case and a key in four eaves) is in docs/dev/pathfinding.md "A walk that starts where the body is held
+low".
+
+On bds-pve (`test/e2e/nav-low.test.ts`, BDS 1.26.60, noon, no mobs): the fence line under the eave as in the probes,
+each walk through the PvE layer with `explain` as `!goto` has it, at the default settings. The start cases walk from
+the top to 15 blocks east on the grass. A run's spot moves by up to 0.04 along the line.
+
+| Case | n | Result | Damage | Time |
+|---|---|---|---|---|
+| `Navigator.lowPerch` off, from the top's centre, planks eave | 10 | 10 unreachable, `no standable node` 3 times, 0 plans | 0 | 41 ticks (2.0 to 2.1 s) |
+| from the top, planks eave: centre / offset along the line / offset across it | 10 each | arrived 10 of 10 each, 1 plan, 0 corrections, 0.03 to 0.08 from the goal | 0 | 77 to 81 ticks (3.8 to 4.0 s) |
+| the same, a bottom stair half as the eave | 10 each | the same | 0 | 77 to 81 ticks |
+| the same, a top stair half as the eave | 10 each | the same | 0 | 77 to 81 ticks |
+| set 0.5 over the top and the walk at once (8 of 10 started with the state saying on the ground) | 10 | arrived 10 of 10, the settle wait 0 to 2 ticks, 1 correction (the landing) | 0 | 80 to 82 ticks (4.0 to 4.1 s) |
+| a goal on the cell over the fence, before | 10 | 10 unreachable, `rule place`, 0 plans | 0 | 1 tick |
+| the same goal, planks eave / bottom stair eave | 10 each | arrived 10 of 10 next to it with the note, 1.33 from the goal cell (1.76 from the top's centre) | 0 | 66 ticks (3.3 s) |
+| a block of planks as the goal, `beside` off / on | 10 / 10 | unreachable `world` in 1 tick / arrived 10 of 10 next to it with the note, 0.87 from the cell | 0 | 66 ticks (3.3 s) |
+| planks where the head goes, `beside` off / on | 10 / 10 | unreachable `rule place` in 1 tick / arrived 10 of 10 next to it, 0.87 | 0 | 66 ticks |
+| a cell 2 over the grass, `beside` off / on | 10 / 10 | unreachable `rule place` in 1 tick / arrived 10 of 10 under it, 2.0 | 0 | 69 ticks (3.4 to 3.5 s) |
+
+Offline (`test/unit/skills/nav-r7.test.ts`, the real navigator in the bench's closed loop, the Mac): a 48 x 48 grass
+floor, the fence line and the four eaves as on the server, both the default and the live settings (`allowBreak` on,
+`allowPlace` off, `digPenalty` 500). The start: with `lowPerch` off unreachable in 41 ticks with 0 plans and 3
+failures, in every eave and configuration; with it, at the centre and the two offsets, 10 runs each, arrived 240 of 240
+in 77 to 81 ticks, 1 plan, 0 damage; set 0.5 over the top, arrived 10 of 10 in 80 ticks. The goal over the fence:
+before, unreachable `rule place` in 1 tick (default), and `world` after 323 to 330 ticks and 28 plans (live); after,
+next to it with the note, 80 of 80 in 66 ticks, 1.74 to 1.75 from the top's centre, 0 damage.
+
+A `block` goal nobody stands in (`nav-r7.test.ts`, the goal 15 blocks east, the Mac, n = 1 a row offline; the changed
+kinds also ran 10 of 10 on bds-pve, above; "after" is with `beside`, without it every row is the "before" column):
+
+| Goal cell | Before, default | Before, live | After, default | After, live |
+|---|---|---|---|---|
+| inside natural stone underground | arrived, dug in, 320 ticks, 24 plans | arrived, dug in, 103 ticks | the same | the same |
+| inside a stone boulder on the grass | arrived, dug in, 301 ticks, 24 plans | arrived, dug in, 83 ticks | the same | the same |
+| inside a block of planks | unreachable `world`, 1 tick | unreachable `rule built`, 328 ticks, 28 plans | next to it, 66 ticks, 1 plan, 1.02 from the cell | the same |
+| a fence block's own cell | unreachable `world`, 1 tick | unreachable `rule built`, 328 ticks | next to it, 66 ticks, 1.02 | the same |
+| no head room, planks over the cell | unreachable `rule place`, 1 tick | unreachable `rule built`, 328 ticks | next to it, 66 ticks, 1.02 | the same |
+| no head room, stone over the cell | unreachable `rule place`, 1 tick | arrived, the stone dug, 83 ticks | next to it, 66 ticks | arrived, dug, as before |
+| in the air 1, 2, 5 over the floor | unreachable `rule place`, 1 tick | unreachable `rule place`, 314 to 328 ticks, 28 plans | under it, 69 ticks, 1 plan | the same |
+| in the air 6 over the floor | unreachable `rule place`, 1 tick | unreachable, 311 ticks | the same | the same |
+| in water | arrived, 66 ticks | arrived, 66 ticks | the same | the same |
+| in lava | unreachable `world`, 1 tick | unreachable `world`, 350 ticks | the same | the same |
+| a fence on a tower 3 high | unreachable `rule place`, 318 ticks | unreachable `rule place`, 321 ticks | the same | the same |
+
+Damage 0 and no death in every row.
+
+The perch's 249 shape rows were written on the base tree and on this one: byte for byte the same. The perch goals'
+396 table rows have the same replies, notes, ends, plans and damage on both trees; in 29 of them the ticks differ by
+1, within the 66 to 67 given for the same rows.
+
+The reach bench (`--config live --place off --speed 1 --worlds 20`, the Mac, alone on the host): 2541 pairs, 0 deaths,
+0 stranded, max damage 8, and 8 false unreachable, the count of the perch goals' final run: caves:2:12, caves:17:11,
+pits:2:13, hills:16:1 and unknown:13:17, plus caves:5:10 (`unloaded`, also the base's answer when its whole world
+runs), long:2:13 and long:18:3 (both interrupted at their 6600-tick budget). The perch goals' per-pair results were
+not at hand, so the first five were compared by count only. That run named long:2:13 and long:7:16; here long:7:16
+arrived and long:18:3 did not: the long pairs whose corridors are planned under a 500 ms search limit move with the
+host's load. No bench walk started from a low perch or ended with a beside note: the bench's worlds have no eave over
+a fence, and the bench passed no `beside`. One worker ran out of memory (a 6 GB heap) in the long class.
+
+The mob gates on this tree: `pve-m1` 4 of 4, `pve-creeper` 4 of 4, `nav-hostile-fall` 4 of 4 and `pve-combat` 12 of 12
+on bds-pve; the gauntlet's live kit on bds-gaunt, 33 cells, 0 deaths, 48.1 damage in all, the lowest health 1.3. On
+the merged tree: `nav-low` with 5 runs a case, 75 of 75 walks as in the table (the starts 77 to 83 ticks, the goals 66,
+the kinds 66 to 69, the before cases unreachable in 41 ticks and in 1 tick), `nav-perch`, `nav-hostile-fall` and
+`pve-m1` passed; the unit suite on the Mac passed three runs (2 880 tests each), and a fourth failed the worker test's
+interim timing, a known flake on a loaded host.
+
+On the Realm (deployed; the `!test goto` series, which sets the body down, sends `!goto` and counts the end): a spruce
+fence on a deck under a roof's eave, the eave's stairs 1.5 over the fence's top.
+
+- The start: the body set 0.5 over the top and a walk home of 55 blocks asked at once, 3 runs: 3 of 3 arrived in 237
+  to 239 ticks (14 s with the series' own steps), 0 damage. The log each time: the settle wait (4 ticks), `starting
+  from a perch ... (on spruce_fence: no standable node there; under 1.8 of head room, the body held crouched)`, the
+  server's pose line with the 1.49 box, one plan from the perch (a second, ordinary one on the way in one run), and no
+  correction but the teleport's own. Before: `no standable node` three times and unreachable after 41 ticks.
+- The top as a goal, from the deck one block away, 3 runs: 3 of 3 `arrived at ... (the goal's cell ... (on
+  spruce_fence) cannot be stood on (under 1.8 of head room: a body gets onto it only crouching): stopped 1.8 blocks
+  from it)` after 2 ticks and 1 plan. Before: unreachable after 1248 ticks and 17 plans.
+- The fence block's own cell as a goal, from the home, a walk of 51 blocks, 2 runs: 2 of 2 arrived next to it with the
+  note (`inside spruce_fence, no room for a body in it`), 1.02 from the cell, in 184 and 192 ticks, 0 damage.
+- As before: the goal over a closed gate 2 of 2 next to it with its note (2.04 from it); an ordinary walk home 2 of
+  2; the home's chest probe the same count as before the deploy; no damage in the 12 runs.
+
+Not seen on the Realm: a goal in the air or under a block where the head goes (the test server only), and a low perch
+a flight ended on (flights have landed on the chosen site since `flyLandOver`). One reply of the three in a row at the
+fence was dropped by the chat rate limit (older than this change); the log has the line.
+
+## Measured: a goto that stands as near as it gets
+
+Points 60 to 69. The two Realm trips (a sweep of 45 `!test goto` trips to every saved waypoint and a sample of pairs):
+the portal's cell, the walk 1.1 blocks from it, `unreachable (budget ...)` after 1303 ticks and 15 plans (65 s
+standing); the cell over a lone block in a pit (the waypoint saved on ground since dug away, the block 3 under the
+cell), the walk at the pit's edge 6 from the cell (5.5 across: a jump of 5.5 is no move the planner has), the "why"
+searches found the way with `place` lifted (75 nodes), `unreachable (rule place ...)` after 875 ticks, 44 s still.
+
+Offline (`test/unit/skills/nav-r8.test.ts`, the real navigator in the bench's closed loop, the Mac at the live
+wall-clock budgets, 10 runs a row, the start offset by up to 0.4 across the line). The portal: a frame along x with its
+bottom row flush with the grass, the goal the portal's lower west cell, the walk from 15 blocks off. The pit: grass with
+a pit 11 wide and 12 deep dug round the goal's column, one post left in it with its top 3 under the goal's cell, the
+walk from 15 off. "Still" is the ticks from the body's last move to the answer. "Before" is `Navigator.nearEnds` off,
+with `beside`.
+
+| Case | Before, default | Before, live | After, default | After, live |
+|---|---|---|---|---|
+| a goal cell inside a nether portal | unreachable `rule place`, 1 tick, 0 plans, 15 from it | unreachable `world`, 355 to 362 ticks (still 287 to 295), 29 plans, 1.0 to 1.2 from it | next to it with the note, 69 to 70 ticks, still 1, 1 plan, 0.9 to 1.0 from it | the same |
+| a goal cell over a lone post in a pit | unreachable `rule place`, 329 to 333 ticks (still 284 to 287), 30 plans | unreachable `rule place`, 414 to 436 ticks (still 368 to 390), 29 plans | `stopped short` 6.1 from it, `the rest needs a block placed`, 61 to 62 ticks, still 16 to 17, 7 plans | the same, 58 ticks, still 12, 6 plans |
+
+Damage 0 and no death in every run. Also (1 run each): a goal over a post in a pit 25 wide, the edge 11.5 off, keeps
+the ladder (unreachable after 284 ticks); the pit without `beside` stays unreachable; a goal cell over a path block
+arrives on it with no note, feet 0.06 under the cell's floor (before: the note
+`(air, 0.06 over the floor) ... the walk ends under it: stopped 0.07 blocks from it`); a cobweb's cell ends next to it with the note; a fence on a tower 3 high,
+the eye within 3.9 of the cell, arrives within reach with the note (4.15 from the cell).
+
+On bds-pve (`test/e2e/nav-near.test.ts`, BDS 1.26.60, noon, no mobs, 10 runs a case, the PvE layer's walk with
+`explain` and `beside` as `!goto` gives it; the default settings, and `allowBreak` on as live; each site on a platform
+of stone 14 high so the pit fits; this PC's times):
+
+| Case | Before | After |
+|---|---|---|
+| portal, default | unreachable `rule place`, 1 tick | next to it, 66 to 67 ticks (3.3 s), 1 plan, 1.3 to 1.45 from the cell, still 0 |
+| portal, `allowBreak` on | unreachable `budget`, 773 to 777 ticks (38.6 to 38.9 s), still 717 to 720 | next to it, 66 to 67 ticks, the same |
+| pit, default | unreachable `rule place`, 358 to 371 ticks, still 308 to 321 | `stopped short` 6.1, 152 to 165 ticks, still 102 to 115 (5.1 to 5.8 s), 9 plans |
+| pit, `allowBreak` on | unreachable `rule place`, 626 to 669 ticks, still 580 to 623 (29 to 31 s) | `stopped short` 6.1, 380 to 382 ticks, still 334 to 336 (16.7 s), 9 plans |
+
+Damage 0, no death and no portal travel in the 80 runs. The pit with `allowBreak` on is the slow one: the platform is
+14 blocks of stone, so every search that may dig is cut by its budget, and the cut rule runs the next levels'
+searches, the last level's bigger and long dig searches and the open walk before it answers. In the closed loop the
+same shape answers in 12 ticks: there the searches are not cut.
+
+The ladder's tests with `beside` (`REACH_SIM_BESIDE=1`): nav-r2, nav-r3, nav-r4, nav-digway and nav-reach, 69 of 69
+passed (this PC). The earlier rows (`R5_OUT`, `R6_OUT`, `R7_OUT`, the base tree and this one, this PC): the perch
+starts' 103 rows and the perch goals' 396 have the same replies, notes, plans and ends; 27 and 70 rows differ in their
+ticks, all by 1 but one by 2. Two runs of the base tree differ the same way (21 and 69 rows by 1 tick, one by 3): the
+closed loop waits on the worker's answers by the wall clock. The held-low rows (398): the same, plus four that moved on
+purpose. With `beside`, a goal inside natural stone (underground, and a boulder) with the default settings is still dug
+into, in 103 and 82 ticks with 5 and 4 plans where it took 322 and 302 ticks and 24 plans (the near end goes to the
+dig way's level at once); and the fence on a tower 3 high now arrives within reach with the note in 71 and 74 ticks
+where it was unreachable `rule place` after 319 and 344.
+
+The reach bench (`--config live --place off --speed 1 --worlds 20 --jobs 4`, the Mac, alone on the host; 2541 pairs;
+this tree without `--beside` stands for the base, since nothing of the near end runs without `beside`):
+
+- Without `beside`: 2464 at the goal, 0 deaths, 0 stranded, max damage 8, 6 the oracle reaches and the walk did not
+  (caves:2:12, pits:2:13, unknown:13:17, hills:16:1, caves:17:11, long:18:3; the previous run had 8).
+- With `beside` (`--beside`): 2465 at the goal, 26 more arrived within reach with the note, 21 stopped short, 0
+  deaths, 0 stranded, max damage 8, 3 the oracle reaches and the walk did not (caves:2:12 and caves:17:11 unreachable
+  as before, hills:16:1 stopped short 7.8 from its goal: `no way nearer found within the searches' budget`). 47 pairs
+  had a near end; from the last move to the answer 42 to 534 ticks, the median 374.
+- One pair at the goal without `beside` was not with it: pits:3:9 (a 2 x 2 tower 12 high, which the oracle calls `rule
+  place`). Its log has no near end: the body never stood within 8 of the goal. Run alone on this PC, 3 times each
+  way, it arrived 6 of 6 (2216 to 2218 ticks, 38 dug) with and without `beside`: among 4 jobs at once its searches,
+  all cut by their budgets, come out differently.
+- Two pairs arrived with `beside` and not without: unknown:13:17 and long:18:3 (the long pair that swaps with the
+  host's load under the 500 ms corridor limit).
+
+A first version (one search at the last level, or the long dig search, after any near end) lost pits:13:11 on the
+bench (stopped short 6.1 under the goal on a 2 x 2 tower that the dig way's level climbs). The same pair on the base
+tree arrived on the Mac's first bench run and was unreachable on this PC's.
+
+Gates: lint; the unit suite on the Mac three times (2 900 tests, 3 of 3 passed); on bds-pve `nav-low` (24),
+`nav-perch` (16), `nav-hostile-fall` (4), `pve-m1` (4), `pve-creeper` (4), `pve-combat` (12) passed, and `nav-low`'s
+`beside` cases again on the final tree.
+
+On the Realm (deployed; `!test goto <waypoint> from home 1`, six trips, no damage, no death):
+
+- The portal's cell: decided before the first plan (`(portal) cannot be stood on (portal: a cell the walk never
+  enters): the walk ends next to it`), walked to with 1 plan in 57 ticks, and answered `arrived at ... (...: stopped
+  1.42 blocks from it)` 2.8 s after the walk began. The trip took 31 s where it took 95 s (65 s of them searches from
+  1.1 blocks off, then `unreachable`).
+- The cell over the lone block in the pit: every search was cut by its budget there, so the slow rule ran: the next
+  two levels' searches (the body went from 5.1 to 3.3 blocks off on the first), the bigger and the long dig search, the
+  open walk, then the "why" searches (`place lifted: found, 61 expanded`). The answer came 19.5 s after the first near
+  end, 15 s after the last move: `arrived at ... (the goal's cell ... (air, 3 over the floor) cannot be reached (the
+  rest needs a block placed (a goto places no blocks)): stopped 3.35 blocks from it)`, an arrival with the note and not
+  `stopped short` because the node nearest the cell has the eye within 3.9 of it. Before: 44 s of searches from the
+  pit's edge 6 blocks off, then `unreachable`.
+- The others as before: the air cell 2 over a floor ended under it with its note; two ordinary waypoints and a trip
+  home arrived in their usual times; a waypoint in the End answered `is in the End, not in the overworld`.
+- The scoring: the six runs were scored by their replies (`reply` `ok` five times, `fail` once, `replyDistance` set
+  for the three noted arrivals). Replayed over the 207 goto runs recorded there before: 205 score as they did, and the
+  two runs that ended `unreachable` 1.1 blocks from the portal go from arrived to `short`.
+
+## Open points
+
+From the guide's limits, per part (the rules: docs/dev/pathfinding.md "Reachability"):
+
+- The bench: its worlds are generated, not real places (the incident fixtures are the exception); the 'unknown' class
+  has no coarse layer, so a goal far past a maze of cliffs can still time out (the body has no memory of where it has
+  been); the explanation costs a few seconds of searching before the reply; a rule pair is named by what opens the
+  way alone, which is not always what the owner would change.
+- A cave replica: the cave flight's walk down from the roof opening does not arrive: the dry floor under the opening is
+  a pocket the cave cannot be walked to from. The only walk out of it digs up 6 blocks and goes round over the
+  surface: about 500 nodes, exactly 12 digs, most of it outside the loaded world; the goto there answers
+  `rule:dig_budget` (the bench's closed loop on the replica's cells). A loaded goal whose only way runs through
+  unloaded world is not given the frontier end, which would walk a sealed goal's goto off into the unknown.
+- The live settings: a ledge more than 8 levels over open flat ground with nothing in between is not pillared to (a
+  goal there is); the stranded fallback (ways down: the own pillar dug, a stair dug) is not added, no stranded end
+  having been measured once the corridor stopped aiming into the air; with `allowBreak` the level 1 and the open walks
+  dig many blocks at times (291 on one cave pair of the bench, the 90th percentile 37); a goto whose searches were cut
+  and whose "why" way breaks a rule plans on weighted once more before answering (about 20 s more before a rule
+  answer); the long class and the incident fixtures are the only walks over a few hundred blocks measured; the
+  waypoint marks in every mode (point 21) have no guard test.
+- Long dig ways: a stair dug down from open ground is planned only towards a goal below the node (`digDescend`), so a
+  ravine crossed towards a waypoint at or above its rim is found only when the corridor puts a waypoint lower (it did on
+  every long pair, 19 of the 35 with the goal above the start); the long dig way digs about twice what the oracle's
+  does (p90 2.25 x); the coarse layer still sees a ravine as open air (its dig portals are not changed); the
+  follower's corner shortcut that left lava:20:5's path at the same corner every lap (the aim running ahead of the
+  passed node) is not changed; the follower's turn by lava at a plan-ahead joint (lava:7:10 at `--speed 0.4`) is open.
+- The fall hold has run on the test server; on the Realm one hold ran its 30 s with the hostile staying.
+- The perch has run on the test server only (no Realm walk began from a perch); a walk that ends on a perch top and a
+  column goal have run offline and on the test server only.
+- Not seen on the Realm: a goal in the air or under a block where the head goes, and a low perch a flight ended on.
+- `commands-portal.ts` builds `in the ${dimensionName(...)}` in several lines (`already in the the_end`,
+  `beds explode in the the_end`).

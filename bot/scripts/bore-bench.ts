@@ -1,4 +1,4 @@
-// docs/flight.md "Windows beside the walk": the corridor e2e's trip offline: the corridor world
+// docs/dev/flight-routes.md "Windows beside the walk": the corridor e2e's trip offline: the corridor world
 // (test/unit/skills/fly-corridor-world.ts), the body `--inside` blocks inside the mouth, the executor over the stub
 // corridor with the cave style's windows (cave/bench.ts flyTrip), one trip per burn. `--lead on` flies the windows'
 // trackers with TrackerRules.refClear.

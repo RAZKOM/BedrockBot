@@ -1,16 +1,16 @@
-// docs/flight.md "Corridor flight", decision 0067: a long `!fly` along a coarse corridor. commands-fly.ts
+// docs/dev/flight-routes.md "Corridor flight", decision 0067: a long `!fly` along a coarse corridor. commands-fly.ts
 // hands over to `runCorridorTrip` when `corridorWanted` (skills/fly/corridor/registry.ts) says so: the task has
 // a corridor provider (the coarse layer, or the e2e's stub), `flyCorridor` is not off, and the goal
 // is far and covered. The executor (skills/fly/corridor/executor.ts) gets its ports here: the cruise (the
 // FlyProcess built as `!fly` builds it, passed in by commands-fly), the underground windows (UnderFlyProcess on
 // the chain of trackers, the worker's planner), the walk (the navigator's unwrapped walk), the live model's
 // cells and chunks. The chestplate goes back on at the end.
-// docs/flight.md "A window under a roof refills from the box": a window whose loose rockets are
+// docs/dev/flight-routes.md "A window refills its rockets from the box": a window whose loose rockets are
 // low is proven on what the refill from the fireworks box will give (kit.ts rocketsForWindow) when the refill can be made
 // where the body stands under a roof (kitops.ts refillCheck `under`, no hostile in reach), and refills before it flies
 // when its loose rockets are fewer than its plan fires plus a reserve (kit.ts windowRefillWanted). With nothing loose and
 // no refill possible here the window is not proven (the executor walks to its first goal and tries again from there).
-// docs/flight.md "Windows beside the walk", decision 0091: `flyWayWindow` flies one window under a
+// docs/dev/flight-routes.md "Windows beside the walk", decision 0091: `flyWayWindow` flies one window under a
 // roof beside a `!goto`'s walk (commands-fly.ts wayWalk) on the same ports, with no corridor and no refill.
 import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
@@ -62,7 +62,7 @@ export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
 /**
  * no refill from the fireworks box with a hostile this near (blocks, feet to feet): the refill stands still about
  * 2 s with the box down and a window open, the time a zombie walks 4 or 5 blocks; the same 8 the eat floor keeps from every
- * mob before a bite (docs/pve.md "The floors").
+ * mob before a bite (docs/dev/pve.md "The floors").
  */
 export const REFILL_MOB_REACH = 8;
 
@@ -248,7 +248,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
 export const WAY_PLAN_OFF = 0.5;
 
 /**
- * docs/flight.md "Windows beside the walk": one window under a roof beside a walk, from where the
+ * docs/dev/flight-routes.md "Windows beside the walk": one window under a roof beside a walk, from where the
  * body stands, on the plan proven from there (the first tracker flies it): the elytra on, the rockets into the hotbar, no
  * refill (a window that would need one is walked: waywin.ts wayGate keeps a reserve), the flight, the touchdown. The
  * fall watch takes the window's air as intended; a death or the health under CORRIDOR_HEALTH_MIN ends it as it ends a

@@ -21,7 +21,7 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  * The licence text is in ./LICENSE; the port is listed in THIRD_PARTY_NOTICES.md at the repo root.
  */
-// docs/pathfinding.md "Nodes and moves": the moves that dig, as Baritone's movements
+// docs/dev/pathfinding.md "Nodes and moves": the moves that dig, as Baritone's movements
 // compute them (the cells each move breaks, in the order the follower breaks them, and the cost), over
 // our grid (nav/grid.ts NavGrid as a CellReader), our tick costs (nav/costs.ts) and the shared rule set
 // (./helper.ts: `getMiningDurationTicks` with `avoidBreaking`, the owner's rules included). nav/astar.ts

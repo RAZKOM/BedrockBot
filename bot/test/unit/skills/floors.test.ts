@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the guard tests for the health rule's order
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the guard tests for the health rule's order
 // (pveFloor) and the seal-in's block choice and cells (skills/survival/seal.ts).
 import { describe, expect, it } from 'vitest';
 import { RuntimeSettings } from '../../../src/config/settings.ts';

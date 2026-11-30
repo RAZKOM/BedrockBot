@@ -1,0 +1,499 @@
+# Farming: how it works
+
+This guide covers `!farm` (`bot/src/skills/farm`): the crops and their packets, trampling, the field and its route,
+the greedy loop, seeds and deposits, and the starter farm of `!farm new` with its water, seeds and the farm chore.
+What to type and what the bot says is in the user guide, [../farming.md](../farming.md). The decisions it rests on:
+[0016](../decisions/0016-farming-and-mining.md) (the farmer, trampling by where it stands),
+[0021](../decisions/0021-farm-mine-processes-ore-memory-forests.md) (the process, plantings that do not race pickups),
+[0102](../decisions/0102-starter-farm.md) (the starter farm, the farm chore and bread),
+[0105](../decisions/0105-starter-farm-water-seeds.md) (water and seeds for the plot) and
+[0142](../decisions/0142-farm-field-and-route.md) (the field and its route). The loop is the sibling of GatherWoodTask
+([wood.md](wood.md)); placing is in [../interaction.md](../interaction.md), digging in [../digging.md](../digging.md).
+The measurements are in those decisions.
+
+## The API
+
+```ts
+import { createFarmer } from './skills/farm/index.ts';
+const { farm } = createFarmer({ skills, world, loop, source: conn, hotbar, containers }, { useBoneMeal: () => settings.useBoneMeal });
+void farm.start({ center: { x: 10.5, y: -60, z: 3.5 }, radius: 8 });   // runs until farm.stop()
+farm.state;   // scan | walk | harvest | bonemeal | plant | collect | to_chest | deposit | waiting | full | stopped | failed
+farm.stats;   // harvested, planted, boneMealUsed, boneMealGrown, trips, deposited, trampleRoutesRefused, harvestTicks, plantTicks ...
+```
+
+`!farm [radius] [wait]` takes a radius 1..64 (`MAX_FARM_RADIUS`; was 32; 64 is four chunks, still loaded and ticked
+around the bot), default 8 (`DEFAULT_FARM_RADIUS`). It farms the farmland around where the bot stands and follows the
+field as it walks (`farming r=8 around 10 -60 3, following the field`); `!farm 8 wait` keeps the field within the
+radius of the start, re-scanned every minute until stopped. `!farm` stops a running `!mine` (they exclude each other).
+
+## Files
+
+| File | What |
+|---|---|
+| `bot/src/skills/farm/crops.ts` | `CROPS` (block, seed, produce, mature stage), `growthOf`, `isMature`, `fieldCell`, `scanField` (pure) |
+| `bot/src/skills/farm/farmer.ts` | `FarmTask` (the loop; the route runner, `depositPlan`, the take-back, `foundLine`, `endLine`), `workInReach`, `routeTramples`, `floorOf`, `eyeAt` |
+| `bot/src/skills/farm/route.ts` | the field (`floodField`) and its route (`planRoute`), pure |
+| `bot/src/skills/farm/click.ts` | `ItemClicker.useOn(p, item)`: an item used on a block (bone meal), resolved on the block's update |
+| `bot/src/skills/farm/index.ts` | `createFarmer`, `createMiner` (wiring onto BotSkills / World / InputLoop / Hotbar / Containers) |
+| `bot/src/tasks/process/farm.ts` | `FarmProcess` |
+| `bot/src/chat/commands-farm.ts` | `!farm`, `!mine`; `registerFarmCommands` (called from tasks/registry.ts); `farmerOf`, the `!farm new` hook |
+| `bot/src/skills/farm/plot.ts` | the starter plot's site (`findPlotSite`, `checkSite`), `ownBase`, `onRim`, `TILLABLE` (pure) |
+| `bot/src/skills/farm/setup.ts` | `FarmPlotJob` (seeds, water, clear, till, plant, fence), `fenceItems`, `hoeCarried`, `breakForSeeds`, `mixedFence` |
+| `bot/src/skills/farm/water.ts` | surface water for the plot (`surfaceSource`, `openAbove`), pools (`poolsOf`, `waterPools`), the search legs (`searchLegs`) (pure) |
+| `bot/src/tasks/process/farm-new.ts` | `FarmNewProcess` (`farmnew`), `FarmChore` (`farmchore`, `farmFood`) |
+| `bot/src/chat/commands-farm-new.ts` | `!farm new [n]`, the site and own-base checks, the hoe and fence obtain steps, bread, `fieldCount`, `plotSizeAt` |
+| `packs/truth/src/farm.ts` | `truth:field`, `truth:crops` |
+| `docker/compose.farm.yml` | `bds-farm` |
+
+## Crops
+
+Block states on BDS 1.26.60:
+
+| Crop block | Seed item (planted) | Produce | States | Mature | Drops seen (one crop each) |
+|---|---|---|---|---|---|
+| `wheat` | `wheat_seeds` | `wheat` | `growth` 0..7 | 7 | 1 wheat + 0..3 seeds |
+| `carrots` | `carrot` | `carrot` | `growth` 0..7 | 7 | 2 carrots (probe) |
+| `potatoes` | `potato` | `potato` | `growth` 0..7 | 7 | 3 potatoes (probe) |
+| `beetroot` | `beetroot_seeds` | `beetroot` | `growth` 0..7 | 7 | 1 beetroot + 2 seeds (probe) |
+
+Farmland is `farmland` (`moisturized_amount` 0..7; collision top 0.9375, so the planner stands on it as a partial floor
+in its own cell). Crops have no collision box and hardness 0. Sweet berries are not farmed: harvesting them is a click
+with a hand that does NOT hold bone meal, and the bush is a hazard in the planner (`terrain/classify.ts`);
+`ItemClicker.useOn(p, null, { avoid: ['bone_meal'] })` can do the click, the loop does not use it yet.
+
+## Packet facts
+
+Verified on BDS:
+
+- **Planting** is PlaceSkill's placement unchanged: `inventory_transaction` item_use / click_block on the **top face
+  (1) of the farmland** with the seed in the selected slot as `held_item`
+  (`skills.place(cropCell, { face: 'up', item: 'wheat_seeds' })`). The server answers 1 to 2 ticks after the click with `update_block` = the crop at `growth` 0 (3
+  to 4 ticks from the call with the look); the truth pack sees `playerInteractWithBlock` (farmland, face Up, the seed)
+  and `playerPlaceBlock` (the crop block). Same for carrot, potato, beetroot_seeds.
+- **Bone meal** is the same click on the **crop** (face up) with `bone_meal` held. The server answers 2 ticks after the
+  click with the crop's new `growth` (probe: 0 -> 4 -> 7, i.e. 2 to 5 stages per use, two uses from 0) and one bone
+  meal less; `playerInteractWithBlock` (wheat, Up, bone_meal). On a mature crop the click does nothing the farmer
+  needs. `ItemClicker` resolves on that `update_block` (`rejected` when the block came back unchanged).
+- **Harvest** is a dig of the crop: hardness 0, 1 bot tick from the call to the `update_block` (any tool, the hand is
+  chosen when no tool helps). An immature crop is never dug by the farmer.
+
+Measured on a 9 x 9 field: harvest 1 tick median (0 to 2; table 0, hardness 0); planting 4 ticks median (3 to 4) from
+the call (2 look ticks + 1 to 2 for the answer); about 0.9 s per crop for a full harvest-and-replant cycle, walking and
+collecting included (decision 0016 "Measured: farming").
+
+## The farm as a process
+
+`!farm` adds a `FarmProcess` (`bot/src/tasks/process/farm.ts`, user priority 40) to the afk task's ProcessManager
+([../processes.md](../processes.md)):
+
+| Event | Effect |
+|---|---|
+| guard / flee / night / a newer command wants control | `FarmTask.pause()`: the running dig / place / goto / click is cancelled at once, the loop holds (state `paused`), counters stay |
+| control back | `FarmTask.resume()`: the loop scans the field again and goes on |
+| `!pause` / `!resume` | the same pause / resume (`paused: farming (12 harvested) (!resume to continue)`) |
+| `!stop`, `!farm stop`, `!mine` | the process is stopped (`FarmTask.stop()`) |
+| `!status` | `processes: [active] farm r=3 at 10 -61 3: 25 harvested, 25 planted, 0 bone meal, 0 trips (waiting)` |
+| death | the farm survives it (paused while dead, resumed after the respawn) |
+| nothing to do | it keeps control (a later command stacks on top) but reports `idle()`, so the keepalive nudge runs |
+
+The afk task's Hotbar (the PvE one) and Containers are passed in by the registration line; the farm creates none of
+its own (two Containers on one connection each logged the other's `item_stack_response` as `unknown slot`).
+`useBoneMeal` comes from the runtime settings.
+
+## Trampling
+
+The truth pack read the farmland after each try (`probe-trample`, 4 tries per height, fresh cells):
+
+| Fall onto farmland | Trampled |
+|---|---|
+| 0.3, 0.5, 0.6, 0.75 | 0/4 each |
+| 0.9, 1.0, 1.1 | 1/4 each |
+| 1.25 | 2/4 |
+| 1.5, 2, 3 | 4/4 each |
+| jump in place on farmland (fall 1.25) | 4/6 |
+| walking over a 6-cell strip 6 times (sprint allowed) | 0 |
+| a 1-block drop (goto) onto farmland | 0/1 (but see 1.0 above) |
+| a jump up onto farmland one block higher (fall about 0.3) | 0/1 |
+
+**Sneaking does not prevent it** (`farm-sneak-land`, BDS 1.26.60.6): fresh lanes (a 2-block stone ledge 1 or 2 high,
+then 4 moist farmland cells without crops), the bot walks off (no sprint, no sneak on the ledge) and with sneak holds
+the key from its first airborne tick until 20 ticks after landing (25 to 27 ticks of sneak per try); the truth pack
+reads the lane (any `dirt` = trampled). Conditions interleaved try by try.
+
+| Ledge (fall onto farmland) | Without sneak | Sneak from mid-air through the landing |
+|---|---|---|
+| 1 block (1.0625) | 5/16 (a 2-try first run: 0/2) | 8/16 (first run: 2/2) |
+| 2 blocks (2.0625) | 16/16 (first run: 2/2) | 16/16 (first run: 2/2) |
+
+Sneak is no better at 1 block (if anything worse, within noise) and changes nothing at 2, so the follower does not
+sneak on drops and the farmer's limits (`SAFE_FALL`, `TERRACE_FALL`, `HOE_FALL`) stay as they are.
+
+So: walking never tramples; jumping in place and dropping onto farmland can. The planner has no per-cell hook, so the
+farmer:
+
+1. stands to work: it chooses the standing cell (NavGrid.stand) that reaches the most work, with a +4 penalty for cells
+   on farmland, harvests weighted 3, plantings and bone meal 2, plus 0.3 x the distance from the bot; reaches are
+   planned with a 0.35-block margin (the body stops up to 0.3 off the centre): dig 5 (eye to the closest point) and the
+   server's 10 (corner), click 5 and 7.19;
+2. asks `nav.plan` for the route to each of the 12 best cells and refuses a route with a `drop` of more than 0.75
+   blocks (`SAFE_FALL`) whose landing floor is farmland (`stats.trampleRoutesRefused`; the planner calls the 0.0625
+   step from grass onto farmland a drop too, that one is fine: counting it had refused every route into the field);
+3. never presses jump itself. `collect` walks to drops over the field (walks only on a flat field).
+
+On a 9 x 9 field with a grass rim the middle column is 4.78 blocks from the rim for planting, beyond the planning
+margin, so the bot steps onto the farmland for the middle cells (walking, no trample).
+
+### Terraced fields
+
+Rows of farmland one block apart on a slope (a large sloping carrot field on the Realm):
+
+- the farmer's plans and gotos pass `avoidFarmlandDrops` (GotoOptions), which sets the planner's `farmlandDropCost`
+  (200 ticks, about a 40-block detour) on any move falling more than 0.75 onto farmland (`nav/astar.ts` relax; it
+  crosses to the planner worker), so routes take the steps and paths around the terraces instead of jumping off a
+  terrace onto the crops;
+- up to `STAND_TRIES` (24) standing cells are planned per pass; when every route still falls onto farmland, the first
+  whose deepest such fall is at most `TERRACE_FALL` (1.1, one terrace) is taken (`stats.terraceSteps`; measured 1 in 4
+  such falls trample). Deeper falls are never taken;
+- **a hoe repairs trampling** (the owner's call: one broken farmland is no blocker): every farmland block seen in the
+  run is remembered; one that is `dirt` with air above later was trampled and becomes `till` work (the hoe used on its
+  top face, `ItemClicker`), then it is planted with the crop remembered for it (`stats.tilled`). With a hoe carried,
+  the fallback route may fall up to `HOE_FALL` (3, no damage) onto farmland; without one only `TERRACE_FALL`, and the
+  job's end logs the cells left as dirt. A cell trampled after the scan is `blocked` for planting (`fieldCell` checks
+  the soil) until it is tilled;
+- **a jump onto farmland**: a walk across a field's water line swam into it and jumped out onto the row beyond (`swim`,
+  then `swimOut`), and 2 cells of a 100 x 15 field with a water line were trampled that way (both modes, e2e
+  farm-route; the bot's place at each was beside the line). With `avoidFarmlandDrops` a `jump`, `parkour` or `swimOut`
+  move landing on farmland costs `farmlandDropCost` like a fall (`nav/astar.ts` FARMLAND_JUMPS), so the walk goes round
+  the line's end or over a bridge; the farmer's own check (`farmlandDrop`) counts such a landing as a fall of
+  `JUMP_FALL` 1 (refused; the terrace fallback may take it). The farmer's collect passes `avoidFarmlandDrops` too
+  (pickups walking across the line trampled 5 cells before);
+- a pass with no standing cell sets aside only the work the refused cells were picked for (setting aside every work
+  item of the whole followed field had ended the job `done` after three such passes, at 94 of 1491 cells).
+
+### A full hotbar
+
+On that field the harvested carrots went to the main inventory behind a full hotbar, and PlaceSkill / ItemClicker gave
+up (`move_failed`) when no hotbar slot was empty, so nothing was planted. Both park the least useful hotbar item
+(`hotbarRoom` in `place/place.ts`: no tools, the selected slot last) in a free main slot first.
+
+## The field and its route
+
+`!farm` (setting `farmRoute`, on) finds the whole field first and works it along one planned route. `!farm r wait`,
+the farm chore and `!farm new` keep the greedy loop ("The greedy loop") with the best stand each pass; `farmRoute` off
+gives `!farm` the greedy loop too.
+
+**The field** (`skills/farm/route.ts` floodField, pure): from the farmland within the command's radius, everything
+joined to it, past the radius:
+
+| Joins | Stops |
+|---|---|
+| farmland next to farmland (8 neighbours), 1 up or down | a block over the field's level: a fence, a wall, a hedge, a bank |
+| up to 2 columns of other ground at the field's level between farmland: a path, a water line, grass, a hole, an open gate | 3 or more columns of other ground |
+| columns not loaded: the world cache's remembered surface (farmland, or a crop over it) | 128 from the start (`FIELD_RANGE`; the greedy loop's `FARM_FOLLOW_RANGE` 64 cut a 100-long field worked from one end), 8 192 cells (`FIELD_MAX`); the end line then says `the field goes on past what one run takes` |
+
+Columns neither loaded nor remembered are the field's frontier. After each stand the farm looks whether a frontier
+column, or a field cell that was not loaded, is known now; then it fills again and appends stands for the new cells
+with work to the route.
+
+**The route** (planRoute, pure): the cells with work now (ripe, empty with a seed carried, bone meal, trampled to
+till) are covered by stands. The field is cut into strips 7 wide (`STRIP`: a stand reaches about 4 each way) along its
+long side; the strips are swept one after the other, each the other way (serpentine), starting at the corner nearest
+the bot. The first uncovered cell in that order picks, among the stands that reach it (plant and harvest reach with
+the 0.35 margin, never the cell the body stands in), the one with the best score: the uncovered cells of its strip it
+covers (the next strip's at half), less 1 for each cell of the strip it would leave behind it, less 4 on the farmland
+(`ON_FARMLAND`: a stand on the farmland must cover 4 cells more than one on a rim, a path or a water edge) and 1 more
+while the cell under it still has work (`OWN_CELL`), less 0.15 a block from the last stand. Along a strip no stand goes
+back, unless nothing else reaches the cell. Walking on farmland never tramples it (only a fall of more than 0.75 does,
+"Trampling"), so in a wide field the stands are on the farmland in a line down the middle of each strip. A stand below
+the farmland it serves ("Stands a walk reaches cheaply") counts only for cells no level stand reaches.
+
+**Walking it**: at each stand the cells it was planned for are read again (a cell done from an earlier stand is
+skipped); a full inventory deposits first, a missing seed is taken back first; the walk is planned and refused as
+below; at the stand the loop's work runs unchanged (harvest first, the pickup wait, bone meal, till, plant, collect,
+plant). A pass ends at its last stand; the field is read again and a new pass plans the cells that still have work (a
+crop broken or trampled meanwhile, a stand not reached). A pass that did nothing counts a failure on each of its cells,
+so three such passes end the run.
+
+The first line says the field (with `; it goes on out of view` when the fill reached columns neither loaded nor
+remembered), the plan and the seed need; after a deposit said first, only `farm: route of ...; needs ...`:
+
+```
+farm: field of 1 678 farmland (62 x 31): 1 128 to plant, 0 to harvest, 550 growing; route of 41 stands, about 3 min; needs 1 128 carrot, carrying 346
+farm: 412 planted, 0 harvested; stand 12 of 41, about 2 min left
+farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harvested, 1 128 planted, 0 bone meal, 1 deposit trip, took 782 carrot in 2 trips
+```
+
+The time is the route's straight walk at 4.3 blocks a second, 0.3 s a cell and 1.5 s a stand (an estimate; on the
+large field of decision 0142 "Measured" it said `about 8 min` for 1 134 cells, and they took about 6). Progress comes
+at most once a minute (`PROGRESS_MS`).
+
+## Stands a walk reaches cheaply
+
+A stand 14 blocks off once took a 93 s walk of 189 blocks that dug 6 blocks: its plan came back `partial` (the search
+cut by its budget over unloaded world), and the stand check only refused `none`. So, for the route's stands and the
+greedy choice alike:
+
+- the walk to a stand is planned within a bound, `wayBound`: 2 x its straight distance + 16 blocks (`FARM_WAY_FACTOR`,
+  `FARM_WAY_SLACK`); with nothing in that bound the best 6 (`FARM_LONG_TRIES`) are planned with 64 more
+  (`FARM_WAY_LONG`: a gate round a fence, a terrace step, which the planner's farmland drop cost makes dear). Only a
+  `found` plan counts. The greedy choice adds the walk (0.3 a block, `WALK_WEIGHT`) to the stand's score and stops
+  planning once no stand left can beat the best (a walk is never shorter than the straight line);
+- the farm never digs a way: its walks (stands, the chest, the walk back to the field) pass `digWay: false`, and the
+  goto keeps to the plan's bound (`maxWay`). A goto that finds no way leaves that stand for the run (until a wait),
+  says `farm: no walk to the stand at x y z without digging; trying the next one` (at most 3 times a run) and takes
+  the next;
+- **a hole in the field**: a stand whose feet are more than 0.5 below the top of the lowest farmland it reaches
+  (`isSunk`; a water hole 2 deep leaves the feet 2 below) only serves cells no stand at the field's level reaches, and
+  only when a plan from it back to the bot's place exists and drops onto no farmland;
+- more than 24 blocks (`FARM_FAR`) from the nearest work (back from a take at home, after a flee), the bot walks to the
+  field first (a `near` goal, nothing dug) and plans the stands from there.
+
+## What the farm says
+
+`!farm` replies with the start line, then (to the same speaker; lines said while it starts come after the start line):
+
+| When | Line |
+|---|---|
+| first (greedy) | `farm: 57 farmland: 57 empty, 0 ripe, 0 growing; planting 57 with carrot`, or why nothing: `no farmland within 8 of x y z; nothing to do`, `no seed carried for 57 empty` |
+| first (route) | the field line above |
+| a deposit | `farm: inventory full, storing 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)` (`first` while nothing is planted or harvested yet) |
+| no chest | with a home set: the trip home (`inventory full: unloading at home, back in about 2 min`, docs/home.md "A full inventory is a trip home"), then back to the field and on, bone meal and a reserve of each seed (`seedReserve`) kept; no home or no room there: the run ends partly done, `farming stopped after 120 harvested: inventory full and no home chest has room: put a chest at home, or !home set`. Without the home logistics (the CLI farm task): `farm: inventory full and no chest within 24 to store the harvest in; waiting` (once) |
+| another field | `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (following: farmland found at the edge of a scan, within 64 of the start)`: a stand whose cells are not joined (at most 2 columns of other ground between) to the field worked before |
+| a take-back | `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, with none there `farm: none in the chest; taking up to 1 088 carrot from the home chests`, then `farm: took 576 carrot; planting on` |
+| a refused walk | `farm: no walk to the stand at x y z without digging; trying the next one` |
+| the end | `endLine()`: `farm: done, nothing left to harvest or plant: ...`, `farm: out of carrot: 1 128 empty farmland left (none in the chest, none at home)`, `farm: ... N empty farmland not planted after 3 tries`, `farm: failed (reason)` |
+
+The farm chore and `!farm new` pass no `say`: they stay quiet.
+
+## Seeds: kept, taken back, counted
+
+A deposit that kept one stack of each seed (of each seed item the largest stack stayed) let a run with many carrots by
+a large field plant 64 cells and end `nothing left to harvest or plant` with about 1 100 cells empty and the carrots in
+the chest it had just filled. So:
+
+- **wants**: every scan (or the route's reading of the whole field) counts the empty farmland by the seed it wants (its
+  crop, the field's commonest, else the seed planted most this run, else the one carried most);
+- **the deposit** (`depositPlan`, pure): first the produce that is no seed (wheat, beetroot, poisonous potatoes), all of
+  it; then of each seed the stacks beyond what the wants need (the largest stack always stays, for the harvests'
+  replanting), smallest first, only until `minFreeSlots` + 2 (`DEPOSIT_SPARE`) slots are free; then, only while fewer
+  than `minFreeSlots` are free, the smallest wanted stacks (never a seed's last). Tools, blocks and the rest stay;
+- **the take-back** (`refill`, `!farm` only): with empty cells left whose seed none is carried of, the farm walks to its
+  chest and takes that seed (`ChestSkill.take`, nothing dug on the way), else from the home chests by the home
+  logistics' `takeLoose` (one visit a chest, `minFreeSlots` left free), as much as the cells want and the room allows
+  (at least a stack when a slot is free). A seed none was found of is not asked again in the run (a wait clears it);
+- **the end** counts what is left empty and why; `nothing left to harvest or plant` only when no empty cell is left.
+
+## Following the field
+
+`follow` (FarmOptions), the default for `!farm` in the greedy loop. The owner's ask: find the nearest crops, harvest
+and replant them, and keep going as more come into view, until nothing is ready to harvest and no empty farmland can
+be planted.
+
+- **Scan centres** (`areas`): the start, then every place the bot worked from, and farmland found within 1 of a scan's
+  edge (the field goes on there). A new centre within half the radius of another, farther than `maxRange`
+  (`FARM_FOLLOW_RANGE`, 64) from the start, or past `FARM_FOLLOW_AREAS` (128; was 32, a big field filled them) is not
+  added. Each pass scans around every centre and works the union (cells counted once): a strip 30 long is worked end to
+  end with radius 3.
+- **Planting**: an empty cell gets the crop remembered for it (or the field's most common crop) when its seed is
+  carried, else the seed carried most, so an empty field is planted and a field whose own seed ran out gets what the
+  bot has.
+- **The end**: no harvest, plant or bone meal work left in any centre: drops are collected around the bot, then the
+  job ends `done` (no waiting for crops to grow). The deposit chest is looked for around the start, then around the
+  bot.
+- `!farm status` shows `following (N areas)`. `!get wheat` drives the same `!farm` and gets its done line.
+
+## The greedy loop (`FarmTask`)
+
+Each pass: inventory check -> scan -> work -> stand -> act:
+
+- **Inventory full** (fewer than `minFreeSlots`, 2, free slots and something to deposit): walk to the chest
+  (`opts.chest`, else the nearest chest or barrel within radius + 16 of the centre), open, deposit what `depositPlan`
+  chooses ("Seeds: kept, taken back, counted": the produce that is no seed, then only the seed stacks the empty
+  farmland does not want; anything else, e.g. tools and blocks, stays), close. No chest: state `full`, re-check after
+  `waitTicks`.
+- **Scan** the farmland within the radius (x and z, 4 up / down); empty cells get the crop last seen there (memory per
+  farmland block), else the field's most common crop.
+- **Work**: harvest mature crops; plant empty cells whose seed is carried; bone meal growing crops when `useBoneMeal()`
+  (default true, read every pass) and bone meal is carried. A cell that failed 3 times is left alone until the next
+  wait. A stand where nothing got done counts as a failed one (two and it is left: on a dry 3 x 3 plot the only stand
+  off the farmland was the middle, its planting of the cell next to the body was refused before any click, and the
+  loop chose the same stand for ever).
+- **Act** at the chosen cell, everything in reach from where the body actually stopped: harvest each mature crop; bone
+  meal each growing crop until mature (at most 8 uses), then harvest it; plant the empty cells (each planting waits
+  while a fresh seed drop lies within pickup range, next part); collect drops within 6 blocks; plant what is still
+  empty. Harvest comes first and planting after.
+- **Nothing to do**: collect drops still lying in the field, then following: `done`; else (`wait`) state `waiting` and
+  re-scan after `waitTicks` (1200) until `stop()`. With bone meal on, replanted crops are bone-mealed in the next passes
+  until the bone meal is gone.
+
+The bot works the middle of the field standing on the farmland (one stand reaches about 60 cells) and the edges from
+the rim.
+
+## Rejected plantings and the pickup race
+
+BDS refused (`rejected`) plantings into cells next to the body and some right after harvests while drops were being
+picked up: cells the body (+0.15) touches are not planted from there, and a `rejected` planting is retried once after 3
+ticks (`stats.plantRetries`).
+
+The cause of the rest (decision 0021): the click carries the held stack (count, stack id) and the server compares it
+with the slot when it processes the click. Harvest drops are picked up about 10 ticks after they spawn; when such a
+pickup merges into the held seed stack in the server tick before the click is read, the stacks differ and the click is
+refused (`update_block` with the old block, then a full inventory resync). The client model was current when the click
+was built (the server decides the pickup 1 to 2 ticks later), so refreshing the held item cannot fix it alone. Fix:
+
+1. the farmer harvests everything in reach first and plants afterwards (the nearby drops are picked up meanwhile), and
+   before each planting waits (at most `SETTLE_TICKS` 16) while a **fresh** drop (seen less than 1 s ago) of that seed
+   lies within 2 blocks of the body (`stats.settleTicks`); old drops out of the server's pickup range do not count;
+2. PlaceSkill re-checks the slot and the selection right before the click and selects again when the stack moved
+   (stale-model cases); the held item is built from the slot at that moment;
+3. the single retry after a `rejected` stays as a safety net (`stats.plantRejected` counts them).
+
+The final collect uses the field square's circumradius (`ceil((radius + 2) x sqrt 2)`, 9 for radius 4): a circle of
+the square's own radius (6) missed a corner drop up to 6.4 away (`dropsNear` looks in a square).
+
+## A starter farm
+
+`!farm` works farmland that exists; `!farm new [n]` makes a plot first, then `!farm` (and the farm chore) work it. n is
+odd, 3 to 9 (default 9): one water source keeps farmland moist up to 4 cells away, so a 9 x 9 round one water cell (80
+cells to plant) is the largest plot one bucket waters.
+
+```
+!farm new 5
+farm new: a 5x5 plot round 13 -61 2 (7 from home; 0 of 24 tilled already, no water yet)
+farm new: done in 43 s: 24 of 24 tilled, 24 planted (0 seeds from 0 grass), water poured; 23 of 23 fences and the gate; !farm harvests it (farmFood off: no farm chore)
+```
+
+**The site** (`skills/farm/plot.ts`, pure, unit-tested): the nearest n x n of `grass_block`, `dirt` or a path (or
+farmland already) at one height round the anchor (home, else where the bot stands) within 24 blocks, with air or a
+plant a hand clears (grass, a flower, leaf litter) over each cell and air or a plant over that, a full block under the
+middle and a floor under every cell of the ring one out (the fence line; a solid block there holds the line as it is,
+and so does a fence or a gate: a fence post has collision boxes but is not a full block, and refusing it had laid out a
+second plot next to the first). No plot cell within 3 of the anchor, no built block. The owner's builds are never
+touched: inside `protectRadius` of home the plot may lie only when the base is the bot's own (no built block within
+protectRadius of home but a bed, a crafting table, a furnace and the fence of its own farm); else every plot cell lies
+past protectRadius + 2, and the start line says why
+(`outside the base: 3 built blocks within 48 of home, oak_planks at x y z`). Built blocks more than 8 under home do not count: a farm on the surface touches no cellar, and the world
+generates "built" kinds deep down (the `raw_copper_block` and raw iron blocks of large ore veins). A refusal names the
+commonest reasons with their counts (`no 9x9 site of flat grass or dirt within 24 of home (<n> tried: something over
+the ground <n>, not grass or dirt <n>, ...); try a smaller n`).
+
+**The work**, in order (`skills/farm/setup.ts`, a user process `farmnew` that guard, flee and night take control from;
+a resume goes on with the step it was in, and each step looks at the world again):
+
+| Step | What |
+|---|---|
+| hoe | with none carried, the obtain job ([../early-game.md](../early-game.md)) gets a stone hoe, else a wooden one |
+| seeds | the bot walks to the plot first when it is more than 24 off (the hoe's log trip can end out of range of the plot's chunks: 120 blocks for logs left the seed step searching unloaded chunks); short and tall grass, ferns and large ferns within 24 of the plot broken (wheat seeds drop from 1 in 8), every one in reach of a stand before the next walk, and the drops picked up, until there is a seed for every cell without a crop, none is left, or 150 s; with none left within 24 and time left, out to 48 ("Seeds for the plot") |
+| water | the empty bucket filled at surface water seen or found ("Water for the plot"), the walk back to the middle, the middle dug (up to 3 tries: one dig had timed out and the plot stayed dry) and the bucket emptied into it; with no bucket or no water the plot stays dry (crops grow, slower) and the end line says why |
+| clear, till | the plants on the soil dug (the hoe refuses a covered cell), each cell clicked with the best hoe carried; on a dry plot only as many cells as there are seeds carried (bare dry farmland turns back to dirt), the count read off the world |
+| plant | the farmer's loop (following the field, as `!farm`) plants the farmland with the seeds carried |
+| fence | the fences for the free rim cells and a gate, from the obtain job, placed round the plot, the gate in the side facing home; after the planting, so a wood trip does not hold the crops back. The wood: a kind carried that covers the whole fence (planks, or logs at 4 planks each), else the commonest logs within 32 of the plot, else the kind carried most, else oak (`oak_fence` and `fence_gate`, `birch_fence` and `birch_fence_gate`, ...). A try that ends short is followed by one more from the wood carried then, of mixed kinds if no one kind makes it all (`mixedFence`: the gate from the kind carried most, then each kind's posts as far as its own planks go; posts of different woods join). A fence or a gate on the line is never a free cell (an open gate has no collision box). A place refused before any click (`in_body`: the bot on the last free cell of the line) makes the bot step two cells off the line; a cell refused 3 times is left, and the step ends after 3 passes per line cell |
+| home | the walk home, when home is set |
+
+The `farm` waypoint marks the water cell (the plot's size is read back off the farmland round it). Run again, it does
+what is left: on a plot set up, 1 s (`24 of 24 tilled, 0 planted ..., water already; no fence needed`). `!farm stop`
+stops it, `!farm status` adds its step and the farm chore's state.
+
+### The farm chore and bread
+
+`farmFood`, off by default. With it on, the farm chore (`tasks/process/farm-new.ts`, PRIORITY.chore, process name
+`farmchore`, not `farm`, which is `!farm`'s own) works the bot's own farm by day with no user process and the food
+chore idle, when the `farm` waypoint is within 64: when 16 crops are ripe (or a quarter of the crops when they are
+fewer than 64: a watered plot keeps all its cells tilled but plants only the seeds carried), or the food carried is
+under `foodMin` and the ripe crops and the wheat carried make a loaf (3). It harvests and replants the plot with the
+farmer's loop, then walks to the cells beside the middle water (the pickup box reaches 1.3 out), picks up the drops
+that fell into it, and works the field again when it did, so the seeds plant the bare cells. Then it walks out of the
+plot (inside a fenced plot every cell round the feet is a crop or a fence, so a crafting table has no room) and crafts
+all the wheat into bread (3 wheat a loaf, 5 food points; a crafting table carried or crafted, set down and picked up
+again), then walks home. After a run that harvested nothing it looks again after 5 minutes. While the farm can feed the
+bot (a loaf from the ripe crops and the wheat carried, a run going) the food chore starts no hunt; it hunts when the
+farm has nothing to give; one ripe crop alone does not start a run while food is short. Off by default: it digs crops
+and places seeds by itself.
+
+The seed top-up: with nothing to harvest and 8 or more farmland cells bare (no crop on them), the chore breaks plants
+within 40 of the plot for up to 60 s and the farmer's loop plants what it got (`farm chore: 22 of 80 cells bare, 0
+seeds carried: seeds for the bare cells`); at most once every 10 minutes. With seeds carried for them it breaks nothing
+and plants. A harvest that is due goes first. A watered plot keeps all its cells tilled whatever the seeds were, so
+this is how its bare cells fill without waiting for the harvests' seeds.
+
+### Water for the plot
+
+The rules (`skills/farm/water.ts`, pure, unit-tested), for any world:
+
+| Rule | What |
+|---|---|
+| surface water | a still source with no water on it and the cells above it open (air, plants, leaves) for 24 and up to the plot's height plus 8. Caves are left out: a cave can be more than 24 high, and a pool reached through a cave strands the bot below the plot |
+| pools | the sources grouped (within 4 on x and z, 2 on y), nearest the plot first; one try a pool (a walk to its nearest cell, then a click on a source in reach), at most 4 before the search and 4 more during it |
+| seen | the loaded blocks within 160 of the bot are read first-hand; with the world cache, a column its map layer remembers with water on top is a candidate up to 256 from the plot, and the walk there decides |
+| search | with nothing known within 256: out 96 from the plot along +x, +z, -x, -z, 32 at a time, a look after each step (the server loads the chunks round the bot as it walks); at most 300 s |
+| back | the walk back to the middle is tried once more with a looser goal and twice the time when it ends out of reach; still out of reach, the plot stays dry, the water is kept, and a rerun pours |
+
+The end line always says wet or dry and why:
+
+| End line | When |
+|---|---|
+| `water poured (filled 17 off)` | a loaded pool 17 from the plot |
+| `water poured (filled 161 off, seen before)` | a pool the cache remembered |
+| `water poured (filled 236 off, walked 227 looking)` | found on the search walk |
+| `water poured (carried)` | a water bucket was carried |
+| `water dry (none seen within 256, walked 529 looking)` | nothing found |
+| `water dry (2 tried, none reached, nearest 21 off, walked N)` | pools known, none reached |
+| `water dry (water carried, not back at the plot (reason))` | the bucket is full, the middle out of reach |
+| `water dry (no bucket)`, `water dry (not poured (reason))` | no bucket; the pour refused and no water showed within 2 s |
+
+After a pour that does not show at once the job looks at the middle again every 500 ms for up to 2 s before it calls
+the plot dry: a pour answered `rejected` whose water shows within 2 s counts as poured and is logged (`the pour read
+rejected; the water showed within 500 ms`). Water carried on a trip that crosses dusk is part of the `farmnew`
+process, so the night process takes control from it as from any user process; the resume runs the water step again
+from where the bot is.
+
+Dropped (decision 0105): filling the bucket whenever a job passes water (it touches every walk for one bucket, and the
+world cache already remembers the water those walks saw); siting the plot by the water (the site rules stay; the fetch
+is paid once); an endless water source at home (one plot needs one bucket).
+
+### Seeds for the plot
+
+Wheat seeds come from short grass, tall grass, ferns and large ferns, 1 in 8 a plant on BDS (the e2e fern case: 201
+ferns gave 25 seeds). The set-up's seed step breaks every plant in reach of a stand before it walks to the next, and
+when none is left within 24 of the plot with time left it goes on out to 48 (a mountain plot had 11 plants within 24).
+The step stays capped at 150 s: it breaks about 1.2 plants a second on a fresh world either way (146 to 216 in the 150
+s), so more time would delay the planting; the farm chore's top-up fills the rest of a watered plot later.
+
+Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
+
+## Truth commands
+
+`packs/truth/src/farm.ts`:
+
+| Command | Args | `data` on success |
+|---|---|---|
+| `field` | `x y z w d crop growth [moist]` | `{from, to, cells, crop, growth, moist}`: farmland (`moisturized_amount` = moist, default 7) on x..x+w-1, z..z+d-1 at y, `crop` (`none` = air) with `growth` at y + 1; at most 1024 cells |
+| `crops` | `x y z w d` | `{w, d, soil[], crop[], growth[], soilCounts, cropCounts}`: per cell (x fastest, then z) the block at y and the crop at y + 1 (`null` / -1 when air) |
+
+## Tests
+
+| Test | What |
+|---|---|
+| `bot/test/unit/skills/farm.test.ts` | crops and growth, field scan and crop memory, reaches (the 9-wide field's middle), floors, `routeTramples`; the loop with a fake world and skills: 3 x 3 harvest + replant from off-field cells, bone meal on / off, deposit when full keeping one seed stack, a trampling route refused, stop; `!farm` / `!mine` parsing; harvest-first order and the pickup wait, pause / resume, `FarmProcess` paused by a fake guard and resumed, `!stop`; a stand where nothing got done |
+| `bot/test/e2e/farm-field.test.ts` | the 9 x 9 wheat field, two cycles, chest deposit when full, bone meal (decision 0016 "Measured: farming") |
+| `bot/test/e2e/farm-sneak-land.test.ts` (probe) | drops off 1- and 2-block ledges onto fresh farmland with and without sneak held in the air; prints trampled / tries per condition (env `SNEAK_TRIES`, default 12) |
+| `bot/test/unit/skills/farm-new.test.ts` | the plot site (flat, covers, soil, built blocks, no floor, the rim, a farm set up before, the protected base), `ownBase`, `!farm new` words, fence names, the plot job's phases on a fake world (pond water, dry, no hoe, no seeds, a pause), the farm chore's trigger and `canFeed` |
+| `bot/test/e2e/early-farm.test.ts` | `!farm new` 5 x 5 with water, fences and gate; the farm chore and bread; no hoe and no fences (crafted); not the bot's own base; seeds from grass (env `CRAFT_BDS_*`, a flat world) |
+| `bot/test/unit/skills/farm-water.test.ts` | surface water and caves, pools, a pool under the plot with water 23 off, a pool not reached, remembered water, the search walk, nothing within 256, none reached, the walk back out of reach, a cancel; seeds from one stand, ferns, the wide ring; the farm chore's seed top-up |
+| `bot/test/e2e/early-farm-water.test.ts` | water: a sealed pool under the plot and a pond 20 off, a pond 117 off, a pond 222 off remembered by the world cache, a pond 236 off found by the search walk, none within 256, a pour answered `rejected`; seeds: ferns, a 9 x 9 in dense grass; the chore's top-up (env `CRAFT_BDS_*`, `E8_CASES`, `E8_BEFORE=1` records without asserting) |
+| `bot/test/unit/skills/farm-route.test.ts` | `depositPlan`, a full inventory by a field larger than a stack, the take-back from the chest and home, the end lines, a partial plan refused, every plan bounded and no walk digging, a goto with no way, `isSunk` and `wayBound`, the hole in the field, the walk to a far field, the lines said and their order, a move to another field, `fieldOf`, `!farm` options; `floodField` (gaps, fences, the frontier, the range) and `planRoute` (coverage, the serpentine, off-farmland, a sunk stand, uncovered); the route runner on a field with a water line and a path, round a water hole, a cell broken after its stand, the field growing as it loads |
+| `bot/test/e2e/farm-route.test.ts` | the rim case, the large field against the greedy way, the take-back, no seed (decision 0142 "Measured"; gate `FARM_ROUTE=1`, env `CRAFT_BDS_*`, `FARM_ROUTE_CASES`, `FARM_ROUTE_OUT`) |
+| `bot/test/e2e/farm-process.test.ts` (bds-core) | `!farm` as a process: the guard taking control and the resume, `!status`, `!pause` / `!resume` / `!stop` (env `CORE_BDS_*`, `CORE_VERBOSE=1`); it looks the process up by its name `farm` |
+
+### Running the suites
+
+```sh
+node scripts/bds.mjs --profile farm up      # bds-farm, udp/19186
+node scripts/bds.mjs --profile farm pack    # truth pack with truth:field / truth:crops
+cd bot
+BDS_E2E=1 pnpm exec vitest run --project e2e farm-
+```
+
+Env: `FARM_BDS_HOST` (127.0.0.1), `FARM_BDS_PORT` (19186), `FARM_BDS_CONTAINER` (bds-farm), `FARM_VERBOSE=1` (skill
+logs). Every run builds in its own random 64-block cell from x, z = 6144 (`FarmArea`), uses run-unique truth ids, sets
+`randomtickspeed 0` for the suite (exact stages; set back to 1 at the end) and clears the area at the end.

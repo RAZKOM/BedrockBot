@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines": the takeoff out of the owner's cave with NO recording (the private
+// docs/dev/flight-lines.md "The drawn way out": the takeoff out of the owner's cave with NO recording (the private
 // cave fixture), offline, from the command line: from each waypoint asked for, the lines drawn from the flood to the
 // open sky (learn/draw.ts), their rolls, the proof of each as the bot proves it (glide.ts routeTakeoff: every burn, the
 // mixes, a first rocket that fires nothing), and the proven line flown at every burn. One row a waypoint. Prints counts,

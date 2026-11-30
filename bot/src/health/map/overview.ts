@@ -1,4 +1,4 @@
-// The map's overview (decision 0141, docs/map.md "Overview"): every chunk the world cache holds,
+// The map's overview (decision 0141, docs/dev/map.md "Overview"): every chunk the world cache holds,
 // coarse, so a map zoomed out past the full-detail window (MAP_TILES_MAX_R) still shows all the bot has
 // seen. The unit is a square = one region of the cache (32 x 32 chunks, 512 x 512 blocks), at two levels:
 // OVERVIEW_FINE (4 blocks a pixel, 128 x 128) and OVERVIEW_COARSE (16, one pixel a chunk, 32 x 32). A pixel

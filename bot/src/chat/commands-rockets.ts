@@ -1,4 +1,4 @@
-// decision 0097, docs/flight.md "Rockets on hand": rockets on hand, owner-only like every command:
+// decision 0097, docs/dev/flight-kit.md "Rockets on hand": rockets on hand, owner-only like every command:
 //   !rockets [n]      craft rockets up to fireworksKeep (or n) rockets carried in every place (loose, the fireworks box,
 //                     the other carried boxes): rockets out of the chests at home when the bot is there, then 1 paper and
 //                     1 gunpowder a craft (3 rockets, flight duration 1) from the inventory, the carried boxes and the home

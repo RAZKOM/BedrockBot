@@ -1,4 +1,4 @@
-// Elytra flight commands (docs/flight.md "Truth commands"): the server's own view
+// Elytra flight commands (docs/dev/flight.md "Files"): the server's own view
 // of a player's glide (Entity.isGliding, isFalling, isOnGround, velocity), a per-tick trajectory log
 // (the server's position and velocity every tick, so a flight model can be compared with the server
 // without the strict-mode corrections), equipping an item straight into an equipment slot (the

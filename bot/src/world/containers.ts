@@ -4,7 +4,7 @@
 // window id, which Inventory already stores).
 //
 // Packet shapes (minecraft-data bedrock 1.26.60 protocol.json, verified on BDS 1.26.60.6; see
-// docs/wood.md "Packet shapes"):
+// docs/dev/wood.md "Packet shapes"):
 //   container_open   { window_id, window_type: 'container', coordinates: {x,y,z}, runtime_entity_id }
 //   container_close  { window_id, window_type, server }            (both directions)
 //   item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id?, count,
@@ -15,7 +15,7 @@
 //                        containers?: [{ slot_type, slots: [{ slot, hotbar_slot, count, item_stack_id, ... }] }] }] }
 // Request ids are negative and odd, counting down (-1, -3, -5 ...), as the vanilla client does.
 //
-// docs/home.md "Slot types": the container_id of a window's slots depends on the
+// docs/dev/home.md "Slot types": the container_id of a window's slots depends on the
 // block behind it, not on the window type (every one of them opens as window_type `container`):
 // chests `container` (level entity, 7), shulker boxes `shulker` (30), barrels `barrel` (58), verified
 // on BDS 1.26.60.6. The chest skill sets it per window (`setSlotType`) when it opens one; windows

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk starts from wherever the body stands"; decisions/0072-reachability.md
+// docs/dev/pathfinding.md "A walk starts from wherever the body stands"; decisions/0072-reachability.md
 // "R5"; on bds-pve: a walk that begins with the body on a fence's top. A spruce fence line along z on the grass (the
 // server joins it north and south), the goal on the grass 20 blocks off; noon, no mobs.
 //   before   the Realm's spot on a post with Navigator.perch off and no settling wait (the behaviour before R5):
@@ -8,7 +8,7 @@
 //   landing  teleported 1 block over a post and the walk asked at once (the body is still falling onto it)
 //   stair    the fence on a wall of planks 4 high, a stair of planks down beside it: the stair, no damage
 //   drop     the same wall with no stair: the 5.5-block drop under the fall rules, its damage only
-// docs/pathfinding.md "A goal on a top the stand rule has no node for": the walk from the grass to
+// docs/dev/pathfinding.md "A goal on a top the stand rule has no node for": the walk from the grass to
 // a goal on a fence's, a wall's or a closed gate's top 20 blocks off: next to it with the note, or onto it from a block
 // beside it (the goal cases below).
 // R5_RUNS runs a case (default 10), R5_CASES a comma list (default all), R5_OUT a JSONL of the rows. Needs BDS_E2E=1 and

@@ -1,4 +1,4 @@
-// hybrid A* over the glide state with motion primitives as edges (docs/flight.md "Route planner").
+// hybrid A* over the glide state with motion primitives as edges (docs/dev/flight-routes.md "The route planner").
 //
 // The state is continuous (position, velocity, the boost range, the rockets, the waypoints passed); the
 // closed set lives on a lattice over it (half-block cells, 15-degree heading buckets, speed and sink buckets,

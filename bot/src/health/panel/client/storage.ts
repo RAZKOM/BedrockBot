@@ -1,4 +1,4 @@
-// The storage view (decision 0065, docs/storage.md "The view"): the third view beside the map and the
+// The storage view (decision 0065, docs/dev/storage.md "The view"): the third view beside the map and the
 // cards, phone first. A search box on top (results as you type from GET /api/storage/search: the item's
 // icon, its total, then every place with its count, "in a shulker box", how long ago it was read; Bring...
 // and Show on map), the base totals by category below it, a "never opened / stale" line with Read them

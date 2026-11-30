@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", decisions/0070-water-travel.md: the one place that says
+// docs/dev/pathfinding.md "Water", decisions/0070-water-travel.md: the one place that says
 // whether the body is in water, whether its head is under water, how much air it has left and how long a plan
 // may keep it under water. The planner (astar.ts dive nodes, NavGrid.dive / submerged), the navigator (start
 // node, holding the depth while a plan is searched, the air clock) and the follower (the dive controller) read

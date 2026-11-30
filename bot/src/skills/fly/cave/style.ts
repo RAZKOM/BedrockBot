@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight", decisions/0069: the cave flying style. A cave is not an
+// docs/dev/flight-caves.md "Cave flight", decisions/0069: the cave flying style. A cave is not an
 // open-air flight made smaller: a skilled player flies it in short committed pieces, each one he can see the end
 // of, stops when he is not sure, and walks the bits he cannot see through. The style is a set of parameters on
 // the pieces that already fly a corridor's underground stretch (corridor/stretches.ts windows, corridor/drive.ts
@@ -60,7 +60,7 @@ export interface CaveStyle {
 }
 
 /**
- * The cave style's numbers, measured on the procedural cave set (docs/flight.md "Cave flight", the tables). The rocket
+ * The cave style's numbers, measured on the procedural cave set (docs/dev/flight-caves.md "Cave flight", the tables). The rocket
  * refusals the brief suggested (no rocket over a speed, none on a partial plan) are off: measured, they made the body
  * leave the plan it was flying (the plan's rocket was its turn) and hit the wall it was turning from.
  */

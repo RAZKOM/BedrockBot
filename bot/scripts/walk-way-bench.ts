@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk keeps to its way": the walk from a flight's landing to a goal under a roof,
+// docs/dev/pathfinding.md "A walk keeps to its way": the walk from a flight's landing to a goal under a roof,
 // offline. The landing search's probe (skills/fly/landprobe.ts, the live budget of its first, long probe) from the
 // start, then the REAL navigator's goto in the reach bench's closed loop (test/unit/skills/reach-sim.ts, the live
 // settings: allowBreak on, allowPlace off, digPenalty 500, the worker's budgets scaled to the owner's M4), every tick

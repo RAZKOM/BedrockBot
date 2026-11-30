@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "A flight never outlasts its elytra"; decisions/0107: the elytra's
+// e2e (tag @bds), docs/dev/flight-kit.md "A flight never outlasts its elytra"; decisions/0107: the elytra's
 // uses against the trip, on bds-fly (flat, peaceful, fall damage on, truth pack). One afk-task bot:
 //   far      an elytra with 58 uses left and `!goto` to a goal 99 km away at y 500 (the owner's command of 2026-11-18): no
 //            flight, a reply that says why, no death

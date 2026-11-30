@@ -1,4 +1,4 @@
-// The map screen's tiles (decision 0062, docs/map.md "Wire"): what the page knows of the world cache in
+// The map screen's tiles (decision 0062, docs/dev/map.md "Wire"): what the page knows of the world cache in
 // its window, kept current without polling. A window change (a pan, the bot walking on in follow mode, a
 // zoom) is one incremental GET /api/map/tiles (only the tiles new to the window; the fetch also registers
 // the window with the server), and the `map` topic brings the tiles that change; a message whose `from`

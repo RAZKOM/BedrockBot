@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Takeoff and roofs": no takeoff under a roof, the walk
+// e2e (tag @bds), docs/dev/flight.md "Takeoff and roofs": no takeoff under a roof, the walk
 // to open sky, the path ahead of the climb; on bds-fly (flat, peaceful, fall damage ON, truth pack). One
 // afk-task bot (walking, the CLI's wiring) with the flight kit; truth-built structures in a private area:
 //   roof      a room (roof 4 above the floor, a doorway) around the start: `!fly` refuses with the roof line;

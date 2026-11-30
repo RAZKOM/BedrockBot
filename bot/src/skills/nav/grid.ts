@@ -228,7 +228,7 @@ export class NavGrid {
     return passable(c);
   }
 
-  // ---- movement variety (docs/pathfinding.md "Movement variety") ----------------------
+  // ---- movement variety (docs/dev/pathfinding.md "Movement variety") ----------------------
 
   /** the cell holds a block the body climbs (ladder, vines; not scaffolding). undefined = unknown. */
   climbable(x: number, y: number, z: number): boolean | undefined {

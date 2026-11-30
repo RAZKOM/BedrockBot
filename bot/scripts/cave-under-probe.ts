@@ -1,4 +1,4 @@
-// docs/flight.md "What the Realm showed (round 2)": the flights under a roof on the private
+// docs/dev/flight-lines.md "The live model and the cache: pieces": the flights under a roof on the private
 // cave fixture AS THE BOT DECIDES THEM: the same functions with the same numbers as chat/commands-fly.ts
 // (learn/under.ts pickHop and pickExitPiece, route/takeoff.ts planTakeoffRoute with the bot's radius and caps), on a world
 // of two layers as the bot has it: the fixture is the world CACHE, and the LIVE model is the chunks within `--live`

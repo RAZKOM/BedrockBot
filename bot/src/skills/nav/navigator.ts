@@ -153,9 +153,9 @@ export interface NavigatorOptions {
   blacklistTicks?: number;
   /** search budgets in the planner worker (default 500 000 nodes / 2 s main, 60 000 / 300 ms segment). */
   workerBudgets?: Partial<PlannerBudgets>;
-  /** the follower sneaks near deep edges (docs/pathfinding.md "Edge sneaking"). Default true. */
+  /** the follower sneaks near deep edges (docs/dev/pathfinding.md "Edge sneaking"). Default true. */
   edgeSneak?: boolean;
-  // the executor's off-path checks (nav/baritone/executor.ts, docs/pathfinding.md "Off the path")
+  // the executor's off-path checks (nav/baritone/executor.ts, docs/dev/pathfinding.md "Off the path")
   /**
    * off-path re-plans, skip-ahead, the snap to the path after a correction / knock / teleport,
    * action overruns. Default true; false is main's behaviour (every such event re-plans).
@@ -943,7 +943,7 @@ export class Navigator {
   }
 
   /**
-   * plan in a worker thread (docs/pathfinding.md "Compute"). The worker mirrors `world`
+   * plan in a worker thread (docs/dev/pathfinding.md "Compute"). The worker mirrors `world`
    * (World: chunk store, registry, cache) and starts at once when `threads()` > 0; `threads()` is read
    * before every plan (the `plannerThreads` setting: 0 = in-thread). Returns a function that detaches it.
    */
@@ -2111,7 +2111,7 @@ export class Navigator {
     return true;
   }
 
-  // ---- a walk keeps to its way (nav/way.ts; docs/pathfinding.md "A walk keeps to its way") ------------
+  // ---- a walk keeps to its way (nav/way.ts; docs/dev/pathfinding.md "A walk keeps to its way") ------------
 
   /** A walk to a place (a `block` or an `xz` goal): its plans are logged at INFO. */
   private walkGoal(a: Active): boolean {
@@ -2390,7 +2390,7 @@ export class Navigator {
   }
 
   /**
-   * docs/pathfinding.md "Shut in": the goto's last level ended in an exhaustive `none` that touched no
+   * docs/dev/pathfinding.md "Shut in": the goto's last level ended in an exhaustive `none` that touched no
    * unloaded world: the cells the body can walk, swim, drop or dig DIG_WAY_MAX_BLOCKS to are a closed pocket and the
    * goal is not in it (the foot of a shaft a mining walk dug down and pillared out of, a pit). Nothing but more
    * digging leaves it, so the dig way plans once more with DIG_OUT_MAX_BLOCKS (the same rules: natural terrain, no
@@ -2413,7 +2413,7 @@ export class Navigator {
   }
 
   /**
-   * docs/pathfinding.md "The body inside a block"; decisions/0126-fire-escape-and-held-witch.md: no node to
+   * docs/dev/pathfinding.md "The body inside a block"; decisions/0126-fire-escape-and-held-witch.md: no node to
    * start from because a block's box is where the body is (its feet or head cell: a /fill, a block placed into the
    * body, a falling block landed on it). Nothing moves until the server pushes the body out (the Realm, 2026-11-22:
    * about 12 s, every walk and the fight's approach `unreachable` meanwhile; a flat test server: never, 5 of 5 deaths

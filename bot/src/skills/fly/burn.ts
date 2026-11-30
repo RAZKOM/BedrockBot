@@ -1,4 +1,4 @@
-// docs/flight.md "What the Realm showed (round 2)"; decisions/0082 addendum: how long a
+// docs/dev/flight-lines.md "The burn of the rockets at hand"; decisions/0082 addendum: how long a
 // rocket burns depends on the rocket. Every burn this project had measured (9 to 21 ticks, n 175) was of a
 // rocket the script API gives, which carries no flight duration at all. A rocket a player crafts (paper and one
 // gunpowder: flight duration 1) burns ten ticks longer: 21 to 30 measured on BDS (n 55, `FLY_ENV=burn FLY_ROCKETS=crafted`),
@@ -65,7 +65,7 @@ export function kitBurnOf(slots: readonly ({ name: string; count: number; flight
 }
 
 /**
- * docs/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn the
+ * docs/dev/flight.md "The open-air flight on the burn of the rockets at hand"; decisions/0083: the burn the
  * flight in the open plans with: the kit's with `flyKitBurn` on (`on`), else undefined, and with plain rockets undefined
  * either way: then the climb, the cruise, the route planner's plans and every takeoff's proof think in 9 to 21 as before.
  */
@@ -96,7 +96,7 @@ export function proofDuds(b: BurnRange): number[] {
 }
 
 /**
- * docs/flight.md "The open-air flight on the burn of the rockets at hand": the height a rocket fired from a
+ * docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": the height a rocket fired from a
  * level glide buys when it is flown at `pitch` (negative: looking up) for the `ticks` it burns, the rise that goes on
  * after it on a level look included. Flown on the glide formula: at 15 ticks it gives the table the cruise
  * flies with (plan.ts rocketPitchFor: 6 at -10, 14 at -20, 24 at -30, 31 at -38), at 25 ticks 9, 20, 33 and

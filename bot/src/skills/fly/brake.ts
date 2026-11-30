@@ -1,4 +1,4 @@
-// The brake / elevator landing (flight v2, docs/flight.md "Manoeuvres (flight v2)",
+// The brake / elevator landing (flight v2, docs/dev/flight.md "Manoeuvres",
 // decisions/0057-flight-manoeuvres.md): a landing family of the profile search (plan.ts ProfilePlanner)
 // beside the flare's. Instead of a zoom climb that trades the speed for height and settles onto the
 // platform (the flare: a touchdown at 0.3 blocks a tick that slides 0.6 to 0.8 on), the body comes in

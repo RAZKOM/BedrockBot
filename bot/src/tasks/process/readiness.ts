@@ -1,4 +1,4 @@
-// Trip readiness (docs/pve.md "Trip readiness"). The Realm bot died on trips it
+// Trip readiness (docs/dev/pve.md "Trip readiness"). The Realm bot died on trips it
 // started hungry and hurt. Before a user process walks more than 16 blocks (`!come`, the start of
 // `!follow`, a goto through the PvE layer, `!kill` with the nearest target beyond 16) it prepares:
 //

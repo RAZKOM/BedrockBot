@@ -1,4 +1,4 @@
-// `!get` and stash commands (docs/get.md "Truth commands"): fill an inventory with
+// `!get` and stash commands (docs/dev/get.md "Truth commands"): fill an inventory with
 // full stacks in one request, and read item contents nested in shulker box items, in the player's
 // inventory and in item entities (the drop of a broken shulker box). Stable @minecraft/server 2.10.0
 // only. Registered by main.ts through `getHandlers(deps)`.

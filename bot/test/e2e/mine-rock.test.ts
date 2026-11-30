@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/mining.md "Direct tunnels", decision 0038, on bds-explore (seed
+// e2e (tag @bds), docs/dev/mining.md "Direct tunnels", decision 0038, on bds-explore (seed
 // 7, natural terrain, peaceful; EXPLORE_BDS_HOST / EXPLORE_BDS_PORT / EXPLORE_BDS_CONTAINER, EXPLORE_AREA,
 // EXPLORE_VERBOSE=1): the afk task wired like the CLI (default settings: mineSeenOnly off, mineDirect on)
 // in a cave whose iron lies 5 to 10 blocks into the rock.

@@ -1,4 +1,4 @@
-// "What did the bot do in the last N hours" (decision 0059, docs/events.md "Summary"):
+// "What did the bot do in the last N hours" (decision 0059, docs/dev/events.md "Summary"):
 // GET /api/events/summary?hours=8. Pure over a list of events (unit-tested); the route feeds it the
 // window from the bus (ring or files).
 import { formatEvent, SEVERITIES, type BotEvent, type Severity } from './registry.ts';

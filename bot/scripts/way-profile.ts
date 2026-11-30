@@ -1,4 +1,4 @@
-// docs/flight.md "Windows beside the walk": the passage round each landing probe's way of the
+// docs/dev/flight-routes.md "Windows beside the walk": the passage round each landing probe's way of the
 // private cave fixture, node by node: the head room over the feet and the width at the body's height (waywin.ts
 // wayClearance, capped at 5; `+` 5 or more wide), `*` a node under open sky. Needs the ways way-window-bench.ts cached
 // (fixtures-private/<fixture>/f17-ways.json); prints nothing of the fixture but the profile.

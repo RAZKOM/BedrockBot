@@ -1,4 +1,4 @@
-// The morning after a job's night (docs/early-game.md "The way home and the morning after", decision 0111).
+// The morning after a job's night (docs/dev/early-game.md "The way home and the morning after", decision 0111).
 // A job that waited out the night goes on at the night rule's dawn (23000), when nothing burns yet: on open ground a zombie or a
 // skeleton takes its first fire damage between 23446 and 23640 and is gone 400 to 600 ticks later (measured, six
 // summoned on a plain: four burned down, one walked into a cave, one never caught fire). Bots that left their

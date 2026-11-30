@@ -1,4 +1,4 @@
-// `workArchers`; docs/early-game.md "Two archers at the work", docs/pve.md "Two archers at the
+// `workArchers`; docs/dev/early-game.md "Two archers at the work", docs/pve.md "Two archers at the
 // work", decision 0120: two archers or more that shoot at a job at work.
 //
 // `workGuard` fights the one archer that shoots at a job at work; with two it does not act (a fight on one

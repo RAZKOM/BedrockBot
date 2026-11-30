@@ -6,7 +6,7 @@
 // owner's commands run. Pre-empted (a flight, a fight in place) = the retreat is cancelled without
 // counting as a failed attempt and planned again when control comes back.
 //
-// Sleeping (docs/survival.md "Sleep"): with a bed attached (`attachBed`), the
+// Sleeping (docs/dev/survival.md "Sleep"): with a bed attached (`attachBed`), the
 // process prefers the bed to standing in the shelter. In the sleep window (time of day 12542 to
 // 23459) and with a bed known (within 8 blocks of the shelter or home, or at the `bed` waypoint) it
 // wants control, walks next to the bed, clicks it and stays asleep until the server wakes the bot (the
@@ -16,7 +16,7 @@
 // (the shelter rule takes over). `!sleep` asks for it once tonight even with auto-sleep off.
 // A user command marked urgent (`!come now`) makes the process yield (`yieldWhile`).
 //
-// docs/survival.md "Phantoms", decision 0139: phantoms spawn over a player who has not slept for 3 nights. The bot
+// docs/dev/survival.md "Phantoms", decision 0139: phantoms spawn over a player who has not slept for 3 nights. The bot
 // sleeps only in a bed this rule finds (within 8 of the shelter or home, or at the bed waypoint, in loaded chunks):
 // with home moved to a far build site and no bed there it never sleeps, and phantoms come from the fourth night on.
 // The process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep; a death resets the server's

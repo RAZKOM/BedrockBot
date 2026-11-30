@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pve.md "A creeper in reach", decision 0104: a creeper walking up to a bot that mines in a
+// e2e (tag @bds), docs/dev/pve.md "A creeper in reach", decision 0104: a creeper walking up to a bot that mines in a
 // tunnel. On a fresh world the mine step of `!get kit iron` had a creeper (and a spider) come up to the bot by day; the
 // reflex struck, the fuse burned out and the blast took the bot from 18 to 0. This case measures what the reflex's
 // strikes do to a creeper by themselves, and the back-off rule tried against it (`creeperReach`, off).

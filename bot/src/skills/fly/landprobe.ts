@@ -1,4 +1,4 @@
-// docs/flight.md "Landing by time", "L2"; decisions/0076-land-by-time.md, the L2 addendum: the landing search's
+// docs/dev/flight-landing.md "Landing by time", "The walk priced by its path"; decisions/0076-land-by-time.md, the L2 addendum: the landing search's
 // probe (landing.ts LandingDeps.probe) over the navigator: a bounded walking plan from a landing cell to within 1.5 of the
 // goal (reach.ts probePath: no digging, no pillars, no long falls), its answer with the path's blocks and the walk's
 // planned ticks (landprice.ts probeTicks: the move costs without the preference terms that are no time), so a confirmed

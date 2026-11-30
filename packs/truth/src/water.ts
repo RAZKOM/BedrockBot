@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
+// docs/dev/pathfinding.md "Water", decisions/0070-water-travel.md: the water course of the
 // walking and following tests built on the server. The stations are pure data (water-layout.ts, shared with the
 // bot's unit tests); this file runs their fills through the obstacle course's builder (course.ts `build`: one
 // ticking area per piece while it is filled) and then their kicks: console setblocks that start a flow (a fill

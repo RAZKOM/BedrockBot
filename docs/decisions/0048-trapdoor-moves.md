@@ -94,3 +94,14 @@ stayed open; going up, two pillars failed with `no_headroom` and the click from 
   ok, 0 corrections, use 1 / close 1 / place 0 / dig 0 each; 80 to 93 ticks, except the first climb with the
   panel opposite the ladder in run 2 (136 to 138 ticks, 1 stuck recovered). Regressions: `nav-trapdoor` and
   `nav-ladder` all ok with 0 corrections.
+
+## Open points
+
+- A hatch in the roof layer whose ladder ends under it is down only: on BDS an open trapdoor is not climbable, so
+  nobody climbs past it from the ladder top (measured: holding jump and forward from the top rung the feet peak at 0.55
+  below the exit floor, every facing and half). The owner's farm is not this layout (its hatch is in the walking layer
+  over a ladder that reaches the floor layer).
+- Horizontally a trapdoor is only a wall or a passable open panel (`crossing`); a closed trapdoor standing in a
+  corridor is not toggled to walk through.
+- The tight-gap alignment pulses need a free floor around 0.2 blocks behind the approach; approaching a tight hatch
+  along its tight axis is not planned differently (the follower turns and aligns first).

@@ -1,4 +1,4 @@
-// decision 0108, docs/flight.md "An elytra on hand": a flyable elytra on hand, owner-only like every command:
+// decision 0108, docs/dev/flight-kit.md "An elytra on hand": a flyable elytra on hand, owner-only like every command:
 //   !elytra           the stock rule now (skills/supply/elytra.ts chooseElytra): with the elytra at hand under
 //                     ELYTRA_LOW_USES uses over its worn limit, a better one put on: carried loose, out of a carried box,
 //                     out of the chests at home when they are in reach; the reply says which and where the worn one is

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", decisions/0070-water-travel.md: walking and following
+// docs/dev/pathfinding.md "Water", decisions/0070-water-travel.md: walking and following
 // through water. The stations are the truth pack's (packs/truth/src/water-layout.ts, what `truth:water` builds
 // for the e2e nav-water suite), built here in a generated world with the waterfall's flow put in place. Planner
 // checks (dive nodes, the air budget, starts under water), then closed loops (FakeConnection -> InputLoop with the

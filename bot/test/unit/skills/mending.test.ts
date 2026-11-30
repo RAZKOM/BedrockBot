@@ -1,4 +1,4 @@
-// Mending (docs/survival.md "Mending"): a tool, weapon, armour piece or elytra with Mending is set aside at `mendAt`
+// Mending (docs/dev/survival.md "Mending"): a tool, weapon, armour piece or elytra with Mending is set aside at `mendAt`
 // percent of its durability instead of being worn down to breaking: the tool rule, the weapon choice in a fight for
 // the bot's life, the miner (no_pickaxe with the reason, not one ore after another), the elytra.
 import { describe, expect, it } from 'vitest';

@@ -1,4 +1,4 @@
-// docs/build.md "Formats", "Java blocks", decision 0125: the Java structure readers (Sponge .schem v2 and
+// docs/build.md "Formats", "Java files", decision 0125: the Java structure readers (Sponge .schem v2 and
 // v3, MCEdit .schematic, Litematica .litematic, vanilla .nbt), each against a file built tag by tag from the
 // format's published layout (not by the test writers) and through a write / read round trip; the Java -> Bedrock
 // mapping and its guard (every name it can produce is a block of the game's block list); turning states with a

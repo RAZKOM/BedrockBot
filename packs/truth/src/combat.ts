@@ -1,4 +1,4 @@
-// Combat log commands (docs/pve.md "Truth requests"): a server-side record of what
+// Combat log commands (docs/dev/pve.md "Truth requests"): a server-side record of what
 // matters for keeping the bot alive in a fight, so the e2e suites can measure it instead of guessing:
 //   - every melee hit a player lands (entityHitEntity) with the item the player held at that moment;
 //   - every creeper behaviour trigger (dataDrivenEntityTrigger: start / stop exploding) with the
@@ -153,7 +153,7 @@ world.afterEvents.projectileHitEntity.subscribe((ev) => {
   }
 });
 
-// ---- docs/pve.md "Never die to common mobs": the server's own rules the reflex stands on -------------------
+// ---- docs/dev/pve.md "Never die to common mobs": the server's own rules the reflex stands on -------------------
 //   meleelog [sinceTick] [player|*]   every hurt with a player on either side: the distance (feet to feet, 3D and level), the
 //                                     attacker's view angle off the line to the victim, the victim's velocity a tick later
 //   watch ref ticks                   sample an entity's (or a player's) location and velocity every tick for `ticks` ticks

@@ -1,4 +1,4 @@
-// The obtain job at dusk (docs/early-game.md "Dusk", decision 0104). On five fresh worlds a `!get kit iron` that
+// The obtain job at dusk (docs/dev/early-game.md "Dusk", decision 0104). On five fresh worlds a `!get kit iron` that
 // ran into the evening died there 6 times (every one an arrow): with a shelter set the night rule took the bot there and
 // held it with the step paused, and the step's 10-minute limit then ended the job in the night anyway. With `jobDusk` on,
 // a step that walks or waits (a mine, a gather, a hunt, the food step, a smelt, a cook, a walk to a herd) is ended when

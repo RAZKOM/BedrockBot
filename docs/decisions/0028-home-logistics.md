@@ -71,3 +71,30 @@ chest skill at load time from stash.ts.
 - Open: an ender chest step, a box pre-empted while placed stays standing (and is then read as a
   container at home), and with `all` the placer may pick a same-coloured empty box from the hotbar
   instead of the full one in the main inventory.
+
+## Measured
+
+e2e on bds-home (flat, peaceful), 2026-10-29. Final code: two gate runs of `home-chests` + `home-shulker` (5/5 green
+each, 75.4 s per run with both files in parallel) and six runs of `home-shulker` alone (6/6); the figures span those
+and the earlier runs of the same scenarios:
+
+| What | Result |
+|---|---|
+| `!chests scan`, 5 containers (6 blocks) within 7 blocks | read in 5.9 to 6.1 s; memory equals truth:container for every container (counts, free slots, size) |
+| `!unload`, 8 stacks into 4 containers (coal, logs, double chest, barrel) | 5.4 to 5.6 s, 4 chest trips, 12 requests (12 on the shared Containers) |
+| autoUnload chore, 10 stacks after a 12-block `!goto` home | the unload itself 2.2 to 2.9 s (17 to 18 requests); done 5.8 to 6.9 s after the `!goto` |
+| spare boxes: 30 stacks, every container full, 3 empty boxes in the box chest | 1904 cobblestone into 2 boxes (1728 + 176) in 14.1 to 16.4 s, 7 chest trips, 34 requests (37 to 39 shared: the survival keeper restocking the hotbar and the placer fetching the box); both boxes back in the box chest (NBT `Items` read from the chest window's inventory_content), 16 cobblestone kept (truth and model agree) |
+
+The model fixes these runs led to (a whole stack keeps its wire item, a rollback restores only the slots the server has
+not rewritten; the keeper's hotbar restock had left the model wrong in 3 of about 12 runs) are in
+[docs/dev/home.md](../dev/home.md) "Model fixes (world/containers.ts)".
+
+## Open points
+
+- The placer picks the first hotbar box of the wanted name: with `all` and a full box that is not in the hotbar while an
+  empty box of the same colour is, the empty one may be placed (it is then just picked up again; the full box stays
+  carried).
+- A pre-emption while a spare box stands placed left it there, where it counted as a container at home and the next
+  scan read it. Superseded by decision 0052: a cancel breaks and picks the box up again (`placeBox`, the shared box
+  state's `standing` and `recover`).
+- No ender chest support (the slot type is unverified).

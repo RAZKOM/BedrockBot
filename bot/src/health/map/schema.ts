@@ -38,7 +38,7 @@ export const MapTileSchema = z.object({
 });
 
 /**
- * Decision 0062 (docs/map.md "Wire"): the compact tile of the map screen (GET /api/map/tiles and the
+ * Decision 0062 (docs/dev/map.md "Wire"): the compact tile of the map screen (GET /api/map/tiles and the
  * `map` stream topic). The same fields as a /map.json tile, except: `p` indexes the panel's global
  * palette (sent once per client), the heights are `yb` + `y8` (256 x u8 offsets from yb, 255 = nothing)
  * when the tile's range fits (else `y` as before), and the surface y is `sd` (256 x int8, sy - y) when
@@ -67,7 +67,7 @@ const b64any = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/);
 const b64len = (s: string | undefined, bytes: number): boolean => s === undefined || s.length === Math.ceil(bytes / 3) * 4;
 
 /**
- * decision 0141, docs/map.md "Overview": one square of the map's overview (GET /api/map/overview):
+ * decision 0141, docs/dev/map.md "Overview": one square of the map's overview (GET /api/map/overview):
  * a region (32 x 32 chunks) at `lvl` blocks per pixel (4: 128 x 128 pixels, 16: 32 x 32), pixel index
  * pz * w + px. Per pixel the most common surface name of its columns (`n`, u8 into `p`, which indexes the
  * global palette; 255 = no name: the class colour), the mean surface y (`yb` + `y8` u8 offsets, 255 =

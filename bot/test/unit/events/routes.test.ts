@@ -1,4 +1,4 @@
-// GET /api/events, /api/events/summary, /api/events/kinds (decision 0059, docs/events.md "Query API")
+// GET /api/events, /api/events/summary, /api/events/kinds (decision 0059, docs/dev/events.md "Query API")
 // on a real HTTP server, and the summary over a fixed event list.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';

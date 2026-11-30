@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Descent geometry": the descent from high over the
+// e2e (tag @bds), docs/dev/flight.md "Descent geometry": the descent from high over the
 // target, chosen by the columns around it; on bds-fly (flat, peaceful, fall damage ON, truth pack). One
 // afk-task bot (walking, the CLI's wiring) with the flight kit; truth-built platforms in a private area;
 // every flight starts on a 3 x 3 pillar 60 blocks above the platform level, 100 blocks away (the descending

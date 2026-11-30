@@ -1,4 +1,4 @@
-// The furnace and smelting (docs/early-game.md "The iron age", decision 0099), owner-only like every command:
+// The furnace and smelting (docs/dev/early-game.md "The iron age", decision 0099), owner-only like every command:
 //   !furnace         a furnace set down where the cooker looks: within 16 blocks of home (the bot walks home first) or
 //                    next to the bot without a home; crafted first from 8 cobblestone when none is carried; nothing
 //                    placed when one stands there (`furnace: one stands at x y z already`)

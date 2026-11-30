@@ -1,7 +1,7 @@
 // Dimensions (docs/nether.md): names, the per-dimension rules other modules ask
 // about, the per-dimension waypoint names, and the client side of a dimension change.
 //
-// A dimension change on BDS 1.26.60.6 (recorded on bds-nether, docs/nether.md "Packets"), the same for a
+// A dimension change on BDS 1.26.60.6 (recorded on bds-nether, docs/dev/nether.md "Packets"), the same for a
 // portal and for a script / command teleport across dimensions:
 //   server  change_dimension { dimension, position, respawn: false, loading_screen_id }
 //           (the overworld entities were removed just before with remove_entity; no respawn, no

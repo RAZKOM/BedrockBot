@@ -1,4 +1,4 @@
-// A bed set down where the night rule sleeps in it (docs/early-game.md "A bed", decision 0100).
+// A bed set down where the night rule sleeps in it (docs/dev/early-game.md "A bed", decision 0100).
 //
 // The night process (tasks/process/night.ts) looks for beds within 8 blocks of the shelter or home and at the `bed`
 // waypoint. So the bed goes by home when one is set (the bot walks there first), else by the shelter, else next to the

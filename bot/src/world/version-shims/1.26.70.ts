@@ -1,6 +1,6 @@
 // Version shim for Bedrock 1.26.70 (protocol 2259; BDS 1.26.70.24 preview, the first build that speaks it). The
 // protocol data is the bot's own: tools/bump-version/derive/1.26.70.mjs derives it from 1.26.60's by named edits
-// (minecraft-data has no 1.26.70 yet; releaseType beta, docs/versions.md "1.26.70 preview").
+// (minecraft-data has no 1.26.70 yet; releaseType beta, docs/dev/versions.md "1.26.70 preview").
 //
 // Same as 1.26.60 for everything the world model touches. `node tools/bump-version/schema-diff.mjs 1.26.60
 // 1.26.70 --deps self` (2026-11-16): level_chunk, subchunk, subchunk_request, update_block,

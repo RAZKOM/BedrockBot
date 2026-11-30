@@ -1,4 +1,4 @@
-// Flight v2 docs/flight.md "The way down to the landing", decisions/0085: a landing lies under the sky and has
+// Flight v2 docs/dev/flight-landing.md "The way down to the landing", decisions/0085: a landing lies under the sky and has
 // a way down to it. Offline on synthetic worlds and the physics engine (stepBody): what `open` means with and without the
 // rule (a cavern's floor with 21 of room over it), the corridor that must end under the sky, the walk flood that goes on
 // to a cave's mouth, the search that takes a far mouth and never a cell it did not simulate, the rim of a landing with

@@ -90,7 +90,7 @@ Measured on the test server (BDS 1.26.60.6, flat, peaceful, n3 a case, test/e2e/
    E3, `swapHandOk`) does not take a held elytra out of the hand (it strikes with it), and takes a held pickaxe, shovel
    or hoe out only for the strike's tick; the rule is what keeps a hold out of a fight.
 
-Track K6 (addenda, 2026-11-20; survival.md "Mending, part two (Track K6)"):
+Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
 
 7. **Every point accounted; the ore hold starts at the break (skills/dig/digger.ts `predictHook`, tasks/mend-hand.ts
    `preselect`).** A probe counts the points each source pays, the uses mended, the bar and when each lost orb was
@@ -132,7 +132,7 @@ Track K6 (addenda, 2026-11-20; survival.md "Mending, part two (Track K6)"):
 ## Not built
 
 - Mob grinding (a spawner or a dark room as a source).
-- The Nether trip for quartz (survival.md "Quartz and the Nether"): on a generated Nether a median of about 220
+- The Nether trip for quartz (../dev/nether.md "Quartz for experience"): on a generated Nether a median of about 220
   quartz ores lay within 32 of a site and some within 16 at 6 of 10 sites; `!mine quartz_ore 5` took 15 to 111 s for
   15 to 18 points (about 1 200 to 8 600 uses an hour while it lasts; a whole elytra is about 63 ores). Not built: a
   `!mend` source would need the portal trip as one job, a bounded stay and the Nether's mob hazards (ghast fireballs,
@@ -146,3 +146,133 @@ Track K6 (addenda, 2026-11-20; survival.md "Mending, part two (Track K6)"):
 The elytra and every Mending piece the bot carries are renewed by what the bot does anyway (cooking, smelting) and on
 request by `!mend`; the K4 spare swap stays for an elytra without Mending. A held piece costs a hotbar slot for at most
 3.5 s at a take.
+
+## Measured: the sources
+
+The rates each source pays and how its orbs reach the body are kept in docs/dev/survival.md "What each source pays".
+The kills, before the walk to lying orbs: a zombie's 3 orbs lay 3.9 to 4.8 blocks from the feet and 1 of 3 runs picked
+up 2 of 3 orbs; a skeleton's 5.3 to 6.3 off and 0 of 3 runs picked any up; a spider's orbs (killed once in 6 s) lay 4.1
+off and were not picked up. After the walk: a zombie's orbs all picked up in 3 of 3 runs, a skeleton's in 2 of 3.
+
+## Measured: the hold rule
+
+test/e2e/mend.test.ts `MEND_PROBE=reach`: flat open ground, easy, midnight, guard off so only the reflex fights, a
+diamond sword in the hotbar, no armour, the mob summoned 15 blocks off and 3 orbs 5 blocks behind the bot, n5 a side.
+
+| Mob | How far it came in 3.5 s while charging | With holds (mendOnTheWay on) | Without holds | Damage on / off |
+| --- | --- | --- | --- | --- |
+| zombie | 8 to 8.5 blocks (2.3 to 2.5 a second); a baby 15 to 5 in about 2 s | 4 of 5: a hold made at 14.5 to 14.9, ended by the rule at 10.9 to 11.0 (`a zombie 11 blocks off with a clear way to me (10 path blocks)`), the zombie in strike reach 2.9 to 3.0 s later; 1 of 5 a baby: `not held for orbs: a zombie 15 blocks off with a clear way to me (14 path blocks)` | no hold | 0 / 0 in every run |
+| spider | 13 blocks (3.7 to 3.8 a second) | a hold ended by the rule at 14.3 to 14.5 in 2 of 5 (strike reach 2.5 and 2.6 s later); 3 of 5 the spider walked off or waited, the hold ran out or its orbs came | no hold | 0 / 0 |
+| skeleton | an arrow crosses 16 blocks in well under a second; it shoots about every 3 s, so a hold in its line would see one | 3 of 5 never held (within 16 with a line); 1 held while it was farther, ended when it came within 16 with a line (`a skeleton 16 blocks off with a line on me`); 1 held with no line to it | no hold | 3, 8, 0, 0, 0 / 7, 0, 0, 0, 0 (one arrow 3 or 4 on easy, no armour; the holds had no part in them) |
+
+The reflex kills a zombie on easy with a diamond sword before it lands a hit, so the damage says little; what it shows
+is that no hold was in the hand when a mob came within strike reach, in any run. With the rule switched off
+(`MEND_FORCE=1`, a zombie 8 off, n3): the zombie came within strike reach with the elytra in the hand 3 of 3, the hand
+stayed on the elytra 1.2 to 2.2 s longer, and the hold ended by its own rule (`no orb near`, `the time limit`), never
+`the hand was taken`.
+
+## Measured: before and after
+
+test/e2e/mend.test.ts on bds-farm: a Mending elytra at 132/432 carried in main-inventory slot 20 unless said; n is runs
+of the case.
+
+| Case | Before (the tree without Mending holds) | After |
+| --- | --- | --- |
+| `!smelt iron 8` near a furnace (on the way) | 0 uses; the 5 or 6 points to the bar (a carried piece gets nothing, n3) | a hold at the take only: 10 to 12 uses in 13 of 15 runs, the bar 0; in 2 the hold ran its 70 ticks with 2 orbs near the furnace that never came, 8 uses and 1 point to the bar; with the walk at the job's end: 10 to 12 uses in 6 of 6, the bar 0; the held slot and slot 20 back each time |
+| the same with a Mending iron chestplate worn at 140/240 | the chestplate alone mended | elytra + chestplate 10 to 12 uses in 14 runs (for example 0 + 12, 8 + 2, 12 + 0, 6 + 4, 0 + 10, 6 + 6), the bar 0; `!mend status` lists both, the chestplate `(worn)` |
+| `!mend elytra 10` with 8 raw iron and 2 coal carried | no such command (the old `!mend` moved a tool to the offhand) | `mend: elytra 132 -> 140..144/432 in 1 min: smelted 8 raw_iron; stopped: no source of experience: ...` in 15 runs (138 once, before the walk at the job's end) |
+| `!mend 5` with an iron pickaxe and a coal vein in the floor 3 blocks off | - | 6 ores with a swap per ore and a 6-tick hold: +4, +4 uses, 3 and 5 points to the bar (n2); 10 ores, the piece staged once, 16 ticks, the walk's own ore digs held too: +10 to +20 uses in 11 of 12 runs (0 to 7 points to the bar), 0 uses and 3 points in 1 (a run before the hold lines were logged); with the walk to an ore's orbs: +10 to +16 uses in 6 of 6, 2 to 4 points to the bar |
+| `!smelt iron 8` in a walled, roofed room, 7 hostiles within 16 that cannot reach (drowned in a lake beside it, a zombie in a pit, zombies and a skeleton behind the walls), midnight, easy | the first hold rule (a radius of 16): 0 uses, 6 points to the bar | the hold rule: 12 uses, the bar 0 (`held the elytra for furnace 16 ticks (orbs near: 2; ended: no orb near): 132 -> 144/432`) |
+| a zombie killed inside that room (it was summoned 1 block from the bot) | 0 uses, 5 points to the bar | 0 uses, 5 to the bar: the orbs fell on the bot and were picked up before the fight's end freed the hand (`held the elytra for orbs 6 ticks (orbs near: 0 ...)`) |
+| a zombie / a skeleton killed by the reflex, the elytra carried (the watcher) | 1 of 3 / 0 of 3 runs mended (orbs 4 to 6 off, not drawn in) | with the walk to the orbs: zombie 10 uses 3 of 3, skeleton 10 uses 2 of 3 (one run's orbs lay 9.6 off, out of reach of the 8-block look) |
+
+## Measured: every point accounted
+
+test/e2e/mend.test.ts `MEND_PROBE=account`: flat ground, easy, a Mending elytra at 132/432 carried in main-inventory
+slot 20, n10 a source unless said. Before = the hold as first merged; after = with the ore hold at the break
+(decision 7).
+
+| Source | Before | After |
+| --- | --- | --- |
+| `!smelt iron 8`, the furnace in the open | paid 5 or 6, all mended (56 of 56), the bar 0, 0 orbs left | 57 of 57 mended, the bar 0, 0 orbs left |
+| the furnace against a wall | 54 of 54 mended, the bar 0 | 57 of 57, the bar 0 |
+| the furnace in a nook one block wide (the bot cannot stand beside it) | 58 of 58 mended, the bar 0 | 58 of 58, the bar 0 |
+| the bot 3 blocks from the furnace when the take is made | 58 of 58 mended, the bar 0 | 54 of 55, the bar 1: one orb lay 3.7 s 3 off the bot and was picked up as the walk's hold was being made |
+| the same smelt with a damaged Mending iron chestplate worn (n5) | 28 points: the elytra 12 (0 to 6 a run), the chestplate the rest (1 / 4, 6 / 0, 3 / 3, 0 / 6, 2 / 3), the bar 0 | the same split; the hold's line names the worn share |
+| `!mend 5` on 10 lapis ores beside the bot, an iron pickaxe | paid 369 (34 to 43 a run), mended 284, the bar 85 (23 %): 52 picked up within 0.1 s of a break while the hold was being made, 27 after a hold ended, 6 before one began (the walk's own ore digs, whose holds began 0.25 to 0.57 s after the break) | paid 371, mended 318, the bar 53 (14 %; 0 to 15 a run): 46 within 0.1 s of a break, 4 after, 3 before; the lapis dropped as before (55 to 81 carried after 10 ores) |
+| a zombie killed by the reflex, the watcher's hold | paid 57 (one run 2 kills), all mended, the bar 0 | 50 of 50, the bar 0 |
+
+The hand change sent in the break's own batch instead of the next tick: 56 of 357 points to the bar (n10), no better.
+On the Realm a smelt with a damaged Mending piece worn showed `orbs near: 2; 178 -> 184` (3 of 6 points): the worn
+piece took the other half.
+
+## Measured: the post
+
+The gauntlet's idle night (test/e2e/gaunt-mobs.test.ts `MOBS_NIGHT=1 MOBS_NIGHT_MEND=post|watch`, bds-gaunt): flat open
+ground, easy, natural spawning and the daylight cycle on from dusk to dawn, about 550 s; guard on, radius 16, home where
+the bot stands; a Mending elytra at 132/432 carried in slot 20; `post`: `mendPost` on and `!mend elytra 15` typed at
+dusk; `watch`: no command, the watcher only; the post with its first, 8-block bound.
+
+| Kit | n nights | Uses over the night | Of these in the `!mend` job | Kills | Damage a night | Lowest health | Deaths |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| live (netherite, a netherite sword, a shield), post | 5 | 8, 26, 54, 56, 44 (about 245 an hour of night) | 8, 26, 10, 46, 36 (the post ended at the home bound in 3) | 14, 12, 11, 16, 25 | 0, 0.7, 3.1, 0.7, 0.9 | 17.9 | 0 |
+| iron (the iron set, an iron sword, a shield), post | 5 | 62, 20, 12, 26, 32 (about 200 an hour) | 30, 10, 12, 12, 10 (the home bound in 4) | 19, 5, 6, 13, 12 | 0, 0, 6.6, 0, 6.3 | 16.2 | 0 |
+| live, watch (no `!mend`) | 3 | 56, 30, 38 (about 270 an hour) | - | 15, 8, 12 | 0, 0, 2.4 | 17.6 | 0 |
+
+Live: 37.6 uses a night at the post, 41.3 without. A kill's points mended: about 94 of 390 points of 78 kills (live,
+post); 62 of 175 (watch). 0 deaths in 13 nights, at most 6.6 damage a night.
+
+## Measured: the walk to lying orbs
+
+test/e2e/mend.test.ts `MEND_PROBE=walk`: midnight, easy, a walled and roofed room 13 x 5 inside, drowned in a lake
+beside it, a zombie in a pit, zombies and a skeleton behind the walls, 6 or 7 hostiles within 16; 3 orbs summoned 5
+blocks from the bot; n10 a cell.
+
+| Room | Strict (no walk with a hostile within 16) | The walk rule |
+| --- | --- | --- |
+| shut | 0 of 10 walks; 2.9 uses a run (the orbs that drifted in by themselves); damage 0 | 10 of 10 walks; 5.8 uses a run (4 to 6); damage 0 |
+| a doorway in the far wall, a zombie 12 off outside it | 0 of 10 walks; damage 0 | 0 of 10 walks (refused 10 of 10, each by a mob with a way in: a zombie or a drowned at 21 to 25 path blocks); damage 0 |
+
+In the open room the mobs came in through the doorway and the reflex fought them; the holds for those kills' orbs were
+ended by the hold rule as each mob came near (`ended: a hostile (a zombie 9 blocks off with a clear way to me (9 path
+blocks))`), and no damage was taken in 20 runs.
+
+## Measured: Nether quartz
+
+test/e2e/nether-quartz.test.ts `NETHER_PROBE=quartz`, bds-nether: a default generated world, 10 sites 160 blocks apart
+on a line through the Nether, the first standable cell near y 64 at each standing in for a portal's arrival; mob
+spawning off.
+
+| What | Value |
+| --- | --- |
+| quartz ores within 32 of the site | 651, 134, 950, 995, 91, 60, 161, 287, 516, 0 (median about 220; the tenth site's 0 is not explained: a valley without quartz or a count that failed) |
+| within 16 | 96, 3, 139, 184, 0, 11, 0, 11, 94, 0 |
+| the nearest | 4.7 to 23.5 blocks (median about 10) |
+| with a face open to air in the bot's model | 2 to 58 a site: most quartz is inside the netherrack, found by the miner's digging, not seen from the site |
+| `!mine quartz_ore 5`, an iron pickaxe (the first 3 sites) | 5 of 5 in 38, 111 and 15 s; 15, 18 and 18 points (3 to 3.6 an ore); damage 0; ended 0 to 8 blocks from the site |
+
+A site with quartz near pays 30 to 36 uses in 15 to 111 s of mining: about 1 200 to 8 600 uses an hour while it lasts,
+against about 500 an hour for raw iron on one furnace and about 1 000 to 2 800 for an Overworld coal vein. A whole
+elytra (432 uses) is about 60 to 70 ores: 3 to 23 minutes of mining (3 to 22 s an ore), two portal crossings of about
+7 s each and the walks to and from the portals, at a site with quartz within 16 (6 of 10 sites). The stays with mobs
+that followed: decision 0041 "Measured: stays with mobs".
+
+## Measured: the chore
+
+test/e2e/mend.test.ts, bds-farm, by day: 8 raw iron in a chest at home, 2 coal carried, a furnace where the cooker
+looks, the elytra at 132/432 in slot 20; `autoMend` on: `mend chore: mend: elytra 132 -> 144/432 in 1 min: smelted 8
+raw_iron from the chests at home; stopped: no source of experience: ...`, +12 uses, and `!mend status` says `autoMend
+on; 8 of 32 items this hour` (3 of 3 runs, 10 to 12 uses each).
+
+## Open points
+
+- Several furnaces at once: the cooker uses one furnace a batch; a raw-iron smelt pays about 500 uses an hour on one
+  furnace, the bot standing by it.
+- The offhand: the server refuses an elytra there, and a Mending shield in the offhand is mended where it is; no other
+  piece is moved into the offhand (the shield goes back only into an empty one).
+- The post's losses: how a night's lost kill points split between holds the rule refused and orbs picked up before the
+  fight's end freed the hand was not counted.
+- The chore was not measured on a real home over a day (how often it starts, what it takes from the chests), nor with
+  a furnace the owner keeps for other things.
+- A `!mend` quartz trip to the Nether: not built; what it would need is in decision 0041 "Open points: a Nether trip
+  for experience".

@@ -104,3 +104,80 @@ Decisions 4 and 6 are in their own functions in files Track E6 changes too.
   usual `open_failed` follows.
 - Not changed: the protected area itself, the miner's refusals, the obtain job's steps, `!gather` and `!craft` typed
   by an owner.
+
+## Measured
+
+Five kinds of fresh world besides the first forest: plains, a desert (sand to the horizon, the nearest tree 50 blocks
+off), a snowy spruce taiga (snow layers, powder snow), mountains (spawn on a slope at 64 to 147 high) and a river bank
+(water on three sides). Each run: a freshly generated world, difficulty normal, an empty bot, the owner's commands in
+order (`!get kit`, `!home set` and `!shelter set` where the kit ended, `!get kit iron`, `!get bed`), then two nights
+alone (the clock run to 12000 and the bot left until 500 of the next day): the first with `nightShell` off, the second
+with it on. Two runs a world. The rules: [../dev/early-game.md](../dev/early-game.md) "Other ground".
+
+The fixes went in while the runs went on: plains 1 and desert 1 had none of them; snowy 1 had F1; river 1 and mountain 1
+F1 and F2; plains 2, desert 2, snowy 2 and mountain 2 F1 to F3; river 2 all five. Each step's end, deaths with the step,
+and the nights:
+
+| World, run | `!get kit` | `!get kit iron` | `!get bed` | night, shell off | night, shell on |
+|---|---|---|---|---|---|
+| plains 1 | done 161 s | died (arrow) at dusk, 492 s, in the mine step: 0 of 33, the staircase in the base | stopped 538 s: no sheep within 32 after 2 herd walks | 2 deaths (arrows) | 1 death; 2 cells open over the staircase hole |
+| plains 2 | done 141 s | died (arrow) by day, 290 s, mining in a cave 124 from home (a zombie, a skeleton, a creeper) | died (arrow) at dusk hunting sheep | 0 | 0; no blocks (lost at the deaths) |
+| desert 1 | done 167 s | no end in 30 minutes: two mine steps of 10 minutes, 0 of 33 and 0 of 9 (313 ores refused in the base), then fleeing | stopped 778 s: no sheep within 32 | 1 death (arrow) | 0; 4 cells open over the staircase hole |
+| desert 2 | done 144 s | died to a creeper by day, 175 s, in the mine step (struck at it in reach, from 18 health) | died of a fall at 2 health fleeing a skeleton, by day | 2 deaths (a witch, an arrow) | 1 death (arrow); no blocks |
+| snowy 1 | stopped 161 s: `!gather 4 got nothing (gather done: 6/4 logs)` (spruce) | the same, at once | the same, at once | 3 deaths (zombies; no weapon) | 2 deaths (arrows); no blocks |
+| snowy 2 | died (arrow) by day at the food step, 402 s | the gather step's 10 minutes: paused by flee after flee (skeletons under the spruce) | the same | 0 | 1 death (arrow); the roof cell open (8 blocks placed, none left) |
+| mountain 1 | done 232 s | 33 iron in 153 s, the furnace by home, then `!mine coal_ore 4` stopped at health 0.7 (skeletons and creepers in a cave by day); all the coal near was in the base (816 refused) | done 601 s (the kit's hunt had brought the wool) | slept in the bed (night skipped) | walled in, 0 |
+| mountain 2 | stopped 96 s: `!craft stone_pickaxe 1 got nothing (no_table)` | the pickaxe crafted, 15 of 33 until it wore out, then `!gather 1 got nothing (gather done: 2/1 logs)` | stopped: no sheep within 32 | 0 (underground at the mine: the shelter unreachable) | 0 (the same) |
+| river 1 | done 205 s | 33 iron, the furnace by home, 5 coal; died (arrow) at the furnace 287 s into the smelt of 33, at nightfall | died (arrow) at night | 0 (lowest 0.1) | 2 deaths (arrows); no blocks |
+| river 2 | done 215 s | the coal step stopped at health 5 by day | died (arrow) at dusk hunting sheep | 0 | 0; no blocks |
+
+In all: the stone kit done in 7 of 10 (141 to 232 s); the iron kit done in none (4 ended by a death, 2 by low health in
+the coal step, 2 by a time limit, 2 by the faults fixed below); a bed in 1 of 10 (no sheep within 32 in 3, a death in
+4). Of 25 deaths, 10 came in the steps (4 by day: mining in caves twice, the food step under spruce, a fall while
+fleeing; 6 at dusk or night, all arrows) and 15 in the nights alone, 8 with the shell off, 7 with it on. The shell
+closed fully in 1 night of 10: no blocks left in 5 (every block is lost at a death), cells over a hole in 2 (the
+staircase that dug the base), the roof short of blocks in 1, the bot away from the shelter in 1.
+
+## Measured: the fixes, before and after
+
+Each measured on the world that showed it, a fresh copy per run, before on the code before this decision:
+
+| Fault | Case | Before | After |
+|---|---|---|---|
+| The staircase dug the base and the ore it opened was refused (F1) | plains, the stone kit given, home where a kit run ended, noon held, `!mine iron_ore 33` | 3 of 3: 0 of 33 at 660 s (no end), 69 blocks dug in the base, 306 ores refused | 3 of 3: 33 of 33 in 309 to 325 s, 0 dug in the base (walked out 51 from home first) |
+| the same | plains, home at the spawn | 3 of 3 dug 48 blocks of the base; 33 of 33 in 385 and 422 s, 29 of 33 in 496 s (the pickaxe wore out) | 3 of 3: 33 of 33 in 218 to 259 s, 0 dug in the base |
+| Spruce logs carried, no planks found (F2) | snowy, `!get kit` from nothing | 3 of 3 stopped in 133 to 191 s: `!gather 4 got nothing (gather done: 5/4, 9/4, 6/4 logs)` | 3 of 3 done in 316 to 517 s (spruce planks) |
+| Coal in the base planned as fuel (F3) | mountains, the stone kit, 9 raw iron and 2 oak logs given, home where a kit run ended, `!get iron_ingot 9` | 3 of 3 done in 366 to 368 s, 7 steps: coal refused in the base, 1 coal found past it, the smelt timed out at 8, 9 more ore mined and 16 ingots made | 3 of 3 done in 95 to 96 s, 4 steps: 8 planks from the logs burned |
+| The job's own table refused behind a block (F4) | mountains, `!get kit` from nothing | 1 of 3 stopped at 98 s `!craft stone_pickaxe 1 got nothing (no_table)` (and the chain's mountain 2) | 0 of 6 no_table: 4 done in 179 to 250 s, 2 stopped on food (no animal within 48); the own table used with no line in 1 (`craft: our table at ... has no clear line to its face: used as it stands`) |
+| `!gather N` taken as more (F5) | mountains, 2 oak logs and a table carried, `!get chest 2` | 3 of 3 stopped at 1 s: `!gather 2 got nothing (gather done: 2/2 logs)` | 3 of 3 done in 27 to 30 s (`gather 4`, `craft chest 2`) |
+
+e2e (`early-base.test.ts`, a flat test server, before once on the code before, after 3 of 3): the staircase with home
+where the bot stands (`protectRadius 8`) dug 18 of 18 blocks in the base, after 0 of 18 and the walk-out line; 6
+spruce logs and `!get wooden_pickaxe` `stopped after 1 s: !gather 3 got nothing (gather done: 6/3 logs)`, after done in
+3 s with spruce planks; coal ore inside the base and `!get iron_ingot 3` `!mine coal_ore 1 got nothing`, after done in
+37 to 38 s on planks; 2 logs carried and `!get chest 2` stopped at 1 s, after done in 27 s; the kit in a one-wide pit
+two deep set 2 tables and stopped `!craft stone_axe 1 got nothing (no_table)`, after done in 9 to 10 s with 1 table.
+
+## Open points
+
+From the five worlds, worst first (the arrows by dusk and night, the shell after a death, no sheep near and the flees
+in a step went to decisions 0104 and 0112; the night alone on a slope to 0111):
+
+- Hostiles in caves by day: the iron kit's mine step and coal step walk into dark caves; 2 deaths and 2 stops at low
+  health came from zombies, skeletons and creepers there in daylight. Desert 2's reflex struck a creeper in reach (from
+  18 health) and the blast killed the bot. Decision 0104 measured the creeper case in a tunnel replica (pve.md "A
+  creeper in reach"): the strikes kill it (27 of 28, no death), a back-off rule was better in no cell and ships off; the
+  fresh world's death was not reproduced.
+- The night alone on a slope or underground: the shelter set where the kit ended was unreachable from the mine
+  (mountain 2: `shelter unreachable`, three tries, the night spent in the tunnel); a fall while fleeing on the desert's
+  dunes killed one bot at 2 health. Decision 0111 found the refusal's cause on plains and in a desert (the body shut in
+  where the mine step's own walk left it) and the walk digs out now; the mountain's run was not repeated.
+- Seen once: the fuel rule counting coal and logs together burned only the coal, the smelt timed out at 8 of 9 and the
+  job mined 9 more ore (fixed for the base case by F3; the mix itself by decision 0112: one kind that covers the batch,
+  and the slot fuelled again when it runs dry); a crafting table left standing after `!get bed` on the mountain.
+- Not proven: the five worlds at n2 each, one seed a kind (each run a fresh copy of it); the chain's later runs had the
+  fixes as they went in, so the per-world table mixes code states. The base walk-out where the base's edge is water,
+  lava or a cliff (it tries the line away from home and 45 degrees either way, then gives up and says so; the e2e and
+  the plains cases only); the own-table rule with a table someone else set down (it is not used); spruce only among the
+  other woods on a real world (other kinds by the recipe rule, unit-tested); a jungle, a swamp, badlands, a cherry
+  grove; a home set somewhere other than where the kit ended. Anything on the Realm.

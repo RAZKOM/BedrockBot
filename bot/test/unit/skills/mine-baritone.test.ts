@@ -1,4 +1,4 @@
-// Mining v4 (docs/mining.md "Mining v4: MineProcess", decision 0043): the ported
+// Mining v4 (docs/dev/mining.md "Mining v4: MineProcess", decision 0043): the ported
 // MineProcess rules (mine/baritone/mineProcess.ts) and the MineTask loop in mode `baritone` with fake
 // skills on a voxel world: coalesce (the three goal shapes, both branches), prune (loaded and still the
 // ore, the rule refusals, the shaft hazard below the feet, Y limits, the blacklists, nearest N by estimate,

@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines", "The route landing that arrived too high": the e2e gate
+// docs/dev/flight-lines.md "The drawn way out", "The route landing's hand-over": the e2e gate
 // fly-route-land's flights offline, every tick of them, so that two trees can be compared without a server's noise:
 // the brain on stepBody over the gate's synthetic cells (the stacked platforms with 2 of air, the 1 x 1 hole 2 deep),
 // 150 blocks out, at every pair of burns for the first two rockets (9 to 21 ticks each: the climb's rocket and the

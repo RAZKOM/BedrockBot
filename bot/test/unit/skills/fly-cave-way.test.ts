@@ -1,4 +1,4 @@
-// docs/flight.md "Windows beside the walk", decisions/0091: the guard tests of the windows beside a
+// docs/dev/flight-routes.md "Windows beside the walk", decisions/0091: the guard tests of the windows beside a
 // walk along a handed way (skills/fly/cave/waywin.ts) and of the tracker's rule they fly with (route/tracker.ts
 // TrackerRules.refClear): the window laid from the way, the head room cut, the proof's rule, the gate, the scout, the
 // hostiles, the stretch options, and a reference inside a solid that is no reason to bail out. docs/flight.md

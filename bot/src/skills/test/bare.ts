@@ -1,4 +1,4 @@
-// docs/pve.md "`bare`", decision 0079 decisions 28 and 30: `!test mobs <set> ... bare`, a
+// docs/dev/pve.md "`bare`", decision 0079 decisions 28 and 30: `!test mobs <set> ... bare`, a
 // mob series fought with no blade in the hotbar, so that the mob guard's floors for a bot without one (the elytra flee
 // first, tasks/pve.ts `hasBlade()`) run on a world where the kit carries a sword.
 //

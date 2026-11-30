@@ -1,14 +1,14 @@
-// e2e (tag @bds), docs/pathfinding.md "Water", decisions/0070-water-travel.md: walking and
+// e2e (tag @bds), docs/dev/pathfinding.md "Water", decisions/0070-water-travel.md: walking and
 // following through water on bds-fly (udp 19204; WATER_BDS_PORT / WATER_BDS_CONTAINER move it). The truth pack
 // builds each station of the water course (`truth:water build`: packs/truth/src/water-layout.ts, the same layouts
 // the unit tests plan on) in a private area; the bot walks from each start to its goal with the server's air
 // supply wired into its plans (as the session does), and follows a second client moved through a pool by
 // truth:tp. Per station: completion, time, the air low-point (set_entity_data `air`, 0..300), damage (the
 // lowest health the server reported) and corrections. W1_OUT=<file> writes the summary there as well.
-// docs/pathfinding.md "Digging out of water": the dig-out pools (DIG_OUT_STATIONS) with the
+// docs/dev/pathfinding.md "Digging out of water": the dig-out pools (DIG_OUT_STATIONS) with the
 // inventory set per run: out over a dirt lip by hand, a stone lip refused by hand (trapped) and dug with a wooden
 // pickaxe, a stair cut up a 3-high bank, a stone-brick rim refused (trapped); per run the blocks broken as well.
-// docs/pathfinding.md "When the plain walk finds no way": with the dig way on (as the
+// docs/dev/pathfinding.md "When the plain walk finds no way": with the dig way on (as the
 // session's setting digWay has it), a 2-high stone step and a 3-high dirt step dug by hand, a 6-high stone plateau
 // dug down by hand with no fall damage, and a block goal in a 1-deep water floor (W3_STATIONS).
 import { writeFileSync } from 'node:fs';

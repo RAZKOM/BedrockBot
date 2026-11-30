@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run tests on a second machine (the test host, a Mac or Linux box you can ssh to) instead of this one
-// (docs/runbook.md "Tests on the Mac"). Called from a checkout or worktree on the dev machine:
+// (docs/dev/runbook.md "Tests on the Mac"). Called from a checkout or worktree on the dev machine:
 //
 //   node scripts/mac-run.mjs [options] -- <command...>     sync this checkout to the test host, run the command there
 //   node scripts/mac-run.mjs bds up|down|status|pack|tps|logs [fly fly2 fly3]   the test host's BDS containers

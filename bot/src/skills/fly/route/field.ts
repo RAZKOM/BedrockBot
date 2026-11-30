@@ -1,4 +1,4 @@
-// docs/flight.md "Tight cave flight", decision 0071: the geodesic distance field the route search's
+// docs/dev/flight-caves.md "The search in pieces", decision 0071: the geodesic distance field the route search's
 // heuristic reads in a cave. The plain heuristic is the straight-line distance through the remaining goals; in a
 // winding passage the straight line runs through rock, so the search climbs towards the wall between it and the
 // goal, exhausts the lattice there and comes back partial (measured: the proof of a window in a 3 to 5 block passage

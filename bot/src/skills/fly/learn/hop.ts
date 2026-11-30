@@ -1,4 +1,4 @@
-// docs/flight.md "Drawn lines, the way in and under one roof"; decisions/0082-drawn-entries-and-hops.md: 
+// docs/dev/flight-lines.md "Where drawn lines are tried"; decisions/0082-drawn-entries-and-hops.md: 
 // a HOP: a flight between two places under one roof that never leaves the cave. The owner: "if it's pathfinding from
 // underground to another spot underground, I should try to find it without having to get out first". It is the drawn
 // way out's first half and the drawn way in's second on one line:

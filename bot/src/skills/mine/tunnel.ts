@@ -1,4 +1,4 @@
-// Direct tunnels (docs/mining.md "Direct tunnels", docs/decisions/0038): when the walk
+// Direct tunnels (docs/dev/mining.md "Direct tunnels", docs/decisions/0038): when the walk
 // planner finds no way to an ore (or only a long detour), the miner digs straight at it, one block at a
 // time, and climbs back the same way. The same step primitive digs branch mining's staircase (branch.ts).
 //

@@ -1,4 +1,4 @@
-// decision 0121, docs/flight.md "Renewing an elytra at an anvil": one anvil operation over the protocol.
+// decision 0121, docs/dev/flight-kit.md "Renewing an elytra at an anvil": one anvil operation over the protocol.
 // Measured on BDS 1.26.60.6 (test/e2e/repair.test.ts `REPAIR_PROBE=wire` and `ops`):
 //
 //   open    the chest click on the anvil block (any of anvil, chipped_anvil, damaged_anvil) -> container_open window_type

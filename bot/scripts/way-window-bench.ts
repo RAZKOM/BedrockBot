@@ -1,4 +1,4 @@
-// docs/flight.md "Windows beside the walk": the walk from a flight's landing at a cave's mouth to
+// docs/dev/flight-routes.md "Windows beside the walk": the walk from a flight's landing at a cave's mouth to
 // a goal deep in it, offline, with the windows beside the walk (skills/fly/cave/waywin.ts) as the bot runs them: the way
 // is the landing probe's path from the landing cell (as findLanding asks it over the navigator), the scout
 // proves windows ahead of the body at the live budget while the body walks, and a proven window that pays is flown on

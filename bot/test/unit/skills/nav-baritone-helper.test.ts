@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Rules": the shared movement rule set, Baritone's MovementHelper
+// docs/dev/pathfinding.md "Rules": the shared movement rule set, Baritone's MovementHelper
 // ported over TerrainClass (nav/baritone/helper.ts). One test per rule: walking through (air, plants,
 // doors open / closed, carpets, snow layers, water still / flowing, lava, fire, cobweb, ladders), standing
 // (full blocks, slabs and stairs top / bottom, fences and panes 1.5 high, ice, soul sand, magma with and

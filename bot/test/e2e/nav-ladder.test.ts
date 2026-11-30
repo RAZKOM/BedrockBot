@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pathfinding.md "Movement variety": ladders and
+// e2e (tag @bds), docs/dev/pathfinding.md "Movement variety": ladders and
 // vines on bds-move. A 10-high stone tower with a 1 x 1 shaft and a ladder on the shaft's north wall:
 // the bot walks in through a tunnel at the foot, climbs the ladder (jump held: 0.2 blocks per tick),
 // steps off at the top onto the block behind the ladder, then comes back: steps off the top edge over

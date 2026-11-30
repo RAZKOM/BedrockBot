@@ -1,4 +1,4 @@
-// docs/early-game.md "Other ground": the obtain job's coal rule counts only coal outside the base round home.
+// docs/dev/early-game.md "Other ground": the obtain job's coal rule counts only coal outside the base round home.
 import { describe, expect, it } from 'vitest';
 import { coalNearOutsideBase } from '../../../src/chat/commands-kit.ts';
 import { COAL_NEAR } from '../../../src/skills/items/obtain.ts';

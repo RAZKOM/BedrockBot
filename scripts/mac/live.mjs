@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The live bot as the test host's runs see it (docs/runbook.md "Tests on the Mac"). READ ONLY: it reads the
+// The live bot as the test host's runs see it (docs/dev/runbook.md "Tests on the Mac"). READ ONLY: it reads the
 // live bot's console log and asks its health endpoint (GET /metrics); it never writes anything of the live bot's.
 //
 //   node scripts/mac/live.mjs check [--max-load 7]     exit 10 while a `!test` series runs, 11 while the 1-minute load

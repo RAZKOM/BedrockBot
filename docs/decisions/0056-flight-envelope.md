@@ -72,3 +72,18 @@ the glide on any airborne tick).
 - No model for the soft blocks.
 - No change to the brain's manoeuvres (Track F1) or the planner (Track F2): [../flight-envelope.md](../flight-envelope.md)
   "What this means for manoeuvres" is their input.
+
+## Open points
+
+The measurements themselves are [../flight-envelope.md](../flight-envelope.md).
+
+- The removal's lag is measured on a local BDS (2 inputs). On a Realm it is longer: the loop then keeps boosting a tick
+  or two after the real end and the correction 30 ticks after the fire grows by about 0.02 a tick of extra lag.
+  `endBoost(agoTicks)` takes the lag; a measured value from the Realm would replace the default.
+- `GLIDE.confirmTicks` (10) is a guess for a Realm's latency (1 input on the local BDS). Too short would take back a
+  glide the server was about to confirm.
+- The soft blocks are not in the model (no block query for them while gliding).
+- A teleport into the air: the model has the body airborne, the server on the ground for 2 samples (a glide request
+  there jumps it). Not modelled; the bot does not teleport in flight. A gliding body teleported is most likely the same
+  (a ground sample ends the glide), not flown.
+- The headroom a jump takeoff needs (more than 2, enough at 3 by the model) is not flown.

@@ -1,4 +1,4 @@
-// decision 0108, docs/flight.md "An elytra on hand": a flyable elytra on hand, as processes (the shape of the
+// decision 0108, docs/dev/flight-kit.md "An elytra on hand": a flyable elytra on hand, as processes (the shape of the
 // rockets and the milk on hand):
 //
 // - ElytraJob: one pass of the stock rule (skills/supply/elytra.ts chooseElytra) through the existing machinery: a spare

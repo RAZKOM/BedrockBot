@@ -1,4 +1,4 @@
-// The Discord bot's slash commands (decision 0118 addendum D3, docs/discord.md "Slash commands"): what is registered,
+// The Discord bot's slash commands (decision 0118 addendum D3, docs/dev/discord.md "Slash commands"): what is registered,
 // how an interaction becomes the chat line it stands for, the autocomplete answers, and the registration with its hash
 // rule. Pure apart from SlashRegistry's REST calls and its small state file; the door (who, where, how often, what is
 // refused) is the text commands' own (discord-access.ts), applied by discord-bot.ts.

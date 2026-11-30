@@ -125,7 +125,7 @@ export function boxesAtCell(src: TerrainSource, x: number, y: number, z: number,
 }
 
 /**
- * blocks the body climbs on BDS 1.26.60 (measured, docs/pathfinding.md "Movement variety"): a subset
+ * blocks the body climbs on BDS 1.26.60 (measured, docs/dev/pathfinding.md "Movement variety"): a subset
  * of TerrainClass.climbable (scaffolding stands and climbs by its own rules, not modelled).
  */
 export const CLIMBERS: ReadonlySet<string> = new Set(['ladder', 'vine', 'twisting_vines', 'weeping_vines', 'cave_vines', 'cave_vines_body_with_berries', 'cave_vines_head_with_berries']);

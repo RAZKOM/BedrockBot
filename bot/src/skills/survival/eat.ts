@@ -18,7 +18,7 @@
 // fight unless health < 6; stops when hit hard (one drop of `hardHit` or more). Best food: see
 // `chooseFood` (the bad foods only when nothing else is there and food < 6).
 //
-// docs/survival.md "Rotten flesh", decision 0139: the bad foods are a last resort, eaten only to stay alive (no
+// docs/dev/survival.md "Rotten flesh", decision 0139: the bad foods are a last resort, eaten only to stay alive (no
 // other food at all, and the food under BAD_FOOD_BELOW), and the Hunger effect a bite of rotten flesh gives is counted
 // (`EatState.hunger`, HungerWatch): food 9 with the effect still running is food 9 less what the effect will take, so
 // the rules do not take it for a bar that will hold.

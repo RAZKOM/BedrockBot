@@ -1,4 +1,4 @@
-// Branch mining (docs/mining.md "Branch mining", docs/decisions/0030): what
+// Branch mining (docs/dev/mining.md "Branch mining", docs/decisions/0030): what
 // `!mine <ore> n` does when it knows no target of a mineable ore. The miner's loop (miner.ts) calls
 // `branchMore(task, skills)` at the one place where it would end `none_left`; each call digs one more
 // step of the layout below and returns true (scan again: the normal mine loop mines what the new
@@ -87,7 +87,7 @@ export function placeTorch(place: (p: Vec3, o?: PlaceOptions) => Promise<PlaceRe
 const STEP_ATTEMPTS = 3;
 
 /**
- * decision 0127, docs/mining.md "A blocked staircase backs up and turns": a staircase blocked at its tip on
+ * decision 0127, docs/dev/mining.md "A blocked staircase backs up and turns": a staircase blocked at its tip on
  * every side (water, lava, sand or gravel over a cell, no floor) goes back this many steps up its own way and turns off
  * to one side there, as a player does, instead of ending the run. The benchmark's `!mine diamond_ore 4` ended 0 of 4
  * that way on 5 of 5 spots (gravel on a mountain, water at y 52), 39 to 46 s after it started.

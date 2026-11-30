@@ -103,3 +103,8 @@ ran ended `failed` after 5.4 s with `no waypoint "zzqxtest" (!wp list)`.
 
 **Consequences.** A job's end line is always something the job said. A line its work says outside the scope (an
 automatic process such as a flee, or a reconnect) no longer reaches the job's watch; the process results still do.
+
+## Measured: a chore between two jobs
+
+On bds-core (n = 3): the milk chore started 0.0 to 0.3 s after a queued walk ended and ran 1.6 to 3.0 s. The next
+job started 6.8 to 8.3 s after the chore ended (docs/processes.md "Chores and the queue").

@@ -200,7 +200,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     home, // the hunts start near home
   });
   controllers.set(d.task, food);
-  // docs/food.md "A job's food stock": a long job keeps foodStock points carried
+  // docs/dev/food.md "A job's food stock": a long job keeps foodStock points carried
   const stock = processes.add(
     new FoodStockProcess({
       food: food.d,

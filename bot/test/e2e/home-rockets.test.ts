@@ -1,4 +1,4 @@
-// e2e (tag @bds), decision 0097, docs/flight.md "Rockets on hand": rockets on hand on bds-home (flat, peaceful,
+// e2e (tag @bds), decision 0097, docs/dev/flight-kit.md "Rockets on hand": rockets on hand on bds-home (flat, peaceful,
 // truth pack). One afk-task bot (walking, the CLI's wiring, settings in memory, autoFood and autoUnload off) in its own
 // random area; home at the area's centre, a chest 3 blocks west, a crafting table 3 blocks south for the paper case.
 //   chore    20 paper and 20 gunpowder in the home chest (read by `!chests scan`), a fireworks box of 4 rockets carried,

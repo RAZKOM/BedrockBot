@@ -112,7 +112,7 @@ export function registerPortalCommands(d: CommandDeps): void {
       position,
       eat: () => survivalKitOf(task)?.eat() ?? Promise.resolve(undefined),
       log,
-      // docs/survival.md "The fire escape": a strike puts fire out; the planner asked before a walk;
+      // docs/dev/survival.md "The fire escape": a strike puts fire out; the planner asked before a walk;
       // a straight walk by hand through fire; a fire resistance potion; a pillar out of the fire or the lava
       extinguish: async (p) => {
         await skills.dig(p).catch(() => undefined);

@@ -1,4 +1,4 @@
-// decision 0110, docs/survival.md "Mending": `!mend` gathers experience on purpose until the damaged
+// decision 0110, docs/dev/survival.md "Mending": `!mend` gathers experience on purpose until the damaged
 // Mending pieces are mended (or one piece: `!mend elytra`), a time bound is reached, or no source is left; the
 // background chore (`autoMend`, default off) does the same at home by day. The job dispatches the bot's own commands
 // as steps (the obtain job's way, chat/commands-kit.ts) and the hand (tasks/mend-hand.ts) holds the piece that is only
@@ -12,7 +12,7 @@
 //                     never leave home; mining walks and digs.
 //   MendJob           the steps one after the other, the reply at the end
 //
-// decision 0110 addendum, docs/survival.md "Mending, part two": the post (`mendPost`, default off: by night,
+// decision 0110 addendum, docs/dev/survival.md "Mending": the post (`mendPost`, default off: by night,
 // the last source, the bot standing at home or where it idles while the fight rules kill what comes; postCheck) and the
 // chore (`autoMend`, default off: by day at home, the furnace outputs and the home stock of raw metal only, a bound of
 // MEND_CHORE_ITEMS_HOUR items an hour; MendChore).

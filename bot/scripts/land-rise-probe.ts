@@ -1,4 +1,4 @@
-// docs/flight.md "The way down to the landing": the open-ground landings of the kind that ended off their
+// docs/dev/flight-landing.md "The way down to the landing": the open-ground landings of the kind that ended off their
 // site on the Realm on 2026-11-14 (short flights, 118 to 175 blocks, that arrived 60 over a landing with a rise or
 // something tall beside it), built on the flat ground and flown whole (the brain on stepBody, from standing on a pillar)
 // with `flyWayDown` off and on. Made-up geometry (a hill 50 high across the way makes the cruise arrive high, as theirs

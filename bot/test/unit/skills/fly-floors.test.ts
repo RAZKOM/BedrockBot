@@ -1,4 +1,4 @@
-// docs/flight.md "Takeoff from a floor the walk reaches"; decisions/0087: a trip out of a room in
+// docs/dev/flight.md "Takeoff from a floor the walk reaches"; decisions/0087: a trip out of a room in
 // a building in the air. A made-up building on a generated world: a room (11 standable cells, 3 high) whose only way out
 // is a ladder in a wall column up to a closed hatch in its ceiling, the ceiling a 9 x 8 roof platform 64 over the ground;
 // once under a wider roof 19 over the platform, once under the open sky; with no ladder (truly closed); 11 over the

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/versions.md "Packets the bot cannot read": the Realm's two boxes swapped as the room
+// e2e (tag @bds), docs/dev/versions.md "Packets the bot cannot read": the Realm's two boxes swapped as the room
 // chore swaps them (the survival kit's exchange, one `swap` item stack request with the inventory screen open), on
 // bds-home. A green box named bot_loot with mixed loot (blocks, drops, a bow, copper armour) in main slot 15, a red box
 // of 448 rockets in hotbar slot 5, the rest of the hotbar full. Each swap must be answered (ok), no packet may fail to

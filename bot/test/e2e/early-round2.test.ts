@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "Early-game leftovers, round two", decision 0117, on a flat,
+// e2e (tag @bds), docs/dev/early-game.md "The walk out, a paused gather and the cook retried", decision 0117, on a flat,
 // peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another).
 // One afk-task bot in its own area.
 //   gather  a gather paused by the night rule (a shelter set, the clock to dusk) and stopped while it is paused

@@ -1,4 +1,4 @@
-// docs/flight.md "The open-air flight on the burn of the rockets at hand": the searched route takeoffs
+// docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": the searched route takeoffs
 // offline (a way out planned by the route planner, no line): out from under a slab with a cliff across the goal's
 // heading, out of a room under a roof 3 above, out of a 1 x 1 hole 2 deep. Each is planned and proven as the bot does it
 // (route/takeoff.ts planTakeoffRoute with glide.ts routeTakeoff as its proof), once told nothing (the plain rocket's 9 to

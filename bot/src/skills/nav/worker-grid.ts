@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Compute", decisions/0023: the planner worker's mirror of what
+// docs/dev/pathfinding.md "Compute", decisions/0023: the planner worker's mirror of what
 // NavGrid reads from the world model. The main thread (worker.ts, PlannerClient) turns chunk store
 // and world cache events into `MirrorOp`s (copies of layer-0 section arrays, the BlockInfo of every
 // state id a palette references, single block changes, cached column summaries); the worker applies

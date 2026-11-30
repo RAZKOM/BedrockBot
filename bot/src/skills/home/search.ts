@@ -1,4 +1,4 @@
-// Decision 0065 (docs/storage.md "Search"): "where are my diamonds" as the owner would type it. A query
+// Decision 0065 (docs/dev/storage.md "Search"): "where are my diamonds" as the owner would type it. A query
 // matches item names, their readable names (`iron ingot`, and the game's own display names from the item
 // registry: `steak` is cooked_beef), plurals (`diamonds`, `torches`), common words through groups and a
 // small alias table, and is ranked:

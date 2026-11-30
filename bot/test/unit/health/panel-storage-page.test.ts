@@ -1,4 +1,4 @@
-// Decision 0065 (docs/storage.md "The view"): the storage view on the fake DOM of panel-dom.ts. The third
+// Decision 0065 (docs/dev/storage.md "The view"): the storage view on the fake DOM of panel-dom.ts. The third
 // view beside the map and the cards (one switch, the choice remembered), the storage topic on the stream,
 // search as you type (places, "in a shulker box", read ago), Bring... (the picks, the exact `!bring`
 // command, one Send, the reply, who "me" is), Show on map (the map centred, follow off), the scan's

@@ -1,4 +1,4 @@
-// decision 0121, docs/flight.md "Renewing an elytra at an anvil": the anvil's rules as the bot plans
+// decision 0121, docs/dev/flight-kit.md "Renewing an elytra at an anvil": the anvil's rules as the bot plans
 // with them. Pure: the pieces in, the operation, its cost and its result out. Measured on BDS 1.26.60.6 (bds-farm,
 // test/e2e/repair.test.ts `REPAIR_PROBE=ops`, the levels paid read from the experience attribute, the result from the
 // server's durability and the item's NBT after a resync):

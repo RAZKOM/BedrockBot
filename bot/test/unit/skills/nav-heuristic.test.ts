@@ -1,4 +1,4 @@
-// step 5: heuristic weighting, measured only (docs/pathfinding.md "Measured", "Heuristic
+// step 5: heuristic weighting, measured only (docs/decisions/0009-navigation-v2.md "Measured", "Heuristic
 // weight"). Baritone's `costHeuristic` (Settings.java, 3.563) is its heuristic's ticks per block
 // (GoalXZ: octile distance x costHeuristic), just under SPRINT_ONE_BLOCK_COST (3.564): our heuristic is
 // already octile x costs.walk (3.564 sprinting), so Baritone's default is our weight 1.0. This

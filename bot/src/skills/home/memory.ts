@@ -1,4 +1,4 @@
-// docs/home.md "Chest memory": turning what the bot saw inside a container into a
+// docs/dev/home.md "Chest memory": turning what the bot saw inside a container into a
 // ChestRecord (world/cache/chests.ts), the records into the unloader's PlanChests, and the replies of
 // `!chests` and `!stock`.
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';

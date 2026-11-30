@@ -1,4 +1,4 @@
-// Dimension commands (docs/nether.md "Truth commands"): read a player's dimension,
+// Dimension commands (docs/dev/nether.md "Truth commands"): read a player's dimension,
 // teleport across dimensions, and read / write blocks in any dimension (the core commands in main.ts
 // only touch the overworld). Stable @minecraft/server 2.10.0 only. Registered by main.ts through
 // `netherHandlers(deps)`. `dim` is overworld | nether | the_end (also 0 | 1 | 2).

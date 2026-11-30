@@ -83,3 +83,28 @@ listed "a stash step (shulker box or ender chest) when the inventory fills" as o
   deliberate shortcuts for this wave (no shared-file edits); both are listed as open points.
 - `!get` replies first (`getting 16 oak_log: gathering wood`), then the command it runs answers for
   itself (`gathering 16 logs ...`), so the owner sees two lines.
+
+## Measured
+
+e2e on bds-get (flat, peaceful), 2026-10-29: three runs of `get-front` + `get-stash` (5/5 green each, 129 to 134 s per
+run):
+
+| What | Result |
+|---|---|
+| `!get 20 oak_log`, 4 oak trees of 6 logs, iron axe | `gather done: 24/20 logs` (the last tree is finished) in 26.9 to 29.2 s from the command |
+| `!get coal 4`, 4 coal ore 3 blocks under the floor, 2 blocks away, stone pickaxe | `mine coal_ore: 4/4 done` in 18.2 to 20.7 s; 5 blocks dug on the way (sight line + tunnel), 4 coal |
+| stash, shulker box (0 slots free, 34 stacks of cobblestone) | 0 -> 27 slots free in 4.1 to 6.3 s: place (4 ticks), open, 27 item_stack_requests (28 on the shared Containers: the keeper restocked the hotbar once), close, break (15 ticks, stone pickaxe), pick up, walk back; the job then finished 4/4, 23.8 to 26.3 s from the command in all |
+| stash, `stashChest` 10 blocks away | 0 -> 27 slots free in 6.8 to 6.9 s (4.5 to 4.6 s for walk + deposit, the rest walking back); 27 requests (28 shared); job 4/4 in 26.4 to 26.7 s |
+| contents after the box came back | NBT `Items` 1728 cobblestone; placed again: 1728 cobblestone (truth:container) |
+
+## Open points
+
+- Done since: the slot type per window (`Containers.setSlotType`, set by the chest skill when it opens a container;
+  decision 0028), and shulker boxes are in `CONTAINER_BLOCKS` from the start.
+- No ender chest step (same click and window; the slot type is unverified).
+- The food job checks for room only before a hunt; a long hunt that fills the inventory picks nothing more up until the
+  next job. Farming keeps its own chest trips (no stash call).
+- `!get oak_log` counts any log kind (the gather task has no species filter); `!get beef` hunts any food mob.
+- The miner refuses to dig a sight line under its own feet; the stash walks back to the block the job had the bot on,
+  which avoids that after a box pickup, but a miner that ends up standing on the line by itself still skips the ore
+  (`mineOne`).

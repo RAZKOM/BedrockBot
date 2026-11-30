@@ -1,4 +1,4 @@
-// `creeperRise`, off; docs/early-game.md "The mine's dangers", decision 0119: a creeper whose fuse
+// `creeperRise`, off; docs/dev/early-game.md "The mine's dangers", decision 0119: a creeper whose fuse
 // burns under the bot is let blow below it.
 //
 // A creeper cannot climb. A bot that has built up (a pillar to an ore in a cliff, the top of a shaft) and digs its way

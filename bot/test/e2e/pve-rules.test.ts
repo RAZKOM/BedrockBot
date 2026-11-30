@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the server's own melee rules the reflex stands on,
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the server's own melee rules the reflex stands on,
 // measured on bds-pve (BDS 1.26.60, difficulty normal) with the truth pack's meleelog / watch (packs/truth/src/combat.ts):
 //   reach      a zombie held in place (slowness 255) at growing distances: which single attacks land (eye to box)
 //   facing     the same zombie 2 blocks off with the bot looking 0 / 90 / 180 degrees away: do attacks land, and while walking away

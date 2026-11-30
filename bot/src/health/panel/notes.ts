@@ -1,4 +1,4 @@
-// Notifications (decision 0116, docs/away.md "Notifications"): which events become a notification, what each one
+// Notifications (decision 0116, docs/dev/away.md "Notifications"): which events become a notification, what each one
 // says (what happened and what the owner can do), and the rate limit. Pure (unit-tested); health/panel/away.ts feeds it
 // the bus and hands the notes to the open pages, which show them (a system notification where the browser allows one,
 // else the page's banner and title).

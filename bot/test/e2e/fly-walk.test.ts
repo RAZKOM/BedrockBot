@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Fly, then walk": `!goto` to a goal that cannot be
+// e2e (tag @bds), docs/dev/flight.md "Fly, then walk": `!goto` to a goal that cannot be
 // landed on lands on the nearest landable cell and walks the rest, as one command; on bds-fly (flat,
 // peaceful, fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the flight kit:
 //   pit     a goal 3 blocks under the floor 300 blocks away (a truth-built trench with a stair): the reply

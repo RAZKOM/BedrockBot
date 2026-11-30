@@ -1,4 +1,4 @@
-// docs/flight.md "Prone after a glide": a glide that ends under less than 1.8 blocks of headroom
+// docs/dev/flight.md "Prone after a glide": a glide that ends under less than 1.8 blocks of headroom
 // (in a tree canopy, under a slab roof, in a 1-high gap) leaves the body in the crawl / swim pose on BDS: the
 // server keeps its box 0.6 high (InputLoopState.prone) and the planner, which plans a standing body, has no
 // start node there (`goto: no standable node ... on oak_leaves`, the Realm, 2026-10-31 04:46Z). The way out:

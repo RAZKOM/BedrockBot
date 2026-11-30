@@ -1,4 +1,4 @@
-// docs/pve.md "after the flight", decision 0079 addendum: the guard tests for this track's rules.
+// docs/dev/pve.md "after the flight", decision 0079 addendum: the guard tests for this track's rules.
 import { describe, expect, it, vi } from 'vitest';
 import { BACK_HOME_ARM, backHomeBlock, PveController, PVE_RULES_DEFAULT } from '../../../src/tasks/pve.ts';
 import { Inventory } from '../../../src/world/inventory.ts';

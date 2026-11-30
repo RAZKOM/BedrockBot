@@ -63,7 +63,7 @@ export interface FarmOptions {
   /** Stop after this many rounds (tests); default unlimited. */
   maxRounds?: number;
   /**
-   * Follow the field (`!farm`; docs/farming.md "Following the field"): every round scans around the start, around
+   * Follow the field (`!farm`; docs/dev/farming.md "Following the field"): every round scans around the start, around
    * where the bot worked and around farmland found at the edge of a scan, so a field longer than the radius is
    * worked as the bot walks along it; empty farmland with no known crop gets the seed carried most; and the job
    * ends `done` when nothing is ready to harvest or plant (instead of waiting for crops to grow). Default off:
@@ -1236,7 +1236,7 @@ export class FarmTask {
   areas: readonly Vec3[] = [];
 
   /**
-   * Following (docs/farming.md "Following the field"): the union of the scans around every centre in `areas`
+   * Following (docs/dev/farming.md "Following the field"): the union of the scans around every centre in `areas`
    * (cells deduplicated); farmland within 1 of a scan's edge adds a centre there, so the next round sees the
    * field beyond it. Empty cells with no known crop get the carried seed the bot has most of.
    */

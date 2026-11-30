@@ -1,0 +1,385 @@
+# Food: how it works
+
+Hunting, cooking, the food chore, a job's food stock, herd memory, pens and breeding: the files, the rules with their
+constants, the furnace and mob packets, and the tests. The player's side is in [../food.md](../food.md). Decisions:
+[0019](../decisions/0019-food-gathering.md) (hunting, cooking, the chore), [0027](../decisions/0027-food-v2-herds-pens-breeding.md)
+(herds, pens, breeding), [0139](../decisions/0139-food-through-a-long-job.md) (the hunt's hours, the food stock),
+[0112](../decisions/0112-early-leftovers.md) (the fuel plan), [0117](../decisions/0117-early-leftovers-round-two.md)
+(the batch's time). The survival kit eats what is carried ([survival.md](survival.md)); this makes sure it carries
+something. Verified on BDS 1.26.60.6 (`bds-food`, udp/19190, RakNet, offline, flat world, difficulty easy, truth pack)
+with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
+
+## Files
+
+| File | What |
+|---|---|
+| `bot/src/skills/food/finder.ts` | `FOOD_ANIMALS` (cow, mooshroom, pig, sheep, chicken, rabbit), `COOKED`, `fuelValue` / `fuelRank` / `isFuel`, `inventoryFoodPoints`, `foodItemCount`, `rawFoodCounts`, `babyFlag`, `BabyTracker`, `countHerd`, `pickTarget` (the leave rule), `COOKERS`, `findCookers` |
+| `bot/src/skills/food/hunter.ts` | `Hunter.hunt(opts, cancelled)`: pick, `near` goal, `combat.fight`, `collect`; `peek`, `herdLine`, the 30 s ignore list |
+| `bot/src/skills/food/cook.ts` | `Cooker.cook(opts, cancelled)`: furnace finder, walk (`getToBlock`), open, input / fuel / take requests, wait, close; `planFuel`, `COOK_REFUELS`, `CookRequests` (own request ids from -200001 down), slot constants |
+| `bot/src/skills/food/smelt.ts`, `bot/src/skills/food/furnace.ts` | the cooker as a smelter (`!smelt`, the obtain job's smelt step), `fuelItems`; the furnace it crafts and sets down (`cookFurnace`) |
+| `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
+| `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `leavePen`, `closePenGates`, `inPenOrRim`, `insidePen` |
+| `bot/src/skills/food/herds.ts` | `HerdMemory` (`observe` once a second, `next`, `liveCells`), `markOffers`, `HERD_RANGE` 200, `CLEAR_RADIUS` 32, `EMPTY_MS` 2.5 s, `TRACKED` 32 |
+| `bot/src/skills/food/breed.ts` | `BREED_FOOD`, `Breeder.breed` (pairs, feed, stand clear, babies), `feedTransaction`, `breedable`, `BREED_COOLDOWN_MS` 5 min |
+| `bot/src/world/cache/herds.ts` | `HerdMarks` (the herd mark store, `herds.json` beside the region files; `WorldCache.herds`) |
+| `bot/src/tasks/process/food.ts` | `FoodJob` (hunt, then cook; resumable; walks to remembered herds), `FoodProcess` (user: `!food`, `!cook`), `FoodChore` (auto, `PRIORITY.chore` 30), `FoodController`, `BreedProcess` (user), `BreedChore` (auto), `parseChorePen`; `FOOD_RADIUS` 48, `DEFAULT_FOOD_ITEMS` 8, `BREED_RADIUS` 16, `COOK_NEAR` 32, `HOME_RETURN_NEAR` 64 |
+| `bot/src/tasks/process/food-stock.ts` | `FoodStockProcess`: a job's food stock (auto, `PRIORITY.user + 2`) |
+| `bot/src/chat/commands-food.ts` | `registerFoodCommands(deps, { containers, clock })`: `!food [n] [pen] \| status \| herds`, `!cook`, `!breed`; `isChoreTime`, `foodControllerOf(task)` |
+| `bot/src/skills/food/milk.ts`, `bot/src/tasks/process/milk.ts`, `bot/src/chat/commands-milk.ts` | `!milk`, the milk chore, the stock rule (docs/pve.md "Milk on hand", decision 0096); the click on the cow is `feedTransaction` with an empty bucket held |
+| `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
+| `docker/compose.food.yml` | `bds-food` |
+
+Shared files touched (one or two lines each): `tasks/registry.ts` (one import, one registration),
+`tasks/process/manager.ts` (`PRIORITY.chore = 30`), `config/settings.ts` (`autoFood`, `foodMin`, `foodLeave`,
+`foodStock`, `autoBreed`, `chorePen`, `cookFurnace`), `world/cache` (`herds.json`, four small lines in cache.ts, one
+optional field on `CachedTerrain`), `packs/truth/src/main.ts` (one import, one `Object.assign`), `scripts/bds.mjs`
+(`food` profile, two lines), `bot/scripts/e2e-profile.ts` (`FOOD_BDS_*`).
+
+## The hunt
+
+**Targets** (`pickTarget`, re-evaluated before every kill): cows, mooshrooms, pigs, sheep, chickens and rabbits from
+the entity tracker, within 48 blocks (`FOOD_RADIUS`, horizontal; 16 up or down) of where the job started (home, for the
+chore and the stock). Adults only: babies drop nothing (the `baby` actor flag, "The baby flag"). A kind is hunted only
+while it has more than `foodLeave` wild adults within the radius (babies do not count towards the herd, so a herd of 2
+adults and 3 calves is left alone at `foodLeave` 2); penned animals follow "Pens". With no bed where the night rule
+looks and none carried, sheep are left as for `foodLeave` up to 3 less the wool carried (a bed's wool; docs/early-game.md
+"A bed"). Fed animals and any mob in love are spared. Among the allowed, nearest first, worth-weighted by 2 blocks per
+expected food item (cow / pig 2, sheep 1.5, chicken 1, rabbit 0.5). Players are never targets (and the combat skill
+refuses them by itself); a target whose approach was unplannable or whose fight ended other than `killed` is ignored for
+30 s.
+
+**The kill** (`Hunter`): farther than 4 blocks, a `near` goal (r 2.5, 400 ticks) through the settings mover (closed
+gates and doors are opened by the planner; `closeDoors` closes them behind); then `combat.fight` (it re-plans after the
+fleeing mob, strikes with the best weapon); then `collect(8, 200)`. Food items are counted as the inventory delta
+around each kill (leather, feathers, wool are picked up but not counted). Stops at n items or when no target is left.
+Loot (Bedrock tables, seen in the runs): a cow gave 1 to 3 beef and 0 to 2 leather per kill.
+
+**A full inventory**: before a hunt starts or resumes, fewer than 2 free slots runs the stash step (stash chest, a
+carried shulker box, junk dropped; food itself is always kept); still full ends the job with reason `inventory_full`
+(docs/dev/get.md "Stash"). `!get beef` / `!get food 6` start the same hunt (docs/get.md).
+
+**After the hunt**: a `!food` started more than `HOME_RETURN_NEAR` (64) blocks from home stays where it is afterwards;
+the chores and jobs near home walk home (the home-return process, when a home is set and no command is queued).
+
+## Cooking in a furnace or smoker
+
+`Cooker` (skills/food/cook.ts): after a hunt (when raw food and fuel are carried) and on `!cook`.
+
+- **Which furnace.** After a hunt only a furnace or smoker within `COOK_NEAR` (32) blocks **of the bot**: a hunt far
+  from home keeps its raw food instead of walking home to cook it (`cook: no furnace or smoker within 32 blocks; the
+  raw food is kept (!cook cooks it at home)`). `!cook`: a furnace or smoker (lit or not; blast furnaces do not cook
+  food) within 16 blocks of home (of the bot without a home), found with `World.find` (cached marks too when a world
+  cache is open), nearest to the bot first.
+- **No furnace** (`cookFurnace`, on): with raw food and no furnace where the cook looks, the bot crafts one from 8
+  cobblestone and sets it down (skills/food/furnace.ts): `!cook` always, a hunt only within reach of home and keeping 16
+  cobblestone. It goes next to the bot once it stands within 3 of home (it walks there first), or next to the bot
+  without a home (docs/early-game.md "The iron age").
+- **The batch.** Walk to it (`getToBlock`, reach 4), open it, take out whatever lies in the output slot, then per raw
+  kind (largest count first): fuel for the whole batch ("Fuel for the whole batch"), then the stacks into the input
+  slot (up to 64), wait 10 ticks at a time until the input slot is empty, take the output into a matching stack or an
+  empty slot, close. A furnace cooks an item in 200 ticks (10 s), a smoker in 100.
+- **No fuel**: the raw food stays carried (a stack already cooking that runs dry comes back out) and stays raw (the
+  eat rules eat it raw when nothing better is there).
+- A furnace whose input holds something else is left alone (`furnace_busy`). An interrupted cook (a guard fight) leaves
+  the food in the furnace; the next `!cook` / hunt takes the output and goes on. The cooker waits at the furnace for the
+  whole batch.
+- **Smelting** uses the same cooker (`!smelt`, the obtain job's smelt step: raw ore, sand, cobblestone, logs to
+  charcoal; skills/food/smelt.ts). A smoker takes food only, a blast furnace ores only (not used yet); a furnace takes
+  both.
+
+### Fuel before the input
+
+A furnace with fuel in its slot and nothing burning takes one fuel item the moment an input goes in, so a fuel move
+sent right after the input names a stack the server no longer holds and is refused (status 50; the server's
+`inventory_slot` for the fuel slot arrives about one tick after the input's `ok`, after the move went out). With the
+input slot empty nothing burns and the fuel slot holds still, so the fuel goes in first. A stack that is cooking
+already (a top-up, or the input of an interrupted run) is fuelled after: a burning furnace can take its next fuel item
+at any tick. A refused move undoes only the cooker's own guess: a slot the server rewrote meanwhile keeps the server's
+state, and the move is planned once more 10 ticks later from what the slot then holds (the guess put back over the
+server's state made the second try name the same gone stack). Covered by `cook-race.test.ts` (a furnace whose server
+state runs ahead of the model: a wrong destination answers 50, a wrong source 49).
+
+### Fuel for the whole batch
+
+The fuel slot holds one kind, so "fuel for the whole batch" counts one kind, not the sum of the kinds carried
+(decision 0112). Summing them was the fault: with 3 planks and 2 logs carried for 6 raw beef, the obtain job counted
+3 x 1.5 + 2 x 1.5 = 7.5 items of fuel, the cooker put in the 3 planks (4.5 items) and cooked 4 of 6, `cook: no fuel
+(...) (cooked 4 cooked_beef first)` with 2 logs still carried. The same load now cooks 6 of 6 (decision 0112
+"Measured").
+
+- **Fuel values** (`planFuel`, `fuelValue`): charcoal / coal 8 items each, dried kelp block 20, coal block 80, planks /
+  logs 1.5; nether wood does not burn. What lies in the fuel slot counts.
+- **`planFuel`** takes the best-ranked kind that covers the batch alone, counting what lies in the fuel slot and at most
+  one stack. When no kind covers it, it takes the kind that covers the most. For 6 items: 3 planks and 8 logs give 4
+  logs; 1 coal and 10 planks for 9 items give 6 planks; 2 planks and 1 coal give the coal. While a build job runs, a
+  kind the build does not place is chosen first, then one carried beyond what its cells still to place use, a build's
+  block only when nothing else burns (docs/build.md "Room near home").
+- **The second fuelling.** A batch whose fuel slot runs empty with input left gets fuel again from what is carried, up
+  to `COOK_REFUELS` (3) times, and the log says it (`cook: the fuel ran out with 2 beef left: fuelled again`). The cook
+  ends `no_fuel` only when the slot is empty, nothing burns and nothing has cooked for two items' time. The deadline
+  moves on with each fuelling. So a cook step never says `no fuel` while burnable fuel is carried, as long as the slot
+  can take it.
+
+### The batch's time
+
+A batch has `count x 200 + 200` ticks (a furnace's item time and a margin; a smoker 100 per item). When that time is up
+with input left, the cooker reads why before it ends (decision 0117):
+
+- the fuel slot empty and the furnace unlit: the fuel ran out, `no_fuel` (`cook: no fuel ... (cooked 1 cooked_beef
+  first)`);
+- the furnace still lit, or fuel in the slot: `timeout` (the furnace has stalled; it is not the fuel).
+
+Either way it takes the output and the input back first, so nothing cooked is left in the furnace (the deadline used
+to be read first and said `timeout` with the cooked item left inside). A true shortage whose last item runs into the
+deadline (the server's cook a poll or two behind the bot's clock; the unit test's furnace lags the bot's clock by 10 or
+15 ticks) says `no_fuel` with what it cooked. The case that found it: an iron kit's last step, `!cook` with 2 beef, 1
+oak plank and 6 logs carried, ended `cook: timeout in the furnace` 30.9 s after the furnace opened (one beef cooked at
+the normal pace, then nothing for 20 s); the plank went in as the best-ranked kind with no second fuelling, and the
+bread eaten as the furnace opened was not the cause (decision 0117 "Measured"). The obtain job tries a cook or smelt step that gained nothing and said `timeout in the furnace` or `request
+failed` once more (`OBTAIN_COOK_RETRIES` 1; `cooked again after a furnace timeout`); `no fuel` is not retried.
+
+### The take mends
+
+The furnace pays the experience it stored when its output is taken, as orbs at the furnace about 2 blocks from the bot
+(8 raw iron 5 or 6 points, 8 beef 3, 8 cobblestone 1). With `mendOnTheWay` on and a damaged Mending piece only carried
+(an elytra, a spare tool), the cooker brings it into a hotbar slot before the furnace opens (one swap, undone after the
+furnace is closed), holds it for each output take until the orbs are picked up (at most 70 ticks), and gives the hand
+back (`CookerDeps.mend`; [survival.md](survival.md) "Mending").
+
+## The food chore
+
+`!food` and `!cook` are user processes (40): guard (60), night (80) and flee (100) pre-empt them and they go on
+afterwards with the next target; `!stop` ends them; `!pause` holds them.
+
+The chore (`FoodChore`) is an auto process at **`PRIORITY.chore` = 30** (between user commands 40 and the home return
+20). It checks every second and wants control when `autoFood` is on, **no user process exists**, it is day (time of
+day 23000 to 11500; an unknown clock counts as day), the food carried totals fewer than `foodMin` points (cooked beef
+8, raw beef 3, bread 5, ...; rotten flesh, spider eyes, pufferfish and poisonous potatoes do not count), the hunt may
+start ("When a hunt may start") and the hunter sees a target or a remembered herd ("Herd memory"). It hunts `max(4,
+ceil((2 x foodMin - points) / 3))` items (7 from nothing), then cooks if it can. A user command pre-empts it (it
+resumes after); a `!food` / `!cook` replaces it. A hunt still under way at 11500 ends there (the food gathered is kept)
+and the bot walks home; a cook under way then goes on to its end (the raw food is in the furnace: cut off, it stayed
+there and the food carried did not count it). When an attempt found nothing (no target at the check, or 0 items
+gained) the next look is **10 minutes** later; after an attempt that gained food, 30 s. `!food status` shows the
+check, the last chore and its reason.
+
+### When a hunt may start
+
+`skills/food/stock.ts`. The chore and the food stock hunt only:
+
+- **by day with time to come back**: a hunt started at time of day *t* must fit a minute at the herd (`HUNT_TICKS`
+  1200) and the walk out and back (4.3 blocks a second both ways) before `HUNT_BACK_BY` (11000), dusk at 12000 being
+  when hostiles spawn on open ground. Dawn (23000 on) counts as the start of the day; an unknown clock still counts as
+  day.
+- **near home**: with a home, the hunt starts only within `HUNT_HOME_START` (64) of it, the hunt's centre is home, and
+  a walk to a remembered herd is made only to herds within `HUNT_HOME_RADIUS` (128) of home and back in time (`FoodJob`
+  opts.trip; the herd memory's next mark is asked again, up to 8 times, when one is refused).
+
+`!food status` says why the chore did not start (`no hunt at time of day 11400 (a hunt starts by day with time to come
+back by 11000)`, `no hunt 200 blocks from home (within 64 only)`). The owner's own `!food` is not held to these rules.
+
+## A job's food stock
+
+A long job holds the chores: the food chore runs only with no user process at all, so a build that ran for hours ate
+the food it carried and the chore ran only once the build ended, at dusk. The food stock is the job's own refill,
+`tasks/process/food-stock.ts`, an auto process at `PRIORITY.user + 2` (42): when it wants the body, the job is paused
+like any pre-emption and goes on afterwards. It wants it when
+
+- `autoFood` is on and `foodStock` (default 40 hunger points, 0: off) is over 0;
+- user processes have run for a minute without a break (`LONG_JOB_MS`: a short command is never held up) and the one
+  in control is no flight, follow, come or portal trip;
+- the food carried, loose and in the carried shulker boxes (the same count as the chore's; the bad foods do not count)
+  is under `foodStock`;
+- the body stands on dry ground, not gliding, not in a fight;
+- one of its steps can give something now.
+
+The steps, the cheapest first:
+
+1. **the chests at home**, with home within 64: the food the chest memory holds there, the most nutritious kinds first
+   (never golden apples, rotten flesh, spider eyes and the like), up to twice the stock (two nights' worth: fewer
+   trips), at most 4 kinds, through the home withdrawal (`!bring`'s, which walks there). The carried boxes are not a
+   step: they already count, and the eater takes food out of them.
+2. **a cook**: raw food carried and a furnace or smoker within 16 of the bot (no furnace is set down for it).
+3. **a hunt**, still under the stock, in the hunt window and near home as above, from home, then a cook; when the hunt
+   ends away from the furnace (its own cook looks only near the bot) the bot walks home and cooks there (on a test
+   server the raw beef was otherwise eaten raw through the night, 3 points a piece instead of 8).
+
+A refill that leaves the stock short (nothing at home, the window closed, nothing to hunt) is not tried again for 10
+minutes; the job goes on and the eater eats what is carried. The refill ends with the job it serves. Why 40: healing
+costs 6 exhaustion a health point, 1.5 hunger points, so from 1 to 20 health is 28.5 points, and the bar back from
+`foodMin` (10) to 20 is 10 more: a night's worth. 40 is 5 cooked beef or 8 bread. `!food status` includes the stock's
+line (`foodStock 40, ...`, the last refill and its steps: `last refill 15 -> 48 (...)`). A build's fetch does not carry
+food as a kit line; the stock covers the same need from outside the build.
+
+## Herd memory
+
+Every second (`HerdMemory.observe`, 0.15 ms mean, 1.2 ms max measured) the entity tracker's passive food mobs (cow,
+mooshroom, pig, sheep, chicken, rabbit; dead ones left out) are grouped by **16-block cell** (chunk column) and each
+occupied cell's **herd mark** is rewritten: mean feet position, adults and babies of each kind, split into wild and
+penned, and the time. A mark is dropped when the bot is within **32 blocks** of it (`CLEAR_RADIUS`) and the tracker has
+shown no food mob in its cell for **2.5 s** (`EMPTY_MS`; the tracker keeps cows up to **75 to 81 blocks** away,
+measured, so 32 is safe; the 2.5 s cover the moment after an arrival or a teleport before `add_entity` comes).
+
+Marks are kept by the world cache when one is open (the CLI; `WorldCache.herds`): one JSON file `herds.json` beside
+the region files (`<cache dir>/<server id>/herds.json`, other dimensions in `dim<n>/`), written atomically with every
+cache flush (30 s) and at exit, read on the first lookup, at most 2048 marks per dimension (the oldest are dropped).
+Without a cache (tests, `BEDROCKBOT_CACHE=0`) the marks live in memory. Block marks (logs, ores) are rebuilt from the
+chunk's blocks whenever it loads, so an animal cannot ride on them; hence the sidecar (decision 0027).
+
+**Use**: `!food` and the food chore hunt the entity tracker within 48 blocks first. When that finds nothing more and
+items are still wanted, the job asks for the **nearest mark within 200 blocks** (`HERD_RANGE`) that offers something
+(`markOffers`): a kind with more than `foodLeave` wild adults, or penned adults above 2 in a pen the hunt may take (the
+`chorePen` cell, or `!food n pen`). Marks of cells already visited by this job are skipped, and so is a mark within 32
+blocks whose cell has no mob in the tracker now (it is stale: the mobs moved or were just killed). The bot walks there
+with the normal walk (a `near` goal of 4 blocks, timeout 15 ticks per block, at least 30 s), waits 20 ticks for the
+tracker, and hunts again around the mark. At most **4 walks** per job. A fight or a flight pre-empts the walk like any
+user process; the resume walks on to the same mark. The reply counts the walks: `food: 4/4 items from 2 cow (1 walk to
+remembered herds)`. The chore starts on a mark too (`... and no herd remembered within 200; next look in 10 min`
+otherwise). A herd that moved is found again only when the bot passes within about 80 blocks; marks are not shared
+between bots.
+
+## Pens
+
+The rule, as the owner can predict it: **an animal standing inside a fenced area is a farm animal. The bot never kills
+farm animals, except in the pen named with `!set chorePen x y z` (or `!breed pen here`) or when the owner types `!food
+n pen`, and even then it leaves at least 2 adults of each kind in every pen (`PEN_KEEP`). Babies are never killed. Wild
+animals (outside fences) follow `foodLeave`.**
+
+**Detection** (`detectPen`, `PenDetector`): a flood fill on the mob's feet level over the loaded blocks, 4-connected. A
+cell is a wall when it holds a fence, a wall, a fence gate (**open or closed**: an open gate is still the owner's pen)
+or anything 1.5 high, or a block with a collision box whose cell above has one too (a two-high wall). Everything else is
+open: air, plants, water, a single solid block a cow can hop onto. The mob is penned when the fill stays within **12
+blocks** of it on both axes and touched at least one fence, wall or gate (a cave pocket or a stone room is not a pen).
+An unloaded block makes it unknown (not a pen). The fill visits at most 625 cells; its result is remembered for every
+interior cell for 10 s. The pen's id is its interior's lowest cell, so all mobs of a pen agree. So a pen larger than
+25 x 25, a pen on a slope whose fence steps up, a pen in a chunk not fully loaded, or a barn of two-high walls without
+any fence, wall or gate reads as no pen (its animals count as wild).
+
+**Counting**: the leave rule counts **wild** adults only (penned ones are protected by their own rule); penned adults
+are counted per pen and kind. `!food status` and the start reply show both: `cow 2; in pens cow 2 within 48`.
+
+**Gates**: the hunter and the breeder walk into a pen with `closeDoors` and, once inside, close the pen's open gates
+within reach (`useBlock want closed`; a walk that ends just inside the gate would leave it open). After hunting or
+feeding in a pen the bot walks out through the nearest gate to 3 blocks past it and closes every open gate of the pen
+within 4.5 blocks (the gate stood open 1.1 s while the bot entered, 1.0 s while it left; truth `open_bit` false after
+every run). The home return after a job walks with the owner's `closeDoors` setting; only other doors on the way are
+affected by it.
+
+## Breeding
+
+`!breed [type] [n]` is a user process (40; `!stop` ends it, guard / flee / night pre-empt it and it goes on with the
+pairs left). With no type: the kind with the most ready adults the bot has food for. Per pair: the nearest ready adult
+of the kind within 16 blocks (`BREED_RADIUS`) that has a partner **on the same side of every fence** (both in one pen,
+or both outside any pen: `samePenPair`; a pair split by a fence ate the food, made no baby and was locked out for 5
+minutes), then that partner nearest to it ("ready": adult, alive, not in love, not fed within the last 5 minutes, the
+vanilla breeding cooldown, `BREED_COOLDOWN_MS`). Per animal: walk to 1.8 blocks (`near`, 300 ticks), put the food in
+the hand (the selected slot, else a hotbar slot, else pulled from the main inventory by the combat skill's
+`HotbarPuller`; with a full inventory it exchanges, docs/dev/pve.md "Weapon pull"), look at the animal (60 % of its
+height), send the click ("Feeding"), and wait up to 20 ticks for the item count to drop or the `inlove` flag; up to 3
+tries per animal. Then stand clear (inside a pen: walk out and close the gate; else 4 blocks from the pair) and wait up
+to 10 s for babies near the pairs. Fed animals are remembered for 5 minutes: never fed again, and the hunt spares them
+(and any mob in love).
+
+| Kind | Food (first preferred) |
+|---|---|
+| cow, mooshroom, sheep | wheat |
+| pig | carrot, potato, beetroot |
+| chicken | wheat seeds, beetroot seeds, pumpkin seeds, melon seeds, torchflower seeds, pitcher pod |
+| rabbit | dandelion (`yellow_flower` on older data), carrot, golden carrot |
+
+Only cows (wheat) were bred in the tests; the other kinds' foods are vanilla facts.
+
+### The breeding chore
+
+`BreedChore`, auto, `PRIORITY.chore` 30, registered after the food chore. It wants control when `autoBreed` is on,
+`chorePen` is set and within 200 blocks, it is day, no user process exists and the food chore is not running, at most
+once per **10 minutes** (`BREED_PERIOD_MS`): a kind in the pen has fewer than **8 adults** (`BREED_TARGET`), at least 2
+ready ones, and the bot carries 2+ of its food. It walks to the pen (a `near` goal of 3 blocks when farther than 8),
+feeds `min(ready / 2, 8 - adults, food / 2)` pairs, and leaves the pen closing the gate. A pen out of view is judged by
+its herd mark (its penned counts). At the pen the chore only feeds that pen's animals; when `chorePen` finds no fenced
+pen there (a ground block two below, a pen bigger than 25 x 25, a gap in the fence) it feeds nothing and says `no
+fenced pen at chorePen ...`. Every check that finds nothing says why in `!food status` and `!breed status` (`chorePen
+... (cow 8 adults (8 wanted))`, `no wheat for the cows`, `the pen is 260 blocks away (more than 200)`).
+
+`!breed pen here` (or `!breed pen x y z`): the feet block inside the pen and the ground block under it both work
+(`penNear` tries the given level, one above and one below); it checks there is a fenced pen and sets `chorePen`.
+
+## Packets
+
+### Furnace packets
+
+Probe (raw requests with the truth pack reading the block inventory every second) and the e2e runs:
+
+| Step | Packet | Server answer |
+|---|---|---|
+| open | the chest click (docs/wood.md): `inventory_transaction { transaction_type: 'item_use', transaction_data: { action_type: 'click_block', block_position: furnace, face, hotbar_slot, held_item, player_pos: eye, click_pos: face centre, block_runtime_id: the furnace's } }` | `container_set_data` window 2 properties 2 and 3 = 0, `container_open { window_id: 2, window_type: 'furnace'` (smoker: `'smoker'`)`, coordinates, runtime_entity_id: -1 }`, `inventory_content { window_id: 2, input: 3 items }` (also inventory, armor, ui, offhand, then window 2 again) |
+| input | `item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id: 1, count: 4, source: { slot_type: { container_id: 'hotbar' }, slot: 0, stack_id: 5 }, destination: { slot_type: { container_id: 'furnace_ingredient' }, slot: 0, stack_id: 0 } }], custom_names: [], cause: 'chat_public' }] }`; smoker: `container_id: 'smoker_ingredient'` | `inventory_slot { window_id: 2, slot: 0, beef x4 (same stack id) }`, `item_stack_response ok` with containers `hotbar` slot 0 count 0 and `furnace_ingredient` slot 0 count 4 |
+| fuel | the same with `destination: { container_id: 'furnace_fuel', slot: 1 }` (smoker too) | `inventory_slot` slot 1, response ok (hotbar count 1 left, `furnace_fuel` count 1 with a new stack id); the coal is taken at once (`inventory_slot` slot 1 empty), the block turns `lit_furnace` / `lit_smoker`, `container_set_data` property 2 = 1600 (smoker 800), property 1 counting down every tick |
+| cooking | (none) | every 200 ticks (smoker 100): `inventory_slot` slot 2 (output +1) and slot 0 (input -1) |
+| output | `{ type_id: 'take', legacy_type_id: 0, count: 4, source: { container_id: 'furnace_output', slot: 2, stack_id }, destination: { container_id: 'hotbar', slot: 0, stack_id: 0 } }` (smoker too) | `inventory_slot` slot 2 empty, response ok (`furnace_output` count 0, `hotbar` slot 0 count 4 with the output's stack id) |
+| close | `container_close { window_id: 2, window_type: 'furnace', server: false }` | `container_close { window_id: 2, window_type: 'none', server: false }` |
+
+A refusal names no slot: `item_stack_response { status: 50, request_id }` (a destination whose stack id is not the
+server's), no containers.
+
+So: **window slots 0 input, 1 fuel, 2 output; slot types `furnace_ingredient` (smoker `smoker_ingredient`),
+`furnace_fuel`, `furnace_output`** (ContainerSlotType 25 / 46, 24, 26). The window id is the next free container id (2
+for the first). Main-inventory slots (9..35) work as sources and destinations while the furnace window is open. The
+response's `hotbar` / `inventory` part is applied by world/containers.ts; the cooker predicts the destination slot first
+so that part lands on a known slot, and records the hotbar wire item (`Hotbar.noteRaw`) so later clicks echo the right
+held item.
+
+### The baby flag
+
+`add_entity.metadata` / `set_entity_data.metadata` entry `{ key: 'flags', value: { ..., baby: true } }` (bedrock-protocol
+decodes the actor flags into named booleans). Verified in the e2e run: a cow summoned with `minecraft:entity_born` was
+the only one of five the tracker marked as a baby. A Script API `spawnEntity('minecraft:cow')` is a baby about 1 time in
+20 (the cow's `entity_spawned` event), so the e2e summons its adults with `summon cow x y z 0 0
+minecraft:ageable_grow_up`.
+
+### Feeding
+
+Verified by the food-breed e2e, 6 of 6 feeds taken:
+
+| Step | Packet | Server answer |
+|---|---|---|
+| hover | `interact { action_id: 'mouse_over_entity', target_entity_id, has_position: true, position: aim point }` | none needed (sent like the client does) |
+| click | `inventory_transaction { transaction: { legacy: { legacy_request_id: 0 }, transaction_type: 'item_use_on_entity', actions: [], transaction_data: { entity_runtime_id, action_type: 'interact', hotbar_slot: selected, hand: 'main_hand', held_item: the wheat as the server sent it, player_pos: eye, click_pos: aim point - mob position } } }`, the food selected and the view on the mob, eye within 3 blocks | the wheat count drops by 1 (`inventory_slot`) and `set_entity_data` carries `flags.inlove: true` within 2 to 3 ticks; the two parents walk together and `add_entity` of a cow with `flags.baby: true` follows **3.1 to 3.4 s** after the second feed |
+
+So the right click on a mob is the attack packet with `action_type: 'interact'`. bedrock-protocol decodes the
+love-mode actor flag as `inlove` (`BabyTracker.inLove`); the bot saw it on both parents in every run (once only on one
+parent within the 20-tick wait: the item count decided). The milk click is the same transaction with an empty bucket.
+
+## Tests
+
+```sh
+pnpm --filter bot exec vitest run --project unit food                     # food.test.ts and food-v2.test.ts (fakes)
+pnpm --filter bot exec vitest run --project unit cook-race                # a furnace whose server state runs ahead of the model
+node scripts/bds.mjs --profile food up && node scripts/bds.mjs --profile food pack
+BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e food- --silent=false   # ~5 min (gather 3, herds 2, breed 3)
+```
+
+| File | What |
+|---|---|
+| `bot/test/unit/skills/food.test.ts` | the hunt, the leave rule, the cooker, the fuel table and the second fuelling (19 tests when written) |
+| `bot/test/unit/skills/food-v2.test.ts` | herds, pens, breeding (20 tests when written) |
+| `bot/test/unit/skills/cook-race.test.ts` | "Fuel before the input" |
+| `bot/test/unit/food-safety.test.ts` | the hunt window, the food stock, rotten flesh |
+| `bot/test/e2e/food-gather.test.ts`, `food-truth.ts` | `!food`, `!cook`, the chore on bds-food |
+| `bot/test/e2e/food-herds.test.ts`, `food-breed.test.ts` | herd marks, pens, breeding on bds-food |
+| `bot/test/e2e/gaunt-food.test.ts` | food through a long job (bds-gaunt) |
+| `bot/test/e2e/early-round2.test.ts` | the cook's fuel and the batch's time (`mix`, `short`) |
+
+Env: `FOOD_BDS_HOST` (127.0.0.1), `FOOD_BDS_PORT` (19190), `FOOD_BDS_CONTAINER` (`bds-food`), `FOOD_VERBOSE=1` (bot
+logs); version and transport from `bot/test/e2e/env.ts`. Every run works in its own random 256-block cell from x, z =
+20480, uses random truth request ids and a run tag, and at the end removes every entity within 80 blocks of home and
+resets the 71 x 71 area (pen and furnace included).
+
+### Truth commands (`packs/truth/src/food.ts`)
+
+| Command | Reply |
+|---|---|
+| `furnace x y z` | `{ x, y, z, typeId, lit, size, slots: [{slot, typeId, amount} \| null] }` (furnace, smoker, blast furnace) |
+| `setfurnace x y z slot typeId\|air [n]` | the same after setting one slot |
+| `herd x y z r [tag]` | `{ mobs: [{ entityId, typeId, baby, location, tags }] }`: food mobs within r (`baby` from the `minecraft:is_baby` component) |
+| `pen x y z w d` | `{ from, to, gate }`: oak fence on the rim of the w x d box at feet level, air inside, a closed fence gate in the middle of the north side |

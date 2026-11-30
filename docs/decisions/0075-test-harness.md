@@ -68,3 +68,21 @@ kit and walked home.
   free-form slash command.
 - Open: what the Realm sends for an op'd bot with cheats on (logged at the next spawn); whether `/tp` into unloaded
   Realm chunks settles within 15 s; a structured trip report (flown share, bail-outs) from the flight code.
+
+## Measured
+
+BDS 1.26.60.6 (bds-fly3, allow-cheats on, 2026-11-08):
+
+| | operator | after a console `deop` (online) |
+|---|---|---|
+| start_game | `permission_level` operator, `enable_commands` true, `achievements_disabled` true; then `set_commands_enabled` true | (no new start_game) |
+| update_abilities | operator / operator (twice at login) | member / normal, within 0.2 s (and operator again on `op`) |
+| available_commands | 82 commands with give, effect, replaceitem, testfor, kill (`tp` is an alias of `teleport`) | (not resent) |
+| `/testfor @s` | 1, `commands.testfor.success` | 0, `commands.generic.permission.selector` |
+| `/tp @s x y z`, `/give`, `/replaceitem`, `/effect`, `/clear` | 1, `commands.tp.success.coordinates`, `commands.give.success`, ... | 0, `commands.generic.permission.selector` |
+| `/me`, `/tellraw` | `/me` comes back as chat, `/tellraw` as a `json_whisper` text; neither sends a command_output | `/me` still works |
+
+Answers come 40 to 110 ms after the request; an unknown command answers `commands.generic.unknown`, bad arguments
+`commands.generic.syntax`. The fresh-elytra threshold of decision 5 is 250 uses today (enough for a run of about
+3 700 blocks: the takeoff refuses a trip its elytra does not cover), not 100; an elytra with Mending is kept and noted
+(docs/runbook.md "The Realm as a test server").

@@ -1,4 +1,4 @@
-// docs/pve.md "A creeper in reach", decision 0079 decisions 70 and 71, decision 0104: `creeperReach`, a code switch
+// docs/dev/pve.md "A creeper in reach", decision 0079 decisions 70 and 71, decision 0104: `creeperReach`, a code switch
 // that ships off (the tunnel replica found it better in no cell). With it on and guard off the body leaves a creeper the
 // reflex's strikes do not deal with: one in its blast reach whose fuse has burned CREEPER_LIT_BACKOFF ticks, or one
 // within CREEPER_BACKOFF_RANGE while the strike in hand is too weak to keep it off. The reflex strikes on as before (its

@@ -1,5 +1,5 @@
 # BDS for the survival-policy e2e tests (wave 7, Track W: flee v2, trip readiness, sleeping;
-# docs/pve.md "Flee" / "Trip readiness", docs/survival.md "Sleep"). Same settings as compose.pve.yml
+# docs/dev/pve.md "The flight on foot" / "Trip readiness", docs/dev/survival.md "Sleep"). Same settings as compose.pve.yml
 # (flat, difficulty NORMAL, TICK_DISTANCE 10) with its own project name, container bds-gaunt on
 # udp/19188, data in docker/data/gaunt. The gaunt-* suites summon their mobs explicitly.
 #   node scripts/bds.mjs --profile gaunt up

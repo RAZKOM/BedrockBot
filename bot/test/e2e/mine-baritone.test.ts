@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/mining.md "Mining v4: MineProcess", on bds-bari (flat
+// e2e (tag @bds), docs/dev/mining.md "Mining v4: MineProcess", on bds-bari (flat
 // world, truth pack; BARI_BDS_HOST / BARI_BDS_PORT / BARI_BDS_CONTAINER), the planner worker attached (the
 // Realm's configuration). Every run builds the same truth-built stone block (17 x 17, 15 high, the bot on its
 // top) in its own 40-block row of a private area (x, z from 90 000, a random 128-block cell) and mines iron

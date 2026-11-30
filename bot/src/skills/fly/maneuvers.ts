@@ -1,4 +1,4 @@
-// The manoeuvre library (flight v2, docs/flight.md "Manoeuvres (flight v2)",
+// The manoeuvre library (flight v2, docs/dev/flight.md "Manoeuvres",
 // decisions/0057-flight-manoeuvres.md). Each manoeuvre is a pure control law over the glide formula of
 // skills/input/physics.ts (glideVelocity, which the server matches within 0.002 a tick) with its entry and
 // exit conditions, and every one runs on the shared rollout (plan.ts glideRollout) against the world model
@@ -7,7 +7,7 @@
 //   state in -> (law, ticks) -> state out + the cells the body's box swept + the rockets it fired
 //
 // which is the edge of a search over manoeuvres (the route planner). The laws only use what a vanilla
-// client has: the look (yaw, pitch) and a rocket. The physics they lean on (docs/flight.md "Physics"):
+// client has: the look (yaw, pitch) and a rocket. The physics they lean on (docs/dev/flight.md "Physics"):
 //
 //   - the heading follows the look: v.xz += (l.xz / cos * h - v.xz) * 0.1. Looking back (yaw + 180) takes
 //     a fifth of the speed a tick (the brake); looking 96 degrees off turns the velocity fastest, 6.4
@@ -322,7 +322,7 @@ export const verticalClimb: Maneuver<{ top: number }> = {
   maxTicks: () => 300,
 };
 
-/** Interface stubs until it is measured what the server allows (docs/flight.md "Manoeuvres": the stubs). */
+/** Interface stubs until it is measured what the server allows (docs/dev/flight.md "Manoeuvres": the stubs). */
 function stub<P>(name: string, note: string): Maneuver<P> {
   return {
     name,

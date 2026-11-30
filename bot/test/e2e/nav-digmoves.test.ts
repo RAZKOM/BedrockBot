@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/pathfinding.md "Nodes and moves": the moves that dig
+// e2e (tag @bds), docs/dev/pathfinding.md "Nodes and moves": the moves that dig
 // (nav/baritone/moves.ts, Baritone's movements over our grid and rules) on bds-bari (udp/19206, flat
 // world, truth pack; BARI_BDS_HOST / BARI_BDS_PORT / BARI_BDS_CONTAINER), planned in the worker (the Realm's
 // configuration: `attachPlanner`). Truth-built courses (nav-worlds.ts `digMovesLayout`):

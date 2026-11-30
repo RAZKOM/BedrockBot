@@ -1,4 +1,4 @@
-// docs/flight.md "The open-air flight on the burn of the rockets at hand": what the kit's burn costs the
+// docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": what the kit's burn costs the
 // route search. The first plan of each standard course (route/courses.ts: bores, curves, corners, the S-bend, the
 // staircase) from its own start, at the live budget, once with the plain rocket's range and once with a kit's in the
 // start state (`RouteState.kit`: 19 to 31 for flight duration 1). A longer burn has longer branches to sweep, so a search

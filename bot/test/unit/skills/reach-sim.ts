@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's closed loop. The REAL navigator (BotSkills.goto with the session's wiring: the dig way, digPenalty, the
 // protected base, the long-fall policy, the planner worker with the live budgets, the coarse layer) walks a bench
 // world (nav/bench/worlds.ts) offline: a real World fed chunk packets the way a server sends them (the columns

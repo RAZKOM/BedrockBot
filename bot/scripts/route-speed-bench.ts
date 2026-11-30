@@ -1,4 +1,4 @@
-// docs/flight.md "Tight cave flight": the route search's speed on this machine, so the live
+// docs/dev/flight-caves.md "The search in pieces": the route search's speed on this machine, so the live
 // budgets can be set in nodes a second measured where the bot runs (the deploy host) rather than in this PC's ms.
 // Plans from standing through the first waypoints of the generated caves (route/caves.ts: no private data), the
 // nodes budget binding (the ms budget wide open), over the worker's dense snapshot as the live planner has it.

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/survival.md "Mending"; decisions/0110: mending what the bot uses from the
+// e2e (tag @bds), docs/dev/survival.md "Mending"; decisions/0110: mending what the bot uses from the
 // experience it gathers itself, on a flat, peaceful server with the truth pack (bds-craft by default;
 // CRAFT_BDS_PORT / CRAFT_BDS_CONTAINER point it at another, the track ran on bds-farm).
 // The cases (without MEND_PROBE): a furnace take mends a carried Mending elytra; two damaged Mending pieces, one worn and

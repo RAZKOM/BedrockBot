@@ -1,4 +1,4 @@
-// docs/home.md "Bring", decision 0040: `!bring <item> [n] [to <player>|home]` takes
+// docs/dev/home.md "Bring", decision 0040: `!bring <item> [n] [to <player>|home]` takes
 // stored items out of the chests at home (by the chest memory) and carries them to the owner. `!get`
 // makes new things and ends at home; `!bring` moves things that are already stored. This file is the
 // pure part: what the owner's word means, how much is where, and which chests to visit.
@@ -9,7 +9,7 @@
 //   plan      what the bot carries counts first; then loose stacks, nearest chest first, by the
 //             memory's counts; only when the loose stacks are not enough, full shulker boxes holding
 //             the item (the whole box is taken: the box is then the only source, the reply says so)
-//             decision 0052, docs/home.md "Bring": the shulker boxes by what one box holds
+//             decision 0052, docs/dev/home.md "Bring": the shulker boxes by what one box holds
 //             (ChestRecord.boxList), with one threshold, half a full box of the item (HALF: 27 stacks / 2,
 //             864 dirt, 216 ender pearls):
 //               still needed >= HALF   whole boxes (one inventory slot each) mostly full of the item (>= HALF of

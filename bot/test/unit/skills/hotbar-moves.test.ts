@@ -1,4 +1,4 @@
-// docs/pve.md "Weapon pull", on fakes: ensureInHotbar moves the best item from the
+// docs/dev/pve.md "Weapon pull", on fakes: ensureInHotbar moves the best item from the
 // main inventory into the hotbar inside one inventory screen (open_inventory -> moves -> close), parks
 // the least useful hotbar item when the hotbar is full, respects the wear predicate, fails cleanly
 // without room; the HotbarPuller remembers failures; the Digger's pullTool hook runs before the tool

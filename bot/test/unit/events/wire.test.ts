@@ -1,4 +1,4 @@
-// The seams in wire.ts (decision 0059, docs/events.md "Seams"): connection lifecycle, owner commands
+// The seams in wire.ts (decision 0059, docs/dev/events.md "Seams"): connection lifecycle, owner commands
 // (chat, console, panel), deaths with the late cause, damage batched before a death, containers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CommandEvent } from '../../../src/chat/chat.ts';

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Water", its part "When the plain walk finds no way";
+// docs/dev/pathfinding.md "Water", its part "When the plain walk finds no way";
 // decisions/0070-water-travel.md "W3": a walk through waypoints a player set must get there, unhurt. The stations
 // are the truth pack's (packs/truth/src/water-layout.ts W3_STATIONS, what `truth:water` builds for the nav-water
 // e2e). Planner checks (the dig way's budget, natural blocks only, a goal cell in water), then closed loops
@@ -291,13 +291,13 @@ describe('Track W3 navigator: the levels, closed loop', () => {
 });
 
 describe('Track W3 guards (decision 0070 "W3")', () => {
-  const DOC = readFileSync(new URL('../../../../docs/pathfinding.md', import.meta.url), 'utf8');
+  const DOC = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
   const ADR = readFileSync(new URL('../../../../docs/decisions/0070-water-travel.md', import.meta.url), 'utf8');
   const SETTINGS = readFileSync(new URL('../../../src/config/settings.ts', import.meta.url), 'utf8');
 
   it('the guide has the W3 subsection under "Water (Track W1)" naming the constants with their values; the decision has its addendum', () => {
-    const w1 = DOC.indexOf('\n## Water (Track W1)\n');
-    const at = DOC.indexOf('\n### When the plain walk finds no way (Track W3)\n');
+    const w1 = DOC.indexOf('\n## Water\n');
+    const at = DOC.indexOf('\n### When the plain walk finds no way\n');
     const next = DOC.indexOf('\n## ', w1 + 4);
     expect(w1).toBeGreaterThan(0);
     expect(at).toBeGreaterThan(w1);

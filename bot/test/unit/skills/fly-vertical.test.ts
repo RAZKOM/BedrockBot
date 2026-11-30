@@ -1,4 +1,4 @@
-// The vertical takeoff (docs/flight.md "Vertical takeoff"): straight up the open column over the bot when
+// The vertical takeoff (docs/dev/flight.md "Vertical takeoff"): straight up the open column over the bot when
 // the jump takeoff is refused on every heading (a clearing in a forest, a courtyard, a shaft), then the
 // usual climb from above. The brain on stepBody, and the choice of the hand-over height (glide.ts
 // verticalTakeoff: the open column, the sky check from that height, the simulated climb).

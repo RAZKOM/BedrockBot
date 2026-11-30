@@ -1,4 +1,4 @@
-// Breeding (docs/food.md "Breeding"): feed pairs of adult animals with their food so
+// Breeding (docs/dev/food.md "Breeding"): feed pairs of adult animals with their food so
 // they make a baby. Per animal: walk next to it (a `near` goal, 1.8 blocks), put the food in the hand
 // (select the hotbar slot, or pull it from the main inventory with the combat skill's HotbarPuller),
 // look at it, and send the same packet the client sends for a right click on a mob:
@@ -10,7 +10,7 @@
 //
 // The server takes one item and puts the mob in love mode (actor flag `inlove` in set_entity_data); two
 // mobs in love near each other walk together and a baby appears (add_entity with the `baby` flag)
-// a few seconds later. Verified on BDS 1.26.60.6 by the food-breed e2e (docs/food.md "Packets").
+// a few seconds later. Verified on BDS 1.26.60.6 by the food-breed e2e (docs/dev/food.md "Packets").
 // After feeding, the bot steps 4 blocks away from the pair (it would stand in their way) and waits up
 // to 10 s for the babies. Parents can breed again after 5 minutes (vanilla); fed mobs are remembered
 // for that long and never fed twice, and the hunt spares them (Hunter `spare`).

@@ -1,4 +1,4 @@
-// docs/early-game.md "Sheep for the bed", decision 0112: a hunt for a job's material that found none within 32 and
+// docs/dev/early-game.md "Sheep for the bed", decision 0112: a hunt for a job's material that found none within 32 and
 // had no remembered herd left to walk to looks further, by day, in the shape of the water search: legs
 // HUNT_SEARCH_OUT out from where the search starts along x and z, HUNT_SEARCH_STEP at a time, the mobs the server sent
 // looked at after each step (it sends those round the bot as it goes), at most HUNT_SEARCH_MS. The first one of the kind

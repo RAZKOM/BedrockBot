@@ -1,4 +1,4 @@
-// docs/flight.md "Route landings and takeoffs", decisions/0064: the route takeoff. When
+// docs/dev/flight-routes.md "Route landings and takeoffs", decisions/0064: the route takeoff. When
 // the jump, the ledge and the vertical takeoff are all refused (the walls of a hole, a low roof, the flat
 // section of a staircase, the inner platform of a stack), the route planner is asked for a way out: the air
 // around the start is flooded (6-connected, through cells the body could be in) for the nearest cells under
@@ -8,7 +8,7 @@
 // `routeTakeoff`). It is the last step of the takeoff chain before the walk-out legs (commands-fly.ts
 // takeoffFor).
 //
-// docs/flight.md "Cave exit", decisions/0077: an exit is a cell with EXIT_OPEN_SKY of air over
+// docs/dev/flight-caves.md "Cave exit", decisions/0077: an exit is a cell with EXIT_OPEN_SKY of air over
 // it, which the hall of a cave has too, and a plan to it proves nothing after it. A route takeoff is now offered only
 // with a proof of what follows (`TakeoffRouteOptions.prove`: glide.ts routeTakeoff, the whole takeoff simulated, the
 // climb as it will be flown: the exit's line kept until the sky is open over the body, then the heading turned to the
@@ -18,12 +18,12 @@
 // with `flyCave` on): a flood that stays under the roof, through cells with room round the box, to the cells under the
 // real sky, the plan through waypoints along the flood's way (`wayGoals`), searched in pieces.
 //
-// docs/flight.md "Learned exits", decisions/0078: before any of that, a recorded flight that left
+// docs/dev/flight-cave-learning.md "Flying out along a learned line", decisions/0078: before any of that, a recorded flight that left
 // the ground where the body stands and came out under open sky (`TakeoffRouteOptions.learned`: learn/match.ts) is the way
 // out, flown along its own line by the guide follower and proven as every other route takeoff is; the caller passes the
 // recordings only with `flyCave` and `flyLearned` on.
 //
-// docs/flight.md "Drawn lines", decisions/0081: where no recording matches, a line DRAWN from the
+// docs/dev/flight-lines.md "The drawn way out", decisions/0081: where no recording matches, a line DRAWN from the
 // flood to the open sky (`TakeoffRouteOptions.drawn`: learn/draw.ts) is the way out, proven and flown exactly as a
 // recorded one is. It comes after the recordings and before the exits and takes the searched ways out's place: the
 // caller passes it with `flyCave` and `flyCaveExit` on, where it passed `far` before.
@@ -274,7 +274,7 @@ export interface TakeoffRoute {
   out?: number;
   score?: number;
   /**
-   * docs/flight.md "Learned exits": the way out is a recorded flight's line, flown by the guide follower with no
+   * docs/dev/flight-cave-learning.md "Flying out along a learned line": the way out is a recorded flight's line, flown by the guide follower with no
    * plan (`goals` is empty, `ticks` the recording's own to its first open sky, `rockets` those it fired on the line): the
    * line, the blocks along it to its first point under open sky, and how far from the body the recording left the ground.
    */

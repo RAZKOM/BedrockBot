@@ -32,7 +32,7 @@ export interface AfkOptions {
   nudgeIntervalMs?: number;
   /**
    * Also send an idle `player_auth_input` on every tick between nudges, as a vanilla client does.
-   * Default false: only the nudge ticks are sent (see docs/runbook.md "Bot", "Behaviour measured on BDS").
+   * Default false: only the nudge ticks are sent (see docs/runbook.md "Bot", docs/dev/runbook.md "Behaviour measured on BDS").
    */
   heartbeat?: boolean;
   /** Look-around angle in degrees (alternates left/right). Default 30. */

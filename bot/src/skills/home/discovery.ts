@@ -1,4 +1,4 @@
-// docs/home.md "Discovery": the containers within `homeChestRadius` of home. Loaded
+// docs/dev/home.md "Discovery": the containers within `homeChestRadius` of home. Loaded
 // columns are searched block by block (World.find), unloaded ones through the world cache's marks
 // (chests, trapped chests, barrels and, since shulker boxes are marks like ores). Double
 // chests: the half next to a remembered double chest is its partner, never a container of its own.

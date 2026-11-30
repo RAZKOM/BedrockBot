@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/survival.md "The Nether for experience": the Nether's hazards against the
+// e2e (tag @bds), docs/dev/nether.md "Mob hazards measured in the Nether": the Nether's hazards against the
 // bot's own rules, measured before a quartz trip is built (NETHER_PROBE=stay). Mob spawning ON for the run (set back off
 // at its end), difficulty normal, the clock frozen at noon (the overworld side), fall and fire damage as the server has
 // them (on), keepInventory on (a death is counted, the kit is not lost). For each site (STAY_SITES of them from

@@ -510,7 +510,7 @@ export class Chat {
   private direct = false;
 
   /**
-   * docs/early-game.md "The end line": a line that must reach the owner (a `!get` job's end line). Sent at once
+   * docs/dev/early-game.md "The end line": a line that must reach the owner (a `!get` job's end line). Sent at once
    * when the rate limit has room; else (the limit full, or the bot not spawned: a death, a reconnect) it is kept and sent
    * as soon as it has, after the lines waiting before it. At most KEPT_MAX lines, each for KEPT_MS. Seen on fresh
    * worlds: a job's end line dropped by say() when its step's own replies had filled the window.

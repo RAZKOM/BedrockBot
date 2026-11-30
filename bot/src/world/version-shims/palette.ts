@@ -1,4 +1,4 @@
-// Block palettes dumped from BDS (docs/versions.md "Block states", decision 0024).
+// Block palettes dumped from BDS (docs/dev/versions.md "Block states", decision 0024).
 // `bot/data/block-palette/<version>.json` holds every block state of one game version as the server hashes
 // it (written by tools/bump-version/dump-palette.mjs through the truth pack). The world registry builds its
 // runtime-id table from it; the bot's one block data key (data/blockData.ts, decision 0094) provides hardness

@@ -1,4 +1,4 @@
-// Seal in (docs/pve.md "Never die to common mobs", decision 0079): the last floor against mobs. With no way
+// Seal in (docs/dev/pve.md "Never die to common mobs", decision 0079): the last floor against mobs. With no way
 // away (a flight caught or cornered, the health 4 or less with a melee mob next to it) and the `sealIn` setting on, the bot
 // walls itself in where it stands: the four cells round its feet, the four round its head, the one over its head, each
 // only when it is not solid already; then it eats and waits, and opens one side again (the side away from the mobs) once
@@ -77,7 +77,7 @@ const FACE_DIRS: readonly (readonly [number, number, number])[] = [
 ];
 
 /**
- * docs/early-game.md "The night shell's open sides": a block goes into a cell only against a face, a
+ * docs/dev/early-game.md "The night shell's open sides": a block goes into a cell only against a face, a
  * neighbour a click places against (solid and nothing a click opens instead: a crafting table, a furnace, a chest). The
  * cells are taken in their order, each once it has such a face in the world or in a cell taken before it; a cell with
  * none gets a support first:

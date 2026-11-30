@@ -67,3 +67,27 @@ ended in-thread `unreachable` after 5 plans that all hit their budget (the body 
   corrects the route (splice or re-plan) instead of the body discovering the dead end on foot.
 - Planners outside the navigator (`navigator.plan()`, the mining probe, the e2e checks) still run
   in-thread with their own budgets.
+
+## Measured
+
+bds-move (BDS 1.26.60.6, 2026-10-29). Before: the in-thread navigator (`test/e2e/nav-compute.test.ts` on the old
+code); after: `plannerThreads` 1 against 0 on the same terrain, the same run. "Max tick" is the goto report's
+`maxTickMs` (the longest time one tick spent in the navigator, planning included); the gap between two physics ticks
+stayed 62 to 76 ms in every run (Windows timer jitter at 50 ms).
+
+| Walk | Before | Worker (`plannerThreads` 1) | In-thread (`plannerThreads` 0) |
+|---|---|---|---|
+| house (nav-stairs layout: around a wall, 2 levels of stairs, a door) | ok, 1 plan, 620 nodes, 2.3 to 19.6 ms, 1 segment, 0 corrections, max tick 3.1 to 17.5 ms | ok, 1 plan (620 nodes, 23.6 ms in the worker over 2 ticks), 1 segment, 0 corrections, max tick 12.8 ms | ok, 1 plan, 6.6 ms, 1 segment, max tick 7.7 ms |
+| 120 blocks of the cross-country course | ok, 1 plan, 2 138 nodes, 6.4 to 15 ms, max tick 7.7 to 8.9 ms | ok, 1 plan (13.2 ms), max tick 0.9 ms | ok, 1 plan (15.4 ms), max tick 9.0 ms |
+| goal 120 blocks away behind a cup of walls (about 250 blocks around) | (not in the before run) | **ok** in 47.9 s, 262.5 blocks: 1 plan (interim after 40 ms: 60 nodes / 8 562 expanded, final: found, 245 nodes, 28 650 expanded, 116 ms), spliced in once, 0 partial segments, max tick 1.2 ms | **unreachable** after 13.7 s and 58.9 blocks: 5 plans, every one at its budget (40 ms / 8 463, then 20 000 nodes), max tick 8.9 ms |
+| sealed cell 100 blocks away, allowPlace (pillar moves) | unreachable, 5 plans, 7 551 to 20 000 nodes, each at its budget, planner 228 to 260 ms in all, max tick 9.1 ms | unreachable, 5 plans of 345 584 / 60 000 / 430 623 / 240 467 / 286 327 nodes (2 000 ms each for the main plans), planner 8.2 s in all, **max tick 1.2 ms** | unreachable, 5 plans of 6 615 to 20 000 nodes, max tick 9.2 ms |
+
+Before the worker, the cache-gather forest walk (CLI, bds-cache, natural terrain, 97 blocks to a remembered forest,
+an `any` goal over 25 logs): ok after 419 ticks, 98.3 blocks, 2 plans, 2 segments, 1 correction, max tick 13.7 ms.
+
+Forwarding (the client's stats over a whole e2e run on the flat world, 4 worker starts): 4 761 columns, 5 847 block
+changes, 73 BlockInfos, 19.7 MB copied, 53.8 ms of main-thread time in all, 1.6 ms the longest single flush; worker
+ready 180 to 190 ms after start. Unit test (`nav-worker`): 20 random start / goal pairs on a generated hilly world gave
+the same status, cost and expanded count in the worker thread as in-thread (20 / 20); 200 random cells per stage
+(loaded, after block updates and a re-sent column, cached) had identical blocks, classes, `stand`, `standThrough`,
+`crossing`, `skyTop` and `columnTop`.

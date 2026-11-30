@@ -13,7 +13,7 @@
 // - Final stop: release forward once the coasting distance (speed x 0.546 / (1 - 0.546)) covers the
 //   remaining distance; done when on the ground within `arriveRadius` of the last node's centre and
 //   (almost) stopped.
-// - docs/pathfinding.md "Movement variety": swim / swimOut / climb / climbOut / parkour
+// - docs/dev/pathfinding.md "Movement variety": swim / swimOut / climb / climbOut / parkour
 //   targets have their own controllers (`variety`); on walks the body sneaks while its centre is
 //   within 0.3 of an edge with a drop of more than 3 blocks (or lava) beyond (`edgeSneak`), and does
 //   not sprint for 10 ticks after a sneak.
@@ -429,7 +429,7 @@ export class PathFollower {
     return { cmd: { forward, strafe: 0, yaw: this.yaw, jump, sprint, sneak }, done: false };
   }
 
-  // ---- movement variety (docs/pathfinding.md "Movement variety") -------------------------
+  // ---- movement variety (docs/dev/pathfinding.md "Movement variety") -------------------------
 
   /** Index of the last node of the climb run starting at i (consecutive 'climb' nodes in one column). */
   private climbRunEnd(i: number): number {
@@ -585,7 +585,7 @@ export class PathFollower {
   }
 
   /**
-   * a dive target (docs/pathfinding.md "Water"): towards its column (centred in it for a move
+   * a dive target (docs/dev/pathfinding.md "Water"): towards its column (centred in it for a move
    * up or down the same column, as in a 1 x 1 shaft or a waterfall), its height held with the keys the server
    * swims with: jump below it (0.135 a tick up), sneak more than DIVE_SINK above it (about 0.2 a tick down; never
    * with forward: BDS slows a sneaking swim differently from the model), else jump only while sinking.

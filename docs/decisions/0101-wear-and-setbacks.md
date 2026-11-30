@@ -64,3 +64,38 @@ iron in the furnace and the drops on the ground (`!smelt raw_iron 33 got nothing
   terrain show it does not lead to a second death.
 - Not covered: a death outside a job (nothing walks back), the nether and the end (the death spot is taken as in the
   overworld), items in an unloaded chunk (they do not despawn until loaded, the rule still assumes 5 minutes).
+
+## Measured
+
+e2e on the flat, peaceful test server with the truth pack, one bot, no home set, the clock frozen at noon (the night
+case sets it to midnight before the death). The before is the same cases on the code before this decision. 3 runs a
+side, all with the same outcome; the after side was run 6 more times on the final code (the times below cover all 9).
+The rules: [../dev/early-game.md](../dev/early-game.md) "Wear and setbacks".
+
+| Case | Before | After |
+|---|---|---|
+| `wear`: a stone pickaxe with 13 uses left, 5 iron ore, `!get iron_helmet` | done in 76 to 78 s, 5 steps; the pickaxe mined all 5 and ended with 8 uses left (under the limit of 10); nothing replaced | done in 80 to 82 s, 7 steps: `mine iron_ore 5` (ended at the limit after 3, the worn one at 10 left), `craft stone_pickaxe 1`, `mine iron_ore 2` or `3`, ...; `replaced the stone_pickaxe (worn)` |
+| `worn`: the same pickaxe with 6 uses left, 3 iron ore, `!get iron_pickaxe` | `stopped after 1 s, 1 step: !mine iron_ore 3 got nothing (... no tool in the inventory harvests iron_ore)` | done in 55 to 57 s, 4 steps: `craft stone_pickaxe 1, mine iron_ore 3, smelt raw_iron 3, craft iron_pickaxe 1` |
+| `furnace`: 3 iron ore, a coal ore 23 blocks off, a stone pickaxe and 16 cobblestone, `!get iron_pickaxe` | done in 67 to 70 s, 8 steps, **2 furnaces crafted** (16 cobblestone): the one by the ore was over 16 off when the smelt planned | done in 63 to 68 s, 6 steps, **1 furnace**, `used the furnace at x y z again`; 8 cobblestone left |
+| `death`: killed 8 s into `!smelt raw_iron 3` by day, the respawn point 30 blocks off, `deathReturn` on | `stopped after 11 s, 1 step: !smelt raw_iron 3 got nothing (smelt: interrupted)`; nothing carried, the drops left lying, the iron in the furnace | `died ...; walking back 30 blocks ...`, `recovered 5 of 5 stacks in 21 s; smelted 3 iron_ingot in the furnace at ... (7 to 10 s); going on with the job`; done in 38 to 39 s with the iron pickaxe |
+| `night`: the same death at midnight | as `death` | `stopped by a death (generic) after 11 s, 1 step (at !smelt raw_iron 3): not going back: it is night or near dusk ...; the furnace at x y z holds the smelt` |
+
+No second crafting table was crafted in any of these runs, before or after (the job carried a table). Before, every
+craft set the table down and picked it up again (`crafting table placed and picked up`). After, the table stood between
+the crafts (`crafting table kept at x y z for the next craft`) and was picked up at the end; none was left standing.
+
+With the table held, the iron kit's e2e ran faster (180 s against 274 s), and two races showed up in its gate case
+(`iron-get.test.ts` `kit`): the fuel move into a burning furnace (`cook: place 3 oak_planks 9 -> furnace_fuel 1: 50`,
+the job stopped `!cook got nothing (cook: request failed ...)`; with a retry 10 ticks later the case still failed 5 of
+15 runs; with the fuel before the input and the server's slot kept, docs/dev/food.md "Fuel before the input", 0 of 20 runs failed, 0 fuel moves refused), and a table click lost to the offhand move (`craft: made no bucket
+(open_failed)`; the crafter clicks once more).
+
+## Open points
+
+- A sword, axe or shovel worn out in a step is replaced only when the plan next needs it (only the mine step is
+  watched); a death outside a job walks nowhere; `deathReturn` has not been run on real terrain.
+- Not proven: the wear stop and the replacement on a fresh world, with the kit's soft targets (the cap rule is
+  unit-tested only); `deathReturn` on real terrain, against the mob that caused the death, in a cave or a shaft, or with
+  the drops spread over more than 8 blocks; the 5-minute despawn and the daylight margins (unit tests only); a table
+  near home kept and a table more than 24 off (unit tests only); the furnace memory with a home set. Anything on the
+  Realm.

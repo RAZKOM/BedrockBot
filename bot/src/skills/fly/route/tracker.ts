@@ -1,4 +1,4 @@
-// the per-tick tracker that flies a route plan (docs/flight.md "Route planner", "The tracker").
+// the per-tick tracker that flies a route plan (docs/dev/flight-routes.md "The route planner", "The tracker").
 //
 // Every tick the real body (the loop's state, or stepBody's in the benchmark) is matched to the plan's
 // reference state nearest in time, and the next control is re-optimised around the plan's over a short
@@ -46,7 +46,7 @@ const PLANLESS_MAX = 40;
 export const PLAN_CLEAR_MIN = 0.05;
 
 /**
- * docs/flight.md "Cave flight": the cave style's rules on the tracker, all off by default (the open-air
+ * docs/dev/flight-caves.md "Cave flight": the cave style's rules on the tracker, all off by default (the open-air
  * drivers and the courses fly as before). A cave is flown in short committed pieces: a rocket only where the plan
  * is cleared far enough ahead to stop in, never on top of speed, and a body left without a plan stops and comes down
  * rather than gliding on into what no plan has swept.
@@ -101,7 +101,7 @@ export interface TrackerRules {
    */
   retime?: boolean;
   /**
-   * the tube controller (docs/flight.md "Tight passages"). The body is matched to the plan by POSITION (up to
+   * the tube controller (docs/dev/flight-caves.md "The tube controller"). The body is matched to the plan by POSITION (up to
    * LOCATE_AHEAD ticks ahead of the time index, never behind the last match: a burn longer or shorter than the plan's
    * nominal shifts the body along the path, not off it), the horizon's tracking cost is the distance to the nearest point
    * of the reference path (not the point at the same tick), the candidates hold a yaw or pitch offset over the whole
@@ -118,7 +118,7 @@ export interface TrackerRules {
    */
   blockedBail?: boolean;
   /**
-   * docs/flight.md "Windows beside the walk": a re-plan asked from ahead (`replanLead`) is asked from
+   * docs/dev/flight-routes.md "Windows beside the walk": a re-plan asked from ahead (`replanLead`) is asked from
    * the body's own forecast when the plan's reference there is no state a body can be in. A reference re-timed to a burn
    * shorter or longer than the plan's nominal runs into the floor or the roof of a bore (the plans are robust to the burn's
    * extremes, not to the burns between); the search from it had no edge at all ("1 expanded of 1"), every re-plan of the

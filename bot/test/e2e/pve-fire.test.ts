@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/survival.md "The fire escape", decision 0126: the fire escape against built
+// e2e (tag @bds), docs/dev/survival.md "The fire escape", decision 0126: the fire escape against built
 // scenes, the bot's own rules, on a test server with the Nether (bds-pve: NETHER_BDS_PORT=19144
 // NETHER_BDS_CONTAINER=bds-pve; nether-truth.ts). Difficulty normal, the clock frozen at noon, no natural spawns, fire
 // spreading (doFireTick as the server has it: on), fire and fall damage on, keepInventory on. One afk-task bot; each run

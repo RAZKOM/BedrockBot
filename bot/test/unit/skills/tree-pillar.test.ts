@@ -1,4 +1,4 @@
-// Pillar-up felling and temporary scaffold (decision 0051, docs/wood.md "Pillar-up") on fakes: a block map,
+// Pillar-up felling and temporary scaffold (decision 0051, docs/dev/wood.md "Pillar-up") on fakes: a block map,
 // a body that falls onto the first solid block under it, goto = teleport onto a standable cell, place = a pillar
 // block under the feet (the body rises by one), dig = air (the body drops when its floor goes).
 import { describe, expect, it } from 'vitest';

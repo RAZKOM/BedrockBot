@@ -84,3 +84,76 @@ the seen-face rule an option (`mineSeenOnly`, default off).
 - Open: the farm's waiting state still holds the user-process slot (a later `!goto` stacks on top);
   a crop dug at the moment of a pre-emption may still break server-side (counted as planted, not
   harvested, once); the passive ore scan needs the world cache (no cache: only `!mine`'s own scan).
+
+## Measured: ore memory and unreachable ores
+
+`mine-memory` (bds-dig, BDS 1.26.60.6): run 1 (in process, cache in the CLI layout) recorded the 4 exposed ores of a
+small cave in 1.9 to 2.5 ms and flagged 4 marks; after the restart a new CLI process (`--set mineSeenOnly=on`) 48
+blocks away (beyond the 32-block scan) got `!mine coal_ore 4`: the first target was
+`coal_ore ... (cache, 46.0 blocks; 4 seen, 4 remembered)`, all 4 remembered ores were mined 24.7 to 28.6 s after the command (4 coal, truth), the 4
+control ores built 48 blocks the other way before the bot joined (never seen) were never touched.
+
+`mine-cave` (bds-farm): two ores floating 7 blocks over the bot and one on the ground 10 blocks away: the ground ore
+first, both floating ones skipped as unreachable with 1 failed goto each (the first walks under them), the whole run
+12.9 s, 9 probe plans in 92 to 101 ms in total. Before, each would have cost 3 failed gotos. The other cave rows are in
+decision 0016 "Measured: mining".
+
+## Measured: plantings that do not race pickups
+
+A packet trace of the real farmer on a 9 x 9 field (a temporary probe in `farm-process.test.ts`: every `update_block`,
+inventory packet and click with ticks) showed the same pattern for 10 of 10 rejections:
+
+```
+129 -> click 6816,6431 slot 0 held 16#923 model 16#923      (seed stack: count 16, stack id 923)
+129 <- inventory_transaction slot 0: 16 -> 17 #925          (a seed drop picked up into that stack)
+131 <- update_block 6816,6431 air  (x2)                     (the click refused: the old block)
+131 <- inventory_content (inventory, armor, ui, offhand)    (full resync)
+```
+
+Harvest drops are picked up about 10 ticks after they spawn.
+
+| Measure (`farm-field`, bds-farm) | Before (the first farmer) | After |
+|---|---|---|
+| `rejected` plantings over cycles 1 + 2 (162 plantings) | 22 log lines (`place ... rejected`), 8 retries in cycle 1 (4 to 8 a cycle) | **0** in each of 3 runs (no `rejected` log line, `plantRejected` 0, `plant retries 0`) |
+| cycle 1 / cycle 2 | 74.5 s / 65.6 s | 71.6 / 75.6 s, gate run A 72.3 / 75.9 s, gate run B 75.9 / 77.2 s |
+| ticks waited for pickups | - | 0 (the harvest-first order already lets them settle) |
+
+A first version that waited for any drop within 2.5 blocks (old ones that lie out of the server's pickup range
+included) also gave 0 rejections but cost 113.9 s / 135.4 s per cycle; only fresh drops count. One run with the
+harvest-first order left a wheat and a seed drop in a corner of the field: the final collect looked for drops in a
+square but collected in a circle of the same radius (6 round the centre; a 9 x 9 field's corner drop lies up to 6.4
+away), so it now uses the square's circumradius.
+
+## Measured: the farm as a process
+
+`farm-process` (bds-core, normal difficulty): 5 x 5 mature wheat, the bot in the middle, guard on, `!farm 3`, a zombie
+summoned 7 blocks away after 4 harvests.
+
+| Measure | Result |
+|---|---|
+| guard takes control from the farm | `fighting zombie` 61 to 109 ms after the summon; stack `guard:active farm:paused`, `FarmTask.state` `paused` |
+| zombie dead / farm resumed | 3.4 to 4.4 s / 6.7 to 7.3 s after the summon (the fight's drop pickup first) |
+| field done | 28 to 35 s after `!farm`: 25 farmland, 25 wheat (truth); 0 rejected plantings |
+| `!pause` / `!resume` / `!stop` | `paused: farming (25 harvested) ...`, the farmer `paused`; `resumed: farming ...`; `stopped (was farm ...)`, stack empty |
+
+A crop being dug when the guard takes control may still break on the server (one run: 24 harvested, 25 planted, the
+field complete).
+
+## Measured: remembered forests
+
+`cache-gather` on bds-cache (seed 7; the rules: docs/world-cache.md "Remembered forests", "Seen marks"):
+
+- Seed 7 has trees almost everywhere (nearest natural log from 41 random starts: 3 to 71 blocks, median 7), so the
+  suite plants its forest 100 blocks away or closer (at least 52, beyond the 48-block search) when natural logs are
+  nearer, keeping it the nearest cluster.
+- Run with the forest 68 blocks away: after the restart the CLI's `!gather 8` logged `no tree within 48 blocks;
+  walking to a forest of 25 logs (0 remembered) at -1773 65 -1778, 65 blocks away`, arrived, felled 2 trees and was
+  done with 10 logs 54.5 s after the command (truth:inv), 5.3 blocks from the forest. At 52 to 100 blocks the forest
+  is still in the loaded view distance of 10 chunks: `remembered` counts the cache's marks of unloaded columns and is
+  0 here; unit tests cover cached ones.
+- Two earlier runs found the planted trees on stone / sand ground: `findTrees` needs soil under a trunk, so the walk
+  ended with `no tree found there` and the cluster was blacklisted (the suite now sets grass under each trunk).
+- The first e2e run on seed 7 walked to log clusters at y -10 to -14 under a y 64 start, an underground structure,
+  and found them unreachable one after the other: hence the window of 24 below to 48 above the bot.
+- `decodeSeenMarks` over the stored records of a natural-terrain run (bds-cache, cache-gather: 2 013 chunks) costs
+  0.021 ms per chunk, so a login of 369 columns pays under 10 ms for the carry.

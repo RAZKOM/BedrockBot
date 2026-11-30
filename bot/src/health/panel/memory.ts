@@ -1,4 +1,4 @@
-// docs/panel.md "Statuses": what the bot remembers, as counts for the panel. Chests from
+// docs/panel.md "Status blocks": what the bot remembers, as counts for the panel. Chests from
 // the chest memory (world/cache/chests.ts; its `unreachable` marks), herds from the herd marks
 // (world/cache/herds.ts), forests and ores from the world cache's marks around the bot: a forest is a
 // 16-block column with at least FOREST_LOGS log marks, an ore is a mark the bot saw (the ore

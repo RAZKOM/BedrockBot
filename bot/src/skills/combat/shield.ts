@@ -1,4 +1,4 @@
-// Shield (docs/pve.md "Shield", decision 0029): a shield in the inventory goes to
+// Shield (docs/dev/pve.md "Shield", decision 0029): a shield in the inventory goes to
 // the offhand, and the combat skill raises it (sneaks) while an archer is about to shoot and the bot is
 // not striking, and for 10 ticks after a creeper's fuse lights while backing off.
 //

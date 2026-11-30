@@ -1,4 +1,4 @@
-// Combat v3 (docs/pve.md "Targeting" and "Shield") on fakes: re-targeting within
+// Combat v3 (docs/dev/pve.md "Targeting" and "Shield") on fakes: re-targeting within
 // reach on the strike cycle (the mob that hit us first, the 0.3-block bonus against flapping, a target
 // that left reach dropped at once, the next mob within reach after a kill, back to the requested
 // target), the crowd rule (`crowded`, the flee trigger, not twice in a row), the shield (offhand item

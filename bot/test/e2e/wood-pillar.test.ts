@@ -1,4 +1,4 @@
-// e2e (tag @bds) for pillar-up felling and temporary scaffold (decision 0051, docs/wood.md "Pillar-up") on
+// e2e (tag @bds) for pillar-up felling and temporary scaffold (decision 0051, docs/dev/wood.md "Pillar-up") on
 // the bds-wood container (BDS_E2E=1): truth-built tall trees whose top no ground cell reaches
 //   spruce   a 20-high single trunk with a leaf canopy at the top
 //   jungle   a 2 x 2 trunk 22 high (88 logs) with a canopy

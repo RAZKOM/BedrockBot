@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk starts from wherever the body stands"; decisions/0072-reachability.md
+// docs/dev/pathfinding.md "A walk starts from wherever the body stands"; decisions/0072-reachability.md
 // "R5": a body resting on a top the stand rule has no node for (a fence's, a wall's, a closed gate's 1.5; a rim whose
 // top does not cover the centre) gets a start: the perch (astar `locatePerch`), from which only walks, jumps, drops and
 // long drops leave. Before R5 such a goto failed three times in two seconds with `no standable node` and ended

@@ -872,7 +872,7 @@ export class PlaceSkill {
     });
     // built at the last moment from the slot's current stack (count and stack id as the server
     // last reported them). A pickup that the server merges into this stack after this point still makes
-    // it refuse the click ('rejected'; docs/farming.md "Rejected plantings"): callers that place right
+    // it refuse the click ('rejected'; docs/dev/farming.md "Rejected plantings"): callers that place right
     // after a harvest wait for nearby drops first (skills/farm/farmer.ts settle()).
     const held = wireItemOf(inv.slots[slot], inv.rawItem(0, slot) ?? this.d.hotbar?.rawItem(slot));
     const tick0 = loop.state.tick;

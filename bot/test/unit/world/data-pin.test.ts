@@ -2,7 +2,7 @@
 // measured on. Every module reads minecraft-data's block and item data through one key (data/blockData.ts: the
 // world registry's state ids, the collision shapes, the mining table, stack sizes, item names), and that key resolves
 // to minecraft-data 3.119.0's regenerated bedrock 1.26.60 data (1480 blocks, 23 960 states, 2080 items; materials
-// from bedrock/1.26.51), measured against BDS 1.26.65.1 (docs/versions.md "minecraft-data 3.119.0"). A dependency
+// from bedrock/1.26.51), measured against BDS 1.26.65.1 (docs/dev/versions.md "minecraft-data 3.119.0"). A dependency
 // bump that changes these tables changes state ids, shapes, dig times and stack sizes at once, so this test fails on
 // it: moving to new block data is its own change. Diff the bot's view (bot/scripts/data-view.ts dump before and after,
 // then diff), measure it on BDS (e2e data-truth and dig), run the nav and flight suites again, and update these

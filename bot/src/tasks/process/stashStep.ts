@@ -1,5 +1,5 @@
 // The stash step of a work process (the step out of MineProcess, shared with
-// `!quarry` / `!tunnel`; docs/get.md "Stash"): every tick in control, when fewer than 2 inventory slots
+// `!quarry` / `!tunnel`; docs/dev/get.md "Stash"): every tick in control, when fewer than 2 inventory slots
 // are free, pause the job, run the stash step (chest, shulker box, drop junk) and resume it; still full:
 // a trip home (skills/home/trip.ts: walk home, unload, walk back) and resume; no home or no room there:
 // the job ends with why. A pre-emption cancels the step or the trip (the manager's control change,

@@ -1,4 +1,4 @@
-// docs/flight.md "Learned exits": the recorded paths as the flight reads them. `!learn` writes
+// docs/dev/flight-cave-learning.md "Flying out along a learned line": the recorded paths as the flight reads them. `!learn` writes
 // one JSON a path into <config dir>/paths (chat/commands-learn.ts; never the repository: the files hold the owner's
 // coordinates). The store reads that folder for a takeoff and reads a file again only when it changed, so asking at
 // every takeoff costs a directory listing.

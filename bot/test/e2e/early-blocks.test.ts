@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/early-game.md "The shell's blocks", decision 0104: the night shell's 10 throwaway blocks
+// e2e (tag @bds), docs/dev/early-game.md "The shell's blocks", decision 0104: the night shell's 10 throwaway blocks
 // kept by `shellBlocks`, on a flat, peaceful server with the truth pack (bds-craft by default; CRAFT_BDS_PORT /
 // CRAFT_BDS_CONTAINER point it at another). One afk-task bot in its own area.
 //   chore    nothing carried, by day, nothing running: the blocks chore digs 10 blocks out of the ground near the bot

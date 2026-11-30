@@ -325,7 +325,7 @@ export class Inventory {
   }
 
   /**
-   * docs/flight.md "A flight never outlasts its elytra": the wear of worn armour. The server does
+   * docs/dev/flight-kit.md "A flight never outlasts its elytra": the wear of worn armour. The server does
    * not send the armour slot again when a piece takes a use: it sends player_armor_damage with the piece's new damage
    * value (BDS 1.26.60.6: one a second of gliding for the elytra, one a hit for each piece worn). Without this the model
    * kept the damage of the last time the slot itself was sent: on bds-fly an elytra's count was 53 uses behind after 58 s

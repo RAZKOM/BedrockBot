@@ -1,4 +1,4 @@
-// docs/pve.md "Never die to common mobs", decision 0079: the gauntlet table. On bds-gaunt (or bds-pve with
+// docs/dev/pve.md "Never die to common mobs", decision 0079: the gauntlet table. On bds-gaunt (or bds-pve with
 // GAUNT_BDS_PORT / GAUNT_BDS_CONTAINER), flat world, midnight with the clock frozen, no natural spawns: for each kit and
 // cell, a fresh spot, the bot at full health and food with the kit, guard on (radius 16, as on the Realm), the home point
 // where it stands; the cell's mobs are summoned in a ring 7 blocks round it (flying ones 10 up), the activity starts, and

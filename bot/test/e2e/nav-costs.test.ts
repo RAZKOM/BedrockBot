@@ -2,7 +2,7 @@
 // ticks per block on 50-block straight runs (walking and sprinting, steady part between blocks 10
 // and 40), ticks per step on a 1-block staircase, and the time of 1- and 3-block drops, and compares
 // them with the costs the planner uses. Asserts only loose bounds; the numbers go to the summary
-// (docs/pathfinding.md "Measured").
+// (docs/decisions/0009-navigation-v2.md "Measured").
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_COSTS, TICKS, dropCost } from '../../src/skills/nav/index.ts';
 import type { Vec3 } from '../../src/world/types.ts';

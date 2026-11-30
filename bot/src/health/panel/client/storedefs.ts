@@ -43,7 +43,7 @@ export function bringPicks(total: number, stack: number | null): { label: string
   return out;
 }
 
-/** Where "to me" goes (docs/home.md "The delivery"): the player panel commands run as, else home. */
+/** Where "to me" goes (docs/dev/home.md "The delivery"): the player panel commands run as, else home. */
 export function bringTarget(me: string | null): { me: string; note: string } {
   return me
     ? { me: `to ${me}`, note: `to ${me} when online, else home; !bring takes from the chests its planner picks (nearest first, loose stacks before boxes), not from a chosen chest` }

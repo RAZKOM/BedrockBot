@@ -14,7 +14,7 @@
 // It only runs commands the owner could type; their rules (allowBreak, the walk's limits, guard and night
 // pre-empting them) are unchanged.
 //
-// docs/early-game.md "Wear and setbacks", decision 0101, each in its own method:
+// docs/dev/early-game.md "Wear and setbacks", decision 0101, each in its own method:
 //   - worn tools: the plan counts a worn tool as not carried (skills/items/wear.ts), so a step that needs one makes a
 //     fresh one first; a mine step cut short by its pickaxe wearing out does not cap the material (`replaced the
 //     stone_pickaxe (worn)` in the end line);

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "A window under a roof refills from the box": a corridor trip
+// e2e (tag @bds), docs/dev/flight-routes.md "A window refills its rockets from the box": a corridor trip
 // that starts underground, in the corridor world of fly-corridor (test/unit/skills/fly-corridor-world.ts: a 3 x 3 bore
 // 140 long, a bend, 30 more, a 2-high section, a closed chamber round the goal), with `flyCave on` (the windows
 // flown in the cave style, each proven before its takeoff) and the live `fireworksMin` 32. The body is put 3 blocks

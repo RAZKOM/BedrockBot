@@ -78,3 +78,17 @@ passes the same plan schema and checks, and `!yes` is still needed.
 - **Every failure is one plain chat line** that says what to do (the key, the spend limit, a rate limit,
   an overloaded or unreachable API, a refusal); nothing runs and nothing is retried. One call at a time,
   2 s apart at least; the log has the token usage of each call, never its text.
+
+## Measured
+
+- **Ollama, live** (the Ollama app on a Mac, Apple M4, 16 GB, model `huihui_ai/qwen3-abliterated:8b`): four phrasings
+  through `scripts/nl-try.ts` gave the expected plans (`walk home then guard` -> goto home, guard on; `come here and
+  then follow me` -> come, follow; `get me 32 logs` -> gather 32; `go to the thing` -> a question). Latency 5.7 to 7.9 s
+  per request once the model is loaded, 23 s for the first call that loads it. This checked the request and response
+  shapes the Consequences above call unverified ([../dev/natural-language.md](../dev/natural-language.md) "Ollama
+  request and response").
+- **e2e `nl-core`** on bds-core (about 25 s): the plan line about 250 ms after `!do`, 15 blocks home in about 3.7 s,
+  guard on about 0.5 s later.
+- **The Claude API prompt**: about 39 000 characters on the full afk command set (rules, command reference, help,
+  examples and the JSON schema 37 000; settings and waypoint names 2 500; live state about 120), roughly 10 000 tokens
+  by an estimate of 4 characters a token.

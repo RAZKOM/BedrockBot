@@ -1,4 +1,4 @@
-// Temporary scaffold (docs/wood.md "Pillar-up", docs/decisions/0051): blocks a job places only to reach
+// Temporary scaffold (docs/dev/wood.md "Pillar-up", docs/decisions/0051): blocks a job places only to reach
 // something (the feller's pillar next to a tall trunk, a pickup's pillar onto a ledge) are recorded cell by
 // cell and dug again. Only recorded cells are ever dug, and only while they still hold the block that was
 // placed there (never a block the bot did not place). The record lives on BotSkills (`skills.scaffold`), not

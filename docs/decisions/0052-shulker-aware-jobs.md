@@ -92,3 +92,14 @@ Left duplicated, on purpose:
   (6), `home-crops.test.ts` (4), new cases in
   `home-bring.test.ts` (6) and `bring-commands.test.ts`; e2e `home-supply.test.ts` (4) and the updated
   `home-bring` diamond case on bds-home.
+
+## Measured
+
+e2e `home-supply` on bds-home, 2026-10-31, 4/4 green, 131 s:
+
+| What | Result |
+|---|---|
+| `!bring dirt 1000`, chest A: 640 loose dirt + a box of 1728 dirt | 2.9 s; the box carried whole, A keeps its 640 loose dirt |
+| `!bring sand 10`, chest B: a box of 1728 sand | 7.8 s; 10 sand carried, the box back in B, memory `boxList [{sand: 1718}]` |
+| `!build` fill 5 x 3 x 5 cobblestone, 20 loose + a carried box of cobblestone | 75 / 75 placed in 62 s; 55 out of the box (placed off the footprint), the box holds 73, 0 loose cobblestone left, the 16 dirt reserve kept |
+| `!unload` with 192 carrots, 64 wheat seeds, 20 cooked beef | 148 carrots and 32 seeds unloaded; 44 carrots, 32 seeds and the beef kept |

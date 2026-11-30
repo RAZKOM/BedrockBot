@@ -39,3 +39,39 @@ flat world, truth pack). Details and numbers: [../wood.md](../wood.md).
    (`ctx.respawn()`): its `death` event pauses the task (skills cancelled), its after-respawn hook
    resumes it from find-tree. The task does not walk back to the death point; the spawn point is
    expected near the forest.
+
+## Measured
+
+BDS 1.26.60.6 (container `bds-wood`, udp/19150, RakNet, offline, flat world, peaceful, survival,
+`server-authoritative-block-breaking` on, pick-range scalar 1.5, TICK_DISTANCE 10), bedrock-protocol `c9e1fbf2` /
+minecraft-data 3.117.0 + the 1.26.60 patch. Bare hands throughout (no axe: 60 ticks per oak log), so the times are an
+upper bound; an axe would cut the digging time by 2x (wooden) to 7.5x (diamond). The rules: docs/dev/wood.md.
+
+**`wood-gather`** (the CLI, `--target-logs 64`, 24 trees / 115..126 logs, chest in the middle):
+
+| Run | Time to 64 logs in the chest | logs/h (to 64) | Deposited at the end | Trees | Trips | Corrections | Deaths | Failures |
+|---|---|---|---|---|---|---|---|---|
+| first full run | 304.6 s | 756 | 67 | 14 | 1 | 1 | 0 | 0 |
+| suite run A1 | 288.7 s | 798 | 67 | 13 | 1 | 1 | 0 | 0 |
+| suite run A2 | 267.9 s | 860 | 65 | 13 | 1 | 0 | 0 | 0 |
+| final run 1 | 268.3 s | 859 | 67 | 14 | 1 | 0 | 0 | 0 |
+| final run 2 | 336.4 s | 685 | 68 | 14 | 1 | 1 | 0 | 0 |
+
+All well under the 15 min limit (worst 5.6 min); the CLI exited 0 every time. Logs/h as the task reports it over its
+whole run: 738 to 915. One trip each time: the bot carries all the logs (64 fit in one slot) and deposits once. A short
+run (`WOOD_GATHER_TARGET=16`): 65.9 s. The truth check after each run found no tree that lost its base log but kept
+logs above it.
+
+**`wood-fell`** (5 oak trees, 24 logs): 24/24 logs broken in 89 to 120 s every run, 0 corrections while felling (1
+correction per test, at the teleport into the area), 0 dig failures, one re-path per tree (walking to it; a tree next to
+the previous one needed none), no log left from base to base + 5 (truth:find). The first two full-suite runs failed the
+collect count by one (23 of 24 logs in the inventory: the grace period, docs/dev/wood.md "Collect"); after the fix 5 of
+5 runs had inventory = truth:inv = logs broken = 24.
+
+**`wood-chest`**: open in 200 to 231 ms (two of them are the look ticks), one `item_stack_request` per stack, 0 errors,
+10/10 logs in the chest per truth:container, from the hotbar and from main-inventory slots (onto the existing stack),
+every run.
+
+**`wood-death`** (target 15): killed while carrying 3 to 6 logs, respawned 2.1 s later next to the chest, resumed 0.5 s
+after that, done in 76 to 92 s with 15 to 17 logs deposited; in two of four runs the logs dropped at the death were
+picked up again by a later collect.

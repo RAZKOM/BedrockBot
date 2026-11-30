@@ -1,4 +1,4 @@
-// Job events from the process manager (decision 0059, docs/events.md "Jobs"). The manager calls one
+// Job events from the process manager (decision 0059, docs/dev/events.md "Jobs"). The manager calls one
 // line at each transition (tasks/process/manager.ts: add, finished, remove); this file turns them into
 // job.started / job.finished / job.partial / job.failed / job.stopped (and home.arrived for the home return).
 //

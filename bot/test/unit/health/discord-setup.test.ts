@@ -1,4 +1,4 @@
-// decision 0118 addendum D3, docs/discord.md "The set-up check": `!discord setup`'s verdicts, step by step, for a
+// decision 0118 addendum D3, docs/dev/discord.md "The set-up check": `!discord setup`'s verdicts, step by step, for a
 // good set-up and for each way one goes wrong (the switch, the token, 4004 / 401, 4014, the servers, a user sharing no
 // server, a channel unseen (403), unknown (404), seen without the permissions, the notes, the slash commands missing or
 // refused), the permission arithmetic, and the lines as chat says them. REST reads come from a table, never Discord.

@@ -1,4 +1,4 @@
-// The plan schema (docs/natural-language.md "The plan schema"): what a model
+// The plan schema (docs/dev/natural-language.md "The plan schema"): what a model
 // may answer. A plan is 1..8 steps; each step is one existing chat command with typed, bounded
 // arguments, or a `question` when the request is ambiguous. Nothing else validates (strict objects,
 // a closed list of commands). The same zod schema is the JSON schema the model is constrained to
@@ -6,7 +6,7 @@
 //
 // To add a command: one entry in STEP_SCHEMAS (its arguments), COMMAND_SPECS (the chat command, how
 // the executor knows it finished), stepCommand (the chat text) and an example in nl/prompt.ts if it
-// is not obvious. docs/natural-language.md "Adding a command".
+// is not obvious. docs/dev/natural-language.md "Adding a command".
 import { z } from 'zod';
 import { parseSettingValue, SETTING_KEYS, SettingError, type SettingKey } from '../config/settings.ts';
 import { buildStepText } from '../skills/build/spec.ts';

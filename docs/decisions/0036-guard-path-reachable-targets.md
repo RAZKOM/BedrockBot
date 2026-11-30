@@ -42,3 +42,23 @@ the mob was ignored for 10 s and the next guard tick picked it again or its neig
 - A mob reachable only by digging or pillaring is not chased by guard (the probe never digs).
 - The stall watchdog also ends fights against a mob that keeps its distance (a skeleton backing off
   as fast as the bot closes in) after 3 s without progress; it is ignored for 30 s.
+
+## Measured
+
+On bds-pve (`pve-walls` e2e, iron armour, iron sword, guard radius 16, midnight; `!goto` 30 blocks along a straight
+route):
+
+| Case | New rules | Old rule (`guardReach 0`, `guardWhileWalking all`; fast failure kept) |
+|---|---|---|
+| (a) zombie 4 blocks away in a closed 3-high glass pen, wall 2 blocks from the bot | arrived in 6.3 to 6.4 s (3 runs), 0 fights, zombie ignored (`no path within 4000 nodes`) | 1 fight: walked into the glass and killed the zombie through it, arrived in 8.1 s |
+| (b) the pen beside the route with a 1-block window towards it | arrived in 6.3 to 6.4 s, 0 fights (the zombie never came within reach at the window), zombie ignored | 1 fight from 10 blocks away (killed through the glass), arrived in 10.7 s |
+| (c) a zombie in the open 5 blocks off the route | 1 fight when it came within 6 path blocks (reach 3.8 to 3.9 at the start), killed, arrived in 8.2 to 8.8 s | 1 fight from 12 blocks, killed, arrived in 8.2 s |
+
+With the old rule the bot killed a penned zombie through the glass in 58 to 96 ticks. Probe cost: 4 000 nodes in 15 to 24
+ms of search time (4 runs, spread over 8 ms slices) for a closed pen; 0.1 to 0.2 ms for a mob in the open.
+
+Gauntlet with the new rules (`gaunt-come` on bds-gaunt, `!come` 80 blocks, 6 zombies and 2 skeletons, iron armour, guard
+16, one pass of 5 runs): **5 of 5 arrived alive** after 126.0, 62.9, 56.8, 77.7 and 79.3 s (mean 80.5 s; before: 85 to 155
+s, mean 117 s), 5 to 7 fights (all kills), 2 to 6 flights, damage 14.3 to 23.5 (before: 23 to 41), lowest health 6.8 to
+12.7. No mob was ignored for a missing path (an open flat world): the gain is the walking rule (skeletons that do not aim at
+the bot and zombies farther than 6 path blocks are left to the walk's avoidance).

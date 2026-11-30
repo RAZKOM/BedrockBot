@@ -41,7 +41,7 @@ export interface GotoOptions {
    */
   digWay?: boolean;
   /**
-   * decision 0127, docs/pathfinding.md "A near walk has a bound": the walk is worth at most this many blocks
+   * decision 0127, docs/dev/pathfinding.md "A near walk has a bound": the walk is worth at most this many blocks
    * of flat walking (its way's cost; a climb, a dig or a detour counts at its price). The search is bounded to it, so a
    * goal it does not reach within it ends `unreachable` in a few ticks instead of searches of the whole loaded world
    * until the timeout. For walks to something near that is not worth a long way round: a pickup, a stand cell by a
@@ -60,7 +60,7 @@ export interface GotoOptions {
    */
   explain?: boolean;
   /**
-   * docs/pathfinding.md "A block goal nobody stands in": a `block` goal whose cell cannot be stood on (inside a
+   * docs/dev/pathfinding.md "A block goal nobody stands in": a `block` goal whose cell cannot be stood on (inside a
    * built block or a fence, no head room, open air up to 5 over a floor) ends `ok` next to it (under it for the air),
    * with a `note` saying so, instead of `unreachable`. Only for walks whose caller only wants to get there (`!goto`, its
    * waypoints, the `!test goto` series through it); a caller that acts on being in the cell (a pickup in a hole, a
@@ -68,7 +68,7 @@ export interface GotoOptions {
    */
   beside?: boolean;
   /**
-   * docs/pathfinding.md "A walk keeps to its way": a whole walk found just before by a plan of the same
+   * docs/dev/pathfinding.md "A walk keeps to its way": a whole walk found just before by a plan of the same
    * kind (the landing probe's path from the cell a flight landed on): the goto walks it from the node the body stands on
    * instead of planning, and keeps to it. Not walked when the body stands on none of its first nodes (and is not within
    * a few blocks of one to rejoin it) or a node of it is no longer standable: the goto plans as before. Default none.

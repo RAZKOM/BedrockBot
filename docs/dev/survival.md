@@ -1,0 +1,630 @@
+# Survival: how it works
+
+The survival kit (eating, armour, tool wear, the inventory keeper, avoidance of mobs and spawners), sleeping and
+phantoms, the fire escape, and Mending: the files, the rules with their constants, the packets and the tests. The
+player's side is in [../survival.md](../survival.md). Decisions: [0014](../decisions/0014-survival-kit.md) (the kit),
+[0018](../decisions/0018-survival-policy.md) (sleeping), [0110](../decisions/0110-mending.md) (Mending),
+[0126](../decisions/0126-fire-escape-and-held-witch.md) (the fire escape),
+[0139](../decisions/0139-food-through-a-long-job.md) (the Hunger effect, phantoms). Verified on BDS 1.26.60.6
+(`bds-surv`, udp/19182, RakNet, offline, flat world, difficulty normal, truth pack) with bedrock-protocol `c9e1fbf2` /
+minecraft-data 3.117.0 and the 1.26.60 patch unless a part says otherwise.
+
+## The survival kit
+
+The kit runs on the afk task whenever walking is on (`--walk`, `--home`, `--shelter`, a Realm target):
+`tasks/registry.ts` calls `registerSurvivalCommands(...)`, which builds a `SurvivalKit` on the movement stack and the
+PvE controller.
+
+```ts
+const kit = new SurvivalKit({ skills, world, loop, hotbar, containers, source, combat: pve.combat, inactive, settings, logger });
+await kit.eat();              // !eat
+await kit.equip();            // !equip
+await kit.drop('string', 5);  // !drop string 5
+kit.summary();                // !inv
+kit.overrides.avoidMobRadius = 0;   // local override (the settings registry drives `settings`)
+```
+
+Settings are read through the injected getter (`SurvivalDeps.settings`, the settings registry), then `kit.overrides`,
+then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `toolWearLimit` | 10 | a tool / weapon / armour piece with this many uses left or fewer is not chosen |
+| `mendAt` | 10 % | a Mending piece at or under this share of its durability is set aside ("Mending") |
+| `throwawayMin` | 16 | throwaway blocks kept in the hotbar (when the inventory has them) |
+| `avoidMobRadius` | 4 | planner penalty radius around hostile mobs (0 = off) |
+| `avoidSpawnerRadius` | 8 | planner penalty radius around spawners (0 = off) |
+| `throwaway` | cobblestone, dirt, cobbled_deepslate, netherrack | kit-only, not a `!set` setting |
+| `junk` | rotten_flesh, poisonous_potato, string, spider_eye | kit-only; dropped when the inventory is full; also by the room chore when idle away from the home chests with fewer than 4 free slots ([../inventory.md](../inventory.md)) |
+| `autoEat`, `autoArmour`, `autoKeep` | true | kit-only switches for the automatic rules (the commands work regardless); the flee holds `autoEat` off during a flight |
+
+### Files
+
+| File | What |
+|---|---|
+| `bot/src/skills/survival/eat.ts` | `FOODS` (nutrition, saturation, use ticks), `wantsToEat`, `chooseFood`, `useItemTransaction` / `releaseItemTransaction`, `EatController`, `HungerWatch`, `effectiveFood`, `BAD_FOOD_BELOW` |
+| `bot/src/skills/survival/armour.ts` | `armourSlotOf`, `armourScore`, `planArmour`, `ArmourController` (window 120, `wearSlot`, the pins) |
+| `bot/src/skills/survival/tools.ts` | `maxDurability` (Bedrock table), `durabilityLeft`, `makeToolOk(limit)`, `hasMending` and `enchantLevel` (the one enchantment reader with world/inventory.ts `tagEnchants`) |
+| `bot/src/skills/survival/keeper.ts` | `THROWAWAY_BLOCKS`, `DEFAULT_JUNK`, `neverDrop`, `planKeeper`, `pickHotbarVictim`, `InventoryKeeper` (stock, drop junk, `drop(name, n)`) |
+| `bot/src/skills/survival/screen.ts` | `StackRequests`: own item stack requests (ids from -100001 down) and the inventory screen (`withScreen`) |
+| `bot/src/skills/survival/index.ts` | `SurvivalKit` (the 10-tick rules, the hooks), `SurvivalSettings`, `DEFAULT_SURVIVAL_SETTINGS` |
+| `bot/src/skills/nav/avoidance.ts` | `penalty`, `costFunction`, `Avoidance` (sources per plan), `SpawnerIndex`, `LavaIndex` |
+| `bot/src/chat/commands-survival.ts` | `registerSurvivalCommands`, `createSurvivalKit`, `survivalKitOf(task)`; `!eat` `!equip` `!inv` `!drop`; the set-aside alert |
+| `bot/src/skills/survival/sleep.ts` | `SleepController` (click a bed, the sleeping state from `player_flags`, the refusal texts, the held position, `wake()`), `findBeds`, `bedHead`, `inSleepWindow`, `SLEEP_FROM` / `SLEEP_UNTIL`, `BED_TEXTS` |
+| `bot/src/tasks/process/night.ts` | `NightProcess.attachBed`, `requestSleep`, `autoSleep`, `yieldWhile`, the bed routine (`bedLoop`), `sleepStatus`, `nightsAwake` |
+| `bot/src/chat/commands-pve.ts` | `!sleep [on \| off \| status]`; wires the sleep controller into the night process (`registerPveCommandsFor`) |
+| `bot/src/skills/survival/fire.ts` | `fireEscape`, `fireOuts`, `fireToPutOut`, `straightWalk`, `climbWalk`, `BurnWatch` (the `onfire` flag, hurts while burning, fire resistance) |
+| `bot/src/tasks/process/portal.ts` | `FireProcess` (the fire escape as a process) beside the portal trip |
+| `bot/src/skills/survival/mend.ts` | `gearPieces`, `turnPiece`, `mendQueue`, `mendStatusLine`, `USES_PER_XP` (the pure Mending rules) |
+| `bot/src/tasks/mend-hand.ts` | `MendHand`: the hold of a carried Mending piece while orbs come (the furnace takes, the watcher, the ore hook, `preselect`) |
+| `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `nearHostile`: the hold rule and the walk rule |
+| `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP` |
+| `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100 |
+| `packs/truth/src/surv.ts` | truth commands `food`, `setfood`, `givedamaged`, `setslot`, `durability`, `unequip`, `items`, `uselog` |
+| `packs/truth/src/gaunt.ts` | truth `bed x y z direction` (both halves), `sleeping player` (`Player.isSleeping`, time of day) |
+| `docker/compose.surv.yml` | `bds-surv` |
+
+Shared files the kit reaches into (small, named edits): `world/types.ts` and `world/index.ts` (`ItemStack.damage` from
+the NBT), `skills/dig/digger.ts` and `skills/combat/combat.ts` (`toolOk` hooks), `skills/nav/astar.ts`
+(`PathOptions.cellCost` and its call in `relax`), `skills/nav/navigator.ts` (`cellCost` option / field, used in
+`planOptions`, passed to the follower), `skills/nav/follower.ts` (no pure-pursuit shortcut through penalised cells),
+`tasks/registry.ts` (one import, one call), `packs/truth/src/main.ts` (one import, one `Object.assign`),
+`scripts/bds.mjs` (`surv` profile), `bot/scripts/e2e-profile.ts` (`SURV_BDS_*`).
+
+### The rules every 10 ticks
+
+While spawned and alive, at most one inventory action at a time, in this order:
+
+1. **Armour** after an inventory change (and on spawn): every armour slot gets the best piece from the inventory
+   (0..35) that beats what is worn; points x 10 + toughness (leather < golden = chainmail < iron < diamond < netherite
+   per slot), a piece at the wear limit last. Not during a fight, not while digging or placing. Not over a piece worn
+   by hand ("Armour worn by hand") or an elytra.
+2. **Eat** when food < 18 (natural regeneration needs 18), or health < 10 and food < 20. Best food: saturation + 1.5 x
+   the nutrition that is not wasted, raw chicken ranked down, golden apples only below health 6, rotten flesh /
+   spider eye / pufferfish / poisonous potato only when nothing else is there and food < 6; chorus fruit, suspicious
+   stew and enchanted golden apples never. The food in these rules is the bar less what a Hunger effect on the bot
+   will still take ("Rotten flesh and the Hunger effect"). A stack in the main inventory is moved into an empty
+   hotbar slot first (else swapped with junk or the last non-tool slot, `pickHotbarVictim` in keeper.ts: not the
+   selected slot, and the rockets, elytra and shulker boxes, the fireworks box among them, only when nothing else is
+   left; the stash step swaps its shulker box the same way when the hotbar is full, since the place skill only
+   fetches a box from the main inventory into an EMPTY hotbar slot and otherwise fails with `move_failed`). Not
+   during a fight unless health < 6; not while digging / placing; **not while the navigator walks unless food < 6 or
+   health < 10** (eating slows the body and the movement model does not know it: "Packets"). A hit of 4 or more stops
+   the bite (above health 6) and pauses automatic eating 3 s. The previously held slot is selected again afterwards.
+3. **Keeper** (not during a fight): fewer than `throwawayMin` throwaway blocks in the hotbar and some in the main
+   inventory -> the biggest stack moves into an empty hotbar slot (or onto a hotbar stack of the same block, or swaps
+   with junk in the hotbar). No empty slot left -> drop junk (least useful first, biggest stacks first) until 2 slots
+   are free. Never dropped by the keeper: tools, weapons, armour, shields (anything with durability), food (except the
+   bad four), logs, stems, wood, planks, chests, torches, bones, gunpowder.
+
+Hooks installed once (and re-applied every 10 ticks to a re-created Digger): `digger.toolOk` and `pve.combat.toolOk` =
+`makeToolOk(toolWearLimit)` (with the Mending reserve: "Reading Mending and setting a piece aside"),
+`skills.nav.cellCost` = a fresh avoidance cost function per plan. The worn-tool rule treats a worn tool as an empty
+hand.
+
+Without walking every survival command answers `<cmd> needs a task that can walk (...)`.
+
+### Armour worn by hand
+
+`!equip slot <n>` / `!equip <item>` (`SurvivalKit.wear`, `ArmourController.wearSlot`) puts that exact piece on with the
+same request as the automatic pass (`place` into an empty armour slot, `swap` with the worn piece, which lands in the
+slot the new one came from) and **pins** the armour slot to it. While the pinned item is still worn, `plan()` skips the
+slot, so neither the automatic pass nor the trip preparation (`prepareTrip`) swaps the better piece back while walking.
+The pin ends:
+
+- on `!equip` without arguments (`clearPins`: the best armour again);
+- on any other `wear` of that slot: the flight kit's elytra before a takeoff and the chestplate after the landing (a
+  feature that needs the slot takes it over; after a flight the chest slot is back to the normal rules);
+- by itself when the slot holds anything else (`!drop all`, a broken piece, a swap by the server).
+
+The pins are in memory: a restart forgets them (the elytra stays on anyway: the pass never replaces an elytra). `!inv`
+marks a pinned piece `(by hand)`; the kit's status has `armour.pinned`. `!equip <item>` takes the first inventory slot
+holding it, hotbar first (`parseEquipArgs`).
+
+### Rotten flesh and the Hunger effect
+
+`skills/survival/eat.ts`. Rotten flesh gives 4 points and the Hunger effect (effect 17, 30 s at level I on Bedrock).
+
+- **A last resort.** With any other food carried it is never chosen; with nothing else it is eaten only while the
+  food, counted as below, is under 6 (`BAD_FOOD_BELOW`): to stay alive, not to heal. Natural regeneration needs 18, so
+  food that holds at 5 to 9 heals nothing: the cure is real food, which the food stock keeps carried during a long job
+  ([food.md](food.md) "A job's food stock").
+- **The Hunger counted.** `HungerWatch` follows `mob_effect` for the bot's own runtime id (effect 17: add, modify,
+  remove; a respawn clears it). The food the eating rules read is the bar less what the effect will still take
+  (`effectiveFood`: the ticks left x 0.005 exhaustion a tick x the level, 4 exhaustion a point; saturation not
+  counted), so food 9 under a fresh Hunger reads 8.25 and the eater does not count on it. Measured (BDS 1.26.60.6,
+  food 20, no saturation, Hunger I for 20 s): 0.0049 exhaustion a tick, the Java figure. A 30 s Hunger I takes 0.75
+  points: the effect is a small part of a bar that falls; the walking, the fights and the healing are the rest.
+
+### Packets
+
+**Eat** (truth: `itemStartUse` / `itemCompleteUse` / `itemStopUse` / `itemReleaseUse` logged by `truth:uselog`, hunger
+and saturation by `truth:food`):
+
+| when | packet |
+|---|---|
+| not held | `mob_equipment` (Hotbar.select); main inventory: `interact open_inventory` -> `container_open` (inventory) -> `item_stack_request place` main -> hotbar -> `container_close` |
+| start | `inventory_transaction { legacy: { legacy_request_id: 0 }, transaction_type: 'item_use', actions: [], transaction_data: { action_type: 'click_air', trigger_type: 'player_input', block_position: {0,0,0}, face: 255, hotbar_slot, hand: 'main_hand', held_item: <wire item>, player_pos: <eye>, click_pos: {0,0,0}, block_runtime_id: 0, client_prediction: 'success', client_cooldown_state: 'off' } }` |
+| server | own actor flag `action` set (`set_entity_data`); truth `itemStartUse` (useDuration 32) 2 ticks later |
+| +31 ticks | **the server finishes by itself**: clientbound `inventory_transaction { transaction_type: 'item_release', actions: [container slot: old -> new stack], transaction_data: { action_type: 'consume' } }`, `inventory_content` (inventory, armor, ui, offhand), `update_attributes` (`player.hunger`, `player.saturation`), actor flag `action` cleared, `level_sound_event burp`; truth `itemCompleteUse` + `itemStopUse` |
+| cancel | `inventory_transaction { transaction_type: 'item_release', transaction_data: { action_type: 'release', hotbar_slot, held_item, head_pos: <eye>, hand: 'main_hand' } }` -> truth `itemReleaseUse` + `itemStopUse`, nothing eaten; selecting another slot also stops the use (`itemStopUse`) |
+| food 20 | the click does nothing (no event, no change) |
+
+Not needed: the `start_using_item` input flag, `player_action start_using_item`, a client `item_release consume`.
+Start -> complete is 31 ticks in every timed bite (n = 5); bread 10 -> 15 food, saturation 0 -> 6. **Eating while
+walking**: 6.3 blocks instead of 11.9 in 65 ticks and **6 corrections** in one bite (the server applies the item-use
+slowdown, the client movement model does not), hence the eat rule's walking clause.
+
+**Armour**: window 120 (`armor`, `inventory_content` has 5 slots: 0 head, 1 chest, 2 legs, 3 feet, 4 unused). With the
+inventory screen open: `item_stack_request { requests: [{ request_id, actions: [{ type_id: 'place', legacy_type_id: 1,
+count: 1, source: { slot_type: { container_id: 'hotbar' | 'inventory' }, slot, stack_id }, destination: { slot_type: {
+container_id: 'armor' }, slot: 0..3, stack_id: 0 } }], custom_names: [], cause: 'chat_public' }] }` -> `inventory_slot {
+window_id: 'armor', slot, item (same stack id) }` + `item_stack_response ok` (containers hotbar/inventory count 0, armor
+count 1). Replacing a worn piece: `swap` (source the new piece, destination the armour slot). Without the screen:
+status 50; a `swap` into an EMPTY armour slot: status 50. (`click_air` with the piece held equips it too; not used.)
+world/containers.ts logs a harmless `item_stack_response ...: 1 items in unknown slot <screen window>:<slot>` for the
+armour part of the response.
+
+**Drop**: `item_stack_request { actions: [{ type_id: 'drop', legacy_type_id: 3, count, source: { slot_type: {
+container_id: 'hotbar' | 'inventory' }, slot, stack_id }, randomly: false }] }` -> response ok with the slot's new count;
+the item entity appears about 2.5 blocks in front of the eye. From the hotbar it works without the screen, from the
+main inventory only with it (status 49 otherwise). The legacy `inventory_transaction normal` with a `world_interaction`
+action also drops (not used); `player_action drop_item` does nothing. Before a drop the bot faces the player who asked
+and aims over their head (`faceForDrop`), so it does not pick its own drop up again.
+
+**Durability**: the item NBT, e.g. `extra: { has_nbt: true, nbt: { version: 1, nbt: { type: 'compound', name: '', value:
+{ Damage: { type: 'int', value: 245 } } } } }`, in `inventory_transaction` (a give), `inventory_slot` and
+`inventory_content`; after a block break the server resends the slot with the new `Damage`. The world model keeps it as
+`ItemStack.damage`.
+
+### Avoidance (planner cost)
+
+`PathOptions.cellCost(x, y, z)` adds ticks to every move that ends in feet cell (x, y, z); the navigator builds it
+afresh for every main plan (plan-ahead segments reuse the main plan's snapshot) from `Avoidance.costFn()`:
+
+| source | distance d | radius r | cost per source |
+|---|---|---|---|
+| hostile mob (`classify` = hostile, never players, not the current combat target) | horizontal from the cell centre to the mob's feet, only within 3 blocks of height | `avoidMobRadius` (4) | `8 + 12 x (r + 1 - d)` for d < r + 1, at most 80 |
+| spawner (`mob_spawner`, `trial_spawner`) | 3D from the cell centre to the block centre | `avoidSpawnerRadius` (8) | same |
+
+A sprinted block costs 3.56 ticks, so crossing the middle of a spawner zone costs about 1 100 extra ticks (any detour
+shorter than about 300 blocks wins), one cell at the edge 8 to 20 ticks. A goal inside a zone stays reachable
+(passable, never a wall). Spawners come from `SpawnerIndex`: a full `world.find` scan within 48 blocks when the bot
+moved 8 blocks since the last scan (at most every 2 s) plus block updates that add or remove one. Mobs come from the
+entity tracker up to 96 blocks. The heuristic stays admissible (costs only add). Lava in the Nether uses the same
+mechanism ([nether.md](nether.md) "Lava").
+
+The path follower's pure pursuit (aim at the farthest of the next 6 nodes in a walkable straight line) skipped every
+detour on open ground: the plan bent to 9 blocks around a spawner, the body passed it at 0.8. It now refuses a straight
+line through a cell costing more than the nodes it skips.
+
+## Sleep
+
+In the sleep window (time of day 12542 to 23459, `SLEEP_FROM` / `SLEEP_UNTIL`) the night process wants control when a
+bed is known: within 8 blocks of the shelter or of home, or within 2 of the `bed` waypoint (`!wp set bed`); loaded
+chunks only. With both a bed and a shelter it prefers the bed (between dusk, 12000, and 12542 it still walks to the
+shelter). It walks to within 1.8 blocks of the bed's head, clicks the bed and stays asleep until the server wakes the
+bot; then the process ends normally (the dawn home return of night safety follows when a shelter is set).
+
+- A refusal because of monsters (`tile.bed.notSafe`) is not counted: the bot stays next to the bed, fights what comes
+  within reach without walking (guard in place) and tries again every 20 s; `tile.bed.noSleep` (not night yet)
+  likewise.
+- Any other failure (obstructed, occupied, the walk failed, no bed any more) counts; after 3 the beds are given up
+  until the next night and the shelter rule takes over.
+- Woken in the night (hit, the bed broken): back to bed 2 s later. Pre-empted while asleep (a flight, a fight in
+  place): it gets up (`stop_sleeping`).
+- An urgent command (`!come now`, `!follow ... now`, `!kill ... now`) makes the night process yield; otherwise the
+  night holds the owner's commands until the morning, as with the shelter. The keepalive nudge never runs in bed.
+- `autoSleep` (default on) is a saved setting; `!sleep on` / `!sleep off` set it. `!sleep` works with it off and also
+  finds a bed within 8 of the bot. Beds work in the overworld only ([nether.md](nether.md)).
+
+**The night skip.** Sleeping resets the phantom insomnia counter. The night is skipped when every player in the
+overworld sleeps (BDS `playerssleepingpercentage`, 100 by default): with the owner asleep too (or the bot alone on the
+server) the server skips to the morning about 100 ticks (5 s) after the last player lay down and wakes everyone. With
+the owner awake the bot sleeps on until the morning; any urgent command wakes it.
+
+### Bed packets
+
+Verified with truth:bed / truth:sleeping:
+
+| when | packet |
+|---|---|
+| click | `inventory_transaction { item_use, click_block, block_position: <either half>, face, hotbar_slot, held_item, player_pos: <eye>, click_pos: <face centre>, block_runtime_id }` (the door / chest click, docs/interaction.md) |
+| any click | `set_spawn_position { spawn_type: 'player', player_position, world_position: <the head> }` and the text `tile.bed.respawnSet`: the respawn point moves to the bed even when sleeping is refused |
+| asleep | `level_event_generic` 19602 `{ ableToSleep 1, overworldPlayerCount, sleepingPlayerCount }`; own `set_entity_data { player_flags: 2, player_bed_position: <head block>, flags_extended ... }`; `update_block` of the head (`occupied_bit`); the server holds the body at the head's centre, feet 0.70625 above the block (truth `isSleeping` true) |
+| refused | a json text `{"rawtext":[{"text":"§7"},{"translate":"tile.bed.<key>"}]}`: `noSleep` (time of day before 12542 or from 23459 on: 12400 and 23500 refused, 12550 and 23400 slept), `notSafe` (a zombie 4.5 blocks away, also one boxed in glass 5 blocks from the bed), `obstructed` (the bed walled in on every side; a block on top of it is fine), `tooFar` (4 blocks from the foot; 1.5 works) |
+| wake | the server: `animate wake_up`, `level_event_generic` (sleepingPlayerCount 0), `set_entity_data { player_flags: 0, boundingbox ... }`, the head's `occupied_bit` cleared, a correction to the cell next to the bed. At the night skip (every player asleep 100 ticks; with `doDaylightCycle` false the time stays, the players are still woken) or when the time is set to the morning |
+| get up | client `player_action { action: 'stop_sleeping' }` -> the same wake answer within 2 ticks |
+
+### The sleeping pose
+
+The movement model does not know the sleeping pose: the input loop kept reporting its own body and the server
+corrected it once every 16 ticks (37 corrections in 30 s). The controller reports the server's position
+(`InputLoop.setPose`, a slot of its own beside the digger's `setTickExtras`: `position` = head centre + 0.90625, no
+movement): 0 corrections while asleep, 1 on entering and 1 on leaving the bed. Measurements: decision 0018 "Measured:
+sleeping".
+
+## Phantoms
+
+Phantoms spawn over a player who has not slept for 3 nights (the server's time since rest; a sleep and a death reset
+it).
+
+- **Sleep** is the only reset the bot makes on purpose (above).
+- **Where it fails.** With home moved to a far build site and no bed there, no bed is found and the bot never sleeps:
+  phantoms come from the fourth night on, every night, whatever the job. A roof keeps phantoms from diving only while
+  the bot stands under it; the bot has no rule to stand under one at night, and a build job works on through the
+  night.
+- **What it says.** The night process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep)
+  and, from the second on, logs once at the start of each night's sleep window why there was no sleep (`night: 2
+  nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home, none at the bed waypoint`).
+  `!sleep status` ends with the count.
+- **Not built.** Setting a bed down by itself: `!bed` can place a carried bed (skills/survival/bed-place.ts), but an
+  automatic one needs a free cell off any build's footprint near home, a carried bed (or the wool and planks to craft
+  one) and a rule for when the owner wants no bed moved; it would ship off by default.
+
+## The fire escape
+
+`FireProcess` (tasks/process/portal.ts, priority 101, above the flee; the rules in skills/survival/fire.ts) runs when
+the bot burns (the server's `onfire` flag, or the body in lava) and lost health within 3 s, its own cell is not clear of
+fire and it has no fire resistance. Decision 0126.
+
+### Why the first escape died
+
+It walked to the nearest cell within 6 where nothing burns in the 3 x 3 x 3 round the feet (`fireEscape`) and did not
+look at the walk's result. When the fire is in the bot's own cell and the cells round it, the navigator has no node to
+start from (fire is a cell it never enters): every walk fails `no standable node` three times (about 2 s), the next
+burn picks the same cell, and the body stands in the fire, about 2 health a second through any armour. The Nether
+stays saw it twice on a netherrack ledge ([nether.md](nether.md) "Mob hazards measured in the Nether"); the test scenes
+found it in the overworld too.
+
+### What a strike does to fire
+
+Measured (`FIRE_CASE=probe`): a strike (start_break) on a fire block puts it out at once (the cell is air the next
+tick; the floor stays); a strike on the floor's top face under the fire breaks the floor instead; a block placed into
+the fire cell replaces the fire; a pillar block placed into the feet cell puts the fire out the same way. Fire on
+netherrack or soul soil never goes out by itself; on wood it burns the planks away.
+
+### The steps of an escape
+
+At most 16 steps and 20 s; when nothing worked, a second before the next try. Each step:
+
+1. the fire in the body's own cell (feet and head) is struck out (`fireToPutOut`);
+2. fire resistance on (the effect read from `mob_effect`, id 12) ends it; a clear cell ends it;
+3. in lava a block deep (a burnt plank opened the floor over it: the planner has no node there, and a walk it plans
+   from the falling body fails at once): first a swim and climb out by hand to the nearest way out level or up to 2
+   levels up (`CLIMB_UP`), at most 3 off (`climbWalk`: no block over the body up to the cell's head level, lava swum up
+   through; room on the way; a floor under the cell), the jump key held while the body touches lava (it rises about
+   0.04 a tick and hops out where it pushes against the edge), at most 5 s;
+4. the ways out within 6 (`fireOuts`: the clear cells, and a cell of water or powder snow the body can get into,
+   ranked 2 nearer) are asked of the planner on the cached grid (a short search, 15 ms and 4000 nodes) and walked to
+   nearest first; a walk that fails drops its cell and the next goes at once; a walk that ends in fire again is a step,
+   not a way out;
+5. with none planned: the fire on the straight line to the nearest way out the body can walk straight to
+   (`straightWalk`: floor under every quarter block but the first half block over the cells the body stands over now,
+   room for the body, no lava, at most 8 off on the same level) is struck out, or without one the fire round the body
+   (3 x 3); then the straight walk by hand (sprinting past 1.2);
+6. then a fire resistance potion if one is carried (aux 12 or 13, `SurvivalKit.drink`); then a pillar of one block
+   (the placer's own pillar-up), once an escape.
+
+Out of the fire, still burning at health 10 or less (`FIRE_POTION_HEALTH`), it drinks a fire resistance potion when
+one is carried (the 8 s the flames burn on cost 8 health whatever the escape did). Standing on a clear cell it waits
+for the flames to go out (about 8 s of `fireTick`). It eats with the survival kit at most once per 10 s, not while in
+fire (the server refuses at full food). Strikes break fire blocks only. A water bucket is not carried (it evaporates in
+the Nether). `!portal status` counts the fire escapes. Test cases and numbers: decision 0126 "Measured".
+
+## Mending
+
+A tool, an armour piece or an elytra with Mending is not worn down to breaking, and the bot mends whatever it can from
+the experience it gathers itself. Decision 0110; its "Measured" parts hold the runs.
+
+### The rules Mending follows
+
+Measured on the test server (BDS 1.26.60.6, flat, peaceful; test/e2e/mend.test.ts `MEND_PROBE=rules,furnace,ores,mobs`,
+n3 a case unless said):
+
+| Where the damaged Mending piece is | 10 orbs summoned at the feet | the experience bar |
+| --- | --- | --- |
+| nothing with Mending | - | +10 points (level 1) |
+| carried (a hotbar slot not held) | 0 uses | +10 |
+| held in the main hand | +20 uses | 0 |
+| worn (the elytra on the back) | +20 uses | 0 |
+| the offhand: an elytra | refused by the server (item_stack_request status 55) | +10 |
+| the offhand: a shield | +20 uses | 0 |
+
+- One orb summoned is one point; a point mends 2 uses (`USES_PER_XP`) and is used up.
+- Several damaged Mending pieces worn or held: each orb goes whole to one of them, not by damage (counts in decision
+  0110).
+- The model follows the mend: a worn piece by `player_armor_damage` (one packet an orb; the entry's slot is half the
+  byte, the chest slot arrives named `leggings`), a held one by its slot update; in every case the bot's count equalled
+  the server's.
+
+### What each source pays
+
+| Source | Experience (n) | How it reaches the body | Uses a unit | Time a unit with the bot's skills |
+| --- | --- | --- | --- | --- |
+| raw iron in a furnace | 8 items: 6 points (n6) | orbs at the furnace when the output is taken, about 2 blocks off, picked up 0.03 to 2.2 s later | 1.5 an item | 10 s (furnace), 81 s for 8 |
+| raw beef in a furnace | 8 items: 3 (n3) | the same | 0.75 | 10 s |
+| cobblestone in a furnace | 8 items: 1 (n3) | the same | 0.25 | 10 s |
+| coal ore, mined with an iron pickaxe | 0, 1, 0 (n3) | orbs at the block, about 2.8 blocks off, picked up 0.4 to 1 s after the break | 0 to 2 | about 10 s an ore (`!mine coal_ore 1` from 3 blocks off) |
+| lapis ore | 5, 3, 3 | the same | 6 to 10 | the same |
+| redstone ore | 2, 1, 2 | the same | 2 to 4 | the same |
+| diamond ore | 7, 7, 5 | the same | 10 to 14 | the same |
+| nether quartz ore | 2, 3, 3 | the same | 4 to 6 | the same (in the Nether) |
+| nether gold ore | 0, 0, 1 | the same | 0 to 2 | the same (in the Nether) |
+| a zombie killed (diamond sword, the reflex), the elytra carried | 5 points (n6: 10 uses mended in each run whose orbs were picked up) | 3 orbs at the mob, 3.9 to 4.8 blocks from the feet, not drawn in | 10 | killed in 3.9 to 4.7 s |
+| a skeleton killed | 5 points | 3 orbs 5.3 to 6.3 blocks off | 10 | 12.5 to 12.9 s |
+| a spider | not killed in 60 s in 2 of 3 runs (it walked off by day); killed in 6 s once, its orbs 4.1 blocks off | | | |
+| a phantom (summoned 6 up by day) | burned in the daylight 67 to 70 blocks away in 3 of 3: no orbs near the bot | | | |
+
+The furnace pays everything it has stored when the output is taken (the cooker takes it once a batch, so one take pays
+the whole batch); a worn Mending elytra gained 12 uses from 8 raw iron, the bar 0. A kill's orbs lie where they fell
+(hence the walk to them, below).
+
+### Uses an hour
+
+Computed from the rates above, not measured over a day:
+
+- Smelting on one furnace, the bot standing by it: raw iron 0.7 points an item, 360 items an hour: about 500 uses an
+  hour; raw food about 250; cobblestone about 70.
+- A `!mend` on a coal vein beside the bot: 10 ores in 25 to 45 s for 12 to 20 uses, about 1 000 to 2 800 an hour while
+  the vein lasts (veins are small; lapis and diamond pay 3 to 7 times more an ore).
+- On the way (no command): what the bot smelts and cooks anyway plus the reflex's kills. `!get kit iron` smelts 9 to
+  24 raw iron (13 to 34 uses), a stack of 8 food cooked about 6, each hostile killed near 10. A flight costs about 1.2
+  uses a second (a 150-block trip about 31 with its margins, docs/flight.md), so a normal day on the way pays back a
+  short flight or two; a long trip needs `!mend` (an hour of iron smelting mends more than a whole elytra's 432 uses).
+- Nether quartz near a portal: about 1 200 to 8 600 uses an hour while it lasts ([nether.md](nether.md) "Quartz for
+  experience").
+
+### Reading Mending and setting a piece aside
+
+- **The one reader**: Mending (`ench` id 26) and Unbreaking (17) come from the item NBT's `ench` list
+  (world/inventory.ts `tagEnchants`, the same function for an item inside a carried shulker box); `hasMending` and
+  `enchantLevel` in skills/survival/tools.ts. Checked on the server with `/enchant` for the four armour pieces, sword,
+  axe, pickaxe, shovel, hoe, shield, trident, bow, crossbow, mace, fishing rod, shears, flint and steel and elytra.
+- **Set aside** (`mendAt`, default 10 %, 0 = off): the kit's tool rule (`makeToolOk`) refuses a Mending item at or
+  under `mendAt` percent of its durability (a diamond pickaxe at 157 of 1561 uses), on top of `toolWearLimit`. The
+  Digger does not dig with it, the armour choice does not pick it, the weapon choice takes a worn blade without
+  Mending before it and the Mending one only when there is nothing else. Mining ends `no_pickaxe` with the reason when
+  the only pickaxe is set aside. A Mending elytra is set aside at 10 % (44 of 432 uses). The owner is told once when an
+  item goes under its reserve (checked every 200 ticks; told again only after it rose above it).
+- **Whose turn** (`turnPiece`, skills/survival/mend.ts): worn and held pieces mend where they are. Of the damaged
+  Mending pieces only carried, the one set aside first, then the smallest share of its uses left, the elytra on a tie.
+- **The test harness** keeps an elytra with Mending under `elytraMin` (a fresh one from `/replaceitem` has no
+  enchantments) and notes `elytra on the back: kept, it has Mending (60 uses left; !mend elytra)`.
+
+### Holding the piece
+
+tasks/mend-hand.ts. The piece comes into an empty hotbar slot, else one holding no tool, weapon or rocket (a move, or
+one swap with the inventory screen, undone after; with no such slot no hold), is selected while the orbs come (at least
+16 ticks after a furnace take or an ore, whose orbs come into view later, 6 for the watcher's hold; then until 4 ticks
+with no orb within 8, at most 70: `HOLD_MAX_TICKS`), and the slot held before comes back. The miner holds after every
+ore it digs, also those its walk dug on the way. A hostile that can hurt the bot during the hold ("The hold rule") or a
+skill taking the hand ends it, and no hold is made while one can. Armour is never taken off; the offhand is never
+touched (the server refuses an elytra there; a Mending shield in the offhand is mended where it is; the shield goes
+back only into an empty one).
+
+Every refusal is logged: `mend: not held: a zombie 5 blocks off with a clear way to me (6 path blocks)`, `mend: not held
+for furnace: a skeleton 12 blocks off with a line on me`, `mend: not held: no hotbar slot free of tools, weapons and
+rockets to bring the elytra into`; the hold's own line says what ended it (`ended: a hostile (...)`, `no orb near`,
+`the time limit`, `the hand was taken (...)`) and names a worn piece's share (`... 132 -> 138/432; worn:
+iron_chestplate +6`).
+
+### On the way: furnace takes and the watcher
+
+`mendOnTheWay`, default on.
+
+- **Furnace takes.** Every furnace output take holds the turn piece (skills/food/cook.ts `CookerDeps.mend`: `!cook`,
+  `!smelt`, the food chore, the obtain job's smelt and cook steps): the piece comes into a hotbar slot before the
+  furnace opens (one swap, undone after the furnace is closed) and is held at each take. The take itself never walks.
+- **The watcher.** Orbs within 8 with the hand free (no user process: a command's own steps hold at their takes; no
+  walk, no fight, the survival kit idle, not gliding) and no hostile that can hurt the bot during the hold start the
+  same hold: the orbs of a reflex kill or of a guard fight once it is over. A watcher hold that mended nothing waits
+  200 ticks (not one a hostile ended: the kill's orbs come next).
+- **The walk to the orbs.** A kill's orbs fall 4 to 6 blocks off and lie there, so a watcher hold walks once to the
+  nearest orb still farther than 1.5 blocks 20 ticks in (no digging, 5 s at most: `WALK_TICKS` 100), under the walk
+  rule ("The walk to a kill's orbs with hostiles near"); an ore's hold does the same, and a furnace job's end (the
+  window closed) walks to its orbs still lying within 8 (a take's hold can run its 70 ticks with orbs near the furnace
+  that never come).
+- In a fight the blade, the shield and the armour stay as they are (skills/combat is unchanged).
+
+### The hold rule: which hostiles stop a hold
+
+tasks/mend-threat.ts `holdThreat`. A hold puts a piece that is no blade (an elytra, a spare tool) in the main hand for
+0.3 to 3.5 s while the bot stands where it is, its armour on and the shield in the offhand. The first rule was a radius
+(any hostile within 16 blocks, its way to the bot never looked at); at a home by a lake and caves that refused every
+hold (decision 0110, 6). Now a hostile stops a hold only when it can hurt the bot during it, by the fight rules' own
+tests (skills/combat, unchanged), nearest first:
+
+- it hit the bot in the last 10 s (the mob tracker's hit guess);
+- it is within the reflex's strike reach (3.9 + 1, eye to box) with a line on the bot;
+- a creeper with its fuse lit within 8;
+- a shooter (an archer, a witch, a blaze, a ghast, a breeze, a shulker, an evoker, a drowned holding a trident)
+  within 16 with a line of sight to the bot's eye (targeting.ts `lineOfSight`: glass and walls block it, a window does
+  not);
+- a flying mob within its walk bound (below) with a line of sight;
+- any other mob whose walking path to the bot (the guard's path probe, pathReach.ts: the bot's own walk, no digging, no
+  placing) is no longer than what it walks in the hold (reflex.ts `mobSpeed` x 70 ticks) plus its reach plus one block:
+  a zombie 11.2 path blocks, a baby zombie 16.8, a spider 14.6, a creeper 11, an enderman 24.4. A cached path counts 3
+  blocks shorter than it was found (the mob may have come that much nearer since), never shorter than the straight
+  line; while a new probe runs, a mob that had a path counts by its straight distance and one that had none still has
+  none. A mob never probed yet stops a hold within 6 blocks only (a hold or a take waits up to 30 ticks for the probe).
+
+The rule is asked before the piece is moved, before the take and every tick of the hold, and the hand comes back the
+tick it says no. Where the body walks away from where it stands, the old radius stays (`MEND_THREAT` 16): `!mend`'s
+mine source and the chore's start wait while any hostile is within 16; the walk to lying orbs has its own rule (below).
+
+Nothing in a fight ends a hold by itself: the reflex's blade strike (combat.ts `swapHandOk`) does not take an elytra
+out of the hand, it strikes with it; a held pickaxe, shovel or hoe would be swapped for the blade for the strike's tick
+and back, and the hold would go on. So the hold rule has to keep a hold out of a fight (measured with the rule
+switched off, `MEND_FORCE=1`: decision 0110 "Measured: the hold rule").
+
+### The walk to a kill's orbs with hostiles near
+
+tasks/mend-threat.ts `walkThreat`. The watcher walks to orbs that lie up to 8 blocks off (no digging, at most 5 s) once
+a fight is over. The walk asks the hold rule's own tests over the walk and the hold together (100 + 70 ticks), of every
+hostile within 16 of the bot or of the orbs: it is refused when a mob hit the bot in the last 10 s; is in strike reach
+of the bot or of the orbs with a line; is a creeper with its fuse lit; is a shooter or a flying mob with a line on the
+bot or on the orbs; is a walker whose path to the bot is within what it walks in those 170 ticks plus its reach and a
+block (a zombie 23.2 path blocks); or is a walker whose way is not known (a probe still running for a mob that had a
+path, or no path probe at all). A walker whose probe found no path (a lake behind a wall, a pit, the far side of a
+wall) cannot come to the orbs either: the bot walks there without digging, so a way from the mob to the orbs would be a
+way to the bot. The refusal is logged (`mend: no walk to the orbs 4.2 blocks off: a zombie 6 blocks off with a clear
+way to me (23 path blocks)`), and so is a walk made with a hostile near (`mend: the walk to the orbs with a drowned 6
+blocks off (within 16): none within 16 can reach me or the orbs`). With no hostile within 16 the walk goes as before.
+
+### Every point accounted
+
+The probe `MEND_PROBE=account` counts the points a source paid (the orbs the server spawned near the bot: truth's
+entity list, every 50 ms), the uses each worn or held piece gained, the points that reached the experience bar, and the
+orbs still lying at the end; every point that did not mend is put down to the moment its orb was picked up (before the
+hold, in a hold, after the hold ended, never picked up). Results: decision 0110 "Measured: every point accounted".
+
+What it showed: the furnace and the kill lose nothing on flat ground, whatever the furnace's place; points go to the
+bar with a damaged Mending piece worn because each orb goes whole to one piece. The ore lost about a quarter because
+the hold began only when the server's update_block came back, after the orbs of a block broken beside the bot were
+already spawned and often picked up. The rule (skills/dig/digger.ts `predictHook`, tasks/mend-hand.ts `preselect`):
+while a `!mend` job has its piece staged in the hotbar, a dig of any ore that pays experience (whoever asked for it:
+the miner, the walk's way through) brings the piece into the hand the tick after the break's input has gone out,
+before the server answers; the hold that follows takes it over, and with no hold after 1.5 s (`PRESELECT_MS`: the dig
+failed) the slot held before comes back. It never moves the piece before the break: the server breaks the block with
+what is held then, and lapis, diamond and redstone need the pickaxe. What is left: orbs picked up within two ticks of
+the break (one point in seven). Sending the hand change in the break's own batch did not change it, so the digger keeps
+the next tick.
+
+### `!mend`: the job and its sources
+
+`MendJob` (tasks/process/mend.ts) gathers experience until the damaged Mending pieces are mended (worst share first) or
+the one named is, the bound (`MEND_DEFAULT_MIN` 15, 1 to 120 minutes) or no source. Sources, cheapest first
+(`chooseMendSource`):
+
+1. the furnaces where the cooker looks (their output taken, once a job);
+2. a smelt of what is carried (`SMELT_XP`: raw gold 1 an item, raw iron and copper 0.7, raw food 0.35 by `!cook`,
+   cobblestone 0.1; logs and sand are kept), sized to the points wanted and to the fuel carried;
+3. the same out of the chests at home while they are in reach (the home withdrawal);
+4. the ore near (`MEND_ORE_NEAR` 24, outside the base: coal, lapis, redstone, diamond, quartz; `ORE_XP`, quartz counted
+   at 3.5 points an ore) with a pickaxe that harvests it, the turn piece held after each ore while its orbs come;
+5. the post, by night only, with `mendPost` on (below).
+
+The piece comes into the hotbar once for the whole job (a move or swap per ore takes longer than the orbs). A step that
+gave nothing is not chosen again. The steps are the bot's own commands; `!mend stop`, `!stop` and every command that
+moves the bot end the job. The mine source walks and digs away from where the bot stands, so it keeps the strict rule:
+with a hostile within 16 the ores wait and the reply says so (`or the coal_ore near mined (not now: a zombie 9 blocks
+off (within 16))`). The smelt sources stand at the furnace and use the hold rule. A `!mend` typed in the Nether near
+quartz mines it already.
+
+End lines: `mend: elytra 132 -> 143/432 in 2 min: smelted 8 raw_iron; stopped: no source of experience: needs ...`;
+with nothing mended it names the cause, the hand's last refusal in a step that paid nothing: `mend: nothing mended
+(uses gained 0: not held: a zombie 5 blocks off with a clear way to me (6 path blocks)) in 1 min: smelted 8 raw_iron;
+stopped: ...`. The no-source reason lists what is missing: fuel, something to smelt, an ore with a pickaxe, the post's
+reason. The whole end line is logged as `mend: the job's end: ...` (a chat reply may be cut at its limit).
+
+`!mend status` (`mendStatusLine`): `mend: Mending on elytra 131/432, diamond_pickaxe 1200/1561, diamond_chestplate
+500/528 (worn), diamond_sword full; no Mending: trident (1/250, worn out: cannot be mended), diamond_axe`, then the
+running job's phase and the chore's line. `!inv` marks `(Mending)` on tools and worn armour and `(worn: !mend)` on a
+worn-out Mending one. `!elytra status` and the takeoff's refusal add `it has Mending: !mend elytra mends it (151
+experience)` for a damaged Mending elytra.
+
+### The post: kills by night as a `!mend` source
+
+`mendPost`, default off; tasks/process/mend.ts `postCheck`. A kill pays 5 points (10 uses) for a zombie or a skeleton,
+and by night the mobs come to where the bot idles. The post is that spot: home when a home is set (the bot within 8
+blocks of it; guard centres on home while no command runs), else where the bot stands. It is the last `!mend` source,
+after the furnaces, the smelts and the ore near, and only by night: the job stands there and lets the rules that exist
+kill what comes: guard (16 blocks round home), the reflex, the flee rules, the shield, the armour; none of them is
+changed. The watcher holds the job's piece for each kill's orbs once the fight is over (the hold rule), and walks to
+orbs that lie when the walk rule allows. The post never looks for mobs (no `!kill`, no walk out), and never fights
+what the rules would flee: the first flight on foot ends it for the night.
+
+Refused, with the reason named in `!mend`'s end line (`or a night at the post (not now: guard is off (...))`; it comes
+last, so a reply cut at the chat's limit can lose it: the whole line is logged):
+
+- the setting off (`mendPost is off`, named by night only);
+- in the Nether or the End (no night there; ghasts and piglins are not the night's mobs);
+- by day, or with the time of day not known;
+- guard off (the post is the fight rules killing what comes), no sword or axe carried, no chestplate worn (the night
+  rule of `!come`, `!follow` and `!kill`);
+- health or food under 14 (the trip readiness's `PREP_BELOW`: under it the bot prepares before going anywhere);
+- the night shelter or the bed taking the bot in tonight (the post never keeps the bot out of them);
+- home more than 8 blocks off (the post is home).
+
+It is asked before the step and every half second while the job stands; it ends the post at dawn, at those bounds, at
+the first flight on foot, after 30 s (`POST_AWAY_MS`) farther from home than the guard's radius plus 8
+(`POST_GUARD_SPAN`: a guard fight is the post's work; with an 8-block bound the post ended in 7 of 10 nights at 13 to
+20 blocks off while the guard went on killing), at the job's time bound, or when every piece is mended. The end line:
+`mend: elytra 132 -> 152/432 in 1 min: stood at the post (home) for 2 kills; stopped: the post: the 1-minute bound`.
+
+It stays off because it mends no more than the watcher does anyway (the kills are the guard's, with or without the
+job); what it gives is a `!mend` that does not end at night with `no source of experience`, and an end line with its
+kills. About a quarter to a third of a kill's points mend: with other hostiles about the hold rule refuses a hold or
+ends it, and a kill beside the bot leaves orbs that are picked up before the fight's end frees the hand; how the
+night's losses split between them was not counted. The hold rule is the safety rule; it was not loosened. It needs a
+blade and a chestplate, so no bare or early kit can start it. Nights measured: decision 0110 "Measured: the post".
+
+### The mend chore
+
+`autoMend`, default on; tasks/process/mend.ts `MendChore`. The shape of the milk, rockets and elytra chores: an auto
+process at chore priority that asks once a second and runs only by day, with no user process, no `!mend` running, no
+fight, the survival kit idle, no respawn or save hold, the bot within 16 blocks of home (`MEND_CHORE_HOME`) and no
+hostile within 16 (the strict rule: the chore walks to the chests and the furnace). It starts for a Mending piece at or
+under 75 % of its uses (`MEND_CHORE_SHARE`; a piece nearly full would send the bot to the chests for a point or two)
+and runs a `!mend` job with the cheap sources only:
+
+- the output of the furnace a smelt left its input in (a smelt stopped by a flee, a fight or a death: the output is
+  known to wait there; other furnaces are not opened on the chance);
+- raw iron, gold or copper out of the chests at home in reach (`MEND_CHORE_MIN_XP` 0.7 points an item: not
+  cobblestone, not food), withdrawn and smelted on a furnace already standing where the cooker looks (it never crafts
+  or sets one down), with the fuel carried.
+
+Never what is carried (that stock may be on its way somewhere), never food, never the ore near, never the post. The
+smelt runs inside the chore's own process (`SmeltControl.inline`): a user process of its own would pre-empt the chore
+that started it. A typed command pre-empts the chore and ends its pass; `!mend` ends it too.
+
+The bound: at most 32 items smelted by the chore in any hour (`MEND_CHORE_ITEMS_HOUR`, a ledger of the last hour). 32
+raw iron pay about 22 points (45 uses) in 320 s of one furnace and burn 4 coal: a short flight's wear back each hour
+of idling at home, while a day of such hours still stops at 12 stacks, so a stock of ore the owner keeps for something
+else is not turned into ingots, nor the carried fuel burnt, by a chore nobody asked for. A pass that mended nothing
+waits 10 minutes. `!mend status` adds the chore: `autoMend on; 8 of 32 items this hour`, or why it waits (`no Mending
+piece at or under 75 % of its uses`, `the bound of 32 items smelted in the last hour`, `no home set`). The chore's
+replies start `mend chore: `.
+
+## Tests
+
+```sh
+pnpm --filter bot exec vitest run --project unit survival            # the kit (fakes)
+pnpm --filter bot exec vitest run --project unit mend                # Mending (skills/mend.test.ts, the post and chore tests)
+node scripts/bds.mjs --profile surv up && node scripts/bds.mjs --profile surv pack
+BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e surv-       # surv-eat, surv-keep, surv-avoid (~2 min)
+BDS_E2E=1 PVE_BDS_PORT=19182 PVE_BDS_CONTAINER=bds-surv pnpm --filter bot exec vitest run --project e2e pve-combat pve-follow
+```
+
+| File | What |
+|---|---|
+| `bot/test/unit/skills/survival.test.ts` | the kit's rules on fakes (27 tests when written) |
+| `bot/test/unit/food-safety.test.ts` | rotten flesh, the Hunger effect, the food stock |
+| `bot/test/unit/skills/sleep.test.ts`, `bot/test/unit/night-bed.test.ts` | the sleep controller and the bed routine |
+| `bot/test/unit/fire-escape.test.ts`, `bot/test/unit/nether.test.ts` | the fire escape, BurnWatch, FireProcess |
+| `bot/test/unit/skills/mend.test.ts`, `bot/test/unit/tasks/mend-post-chore.test.ts` | Mending rules, the post, the chore |
+| `bot/test/e2e/surv-{eat,keep,avoid}.test.ts`, `surv-truth.ts` | the kit on bds-surv |
+| `bot/test/e2e/gaunt-sleep.test.ts`, `gaunt-food.test.ts`, `gaunt-mobs.test.ts` | sleeping, food through a night, the post's nights (`MOBS_NIGHT=1 MOBS_NIGHT_MEND=post\|watch`) on bds-gaunt |
+| `bot/test/e2e/pve-fire.test.ts` | the fire escape on bds-pve (`FIRE_CASE=probe`, `pit`, the ledge, wood and lava cases) |
+| `bot/test/e2e/mend.test.ts` | Mending on bds-farm; probes `MEND_PROBE=rules,furnace,ores,mobs`, `reach`, `account`, `walk`, `MEND_FORCE=1` |
+| `bot/test/e2e/nether-quartz.test.ts`, `nether-stay.test.ts` | quartz near Nether sites (`NETHER_PROBE=quartz`), the stays with mobs (`NETHER_PROBE=stay`, `STAY_KIT`, `STAY_SUMMON`, `STAY_GOLD`, `STAY_BACK`) |
+
+Env for the surv suites: `SURV_BDS_HOST` (127.0.0.1), `SURV_BDS_PORT` (19182), `SURV_BDS_CONTAINER` (`bds-surv`),
+`SURV_VERBOSE=1` (bot logs); version and transport from `bot/test/e2e/env.ts`. Every run uses its own random 256-block
+cell from x, z = 12288, random truth request ids, a per-run summon tag, and removes its mobs and drops at the end.
+
+### Truth commands
+
+| Command | Reply |
+|---|---|
+| `food player` | `{ name, food, saturation, exhaustion, health, tick }` |
+| `setfood player food [sat] [exh]` | the same after setting |
+| `givedamaged player typeId damage [n]` | n items with that durability damage in the first free slots |
+| `setslot player slot typeId\|air [amount] [damage]` | one inventory slot exactly |
+| `durability player` | `{ slots: [{ slot, typeId, amount, damage, maxDurability }], equipment: { Head: {...}, ... } }` |
+| `unequip player` | empties the armour and offhand slots |
+| `items x y z r [typeId]` | item entities within r with their item type and amount |
+| `uselog [sinceTick] [player\|*]` | `{ now, events: [{ tick, kind: start\|complete\|stop\|release, player, typeId, useDuration }] }` |
+| `bed x y z direction` | a bed, both halves (gaunt.ts) |
+| `sleeping player` | `Player.isSleeping` and the time of day (gaunt.ts) |

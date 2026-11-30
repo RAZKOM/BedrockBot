@@ -1,4 +1,4 @@
-// docs/pve.md "Path-reachable targets", decision 0036, on bds-pve (difficulty normal,
+// docs/dev/pve.md "Path-reachable targets", decision 0036, on bds-pve (difficulty normal,
 // midnight): the owner reported the bot getting stuck fighting mobs behind walls on its way to places.
 // Guard on (radius 16), iron armour and an iron sword, food 20; each run on a fresh spot of a random
 // 256-block cell from x, z = 8192, its mobs summoned with a per-run tag (pve-truth.ts):

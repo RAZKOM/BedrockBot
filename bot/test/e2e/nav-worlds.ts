@@ -330,7 +330,7 @@ export interface StateFill extends Fill {
 }
 
 /**
- * Stairs suite (docs/pathfinding.md "Stairs and partial blocks"), lanes along +z:
+ * Stairs suite (docs/dev/pathfinding.md "Stairs and partial blocks"), lanes along +z:
  *   x + 1..3   6 oak stairs up (weirdo_direction 2: low half north, the walker comes from -z), landing feet -54
  *   x + 7..9   the same, facing away (weirdo_direction 3: the walker meets the high half first)
  *   x + 13..15 6 full-block steps (the jump comparison)
@@ -424,7 +424,7 @@ export function stairsLayout(o: Origin) {
   };
 }
 
-// ---- the moves that dig (docs/pathfinding.md "Nodes and moves") ---------------------------
+// ---- the moves that dig (docs/dev/pathfinding.md "Nodes and moves") ---------------------------
 
 /**
  * Dig-moves suite (bds-bari): five courses along +z, 12 to 14 blocks apart in x, the corridors closed with
@@ -494,7 +494,7 @@ export function digMovesLayout(o: Origin) {
   };
 }
 
-// ---- the shared movement rules (docs/pathfinding.md "Rules") ------------------------------
+// ---- the shared movement rules (docs/dev/pathfinding.md "Rules") ------------------------------
 
 /**
  * Rules suite (bds-bari): six 3-wide corridors along +z (2-high walls, caps at both ends, 20 long), one per

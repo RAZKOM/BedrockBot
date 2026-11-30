@@ -171,3 +171,92 @@ executor walks to the waypoint's cell, a `block` goal, and a water cell had no s
   on the flat test world).
 - **Not done**: a goto that already has `allowBreak` gets no budget (it digs as before); placing a step; route B's
   shortcut (flight only, Track F6).
+
+## Measured
+
+Water travel on bds-fly (BDS 1.26.60, 2026-11-06). Rules: docs/dev/pathfinding.md "Water". The probe (a raw client in
+a 6-deep pool, the model stepped beside the server):
+
+| What | Server | Model |
+|---|---|---|
+| idle in deep water | -0.025 a tick down | the same, 0 corrections |
+| sneak from a slow sink | v.y -0.158 after 8 ticks, 3.7 blocks in 30 ticks | -0.158 after 8 ticks (2 corrections of 0.81 before the sneak rule, 0 after) |
+| jump from the floor | 0.135 a tick up in still water | the same, 0 corrections |
+| jump in the waterfall | about 0.17 a tick up | 0.135 (1 correction of 0.2 per climb: not modelled) |
+| forward under water | 0.098 a tick steady, 0.089 from rest | the same, 0 corrections |
+| forward + sneak under water | 2.5 blocks in 40 ticks | 2 corrections of 0.56 (the follower never sneaks with forward) |
+| a current (flowing water at the feet) | drifts the body 0.03 a tick | not modelled (2 corrections of 0.69) |
+| forward + jump against a bank 2 over the top water cell, 300 ticks | the feet bob from 0.98 under to 1.55 over the top cell's floor; never out | the same, 0 corrections |
+| air under water (no Respiration) | down 1 a tick (300 to 13 in about 290 ticks), refilled within seconds at the surface | `AirClock` |
+
+The e2e (`test/e2e/nav-water.test.ts`, `truth:water` stations, the server's air wired; final run):
+
+| Station | Done | Ticks | Plan (swim, dive, swimOut) | In water | Air low | Health | Corrections |
+|---|---|---|---|---|---|---|---|
+| pool2 (2 deep, across) | yes | 120 | 9, 0, 1 | 60 | 300 | 20 | 0 |
+| pool6 (6 deep, across) | yes | 120 | 9, 0, 1 | 60 | 300 | 20 | 0 |
+| column (in under water, 8 up) | yes | 101 | 3, 9, 1 | 75 | 236 | 20 | 0 |
+| waterfall (up to the shelf) | yes | 136 | 2, 12, 1 | 84 | 246 | 20 | 1 (0.20, the waterfall's lift) |
+| lip (out at the step) | yes | 100 | 3, 0, 1 | 35 | 300 | 20 | 0 |
+| tunnel (the 3-long sump) | yes | 118 | 2, 5, 1 | 59 | 252 | 20 | 0 |
+| pool6 from its floor (6 under) | yes | 101 | 5, 4, 1 | 67 | 250 | 20 | 0 |
+| pool6 from the bank to a point on its floor (`near` r 1.5) | yes, 1.0 from the point | 88 | 8, 4, 0 | 64 | 277 | 20 | 0 |
+| follow a player through pool2 (truth:tp moves it across) | yes, on the far bank after 13.1 s | 261 | 9 plans | 158 | 300 | 20 | |
+
+Follow: mid-pool the bot was 3.0 from the swimming target with its feet at the surface (lowest over 4 s 0.7 under the
+top water cell's floor), air 300 throughout; the same in the three final runs. Before the treading rule the bot sat on
+the pool's floor there (air 255 to 175 over 4 s, low 145); before the settled slack it stopped 4.4 from the target.
+
+The model's closed loops over the same layouts (`nav-water.test.ts`): pool2 122 ticks, pool6 122, column 102 (air low
+264), waterfall 132 (246), tunnel 118 (255), pool6 from its floor 101 (186 from 200), lip 98, pool6 from the bank to
+its floor 88 (292); 0 stuck.
+
+The cave offline (a private world-cache fixture of the cave, the walk navigator in a closed loop over it, route A's 22
+legs as the flight's harness walks them, `near` r 1.5 at each leg's feet cell): 15 of 22 legs walked before, 19 of 22
+after. Legs 3, 5, 6 and 7 start or end in the cave's water (a floor under 1 to 7 water cells, a 30-block flooded
+passage); before, each failed at once (`no standable node`, `start node none`); now each swims or dives (129 to 254 of
+its ticks in water). The 3 legs left fail dry: a start the cache reads as a 2-high step, a 21-high climb through a
+narrow shaft (search limit) and a 14-block drop (the long-fall policy is not wired in the harness).
+
+## Measured: digging out
+
+bds-fly (BDS 1.26.60, 2026-11-06). Rules: docs/dev/pathfinding.md "Digging out of water". The probe (the body treading
+water at the surface beside the lip pit's rim, onGround false for every tick, the eye above the water):
+
+| Block, tool | On the ground (the table) | From the water (server) | Table x the off-ground modifier |
+|---|---|---|---|
+| grass by hand | 18 | 90 | 90 |
+| stone, wooden pickaxe | 23 | 113 | 113 (speed / 5: ceil(112.5)) |
+| stone, iron pickaxe | 8 | 38 | 38 |
+| dirt by hand, on the pool floor with the head under water | 15 | 75 | 75 (the in-water modifier, on the ground) |
+
+The e2e (`nav-water.test.ts`, the dig-out pools of `truth:water`, final run):
+
+| Station | Done | Ticks | Blocks broken | In water | Air low | Health | Why |
+|---|---|---|---|---|---|---|---|
+| `lipDirt` (grass lip, by hand) | yes | 147 | 1 | 104 | 300 | 20 | |
+| `lipStone` (stone lip, by hand) | no, trapped at once | 1 | 0 | | 300 | 20 | stone: no tool breaks it in time x 20 |
+| `lipStone` (wooden pickaxe) | yes | 168 | 1 | 125 | 300 | 20 | |
+| `bank3` (a 3-high bank, by hand) | yes | 318 | 6 (the stair) | 163 | 300 | 20 | |
+| `lipBuilt` (stone-brick rim, iron pickaxe) | no, trapped at once | 1 | 0 | | 300 | 20 | stone_bricks: protected or built x 20 |
+
+0 corrections, 0 stuck, no stray water after any run (the bot's world against the layout); two runs within 2 ticks of
+each other. The water-travel runs in the same suite as before (pool2 and pool6 122, column 101, waterfall 136, lip 102,
+tunnel 118, pool6 from its floor 101, the follow on the far bank after 13.0 s).
+
+## Measured: the dig way
+
+The e2e (`nav-water.test.ts`, the dig-way stations of `truth:water` on bds-fly, BDS 1.26.60, 2026-11-07; by hand, the
+planner worker as the session has it). Rules: docs/dev/pathfinding.md "When the plain walk finds no way".
+
+| Station | Done | Ticks | Blocks broken | Fall damage | Note |
+|---|---|---|---|---|---|
+| `step2`, the dig way off | no, unreachable | 443 | 0 | 0 | the level-0 search ran to the edge of the loaded world (115 365 nodes) |
+| `step2` | yes | 635 | 1 | 0 | about 20 s of it the level-0 search over the open flat world |
+| `step3` | yes | 544 | 3 (the stair) | 0 | |
+| `drop6` | yes | 1021 | 6 (stone by hand, 7.5 s each) | 0 | the 6-block fall (3 HP) never taken |
+| `wetGoal` | yes | 45 | 0 | 0 | done in the water cell, 25 ticks in water |
+
+0 corrections, 0 stuck, health 20 throughout; the water-travel and digging-out stations in the same suite as before
+(pool2 120, column 101, waterfall 136, lip 100, tunnel 118, lipDirt 145, lipStone with a wooden pickaxe 175, bank3 315,
+the trapped pools refused at once with their reasons).

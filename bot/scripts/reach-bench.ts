@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // benchmark. Generated worlds per class (nav/bench/worlds.ts), the oracle's verdict per start / goal pair
 // (nav/bench/oracle.ts: reachable under the owner's rules, closed by a rule (b), closed by the world (a)), and the
 // REAL navigator walking each pair in a closed loop (test/unit/skills/reach-sim.ts: the worker with the live

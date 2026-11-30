@@ -1,4 +1,4 @@
-// decision 0110, docs/survival.md "Mending": the one enchantment reader over every kind the bot uses,
+// decision 0110, docs/dev/survival.md "Mending": the one enchantment reader over every kind the bot uses,
 // the piece rules (skills/survival/mend.ts), the hand (tasks/mend-hand.ts), the source choice and the job
 // (tasks/process/mend.ts), the cooker's hold hook, on fakes.
 import { describe, expect, it } from 'vitest';

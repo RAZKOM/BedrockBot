@@ -1,4 +1,4 @@
-// e2e (tag @bds), decision 0137, docs/inventory.md "Junk", docs/home.md "Junk is never stored": the bot never
+// e2e (tag @bds), decision 0137, docs/dev/inventory.md "The junk rule", docs/dev/home.md "Junk is never stored": the bot never
 // fills its inventory and the home chests with mob trash. One afk-task bot (walking, the CLI's wiring) with a home of
 // 4 chests and a barrel (home-truth.ts buildHome) on a flat, peaceful test server with the truth pack.
 //   pickup   away from home, a diamond sword carried and no armour worn: a pig summoned with a mob's loot spawned

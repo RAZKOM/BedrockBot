@@ -1,4 +1,4 @@
-// The flight kit (docs/flight.md "The kit"): the elytra, the firework rockets and
+// The flight kit (docs/dev/flight-kit.md "The kit"): the elytra, the firework rockets and
 // the shulker box that holds fireworks. Pure helpers over the inventory model: what the kit is, how
 // many rockets are at hand, whether the elytra may still fly, and the owner's supply lines.
 //
@@ -188,7 +188,7 @@ export function kitReady(kit: FlightKit, toolWearLimit: number, otherRockets = 0
 }
 
 /**
- * docs/flight.md "A flight from the box alone": the rockets a takeoff, a hop or a route is
+ * docs/dev/flight.md "A flight from the box alone": the rockets a takeoff, a hop or a route is
  * simulated with before the flight starts. The loose rockets (the hotbar's, else the inventory's) when there are any:
  * a flight with loose rockets is decided as before, on fewer rockets than it may have after a refill, which only ever
  * makes the check stricter. With none loose, the rockets the flight will have once FlyProcess.prepare has refilled the
@@ -205,7 +205,7 @@ export function rocketsForFlight(kit: Pick<FlightKit, 'rockets' | 'rocketsHotbar
 }
 
 /**
- * docs/flight.md "Rockets by need", decision 0143: an automatic flight's rockets against its need.
+ * docs/dev/flight-kit.md "Rockets by need", decision 0143: an automatic flight's rockets against its need.
  * The need is ROCKET_NEED_MARGIN times the energy model's rockets for the way (plan.ts estimateRockets, the climb as the
  * trip readiness counts it: rockets.ts tripRocketNeed doubles it the same way): the Realm's flight of 1 490 blocks fired
  * 9 to 10 where the model says 8, crafted rockets burn shorter, a go-around or a valley's climb costs more. `fireworksMin`
@@ -243,7 +243,7 @@ export function rocketsStatusLine(kit: Pick<FlightKit, 'rockets' | 'boxRockets' 
 }
 
 /**
- * docs/flight.md "A window under a roof refills from the box": a corridor window under a roof
+ * docs/dev/flight-routes.md "A window refills its rockets from the box": a corridor window under a roof
  * with this many loose rockets or more is proven and flown on them, as before the track (no refill is looked at): twice
  * the most seen. The Realm's cave logs: proofs planned 1 to 4 rockets (n 11), windows fired 2 to 4 (n 8); the corridor
  * e2e's bore 0 to 2 and 1 to 2. A window that needs more than the hand holds is bailed out by its own tracker (a partial

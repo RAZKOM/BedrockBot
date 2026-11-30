@@ -60,3 +60,37 @@ The "before" arm (base 9edb0880) ranked by failure rate and by distance from a p
 - A staircase can leave dead ends of up to 3 steps behind it.
 - Still open (docs/benchmarks.md): the way back to the surface after a branch run (about 4 minutes in 2 of 5 runs),
   the way on foot round hills and lakes, farming's pace, a breed feed that does not take.
+
+## Measured: sprinting through steps and turns
+
+The sprint rule (docs/dev/pathfinding.md "Following a path") ends a sprint before every jump and every drop and starts
+one again only on a straight run of 6 walk nodes; a turn of more than 15 degrees ends it. On rolling ground the
+benchmark's walks sprinted 15 to 37 % of their walking ticks and averaged 4.0 to 4.4 blocks a second, where a sprint
+is 5.6. The follower tried let a one-block step up or down (the way going straight on from it) count in the run,
+walked the step down at the sprint's speed, and kept a sprint under way through a turn of up to 40 degrees.
+
+- Closed loop (genworld hilly worlds, 30 gotos within 80 blocks each, the same pairs): 4.42 -> 4.71 and 4.29 -> 4.59
+  blocks a second, 0 corrections.
+- BDS (the benchmark's generated world, the same spots): 4 to 9 % faster (a walk of 200 blocks 82 -> 79, 72 -> 66 and
+  61 -> 55 s), but the server corrected the body 3 to 32 times a walk where it had 0 to 3 (32 against 1 on a walk of
+  500 blocks), and one iron-mining spot was 19 % slower (66 -> 78 s, 5 corrections).
+- The correction windows (the inputs of the 6 ticks before each) were mostly a sprint while the view turned 14 to 30
+  degrees a tick; a walk that turns as fast is corrected too, less often. The body model's turn while moving is not
+  close enough for a faster turn; until it is, the sprint rule stays.
+
+## Open points
+
+From the benchmark's runs (docs/benchmarks.md "Results: the common jobs"):
+
+- **The way on foot** is 1.2 to 4.4 times the straight line on the walks of 200 and 500 blocks (down and up the
+  mountain, round the lakes), with digging and placing off as they are by default. Two of five walks of 200 blocks and
+  one of 500 also spent 6 to 12 s planning after corridor waypoints failed (searches of 130 000 to 195 000 nodes).
+- **The way back from a branch mine**: after the diamonds, the way back to the surface (a `!goto` to where the run
+  began) found no plain way up the tunnels and the staircase within the planner's budget and took the long dig search
+  (digs of 338 and 251 blocks through rock): about 4 minutes of runs of 485 and 500 s.
+- **Farming** harvests at 6 to 7 ticks a crop, then plants, then walks 1 block at a time to the drops: 81 crops in
+  about 78 s.
+- **Breeding**: a cow fed with no effect (`in love false`) is not fed again; 1 pair of 2 in 2 of 10 runs.
+- **Unload**: the home chore can start the unload before the command (1 of 10 runs).
+- **The flight** is not ranked: its pace is a sprint's over the straight line, which an elytra beats; 51 to 133 s for
+  949 to 1273 blocks.

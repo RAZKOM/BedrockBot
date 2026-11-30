@@ -88,3 +88,91 @@ archer that aims at the bot or hit it in the last 10 s, in sight, within 16, at 
 stops it). It was not worse in any scene, better in three (the witch, one archer, the door at dawn), and on the fresh
 worlds hurt 2 of 6 mornings against 4 of 6 with no death either way. A bot with guard on is unchanged. `creeperRise`
 stays off: it cost more than it saved.
+
+## Measured: the shooters at the work
+
+The rules: [../dev/pve.md](../dev/pve.md) "Shooters at the work". Built scenes (`test/e2e/early-mine.test.ts`; the flat
+world, the early kit: stone sword, pickaxe and axe, no armour, guard off, `!mine iron_ore 24` in an open patch, difficulty
+normal, n5 a side; a run ends when the bot died, every mob of the scene is dead, or after 60 s; the door: 45 s after the job
+went on):
+
+| scene | rule | deaths | damage a run | lowest health | flights | what happened |
+|---|---|---|---|---|---|---|
+| a witch 8 off | off | 0 | 29, 29, 29, 26, 28 | 1 in all 5 | 1 a run | no fight; she threw while the mine went on |
+| a witch 8 off | on | 0 | 0, 0, 0, 2, 5 | 20, 20, 20, 20, 17 | 0 | one fight a run: she died to 5 strikes, 4.0 to 5.4 s after she came |
+| one skeleton 12 off | off | 0 | 25, 24, 29, 26, 25 | 5, 4, 4, 4, 6 | 2 to 11 | no fight; the mine and the flee in turn |
+| one skeleton 12 off | on | 0 | 4, 4, 4, 0, 4 | 16, 16, 16, 20, 16 | 0 | one fight a run: it died to 4 strikes, 4.9 to 6.1 s after it came |
+| two skeletons 10 and 12 off | off | 0 | 30, 26, 20, 26, 25 | 3, 5, 4, 5, 5 | 5 to 11 | no fight; the mine ended `low_health` with 6 to 19 of 24 mined |
+| two skeletons 10 and 12 off | on | 0 | 29, 26, 28, 24, 28 | 3, 4, 4, 4, 3 | 7 to 10 | no fight (two archers within 16) |
+| two skeletons at the night shell, 2 and 7 off, at dawn | off | 0 | 0, 16, 23, 18, 19 | 20, 7, 4, 8, 4 | 0 to 3 | the reflex struck the near one; the job went on under the other's arrows |
+| two skeletons at the night shell, 2 and 7 off, at dawn | on | 0 | 5, 0, 3, 0, 3 | 15, 20, 17, 20, 17 | 0 | one fight a run, at 3.4 to 15.8 blocks, when the bot counted one archer within 16 (the other killed by the reflex in 2 runs before the job went on) |
+
+The ways measured on the way to the lone-archer rule: with every aiming archer fought, two skeletons gave 30, 29, 25, 25
+and 19 damage (the lowest 3 to 8, nothing mined in 5 of 5; the first died in 5 of 5); counting only the archers that aimed
+and were in sight: 24 to 28, the lowest 0 to 5, and one death (the second fight began at 12 health against a skeleton 16
+off and ended at 3 in the flee); counting those in sight, aiming or not, with the health bar: a fight began in 3 of 5 (27,
+28, 28, 17, 12; the lowest 4 to 9).
+
+## Measured: a creeper under the feet
+
+The rule: [../dev/pve.md](../dev/pve.md) "A creeper under the feet". The scene `early-mine.test.ts` `pillar`: a one-wide
+cobblestone pillar 8 high, 4 iron ore beside its foot, `!mine iron_ore 4`, a creeper at the foot, a zombie too in 18 of
+the 21 runs off and in all 15 on:
+
+| rule | runs | deaths | damage a run | over 14 | lowest health |
+|---|---|---|---|---|---|
+| off | 21 | 0 | median 1.6, mean 4.0, the highest 18.6 and 17.1 | 2 | 5.4 |
+| on | 15 | 0 | median 6.0, mean 6.0, the highest 9.9 | 0 | 12.1 |
+
+Off: 12 runs of 21 took 1.6 or less (it died to the strikes, or blew 5 or more off), 7 took 3 to 5.9, and 2 took 17.1 and
+18.6. On: the blast 4 to 5 under the feet, 1.6 to 3.6 in 13 of 15 runs (7.9 once, none once); the push threw the body off
+the one-wide top in 14 of 15 (a fall that costs 2 to 4).
+
+## Measured: the scenes as they were, and the fresh worlds
+
+The early game's side of these numbers ([../dev/early-game.md](../dev/early-game.md) "The mine's dangers"). The scenes
+(`early-mine.test.ts`, the flat test server, the early kit: stone sword, pickaxe and axe, 16 cobblestone, bread; no
+armour, guard off as it ships, difficulty normal while a run lasts, the undead given fire resistance so the sun does not
+take them; a run ends when the bot died, every mob of the scene is dead, or after 60 s, the door 45 s after the job went
+on), with the rules as they were, n5 or more a scene:
+
+| scene | runs | deaths | damage a run | lowest health |
+|---|---|---|---|---|
+| `pillar`: a one-wide pillar 8 high, ore at its foot, a creeper (and a zombie) waiting there | 21 | 0 | median 1.6; 17.1 and 18.6 in 2 | 5.4 |
+| `archers`: two skeletons 10 and 12 off, `!mine iron_ore 24` in the open | 5 | 0 | 20 to 30 | 3 to 5 |
+| `archer`: one skeleton 12 off, the same mine | 5 | 0 | 24 to 29 | 4 to 6 |
+| `witch`: a witch 8 off, the same mine | 5 | 0 | 26 to 29 | 1 in all 5 |
+| `door`: a job paused in its night shell, two skeletons 2 and 7 off at dawn (`jobMorning` on) | 5 | 0 | 0 to 23 | 4 to 20 |
+
+None of the scenes killed the bot (it died on fresh worlds with rough ground, falls in a flight and more mobs); their
+measure is the damage and the lowest health. With `creeperRise` on every run rose, 1 to 7 times (a fuse that went out
+lit again when the body came back down after 3 s); 29 of 30 rises went up 2 blocks (about 26 ticks), one timed out and
+stood.
+
+**Fresh worlds.** Decision 0117's protocol (a fresh copy of the world a run, the stone kit given, home and shelter at the
+spawn, `jobDusk`, `nightShell`, `jobMorning` and, late, `shellBlocks` on, `morningWay` off, `!get kit iron`, the night
+shortened the same way in both arms; counted from the job's `dawn: going on` for 120 s), on the river, plains and desert
+worlds, two runs a world a side, the arms in turn; "on" is both settings on. Listed river, plains, desert, river, plains,
+desert.
+
+| Arm | Deaths | Hurt | Damage | Lowest health | The walk (s) | Nearest hostile on the walk | Within 8 in the 120 s | Work fights, rises |
+|---|---|---|---|---|---|---|---|---|
+| off | 0 of 6 | 4 of 6 | 0, 4 (a skeleton), 0, 3 (a zombie), 3 (a zombie), 7 (a parched) | 20, 16, 20, 17, 17, 13 | 55, 22, 120, 52, 24, 76 | 1.9, 2.8, 5.9, 3.7, 4.8, 1.0 (median 3.3) | 44 of 124 censuses (35 %) | - |
+| on | 0 of 6 | 2 of 6 | 0, 3 (a zombie), 0, 12 (a skeleton 3, zombie villagers 9), 0, 0 | 20, 17, 20, 11, 20, 20 | 50, 21, 58, 58, 22, 72 | 8.3, 4.9, 5.1, 1.8, 0.7, 4.3 (median 4.6) | 31 of 144 (22 %) | 1 fight (a skeleton 1.8 off, killed in 2 strikes), 0 rises |
+| on, an earlier archer rule (n3: every archer that aimed and was in sight counted) | 0 of 3 | 1 of 3 | 14 (skeletons), 0, 0 | 10, 20, 20 | 116, 23, 28 | 3.4, 1.7, 4.2 | 30 of 71 | 4 fights, 2 rises (one up, one timed out standing; no creeper damage either time) |
+
+Against decision 0117's arms (the same protocol, n6 each: 2 deaths of 6 in each, all on the river world at the mine): no
+death in these 15 mornings, in either arm. The difference is in the mornings, not in these rules: the off arm runs
+decision 0117's rules with `morningWay` off. The rules were met rarely on real ground: with the final rule one fight in
+6 mornings, no rise; the mornings' damage came from melee mobs (zombies, zombie villagers) as much as from archers, and
+from a parched in the desert.
+
+## Open points
+
+- Left: three archers or more, archers with melee mobs; a creeper beside the body on its own level (`creeperReach`); a
+  blast's push off a one-wide top after the rise; armour, which no scene wore; the flee's runs from archers end at 16,
+  inside their range (the next arrow starts the next run: 16 to 23 runs in 2 minutes with two skeletons and no other
+  rule). Two archers and the parched: decision 0120.
+- Not proven: a death in any scene; armour, a better blade, more than one witch, a witch with archers; a fight for the
+  work over rough ground (one fight in 6 fresh-world mornings with the final rule); the rise on a ledge wider than one
+  block and with two creepers; anything on the Realm.

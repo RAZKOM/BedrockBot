@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: the walk back to a death spot and the pick-up of the
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: the walk back to a death spot and the pick-up of the
 // drops as a user process (pre-empted and resumed like any command), and the generic WorkProcess the table sweep runs in.
 import { describe, expect, it } from 'vitest';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';

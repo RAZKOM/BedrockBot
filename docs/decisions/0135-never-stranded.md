@@ -70,7 +70,7 @@ A teleport out and `!build resume` went on at once.
 
 ## Consequences
 
-See docs/build.md "Measured (Track B10)". Unit guards: `build-b10.test.ts` (digWayOut, the runner and the job digging
+See docs/build.md "Measured (Track B10, e2e build-stuck and build-house, 2026-11-24, BDS 1.26.60.6, flat, peaceful)". Unit guards: `build-b10.test.ts` (digWayOut, the runner and the job digging
 out of a ring and placing it back, a pocket with no way out, a pit passed over as a box stand, the box on the build,
 the stop's words, the round that fits the kit, dirt and grass, the table for the furnace) and `build-commands.test.ts` "Track B10" (the round's own take, its
 stop, the round cut to the Realm kit's room, the pickup passes); e2e `build-stuck` (a bot inside a ring of the build's blocks).

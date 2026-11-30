@@ -1,4 +1,4 @@
-// docs/food.md "Cook": the cooker against a furnace whose server state runs ahead of the bot's model. The
+// docs/dev/food.md "Cooking in a furnace or smoker": the cooker against a furnace whose server state runs ahead of the bot's model. The
 // server validates each item stack request against its own slots (stack ids and counts; a wrong destination answers
 // 50, a wrong source 49, as BDS does) and its slot changes (inventory_slot) reach the model late: after the next request
 // has gone out, before its response (the order seen in iron-get's kit case on BDS 1.26.60.6:

@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/build.md "A start that loses the connection", docs/home.md "Boxes a chore left out",
+// e2e (tag @bds), docs/build.md "A start that loses the connection", docs/dev/home.md "Boxes a chore left out",
 // decision 0145. On the Realm a fresh hands-off rebuild of a house was set up at home: the bill loose in home chests,
 // the build's empty boxes in another chest, the bot carrying its kit, banners and buckets. A start straddled a network
 // drop and then counted most of the house as `cannot get`; the idle home chore then boxed the build's items into one of

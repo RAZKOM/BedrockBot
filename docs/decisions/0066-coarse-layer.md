@@ -80,3 +80,15 @@ to be one shared module with one query, not a walking-only fix.
 - **Not done**: an e2e on a BDS container (none started: the owner's rule, ports 10010+, ask first); the fly
   executor (the flight session's); the panel's status page for the layer (`layer.info()` exists); corridors
   across dimensions (the cache serves the current one; other dimensions are unknown); a `!corridor` chat line.
+
+## Measured
+
+`coarse-perf.test.ts`, a 64 x 64-chunk hilly source with ponds, 32 rows (docs/coarse.md "Budget"):
+
+| | |
+|---|---|
+| corridor across the diagonal (1 579 blocks, 144 waypoints), cold | 134 ms: 276 nodes expanded, 321 chunk graphs built in 79 ms (0.25 ms each), 453 borders in 45 ms |
+| the same, warm | 2.9 ms |
+| walk + mine, warm (dig portals in every expansion) | 8.9 ms, 479 expanded |
+| plain A* (weight 1), cold, for comparison | 1 956 ms: 48 820 expanded, every chunk built (4 283) |
+| closed loop on a generated world (`nav-corridor.test.ts`): a wall on a chunk border, one gap 40 blocks off the line, goal 120 away | reached in 586 ticks following the corridor (14 plans); the fine planner alone (3 000 nodes per segment) also reached it in 576 ticks here: the wall is 15 blocks away, well inside one segment's sight. The corridor's value is at the owner's scale (hundreds of blocks), which a unit closed loop cannot afford |

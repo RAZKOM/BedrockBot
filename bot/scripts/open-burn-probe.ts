@@ -1,4 +1,4 @@
-// docs/flight.md "The open-air flight on the burn of the rockets at hand": whole open-air flights offline,
+// docs/dev/flight.md "The open-air flight on the burn of the rockets at hand": whole open-air flights offline,
 // the brain on stepBody over synthetic ground, with the burn of each rocket drawn from a kit's range, so that the climb's
 // top, the rockets by phase and the ticks can be compared between kits, between what the brain is told and between two
 // trees without a server's noise.

@@ -1,4 +1,4 @@
-// Sleeping in a bed (docs/survival.md "Sleep"). Verified on BDS 1.26.60.6 with the
+// Sleeping in a bed (docs/dev/survival.md "Sleep"). Verified on BDS 1.26.60.6 with the
 // truth pack (`truth:bed`, `truth:sleeping` = Player.isSleeping):
 //
 //   click   inventory_transaction item_use / click_block on either half of the bed (the chest / door

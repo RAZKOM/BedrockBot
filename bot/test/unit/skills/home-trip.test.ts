@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
 // The fixed limits on what an owner can ask for (docs/mining.md "Limits", docs/farming.md, docs/commands.md) and the
-// trip home of a full inventory (skills/home/trip.ts, docs/home.md "A full inventory is a trip home"): the real home
+// trip home of a full inventory (skills/home/trip.ts, docs/dev/home.md "The trip home"): the real home
 // logistics on the fake home (home-fakes.ts) walk home, unload by the unloader's rules (the kit and a job's own items
 // stay), walk back; no home and no room end the job with why; the stash step's job goes on after a trip.
 import { describe, expect, it } from 'vitest';

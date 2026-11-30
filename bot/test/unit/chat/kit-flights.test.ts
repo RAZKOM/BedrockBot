@@ -1,4 +1,4 @@
-// docs/early-game.md "A step lost to flights", decision 0112: the obtain job counts the flights on foot while a step
+// docs/dev/early-game.md "A step lost to flights", decision 0112: the obtain job counts the flights on foot while a step
 // runs, says them in the step's record and the end line, and ends a step that is mostly flight; `!get status` names the
 // last obtain job once it ended.
 import { readFileSync } from 'node:fs';

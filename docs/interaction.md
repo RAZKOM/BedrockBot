@@ -1,10 +1,11 @@
 # Interaction: placing blocks and using doors, gates, trapdoors, buttons, levers (`bot/src/skills/{place,interact}`)
 
-Track O. Everything below was measured on **BDS 1.26.60.6** (container
-`bds-act`, udp/19158, RakNet, offline, flat world, peaceful, survival, operator,
-`server-authoritative-block-breaking` on, TICK_DISTANCE 10) with bedrock-protocol `c9e1fbf2` /
-minecraft-data 3.117.0 + the 1.26.60 patch on 2026-10-29. Digging is in [digging.md](digging.md),
-the chest click this builds on in [wood.md](wood.md) ("Chest").
+How the bot places a block and uses a door, gate, trapdoor, button or lever: one click packet, a result read from
+the server's block update, a predicted pillar. Decision record:
+[decisions/0010-placing-and-using-blocks.md](decisions/0010-placing-and-using-blocks.md) (the timings are in its
+"Measured"). The rules below were measured on **BDS 1.26.60.6** (container `bds-act`, udp/19158, RakNet, offline,
+flat world, peaceful, survival, operator, `server-authoritative-block-breaking` on, TICK_DISTANCE 10). Digging is in
+[digging.md](digging.md), the chest click this builds on in [wood.md](wood.md) ("Chest").
 
 ```ts
 const skills = new BotSkills({ loop, world, hotbar, containers, source: conn });
@@ -24,9 +25,9 @@ skills.isOpen(doorPos);                                                        /
 | `bot/src/skills/place/face.ts` | `BlockFace` ('down' \| 'up' \| 'north' \| 'south' \| 'west' \| 'east'), packet index 0..5, `faceOffset`, `neighbour`, `supportOf`, `oppositeFace`, `faceCenter` / `facePoint`, `faceVisibleFrom` |
 | `bot/src/skills/place/place.ts` | `PlaceSkill.place(p, opts)`, `SERVER_CLICK_REACH` (7.19), `DEFAULT_CLICK_REACH` (5), `REPLACEABLE`, `isInteractive`, `cellInBody`, `wireItemOf`, `predictBlock` |
 | `bot/src/skills/interact/use.ts` | `UseSkill.useBlock(p, opts)`, `isOpen(p)`, `usableKind`, `stateHolder`, `openState` |
-| `bot/src/skills/interact/shapes.ts` | measured door collision boxes: `doorEdge`, `doorBoxes(upper, lower)`, `doorPassable` (not wired into nav/physics, see "Door shapes") |
+| `bot/src/skills/interact/shapes.ts` | the measured door collision boxes: `doorEdge`, `doorBoxes(upper, lower)`, `doorPassable` ("Door shapes") |
 | `bot/src/skills/index.ts` | `BotSkills.place`, `useBlock`, `isOpen`; getters `placer`, `user` |
-| `bot/src/world/hotbar.ts` | `Hotbar.noteRaw(slot, item)` (new): the wire item of a slot an item stack request filled |
+| `bot/src/world/hotbar.ts` | `Hotbar.noteRaw(slot, item)`: the wire item of a slot an item stack request filled |
 | `packs/truth/src/act.ts` | `truth:setblock` (states), `truth:door` (both halves), events `playerPlaceBlock`, `playerInteractWithBlock` |
 | `docker/compose.act.yml` | `bds-act` |
 
@@ -72,6 +73,10 @@ there.
 `rejected` on that update, `timeout` if nothing about `p` arrives within `timeoutTicks` (20).
 No kick, no correction in any refused case.
 
+The prediction is a full cube at `p` whatever the block (slabs, fences ...); it only matters until the server's
+answer (2 ticks locally). Blocks with an orientation (stairs, logs, doors from an item) are placed with the
+face-centre click point and the current yaw.
+
 ### What BDS 1.26.60 checks (probed with raw clicks)
 
 | change to the click | result |
@@ -113,15 +118,17 @@ or than `SERVER_CLICK_REACH`: `out_of_reach`, no packet.
 `p`). Without it every neighbour of `p` that is clickable (has a collision box, not replaceable, not
 interactive: a click on a door, gate, chest, button ... uses it instead of placing) is a candidate;
 faces visible from the eye first, then the nearest click point; the first one within reach wins.
+Sneaking (to place against an interactive block) is not implemented: such supports are skipped.
 
-### Timing (bds-act, local)
+### Items
 
-| what | ticks |
-|---|---|
-| click -> block in the world model | 1 to 2 (median 2, n = 46) |
-| call -> block (2 look ticks + mob_equipment + answer) | 3 to 4 typically (median 4), 11 to 12 with a fetch from the main inventory |
-| pillar step (jump, click, land on the new block) | 6 every time (click at jump tick 4, feet 1.17 above the cell; landed 2 ticks later) |
-| use (door, gate, trapdoor, button, lever): call -> new state | 4 to 5 (click +2 to +3) |
+`opts.item` (a name or a preference list) else the held item if it is a block item (the item registry
+gives it a block runtime id), else the first block item in the hotbar, else in the main inventory.
+A stack in slots 9..35 is moved to an empty hotbar slot first. **BDS refuses item stack requests
+between player inventory slots unless the inventory screen is open** (`item_stack_response` status 49
+for main -> main and 50 for the next request, measured), so the move is wrapped in
+`interact open_inventory` -> `container_open` (window 2, type `inventory`) ... `container_close`.
+With a chest already open the request goes out as is. No empty hotbar slot: `move_failed`.
 
 ### Pillar-up and the body
 
@@ -133,20 +140,11 @@ click arrives: the click goes out after that input), clicks the top face of the 
 jump and waits for the landing (`landed`). A call while the body is already rising over `p` (a
 navigator's own jump) waits for the same clearance without touching the jump key. Jump heights per
 tick: 0.42, 0.75, 1.00, 1.17, 1.25, 1.25, 1.18, 1.03; the click goes at 1.17 (tick 4) and the block is
-there 2 ticks later, long before the body comes back below 1.0 (tick 9). The prediction (the block is
-solid in the movement model from the click on) lands the body on it even with a slower server; on a
-refusal the prediction is removed and the body falls back. 3 pillars of 3 in the e2e runs: 0
-corrections, truth feet exactly 3.000 higher, on ground.
-
-### Items
-
-`opts.item` (a name or a preference list) else the held item if it is a block item (the item registry
-gives it a block runtime id), else the first block item in the hotbar, else in the main inventory.
-A stack in slots 9..35 is moved to an empty hotbar slot first. **BDS refuses item stack requests
-between player inventory slots unless the inventory screen is open** (`item_stack_response` status 49
-for main -> main and 50 for the next request, measured), so the move is wrapped in
-`interact open_inventory` -> `container_open` (window 2, type `inventory`) ... `container_close`.
-With a chest already open the request goes out as is. No empty hotbar slot: `move_failed`.
+there 2 ticks later, long before the body comes back below 1.0 (tick 9). A pillar step takes 6 ticks every time
+(click at jump tick 4, landed 2 ticks later). The prediction (the block is solid in the movement model from the
+click on) lands the body on it even with a slower server; on a refusal the prediction is removed and the body falls
+back, a fall of one block. 3 pillars of 3 in the e2e runs: 0 corrections, truth feet exactly 3.000 higher, on
+ground.
 
 ### Results
 
@@ -179,19 +177,15 @@ Results: `{ ok: true, kind, block, open, changed, face, ticks, clickTicks, ms }`
 `rejected` (the server resent the unchanged state) | `timeout` | `interrupted` | `busy` |
 `not_ready` | `unloaded`.
 
-## Door shapes (and why goto does not pass doors yet)
+## Door shapes
 
 minecraft-data's bedrock `blockCollisionShapes` give **every** `wooden_door` state the same box,
-x 0..0.1825 (a closed 'south' door). The nav grid (`NavGrid.free`: no boxes) therefore never lets a
-path through a door cell, open or not: `goto` through an open door answers `unreachable` after 1 tick
-(`act-use.test.ts`, kept as `it.fails`), and the movement model puts the panel where it is not: the
-e2e room door (cardinal 'west', closed panel on the north edge) does not stop the modelled body, so
-walking into it closed costs about 5 corrections (the open door is then passed straight through). Open fence gates are fine (no box when open):
-goto walks through them with 0 corrections.
-
-Measured door geometry (the bot walked along +z into doors of every direction, closed and open, both
-hinges, at x offsets 0.25 / 0.5 / 0.75; the server stopped the body at z = -0.300 (panel on the north
-edge) or 0.518 (= 0.8175 - 0.3, south edge), or let it through):
+x 0..0.1825 (a closed 'south' door). A nav grid or a movement model that reads that box never passes a door cell,
+open or not, and puts the panel where it is not (the e2e room door, cardinal 'west', closed panel on the north
+edge, did not stop the modelled body: walking into it closed cost about 5 corrections). The real geometry was
+measured with the bot's body: it walked along +z into doors of every direction, closed and open, both hinges, at x
+offsets 0.25 / 0.5 / 0.75; the server stopped the body at z = -0.300 (panel on the north edge) or 0.518 (= 0.8175 -
+0.3, south edge), or let it through.
 
 | state (lower half) | panel on the edge |
 |---|---|
@@ -200,14 +194,17 @@ edge) or 0.518 (= 0.8175 - 0.3, south edge), or let it through):
 | open, `door_hinge_bit` 1 | the direction itself: north -> north, east -> east |
 
 Thickness 0.1825. `skills/interact/shapes.ts` encodes it: `doorBoxes(info, below)` (the upper half
-takes the lower half's state), `doorPassable(states, axis)`. **For the navigation track**: use
-`doorBoxes` in `terrain/shapes.ts` `boxesOf` for door states (with the block below for upper
-halves), and treat a cell whose door is closed as passable with a `useBlock(p, { want: 'open' })`
-action (and `want: 'closed'` behind it when `closeDoors` is set).
+takes the lower half's state), `doorPassable(states, axis)`. The terrain layer derives the same panel from the
+state (`terrain/shapes.ts` `doorBoxes`, Java's DoorBlock shape with the Bedrock direction mapping; `boxesAtCell`
+in terrain/query.ts gives the upper half the lower half's panel), and the nav grid's doorways read it: a door
+cell is passable open, or with a `useBlock(p, { want: 'open' })` action (and `want: 'closed'` behind it when
+`closeDoors` is set), docs/pathfinding.md. Open fence gates have no box: goto walks through them with 0
+corrections. Door panels of door types newer than the block data take minecraft-data's one door shape
+(docs/world-model.md "Known gaps").
 
-## Navigator wiring (Track N)
+## Navigator wiring
 
-Track N's Navigator takes `actions: { place?: (p, face) => Promise<SkillResult>; useBlock?: (p) => Promise<SkillResult>; throwawayItems?: string[] }`.
+The Navigator takes `actions: { place?: (p, face) => Promise<SkillResult>; useBlock?: (p) => Promise<SkillResult>; throwawayItems?: string[] }`.
 Use the skill objects, not the `BotSkills` methods (those cancel the running skill, i.e. the goto):
 
 ```ts
@@ -228,7 +225,7 @@ actions: {
 | `bot/test/unit/skills/place-skill.test.ts` | face helpers, body overlap, interactive list; PlaceSkill against a fake world/loop/server: face choice (visible first, never an interactive support), refusals without a click, the exact transaction and its 1.26.60 serialisation round trip, rejected / timeout, prediction installed and removed, pillar-up x3 (clicks only with the feet 0.05 above the cell), no head room, item choice and slot selection, fetch with the inventory screen open, cancel |
 | `bot/test/unit/skills/interact-use.test.ts` | kinds and states, door via lower and upper half, want open/closed/toggle, button / lever rules, refusals, rejected / timeout, the measured door edges |
 | `bot/test/e2e/act-place.test.ts` | 16 blocks (6 x up, 2 x each side, 2 x down; 3 items) truth-verified with events; fetch from slot 9; 3-high pillar; 2-wide trench bridged (step 1 against the block under the feet) and crossed with goto; refusals with 0 clicks |
-| `bot/test/e2e/act-use.test.ts` | door open / close (`want`, upper half), gate opened + goto through + closed behind, trapdoor x2, button, lever x2, closed door blocks / open door walked through (straight walk) / closed behind, goto through the door (`it.fails`, see above), refusals |
+| `bot/test/e2e/act-use.test.ts` | door open / close (`want`, upper half), gate opened + goto through + closed behind, trapdoor x2, button, lever x2, closed door blocks / open door walked through (straight walk) / closed behind, goto through the open door, refusals |
 | `bot/test/e2e/act-reach.test.ts` | the click range with raw clicks, place and use |
 
 ```sh
@@ -243,17 +240,3 @@ Env: `ACT_BDS_HOST` (127.0.0.1), `ACT_BDS_PORT` (19158), `ACT_BDS_CONTAINER` (`b
 `node scripts/e2e-profile.ts <profile>` points ACT_BDS_* at its container too. Every run works in its
 own random 64-block cell from x, z = 4096 (`ActArea`), uses run-unique truth ids (`DigTruth`) and
 filters the truth events by its own player name.
-
-## Open points
-
-- Door shapes are not in the nav grid or the physics (Track N; see above). Trapdoor shapes from
-  minecraft-data are not verified (open trapdoors, top-half trapdoors).
-- Prediction is a full cube at `p` whatever the block (slabs, fences ...); only matters until the
-  server's answer (2 ticks locally).
-- Placement of blocks with orientation (stairs, logs, doors from an item) uses the face-centre click
-  point and the current yaw; not checked beyond doors/levers set by the truth pack.
-- Not tested on a Realm: the pillar margin (click at feet + 1.17, body back at + 1.0 four ticks later)
-  is covered by the prediction, but a refused click there costs a fall of one block.
-- Sneaking (to place against an interactive block) is not implemented: such supports are skipped.
-- The planner's half (opening closed doors and gates, `closeDoors`, neighbour-aware
-  fence and wall shapes) belongs to the navigation track.

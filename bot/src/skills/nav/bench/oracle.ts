@@ -1,11 +1,11 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // oracle. An exhaustive search, with no time or node limit, over the navigator's move set at the cell level,
 // written apart from the planner (nav/astar.ts, nav/grid.ts and baritone/*) on purpose: it reads the bench's
 // voxel palette (vox.ts), not the terrain classes, so a planner bug cannot hide itself. It answers "can the body
 // get from this feet cell to that one" under the owner's rules, and with each rule relaxed in turn, which tells a
 // world that is closed (a) from a rule that closes it (b) and names the rule.
 //
-// The moves (what the navigator can do on a `!goto`, docs/pathfinding.md "Nodes and moves"):
+// The moves (what the navigator can do on a `!goto`, docs/dev/pathfinding.md "Nodes and moves"):
 //   walk      to the next cell at the same level (a door on the way is opened)
 //   jump      one block up, the head room over the start free
 //   drop      down: the two cells ahead free, then the fall to the first floor (no damage within 3 blocks;

@@ -1,4 +1,4 @@
-// The JSONL store (decision 0059, docs/events.md "Storage"): restart continuity, retention by days and
+// The JSONL store (decision 0059, docs/dev/events.md "Storage"): restart continuity, retention by days and
 // by size, a corrupt line skipped, a disk error degrading to memory only, queries from files and ring.
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

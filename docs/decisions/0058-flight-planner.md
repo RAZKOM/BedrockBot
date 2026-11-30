@@ -95,7 +95,7 @@ has not loaded, and anything the server does differently for manoeuvres not yet 
 - The track does not edit physics.ts, inputLoop.ts, brain.ts, landing.ts, plan.ts or controller.ts. The
   rocket plumbing of the live driver (`live.ts`) duplicates the controller's `fire` / entity match (noted
   there); the integration (Track F3) should lift it into a shared helper.
-- On bds-fly3 (flight.md "Measurements (Track F2)", run 6): the 3 x 3 tunnel with a curve and a corner is
+- On bds-fly3 (0058-flight-planner.md "Measured", run 6): the 3 x 3 tunnel with a curve and a corner is
   flown from standing to its exit twice with 0 damage (39 ticks, 2 rockets; one wall touch in the second run);
   the 2 x 2 S-bend entered from the open air once in two (0 damage both); the 3-high staircase climbed to its
   top twice but scraped (8 and 13 of flyIntoWall). Four facts the rounds measured drive the driver: the server
@@ -114,3 +114,64 @@ has not loaded, and anything the server does differently for manoeuvres not yet 
   explores up to 40 000 nodes on a hard course; a better heuristic (a distance field through the bore) would
   cut that by an order of magnitude.
 - Rockets never stack in the search (`stackRockets` false) until F0 says what the server does.
+
+## Measured
+
+The offline standard set is in [../dev/flight-routes.md](../dev/flight-routes.md) "Benchmark: the standard courses"
+(the unit test prints it). On the server, `test/e2e/fly-route.test.ts` (`bds-fly3`, BDS 1.26.60.6) builds three courses
+of the benchmark with the truth pack and flies each twice with `flyRoute` (the search in the worker, 600 ms / 40 000
+nodes; the local model's glide box margin as the benchmark's). Seven rounds were needed to get the takeoff and the
+entry right; the table is run 6, run 7 on the same code passed the gate 3 of 3.
+
+| Course | Start | Run | End | Ticks | Rockets | Local hits | Corrections (max) | Damage (truth) | Plans (re / partial, ms) | Max error |
+|---|---|---|---|---|---|---|---|---|---|---|
+| tunnel 3x3: straight 10, curve r8 90°, straight 8, corner 90°, straight 10 (open exit) | standing in the bore | 1 | **done** 4/4, at the exit | 39 | 2 | 0 | 0 | 0 | 3 (2 / 0, 82) | 0.23 |
+| | | 2 | **done** 4/4, at the exit | 39 | 2 | 1 (a wall touch) | 1 (1.47) | 0 | 5 (4 / 1, 52) | 1.17 |
+| S-bend 2x2 (r6, 60° each way), open entrance and exit | gliding 14 blocks before the entrance, 10 up | 1 | ground after goal 1 of 5 | 36 | 1 | 0 | 1 (0.13) | 0 | 3 (2 / 3, 1033) | 4.63 |
+| | | 2 | **done** 5/5, at the exit | 51 | 1 | 0 | 2 (0.71) | 0 | 8 (7 / 5, 655) | 3.30 |
+| staircase 45°, 3 high (open exit) | standing in the flat section | 1 | done 3/3, at the top | 91 | 3 | 20 | 4 (1.55) | **13.5** (flyIntoWall x2) | 34 (33 / 29, 170) | 2.09 |
+| | | 2 | done 3/3, at the top | 48 | 3 | 9 | 2 (2.41) | **8.2** (flyIntoWall x2) | 21 (20 / 19, 21) | 2.17 |
+
+- In run 4 (the search in-thread, the glide requested as the model does it) the staircase was flown twice with 0
+  damage and 0 hits, 29 ticks and 1 rocket each; with the glide asked on a falling tick the tunnel passed and the
+  staircase scraped: the takeoff plan in its flat 3-high section was partial (every primitive from the jump's apex hit
+  at the margin of 0.15) and the body climbed the steps on re-plans every few ticks, touching them.
+- The glide on the falling tick: after a jump the server's gliding flag came 7 ticks later (the rise of 6 ticks, then
+  the request on the first falling tick, confirmed the tick after: run 5's trace `7:a vy 0.42 ... 13:a vy -0.15,
+  14:G`); the model's loop glided from the first airborne tick, 6 ticks before the server: a correction of 0.89 every
+  takeoff until the driver asked on the falling tick (run 6: 0 corrections in the tunnel's first run). The planner
+  modelled those ticks as plain jump physics (`glideIn`, GLIDE_DELAY 7; 2 for a jump clipped by a ceiling). Superseded
+  by the envelope (0056): the 7 ticks were a teleport artefact; `GLIDE_DELAY` is 1 since decision 0064.
+- Runs 3 and 4: the plan's rocket on the first local gliding tick left the server's body falling back to the floor
+  (the driver holds a use since). Run 4: 300 ms of in-thread search blocked 6 ticks of input (a second plan right after
+  the jump put the body on the ground); the e2e plans in the worker since run 5. Run 4: a plan on cells the model had
+  not received went through stone. Run 3: BDS ended the glide of a body teleported into the 2-high bore; run 4: a glide
+  requested 1.6 blocks up never started. The S-bend's open-air approach is where the 40 000-node budget runs out (its
+  partial first plans).
+- flyIntoWall at 1.3 to 1.7 blocks a tick through a step's corner cost 4 to 8 damage a touch (the staircase rows); the
+  tunnel's one wall touch at low speed cost none.
+
+## Open points
+
+- The S-bend's approach through the open air into the bore: a distance field through the bore as the heuristic.
+- A takeoff primitive for the staircase's flat section measured on the server, not a longer guess (the envelope, 0056,
+  then decision 0064's takeoff model).
+
+## Open points: the flight guide's list
+
+- The 2-high 45-degree staircase is not flown (the envelope's 2.2 blocks; the jump clipped to 0.2 under the ceiling
+  leaves no edge within the margin), nor the fast diagonal parts of 2 x 2 bores (the per-axis collision path); a
+  1-block step in a 2-high bore leaves a 1-high opening, so the random 2 x 2 courses have curves only.
+- The heuristic is an estimate (a weighted A*): the fields' and the long random tunnels' first plans are partial within
+  2 s and the flight relies on re-planning; a distance field through the bore would guide the search better. The
+  lattice's buckets and the risk weight are untuned.
+- The landing goal is flown offline only (a 1 x 1 cell in open air: a brake and the settle), not the brake / elevator
+  landings of decision 0057 and not on the server; the stacked rockets, the slot switch and the impact threshold waited
+  for the envelope's measurements (`stackRockets` is off).
+- Closed by decision 0064: `flyRoute` was the e2e's entry only and the live driver's rocket plumbing duplicated the
+  controller's; the brain's `route` phase and `rocket.ts` are the integration.
+- On the server the 3-high staircase is climbed but scraped (8 to 13 of flyIntoWall): the takeoff out of its flat
+  section has no complete plan at the margin of 0.15 once the jump is modelled as the server flies it (7 ticks of plain
+  jump before the glide). A takeoff primitive measured by the envelope (the jump's rise, the glide's first ticks, the
+  first rocket) is the next step, as is a planner heuristic that does not drown in the open air before an entrance (the
+  S-bend's partial first plans).

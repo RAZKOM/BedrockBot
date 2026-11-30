@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// decision 0137, docs/inventory.md "Junk", docs/home.md "Junk is never stored": the junk rule
+// decision 0137, docs/dev/inventory.md "The junk rule", docs/dev/home.md "Junk is never stored": the junk rule
 // (skills/inventory/junk.ts) and where it acts: which mob gear is junk and which is kept, the capped items, the collect
 // after a fight leaving junk on the ground, the unload never storing junk (it throws it away), the room chore's junk
 // step, and `!unload junk` taking the junk out of the home chests.

@@ -1,4 +1,4 @@
-// decision 0052, docs/home.md "Supply": the supply layer on the fake home of the logistics
+// decision 0052, docs/dev/home.md "Supply": the supply layer on the fake home of the logistics
 // tests (home-fakes.ts): what is available (loose, carried boxes, home chests), ensure (a carried box placed off
 // the cells to avoid, just what is missing taken out, the box picked up; the home route through `!bring`'s
 // withdrawal), stow (the surplus back into a carried box), the throwaway top-up; and `!bring`'s extract (a few

@@ -1,4 +1,4 @@
-// docs/flight.md "The landing looks at hostile mobs", decisions/0086: the landing's look at hostile mobs.
+// docs/dev/flight-landing.md "Hostile mobs at the landing", decisions/0086: the landing's look at hostile mobs.
 // The pure rules (landmobs.ts), the search's refusals and prices (landing.ts findLanding), the brain's look in the
 // approach and the elevator, and whole trips on the physics engine with scripted hostiles (fly-mobs-sim.ts): a creeper on
 // the landing cell and beside it, a zombie on it, a skeleton 10 off, a phantom overhead, and no mob at all, with the look

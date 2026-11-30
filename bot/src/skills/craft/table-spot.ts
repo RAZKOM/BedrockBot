@@ -1,4 +1,4 @@
-// Where a crafting table may be set down next to the bot (docs/early-game.md "Craft chains").
+// Where a crafting table may be set down next to the bot (docs/dev/early-game.md "Craft chains").
 // The crafter used the shulker box's spot rule (skills/container/stash.ts boxSpots), whose lid needs an empty cell over
 // the box: under a tree's leaves, or with leaf litter, flowers or a grass tuft that is not in the placer's replaceable
 // list round the feet, no cell passed, and `!craft wooden_pickaxe` ended with "no free cell next to the bot for a
@@ -9,7 +9,7 @@
 //     dug first, `cover` lists them), never a liquid, never a container or anything a click opens;
 //   - a full solid top under it that is not a built block (the caller's `built` rule) and no container;
 //   - not in the body.
-// docs/early-game.md "The iron age": with no such cell (a one-wide tunnel by the furnace it has just set down,
+// docs/dev/early-game.md "The iron age": with no such cell (a one-wide tunnel by the furnace it has just set down,
 // measured on a fresh world: `craft: no free cell next to the bot for a crafting table` after the smelt), a side cell of
 // natural stone or dirt that a carried tool harvests (the caller's `dig` rule) is dug first: not a falling block, none
 // over it, no liquid next to it, a full top under it. Last in the list.

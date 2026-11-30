@@ -276,7 +276,7 @@ rows and on the live kit's and the stone kit's `mixed-8`, on bds-pve and bds-gau
     night 1 and 1; the live kit's `mixed-8` 0 and 0 (damage 22.4 to 26.0, the poison's luck: `witchCrowd` leaves its
     sword alone). No kit `pillager-1` dies in about 6 in 10 either way (19 of 32 off, 19 of 31 on, three series). Not done:
     anything that places or digs or moves the body in a new way (cover from archers, a longer or faster run from a
-    following witch); see pve.md "Not met".
+    following witch); see 0079-never-die-to-mobs.md "Open points: after the flight".
 
 ## Addendum: Track M6 (2026-11-16)
 
@@ -309,7 +309,7 @@ tick by tick over whole runs, each rule A/B'd at 10 runs a side on its rows and 
     `seal-5` 0 and 0 (damage 29.0 to 25.2, 25.8 to 25.5, 14.9 to 8.8, 23.7 to 20.1); the live kit's `mixed-8` 0 and 0 in
     15 a side, where neither rule acts (a blade, and one skeleton and a witch through netherite are under `fleeHealth`;
     no line of either rule in its log): its damage, 18.6 and 24.0, is where the witch's poison landed. Not done: ground
-    other than flat cells, activities with no blade, anything that places blocks; see pve.md "Not met".
+    other than flat cells, activities with no blade, anything that places blocks; see 0079-never-die-to-mobs.md "Open points: after the flight".
 49. **No block is placed for archers.** Cover, a pillar and the seal-in were not built: `bareArcher` alone took the
     pillager cell to no deaths, and closing in between bolts is not needed with a blade (the stone and iron kits'
     `pillager-1` never died in Track M4). `sealIn` stays off (decision 27).
@@ -354,7 +354,7 @@ bds-gaunt.
     bucket a run at most, no death either side. The drink waits for the witch because she is taken to throw poison at
     a target that is not poisoned (the game's rule as known; not measured here, nor the drink with her alive). It ships
     on: without milk it does nothing, and the live bot carries none. The bot does not get milk by itself; whether it
-    carries some is the owner's choice (pve.md "What the bot should carry").
+    carries some is the owner's choice (../dev/pve.md "What the bot should carry").
 56. **Not taken.** Eating for regeneration (at food 20 about 1 health every 80 ticks against the poison's 1 every 25);
     the potion side step in her fight (decision 19 stands); a golden apple (kept for under 6 health; not measured
     against the poison); a guard that breaks off another fight for a witch.
@@ -459,3 +459,847 @@ each new rule was A/B'd from rest by night, and Track M6's A/B rows with deaths 
     appearing 2 off, 0 damage both ways, 5 of 5 killed against 2 of 5; a wooden pickaxe and no sword, 0 damage both
     ways, 5 of 5 killed both ways, 6 s against 20 s. **It ships off**: better in no cell. Details: docs/pve.md "A
     creeper in reach", ADR 0104.
+
+## Measured: early-game kits
+
+Decisions 32 to 38; how the rules work: docs/dev/pve.md "Early-game kits". bds-pve and bds-gaunt (BDS 1.26.60, normal
+difficulty), the gauntlet (`test/e2e/gaunt-mobs.test.ts`), 2026-11-16.
+
+**The screen** (one run a cell, the code before the five rules). Deaths / runs and the mean damage a run.
+
+| cell | iron day | iron night | none day | none night | stone day | stone night |
+|---|---|---|---|---|---|---|
+| zombie-1 | 0/1 0 | 0/1 0 | 0/1 17 | 0/1 3 | 0/1 0 | 0/1 0 |
+| husk-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 3 | 0/1 0 | 0/1 0 |
+| baby-1 | 0/1 0 | 0/1 0 | 0/1 8 | 0/1 3 | 0/1 0 | 0/1 0 |
+| drowned-1 | 0/1 0 | 0/1 0 | 0/1 18 | 0/1 0 | 0/1 0 | 0/1 0 |
+| zvillager-1 | 0/1 0 | 0/1 0 | 0/1 16 | 0/1 3 | 0/1 0 | 0/1 0 |
+| skeleton-1 | 0/1 0 | 0/1 0 | 0/1 15 | 0/1 17 | 0/1 0 | 0/1 0 |
+| stray-1 | 0/1 0 | 0/1 0 | 0/1 16 | 0/1 17 | 0/1 0 | 0/1 0 |
+| creeper-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| spider-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| cavespider-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| phantom-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| witch-1 | 0/1 0 | 0/1 0 | **1**/1 26 | **1**/1 23 | 0/1 0 | 0/1 0 |
+| enderman-1 | 0/1 0 | 0/1 0 | 0/1 7 | 0/1 0 | 0/1 0 | 0/1 0 |
+| pillager-1 | 0/1 1.9 | 0/1 1.4 | **1**/1 24 | **1**/1 24 | 0/1 4 | 0/1 7 |
+| slime-1 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| zombie-2 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 4 | 0/1 0 |
+| zombie-4 | 0/1 0 | 0/1 0 | 0/1 3 | 0/1 0 | 0/1 4 | 0/1 3 |
+| skeleton-2 | 0/1 1.9 | 0/1 1.9 | 0/1 19 | **1**/1 33 | 0/1 8 | 0/1 3 |
+| skeleton-4 | 0/1 3.3 | 0/1 3.8 | **1**/1 24 | **1**/1 25 | 0/1 8 | **1**/1 33 |
+| creeper-2 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| creeper-4 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| spider-2 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 2 | 0/1 0 |
+| spider-4 | 0/1 0 | 0/1 0.9 | 0/1 0 | 0/1 20 | 0/1 0 | 0/1 0 |
+| phantom-2 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| phantom-4 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 | 0/1 0 |
+| witch-2 | 0/1 2 | 0/1 1 | **1**/1 28 | 0/1 29 | 0/1 1 | 0/1 2 |
+| seal-5 | 0/1 9.8 | 0/1 13.8 | 0/1 33 | 0/1 0 | **1**/1 23 | **1**/1 28 |
+| mixed-4 | 0/1 1.9 | 0/1 0 | 0/1 10 | **1**/1 26 | 0/1 0 | 0/1 8 |
+| mixed-8 | 0/1 15.9 | **1**/1 27.9 | 0/1 12 | **1**/1 29 | 0/1 3 | 0/1 13 |
+| act-goto | 0/1 0 | 0/1 0 | 0/1 9 | 0/1 27 | 0/1 8 | 0/1 10 |
+| act-mine | 0/1 1.9 | 0/1 1.9 | 0/1 11 | 0/1 11 | 0/1 7 | 0/1 0 |
+| act-eat | 0/1 3.8 | 0/1 5.2 | 0/1 4 | 0/1 17 | 0/1 12 | 0/1 11 |
+| act-landed | 0/1 2.4 | 0/1 0 | 0/1 15 | 0/1 14 | 0/1 5 | 0/1 0 |
+| **all** | **0** of 33, 1.4 a run | **1** of 33, 1.8 a run | **4** of 33, 9.5 a run | **6** of 33, 9.8 a run | **1** of 33, 2.7 a run | **2** of 33, 3.6 a run |
+
+**The traces.** The stone kit's `skeleton-4` killed three skeletons and stood at home at 6 to 7 health while the fourth
+shot it dead from 10 to 15. In 17 of 26 stone-kit `seal-5` deaths the flight had a leg home in its last 10 s, at 1 to 6
+health, the skeletons 12 to 15 from home. The poison tick read as a hit was seen in the stone kit's `seal-5` and the iron
+kit's `mixed-8`. The iron kit's `mixed-8` death switched legs every 10 to 20 ticks. Over every flee tick of the screen
+the body had the sprint in 13 % of the `away` ticks, 32 % of `home` and 0 % of `far`, and covered 0.18 to 0.20 blocks a
+tick (a walk 0.216, a sprint 0.281).
+
+**Before and after** (the five rules off, then on, alternating, 5 runs a side a chunk, two chunks,
+`MOBS_AB_RULE=legHold,archerDuel,fleeLong,poison,shooterHome`; the `off` side is the code before the rules). Rows marked
+(r) were measured again from rest (decision 63: the gauntlet with every run from rest, 10 a side over both servers, the
+later rules off on both sides via `MOBS_RULES`, 0 harness reruns); their first numbers follow the table.
+
+| kit, time | cell | off: deaths, damage a run | on: deaths, damage a run |
+|---|---|---|---|
+| stone, night | `skeleton-4` | **6** of 10, 20.3 (r) | **0** of 10, 18.5 (r) |
+| stone, night | `seal-5` | **10** of 10, 25.3 (r) | **5** of 10, 28.9 (r) |
+| stone, night | `mixed-8` | **3** of 10, 28.6 (r) | **2** of 10, 26.6 (r) |
+| stone, night | `act-goto` | 0 of 3, 6.0 | 0 of 3, 1.3 |
+| stone, night | `act-eat` | 0 of 3, 10.3 | 0 of 3, 11.3 |
+| stone, day | `seal-5` | **7** of 10, 23.9 (r) | **0** of 10, 20.2 (r) |
+| iron, night | `mixed-8` | 0 of 10, 21.9 | 0 of 10, 27.1 |
+| iron, night | `seal-5` | **4** of 10, 17.5 (r) | **0** of 10, 17.4 (r) |
+| none, night | `witch-1` | **10** of 10, 26.9 (r) | **5** of 10, 29.3 (r) |
+| none, night | `skeleton-4` | **9** of 10, 26.7 (r) | **1** of 10, 22.8 (r) |
+| none, night | `pillager-1` | **10** of 10, 24.5 (r) | **9** of 10, 27.5 (r) |
+| live, night | `mixed-8` | 0 of 10, 26.8 | 0 of 10, 21.7 |
+
+First measured (off; on): stone `skeleton-4` 8, 22.2; 0, 18.8; stone `seal-5` 10, 24.1; 2, 25.3; stone `mixed-8` 6,
+26.5; 1, 16.1; stone day `seal-5` 6, 21.5; 1, 15.3; iron `seal-5` 7, 22.4; 3, 19.4; no-kit `witch-1` 9, 25.1; 2, 28.1;
+no-kit `skeleton-4` 7, 24.6; 3, 22.9; no-kit `pillager-1` 10, 26.6; 6, 27.2. Over the eight rows the rules take the
+deaths from 59 of 80 to 22 of 80 (first 63 to 18); the stone `seal-5` and the no-kit `witch-1` and `pillager-1` rows keep
+more deaths on the `on` side than first measured, the stone `mixed-8` row's `off` side fewer.
+
+The live kit with the rules on, every cell once by night: 0 deaths in 33, 1.4 damage a run (the code before: 0 of 99,
+1.3 a run). The iron kit's `mixed-8` damage is the witch's poison landing or not (29 to 30 in the runs it landed, 1.4 to
+4.7 in the others; 7 of 10 off, 9 of 10 on), not a floor: no flee in 8 of 10 runs either side. Its off side in the series
+before the last change died 3 times in 10.
+
+**How the rules came in** (the same A/B, 5 or 10 runs a side, the stone kit by night unless it says otherwise; `off` is
+the code before the rules each time):
+
+| step | rows | off | on |
+|---|---|---|---|
+| `legHold`, `archerDuel` | `skeleton-4`; `seal-5` (10 a side) | 5 of 10; 10 of 10 | 3 of 10; 7 of 10 |
+| and `fleeLong` | `skeleton-4`; `seal-5` (5 a side) | 5 of 5; 5 of 5 | 2 of 5; 2 of 5 |
+| `fleeLong` alone, the other two on | `skeleton-4` (5 a side) | 2 of 5 | 1 of 5 |
+| the three | iron `mixed-8` (5 a side) | 0 of 5 | 1 of 5: poisoned to 1.2, then a duel with a skeleton at 2 to 4 (the poison tick read as a hit) |
+| `poison`, `shooterHome` (first form), the three on | `seal-5` (10 a side) | 9 of 10 | 5 of 10 |
+| all five, the duel's floor of 5, low health counting the poison, the at-home flee from witches too | `seal-5`; `skeleton-4`; iron `mixed-8`; stone `mixed-8` (10, 10, 10, 5 a side) | 10; 6; 3; 0 | 5; 1; 0; **2 of 5** |
+| the last change: low health the health itself, the at-home flee from archers only | the before-and-after table | | |
+
+The step before the last made the stone kit's `mixed-8` worse: poisoned, its low health counted 1, so it fled from the
+witch who poisoned it in 4 of 5 runs (1 of 5 off); she walked after it at 12 to 15 blocks and her harming killed it at 1
+health 100 and 150 blocks out.
+
+**Not taken.** `archerSprint` (the approach to an archer sprinting), `skeleton-4`, 5 runs a side: the fights cleared in
+17.6 s against 15.1, damage 20.6 against 14.6, 1 death against 0. **`sealIn` with the rules** (the seal alone A/B'd,
+`legHold` and `archerDuel` on, the stone kit's `seal-5` by night, 5 a side): 4 deaths of 5 off, 2 of 5 on, and both
+runs in which it sealed lived; the measured case for turning it on with an early kit, n 5, flat ground only.
+
+**The `!test mobs` clear.** Before the server count, a `bare` series cleared a run `cleared in 7.6 s` after a flee of
+96 blocks with its mobs alive.
+
+## Open points: early-game kits
+
+- **The bar (no death under every activity) is not met for the early kits.** On the final code the stone kit still died
+  2 in 10 in `seal-5` by night, 1 in 10 in `mixed-8` and in `seal-5` by day; the iron kit 3 in 10 in `seal-5`; the `none`
+  kit 2 to 6 in 10 against one witch, four skeletons or one pillager. The remaining deaths: the witch's harming (6, which
+  armour does not reduce) while guard fights her at 6 or 7 health with skeletons shooting (the iron kit, 2 of 3); arrows
+  while the poison holds the bot at 1 to 4 (the archer duel's floor leaves it to the flight on foot, which archers
+  outrange); a witch who walks after a far flight and throws harming at 1 health 150 blocks out; once a home leg that ran
+  past a skeleton 5 to 10 off. A bot with no blade has no answer to archers in the open but distance; the seal-in is the
+  measured one and it ships off. Open: keeping out of a witch's throw at 6 health or under.
+- **Not run on the Realm.** The early kits cannot be set up there (no cheats), so `!test mobs` has no kit option.
+- The rows are flat grass, guard radius 16, home on the spot; cliffs, caves and water are not in them.
+
+## Measured: witches and arrows under poison
+
+Decisions 39 to 44; how the rules work: docs/dev/pve.md "Witches and arrows under poison". bds-pve and bds-gaunt (BDS
+1.26.60, normal difficulty), the gauntlet with the early kits, 2026-11-16.
+
+**Clean cells.** On 2026-11-16, 10 spots were not clean: one with oak planks at feet and head (a seal-in's wall), four
+filled with stone to head height. Proof: pve-combat four runs (13 cases each), pve-testmobs two runs (8 of 8 each), 21
+gauntlet logs: no `inWall` or suffocation anywhere, 0 harness reruns in the gauntlet. The pve-combat runs that failed
+failed on non-harness cases (the leftover flight, once; a kit bite in the weapon-pull case, fixed with full food).
+
+**The rows that still killed** (the code of decisions 32 to 38, 10 runs a side; deaths, mean damage a run, the median of
+each run's lowest health):
+
+| kit, time | cell | deaths | damage | lowest (median) |
+|---|---|---|---|---|
+| stone, night | `seal-5` | **4** of 10 | 25.4 | 1 |
+| stone, night | `mixed-8` | **3** of 10 | 28.5 | 1 |
+| stone, night | `witch-2` | 0 of 10 | 3.7 | 19 |
+| iron, night | `seal-5` | 0 of 10 | 19.0 | 8.6 |
+| none, night | `witch-1` | **2** of 10 | 23.2 | 1 |
+| none, night | `witch-2` | **2** of 10 | 21.8 | 1 |
+| none, night | `skeleton-4` | **2** of 10 | 21.4 | 5 |
+
+With the `off` sides of the A/B series below (the same code) the stone kit's `seal-5` died 8 times in 30 and its
+`mixed-8` 4 times in 30. The traces: the way home past the archer killed all three stone `mixed-8` deaths, two of four
+stone `seal-5` deaths, one of the two `none` `skeleton-4` deaths and one `none` `witch-1` death; the bite in the witch's
+reach both `none` `witch-2` deaths; the witch first with archers shooting two of four stone `seal-5` deaths. bds-pve
+sends a skeleton 24, 40 and 56 blocks off and not one 72, 88 or 104 off (pve-m5 `range`).
+
+**Each rule on its rows** (5 runs a side a chunk, the other rules as they were then; deaths, mean damage, lowest median):
+
+| rule | kit, cell | off | on |
+|---|---|---|---|
+| `shooterWay` (no memory yet) | stone `mixed-8` | 1 of 10, 21.8, 1.5 | **0** of 10, 24.6, 1 |
+| `shooterWay` (no memory yet) | stone `seal-5` | 3 of 10, 24.7, 1 | **0** of 10, 24.9, 1 |
+| `shooterWay` | none `pillager-1` | 6 of 10, 27.9, 0 | 5 of 10, 27.8, 0.5 |
+| `shooterWay` (again) | none `pillager-1` | 6 of 10, 25.9, 0 | 4 of 10, 25.0, 1 |
+| `poisonBite` (`shooterWay` on) | none `witch-2` | 0 of 10, 27.4, 1; 24 bites | 0 of 10, **15.7**, 3.5; 3 bites |
+| `witchCrowd` (the others on) | stone `seal-5` | 1 of 10, 29.1, 1 | 1 of 10, 28.8, 1 |
+| `witchCrowd` (the others on) | iron `seal-5` | 1 of 10, 22.6, 1.6 | **0** of 10, **15.0**, 8.9 |
+
+On the live kit's `mixed-8` an early form of `witchCrowd` (any blade) took the lowest health's median from 5.3 to 1.4 in
+5 runs a side.
+
+**Before and after** (`MOBS_AB_RULE=shooterWay,poisonBite,witchCrowd`: the three off then on, alternating, 5 a side a
+chunk, one chunk on each server; deaths, mean damage a run, lowest median). Rows marked (r) were measured again from rest
+(decision 63); first numbers below.
+
+| kit, time | cell | off | on |
+|---|---|---|---|
+| live, night | `mixed-8` | 0 of 10, 22.4, 1.6 | 0 of 10, 26.0, 1.3 |
+| stone, night | `mixed-8` | 0 of 10, 24.5, 1 | 0 of 10, 24.8, 1 |
+| stone, night | `seal-5` | **1** of 10, 24.6, 1 (r) | 0 of 10, 27.6, 1 (r) |
+| stone, day | `seal-5` | 0 of 10, 20.3, 2 (r) | **1** of 10, 22.5, 1.5 (r) |
+| iron, night | `seal-5` | **1** of 10, 23.5, 1.9 (r) | 0 of 10, 21.1, 1.7 (r) |
+| iron, night | `mixed-8` | **1** of 10, 26.7, 1.6 (r) | 0 of 10, 24.6, 1.7 (r) |
+| none, night | `witch-1` | **2** of 10, 28.6, 1 (r) | 0 of 10, 24.8, 1 (r) |
+| none, night | `skeleton-4` | **3** of 10, 21.5, 2.5 (r) | 0 of 10, 23.5, 4 (r) |
+| none, night | `pillager-1` | **7** of 10, 26.6, 0 (r) | **3** of 10, 26.4, 2 (r) |
+| none, night | `mixed-8` | 0 of 10, 14.9, 11 | 0 of 10, 14.4, 9.5 |
+| stone, night | `act-goto` | 0 of 4, 2.0, 18 | 0 of 4, 4.5, 16 |
+| stone, night | `act-eat` | 0 of 4, 14.5, 7.5 | 0 of 4, 12.0, 10.5 |
+| stone, night | `skeleton-4` | 0 of 10, 16.8, 7.5 | 0 of 10, 18.7, 4 |
+
+First measured (off; on): stone `seal-5` 1, 25.5, 1; 1, 24.0, 1; stone day `seal-5` 2, 19.9, 1.5; 0, 19.2, 4.5; iron
+`seal-5` 1, 20.4, 1.9; 0, 15.6, 12.9; iron `mixed-8` 1, 22.5, 1.5; 0, 17.9, 1.9; no-kit `witch-1` 4, 30.1, 1; 0, 16.4,
+1; no-kit `skeleton-4` 4, 21.0, 3.5; 0, 20.0, 5; no-kit `pillager-1` 7 of 12, 27.7, 0; 10 of 11, 27.5, 0. Over the seven
+rows 15 deaths in 70 off and 4 in 70 on (first 20 in 72 and 11 in 71). The witch rows' damage gap (30.1 to 16.4) and the
+iron `seal-5` lowest median of 12.9 did not come back; the no-kit `pillager-1` row now goes the rules' way (7 to 3),
+where it first went the other (7 to 10). Every run of this table and the per-rule table: 0 harness reruns.
+
+- **The live kit** died in none of 20; its damage went up 22.4 to 26.0 and the lowest health's median down 1.6 to 1.3.
+  The runs that took the most on either side are the ones the witch's poison landed in (its 1 point a second down to 1,
+  then an arrow). `witchCrowd` leaves a netherite sword alone, and the other two act only in a flight below
+  `fleeHealth`, which most of the live kit's runs never start: the difference is where the poison landed, not a rule.
+- **`pillager-1` with no kit** is the same either way in the first series: the 12 and 11 above with the two `shooterWay`
+  series make 19 deaths in 32 off and 19 in 31 on; no poison and no witch there, so `shooterWay` is the only rule that
+  can act. With decisions 32 to 38 on: 6 in 10. From rest: 7 of 10 off, 3 of 10 on (the first series ran while a run
+  after a death started with the bot walking off its spot).
+
+## Open points: witches and arrows under poison
+
+- **A crossbow with no blade and no armour.** `none` `pillager-1` died in about 6 runs in 10: the pillager follows the
+  flight on foot at 9 to 16 and hits 4 at a time; every death's last 10 s are the `far` leg with the pillager in line of
+  sight. Running does not outpace it and the bot has nothing to fight it with; cover, a block between, a pillar place
+  blocks. (Decisions 45 and 59 answered it for a bot with no blade.)
+- **The fight at home against 3 archers and a witch.** The stone kit's one night `seal-5` death on the `on` side: a
+  fight at home at 8 to 13 health with three skeletons and a witch; one throw (6) and one arrow (4) are more than the
+  margin over `fleeHealth` 8. (Decision 47, `volley`.)
+- **A fight among several archers above `fleeHealth`.** In one `none` `skeleton-4` death guard fought a skeleton at 13
+  health with three more 4 to 15 off; two arrows took 9 to 0 in under a second. (Decision 47.)
+- **The lowest health stays at 1** in many rows on both sides: the poison holds the health at 1 and the rules keep the
+  bot alive there, they do not keep it higher.
+- **Activities.** Only `act-goto` and `act-eat` with the stone kit were run again (4 runs a side, no death either side).
+- **The Realm.** No early kit can be given there; the Realm recipe checks that the rules act and that the live kit's
+  series stay clean.
+
+## Measured: archer groups, crossbows
+
+Decisions 45 to 50; how the rules work: docs/dev/pve.md "Archer groups, crossbows". bds-pve and bds-gaunt (BDS 1.26.60,
+normal difficulty), the gauntlet, 2026-11-16.
+
+**The traces.** `none` `pillager-1` by night, the code of decisions 39 to 44, 6 runs traced whole (`MOBS_TRACE_ALL=1`):
+4 of 6 died (`death.attack.arrow`), 25.8 damage a run. Every bolt that landed did 4.
+
+| part of the run | bolts | ticks there | a bolt every | median ticks between bolts | sprinting |
+|---|---|---|---|---|---|
+| guard, a fist chasing it | 17 | 1 245 | 73 ticks | 47 | 22 % |
+| the flight's `away` leg | 11 | 723 | 66 ticks | 47 | 46 % |
+| the flight's `far` leg | 7 | 3 675 | 525 ticks (26 s) | 276 | 38 % |
+
+In these runs no bolt landed from farther than 9.6; the `far` leg's bolts killed at 1 to 6 health.
+
+**Before and after** (`MOBS_AB_RULE=volley,bareArcher`; the `pillager-1` row `bareArcher` alone; the rules off then on,
+alternating, 5 a side a chunk, one chunk on each server; deaths, mean damage a run, lowest median). Rows marked (r) were
+measured again from rest (decision 68: 10 a side, 5 a side a chunk, `pillager-1` one chunk on each server, `skeleton-4`
+both on bds-gaunt, `MOBS_RULES=witchRush=false,milkCure=false,followRun=false`, 0 harness reruns).
+
+| kit, time | cell | off | on |
+|---|---|---|---|
+| none, night | `pillager-1` | **4** of 10, 25.7, 1 (r) | 0 of 10, 12.7, 13.5 (r) |
+| none, night | `skeleton-4` | **1** of 10, 22.6, 4 (r) | 0 of 10, 3.7, 16 (r) |
+| none, night | `mixed-8` | 0 of 10, 16.8, 7 | 0 of 10, 0.3, 20 |
+| stone, night | `seal-5` | 0 of 10, 29.0, 1 | 0 of 10, 25.2, 1 |
+| stone, night | `mixed-8` | 0 of 10, 25.8, 1 | 0 of 10, 25.5, 1 |
+| stone, night | `skeleton-4` | 0 of 10, 14.9, 7 | 0 of 10, 8.8, 12 |
+| iron, night | `seal-5` | 0 of 10, 23.7, 1.8 | 0 of 10, 20.1, 1.8 |
+| live, night | `mixed-8` | 0 of 15, 18.6, 1.8 | 0 of 15, 24.0, 1.1 |
+
+First measured: `pillager-1` **8** of 10, 23.9, 0 against 0 of 10, 2.9, 20 (and the `on` side from rest 0 of 10, 14.3,
+11); `skeleton-4` **1** of 10, 19.6, 4.5 against 0 of 10, 2.7, 16.5. The 2.9 and 20 were a harness fault: 8 of those 10
+`on` runs came after an `off` run's death and started with the bot walking off its spot, out of the pillager's reach
+("Measured: a run starts at rest" below); the same applies to one `on` run of no-kit `skeleton-4` (0 damage after
+the one death off; the other 9 took 3.0 a run). Every run of this table: 0 harness reruns. The no-kit rows, stone
+`seal-5` and half of stone `mixed-8` ran before two later details of `volley` (the armour term, which is 0 with no
+armour, and the cap of 6 on a blamed hit); the other rows ran on the final code.
+
+- **No kit.** With `bareArcher` the bot runs from the first archer in sight at full health and the pillager follows it
+  the whole minute, a bolt from 8 to 9.9 blocks about every 18 s. The other mobs of `mixed-8` do not catch a bot that
+  runs from 20 health. One more `pillager-1` chunk on the final code (both rules): 4 deaths in 5 off, 0 in 4 on (its `on`
+  damage, 2.8 a run, has the same fault: 3 of the 4 came after a death; the last run stopped on a truth-pack timeout, a
+  harness error).
+- **The Realm's kit with the blades stowed** (`pve-testmobs`, the `bare` cases: a netherite sword moved out of the
+  hotbar, the elytra, rockets, `fleeFly` on; `!test mobs skeleton4 1 bare 40s`): with `bareArcher` the bot ran on foot
+  from the start, damage 0, lowest health 20, in both cases, and the elytra flee was not asked (it is below 14).
+- **On the Realm, the blades stowed** (2026-11-17, `!test mobs skeleton 5 bare` and `pillager 5 bare`, netherite worn):
+  with the rule as first merged (a blade in the hotbar only) the bot ran from one archer at 20 health, every run alive
+  (damage 0.3 and 0.5 a run) but cleared 0 of 5 each, where `skeleton4 5 bare` had cleared 5 of 5 before.
+- **Stone `seal-5` by night** died in neither side of these 20 runs. With `volley` the flight started at a median of 9
+  health against 6 (on two runs at 20: four skeletons and a witch in sight before any hit are 22), and the damage fell
+  29.0 to 25.2; the lowest health stays at 1.
+- **Stone `skeleton-4`**: with `volley` the damage fell 14.9 to 8.8 and the lowest median rose 7 to 12 (four skeletons in
+  sight count 16 against no armour before they hit, so the flight can start at 16 rather than under 8).
+- **The live kit** died in none of 30; neither rule acted (no line of either in the bot's log of a third chunk,
+  `GAUNT_VERBOSE=1`). The damage is where the witch's poison landed: 9 of 15 runs off and 13 of 15 on took more than 10
+  from it, the others 0.9 to 10 in all.
+- **The witch's distance on the live kit.** On the Realm the poison of one splash lasted longer than before (4 of 5
+  runs), so whole-run traces of the live kit's `mixed-8` with decisions 40 to 43 off and on (5 runs a side): poisoned in
+  3 of 5 runs either way; 6, 27 and 28 poison hits off, 14, 28 and 28 on; the witch at 1.8 to 6.8 blocks in the 30
+  ticks before the poison started off, 2.7 to 4.3 on; the median distance to her while the fight had her as its target
+  7.8 off, 7.3 on. No sign that the bot fights her from closer with those rules; how long one splash poisons depends on
+  how near it lands.
+
+**The flank case.** `PVE_FLANK_GEAR=keep`, 15 runs a side, no failure: one of 60 zombies took 8 hits at 2.8 where the
+rest took 4 or 5 at 4.1 to 4.6. `PVE_FLANK_GEAR=diamond` (1.1 to 1.3 a hit): 0 and 1 of 2 zombies dead after 1 202
+ticks in 2 of 2 runs, the log showing the flight starting at 6 health in the middle of the pair. With the fix and the
+diamond zombie: 8 of 8 runs both dead (194 to 307 ticks), no flight.
+
+## Open points: archer groups, crossbows
+
+- **Ground other than flat grass.** On a hillside, in a ravine or in a forest the run may be slower or the line may break
+  sooner; not measured.
+- **Activities with no blade.** `bareArcher` starts the flight from full health whatever the bot is doing, so a job done
+  with no blade stops while an archer is in sight within 16. No activity was run with the `none` kit; the stone kit's
+  activity rows have a blade and were not run again.
+- **`volley` against deaths.** The one stone `seal-5` death by night did not come back on either side (0 of 20), so what
+  `volley` is shown to do is start the flight earlier (median 9 against 6) and lower the damage (29.0 to 25.2, iron
+  `seal-5` 23.7 to 20.1), not save a run that died.
+- **The lowest health stays at 1** with the witch's poison, on both sides, for the stone and iron kits.
+- **The flight during a fight called directly.** How a fight started by a skill (not by guard) ends when the flight
+  starts was not changed; the flank case keeps the bot out of the flight.
+- **The Realm.** No early kit can be given there; the rules' effect on deaths is measured on the test servers only.
+
+## Measured: the live kit's margin
+
+Decisions 51 to 57; how the rules work: docs/dev/pve.md "The live kit's margin". bds-pve and bds-gaunt (BDS 1.26.60,
+normal difficulty), the gauntlet by night, `MOBS_POISON_WAIT=1` and `MOBS_TRACE_ALL=1`, 2026-11-16. One `seal-5` series
+without the poison wait read a median lowest health of 12 with the poison still on.
+
+**Where the health goes** (the code of decisions 45 to 50, 15 runs a cell):
+
+| cell | deaths | damage a run | poison | harming | arrow | melee | lowest median (p10) | poisoned |
+|---|---|---|---|---|---|---|---|---|
+| `mixed-8` | 0 | 21.0 | 16.7 | 2.7 | 1.3 | 0.2 | 1.7 (1.1) | 13 of 15 |
+| `witch-1` | 0 | 0 | 0 | 0 | 0 | 0 | 20 (20) | 0 of 15 |
+| `witch-2` (13 runs) | 0 | 24.5 | 24.5 | 0 | 0 | 0 | 1 (1) | 11 of 13 |
+| `seal-5` | 0 | 28.7 | 26.5 | 0.3 | 1.8 | 0 | 1.2 (1) | 15 of 15 |
+
+`mixed-8`: in 10 of 15 runs the health went under 6; 6 of them stood at home with nothing running, 2 were walking home, 1
+was in the flight's `far` leg, 1 in guard's fight with the witch. `witch-2`: all 11 runs under 6 stood at home;
+`seal-5`: 13 of 15 (1 in the `far` leg, 1 in guard). Only 2 of 15 `mixed-8` runs saw no potion before she died.
+
+**Before and after** (15 runs a side; deaths, mean damage a run, the median of each run's lowest health and its 10th
+percentile, poison included). `witchRush`: `MOBS_AB_RULE=witchRush`, off then on, alternating, 5 a side a chunk over both
+servers (`witch-1` and `witch-2` in larger chunks; `witch-2` has 16 off). `milkCure`: `MOBS_MILK=2` and
+`MOBS_AB_RULE=milkCure`, with `witchRush` on both sides.
+
+| cell | before | `witchRush` | `witchRush`, 2 buckets, `milkCure` off | `witchRush` and `milkCure` |
+|---|---|---|---|---|
+| `mixed-8` | 0 of 15, 21.0, 1.7 (1.1) | 0 of 15, 7.1, 18.8 (1.1) | 0 of 15, 15.1, 6.5 (1) | 0 of 15, 4.1, 18.4 (11) |
+| `witch-1` | 0 of 15, 0, 20 (20) | 0 of 15, 0, 20 (20) | - | - |
+| `witch-2` | 0 of 16, 22.0, 1 (1) | 0 of 15, 29.0, 1 (1) | 0 of 15, 23.2, 1 (1) | 0 of 15, 3.0, 17 (17) |
+| `seal-5` | 0 of 15, 28.7, 1.2 (1) | 0 of 15, 17.9, 1.3 (1) | 0 of 15, 16.2, 1.2 (1) | 0 of 15, 4.5, 17.9 (11.9) |
+
+No run of these 211 died; no harness rerun. After the move to minecraft-data 3.119.0, one more `mixed-8` chunk with both
+rules as one A/B (`MOBS_AB_RULE=witchRush,milkCure`, 2 buckets, 5 a side): off 0 of 5, 24.1, 1.9 (1.2); on 0 of 5,
+4.5, 19.1 (11.1).
+
+- **`mixed-8` with the rush.** She died at a median tick 86 (63 to 289) against 225, before her first potion in 9 of 15
+  runs against 2; poisoned runs 13 to 4 of 15. The third column is the same code again (its milk is not drunk): poisoned
+  8 of 15, lowest median 6.5. Over the 30 rush runs, 12 were poisoned against 13 of 15 before; where a potion lands it
+  still takes the bot to 1 or 2, so the 10th percentile does not move without milk.
+- **`seal-5`.** The rush cut the poisoned runs 15 to 9 of 15 and the damage 28.7 to 17.9; the median of the lowest
+  health stays about 1. Her fight starts at a median tick 33 (20 to 36) against 6 to 11 in `mixed-8`; with the rush she
+  died at a median tick 91 against 125, before her first potion in 5 of 15 runs against 0.
+- **`witch-2`.** Every run was poisoned (13 of 16 before) and the damage rose 22.0 to 29.0 (a splash that lands nearer
+  poisons longer); the lowest health was 1 on both sides; milk takes it to 3.0.
+- **Milk.** Drunk in 6 of 15 `mixed-8` runs, 5 of 15 `seal-5` runs and 15 of 15 `witch-2` runs, one bucket a run every
+  time. With it no run went under 6 in any cell; the 10th percentile of the lowest health rose from 1 to 11 or more.
+- **The early kits** (2026-11-17, `MOBS_AB_RULE=witchRush,milkCure`, 10 runs a side by night): 0 deaths in all 140. Off
+  and on, damage and lowest median: no kit `pillager-1` 13.0, 11 and 14.0, 12; `skeleton-4` 4.3, 16 and 4.8, 16;
+  `mixed-8` 0 and 0; stone `seal-5` 17.3, 1 and 21.5, 1; `mixed-8` 27.8, 1 and 26.2, 1; `skeleton-4` 8.5, 12 and 5.7,
+  12; iron `seal-5` 18.1, 8.6 and 19.7, 1.5. The two sides run the same code for these kits. The no-kit `pillager-1`
+  damage is 13 to 14 also with the code before (8 runs: 14.1 a run, no death); the 2.9 of decision 45's first table was
+  the harness's.
+- **The Realm recipe's reference** (the test servers, whole runs): the rush 35 to 140 ticks; lowest median 18.8 with the
+  rush against 1.7 before.
+
+## Open points: the live kit's margin
+
+- **`witch-2` with the rush alone.** Two witches throw at once; the rush kills the first in time and the second's poison
+  lands. The lowest health stays at 1 there without milk.
+- **The `seal-5` lowest health without milk** is still about 1.
+- **Holding the ground at 1 to 4 health.** With the reflex on, `holdGround` (decision 23) keeps the bot fighting 1 to 3
+  melee mobs instead of the flight at low health. In 229 whole-run traces of the live kit, 98 runs went to 4 or under
+  and none had a melee mob within 8 at any of those ticks: the low health came from the poison after the fights. Whether
+  the hold should yield under some health is not measured.
+- **The Realm.** None of the rows ran there.
+- **Ground.** All rows ran on the gauntlet's flat cells; on broken ground the rush is no faster than the code before.
+
+## Measured: a run starts at rest
+
+How the gauntlet keeps it: docs/dev/pve.md "A run starts at rest". bds-pve and bds-gaunt (both BDS 1.26.60.6, normal
+difficulty; the containers date from 2026-10-30 and were not recreated, so the compose files' 1.26.65.1 had not taken
+effect for the runs of decisions 45 to 57 either), the gauntlet, no kit, `pillager-1`, by night, whole-run traces,
+2026-11-17. No change to the bot.
+
+**The same cell, runs that follow a run that lived** (`bareArcher` on, no A/B):
+
+| code | runs | deaths | damage a run | lowest median |
+|---|---|---|---|---|
+| `bareArcher` on its own base (before the stack move) | 5 | 0 | 11.2 | 14 |
+| `bareArcher` as merged | 10 | 0 | 11.5 | 13 |
+| the code after the home-chest milk change | 10 | 0 | 13.8 | 10 |
+
+The bot's code and the servers gave the same number; the order of the runs did not. The same A/B on the later code with
+the gauntlet as it was, 10 runs a side over both servers: off 8 deaths, 25.4, 0; on 0 deaths, 3.3, 20, with 7 of 10 `on`
+runs taking no damage (decision 45's first table: 8 deaths, 23.9, 0 and 0 deaths, 2.9, 20). By the run before:
+
+| `on` runs | old gauntlet: runs | bolts a run | damage a run | decision 45's rows: runs | damage a run |
+|---|---|---|---|---|---|
+| after an `off` run that died | 8 | 0.3 | 0.9 (7 with none) | 8 | 1.8 (6 with none) |
+| after an `off` run that lived | 2 | 3.5 | 13.0 | 2 | 7.5 |
+
+The early-kit rows of decision 57 ran `MOBS_AB_RULE=witchRush,milkCure`, where both sides are the same code for a bot with
+no kit; its no-kit runs never died, so no run there started off its spot.
+
+**The flight with no blade, from rest** (25 runs, each after a run that lived): 184 to 263 blocks in the minute, `flee:
+gave up (60 s)` in every run; 82 bolts landed, all on the `far` leg, all from 8.0 to 9.9 blocks, one every 358 ticks:
+3.3 a run, 12.4 damage, no death.
+
+**The start rule.** Before the wait for a death in the cleanup it caught one run in 21 (12.6 off its spot, after a death
+that came just past a run's 60 s); the final series had none. The row again, `MOBS_AB_RULE=bareArcher`, off then on, 5 a
+side a chunk, one chunk on each server: no kit `pillager-1` off **6** of 10, 27.4, 0; on 0 of 10, 14.3, 11. Every run
+started on its spot with nothing running and the pillager at 7.0. The 6 `on` runs right after a death took 14.5 a run,
+the 4 after a run that lived 14.0. With the first version of the start rule (no wait for a death in the cleanup; the run
+it caught was run again): off 6 of 10, 27.7, 0; on 0 of 10, 11.7, 12.5.
+
+## Open points: a run starts at rest
+
+- **The run does not shake the pillager.** It follows for the whole 60 s and about 250 blocks and lands a bolt every
+  18 s; at the end of the flight (`gave up`) guard takes it up again with a fist. (Decisions 58 to 69.)
+- Only the runs right after a death started off their spot; the A/B rows with deaths on both sides were run again from
+  rest (decisions 63 and 68).
+
+## Measured: losing a following archer
+
+Decisions 58 to 63; how the rules work: docs/dev/pve.md "Losing a following archer". bds-pve and bds-gaunt (both BDS
+1.26.60.6, normal difficulty, not recreated), the gauntlet with every run from rest, by night, whole-run traces,
+2026-11-17.
+
+**The long case** (no kit, `MOBS_SECONDS=240`, the code before these rules with `bareArcher` on, 10 runs a cell):
+
+| cell | deaths | damage a run | lowest median | flights given up (60 s) | end: blocks from the spot (median, range) | home again |
+|---|---|---|---|---|---|---|
+| `pillager-1` | **9** of 10, at 66 to 137 s (median 101) | 29.9 | 0 | 11 | 389 (281 to 557) | 0 of 10 |
+| `skeleton-4` | 0 of 10 | 7.6 | 15.5 | 14 | 59 (2 to 100) | 2 of 10 |
+
+- **The pillager.** About 250 blocks a minute, 8 to 15 behind, a bolt about every 15 s. At the give-up guard fist-chased
+  it in 7 of 11 cases (44 damage over the 11 give-ups in the 5 s after them). 9 runs died in the second minute on the
+  second flight; the one that lived had the pillager walk off at the start.
+- **The skeletons** (movement 0.25 against the pillager's 0.35, about a sprint) stay 15 to 40 off and are reported gone
+  at 121 to 215 s in 8 of 10 runs. After the first flight's minute the bot stands 55 to 100 out (84 s idle a run) and
+  flips `home -> far` 43 times over the 10 runs. (First written as a despawn at random 32 or more out; not a despawn,
+  decision 64.)
+
+**Each rule on its rows** (from rest, by night, 120 s a run; `MOBS_AB_RULE=<rule>`, off then on alternating, 2 or 3 a
+side a chunk over both servers; deaths, mean damage a run, lowest median):
+
+| rule (the others) | kit, cell | off | on |
+|---|---|---|---|
+| `followRun` (`bareArcher` on) | none `pillager-1`, 10 a side | **6** of 10, 28.2, 0 | 0 of 10, 9.7, 13.5 |
+| `followRun` | none `skeleton-4`, 10 a side | 0 of 10, 6.7, 16 | 0 of 10, 1.9, 20 |
+| `sprintJump` (`followRun` on) | none `pillager-1`, 15 a side | 0 of 15, 13.7, 11 | 0 of 15, **2.7**, 17 |
+| `sprintJump` (`followRun` on) | none `skeleton-4`, 10 a side | 0 of 10, 8.5, 16 | 0 of 10, 4.0, 16.5 |
+| `craftBlade` (`followRun` on) | `mats` `pillager-1`, 15 a side | 0 of 15, 13.8, 10 | 0 of 15, **5.3**, 13 |
+| `craftBlade` (`followRun` on) | `mats` `skeleton-1`, 8 a side | 0 of 8, 5.8, 20 | 0 of 8, 3.5, 16 |
+
+`mats` is the `none` kit with 4 cobblestone, 2 sticks and 4 oak planks. One harness run (not at rest) in the first
+`followRun` series was run again; none in the others. The `followRun` rows are the rule after its fix; the `sprintJump`
+and `craftBlade` rows ran with `followRun` as first built.
+
+- **`followRun`.** With the legs to `FLEE_FAR` the body sprinted on 34 % of the `far` leg's ticks (0.220 blocks a tick)
+  and 91 bolts landed in 16 runs; with the long leg 67 % (0.247) and 46 in 17. At the minute's end guard took the body
+  for a fist chase after 14 of the `off` side's 16 give-ups; with the rule after 3 of 18 (the pillager out of sight at
+  that tick). The pillager still follows (median 11.4 either side). As first built: the `home` leg in 14 of 17 `on`
+  runs, 34 legs, the pillager a median 13 off (`far -> home (home clear), nearest threat 16.6`, then `home -> far` at
+  10.9 within 0.75 s); `pillager-1` 16 a side 7 of 16, 27.7, 1 against 0 of 16, 12.4, 11; `skeleton-4` 10 a side 0,
+  5.4, 16 against 0, 4.4, 16. With the fix, after the `on` side's 10 give-ups guard started a fight within 1 s 4 times
+  (the pillager in guard's radius before the flight sees it), with 4 damage in the 5 s after them (`off`: 9 times, 48);
+  home legs came only in one run, with the pillager gone from the bot's view. No run on either side got home within the
+  2 minutes (`skeleton-4`: 1 of 10 off, 0 of 10 on; the bot ends a median 62 out with the rule against 100).
+- **`sprintJump`.** On the `far` leg the body moved at 0.271 blocks a tick against 0.254, the pillager's median distance
+  was 14.2 against 11.2, and 3 bolts landed on that leg in 15 runs against 47. The food at the end: a median of 13
+  (lowest 13, no run ate) against 16 (every run ate).
+- **`craftBlade`.** The sword was in the hotbar 1.7 to 1.9 s after the start in 15 of 15 runs (the table crafted from
+  the planks, placed, used, left standing); guard killed the pillager at a median 5.4 s, one or two bolts in. A lone
+  skeleton died at a median 5.7 s. As first built, with more archers near: `skeleton-4`, 6 a side, 9.7 to 10.2 damage,
+  the lowest median 14.5 to 12.5.
+
+**Not taken.** `coverLeg`: `MOBS_TERRAIN=walls`, `pillager-1`, 90 s: off 0 of 3, 10.3 a run; on **4 of 4** died, at 18
+to 34 s. `fleeDoors`: `MOBS_TERRAIN=doors`, the gate the bot left by open at every 5 s sample in 4 of 4 runs, as with it
+off; the pillager left the room behind the bot by 11 s in every run (damage 6.5 and 4.8 a run in 40 s). `sealFollowed`:
+`pillager-1`, 10 a side: off 0 deaths, 16.7, 9.5; on **4** deaths (70 to 75 s), 17.3, 5.5.
+
+**Decisions 32 to 44 from rest** (decision 63): the corrected rows are in "Measured: early-game kits" and "Measured:
+witches and arrows under poison", marked (r).
+
+## Open points: losing a following archer
+
+- **Losing the pillager.** No rule shook it: with `followRun` (and `sprintJump`) it still followed each flight for the
+  whole minute at a median 11 to 14 blocks, and the flight still gave up after 60 s. Breaking its line of sight did not
+  help on flat ground; a flight that ends inside a closed room needs the gate close to outlive a re-plan.
+- **Ground other than flat.** A long leg on a hillside, in a forest or along a cliff has more turns, and the sprint-jump's
+  checks (`sprintJumpOk`) were exercised on flat ground only.
+- **Getting home.** The rules do not change the way home: with the pillager near the way home (`shooterWay`,
+  `shooterHome`) the bot stays out. (Decision 66, `backHome`, walks it home once nothing is near.)
+- **`craftBlade` with a table to walk to, an axe, or iron.** Every run crafted a stone sword from the inventory grid's
+  table; the wooden and iron recipes, a table already standing, and the craft with a melee mob coming were tested by unit
+  tests only. A table left standing on the Realm is a block left in the world.
+- **The Realm.** None of the rows ran there; `followRun` acts only with no blade carried, which the live kit never is.
+  On the test servers: 0 deaths in 10, 9.7 damage a run.
+
+## Measured: after the flight
+
+Decisions 64 to 69; how the rules work: docs/dev/pve.md "After the flight". bds-pve and bds-gaunt (both BDS 1.26.60.6,
+normal difficulty, not recreated), the gauntlet with every run from rest, by night unless a row says day, whole-run
+traces, 2026-11-17.
+
+**The long case with `followRun`** (no kit, `MOBS_SECONDS=240`, 10 runs a cell; deaths, mean damage a run, lowest
+median; the flights given up (60 s) and what came within 2 s of each; the end; home again within 3 of the spot after 20
+or more out):
+
+| cell | deaths | damage a run | lowest median | given up: then a flight, guard, nothing | end: blocks from the spot (median, range) | home again |
+|---|---|---|---|---|---|---|
+| `pillager-1` | 0 of 10 | 21.8 | 7.5 | 28: 23, 1, 4 | 1 094 (46 to 1 159) | 0 of 10 |
+| `skeleton-4` | 0 of 10 | 1.9 | 18.5 | 13: 0, 0, 13 | 22 (1 to 57) | 4 of 10 (141 to 234 s) |
+
+Before `followRun`: `pillager-1` 9 of 10 deaths, 29.9, 0, 389 out, 0 home; `skeleton-4` 0, 7.6, 15.5, 59 out, 2 home.
+
+- **The pillager.** Each flight gives up after its minute about 290 blocks on (median 291 of 28; 46 to 301), and the
+  next starts at once: about 1 100 blocks in four minutes. It keeps a median 12 to 14 behind in every minute; the bolts
+  land through the run (10, 15, 18 and 14 in minutes one to four over the ten runs, 5.7 a run). In the 5 s after the 28
+  give-ups the bot took 29 damage. The food falls to a lowest median of 12 (lowest 9); the bot eats its bread on the long
+  leg. In 2 of 10 runs the pillager dropped back on its own (once from 30 s, once from 160 s) and was reported gone 44 to
+  119 s later.
+- **The skeletons** stay 18 to 30 from the bot and 20 to 48 from the spot; the bot stands where the flight left it (133 s
+  idle a run) and gets home only on a later flight's own home leg (4 of 10).
+- **The flips.** 120 `home -> far` flips over the ten `skeleton-4` runs (before `followRun`: 43); 117 with the nearest
+  skeleton 22 to 24 off and none within 24 when the home leg began, the other 3 `shooterHome`.
+
+**What ends the chase** (240 s a run, no kit):
+
+| case | runs | deaths | damage a run | lowest median | the pillager's distance (median by minute) | runs it dropped back |
+|---|---|---|---|---|---|---|
+| night, 16 bread (the long case) | 10 | 0 | 21.8 | 7.5 | 12 to 14 | 2 |
+| noon, 16 bread (`MOBS_TIME=day`) | 3 | 1 (170 s) | 25.7 | 1 | 9 to 13 | 0 |
+| night, no food (kit `empty`) | 5 | **5** (167 to 224 s) | 23.4 | 0 | 12 to 13 | 0 |
+
+At noon one run died at 170 s on its eighth bolt (`shooterWay` kept it out at 4 health). With no food the food fell to 6
+at 156 to 201 s, the bolts came 8 to 30 s apart against about 30 before, and every run died 11 to 57 s later.
+
+**Each rule on its rows** (from rest, by night; `MOBS_AB_RULE=<rule>`, off then on, one a side a chunk (`backHome`) or two
+(`followHome`), the chunks over both servers, the other rules as shipped; deaths, mean damage a run, lowest median; home
+again):
+
+| rule | kit, cell | off | on |
+|---|---|---|---|
+| `backHome` | none `skeleton-4`, 240 s, 10 a side | 0 of 10, 2.6, 16.5; home 1 of 10 | 0 of 10, **1.2**, 20; home **8** of 10 |
+| `backHome` | none `pillager-1`, 240 s, 10 a side | 0 of 10, 22.8, 7; home 0 of 10 | 0 of 10, 23.3, 8; home 1 of 10 |
+| `followHome` | none `pillager-1`, the doors room, from 24 out, 120 s, 6 a side | 0 of 6, 11.3, 11; home 0 of 6 | 0 of 6, 5.8, 18; home **6** of 6 |
+| `followHome` | none `pillager-1`, flat, from 24 out, 120 s, 4 a side | 0 of 4, 3.8, 16.5; home 1 of 4 | 0 of 4, **18.8**, 8.5; home 4 of 4 |
+
+`MOBS_HOME_WAIT=1` on the `backHome` rows; `MOBS_TERRAIN=doors` is the roofless room (cobblestone 4 high, 12 from the
+spot each way, a closed fence gate in each side), the run starting 24 east of the spot, outside the east gate, with home
+ahead of the bot and the pillager summoned round it. 0 harness reruns; three `backHome` chunks ended on a truth timeout
+(two at once, one on each server, and one later on bds-gaunt) and were run again, the run each had written set aside.
+
+- **`backHome` with skeletons.** `home -> far` flips 160 to 8 over the ten runs. `flee: not home yet: an archer or a witch
+  within 16 of the way home` (or `of home`) held the walk 26 times over the ten runs; then 9 walks in 8 runs, a median
+  10 s to the home point, no damage on any. Home in 8 of 10 at 82 to 175 s (median 125); the two that stayed out were
+  held by a skeleton near home or the way and then flown from again (one still in a flight at the end). The `off` side
+  got home in 1 of 10, at 190 s, on a later flight's home leg.
+- **`backHome` with the pillager.** 37 flights against 38 over the ten runs, 28 give-ups against 29, the bot about 1 120
+  out at the end on both sides. In 1 of 10 `on` runs the pillager had dropped back by the first give-up (60 s), and the
+  bot walked the 275 blocks home in 52 s with no damage; in the one `off` run where it dropped back the bot stood 346 out
+  to the end.
+- **`followHome`.** In the room the bot was on the home point 8 to 9 s after the start in every run, the gate it came in
+  by shut behind it within 5 s in 5 of 6 (7 of 8 with two runs of a first look), and the pillager stood outside the
+  walls. In the sixth the gate stayed open: two bolts on the way in, the pillager inside by 11 s, two more took the bot
+  to 6 and a new flight ran it out of the room (27 damage). On flat ground the bot was home at 5 to 6 s with the
+  pillager following and nothing between: 18.8 a run against 3.8 for the long leg away.
+- **`archerNearWay`.** On bds-pve, in a `pve-m9` run with `backHome` off on both sides, the pillager dropped back past 24
+  and 14 samples (100 ms apart) of the home leg had it within 24. `pve-m9`, five runs one at a time on bds-pve,
+  `M9_TRACE=1` and the bot's log on: 5 of 5 on the code before the check, 5 of 5 with it. The earlier runs before the
+  check, with a gauntlet chunk on the other server: 3 of 5, the 2 failures with no second flight (the pillager dropped
+  back past 24 on a short `far` leg and was not seen again within the 75 s the case waits). In none of the ten later runs
+  did the pillager drop back, so the check acted in the unit tests only (m10-rules).
+- **Not taken: ending the flight once no archer follows within 24** (2 runs): 26 and 34 flights a run, the bot 449 and
+  572 blocks out, home in neither (off: 1 of 2). **The first build of `backHome`** walked in 1 of 5 `on` runs (after a
+  second flight that started farther out).
+
+**Decisions 45 to 49 from rest** (decision 68): the corrected rows are in "Measured: archer groups, crossbows", marked
+(r).
+
+## Open points: after the flight
+
+- **Losing the pillager.** Nothing ended its chase: not distance, not daylight; hunger ended the bot. With 16 bread the
+  bot lives the four minutes but runs about 1 100 blocks from home, and `backHome` cannot walk it back while the pillager
+  follows (home in 1 of 10, the run where it dropped back).
+- **A closed door behind the flight.** `followHome` reaches home with the pillager following, but the gate close is asked
+  of the walk and a flight's re-plan drops it (decision 62). On the home leg, which is not re-planned, the gate was shut
+  within 5 s in 7 of 8 runs; in the eighth it stayed open (not traced). The rule cannot know whether a home has walls, and
+  on open ground it is worse.
+- **Ground other than flat.** The walk home's checks (a skeleton within 16 of the way) were measured on flat ground only.
+- **Why the server reports a skeleton gone.** Not a despawn; not found.
+- **The Realm.** None of the rows ran there; both rules act only with no blade carried, which the live kit never is.
+- **`archerNearWay` in the gauntlet.** The gauntlet rows were not run again with the check.
+
+## Measured: the reflex in round 2
+
+Decision 15; how the reflex works: docs/dev/pve.md "The reflex". The bar for it on was the live kit's deaths and damage in
+`mixed-8` (and every other live-kit cell) not worse than the base code at the same number of runs. On the final code of
+round 2, `mixed-8`, 10 runs live and 5 with Knockback II (bds-gaunt and bds-pve):
+
+| series | kit | runs | deaths | damage mean (median) | witch's potions | runs her poison landed (10 or more) | other damage | lowest health (median) |
+|---|---|---|---|---|---|---|---|---|
+| base code | live | 10 | 3 | 18.0 (18.1) | 8.4 | 4 | 9.6 | 7.9 |
+| base code | kb2 | 5 | 0 | 15.6 (11.5) | 8.2 | 2 | 7.4 | 13.5 |
+| final, reflex on | live | 10 | 0 | 23.8 (28.6) | 21.7 | 9 | 2.0 | 1.4 |
+| final, reflex on | kb2 | 5 | 1 | 17.7 (15.6) | 14.6 | 4 | 3.1 | 6.4 |
+| final, reflex off (then the default) | live | 10 | 1 | 25.4 (27.7) | 18.7 | 9 | 6.8 | 1.5 |
+| final, reflex off (then the default) | kb2 | 5 | 0 | 19.8 (23.2) | 14.5 | 4 | 5.3 | 3.5 |
+
+The reflex took the damage from everything but the witch from about 7 to about 2 a run and had 1 death in 15 against the
+base's 3, but the damage was worse and Knockback II died once: not met, so it shipped off then. The witch's poison decides
+the damage: it takes the health down to 1 whatever else happened, so a run is about 2 or about 25 by whether it landed.
+Over all the round-2 series it landed in about 7 runs of 10 with the reflex on and about 4 of 10 on the base code and with
+the reflex off in round 1; the round-2 witch rule (closing on her) brings it on with the reflex off too (9 of 10 above).
+Every round-2 death with the reflex on was the witch's harming at low health; the one death with it off was a zombie
+catching a bot that ran at 1 health with nothing striking behind it. A strike's lowering of the shield killed nobody: 0
+of the 5 arrows in the died runs came within 16 ticks of a reflex strike. Her poison landed in 9 of 13 live-kit `mixed-8`
+runs with the reflex on against 6 of 15 with it off (the potion side step, decision 14).
+
+## Measured: the gauntlet, rounds 1 and 2
+
+The harness: docs/dev/pve.md "The gauntlet". 33 cells a kit (31 in round 1). Columns: `r1 before` the code before decision
+1 (`bare`) and round 1's code with the reflex off (`live`, `kb2`); `r1 after` round 1's defaults; `final` the defaults of
+round 2 (the reflex, the dodge, the elytra flee and the seal-in off); `bare final, reflex on` the same with `mobReflex` on
+(one run of the code a few changes before the last: the targeting and collect changes do not touch a bot with no blade).
+Each cell is deaths / damage taken in its 60 s, one run a cell.
+
+| cell | bare r1 before | bare r1 after | bare final (default) | bare final, reflex on | live r1 before | live final | kb2 r1 before | kb2 final |
+|---|---|---|---|---|---|---|---|---|
+| zombie-1 | 0 / 21 | 0 / 6 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0.7 | 0 / 0 | 0 / 0 |
+| husk-1 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 3 | 0 / 0 | 0 / 0.7 | 0 / 0 | 0 / 0 |
+| baby-1 | **died** / 27 | 0 / 3 | 0 / 9 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| drowned-1 | **died** / 27 | **died** / 22 | 0 / 11 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| zvillager-1 | 0 / 15 | 0 / 3 | 0 / 3 | 0 / 3 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| skeleton-1 | 0 / 17 | **died** / 28 | 0 / 16 | **died** / 34 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| stray-1 | **died** / 31 | 0 / 16 | 0 / 19 | 0 / 23 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| creeper-1 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| spider-1 | 0 / 14 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| cavespider-1 | 0 / 0 | 0 / 0 | 0 / 3 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| phantom-1 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| witch-1 | **died** / 29 | **died** / 28 | **died** / 24 | **died** / 30 | 0 / 0 | 0 / 0 | 0 / 1 | 0 / 1 |
+| enderman-1 | **died** / 21 | 0 / 0 | 0 / 0 | 0 / 7 | 0 / 0 | 0 / 0 | 0 / 8 | 0 / 0 |
+| pillager-1 | **died** / 26 | **died** / 26 | **died** / 25 | **died** / 23 | 0 / 0 | 0 / 0 | 0 / 5 | 0 / 0.9 |
+| slime-1 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 1 | 0 / 0 |
+| zombie-2 | 0 / 3 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| zombie-4 | **died** / 27 | 0 / 0 | 0 / 15 | 0 / 6 | 0 / 18.1 | 0 / 0.7 | 0 / 13.4 | 0 / 0.7 |
+| skeleton-2 | 0 / 32 | **died** / 26 | **died** / 32 | **died** / 27 | 0 / 0.9 | 0 / 0.9 | 0 / 0 | 0 / 0 |
+| skeleton-4 | **died** / 27 | **died** / 22 | **died** / 21 | **died** / 26 | 0 / 6.2 | 0 / 2.1 | 0 / 4.4 | 0 / 4.4 |
+| creeper-2 | 0 / 10.3 | 0 / 0 | 0 / 9.7 | 0 / 0 | 0 / 0.6 | 0 / 0.9 | 0 / 0 | 0 / 0 |
+| creeper-4 | **died** / 20 | 0 / 0 | **died** / 25.7 | 0 / 0 | 0 / 8.1 | 0 / 7.6 | 0 / 0 | 0 / 0 |
+| spider-2 | 0 / 2 | 0 / 0 | 0 / 16 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| spider-4 | 0 / 18 | 0 / 6 | 0 / 16 | 0 / 10 | 0 / 0 | 0 / 0 | 0 / 19.9 | 0 / 0 |
+| phantom-2 | 0 / 6 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 1.5 |
+| phantom-4 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 1.5 | 0 / 0 | 0 / 0 | 0 / 0 |
+| mixed-4 | 0 / 0 | 0 / 14 | 0 / 18 | 0 / 14 | 0 / 3.1 | 0 / 2.9 | 0 / 4.5 | 0 / 2.1 |
+| mixed-8 | **died** / 24 | 0 / 7 | **died** / 25 | 0 / 10 | 0 / 32.2 | 0 / 15.2 | 0 / 27.8 | 0 / 6.1 |
+| act-goto | 0 / 23 | 0 / 32 | 0 / 16 | 0 / 31 | 0 / 4.2 | 0 / 0 | 0 / 1.9 | 0 / 0.9 |
+| act-mine | 0 / 13 | 0 / 0 | 0 / 23 | **died** / 30 | 0 / 1.4 | 0 / 0.9 | 0 / 5.4 | 0 / 0.9 |
+| act-eat | 0 / 19 | 0 / 19 | **died** / 28.1 | 0 / 24 | 0 / 4.2 | 0 / 3.6 | 0 / 6.8 | 0 / 6.4 |
+| act-landed | 0 / 7 | 0 / 24 | 0 / 15 | 0 / 13 | 0 / 6.8 | 0 / 0.9 | 0 / 4.7 | 0 / 1.1 |
+| witch-2 | - | - | **died** / 26 | **died** / 25 | - | 0 / 2 | - | 0 / 20 |
+| seal-5 | - | - | **died** / 26 | **died** / 28 | - | 0 / 15.9 | - | **died** / 24.9 |
+| **all** | 10 of 31 / 459 | 6 of 31 / 282 | 9 of 33 / 422 | 8 of 33 / 367 | 0 of 31 / 87 | 0 of 33 / 55 | 0 of 31 / 104 | 1 of 33 / 71 |
+
+Round 2 by kit (one run a cell, the final defaults): `live` 0 deaths in 33, damage 55 (round 1 87 in 31); `kb2` 1 death
+(`seal-5`: 4 skeletons and a witch, a harming potion at 4 health; the other 32 cells 0) against 0 in round 1, damage 71
+against 104; `bare` 9 of 33 against 10 of 31 before and 6 of 31 with round 1's defaults (the reflex on: with it on again, 8
+of 33).
+
+**Repeats on the final code** (10 runs a cell for the live kit, 5 for `kb2` and bare):
+
+| cell, kit, settings | runs | deaths | damage mean |
+|---|---|---|---|
+| `mixed-8`, live, reflex off (then the default) | 10 | 1 | 25.4 |
+| `mixed-8`, live, reflex on | 10 | 0 | 23.8 |
+| `mixed-8`, live, base code | 10 | 3 | 18.0 |
+| `mixed-8`, kb2, reflex off / on / base | 5 / 5 / 5 | 0 / 1 / 0 | 19.8 / 17.7 / 15.6 |
+| `witch-1`, live, reflex off | 10 | 0 | 0 |
+| `witch-2`, live, reflex off | 10 | 0 | 0.8 |
+| `witch-1`, bare, `mobDodge` on | 5 | 0 | |
+| `skeleton-1`, `skeleton-2`, `skeleton-4`, `pillager-1`, `drowned-1`, bare, `mobDodge` on | 5 each | 0 each | |
+| `seal-5`, blocks, `sealIn` on, the mobs removed at 100 s | 3 | 0 | 0 inside the shell |
+| every cell, bare, `mobDodge` on (the rest default) | 2 each, 66 in all | 2 (`enderman-1`, `act-eat`) | 7.8 (516 in all) |
+
+Bare with `mobDodge` on, the whole gauntlet twice: 2 deaths in 66 runs against 9 in 33 with the defaults. The two deaths
+are melee mobs on a fleeing bot: an enderman that teleports next to it (7 a hit, 4 hits), and 3 zombies on a bot that
+started at food 6 (`act-eat`: no sprint at 6 or less, so the zombies keep up with the flight at 2 to 3 blocks).
+
+**Idle nights** (dusk to dawn in the open, natural spawning on, normal difficulty, about 550 s), bare with `mobDodge` on: 2
+nights, 1 death in each (night 1: 73 damage, hits by spiders 9, zombies 7, skeletons 5, a creeper and a slime; night 2: 63
+damage, skeletons 5, spiders 6, zombies 2, creepers 2, a zombie villager 2); round 1, bare with the defaults: 2 deaths in 1
+night, 21 of 22 hits by skeletons. The archers are no longer the cause; the melee mobs on a bot that runs at low health
+are.
+
+**Hard difficulty** (`MOBS_HARD=1`, the crowds `zombie-4`, `skeleton-4`, `creeper-4`, `spider-4`, `phantom-4`, `mixed-4`,
+`mixed-8`, one run each, bds-gaunt for every kit): bare with the defaults died in 4 of 7 (`zombie-4`, `skeleton-4`,
+`mixed-4`, `mixed-8`; damage 106); bare with `mobDodge` on in 0 of 7 (damage 85); the live kit 0 of 7 (damage 63, lowest
+health 1.4 under 4 creepers); Knockback II 1 of 7 (`skeleton-4`, 26 from arrows through the netherite; damage 52).
+
+**Tasks under attack** (`test/e2e/pve-m1.test.ts`, bare, 3 zombies, bds-pve): a 40-block goto arrived in 8.1 s at 20
+health; `!mine sand 12` ended 12/12 done at 20 health; eating from food 6 reached 20 at 20 health. **Friendly fire**: a
+second player, a villager, a wolf tamed to that player, a cow, an iron golem and an enderman that had not attacked, held
+within 2.2 of the bot for 40 s with 3 zombies coming in: every hit by the bot on the zombies, with the reflex on (the case
+turns it on).
+
+## Open points: the gauntlet, rounds 1 and 2
+
+- Bare-handed with the defaults (`mobDodge` off) the archers and the witch still kill (`skeleton-2`, `skeleton-4`,
+  `pillager-1`, `witch-1`, `witch-2`); with `mobDodge` on they lived in every repeat, so the dodge is the floor that held,
+  and it ships off only because it is steered by hand on flat test ground. A fist does 1 (a skeleton has 20 health, a
+  pillager 24, a witch 26 and drinks healing), the hurt time allows 2 strikes a second at best, and an arrow is about 4
+  every 3 s from up to 15 blocks: a lone skeleton needs 10 s of contact at the very least while it backs off.
+- The bare dig-in does not save `seal-5` (4 skeletons and a witch): the dig times out or is cancelled when the arrows push
+  the body more than 1.5 off the column; the shell of blocks does (3 of 3).
+- The live kit's `mixed-8` stays at about 1 death in 10: the witch's poison takes the bot to 1 health in 9 of 10 runs
+  whatever the reflex does.
+
+## Measured: `bare`
+
+Decisions 28 to 31; how it works: docs/dev/pve.md "`bare`". On bds-pve (`test/e2e/pve-testmobs.test.ts`, the sword in slot
+0, rockets and bread in the hotbar, the elytra in the main inventory, `fleeFly` and the guard on, `skeleton4 1 bare 40s`):
+the sword was out of the hotbar at every one of 172 looks while the run went, the elytra flee was asked once and flew
+(landed 96 blocks off after 7 s, one rocket), and the sword was back in slot 0 with its enchantment after the summary. The
+run said `cleared in 7.6 s` although the bot had flown off (the harness counted a mob it no longer saw as gone; it asks the
+server since). With every other slot full of cobblestone (the second case of the same file: no free slot at the stow or
+the restore) the stow said `netherite_sword 0 <-> 10 (cobblestone)`, the flee was asked and flew as before, and the summary
+said `netherite_sword back in slot 0 (exchanged with cobblestone, now in slot 10)`, the enchantment kept and every stack of
+cobblestone still there. On the Realm a full inventory once left the sword in the main inventory
+(`stays in slot 10 (slot 8 holds gunpowder, no free slot)`) until a later fight's weapon pull, before the exchange.
+
+## Measured: the reflex judged
+
+Decisions 17 to 27; what it showed: docs/dev/pve.md "Judging the reflex on real ground". bds-pve or bds-gaunt (BDS
+1.26.60, normal difficulty) unless it says otherwise.
+
+**The reflex, 30 runs a side.** `mixed-8` (zombie, skeleton, creeper, spider, phantom, baby zombie, witch, husk), 60 s,
+`MOBS_AB=mobReflex`. Damage is the mean a run; "witch" is her harming and poison; "potions near" the splash potions that
+broke within 4 of the bot of those she threw.
+
+| series (code) | kit | side | runs | deaths | damage | witch | other | lowest health (median) | potions near | friendly |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `final3` (before decision 18) | live | off | 30 | 1 | 20.7 | 14.9 | 5.9 | 3.2 | 26 / 72 | 0 |
+| `final3` | live | on | 30 | 0 | 22.4 | 20.5 | 1.9 | 1.3 | 54 / 62 | 0 |
+| `final4` (the final code) | live | off | 30 | 4 | 22.0 | 15.3 | 6.7 | 2.0 | 31 / 72 | 0 |
+| `final4` | live | on | 30 | **0** | **17.0** | 15.5 | 1.5 | 5.1 | 32 / 42 | 0 |
+| bare, `mobDodge` on | bare | off | 30 | 20 | 23.8 | 0 | 23.8 | 0 | - | 0 |
+| bare, `mobDodge` on | bare | on | 30 | **0** | **0.3** | 0 | 0.3 | 20 | - | 0 |
+| bare, `mobDodge` on (the final code) | bare | off | 30 | 17 | 22.0 | 0 | 22.0 | 0 | - | 0 |
+| bare, `mobDodge` on (the final code) | bare | on | 30 | **0** | **1.5** | 0.7 | 0.8 | 20 | 4 / 5 | 0 |
+
+In `final3` the potion side step fired 26 times in 30 runs and did not change her damage; in `final4` she throws 42
+potions in 30 runs against 72 and the step fires 0 times. The bare series ran on the code before decision 18, which does
+not touch a bot with no blade.
+
+**The final gauntlet** (3 runs a cell, 99 runs a column; deaths / mean damage; live on bds-pve, bare on bds-gaunt). `old
+defaults` is the reflex and the dodge off, `defaults` the reflex on (decision 26), `recommended` for a bare-handed bot both
+on.
+
+| cell | bare, old defaults | bare, defaults | bare, `mobDodge` on, reflex off | bare, recommended | live, reflex off | live, defaults |
+|---|---|---|---|---|---|---|
+| zombie-1 | 1/3 7.3 | 0/3 4.0 | 0/3 4.0 | 0/3 2.0 | 0/3 0 | 0/3 0 |
+| stray-1 | 1/3 21.3 | 1/3 21.7 | 0/3 0 | 0/3 0 | 0/3 0 | 0/3 0 |
+| witch-1 | 3/3 30.3 | 3/3 29.3 | 0/3 17.3 | 0/3 0 | 0/3 0 | 0/3 0 |
+| enderman-1 | 0/3 7.0 | 1/3 21.0 | 2/3 16.3 | 1/3 14.0 | 0/3 0 | 0/3 1.2 |
+| pillager-1 | 3/3 25.3 | 3/3 26.0 | 0/3 3.7 | 0/3 9.0 | 0/3 0 | 0/3 0.2 |
+| zombie-2 | 1/3 17.0 | 0/3 15.0 | 0/3 21.0 | 0/3 11.0 | 0/3 0.7 | 0/3 0 |
+| zombie-4 | 0/3 18.0 | 0/3 6.0 | 1/3 17.0 | 0/3 3.0 | 0/3 1.8 | 0/3 0.5 |
+| skeleton-2 | 2/3 26.7 | 3/3 28.0 | 0/3 2.7 | 0/3 1.7 | 0/3 0.8 | 0/3 0 |
+| skeleton-4 | 3/3 25.7 | 3/3 26.7 | 0/3 5.3 | 0/3 7.0 | 0/3 2.4 | 0/3 1.7 |
+| creeper-4 | 2/3 23.6 | 0/3 0 | 1/3 24.3 | 0/3 0 | 0/3 9.0 | 0/3 0 |
+| witch-2 | 3/3 25.3 | 3/3 28.7 | 0/3 21.3 | 0/3 8.3 | 0/3 1.7 | 0/3 0.7 |
+| seal-5 | 3/3 25.0 | 3/3 24.7 | 0/3 9.0 | 0/3 6.3 | 0/3 11.5 | 0/3 13.2 |
+| mixed-4 | 0/3 10.3 | 1/3 18.3 | 0/3 9.0 | 1/3 12.3 | 0/3 3.3 | 0/3 0.8 |
+| mixed-8 | 3/3 25.3 | 1/3 17.0 | 2/3 27.0 | 0/3 1.3 | 0/3 22.7 | 0/3 22.0 |
+| act-mine | 1/3 20.7 | 0/3 18.7 | 0/3 10.8 | 0/3 9.3 | 0/3 1.2 | 0/3 0.7 |
+| act-eat | 0/3 17.0 | 0/3 12.3 | 2/3 22.0 | 0/3 7.5 | 0/3 4.2 | 0/3 1.0 |
+| act-landed | 0/3 20.0 | 1/3 16.7 | 0/3 4.3 | 0/3 2.7 | 0/3 1.6 | 0/3 0 |
+| the other 16 cells | 0 deaths | 0 deaths | 0 deaths | 0 deaths | 0 deaths | 0 deaths |
+| **all 99** | **26**, 1312 | **23**, 1128 | **8**, 832 | **2**, 371 | **0**, 193 | **0**, 130 |
+
+Friendly hits in all 594 runs: 0. Bare at the defaults the archers and the witch still kill (`skeleton-2`, `skeleton-4`,
+`pillager-1`, `witch-1`, `witch-2`, `seal-5`, 18 of the 23 deaths). The bare columns before `defaults` ran on the code
+before decision 18.
+
+**The idle nights** (dusk to dawn in the open, natural spawning, about 550 s):
+
+| kit, settings | nights | deaths | damage | lowest |
+|---|---|---|---|---|
+| bare, defaults | 1 | 1 | 70 | 0 |
+| bare, `mobDodge` and `mobReflex` on (bds-gaunt) | 3 | 0 | 24, 32, 54 | 10, 8, 6 |
+| bare, `mobDodge` and `mobReflex` on (bds-pve) | 2 | 1 | 35, 66 | 3, 1 |
+| bare, `mobDodge` and `mobReflex` on (bds-gaunt, later) | 2 | 3 (2 and 1) | 74, 40 | 3, 4 |
+| bare, `mobReflex` on (the defaults) | 1 | 3 | 102 | 0 |
+| live, `mobReflex` on | 3 | 0 | 1.9, 2.0, 1.6 | 18.1, 18.6, 18.4 |
+
+The bare death at the defaults, tick by tick (the gauntlet's trace file): guard chased a skeleton 20 blocks across the open
+(arrows 4 and 3), turned on a spider at 10 health, followed it another 20 blocks with the spider staying 2.3 to 3.1 away and
+no strike landing, then fled at 6 health; the spider is faster than the flight and bit 2 a second to death. The bare death
+with the recommended settings (bds-pve, which spawns witches at night): a witch's poison took the bot to 1 health, the dodge
+kept it running 13 from her for 20 s (she follows; a fist does not kill her), and an enderman hit it for 7. The later
+bds-gaunt nights: endermen 3 of the deaths (7 a hit, on a bot fleeing at 5 to 6 health), a zombie with a zombie horse
+beside it at 8 health, skeletons on a bot fleeing at 1 to 4 health, and the witch's poison to 1.
+
+**`!test mobs` on the Realm** (this code, the live kit, at night with wild phantoms, skeletons, zombies and a creeper
+joining in): the rules read `keepInventory on, mobGriefing on`, so every set with a creeper (`creeper4`, `mixed4`,
+`mixed8`) was left out; two places were refused (`rough`, `a slope`) and a flat one found from the map was taken.
+`mobReflex` off and on, the same sets, deaths / mean damage a run:
+
+| set (runs) | reflex off | reflex on | reflex strikes |
+|---|---|---|---|
+| zombie4 (3) | 0 / 0.5 | 0 / 0.4 | 28 |
+| skeleton4 (3) | 0 / 0.9 | 0 / 1.5 | 20 |
+| spider4 (3) | 0 / 0 | 0 / 0 | 20 |
+| witch (3) | 0 / 0, dead in 3 s | 0 / 0, dead in 3 s | 6 |
+| phantom4 (2) | 0 / 0.6 | 0 / 0 | 0 |
+| pillager (2) | 0 / 0 | 0 / 0 | 4 |
+| **all 16** | **0**, 5.3 in all | **0**, 5.6 in all | 78 |
+
+The reflex struck zombies, skeletons, spiders, phantoms, the witch, pillagers, zombie villagers and a wild creeper (twice),
+and nothing else. In one run guard went after a wild skeleton for 36 s while the reflex killed the set's zombies in place.
+
+## Measured: the dodge on real ground
+
+`test/e2e/gaunt-dodge.test.ts`: bare, `mobDodge` on, two skeletons, 60 s a run, 3 runs a cell; each cell built round the
+bot (trees, a slope of 1 in 2, a cliff 8 high 4 from the bot, a water pool, a lava pool 3 out, a cave mouth, a ledge 5
+high).
+
+| cell | deaths | fall damage | burns | in water at the end | notes |
+|---|---|---|---|---|---|
+| trees | 0 | 0 | 0 | no | 0 to 3 damage |
+| cliff | 0 | 6, 5, 6 | 0 | no | over the edge in every run: once while dodging (an arrow's knockback at the edge), twice on the flight's run away |
+| water | 1 of 3 | 6 in 1 | 0 | no | a death to arrows; never stuck in the water |
+| cave | 0 | 6, 6, 13 | 0 | no | once while dodging, twice on the flight (the 13 a drop of 17 on the way home) |
+| lava, slope, ledge | not completed on bds-pve | | | | the spots far out did not load (a harness fault); on bds-gaunt before: lava no burns, slope 0 falls, ledge 0 falls |
+
+`unsafeWhileDodging` 0 in every run. With the live kit (`DODGE_KIT=live`, a witch, a spider or a skeleton below or above
+the bot on sloped and stepped ground and a ledge, 3 runs a cell, bds-pve and bds-gaunt): 18 of 18 cleared, no unreachable
+verdict, no fall.
+
+## Open points: the reflex judged
+
+- **The dodge's falls** that cost health (arrow knockback at an edge; the flight's run away by nav takes a hurting fall at
+  its last level). It would take an edge margin of about 2 blocks (knockback is about 1) and a nav goal option that never
+  takes a fall that costs health.
+- **Bare nights**: 4 deaths in 7 recommended nights, 3 in the one night at the new defaults; every night death was a bot
+  running at low health. A bare-handed bot's floor at night is out of sight (the seal-in or a roof), not a run.
+- **The Realm** could not show the reflex's gain, which is in the mixed crowds with a creeper in them (mobGriefing on there
+  left the creeper sets out). The driver must put the bot back on the flat cell before every set.

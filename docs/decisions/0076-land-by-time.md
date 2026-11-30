@@ -82,3 +82,120 @@ as unknown. Measured on the private fixture with `scripts/land-probe-bench.ts` o
 10. **The flown rest is not priced.** A corridor plan per candidate costs seconds; left as an open point.
 
 Safety is unchanged (decision 2): the price decides between the same confirmed alternatives and the forced landing's own ground.
+
+## Measured
+
+How it works: [../dev/flight-landing.md](../dev/flight-landing.md) "Landing by time". Before the change, on the Realm 34
+of 131 flights (all to one underground goal) flew the four go-arounds `flyGoArounds` allows and then landed on the
+nearest safe ground anyway; `!test cavestart` from home took 156 to 161 s a run, about 80 s of it the landing and the
+walk in.
+
+**A replica of the owner's cave** (bds-fly2, `FLY_CAVE_PLAIN=1 FLY_CAVE_STYLE=1`, 5 runs each). Trip C from the home
+pad (650 blocks) to the cave goal, `!fly <goal>` with `flyCorridor off` (the plain flight, as `!test cavestart` flew
+it), `flyCave on` (the rest after the landing through the corridor's windows). Before: the checkout before the landing
+code changed (the same replica, `FLY_CAVE_REUSE=1`, the same day).
+
+| | go-arounds | seconds to the goal | flight | flown share | landed (from the goal, height) | damage | water ticks |
+|---|---|---|---|---|---|---|---|
+| before, 5 runs | 0, 0, 0, 0, 0 | 117.3, 118.9, 118.1, 119.0, 118.4 (median 118.4) | 877 to 911 ticks (44 to 46 s) | 37 % | 13 off, 15 above (the hill over the goal) | 0 | 54 to 57 |
+| after, 5 runs | 0, 0, 0, 0, 0 | 73.4, 68.9, 69.7, 55.1, 72.0 (median 69.7) | 43 to 49 s | 64 % | 51 off, 25 above (the hill by the mouth, the walk flood's first) | 0 | 0 to 2 |
+
+The replica does not reproduce the Realm's go-arounds (its probes all run out, so both before and after land on a
+fallback cell with a brake landing on the first approach); what changes is the cell. Before, the ranking by the
+straight line took the hill top 13 blocks off and 15 over the goal: the corridor from there was one walk leg of 32
+blocks through the rock (digging), about 72 s. After, the walk flood (10 143 floors, 61 ms on the test host offline)
+ranks the cells by their walk: the first open sky it meets is 38 steps from the goal (a crack in the slope, no landing
+cell), the first candidates are on the hill beside the mouth, 90 steps; the corridor from there flies the 88 blocks in
+(one or two underground windows, 10 to 29 s). 49 s saved a trip, 41 %. Offline on the fixture (no probe) `findLanding`
+takes the same cell in 68 ms.
+
+**The open-ground landings** (bds-fly2, each suite on the same pinned area before and after). An exact landing takes
+neither the flood nor the approach check nor the price, so these show the noise.
+
+| suite | before | after |
+|---|---|---|
+| fly-land, FLY_AREA 62048,62048: distance from the centre (truth) | 0.04, 0.01, 0.07, 0.78, 0.13 (3x3 40 up), 0.07 (descend 60), 0.13 (5x5 at 300), 0.02 (wall); all on the platform, 0 go-arounds, 0 damage | 0.08, 0.04, 0.05, 0.79, 0.02, 0.11, 0.10, 0.61 (the wall: 0.3 of slide more); all on the platform, 0 go-arounds, 0 damage |
+| fly-land `!fly stop` case | fails: no end line within 60 s of the stop | fails the same way (an older failure on this area) |
+| fly-route, FLY_AREA 63072,63072 | 3 of 3 (the sbend's second run ground in both) | 3 of 3 |
+| fly-course, FLY_AREA 63328,66400 | 6 of 8 (rings, slalom) | 8 of 8 |
+| fly-walk, FLY_AREA 62048,62048 (walk landings: priced, flood, approach check) | 2 of 2: the pit's landing 5 blocks off (0.23 from its cell, 315 ticks), the house's 3 off (0.61, 273 ticks), 0 go-arounds, both walked in | 2 of 2: the same cells (0.38, 324 ticks; 0.26, 376 ticks), 0 go-arounds, both walked in |
+
+**What the probes need** (the walk by its path; the private fixture, `scripts/land-probe-bench.ts` on the test host).
+Before: all 16 probes of every search `limited`, 650 to 1 500 ms in all on the replica; the 6 000 nodes ran out, not
+the 400 ms; an unconfirmed cell 73 flood steps out was priced 47.9 s. The flood's first 8 cells (the hill by the
+mouth, 25 over the goal) probed with 400 000 nodes:
+
+| | nodes | search ms | path | planned ticks | price (PATH_PACE 1.07) | at the old 0.3 s a block |
+|---|---|---|---|---|---|---|
+| with the surface preference | 41 067 to 41 826 | 160 to 432 | 113 to 116 blocks | 752 to 772 | 40.2 to 41.3 s | 33.9 to 34.8 s |
+| without it | 17 385 to 18 731 | 65 to 104 | 116 to 119 blocks | 745 to 766 | 39.9 to 41.0 s | 34.7 to 35.7 s |
+
+The whole search (16 probes, the flood, the sims):
+
+| long probes (3, the flood's first) | surface preference on | off |
+|---|---|---|
+| none (6 000 nodes / 400 ms each) | nothing confirmed, 397 ms in probes, 467 ms wall | nothing confirmed, 457 ms, 511 ms |
+| 20 000 nodes / 800 ms | nothing confirmed, 649 ms, 705 ms | confirmed (113 blocks, 39.9 s by its path), 593 ms, 691 ms |
+| 60 000 nodes / 1 500 ms (the default) | confirmed, 859 ms, 967 ms | confirmed, 630 ms, 719 ms |
+| 150 000 nodes / 3 000 ms | confirmed, 872 ms, 962 ms | confirmed, 605 ms, 700 ms |
+
+The pace: eight walks of the navigator in a closed loop (`caveWalker`), real over planned ticks 1.00 to 1.21, median
+1.07; the price's error 3 to 12 % by the path against 0 to 32 % at 0.3 s a block. The walks from the hill cells
+themselves do not finish in the closed loop: the walker (with the surface preference) walks over the hill to 43 above
+the goal and its plans there touch unloaded world (`no progress possible`).
+
+**The Realm's evidence log, repriced** (blocks only; the log has no ticks, so L2's column is the measured range of the
+probe's ticks a block, 4.63 on the flat and 6.5 in the cave, at PATH_PACE):
+
+| the walk | L1's price | L2's price |
+|---|---|---|
+| 2 blocks, 6 blocks (the open goals) | 0.6 s, 1.8 s | 0.5 to 0.7 s, 1.5 to 2.1 s |
+| 46 blocks (the valley cell under the hill) | 13.8 s | 11.4 to 16.0 s |
+| 54 to 63 blocks (the probes' paths round the hill) | 16.2 to 18.9 s | 13.4 to 21.9 s |
+| a fallback 73 flood steps out (the "15-block walk" at 47.9 s) | 47.9 s | 47.9 s when it is still unconfirmed; by its path once a long probe confirms it |
+
+**The replica with the walk by its path** (`FLY_CAVE_PLAIN=1 FLY_CAVE_STYLE=1 FLY_CAVE_REUSE=1`, 5 runs, before and
+after on the same replica the same evening, the test host loaded by another bench; the 69.7 s median above was
+measured on a quieter host):
+
+| | arrived | seconds to the goal | go-arounds | the landing | the landing search (wall, live) | held | damage |
+|---|---|---|---|---|---|---|---|
+| before | 4 of 5 | 89.9, 85.7 (the corridor's window: 24 damage, stopped at health 11), 75.2, 64.5, 79.7 (median 79.7) | 0 | 51 off, 25 above: a fallback (`about 56 s of walk`), all 16 probes `limited` | 0.65 to 1.56 s | 52 to 62 ticks | 0, 24, 0.5, 0, 1.9 |
+| after | 5 of 5 | 74.5, 70.6, 74.9, 72.9, 97.2 (33 ticks in the cave's water in the corridor) (median 74.5) | 0 | the same hill cell, confirmed: `115 blocks of walk (39.8 s by its path)`, the three long probes found, the rest `limited` | 0.94 to 1.87 s | 60 to 74 ticks | 0 in every run |
+
+The cell is the same (the walk flood's first): it is now confirmed and priced, and the hold's look answers from the
+loaded part; the search takes about 0.3 s more at the live wall clock and the hold a few ticks more. The time to the
+goal is the corridor's rest from that cell (the flight is 43 to 48 s in every run); the damage before was the
+corridor's, not the landing's.
+
+The regressions with the walk by its path (bds-fly2, FLY_AREA 62048,62048; the previous "after" for comparison):
+
+| suite | by the path | before |
+|---|---|---|
+| fly-walk (walk landings) | 2 of 2: the pit's landing 3 blocks off (0.62 from its cell), the house's 3 off (0.05), 0 go-arounds, both walked in | 2 of 2: the pit's 5 off (0.38), the house's 3 off (0.26) |
+| fly-land, distance from the centre (truth) | 0.65, 0.06, 0.73, 0.03, 0.12 (3x3 40 up), 0.07 (descend 60), 0.03 (5x5 at 300), 0.05 (wall); all on the platform, 0 go-arounds, 0 damage | 0.08, 0.04, 0.05, 0.79, 0.02, 0.11, 0.10, 0.61 |
+| fly-land `!fly stop` case | fails: no end line within 60 s of the stop | fails the same way |
+
+Exact landings take no price, so fly-land's spread is the noise of the two runs.
+
+## Open points
+
+- **The Realm run.** Expected from `!test cavestart 5 from home`: no run with four go-arounds, most with none, at most
+  one; a second miss of the same kind never flown round again; the first candidates by walk (beside the cave's mouth),
+  not the hill top over the goal, the valley cell (46 blocks of walk) only when its approach simulated from over the
+  hill lands; the 156 to 161 s a run down by the 25 to 30 s of go-arounds and part of the walk in, about 100 to 120 s
+  (the flight itself unchanged); with the walk by its path the search about 0.3 s longer, well inside its 6 s, and the
+  trip about as L1's 81.5 s a run. The replica does not reproduce the go-arounds, so the brain's decision is covered by
+  the unit tests until then.
+- **The flown rest is not priced**: a cell 90 steps away beat one 32 blocks away because the rest from there flies;
+  one corridor plan from the walk flood's entrance and a flown share on the cells whose walk passes it would price it.
+- **The walk from the hill cells** does not finish in the closed loop on the fixture (the walker takes the hill's top
+  and its plans touch unloaded world); the probe, without the surface preference, finds the walk the walker does not
+  take. For the navigator: the walker's surface preference over a covered goal.
+- **The route landing's tracker failure** still goes round as before (no price); route landings are exact.
+- **The approach check** simulates from APPROACH_DISTANCE along four bearings; the cruise's real entry (a descent circle
+  over the cell from far higher) can still miss where the simulation landed: that is what the priced miss is for.
+- **`holdWorth`'s bound** (tasks/process/fly.ts) prices the unloaded part's least walk at 0.3 s a block; the path's
+  fastest pace is 0.248, so the hold waits a little less than it could.
+- **The forced landing's price** (brain.ts, the nearest safe ground) converts the target's walk back to blocks at 0.3 s
+  a block: an approximation with the walk priced by its path.

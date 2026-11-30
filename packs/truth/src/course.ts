@@ -1,4 +1,4 @@
-// docs/flight.md "Obstacle course", decisions/0067: the flight benchmark's obstacle courses
+// docs/dev/flight-routes.md "The obstacle course", decisions/0067: the flight benchmark's obstacle courses
 // built on the server. The layouts are pure data (course-layout.ts, shared with the bot's offline bench); this file
 // only executes their ops. The chunks of a course need not be loaded: the build holds a ticking area (the pack's
 // TickingAreaManager) over each piece of the course while it fills it, so nobody has to stand there. Stable

@@ -1,4 +1,4 @@
-// docs/flight.md "Learned entries"; decisions/0080-learned-entries.md: a recorded flight as the
+// docs/dev/flight-cave-learning.md "Flying in along a learned line"; decisions/0080-learned-entries.md: a recorded flight as the
 // way INTO a place under a roof. Where a learned exit begins standing and ends in a climb, the entry begins in the air
 // out of a cruise and ends standing:
 //
@@ -90,7 +90,7 @@ export const ENTRY_STEP = 0.15;
 /** The elevator's pitch once the brake is done (0 sinks 0.149 a tick). */
 export const ENTRY_SINK_PITCH = 0;
 /**
- * docs/flight.md "The hop asked from a walk", the touchdown that counted a fall: on a hop's last
+ * docs/dev/flight-lines.md "A flight under a roof is decided standing", the touchdown that counted a fall: on a hop's last
  * blocks (the flier's part) a body that sinks faster than this (blocks a tick) looks no farther down than level. The
  * server counts a glide's fall from the last tick that began with a sink under 0.5 (physics.ts glideFallStep, GLIDE.
  * fallResetVy): a line that falls a block a tick down to its touchdown was flown at a sink over 0.5 all the way, and
@@ -794,7 +794,7 @@ const dist = (a: Vec3, b: Vec3): number => Math.hypot(b.x - a.x, b.y - a.y, b.z 
 // ---- the touchdown beside the goal (round 2) ---------------------------------------------------------------------
 
 /**
- * Round 2 (docs/flight.md "Learned entries", "The cave changes"): the touchdown need not be the goal's own cell. A cave
+ * Round 2 (docs/dev/flight-cave-learning.md "Flying in along a learned line", "When the cave changes between flights"): the touchdown need not be the goal's own cell. A cave
  * changes between a recording and a flight (a block set beside the goal closed the last two blocks of both flyable takes
  * of the owner's cave): the standable cells within ENTRY_TOUCH_REACH of the goal (blocks beside it, cell to cell) and
  * ENTRY_TOUCH_LEVELS over or under its floor are tried in turn, and the proof decides. A take whose own three states do

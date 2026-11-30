@@ -1,4 +1,4 @@
-// The landing cell of a flight that ends in a walk (docs/flight.md "Landing v3",
+// The landing cell of a flight that ends in a walk (docs/dev/flight-landing.md "Choosing a landing near a goal",
 // decision 0047). Two Realm failures shaped it: a flight that "landed" on the sea floor (the highest
 // solid of a column under 15 blocks of water was taken for ground) and one that landed on the roof
 // of a 30 x 30 creeper spawning box because the cell came from the world cache and no walking path
@@ -27,7 +27,7 @@
 //     floor, an edge, a cell under a roof 3 above): dry and safe, it is the target itself (`precise`, the
 //     shaft's `rim`, its floor's `cells`) when the brake / elevator landing's simulation (brake.ts) lands
 //     on it, from above or along a corridor (`preciseGoal`); `style flare` keeps the flare behaviour
-//   - landing by time (docs/flight.md "Landing by time", decisions/0076): a covered goal (a cave, a
+//   - landing by time (docs/dev/flight-landing.md "Landing by time", decisions/0076): a covered goal (a cave, a
 //     room) ranks its candidates by a flood of the walk from the goal out (`walkFlood`: the cave mouth's open
 //     ground first, not the hill over it); an open cell is offered only when the approach simulated from where the
 //     flight will come in (over the terrain on that side) lands on it (`approachLands`: the Realm's cave mouth in
@@ -198,7 +198,7 @@ export interface LandingDeps {
    */
   maxY?: (x: number, z: number) => number | undefined;
   /**
-   * docs/flight.md "The landing looks at hostile mobs": a cell against the hostiles known (landmobs.ts
+   * docs/dev/flight-landing.md "Hostile mobs at the landing": a cell against the hostiles known (landmobs.ts
    * cellPrice): refused (a creeper inside its refusal range: the line says why), or the seconds they cost, added to the
    * cell's rank. Absent (the setting off, or nothing hostile known near the goal): the search as it was.
    */
@@ -244,7 +244,7 @@ export interface LandingOptions {
    */
   longProbe?: { count: number } & ProbeBudget;
   /**
-   * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing lies
+   * docs/dev/flight-landing.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: a landing lies
    * under the sky and has a way down to it. With it: a floor is `open` only with nothing over it to the top of what is
    * loaded (ColumnView.sky), and a corridor in under a roof ends under such a column; a covered goal's walk flood goes on
    * to the cave's mouth and the open ground there is a candidate however far it is (FLOOD_FAR); an open cell is offered
@@ -299,7 +299,7 @@ export class ColumnView {
   lookups = 0;
   private readonly look: BlockLookup;
   /**
-   * docs/flight.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: open sky is the
+   * docs/dev/flight-landing.md "The way down to the landing"; decisions/0085; the setting `flyWayDown`: open sky is the
    * sky. Without it a floor with OPEN_SKY (20) blocks of room over it is `open` whatever stands over that: the floor of
    * a cavern whose roof is 21 over it, under 50 blocks of mountain, was a landing under the open sky (the Realm,
    * 2026-11-14: nine flights to goals under a mountain were sent to such floors and came down on the mountain's top).
@@ -495,7 +495,7 @@ function wallTop(look: BlockLookup, x: number, z: number, feet: number, to: numb
 }
 
 /**
- * docs/flight.md "Manoeuvres": the exact goal (x, z) on floor `f` as a precision target for the
+ * docs/dev/flight.md "Manoeuvres": the exact goal (x, z) on floor `f` as a precision target for the
  * brake / elevator landing (brake.ts): dry and safe, PRECISE_HEADROOM or more over it, with its floor's
  * cells (the same height, connected, within 1.5: a 2 x 2 shaft floor), a shaft's rim (the lowest top of
  * the columns around those cells when every one rises 2 or more over the feet: the approach, the glide
@@ -540,7 +540,7 @@ export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle:
   const base: LandingTarget = { x: x + 0.5, z: z + 0.5, top: f.feet, half: 0.5, precise: true, ...(cells.size > 1 ? { cells } : {}), ...(shaft ? { rim } : {}) };
   const what = shaft ? `a ${o.rim !== undefined && rim === o.rim ? 'pit' : 'shaft'} floor ${rim - f.feet} deep (${cells.size} cell${cells.size === 1 ? '' : 's'})` : room > OPEN_SKY ? `a precision cell (${cells.size} cell${cells.size === 1 ? '' : 's'} at its height)` : `a cell under a roof ${room} above`;
   const corridors = room > OPEN_SKY ? [] : corridorsOf(look, x, z, f.feet, o.maxUnder, Math.min(4, room)).slice(0, 3);
-  // the route planner (docs/flight.md "Route landings and takeoffs"): a plan from an entry along some
+  // the route planner (docs/dev/flight-routes.md "Route landings and takeoffs"): a plan from an entry along some
   // bearing onto the cells (the corridors' bearings first under a roof, every 45 degrees else); the planner's
   // sweep decides what fits (a slot 2 high, a hole, the shaft's bore)
   const byRoute = async (): Promise<{ target: LandingTarget; line: string } | undefined> => {
@@ -553,7 +553,7 @@ export async function preciseGoal(view: ColumnView, look: BlockLookup, obstacle:
     const t: LandingTarget = { ...base, bearing: r.route.bearing, route: r.route, ...(f.ceiling !== undefined && room <= OPEN_SKY ? { ceiling: f.ceiling } : {}) };
     return { target: t, line: `${what}, a route landing in from ${r.route.bearing} (${r.route.ticks} ticks, ${r.route.rockets} rockets; ${r.route.nodes} nodes in ${r.route.ms.toFixed(0)} ms: ${r.route.edges}; tried ${r.tried.length} bearing${r.tried.length === 1 ? '' : 's'})` };
   };
-  // the route before the brake (`ROUTE_FIRST`, measured in docs/flight.md "Obstacle course")
+  // the route before the brake (`ROUTE_FIRST`, measured in docs/dev/flight-routes.md "The obstacle course")
   const routeFirst = route !== undefined && (route.first ?? (ROUTE_FIRST === 'always' || (ROUTE_FIRST === 'covered' && room <= OPEN_SKY)));
   let first: Awaited<ReturnType<typeof byRoute>>;
   if (routeFirst) {
@@ -706,7 +706,7 @@ export interface WalkFlood {
 }
 
 /**
- * docs/flight.md "Landing by time": a breadth-first flood of the walk to the goal over the floors of the live
+ * docs/dev/flight-landing.md "Landing by time": a breadth-first flood of the walk to the goal over the floors of the live
  * model (ColumnView: a solid with two free cells over it), backwards from the goal's own floor: a floor walks to its
  * neighbour (4-way) at the same height, a block up when it has 3 of room to jump in, or down by up to 3 when the column
  * it drops into is free that high; a floor with a hazard is no way, a wet one is (a swim). A step is a block of walk, so
@@ -721,7 +721,7 @@ export function walkFlood(view: ColumnView, goal: { x: number; z: number; feet: 
 }
 
 /**
- * docs/flight.md "The way down to the landing": how far the walk flood of a covered goal goes when open sky
+ * docs/dev/flight-landing.md "The way down to the landing": how far the walk flood of a covered goal goes when open sky
  * is the sky (`ColumnView.sky`). A cave's mouth is where its walk first comes out under the sky, and that is as far from
  * a goal deep in it as the cave is long: on the Realm's cave 36 to 100 blocks in the plane (50 to 143 steps of the flood)
  * from ten goals, eight of them outside the candidate window of 48. So the flood goes on to `reach` blocks each way and
@@ -920,7 +920,7 @@ export const ALT_APART = 6;
 export const NO_APPROACH_NEAR = 3;
 
 /**
- * docs/flight.md "Landing by time", "L2": the longer probes of a covered goal's first cells by the walk flood:
+ * docs/dev/flight-landing.md "Landing by time", "The walk priced by its path": the longer probes of a covered goal's first cells by the walk flood:
  * the caller's probe (commands-fly.ts LAND_PROBE_NODES / LAND_PROBE_MS, 6 000 nodes in 400 ms) ran out on every cell of the
  * owner's cave, so the landing was a fallback priced as unknown. Measured on the fixture on the test host
  * (`scripts/land-probe-bench.ts`): the flood's first 8 cells each took 17 400 to 18 700 nodes in 65 to 105 ms without the

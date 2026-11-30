@@ -1,4 +1,4 @@
-// Decision 0065 guards (docs/storage.md "Reviewer checklist"): every storage action's command is a
+// Decision 0065 guards (docs/dev/storage.md "Reviewer checklist"): every storage action's command is a
 // registered chat command (against the real afk registry) and the commands the view builds parse as
 // `!bring` arguments; docs/storage.md carries the generated groups, aliases and actions tables; every
 // group and alias resolves to real items of the item registry; the alias words do not shadow a group.

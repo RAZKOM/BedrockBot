@@ -39,4 +39,17 @@ chests (0034's rule).
 - Measured on bds-home: 64 torches (40 + 30 from two chests 10 blocks apart) to a player 30 blocks away
   in 13.6 to 13.7 s; 3 stacks the same way in 13.6 to 13.7 s.
 - Open: taking the items out of a box (instead of the whole box); handing over by dropping toward the
-  player; a `!bring` from chests away from home (only `homeChestRadius` is planned from).
+  player; a `!bring` from chests away from home (only `homeChestRadius` is planned from). Taking items out of a box
+  came with decision 0052 ([docs/dev/home.md](../dev/home.md) "Planning (`skills/home/bring.ts`, pure)").
+
+## Measured
+
+e2e `home-bring` on bds-home, 2026-10-30, two runs, 6/6 green each, 89 s per run:
+
+| What | Result |
+|---|---|
+| 64 torches: 40 + 30 in two chests 10 blocks apart, to a player 30 blocks away | 13.6 / 13.7 s from the command; 1.92 blocks from the player; truth: 64 torches carried, 6 left (memory and truth) |
+| 3 stacks of cobblestone (2 + 1) from the same two chests to the same player | 13.6 / 13.7 s; 1.92 blocks from the player; truth 192 cobblestone |
+| iron 20 with 8 iron ingots in one chest | 7.4 / 7.5 s; 8 brought, 12 short said twice |
+| diamond 2, only in a shulker box | 7.5 s; the box (NBT 2 diamonds) carried, the chest's record without boxes; since decision 0052 the box comes whole because it holds nothing but the 2 diamonds asked for |
+| coal home, the bot 20 blocks east | 5.5 / 5.6 s; 1.95 blocks from home, 64 coal |

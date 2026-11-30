@@ -1,4 +1,4 @@
-// The map screen's data on the panel (decision 0062, docs/map.md "Wire"): the tiles of the client's
+// The map screen's data on the panel (decision 0062, docs/dev/map.md "Wire"): the tiles of the client's
 // window without polling, the overlays, and the Y-slice.
 //
 //   GET /api/map/tiles?cid=&r=&cx=&cz=[&since=&win=&pal=]   compact tiles of the window (gzip), the global
@@ -277,7 +277,7 @@ export class MapLive {
   /**
    * GET /api/map/overview?lvl=4|16[&rect=rx0,rz0,rx1,rz1][&sq=rx,rz,ver;...][&pal=n]. `rect` asks
    * for the index (the squares there that hold chunks, with their ver); `sq` for squares (ver = what the page
-   * has, -1 none). Squares are regions of 32 x 32 chunks (docs/map.md "Overview").
+   * has, -1 none). Squares are regions of 32 x 32 chunks (docs/dev/map.md "Overview").
    */
   async overviewAnswer(search: URLSearchParams, now = Date.now()): Promise<MapOverviewAnswer> {
     const lvl = Number(search.get('lvl'));

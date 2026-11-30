@@ -62,3 +62,19 @@ flat world, truth pack). Details and numbers: [../pathfinding.md](../pathfinding
 - Task 3.6's "3 failures" counts stuck events and failed plans together.
 - Leaves are standable with a penalty (4) rather than forbidden; the planner walks around them when
   a detour costs less than the penalty.
+
+## Measured
+
+v1 on bds-move (BDS 1.26.51.1, 2026-10-28; the v1 e2e suites `nav-flat`, `nav-hill`, `nav-long`, `nav-wall`,
+`nav-knockback`, rows by the plan's task numbers):
+
+| Test | Result |
+|---|---|
+| 3.3: 10 random points within 30 blocks, sprint allowed | 10/10 reached, 0 corrections over 273.6 blocks (697 sprint ticks), end within 0.18 of the centre, truth diff 0.0000 |
+| 3.4: 10-high staircase | 0 corrections, 118 ticks |
+| 3.4: drop 3, then 3 + 1 to the ground | 0 corrections, no fall damage |
+| 3.4: around the water and lava pools | 0 corrections, never in a liquid; a goal in the water is `unreachable` at once (since decision 0070 a goal cell in water is reached in the water) |
+| 3.5: 100 blocks over hills (`long` layout) | ok in 19.4 s (388 ticks), 104.9 blocks walked, 0 corrections, 3 plans |
+| 3.6: wall placed mid-path by `truth:fill` | re-planned on the block updates, ok, 0 corrections |
+| 3.6: goal sealed off by a 3-high ring | `unreachable` after 80 ticks (3 failed re-plans) |
+| strict server (threshold 0.001) | every correction carried error 0.0000 |

@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Compute", decisions/0023: A* in a `worker_threads` Worker.
+// docs/dev/pathfinding.md "Compute", decisions/0023: A* in a `worker_threads` Worker.
 //
 //   main thread   PlannerClient: forwards the world model to the worker as it changes (chunk store
 //                 events: columns that finish loading, re-sent sections, unloads, single block

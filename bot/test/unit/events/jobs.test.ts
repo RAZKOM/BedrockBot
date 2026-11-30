@@ -1,4 +1,4 @@
-// Job events from the process manager (decision 0059, docs/events.md "Jobs"): outcomes from the
+// Job events from the process manager (decision 0059, docs/dev/events.md "Jobs"): outcomes from the
 // result promise, stops with the manager's reason and the actor, persistent processes ignored.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setActor } from '../../../src/events/actor.ts';

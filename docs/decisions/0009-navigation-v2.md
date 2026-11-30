@@ -90,3 +90,33 @@ line and planned for up to 105 ms in one tick (11 re-plans on block updates).
   fence-arm code only runs in unit tests.
 - Not done: bridging (placing a block to walk over a gap), dig-down, digging up through a ceiling
   (jump with head room dug), swimming, ladders, parkour.
+
+## Measured
+
+v2 on bds-move (BDS 1.26.60.6, 2026-10-29):
+
+| Test | Result |
+|---|---|
+| ticks per block, 50-block straight run, steady part (blocks 10 to 40) | walking 4.633 (table 4.633), sprinting 3.562 to 3.565 (table 3.564); whole runs incl. start and stop 4.72 and 3.84 |
+| 6-step staircase | 9.0 ticks per step, landing to landing (table `jump` 9) |
+| 6-step oak stairs (1.26.60 states) | up: 53 ticks, 4.60 ticks per step, 0 jumps, 0 corrections; down: 59 ticks, 0 jumps, 0 drops, 0 corrections (full blocks, same climb: 81 ticks, 9.00 per step, 6 jumps, 2 corrections); 3 stairs to a platform with allowPlace on or off: 49 ticks, nothing placed; a house (around a 2-high wall, 2 levels over 4 cells of stairs / landing / stairs, a closed door around the corner, goal 4 past it), allowPlace on or off: 147 / 148 ticks, 1 door use, 0 places, 0 corrections (175 ticks and a move timeout before the follower's re-jump fix) |
+| drops, from 0.5 blocks before the edge to the landing | 3 blocks: 12 ticks (fall 9); 1 block: 8 ticks (fall 5); table (whole block + landing) 15.6 and 11.6 |
+| hill with a cave mouth on the line (4 terraces, 53 wide, 1-wide tunnel) | over the top (feet -55.75), 0 underground ticks, 0 ticks in the tunnel, 292 to 295 ticks; 0 corrections in 2 of 4 runs, 1 in the other 2 (error 0.418 along the motion, the client ahead, about 1.5 blocks after the last jump onto the top: "Open points") |
+| 3-deep pit on the line | never entered (lowest feet -60.000), 86 ticks, 0 corrections |
+| 200-block cross-country (slab ramp, 2-block drop, mounds, wall with gap, water ditch, cave hill, pit, trees) | v2: ok, 803 ticks (40.2 s), 213.1 blocks walked, 2 segments (main + one plan-ahead), max 9.3 ms in any tick, 0 underground ticks, never in the pit or water, 0 corrections. v1 on the same course: ok, 809 ticks (40.4 s), 212.1 blocks, 61 ticks through the cave tunnel, one plan of 105 ms inside a single tick, 11 plans (block updates) |
+| planner time per segment (200-block course) | main plan: the 40 ms budget, 5741 nodes, sliced over 5 ticks; plan-ahead to the goal 0.4 ms. Before the main budget and the block-update filter (earlier run): 5 plans of 100 / 54 / 6 / 2 / 1 ms, each over at most 13 ticks of 8 ms |
+| dig-through: 41-wide 3-high dirt wall | not allowed: around it, 181 ticks, 46.3 blocks, 0 digs; allowed: 2 blocks dug (by hand), 121 ticks, 16.0 blocks; 0 corrections |
+| fence line (30 long, a gap, a corner) | along it and back through the gap: 0 collision ticks, 0 corrections |
+| unit: 1000 random paths on a generated 128 x 128 hilly world | p50 1.7 ms, p95 7.0 ms, p99 10 ms, max 18 ms (v1: 0.8 / 4.2 / 6.8 / 28) |
+
+At the time the world model resolved fences, glass panes and iron bars on 1.26.60 to unknown runtime ids (the block
+data was 1.26.30) and the planner treated them as 1.5-high obstacles, so the fence suite passed while the fence-arm
+shapes ran only in the unit tests; the BDS palette registry (decision 0024) and the connection states (decision 0031)
+have since made them known.
+
+## Open points
+
+- Climbing the cave hill's four 1-block terraces in a row (jumping while pushed against each step, then accelerating
+  on top) gave one correction of 0.418 (client ahead) in 2 of 4 runs, right after the last landing. The follower never
+  sprint-jumps there (checked in the sim); likely a sprint-start rule after horizontal collisions in the movement
+  model (input/sprint.ts). Not investigated further.

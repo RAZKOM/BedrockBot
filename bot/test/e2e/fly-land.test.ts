@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Landing": the landings on bds-fly (flat,
+// e2e (tag @bds), docs/dev/flight-landing.md "Choosing a landing near a goal": the landings on bds-fly (flat,
 // peaceful, fall damage ON, truth pack). One afk-task bot (walking, the CLI's wiring) with the flight
 // kit; truth-built platforms in a private area far from spawn:
 //   platform    a 3x3 platform 40 up, 150 blocks away, 5 runs: every run ends standing on the platform

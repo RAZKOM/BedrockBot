@@ -1,80 +1,47 @@
-# Storage as a database
+# Storage
 
-The control panel ([panel.md](panel.md)) has a third view beside the map ([map.md](map.md)) and the
-cards: **Storage**. It answers "what do I have and where is it" from what the bot already knows, with
-no new scanning. That means every container in the chest memory (all dimensions, the shulker boxes
-inside them included) plus what the bot carries (its shulker boxes included). Search as you type,
-see the totals by category, see what is stale, and bring things with one confirmed `!bring`.
-Decision: [decisions/0065](decisions/0065-storage-database.md).
+The control panel's **Storage** view answers "what do I have and where is it": every container the bot remembers, in
+every dimension, the shulker boxes inside them, and what the bot carries. Search as you type and bring things with one
+confirmed `!bring`.
 
-Home logistics ([home.md](home.md)) fill the chest memory: the unloader, `!chests scan`, and every
-container the bot opens. `!stock` answers in chat from the same counting (below), so the chat and the
-panel never disagree.
+## Opening it
 
-## The index
+Tap **Storage** in the cards' header or in the map's controls ([panel.md](panel.md), [map.md](map.md)); **Map** and
+**Cards** in the storage header switch back. The panel remembers the view you chose.
 
-`bot/src/skills/home/storage.ts` (`buildStorageIndex`, `StorageIndex`) is pure: the same input gives
-the same answer, with no bot state and no I/O. Its input:
+The view shows only what the bot already knows: the containers it has read at home (`!chests scan`, every unload,
+every container it opens; [home.md](home.md)) plus its inventory. It never opens a container by itself. `!stock` in
+chat counts the same way, so the chat and the panel always agree.
 
-- the chest memory per dimension (`ChestMemory.byDimension()`: dims 0, 1 and 2, plus any other that
-  was loaded);
-- what the bot carries (inventory slots 0 to 35). A carried shulker box adds its contents, read from
-  the wire item's NBT, the same reading the inventory card uses;
-- home (taken as the overworld: the home point has no dimension) and the bot's position and dimension;
-- now, and the stale age (`STALE_MS`, 24 h).
+## What the view shows
 
-What it answers:
-
-| Question | Method | Notes |
-|---|---|---|
-| totals per item | `items` | `total = loose + boxed + carried`; `places` = containers holding some |
-| where an item is | `where(name)` | the bot first (it is at hand), then containers by count, nearest home first on a tie; each place has `count`, `loose`, `boxed` (inside its full shulker boxes), `readAt`, `distHome`, `distBot` (same dimension only, else null), `unreachable` |
-| totals per category | `categories()` | the unloader's categories (`categories.ts`), biggest first |
-| containers by fullness | `byFullness()` | slots used / size, read containers only |
-| freshness | `freshness` | `known`, `read`, `never` (found but never opened), `stale` (read over 24 h ago), `unreachable`, oldest / newest read, per dimension |
-| one container | `container(dim, pos)` | with its record (slots, boxes, per-box contents) |
-
-The second half of a double chest is never a container of its own (`partnerKeys`). The record that
-names a partner counts, and the partner does not.
-
-**Shared with `!stock`.** `skills/home/stock.ts` holds the counting: `partnerKeys`, `itemQuery`,
-`itemMatches`, `stockRecords`, `stockTotals` and `stockHits`. `memory.ts` `stockLine` only words the
-reply, and the index counts loose plus boxed the same way. The unit test "agrees with !stock" checks
-that the totals are equal. `!stock`'s replies and its tests did not change.
+- **Search** on top. Results come as you type. Each result shows the item's icon (when the server has icons) and its
+  total with how many are carried; every place with its count, flagged "in a shulker box", "read 3 min ago", "12
+  blocks from home" and any reason the bot cannot walk there; the item's last deposits and withdrawals; **Bring...**,
+  and **Map** on each container line.
+- **Containers**: known, read, never opened, stale (read over 24 hours ago), unreachable, slots used, carried. When any
+  are never opened or stale, **Read them now (`!chests scan`)** appears, with a confirm.
+- **Totals by category**: a button per category that searches its group.
+- **Recently changed**: the newest deposits and withdrawals.
 
 ## Search
 
-`bot/src/skills/home/search.ts` (`searchStorage`) takes a query the way the owner would type it:
+Type an item the way you would say it:
 
 - item names (`diamond`, `iron_ingot`, `minecraft:coal`);
-- readable names (`iron ingot`), and the game's own display names from the item registry
-  (minecraft-data `bedrock_1.26.51`, the same data as `maxStackOf`): `steak` finds `cooked_beef`;
+- readable names (`iron ingot`) and the game's own names (`steak` finds `cooked_beef`);
 - plurals: `diamonds`, `torches`, `berries`;
-- common words, through groups (below) and a small alias table (below).
+- the start or part of a name: `diam` finds diamond, `pick` finds every pickaxe;
+- common words, through the groups and aliases below.
 
-Ranking, then by how many the bot has:
-
-| Score | Rule | Example |
-|---|---|---|
-| 100 | the exact item (any singular form) | `diamonds` -> diamond |
-| 90 | an alias member, in the alias order | `iron` -> iron_ingot, raw_iron, ... |
-| 80 | a group member | `ores`, `logs`, `food`, `tools`, `armour`, `shulker` |
-| 60 | the name starts with the query | `diam` -> diamond |
-| 50 | every word is a word of the name or of its display name | `iron` -> iron_sword |
-| 35 | every word starts a word of the name | `pick` -> diamond_pickaxe |
-| 20 | the query is inside the name | `ak_lo` -> stripped_oak_log |
-
-An answer lists at most 12 items (`more` counts the rest), each with at most 8 places (`morePlaces`).
-When the query names one real item exactly and none is known, `none` names it, and the page says
-"no emerald in the 4 containers I know (!get emerald makes new ones)". A query that names a group also
-returns the group's total and number of kinds.
+The best matches come first (the exact item, then an alias, then a group member, then names that start with or contain
+what you typed), then by how many you have. An answer lists at most 12 items, each with at most 8 places. An item that
+is known to the game but stored nowhere says so: "no emerald in the 4 containers I know (!get emerald makes new
+ones)". A word that names a group also gives the group's total and number of kinds.
 
 ### Groups
 
-Groups come from metadata wherever it exists: the unloader's categories, the survival tables
-(durability, armour slots) and name patterns over the item registry. The table is generated from
-`STORAGE_GROUPS`. The guard test compares it with this file and fails until it matches (it prints the
-table to paste). "registry items" is how many items of the registry each group matches.
+A group word finds every item of a kind. "registry items" is how many items of the game each group matches.
 
 <!-- storage:groups -->
 | group | words | from | members | registry items |
@@ -94,9 +61,7 @@ table to paste). "registry items" is how many items of the registry each group m
 
 ### Aliases
 
-Aliases are for words that have no metadata behind them: the word maps to the items it means, most
-likely first. Every name must be a real item, and the guard test checks that. The table is generated
-from `STORAGE_ALIASES`.
+A word with no kind behind it finds the items it usually means, most likely first.
 
 <!-- storage:aliases -->
 | word | items, most likely first |
@@ -120,71 +85,10 @@ from `STORAGE_ALIASES`.
 | `steak` | `cooked_beef` |
 <!-- /storage:aliases -->
 
-## Wire
-
-`bot/src/health/panel/storage.ts` (`StorageLive`) owns the storage wire. Every route sits behind the
-panel token like the rest of `/api/`. Other methods get 405.
-
-| Request | Answer |
-|---|---|
-| `GET /api/storage` | `StorageOverview`: the summary (below), every category with all its items, every read container by fullness, the never-opened ones |
-| `GET /api/storage/search?q=diamonds` | `StorageSearchAnswer`: `searchStorage`'s answer plus `recent[item]`, its last 5 deposits and withdrawals; `q` is cut to 64 characters |
-| `GET /api/storage/container?x=&y=&z=&dim=0` | `StorageContainerAnswer`: one container as remembered (counts by item, inside boxes, per box, the partner); 400 for a non-integer, 404 when none is remembered there |
-
-**Topic `storage`** (state, on `/api/stream`). The value is `StorageSummary`:
-
-- `rev`, `staleMs`;
-- `me`: who a panel command runs as (the first owner name, else null for the console);
-- `containers`: the freshness counts plus slots used / size;
-- `totals`;
-- each category with its top 4;
-- the 5 fullest containers;
-- the 8 newest changes.
-
-The topic refreshes 400 ms after a change (`REFRESH_MS`), so a burst of changes is one delta. A change
-is any of:
-
-- the chest memory changing: `ChestMemory.onChange`, on every `set` and every real `delete`, in any
-  dimension;
-- the bot's inventory changing (window 0);
-- a `container.deposit` / `container.withdraw` event arriving.
-
-The topic is also sampled every 5 s while a stream listens, because the stale count moves with time
-alone. A rebuilt chest memory, such as the world cache opening late, is followed: the watch
-re-subscribes when the memory or the inventory changes identity.
-
-**Recent changes.** These come from the event store ([events.md](events.md)): `container.deposit` and
-`container.withdraw`. The newest 200 are read once at start (`events.query`) and then followed live
-(`events.subscribe`). The view is read-only: the event store already records every deposit and
-withdrawal the bot makes, so nothing new is written.
-
-## The view
-
-`client/storage.ts`, phone first (360 px up):
-
-- **Search** on top. Results come as you type (200 ms after the last key). Each result shows:
-  - the item's icon (when the server has icons) and its total, with how many are carried;
-  - every place with its count, flagged "in a shulker box", "read 3 min ago", "12 blocks from home"
-    and any unreachable reason;
-  - the item's last deposits and withdrawals;
-  - **Bring...**, and **Map** on each container line.
-- **Containers**: known, read, never opened, stale, unreachable, slots used, carried. When any are
-  never opened or stale, **Read them now (`!chests scan`)** appears, with a confirm.
-- **Totals by category**: a button per category that searches its group.
-- **Recently changed**: the newest deposits and withdrawals.
-
-Switching views works as for the map: one switch (`client/views.ts`). Every element with
-`data-goview` switches, and the choice is kept in `localStorage` `bbpanel-view`. The `<head>` script
-applies it before the first paint. Buttons: **Storage** in the cards' header and in the map's
-controls; **Map** and **Cards** in the storage header. The view joins the `storage` topic the first
-time it shows. Without a stream it fetches `GET /api/storage` every 10 s while it shows.
-
 ## Actions
 
-Every action that changes anything is one chat command through `POST /api/cmd`, like every panel
-action. The page shows the exact command, one tap on **Send** posts it, and the reply shows under it.
-The table is generated from `STORAGE_ACTIONS` (`client/storedefs.ts`), and the guard test checks that
-every command is registered.
+Every action that changes anything is one chat command. The page shows the exact command first; one tap on **Send**
+sends it, and the bot's reply shows under it. Send is off while the bot is not in the world.
 
 <!-- storage:actions -->
 | action | button | command | what it does |
@@ -195,134 +99,37 @@ every command is registered.
 | `map` | Show on map | none (local) | local: switches to the map, centres it on the container and highlights it |
 <!-- /storage:actions -->
 
-**Bring...** (`client/bring.ts`) is one picker shared by the storage view and the map's chest sheet.
+**Bring...** is one picker, in the storage view and on the map's chest sheet:
 
-- **How many**: quick picks 1, 16, 64, a stack (when the stack size is not one of those) and all (up
-  to 2 304, the `!bring` limit), or any number.
+- **How many**: quick picks 1, 16, 64, a stack (when the stack size is not one of those) and all (up to 2 304, the
+  `!bring` limit), or any number.
 - **Where to**: "to <player>" or home. The command is `!bring <item> <n>` or `!bring <item> <n> home`.
-- **Who "me" is**: panel commands run as the first owner name (`chat.owners.names[0]`, the summary's
-  `me`). The picker says "to <name>", and the items go to that player when online, else home. With no
-  owner configured the panel runs as the console, which has no position, so the picker says "to me
-  (home)".
-- **The source**: `!bring` takes from the chests its own planner picks (nearest first, loose stacks
-  before boxes), not from a chosen chest. The picker says so. Choosing the source chest is a
-  follow-up (below).
-- Send is off while the bot is not spawned, like every action.
+- **Who "me" is**: panel commands run as the first owner name in the bot's config. The picker says "to <name>", and
+  the items go to that player when online, else home. With no owner configured the panel runs as the console, which
+  has no position, so the picker says "to me (home)".
+- **The source**: `!bring` picks the chests itself (nearest first, loose stacks before boxes), not the chest you were
+  looking at. The picker says so.
 
-**Show on map** switches to the map, turns follow off, centres on the container and zooms in to at
-least 6 px per block. It draws a ring for 12 s (`HIGHLIGHT_MS`). A container in another dimension
-gives a toast, because the map shows the bot's dimension.
+**Show on map** switches to the map, stops following the bot, centres on the container, zooms in and rings it for 12
+seconds. A container in another dimension gives a short note instead, because the map shows the bot's dimension.
 
-**The map's chest sheet**: a tap next to a remembered chest with contents adds **Bring...**. It opens
-the picker with what that chest holds (from `/api/marks`), and its note names the chest.
+**The map's chest sheet**: a tap next to a remembered chest with contents adds **Bring...**, which opens the picker
+with what that chest holds.
 
-## Files
+## When it fails
 
-| File | What |
+| What you see | What to do |
 |---|---|
-| `skills/home/stock.ts` | the counting shared by `!stock` and the index |
-| `skills/home/storage.ts` | the index (`buildStorageIndex`, `StorageIndex`, `STALE_MS`, `storageKey`) |
-| `skills/home/search.ts` | the search (`searchStorage`, `scoreItem`, `parseQuery`), `STORAGE_GROUPS`, `STORAGE_ALIASES`, the item registry, the generated tables |
-| `world/cache/chests.ts` | the hook: `ChestMemory.onChange`, `ChestMemory.byDimension` (both optional on `ChestMemoryStore`) |
-| `health/panel/storage.ts` | `StorageLive`: the routes, the `storage` topic, the recent changes, `carriedOf`, `changeOf` |
-| `health/panel/index.ts` | wires `StorageLive` (memory: the running home control's, else the world cache's; home; bot; `runAs`) |
-| `health/panel/client/storage.ts`, `bring.ts`, `storedefs.ts`, `views.ts` | the view, the Bring picker, the actions as data, the view switch |
-| `health/panel/page.ts` | `storageScreenHtml`, `bringSheetHtml`, the CSS, `VIEW_BOOT` with three views |
-| `health/panel/budgets.ts` | `storage`, `storageDelta`, `storageSearch`, `storageFetch` |
+| a container listed as never opened or stale | **Read them now** (`!chests scan`) |
+| a place flagged with an unreachable reason | the bot cannot walk there from home: open the way or raise `homeChestWalk`, then `!chests scan` ([home.md](home.md) "Walking distance to the chests") |
+| "no ... in the N containers I know" | the item is stored nowhere the bot has read: `!get` makes new ones |
+| Send is greyed out | the bot is not in the world yet |
 
-## Recipes
+## What it does not do
 
-### Add a search group
+- It never opens a container or scans by itself; only **Read them now** does.
+- **Bring...** cannot take from a chosen chest: `!bring` picks its own.
+- Home has no dimension and is taken as the overworld: with a home in the nether, distances are shown from the bot
+  only.
 
-1. Add an entry to `STORAGE_GROUPS` in `skills/home/search.ts`: an `id`, the `words` that name it
-   (singular and plural, lower case, not already a group word or an alias), the `doc` line, the
-   `source`, and `match(name)`. Prefer metadata (a category, a survival table, a name pattern) to a
-   list.
-2. Run `pnpm --filter bot exec vitest run --project unit test/unit/health/storage-guards.test.ts`. It
-   fails and prints the new groups table; paste it between the `storage:groups` markers above.
-3. The guard also checks that the group matches at least one registry item and that its words are
-   unique. Add a line to the search test in `test/unit/skills/home-storage.test.ts` if the group
-   should find something specific.
-
-A word with no metadata behind it goes in `STORAGE_ALIASES` instead: word to items, most likely first,
-every name a real item. Then paste the aliases table the same way.
-
-### Add a storage action
-
-1. Add it to `STORAGE_ACTIONS` in `client/storedefs.ts`, with its chat command words (or `''` for a
-   local action) and its `doc`. Build the command with a pure helper in the same file, such as
-   `bringCommand`.
-2. Wire the button in `client/storage.ts` (or `bring.ts`). It must show the exact command first and
-   send only on **Send**, through `page.send(cmd, true)`.
-3. Run the guard test and paste the actions table between the `storage:actions` markers. The guard
-   checks that the command is registered (a subcommand must be in that command's help) and that this
-   file names it.
-4. Add a page test in `test/unit/health/panel-storage-page.test.ts`: the command shown, nothing posted
-   before Send, the reply shown.
-
-## Reviewer checklist
-
-- [ ] Counting changes go in `stock.ts`, so `!stock` and the index stay equal; `!stock`'s replies and
-      tests do not change.
-- [ ] The index stays pure (no bot state, no I/O) and reads only what the bot already knows: no new
-      scanning, no container opened by the panel.
-- [ ] A new group or alias is in the generated tables here, resolves to real items, and does not
-      reuse a word.
-- [ ] A new action is in `STORAGE_ACTIONS` and in the table here, sends one registered chat command
-      through `POST /api/cmd`, and shows the exact command before Send.
-- [ ] `!bring`'s planner is unchanged; the view never claims to choose the source chest.
-- [ ] Budgets (`storage`, `storageDelta`, `storageSearch`, `storageFetch`, and `html` / `modules` for
-      the page) hold in `panel-storage.test.ts` and `panel-budgets.test.ts`. A raise comes with the
-      reason in `budgets.ts` and [panel.md](panel.md) "Budgets".
-- [ ] Browser modules import only `./x.ts` and `../shared.ts`; `shared.ts` gets only `export type` and
-      constants.
-- [ ] A new `!set` setting is in `SETTING_GROUPS` (`chat/help.ts`).
-
-## Tests
-
-- Unit:
-  - `test/unit/skills/home-storage.test.ts`: the index (totals, carried boxes, where, freshness,
-    partners, categories, fullness, agreement with `!stock`), the search (plurals, the brief's
-    words, ranking, none, limits, display names) and the chest memory hooks;
-  - `test/unit/health/panel-storage.test.ts`: the routes over HTTP, the topic's snapshot and deltas
-    after a memory, inventory or event change, a burst as one refresh, the stored events read at
-    start, a replaced memory followed, and the budgets on a 512-container worst case;
-  - `test/unit/health/panel-storage-page.test.ts`: the view on the fake DOM (the switch, the topic,
-    search as you type, Bring with the exact command, Show on map, the scan's confirm, the poll
-    without a stream, the map chest's Bring...);
-  - `test/unit/health/storage-guards.test.ts`: commands registered, the Bring commands parse as
-    `!bring` arguments, the three tables equal the registries, groups and aliases resolve.
-- E2E `test/e2e/panel-storage.test.ts` on bds-home: the truth pack fills two chests (one with a
-  shulker box of diamonds) and the bot reads them. Then it checks:
-  - search "diamonds" finds both places with the right counts (the box flagged), and the totals
-    match;
-  - a bot deposit shows on the stream and in "recently changed";
-  - Bring 2 from the view's command delivers;
-  - `!stock` replies unchanged.
-
-## Measured
-
-Unit worst case: 512 containers, every slot a different registry item, a box in each
-(`PANEL_MEASURE=1 pnpm --filter bot exec vitest run --project unit test/unit/health/panel-storage.test.ts --silent=false`).
-
-| Piece | Budget | Worst case | Live (bds-home, 2 chests) |
-|---|---|---|---|
-| `storage` snapshot | 8 000 | 2 785 | 793 |
-| `storage` delta after a deposit | 3 000 | 1 807 | 284 and 448 |
-| a search answer | 32 000 | 23 103 (`o`: 12 items, 8 places each) | 637 (`diamonds`) |
-| `GET /api/storage` | 160 000 | 120 457 | 1 037 |
-
-Live, from [panel.md](panel.md) "Measured (decision 0065)":
-
-- `!chests scan` to both chests indexed: 4.3 s;
-- `!unload` to the deposit on the topic: 0.9 s;
-- `!bring diamond 2` to the player: 4.5 to 4.7 s.
-
-## Follow-ups
-
-- **Bring from a chosen chest.** `!bring` picks its own source. A `from x y z` argument for `!bring`
-  (a planner change) would let the map's chest sheet and the view's container lines take from that
-  container.
-- The job queue (panel step 4) and the timeline and notifications (step 5) are out of scope here.
-- Home has no dimension, so it is taken as the overworld. A home in the nether would show distances
-  only from the bot.
+How it works: [dev/storage.md](dev/storage.md). Decision 0065.

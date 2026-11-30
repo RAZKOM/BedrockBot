@@ -1,9 +1,9 @@
-# Benchmarks: the common jobs on generated ground (Track EF1)
+# Benchmarks: the common jobs on generated ground
 
 One e2e suite runs the jobs the bot spends its days on, the same way every time, and writes one JSON row a run: how
 long it took, what it got, where the time went, what failed and why. It answers "is the bot good at its work, and where
 is it slow" with numbers instead of impressions, and it is how a change that should make a job faster is proven.
-The rule changes that came out of it are ADR [0127](decisions/0127-benchmark-fixes.md).
+The rule changes that came out of it are decision [0127](decisions/0127-benchmark-fixes.md).
 
 - `bot/test/e2e/bench-jobs.test.ts`: the jobs, the protocol (its header), one row a run.
 - `bot/test/e2e/bench-truth.ts`: the bot wired like the command line, the server set-up, the time sampler.
@@ -109,10 +109,10 @@ The unload job's yield is not counted as items: its end line says how many stack
 of 10 runs the home chore began the unload before the command did (`unload started (was home-chore)`): the command
 moved 22 stacks, the chore 11, in the same time.
 
-## Results (Track EF1, BDS 1.26.60.6, 2026-11-22)
+## Results: the common jobs (BDS 1.26.60.6)
 
-Two arms on the same five spots, every run on a freshly reset world: **before** (the base the track started from, with
-the counters added and nothing else) and **after** (the tree with the track's fixes at their defaults: the near walk's
+Two arms (2026-11-22) on the same five spots, every run on a freshly reset world: **before** (the base before the fixes of decision 0127, with
+the counters added and nothing else) and **after** (the tree with those fixes at their defaults: the near walk's
 bound and the staircase's detours on). A third arm, **sprint**, ran a follower that sprinted through steps and turns
 (dropped, below) on the jobs that walk most. Columns: runs done of runs (a run is done when it got its target and
 ended by itself); the time from the command until the job went quiet; items each run; items an hour; `slow`, the
@@ -166,7 +166,7 @@ By failure rate:
    three sides (straight, right, left): gravel over the step at y 100, 70 and 22 (`gravity_above`), water beside it at
    y 52 (`next_to_liquid`). The run ended `blocked` 18 to 42 steps down and the miner said `none_left`. The one run that
    was done met nothing on the way.
-2. `!breed cow 2` fed one pair of two in 1 of 5 runs (below, "Still open").
+2. `!breed cow 2` fed one pair of two in 1 of 5 runs (decision 0127 "Open points").
 
 By distance from a player's pace (with the break delay; the jobs the pace does not describe left out):
 
@@ -180,8 +180,8 @@ By distance from a player's pace (with the break delay; the jobs the pace does n
 
 The causes named, in that order (the first two fixed, the third tried and dropped):
 
-1. **A staircase blocked at its tip ended the run** (docs/mining.md "A blocked staircase backs up and turns").
-2. **A walk to something near searched the whole loaded world** (docs/pathfinding.md "A near walk has a bound"). A
+1. **A staircase blocked at its tip ended the run** (docs/dev/mining.md "A blocked staircase backs up and turns").
+2. **A walk to something near searched the whole loaded world** (docs/dev/pathfinding.md "A near walk has a bound"). A
    goal no short way reaches (a sapling on the leaves, a cell behind the trunk's last log, an item on a ledge) was
    searched for until the search touched an unloaded chunk (130 000 to 200 000 nodes, 0.7 to 1.3 s); with unknown
    world in the way the navigator waited and searched again every 10 ticks, up to the walk's own timeout (the
@@ -197,7 +197,7 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    1 of 5 runs done (0 diamonds on the other 4 spots); after, 5 of 5, 4 diamonds each. On each of the 4 spots that had
    been blocked the staircase took one detour (`back 3 step(s) ... turning off there (detour 1)`); the spot done before
    took the same 195.8 s. The first diamond came 98 to 216 s after the command; the runs took 196 to 500 s, up to about
-   4 minutes of it the way back to the surface ("Still open").
+   4 minutes of it the way back to the surface (decision 0127 "Open points").
 2. **A walk to something near has a bound** (nav/nearway.ts). `!get oak_log 64`: the median 252 -> 149 s, 915 -> 1 594
    logs an hour (+74 %), the slowest spot 449 -> 139 s; walks that timed out 54 -> 2, the share of ticks planning 46 ->
    5 %; instead 86 walks ended `unreachable` within a few ticks and the job went on to the next item or cell. `!mine
@@ -220,17 +220,85 @@ The causes named, in that order (the first two fixed, the third tried and droppe
   survival delay between two breaks (250 ms, `BREAK_COOLDOWN_TICKS`). Not a cause: a player waits it too, and the
   table above shows the pace with it.
 
-### Still open
+## The test host
 
-- **The way on foot** is 1.2 to 4.4 times the straight line on the walks of 200 and 500 blocks (down and up the
-  mountain, round the lakes), with digging and placing off as they are by default. Two of five walks of 200 blocks and
-  one of 500 also spent 6 to 12 s planning after corridor waypoints failed (searches of 130 000 to 195 000 nodes).
-- **The way back from a branch mine**: after the diamonds, the way back to the surface (a `!goto` to where the run
-  began) found no plain way up the tunnels and the staircase within the planner's budget and took the long dig search
-  (digs of 338 and 251 blocks through rock): about 4 minutes of runs of 485 and 500 s.
-- **Farming** harvests at 6 to 7 ticks a crop, then plants, then walks 1 block at a time to the drops: 81 crops in
-  about 78 s.
-- **Breeding**: a cow fed with no effect (`in love false`) is not fed again; 1 pair of 2 in 2 of 10 runs.
-- **Unload**: the home chore can start the unload before the command (1 of 10 runs).
-- **The flight** is not ranked: its pace is a sprint's over the straight line, which an elytra beats; 51 to 133 s for
-  949 to 1273 blocks.
+The test host of docs/dev/runbook.md "Tests on the Mac", measured 2026-11-08/09: Apple M4, 10 cores (4 performance,
+6 efficiency), 16 GB; Docker Desktop's VM 10 CPUs, 7.65 GB; the dev machine's numbers from its logs of the same days.
+
+| BDS under emulation (the image's arm64 variant runs the x86-64 server with box64) | test host |
+|---|---|
+| ticks per second, idle (`bds tps`, 31 s) | 19.98 / 20.00 / 20.01 (bds-fly / fly2 / fly3) |
+| ticks per second while two e2e suites ran | 19.98 / 20.00 / 19.98 |
+| CPU (`docker stats`, share of one core), idle / during a suite | about 9 % each / 5 to 18 % |
+| memory | 1.7 to 2.1 GB each (three of them take 6 of the VM's 7.65 GB) |
+| first start (BDS download included), then the truth pack and a restart | 20.7 s, 12 s |
+| the fly-cave replica build (9.8 M cells, 54 447 boxes) | 47.2 s, of it 31.2 s (312 ticks) building; dev machine 27.3 s (10.7 s, 201 ticks) |
+
+| Suite (exit code 0 on the test host) | test host | dev machine (its logs) |
+|---|---|---|
+| `pnpm -r test` (bot: 205 files, 2 337 tests; 4 workers) | 66.1 s (90.0 s the first time) | 82 to 84 s (198 files, its default workers) |
+| `pnpm lint` | 21 s | |
+| nav-water (17 tests) | 274.4 s | 289.6 s |
+| nav-reach (4) | 108.7 s | 122.3 s |
+| fly-route (3) | 134.8 s | 144.1 s |
+| fly-land (5) | 193.6 s | 187 to 223 s |
+| fly-corridor (5) | 369.0 s | 403.2 s |
+| fly-cave trip C, `FLY_CAVE_STYLE=1`, 1 run (the replica built first; arrived, 125 s, 9 rockets) | 471.5 s | (no like run) |
+
+The six e2e suites ran as three queues at once against two slots: 16 minutes for all of them, the third queue's
+run waiting 131 to 312 s for a slot each time. A sync without changes takes 0.5 to 0.9 s; a fresh copy's
+`pnpm install` 7.9 s plus about 20 s for raknet-native.
+
+**The live bot meanwhile** (`node scripts/mac/live.mjs report`: its tick from `GET /metrics` every 5 s against 20 a
+second, its CPU from `ps`, its log's `max tick` and the nudge lines; the 20 Hz driver skips the ticks of a stall
+over 250 ms, so the shortfall is time lost to stalls), with the launch agent's old `Background` policy:
+
+| Window (UTC) | ticks a second | worst 5 s | its CPU, mean / max | load, mean / max |
+|---|---|---|---|---|
+| earlier that day, before any of this (from the nudges, 204 gaps of 240 s) | 19.79 (lowest 19.28) | | | |
+| test host idle, containers up (03:10 to 03:16) | 19.82 | 13 ticks | 27 % / 41 % | 2.4 / 3.7 |
+| the unit suite (03:04 to 03:06) | 19.83 | 12 | 7 % / 29 % | 3.8 / 4.7 |
+| the six e2e suites, two at a time (03:16 to 03:32) | 19.57 | 64 | 23 % / 147 % | 3.0 / 7.8 |
+| after (03:32 to 03:40) | 19.73 | 12 | 27 % / 40 % | 2.6 / 3.1 |
+| BDS's first start with Spotlight indexing the test folder under its old name (02:57 to 03:04) | 19.18 | 66 | 17 % / 55 % | 10.9 / 15.6 |
+
+In the e2e window the only stalls (27 to 64 ticks per 5 s, 03:29:10 to 03:29:40, the load at 7.8) were a deploy of the
+live bot (deploy/update.sh runs its lint and unit suite on the host, with no cap) and its restart at 03:30:09; outside
+those 40 s the window matches the idle one. The live bot's walks in the window logged `max tick` 6.8 ms at most (90
+walks; 76.7 ms the day before, p99 of all its walks 38.5 ms). A `!test` series started at 03:30:27 lowered the run
+then going (fly-land) to nice 20, and the next run waited until the series ended.
+
+## Break times
+
+The digger's break-time table (docs/digging.md "Break-time table") against BDS. e2e `bot/test/e2e/dig.test.ts` on
+bds-dig, BDS 1.26.51.1 (itzg image 2026.10.2, RakNet, offline, flat world, survival,
+`server-authoritative-block-breaking` on), bedrock-protocol 3.60.1 / minecraft-data 3.117.0. `ticks` = bot ticks from
+the input that carried `start_break` to the tick the `update_block` (air) arrived; `ms` = wall clock for the same span.
+Each row is one dig at feet level, 1.5 blocks away.
+
+| block | item | table | ticks | ms |
+|---|---|---|---|---|
+| grass_block | hand | 18 | 18 | 920 |
+| dirt | hand | 15 | 15 | 751 |
+| oak_log | hand | 60 | 60 | 3005 |
+| grass_block | wooden_axe | 18 | 18 | 919 |
+| dirt | wooden_axe | 15 | 15 | 751 |
+| oak_log | wooden_axe | 30 | 29 | 1487 |
+| grass_block | stone_axe | 18 | 18 | 903 |
+| dirt | stone_axe | 15 | 15 | 750 |
+| oak_log | stone_axe | 15 | 14 | 735 |
+| grass_block | iron_axe | 18 | 18 | 887 |
+| dirt | iron_axe | 15 | 15 | 752 |
+| oak_log | iron_axe | 10 | 10 | 491 |
+| grass_block | diamond_axe | 18 | 18 | 908 |
+| dirt | diamond_axe | 15 | 15 | 752 |
+| oak_log | diamond_axe | 8 | 8 | 404 |
+| oak_log | stone_axe in slot 3, `tool: 'best'` | 15 | 15 | 738 |
+| oak_log | wooden_pickaxe (wrong tool) | 60 | 60 | 3011 |
+| dirt | `best` with only axe/pickaxe/stick: stick | 15 | 15 | 736 |
+| oak_log | stone_axe, back to back #1 / #2 | 15 | 14 / 15 | 736 / 749 |
+
+The blocks whose block data changed with minecraft-data 3.119.0 (BDS 1.26.65.1, the same e2e), all at the table within
+-1 / +2 ticks: obsidian and crying obsidian with a diamond pickaxe 132 (hardness 35; the 1.26.30 data's 50 would be
+188), white wool slab by hand 24 (0.8), white concrete slab with a wooden pickaxe 26 (1.8), poplar log with a stone axe
+14, stone with a wooden pickaxe 23, iron ore with a stone pickaxe 23.

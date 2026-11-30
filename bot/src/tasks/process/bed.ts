@@ -1,4 +1,4 @@
-// `!bed` as a user process (docs/early-game.md "A bed", decision 0100): a carried bed set down where the night
+// `!bed` as a user process (docs/dev/early-game.md "A bed", decision 0100): a carried bed set down where the night
 // rule sleeps in it (skills/survival/bed-place.ts: by home, else by the shelter, else here with the `bed` waypoint set),
 // then, by day, clicked once so the respawn point moves to it. A user process (priority 40): guard, flee and night
 // pre-empt it; a resume places again (a bed already standing there ends it).
@@ -57,7 +57,7 @@ export class BedJob {
         // the foot: the half next to the bot (the server refuses a click from more than about 3 blocks)
         const c = await d.click(p.foot ?? p.head);
         if (cancelled()) return false;
-        // noSleep by day: the respawn point moved all the same (docs/survival.md "Sleep")
+        // noSleep by day: the respawn point moved all the same (docs/dev/survival.md "Sleep")
         this.spawnSet = c.ok || c.reason === 'not_night' || c.reason === 'monsters';
         d.log?.info(`bed: day click ${c.ok ? 'asleep' : (c.reason ?? 'failed')}${this.spawnSet ? ': respawn point set' : ''}`);
       }

@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark", decision 0068: a real place the bot has seen, as the
+// docs/dev/flight-caves.md "Real-cave benchmark", decision 0068: a real place the bot has seen, as the
 // flight benchmark's world. The world cache's extract of a box (world/cache/export.ts) is read into the worlds the
 // flight code plans and flies over offline, in world coordinates:
 //   - `grid` (route/grid.ts RouteGrid) and `solid` (stretches.ts CellSolid): solid and avoid cells, unknown chunks,

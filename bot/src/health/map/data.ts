@@ -155,7 +155,7 @@ function compactSurfaceY(sy: Int16Array, idx: Uint8Array, y: Int16Array): string
 
 /**
  * One tile as JSON. `compact` (decision 0062, the map screen): heights as `yb` / `y8` and the surface y
- * as `sd` when they fit (docs/map.md "Wire"); `pal` is then the global palette.
+ * as `sd` when they fit (docs/dev/map.md "Wire"); `pal` is then the global palette.
  */
 export function packTile(t: MapTile, pal: PaletteIndex, compact = false): MapTileJson | CompactTileJson {
   const cy = compact ? compactYs(t.y) : undefined;

@@ -1,4 +1,4 @@
-// Who caused what (decision 0059, docs/events.md "Who did it"): an owner command runs synchronously
+// Who caused what (decision 0059, docs/dev/events.md "Who did it"): an owner command runs synchronously
 // inside Chat.handle, so the command listener (wire.ts) sets the actor before the command's handler
 // runs and a microtask clears it after. A job started or stopped while it is set (`!kill zombie`,
 // `!stop`) records `by`. The panel marks its own commands with `viaPanel(() => chat.handle(line))`; the Discord bot

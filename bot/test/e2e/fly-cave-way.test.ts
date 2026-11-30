@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Windows beside the walk", decisions/0091: `!goto` from the open
+// e2e (tag @bds), docs/dev/flight-routes.md "Windows beside the walk", decisions/0091: `!goto` from the open
 // to a goal deep in a cave, as the owner asks it: the flight to the mouth, the walk from its landing along the landing
 // probe's way, and with `flyCaveWindows` the windows proven beside that walk. The hook cave
 // (test/unit/skills/fly-cave-way-world.ts: a stone mesa with its mouth 260 blocks out on its far side, a passage 2

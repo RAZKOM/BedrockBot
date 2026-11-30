@@ -1,4 +1,4 @@
-// Landing by time (flight v2, docs/flight.md "Landing by time", decisions/0076-land-by-time.md).
+// Landing by time (flight v2, docs/dev/flight-landing.md "Landing by time", decisions/0076-land-by-time.md).
 // The owner, 2026-11-09: "It should try to land as close as it can but it shouldn't waste a whole 10 s of go-around to
 // save 2 s of walking." Every landing decision is priced in seconds:
 //
@@ -35,7 +35,7 @@ export const GOAROUND_COST_S = GOAROUND_S + GOAROUND_ROCKETS * ROCKET_S;
 /**
  * Seconds a block of a walk takes where no probe planned it (the flood's steps, a straight distance; and a confirmed walk
  * whose probe gave no ticks): measured on the replica of the owner's cave, the walks after the landings of trip C
- * (docs/flight.md "Landing by time"); the steady sprint is 0.178.
+ * (docs/dev/flight-landing.md "Landing by time"); the steady sprint is 0.178.
  */
 export const WALK_S_PER_BLOCK = 0.3;
 /** An unconfirmed walk (a probe that ran out, nothing probed) is estimated as its ranking estimate times this ... */
@@ -46,7 +46,7 @@ export const UNKNOWN_RISK_S = 15;
 /** game ticks a second. */
 export const TICKS_PER_S = 20;
 /**
- * docs/flight.md "Landing by time", "L2": the walker's real ticks over the probe's planned ticks (the probe's
+ * docs/dev/flight-landing.md "Landing by time", "The walk priced by its path": the walker's real ticks over the probe's planned ticks (the probe's
  * path cost without the surface preference, `probeTicks`). Measured on the owner's cave (the private fixture,
  * `scripts/land-probe-bench.ts`): the navigator in a closed loop over 8 walks between the cave's waypoints (11 to 129
  * blocks, one partly swimming): real / planned 1.00 to 1.21, median 1.07; the price's error 3 to 12 % (6 % on average)
@@ -61,7 +61,7 @@ export const PATH_PACE = 1.07;
 export const PATH_MIN_S_PER_BLOCK = Math.min(WALK_S_PER_BLOCK, (PATH_PACE * TICKS.walk) / TICKS_PER_S);
 /**
  * Seconds a block of height costs a landing switched to in the air (the descent circle sinks 0.15 to 0.2 a tick:
- * docs/flight.md "Descent geometry"): beyond SPIRAL_ABOVE over the approach entry the height is lost circling.
+ * docs/dev/flight.md "Descent geometry"): beyond SPIRAL_ABOVE over the approach entry the height is lost circling.
  */
 export const SINK_S_PER_BLOCK = 1 / (0.17 * 20);
 
@@ -82,7 +82,7 @@ export const GOAROUND_P_REPEAT = 0.02;
 export const GOAROUND_P_OTHER = 0.5;
 
 /**
- * docs/flight.md "The way down to the landing": the chance that the approach after a go-around lands when the
+ * docs/dev/flight-landing.md "The way down to the landing": the chance that the approach after a go-around lands when the
  * landing has a rim that was given to it (brain.ts lookRim: the go-around is flown over what stands round the landing and
  * the body comes back in over it, the brake over the centre and the elevator down). GOAROUND_P was measured on go-arounds
  * that came back along the ground into what the first approach had met. Offline on a real place (the brain on stepBody

@@ -1,4 +1,4 @@
-// The dodge (docs/pve.md "Never die to common mobs", decision 0079): a bot with no blade does not
+// The dodge (docs/dev/pve.md "Never die to common mobs", decision 0079): a bot with no blade does not
 // stand and trade with an archer or a witch, and does not run from one in a straight line either (its arrows come along
 // the line it runs on). It runs across their line of fire, by hand, a step at a time where the ground is known to be safe.
 //

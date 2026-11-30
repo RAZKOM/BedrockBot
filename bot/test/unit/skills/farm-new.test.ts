@@ -1,4 +1,4 @@
-// docs/farming.md "A starter farm", decision 0102: the plot `!farm new` chooses, the own-base rule, the plot job's
+// docs/dev/farming.md "A starter farm", decision 0102: the plot `!farm new` chooses, the own-base rule, the plot job's
 // phases on a fake world, and the farm chore's trigger and the food chore's preference for the farm.
 import { describe, expect, it } from 'vitest';
 import { checkSite, findPlotSite, onRim, ownBase, siteWhyText, type PlotSite } from '../../../src/skills/farm/plot.ts';

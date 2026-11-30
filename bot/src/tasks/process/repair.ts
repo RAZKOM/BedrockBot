@@ -1,4 +1,4 @@
-// decision 0121, docs/flight.md "Renewing an elytra at an anvil": a worn elytra (or another carried item)
+// decision 0121, docs/dev/flight-kit.md "Renewing an elytra at an anvil": a worn elytra (or another carried item)
 // renewed at an anvil, as processes (the shape of the elytra on hand):
 //
 // - planRepair (pure): the operation the bot would pay for: the item's repair material (phantom membranes for an elytra)

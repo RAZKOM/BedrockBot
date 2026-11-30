@@ -1,4 +1,4 @@
-// docs/flight.md "The way down to the landing": what the track costs, on made-up worlds, so that it can be
+// docs/dev/flight-landing.md "The way down to the landing": what the track costs, on made-up worlds, so that it can be
 // timed on any machine (the test host under the live bot's CPU policy: `node scripts/mac-run.mjs --as-live -- node
 // scripts/land-search-bench.ts`). Three numbers a side, `flyWayDown` off and on:
 //

@@ -1,4 +1,4 @@
-// `!build` as a user process of the afk task (docs/build.md "Execution"). Pre-empted
+// `!build` as a user process of the afk task (docs/build.md "Commands"). Pre-empted
 // (guard, flee, night, a newer command, `!pause`) = the runner's running skill is cancelled and the
 // step kept; resumed = the runner continues at the same step (walking again). It ends by itself
 // (every step done or skipped, or out of a block) or with `!build stop` / `!stop`. A death drops it.
@@ -104,7 +104,7 @@ export function setBuildKeeps(task: object, fn: () => readonly string[]): void {
 
 /**
  * decision 0131: what a running build needs now (none without a build): a withdrawal's room for a take
- * (docs/home.md "Room for a take") never unloads them (it unloaded what the step before had brought).
+ * (docs/dev/home.md "Making room for a take") never unloads them (it unloaded what the step before had brought).
  */
 export function buildKeepsOf(task: object): readonly string[] {
   return keeps.get(task)?.() ?? [];

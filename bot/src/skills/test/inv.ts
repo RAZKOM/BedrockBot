@@ -1,4 +1,4 @@
-// docs/inventory.md "Test presets on a server with cheats": `!test inv <preset>` and `!test inv restore`.
+// docs/dev/inventory.md "Test presets on a server with cheats": `!test inv <preset>` and `!test inv restore`.
 // The bot saves what it carries, clears the slots a command can give back exactly, fills them with a preset by
 // /replaceitem, and later puts the saved inventory back. Everything a command cannot give back stays in its slot the whole
 // time and is never cleared or overwritten.

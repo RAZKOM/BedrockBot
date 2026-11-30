@@ -1,4 +1,4 @@
-// docs/pathfinding.md "A walk that starts or ends where the body is held low";
+// docs/dev/pathfinding.md "A walk that starts where the body is held low";
 // decisions/0072-reachability.md "R7": a fence under a roof's eave, the eave's block 1.5 over the fence's top. The
 // server holds a body there crouched (its box 1.49 high, no sneak key: physics.ts heldLow). Before R7 such a top was no
 // perch (NavGrid.perch asks 1.8 of head room): as a start no standable node and unreachable with no plan, as a goal

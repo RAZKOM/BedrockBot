@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight", decisions/0069: the cave style's guard tests. The worm-cave
+// docs/dev/flight-caves.md "Cave flight", decisions/0069: the cave style's guard tests. The worm-cave
 // generator, the via anchors of a window, the tracker's cave rules (the commit horizon, the speed cap, the
 // bail-out, the stop on short partial plans), the waypoint route as a corridor, the shortcut proof, the setting,
 // and one window of a generated cave flown offline on the style.

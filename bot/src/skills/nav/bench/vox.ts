@@ -1,4 +1,4 @@
-// docs/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
+// docs/dev/pathfinding.md "Reachability"; decisions/0072-reachability.md: the reachability
 // bench's world: a dense voxel grid over a small fixed palette. The generators (worlds.ts) write it, the oracle
 // (oracle.ts) reads it by palette id, and the closed-loop harness (test/unit/skills/reach-sim.ts) turns it into
 // the chunks a real World receives. Nothing here knows the navigator.

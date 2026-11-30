@@ -1,4 +1,4 @@
-// `!answer` (decision 0116, docs/away.md "Ask the owner"): the owner answers a question the bot asked (tasks/ask.ts)
+// `!answer` (decision 0116, docs/dev/away.md "Ask the owner"): the owner answers a question the bot asked (tasks/ask.ts)
 // from the game chat or the panel (the panel's card sends the same line through POST /api/cmd).
 //
 //   !answer                    the questions that wait, each with its choices and when the default is taken

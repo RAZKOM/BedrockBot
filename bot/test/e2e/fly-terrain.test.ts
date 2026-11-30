@@ -1,4 +1,4 @@
-// e2e (tag @bds), docs/flight.md "Terrain-safe cruise", "Dive descent", "Takeoff sites", "Flight
+// e2e (tag @bds), docs/dev/flight.md "Terrain-safe cruise", "Dive descent", "Takeoff sites", "Flight
 // re-check on long walks": on bds-fly (flat, peaceful, fall damage ON, truth pack), one afk-task bot (walking,
 // the CLI's wiring) with the flight kit, truth-built structures in a private area; every case runs RUNS times:
 //   wall     a wall 80 high, 81 wide, 180 out on a 300-block flight, built after the takeoff: 0 crashes, landed

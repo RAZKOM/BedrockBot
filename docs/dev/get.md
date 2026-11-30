@@ -1,0 +1,187 @@
+# `!get`: how it works
+
+`!get` is the one front door for work: the catalog maps an item word to a strategy (gather, mine, hunt, farm) and the
+command that runs it, an item a recipe makes starts the obtain job, and the stash step makes room when a job's
+inventory fills. The user side is [../get.md](../get.md). Decisions:
+[0025](../decisions/0025-get-front-door-and-stash.md) (the front door and the stash step),
+[0040](../decisions/0040-bring.md) (`!get` stays the maker, `!bring` the fetcher),
+[0052](../decisions/0052-shulker-aware-jobs.md) (`!get` stays chest-free), [0044](../decisions/0044-boxing.md)
+(packing priority in the stash step); the obtain job is decisions 0098, 0099, 0100, 0101, 0104, 0111, 0112 and 0117
+(docs/early-game.md).
+
+## Files
+
+| Path | What |
+|---|---|
+| `bot/src/skills/items/catalog.ts` | the catalog: item words -> strategy, item, target block / crop / mob, default count, the command it runs |
+| `bot/src/chat/commands-get.ts` | `!get`, `GetController` (dispatch, `!get stop`, `!get status`, the farm round check), builds and registers the `Stash` |
+| `bot/src/skills/container/stash.ts` | `Stash` (the step), `boxSpots`, `withSlotType`, `setStash` / `stashFor`, `STASH_JUNK`, `lidOpen` |
+| `bot/src/tasks/process/mine.ts` | `MineProcess.tick()`: the stash step while mining |
+| `bot/src/tasks/process/food.ts` | `FoodJob.run`: the stash step before a hunt |
+| `bot/src/tasks/gatherWood.ts` | `GatherWoodTask.stash` and the call where the inventory is full |
+| `bot/src/tasks/process/stashStep.ts` | the stash step and the trip home shared by the long jobs |
+| `bot/src/config/settings.ts` | `stashChest` (text: `x y z` / `none`), `stashShulker` (on), `getSuggestsBring` (on), `mineSeenOnly` (off) |
+| `packs/truth/src/get.ts` | `truth:stuff`, `truth:getinv`, `truth:boxitems` |
+| `docker/compose.get.yml` | `bds-get`, udp/19194, flat, peaceful |
+
+## Dispatch
+
+`!get` replies first, then runs the command as a copy of the owner's line through the chat's own handler (like a `!do`
+plan step), so `!stop`, `!pause`, `!status` and the command's own replies work as for the command typed by hand. The
+old commands (`!gather`, `!mine`, `!food`, `!farm`) stay. Counts above the command's own maximum are cut to it (2304
+logs, 9216 blocks, 64 food) and the reply says so.
+
+Defaults: 16 logs, 8 ore or blocks, 6 food, one round of a field. Plain blocks are mined like ores: with `mineSeenOnly`
+off (the default) the nearest one the bot knows, tunnelling to it under the mining safety rules (docs/mining.md). The
+farm round check (`!get wheat`) is unit-tested on fakes; there is no e2e for it.
+
+`!get` never takes items out of a chest or any other container (the stash step only deposits; docs/ux.md, unit test
+`test/unit/chat/ux.test.ts` "!get never takes from chests"). With `getSuggestsBring` on and the chests at home holding
+at least n (the memory, box contents too), the first line names `!bring` (`BringController.hint`) and the job still
+runs. The supply layer's home route (docs/home.md "Supply") is the only route that takes from the chests at home, and
+only `!bring` (and a job asking `Supply.ensure` with `home` explicitly) uses it.
+
+### Several ores in one trip
+
+`!get <item> n <item> n ...` (count after or before each item, `and` and commas ignored) where every item is mined
+(ores and plain blocks of the catalog) becomes one `!mine <block> n <block> n ...`: one job, one trip. Its candidates
+are the kinds still below their quota, nearest first across kinds from wherever the bot stands (not kind by kind); a
+kind drops out when its quota is met; the job ends when every quota is met or nothing is left. `ores n` is every ore
+kind with one quota of n. A wood, food or crop item among several is refused; one item keeps the single form. The NL
+plan step `get` takes `more: [{item, count}]`. Measured in docs/dev/mining.md "Mining v3".
+
+### The obtain job
+
+An item the catalog does not know but a recipe makes, and `!get kit`, start an obtain job: it runs `!gather`, `!mine`,
+`!kill sheep`, `!food`, `!smelt` and `!craft` one after the other as the owner, re-planning from the inventory after
+each; what has no way is refused with the reason. The rules live in docs/early-game.md; the numbers `!get` shows:
+
+- smelted items (`iron_ingot`, `gold_ingot`, `copper_ingot`, `glass`) are the job's, not the catalog's; a furnace is
+  set down where the cooker looks (decision 0099);
+- `!get bed` ends with `!bed`; a `!kill` step that finds none within 32 walks to the nearest flock the food hunt
+  remembers (`goto x y z` in the step list, two at most) and hunts again (decision 0100); with no remembered flock
+  left it searches once a job: legs 96 out along the axes, 32 at a time, at most 300 s, then walks to the first mob of
+  the kind seen (decision 0112);
+- the job plans without the tools past `toolWearLimit`; a mine step whose pickaxe reaches the limit ends there and the
+  rest is mined with a fresh one; the table stands between crafts, counts as carried and is picked up before a step
+  that walks off and at the end (within 16 of home it stays); a furnace the bot set down is used again within 64;
+  `deathReturn` (off) walks back by day for the drops and the furnace output (decision 0101);
+- at dusk the job ends its step and goes on at dawn (`jobDusk`, on); `shellBlocks` (off) keeps the night shell's 10
+  blocks, dug before dusk and at its end; the end line is kept when the chat rate limit is full and sent as soon as a
+  slot frees (decision 0104);
+- the walk home from where the mine step left the bot digs a stair out (docs/dev/pathfinding.md "Shut in"), and a walk that
+  still fails says why (`furnace: the walk home failed (unreachable: rule protected_area: ...)`); `jobMorning` (off)
+  goes on once the sun has burned the undead on open ground (time of day 60) and no hostile is within 16, by 2000 at
+  the latest; a craft step that made nothing for `no_table`, `open_failed` or `request_failed` is tried again (twice a
+  job); a mine step that stopped `health low` is waited out (health 14, 180 s at most, twice a job); the step limit is
+  40, and a step the job cut at dusk does not count (decision 0111);
+- a step the flight on foot kept taking says so in the end line; a step that is mostly flight ends the job early:
+  120 s run, fewer items than one every 30 s, 3 or more flights and 40 % of the time fleeing (`get oak_planks: stopped
+  after 121 s, 1 step: !gather 4: 0 of 4 logs in 120 s: 25 flights took 70 s (skeleton); the step was mostly
+  flight`); once a job has ended, `!get status` names its end line unless a plain `!get` came after it (decision
+  0112);
+- a cook or smelt step that gained nothing and said `timeout in the furnace` or `request failed` is tried once more
+  (`OBTAIN_COOK_RETRIES` 1); a gather after one stopped while the flight held it runs; `morningWay` (off) plans the
+  walks for 120 s with the mob avoidance at 16 blocks instead of 4 (decision 0117).
+
+## Stash
+
+Called where the inventory fills, with fewer than 2 free inventory slots (`MIN_FREE_SLOTS`):
+
+| Where | When |
+|---|---|
+| mine process | every tick in control (also right at the start), not while collecting a drop: the task pauses for the step and resumes after it |
+| food job (`!food`, `!get beef`, the food chore) | before the hunt starts or resumes |
+| gather task (`!gather`, `!get wood`, afk task only) | at the full-inventory check, when no logs wait for the job's own chest trip |
+
+Steps, in order, until 2 slots are free:
+
+1. **Chest**: the `stashChest` setting (`!set stashChest 10 -60 3`), else the job's own chest (a gather `!gather N x y
+   z`): walk there (`near`, 2 blocks), open, deposit, close.
+2. **Shulker box** (`stashShulker` on, a box carried; with several, the one with the most free slots by its NBT
+   `Items`, a box with all 27 used is skipped): place it on a free cell next to the bot (empty, empty above for the
+   lid, a full solid top below that is not a container, not reaching into the body; nearest of 12 cells first, up to 3
+   tries; the lid rule is [inventory.md](inventory.md) "The cell over the lid"). None free, as in a 1-wide mine shaft:
+   it digs the cell and the one above on one of the 4 sides, under the miner's break rules (nothing beside a liquid,
+   under a gravity block, built or inside `protectRadius`). Then open, deposit (slots addressed as `shulker`), close,
+   break it (the Digger's best tool; a shulker box drops itself with its contents with any tool), pick it up (collect
+   radius 4, then 6). A failed open or deposit still breaks and picks it up again. The box order and the packing
+   priority (a `bot_loot` box first, `DROP_FIRST` junk dropped, produce before valuables before filler, the re-pack)
+   are [home.md](home.md) "Packing priority in the stash step".
+3. **Drop junk**: junk only (`STASH_JUNK` in stash.ts: the survival keeper's junk such as rotten flesh and string,
+   plus filler blocks: cobblestone, dirt, gravel, sand, stone, deepslate, tuff, seeds, leaves, ...), never the job's
+   produce, ore, ingots or gems; throwaway blocks keep 16 for pillaring. Through the survival kit's `drop(name, n)`.
+   `quarryKeepStone` (on) makes stone the produce of `!quarry` and `!tunnel`.
+4. **Give up**: still fewer than 2 free: `ifFull` answers false and the stash says `stash: inventory full (...)`. A
+   mine, a quarry, a tunnel and a gather without a chest of its own then walk home, unload and come back
+   ([home.md](home.md) "The trip home"); with no home or no room there, and for the other jobs, the job ends (`mine
+   coal_ore: failed after 2/4 (...)`, `gather failed: ... (inventory full)`, a food job with reason
+   `inventory_full`).
+
+Deposited: every stack `keepOnDropItems` does not keep (the job's produce and junk); tools, weapons, armour, real food,
+totems, shulker boxes and ender chests stay. After a chest or box step the bot walks back to the block it stood on (the
+miner refuses to dig a sight line under its own feet, so this keeps it off the line after a box pickup). A guard fight,
+a flight, the night shelter or a new command (any control change of the process manager) cancels a running step; the
+job checks again once it has control back. Every attempt is logged and kept in `Stash.attempts` (last 50); `!get
+status` shows the last one. `requests` are the step's own item_stack_request round trips (one per stack moved);
+`shared` counts every request on the task's one Containers while the step ran (the keeper restocking the hotbar with
+cobblestone added one in every run).
+
+The box has to be in the hotbar to be placed: the place skill fetches a box from the main inventory only into an EMPTY
+hotbar slot (`place: move_failed` otherwise, the whole job then ends "inventory still full"). With a full hotbar the
+stash swaps the chosen box in first (`SurvivalKit.hotbar`; the slot given up is picked by `pickHotbarVictim`: junk,
+else an ordinary item, the flight kit's rockets and a shulker box last) and warns in the log when it cannot (`stash:
+the box in slot N could not be moved into the hotbar ...`, plus the kit's own `hotbar: ...` line with the reason).
+`placesExactly` (home/boxing.ts) is the one rule behind this, for the stash, the supply layer and the home unload
+alike. The home chore ignores the block updates of the stash step's own box cell (`Stash.boxAt`) while the step runs.
+
+The shulker box names, the NBT reader and the `shulker` slot type live in the chest skill (`skills/container/chest.ts`),
+which sets the slot type per window on the shared Containers (`shulker` for shulker boxes, `barrel` for barrels,
+verified; `container` for chests; [home.md](home.md) "Slot types"). After a job the home logistics put its haul away: a
+`!get` job that ends within 8 blocks of home is followed by an unload ([home.md](home.md) "Processes").
+
+### Packet facts
+
+Verified on BDS 1.26.60.6 (bds-get):
+
+| What | Seen |
+|---|---|
+| Placing `undyed_shulker_box` on a full block (`place`, face up) | `update_block` 4 ticks after the call (2 after the click); world model `undyed_shulker_box`, boxes `[[0,0,0,1,1,1]]`, hardness 2 |
+| Opening it (the chest skill's click) | `container_open { window_type: 'container', coordinates, runtime_entity_id: -1 }`, then `inventory_content` with 27 slots |
+| `item_stack_request` `place` into its slot 0 with `container_id: 'container'` | refused: `item_stack_response { status: 50 }` (also `'shulker_box'`) |
+| the same with `container_id: 'shulker'` (ContainerSlotType 30) | ok; the response names the container `shulker` |
+| Breaking it with a stone pickaxe | 15 ticks (Digger table), drops one `undyed_shulker_box` item entity |
+| Picking it up | the inventory slot's item carries NBT `Items` (one compound per stack: `Name`, `Count`, `Slot`, `Block`); placed again, the block holds the same stacks (truth:container) |
+| Script API 2.10.0 on the box item | no `minecraft:inventory` component (truth:getinv lists no contents): the contents cannot be read by the truth pack from the item |
+
+## Tests
+
+```sh
+pnpm --filter bot exec vitest run --project unit get-catalog get-processes stash       # unit, fakes only
+node scripts/bds.mjs --profile get up && node scripts/bds.mjs --profile get pack
+BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e get- --silent=false          # ~2.5 min
+```
+
+Unit tests on fakes: `bot/test/unit/get-catalog.test.ts`, `get-processes.test.ts`, `skills/stash.test.ts`. E2E on
+bds-get: `bot/test/e2e/get-front.test.ts`, `get-stash.test.ts`, `get-truth.ts`. Env: `GET_BDS_HOST` (127.0.0.1),
+`GET_BDS_PORT` (19194), `GET_BDS_CONTAINER` (bds-get), `GET_VERBOSE=1` (the bot's log). Every run uses its own random
+256-block cell from x, z = 28672, random truth request ids; the area is cleared and drops removed at the end.
+
+- `get-front`: an oak stand of 4 persistent trees, `!get 20 oak_log` (the reply names the gather process, `gather
+  done: 24/20 logs`, truth counts >= 20 oak logs); 4 coal ore 3 blocks under the floor (stone around), `!get coal 4`
+  (`mine coal_ore: 4/4 done`, 4 coal, the ores gone); `!get bread` (the unknown reply, no process started).
+- `get-stash`: inventory full (stone pickaxe, a shulker box, 34 stacks of cobblestone, 0 free), `!get coal 4`: the
+  stash step places, fills (27 stacks, 27 requests), breaks and picks up the box, the job finishes 4/4; the box item's
+  NBT holds 1728 cobblestone and the box placed again holds 1728 cobblestone (truth:container), no box or drop left;
+  then `!set stashChest <chest 10 blocks away>` and the same: 27 stacks in the chest (truth:container), the box stays
+  in the inventory, empty.
+
+Timings: decision 0025 "Measured".
+
+### Truth commands (`packs/truth/src/get.ts`)
+
+| Request | Answer |
+|---|---|
+| `stuff playerName typeId stacks` | `{name, typeId, stacks, slots}`: full stacks into the first free slots in one request |
+| `getinv playerName` | like `inv`, plus the contents of items that carry an inventory component (bundles; not shulker boxes in 2.10.0) |
+| `boxitems x y z r` | item entities within r, with nested contents when readable |

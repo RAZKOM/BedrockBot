@@ -1,4 +1,4 @@
-// decision 0108, docs/flight.md "An elytra on hand": a flyable elytra on hand. The takeoff asks
+// decision 0108, docs/dev/flight-kit.md "An elytra on hand": a flyable elytra on hand. The takeoff asks
 // whether the elytra covers the trip (fly/wear.ts tripCover) and walks a trip it does not cover; nothing renewed an elytra,
 // so once the one on the back was worn every long trip was walked although a better one lay in the inventory, in a
 // carried shulker box or in a chest at home. Pure rules here (the wiring: chat/commands-elytra.ts, the process and the

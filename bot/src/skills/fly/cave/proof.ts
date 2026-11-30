@@ -1,4 +1,4 @@
-// docs/flight.md "Cave flight": the proof an optional waypoint (the owner's `cave_shortcut`)
+// docs/dev/flight-caves.md "Cave flight": the proof an optional waypoint (the owner's `cave_shortcut`)
 // is clean. The stretch through it is cut into the cave style's windows and every window is FLOWN on the model
 // (cave/bench.ts flyWindow: the chain of trackers on stepBody, the planner at a generous budget) with the burn at
 // its nominal, its shortest and its longest: proven when every flight lands where it was meant to, touches

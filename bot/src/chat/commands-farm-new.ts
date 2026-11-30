@@ -1,4 +1,4 @@
-// A starter farm (docs/farming.md "A starter farm", decision 0102), owner-only like every command:
+// A starter farm (docs/dev/farming.md "A starter farm", decision 0102), owner-only like every command:
 //   !farm new [n]     choose a plot of n x n (odd, 3 to 9; default 9) round one water cell next to home (skills/farm/plot.ts),
 //                     get a hoe when none is carried (the obtain job: `!get stone_hoe`, else a wooden one), break grass for
 //                     seeds, fill the bucket and pour the water into the middle, till, plant, get the fences and a gate

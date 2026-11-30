@@ -1,14 +1,14 @@
 # Testing: the unit run, the perf project, CI
 
 Three kinds of tests, each with its own command. The end-to-end suites and their servers are in
-[runbook.md](runbook.md) "Tests"; this page is about the two that need no server, and the rules that keep them
-trustworthy on any machine. The rules are ADR [0122](decisions/0122-tests-without-the-wall-clock.md).
+[dev/runbook.md](dev/runbook.md) "End-to-end suites"; this page is about the two that need no server, and the rules that keep them
+trustworthy on any machine. The rules are decision [0122](decisions/0122-tests-without-the-wall-clock.md).
 
 ```sh
 pnpm lint                         # eslint and tsc, every package
 pnpm test                         # the default unit run: bot (vitest project "unit") and the truth pack, no server
 pnpm test:perf                    # the perf project: wall-clock bounds, on an idle machine only
-BDS_E2E=1 pnpm --filter bot test:e2e   # end to end, against the local servers in Docker (runbook.md "Tests")
+BDS_E2E=1 pnpm --filter bot test:e2e   # end to end, against the local servers in Docker (dev/runbook.md "End-to-end suites")
 ```
 
 ## The default unit run
@@ -44,7 +44,7 @@ The reachability benches (test/unit/skills/reach-sim.ts: nav-r2 to nav-r8, nav-r
 worker's loop, but in the test's own thread on a MessageChannel (test/unit/skills/thread-planner.ts, given to
 `Navigator.attachPlanner` as `spawn`), so it reads the same work clock. While the navigator waits for it, each tick
 lets it search `paceMs` of work (62.5 ms at the default speed), as a live tick lets the worker search 50 ms of wall
-time on the owner's Mac. A real worker thread searched on the wall clock and at its own pace, so a loaded machine gave
+time on the live bot's machine. A real worker thread searched on the wall clock and at its own pace, so a loaded machine gave
 those benches fewer nodes a tick and more ticks a search. The planner client's no-answer check reads the same clock.
 
 The coarse layer's search (`coarseClock` in bot/src/skills/coarse/search.ts, a 500 ms budget by default) reads the same

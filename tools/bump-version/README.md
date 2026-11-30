@@ -56,7 +56,7 @@ node dump-palette.mjs --container bds-x --port 19999 --version 1.26.65 --speak 1
 node dump-palette.mjs --container bds70p --port 19136 --transport nethernet   # 1.26.70.24: 1507 types, 25 028 states, 33 s
 ```
 
-`dump-palette.mjs` (wave 8, Track AC; docs/versions.md "Block states") joins the local BDS as an offline
+`dump-palette.mjs` (wave 8, Track AC; docs/dev/versions.md "Block states") joins the local BDS as an offline
 player, pages through `truth:palette` (every Script API permutation), places the default permutation of
 every block type with `truth:palettestrip` and reads back the runtime ids the server sends, drops the
 legacy Script API states the network hash leaves out (`lib/palette-format.mjs` `legacyStates`), and writes
@@ -91,7 +91,7 @@ pointing at files the 3.117.0 tarball does not ship). The JSON output lists that
 (e.g. a new `bedrock/<ver>/blocks.json`), it is fetched and validated too. The output also compares
 the new entry with the previous version's entry (`sameAsBase`, `differsFromBase`) so you can see
 whether blocks or items data moved. For 1.26.60 everything except protocol and version is the same
-as 1.26.51; blocks, items and collision shapes still point at 1.26.30 (docs/versions.md "minecraft-data 3.119.0" for the move off it).
+as 1.26.51; blocks, items and collision shapes still point at 1.26.30 (docs/dev/versions.md "minecraft-data 3.119.0" for the move off it).
 
 A self-check then loads the patched package in a fresh process (`minecraft-data('bedrock_<ver>')`).
 Rerunning with the same inputs reports `"idempotentNoop": true`. The result for 1.26.60 is
@@ -111,9 +111,9 @@ into `.work/sandbox/` (git-ignored, about 12 s) and edits that copy. For pnpm pr
 
 **Status (2026-11-16): done for the bot workspace.** From 2026-10-28 the 1.26.60 bump was
 `patches/minecraft-data@3.117.0.patch`. On 2026-11-16 the bot moved to minecraft-data 3.118.0, which ships 1.26.60,
-with a patch that held the `localFixes` alone (docs/versions.md "1.26.65 and the npm releases"), then to 3.119.0
+with a patch that held the `localFixes` alone (docs/dev/versions.md "1.26.65 and the npm releases"), then to 3.119.0
 (Track U2, decision 0094). The patch (`patches/minecraft-data@3.119.0.patch`, byte-identical to `patches/` here)
-holds the `localFixes` and the derived 1.26.70 (`--derive`, docs/versions.md "1.26.70 preview"). Regenerate both
+holds the `localFixes` and the derived 1.26.70 (`--derive`, docs/dev/versions.md "1.26.70 preview"). Regenerate both
 copies together.
 The examples below use the names of the 3.117.0 patch.
 
@@ -158,7 +158,7 @@ Patch files are byte-exact. `.editorconfig` here stops editors from trimming whi
 
 ## verify.mjs details
 
-The spawn handshake is the Connection's (docs/versions.md "Protocol facts"): answer `respawn` state 1 with state 2 and the runtime id; on
+The spawn handshake is the Connection's (docs/dev/versions.md "Protocol facts"): answer `respawn` state 1 with state 2 and the runtime id; on
 `play_status: player_spawn` send `serverbound_loading_screen` types 1 and 2. For the registry, it
 calls `prismarine-registry('bedrock_<ver>').handleStartGame({ ...start_game, itemstates })` once both
 `start_game` and `item_registry` have arrived. In 1.26.x `item_registry` arrives after `start_game`:

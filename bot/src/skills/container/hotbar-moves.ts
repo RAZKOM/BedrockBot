@@ -1,4 +1,4 @@
-// docs/pve.md "Weapon pull": move the best item for a job from the main inventory
+// docs/dev/pve.md "Weapon pull": move the best item for a job from the main inventory
 // (slots 9..35) into the hotbar (0..8), so the combat skill fights with the sword that sat in the
 // main inventory (the Realm bot held cooked beef in a fight) and the Digger uses the pickaxe that sat
 // there.
@@ -7,7 +7,7 @@
 //   // { ok: true, slot: 3, item: 'iron_sword', moved: true, from: 17 }
 //
 // BDS 1.26.60.6 refuses item stack requests between player inventory slots unless the inventory screen
-// is open (status 49 / 50; docs/survival.md "Packets", docs/interaction.md "Items"): `interact
+// is open (status 49 / 50; docs/dev/survival.md "Packets", docs/interaction.md "Items"): `interact
 // open_inventory` -> container_open (type 'inventory') -> item_stack_request place ... -> container_close.
 // Every move goes through the task's `Containers.move` (world/containers.ts), so all item stack
 // requests of the connection share one request-id counter; nothing here creates a second Containers.

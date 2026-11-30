@@ -1,4 +1,4 @@
-// docs/flight.md "The hop asked from a walk"; decisions/0082 addendum 2: a flight under a roof is
+// docs/dev/flight-lines.md "A flight under a roof is decided standing"; decisions/0082 addendum 2: a flight under a roof is
 // DECIDED STANDING. Its line is proven from where the body stood when the decision began, the decision takes seconds,
 // and on the Realm the body was walked on meanwhile (by a chore before the trip had a process of its own, by a fight, by
 // a walk taken up again after a piece of the way): 3, 8 and 21 blocks from its proof when the answer came, which was

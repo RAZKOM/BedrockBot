@@ -1,4 +1,4 @@
-// docs/early-game.md "Wear and setbacks", decision 0101: the worn-tool rule in the obtain planner (a worn tool
+// docs/dev/early-game.md "Wear and setbacks", decision 0101: the worn-tool rule in the obtain planner (a worn tool
 // counts as not carried, so a step that needs a tool makes a fresh one first, from what is carried or cheap), the
 // placed-block memory, and the death-return rules, on the recorded iron-age recipes (BDS 1.26.60.6).
 import { readFileSync } from 'node:fs';

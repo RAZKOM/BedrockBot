@@ -1,4 +1,4 @@
-// docs/flight.md "Real-cave benchmark": the walk navigator in a closed loop over the cave
+// docs/dev/flight-caves.md "Real-cave benchmark": the walk navigator in a closed loop over the cave
 // (FakeConnection -> InputLoop <- BotSkills, as nav-sim.test.ts), the cave benchmark's walk legs and its walk-only
 // baseline. The world is cave.ts's `terrain` (stone, water, air blocks).
 import type { Logger } from '../../../src/log.ts';

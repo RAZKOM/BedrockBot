@@ -1,4 +1,4 @@
-// Produce on the floor (docs/mining.md "Produce on the floor", docs/decisions/0038):
+// Produce on the floor (docs/dev/mining.md "Produce on the floor", docs/decisions/0038):
 // before a work job chooses its next target it picks up its own kind of items lying within SWEEP_RADIUS
 // (8) blocks: its own drops that were left, and what the owner dropped (`!get wood` with logs on the
 // floor picks them up first). One entity scan when nothing of the kind is near; no grace wait.

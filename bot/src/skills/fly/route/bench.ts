@@ -1,4 +1,4 @@
-// the offline benchmark harness (docs/flight.md "Route planner", "Benchmark"): a course flown on
+// the offline benchmark harness (docs/dev/flight-routes.md "The route planner", "Benchmark"): a course flown on
 // stepBody (the own physics engine: the glide formula with collisions, the server matches it within 0.002 a
 // tick) by the tracker, with the rocket's burn drawn at random in 12..18 per rocket and its end told to the
 // tracker 3 ticks late, as the server's remove_entity arrives. Metrics: success (every goal passed by the
@@ -246,7 +246,7 @@ export function flyLegs(legs: readonly Course[], o: BenchOptions = {}): BenchRes
   return out;
 }
 
-/** a course's score over runs (the tables of docs/flight.md "Obstacle course"). */
+/** a course's score over runs (the tables of docs/dev/flight-routes.md "The obstacle course"). */
 export interface CourseScore {
   name: string;
   runs: number;

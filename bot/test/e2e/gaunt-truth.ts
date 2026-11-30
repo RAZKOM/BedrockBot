@@ -1,5 +1,5 @@
 // Helpers for the survival-policy e2e tests (flee v2, trip readiness, sleeping;
-// docs/pve.md "Flee" / "Trip readiness", docs/survival.md "Sleep") against bds-gaunt (udp/19188, flat
+// docs/dev/pve.md "The flight on foot" / "Trip readiness", docs/dev/survival.md "Sleep") against bds-gaunt (udp/19188, flat
 // world, DIFFICULTY normal, truth pack; docker/compose.gaunt.yml). Each test file runs the real afk
 // task (tasks/registry.ts with every command registration, wired like the CLI) on its own connection
 // with a unique name, in its own random area, and summons its mobs with a per-run tag that is removed
