@@ -3,7 +3,7 @@
 Date: 2026-11-20. Status: accepted. No new setting: the queue is used only when the owner adds a job, and its
 failure policy is kept in the queue's file (`!queue onfail`). The standing goals change no chore. They list the
 chores' existing settings and record their runs. Guide: [../queue.md](../queue.md); the view:
-[../panel.md](../panel.md) "Jobs view"; the body's sharing: [../processes.md](../processes.md) "Chores and the queue".
+[../panel.md](../panel.md) "Activity"; the body's sharing: [../processes.md](../processes.md) "Chores and the queue".
 
 ## Context
 

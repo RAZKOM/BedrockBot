@@ -1,13 +1,14 @@
-// docs/panel.md "Status blocks": the header, Bot (vitals, clock), Status (job, process
-// stack with Stop, Pause / Resume), Combat, Memory, Planner, Connection and the bot chat. Each
-// node is written only when its text, width or (for the stack) its signature changed.
+// docs/panel.md "Advanced": the connection dot and name of the strip, Diagnostics (Bot: saturation, time, position,
+// weather, flight, milk, rockets, elytra, deaths; Connection, Fights, World memory, Planner), Processes (the stack
+// with Stop per user process, the raw status line) and the bot chat in Activity. Each node is written only when its
+// text or (for the stack) its signature changed.
 import { atBottom, dur, nice, num } from './dom.ts';
 import { stackActions } from './menu.ts';
 import type { Lite, Page } from './page.ts';
 
 export function setupCards(page: Page): (s: Lite) => void {
   const { ui } = page;
-  const { text, width } = ui;
+  const { text } = ui;
 
   function header(s: Lite): void {
     const dot = ui.need('dot');
@@ -29,15 +30,7 @@ export function setupCards(page: Page): (s: Lite) => void {
 
   function vitals(s: Lite): void {
     const v = s.self;
-    const inv = s.inventory;
-    text('v-health', v.health == null ? '-' : `${num(Math.round(v.health * 10) / 10)} / 20`);
-    width('b-health', v.health == null ? 0 : v.health * 5);
-    text('v-food', v.food == null ? '-' : `${num(v.food)} / 20`);
-    width('b-food', v.food == null ? 0 : v.food * 5);
     text('v-sat', v.saturation == null ? '-' : num(v.saturation, 1));
-    width('b-sat', v.saturation == null ? 0 : v.saturation * 5);
-    text('v-armour', inv ? `${inv.armourPoints} / 20` : '-');
-    width('b-armour', inv ? inv.armourPoints * 5 : 0);
     const p = v.pos;
     text('v-pos', p ? `${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : '-');
     text('v-dimension', v.dimension ?? '-');
@@ -47,12 +40,6 @@ export function setupCards(page: Page): (s: Lite) => void {
       const hh = Math.floor(h);
       const mm = Math.floor((h - hh) * 60);
       text('v-time', `${hh < 10 ? '0' : ''}${hh}:${mm < 10 ? '0' : ''}${mm} ${v.phase ?? ''}${v.day != null ? `, day ${v.day}` : ''} (${v.timeOfDay})`);
-      const hand = ui.$('clock-hand');
-      const rot = `rotate(${((h / 24) * 360 + 180).toFixed(1)} 10 10)`;
-      if (hand && hand.getAttribute('transform') !== rot) hand.setAttribute('transform', rot);
-      const face = ui.$('clock');
-      const c = `clock ${v.phase ?? ''}`;
-      if (face && face.getAttribute('class') !== c) face.setAttribute('class', c);
     }
     text('v-weather', v.weather ?? 'unknown');
     text('v-flight', v.flight ?? '-');
@@ -66,14 +53,7 @@ export function setupCards(page: Page): (s: Lite) => void {
   let stackSig = '';
   function status(s: Lite): void {
     text('status', s.status.join('\n'));
-    const j = s.job;
-    text('job', j ? `${j.name} (${j.state}): ${j.line}${j.etaS != null ? `, eta ${dur(j.etaS)}` : ''}` : 'no job (idle)');
-    text('paused', s.paused ? 'commands held (!pause)' : '');
-    const pb = ui.need('btn-pause');
-    const rb = ui.need('btn-resume');
-    const pOff = s.paused === true || s.paused == null;
-    if (pb.disabled !== pOff) pb.disabled = pOff;
-    if (rb.disabled !== (s.paused !== true)) rb.disabled = s.paused !== true;
+    text('paused', s.paused ? 'Commands are held (!pause): Resume in the strip goes on.' : '');
     const sig = JSON.stringify(s.stack);
     if (sig === stackSig) return;
     stackSig = sig;
@@ -90,15 +70,14 @@ export function setupCards(page: Page): (s: Lite) => void {
         b.type = 'button';
         b.dataset.cmd = a.cmd;
         b.title = `${a.cmd} (ends every user command)`;
-        b.addEventListener('click', () => void page.send(a.cmd!, true));
+        b.dataset.need = 'member';
+        b.addEventListener('click', () => page.preview({ title: `${a.label}: ${e.name}`, cmd: a.cmd!, danger: true }));
         li.appendChild(b);
       }
       li.appendChild(ui.el('div', 'small', `${e.line}${e.etaS != null ? `, eta ${dur(e.etaS)}` : ''}`));
       st.appendChild(li);
     }
   }
-  ui.need('btn-pause').addEventListener('click', () => void page.send('!pause', true));
-  ui.need('btn-resume').addEventListener('click', () => void page.send('!resume', true));
 
   function numbers(s: Lite): void {
     const c = s.combat;

@@ -51,8 +51,11 @@ export const PANEL_BUDGETS = {
    * 176 000.
    * Decision 0152's `stallMinutes` and `brake` rows took it to 176 853: raised to 177 500.
    * Decision 0153's `retryMax` and `resumeTyped` rows took it to 178 124: raised to 179 000.
+   * Decision 0156's layout (the Now strip, the alert slot, the preview card, the dock with Activity, Items,
+   * Settings and Advanced, the phone's tab bar and its icons, the Access section; the CSS 19 639 -> 23 006) took it
+   * from 178 305 to 188 493 on the same fixture: raised to 190 000.
    */
-  html: 179_000,
+  html: 190_000,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -67,8 +70,11 @@ export const PANEL_BUDGETS = {
    * (7 420 -> 7 930) took it from 214 611 to 217 445 (70 759 -> 71 430 gzip): raised to 218 500.
    * the map's overview (client/overview.ts, client/squares.ts) and the kept tiles took it to 236 169 (77 878 gzip):
    * raised to 240 000.
+   * Decision 0156: the strip and alert slot (client/shell.ts 9 610), the preview (preview.ts 7 062), the devices
+   * (access.ts 4 089), the notifications split out of away.ts (notify.ts 6 173) and Activity's results took it from
+   * 236 171 (31 modules) to 265 016 (35 modules, 89 011 gzip): raised to 270 000.
    */
-  modules: 240_000,
+  modules: 270_000,
   /** A state snapshot on the stream (= the lite poll; worst case 19.5 KB). */
   snapshot: 24_000,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
@@ -105,7 +111,7 @@ export const PANEL_BUDGETS = {
   away: 8_000,
   /**
    * one GET /api/timeline answer, worst case (48 job groups, each with 10 head lines of 160 characters, a 160-character
-   * end line, 300 characters of facts and its folded counts: 149 313 bytes). Fetched only while the Away view shows, and again at
+   * end line, 300 characters of facts and its folded counts: 149 313 bytes). Fetched only while Activity shows, and again at
    * most every 3 s while the mark moves; never streamed. A real night's is a few KB.
    */
   timeline: 160_000,

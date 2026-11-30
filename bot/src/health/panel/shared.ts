@@ -29,7 +29,7 @@ export const WINDOW_TOUCH_MS = 45_000;
 export const MARKS_REFRESH_MS = 15_000;
 /** Top-face textures: GET /tex/<block>.png (16 x 16). */
 export const TEX_PREFIX = '/tex/';
-/** localStorage keys: the view (map / cards), the map's overlays and layer. */
+/** localStorage keys: the dock's tab (decision 0156), the map's overlays and layer. */
 export const VIEW_KEY = 'bbpanel-view';
 export const MAP_PREFS_KEY = 'bbpanel-map';
 // ---- the map's overview and the kept tiles (docs/dev/map.md "Overview", decision 0141) ---------------
@@ -69,11 +69,11 @@ export const SW_PATH = '/sw.js';
 export const SEEN_KEY = 'bbpanel-seen';
 export const NOTIFY_KEY = 'bbpanel-notify';
 export const NOTED_KEY = 'bbpanel-noted';
-/** The Away view fetches its timeline again at most this often while the mark moves. */
+/** Activity fetches its timeline again at most this often while the mark moves. */
 export const AWAY_REFRESH_MS = 3000;
 /** A note older than this when the page first sees it is listed, not notified (a page opened later is not a burst of pings). */
 export const NOTE_FRESH_MS = 10 * 60_000;
-/** the Away view reads the Discord lines (GET /api/away) this often while it shows (never streamed). */
+/** Diagnostics reads the Discord lines (GET /api/away) this often while it shows (never streamed). */
 export const AWAY_DISCORD_MS = 10_000;
 
 /** what GET /api/away adds to the away block: the Discord lines, as `!notify` and `!discord` say them. */
@@ -84,14 +84,24 @@ export interface AwayDiscord {
   discordBot?: string[];
 }
 
-/** The views the page switches between (VIEW_KEY keeps the choice). */
-export const VIEWS = ['map', 'cards', 'storage', 'jobs', 'away'] as const;
-export type ViewName = (typeof VIEWS)[number];
-
-/** A destructive menu action stays armed this long after the first tap. */
-export const CONFIRM_MS = 4000;
-/** localStorage keys: the quick buttons, the theme. */
-export const QUICK_KEY = 'bbpanel-quick';
+/**
+ * Decision 0156: the dock's tabs (VIEW_KEY keeps the choice). The map is no tab: a desktop always shows it beside the
+ * dock; a phone shows one of its own tabs (PHONE_TABS) and always opens on `now`.
+ */
+export const DOCKS = ['activity', 'items', 'settings', 'advanced'] as const;
+export type DockName = (typeof DOCKS)[number];
+/** What a module asks views.ts about: the map, or one of the dock's tabs. */
+export type ViewName = 'map' | DockName;
+export const PHONE_TABS = ['now', 'map', 'items', 'more'] as const;
+export type PhoneTab = (typeof PHONE_TABS)[number];
+/** Advanced's sections. */
+export const ADVANCED = ['all', 'log', 'proc', 'diag', 'access', 'ref'] as const;
+/** A page this wide or narrower is a phone (the CSS media query and views.ts use the same number). */
+export const PHONE_MAX_PX = 799;
+/** Who is signed in ({ role, name, device }; a 404 before roles exist means the owner) and the signed-in devices. */
+export const ME_PATH = '/api/me';
+export const DEVICES_PATH = '/api/devices';
+/** localStorage key: the theme. */
 export const THEME_KEY = 'bbpanel-theme';
 
 /** The item glyph classes (inventory.ts iconClassOf picks one; glyphs.ts draws each). */
@@ -133,7 +143,7 @@ export interface StreamHello {
 }
 
 // ---- wire types (type-only: erased before the page gets this file) ---------------------------------
-export type { PanelState, PanelStateLite, PanelLink, PanelSetting, PanelChatLine } from './state.ts';
+export type { PanelState, PanelStateLite, PanelLink, PanelSetting, PanelChatLine, PanelBrake } from './state.ts';
 export type { PanelItem, PanelInventory } from './inventory.ts';
 export type { PanelMarks } from './marks.ts';
 export type { PanelChestRow } from './memory.ts';

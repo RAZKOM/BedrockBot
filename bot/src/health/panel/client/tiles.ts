@@ -252,7 +252,7 @@ export function setupTiles(page: Page, changed: () => void): TileStore {
       changed();
     }
   }
-  /** The topic is joined the first time the map shows (a page that stays on the cards never carries it). */
+  /** The topic is joined the first time the map shows (a page that never shows the map never carries it). */
   let listening = false;
   const listen = (): void => {
     if (listening) return;

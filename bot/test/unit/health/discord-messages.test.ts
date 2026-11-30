@@ -185,7 +185,7 @@ describe('Track D2: the notes', () => {
     expect(kicked.content).toBe('The bot was kicked: Server closed: it reconnects by itself');
     expect(payloadFor(alert('connection.kicked', { reason: 'disconnect', willReconnect: false })).embeds[0]!.description).toBe('Disconnect: start it again on its machine');
     expect(payloadFor(alert('connection.lost', { reason: 'gave up', attempts: 10 })).content).toBe('The bot lost the connection for good: start it again on its machine');
-    const other = payloadFor({ title: 'nav: stuck for 30 s at 1 64 2', body: "The panel's Away view has the rest.", ts: T0, ask: null, kind: 'nav.stuck', n: 1 }, { bot: 'Bot' });
+    const other = payloadFor({ title: 'nav: stuck for 30 s at 1 64 2', body: "The panel's Activity has the rest.", ts: T0, ask: null, kind: 'nav.stuck', n: 1 }, { bot: 'Bot' });
     expect(other).toEqual({ content: 'Nav: stuck for 30 s at 1 64 2', embeds: [{ title: 'Nav: stuck for 30 s at 1 64 2', color: 0xd9534f, timestamp: '2026-11-21T14:02:00.000Z', footer: { text: 'Bot' } }], allowed_mentions: { parse: [] } });
     expect(payloadFor({ title: 'test notification', body: 'nothing to do', ts: T0, ask: null, kind: 'notify.test', n: 1 }, { bot: 'Bot', test: true })).toMatchInlineSnapshot(`
       {

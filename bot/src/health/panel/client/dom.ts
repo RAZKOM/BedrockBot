@@ -143,7 +143,7 @@ export interface StorageLike {
 /** Everything the page reads from the browser. */
 export interface Env {
   document: Doc;
-  window: { devicePixelRatio?: number; addEventListener(t: string, fn: Listener): void };
+  window: { devicePixelRatio?: number; innerWidth?: number; addEventListener(t: string, fn: Listener): void };
   fetch(url: string, init?: FetchInit): Promise<FetchResponse>;
   setTimeout(fn: () => unknown, ms: number): unknown;
   clearTimeout(handle: unknown): void;
@@ -248,7 +248,7 @@ export function makeUi(env: Env): Ui {
 export const nice = (n: unknown): string => String(n).replace(/_/g, ' ');
 /** A number for a card ('-' when unknown), d decimals. */
 export const num = (v: number | null | undefined, d?: number): string => (v == null ? '-' : d ? Number(v).toFixed(d) : String(v));
-/** Seconds as the cards say them: 12 s, 3 min, 1 h 5 min. */
+/** Seconds as the page says them: 12 s, 3 min, 1 h 5 min. */
 export const dur = (s: number): string => {
   s = Math.round(s);
   if (s < 60) return `${s} s`;

@@ -85,11 +85,20 @@ export interface PanelState {
   link: PanelLink;
   /** away mode (health/panel/away.ts): the notify switch, the timeline's mark, the newest notes, the open questions; null without the panel's away wiring. */
   away: PanelAway | null;
+  /** Decision 0152: the brake while it is on (the alert slot; null: off, or no brake in this task). */
+  brake: PanelBrake | null;
   settings: PanelSetting[];
   logs: string[];
   chat: PanelChatLine[];
   commands: string[];
   quick: string[];
+}
+
+/** Decision 0152, docs/panel.md "The alert slot": why the brake tripped and since when (wall-clock ms). */
+export interface PanelBrake {
+  trigger: string | null;
+  why: string;
+  since: number | null;
 }
 
 export interface PanelCombat {
@@ -193,8 +202,8 @@ export interface PanelConn {
   lastDisconnect: string | null;
 }
 
-/** Quick buttons (`!come` needs a player in the game, so it is not here). */
-export const QUICK_COMMANDS = ['!status', '!home go', '!stop', '!guard on', '!guard off', '!eat', '!equip', '!inv'];
+/** Decision 0156: the command bar's six fixed chips (the bar's suggestions do the rest). */
+export const QUICK_COMMANDS = ['!come', '!home go', '!unload', '!eat', '!guard on', '!status'];
 
 export interface PanelStateSource {
   name: () => string;
@@ -239,6 +248,8 @@ export interface PanelStateSource {
   link?: () => PanelLinkSource;
   /** away mode (AwayLive.state). */
   away?: () => PanelAway | undefined;
+  /** Decision 0152: the brake while it is on (undefined: off). */
+  brake?: () => PanelBrake | undefined;
 }
 
 const DIMENSIONS: Record<number, string> = { 0: 'overworld', 1: 'nether', 2: 'the_end' };
@@ -338,6 +349,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     conn: opt(src.conn),
     link: panelLink(safe(() => src.link?.() ?? { state: safe(src.connState, 'unknown') }, { state: safe(src.connState, 'unknown') }), now),
     away: opt(src.away),
+    brake: opt(src.brake),
     settings: settings ? SETTING_KEYS.map((k) => safe(() => settingRow(k, settings), undefined)).filter((r): r is PanelSetting => r !== undefined) : [],
     logs: safe(src.logs, []),
     chat: safe(src.chat, []),

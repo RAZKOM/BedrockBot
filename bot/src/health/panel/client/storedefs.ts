@@ -1,4 +1,4 @@
-// The storage view's actions (decision 0065, docs/storage.md "Actions"), as data. Pure: the view and the
+// The Items tab's storage actions (decision 0065, docs/storage.md "Actions"), as data. Pure: the view and the
 // Bring picker build their buttons and commands from these, and the guard tests check them (every command
 // is a registered chat command, every action has its row in docs/storage.md). Every action that changes
 // anything is one chat command sent through POST /api/cmd like every panel action; the page shows the

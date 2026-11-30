@@ -92,7 +92,7 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
     const page = await fetch(`${BASE}/`, { headers: { cookie } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    for (const m of ['<title>BedrockBot panel</title>', 'id="panel-status"', 'id="cmdform"', 'data-cmd="!home go"', 'data-key="guardRadius"', 'id="mapscreen"', cli!.name]) expect(html).toContain(m);
+    for (const m of ['<title>BedrockBot panel</title>', 'id="now"', 'id="cmdform"', 'data-cmd="!home go"', 'data-key="guardRadius"', 'id="mapscreen"', cli!.name]) expect(html).toContain(m);
     expect(html).not.toContain(TOKEN);
     expect((await fetch(`${BASE}/map`, { headers: { cookie } })).status).toBe(200);
     measurements.push(`page: ${html.length} bytes`);
@@ -209,11 +209,11 @@ describe.skipIf(!E2E)('core: LAN control panel (Track AE)', () => {
     }
     times.sort((a, b) => a - b);
     expect(liteText.length).toBeLessThan(20_000);
-    // the page: the grid and every status block
+    // the page: the grid and every region of the layout (decision 0156)
     const html = await fetch(`${BASE}/`, { headers: AUTH }).then((r) => r.text());
     expect(html.match(/class="cell /g)).toHaveLength(41);
     for (const id of STATUS_BLOCKS) expect(html).toContain(`id="${id}"`);
-    for (const m of ['id="theme"', 'id="stale"', 'id="clock"', 'id="helpbox"', '<symbol id="g-sword"']) expect(html).toContain(m);
+    for (const m of ['id="theme"', 'id="stale"', 'id="now-where"', 'id="helpbox"', '<symbol id="g-sword"']) expect(html).toContain(m);
     expect(html).not.toMatch(/https?:\/\/(?!127\.0\.0\.1[:/])/); // only the bot's own URL (the log line `control panel: http://127.0.0.1:<port>/`)
     expect(Buffer.byteLength(html)).toBeLessThan(PANEL_BUDGETS.html); // decision 0061: the page without its script (the modules have their own budgets)
     // !set from the panel shows in the settings block

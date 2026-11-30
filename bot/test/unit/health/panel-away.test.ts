@@ -1,17 +1,19 @@
-// docs/away.md, docs/panel.md "Away view": the notifications' rule and rate limit (health/panel/notes.ts),
-// the away block, GET /api/timeline, /api/away and /sw.js (health/panel/away.ts), their sizes, and the Away view on the
-// fake DOM of panel-dom.ts (the fifth view, the summary, the question cards with their countdown and answers, the
-// switches, the notifications through the browser or a tone, the banner and title on the other views, phone width).
+// docs/away.md, docs/panel.md "Activity": the notifications' rule and rate limit (health/panel/notes.ts), the away
+// block, GET /api/timeline, /api/away and /sw.js (health/panel/away.ts), their sizes, and Activity on the fake DOM of
+// panel-dom.ts (decision 0156: the summary, each ended job with its result chip, tries, bar and Retry, the detail
+// level and filters, the question cards and the alert slot, the switches, the notifications through the browser or
+// a tone, the count and title on the other tabs, the Discord lines in Advanced, phone width).
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../../../src/events/bus.ts';
 import { EVENT_KINDS, type BotEvent, type EventData, type EventKind } from '../../../src/events/registry.ts';
 import { AwayLive, STATE_NOTES, type PanelAway } from '../../../src/health/panel/away.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
-import { askLeft, deviceText, discordRows, summaryText } from '../../../src/health/panel/client/away.ts';
+import { askLeft, gotOf, resultOf, summaryText } from '../../../src/health/panel/client/away.ts';
+import { deviceText, discordRows } from '../../../src/health/panel/client/notify.ts';
 import type { NotifyLike } from '../../../src/health/panel/client/dom.ts';
 import { ASK_NOTE_COOLDOWN_MS, NOTE_COOLDOWN_MS, NOTE_WINDOW_MAX, NOTE_WINDOW_MS, NOTES_KEEP, NoteLimiter, noteFor } from '../../../src/health/panel/notes.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { AWAY_DISCORD_MS, NOTED_KEY, NOTIFY_KEY, SEEN_KEY, TIMELINE_PATH, VIEW_KEY, VIEWS } from '../../../src/health/panel/shared.ts';
+import { AWAY_DISCORD_MS, AWAY_PATH, NOTED_KEY, NOTIFY_KEY, SEEN_KEY, TIMELINE_PATH } from '../../../src/health/panel/shared.ts';
 import { liteState } from '../../../src/health/panel/state.ts';
 import { buildTimeline, GROUPS_MAX } from '../../../src/events/timeline.ts';
 import { AskBox } from '../../../src/tasks/ask.ts';
@@ -38,7 +40,7 @@ describe('what notifies', () => {
     expect(noteFor(ev('connection.lost', { reason: 'outdated_client', kind: 'version' }))!.title).toBe('the bot lost the connection for good');
     const q = noteFor(ev('ask.asked', { id: 3, key: 'queue-fail', text: 'job #4 failed: retry it?', choices: ['retry', 'next', 'stop'], default: 'next', waitS: 120 }))!;
     expect(q).toMatchObject({ ask: 3, urgent: true, title: 'the bot asks (#3)' });
-    expect(q.body).toBe("job #4 failed: retry it? Answer in the panel's Away view, or !answer 3 <choice> in the game; unanswered in 2 min 0 s: next.");
+    expect(q.body).toBe("job #4 failed: retry it? Answer in the panel, or !answer 3 <choice> in the game; unanswered in 2 min 0 s: next.");
     expect(noteFor(ev('resource.low', { resource: 'food', left: 0, detail: 'no food carried' }))).toBeUndefined(); // notable
   });
 
@@ -46,7 +48,7 @@ describe('what notifies', () => {
     // a command typed outside the queue
     const typed = noteFor(ev('job.failed', { job: 'mine', reason: 'no pickaxe: craft one or !get kit', durationS: 9, kind: 'user' }))!;
     expect(typed).toMatchObject({ key: 'job.end', title: 'job mine failed', line: 'no pickaxe: craft one or !get kit', item: 'mine failed' });
-    expect(typed.body).toBe("no pickaxe: craft one or !get kit. The panel's Away view shows what led to it.");
+    expect(typed.body).toBe("no pickaxe: craft one or !get kit. The panel's Activity shows what led to it.");
     expect(noteFor(ev('job.partial', { job: 'gather', why: 'got 3 of 8 logs: no more trees near', durationS: 9, kind: 'user' }))!.title).toBe('job gather partly done');
     // the watchdog's stop says stalled
     const stall = noteFor(ev('job.failed', { job: 'goto', reason: 'nothing changed for 10 min since 14:02 (walking to 1 2 3): see what holds it up, then run it again', durationS: 700, kind: 'user', endedBy: 'watchdog' }))!;
@@ -84,7 +86,7 @@ describe('the rate limit', () => {
     const later = l.due(t + NOTE_COOLDOWN_MS);
     expect(later).toHaveLength(1);
     expect(later[0]).toMatchObject({ title: '3 more jobs ended short in 20 s', n: 3, line: '#2 !mine coal 2 failed; #3 !mine coal 3 partly done; #4 !mine coal 4 failed' });
-    expect(later[0]!.body).toBe("#2 !mine coal 2 failed; #3 !mine coal 3 partly done; #4 !mine coal 4 failed. The panel's Away view has each one's why.");
+    expect(later[0]!.body).toBe("#2 !mine coal 2 failed; #3 !mine coal 3 partly done; #4 !mine coal 4 failed. The panel's Activity has each one's why.");
     // one alone after the cooldown is a note of its own
     expect(l.offer(noteFor(end(5, t + 70_000))!, t + 70_000)).toBeUndefined();
     expect(l.due(t + 2 * NOTE_COOLDOWN_MS)[0]).toMatchObject({ title: 'job #5 !mine coal 5 failed', n: 1 });
@@ -276,7 +278,7 @@ describe('the away block and its routes', () => {
 });
 
 describe('words of the view', () => {
-  it('the countdown, the summary, what this device can do', () => {
+  it('the countdown, the summary, what this device can do, the result chips', () => {
     const now = 1_000_000;
     expect(askLeft({ id: 1, key: 'k', text: 't', choices: [], default: 'next', askedAt: now, until: now + 100_000 }, now)).toBe('1 min 40 s left, then: next');
     expect(askLeft({ id: 1, key: 'k', text: 't', choices: [], default: 'next', askedAt: now, until: now - 5 }, now)).toBe('0 s left, then: next');
@@ -290,10 +292,20 @@ describe('words of the view', () => {
     expect(deviceText(n(true, 'denied'), true)).toMatch(/blocks notifications/);
     expect(deviceText(n(true, 'default'), true)).toMatch(/let the browser ask/);
     expect(deviceText(n(true, 'granted'), true)).toMatch(/a closed page gets none/);
+    // decision 0150 / 0156: the chip of an ended job; the watchdog's stop is stalled; "40 of 64" is the bar
+    expect(resultOf('done')).toEqual(['done', 'done']);
+    expect(resultOf('partial')).toEqual(['partial', 'partly done']);
+    expect(resultOf('failed', 'watchdog')).toEqual(['stalled', 'stalled']);
+    expect(resultOf('failed', 'death')).toEqual(['failed', 'failed']);
+    expect(resultOf('cancelled')).toEqual(['cancelled', 'cancelled']);
+    expect(gotOf('got 40 of 64 iron_ore: no more known near')).toEqual({ got: 40, want: 64 });
+    expect(gotOf('done after 2 tries (64 of 64)')).toEqual({ got: 64, want: 64 });
+    expect(gotOf('stopped')).toBeNull();
+    expect(gotOf('70 of 64')).toBeNull();
   });
 });
 
-// ---- the view on the fake DOM ------------------------------------------------------------------------------------
+// ---- Activity on the fake DOM ------------------------------------------------------------------------------------
 
 const deep = (e: FakeEl): string => [e.textContent, ...e.children.map(deep)].join(' ');
 const buttonsIn = (e: FakeEl): FakeEl[] => [...(e.tagName === 'BUTTON' || e.type === 'button' ? [e] : []), ...e.children.flatMap(buttonsIn)];
@@ -318,7 +330,10 @@ const timelineAnswer = (since = Date.now() - 3_600_000) =>
     truncated: false,
     counts: {},
     line: '0 jobs done, 1 failed, 1 death, 0 reconnects',
-    groups: [{ key: 'job:4:30', kind: 'job', title: '#4 !goto 1 2 3', from: Date.now() - 60_000, to: Date.now() - 1000, state: 'failed', end: 'goto: unreachable', head: [{ id: 39, ts: Date.now() - 5000, kind: 'life.died', sev: 'alert', text: 'died (zombie) at 1 64 2' }], moreHead: 0, folded: { n: 7, text: '3 commands, 4 item changes' }, ids: [30, 40], facts: '+cobblestone x32' }],
+    groups: [
+      { key: 'job:4:30', kind: 'job', title: '#4 !goto 1 2 3', from: Date.now() - 60_000, to: Date.now() - 1000, state: 'failed', end: 'goto: unreachable', head: [{ id: 39, ts: Date.now() - 5000, kind: 'life.died', sev: 'alert', text: 'died (zombie) at 1 64 2' }], moreHead: 0, folded: { n: 7, text: '3 commands, 4 item changes' }, ids: [30, 40], facts: '+cobblestone x32' },
+      { key: 'hour:5', kind: 'hour', title: 'by itself', from: Date.now() - 600_000, to: Date.now() - 300_000, state: null, end: null, head: [{ id: 20, ts: Date.now() - 500_000, kind: 'food.ate', sev: 'notable', text: 'ate bread' }], moreHead: 0, folded: { n: 0, text: '' }, ids: [20, 25], facts: '' },
+    ],
     olderGroups: 0,
   });
 
@@ -330,34 +345,56 @@ function fakeNotify(secure = true, permission = 'granted') {
   return { n, shown, beeps: () => beeps, unlocked: () => unlocked };
 }
 
-/** A page; on the Away view the timeline fetch at start gets its answer first. */
-const pageWith = (away: PanelAway | null, storage: Record<string, string> = {}, notify?: NotifyLike) =>
-  runPage(renderPanelPage(fullState({ away: () => away ?? undefined })), { stream: true, storage, ...(notify ? { notify } : {}), ...(storage[VIEW_KEY] === 'away' ? { answers: [timelineAnswer()] } : {}) });
+/** A phone page: it opens on Now, which is Activity, so the timeline fetch at start gets its answer first. */
+const pageWith = (away: PanelAway | null, storage: Record<string, string> = {}, notify?: NotifyLike, since?: number) =>
+  runPage(renderPanelPage(fullState({ away: () => away ?? undefined })), { stream: true, storage, serve: [TIMELINE_PATH, AWAY_PATH, '/api/jobs'], answers: [timelineAnswer(since)], ...(notify ? { notify } : {}) });
 
-describe('the Away view (Track P5, fake DOM)', () => {
-  it('is the fifth view: the header, map, storage and jobs switch to it; it loads the timeline from the last look', async () => {
-    expect(VIEWS.at(-1)).toBe('away');
+const ended = (over: Record<string, unknown>) => ({ on: true, me: 'Owner', goals: [], queue: { paused: false, why: null, onFail: 'next', running: null, waiting: [], hold: null, ended: [{ id: 4, command: '!goto 1 2 3', by: 'Owner', via: 'panel', state: 'failed', addedAt: Date.now() - 90_000, startedAt: Date.now() - 60_000, endedAt: Date.now() - 1000, end: 'goto: unreachable', ...over }] } });
+
+describe('Activity (decision 0156, fake DOM)', () => {
+  it('loads the timeline from the last look; each ended job with its result chip; leaving Activity starts the next look', async () => {
     const seen = String(Date.now() - 2 * 3_600_000);
-    const h = pageWith(awayBlock(), { [SEEN_KEY]: seen });
-    expect(h.doc.documentElement.dataset.view).toBe('cards');
-    h.fetchQueue.push(timelineAnswer(Number(seen)));
-    h.els.get('view-away')!.fire('click');
+    const h = pageWith(awayBlock(), { [SEEN_KEY]: seen }, undefined, Number(seen));
     await flush();
-    expect(h.doc.documentElement.dataset.view).toBe('away');
-    expect(h.fetched.at(-1)).toMatch(new RegExp(`^${TIMELINE_PATH}\\?since=${seen}&group=job&tz=-?\\d+$`));
+    expect(h.root.dock).toBe('activity');
+    expect(h.fetched.find((u) => u.startsWith(TIMELINE_PATH))).toMatch(new RegExp(`^${TIMELINE_PATH}\\?since=${seen}&group=job&tz=-?\\d+$`));
     expect(h.els.get('aw-sum')!.textContent).toBe('while away 2 h 0 min: 0 jobs done, 1 failed, 1 death, 0 reconnects');
     const tl = h.els.get('aw-tl')!;
     expect(deep(tl)).toMatch(/failed #4 !goto 1 2 3 .*goto: unreachable .*died \(zombie\) at 1 64 2 .*\+cobblestone x32 .*7 more: 3 commands, 4 item changes/);
-    for (const id of ['view-away-m', 'st-away', 'jb-away']) expect(h.els.get(id)!.dataset.goview).toBe('away');
-    // leaving the view: the next look starts now
-    h.els.get('aw-map')!.fire('click');
+    expect(deep(tl)).toMatch(/by itself .*ate bread/);
+    // the queue's entry of the same job: its result, its tries, the bar of a partly done one, Retry through the preview
+    h.streams[0]!.emit('jobs', { snap: ended({ state: 'partial', why: 'got 40 of 64 iron_ore: no more known near', end: 'mine: 40 of 64', tries: 2, try: 2 }) }, 'b.1');
+    const g = tl.children[0]!;
+    expect(g.dataset.group).toBe('job:4:30');
+    expect(g.children[0]!.children.map((c) => c.textContent).slice(0, 2)).toEqual(['partly done', '#4 !goto 1 2 3 (2 tries)']);
+    expect(deep(g)).toContain('40 of 64');
+    const retry = buttonsIn(g).find((b) => b.textContent === 'Retry')!;
+    retry.fire('click');
+    expect(h.els.get('pv-cmd')!.textContent).toBe('!queue retry 4');
+    h.tap('pv-cancel');
+    // stopped by the watchdog: stalled, and the alert slot says so (below the question)
+    h.streams[0]!.emit('jobs', { snap: ended({ endedBy: 'watchdog', why: 'nothing changed for 10 min' }) }, 'b.2');
+    expect(tl.children[0]!.children[0]!.children[0]!.textContent).toBe('stalled');
+    // leaving Activity: the next look starts now
+    h.tap('tb-items');
     expect(Number(h.storage.get(SEEN_KEY))).toBeGreaterThan(Number(seen));
   });
 
-  it('a folded group fetches its every line on a tap; the window and the grouping refetch', async () => {
-    const h = pageWith(awayBlock(), { [VIEW_KEY]: 'away' });
+  it('the detail level and the filters; a folded group fetches its every line on a tap; the window refetches', async () => {
+    const h = pageWith(awayBlock());
     await flush();
+    const act = h.els.get('p-activity')!;
+    expect(act.dataset.lvl).toBe('1'); // normal
+    h.tap('lvl-3');
+    expect(act.dataset.lvl).toBe('3');
+    expect(h.storage.get('bbpanel-level')).toBe('3');
+    expect(h.els.get('lvl-3')!.classList.contains('on')).toBe(true);
     const tl = h.els.get('aw-tl')!;
+    h.tap('af-auto');
+    expect(tl.children.map((c) => c.dataset.group)).toEqual(['hour:5']);
+    h.tap('af-bad');
+    expect(tl.children.map((c) => c.dataset.group)).toEqual(['job:4:30']);
+    h.tap('af-all');
     const fold = buttonsIn(tl).find((b) => (b.textContent ?? '').startsWith('7 more'))!;
     h.fetchQueue.push(answer({ events: [{ id: 31, ts: Date.now(), sev: 'info', kind: 'command.received', text: 'command !goto 1 2 3 from panel' }], more: false }));
     fold.fire('click');
@@ -370,49 +407,54 @@ describe('the Away view (Track P5, fake DOM)', () => {
     await flush();
     expect(h.fetched.at(-1)).toMatch(/^\/api\/timeline\?since=\d+&group=job/);
     expect(h.els.get('aw-sum')!.textContent).toMatch(/^in the last 24 h 0 min: /);
-    h.fetchQueue.push(timelineAnswer());
-    h.els.get('aw-group')!.value = 'hour';
-    h.els.get('aw-group')!.fire('change');
-    await flush();
-    expect(h.fetched.at(-1)).toMatch(/group=hour/);
+    // a reload keeps the level
+    const again = pageWith(awayBlock(), { 'bbpanel-level': '0' });
+    expect(again.els.get('p-activity')!.dataset.lvl).toBe('0');
   });
 
-  it('a question is a card with its choices and countdown; a tap sends !answer; the default is marked', async () => {
-    const h = pageWith(awayBlock(), { [VIEW_KEY]: 'away' });
+  it('a question: a card in Activity and the alert slot, the choices and the countdown; a tap sends !answer', async () => {
+    const h = pageWith(awayBlock());
     await flush();
+    expect(h.els.get('g-ask')!.hidden).toBe(false);
     const asks = h.els.get('aw-asks')!;
     expect(deep(asks)).toMatch(/#2 job #4 !goto 1 2 3 failed \(unreachable\): retry it, go on with the next, or pause the queue\? .*1 retry it \(next in line\) .*2 go on with the next .*3 pause the queue .*1 min 4\d s left, then: next/);
     const b = buttonsIn(asks);
-    expect(b.map((x) => x.className)).toEqual(['', 'primary', '']);
+    expect(b.map((x) => x.className)).toEqual(['btn small', 'btn small primary', 'btn small']);
+    // the alert slot: the same question
+    expect(h.els.get('alert')!.hidden).toBe(false);
+    expect(h.els.get('al-lab')!.textContent).toBe('Question');
+    expect(h.els.get('al-text')!.textContent).toMatch(/^#2 job #4 !goto 1 2 3 failed/);
+    expect(h.els.get('al-acts')!.children.map((x) => x.textContent)).toEqual(['retry it (next in line)', 'go on with the next', 'pause the queue']);
     h.fetchQueue.push(answer({ ok: true, command: '', replies: ['ask: #2 answered: retry'] }));
     b[0]!.fire('click');
     await flush();
     expect(h.posted.at(-1)).toBe('!answer 2 retry');
-    expect(h.els.get('aw-reply')!.textContent).toBe('> !answer 2 retry\nask: #2 answered: retry');
+    expect(h.els.get('replies')!.textContent).toBe('> !answer 2 retry\nask: #2 answered: retry');
     // the question answered: the next state has none
     h.streams[0]!.emit('state', { snap: liteState(fullState({ away: () => awayBlock({ asks: [] }) })) }, 'b.2');
-    expect(deep(h.els.get('aw-asks')!)).toContain('no question waits');
+    expect(h.els.get('g-ask')!.hidden).toBe(true);
+    expect(h.els.get('alert')!.hidden).toBe(true);
   });
 
-  it('on the other views a banner and the tab title say what waits; Open goes to the view', () => {
+  it('on the other tabs the count on Activity and the tab title say what waits', () => {
     const h = pageWith(awayBlock(), { [SEEN_KEY]: String(Date.now() - 60_000) });
-    expect(h.els.get('awaybar')!.hidden).toBe(false);
-    expect(h.els.get('awaybar-t')!.textContent).toMatch(/^the bot asks: job #4 .* \(\+1\)$/);
-    expect(h.els.get('view-away')!.textContent).toBe('Away 2');
+    expect(h.els.get('tb-n')!.hidden).toBe(true); // Activity shows: no count
     expect((h.started.page.ui.doc as { title?: string }).title).toBe('(2) BedrockBot panel');
-    h.fetchQueue.push(timelineAnswer());
-    h.els.get('awaybar-go')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('away');
-    expect(h.els.get('awaybar')!.hidden).toBe(true);
-    // nothing waits: no banner, the plain title
+    h.tap('tb-map'); // leaving Activity: the note was seen; the question still waits
+    expect(h.els.get('tb-n')!.hidden).toBe(false);
+    expect(h.els.get('tb-n')!.textContent).toBe('1');
+    expect(h.els.get('dt-n')!.textContent).toBe('1');
+    expect((h.started.page.ui.doc as { title?: string }).title).toBe('(1) BedrockBot panel');
+    // nothing waits: no count, the plain title
     const q = pageWith(awayBlock({ asks: [], notes: [] }));
-    expect(q.els.get('awaybar')!.hidden).toBe(true);
+    q.tap('tb-map');
+    expect(q.els.get('tb-n')!.hidden).toBe(true);
     expect((q.started.page.ui.doc as { title?: string }).title).toBe('BedrockBot panel');
   });
 
-  it('the switches: the bot\'s sends !set notify; the device\'s is kept here and asks the browser on a tap', async () => {
+  it("the switches: the bot's sends !set notify; the device's is kept here and asks the browser on a tap", async () => {
     const f = fakeNotify(true, 'default');
-    const h = pageWith(awayBlock({ notify: false }), { [VIEW_KEY]: 'away' }, f.n);
+    const h = pageWith(awayBlock({ notify: false }), {}, f.n);
     await flush();
     expect(h.els.get('aw-bot')!.checked).toBe(false);
     h.fetchQueue.push(answer({ ok: true, command: '', replies: ['notify = true'] }));
@@ -452,10 +494,13 @@ describe('the Away view (Track P5, fake DOM)', () => {
     });
   });
 
-  it('Track D3: the Discord section reads /api/away while the view shows: the webhook\'s and the bot\'s lines, again every AWAY_DISCORD_MS, never once the view is left', async () => {
-    const h = pageWith(awayBlock(), { [VIEW_KEY]: 'away' });
+  it("the Discord lines read /api/away while Advanced shows: the webhook's and the bot's, again every AWAY_DISCORD_MS, never once Advanced is left", async () => {
+    const h = pageWith(awayBlock());
     await flush();
-    const t = h.timers.find((x) => x.ms === 0)!;
+    h.tap('tb-more');
+    h.tap('dt-advanced');
+    expect(h.root.dock).toBe('advanced');
+    const t = h.timers.filter((x) => x.ms === 0).at(-1)!;
     expect(t).toBeDefined();
     const before = h.fetched.length;
     const body = {
@@ -465,7 +510,7 @@ describe('the Away view (Track P5, fake DOM)', () => {
     h.fetchQueue.push(answer(body));
     t.fn();
     await flush();
-    expect(h.fetched.slice(before)).toEqual(['/api/away']);
+    expect(h.fetched.slice(before)).toEqual([AWAY_PATH]);
     const box = h.els.get('aw-discord')!;
     expect(box.children.map(deep).map((s) => s.replace(/\s+/g, ' ').trim())).toEqual([
       'webhook on; webhook set (discord-webhook.url); 3 sent, 0 failed',
@@ -475,13 +520,12 @@ describe('the Away view (Track P5, fake DOM)', () => {
     ]);
     const again = h.timers.filter((x) => x.ms === AWAY_DISCORD_MS);
     expect(again).toHaveLength(1);
-    // a failed read says so; then the view is left: the timer that fires reads nothing
+    // a failed read says so; then Advanced is left: the timer that fires reads nothing
     h.fetchQueue.push(() => Promise.resolve({ status: 500, ok: false, text: () => Promise.resolve('{}'), json: () => Promise.resolve({}) }));
     again[0]!.fn();
     await flush();
     expect(deep(box)).toMatch(/not loaded \(.*500/);
-    h.fetchQueue.push(timelineAnswer());
-    h.els.get('aw-map')!.fire('click');
+    h.tap('tb-map');
     const n = h.fetched.length;
     for (const x of h.timers.filter((y) => y.ms === AWAY_DISCORD_MS)) x.fn();
     await flush();
@@ -491,7 +535,7 @@ describe('the Away view (Track P5, fake DOM)', () => {
     expect(discordRows(null)).toEqual([]);
   });
 
-  it('Track D3: /api/away carries the webhook\'s line and every sink\'s status lines; none without them', async () => {
+  it("/api/away carries the webhook's line and every sink's status lines; none without them", async () => {
     const bus = new EventBus();
     const box = new AskBox({ bus });
     const sink = { send: () => Promise.resolve('sent' as const), statusLines: () => ['discord bot: off', 'discord bot: 0 in, 0 out'] };
@@ -511,25 +555,19 @@ describe('the Away view (Track P5, fake DOM)', () => {
     plain.box.dispose();
   });
 
-  it('a page without the away block (an old bot) leaves the view empty and the banner hidden', () => {
+  it('a page without the away block (an old bot) shows no count and no question', () => {
     const h = pageWith(null);
-    expect(h.els.get('awaybar')!.hidden).toBe(true);
-    expect(h.els.get('view-away')!.textContent).toBe('Away');
+    h.tap('tb-map');
+    expect(h.els.get('tb-n')!.hidden).toBe(true);
+    expect(h.els.get('g-ask')!.hidden).toBe(true);
+    expect(h.els.get('alert')!.hidden).toBe(true);
   });
 
-  it('phone width: the rows wrap, nothing is wider than a phone, the buttons are touch sized', () => {
-    const html = renderPanelPage(fullState());
-    const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
-    const rules = css.split('\n').filter((l) => /#away|\.aw|\.awaybar/.test(l));
-    expect(rules.length).toBeGreaterThan(5);
-    for (const r of rules) for (const m of r.matchAll(/(?:^|[^-])width:\s*(\d+)px/g)) expect(Number(m[1]), r).toBeLessThanOrEqual(320);
-    for (const sel of ['.awtools', '.awgh', '.awask .acts, .awfold']) expect(rules.some((r) => r.includes(`${sel} {`) && r.includes('flex-wrap: wrap')), sel).toBe(true);
-    expect(rules.some((r) => /\.awask button, \.awfold button \{[^}]*min-height: 3[4-9]px/.test(r))).toBe(true);
-    expect(rules.some((r) => /\.awaybar \{[^}]*left: 8px; right: 8px/.test(r))).toBe(true);
-    expect(rules.filter((r) => r.includes('overflow-wrap: anywhere')).length).toBeGreaterThan(3);
-    expect(html).toMatch(/<div id="away" class="storescreen">/);
-    // the Discord lines wrap anywhere and never widen the column
-    expect(rules.some((r) => /\.awdc \{[^}]*overflow-wrap: anywhere[^}]*min-width: 0/.test(r))).toBe(true);
-    expect(html).toContain('<h2>Discord</h2><div id="aw-discord" class="awdc"></div>');
+  it('phone width: the rows wrap anywhere, the head rows wrap, the level and filter rows wrap', () => {
+    const css = /<style>([\s\S]*?)<\/style>/.exec(renderPanelPage(fullState()))![1]!;
+    expect(css).toMatch(/\.jb,\.awg\{[^}]*overflow-wrap:anywhere/);
+    expect(css).toMatch(/\.jbh,\.awgh\{[^}]*flex-wrap:wrap/);
+    expect(css).toMatch(/\.acts\{[^}]*flex-wrap:wrap/);
+    expect(css).toMatch(/\.filters\{[^}]*flex-wrap:wrap/);
   });
 });

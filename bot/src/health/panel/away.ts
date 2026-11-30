@@ -1,7 +1,7 @@
-// Web panel step 5 (decision 0116, docs/away.md, docs/panel.md "Away view"): away mode's server side.
+// Web panel step 5 (decision 0116, docs/away.md, docs/panel.md "Activity"): away mode's server side.
 //
 //   state `away`            in the lite state (so a polling page and a hidden tab see it too): the notify switch, the
-//                           mark (the newest notable event: the Away view fetches its timeline again when it moves),
+//                           mark (the newest notable event: Activity fetches its timeline again when it moves),
 //                           the newest notes and every open question with its choices and deadline
 //   GET /api/timeline       the timeline of a window (events/timeline.ts): ?since=<ms> or ?hours=<h>, &group=job|hour,
 //                           &tz=<minutes east of UTC>
@@ -56,7 +56,7 @@ export interface NoteSink {
   test(note: Pick<Note, 'title' | 'body' | 'ts' | 'kind'>): Promise<string>;
   /** One line for `!notify` and /api/away. */
   statusLine(): string;
-  /** the full status (`!discord`'s lines) for /api/away and the Away view; statusLine() when absent. */
+  /** the full status (`!discord`'s lines) for /api/away and the panel's Diagnostics; statusLine() when absent. */
   statusLines?(): string[];
 }
 
@@ -171,7 +171,7 @@ export class AwayLive {
   }
 
   /**
-   * the Discord lines GET /api/away carries for the Away view: the webhook's (`!notify`'s line) and every other
+   * the Discord lines GET /api/away carries for the panel's Diagnostics: the webhook's (`!notify`'s line) and every other
    * sink's (the bot's `!discord` lines), from the same status functions; masked there (no URL, no token, ids by 4 digits).
    */
   discordLines(): AwayDiscord {

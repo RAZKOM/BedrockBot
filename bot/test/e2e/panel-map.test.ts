@@ -143,7 +143,7 @@ describe.skipIf(!E2E)('@bds panel map screen (Track P2, bds-cache)', () => {
 
   it('the page opens on the map screen and serves its modules', async () => {
     const html = await fetch(`${BASE}/`, { headers: AUTH }).then((r) => r.text());
-    for (const m of ['id="mapscreen"', 'id="mapcv"', 'id="map-sheet"', 'id="hud-stop"', 'id="view-map"', 'id="view-cards"', 'data-layer="slice"', 'data-ov="ores"']) expect(html).toContain(m);
+    for (const m of ['id="mapscreen"', 'id="mapcv"', 'id="map-sheet"', 'id="btn-stop"', 'id="tb-map"', 'id="dt-activity"', 'data-layer="slice"', 'data-ov="ores"']) expect(html).toContain(m);
     expect(Buffer.byteLength(html)).toBeLessThan(PANEL_BUDGETS.html);
     const preload = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]!);
     for (const m of ['mapview', 'mapsheet', 'mapinput', 'maptex', 'tiles', 'paint', 'overlays', 'mapdefs']) expect(preload.some((u) => u.endsWith(`/client/${m}.ts`)), m).toBe(true);

@@ -167,6 +167,26 @@ export const MAP_ACTIONS: readonly MapActionDef[] = [
   { id: 'quarry', label: 'Quarry', kind: 'box', command: 'quarry', doc: 'digs the box out layer by layer with stairs (at most 512 across; a wider layer than 64 in parts; full: a trip home and back)', box: (b) => `!quarry ${corners(b)}` },
 ];
 
+/** docs/commands.md "Limits": a `!build` box holds at most this many blocks; a quarry is at most this many across, and starts within QUARRY_MAX_AWAY blocks of the bot. */
+export const BUILD_MAX_BLOCKS = 262_144;
+export const QUARRY_MAX_ACROSS = 512;
+export const QUARRY_MAX_AWAY = 64;
+
+/** Why a box action is off (over its command's limit, with what to do), or null (an ordered box). */
+export function boxLimit(id: string, o: MapBox, feet?: { x: number; y: number; z: number } | null): string | null {
+  const s = boxSize(o);
+  const n = (v: number): string => String(v).replace(/\B(?=(\d{3})+$)/g, ' ');
+  const across = Math.max(s.w, s.d);
+  if (id === 'quarry') {
+    if (across > QUARRY_MAX_ACROSS) return `${across} across: a quarry is at most ${QUARRY_MAX_ACROSS}. Split it in ${Math.ceil(across / QUARRY_MAX_ACROSS)}.`;
+    const b = orderedBox(o);
+    const away = feet ? Math.round(Math.hypot(Math.max(b.x1 - feet.x, 0, feet.x - b.x2), Math.max(b.y1 - feet.y, 0, feet.y - b.y2), Math.max(b.z1 - feet.z, 0, feet.z - b.z2))) : 0;
+    return away > QUARRY_MAX_AWAY ? `${away} blocks from the bot: a quarry starts within ${QUARRY_MAX_AWAY}. Send it near first (Go here), then quarry.` : null;
+  }
+  const cells = id === 'floor' ? s.w * s.d : id === 'wall' ? across * s.h : s.blocks;
+  return ['clear', 'fill', 'floor', 'wall'].includes(id) && cells > BUILD_MAX_BLOCKS ? `${n(cells)} blocks: a build is at most ${n(BUILD_MAX_BLOCKS)}. Split it in ${Math.ceil(cells / BUILD_MAX_BLOCKS)}.` : null;
+}
+
 /** The box with its corners in order (x1 <= x2, z1 <= z2, y1 <= y2), keeping the drag direction for the wall. */
 export function orderedBox(b: MapBox): MapBox {
   return { x1: Math.min(b.x1, b.x2), z1: Math.min(b.z1, b.z2), x2: Math.max(b.x1, b.x2), z2: Math.max(b.z1, b.z2), y1: Math.min(b.y1, b.y2), y2: Math.max(b.y1, b.y2) };

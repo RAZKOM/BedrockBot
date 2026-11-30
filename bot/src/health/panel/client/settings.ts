@@ -1,13 +1,17 @@
-// docs/panel.md "Settings": the !set rows the server rendered by group: switches sent when
-// flipped, numbers / text sent with Enter or `set`, a select for word choices, Reset when the value
-// differs from the default, the changed-only and search filters, and the mode bar (the first tap shows
-// what a mode would change, the second sends `!mode <name>`). Every action is one chat command.
+// docs/panel.md "Settings" (decision 0156): the !set rows the server rendered by group, the first ones in the Settings
+// tab and every other in Advanced, All settings: switches sent when flipped, numbers / text sent with Enter or `set`, a
+// select for word choices, Reset when the value differs from the default, the changed-only and search filters (All
+// settings), and the mode buttons (the preview says what a mode would change, then `!mode <name>`). Every action is
+// one chat command; only the owner changes settings (the page greys them for anyone else, the server refuses).
 import { orElse, type El } from './dom.ts';
 import { modeChanges, modeOf, setCommand, settingActions, settingVisible, type ModeDef } from './menu.ts';
 import type { Lite, Page } from './page.ts';
+import type { CheckKind } from './preview.ts';
 
 interface Row {
   tr: El;
+  /** A Settings tab row: never filtered. */
+  front: boolean;
   key: string;
   def: string;
   kind: string;
@@ -21,12 +25,12 @@ export function setupSettings(page: Page): (s: Lite) => void {
   const modes = JSON.parse(orElse(ui.$('modes-data')?.textContent, '[]')) as ModeDef[];
   const vals: Record<string, string> = {};
   const rows: Row[] = [];
-  for (const tr of doc.querySelectorAll('#settings tr[data-row]')) rows.push({ tr, key: tr.dataset.row!, def: tr.dataset.def ?? '', kind: tr.dataset.kind ?? 'text', group: tr.dataset.group ?? '', description: tr.textContent ?? '' });
+  for (const tr of doc.querySelectorAll('#settings-front tr[data-row]')) rows.push({ tr, front: true, key: tr.dataset.row!, def: tr.dataset.def ?? '', kind: tr.dataset.kind ?? 'text', group: tr.dataset.group ?? '', description: tr.textContent ?? '' });
+  for (const tr of doc.querySelectorAll('#settings tr[data-row]')) rows.push({ tr, front: false, key: tr.dataset.row!, def: tr.dataset.def ?? '', kind: tr.dataset.kind ?? 'text', group: tr.dataset.group ?? '', description: tr.textContent ?? '' });
   const groups = [...doc.querySelectorAll('#settings tr[data-grp]')];
   const changedOnly = ui.need('set-changed');
   const search = ui.need('set-q');
   const inputOf = (key: string): El | null => doc.querySelector(`[data-key="${key}"]:not(button)`);
-  let modeArmed: string | null = null;
 
   function filter(): void {
     const shown: Record<string, boolean> = {};
@@ -36,6 +40,7 @@ export function setupSettings(page: Page): (s: Lite) => void {
       if (r.tr.classList.contains('changed') !== ch) r.tr.classList.toggle('changed', ch);
       const rb = r.tr.querySelector('button.reset');
       if (rb && rb.hidden !== !ch) rb.hidden = !ch;
+      if (r.front) continue;
       const vis = settingVisible(r, v ?? r.def, !!changedOnly.checked, search.value || '');
       if (r.tr.hidden !== !vis) r.tr.hidden = !vis;
       if (vis) shown[r.group] = true;
@@ -80,15 +85,9 @@ export function setupSettings(page: Page): (s: Lite) => void {
   for (const b of doc.querySelectorAll('button.mode'))
     b.addEventListener('click', () => {
       const m = b.dataset.mode ?? '';
-      if (modeArmed === m) {
-        modeArmed = null;
-        ui.text('mode-diff', '');
-        void page.send(`!mode ${m}`, true);
-        return;
-      }
       const d = modeChanges(modes, m, vals);
-      modeArmed = d.length ? m : null;
-      ui.text('mode-diff', d.length ? `${m} changes ${d.map((x) => `${x.key} ${x.from} -> ${x.to}`).join(', ')}; tap ${m} again to apply` : `the settings already match ${m}`);
+      const checks: [CheckKind, string][] = d.length ? d.map((x): [CheckKind, string] => ['info', `${x.key}: ${x.from} -> ${x.to}`]) : [['info', `the settings already match ${m}`]];
+      page.preview({ title: `Mode ${m}`, cmd: `!mode ${m}`, checks });
     });
 
   return (s) => {

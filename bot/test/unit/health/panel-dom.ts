@@ -1,9 +1,10 @@
 // A fake DOM for the panel page's browser modules (decision 0061): just what client/*.ts touches,
 // built from the page's real markup (renderPanelPage), and a fake EventSource. runPage() calls
-// client/main.ts start(env) with it, exactly as boot.ts does with the browser.
+// client/main.ts start(env) with it, exactly as boot.ts does with the browser. The page is a phone
+// (390 wide: the map shows only on its tab) unless `desktop` (decision 0156: the map always shows).
 import { start, type Started } from '../../../src/health/panel/client/main.ts';
 import type { Env, NotifyLike } from '../../../src/health/panel/client/dom.ts';
-import { VIEW_KEY } from '../../../src/health/panel/shared.ts';
+import { DEVICES_PATH, ME_PATH } from '../../../src/health/panel/shared.ts';
 
 export class FakeClassList {
   readonly set = new Set<string>();
@@ -171,6 +172,14 @@ export interface Harness {
   modeButtons: FakeEl[];
   /** The quick buttons (button.q). */
   quick: FakeEl[];
+  /** Decision 0156: every element with a data-go / data-tab / data-sub / data-lvl / data-f / data-iv. */
+  marked: FakeEl[];
+  /** The root's dataset (dock, tab, sub, role, cmd, lvl). */
+  root: Record<string, string>;
+  /** Tap the element with this id (its click listeners). */
+  tap(id: string): unknown[];
+  /** The window is this wide now (its resize listeners). */
+  resize(width: number): void;
   /** Decision 0062: the map's layer radios ([data-layer]) and overlay switches ([data-ov]). */
   layers: FakeEl[];
   overlays: FakeEl[];
@@ -191,7 +200,20 @@ export interface PageOptions {
   stream?: boolean;
   /** the browser's notifications as boot.ts would hand them over. */
   notify?: NotifyLike;
+  /** A desktop (1280 wide: the map beside the dock); else a phone (390 wide). */
+  desktop?: boolean;
+  /**
+   * Paths the test answers from the queue though the page fetches them by itself as a part shows (the timeline,
+   * the jobs, the away block, the storage, the help, who is signed in, the devices): unserved, who is signed in and
+   * the devices answer 404 (no roles yet: the owner) and the rest never answer.
+   */
+  serve?: string[];
+  /** Answers by URL from the start (before start() fetches who is signed in); the harness's `route` after. */
+  route?: (url: string) => (() => Promise<unknown>) | undefined;
 }
+
+const QUIET = ['/api/timeline', '/api/jobs', '/api/away', '/api/storage', '/api/help'];
+const notFound = () => Promise.resolve({ status: 404, ok: false, text: () => Promise.resolve('{"error":"not found"}'), json: () => Promise.resolve({ error: 'not found' }) });
 
 /** Run the page's modules on a fake DOM built from the markup. */
 export function runPage(html: string, opts: PageOptions = {}): Harness {
@@ -206,34 +228,41 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   };
   el('initial').textContent = /<script type="application\/json" id="initial">([^<]*)<\/script>/.exec(html)![1]!;
   el('modes-data').textContent = /<script type="application\/json" id="modes-data">([^<]*)<\/script>/.exec(html)?.[1] ?? '[]';
-  for (const m of html.matchAll(/<\w+ id="([^"]+)"[^>]*\shidden[\s>]/g)) el(m[1]!).hidden = true;
+  for (const m of html.matchAll(/<\w+((?:\s[\w-]+(?:="[^"]*")?)*)\s*>/g)) {
+    const id = /\sid="([^"]+)"/.exec(m[1]!)?.[1];
+    if (id && /\shidden(?=\s|$)/.test(m[1]!)) el(id).hidden = true; // any opening tag with an id and the hidden attribute
+  }
   const cells = new Map<string, FakeEl>();
   for (const m of html.matchAll(/data-slot="([^"]+)"/g)) {
     const c = new FakeEl();
     c.dataset.slot = m[1]!;
     cells.set(m[1]!, c);
   }
-  const quick = [...html.matchAll(/data-cmd="([^"]+)"/g)].map((m) => {
+  const quick = [...html.matchAll(/class="q chip" data-cmd="([^"]+)"/g)].map((m) => {
     const b = new FakeEl();
     b.dataset.cmd = m[1]!;
     return b;
   });
   const rows = new Map<string, FakeEl>();
+  const front: FakeEl[] = [];
+  const advanced: FakeEl[] = [];
   const inputs = new Map<string, FakeEl>();
   const srcs = new Map<string, FakeEl>();
+  const advancedAt = html.indexOf('<tbody id="settings"');
   for (const m of html.matchAll(/<tr data-row="([^"]+)" data-def="([^"]*)" data-kind="([^"]+)" data-group="([^"]+)"([^>]*)>/g)) {
     const tr = new FakeEl();
     Object.assign(tr.dataset, { row: m[1]!, def: m[2]!, kind: m[3]!, group: m[4]! });
     tr.textContent = m[1]!;
     if (m[5]!.includes('changed')) tr.classList.add('changed');
-    rows.set(m[1]!, tr);
+    rows.set(m[1]!, tr); // every row (the Settings tab's and All settings')
+    (m.index < advancedAt ? front : advanced).push(tr);
     const inp = new FakeEl();
     inp.type = m[3] === 'boolean' ? 'checkbox' : m[3] === 'number' ? 'number' : 'text';
     inp.tagName = 'INPUT';
     inputs.set(m[1]!, inp);
     srcs.set(m[1]!, new FakeEl());
   }
-  const grps = [...html.matchAll(/data-grp="([^"]+)"/g)].map((m) => {
+  const grps = [...html.matchAll(/data-grp="([^"]+)"/g)].filter((m) => m.index > advancedAt).map((m) => {
     const g = new FakeEl();
     g.dataset.grp = m[1]!;
     return g;
@@ -255,16 +284,23 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     c.dataset.ov = m[1]!;
     return c;
   });
-  // decision 0065: the view switches (every [data-goview] element has an id: the same element getElementById hands out)
-  const goviews = [...html.matchAll(/<\w+[^>]*?\sid="([^"]+)"[^>]*\sdata-goview="([^"]+)"/g)].map((m) => {
-    const b = el(m[1]!);
-    b.dataset.goview = m[2]!;
-    return b;
-  });
+  // decision 0156: the dock's tabs, the phone's tabs, Advanced's sections, the detail level, the filters, Items' halves
+  // (an element with an id is the one getElementById hands out)
+  const marked: FakeEl[] = [];
+  for (const m of html.matchAll(/<\w+((?:\s[\w-]+(?:="[^"]*")?)*)\s*>/g)) {
+    const attrs = new Map([...m[1]!.matchAll(/\s([\w-]+)(?:="([^"]*)")?/g)].map((a) => [a[1]!, a[2] ?? '']));
+    if (!['data-go', 'data-tab', 'data-sub', 'data-lvl', 'data-f', 'data-iv'].some((a) => attrs.has(a))) continue;
+    const id = attrs.get('id');
+    const e = id ? el(id) : new FakeEl();
+    for (const [k, v] of attrs) if (k.startsWith('data-')) e.dataset[k.slice(5).replace(/-(\w)/g, (_x, c: string) => c.toUpperCase())] = v;
+    marked.push(e);
+  }
+  const having = (k: string): FakeEl[] => marked.filter((e) => e.dataset[k] !== undefined);
   const h = {
     layers,
     overlays,
     quick,
+    marked,
     posted: [],
     rows,
     inputs,
@@ -276,14 +312,35 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     fetchQueue: [...(opts.answers ?? [])],
     fetched: [],
     debug: [],
-    // decision 0062: the page opens on the map screen; the card tests start on the cards (a map test passes { [VIEW_KEY]: 'map' })
-    storage: new Map(Object.entries({ [VIEW_KEY]: 'cards', ...opts.storage })),
+    storage: new Map(Object.entries({ ...opts.storage })),
     streams: [],
   } as unknown as Harness;
   const document = {
     getElementById: el,
     querySelectorAll: (sel: string) =>
-      sel === '#inventory .cell' ? [...cells.values()] : sel === 'button.q' ? quick : sel === '#settings tr[data-row]' ? [...rows.values()] : sel === '#settings tr[data-grp]' ? grps : sel === 'button.mode' ? modeButtons : sel === '[data-layer]' ? layers : sel === '[data-ov]' ? overlays : sel === '[data-goview]' ? goviews : [],
+      sel === '#inventory .cell'
+        ? [...cells.values()]
+        : sel === 'button.q'
+          ? quick
+          : sel === '#settings tr[data-row]'
+            ? advanced
+            : sel === '#settings-front tr[data-row]'
+              ? front
+              : sel === '#settings tr[data-grp]'
+                ? grps
+                : sel === 'button.mode'
+                  ? modeButtons
+                  : sel === '[data-layer]'
+                    ? layers
+                    : sel === '[data-ov]'
+                      ? overlays
+                      : sel === '[data-go]:not([data-sub])'
+                        ? having('go').filter((e) => e.dataset.sub === undefined)
+                        : sel === '#subtabs [data-sub]'
+                          ? having('sub').filter((e) => e.dataset.go === undefined)
+                          : /^\[data-[\w-]+\]$/.test(sel)
+                            ? having(sel.slice(6, -1))
+                            : [],
     querySelector: (sel: string) => {
       const k = /^\[data-key="([^"]+)"\]:not\(button\)$/.exec(sel)?.[1];
       if (k) return inputs.get(k) ?? null;
@@ -317,12 +374,17 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   };
   const fetch = (url: string, init?: { method?: string; body?: string }) => {
     h.fetched.push(url);
-    if (init?.method === 'POST') h.posted.push((JSON.parse(init.body!) as { text: string }).text);
-    const routed = h.route?.(url);
+    if (init?.method === 'POST') h.posted.push((JSON.parse(init.body!) as { text?: string }).text ?? `${url} ${init.body!}`);
+    const routed = h.route?.(url) ?? opts.route?.(url);
     if (routed) return routed();
+    if (!opts.serve?.some((p) => url.startsWith(p))) {
+      if (url.startsWith(ME_PATH) || url.startsWith(DEVICES_PATH)) return notFound();
+      if (QUIET.some((p) => url.startsWith(p))) return new Promise(() => undefined);
+    }
     const next = h.fetchQueue.shift();
     return next ? next() : Promise.reject(new Error('no answer queued'));
   };
+  const resizers: (() => unknown)[] = [];
   const Source = class extends FakeEventSource {
     constructor(url: string) {
       super(url);
@@ -331,7 +393,7 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   };
   const env = {
     document,
-    window: { devicePixelRatio: 1, addEventListener: () => undefined },
+    window: { devicePixelRatio: 1, innerWidth: opts.desktop ? 1280 : 390, addEventListener: (t: string, fn: () => unknown) => (t === 'resize' ? resizers.push(fn) : undefined) },
     fetch,
     setTimeout: (fn: () => unknown, ms: number) => h.timers.push({ fn, ms }),
     clearTimeout: () => undefined,
@@ -342,6 +404,12 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     atob: (s: string) => atob(s),
     ...(opts.stream ? { EventSource: Source } : {}),
     ...(opts.notify ? { notify: opts.notify } : {}),
+  };
+  h.root = h.doc.documentElement.dataset;
+  h.tap = (id) => el(id).fire('click');
+  h.resize = (w) => {
+    env.window.innerWidth = w;
+    for (const f of resizers) f();
   };
   h.visibility = (hidden) => {
     h.doc.hidden = hidden;

@@ -1,28 +1,30 @@
 # Storage
 
-The control panel's **Storage** view answers "what do I have and where is it": every container the bot remembers, in
-every dimension, the shulker boxes inside them, and what the bot carries. Search as you type and bring things with one
-confirmed `!bring`.
+The control panel's **Items** tab answers "what do I have and where is it": what the bot carries, every container
+the bot remembers, in every dimension, and the shulker boxes inside them. Search as you type and bring things with one
+`!bring` through the panel's preview.
 
 ## Opening it
 
-Tap **Storage** in the cards' header or in the map's controls ([panel.md](panel.md), [map.md](map.md)); **Map** and
-**Cards** in the storage header switch back. The panel remembers the view you chose.
+On a desktop, **Items** is a tab on the right, beside the map; on a phone it is the **Items** tab at the bottom
+([panel.md](panel.md) "Items"). On a desktop the panel remembers the tab you chose.
 
-The view shows only what the bot already knows: the containers it has read at home (`!chests scan`, every unload,
+Items shows only what the bot already knows: the containers it has read at home (`!chests scan`, every unload,
 every container it opens; [home.md](home.md)) plus its inventory. It never opens a container by itself. `!stock` in
 chat counts the same way, so the chat and the panel always agree.
 
-## What the view shows
+## What the tab shows
 
-- **Search** on top. Results come as you type. Each result shows the item's icon (when the server has icons) and its
-  total with how many are carried; every place with its count, flagged "in a shulker box", "read 3 min ago", "12
-  blocks from home" and any reason the bot cannot walk there; the item's last deposits and withdrawals; **Bring...**,
-  and **Map** on each container line.
-- **Containers**: known, read, never opened, stale (read over 24 hours ago), unreachable, slots used, carried. When any
-  are never opened or stale, **Read them now (`!chests scan`)** appears, with a confirm.
-- **Totals by category**: a button per category that searches its group.
-- **Recently changed**: the newest deposits and withdrawals.
+- **Search** on top, over what is carried and what is stored. Results come as you type. Each result shows the item's
+  icon (when the server has icons) and its total with how many are carried; every place with its count, flagged "in a
+  shulker box", "read 3 min ago", "12 blocks from home" and any reason the bot cannot walk there; the item's last
+  deposits and withdrawals; **Bring...**, and **Map** on each container line.
+- Then one of three: **Carried** (the inventory grid, [panel.md](panel.md) "The inventory grid"), **Stored** or
+  **Changes**.
+- **Stored**: the containers: known, read, never opened, stale (read over 24 hours ago), unreachable, slots used,
+  carried. When any are never opened or stale, **Read them now** opens the preview of `!chests scan`. Then the totals
+  by category, a button per category that searches its group.
+- **Changes**: the newest deposits and withdrawals.
 
 ## Search
 
@@ -87,8 +89,9 @@ A word with no kind behind it finds the items it usually means, most likely firs
 
 ## Actions
 
-Every action that changes anything is one chat command. The page shows the exact command first; one tap on **Send**
-sends it, and the bot's reply shows under it. Send is off while the bot is not in the world.
+Every action that changes anything is one chat command. The panel's preview shows the exact command first;
+**Run now** or **Add to queue** sends it, and the bot's reply shows over the command bar. Run now is off while the bot
+is not in the world; Add to queue still takes it.
 
 <!-- storage:actions -->
 | action | button | command | what it does |
@@ -99,7 +102,7 @@ sends it, and the bot's reply shows under it. Send is off while the bot is not i
 | `map` | Show on map | none (local) | local: switches to the map, centres it on the container and highlights it |
 <!-- /storage:actions -->
 
-**Bring...** is one picker, in the storage view and on the map's chest sheet:
+**Bring...** is one picker, in Items and on the map's chest sheet. It builds the command and opens the preview:
 
 - **How many**: quick picks 1, 16, 64, a stack (when the stack size is not one of those) and all (up to 2 304, the
   `!bring` limit), or any number.
@@ -123,7 +126,7 @@ with what that chest holds.
 | a container listed as never opened or stale | **Read them now** (`!chests scan`) |
 | a place flagged with an unreachable reason | the bot cannot walk there from home: open the way or raise `homeChestWalk`, then `!chests scan` ([home.md](home.md) "Walking distance to the chests") |
 | "no ... in the N containers I know" | the item is stored nowhere the bot has read: `!get` makes new ones |
-| Send is greyed out | the bot is not in the world yet |
+| Run now is greyed out | the bot is not in the world yet; Add to queue still takes it |
 
 ## What it does not do
 
@@ -132,4 +135,5 @@ with what that chest holds.
 - Home has no dimension and is taken as the overworld: with a home in the nether, distances are shown from the bot
   only.
 
-How it works: [dev/storage.md](dev/storage.md). Decision 0065.
+How it works: [dev/storage.md](dev/storage.md). Decisions [0065](decisions/0065-storage-database.md) (storage as a
+database) and [0156](decisions/0156-panel-by-the-owners-questions.md) (carried and stored in one tab).

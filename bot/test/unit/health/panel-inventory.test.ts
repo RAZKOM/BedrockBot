@@ -1,4 +1,4 @@
-// docs/panel.md "Inventory" and "Statuses": the state builder's new blocks: the inventory
+// docs/panel.md "The inventory grid" and "Advanced": the state builder's new blocks: the inventory
 // (shape, durability percentages, shulker contents from a raw item, icon classes and colours that do
 // not change), the statuses, the memory counts, and the payload size with a full inventory.
 import { describe, expect, it } from 'vitest';

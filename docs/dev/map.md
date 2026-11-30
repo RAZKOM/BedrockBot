@@ -7,7 +7,9 @@ action, and the tests. The views, layers, overlays and actions as the owner sees
 guard test reads). Decisions: [0062](../decisions/0062-map-screen.md) (the map screen),
 [0141](../decisions/0141-map-overview.md) (the overview), [0060](../decisions/0060-surface-layer.md) (the surface
 layer, block colours), [0061](../decisions/0061-panel-push-and-modules.md) (the push channel, browser modules,
-budgets), [0046](../decisions/0046-item-icons.md) (the art reader).
+budgets), [0046](../decisions/0046-item-icons.md) (the art reader),
+[0156](../decisions/0156-panel-by-the-owners-questions.md) (the panel's layout around the map, the preview, the limits
+before sending).
 
 ## Files
 
@@ -17,12 +19,12 @@ budgets), [0046](../decisions/0046-item-icons.md) (the art reader).
 | `health/panel/client/tiles.ts` | the tile store: fetches, the `map` topic, gaps, the palette, the slice, the kept tiles (an LRU) |
 | `health/panel/client/overview.ts` | the overview on the page: its level, the index and batches, the kept squares, drawing, a tap's pixel |
 | `health/panel/client/squares.ts` | an overview square decoded and painted with `paint.ts`'s rules (pure) |
-| `health/panel/client/mapview.ts` | the screen: the view switch, layout, drawing, the tap sheet, layers, HUD |
+| `health/panel/client/mapview.ts` | the screen: layout, drawing, the tap sheet, layers, the waypoints for the command bar's suggestions |
 | `health/panel/client/mapinput.ts` | gestures (pan, pinch, wheel, tap, box handles) |
 | `health/panel/client/maptex.ts` | the textures of the closest zooms |
 | `health/panel/client/overlays.ts` | markers from `map-live` and marks, and their drawing |
-| `health/panel/client/mapsheet.ts` | the sheet: what was tapped, the actions, confirm before Send |
-| `health/panel/client/mapdefs.ts` | the registries: overlays (`MAP_OVERLAYS`), layers (`MAP_LAYERS`), actions (`MAP_ACTIONS`, `pointActions`, `boxActions`, `tunnelTo`) (pure; the server and the guards import it) |
+| `health/panel/client/mapsheet.ts` | the sheet: what was tapped, the actions with their limits, the preview |
+| `health/panel/client/mapdefs.ts` | the registries: overlays (`MAP_OVERLAYS`), layers (`MAP_LAYERS`), actions (`MAP_ACTIONS`, `pointActions`, `boxActions`, `tunnelTo`), their limits (`boxLimit`) (pure; the server and the guards import it) |
 | `health/map/live.ts` | `MapLive`: the topics, `/api/map/tiles`, `/api/map/slice`, the window registry |
 | `health/map/data.ts` | `MapBuilder` (tiles, `live()`), `packTile`, `GlobalPalette` |
 | `health/map/overview.ts` | `MapOverview`: the squares built from the cache in slices, their tokens and `ver`, the index, the answers |
@@ -34,12 +36,18 @@ budgets), [0046](../decisions/0046-item-icons.md) (the art reader).
 
 ## The screen
 
-The map is a fixed full-screen canvas over the page; the HUD (health, food, the job with its ETA, Stop) sits top left.
-The view choice is kept in `localStorage` `bbpanel-view`, in try/catch like every storage access; a tiny script in
-`<head>` applies it before the first paint, so a phone that chose the cards does not flash the map. The map's switches
-(layer, overlays, textures) are kept in `bbpanel-map`; map prefs version 2 drops an `ores` switch stored by version 1
-once. A page on the cards joins no map topic and fetches no tile until the map shows. Gestures are in
-`client/mapinput.ts`.
+The map is a canvas in the panel's layout ([../panel.md](../panel.md) "Layout"): on a desktop (from 800 px) it is
+always shown on the left, under the Now strip and over the command bar; on a phone it is the Map tab. The Now strip
+carries what the map's own HUD did (health, food, the job with its ETA, Stop). The map's switches (layer, overlays,
+textures) are kept in `localStorage` `bbpanel-map`, in try/catch like every storage access; map prefs version 2 drops
+an `ores` switch stored by version 1 once. A page that does not show the map (`views.shows('map')` false: a phone on
+another tab) joins no map topic and fetches no tile until the map shows. Gestures are in `client/mapinput.ts`.
+
+**Limits before sending.** `boxLimit(id, box, feet?)` in `mapdefs.ts` holds the bot's limits for each box action as
+data, the same numbers as [../commands.md](../commands.md) "Limits": a quarry at most `QUARRY_MAX_ACROSS` 512 across
+and within `QUARRY_MAX_AWAY` 64 blocks of the bot's feet, a build at most `BUILD_MAX_BLOCKS` 262 144 (Clear and Fill by
+volume, Floor by area, Wall along the drag times its height). The sheet turns an action over one off and shows the text
+`boxLimit` returns, with what to do; the bot's own checks refuse the rest. No box is held to 64 on a side.
 
 ## Painting
 
@@ -95,7 +103,8 @@ them off. Nothing derived from the art is in git.
 | Overview | `GET /api/map/overview?lvl&rect&pal` (the index of the view) and `GET /api/map/overview?lvl&sq&pal` (a batch of squares), gzipped. No topic: see "Overview". |
 | Without the stream | The page polls `/api/map/tiles` every 2 s with `live=1` (the overlays come along) and the slice with it. The overview is asked the same way with or without the stream. |
 
-Every action is posted through `POST /api/cmd`, the panel's rate limit and owner, like every panel action.
+Every action opens the panel's preview and is posted through `POST /api/cmd` on Run now or Add to queue, under the
+panel's rate limit and owner, like every panel action.
 
 **Overlay data.** Each overlay row of [../map.md](../map.md) "Overlays" reads one source: `bot` `map-live` `bot`;
 `trail` `map-live` `trail`; `path` `map-live` `path` and `goal` (the navigator's report); `waypoints` `map-live` `wps`
@@ -183,7 +192,7 @@ squares are rebuilt when asked again.
 **The page** keeps 768 coarse squares and 64 fine ones (least recently received dropped first). It asks for the index
 150 ms after the view settles and every 30 s while the overview shows. It draws the other level's squares first, so a
 zoom shows what it had until the new level comes. The overview uses no stream topic: it works the same with or without
-the stream, and a page on the cards asks for nothing.
+the stream, and a page that does not show the map asks for nothing.
 
 **Kept tiles.** The page keeps up to `MAP_TILES_KEEP` 2 048 tiles, about two full windows of radius 16 or 25 of radius
 4. In a phone browser a tile with its canvas is about 15 KB, so that is about 30 MB at most. When the store is full,
@@ -223,14 +232,15 @@ still drawn.
 2. Add an entry to `MAP_ACTIONS` in `client/mapdefs.ts`: an id, a label, the kind (`point` or `box`), `command` (its
    words, e.g. `build clear`; the guard checks they are registered), a `doc` line, and `point` / `box` returning the
    exact command, or null when it does not apply. A name to ask goes in `prompt`, with `{name}` in the command.
-3. A destructive box action gets `confirm` in `boxActions`, which makes Send red.
+3. A destructive box action gets `confirm` in `boxActions`, which makes the preview's Run now red. A limit the bot
+   refuses goes in `boxLimit`, so the sheet says it before sending.
 4. Add a row to [../map.md](../map.md) "Actions". The guard test checks the row and the `!command`.
 5. Test it end to end against a BDS: `test/e2e/panel-map.test.ts` shows how.
 
 ## Reviewer checklist
 
-- [ ] Every action shows its exact command (and a box's size) before it is sent, and only Send posts it
-      (`POST /api/cmd`, the panel's rate limit and owner).
+- [ ] Every action shows its exact command (and a box's size) in the preview before it is sent, and only Run now or
+      Add to queue posts it (`POST /api/cmd`, the panel's rate limit and owner).
 - [ ] Every `MAP_ACTIONS` command is registered, and every action, overlay and layer has its row in
       [../map.md](../map.md) (`map-guards.test.ts`).
 - [ ] The browser modules read no browser global outside `boot.ts`, and each one stays under 20 KB
@@ -238,7 +248,7 @@ still drawn.
 - [ ] A new wire field is in `schema.ts` (`CompactTileSchema`, `SliceTileSchema`) and in "Wire" above. A topic message
       stays under its budget.
 - [ ] Nothing derived from Mojang art is committed: `/tex/` and `/icons/` read the installed package at run time.
-- [ ] A page on the cards still joins no map topic, and the map still works without the stream (it polls with
+- [ ] A page that does not show the map still joins no map topic, and the map still works without the stream (it polls with
       `live=1`). The overview uses no topic, and an answer stays under `mapOverview`.
 - [ ] No real coordinates, names or server details in tests or docs.
 
@@ -249,16 +259,17 @@ still drawn.
 - `test/unit/cache/map-live.test.ts`: `/api/map/tiles` (compact, palette once, windows, `live=1`), the `map` topic over
   a real hub and SSE (`from` chaining, dimension reset, quiet without clients), `map-live`, the slice, the routes, and
   the payload against `/map.json`.
-- `test/unit/health/panel-page.test.ts` "the map screen": the screen on the fake DOM. It covers the view switch, the
+- `test/unit/health/panel-page.test.ts` "the map screen": the screen on the fake DOM. It covers the map tab, the
   topics, tiles over the stream and gaps, the tap sheet with Go here, a waypoint name, Dig, box Clear and Floor, the
   slice, kept switches, follow and pan, and the poll fallback. The overview cases: zoomed out, the index then the
   squares, drawn, a tap on the overview; the coarse level with no tile fetch; the same without the stream; nothing
-  asked on the cards; kept tiles after a pan away and back, and the `MAP_TILES_KEEP` limit.
+  asked while the map does not show; kept tiles after a pan away and back, and the `MAP_TILES_KEEP` limit.
 - `test/unit/cache/map-overview.test.ts`: the overview. It covers `decodeMapColumns` against the full decode, the
   cache's region list and counters, the pixels, ages and never-seen chunks, liquids and heights, incremental rebuilds
   and `same`, the slices yielding, the index and its refresh, batches and `pending`, the route (gzip, 400s), the
   painting in `squares.ts`, and the sizes (`PANEL_MEASURE=1`).
 - `test/unit/health/panel-menu.test.ts`: the action commands (`pointActions`, `boxActions`) and the block marks.
+- `test/unit/health/panel-shell.test.ts`: the limits before sending (`boxLimit`), with the panel's layout guards.
 - `test/unit/health/panel-server.test.ts`: `/tex/` behind the token.
 - `test/unit/health/map-guards.test.ts`: the guards (decision 0062: each built command fits one chat message; every
   action, overlay and layer has exactly one row in [../map.md](../map.md); every overlay is drawn).

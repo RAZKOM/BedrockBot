@@ -117,7 +117,7 @@ function jobNote(e: BotEvent, d: Record<string, unknown>, base: Omit<NoteDraft, 
   const raw = queue ? (d.why ?? d.end) : partial ? d.why : d.reason;
   const why = typeof raw === 'string' && raw !== '' ? raw : word;
   const item = clip(`${what} ${word}`, 60);
-  return { ...base, key: JOB_NOTE_KEY, title: clip(`job ${what} ${word}`, NOTE_TITLE_MAX), body: `${why}. The panel's Away view shows what led to it.`, line: clip(why, NOTE_LINE_MAX), group: 'more jobs ended short', item };
+  return { ...base, key: JOB_NOTE_KEY, title: clip(`job ${what} ${word}`, NOTE_TITLE_MAX), body: `${why}. The panel's Activity shows what led to it.`, line: clip(why, NOTE_LINE_MAX), group: 'more jobs ended short', item };
 }
 
 /** The notification an event makes, or undefined (only alerts and questions notify). */
@@ -135,7 +135,7 @@ export function noteFor(e: BotEvent): NoteDraft | undefined {
       // never waits behind the window: the bot stopped working until the owner looks
       return { ...base, key: e.kind, urgent: true, title: 'the bot stopped working (the brake)', body: `${String(d.why)}. The queue holds and its jobs stopped; it still eats, flees and shelters. !brake release lets it work again.`, line: clip(`${String(d.why)}: !brake release lets it work again`, NOTE_LINE_MAX) };
     case 'life.died':
-      return { ...base, key: e.kind, title: 'the bot died', body: `${text}. It respawns by itself; what it carried lies at the spot for 5 minutes. The panel's Away view shows what led to it.`, line: deathLine(d) };
+      return { ...base, key: e.kind, title: 'the bot died', body: `${text}. It respawns by itself; what it carried lies at the spot for 5 minutes. The panel's Activity shows what led to it.`, line: deathLine(d) };
     case 'connection.kicked':
       return { ...base, key: e.kind, title: 'the bot was kicked', body: `${text}. ${d.willReconnect === true ? 'It reconnects by itself; nothing to do unless it happens again.' : 'It does not reconnect: start it again on its machine.'}`, line: clip(`${typeof d.message === 'string' ? d.message : typeof d.reason === 'string' ? d.reason : 'no reason'}: ${d.willReconnect === true ? 'it reconnects by itself' : 'start it again on its machine'}`, NOTE_LINE_MAX) };
     case 'connection.lost':
@@ -143,10 +143,10 @@ export function noteFor(e: BotEvent): NoteDraft | undefined {
     case 'ask.asked': {
       const id = typeof d.id === 'number' ? d.id : 0;
       const wait = typeof d.waitS === 'number' ? durationText(d.waitS) : 'a while';
-      return { ...base, key: `${e.kind}:${String(d.key)}`, ask: id, urgent: true, title: `the bot asks (#${id})`, body: `${String(d.text)} Answer in the panel's Away view, or !answer ${id} <choice> in the game; unanswered in ${wait}: ${String(d.default)}.` };
+      return { ...base, key: `${e.kind}:${String(d.key)}`, ask: id, urgent: true, title: `the bot asks (#${id})`, body: `${String(d.text)} Answer in the panel, or !answer ${id} <choice> in the game; unanswered in ${wait}: ${String(d.default)}.` };
     }
     default:
-      return e.sev === 'alert' ? { ...base, key: e.kind, title: clip(text, NOTE_TITLE_MAX), body: "The panel's Away view has the rest." } : undefined;
+      return e.sev === 'alert' ? { ...base, key: e.kind, title: clip(text, NOTE_TITLE_MAX), body: "The panel's Activity has the rest." } : undefined;
   }
 }
 
@@ -213,7 +213,7 @@ export class NoteLimiter {
     if (n > 1 && d.group && items.length > 0) {
       // decision 0152: several different things (jobs) in one summary
       const list = items.join('; ');
-      return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(`${n} ${d.group} in ${durationText((d.ts - first) / 1000)}`, NOTE_TITLE_MAX), body: clip(`${list}. The panel's Away view has each one's why.`, NOTE_BODY_MAX), n, ask: d.ask, line: clip(list, NOTE_LINE_MAX) };
+      return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(`${n} ${d.group} in ${durationText((d.ts - first) / 1000)}`, NOTE_TITLE_MAX), body: clip(`${list}. The panel's Activity has each one's why.`, NOTE_BODY_MAX), n, ask: d.ask, line: clip(list, NOTE_LINE_MAX) };
     }
     const title = n > 1 ? `${d.title} (${n} times in ${durationText((d.ts - first) / 1000)})` : d.title;
     return { id: this.nextId++, ts: now, kind: d.kind, event: d.event, title: clip(title, NOTE_TITLE_MAX), body: clip(n > 1 ? `The last: ${d.body}` : d.body, NOTE_BODY_MAX), n, ask: d.ask, ...(d.line ? { line: d.line } : {}) };

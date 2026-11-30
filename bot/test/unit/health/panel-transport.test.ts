@@ -19,7 +19,7 @@ describe('page transport: the stream', () => {
     const h = runPage(renderPanelPage(fullState()), { stream: true });
     expect(h.streams).toHaveLength(1);
     const es = h.streams[0]!;
-    expect(es.url).toBe('/api/stream?topics=state');
+    expect(es.url).toBe('/api/stream?topics=state,jobs');
     expect(h.timers.some((t) => t.ms === POLL_MS)).toBe(false);
     expect(h.started.transport.mode()).toBe('stream');
     const s0 = snapOf();
@@ -27,7 +27,7 @@ describe('page transport: the stream', () => {
     es.emit('state', { snap: s0 }, 'b.1');
     const s1 = snapOf({ vitals: () => ({ health: 9, food: 18 }) });
     es.emit('state', { d: diffJson(s0, s1) }, 'b.2');
-    expect(h.els.get('v-health')!.textContent).toBe('9 / 20');
+    expect(h.els.get('v-health')!.textContent).toBe('9');
     expect(h.started.transport.info()).toMatchObject({ mode: 'stream', boot: 'b', lastId: 'b.2', fails: 0 });
     expect(h.debug.filter((l) => l.startsWith('panel: render'))).toHaveLength(1); // the embedded state; then every 30th
     expect(h.timers.some((t) => t.ms === POLL_MS)).toBe(false); // still no poll
@@ -48,12 +48,12 @@ describe('page transport: the stream', () => {
     es.emit('state', { d: [['s', ['self', 'health'], 3]] }, 'b.5');
     expect(es.closed).toBe(true);
     expect(h.streams).toHaveLength(2);
-    expect(h.streams[1]!.url).toBe('/api/stream?topics=state');
+    expect(h.streams[1]!.url).toBe('/api/stream?topics=state,jobs');
     const es2 = h.streams[1]!;
     es2.emit('state', { snap: snapOf() }, 'b.6');
     es2.emit('state', { d: [['s', ['no', 'such', 'path'], 1]] }, 'b.7');
     expect(h.streams).toHaveLength(3);
-    expect(h.streams[2]!.url).toBe('/api/stream?topics=state');
+    expect(h.streams[2]!.url).toBe('/api/stream?topics=state,jobs');
   });
 
   it('a dropped stream shows the stale badge and the banner; EventSource reconnects, a resumed stream clears them', () => {
@@ -70,7 +70,7 @@ describe('page transport: the stream', () => {
     es.emit('state', { d: diffJson(s0, snapOf({ vitals: () => ({ health: 12, food: 18 }) })) }, 'b.2');
     expect(h.els.get('stale')!.hidden).toBe(true);
     expect(h.els.get('panel-link')!.hidden).toBe(true);
-    expect(h.els.get('v-health')!.textContent).toBe('12 / 20');
+    expect(h.els.get('v-health')!.textContent).toBe('12');
   });
 
   it('refused (503, 401) or three drops in a row: poll, then try the stream again later', async () => {
@@ -83,7 +83,7 @@ describe('page transport: the stream', () => {
     expect(h.timers.at(-1)!.ms).toBe(0);
     h.fetchQueue.push(answer(liteState(fullState({ vitals: () => ({ health: 5, food: 18 }) }))));
     await h.timers.at(-1)!.fn();
-    expect(h.els.get('v-health')!.textContent).toBe('5 / 20');
+    expect(h.els.get('v-health')!.textContent).toBe('5');
     expect(h.fetched.at(-1)).toBe('/api/state?lite=1');
     expect(h.timers.at(-1)!.ms).toBe(POLL_MS); // before retryAt: keep polling
     // three drops without a state in between: polling too, and the wait doubles
@@ -118,7 +118,7 @@ describe('page transport: the stream', () => {
     expect(h.timers.at(-1)!.ms).toBe(HIDDEN_POLL_MS);
     h.visibility(false);
     expect(h.streams).toHaveLength(2);
-    expect(h.streams[1]!.url).toBe('/api/stream?topics=state&last=b.4');
+    expect(h.streams[1]!.url).toBe('/api/stream?topics=state,jobs&last=b.4');
   });
 
   it('another topic (docs/panel.md "Add a topic"): page.listen joins the stream; its ids move the resume point', () => {
@@ -128,7 +128,7 @@ describe('page transport: the stream', () => {
     h.started.page.listen('events', (data, id) => got.push([data, id]));
     expect(h.streams[0]!.closed).toBe(true); // reopened with the new topic list, resuming
     const es = h.streams[1]!;
-    expect(es.url).toBe('/api/stream?topics=state,events&last=b.1');
+    expect(es.url).toBe('/api/stream?topics=state,jobs,events&last=b.1');
     es.emit('events', { text: 'chest emptied' }, 'b.2');
     expect(got).toEqual([['{"text":"chest emptied"}', 'b.2']]);
     expect(h.started.transport.info().lastId).toBe('b.2');

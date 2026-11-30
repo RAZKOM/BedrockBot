@@ -1,10 +1,11 @@
 # Storage: how it works
 
-The panel's Storage view is one pure index over what the bot already knows (the chest memory in every dimension plus
-the carried items), a ranked search with groups and aliases, a pushed summary topic with the details fetched, and
-actions that are visible chat commands. No new scanning. The user side, with the generated groups, aliases and actions
-tables, is [../storage.md](../storage.md). Decision: [0065](../decisions/0065-storage-database.md). The chest memory is
-filled by the home logistics ([home.md](home.md)): the unloader, `!chests scan`, and every container the bot opens.
+The stored half of the panel's Items tab is one pure index over what the bot already knows (the chest memory in every
+dimension plus the carried items), a ranked search with groups and aliases, a pushed summary topic with the details
+fetched, and actions that are visible chat commands. No new scanning. The user side, with the generated groups, aliases
+and actions tables, is [../storage.md](../storage.md). Decisions: [0065](../decisions/0065-storage-database.md);
+[0156](../decisions/0156-panel-by-the-owners-questions.md) put it in the Items tab with the inventory. The chest memory
+is filled by the home logistics ([home.md](home.md)): the unloader, `!chests scan`, and every container the bot opens.
 `!stock` answers in chat from the same counting, so the chat and the panel never disagree. The panel itself is
 [../panel.md](../panel.md), the map [../map.md](../map.md).
 
@@ -113,24 +114,27 @@ makes, so nothing new is written.
 
 ## The view
 
-`client/storage.ts`, phone first (360 px up). Search results come 200 ms after the last key. Switching views works as
-for the map: one switch (`client/views.ts`). Every element with `data-goview` switches, and the choice is kept in
-`localStorage` `bbpanel-view`. The `<head>` script applies it before the first paint. Buttons: **Storage** in the cards'
-header and in the map's controls; **Map** and **Cards** in the storage header. The view joins the `storage` topic the
-first time it shows. Without a stream it fetches `GET /api/storage` every 10 s while it shows.
+`client/storage.ts`, phone first (360 px up), in the panel's Items tab ([../panel.md](../panel.md) "Items"). The search
+covers what is carried and what is stored; results come 200 ms after the last key. Under it, one of three (`data-iv`):
+**Carried** (the inventory grid, [../panel.md](../panel.md) "The inventory grid"), **Stored** (the containers'
+freshness, Read them now through the preview of `!chests scan`, the totals by category) or **Changes** (the newest
+deposits and withdrawals). Items is a dock tab on a desktop and a tab of the phone's tab bar (`client/views.ts`,
+`views.shows('items')`). It joins the `storage` topic the first time it shows. Without a stream it fetches
+`GET /api/storage` every 10 s while it shows.
 
 ## Actions
 
-Every action that changes anything is one chat command through `POST /api/cmd`, like every panel action. The page
-shows the exact command, one tap on **Send** posts it (`page.send(cmd, true)`), and the reply shows under it. The
-actions table in [../storage.md](../storage.md) "Actions" is generated from `STORAGE_ACTIONS` (`client/storedefs.ts`),
-and the guard test checks that every command is registered.
+Every action that changes anything is one chat command through `POST /api/cmd`, like every panel action. The panel's
+preview shows the exact command (`page.preview({ title, cmd })`), **Run now** or **Add to queue** posts it, and the
+reply shows over the command bar. The actions table in [../storage.md](../storage.md) "Actions" is generated from
+`STORAGE_ACTIONS` (`client/storedefs.ts`), and the guard test checks that every command is registered.
 
-**Bring...** (`client/bring.ts`) is one picker shared by the storage view and the map's chest sheet. Panel commands run
-as the first owner name (`chat.owners.names[0]`, the summary's `me`); with no owner configured the panel runs as the
-console. `!bring` takes from the chests its own planner picks (nearest first, loose stacks before boxes), not from a
-chosen chest; the picker says so. Choosing the source chest is an open point (decision 0065 "Open points"). Send is off
-while the bot is not spawned, like every action.
+**Bring...** (`client/bring.ts`) is one picker shared by Items and the map's chest sheet; it builds the command and
+opens the preview. Panel commands run as the first owner name (`chat.owners.names[0]`, the summary's `me`); with no
+owner configured the panel runs as the console. `!bring` takes from the chests its own planner picks (nearest first,
+loose stacks before boxes), not from a chosen chest; the picker says so. Choosing the source chest is an open point
+(decision 0065 "Open points"). Run now is off in the preview while the bot is not spawned, like every action; Add to
+queue still works.
 
 **Show on map** switches to the map, turns follow off, centres on the container and zooms in to at least 6 px per
 block. It draws a ring for 12 s (`HIGHLIGHT_MS`). A container in another dimension gives a toast, because the map
@@ -149,8 +153,8 @@ what that chest holds (from `/api/marks`), and its note names the chest.
 | `world/cache/chests.ts` | the hook: `ChestMemory.onChange`, `ChestMemory.byDimension` (both optional on `ChestMemoryStore`) |
 | `health/panel/storage.ts` | `StorageLive`: the routes, the `storage` topic, the recent changes, `carriedOf`, `changeOf` |
 | `health/panel/index.ts` | wires `StorageLive` (memory: the running home control's, else the world cache's; home; bot; `runAs`) |
-| `health/panel/client/storage.ts`, `bring.ts`, `storedefs.ts`, `views.ts` | the view, the Bring picker, the actions as data, the view switch |
-| `health/panel/page.ts` | `storageScreenHtml`, `bringSheetHtml`, the CSS, `VIEW_BOOT` with three views |
+| `health/panel/client/storage.ts`, `bring.ts`, `storedefs.ts` | the Items tab's search, Stored and Changes, the Bring picker, the actions as data |
+| `health/panel/page.ts` | `itemsHtml`, `bringSheetHtml`, the CSS |
 | `health/panel/budgets.ts` | `storage`, `storageDelta`, `storageSearch`, `storageFetch` |
 
 ## Recipes
@@ -172,13 +176,13 @@ real item. Then paste the aliases table the same way, between the `storage:alias
 
 1. Add it to `STORAGE_ACTIONS` in `client/storedefs.ts`, with its chat command words (or `''` for a local action) and
    its `doc`. Build the command with a pure helper in the same file, such as `bringCommand`.
-2. Wire the button in `client/storage.ts` (or `bring.ts`). It must show the exact command first and send only on
-   **Send**, through `page.send(cmd, true)`.
+2. Wire the button in `client/storage.ts` (or `bring.ts`). It opens the preview with the exact command,
+   `page.preview({ title, cmd })`, which sends only on Run now or Add to queue.
 3. Run the guard test and paste the actions table between the `storage:actions` markers in
    [../storage.md](../storage.md). The guard checks that the command is registered (a subcommand must be in that
    command's help) and that docs/storage.md names it.
-4. Add a page test in `test/unit/health/panel-storage-page.test.ts`: the command shown, nothing posted before Send,
-   the reply shown.
+4. Add a page test in `test/unit/health/panel-storage-page.test.ts`: the command in the preview, nothing posted
+   before Run now, the reply shown.
 
 ## Reviewer checklist
 
@@ -189,7 +193,7 @@ real item. Then paste the aliases table the same way, between the `storage:alias
 - [ ] A new group or alias is in the generated tables in docs/storage.md, resolves to real items, and does not reuse a
       word.
 - [ ] A new action is in `STORAGE_ACTIONS` and in the table in docs/storage.md, sends one registered chat command
-      through `POST /api/cmd`, and shows the exact command before Send.
+      through `POST /api/cmd`, and shows the exact command in the preview before it is sent.
 - [ ] `!bring`'s planner is unchanged; the view never claims to choose the source chest.
 - [ ] Budgets (`storage`, `storageDelta`, `storageSearch`, `storageFetch`, and `html` / `modules` for the page) hold in
       `panel-storage.test.ts` and `panel-budgets.test.ts`. A raise comes with the reason in `budgets.ts` and
@@ -206,9 +210,9 @@ real item. Then paste the aliases table the same way, between the `storage:alias
   - `test/unit/health/panel-storage.test.ts`: the routes over HTTP, the topic's snapshot and deltas after a memory,
     inventory or event change, a burst as one refresh, the stored events read at start, a replaced memory followed,
     and the budgets on a 512-container worst case;
-  - `test/unit/health/panel-storage-page.test.ts`: the view on the fake DOM (the switch, the topic, search as you
-    type, Bring with the exact command, Show on map, the scan's confirm, the poll without a stream, the map chest's
-    Bring...);
+  - `test/unit/health/panel-storage-page.test.ts`: Items on the fake DOM (the tab, the topic, Carried, Stored and
+    Changes, search as you type, Bring with the exact command in the preview, Show on map, the scan's preview, the poll
+    without a stream, the map chest's Bring...);
   - `test/unit/health/storage-guards.test.ts`: commands registered, the Bring commands parse as `!bring` arguments,
     the three tables in docs/storage.md equal the registries, groups and aliases resolve.
 - E2E `test/e2e/panel-storage.test.ts` on bds-home: the truth pack fills two chests (one with a shulker box of

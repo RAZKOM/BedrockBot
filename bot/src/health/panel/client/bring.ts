@@ -1,12 +1,11 @@
-// The Bring picker (decision 0065, docs/storage.md "Actions"), shared by the storage view and the map's
-// chest sheet. It picks how many (quick picks 1 / 16 / 64 / a stack / all, or a number) and where to (the
-// player the panel runs as, or home), shows the exact `!bring` command, and only Send posts it (POST
-// /api/cmd, page.send): one confirm tap, the reply shown under it. `!bring` takes from where its own planner
-// decides (nearest chest first, loose stacks before boxes), so the picker says so instead of naming a chest.
+// The Bring picker (decision 0065, docs/storage.md "Actions"), opened from an Items row or the map's chest. It picks
+// how many (quick picks 1 / 16 / 64 / a stack / all, or a number) and where to (the player the panel runs as, or
+// home), shows the exact `!bring` command, and Preview hands it to the preview (decision 0156: Run now or Add to
+// queue). `!bring` takes from where its own planner decides (nearest chest first, loose stacks before boxes), so the
+// picker says so instead of naming a chest.
 import type { El } from './dom.ts';
 import { nice } from './dom.ts';
 import type { Page } from './page.ts';
-import { queueLine } from './jobs.ts';
 import { bringCommand, bringPicks, bringTarget, BRING_MAX } from './storedefs.ts';
 
 export interface BringItem {
@@ -41,8 +40,7 @@ export function setupBring(page: Page, me: () => string | null): Bring {
   const toMe = el('bring-me');
   const toHome = el('bring-home');
   const cmdEl = el('bring-cmd');
-  const send = el('bring-send');
-  const reply = el('bring-reply');
+  const go = el('bring-go');
   let items: BringItem[] = [];
   let from = '';
 
@@ -59,11 +57,10 @@ export function setupBring(page: Page, me: () => string | null): Bring {
   function show(): void {
     const c = command();
     cmdEl.textContent = c ?? 'pick how many';
-    send.disabled = c === null || !page.link.actions;
-    el('bring-queue').disabled = c === null;
+    go.disabled = c === null;
     const t = bringTarget(me());
     ui.text('bring-me-l', t.me);
-    ui.text('bring-note', `${page.link.actions ? '' : `${page.link.title}: send works again when the bot has spawned. `}${from ? `From ${from}: ` : ''}${t.note}.`);
+    ui.text('bring-note', `${page.link.actions ? '' : `${page.link.title}: it can wait in the queue. `}${from ? `From ${from}: ` : ''}${t.note}.`);
   }
   function renderPicks(): void {
     const it = item();
@@ -91,23 +88,12 @@ export function setupBring(page: Page, me: () => string | null): Bring {
     nIn.value = '';
     renderPicks();
   });
-  send.addEventListener('click', () => {
+  go.addEventListener('click', () => {
     const c = command();
-    if (!c || !page.link.actions) return;
-    reply.textContent = `> ${c}\n...`;
-    void page.send(c, true).then((out) => {
-      reply.textContent = `> ${c}\n${out}`;
-    });
-  });
-  el('bring-queue').addEventListener('click', () => {
-    // the same command, into the job queue (it runs when the bot is free)
-    const c = command();
-    if (!c) return;
-    const q = queueLine(c);
-    reply.textContent = `> ${q}\n...`;
-    void page.send(q, true).then((out) => {
-      reply.textContent = `> ${q}\n${out}`;
-    });
+    const it = item();
+    if (!c || !it) return;
+    box.hidden = true;
+    page.preview({ title: `Bring ${count()} ${nice(it.name)}${toHome.checked ? ' home' : ''}`, cmd: c, checks: [['info', ui.need('bring-note').textContent ?? '']] });
   });
   el('bring-close').addEventListener('click', () => {
     box.hidden = true;
@@ -128,7 +114,6 @@ export function setupBring(page: Page, me: () => string | null): Bring {
       nIn.value = '';
       toMe.checked = true;
       toHome.checked = false;
-      reply.textContent = '';
       box.hidden = false;
       renderPicks();
     },

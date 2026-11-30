@@ -1,8 +1,8 @@
 # 0116: Away mode: the timeline, notifications, asking the owner (Track P5, panel programme step 5)
 
 Date: 2026-11-20. Status: accepted. New settings `notify` (off), `askOwner` (off) and `askWaitS` (120 s). Guide:
-[../away.md](../away.md); the view: [../panel.md](../panel.md) "Away view"; the queue's question:
-[../queue.md](../queue.md) "A failed job"; the levels: [../events.md](../events.md) "Severity rules".
+[../away.md](../away.md); the view: [../panel.md](../panel.md) "Activity"; the queue's question:
+[../queue.md](../queue.md) "A failed job"; the levels: [../dev/events.md](../dev/events.md) "Severity rules".
 
 ## Context
 

@@ -5,7 +5,8 @@ on which origin, the Discord webhook sink, and the question box that asks the ow
 and failures are in the user guide, [../away.md](../away.md). Decisions: [0116](../decisions/0116-away-mode.md) (away
 mode, its addendum the webhook), [0152](../decisions/0152-watchdog-brake-alerts.md) (jobs that end short as alerts),
 [0118](../decisions/0118-discord-bot.md) (the Discord bot, one more sink), [0059](../decisions/0059-event-store.md)
-(the event history it reads), [0150](../decisions/0150-how-a-job-ended.md) (how a job ended).
+(the event history it reads), [0150](../decisions/0150-how-a-job-ended.md) (how a job ended),
+[0156](../decisions/0156-panel-by-the-owners-questions.md) (the timeline in the panel's Activity, the alert slot).
 
 ## Files
 
@@ -16,11 +17,11 @@ mode, its addendum the webhook), [0152](../decisions/0152-watchdog-brake-alerts.
 | `bot/src/health/panel/away.ts` | `AwayLive`: the state's `away` block, `GET /api/timeline`, `GET /api/away`, `GET /sw.js`, `!notify test`; `NoteSink` |
 | `bot/src/health/notify/discord.ts` | the webhook URL (`loadWebhook`, the shape check `parseWebhook`, `webhookText`, `scrub`), the message (`payloadFor`), `DiscordSink` (the queue, 429, the timeout) |
 | `bot/src/health/notify/discord-bot.ts` | the Discord bot, one more `NoteSink` beside the webhook ([discord.md](discord.md)) |
-| `bot/src/health/panel/client/away.ts` | the Away view, the banner, the tab title, the browser notifications |
+| `bot/src/health/panel/client/away.ts`, `notify.ts` | Activity's timeline, results, questions and notes, the count and the tab title; the notification switches, the browser notifications and the Discord lines |
 | `bot/src/tasks/ask.ts` | `AskBox`: questions with choices, the bounded wait, the default |
 | `bot/src/chat/commands-ask.ts` | `!answer`, the task's box (`askBoxOf`); `!yes` / `!no` in `chat/commands-nl.ts` |
 | `bot/src/tasks/queue.ts` | the first use: a failed job asks (`askOwner`) |
-| `bot/test/unit/events/timeline.test.ts`, `unit/health/panel-away.test.ts`, `unit/tasks/ask.test.ts`, `unit/tasks/queue.test.ts` | the rules, the routes, the sizes, the view on the fake DOM |
+| `bot/test/unit/events/timeline.test.ts`, `unit/health/panel-away.test.ts`, `unit/tasks/ask.test.ts`, `unit/tasks/queue.test.ts` | the rules, the routes, the sizes, Activity on the fake DOM |
 | `bot/test/e2e/panel-away.test.ts` | on bds-core through the panel's API: a failed job and a death in the timeline, a question answered, one left to time out |
 | `bot/test/unit/health/notify-discord.test.ts`, `bot/test/e2e/panel-discord.test.ts` | the shape check, the masking, the limits; a local fake webhook (never Discord) gets a death and a question once each |
 
@@ -36,7 +37,8 @@ answer says `truncated` when the window held more; the counts are then lower bou
   `queue.partial` or `queue.failed`. The time between jobs is grouped by the hour.
   - Why: the owner thinks in the jobs they queued. What happened between jobs has no job to hang it on, and an hour
     is the next unit people think in.
-- `group=hour`: every event in its hour.
+- `group=hour`: every event in its hour (the panel asks for `group=job` only since decision 0156; `group=hour` stays
+  for scripts).
 - Hours are the page's own. The page sends its time zone (`tz`), so 14:00 starts at 14:00 where the owner is.
 - Newest group first, at most 48. Older groups are counted (`olderGroups`), and a shorter window shows them.
 
@@ -60,13 +62,13 @@ unanswered) are said only when there are any. Jobs count:
 - a process inside a queued job is not counted again.
 
 **Since I last looked.** The page keeps the time of the last look in the browser (`localStorage` `bbpanel-seen`).
-Leaving the Away view, or Mark seen, sets it. Storage that the browser blocks is caught: the window is then the last
+Leaving Activity, or Mark seen, sets it. Storage that the browser blocks is caught: the window is then the last
 8 h. A first look from a browser is the last 8 h and says so.
 
-**The Discord part.** The Away view shows the webhook's line (as `!notify` says it) and the Discord bot's three lines
-(as `!discord` says them), read from `GET /api/away` (`discord`, `discordBot`) when the view opens and every 10 s while
-it shows. They are not in the streamed state, because the gateway's age changes every second. Everything secret is
-masked there as in chat.
+**The Discord part.** The panel's Advanced, Diagnostics shows the webhook's line (as `!notify` says it) and the Discord
+bot's three lines (as `!discord` says them), read from `GET /api/away` (`discord`, `discordBot`) when the section opens
+and every 10 s while it shows. They are not in the streamed state, because the gateway's age changes every second.
+Everything secret is masked there as in chat.
 
 ## Notifications
 
@@ -99,7 +101,7 @@ gets them only while its own switch is on. `!notify test` goes through every sin
 
 ### Alert rules
 
-Decision 0152. The alert-level events ([events.md](events.md) "Kinds"):
+Decision 0152. The alert-level events ([../events.md](../events.md) "Kinds"):
 
 - `queue.failed` and `queue.partial`: a queued job failed (by its own result, by the watchdog, a time limit, a
   disconnect) or ended partly done;
@@ -139,7 +141,7 @@ So:
 
 | Path | Works? | Why |
 |---|---|---|
-| **The page open, any origin**: the banner, the tab title `(2) ...`, the header's `Away 2` | yes | plain page content |
+| **The page open, any origin**: the alert slot, the tab title `(2) ...`, the count on the Activity tab | yes | plain page content |
 | **The page open on the bot's machine** (`127.0.0.1`): a system notification | yes | a secure context: the page asks for permission on the device switch's tap |
 | **The page open over the LAN or VPN**: a system notification | no | not a secure context: the permission is `denied` and cannot be asked. A short tone plays instead, once the device switch has been tapped |
 | **The page open behind https**: a system notification | yes, while a panel tab is open, in the foreground or the background | Chrome on Android shows it only through a service worker: the page registers `/sw.js` on a secure origin only |
@@ -183,7 +185,7 @@ network access. `DiscordSink` is the pattern: it takes every note the rate limit
 `DiscordSink` (decision 0116, its addendum). The set-up is in the user guide ([../away.md](../away.md) "Discord").
 
 **The secret.** The URL comes from `BEDROCKBOT_DISCORD_WEBHOOK`, else `<config dir>/discord-webhook.url`, read at the
-start and again on every `!notify` and `!set notifyDiscord`. `!notify`, `!set`, the panel's settings and Away view,
+start and again on every `!notify` and `!set notifyDiscord`. `!notify`, `!set`, the panel's settings and Diagnostics,
 the log and the events say only `set (id ...5678, <where>)`, `not set`, or why it was refused (`webhookText`); every
 line the Discord code logs or returns passes `scrub()`, and the panel's log ring hides any `webhooks/<id>/<token>` too.
 
@@ -263,12 +265,13 @@ Each rule, and why:
 - **What a question shows elsewhere** (`AskSpec.title`, `detail`, `push`, and per choice `short` and `done`) is for
   Discord's layout; the game chat's text is unchanged.
 
-**Answers.** The Away view's card has a button per choice with the countdown; a tap sends `!answer <id> <choice>`
-through `POST /api/cmd`. `!answer` takes a choice by its word, its number or an alias, with or without the id (without
-only when one question is open). `!yes` and `!no` answer when no `!do` plan waits and exactly one open question has a
-choice with that word (`AskBox.takes`); with two such questions neither is guessed, and a plan from `!do` keeps them
-first. An answer from the panel is marked `panel`, one from the server console `console`, one from the game `chat`,
-one from Discord `discord`. `!answer`, `!yes` and `!no` answering a question do not pause the queue: they are not work.
+**Answers.** The panel's alert slot (on every tab) and Activity's Questions have a button per choice with the countdown;
+a tap sends `!answer <id> <choice>` through `POST /api/cmd`. `!answer` takes a choice by its word, its number or an
+alias, with or without the id (without only when one question is open). `!yes` and `!no` answer when no `!do` plan waits
+and exactly one open question has a choice with that word (`AskBox.takes`); with two such questions neither is guessed,
+and a plan from `!do` keeps them first. An answer from the panel is marked `panel`, one from the server console
+`console`, one from the game `chat`, one from Discord `discord`. `!answer`, `!yes` and `!no` answering a question do not
+pause the queue: they are not work.
 
 **Where it is used: a failed queued job** (`askOwner`; [queue.md](../queue.md) "A failed job"): the choices `retry`
 (the job again, first in line), `next` (go on), `stop` (pause the queue); the default is the queue's `onfail` rule;

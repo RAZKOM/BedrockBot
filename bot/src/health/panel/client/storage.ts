@@ -1,17 +1,15 @@
-// The storage view (decision 0065, docs/dev/storage.md "The view"): the third view beside the map and the
-// cards, phone first. A search box on top (results as you type from GET /api/storage/search: the item's
-// icon, its total, then every place with its count, "in a shulker box", how long ago it was read; Bring...
-// and Show on map), the base totals by category below it, a "never opened / stale" line with Read them
-// now (`!chests scan`), and the recently changed list (the event store's container events). The `storage`
-// topic (a snapshot, then deltas) keeps it current while the page streams; without the stream the view
-// fetches GET /api/storage while it shows. Every action shows its exact command first (storedefs.ts).
+// Items' stored half (decision 0065, docs/dev/storage.md; decision 0156 put it in the dock's Items tab with the inventory):
+// a search box on top (results as you type from GET /api/storage/search: the item's icon, its total, then every place
+// with its count, "in a shulker box", how long ago it was read; Bring... and Show on map), the base totals by category
+// (Stored), a "never opened / stale" line with Read them now (`!chests scan`), and the recently changed list
+// (Changes). The `storage` topic (a snapshot, then deltas) keeps it current while the page streams; without the stream
+// the tab fetches GET /api/storage while it shows. Every action goes through the preview.
 import { STORAGE_PATH, STORAGE_SEARCH_PATH, STORAGE_TOPIC, type StoragePlace, type StorageSearchAnswer, type StorageSummary } from '../shared.ts';
 import type { Bring } from './bring.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, nice, why, type El } from './dom.ts';
 import type { Page } from './page.ts';
 import { SCAN_COMMAND } from './storedefs.ts';
-import { queueLine } from './jobs.ts';
 import type { Views } from './views.ts';
 
 /** Typing: the search waits this long after the last key. */
@@ -45,7 +43,6 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
   const el = (id: string): El => ui.need(id);
   const qIn = el('st-q');
   const results = el('st-results');
-  const confirm = el('st-confirm');
   let sum: StorageSummary | null = null;
   let shown = false;
   let joined = false;
@@ -53,7 +50,6 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
   let pollT: unknown = 0;
   let asked = '';
   let lastRev = 0;
-  let pending: string | null = null;
 
   const get = async <T>(url: string): Promise<T> => {
     const r = await env.fetch(url, { cache: 'no-store', credentials: 'same-origin' });
@@ -61,36 +57,20 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
     return (await r.json()) as T;
   };
 
-  // ---- confirm before Send (the scan; the Bring picker has its own)
-  function choose(cmd: string): void {
-    pending = cmd;
-    confirm.hidden = false;
-    ui.text('st-cmd', cmd);
-    el('st-send').disabled = !page.link.actions;
-  }
-  el('st-cancel').addEventListener('click', () => {
-    confirm.hidden = true;
-    pending = null;
-  });
-  el('st-send').addEventListener('click', () => {
-    const c = pending;
-    if (!c) return;
-    confirm.hidden = true;
-    pending = null;
-    ui.text('st-reply', `> ${c}\n...`);
-    void page.send(c, true).then((out) => ui.text('st-reply', `> ${c}\n${out}`));
-  });
-  el('st-queue').addEventListener('click', () => {
-    // the same command, into the job queue
-    const c = pending;
-    if (!c) return;
-    confirm.hidden = true;
-    pending = null;
-    const q = queueLine(c);
-    ui.text('st-reply', `> ${q}\n...`);
-    void page.send(q, true).then((out) => ui.text('st-reply', `> ${q}\n${out}`));
-  });
-  el('st-scan').addEventListener('click', () => choose(SCAN_COMMAND));
+  el('st-scan').addEventListener('click', () => page.preview({ title: 'Read the containers that were never opened or not read for long', cmd: SCAN_COMMAND, checks: [['info', 'It walks to each and looks inside.']] }));
+
+  // ---- Carried, Stored, Changes
+  const tabs = [...ui.doc.querySelectorAll('[data-iv]')];
+  const seg = (v: string): void => {
+    for (const b of tabs) {
+      const on = b.dataset.iv === v;
+      b.classList.toggle('on', on);
+      const box = ui.$(`iv-${b.dataset.iv ?? ''}`);
+      if (box?.hidden === on) box.hidden = !on;
+    }
+  };
+  for (const b of tabs) b.addEventListener('click', () => seg(b.dataset.iv ?? 'carried'));
+  seg('carried');
 
   // ---- search as you type
   function search(now = false): void {
@@ -212,8 +192,8 @@ export function setupStorage(page: Page, views: Views, bring: Bring, focus: (x: 
     pollT = env.setTimeout(poll, STORAGE_POLL_MS);
   };
 
-  views.on((v) => {
-    shown = v === 'storage';
+  views.on(() => {
+    shown = views.shows('items');
     if (!shown) return;
     if (!joined) {
       joined = true;

@@ -1,4 +1,4 @@
-// docs/panel.md "Inventory", decision 0037: the `inventory` block of /api/state.
+// docs/panel.md "The inventory grid", decision 0037: the `inventory` block of /api/state.
 // The page draws every slot itself (no internet): an icon class from a small hand-drawn glyph set (the
 // fallback when there is no picture; the game's own icons come from icons/, decision 0046), a
 // deterministic colour from the item name, a 2 to 3 letter abbreviation, the count, a

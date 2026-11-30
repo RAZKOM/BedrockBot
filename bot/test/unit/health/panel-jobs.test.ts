@@ -1,14 +1,15 @@
-// docs/panel.md "Jobs", docs/queue.md: the `jobs` topic and GET /api/jobs (health/panel/jobs.ts), their
-// byte budgets on a worst-case queue, and the Jobs view on the fake DOM of panel-dom.ts (the fourth view, the add
-// box, up / down / remove, Pause / Resume / Clear, the failure rule, Retry, the goals' switches, the Queue buttons
-// of the map's sheet, storage and Bring, the poll without a stream, and the rules that keep it usable at phone width).
+// docs/panel.md "Activity", docs/queue.md: the `jobs` topic and GET /api/jobs (health/panel/jobs.ts), their
+// byte budgets on a worst-case queue, and the queue in Activity and the goals in Settings on the fake DOM of
+// panel-dom.ts (decision 0156: up / down / remove, Stop and Clear through the preview, Pause / Resume, the failure
+// rule, the goals' switches, the try of a job tried again, the preview's line about the running job, the poll
+// without a stream). The results and Retry: panel-away.test.ts.
 import { describe, expect, it } from 'vitest';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
 import { endText, goalText, queueLine } from '../../../src/health/panel/client/jobs.ts';
 import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
 import { JobsLive, TOPIC_ENDED } from '../../../src/health/panel/jobs.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
-import { JOBS_PATH, JOBS_POLL_MS, VIEW_KEY, VIEWS, type JobsSummary } from '../../../src/health/panel/shared.ts';
+import { JOBS_PATH, JOBS_POLL_MS, type JobsSummary } from '../../../src/health/panel/shared.ts';
 import { StreamHub } from '../../../src/health/panel/stream.ts';
 import { DEFAULT_GOALS, registerGoal, StandingGoals } from '../../../src/tasks/goals.ts';
 import type { Process, ProcessManager } from '../../../src/tasks/process/manager.ts';
@@ -191,52 +192,52 @@ const buttonsIn = (e: FakeEl): FakeEl[] => [...(e.tagName === 'BUTTON' || e.type
 const button = (e: FakeEl, label: string): FakeEl => buttonsIn(e).find((b) => b.textContent === label)!;
 const inputsIn = (e: FakeEl): FakeEl[] => [...(e.type === 'checkbox' ? [e] : []), ...e.children.flatMap(inputsIn)];
 
-const openJobs = (stream = true): Harness => runPage(renderPanelPage(fullState()), { stream, storage: { [VIEW_KEY]: 'jobs' } });
+/** A phone on its Now tab: Activity shows the queue (decision 0156). */
+const openJobs = (stream = true): Harness => runPage(renderPanelPage(fullState()), { stream, serve: [JOBS_PATH] });
 
-describe('the Jobs view (Track P4, fake DOM)', () => {
-  it('is the fourth view: remembered, switched to and from, the topic joined', () => {
-    expect(VIEWS).toEqual(['map', 'cards', 'storage', 'jobs', 'away']); // the fifth
+describe('the queue in Activity and the goals in Settings (decision 0156, fake DOM)', () => {
+  it('the jobs topic is joined from the start (the strip and the preview read it); Activity shows it', () => {
     const h = openJobs();
-    expect(h.doc.documentElement.dataset.view).toBe('jobs');
+    expect(h.root.dock).toBe('activity');
     expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs');
-    h.els.get('jb-map')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('map');
-    h.els.get('view-jobs-m')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('jobs');
-    h.els.get('jb-storage')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('storage');
-    h.els.get('st-jobs')!.fire('click');
-    expect(h.storage.get(VIEW_KEY)).toBe('jobs');
-    h.els.get('jb-cards')!.fire('click');
-    h.els.get('view-jobs')!.fire('click');
-    expect(h.doc.documentElement.dataset.view).toBe('jobs');
+    h.tap('tb-more');
+    expect(h.root.dock).toBe('settings');
+    expect(h.streams).toHaveLength(1); // the topic was there already
   });
 
   it('renders the queue and the goals from the topic, and a delta', () => {
     const h = openJobs();
     h.streams[0]!.emit('jobs', { snap: summary() }, 'b.1');
-    expect(h.els.get('jb-state')!.textContent).toBe('running');
-    expect(deep(h.els.get('jb-run')!)).toMatch(/running #3 !goto 1 2 3 Stop walking: 40 blocks left · since 20 s ago/);
+    expect(h.els.get('jb-state')!.textContent).toBe('2');
+    expect(deep(h.els.get('jb-run')!)).toMatch(/running #3 !goto 1 2 3 Stop walking: 40 blocks left · since 20 s ago · added by Owner \(panel\)/);
     const wait = h.els.get('jb-wait')!;
     expect(wait.children.map((r) => r.dataset.job)).toEqual(['4', '5']);
     expect(deep(wait)).toContain('added by Owner (panel) 1 min ago');
     expect(button(wait.children[0]!, '↑').disabled).toBe(true);
     expect(button(wait.children[1]!, '↓').disabled).toBe(true);
-    expect(deep(h.els.get('jb-ended')!)).toMatch(/failed #2 !goto 9 9 9 Retry goto: unreachable in 10 s · 1 min ago/);
     const goals = h.els.get('jb-goals')!;
     expect(goals.children.map((r) => r.dataset.goal)).toEqual(['milk', 'food']);
     expect(inputsIn(goals).map((b) => b.checked)).toEqual([false, true]);
     expect(deep(goals.children[1]!)).toContain('at least 10 hunger points carried · waits for the queue · last 2 min ago (30 s): food: done (full), 4 items, 2 killed');
     expect(h.els.get('jb-pause')!.hidden).toBe(false);
     expect(h.els.get('jb-resume')!.hidden).toBe(true);
+    // the strip reads the queue too
+    expect(h.els.get('now-why')!.textContent).toContain('2 waiting');
     // paused, nothing running: a delta
     h.streams[0]!.emit('jobs', { d: [['s', ['queue', 'paused'], true], ['s', ['queue', 'why'], '!goto was typed'], ['s', ['queue', 'running'], null], ['s', ['queue', 'hold'], 'paused (!goto was typed)']] }, 'b.2');
     expect(h.els.get('jb-state')!.textContent).toBe('paused (!goto was typed): paused (!goto was typed)');
     expect(h.els.get('jb-resume')!.hidden).toBe(false);
-    expect(h.els.get('jb-run')!.children.length).toBe(0);
+    expect(h.els.get('jb-run')!.children.length).toBe(0); // a typed job runs (the fixture's get): no "nothing runs" line
   });
 
-  it('every action is the chat command: add (with the prefix or not), move, remove, stop, retry, pause, resume, clear, the failure rule, a goal switch', async () => {
+  it('a try of a job tried again shows on the running row and the strip (decision 0153)', () => {
+    const h = openJobs();
+    h.streams[0]!.emit('jobs', { snap: summary({ running: { ...job(3, 'running', '!mine 24 iron_ore', { startedAt: Date.now() - 5000, try: 2, tries: 3 }), line: 'mining' } as never }) }, 'b.1');
+    expect(deep(h.els.get('jb-run')!)).toContain('· try 2 of 3');
+    expect(h.els.get('now-why')!.textContent).toContain('queued job #3, added by Owner, try 2 of 3');
+  });
+
+  it('every action is the chat command: move and remove at once; Stop and Clear through the preview; pause, resume, the failure rule, a goal switch', async () => {
     const h = openJobs();
     h.streams[0]!.emit('jobs', { snap: summary() }, 'b.1');
     const act = async (fn: () => void): Promise<string> => {
@@ -245,24 +246,20 @@ describe('the Jobs view (Track P4, fake DOM)', () => {
       await flush();
       return h.posted.at(-1)!;
     };
-    const cmd = h.els.get('jb-cmd')!;
-    expect(
-      await act(() => {
-        cmd.value = 'get kit iron';
-        h.els.get('jb-form')!.fire('submit');
-      }),
-    ).toBe('!queue add get kit iron');
-    expect(cmd.value).toBe('');
-    expect(h.els.get('jb-reply')!.textContent).toBe('> !queue add get kit iron\nqueue: ...');
+    const run = async (fn: () => void): Promise<string> =>
+      act(() => {
+        fn();
+        expect(h.els.get('pv')!.hidden).toBe(false);
+        h.tap('pv-run');
+      });
     const wait = h.els.get('jb-wait')!;
     expect(await act(() => button(wait.children[1]!, '↑').fire('click'))).toBe('!queue move 5 1');
     expect(await act(() => button(wait.children[0]!, '↓').fire('click'))).toBe('!queue move 4 2');
     expect(await act(() => button(wait.children[0]!, '×').fire('click'))).toBe('!queue remove 4');
-    expect(await act(() => button(h.els.get('jb-run')!, 'Stop').fire('click'))).toBe('!queue remove 3');
-    expect(await act(() => button(h.els.get('jb-ended')!, 'Retry').fire('click'))).toBe('!queue retry 2');
+    expect(await run(() => button(h.els.get('jb-run')!, 'Stop').fire('click'))).toBe('!queue remove 3');
     expect(await act(() => h.els.get('jb-pause')!.fire('click'))).toBe('!queue pause');
     expect(await act(() => h.els.get('jb-resume')!.fire('click'))).toBe('!queue resume');
-    expect(await act(() => h.els.get('jb-clear')!.fire('click'))).toBe('!queue clear');
+    expect(await run(() => h.els.get('jb-clear')!.fire('click'))).toBe('!queue clear');
     expect(
       await act(() => {
         h.els.get('jb-onfail')!.value = 'stop';
@@ -276,31 +273,23 @@ describe('the Jobs view (Track P4, fake DOM)', () => {
         sw.fire('change');
       }),
     ).toBe('!set autoMilk on');
+    expect(h.els.get('replies')!.textContent).toBe('> !set autoMilk on\nqueue: ...');
   });
 
-  it('the add box has the palette; Queue on the map sheet, the storage confirm and Bring send !queue add', async () => {
+  it('the preview of a command while a queued job runs: Run now goes first and the queue goes on after it; Add to queue puts it behind the last', async () => {
     const h = openJobs();
-    h.fetchQueue.push(answer({ commands: [{ name: 'get', tier: 'front', syntax: '<item>', help: 'get it' }, { name: 'goto', tier: 'more', syntax: '<x y z>', help: 'walk' }] }));
-    const cmd = h.els.get('jb-cmd')!;
-    cmd.fire('focus');
+    h.streams[0]!.emit('jobs', { snap: summary() }, 'b.1');
+    h.els.get('cmd')!.value = '!get bed';
+    h.els.get('cmdform')!.fireWith('submit', {});
+    expect(h.els.get('pv-checks')!.children.map((c) => c.textContent)).toEqual(['Run now goes first: #3 !goto 1 2 3 waits and goes on after it. Add to queue puts it behind #5.']);
+    h.fetchQueue.push(ok(['queue: added #6 !get bed (3 of 3)']));
+    h.tap('pv-queue');
     await flush();
-    cmd.value = 'g';
-    cmd.fire('input');
-    expect(h.els.get('jb-pal')!.hidden).toBe(false);
-    expect(deep(h.els.get('jb-pal')!)).toContain('!get');
+    expect(h.posted).toEqual(['!queue add !get bed']);
     expect(queueLine(' !bring diamond 4 ')).toBe('!queue add !bring diamond 4');
-    // storage's confirm (the scan) and its Queue
-    h.els.get('jb-storage')!.fire('click');
-    h.els.get('st-scan')!.fire('click');
-    h.fetchQueue.push(ok(['queue: added #7 !chests scan (1 of 1)']));
-    h.els.get('st-queue')!.fire('click');
-    await flush();
-    expect(h.posted.at(-1)).toBe('!queue add !chests scan');
-    expect(h.els.get('st-reply')!.textContent).toBe('> !queue add !chests scan\nqueue: added #7 !chests scan (1 of 1)');
-    expect(h.els.get('st-confirm')!.hidden).toBe(true);
   });
 
-  it('without a stream it polls /api/jobs while it shows', async () => {
+  it('without a stream it polls /api/jobs while Activity or Settings shows', async () => {
     const h = openJobs(false);
     expect(h.fetched).toContain(JOBS_PATH);
     const t = h.timers.filter((x) => x.ms === JOBS_POLL_MS).at(-1)!;
@@ -319,19 +308,5 @@ describe('the Jobs view (Track P4, fake DOM)', () => {
 
   it('goal lines', () => {
     expect(goalText({ id: 'x', label: 'x', setting: 'autoMilk', on: true, target: null, running: true, lastAt: Date.now(), lastS: null, lastLine: 'x', relation: 'queue waits' })).toBe('running: the queue waits for it');
-  });
-
-  it('phone width: the rows wrap, nothing is wider than a phone, the buttons are touch sized', () => {
-    const html = renderPanelPage(fullState());
-    const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
-    const rules = css.split('\n').filter((l) => /#jobs|\.jb\b|\.jbtools|\.jb /.test(l));
-    expect(rules.length).toBeGreaterThan(2);
-    for (const r of rules) for (const m of r.matchAll(/(?:^|[^-])width:\s*(\d+)px/g)) expect(Number(m[1]), r).toBeLessThanOrEqual(320);
-    expect(rules.some((r) => /\.jb \{[^}]*flex-wrap: wrap/.test(r))).toBe(true);
-    expect(rules.some((r) => /\.jbtools \{[^}]*flex-wrap: wrap/.test(r))).toBe(true);
-    expect(rules.some((r) => /\.jb button \{[^}]*min-height: 3[4-9]px/.test(r))).toBe(true);
-    expect(rules.some((r) => r.includes('overflow-wrap: anywhere'))).toBe(true);
-    // the screen itself is the storage layer (fixed, scrolls, max 900 wide, padded)
-    expect(html).toMatch(/<div id="jobs" class="storescreen">/);
   });
 });

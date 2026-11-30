@@ -1,12 +1,12 @@
 # Away mode
 
-Leave the bot with a queue of jobs ([queue.md](queue.md)) and come back later: the panel's Away view tells you what
+Leave the bot with a queue of jobs ([queue.md](queue.md)) and come back later: the panel's Activity tells you what
 happened, alerts reach you while you are away, and a failed job can ask you what to do next.
 
 Away mode answers three questions:
 
-- What happened? The Away view's timeline and its summary line.
-- What needs me now? Notifications, the banner and the tab title.
+- What happened? The timeline and its summary line, in the panel's Activity ([panel.md](panel.md) "Activity").
+- What needs me now? Notifications, the panel's alert slot and the tab title.
 - What should the bot do when a job fails? A question with choices, a wait and a default.
 
 None of it moves the bot. An answer chooses among paths the bot already had, and a question nobody answers ends the
@@ -44,14 +44,13 @@ only while its own switch is on.
 discord-webhook.url); 3 sent, 0 failed, 0 dropped, 0 waiting; last sent (204) 2 min 0 s ago`. `!notify test`:
 `panel: a note for the open pages`, `discord: sent (204)`.
 
-## The Away view
+## The timeline
 
-The panel's Away view reads the event history and groups it.
+The panel's Activity reads the event history and groups it.
 
-- **By job** (the default): each job you queued is one group, from its start to its end; the time between jobs is
-  grouped by the hour, in your own time zone. You think in the jobs you queued ("did the kit finish?"); what happened
-  between them (a chore, a night, a fight at home) has no job to hang it on.
-- **By hour**: every event in its hour.
+- **By job**: each job you queued is one group, from its start to its end; the time between jobs is grouped by the
+  hour, in your own time zone. You think in the jobs you queued ("did the kit finish?"); what happened between them (a
+  chore, a night, a fight at home) has no job to hang it on.
 - Newest group first, at most 48. Older groups are counted, and a shorter time span shows them.
 - In a group, **the head lines** tell its story: alerts in red and notable events in amber, oldest first, at most the
   newest 10. One **facts** line says what was gained and lost (the top 4 each), fights, kills and damage, chores run and
@@ -61,12 +60,13 @@ The panel's Away view reads the event history and groups it.
   and reconnects are always said, even at 0, because "0 deaths" is news too. Cancelled jobs, jobs partly done, kicks
   and questions (with how many went unanswered) are said only when there are any. A command you typed outside the
   queue (a `!goto`) counts as a job too.
-- **Since I last looked.** The page remembers when you last looked, in this browser. Leaving the Away view, or **Mark
+- **Since I last looked.** The page remembers when you last looked, in this browser. Leaving Activity, or **Mark
   seen**, sets it. A first look from a browser, or a browser that blocks storage, shows the last 8 h and says so.
-- The view reads at most 5 000 events; when the time span held more it says so, and the counts are then lower bounds.
+- Activity reads at most 5 000 events; when the time span held more it says so, and the counts are then lower
+  bounds.
 
-The Away view also has a **Discord** part: the webhook's line and the Discord bot's three lines, as `!notify` and
-`!discord` say them, read when the view opens and every 10 s while it shows ("Discord" below).
+The panel's Advanced tab has a **Discord** part under Diagnostics: the webhook's line and the Discord bot's three lines,
+as `!notify` and `!discord` say them, read when it opens and every 10 s while it shows ("Discord" below).
 
 ## Notifications
 
@@ -74,13 +74,13 @@ What notifies: every **alert** and every **question**. Each note says what happe
 
 | What happened | The note | What you can do |
 |---|---|---|
-| the bot died | the bot died | nothing at once: it respawns by itself, and what it carried lies at the spot for 5 minutes; the Away view shows what led to it |
+| the bot died | the bot died | nothing at once: it respawns by itself, and what it carried lies at the spot for 5 minutes; the panel's Activity shows what led to it |
 | the bot was kicked | the bot was kicked | nothing when it reconnects by itself; else start it again on its machine |
 | the connection was lost for good | the bot lost the connection for good | start it again on its machine |
-| a question | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` | answer in the Away view, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
+| a question | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` | answer in the panel's alert slot or Activity, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
 | a job failed, ended partly done or stalled | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alerts") | the job's why says what would let it finish |
 | the brake tripped | the bot stopped working (the brake) | look at why, then `!brake release` ([queue.md](queue.md) "The brake") |
-| another alert | its line | the Away view has the rest |
+| another alert | its line | the panel's Activity has the rest |
 
 **The rate limit**, so 3 deaths in a minute are not 3 pings:
 
@@ -90,7 +90,7 @@ What notifies: every **alert** and every **question**. Each note says what happe
 - A question is never held by the 5 in 10 minutes and never folded with another, because it has a deadline; at most
   one every 10 s. At most 4 questions are open.
 
-The bot keeps the newest 20 notes; the Away view shows them.
+The bot keeps the newest 20 notes; the panel's Activity shows them.
 
 ### Alerts
 
@@ -120,7 +120,7 @@ notification only on a **secure page**: https, or http on `localhost` / `127.0.0
 
 | Where you are | What you get |
 |---|---|
-| the page open, anywhere | the banner, the tab title `(2) ...`, the header's `Away 2` |
+| the page open, anywhere | the alert slot, the tab title `(2) ...`, the count on the Activity tab |
 | the page open on the bot's machine (`127.0.0.1`) | also a system notification: the page asks for permission when you tap the device switch |
 | the page open over the LAN or a VPN (a phone) | no system notification (the browser forbids it on plain http); a short tone plays instead, once you have tapped the device switch (browsers allow sound only after a tap) |
 | the page open behind https ("A secure page") | a system notification while a panel tab is open, in the foreground or the background |
@@ -197,12 +197,12 @@ With `askOwner` on, a queued job that fails asks you ([queue.md](queue.md) "A fa
   leaves the queue paused.
 
 The question is said in the game chat: `ask #2: job #4 ... failed: retry it, go on with the next, or pause the queue?
-!answer 2 retry|next|stop (!yes retry, !no next); in 2 min 0 s: next`. It shows in the Away view as a card with a
-button per choice and the countdown, as a note, and on Discord with buttons.
+!answer 2 retry|next|stop (!yes retry, !no next); in 2 min 0 s: next`. It shows in the panel's alert slot (on every
+tab) and in Activity's Questions with a button per choice and the countdown, as a note, and on Discord with buttons.
 
 **Answering.**
 
-- **In the panel**: tap a choice on the Away view's card (it sends `!answer <id> <choice>`).
+- **In the panel**: tap a choice in the alert slot or in Activity's Questions (it sends `!answer <id> <choice>`).
 - **In the game**: `!answer` lists the open questions; `!answer <choice>` answers the only one; `!answer <id>
   <choice>` answers one by its id; `!yes` and `!no` answer when no `!do` plan waits and exactly one open question has a
   choice with that word (with two such questions neither is guessed; a `!do` plan keeps `!yes` / `!no` first).
@@ -232,11 +232,12 @@ unanswered after 2 min 0 s: next (the default)`. Answering does not pause the qu
 - A closed page gets nothing except through Discord (the webhook or the Discord bot). Web Push, which could wake a
   closed page, and other channels (mail, ntfy, Pushover, Telegram) are not built.
 - The webhook is one way: answer in the game, the panel, or through the Discord bot's buttons.
-- Over plain http on the LAN or a VPN an open page has a tone, the banner and the title, not a system notification.
+- Over plain http on the LAN or a VPN an open page has a tone, the alert slot and the title, not a system
+  notification.
 - A system notification on Chrome for Android behind https was not tried on a phone.
 - Only a failed queued job asks. Other places that could ask (a death far from home, a trip refused for wear) do not.
 - A death during a queued walk ends the job cancelled, so it does not ask ([queue.md](queue.md) "Known limits").
 
 How it works: [dev/away.md](dev/away.md). Decisions [0116](decisions/0116-away-mode.md) (away mode and the webhook),
 [0152](decisions/0152-watchdog-brake-alerts.md) (jobs that end short as alerts), [0118](decisions/0118-discord-bot.md)
-(the Discord bot).
+(the Discord bot), [0156](decisions/0156-panel-by-the-owners-questions.md) (Activity and the alert slot).

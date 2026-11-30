@@ -1,11 +1,9 @@
-// The Jobs view (docs/panel.md "Jobs", docs/queue.md): the fourth view beside the map, the cards and
-// storage, phone first. The add box (with the command palette) queues a command; the queue shows the running job
-// with its live line and a Stop, the waiting jobs with up / down / remove, Pause / Resume / Clear and the failure
-// rule; the ended jobs show their state and end line with Retry; the standing goals show their switch (a `!set`),
-// target, last run and how they share the body with the queue. Every action is a chat command (POST /api/cmd), the
-// one the game's chat takes. The `jobs` topic keeps it current while the page streams; without the stream the view
-// polls GET /api/jobs while it shows. The map's sheet, the storage view and the Bring picker queue their command
-// with queueLine().
+// The queue in Activity and the standing goals in Settings (docs/queue.md; decision 0156). Now: the running queued
+// job with its live line and a Stop; Next: the waiting jobs with up / down / remove, Pause / Resume / Clear and the
+// failure rule; the ended jobs are Activity's results (away.ts reads them here by id); the standing goals show their
+// switch (a `!set`), target, last run and how they share the body with the queue. The Now strip and the preview read
+// the queue too, so the `jobs` topic is joined from the start; without the stream the page polls GET /api/jobs while
+// Activity or Settings shows. Every action is a chat command (POST /api/cmd), the one the game's chat takes.
 import { JOBS_PATH, JOBS_POLL_MS, JOBS_TOPIC, type GoalView, type JobsSummary, type QueueJobView } from '../shared.ts';
 import { applyDelta, type DeltaOp, type Json } from './delta.ts';
 import { dur, why, type El } from './dom.ts';
@@ -17,8 +15,8 @@ export function queueLine(cmd: string): string {
   return `!queue add ${cmd.trim()}`;
 }
 
-const ago = (ts: number | null): string => (ts ? `${dur(Math.max(0, Date.now() - ts) / 1000)} ago` : '');
-const took = (j: QueueJobView): string => (j.startedAt && j.endedAt ? ` in ${dur(Math.max(0, j.endedAt - j.startedAt) / 1000)}` : '');
+export const ago = (ts: number | null): string => (ts ? `${dur(Math.max(0, Date.now() - ts) / 1000)} ago` : '');
+export const took = (j: QueueJobView): string => (j.startedAt && j.endedAt ? ` in ${dur(Math.max(0, j.endedAt - j.startedAt) / 1000)}` : '');
 
 /** `!goto 1 2 3 (by Steve, panel)`. */
 export function jobTitle(j: QueueJobView): string {
@@ -44,58 +42,49 @@ export function goalText(g: GoalView): string {
 }
 
 export interface JobsView {
-  /** The last summary (tests). */
+  /** The last summary (the strip, the preview, the tests). */
   summary(): JobsSummary | null;
+  /** An ended queued job by id (Activity's results). */
+  ended(id: number): QueueJobView | undefined;
+  /** Called after every new summary. */
+  onChange(fn: () => void): void;
 }
 
-export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El) => void): JobsView {
+export function setupJobs(page: Page, views: Views): JobsView {
   const { ui } = page;
   const env = ui.env;
   const el = (id: string): El => ui.need(id);
-  const input = el('jb-cmd');
-  const replyEl = el('jb-reply');
   let sum: JobsSummary | null = null;
-  let shown = false;
-  let joined = false;
   let pollT: unknown = 0;
+  const fns: (() => void)[] = [];
 
-  palette(input, el('jb-pal'));
   const send = (cmd: string): void => {
-    replyEl.textContent = `> ${cmd}\n...`;
-    void page.send(cmd).then((out) => {
-      replyEl.textContent = `> ${cmd}\n${out}`;
+    void page.send(cmd, true).then(() => {
       if (!page.streaming()) refresh();
     });
   };
-  el('jb-form').addEventListener('submit', (ev) => {
-    ev?.preventDefault?.();
-    const v = input.value.trim();
-    if (!v) return;
-    input.value = '';
-    send(queueLine(v));
-  });
   el('jb-pause').addEventListener('click', () => send('!queue pause'));
   el('jb-resume').addEventListener('click', () => send('!queue resume'));
-  el('jb-clear').addEventListener('click', () => send('!queue clear'));
+  el('jb-clear').addEventListener('click', () => page.preview({ title: 'Remove every waiting job', cmd: '!queue clear', danger: true }));
   const onfail = el('jb-onfail');
   onfail.addEventListener('change', () => send(`!queue onfail ${onfail.value === 'stop' ? 'stop' : 'next'}`));
 
-  function button(label: string, aria: string, fn: () => void, cls = 'small'): El {
+  function button(label: string, aria: string, fn: () => void, cls = 'btn small'): El {
     const b = ui.el('button', cls, label);
     b.type = 'button';
+    b.dataset.need = 'member';
     b.setAttribute('aria-label', aria);
     b.addEventListener('click', fn);
     return b;
   }
-  function badge(state: string): El {
-    return ui.el('span', `badge b-${state}`, state === 'partial' ? 'partly done' : state);
-  }
-  function row(j: QueueJobView, extra: El[], end: string | null): El {
+  function row(j: QueueJobView, pill: [string, string], extra: El[], end: string | null): El {
     const r = ui.el('div', 'jb');
     r.dataset.job = String(j.id);
-    r.appendChild(badge(j.state));
-    r.appendChild(ui.el('span', 'grow', jobTitle(j)));
-    for (const e of extra) r.appendChild(e);
+    const h = ui.el('div', 'jbh');
+    h.appendChild(ui.el('span', `pill ${pill[0]}`, pill[1]));
+    h.appendChild(ui.el('b', 'grow', jobTitle(j)));
+    for (const e of extra) h.appendChild(e);
+    r.appendChild(h);
     if (end) r.appendChild(ui.el('div', 'end', end));
     return r;
   }
@@ -106,7 +95,7 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
       ui.text('jb-state', s.on ? '' : '(no queue: the bot needs --walk)');
       return;
     }
-    ui.text('jb-state', `${q.paused ? `paused (${q.why ?? 'paused'})` : q.running ? 'running' : q.waiting.length ? 'waiting for the bot' : 'empty'}${!q.running && q.hold && q.waiting.length ? `: ${q.hold}` : ''}`);
+    ui.text('jb-state', `${q.paused ? `paused (${q.why ?? 'paused'})` : q.waiting.length ? String(q.waiting.length) : ''}${!q.running && q.hold && q.waiting.length ? `: ${q.hold}` : ''}`);
     el('jb-pause').hidden = q.paused;
     el('jb-resume').hidden = !q.paused;
     el('jb-clear').disabled = q.waiting.length === 0;
@@ -115,8 +104,10 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
     ui.clear(run);
     if (q.running) {
       const j = q.running;
-      run.appendChild(row(j, [button('Stop', `stop job ${j.id} (!queue remove ${j.id})`, () => send(`!queue remove ${j.id}`), 'small danger')], `${j.line ?? 'started'} · since ${ago(j.startedAt)}`));
-    }
+      const t = j.tries && j.tries > 1 ? ` · try ${j.try ?? j.tries} of ${j.tries}` : '';
+      const stop = button('Stop', `stop job ${j.id} (!queue remove ${j.id})`, () => page.preview({ title: `Stop job #${j.id}`, cmd: `!queue remove ${j.id}`, danger: true }), 'btn small danger');
+      run.appendChild(row(j, ['run', 'running'], [stop], `${j.line ?? 'started'} · since ${ago(j.startedAt)} · added by ${j.by} (${j.via})${t}`));
+    } else if (!page.last.job) run.appendChild(ui.el('div', 'muted small', q.paused ? `the queue is paused: ${q.why ?? 'paused'}` : 'nothing runs'));
     const wait = el('jb-wait');
     ui.clear(wait);
     q.waiting.forEach((j, i) => {
@@ -127,19 +118,16 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
       ];
       acts[0]!.disabled = i === 0;
       acts[1]!.disabled = i === q.waiting.length - 1;
-      wait.appendChild(row(j, acts, `added by ${j.by} (${j.via}) ${ago(j.addedAt)}`));
+      wait.appendChild(row(j, ['next', i === 0 ? 'next' : 'waits'], acts, `added by ${j.by} (${j.via}) ${ago(j.addedAt)}`));
     });
-    if (!q.running && !q.waiting.length) wait.appendChild(ui.el('div', 'muted small', 'nothing waits: add a command above, or Queue on the map, storage or Bring'));
-    const ended = el('jb-ended');
-    ui.clear(ended);
-    for (const j of [...q.ended].reverse()) ended.appendChild(row(j, [button('Retry', `run job ${j.id} again (!queue retry ${j.id})`, () => send(`!queue retry ${j.id}`))], `${endText(j)}${took(j)}${j.endedAt ? ` · ${ago(j.endedAt)}` : ''}`));
-    if (!q.ended.length) ended.appendChild(ui.el('div', 'muted small', 'no job has ended yet'));
+    if (!q.waiting.length) wait.appendChild(ui.el('div', 'muted small', 'nothing waits: Add to queue in any preview puts a job here'));
     const goals = el('jb-goals');
     ui.clear(goals);
     for (const g of s.goals) {
       const r = ui.el('div', 'jb');
       r.dataset.goal = g.id;
-      const lab = ui.el('label', 'sw');
+      const h = ui.el('div', 'jbh');
+      const lab = ui.el('label', 'sw setctl');
       const box = ui.el('input');
       box.type = 'checkbox';
       box.checked = g.on;
@@ -147,9 +135,10 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
       box.addEventListener('change', () => send(`!set ${g.setting} ${box.checked ? 'on' : 'off'}`));
       lab.appendChild(box);
       lab.appendChild(ui.el('span'));
-      r.appendChild(lab);
-      r.appendChild(ui.el('b', 'grow', `${g.label} `));
-      r.appendChild(ui.el('span', 'muted small', g.setting));
+      h.appendChild(ui.el('b', 'grow', `${g.label} `));
+      h.appendChild(ui.el('code', 'muted small', g.setting));
+      h.appendChild(lab);
+      r.appendChild(h);
       const t = goalText(g);
       if (t) r.appendChild(ui.el('div', 'end', t));
       goals.appendChild(r);
@@ -159,7 +148,8 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
 
   function take(s: JobsSummary): void {
     sum = s;
-    if (shown) render(s);
+    render(s);
+    for (const fn of fns) fn();
   }
   const refresh = (): void => {
     void env
@@ -170,28 +160,22 @@ export function setupJobs(page: Page, views: Views, palette: (input: El, pal: El
       })
       .catch((e: unknown) => env.console.debug(`panel: jobs: ${why(e)}`));
   };
+  const shown = (): boolean => views.shows('activity') || views.shows('settings');
   const poll = (): void => {
     env.clearTimeout(pollT);
     pollT = 0;
-    if (!shown) return;
+    if (!shown()) return;
     if (!page.streaming()) refresh();
     pollT = env.setTimeout(poll, JOBS_POLL_MS);
   };
-
-  views.on((v) => {
-    shown = v === 'jobs';
-    if (!shown) return;
-    if (!joined) {
-      joined = true;
-      page.listen(JOBS_TOPIC, (data) => {
-        const m = JSON.parse(data) as { snap?: JobsSummary; d?: DeltaOp[] };
-        if (m.snap) take(m.snap);
-        else if (m.d && sum) take(applyDelta(sum as unknown as Json, m.d) as unknown as JobsSummary);
-      });
-    }
-    if (sum) render(sum);
-    poll(); // without the stream: GET /api/jobs now and every JOBS_POLL_MS
+  page.listen(JOBS_TOPIC, (data) => {
+    const m = JSON.parse(data) as { snap?: JobsSummary; d?: DeltaOp[] };
+    if (m.snap) take(m.snap);
+    else if (m.d && sum) take(applyDelta(sum as unknown as Json, m.d) as unknown as JobsSummary);
+  });
+  views.on(() => {
+    if (shown() && !pollT) poll(); // without the stream: GET /api/jobs now and every JOBS_POLL_MS
   });
 
-  return { summary: () => sum };
+  return { summary: () => sum, ended: (id) => sum?.queue?.ended.find((j) => j.id === id), onChange: (fn) => fns.push(fn) };
 }

@@ -1,5 +1,5 @@
-// On bds-core (docs/queue.md, docs/panel.md "Jobs", decision 0115): the job queue and the standing goals on a real
-// bot process, driven through the panel's API (POST /api/cmd, GET /api/jobs) as the Jobs view does.
+// On bds-core (docs/queue.md, docs/panel.md "Activity", decision 0115): the job queue and the standing goals on a real
+// bot process, driven through the panel's API (POST /api/cmd, GET /api/jobs) as Activity does.
 //   order     four jobs (a walk, a waypoint, a walk, a position) run one after another, each with its end line, the
 //             gap between them measured
 //   failure   a walk into a sealed bedrock box fails and the next job runs (`onfail next`, the default); with
@@ -129,7 +129,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     await prepareServer({ time: 'noon' });
     observer = await connectObserver(`P4Obs${randomInt(1000, 9999)}`, CORE_TARGET, CORE_CONTAINER);
     truth = observer.truth;
-    await truth.tp(observer.name, { x: HOME.x + 0.5, y: F, z: HOME.z - 40 + 0.5 }, 0, 0);
+    await truth.tp(observer.name, { x: HOME.x + 0.5, y: F, z: HOME.z - 30 + 0.5 }, 0, 0); // outside the area, and within 4 chunks of all of it (a server at the default tick distance, such as bds-reg, keeps it loaded)
     await clearArea(truth, HOME, 24, 6);
     await truth.fill({ x: HOME.x - 24, y: F - 1, z: HOME.z - 24 }, { x: HOME.x + 24, y: F - 1, z: HOME.z + 24 }, 'grass_block');
     await start();
