@@ -68,6 +68,11 @@ export class FarmProcess extends BaseProcess {
     return this.task.state === 'waiting' || this.task.state === 'full';
   }
 
+  /** Decision 0152: the crops growing is a wait on purpose (a full inventory is not: it waits for the owner for good). */
+  waitingFor(): string | undefined {
+    return this.task.state === 'waiting' ? 'waiting for the crops to grow' : undefined;
+  }
+
   behaviour(): string {
     return `farming (${this.task.stats.harvested} harvested)`;
   }

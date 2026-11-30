@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Process } from '../../../src/tasks/process/manager.ts';
 import { events } from '../../../src/events/bus.ts';
-import { buildResult, obtainResult, stepLine, type JobResult } from '../../../src/tasks/process/result.ts';
+import { buildResult, obtainResult, stepLine, stopped, type JobResult } from '../../../src/tasks/process/result.ts';
 import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
 import { ASK_KEY, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, type JobHolder, type QueueData, type QueuePorts } from '../../../src/tasks/queue.ts';
@@ -764,5 +764,54 @@ describe('how a job ended (decision 0150)', () => {
     h.q.add('!get quartz 64', 'Steve', 'chat');
     await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
     expect(h.q.get(1)).toMatchObject({ state: 'partial', how: 'job', why: '!mine nether_quartz_ore 54 got nothing (none left)' });
+  });
+
+  it('decision 0152: a job the watchdog stopped fails, ended by the watchdog, with its why; the queue goes on', async () => {
+    listen();
+    const why = 'nothing changed for 10 min since 14:02 (walking to 1 2 3, 40 blocks left): see what holds it up, then run it again';
+    const h = harness({
+      walk: (x) => {
+        const p = startWith(x, 'goto');
+        setTimeoutFake(x, 1000, () => {
+          x.reply(`goto: stopped, ${why}`);
+          p.endWith({ ok: false, reason: 'interrupted' }, stopped('stalled', {}, why));
+        });
+      },
+      pos: (x) => x.reply('pos 1 2 3'),
+    });
+    h.q.add('!walk', 'Steve', 'chat');
+    h.q.add('!pos', 'Steve', 'chat');
+    await run(h, GAP_MS + 1000 + SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'failed', endedBy: 'watchdog', why, end: `goto: stopped, ${why}` });
+    expect(seen.find((e) => e.kind === 'queue.failed')?.data).toMatchObject({ id: 1, endedBy: 'watchdog', why });
+    expect(h.q.get(2)?.state).toBeDefined();
+    await run(h, GAP_MS + 3000);
+    expect(h.q.get(2)?.state).toBe('done');
+  });
+
+  it('decision 0152: the brake ends the running job failed by the brake (no question, no pause), and holds the next until released', async () => {
+    listen();
+    let braked: string | undefined;
+    const specs: unknown[] = [];
+    const h = harness({ walk: (x) => void startWith(x, 'goto'), pos: (x) => x.reply('pos 1 2 3') }, undefined, { braked: () => braked, ask: (s) => (specs.push(s), undefined) });
+    h.q.setOnFail('stop');
+    h.q.add('!walk', 'Steve', 'chat');
+    h.q.add('!pos', 'Steve', 'chat');
+    await run(h, GAP_MS + 1000);
+    expect(h.q.get(1)?.state).toBe('running');
+    braked = '3 deaths in 12 min (the last: zombie)';
+    expect(h.q.halt(braked)).toBe('#1 !walk');
+    await run(h, SETTLE_MS + 1000);
+    expect(h.q.get(1)).toMatchObject({ state: 'failed', endedBy: 'brake', how: 'brake', why: 'the brake stopped it (3 deaths in 12 min (the last: zombie)): !brake release, then !queue retry 1' });
+    expect(seen.find((e) => e.kind === 'queue.failed')?.data).toMatchObject({ id: 1, endedBy: 'brake' });
+    expect(specs).toEqual([]); // nobody is asked
+    expect(h.q.paused).toBe(false); // onfail stop did not pause: the brake holds
+    await run(h, 2 * GAP_MS);
+    expect(h.q.get(2)?.state).toBe('waiting');
+    expect(h.q.view().hold).toBe('the brake is on (3 deaths in 12 min (the last: zombie)): !brake release goes on');
+    expect(h.q.halt('again')).toBeUndefined(); // nothing runs
+    braked = undefined;
+    await run(h, GAP_MS + 3000);
+    expect(h.q.get(2)?.state).toBe('done');
   });
 });

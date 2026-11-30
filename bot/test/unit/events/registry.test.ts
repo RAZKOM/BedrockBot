@@ -43,6 +43,9 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'queue.failed': { id: 4, command: '!craft diamond_sword', end: 'craft: no diamond for diamond_sword', durationS: 2.1 },
   'ask.asked': { id: 2, key: 'queue-fail', text: 'job #4 !craft diamond_sword failed: retry it, go on, or pause the queue?', choices: ['retry', 'next', 'stop'], default: 'next', waitS: 120 },
   'ask.answered': { id: 2, choice: 'retry', how: 'panel', by: 'Steve', afterS: 14 },
+  // decision 0152
+  'brake.tripped': { trigger: 'deaths', why: '3 deaths in 12 min (the last: zombie)', count: 3, windowS: 1800, stopped: ['#4 !mine coal 8'] },
+  'brake.released': { how: 'owner', by: 'Steve', afterS: 300 },
 };
 
 function sourceFiles(dir: string): string[] {

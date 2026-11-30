@@ -41,6 +41,7 @@ import { stashFor } from '../../skills/container/stash.ts'; // Track AD
 import { herdTripOk, huntRefusal } from '../../skills/food/stock.ts'; // Track K8
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, reasonWords, type JobResult } from './result.ts';
+import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** Decision 0150: how a food job ended: a hunt counts the food items of `want`; a cook what it cooked. */
 export function foodResult(r: FoodJobResult, want: number, hunt: boolean): JobResult {
@@ -351,6 +352,11 @@ export class FoodProcess extends BaseProcess {
 
   behaviour(): string {
     return this.job.line(this.d);
+  }
+
+  /** Decision 0152: its line (the items got, the furnace's count going down); the body and the inventory count too. */
+  stallSignal(): Progress {
+    return { value: this.job.line(this.d) };
   }
 
   status(): ProcessStatus {

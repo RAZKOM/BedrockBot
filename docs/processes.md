@@ -13,6 +13,7 @@ control gets it).
 |---|---|
 | `bot/src/tasks/process/manager.ts` | `ProcessManager`, the `Process` interface, `BaseProcess`, `PRIORITY`, `formatStack` |
 | `bot/src/tasks/process/result.ts` | `JobResult` and its helpers (`counted`, `stopped`, `skillResult`, `lineState`, `obtainResult`, `buildResult`): how a job ended ("How a job ended") |
+| `bot/src/tasks/process/watchdog.ts` | `Watchdog`: the stall clock per user process, its signals and waits ("The watchdog", decision 0152) |
 | `bot/src/tasks/process/goto.ts` | `GotoProcess` (`!goto`, `!home go`, the home return), `settingsMover`, the ETA (`navRemaining`, `etaFor`) |
 | `bot/src/tasks/process/night.ts` | `NightProcess` around `NightSafety` (tasks/night.ts) |
 | `bot/src/tasks/process/gather.ts` | `GatherProcess` and `AfkGather`: `!gather N [x y z]` on the afk task |
@@ -24,7 +25,7 @@ control gets it).
 | `bot/src/config/settings.ts` | `RuntimeSettings`, `SETTING_DEFS`, the settings file location and start-up precedence |
 | `bot/src/chat/commands.ts` | `!pause`, `!resume` (`registerProcessCommands`), `!set` (`registerSettingsCommands`), the `!status` stack line |
 | `bot/src/chat/commands-pve.ts` | `!stop` (with `!follow` `!come` `!guard` `!kill`) |
-| `bot/test/unit/process-manager.test.ts`, `afk-processes.test.ts`, `settings.test.ts` | unit tests on fakes |
+| `bot/test/unit/process-manager.test.ts`, `afk-processes.test.ts`, `settings.test.ts`, `tasks/watchdog.test.ts` | unit tests on fakes |
 | `bot/test/e2e/core-process.test.ts`, `core-settings.test.ts`, `core-truth.ts` | e2e on bds-core |
 | `docker/compose.core.yml` | `bds-core`, udp/19180, flat, difficulty normal |
 
@@ -151,7 +152,7 @@ promise: `outcome`, a `JobResult` (tasks/process/result.ts) with
   `failed` (it got none of it, or something other than the owner ended it) or `cancelled` (the owner or a newer command
   stopped it);
 - `by`: who or what ended it when it did not end by itself: `owner`, `newer command`, `death`, `disconnect`,
-  `restart`, `time limit`;
+  `restart`, `time limit`, `watchdog` (below), `brake` ([queue.md](queue.md) "The brake");
 - `wanted`, `got`: the counts, when the job counts something;
 - `why`: one plain sentence that says what would let the job finish (`got 3 of 8 iron_ore: no more iron_ore known
   near: explore further, or mine elsewhere`), at most 200 characters;
@@ -159,8 +160,9 @@ promise: `outcome`, a `JobResult` (tasks/process/result.ts) with
   over a non-step result.
 
 How the manager's stop maps: `stopped` (`!stop`, `!queue remove`) is cancelled by the owner; `replaced` and `dropped`
-are cancelled by a newer command; `death` fails, by death; `dispose` (the bot exiting) fails, by restart. A process that
-throws fails with the error's message. `BaseProcess.outcomeFrom` does this for every process; each one gives only its
+are cancelled by a newer command; `death` fails, by death; `dispose` (the bot exiting) fails, by restart; `stalled`
+fails, by the watchdog, with the watchdog's why; `brake` fails, by the brake. A process that throws fails with the
+error's message. `BaseProcess.outcomeFrom` does this for every process; each one gives only its
 own mapping of its old result.
 
 | Process | done | partial | failed |
@@ -183,6 +185,63 @@ fetch hand-over (`restock`) and its box steps are steps.
 The old shapes stay readable (`events/jobs.ts` `outcomeOf`): `{ok, reason}`, a state word, `{state, reason}` and free
 text. Free text is read by its words (`lineState`); a lone reason word is a failure in plain words. A process with an
 `outcome` is read from it, never from the words.
+
+## The watchdog
+
+Decision [0152](decisions/0152-watchdog-brake-alerts.md). A user process (a typed or queued command) that has the body
+and gets nowhere for `stallMinutes` (10 min; 0 = never) is stopped by the manager: `failed`, ended by the watchdog,
+with what it was doing and since when nothing changed. The bot says it in chat (`goto: stopped, nothing changed for 10
+min since 14:02 (walking to 120 64 -40, 37 blocks left): see what holds it up, then run it again`), the job's events
+carry it (`job.failed` / `queue.failed` with `endedBy: watchdog`), and it is a note on the panel
+([away.md](away.md) "Alerts"). `tasks/process/watchdog.ts` keeps one clock per process; the manager reads it every tick.
+Before, a job that got nowhere held the body until someone looked (a farm with a full inventory waits for good), and
+every queued job behind it waited as long.
+
+**What counts as getting on.** Any of these sets the clock back to 0:
+
+- the process's own signal (`stallSignal()`), a value that changes whenever the work gets on;
+- with no own signal, or one without `only`: the body a block away from where it last got on, or the inventory
+  changing (any slot, a container window).
+
+| Process | Signal |
+|---|---|
+| `goto` and the walks of `!come` / `!goto` trips (`only`) | its best straight distance to the goal and its best plan length left, in whole blocks: a walk to and fro, or round a pillar, gets nowhere; a detour that shortens the plan gets on |
+| the readiness of a trip (the kit, the rockets) | its line, then the walk's signal |
+| `build` | the runner's counts (placed, dug, replaced, scaffolds, skipped, processed, refills) and its step's line; the body and the inventory count too |
+| `smelt` | its phase and the furnace's (the count going down); the body and the inventory count too |
+| `food` (hunt, cook) | its line (what it got, what the furnace holds); the body and the inventory count too |
+| every other one (`gather`, `mine`, `quarry`, `farm`, `kill`, `come`, `bring`, `unload`, `milk`, `rockets`, ...) | the body and the inventory |
+
+**Waiting is not stalling.** The clock runs only while the process is in control:
+
+- pre-empted (the flight, the flee, a fight, the defence, the night, the food stock), held by `!pause`, the bot dead
+  or not in the game: the clock stands still and goes on from where it was;
+- a process that waits on purpose says so (`waitingFor()`) and the clock stands still: `!farm` waiting for the crops
+  to grow, `!follow` standing by the player (close, or waiting for them to move), `!smelt` in the shell by night
+  until it is safe to open;
+- a multi-step job (`!get`, `!mend`) between steps, or waiting for the owner's answer, has no process with the body:
+  nothing is watched;
+- a tick gap (the loop stopped, the machine slept) counts at most 1 s a tick.
+
+A farm with a full inventory is not a wait (it waits for good), and neither is a goto that keeps re-planning in place.
+
+Half-way there the log says so (`watchdog: goto has had nothing change for 5 min (it is stopped at 10 min): ...`). A
+process that ends with a still stretch of 30 s or more logs it (`watchdog: build ended; its longest stretch with
+nothing changing was 1 min 10 s (both signal)`), and the manager keeps the last 50 ended (`watchRecords()`: the
+longest stretch, the signal read, the time waited on purpose). That is how a near stall is found before it is one.
+
+Adding a signal to a process: `stallSignal(): Progress` returning a value that changes with the work (`only: true`
+when the body moving is no progress), and `waitingFor(): string | undefined` for a wait on purpose.
+
+Measured on bds-core (2026-11-30, the panel-queue e2e case `stall`, n = 2): with `stallMinutes` 1, a queued `!goto` 20
+blocks off that the test put back at its start about 400 times (as a server that rubber-bands a stuck client) was
+stopped 60.3 and 60.5 s after it started, failed, ended by the watchdog; the half-way line was logged at 30 s, the
+note was in the away block at once, and the next job ran 7.8 s later. No false stall at the default 10 min: in
+farm-process the farm's longest still stretch was 2.3 s (the body signal; 1.1 s waited for the crops); in panel-queue's
+other seven cases (among them the night case's `!get iron_chestplate`: mining, a furnace, smelting and crafting over
+129 s with a night between) no process had a still stretch of 30 s (no line in the log); core-process 4 of 4 and
+panel-away 3 of 3 passed. The early-game suites (early-*, dayone-*) all run on bds-craft, not on bds-core, so none
+was run for this.
 
 ## Settings
 
@@ -257,6 +316,8 @@ text. Free text is read by its words (`lineState`); a lone reason word is a fail
 | `farmFood` | off | on/off | Track E6 (docs/farming.md "A starter farm", ADR 0102): the farm chore (above) works the farm `!farm new` made and bakes bread, and the food chore hunts only when that farm has nothing to give; off, the farm is worked by `!farm` only |
 | `autoBreed` | off | on/off | the breeding chore: breed the animals of `chorePen` every 10 min while it holds fewer than 8 adults of a kind (docs/food.md) |
 | `chorePen` | none | `x y z` / none | the breeding chore and the food chore: a block inside the fenced pen whose animals they may use; none = no pen (docs/food.md) |
+| `stallMinutes` | 10 | 0..240 min | the watchdog (above, decision 0152): a user process that gets nowhere this long is stopped as failed; 0 = never; a live change applies to the running one |
+| `brake` | on | on/off | the brake ([queue.md](queue.md) "The brake", decision 0152): off, it never trips, and turning it off releases it |
 
 `!set` lists every value (`settings: allowBreak off, ...`, split into lines of at most 240
 characters), `!set <key>` shows one (`guardRadius 16 (2..64 blocks, default 16): guard: fight hostiles
@@ -364,3 +425,6 @@ home 4.4 s after sunrise; respawn and home after 6.1 / 4.5 s.
 - `nudgeInterval` patches `AfkTask.nudgeIntervalMs` (afk.ts has no setter); the change takes effect with
   one immediate nudge.
 - The tasks still get the settings through `TaskContext.values.$settings` (base.ts has no field yet).
+- The watchdog sees only the processes' own signals, the body and the inventory. A process whose work shows in none of
+  them (a long still wait it does not mark with `waitingFor()`) is stopped as stalled. Between the steps of a `!get` or
+  `!mend` job no process has the body, so nothing is watched there.

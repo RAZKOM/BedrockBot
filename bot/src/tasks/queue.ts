@@ -43,7 +43,7 @@ import { PRIORITY, type Process } from './process/manager.ts';
 export type JobState = 'waiting' | 'running' | 'done' | 'partial' | 'failed' | 'skipped' | 'cancelled';
 export type JobVia = 'chat' | 'panel' | 'console' | 'discord'; // Track D1: discord
 /** How a job's end was known: its processes, a multi-step job's end line, its reply, or the queue ended it. */
-export type JobEndHow = 'process' | 'job' | 'reply' | 'restart' | 'limit' | 'removed' | 'none';
+export type JobEndHow = 'process' | 'job' | 'reply' | 'restart' | 'limit' | 'removed' | 'brake' | 'none';
 export type OnFail = 'next' | 'stop';
 
 export interface QueueJob {
@@ -124,10 +124,11 @@ export const QUEUE_REFUSE: Readonly<Record<string, string>> = {
   yes: 'it answers a plan that waits',
   no: 'it answers a plan that waits',
   answer: 'it answers a question that waits', // Track P5
+  brake: 'it acts on the running work: type it when you want it', // decision 0152
 };
 
 /** Commands that, typed, never pause the queue: they only answer or switch, or (`quit`) end the bot, whose restart has its own rule. */
-export const QUEUE_REPLY_ONLY: ReadonlySet<string> = new Set(['status', 'pos', 'help', 'commands', 'health', 'inv', 'stock', 'boxes', 'set', 'wp', 'shelter', 'mode', 'colors', 'panel', 'queue', 'goals', 'pause', 'resume', 'guard', 'quit', 'answer']);
+export const QUEUE_REPLY_ONLY: ReadonlySet<string> = new Set(['status', 'pos', 'help', 'commands', 'health', 'inv', 'stock', 'boxes', 'set', 'wp', 'shelter', 'mode', 'colors', 'panel', 'queue', 'goals', 'pause', 'resume', 'guard', 'quit', 'answer', 'brake']);
 /** First arguments that make any command only answer (`!get status`, `!sleep on`). */
 const REPLY_ARGS: ReadonlySet<string> = new Set(['status', 'list', 'show', 'help', 'on', 'off']);
 
@@ -202,6 +203,8 @@ export interface QueuePorts {
   ask?(spec: Omit<AskSpec, 'waitMs'>): Promise<AskAnswer> | undefined;
   /** Track P5: a typed `!name args` is the answer to a question (`!yes` / `!no` taken by one): it does not pause the queue. */
   isAnswer?(name: string, args: readonly string[]): boolean;
+  /** Decision 0152: the brake is on (why): no job starts (tasks/brake.ts); the queue's own pause is left as it is. */
+  braked?(): string | undefined;
 }
 
 /** Track P5: the question's key when a queued job failed (a newer failure replaces an older question). */
@@ -233,6 +236,8 @@ interface Watch {
   limit?: boolean;
   /** The bot died while the job ran (seen on a poll). */
   died?: boolean;
+  /** Decision 0152: the brake stopped it (the brake's why). */
+  brake?: string | undefined;
 }
 
 export interface QueueJobView {
@@ -414,6 +419,20 @@ export class JobQueue {
     return `queue: #${id} has ended (${j.state}); !queue clear ended drops the ended ones`;
   }
 
+  /**
+   * Decision 0152, the brake: the running job's work is stopped and the job ends failed, ended by the brake (it asks
+   * nobody and does not pause the queue: the brake holds it). Returns the job's command, or undefined when none ran.
+   */
+  halt(why: string): string | undefined {
+    const w = this.w;
+    if (!w) return undefined;
+    w.brake = why;
+    w.frozen = true;
+    this.stopWork(w);
+    this.changed();
+    return `#${w.job.id} ${w.job.command}`;
+  }
+
   /** `!queue move <id> <pos>`: 1 = the next to run. */
   move(id: number, pos: number): string {
     const j = this.get(id);
@@ -531,6 +550,13 @@ export class JobQueue {
       return;
     }
     const next = this.waiting()[0];
+    const braked = this.p.braked?.();
+    if (braked) {
+      this.freeSince = undefined;
+      this.heldSince = undefined;
+      this.setHold(next ? `the brake is on (${braked}): !brake release goes on` : null);
+      return;
+    }
     if (!next || this.data.paused) {
       this.freeSince = undefined;
       this.heldSince = undefined;
@@ -700,7 +726,7 @@ export class JobQueue {
     }
     // no work seen: a command that only answers (or refused)
     const last = w.replies.at(-1)?.at;
-    if ((last !== undefined && now - w.t0 >= w.startMs && now - last >= REPLY_QUIET_MS) || now - w.t0 >= START_MAX_MS || w.cancel) w.endAt = now;
+    if ((last !== undefined && now - w.t0 >= w.startMs && now - last >= REPLY_QUIET_MS) || now - w.t0 >= START_MAX_MS || w.cancel || w.brake) w.endAt = now;
   }
 
   /** The job's end: its state and end line from what the watch saw. */
@@ -755,7 +781,13 @@ export class JobQueue {
       end = `stopped at the queue's ${Math.round(JOB_MAX_MS / 3600_000)} h limit${last ? `: ${last}` : ''}`;
       why = `it ran past the queue's ${Math.round(JOB_MAX_MS / 3600_000)} h limit: !queue retry ${job.id} runs it again`;
     }
-    if (w.cancel) {
+    if (w.brake && !w.cancel) {
+      state = 'failed';
+      how = 'brake';
+      endedBy = 'brake';
+      end = `stopped by the brake${last ? `: ${last}` : ''}`;
+      why = `the brake stopped it (${w.brake}): !brake release, then !queue retry ${job.id}`;
+    } else if (w.cancel) {
       state = 'cancelled';
       how = 'removed';
       endedBy = 'owner';
@@ -771,7 +803,7 @@ export class JobQueue {
     job.endedBy = state === 'done' ? undefined : endedBy;
     job.got = r.got;
     job.wanted = r.wanted;
-    this.end(job, state, end, how, w.cancel || w.limit ? undefined : w.workEnd);
+    this.end(job, state, end, how, w.cancel || w.limit || w.brake ? undefined : w.workEnd);
   }
 
   /** `at`: when the work ended (before the settle that confirmed it), else now. */
@@ -795,9 +827,11 @@ export class JobQueue {
     else if (state === 'done' || state === 'cancelled' || state === 'skipped') events.emit('queue.finished', { id: job.id, command: job.command, state, end: job.end, durationS: s, ...extra });
     // decision 0150: partly done counts as a failure for the onfail rule and the owner's question
     const failed = state === 'failed' || state === 'partial' || state === 'skipped';
+    // decision 0152: a job the brake ended asks nobody and pauses nothing (the brake holds the queue)
+    const braked = job.endedBy === 'brake';
     // Track P5: a failed job asks the owner (askOwner on); the queue holds until the answer, the default is the onFail rule
-    const asked = (state === 'failed' || state === 'partial') && this.askOwner(job);
-    if (!asked && failed && this.data.onFail === 'stop' && !this.data.paused) {
+    const asked = !braked && (state === 'failed' || state === 'partial') && this.askOwner(job);
+    if (!asked && !braked && failed && this.data.onFail === 'stop' && !this.data.paused) {
       this.setPaused(true, `#${job.id} ${stateWord(state)}`);
       this.p.say(`queue: paused: #${job.id} ${job.command} ${stateWord(state)} (${job.why ?? job.end}); !queue resume goes on`);
     }

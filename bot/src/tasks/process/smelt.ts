@@ -14,6 +14,7 @@ import type { ItemStack, Vec3 } from '../../world/types.ts';
 import type { SmeltShell } from '../smelt-shell.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
+import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** Decision 0150: how a smelt (or a furnace set down) ended: what it smelted, and why it stopped short. */
 export function smeltResult(r: SmeltJobResult): JobResult {
@@ -230,6 +231,16 @@ export class SmeltProcess extends BaseProcess {
 
   behaviour(): string {
     return this.job.line(this.d);
+  }
+
+  /** Decision 0152: the furnace's count going down (the cooker's line), the body and the inventory count too. */
+  stallSignal(): Progress {
+    return { value: `${this.job.phase} ${this.d.cooker.phase}` };
+  }
+
+  /** In the shell by night until it is safe to open: waiting on purpose. */
+  waitingFor(): string | undefined {
+    return this.job.phase === 'open' ? 'in the shell until it is safe to open' : undefined;
   }
 
   status(): ProcessStatus {

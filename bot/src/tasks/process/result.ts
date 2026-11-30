@@ -18,7 +18,7 @@ import type { StopReason } from './manager.ts';
 
 export const RESULT_STATES = ['done', 'partial', 'failed', 'cancelled'] as const;
 export type ResultState = (typeof RESULT_STATES)[number];
-export const ENDED_BY = ['owner', 'newer command', 'death', 'disconnect', 'restart', 'time limit'] as const;
+export const ENDED_BY = ['owner', 'newer command', 'death', 'disconnect', 'restart', 'time limit', 'watchdog', 'brake'] as const;
 export type EndedBy = (typeof ENDED_BY)[number];
 
 export interface JobResult {
@@ -75,17 +75,36 @@ const STOPS: Readonly<Record<StopReason, Pick<JobResult, 'state' | 'by' | 'why'>
   dropped: { state: 'cancelled', by: 'newer command', why: 'a command took the bot over' },
   death: { state: 'failed', by: 'death', why: 'the bot died before it was finished: run it again' },
   dispose: { state: 'failed', by: 'restart', why: 'the bot was stopped (a restart) before it was finished: run it again' },
+  // the watchdog (docs/processes.md "The watchdog") and the brake (docs/queue.md "The brake")
+  stalled: { state: 'failed', by: 'watchdog', why: 'stopped: nothing changed for a long time: run it again' },
+  brake: { state: 'failed', by: 'brake', why: 'the brake stopped the work: !brake says why, !brake release lets the bot work again' },
 };
+
+/** The manager's own words for one stop it made (the watchdog's: what the job was doing and since when nothing changed). */
+const stopWhys = new WeakMap<object, string>();
+
+/** Keep `why` as the words of the manager's stop of `p` (set just before the stop). */
+export function noteStop(p: object, why: string): void {
+  stopWhys.set(p, why);
+}
+
+/** The words the manager gave for its stop of `p`, if it gave any. */
+export function stopWhyOf(p: object): string | undefined {
+  return stopWhys.get(p);
+}
 
 export function isStopReason(s: unknown): s is StopReason {
   return typeof s === 'string' && Object.hasOwn(STOPS, s);
 }
 
-/** A job the process manager stopped (`!stop`, replaced, a death, the bot stopping); what it had got is kept. */
-export function stopped(reason: StopReason, had: Partial<JobResult> = {}): JobResult {
+/**
+ * A job the process manager stopped (`!stop`, replaced, a death, the bot stopping, the watchdog, the brake); what it had
+ * got is kept. `why`: the manager's own words for this stop (stopWhyOf), in place of the reason's.
+ */
+export function stopped(reason: StopReason, had: Partial<JobResult> = {}, why?: string): JobResult {
   const s = STOPS[reason];
   const n = had.got !== undefined && had.wanted !== undefined ? ` (${had.got} of ${had.wanted} by then)` : '';
-  return clean({ ...(had.wanted !== undefined ? { wanted: had.wanted } : {}), ...(had.got !== undefined ? { got: had.got } : {}), ...s, why: `${s.why}${n}`, ...(had.step ? { step: true } : {}) });
+  return clean({ ...(had.wanted !== undefined ? { wanted: had.wanted } : {}), ...(had.got !== undefined ? { got: had.got } : {}), ...s, why: `${why ?? s.why}${n}`, ...(had.step ? { step: true } : {}) });
 }
 
 /**
@@ -207,7 +226,7 @@ export type BuildEndLike = { state: 'done' } | { state: 'stopped'; reason: strin
  * A build process's end as a result. `progress`: its progress line (`212 / 640 placed, 3 skipped`). A fetch round's
  * hand-over (`restock`) and a section planned again (`again`) are steps of the build, not its end.
  */
-export function buildResult(end: BuildEndLike, progress: string): JobResult {
+export function buildResult(end: BuildEndLike, progress: string, stopWhy?: string): JobResult {
   const m = /^(\d+) \/ (\d+) (\w+), (\d+) skipped/.exec(progress);
   const got = m ? Number(m[1]) : undefined;
   const wanted = m ? Number(m[2]) : undefined;
@@ -219,10 +238,10 @@ export function buildResult(end: BuildEndLike, progress: string): JobResult {
     case 'done':
       return skipped > 0 ? partial(`${of}, ${skipped} cell${skipped === 1 ? '' : 's'} skipped: !build more says why`, counts) : done(undefined, counts);
     case 'cancelled':
-      return stopped(end.reason, counts);
+      return stopped(end.reason, counts, stopWhy);
     case 'stopped': {
       // (a scaffold cleanup after `!build stop` ends with the stop's word)
-      if (isStopReason(end.reason)) return stopped(end.reason, counts);
+      if (isStopReason(end.reason)) return stopped(end.reason, counts, stopWhy);
       const why = `stopped at ${of}: ${end.reason}`;
       return (got ?? 0) > 0 ? partial(why, counts) : failed(why, counts);
     }
@@ -234,9 +253,9 @@ export function buildResult(end: BuildEndLike, progress: string): JobResult {
 }
 
 /** A build's box step (taking out of the chests, picking boxes up): its line's words, as one step of the build. */
-export function stepLine(line: string): JobResult {
+export function stepLine(line: string, stopWhy?: string): JobResult {
   const c = /^cancelled: (\w+)/.exec(line)?.[1];
-  if (c && isStopReason(c)) return { ...stopped(c), step: true };
+  if (c && isStopReason(c)) return { ...stopped(c, {}, stopWhy), step: true };
   const r = line.startsWith('failed: ') ? failed(line) : lineResult(line);
   return { ...r, step: true };
 }

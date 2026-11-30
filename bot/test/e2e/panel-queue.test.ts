@@ -15,6 +15,11 @@
 //             the next job runs
 //   goal      `!set autoMilk on` from the panel, a cow by home and an empty bucket: a walk home ends, the milk chore
 //             runs in the gap before the next job (the queue waits for it), then the next job
+//   stall     decision 0152: `stallMinutes` 1 and a queued walk the test puts back at its start over and over (as a server
+//             that rubber-bands a stuck client): the watchdog stops it, failed, ended by the watchdog, with why; the next
+//             job runs; the stop is said in chat and is a note in the away block
+//   brake     decision 0152: 3 deaths by `/kill` within the window, the last while a queued walk runs: the brake trips
+//             (said once in chat, a note, its file beside the queue's), the next job waits; `!brake release` goes on
 // Env: P4_PANEL_PORT (default a random port in 10100..10109), P4_CASE=order,failure,... (a subset), P4_OUT=<file> (the
 // measured lines appended), core-truth.ts (CORE_BDS_*). Needs BDS_E2E=1 and bds-core with the truth pack.
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -23,6 +28,7 @@ import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
+import type { PanelAway } from '../../src/health/panel/away.ts';
 import type { JobsSummary, QueueJobView } from '../../src/health/panel/shared.ts';
 import type { QueueData } from '../../src/tasks/queue.ts';
 import type { PveTruth } from './pve-truth.ts';
@@ -280,7 +286,7 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     const dir = run!.dir;
     const kept = /queue: kept in (.+?\.json)/.exec(cli!.output())?.[1];
     expect(kept, cli!.output().split('\n').filter((l) => l.includes('queue')).join('\n')).toBeDefined();
-    expect(readdirSync(qdir)).toHaveLength(1);
+    expect(readdirSync(qdir).filter((x) => !x.endsWith('.brake.json'))).toHaveLength(1); // decision 0152: the brake's file beside it
     const file = kept!;
     const before = JSON.parse(readFileSync(file, 'utf8')) as QueueData;
     expect(before.jobs.find((j) => j.id === r1)?.state).toBe('running');
@@ -384,5 +390,105 @@ describe.skipIf(!E2E)('core: the job queue and the standing goals (Track P4)', (
     note(`goal: #${a1} ${j1.state}; the milk chore started ${s(milk.lastAt! - j1.endedAt!)} s after its walk ended and ran ${milk.lastS} s (${milk.lastLine}); #${a2} started ${s(j2.startedAt! - choreEnd)} s after the chore ended; relations seen ${[...relations].join(', ')}; ${milkBuckets} milk bucket(s) carried`);
     expect(milkBuckets).toBe(1);
     await cmd('!set autoMilk off');
+  }, 240_000);
+
+  const away = (): Promise<PanelAway> => panel.get<PanelAway>('/api/away');
+  const chatLine = async (p: (t: string) => boolean): Promise<string | undefined> => (await panel.state()).chat.map((c) => c.text).find(p);
+
+  it.runIf(want('stall'))('stall: a queued walk that gets nowhere is stopped by the watchdog, failed with why; the next job runs; a note', async () => {
+    await fresh();
+    await cmd('!set stallMinutes 1');
+    const start = centre(HOME);
+    const g = at(20, 0);
+    // the walk is put back at its start over and over: it walks, but never gets nearer than its first steps
+    let holding = true;
+    let tps = 0;
+    const loop = (async () => {
+      while (holding) {
+        await truth!.tp(cli!.name, start, 0, 0).catch(() => undefined);
+        tps++;
+      }
+    })();
+    try {
+      const t0 = Date.now();
+      const w1 = await add(`!goto ${g.x} ${g.y} ${g.z}`);
+      const n1 = await add('!pos');
+      const started = (await waitState(w1, 'running', 30_000)).startedAt!;
+      const j1 = await waitEnd(w1, 300_000);
+      holding = false;
+      await loop;
+      const j2 = await waitEnd(n1, 60_000);
+      const said = await chatLine((t) => t.startsWith('goto: stopped, nothing changed'));
+      const n = await until(async () => (await away()).notes.find((x) => x.kind === 'queue.failed' && x.title.startsWith(`job #${w1} `)), 20_000, 'the stall as a note', 250);
+      const log = cli!.output().split('\n').filter((l) => l.includes('watchdog:')).map((l) => l.replace(/^.*?watchdog:/, 'watchdog:'));
+      note(`stall: #${j1.id} ${j1.state}, ended by ${j1.endedBy}, ${s(j1.endedAt! - started)} s after it started (${tps} teleports back); why: ${j1.why}; end: ${j1.end}; #${j2.id} ${j2.state} ${s(j2.startedAt! - j1.endedAt!)} s after it; chat "${said}"; note "${n.title}: ${n.body}"; log: ${log.join(' | ')}; ${s(Date.now() - t0)} s in all`);
+      expect(j1.state).toBe('failed');
+      expect(j1.endedBy).toBe('watchdog');
+      expect(j1.why).toMatch(/^nothing changed for 1 min since \d\d:\d\d \(.+\): see what holds it up, then run it again$/);
+      expect(j1.end).toMatch(/^goto: stopped, nothing changed for 1 min since /);
+      expect(said).toBeDefined();
+      expect(n.title).toBe(`job #${w1} !goto ${g.x} ${g.y} ${g.z} stalled`);
+      expect(j2.state).toBe('done');
+      expect(log.some((l) => l.startsWith('watchdog: goto stopped: nothing changed'))).toBe(true);
+    } finally {
+      holding = false;
+      await loop;
+      await cmd('!set stallMinutes default');
+    }
+  }, 420_000);
+
+  it.runIf(want('brake'))('brake: 3 deaths within 30 min trip it; the queue holds; !brake release goes on', async () => {
+    await fresh();
+    const brakeFile = (): { on?: boolean; deaths?: number[] } | undefined => {
+      const f = readdirSync(qdir).find((x) => x.endsWith('.brake.json'));
+      return f ? (JSON.parse(readFileSync(join(qdir, f), 'utf8')) as { on?: boolean; deaths?: number[] }) : undefined;
+    };
+    const before = (await cmd('!brake'))[0] ?? '';
+    expect(before).toMatch(/^brake: off; deaths 0 of 3 in 30 min/);
+    const t0 = Date.now();
+    /** A death by /kill; back at HOME once it has respawned (this server respawns it at the world spawn). */
+    const kill = async (back: boolean): Promise<void> => {
+      await coreCmd('kill', cli!.name);
+      await sleep(4000);
+      if (back) {
+        await truth!.tp(cli!.name, centre(HOME), 0, 0);
+        await sleep(1500);
+      }
+    };
+    await kill(true);
+    await kill(true);
+    const mid = (await cmd('!brake'))[0] ?? '';
+    expect(mid).toMatch(/^brake: off; deaths 2 of 3 in 30 min/);
+    const g = at(20, 10);
+    const w1 = await add(`!goto ${g.x} ${g.y} ${g.z}`);
+    const n1 = await add('!pos');
+    await waitState(w1, 'running', 30_000);
+    await until(async () => (hdist(await pos(), { x: HOME.x + 0.5, z: HOME.z + 0.5 }) > 3 ? true : undefined), 30_000, 'the queued walk under way');
+    const tKill = Date.now();
+    await kill(false);
+    const j1 = await waitEnd(w1, 30_000);
+    const said = await until(() => chatLine((t) => t.startsWith('brake: I stopped working: 3 deaths in')), 20_000, 'the brake line', 250);
+    const n = await until(async () => (await away()).notes.find((x) => x.kind === 'brake.tripped'), 20_000, 'the brake as a note', 250);
+    await sleep(8000);
+    const q = (await jobs()).queue!;
+    const status = (await cmd('!brake'))[0] ?? '';
+    const file = brakeFile();
+    note(`brake: 3 deaths in ${s(tKill - t0)} s; the walk #${w1} ${j1.state}, ended by ${j1.endedBy} (${j1.why}); chat "${said}" (${(await panel.state()).chat.filter((c) => c.text.startsWith('brake: I stopped')).length} time); note "${n.title}: ${n.body}" ${s(n.ts - tKill)} s after the kill; the next job ${(await job(n1))?.state} 8 s later, the queue's hold "${q.hold}"; !brake "${status}"; the file on=${String(file?.on)}`);
+    expect(j1.state).toBe('failed');
+    expect(['death', 'brake']).toContain(j1.endedBy);
+    expect(n.title).toBe('the bot stopped working (the brake)');
+    expect((await job(n1))?.state).toBe('waiting');
+    expect(q.hold).toMatch(/^the brake is on \(3 deaths in .+\): !brake release goes on$/);
+    expect(status).toMatch(/^brake: on for .+: 3 deaths in .+; the queue waits, the jobs stopped; !brake release lets me work again$/);
+    expect(file?.on).toBe(true);
+    const tRel = Date.now();
+    const rel = await cmd('!brake release');
+    expect(rel[0]).toMatch(/^brake: released; the queue goes on/);
+    const j2 = await waitEnd(n1, 60_000);
+    expect(j2.state).toBe('done');
+    const after = (await cmd('!brake'))[0] ?? '';
+    expect(after).toMatch(/^brake: off; deaths 0 of 3 in 30 min/);
+    expect(brakeFile()?.on).toBe(false);
+    note(`brake: !brake release "${rel[0]}"; #${j2.id} ${j2.state} ${s(j2.startedAt! - tRel)} s after the release; then "${after}"`);
   }, 240_000);
 });

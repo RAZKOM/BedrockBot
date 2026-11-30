@@ -509,7 +509,7 @@ describe('against a local fake webhook', () => {
       expect(said.at(-1)).toBe(`notifyDiscord: webhook set (id ...5678, ${DISCORD_FILE}); !notify test sends one`);
       run('!notify test');
       await vi.waitFor(() => expect(later()).toContain('discord: sent (204)'), { timeout: 5000 });
-      expect(later()).toContain('panel: off (!set notify on)');
+      expect(later()).toContain('panel: a note for the open pages'); // decision 0152: notify is on by default
       expect(fake.posts).toHaveLength(1);
       expect((fake.posts[0]!.body as { embeds: { title: string }[] }).embeds[0]!.title).toBe('Test notification');
       bus.emit('life.died', { n: 1, cause: 'x', at });

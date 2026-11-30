@@ -9,7 +9,7 @@
 // `result` promise read by `outcomeOf` (the old shapes: SkillResult `{ok, reason}`, a state string like
 // `done` / `failed` / `none_left`, `{state, reason}` of a build); a process without either finishes `done`.
 import type { Process, StopReason } from '../tasks/process/manager.ts';
-import { done, failed, isJobResult, isStopReason, lineResult, reasonWords, stopped, type JobResult } from '../tasks/process/result.ts';
+import { done, failed, isJobResult, isStopReason, lineResult, reasonWords, stopped, stopWhyOf, type JobResult } from '../tasks/process/result.ts';
 import { currentActor } from './actor.ts';
 import { currentScope } from '../chat/scope.ts';
 import { events } from './bus.ts';
@@ -21,6 +21,8 @@ interface Tracked {
   hasResult: boolean;
   /** Who started it: the player who typed the command, else where it came from (`console`, `panel`, `discord`, `queue`). */
   by: string | undefined;
+  /** Decision 0152: added by a queued job (the queue's own event notifies, not this one). */
+  queued: boolean;
 }
 
 const tracked = new WeakMap<Process, Tracked>();
@@ -103,13 +105,14 @@ function settle(p: Process, r: JobResult, token?: StopReason): void {
   const durationS = seconds(t);
   const why = r.why ? clip(r.why) : undefined;
   const endedBy = r.by ? { endedBy: r.by } : {};
+  const whose = { kind: p.kind, ...(t.queued ? { queued: true } : {}) };
   if (r.state === 'done') {
     events.emit('job.finished', { job: p.name, result: why ?? 'done', durationS, ...countsOf(r) });
     if (p.name === 'home') events.emit('home.arrived', { durationS });
   } else if (r.state === 'partial') {
-    events.emit('job.partial', { job: p.name, why: why ?? 'it fell short', durationS, ...countsOf(r) });
+    events.emit('job.partial', { job: p.name, why: why ?? 'it fell short', durationS, ...countsOf(r), ...whose });
   } else if (r.state === 'failed') {
-    events.emit('job.failed', { job: p.name, reason: why ?? 'failed', durationS, ...countsOf(r), ...endedBy });
+    events.emit('job.failed', { job: p.name, reason: why ?? 'failed', durationS, ...countsOf(r), ...endedBy, ...whose });
   } else {
     const by = currentActor()?.name;
     events.emit('job.stopped', { job: p.name, reason: token ?? 'stopped', durationS, ...(by ? { by } : {}), ...endedBy, ...(why ? { why } : {}) });
@@ -131,7 +134,7 @@ export function jobAdded(p: Process): void {
   const hasResult = result !== undefined;
   const by = currentActor()?.name;
   const scope = currentScope();
-  tracked.set(p, { t0: Date.now(), settled: false, hasResult, by: scope?.asker?.kind === 'player' ? scope.asker.name : (by ?? scope?.via) });
+  tracked.set(p, { t0: Date.now(), settled: false, hasResult, by: scope?.asker?.kind === 'player' ? scope.asker.name : (by ?? scope?.via), queued: scope?.via === 'queue' });
   events.emit('job.started', { job: p.name, kind: p.kind, line: lineOf(p), ...(by ? { by } : {}) });
   if (result) {
     result.then(
@@ -156,7 +159,7 @@ export function jobFinished(p: Process): void {
   if (t && !t.hasResult) settle(p, done());
 }
 
-/** ProcessManager.remove: stopped before it ended (`!stop`, replaced, a death, the bot exiting). */
+/** ProcessManager.remove: stopped before it ended (`!stop`, replaced, a death, the bot exiting, the watchdog, the brake). */
 export function jobRemoved(p: Process, reason: StopReason): void {
-  settle(p, stopped(reason), reason);
+  settle(p, stopped(reason, {}, stopWhyOf(p)), reason);
 }
