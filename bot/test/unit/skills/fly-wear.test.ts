@@ -720,16 +720,18 @@ describe('the takeoff and the flight count the same (Track F21, the follow-up)',
   });
 
   for (const level of [0, 1, 2, 3]) {
-    it(`(a) the invariant, Unbreaking ${level}: every trip the takeoff allows (150 to 3 000 blocks, a cruise 20 to 300 over the ground, held as a server holds a goal (its ground loads ${VIEW} out) and not, the uses just what it asks) is flown to its landing with no worn landing and no glide lost`, async () => {
-      const bad: string[] = [];
-      for (const dist of [150, 300, 600, 1500, 3000])
+    // (a case a trip length: the 50 flights of a level were one case, and a slow machine took 58 s of its 60)
+    for (const dist of [150, 300, 600, 1500, 3000]) {
+      it(`(a) the invariant, Unbreaking ${level}, ${dist} blocks: every trip the takeoff allows (150 to 3 000 blocks, a cruise 20 to 300 over the ground, held as a server holds a goal (its ground loads ${VIEW} out) and not, the uses just what it asks) is flown to its landing with no worn landing and no glide lost`, async () => {
+        const bad: string[] = [];
         for (const over of [20, 60, 100, 200, 300])
           for (const hold of [false, 'view'] as const) {
             const r = await edgeFlight({ level, dist, over, hold, left: LIMIT + edgeNeed(level, dist, over, hold !== false) });
             if (!r.end?.ok || r.stats.worn || r.glideLost) bad.push(`${dist} blocks, ${over} over${hold ? ', held' : ''}: ${endSaid(r)}`);
           }
-      expect(bad).toEqual([]);
-    }, 60_000);
+        expect(bad).toEqual([]);
+      }, 60_000);
+    }
     it(`(b) safety, Unbreaking ${level}: the same trips held until flyHoldS or never released (the body circling down from the height it came at, up to the full cruise), the uses what the takeoff asks: no flight loses its glide (the covered worn landing may end it short: Track F20's rule for a long hold, then the walk)`, async () => {
       const bad: string[] = [];
       for (const dist of [150, 300, 600, 1500, 3000])

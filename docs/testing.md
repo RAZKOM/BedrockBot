@@ -49,12 +49,26 @@ those benches fewer nodes a tick and more ticks a search. The planner client's n
 
 The coarse layer's search (`coarseClock` in bot/src/skills/coarse/search.ts, a 500 ms budget by default) reads the same
 work clock, at 0.05 ms a volume expanded: the unit tests' largest plans expand about 4 000 volumes, which an idle PC
-does inside 500 ms. One step for every search is not every search's real cost: an A* expansion that digs costs about
-10 times a walking one, so a dig-heavy search gets more nodes in its budget here than on a live machine. The unit run
-is the same everywhere; how far a live budget reaches is for the e2e suites and the Realm.
+does inside 500 ms.
 
-What is still on the wall clock in the unit run: the flight route search (its tests pass a large `maxMs`), the coarse
-graph builds' time stats (reported, never bounded), and the timers of async code (waited on by condition, or faked).
+An A* search that plans digs (`allowBreak`) tries the break moves at every node, about 10 times the work of a walking
+expansion (1.04 ms per 64 on this PC idle, over nav-r3's long trip). It reads the clock with `dig`, and the work clock
+moves 0.8 ms for it. A search with `digOut` alone (every goto's) adds only a few cut moves and keeps the walking step. At the walking step such a search got about 4 times the nodes a live machine's
+budget buys: the benches' 2 500 ms main plan ran to its 500 000-node cap where the owner's Mac gets about 130 000, and
+nav-r3's long trip spent 84 of its 85 s in those searches. Now that plan stops near 200 000. The trip takes 35 s and
+goes the way it goes live: the main plan and its bigger retry are cut, and the long dig search finds the stair. The
+unit run is the same everywhere; how far a live budget reaches is for the e2e suites and the Realm.
+
+The flight route search (`routeClock` in bot/src/skills/fly/route/types.ts) reads the same work clock, at 4 ms a
+reading. It reads once every 64 expansions (more where it pops nodes it has already closed) and at a search's start
+and end. Its expansion flies every edge of the library through the grid: an idle PC took 3.9 to 7.1 ms a reading.
+A live landing search's 800 ms is then about 5 000 expansions, as on a fast idle machine. On the wall clock a loaded
+machine cut that search at 1 003 expanded, and the landing took another route. The searches built from route searches
+default to the same clock for their own budgets: the takeoff's 6 s, the landing's probes, the glide down's, the floor
+search's and the learned ways'. A test that wants other times passes its own `now`.
+
+What is still on the wall clock in the unit run: the coarse graph builds' time stats (reported, never bounded), and the
+timers of async code (waited on by condition, or faked).
 
 ## The perf project
 

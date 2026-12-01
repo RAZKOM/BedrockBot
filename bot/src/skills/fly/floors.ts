@@ -23,6 +23,7 @@ import type { NavGoal } from '../nav/goals.ts';
 import { dropAt, LEDGE_MIN_DROP, standable } from './glide.ts';
 import type { CellQuery } from './plan.ts';
 import { cutWords } from '../../chat/style.ts';
+import { routeClock } from './route/types.ts';
 
 /** Floors are looked for within this many blocks of the feet, horizontally ... */
 export const FLOOR_RADIUS = 24;
@@ -87,7 +88,7 @@ export async function ledgeFloors(
   from: Vec3,
   o: { radius?: number; below?: number; above?: number; minDrop?: number; max?: number; yieldNow?: () => Promise<void> } = {},
 ): Promise<{ floors: LedgeFloor[]; cells: number; edgeCells: number; ms: number }> {
-  const t0 = performance.now();
+  const t0 = routeClock.now();
   const radius = o.radius ?? FLOOR_RADIUS;
   const minDrop = o.minDrop ?? LEDGE_MIN_DROP;
   const fx = Math.floor(from.x);
@@ -153,7 +154,7 @@ export async function ledgeFloors(
     } else best.set(id, { x: e.x, z: e.z, feet: e.y, id, cells: sizes[id] ?? 0, edges: 1, dist });
   }
   const floors = [...best.values()].sort((a, b) => a.dist - b.dist).slice(0, o.max ?? FLOOR_MAX);
-  return { floors, cells: stand.size, edgeCells: edges.length, ms: performance.now() - t0 };
+  return { floors, cells: stand.size, edgeCells: edges.length, ms: routeClock.now() - t0 };
 }
 
 /** A floor site: the cell to walk to (feet), the walk there (blocks of the probed path) and the takeoff the caller simulated from it. */
@@ -191,6 +192,7 @@ export interface FloorDeps<T> {
   takeoff: (at: Vec3) => Promise<{ ok: true; takeoff: T; how: string } | { ok: false; why: string }>;
   /** The walk there (blocks) and the flight from there beat walking the whole way (sites.ts preferSite). */
   worth: (walk: number, at: Vec3) => boolean;
+  /** The budget's clock (default routeClock: performance.now() in the bot). */
   now?: () => number;
   yieldNow?: () => Promise<void>;
 }
@@ -202,7 +204,7 @@ const cellName = (f: { x: number; feet: number; z: number }): string => `${f.x} 
  * takeoffs, FLOOR_BUDGET_MS (the scan included).
  */
 export async function searchFloors<T>(d: FloorDeps<T>, from: Vec3, o: { radius?: number; probes?: number; sims?: number; budgetMs?: number; nodes?: number; probeMs?: number } = {}): Promise<FloorSearch<T>> {
-  const now = d.now ?? (() => performance.now());
+  const now = d.now ?? (() => routeClock.now());
   const t0 = now();
   const radius = o.radius ?? FLOOR_RADIUS;
   const budget = o.budgetMs ?? FLOOR_BUDGET_MS;

@@ -13,7 +13,7 @@ import { routeLibrary } from '../maneuvers-route.ts'; // the landing library by 
 import { buildField, fieldDistance, type DistanceField } from './field.ts'; // the geodesic heuristic
 import { HEURISTIC_SPEED, edgeOf, libraryFor, replay } from './primitives.ts';
 import { boxClear, type RouteGrid } from './grid.ts';
-import { BURN, EDGE_TICKS, MID_BURNS, RISK_COST, RISK_RANGE, ROCKET_COST, cloneState, goalPoint, hspeed, type Maneuver, type RouteControl, type RouteEdge, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { BURN, EDGE_TICKS, MID_BURNS, RISK_COST, RISK_RANGE, ROCKET_COST, cloneState, routeClock, goalPoint, hspeed, type Maneuver, type RouteControl, type RouteEdge, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
 
 /** Blocks of height one rocket can buy at most (straight up: 22 while burning, coasting to 33; at -55 with the momentum 44). */
 export const ROCKET_UP = 45;
@@ -237,7 +237,7 @@ export function libraryNamed(req: RouteRequest, edgeTicks: number, takeoffYaws: 
  * without them gets the rest of the budget and its plan says `robust: false`.
  */
 export function planRoute(req: RouteRequest, grid: RouteGrid, o: SearchOptions = {}): RoutePlan {
-  const t0 = performance.now();
+  const t0 = routeClock.now();
   // the geodesic field once for both searches (its time counts against the budget: the worker's answer is what the loop waits for)
   if (req.geodesic && !o.field && req.goals.length > 0) o = { ...o, field: buildField(grid, req.start.pos, req.goals, req.margin) };
   if (req.pieces !== undefined && req.pieces > 0 && req.goals.length > req.pieces) return planPieces(req, grid, o, t0);
@@ -253,7 +253,7 @@ function planWhole(req: RouteRequest, grid: RouteGrid, o: SearchOptions, t0: num
   // (a plan without rockets has no branches, unless a burn already runs from the start)
   const burning = req.start.boost.max > 0 && req.start.boost.min < req.start.boost.max;
   if (robust.complete || (robust.rockets === 0 && !burning)) return robust;
-  const left = req.maxMs - (performance.now() - t0);
+  const left = req.maxMs - (routeClock.now() - t0);
   if (left < 5) return robust;
   const plain = searchOnce({ ...req, burnBranches: false, maxMs: left, maxNodes: Math.max(1, req.maxNodes - robust.nodes) }, grid, o);
   plain.nodes += robust.nodes;
@@ -291,11 +291,11 @@ function planPieces(req: RouteRequest, grid: RouteGrid, o: SearchOptions, t0: nu
   for (;;) {
     if (from >= n) break;
     const to = Math.min(n, from + (merged ? 2 * size : size));
-    const left = req.maxMs - (performance.now() - t0);
+    const left = req.maxMs - (routeClock.now() - t0);
     const sub: RouteRequest = { ...req, start, goals: req.goals.slice(from, to), maxMs: Math.max(1, left) };
     delete sub.pieces;
     const view = o.field ? fieldView(o.field, from, to) : undefined;
-    const p = planWhole(sub, grid, { ...o, ...(view ? { field: view } : {}) }, performance.now());
+    const p = planWhole(sub, grid, { ...o, ...(view ? { field: view } : {}) }, routeClock.now());
     p.ms += carried;
     carried = 0;
     if (!p.complete) {
@@ -396,7 +396,7 @@ function joinPlans(req: RouteRequest, plans: readonly RoutePlan[], stackRockets:
 }
 
 function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): RoutePlan {
-  const t0 = performance.now();
+  const t0 = routeClock.now();
   const edgeTicks = req.edgeTicks ?? EDGE_TICKS;
   const first = req.goals[0] ? goalPoint(req.goals[0]) : undefined;
   const bearing = first ? (Math.atan2(-(first.x - req.start.pos.x), first.z - req.start.pos.z) * 180) / Math.PI : 0;
@@ -421,11 +421,11 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
   const start: Node = { s: s0, g: 0, f: weight * h0, h: h0, parent: undefined, edge: undefined, tick: 0 };
   const effort = { nodes: 1, expanded: 0, ms: 0, budget: 'none' as RoutePlan['budget'] };
   if (!Number.isFinite(h0)) {
-    effort.ms = performance.now() - t0;
+    effort.ms = routeClock.now() - t0;
     return unwind(start, req, effort, false, 'the goal is above what the rockets in the hand can buy');
   }
   if (req.goals.length === 0) {
-    effort.ms = performance.now() - t0;
+    effort.ms = routeClock.now() - t0;
     return unwind(start, req, effort, true);
   }
   open.push(start);
@@ -436,13 +436,13 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
       effort.budget = 'nodes';
       break;
     }
-    if ((effort.expanded & 63) === 0 && performance.now() - t0 > req.maxMs) {
+    if ((effort.expanded & 63) === 0 && routeClock.now() - t0 > req.maxMs) {
       effort.budget = 'ms';
       break;
     }
     const n = open.pop()!;
     if (n.s.wp >= req.goals.length) {
-      effort.ms = performance.now() - t0;
+      effort.ms = routeClock.now() - t0;
       return unwind(n, req, effort, true);
     }
     const key = latticeKey(n.s);
@@ -458,7 +458,7 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
       const child: Node = { s: e.out, g, f: g + weight * h, h, parent: n, edge: e, tick: n.tick + e.ticks };
       effort.nodes++;
       if (child.s.wp >= req.goals.length) {
-        effort.ms = performance.now() - t0;
+        effort.ms = routeClock.now() - t0;
         return unwind(child, req, effort, true);
       }
       if (closed.has(latticeKey(child.s))) continue;
@@ -466,7 +466,7 @@ function searchOnce(req: RouteRequest, grid: RouteGrid, o: SearchOptions): Route
       open.push(child);
     }
   }
-  effort.ms = performance.now() - t0;
+  effort.ms = routeClock.now() - t0;
   const why = effort.budget === 'none' ? 'no route: the open list emptied (every primitive from every reached state hits)' : `the ${effort.budget} budget ran out ${best.s.wp} of ${req.goals.length} goals in`;
   return unwind(best, req, effort, false, why);
 }

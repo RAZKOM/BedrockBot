@@ -22,6 +22,7 @@ import type { LandingTarget } from '../plan.ts';
 import type { RouteGrid } from '../route/grid.ts';
 import { TAKEOFF_WEIGHT, type TakeoffRoute } from '../route/takeoff.ts';
 import type { Planner } from '../route/tracker.ts';
+import { routeClock } from '../route/types.ts';
 import { DRAW_FLOOD_MAX, floodOut, floodTo, rememberedGrid, type DrawnWay } from './draw.ts';
 import { ENTRY_AIR, ENTRY_SOLID, entryTouchdowns, type EntryLine } from './entry.ts';
 import { FOLLOW_MARGIN } from './follow.ts';
@@ -125,6 +126,7 @@ export interface UnderOptions {
   top: number;
   /** The route planner the brain's options want (a hop asks none). */
   plan: Planner;
+  /** The budget's clock (default routeClock: performance.now() in the bot). */
   now?: () => number;
   budgetMs?: number;
   proofs?: number;
@@ -173,7 +175,7 @@ export function hopTarget(h: DrawnHop, cell: Cell): LandingTarget & { entry: { l
 
 /** The hops drawn along `way` to `cell` on the live model, proven one after another (glide.ts routeHop, on the live model alone): the first that clears. */
 async function proveAlong(sim: SimDeps, live: RouteGrid, from: Vec3, way: DrawnWay, goal: Cell, cell: Cell, o: UnderOptions, t0: number, tried: string[], proofsLeft: { n: number }): Promise<{ hop?: NonNullable<UnderPick['hop']>; sims: number; short?: boolean }> {
-  const now = o.now ?? (() => performance.now());
+  const now = o.now ?? (() => routeClock.now());
   const d = drawHopsOn(live, from, way, goal, cell, o.burn);
   if (!d.hops.length) {
     tried.push(d.tried[d.tried.length - 1] ?? 'no line');
@@ -236,7 +238,7 @@ async function alongWay(w: UnderWorld, sim: SimDeps, live: RouteGrid, from: Vec3
  * found: `hop` undefined and `said` says why.
  */
 export async function pickHop(w: UnderWorld, sim: SimDeps, from: Vec3, goal: Cell, label: string, o: UnderOptions): Promise<UnderPick> {
-  const now = o.now ?? (() => performance.now());
+  const now = o.now ?? (() => routeClock.now());
   const t0 = now();
   const live = rememberedGrid(liveGrid(w), from);
   const seen = rememberedGrid(seenGrid(w), from);
@@ -301,7 +303,7 @@ export function scoutHop(w: UnderWorld, from: Vec3, goal: Cell, o: Pick<UnderOpt
  * hop along it as far as the live model goes. Undefined `hop`: no way on the cache either, or no piece proven.
  */
 export async function pickExitPiece(w: UnderWorld, sim: SimDeps, from: Vec3, o: UnderOptions): Promise<UnderPick> {
-  const now = o.now ?? (() => performance.now());
+  const now = o.now ?? (() => routeClock.now());
   const t0 = now();
   const live = rememberedGrid(liveGrid(w), from);
   const seen = rememberedGrid(seenGrid(w), from);

@@ -50,10 +50,14 @@ processes on this PC's 32 cores, about 20 cases failed in one run. Each red came
   walking search), so on the work clock a dig-heavy search gets more nodes in its budget than on a live machine, and
   a bench case whose searches are cut off live may not be in the unit run. The unit run is deterministic, not a copy of
   a live budget; the live budgets are the e2e suites' and the Realm's to show. nav-r3's long trip takes about 90 s
-  alone (30 s with the real worker thread).
+  alone (30 s with the real worker thread). Since 2026-12-01 a search that plans digs reads the clock with `dig` and
+  the work clock moves 0.8 ms for it (docs/testing.md "Time in the unit run"): the trip takes 35 s, and its main plans
+  are cut near 200 000 nodes instead of at the 500 000 cap, as live.
 - The planner client's no-answer check (fall back to an in-thread plan after the budget and 2 s) reads the search clock, so
   in the unit run a real worker thread that hangs is not given up on: the case ends at its timeout instead. In the bot
   the check is on the wall clock as before.
-- The flight route search and the coarse graph builds' own time stats are still on the wall clock; no unit test bounds
-  them (their tests pass a large `maxMs`).
+- The coarse graph builds' own time stats are still on the wall clock; no unit test bounds them. The flight route search
+  was too until 2026-12-01: under load a landing search was cut at 1 003 expanded and took another route. It now reads
+  the work clock (`routeClock`, 4 ms a reading), and so do the flight searches built from it (docs/testing.md "Time in
+  the unit run").
 - A new test that needs time passes a large `maxMs`, measures nodes, or goes into `test/perf`.
