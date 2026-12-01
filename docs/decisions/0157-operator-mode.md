@@ -93,8 +93,10 @@ not, so a disc of 4 chunks (the Realm's setting), whatever the bot's view distan
    is asked first with one `/testforblock <corner> air` each (it changes nothing; `sendable` takes it), before any
    save. A bound of 4 chunks alone would have needed no question, but would refuse boxes a server set to a larger
    simulation distance (BDS's `tick-distance` goes up to 12) runs without trouble; the question costs one command a
-   far corner (at most 4 a box, 8 for a clone) and only for a box past 4 chunks. The panel's preview stays
-   synchronous: a box past 4 chunks is asked when it runs, and refused with nothing changed.
+   far corner (at most 4 a box, 8 for a clone) and only for a box past 4 chunks. The chat's preview asks the same
+   question before it offers `yes` (2026-12-01: on the Realm a preview offered `!fill yes` for a box the run then
+   refused), and asks again when it runs (the bot may have moved). The panel's preview stays synchronous: a box past
+   4 chunks is asked when it runs, and refused with nothing changed.
 2. **What to do, plainly.** `out of the server's reach from me` with the corner and its distance, then: move the bot to
    the box's middle (`!goto x y z`) when the box fits within 4 chunks of the middle, split the box when the bot is at
    the middle already, both otherwise. `!goto near it` is said only for a box the world model lacks and that lies

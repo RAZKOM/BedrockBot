@@ -6,6 +6,7 @@ import { parseSettingValue, RuntimeSettings, describeSetting } from '../../../sr
 import { CONTAINER_BLOCKS } from '../../../src/skills/container/chest.ts';
 import { boxSpots, carveSpots, depositable, lidOpen, isShulkerBox, MIN_FREE_SLOTS, parseChest, Stash, stepLine, withSlotType, type StashSkills, isStashJunk, junkDropCount, shulkerSlotsUsed } from '../../../src/skills/container/stash.ts';
 import { DEFAULT_JUNK, pickHotbarVictim } from '../../../src/skills/survival/keeper.ts';
+import { ThrownItems, THROWN_BACK_MS } from '../../../src/skills/inventory/thrown.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
 const item =(name: string, count = 64): ItemStack => ({ name, count, networkId: 1, metadata: 0 });
@@ -36,6 +37,12 @@ interface Opts {
   breakBlocker?: (p: Vec3) => string | undefined;
   /** why the stash is held (a !test inv save waits). */
   held?: () => string | undefined;
+  /** StashDeps.throwAway (logged as `throw` / `walked away` around the drops). */
+  throwAway?: boolean;
+  /** StashDeps.cameBack. */
+  cameBack?: (name: string) => boolean;
+  /** Called after each drop with the kind and count (a pickup model). */
+  onDrop?: (name: string, n: number, slots: (ItemStack | null)[]) => void;
 }
 
 function harness(o: Opts) {
@@ -152,9 +159,21 @@ function harness(o: Opts) {
                 slots[i] = null;
               }
             }
+            if (n > 0) o.onDrop?.(name, n, slots);
             return { ok: n > 0, dropped: n, ...(n > 0 ? {} : { reason: 'none' }) };
           },
         }),
+    ...(o.throwAway
+      ? {
+          throwAway: async (drops: () => Promise<{ ok: boolean; dropped: number; reason?: string }>) => {
+            calls.push('throw');
+            const r = await drops();
+            calls.push('walked away');
+            return r;
+          },
+        }
+      : {}),
+    ...(o.cameBack ? { cameBack: o.cameBack } : {}),
     say: (m) => said.push(m),
     selectHotbar: (slot: number) => {
       selected = slot;
@@ -256,6 +275,53 @@ describe('stash step', () => {
     expect(await h.stash.ifFull({ label: 'mine', wanted: (n) => n === 'coal' })).toBe(true);
     expect(h.dropped).toEqual(['cobblestone', 'dirt']);
     expect(h.slots.filter((s) => s?.name === 'coal')).toHaveLength(1);
+  });
+
+  it('the junk is thrown in one throw away from the job and walked away from, not dropped at the feet', async () => {
+    const slots = [item('stone_pickaxe', 1), item('raw_iron', 3), ...Array.from({ length: 31 }, () => item('cobblestone')), item('dirt', 3), item('wheat_seeds', 1)];
+    const h = harness({ slots, throwAway: true });
+    expect(await h.stash.ifFull({ label: 'mine', wanted: (n) => n === 'raw_iron' })).toBe(true);
+    expect(h.calls).toEqual(['throw', 'walked away']);
+    expect(h.dropped).toEqual(['cobblestone', 'wheat_seeds']); // the 3 dirt are under the throwaway reserve
+  });
+
+  it('the junk loop cannot happen: what came back after a throw here is not thrown again; the job is told full (its trip or its end)', async () => {
+    // the Realm 2026-12-01: `dropped junk: 3 dirt, 1 wheat_seeds`, picked back up, dropped again, 18 times in 48 s
+    let t = 0;
+    const feet = { x: 0.5, y: 0, z: 0.5 };
+    const th = new ThrownItems({ position: () => feet, now: () => t });
+    let id = 100n;
+    const ids: bigint[] = [];
+    const h = harness({
+      slots: [item('stone_pickaxe', 1), item('raw_iron', 3), ...Array.from({ length: 32 }, () => item('cobblestone')), item('wheat_seeds', 1), item('wheat_seeds', 1)],
+      settings: { stashShulker: false },
+      cameBack: (n) => th.cameBack(n),
+      onDrop: (name, n) => {
+        th.expect(name, n);
+        const e = { runtimeId: ++id, uniqueId: id, type: 'minecraft:item', item: { name, networkId: 1, count: n, metadata: 0 }, pos: { x: 1, y: 0.2, z: 0.5 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, headYaw: 0, onGround: true, updatedAt: 0 };
+        th.added(e);
+        ids.push(e.runtimeId);
+      },
+    });
+    // the cobblestone is the produce here, so the junk is the two seed stacks
+    const wanted = (n: string) => n === 'raw_iron' || n === 'cobblestone';
+    let throws = 0;
+    for (let round = 0; round < 20; round++) {
+      const before = h.dropped.length;
+      const ok = await h.stash.ifFull({ label: 'mine', wanted });
+      throws += h.dropped.length - before;
+      // the pickup delay ends with the bot in reach: the server hands every thrown stack back
+      for (const rid of ids.splice(0)) th.taken(rid, true);
+      while (h.slots.some((s) => !s)) h.slots[h.slots.findIndex((s) => !s)] = item('wheat_seeds', 1);
+      t += 2500;
+      if (!ok) break;
+    }
+    expect(throws).toBe(1); // thrown once, never again here
+    expect(h.stash.stats.full).toBe(1);
+    expect(h.said.at(-1)).toContain('wheat_seeds came back after the last throw');
+    // far from there (or THROWN_BACK_MS later) it is junk again
+    t += THROWN_BACK_MS;
+    expect(th.cameBack('wheat_seeds')).toBe(false);
   });
 
   it('still full afterwards: false, the owner is told', async () => {

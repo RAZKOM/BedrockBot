@@ -444,7 +444,14 @@ stacks of cobblestone. The re-pack's junk is thrown from the job's spot, looking
 `!quarry`, `!tunnel` and `!mine`; the job's loop for `!gather` without a chest and `!farm` with no chest near the
 field) runs the trip:
 
-1. **Can a trip help?** No home: `NO_HOME_WHY`. A `!test inv` save holding the chests: `inventory full and the home
+0. **Is the job done?** A job that has what it was asked for never stashes or trips (`StashJob.done`: a `!mine` at
+   its count ends done where it stands, however full). On the Realm a mine at 8 of 8 with 2 slots free walked toward
+   a home 8 000 blocks off.
+1. **Can a trip help?** No home: `NO_HOME_WHY`. Home more than `TRIP_MAX_BLOCKS` (1 000) away sideways: `farWhy`,
+   `inventory full and home is 8193 blocks away: I only go home to unload by myself within 1000 blocks; !home go
+   sends me home, or !drop <item> makes room`, and the job ends partly done where it stands (1 000 blocks is about 11
+   minutes home and back; past it the walk is a journey the owner should choose; only this trip is capped: the
+   builder's fetch rounds and `!home go` walk any distance). A `!test inv` save holding the chests: `inventory full and the home
    chests are held (...)`. Home chests known and the unload plan stores nothing: no room in them (`NO_ROOM_WHY`) or
    everything carried is kit (`ALL_KIT_WHY`). No chest known at home yet: the trip goes and reads them there (a scan;
    none found: `NO_ROOM_WHY`).

@@ -467,6 +467,15 @@ describe.skipIf(!E2E)('operator mode: !fill, !empty, !clone, !structure, !undo (
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatch(/out of the server's reach \(commands\.testforblock\.outOfWorld\)$/);
       expect((await cmd('!undo'))[0]).toMatch(/^undo: nothing to undo/);
+      // the preview asks the same before it offers `yes` (the Realm 2026-12-01 offered `!fill yes` for a box the run refused)
+      const pv = await listed();
+      await cmd(`!fill ${words(far)} glass`);
+      const pline = await said(/^fill: /, pv);
+      note(`the preview past the reach: ${pline}`);
+      expect(pline).toBe(line);
+      const yes = await listed();
+      await cmd('!fill yes');
+      expect(await said(/^fill: /, yes)).toMatch(/^fill: cannot run it: nothing waits for a yes/);
       // inside the reach (4 chunks west): nothing asked, done; undone
       const near = box(X - 60, G, Z, X - 55, G, Z + 2);
       touched.push(near);

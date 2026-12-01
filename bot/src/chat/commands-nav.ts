@@ -31,6 +31,7 @@ import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { jobBy } from '../events/jobs.ts';
 import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
+import { canEatNow } from '../tasks/danger.ts';
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /** `!goto`'s walk: 1 hour (was 5 minutes); the supervisor's watchdog ends a walk that gets nowhere (tasks/process/watchdog.ts). */
@@ -190,8 +191,9 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         what = `${p.x} ${p.y} ${p.z}`;
       }
       reply(`walking to ${what}${now ? ' now' : ''}`);
-      // `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note
-      void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true }, `walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
+      // `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note;
+      // `besideDig` off: a natural block there is not dug out either (a waypoint on sand or an ore is a place, not a dig order)
+      void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true, besideDig: false },`walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
         // a note: it ended next to, under or within reach of a cell nobody stands in (gotoReply)
         if (r.ok) reply(gotoReply(what, r), 'quiet');
         else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
@@ -387,6 +389,8 @@ export interface StatusSource {
   by?: (p: Process) => string | undefined;
   health?: () => number | undefined;
   food?: () => number | undefined;
+  /** Something carried it may eat now (tasks/danger.ts canEatNow, as `!health` asks); undefined: not known. */
+  canEat?: () => boolean | undefined;
   position: () => Vec3 | undefined;
   dimension?: () => number | undefined;
   waypoints: () => readonly Waypoint[];
@@ -411,6 +415,8 @@ export function statusNow(s: StatusSource): StatusNow {
   }
   out.health = s.health?.();
   out.food = s.food?.();
+  const canEat = s.canEat?.();
+  if (canEat !== undefined) out.canEat = canEat;
   const pos = s.position();
   const dim = s.dimension?.() ?? 0;
   if (pos) {
@@ -522,6 +528,7 @@ export function registerNavCommands(d: NavCommandDeps): WaypointStore {
       queue: () => queueOf(task)?.view(0),
       by: jobBy,
       ...(mob ? { health: () => mob.world.self.health, food: () => mob.world.self.food, dimension: () => mob.world.self.dimension } : {}),
+      ...(mob ? { canEat: () => canEatNow(mob.world.inventory.slots, mob.world.self.health, mob.world.self.food) } : {}), // `nothing to eat`, as !health says it
       position: () => task.position(),
       waypoints: () => st.list(),
     });

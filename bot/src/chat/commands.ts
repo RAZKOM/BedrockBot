@@ -72,6 +72,8 @@ export interface StatusNow {
   next?: { what: string; more: number } | undefined;
   health?: number | undefined;
   food?: number | undefined;
+  /** Something carried it may eat now (absent: not known); false with food low adds `nothing to eat`, as `!health` says. */
+  canEat?: boolean | undefined;
   /** The waypoint near the feet (within NEAR_WAYPOINT) and how far, else the feet; the dimension when not the overworld. */
   where?: { waypoint?: string; dist?: number; pos?: Vec3; dimension?: string } | undefined;
 }
@@ -89,10 +91,10 @@ export function statusNowLines(s: StatusNow, prefix = '!'): string[] {
   const second: string[] = [];
   const at = whereText(s.where);
   if (at) second.push(at);
-  const v = vitalsOf({ health: s.health, food: s.food });
+  const v = vitalsOf({ health: s.health, food: s.food, canEat: s.canEat }); // the same call as !health
   const low: string[] = [];
   if (v.health !== null && healthLow(v)) low.push(`health ${v.health} of 20 (${v.healthWord})`);
-  if (v.food !== null && foodLow(v)) low.push(`food ${v.food} of 20 (${v.foodWord})`);
+  if (v.food !== null && foodLow(v)) low.push(`food ${v.food} of 20 (${v.foodWord}${v.noFood ? ', nothing to eat' : ''})`);
   if (low.length) second.push(low.join(', '));
   second.push(`${prefix}status all: details`);
   return [first.join('; '), second.join('; ')];

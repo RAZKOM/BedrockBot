@@ -863,13 +863,13 @@ describe('mine until n: the explore fallback, round after round', () => {
       steps = 0;
       expect(await t2.start({ block: 'iron_ore', count: 5 })).toBe('none_left');
       expect(t2.stats.rounds).toBe(1);
-      expect(mineEndLine(t2)).toBe('mine iron_ore: 0/5, no seen iron_ore left, explored 1 round (40 blocks dug)');
+      expect(mineEndLine(t2)).toBe('mine iron_ore: failed: got 0 of 5 iron_ore: no more iron_ore known near: explore further, or mine elsewhere; explored 1 round (40 blocks dug)');
       expect(t2.summary()).not.toMatch(/exploring/);
       // an explorer that refuses at once (not a branch ore, no layout): no round, no "explored" in the end line
       const t3 = new MineTask({ ...h.deps, mode: () => mode, explore: () => Promise.resolve(false), exploredBlocks: () => 0 });
       expect(await t3.start({ block: 'iron_ore', count: 5 })).toBe('none_left');
       expect(t3.stats.rounds).toBe(0);
-      expect(mineEndLine(t3)).toBe('mine iron_ore: 0/5, no seen iron_ore left');
+      expect(mineEndLine(t3)).toBe('mine iron_ore: failed: got 0 of 5 iron_ore: no more iron_ore known near: explore further, or mine elsewhere');
     });
   }
 

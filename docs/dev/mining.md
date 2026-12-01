@@ -61,8 +61,16 @@ dropped at a death. The afk task's Hotbar and Containers are shared (no second C
 A full inventory (fewer than 2 free slots, also at the start) pauses the task for the stash step (the stash chest, a
 carried shulker box, junk dropped; `!get coal 4` is the front door for mining, docs/dev/get.md "Stash") and resumes it.
 Still full, it walks home, unloads there and walks back, then goes on (docs/home.md "A full inventory is a trip
-home"). With no home set or no home chest with room the job ends partly done with why:
+home"). With no home set, no home chest with room or home more than `TRIP_MAX_BLOCKS` (1 000) away the job ends
+partly done with why:
 `mine coal_ore: failed after 2/4 (inventory full and no home chest has room: put a chest at home, or !home set)`.
+A mine at its count never stashes or trips (the stash job's `done`): it ends done where it stands.
+
+The end line and the job's note are one result (`mineEnd`, tasks/process/mine.ts): `mineShort` says why it ended
+short with what to do, `mineExtras` adds the skips and the explore rounds, and when branch mining was not started
+(`branchSkipOf`: the ore is mined at another height, the bot is inside the base) that reason and its advice are in
+both (`bring me up into the mountains, then run it again`), not only in the log. The chat's line is
+`mine <ore>: <state word>: <why>` (commands-farm.ts `mineEndLine`); a quota of several kinds keeps its own line.
 An ore within reach whose approach plan leads nowhere (buried under the floor) is not skipped as unreachable: its line
 of sight is dug instead (one line in `mineOne`).
 

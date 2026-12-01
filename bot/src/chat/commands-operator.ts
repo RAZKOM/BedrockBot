@@ -564,11 +564,23 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const c = checkPlan(plan, facts());
     if (c.refusal) return reply(c.refusal);
     const l = previewLines(plan, c, plan.undo ? agoWords(now() - plan.undo.at) : undefined);
-    reply(l.summary);
-    if (l.careful) reply(l.careful);
-    if (yes) return startJob(cmd, plan.label, (g) => execute(plan, g), reply);
-    pending.set(key, { plan, at: now() });
-    reply(l.hint);
+    if (yes) {
+      reply(l.summary);
+      if (l.careful) reply(l.careful);
+      return startJob(cmd, plan.label, (g) => execute(plan, g), reply); // the run asks the reach itself
+    }
+    // the reach before a `yes` is offered (the run's own check: one /testforblock per far corner, about 44 ms each, none
+    // for a box near the bot): the Realm 2026-12-01 offered `!fill yes` for a box the server then refused
+    const show = (): void => {
+      reply(l.summary);
+      if (l.careful) reply(l.careful);
+      pending.set(key, { plan, at: now() });
+      reply(l.hint);
+    };
+    const boxes = [...plan.changes, ...plan.reads];
+    const self = facts().self;
+    if (!self || farCorners(boxes, self).length === 0) return show(); // within the reach every server has: at once, nothing asked
+    void reachCheck(cmd, boxes).then((far) => (far ? reply(far) : show()), show); // no answer: the run asks again
   };
 
   const confirm = (cmd: OperatorCommand, answer: 'yes' | 'no', sender: Sender, reply: Reply): void => {

@@ -562,6 +562,16 @@ portal; the other was open air over a lone block left in a dug-out pit.
     air, and the reply was that walk's. Open, and the flight's: a ledge on a floor the walk reaches is a takeoff
     site.
 
+## Addendum: `!goto` digs nothing out of its goal (2026-12-01)
+
+70. **A natural block in a `!goto` goal ends next to it too.** Point 55 dug a natural block in the goal cell (and a
+    natural block where the head goes) when the walk may break blocks, so the body stood in the cell. On the Realm
+    `!goto` into natural sand dug the sand out and said `arrived at`, while the waypoint guide promised the bot stops
+    next to a block it cannot stand in. A player sent to a cell inside a hillside expects the bot beside it, not a
+    hole: digging is `!mine`'s and `!quarry`'s. `GotoOptions.besideDig` (default true) keeps point 55 for the other
+    callers of `beside`; `!goto` passes false, so a natural block in the cell or at the head is ended next to like a
+    built one, with the same note. The walk to it still digs its way where `allowBreak` lets it.
+
 ## Measured: the reach bench and the cause classes
 
 The rules: docs/dev/pathfinding.md "Reachability". The bench on this PC, the worker's budgets scaled to the owner's

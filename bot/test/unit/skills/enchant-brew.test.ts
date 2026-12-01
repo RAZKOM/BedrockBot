@@ -4,7 +4,7 @@
 // one round at the stand against fakes, and the roles.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseBrewCommand, parseEnchantArgs } from '../../../src/chat/commands-enchant.ts';
+import { bottleRoomWhy, bottleSlots, fillWhy, NO_BOTTLE_ROOM, parseBrewCommand, parseEnchantArgs } from '../../../src/chat/commands-enchant.ts';
 import { COMMAND_ROLES, requiredRole } from '../../../src/chat/roles.ts';
 import { Brewer, holdsWords } from '../../../src/skills/brew/brewer.ts';
 import { brewSteps, missingLine, parseBrewArgs, planBrew, potionText, POTIONS, requestText, shortOf, type BrewRequest } from '../../../src/skills/brew/recipes.ts';
@@ -579,6 +579,26 @@ describe('the enchant job', () => {
     slots[1] = item('lapis_lazuli', { count: 3 });
     const t = enchantDeps(slots, { level: 30 });
     expect((await new EnchantJob({ item: 'iron_sword', ask: { kind: 'best' }, owner: false }).run(t.d, () => false)).line).toMatch(/^enchant: no enchanting table within 48 blocks that I can see: go near one, or name a waypoint by it/);
+  });
+});
+
+describe('water bottles need a slot each', () => {
+  it('a full inventory is refused before the walk to the water, with the true reason and what to do; the last glass bottle fills in place', () => {
+    // the Realm 2026-12-01: 3 glass bottles, 1 free slot: all 3 filled, one fell, the line blamed the bottles
+    expect(bottleSlots(3, 3)).toBe(2);
+    expect(bottleSlots(3, 16)).toBe(3);
+    expect(bottleSlots(1, 1)).toBe(0);
+    expect(bottleRoomWhy(3, 3, 1)).toBe('no room: water bottles do not stack, 2 free slots are needed and 1 is free; make room (!drop <item>, or !unload at home), then brew again');
+    expect(bottleRoomWhy(1, 4, 0)).toBe('no room: water bottles do not stack, 1 free slot is needed and none is free; make room (!drop <item>, or !unload at home), then brew again');
+    expect(bottleRoomWhy(3, 3, 2)).toBeUndefined();
+    expect(bottleRoomWhy(1, 1, 0)).toBeUndefined();
+    // stopped short: the bottles, then the room, then the water
+    expect(fillWhy(0, true)).toBe('no glass bottles left');
+    expect(fillWhy(2, false)).toBe(NO_BOTTLE_ROOM);
+    expect(fillWhy(2, true)).toBe('the water did not fill them');
+    const src = readFileSync(new URL('../../../src/chat/commands-enchant.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/bottleRoomWhy\(n, inv\.count\(GLASS_BOTTLE\), inv\.freeSlots\(\)\.length\)/);
+    expect(src).toMatch(/inv\.count\(GLASS_BOTTLE\) <= 0 \|\| !room\(\)\) break/);
   });
 });
 

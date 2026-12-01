@@ -13,7 +13,7 @@ import type { Logger } from '../log.ts';
 import { createFarmer } from '../skills/farm/index.ts';
 import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
 import { homeControlOf } from './commands-home.ts';
-import { homeTripFor } from '../skills/home/trip.ts';
+import { homeTripFor, tooFarToUnload } from '../skills/home/trip.ts';
 import { kindNames, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
 import { itemCountPairs, resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { blockMining } from '../data/mining.ts';
@@ -23,10 +23,11 @@ import { useCachedForests, type GatherWoodTask } from '../tasks/gatherWood.ts';
 import type { Mobility } from '../tasks/mobility.ts';
 import { FarmProcess } from '../tasks/process/farm.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
-import { MineProcess } from '../tasks/process/mine.ts';
+import { MineProcess, mineEnd } from '../tasks/process/mine.ts';
+import { stateWord } from '../tasks/process/result.ts';
 import { Containers } from '../world/containers.ts';
 import { Hotbar } from '../world/hotbar.ts';
-import type { ItemStack, PacketSource } from '../world/types.ts';
+import type { ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import type { Chat } from './chat.ts';
 import type { ChatLine } from './text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
@@ -180,20 +181,11 @@ export function mineEndLine(m: MineTask): string {
   }
   const name = m.quotas[0]?.label === 'ores' ? 'ores' : ([...m.names][0] ?? m.opts?.block ?? '?'); // `ores`
   const want = m.opts?.count ?? 0;
-  switch (m.state) {
-    case 'done':
-      return `mine ${name}: ${s.mined}/${want} done`;
-    case 'none_left':
-      return `mine ${name}: ${s.mined}/${want}, no seen ${name} left${s.unsafe.length ? ` (${s.unsafe.length} skipped as unsafe)` : ''}${s.skipped.length ? ` (${s.skipped.length} skipped: ${s.skipped[s.skipped.length - 1]!.why})` : ''}${exploredText(m)}`; // the skip reason; how far it explored
-    case 'low_health':
-      return `mine ${name}: stopped at ${s.mined}/${want}, health low`;
-    case 'no_pickaxe':
-      return `mine ${name}: stopped at ${s.mined}/${want}, ${m.lastError ?? 'no pickaxe'}`; // e.g. the pickaxe set aside to be mended
-    case 'stopped':
-      return `mine ${name}: stopped after ${s.mined}/${want}`;
-    default:
-      return `mine ${name}: ${m.state} after ${s.mined}/${want}${m.lastError ? ` (${m.lastError})` : ''}`;
-  }
+  if (m.state === 'done') return `mine ${name}: ${s.mined}/${want} done`;
+  if (m.state === 'stopped') return `mine ${name}: stopped after ${s.mined}/${want}`;
+  // the why of the job's result (tasks/process/mine.ts mineEnd): the note, the queue and the panel say the same words
+  const r = mineEnd(m, m.state, want);
+  return `mine ${name}: ${stateWord(r.state)}: ${r.why ?? `${s.mined}/${want}`}`;
 }
 
 /** `, explored 3 rounds (420 blocks dug)` when the job ran the explore fallback, else empty. */
@@ -375,7 +367,9 @@ export function registerFarmCommands(deps: FarmCommandDeps): FarmCommandsResult 
         void p.result.then((s) => {
           if (s !== 'stopped') onEnd(mineEndLine(mine));
           // a full inventory away from home: go home and unload rather than idle where the job stopped (Realm death 2026-11-05)
-          if (s === 'failed' && mine.lastError?.startsWith('inventory full')) deps.returnHome?.('mine: inventory full');
+          // never past the trip's cap: the end line said `!home go sends me home` (an e2e walked 5 000 blocks after it)
+          const home = (deps.task as { home?: { get(): Vec3 | undefined } } | undefined)?.home?.get();
+          if (s === 'failed' && mine.lastError?.startsWith('inventory full') && !tooFarToUnload(mob.position(), home)) deps.returnHome?.('mine: inventory full');
         });
         return `${startText(block, n, kinds)}${pm.paused ? ' (held: !resume)' : ''}`;
       },

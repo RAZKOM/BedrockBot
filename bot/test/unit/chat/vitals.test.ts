@@ -1,6 +1,7 @@
 // Health and food in words (chat/vitals.ts, docs/survival.md "Health and food in words"): the rounding, each word at
 // its threshold, and every place that shows the two bars (`!health`, `!status`, the panel's state and Now strip) saying
 // the same numbers and words.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
 import { registerHardeningCommands, statusNowLines } from '../../../src/chat/commands.ts';
@@ -125,6 +126,17 @@ describe('every place agrees', () => {
       expect(red('v-health'), tag).toBe(v.healthWord === 'critical');
       expect(red('v-food'), tag).toBe(v.foodWord === 'hungry' || v.foodWord === 'starving');
     }
+  });
+
+  it('!status says `nothing to eat` exactly as !health does (the same vitalsOf call with canEat)', () => {
+    // the Realm 2026-12-01: !health `food 0 of 20 (starving, nothing to eat)`, !status only `food 0 of 20 (starving)`
+    expect(statusNowLines({ health: 3.3, food: 0, canEat: false })[1]).toBe('health 3.3 of 20 (critical), food 0 of 20 (starving, nothing to eat); !status all: details');
+    expect(healthReply({ health: 3.3, food: 0, canEat: false })).toContain('food 0 of 20 (starving, nothing to eat)');
+    expect(statusNowLines({ health: 20, food: 4, canEat: true })[1]).toBe('food 4 of 20 (hungry); !status all: details');
+    expect(statusNowLines({ health: 20, food: 4 })[1]).toBe('food 4 of 20 (hungry); !status all: details'); // not known: never said
+    expect(statusNowLines({ health: 20, food: 20, canEat: false })[1]).toBe('!status all: details'); // fed: nothing to say
+    const nav = readFileSync(new URL('../../../src/chat/commands-nav.ts', import.meta.url), 'utf8');
+    expect(nav).toMatch(/canEat: \(\) => canEatNow\(mob\.world\.inventory\.slots, mob\.world\.self\.health, mob\.world\.self\.food\)/);
   });
 
   it('the panel state of a dead bot says dead', () => {

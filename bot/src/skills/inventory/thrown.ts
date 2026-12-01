@@ -12,9 +12,16 @@
 //      first; an add_item_entity of that item spawned at the bot's body within THROWN_MATCH_MS is the throw, and its
 //      runtime id is skipped by every collect for THROWN_KEEP_MS (the despawn time of an item). Matched by entity id, so
 //      a zombie's rotten flesh dropped next to the bot's own is still picked up;
-//   2. the body (`throwAway`, the room chore's junk and stone steps): it faces a free direction (no block within 3 cells
-//      at the feet and the head, so the throw does not bounce back), looks a little up, drops, and walks out of reach of
-//      what it threw (at least THROW_AWAY_R blocks) before the pickup delay ends.
+//   2. the body (`throwAway`, the room chore's junk and stone steps, the stash step's junk): it faces a free direction
+//      (no block within 3 cells at the feet and the head, so the throw does not bounce back), looks a little up, drops,
+//      and walks out of reach of what it threw (at least THROW_AWAY_R blocks) before the pickup delay ends. That walk
+//      never digs or places: a walk that digs out of a tunnel hands back the very blocks it threw (the Realm
+//      2026-12-01: 80, 4, 84, 6 and 85 cobblestone thrown in 18 s);
+//   3. what came back is not thrown again there: a take_item_entity of one of the bot's own throws by the bot itself
+//      (the body stood in it after all) marks the kind and the place for THROWN_BACK_MS (`cameBack`). Every thrower asks
+//      first (the stash step, the room chore, the keeper's junk at 36 of 36) and leaves that kind alone there, so a
+//      throw and its pickup cannot loop (the Realm 2026-12-01: a mine threw the same 3 dirt and 1 wheat seeds 18 times
+//      in 48 s and got nowhere). An owner's `!drop` is not asked: it is a person's order.
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -31,6 +38,10 @@ export const THROWN_SPAWN_Y: readonly [number, number] = [-0.5, 2.5];
 export const THROW_AWAY_R = 4;
 /** Thrown items nearer than this after the drop send the body away (blocks, sideways). */
 export const THROW_CLEAR_R = 3;
+/** A kind the bot picked back up after throwing it is not thrown again near there this long (ms). */
+export const THROWN_BACK_MS = 2 * 60_000;
+/** ... within this many blocks (sideways) of where it was thrown: the walk away is 4, a job's few steps more. */
+export const THROWN_BACK_R = 8;
 
 interface Pending {
   name: string;
@@ -42,10 +53,12 @@ interface Pending {
 /** The item actors the bot threw itself (one per bot, registered under its inventory model: `thrownFor`). */
 export class ThrownItems {
   private readonly pending: Pending[] = [];
-  private readonly ids = new Map<bigint, { name: string; count: number; until: number }>();
+  private readonly ids = new Map<bigint, { name: string; count: number; until: number; at: Vec3 | undefined }>();
+  /** Kinds the bot picked back up after throwing them: where they were thrown, until when they stay unthrown there. */
+  private readonly back: { name: string; at: Vec3 | undefined; until: number }[] = [];
   private readonly now: () => number;
   private readonly position: () => Vec3 | undefined;
-  readonly stats = { expected: 0, matched: 0 };
+  readonly stats = { expected: 0, matched: 0, back: 0 };
 
   constructor(o: { position: () => Vec3 | undefined; now?: () => number }) {
     this.position = o.position;
@@ -69,7 +82,7 @@ export class ThrownItems {
     const p = this.pending.find((x) => x.name === name && x.left > 0 && spawnedAt(e.pos, x.feet));
     if (!p) return;
     p.left -= e.item.count;
-    this.ids.set(e.runtimeId, { name, count: e.item.count, until: t + THROWN_KEEP_MS });
+    this.ids.set(e.runtimeId, { name, count: e.item.count, until: t + THROWN_KEEP_MS, at: p.feet });
     this.stats.matched++;
   }
 
@@ -82,6 +95,24 @@ export class ThrownItems {
     return false;
   }
 
+  /** An item actor was taken (take_item_entity): one of the bot's throws taken by the bot itself came back. */
+  taken(runtimeId: bigint, byBot: boolean): void {
+    const x = this.ids.get(runtimeId);
+    if (!x) return;
+    this.ids.delete(runtimeId);
+    if (!byBot || x.until <= this.now()) return;
+    this.back.push({ name: x.name, at: x.at ?? this.position(), until: this.now() + THROWN_BACK_MS });
+    this.stats.back++;
+  }
+
+  /** Did a throw of `name` near `at` (default: the feet now) come back within THROWN_BACK_MS? Then it is not thrown there again. */
+  cameBack(name: string, at: Vec3 | undefined = this.position()): boolean {
+    const t = this.now();
+    this.trim(t);
+    const n = bare(name);
+    return this.back.some((b) => b.name === n && (!b.at || !at || Math.hypot(b.at.x - at.x, b.at.z - at.z) <= THROWN_BACK_R));
+  }
+
   /** The runtime ids thrown and still remembered. */
   list(): bigint[] {
     this.trim(this.now());
@@ -91,6 +122,7 @@ export class ThrownItems {
   private trim(t: number): void {
     for (let i = this.pending.length - 1; i >= 0; i--) if (t - this.pending[i]!.at > THROWN_MATCH_MS || this.pending[i]!.left <= 0) this.pending.splice(i, 1);
     for (const [id, x] of this.ids) if (x.until <= t) this.ids.delete(id);
+    for (let i = this.back.length - 1; i >= 0; i--) if (this.back[i]!.until <= t) this.back.splice(i, 1);
     while (this.ids.size > 512) this.ids.delete(this.ids.keys().next().value!);
   }
 }
@@ -171,6 +203,31 @@ export interface ThrowAwayResult {
   seen: number;
 }
 
+/** The walking bot as throwAway uses it (the commands' Mobility). */
+export interface ThrowBody {
+  position(): Vec3 | undefined;
+  world: { blockAt(p: Vec3): { name: string; boxes: readonly unknown[] } | undefined; readonly entities: ReadonlyMap<bigint, EntityInfo> };
+  skills: { lookAt(p: Vec3): Promise<void>; goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult> };
+  loop: { waitTicks(n: number): Promise<void> };
+}
+
+/** throwAway's deps from the walking bot, the bot's ThrownItems and the drops to run. */
+export function throwDeps(mob: ThrowBody, thrown: () => ThrownItems | undefined, drop: ThrowAwayDeps['drop']): ThrowAwayDeps {
+  return {
+    position: () => mob.position(),
+    solidAt: (p) => {
+      const b = mob.world.blockAt(p);
+      return b && b.name !== 'unknown' ? b.boxes.length > 0 : undefined;
+    },
+    lookAt: (p) => mob.skills.lookAt(p),
+    waitTicks: (n) => mob.loop.waitTicks(n),
+    drop,
+    thrown,
+    entities: () => mob.world.entities,
+    goto: (g, o) => mob.skills.goto(g, o),
+  };
+}
+
 /** Face a free direction, drop, and walk out of reach of what was thrown (see the file comment). */
 export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   const feet = d.position();
@@ -198,7 +255,8 @@ export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   if (!at || items.length === 0) return out;
   if (!items.some((e) => Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < THROW_CLEAR_R)) return out;
   const from = (): Vec3[] => mine().map((e) => e.pos);
-  const g = await d.goto({ type: 'runAway', from: () => from(), r: THROW_AWAY_R }, { timeoutTicks: 120 });
+  // never digs or places: blocks dug on the way out are the very kind thrown (the Realm 2026-12-01, a tunnel)
+  const g = await d.goto({ type: 'runAway', from: () => from(), r: THROW_AWAY_R }, { timeoutTicks: 120, allowBreak: false, allowPlace: false, digWay: false });
   out.away = g.ok ? 'ok' : (g.reason ?? 'failed');
   return out;
 }

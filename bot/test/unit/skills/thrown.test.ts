@@ -2,7 +2,7 @@
 // (by entity id: time, place and item), the throw's direction (a free one, not into a wall), and the walk out of reach.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_KEEP_MS, THROWN_MATCH_MS } from '../../../src/skills/inventory/thrown.ts';
+import { setThrown, THROW_AWAY_R, throwAway, throwDirection, thrownFor, ThrownItems, THROWN_BACK_MS, THROWN_BACK_R, THROWN_KEEP_MS, THROWN_MATCH_MS } from '../../../src/skills/inventory/thrown.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
 
@@ -48,6 +48,41 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     expect([1n, 2n, 3n, 4n, 5n].map((i) => th.has(i))).toEqual([false, false, false, false, false]);
   });
 
+  it('a throw the bot picked back up marks its kind near there for THROWN_BACK_MS; another\'s pickup, a merge or a far place does not', () => {
+    let t = 0;
+    let pos: Vec3 = { ...feet };
+    const th = new ThrownItems({ position: () => pos, now: () => t });
+    th.expect('dirt', 3);
+    th.added(ent(1n, 'dirt', 3, { x: 10.5, y: 65.3, z: 10.5 }));
+    th.expect('wheat_seeds', 1);
+    th.added(ent(2n, 'wheat_seeds', 1, { x: 10.5, y: 65.3, z: 10.5 }));
+    th.taken(2n, false); // another player took the seeds
+    expect(th.cameBack('wheat_seeds')).toBe(false);
+    th.taken(9n, true); // not a throw of the bot's
+    expect(th.cameBack('dirt')).toBe(false);
+    th.taken(1n, true); // the bot stood in its own dirt when the pickup delay ended
+    expect(th.cameBack('minecraft:dirt')).toBe(true);
+    expect(th.cameBack('cobblestone')).toBe(false);
+    pos = { x: feet.x + THROWN_BACK_R + 1, y: 64, z: feet.z }; // walked on: not here
+    expect(th.cameBack('dirt')).toBe(false);
+    pos = { x: feet.x + THROWN_BACK_R - 1, y: 64, z: feet.z };
+    expect(th.cameBack('dirt')).toBe(true);
+    t += THROWN_BACK_MS;
+    expect(th.cameBack('dirt')).toBe(false);
+    expect(th.stats.back).toBe(1);
+  });
+
+  it('every thrower asks cameBack first: the stash step, the room chore, the home junk throw, the keeper at 36 of 36; the tracker reports takes', () => {
+    const src = (p: string) => readFileSync(new URL(`../../../src/${p}`, import.meta.url), 'utf8');
+    expect(src('chat/commands-get.ts')).toMatch(/cameBack: \(n\) => survivalKitOf\(d\.task\)\?\.thrown\?\.cameBack\(n\)/);
+    expect(src('chat/commands-get.ts')).toMatch(/throwAway: \(drops\) => throwAway\(throwDeps\(/);
+    const home = src('chat/commands-home.ts');
+    expect(home.match(/k\.thrown\?\.cameBack\(/g)).toHaveLength(2);
+    expect(src('skills/survival/keeper.ts')).toMatch(/st\.kind !== 'drop' \|\| !this\.d\.thrown\?\.\(\)\?\.cameBack\?\.\(st\.item\)/);
+    expect(src('skills/survival/index.ts')).toMatch(/onTake\?\.\(\(e, by\) => t\.taken\(e\.runtimeId, by === world\.self\.runtimeId\)\)/);
+    expect(src('world/entities.ts')).toMatch(/for \(const fn of \[\.\.\.this\.takeFns\]\) fn\(e, toBigInt\(p\.target\)\)/);
+  });
+
   it('registered under the inventory model (one per bot), the collector reads it there (BotSkills.collect)', () => {
     const inv = {};
     const th = new ThrownItems({ position: () => feet });
@@ -60,7 +95,7 @@ describe('ThrownItems: the bot\'s own throws by entity id', () => {
     const kit = readFileSync(new URL('../../../src/skills/survival/index.ts', import.meta.url), 'utf8');
     expect(kit).toMatch(/entityTracker\.onAdd\(\(e\) => t\.added\(e\)\)/);
     const home = readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
-    expect(home).toMatch(/drop: async \(name, count(, slots)?\) => \{[\s\S]{0,300}throwAway\(/);
+    expect(home).toMatch(/drop: async \(name, count(, slots)?\) => \{[\s\S]{0,500}throwAway\(/);
   });
 });
 
@@ -129,6 +164,18 @@ describe('throwAway: face, drop, walk out of reach', () => {
       expect(g.r).toBe(THROW_AWAY_R);
       expect(typeof g.from === 'function' ? g.from() : g.from).toEqual([{ x: feet.x + 1.2, y: 64.1, z: feet.z }]);
     }
+  });
+
+  it('the walk away never digs or places: blocks dug on the way out are the kind just thrown', async () => {
+    const s = setUp({ x: feet.x + 1.2, y: 64.1, z: feet.z });
+    let opts: unknown;
+    const goto = s.deps.goto;
+    s.deps.goto = (g: NavGoal, o?: unknown) => {
+      opts = o;
+      return goto(g);
+    };
+    await throwAway(s.deps);
+    expect(opts).toMatchObject({ allowBreak: false, allowPlace: false, digWay: false });
   });
 
   it('no walk when the throw carried them out of reach', async () => {

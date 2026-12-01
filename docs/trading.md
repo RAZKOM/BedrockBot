@@ -67,7 +67,7 @@ has not, with a book bought from a librarian when the bot has none.
 
 | Command | What it does |
 |---|---|
-| `!mending status` | Which of the bot's gear has Mending and which has not: carried and worn, in its carried shulker boxes, in the chests at home it has read. Then the Mending books it has, and those the librarians it knows sell, cheapest first, with how long ago each was read; its level and the nearest anvil. |
+| `!mending status` | Which of the bot's gear has Mending and which has not: carried and worn, in its carried shulker boxes, in the chests at home it has read. The same item in the same place is counted once (`Mending on 3 netherite pickaxes (2031, 1200 and 10 uses left)`), with the uses left only when they differ; a chest item whose enchantments were not read yet says `(Mending not checked yet: !chests scan checks)`. Then the Mending books it has, and those the librarians it knows sell, cheapest first, with how long ago each was read; its level and the nearest anvil. |
 | `!mending <item>` | Puts Mending on that item (`!mending iron_pickaxe`): one in the hand or carried first, then one worn, in a carried box, in the chests at home. |
 | `!mending slot <n>` | The item in that inventory slot (0 to 35, `!inv` lists them). The owner's only. |
 | `!mending all` | Every piece carried or worn that can take Mending, the cheapest first, until a book, the emeralds or the levels run out. |

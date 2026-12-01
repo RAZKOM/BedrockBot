@@ -11,6 +11,13 @@
 //            is absent on it, verified with truth:getinv.)
 //   chest    the same with `!set stashChest <x y z>` (a chest 10 blocks away): 27 stacks go into the
 //            chest (truth:container), the shulker box stays in the inventory, empty
+//   count    `!mine coal_ore 1` with 2 slots free and a home 60 blocks off: the coal leaves 1 free, the job ends
+//            `1/1 done` where it stands, no stash attempt, no trip
+//   far      `!mine coal_ore 3` with 1 slot free and a home 5 000 blocks off: the trip is refused with why and what to
+//            do, the job ends where it stands, and the walk home after a full-inventory end does not start either
+//   junk     a closed stone room (3 x 3 inside), 64 rotten flesh and 1 slot free, `!mine coal_ore 2`: the stash step
+//            throws the flesh at most once (it comes back: not thrown again there, by the stash nor the room chore), and
+//            the walk away digs no wall
 // Env: GET_BDS_HOST / GET_BDS_PORT / GET_BDS_CONTAINER (get-truth.ts), GET_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
@@ -190,4 +197,128 @@ describe.skipIf(!E2E)('@bds get: the stash step (Track AD)', () => {
       await clearArea(b.truth, at, 16, 6).catch(() => undefined);
     }
   }, 300_000);
+
+  /** Pickaxe (slot 0) and `blocks` stacks of iron blocks (neither junk nor a throwaway block: the stash moves none). */
+  async function nearlyFull(blocks: number, extra?: [string, number]): Promise<void> {
+    const b = bot!;
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    if (extra) await b.truth.ok('give', [b.name, extra[0], extra[1]]);
+    const s = await b.truth.stuff(b.name, 'iron_block', blocks);
+    expect(s.stacks).toBe(blocks);
+    const inv = b.built.mobility!.world.inventory;
+    const free = 35 - blocks - (extra ? 1 : 0);
+    await until(() => (inv.freeSlots().length === free ? true : undefined), 10_000, `${free} free slots in the model`);
+  }
+
+  /** Coal ore let into the floor at these offsets from `at` (mined from beside it: nothing else dug). */
+  async function floorOres(at: { x: number; z: number }, offsets: readonly [number, number][]): Promise<void> {
+    const b = bot!;
+    await clearArea(b.truth, at, 10, 6);
+    for (const [dx, dz] of offsets) await truthLoaded(b.truth, 'set', [at.x + dx, F - 1, at.z + dz, 'coal_ore']);
+  }
+
+  it('a mine at its count with the inventory full after it ends done where it stands: no stash, no trip home', async () => {
+    // the Realm 2026-12-01: a mine at 8 of 8 with 2 slots free started a trip toward a home 8 000 blocks away
+    const b = bot!;
+    const at = { x: area.x + 80, z: area.z };
+    const start = { x: at.x + 0.5, y: F, z: at.z + 0.5 };
+    await teleport(b, start);
+    await floorOres(at, [[2, 0]]);
+    b.task.home!.set({ x: at.x - 60, y: F, z: at.z }); // a home a walk would go to
+    try {
+      await nearlyFull(33); // 2 free: the coal takes one, then 1 free (under the stash step's 2)
+      const stash = stashFor(b.processes)!;
+      const n0 = stash.attempts.length;
+      const from = b.said.length;
+      const t0 = Date.now();
+      await b.command('!mine coal_ore 1');
+      const end = await b.reply((s) => s.startsWith('mine '), from, 120_000);
+      await sleep(3000); // a stash step or a trip would start within this
+      const replies = b.said.slice(from);
+      const pos = b.task.position()!;
+      notes.push(`count: ${replies.join(' | ')}; ${((Date.now() - t0) / 1000).toFixed(1)} s; stash attempts ${stash.attempts.length - n0}; at ${hdist2(pos, start).toFixed(1)} from the start; free ${b.built.mobility!.world.inventory.freeSlots().length}`);
+      expect(end).toMatch(/^mine coal_ore: 1\/1 done( \(!unload at home\))?$/); // the hint to unload, no trip
+      expect(stash.attempts.length - n0).toBe(0);
+      expect(replies.filter((l) => /inventory full|unloading at home/.test(l))).toEqual([]);
+      expect(hdist2(pos, start)).toBeLessThan(6);
+      expect(b.built.mobility!.world.inventory.freeSlots().length).toBeLessThan(2);
+    } finally {
+      b.task.home!.set(undefined);
+      await clearArea(b.truth, at, 10, 6).catch(() => undefined);
+    }
+  }, 200_000);
+
+  it('a home more than 1000 blocks off: the trip is refused with why and what to do, the job ends where it stands and nothing walks home after it', async () => {
+    const b = bot!;
+    const at = { x: area.x + 120, z: area.z };
+    const start = { x: at.x + 0.5, y: F, z: at.z + 0.5 };
+    await teleport(b, start);
+    await floorOres(at, [[2, 0], [2, 2], [2, -2]]);
+    b.task.home!.set({ x: at.x + 5000, y: F, z: at.z });
+    try {
+      await nearlyFull(34); // 1 free: the stash step runs before the first coal
+      const from = b.said.length;
+      const logFrom = b.logs.length;
+      await b.command('!mine coal_ore 3');
+      const end = await b.reply((s) => s.startsWith('mine '), from, 120_000);
+      await sleep(5000); // nothing walks off toward that home after the end either
+      const replies = b.said.slice(from);
+      const pos = b.task.position()!;
+      notes.push(`far home: ${replies.join(' | ')}; at ${hdist2(pos, start).toFixed(1)} from the start 5 s after the end`);
+      notes.push(`far home log:\n    ${b.logs.slice(logFrom).filter((l) => /home|trip|goto|walk|guard|process/i.test(l)).slice(-40).join('\n    ')}`);
+      expect(end).toMatch(/^mine coal_ore: failed: got 0 of 3 coal_ore: inventory full and home is 50\d\d blocks away: I only go home to unload by myself within 1000 blocks; !home go sends me home, or !drop <item> makes room/);
+      expect(replies.filter((l) => l.includes('unloading at home'))).toEqual([]);
+      expect(hdist2(pos, start)).toBeLessThan(6);
+    } finally {
+      b.task.home!.set(undefined);
+      await clearArea(b.truth, at, 10, 6).catch(() => undefined);
+    }
+  }, 200_000);
+
+  it('junk thrown in a closed room that comes back is not thrown again there, and the walk away digs no wall', async () => {
+    // the Realm 2026-12-01: in a tunnel the throw's walk away dug stone (more junk) and the same junk went round for minutes
+    const b = bot!;
+    const at = { x: area.x + 160, z: area.z };
+    const start = { x: at.x + 0.5, y: F, z: at.z + 0.5 };
+    await teleport(b, { ...start, y: F + 6 });
+    await floorOres(at, [[1, 0], [-1, 0]]);
+    // a stone room of 3 x 3 inside, 2 high, roofed: no way 4 blocks away without digging
+    await truthLoaded(b.truth, 'fill', [at.x - 2, F, at.z - 2, at.x + 2, F + 2, at.z + 2, 'stone']);
+    await truthLoaded(b.truth, 'fill', [at.x - 1, F, at.z - 1, at.x + 1, F + 1, at.z + 1, 'air']);
+    await teleport(b, start);
+    try {
+      await nearlyFull(33, ['rotten_flesh', 64]); // 1 free: the stash step throws the rotten flesh
+      const stash = stashFor(b.processes)!;
+      const n0 = stash.attempts.length;
+      const from = b.said.length;
+      const logFrom = b.logs.length;
+      const t0 = Date.now();
+      await b.command('!mine coal_ore 2');
+      const end = await b.reply((s) => s.startsWith('mine '), from, 180_000).catch(() => 'none');
+      await b.command('!mine stop');
+      await sleep(1500);
+      const attempts = stash.attempts.slice(n0);
+      const thrown = attempts.flatMap((a) => a.steps).filter((s) => s.kind === 'drop' && (s.moved.rotten_flesh ?? 0) > 0).length;
+      const notAgain = b.logs.slice(logFrom).filter((l) => l.includes('not throwing rotten_flesh again here'));
+      let walls = 0;
+      for (const [dx, dz] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -1], [2, 1]] as const)
+        for (const dy of [0, 1]) {
+          const t = String((await truthLoaded<{ typeId: string }>(b.truth, 'block', [at.x + dx, F + dy, at.z + dz])).typeId);
+          if (t === 'minecraft:stone') walls++;
+          else notes.push(`junk loop: wall cell ${dx} ${dy} ${dz} is ${t}`);
+        }
+      notes.push(`junk loop attempts: ${JSON.stringify(attempts).slice(0, 1500)}`);
+      notes.push(`junk loop log:\n    ${b.logs.slice(logFrom).filter((l) => /stash|throw|dig|goto|break|inventory|trip|mine/i.test(l)).slice(-50).join('\n    ')}`);
+      notes.push(`junk loop: ${((Date.now() - t0) / 1000).toFixed(1)} s, end "${end}"; ${attempts.length} stash attempts, rotten flesh thrown ${thrown} time(s), not thrown again ${notAgain.length} time(s); ${walls} of 12 wall cells stone`);
+      expect(thrown).toBeLessThanOrEqual(1);
+      expect(walls).toBe(12);
+    } finally {
+      await truthLoaded(b.truth, 'fill', [at.x - 2, F, at.z - 2, at.x + 2, F + 2, at.z + 2, 'air']).catch(() => undefined);
+      await b.truth.clearAround(start, 8).catch(() => undefined);
+      await clearArea(b.truth, at, 10, 6).catch(() => undefined);
+    }
+  }, 260_000);
 });
+
+const hdist2 = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);

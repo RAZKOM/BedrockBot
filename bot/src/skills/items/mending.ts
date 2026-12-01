@@ -400,15 +400,30 @@ export function gearParts(gear: readonly Gear[]): string[] {
   const boxed = gear.filter((g) => g.where === 'box');
   const home = gear.filter((g) => g.where === 'home');
   const parts: string[] = [];
+  // the same item in the same place counted once (`5 netherite pickaxes`), told apart by wear when it differs
+  const grouped = (gs: readonly Gear[], tail: (g: Gear) => string): string[] => {
+    const groups = new Map<string, Gear[]>();
+    for (const g of gs) {
+      const k = `${g.name}|${at(g)}|${tail(g)}`;
+      groups.set(k, [...(groups.get(k) ?? []), g]);
+    }
+    return [...groups.values()].map((list) => {
+      const g = list[0]!;
+      const lefts = list.map((x) => x.left).filter((x): x is number => x !== undefined).sort((a, b) => b - a);
+      const wear = list.length > 1 && lefts.length === list.length && new Set(lefts).size > 1 ? ` (${lefts.slice(0, -1).join(', ')} and ${lefts.at(-1)!} uses left)` : '';
+      return `${list.length === 1 ? word(g.name) : itemsText(list.length, word(g.name))}${at(g)}${wear}${tail(g)}`;
+    });
+  };
   const list = (gs: readonly Gear[]): { yes: string[]; no: string[] } => ({
-    yes: gs.filter((g) => g.mending).map((g) => `${word(g.name)}${at(g)}`),
-    no: gs.filter((g) => !g.mending).map((g) => `${word(g.name)}${at(g)}${g.enchants.some((e) => e.id === ENCH_INFINITY) ? ' (Infinity: cannot take it)' : ''}`),
+    yes: grouped(gs.filter((g) => g.mending), () => ''),
+    no: grouped(gs.filter((g) => !g.mending), (g) => (g.enchants.some((e) => e.id === ENCH_INFINITY) ? ' (Infinity: cannot take it)' : '')),
   });
   const say = (head: string, l: { yes: string[]; no: string[] }): string => `${head}: ${[l.yes.length ? `Mending on ${l.yes.join(', ')}` : '', l.no.length ? `no Mending on ${l.no.join(', ')}` : ''].filter(Boolean).join('; ')}`;
   parts.push(hand.length ? say('carried and worn', list(hand)) : 'carried and worn: nothing that wears out');
   if (boxed.length) parts.push(say('in my boxes', list(boxed)));
   if (home.length) {
-    const h = home.map((g) => (g.homeMending === undefined ? `${itemsText(g.count ?? 0, word(g.name))} (not known yet: !chests scan reads them)` : `${itemsText(g.count ?? 0, word(g.name))} (${g.homeMending} with Mending)`));
+    // a chest counted but its items' enchantments not read: say what is not known, not that the items are unknown
+    const h = home.map((g) => (g.homeMending === undefined ? `${itemsText(g.count ?? 0, word(g.name))} (Mending not checked yet: !chests scan checks)` : `${itemsText(g.count ?? 0, word(g.name))} (${g.homeMending} with Mending)`));
     parts.push(`at home: ${h.join(', ')}`);
   }
   return parts;

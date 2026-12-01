@@ -71,7 +71,8 @@ way, so they never disagree:
 - The word follows the number as it is shown: 6.04 shows as 6, so it is critical.
 
 `!status` adds them to its second line only when health is hurt or worse or food is hungry or worse (`near home (12
-blocks); health 6 of 20 (critical), food 4 of 20 (hungry); !status all: details`). The panel's health and food turn
+blocks); health 6 of 20 (critical), food 4 of 20 (hungry, nothing to eat); !status all: details`), with `nothing to
+eat` when `!health` says it. The panel's health and food turn
 red at critical, hungry and starving.
 
 ## When the bot is in danger
@@ -147,7 +148,8 @@ or held, so the bot takes care of it:
 What it pays, roughly: smelting raw iron on one furnace mends about 500 uses an hour; a whole elytra is 432 uses. A
 flight wears about 1.2 uses a second.
 
-`!inv` marks Mending pieces `(Mending)` and a worn-out one `(worn: !mend)`. `!elytra status` says when a damaged elytra
+`!inv` marks Mending pieces `(Mending)` and a worn-out one `(worn: !mend)`. Its items part lists the 8 biggest kinds
+by count, then how many more kinds it carries (`..., and 6 more kinds`). `!elytra status` says when a damaged elytra
 can be mended.
 
 ## Settings

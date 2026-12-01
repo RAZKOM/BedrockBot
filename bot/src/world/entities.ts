@@ -59,6 +59,7 @@ export class EntityTracker {
   private readonly now: () => number;
   private readonly addFns = new Set<(e: EntityInfo) => void>();
   private readonly removeFns = new Set<(e: EntityInfo) => void>();
+  private readonly takeFns = new Set<(e: EntityInfo, by: bigint) => void>();
 
   constructor(opts: EntityTrackerOptions) {
     this.opts = opts;
@@ -73,6 +74,12 @@ export class EntityTracker {
   onRemove(fn: (e: EntityInfo) => void): () => void {
     this.removeFns.add(fn);
     return () => this.removeFns.delete(fn);
+  }
+
+  /** An item actor was picked up (take_item_entity) by the entity `by` (the bot's own runtime id: the bot); called before its removal. */
+  onTake(fn: (e: EntityInfo, by: bigint) => void): () => void {
+    this.takeFns.add(fn);
+    return () => this.takeFns.delete(fn);
   }
 
   clear(): void {
@@ -210,6 +217,8 @@ export class EntityTracker {
 
   /** An item (or arrow) was picked up by `target`; the item actor is removed right after. */
   handleTakeItemEntity(p: TakeItemEntity): void {
+    const e = this.entities.get(toBigInt(p.runtime_entity_id));
+    if (e) for (const fn of [...this.takeFns]) fn(e, toBigInt(p.target));
     this.remove(toBigInt(p.runtime_entity_id));
   }
 }

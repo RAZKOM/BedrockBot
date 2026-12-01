@@ -7,8 +7,10 @@
 //
 // It refuses (the job then ends partly done, with why) when there is no home, when the chest memory knows home
 // chests but none has room for what is carried, when nothing carried goes to a chest (all of it is kit), when a
-// `!test inv` save holds the chests, and after a trip that freed fewer than TRIP_MIN_FREE slots. With no chest
-// known at home yet the trip reads the chests there first (logistics.ts scan).
+// `!test inv` save holds the chests, after a trip that freed fewer than TRIP_MIN_FREE slots, and when home is farther
+// than TRIP_MAX_BLOCKS (a job far from home is not walked home by itself to make room). With no chest known at home
+// yet the trip reads the chests there first (logistics.ts scan). Only this trip of a full inventory has the cap: the
+// builder's fetch rounds go home by their own walk.
 //
 // The walks are the processes' own (settingsMover: allowBreak, allowPlace, sprint), with a time limit that grows
 // with the distance; the supervisor's watchdog (tasks/process/watchdog.ts) is what ends a walk that gets nowhere.
@@ -26,11 +28,29 @@ import type { ScanReport, UnloadReport } from './logistics.ts';
 export const TRIP_MIN_FREE = 4;
 /** The estimate of the unload itself (s): measured 2.2 to 6.9 s for 10 stacks, more for a full inventory and boxes. */
 export const TRIP_UNLOAD_S = 30;
+/**
+ * Home farther than this (blocks, sideways) from where the inventory filled: no trip by itself; the job ends partly done
+ * and says why. 1000 blocks is about 11 min home and back (tripSeconds); past it the trip outlasts most jobs and crosses
+ * ground the bot has not seen (the Realm 2026-12-01: an 8 000-block trip, about 83 min, from a mine 4 blocks from its ore).
+ */
+export const TRIP_MAX_BLOCKS = 1000;
 /** Walking speed of the estimate (blocks per second, sprinting on a path about 1.3 times the straight line). */
 const TRIP_SPEED = 4.3 / 1.3;
 
 export const NO_HOME_WHY = 'inventory full and no home is set: !home set by a chest, then run it again';
 export const NO_ROOM_WHY = 'inventory full and no home chest has room: put a chest at home, or !home set';
+/** The refusal of a trip past TRIP_MAX_BLOCKS: what was refused, why, and what the owner can do. */
+export function farWhy(dist: number): string {
+  return `inventory full and home is ${Math.round(dist)} blocks away: I only go home to unload by myself within ${TRIP_MAX_BLOCKS} blocks; !home go sends me home, or !drop <item> makes room`;
+}
+
+/**
+ * Is home too far for a walk home to unload that nobody asked for (the trip, and the walk home after a job that ended
+ * with a full inventory)? The same cap; `!home go` is never capped.
+ */
+export function tooFarToUnload(at: Vec3 | undefined, home: Vec3 | undefined): boolean {
+  return !!at && !!home && Math.hypot(at.x - home.x, at.z - home.z) > TRIP_MAX_BLOCKS;
+}
 export const ALL_KIT_WHY = 'inventory full of things I keep (tools, food, rockets, the kit): !drop what I do not need';
 
 /** What the trip asks of the home logistics (HomeLogistics; faked in the unit tests). */
@@ -134,7 +154,10 @@ export class HomeTrip {
 
   /** Why no trip home can help now; undefined when one can (chests unknown: the trip reads them at home). */
   refusal(hold?: readonly string[]): string | undefined {
-    if (!this.d.home()) return NO_HOME_WHY;
+    const home = this.d.home();
+    if (!home) return NO_HOME_WHY;
+    const at = this.d.position();
+    if (at && tooFarToUnload(at, home)) return farWhy(hdist(at, home));
     const held = this.d.held?.();
     if (held !== undefined) return `inventory full and the home chests are held (${held})`;
     if (this.d.logistics.records().length === 0) return undefined;

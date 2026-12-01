@@ -40,8 +40,9 @@ Measured on BDS 1.26.60.6 (bds-world: a farmer, a fisherman and a mason).
   ingredient slot. A fill onto an occupied ingredient slot is refused the same way.
 - **Close.** `container_close { window_id, window_type: 'trading' }`; the server answers with its own. What the
   ingredient slots hold when the window closes is **lost** (one emerald of one, measured), so the bot places it back
-  into the inventory before every close (a drop at the feet when there is no room), then reads the whole inventory
-  from the server again (the bought stacks' data, a block's id).
+  into the inventory before every close (a drop at the feet when there is no room), then, when anything moved in the
+  window (a stack request was sent since it opened), reads the whole inventory from the server again (the bought
+  stacks' data, a block's id). A window only read (`!trades near`) moved nothing and asks for nothing.
 - **Speed.** A fill and a trade took 260 to 290 ms on a loaded PC.
 
 Request ids count down from -600001 (the other ranges: `world/containers.ts` from -1, `survival/screen.ts` -100001,

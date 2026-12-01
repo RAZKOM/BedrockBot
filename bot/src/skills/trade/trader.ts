@@ -224,8 +224,12 @@ export class Trader {
     } finally {
       off();
     }
+    this.requestsAtOpen = this.requests;
     return got;
   }
+
+  /** `requests` when the last window opened: a window closed with none sent since moved nothing (a read of the trades). */
+  private requestsAtOpen = 0;
 
   /**
    * Make `times` trades of `offer` in the open window `w` (as many in one request as fit a stack). Stops early when the
@@ -437,9 +441,14 @@ export class Trader {
     return ok;
   }
 
-  /** Close the window (after taking back what it holds) and read the inventory from the server again. */
+  /**
+   * Close the window (after taking back what it holds) and, when anything moved in it, read the inventory from the server
+   * again. A window only read (`!trades near`) moved nothing: no whole-inventory request (the Realm 2026-12-01: two for
+   * two villagers read, logged as `the trades made`).
+   */
   async close(w: TradeWindow): Promise<void> {
     await this.takeBack();
+    const moved = this.requests !== this.requestsAtOpen;
     let closed = false;
     const off = this.d.containers.onClose((id) => {
       if (id === w.windowId) closed = true;
@@ -448,7 +457,7 @@ export class Trader {
     for (let i = 0; i < 20 && !closed; i++) await this.d.loop.waitTicks(1);
     off();
     const inv = this.d.inventory;
-    if (inv.requestResync && inv.contentGeneration !== undefined) {
+    if (moved && inv.requestResync && inv.contentGeneration !== undefined) {
       const gen = inv.contentGeneration;
       inv.requestResync('the trades made (the bought stacks as the server holds them)');
       for (let i = 0; i < 60 && (inv.contentGeneration ?? 0) <= gen; i++) await this.d.loop.waitTicks(1);

@@ -143,6 +143,8 @@ describe.skipIf(!E2E)('pve: Track M1 friendly fire and work under attack', () =>
     // a line of sand standing on the ground
     await fill(b, { x: Math.floor(c.x) + 2, y: FEET_Y, z: Math.floor(c.z) + 2 }, { x: Math.floor(c.x) + 13, y: FEET_Y, z: Math.floor(c.z) + 2 }, 'sand');
     await zombies(b, c);
+    // the end line: `mine sand: 12/12 done`, or one that ended short `mine sand: partly done: got 9 of 12 sand: ...`
+    const MINE_END = /^mine sand: (?:(\d+)\/12|[a-z ]+: got (\d+) of 12)/;
     const said0 = b.said.length;
     const body = '!mine sand 12';
     b.chat.handle({ type: 'chat', source: ownerName, xuid: '', message: body, body, truth: false });
@@ -153,13 +155,13 @@ describe.skipIf(!E2E)('pve: Track M1 friendly fire and work under attack', () =>
     const proc = b.task.processes!.find('mine')[0] as unknown as { result: Promise<string>; task: { lastError?: string } };
     const state = await Promise.race([proc.result, sleep(150_000).then(() => 'still running')]);
     const ended = Date.now();
-    const lineNow = b.said.slice(said0).some((m) => /^mine sand: \d+\/12/.test(m));
-    const doneLine = await until(() => b.said.slice(said0).find((m) => /^mine sand: \d+\/12/.test(m)), 10_000, 'the done line', 100).catch(() => undefined);
+    const lineNow = b.said.slice(said0).some((m) => MINE_END.test(m));
+    const doneLine = await until(() => b.said.slice(said0).find((m) => MINE_END.test(m)), 10_000, 'the done line', 100).catch(() => undefined);
     note(`mine under attack: ended ${state}${proc.task.lastError ? ` (${proc.task.lastError})` : ''}, line ${doneLine ?? 'NONE'} (${lineNow ? 'there at the end' : `${Date.now() - ended} ms after the end`}); said ${b.said.slice(said0).join(' | ').slice(0, 300)}; health ${b.pve.health()}`);
     expect(b.built.respawn!.deaths).toBe(deaths0);
     expect(state).not.toBe('stopped'); // a fight or a flight must pause the job, never end it
-    const got = /mine sand: (\d+)\/12/.exec(doneLine ?? '');
-    expect(Number(got?.[1] ?? 0)).toBeGreaterThanOrEqual(8);
+    const got = MINE_END.exec(doneLine ?? '');
+    expect(Number(got?.[1] ?? got?.[2] ?? 0)).toBeGreaterThanOrEqual(8);
     await b.truth.cleanup();
   }, 200_000);
 

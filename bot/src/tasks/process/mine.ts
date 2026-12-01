@@ -8,19 +8,51 @@
 import type { TagLike } from '../../chat/levels.ts';
 import type { MineOptions, MineState, MineTask } from '../../skills/mine/miner.ts';
 import { minedItem } from '../../skills/items/catalog.ts';
+import { branchSkipOf } from '../../skills/mine/branch.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { StashStep } from './stashStep.ts'; // the stash step, shared with the quarry
 import { counted, reasonWords, type JobResult } from './result.ts';
 
+/** What to do when branch mining was not started (skills/mine/branch.ts branchSkipOf). */
+function exploreAdvice(skip: string): string {
+  if (skip.startsWith('emerald')) return 'bring me up into the mountains, then run it again';
+  if (skip.startsWith('inside the base')) return 'walk me out of the base, then run it again';
+  return 'mine elsewhere';
+}
+
+/**
+ * Why a mine stopped short of its count, with what would let it finish: the one text of its chat end line
+ * (chat/commands-farm.ts mineEndLine) and of its result's why (the note, the queue, the panel). `explore`: why branch
+ * mining was not started (`emerald is mined at y 232 in the mountains`), which says where the ore is.
+ */
+export function mineShort(s: MineState, block: string, err: string | undefined, explore?: string): string {
+  if (s === 'none_left') return explore ? `no more ${block} known near, and ${explore}: ${exploreAdvice(explore)}` : `no more ${block} known near: explore further, or mine elsewhere`;
+  if (s === 'no_pickaxe') return err && !err.startsWith('no pickaxe') && !err.startsWith('no tool') ? `${err}: bring another pickaxe, or mend this one` : `no pickaxe that can mine ${block} is carried: craft or bring one`;
+  if (s === 'low_health') return reasonWords('low_health');
+  if (err === 'inventory full') return reasonWords('inventory_full');
+  return err ?? 'it stopped before the count';
+}
+
 /** Decision 0150: how a mine ended (`got` the blocks mined of `want`), with what would let it finish. */
-export function mineResult(s: MineState, got: number, want: number, block: string, err: string | undefined): JobResult {
-  const short =
-    s === 'none_left' ? `no more ${block} known near: explore further, or mine elsewhere`
-    : s === 'no_pickaxe' ? `no pickaxe that can mine ${block} is carried: craft or bring one`
-    : s === 'low_health' ? reasonWords('low_health')
-    : err === 'inventory full' ? reasonWords('inventory_full')
-    : (err ?? 'it stopped before the count');
-  return counted(got, want, short, block);
+export function mineResult(s: MineState, got: number, want: number, block: string, err: string | undefined, explore?: string): JobResult {
+  return counted(got, want, mineShort(s, block, err, explore), block);
+}
+
+/** The skips and the explore rounds of a mine that ended short (`; 1 skipped: tunnel blocked: protected; explored 1 round (40 blocks dug)`). */
+export function mineExtras(task: Pick<MineTask, 'stats'>): string {
+  const s = task.stats;
+  const out: string[] = [];
+  if (s.unsafe.length) out.push(`${s.unsafe.length} skipped as unsafe`);
+  if (s.skipped.length) out.push(`${s.skipped.length} skipped: ${s.skipped[s.skipped.length - 1]!.why}`);
+  if (s.rounds) out.push(`explored ${s.rounds} round${s.rounds === 1 ? '' : 's'} (${s.exploreBlocks} blocks dug)`);
+  return out.map((x) => `; ${x}`).join('');
+}
+
+/** A MineTask's end as one result: its chat end line and its note say the same why. */
+export function mineEnd(task: MineTask, state: MineState = task.state, want = task.opts?.count ?? 1, block = task.opts?.block ?? '?'): JobResult {
+  const name = task.quotas[0]?.label === 'ores' ? 'ores' : ([...task.names][0] ?? block);
+  const short = state === 'done' ? '' : `${mineShort(state, name, task.lastError, branchSkipOf(task))}${mineExtras(task)}`;
+  return counted(task.stats.mined, want, short, name);
 }
 
 export class MineProcess extends BaseProcess {
@@ -42,7 +74,7 @@ export class MineProcess extends BaseProcess {
     this.result = new Promise((r) => {
       this.resolve = r;
     });
-    this.outcome = this.outcomeFrom(this.result, (s) => mineResult(s, this.task.stats.mined, this.opts.count ?? 1, [...this.task.names][0] ?? this.opts.block, this.task.lastError));
+    this.outcome = this.outcomeFrom(this.result, (s) => mineEnd(this.task, s, this.opts.count ?? 1, this.opts.block)); // the same why as the chat end line (mineEndLine)
   }
 
   get priority(): number {
@@ -80,6 +112,7 @@ export class MineProcess extends BaseProcess {
       this.started && this.controlled && this.task.running && this.task.state !== 'collect',
       {
         label: 'mine',
+        done: () => this.task.stats.mined >= (this.opts.count ?? 1), // the end sweep: no trip home for room it no longer needs
         wanted: (n) => [...names].some((b) => minedItem(b) === n),
         pause: () => this.task.pause(),
         resume: () => this.task.resume(),

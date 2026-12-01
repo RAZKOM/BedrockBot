@@ -6,6 +6,8 @@
 //   chests   `!chests scan` counts the double chest once (read 2 of 2)
 //   goto     a queued `!goto` to a waypoint whose cell cannot be stood on (a block where the head goes) ends next to
 //            it: done, `arrived next to` (never `arrived at`), with why and how far, in full
+//   natural  `!goto` to a cell of natural sand (sand where the head goes too) ends next to it, the sand left in place
+//   help     a queued `!help` (a framed block) ends with plain words: no colour codes or rules in its end line
 //   logs     `!get 4 oak_log` with the placed trees inside the base: the end line says that the base's trees are left
 //            alone (protectRadius), or the bot gets the logs
 //   farm     `!queue add !farm` is accepted (it ends by itself once nothing is ready) and the field is farmed
@@ -20,7 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
 import type { JobsSummary, QueueJobView } from '../../src/health/panel/shared.ts';
 import type { PveTruth } from './pve-truth.ts';
-import { coreCmd, CORE_CONTAINER, CORE_TARGET, E2E, FEET_Y, prepareServer, privateArea, sleep, until, waitOnline, type CoreCli } from './core-truth.ts';
+import { coreCmd, CORE_CONTAINER, CORE_TARGET, E2E, FEET_Y, prepareServer, privateArea, sleep, truthLoaded, until, waitOnline, type CoreCli } from './core-truth.ts';
 import { connectObserver, panelClient, panelPort, quitPanelCli, startPanelCli, type Observer, type PanelCli } from './panel-e2e.ts';
 
 const Y = FEET_Y;
@@ -193,6 +195,42 @@ describe.skipIf(!E2E)('core: the lines a job ends with', () => {
     expect(said).toMatch(/^arrived next to woods \(\S+ \S+ \S+\) \(its cell cannot be stood on: no head room: oak_planks over it; stopped [\d.]+ blocks from it\)$/);
     expect(cutMidWord(j.why ?? '')).toBeUndefined();
   }, 150_000);
+
+  it.runIf(want('natural'))('natural: !goto into a natural block ends next to it and digs nothing out', async () => {
+    // the Realm 2026-12-01: `!goto` into natural sand dug the sand out and said `arrived at`
+    const SAND: Vec3 = { x: O.x + 24, y: Y, z: O.z + 6 };
+    await cmdc(`setblock ${SAND.x} ${Y} ${SAND.z} sand`);
+    await cmdc(`setblock ${SAND.x} ${Y + 1} ${SAND.z} sand`);
+    await truth!.tp(cli!.name, { x: O.x + 0.5, y: Y, z: O.z + 6.5 }, 270, 0);
+    await sleep(2000);
+    const t0 = Date.now();
+    await cmd(`!goto ${SAND.x} ${SAND.y} ${SAND.z}`);
+    const said = await waitChat(t0, (s) => /^(stopped near|arrived at|arrived next to|unreachable)/.test(s), 90_000, 'the goto end line');
+    const pos = (await truth!.pos(cli!.name)).location;
+    const off = Math.hypot(pos.x - (SAND.x + 0.5), pos.z - (SAND.z + 0.5));
+    const feet = await truthLoaded<{ typeId: string }>(truth!, 'block', [SAND.x, SAND.y, SAND.z]);
+    const head = await truthLoaded<{ typeId: string }>(truth!, 'block', [SAND.x, SAND.y + 1, SAND.z]);
+    note(`natural: ${((Date.now() - t0) / 1000).toFixed(1)} s, ${off.toFixed(2)} from the cell, the cell ${feet.typeId} / ${head.typeId}; said "${said}"`);
+    expect(said).toMatch(/^arrived next to /);
+    expect(feet.typeId).toBe('minecraft:sand');
+    expect(head.typeId).toBe('minecraft:sand');
+    expect(off).toBeGreaterThan(0.6);
+    expect(off).toBeLessThan(4);
+    await cmdc(`fill ${SAND.x} ${Y} ${SAND.z} ${SAND.x} ${Y + 1} ${SAND.z} air`);
+  }, 150_000);
+
+  it.runIf(want('help'))('help: a queued !help ends with its own words, no colour codes or rules', async () => {
+    const { id, replies } = await add('!help');
+    expect(id, replies.join(' | ')).toBeDefined();
+    const j = await waitEnd(id!, 60_000);
+    note(`help: #${id} ${j.state}: end "${j.end ?? ''}"`);
+    expect(j.state).toBe('done');
+    expect(j.end ?? '').not.toMatch(/§|====/);
+    const lines = await cmd('!queue');
+    const ended = lines.find((l) => l.startsWith('ended:')) ?? '';
+    note(`help: ${ended}`);
+    expect(ended).not.toMatch(/§|====/);
+  }, 90_000);
 
   it.runIf(want('logs'))('logs: !get 4 oak_log with the trees in the base says so', async () => {
     await cmdc(`clear ${cli!.name} oak_log`);

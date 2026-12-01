@@ -5,7 +5,7 @@ import { events } from '../../../src/events/bus.ts';
 import { buildResult, obtainResult, stepLine, stopped, type JobResult } from '../../../src/tasks/process/result.ts';
 import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
-import { ASK_KEY, ENDED_LINE, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, whyRoom, type JobHolder, type QueueData, type QueueJob, type QueuePorts } from '../../../src/tasks/queue.ts';
+import { ASK_KEY, ENDED_LINE, endWords, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, whyRoom, type JobHolder, type QueueData, type QueueJob, type QueuePorts } from '../../../src/tasks/queue.ts';
 import { openBrackets } from '../../../src/chat/style.ts';
 import type { TagLike } from '../../../src/chat/levels.ts';
 
@@ -289,6 +289,18 @@ describe('the queue', () => {
     expect(h.said).toContain('discord bot: 1 user, 1 channel, notes channel ...8587');
     expect(h.q.get(1)).toMatchObject({ state: 'failed', end: 'no waypoint zzqxtest (!wp list)', how: 'reply' });
     expect(h.q.paused).toBe(false);
+  });
+
+  it('a framed block (a Doc) as a job\'s end line: plain words with its title, never its colour codes or rules; its pages one line', async () => {
+    // the Realm 2026-12-01: `#21 !help done (§7========§r ...)` in the ended list
+    const page = (n: number): string => `§7==== §r§lhelp§r §8${n}/2§r ====§r\nwork: !mine, !farm\nmoving: !goto${n === 2 ? '\n§7==============§r' : ''}`;
+    const h = harness({ help: (x) => (x.reply(page(1)), x.reply(page(2))) });
+    h.q.add('!help', 'Steve', 'chat');
+    await run(h, GAP_MS + 6000);
+    expect(h.q.get(1)).toMatchObject({ state: 'done', end: 'answered with help in the chat', how: 'reply' });
+    expect(JSON.stringify(h.q.view())).not.toMatch(/§|====/);
+    expect(endWords('§agoto: §rarrived at 1 2 3')).toBe('goto: arrived at 1 2 3');
+    expect(endWords('first line\nsecond\nthird')).toBe('first line (and 2 more lines)');
   });
 
   it('a line for whoever asked alone (the !discord lists: names, the last digits of ids) is never a job\'s end line, which everyone signed in reads', async () => {

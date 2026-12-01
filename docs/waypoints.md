@@ -12,7 +12,7 @@ brings the bot up out of a cave or a pit to open sky.
 | `!wp del <name>` | `waypoint base deleted`; `!wp del home` also clears the home point (`(home point cleared)`) |
 | `!wp <name>` | `waypoint death (auto): 3 -60 -5, set 2026-10-29T17:15:24.559Z` |
 | `!goto <waypoint>` | `walking to base (10 -60 20)`, then `arrived at base (10 -60 20)` or `goto: <reason>`; a waypoint without a height walks to its column |
-| `!goto x y z` | `walking to 10 -60 20`, `arrived at 10 -60 20`; a cell with no room for the bot (inside a block, no head room, in the air) ends next to it with a note |
+| `!goto x y z` | `walking to 10 -60 20`, `arrived at 10 -60 20`; a cell with no room for the bot (inside a block, built or natural like sand or an ore, no head room, in the air) ends next to it with a note; the bot never digs out the spot it was sent to |
 | `!goto ... now` | the walk is urgent, like `!come now`: the night shelter waits for it (`walking to base (10 -60 20) now`) |
 | `!top` | `going up to the surface`, then `on the surface at 3.5 -59.0 7.5` or `top: unreachable` |
 | `!status` | ends with `blacklist <n>, waypoints <n>` |
