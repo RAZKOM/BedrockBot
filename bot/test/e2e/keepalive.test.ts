@@ -1,4 +1,4 @@
-// e2e (tag @bds), task 1.3: AFK keepalive against bds-dev.
+// e2e (tag @bds): AFK keepalive against bds-dev.
 //   BDS_E2E=1                 quick check: nudges keep the position (truth pos, within 0.01) and
 //                             never draw a correct_player_move_prediction (~25 s)
 //   BDS_E2E=1 BDS_SOAK=1      also the idle-kick soak (~7 min): recreates bds-dev with

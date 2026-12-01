@@ -216,7 +216,7 @@ export function logCount(counts: Record<string, number>): number {
 
 export { consoleCommand, sleep, uniqueName, pollUntil } from './world-truth.ts';
 
-// ---- the gather CLI (task 4.6) ------------------------------------------------------------------
+// ---- the gather CLI (--task gather) ------------------------------------------------------------
 
 export interface GatherCli {
   name: string;

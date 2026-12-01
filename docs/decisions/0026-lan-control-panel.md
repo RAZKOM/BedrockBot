@@ -1,7 +1,7 @@
 # 0026: LAN control panel
 
-Date: 2026-10-29. Status: accepted (Phase 7, wave 8 Track AE; extends the health endpoint of PLAN.md
-task 5.4 and the debug map of [0015](0015-world-cache.md)). Server: BDS 1.26.60.6 (`bds-core`).
+Date: 2026-10-29. Status: accepted (Phase 7, wave 8 Track AE; extends the health endpoint
+and the debug map of [0015](0015-world-cache.md)). Server: BDS 1.26.60.6 (`bds-core`).
 Details: [../panel.md](../panel.md).
 
 ## Context

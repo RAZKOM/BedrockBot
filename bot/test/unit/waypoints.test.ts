@@ -1,4 +1,4 @@
-// Task 7.10 waypoints: the per-server store (persisted in the config dir), the server id, the
+// Waypoints: the per-server store (persisted in the config dir), the server id, the
 // automatic waypoints (death, spawn, home) and the chat commands !wp / !goto <waypoint> / !top.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -33,7 +33,7 @@ import {
 /** How long case 4 watches the hold at low health: under HOLD_HITS_MS (3 s), so the next drop is a second hit within it. */
 const HOLD_WATCH_MS = 2000;
 
-describe.skipIf(!E2E)('core: process manager (task 7.8)', () => {
+describe.skipIf(!E2E)('core: process manager', () => {
   let bot: CoreBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

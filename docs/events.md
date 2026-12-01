@@ -98,7 +98,7 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 
 ## Reading the history
 
-The panel's Activity is the usual way. The same history is served behind the panel's token (docs/panel.md "Auth"):
+The panel's Activity is the usual way. The same history is served behind the panel's sign-in (docs/panel.md "Auth"):
 
 | Request | Answer |
 |---|---|
@@ -106,7 +106,7 @@ The panel's Activity is the usual way. The same history is served behind the pan
 | `GET /api/events/summary?hours=8` | what the bot did in the last hours: counts, items, chests, fights, every job with its result, deaths, the notable and alert lines |
 | `GET /api/events/kinds` | the kinds, with their severity and fields |
 
-Examples (the token as a bearer header, or the panel's cookie):
+Examples (the token as a bearer header, the scripts' route; a signed-in browser sends its device cookie):
 
 ```sh
 curl -H "authorization: Bearer $TOKEN" "http://127.0.0.1:9466/api/events?min=notable&limit=50"

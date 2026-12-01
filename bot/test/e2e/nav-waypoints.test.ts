@@ -65,7 +65,7 @@ function startCli(name: string, configFile: string, logDir: string): Cli {
   return { name, child, output: () => out, exit };
 }
 
-describe.skipIf(!E2E)('@bds waypoints and !top through chat (task 7.10, bds-move)', () => {
+describe.skipIf(!E2E)('@bds waypoints and !top through chat (bds-move)', () => {
   let obs: MoveBot;
   let cli: Cli | undefined;
   const summary: string[] = [];

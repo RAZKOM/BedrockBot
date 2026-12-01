@@ -41,7 +41,7 @@ anywhere in the repository names a heading that is not there.
 
 ### The panel and away mode
 
-- [panel.md](panel.md): the LAN control panel: the Now strip, the alert slot, Activity, Items, Settings, Advanced, the preview, the token, the API, the budgets
+- [panel.md](panel.md): the LAN control panel: the Now strip, the alert slot, Activity, Items, Settings, Advanced, the preview, sign-in and devices, the API, the budgets
 - [map.md](map.md): the panel's map screen
 - [storage.md](storage.md): the panel's Items: what you have and where
 - [queue.md](queue.md): the job queue and the standing goals

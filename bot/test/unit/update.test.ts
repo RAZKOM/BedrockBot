@@ -1,4 +1,4 @@
-// Task 5.3: update notifier. Parsers run on JSON captured live on 2026-10-29 (test/unit/fixtures/update):
+// The update notifier. Parsers run on JSON captured live on 2026-10-29 (test/unit/fixtures/update):
 // npm registry /latest for bedrock-protocol and minecraft-data, minecraft-data master
 // protocolVersions.json, and the BDS links API. "Newer" cases use clearly synthetic copies.
 import { readFileSync } from 'node:fs';

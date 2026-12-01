@@ -50,7 +50,7 @@ import type { BreakRules, NavBlockFace } from './actions.ts';
 import { BestSoFar, FAILURE_NODES_FACTOR, MIN_DIST_PATH } from './baritone/bestSoFar.ts'; // partial-path selection (ported, LGPL-3.0)
 import { ascend, createBreakMoveContext, descend, downward, pillar, sneakFits, traverse, type BreakMoveContext } from './baritone/moves.ts'; // the moves that dig (ported, LGPL-3.0) and sneak-through
 import { DEFAULT_COSTS, dropCost, type PathCosts } from './costs.ts';
-import { goalTest, levelWeights, type NavGoal, type GoalTest } from './goals.ts'; // NavGoal (task 7.10 goal types)
+import { goalTest, levelWeights, type NavGoal, type GoalTest } from './goals.ts'; // NavGoal (every goal type)
 import { longDrops, type LongDrop } from '../fall/plan.ts'; // long falls
 import type { FallPolicy } from '../fall/policy.ts';
 import { CROSS_BLOCKED, CROSS_CLEAR, CROSS_TOGGLE, VARIETY_CLIMBER, VARIETY_LADDER, VARIETY_TRAPDOOR, VARIETY_WATER, cellKey, type NavGrid } from './grid.ts';

@@ -1,4 +1,4 @@
-// Task 5.5: config file (JSON with comments, zod-validated), its location, and the merge with CLI flags.
+// The config file (JSON with comments, zod-validated), its location, and the merge with CLI flags.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

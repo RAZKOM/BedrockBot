@@ -11,7 +11,7 @@ Date: 2026-10-29. Status: accepted (PLAN.md tasks 7.13 and 7.14, Track U). Serve
    navigator's `plan` and `grid.stand`; nothing in the navigator, terrain, place, dig, tree or combat
    modules changed. They take their dependencies injected (unit tests drive them with fake worlds),
    and their settings (`useBoneMeal`, `mineTunnelLen`) as getters so a runtime settings registry
-   (task 7.9) can drive them without a restart.
+   ([0012](0012-process-manager-and-settings.md)) can drive them without a restart.
 
 2. **Planting is a placement; bone meal is its own small click.** Verified on BDS: a seed is
    planted by PlaceSkill's packet unchanged (`inventory_transaction` item_use / click_block on the
@@ -47,7 +47,7 @@ Date: 2026-10-29. Status: accepted (PLAN.md tasks 7.13 and 7.14, Track U). Serve
 
 - No planner change was needed, but a per-cell "do not drop here" rule (and a get-to-block goal,
   7.10) would make the trampling rule exact instead of route-checked.
-- Ore memory lives in memory only; task 7.12 (world cache) can persist it.
+- Ore memory lives in memory only; the world cache ([0015](0015-world-cache.md)) can persist it.
 - `!stop` (PvE) does not stop `!farm` / `!mine`; the process manager (7.8) will unify that.
 
 ## Measured: mining

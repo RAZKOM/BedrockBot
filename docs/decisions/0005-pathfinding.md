@@ -50,16 +50,16 @@ flat world, truth pack). Details and numbers: [../pathfinding.md](../pathfinding
 8. **Re-plan instead of repair.** A re-plan from scratch costs about a millisecond, so every trigger
    (correction, knockback, teleport, block update on the remaining path, partial end, stuck) simply
    plans again from the body's current node. No D\* Lite / incremental search structures: the
-   "incremental" part of task 3.5 is the trigger set plus the cell cache invalidated by block
+   "incremental replanning" the plan asked for is the trigger set plus the cell cache invalidated by block
    updates.
 
 ## Deviations from PLAN.md
 
-- The 3.5 unit benchmark runs on a generated hilly world (`test/unit/skills/genworld.ts`), not on
+- The A\* unit benchmark runs on a generated hilly world (`test/unit/skills/genworld.ts`), not on
   `fixtures/1.26.51/world-chunks.jsonl.gz`: the recorded fixture is a flat world, where every path
   is trivial. The generated world has 1-block terraces, 2..4-block cliffs, water, trees with leaves
   and slabs, and is seeded (reproducible).
-- Task 3.6's "3 failures" counts stuck events and failed plans together.
+- The stuck rule's "3 failures" (then give up) counts stuck events and failed plans together.
 - Leaves are standable with a penalty (4) rather than forbidden; the planner walks around them when
   a detour costs less than the penalty.
 

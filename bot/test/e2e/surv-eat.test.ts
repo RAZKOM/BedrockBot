@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { centre, tracked } from './pve-truth.ts';
 import { command, E2E, FEET_Y, flatten, loadout, prepareServer, privateArea, startSurvBot, teleport, until, type SurvBot } from './surv-truth.ts';
 
-describe.skipIf(!E2E)('survival: eating and armour (task 7.11)', () => {
+describe.skipIf(!E2E)('survival: eating and armour', () => {
   let bot: SurvBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

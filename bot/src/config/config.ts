@@ -36,8 +36,9 @@ export const RealmConfigSchema = z
   })
   .strict();
 
-// the LAN control panel (health/panel, docs/panel.md). host 127.0.0.1 by default; any other
-// interface needs the token (`pnpm config:init` generates one). port falls back to healthPort.
+// the LAN control panel (health/panel, docs/panel.md). host 127.0.0.1 by default; on any interface each
+// browser signs in as a device; the token (`pnpm config:init` generates one) is the scripts' route and the
+// recovery. port falls back to healthPort.
 export const PanelConfigSchema = z
   .object({
     host: z.string().min(1).optional(),

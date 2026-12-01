@@ -56,9 +56,9 @@ describe('checkVersion', () => {
   });
 });
 
-// Task 5.3: the gate against fake servers (the outdated_client kick itself is covered in
+// The version gate against fake servers (the outdated_client kick itself is covered in
 // connection-reconnect.test.ts: no reconnect, VersionGateError, versionMismatch in the close info).
-describe('version gate against a fake server (task 5.3)', () => {
+describe('version gate against a fake server', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });

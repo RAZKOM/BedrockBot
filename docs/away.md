@@ -136,8 +136,10 @@ the phone trusts. The bot neither needs nor prefers one. Whatever the front, it 
 - **Pass the `Host` header unchanged.** A POST from the page carries `Origin: https://<the name in the address bar>`,
   and the panel accepts it only when it equals `https://<Host>` (or `http://<Host>`). A front that rewrites `Host` to
   `127.0.0.1:<port>` turns every command into a 403 `cross-origin request`.
-- **Pass `Origin`, `Authorization` and `Cookie` through, with `panel.token` set.** Any name that is not the loopback
-  needs the token; without one the panel answers 403 `loopback only`.
+- **Pass `Origin` and `Cookie` through, and serve the panel beyond the loopback.** With `panel.host` `127.0.0.1` the
+  panel answers only a `Host` that names the loopback (403 `this panel serves this machine only`), so a front that
+  keeps the `Host` needs `panel.host` `0.0.0.0` (or the address the front connects to). Each browser then signs in
+  once, as on the LAN ([panel.md](panel.md) "Sign-in"); a script behind the front passes `Authorization` too.
 - **Not buffer the stream.** `GET /api/stream` sends a heartbeat every 5 s, and the panel sends
   `X-Accel-Buffering: no` and `Cache-Control: no-transform`. A front with a read timeout under 5 s, or one that holds
   the response until it ends, leaves the page polling: it still works, a second or two behind.

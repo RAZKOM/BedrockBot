@@ -25,7 +25,7 @@ import { DEFAULT_THROWAWAY, DIG_REPEATS, DIG_SETTLE_TICKS, breakBlocker, type Br
 import { MAX_JUMP_RISE, PathSearch, explainStart, findPath, goalUnloaded, handBreakTicks, locateNode, locateStart, perchGoal, type LocatedNode, type PathNode, type PathOptions, type PathResult } from './astar.ts';
 import { DEFAULT_COSTS, TICKS, type PathCosts } from './costs.ts'; // DEFAULT_COSTS, PathCosts (dropCheck)
 import { PathFollower, PressGuard, yawTowards } from './follower.ts';
-import { goalTest, type NavGoal } from './goals.ts'; // NavGoal (task 7.10 goal types)
+import { goalTest, type NavGoal } from './goals.ts'; // NavGoal (every goal type)
 import { CROSS_CLEAR, NavGrid, cellKey } from './grid.ts';
 import { NavBlacklist, actionKey, goalKey } from './blacklist.ts';
 import type { AvoidanceCostFn } from './avoidance.ts';

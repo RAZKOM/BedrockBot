@@ -16,7 +16,7 @@ export const MAP_POLL_MS = 2000;
 /** Stream topics of the map (health/map/live.ts): tile changes (event) and the overlays (state). */
 export const MAP_TOPIC = 'map';
 export const MAP_LIVE_TOPIC = 'map-live';
-/** Routes of the map screen (behind the token). */
+/** Routes of the map screen (behind the sign-in). */
 export const MAP_TILES_PATH = '/api/map/tiles';
 export const MAP_SLICE_PATH = '/api/map/slice';
 /** Largest window radius (chunks) of a tiles fetch and of a slice. */

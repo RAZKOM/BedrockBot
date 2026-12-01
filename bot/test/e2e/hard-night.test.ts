@@ -17,7 +17,7 @@ function nightState(bot: HardBot): string {
   return String((bot.task.status().night as { state: string } | null)?.state);
 }
 
-describe.skipIf(!E2E)('hard: night safety (task 5.2)', () => {
+describe.skipIf(!E2E)('hard: night safety', () => {
   let bot: HardBot | undefined;
   const events: NightEvent[] = [];
 

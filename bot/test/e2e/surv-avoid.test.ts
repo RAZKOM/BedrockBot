@@ -9,7 +9,7 @@ import { blockGoal } from '../../src/tasks/mobility.ts';
 import { centre, tracked } from './pve-truth.ts';
 import { E2E, FEET_Y, fill, flatten, prepareServer, privateArea, startSurvBot, teleport, track, until, type SurvBot } from './surv-truth.ts';
 
-describe.skipIf(!E2E)('survival: mob and spawner avoidance (task 7.11)', () => {
+describe.skipIf(!E2E)('survival: mob and spawner avoidance', () => {
   let bot: SurvBot | undefined;
   const area = privateArea();
   const MID = { x: area.x, y: FEET_Y, z: area.z };

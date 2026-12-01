@@ -439,7 +439,7 @@ export class BotSkills implements Skills {
     });
   }
 
-  goto(goal: NavGoal, opts?: NavGotoOptions): Promise<SkillResult> { // every task 7.10 goal type
+  goto(goal: NavGoal, opts?: NavGotoOptions): Promise<SkillResult> { // every NavGoal kind (skills/nav/goals.ts)
     // under the Nether's bedrock ceiling there is no surface (the search would only exhaust its budget)
     const noSurface = goal.type === 'surface' ? surfaceRefusal((this.world.self as { dimension?: number }).dimension) : undefined;
     if (noSurface) return Promise.resolve({ ok: false, reason: noSurface });

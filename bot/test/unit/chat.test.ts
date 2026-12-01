@@ -1,4 +1,4 @@
-// Task 1.2: command parsing, owner allow-list and replies.
+// Command parsing, owner allow-list and replies.
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Chat, chatPacket, isOwner, KEPT_MAX, KEPT_MS, parseCommand, parseOwners, senderOf, type CommandEvent, type Sender } from '../../src/chat/chat.ts';
 import { formatStatus, registerBuiltinCommands } from '../../src/chat/commands.ts';

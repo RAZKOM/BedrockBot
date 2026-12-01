@@ -1052,7 +1052,7 @@ Decision 0061 unit tests:
   - the loader refuses a Node import, a server import, `import { type X }` and `import()`.
 - `panel-budgets.test.ts`: every piece of "Budgets" on the worst-case fixture.
 - `panel-server.test.ts`:
-  - the modules behind the token: 401, `text/javascript`, types stripped, the API paths present;
+  - the modules behind the sign-in: 401, `text/javascript`, types stripped, the API paths present;
   - immutable cache, ETag, 304, `HEAD`, 404 for another hash;
   - the stream through the panel: 401, the panel's `events` topic (an event on the bus arrives with its text; `stop()` unsubscribes), a module's own topic (`jobs`) plus a `panel.use`
     route, a snapshot of the lite state, and `!set guardRadius 8` arriving as a delta within 1.5 s.
@@ -1085,7 +1085,7 @@ Item icons unit tests (`panel-icons.test.ts`, with `minecraft-assets` really ins
 helpers; model resolution; the cube's three faces pinned pixel by pixel (top, left x 0.8, right x
 0.6); front-to-back compositing; tints; `IconBook`'s rules on an in-memory asset set; about 65 real
 names (blocks, tools, food, armour, potions, leaves, grass) all resolving at 16 and 32 px, grass
-green, entity-rendered items undefined. `panel-server.test.ts`: `/icons/<name>.png` behind the token
+green, entity-rendered items undefined. `panel-server.test.ts`: `/icons/<name>.png` behind the sign-in
 (200, 404, 405, `state.icons`), and the panel without the package; `panel-page.test.ts`: the script
 asks once per name, never for an empty cell or when `icons` is false, and falls back on a 404.
 
@@ -1093,11 +1093,11 @@ Track AR unit tests: `panel-menu.test.ts` (the menu model for every kind of cell
 settings, modes, processes, the palette and the log filter; `/api/marks`; `liftTaskStatus`; the
 grouped settings markup; `!select` and `!offhand` against fakes: the request shapes, the model
 before and after, a refusal), `panel-page.test.ts` (the script on the fake DOM: a tap opens the
-menu, an action posts its command and toasts the reply, a drop needs a second tap and disarms after
-4 s, the box shows its contents locally, Stop per user process and Pause / Resume by `paused`, Reset
-and the switch and the two-tap mode, the changed-only and search filters, quick buttons kept in
-storage with save and defaults, the log filters, the palette from `/api/help`), `panel-server.test.ts`
-(`paused`, `/api/marks` behind the token). The map card's tests (its poll, its right-click menu, Walk
+menu, an action opens the preview and Run now posts its command and toasts the reply, a destructive drop's
+Run now is red and Cancel sends nothing, the box shows its contents locally, Stop per user process and Pause /
+Resume by `paused`, Reset, the switches and a mode through the preview, the changed-only and search filters, the
+six chips, the log filters, the suggestions), `panel-server.test.ts`
+(`paused`, `/api/marks` behind the sign-in). The map card's tests (its poll, its right-click menu, Walk
 here and the waypoint prompt) became the map screen's tests in decision 0062; see [map.md](map.md)
 "Tests". The fake-DOM harness (`panel-dom.ts`) is a phone on its Now tab unless a test passes `desktop: true`;
 the background reads (`/api/timeline`, `/api/jobs`, `/api/away`, `/api/storage`, `/api/help`) stay
@@ -1106,7 +1106,7 @@ pending unless a test lists them in `serve`, and `/api/me` and `/api/devices` an
 
 Offline banner unit tests: `panel-menu.test.ts` (`panelLink` for every phase, `linkView`'s titles and
 rows, `offlineOk`, **Wear this** for armour and the elytra), `panel-page.test.ts` (the markup hides the
-banner while online; reconnecting shows why and when, greys the cells, disables the quick buttons that
+banner while online; reconnecting shows why and when, greys the cells and the actions that
 need the game, empties the cell menu but for local entries, refuses `!goto` and sends `!status`, and
 the next poll with the bot spawned clears all of it; sign-in shows the code and the link; dead keeps
 the commands; a failed poll shows **Panel not answering** until the next answer),

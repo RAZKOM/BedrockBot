@@ -91,7 +91,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     drawSoon();
   });
 
-  // ---- the view switch (views.ts: map / cards / storage, kept in this browser)
+  // ---- what shows (views.ts: the map, a dock tab, a phone tab)
   views.on(() => {
     const map = views.shows('map');
     V.shown = map;

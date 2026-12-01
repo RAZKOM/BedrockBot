@@ -1,4 +1,4 @@
-// e2e (tag @bds), task 1.2: chat commands against bds-dev. A second throwaway client (plain
+// e2e (tag @bds): chat commands against bds-dev. A second throwaway client (plain
 // bedrock-protocol) sees the bot's reply packets, since BDS does not log player chat.
 // Runs only with BDS_E2E=1:  BDS_E2E=1 pnpm --filter bot test:e2e
 import { spawn } from 'node:child_process';

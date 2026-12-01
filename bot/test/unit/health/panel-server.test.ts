@@ -205,7 +205,7 @@ describe('panel over HTTP', () => {
     expect((await fetch(`${base}${entry.replace('client/boot.ts', '../index.ts')}`, { headers: auth })).status).toBe(404); // only the browser modules
   });
 
-  it('item pictures: /icons/<name>.png behind the token, 404 for an item without art or a name that is none, state.icons says so', async () => {
+  it('item pictures: /icons/<name>.png behind the sign-in, 404 for an item without art or a name that is none, state.icons says so', async () => {
     const { base } = await startSeparate(TOKEN);
     const auth = { authorization: `Bearer ${TOKEN}` };
     expect((await fetch(`${base}/icons/iron_sword.png`)).status).toBe(401);
@@ -227,7 +227,7 @@ describe('panel over HTTP', () => {
     expect(s.icons).toBe(true);
   });
 
-  it('decision 0062: block textures /tex/<block>.png (16 x 16 top face) behind the token, the same name rules, 404 without art', async () => {
+  it('decision 0062: block textures /tex/<block>.png (16 x 16 top face) behind the sign-in, the same name rules, 404 without art', async () => {
     const { base } = await startSeparate(TOKEN);
     const auth = { authorization: `Bearer ${TOKEN}` };
     expect((await fetch(`${base}/tex/stone.png`)).status).toBe(401);
@@ -297,13 +297,13 @@ describe('panel over HTTP', () => {
     expect(ran).toHaveLength(3);
   });
 
-  it('decision 0061: /api/stream behind the token: the lite state as a snapshot, a command pushes its effect, bot events on the events topic, a module adds a topic and a route', async () => {
+  it('decision 0061: /api/stream behind the sign-in: the lite state as a snapshot, a command pushes its effect, bot events on the events topic, a module adds a topic and a route', async () => {
     const bus = new EventBus();
     bus.strict = true;
     const { base, panel } = await startSeparate(TOKEN, undefined, bus);
     const auth = { authorization: `Bearer ${TOKEN}` };
     expect((await fetch(`${base}/api/stream`)).status).toBe(401);
-    // what another module does (docs/panel.md "Add a topic"): its topic on the hub, its route behind the token
+    // what another module does (docs/panel.md "Add a topic"): its topic on the hub, its route behind the sign-in
     const farm = panel.hub.topic('farm', { kind: 'event' }); // (the queue has the `jobs` topic itself)
     expect(() => panel.hub.topic('events', { kind: 'event' })).toThrow(/exists/); // the panel's own (decision 0059 events)
     panel.use((path, _req, res) => {

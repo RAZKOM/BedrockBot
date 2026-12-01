@@ -1,4 +1,4 @@
-// Task 1.3: AfkTask nudge packets (tick counter, eye-height position, flags) and scheduling.
+// AfkTask nudge packets (tick counter, eye-height position, flags) and scheduling.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Metrics } from '../../src/connection/metrics.ts';
 import type { PlayerAuthInputPacket } from '../../src/connection/types.ts';
