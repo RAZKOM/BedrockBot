@@ -124,6 +124,16 @@ Decision 0152. The alert-level events ([../events.md](../events.md) "Kinds"):
   Before it there was no alert for either: `resource.low` (food carried at 2 items or fewer) is notable, so it made a
   timeline line and no note, and nothing read the health and food bars.
 
+- `job.long` (`tasks/job-alerts.ts` `JobEnds`): a job (every process its command added, a `!get` or `!mend` job with
+  its steps) that ran 10 minutes or more ended partly done or failed, not by a person, a death, a restart, a lost
+  connection or the brake. Its note is the job's one note: `job.failed`, `job.partial`, `queue.failed` and
+  `queue.partial` of 10 minutes or more make none, except a stall (its `stalled` note stays; `job.long` makes none for
+  it), a time limit and a lost connection. Its game line goes to the owners as `life.danger`'s does, not to an owner
+  who already got the job's end line in the game (`SaidLog` over `Chat.onSaid`: who each line of the job's command
+  reached since its result), and not to the chat twice.
+- `job.nowork` and `job.working` (the work clock, `watchdog.ts` `WorkWatch` through `ProcessManager.watchWork`): a job's
+  count of work done still for 30 minutes while it runs, or a hold of 30 minutes; again every 30 minutes; its end.
+
 A job ended by a death, a restart or the brake (`endedBy`) makes no job note: the death, the restart or the brake has
 its own. Neither does a cancelled job (stopped by the owner or a newer command). A queued job that is tried again
 (decision 0153, [queue.md](../queue.md) "Retries") notes only its last try's end (`queue.retry` is notable, no note).

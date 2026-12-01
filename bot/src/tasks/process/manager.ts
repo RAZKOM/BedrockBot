@@ -23,7 +23,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // decision 0059: job events
 import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // a user process says its lines in its command's scope
 import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
-import { Watchdog, type BodySignal, type Progress, type WatchRecord } from './watchdog.ts'; // decision 0152: the watchdog
+import { Watchdog, WorkWatch, type BodySignal, type Progress, type WatchRecord, type WorkAlert, type WorkView } from './watchdog.ts'; // decision 0152: the watchdog; the work clock
 
 export const PRIORITY = {
   flee: 100,
@@ -78,6 +78,8 @@ export interface Process {
   stallSignal?(): Progress | undefined;
   /** Decision 0152: it waits on purpose now (what for): the watchdog's clock stands still. */
   waitingFor?(): string | undefined;
+  /** The job's count of work done (cells placed, blocks mined): the work clock says when it stands still (watchdog.ts WorkWatch). */
+  workSignal?(): number;
   /** Decision 0153: what it got so far of what it was asked for (a job that counts): the queue keeps it for a resume. */
   jobCounts?(): { got: number; wanted: number } | undefined;
 }
@@ -139,6 +141,9 @@ export class ProcessManager {
   private readonly onStall: ((p: Process, why: string) => void) | undefined;
   /** The brake holds the chores (why), see holdChores. */
   private choresHeldFor: string | undefined;
+  /** The work clock (watchWork), and the jobs that have a work count by their key (watchdog.ts WorkView.key). */
+  private work: { w: WorkWatch; heldBy?: (() => string | undefined) | undefined; on: (a: WorkAlert) => void } | undefined;
+  private readonly workJobs = new Map<object, string>();
 
   constructor(opts: ProcessManagerOptions = {}) {
     this.inactive = opts.inactive ?? (() => false);
@@ -277,6 +282,20 @@ export class ProcessManager {
     this.arbitrate();
   }
 
+  /**
+   * The work clock (watchdog.ts WorkWatch): every tick, the user jobs that have a work count (`workSignal`), grouped by
+   * the command that added them (its scope), are read; `on` gets what it says. `heldBy`: a hold from outside the
+   * processes (the danger alert), in words, or undefined. Say-only: nothing is stopped. One watcher; returns its removal.
+   */
+  watchWork(o: { ms: () => number; repeatMs?: () => number; heldBy?: () => string | undefined; on: (a: WorkAlert) => void; now?: () => number }): () => void {
+    const w = new WorkWatch({ ms: o.ms, ...(o.repeatMs ? { repeatMs: o.repeatMs } : {}), ...(o.now ? { now: o.now } : {}) });
+    const entry = { w, heldBy: o.heldBy, on: o.on };
+    this.work = entry;
+    return () => {
+      if (this.work === entry) this.work = undefined;
+    };
+  }
+
   /** Why the chores are held, if they are. */
   get choresHeld(): string | undefined {
     return this.choresHeldFor;
@@ -327,6 +346,7 @@ export class ProcessManager {
     const c = this.current;
     if (c && !c.p.done && c.state === 'active' && c.p.tick) inScope(c.scope, () => c.p.tick!());
     this.watch();
+    this.watchWorkTick();
   }
 
   dispose(): void {
@@ -354,6 +374,58 @@ export class ProcessManager {
       this.log.warn(`watchdog: telling of the stop failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     this.stop(p, 'stalled');
+  }
+
+  /** One step of the work clock over the user jobs that have a work count (watchWork). */
+  private watchWorkTick(): void {
+    const work = this.work;
+    if (!work) return;
+    const byKey = new Map<object, Entry[]>();
+    for (const e of this.entries) {
+      if (e.p.kind !== 'user' || e.p.done) continue;
+      const k = e.scope ?? NO_SCOPE;
+      const list = byKey.get(k);
+      if (list) list.push(e);
+      else byKey.set(k, [e]);
+      if (typeof e.p.workSignal === 'function' && !this.workJobs.has(k)) this.workJobs.set(k, e.p.name);
+    }
+    for (const k of [...this.workJobs.keys()]) if (!byKey.has(k)) this.workJobs.delete(k);
+    const cur = this.current && !this.current.p.done ? this.current : undefined;
+    let away = false;
+    let outside: string | undefined;
+    try {
+      away = this.inactive();
+      outside = work.heldBy?.();
+    } catch {
+      outside = undefined;
+    }
+    const views: WorkView[] = [];
+    for (const [key, name] of this.workJobs) {
+      const es = byKey.get(key)!;
+      const sig = es.find((e) => typeof e.p.workSignal === 'function');
+      const mine = cur !== undefined && es.includes(cur);
+      let state: WorkView['state'] = 'on';
+      let heldBy: string | undefined;
+      let heldDoing: string | undefined;
+      if (away || this.held) state = 'still';
+      else if (outside) {
+        state = 'held';
+        heldBy = outside;
+      } else if (mine) state = waitsNow(cur.p) ? 'still' : 'on';
+      else if (cur?.p.kind === 'auto') {
+        state = 'held';
+        heldBy = cur.p.name;
+        heldDoing = lineOrName(cur.p, true);
+      } else if (cur) state = 'still'; // a newer command (someone typed it): its own work
+      views.push({ key, name, p: sig?.p, state, heldBy, heldDoing, line: lineOrName((mine ? cur : (sig ?? es[0]!)).p, false) });
+    }
+    for (const a of work.w.observe(views)) {
+      try {
+        work.on(a);
+      } catch (err) {
+        this.log.warn(`work clock: telling failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   /** A chore the brake holds (holdChores). */
@@ -579,6 +651,27 @@ export abstract class BaseProcess implements Process {
     this.token++;
     this.controlled = false;
     this.manager?.finished(this);
+  }
+}
+
+/** The work clock's key of the processes added by no command (watchdog.ts WorkView.key). */
+const NO_SCOPE: object = Object.freeze({});
+
+/** The process waits on purpose now (its waitingFor). */
+function waitsNow(p: Process): boolean {
+  try {
+    return !!p.waitingFor?.();
+  } catch {
+    return false;
+  }
+}
+
+/** Its status line (`behaviour`: the short one for !status), else its name. */
+function lineOrName(p: Process, behaviour: boolean): string {
+  try {
+    return (behaviour ? p.behaviour?.() : undefined) ?? p.status().line;
+  } catch {
+    return p.name;
   }
 }
 

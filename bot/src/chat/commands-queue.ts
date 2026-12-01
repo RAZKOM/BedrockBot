@@ -96,17 +96,9 @@ export interface QueueExtra {
   file?: string;
 }
 
-export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): JobQueue | undefined {
-  const { processes, mobility } = d;
-  if (!processes || !mobility) {
-    d.chat.register({ name: 'queue', help: '(needs walking)', run: ({ reply }) => reply(d.needsWalking('queue')) });
-    return undefined;
-  }
-  const task = d.task;
-  const file = extra.file ?? queueFileOf(extra.values);
-  const saved = loadQueueFile(file, (m) => d.log.warn(m));
-  // the multi-step jobs: their processes come and go between steps, the job object stays until its end line
-  const holders: JobHolder[] = [
+/** The multi-step jobs (`!get`, `!mend`): their processes come and go between steps, the job object stays until its end line. */
+export function jobHolders(task: object): JobHolder[] {
+  return [
     {
       name: 'get',
       current: () => obtainControlOf(task)?.job,
@@ -126,6 +118,18 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
       status: (j) => `mend: ${(j as { phase?: string }).phase ?? 'running'}`,
     },
   ];
+}
+
+export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): JobQueue | undefined {
+  const { processes, mobility } = d;
+  if (!processes || !mobility) {
+    d.chat.register({ name: 'queue', help: '(needs walking)', run: ({ reply }) => reply(d.needsWalking('queue')) });
+    return undefined;
+  }
+  const task = d.task;
+  const file = extra.file ?? queueFileOf(extra.values);
+  const saved = loadQueueFile(file, (m) => d.log.warn(m));
+  const holders = jobHolders(task);
   // decision 0152: the brake (its file beside the queue's); the queue reads it, it stops the queue's running job
   const brake = registerBrake(d, file, () => queue);
   const queue: JobQueue = new JobQueue(

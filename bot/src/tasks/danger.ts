@@ -15,7 +15,7 @@
 import { foodLow, HEALTH_CRITICAL, vitalsOf, type Vitals } from '../chat/vitals.ts';
 import type { Chat } from '../chat/chat.ts';
 import { whereText } from '../chat/commands.ts';
-import type { TagLike } from '../chat/levels.ts';
+import type { LineTag } from '../chat/levels.ts';
 import { inScope, newScope } from '../chat/scope.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { events as defaultBus, type EventBus } from '../events/bus.ts';
@@ -110,27 +110,31 @@ export function dangerWhere(o: { pos?: Vec3 | undefined; dimension?: number | un
   return d <= o.radius ? AT_HOME : `${Math.round(d)} blocks from home`;
 }
 
-/** The game copy's level: an alert (shown at every level but off), sent before any reply (decision 0164); the danger line and "out of danger" alike. */
-export const DANGER_TAG: TagLike = { level: 'quiet', topic: 'danger', priority: 'alert' };
+/** The game copy's level: an alert (shown at every level but off), sent before any reply (decision 0164); the danger line and "out of danger" alike, and the job lines to the owners (tellOwners with its own topic). */
+export const DANGER_TAG: LineTag = { level: 'quiet', topic: 'danger', priority: 'alert' };
 
 /**
  * The game copy of a danger line: a whisper to each owner in the game (by name; an owner known by XUID alone cannot be
  * whispered to), kept for a free slot as an end line is; the public chat only while no owner is in the game. A whisper
  * the server refuses is not said in the chat instead (the panel and Discord have the note). Returns the owners whispered.
+ * `o.topic`: the lines' topic (default `danger`); `o.skip`: owners who already got the line (lower case: not whispered
+ * again); `o.noChat`: the public chat already has it (not said there again).
  */
-export function tellOwners(chat: Pick<Chat, 'sayKept' | 'roleOf'>, online: readonly string[], line: string, now: number = Date.now()): string[] {
+export function tellOwners(chat: Pick<Chat, 'sayKept' | 'roleOf'>, online: readonly string[], line: string, now: number = Date.now(), o: { topic?: string; skip?: ReadonlySet<string>; noChat?: boolean } = {}): string[] {
+  const topic = o.topic ?? 'danger';
   const owners = online.filter((name) => chat.roleOf({ kind: 'player', name, xuid: '' }) === 'owner');
   if (owners.length === 0) {
-    chat.sayKept(line, DANGER_TAG);
+    if (!o.noChat) chat.sayKept(line, { ...DANGER_TAG, topic });
     return [];
   }
-  for (const name of owners) inScope(newScope('chat', '(danger)', now, { kind: 'player', name }), () => chat.sayKept(line, { level: 'quiet', topic: 'danger', priority: 'alert', to: 'asker' }));
-  return owners;
+  const to = owners.filter((name) => !o.skip?.has(name.toLowerCase()));
+  for (const name of to) inScope(newScope('chat', `(${topic})`, now, { kind: 'player', name }), () => chat.sayKept(line, { ...DANGER_TAG, topic, to: 'asker' }));
+  return to;
 }
 
 /** The players in the game, one list a connection (a task built again keeps the list read since the connection began). */
 const onlineByConn = new WeakMap<object, OnlinePlayers>();
-function onlineOf(conn: ConstructorParameters<typeof OnlinePlayers>[0]): OnlinePlayers {
+export function onlineOf(conn: ConstructorParameters<typeof OnlinePlayers>[0]): OnlinePlayers {
   let o = onlineByConn.get(conn);
   if (!o) onlineByConn.set(conn, (o = new OnlinePlayers(conn)));
   return o;

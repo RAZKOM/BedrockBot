@@ -83,6 +83,33 @@ brackets (`test/unit/chat/style.test.ts`); `skillResult` with a note, the new fa
 (`test/unit/tasks/result.test.ts`); `!queue`'s ended line (`test/unit/tasks/queue.test.ts`). e2e on bds-core: see
 "Measured: the lines a job ends with".
 
+## Addendum (2026-12-01): who hears how a job ended
+
+**Context.** On the Realm a map art build ended `partly done` (`fetch round 4 ... nothing moved`) and nobody knew for
+6 hours. Its end line was not tagged with a level, so it was `verbose` (decision 0151); the build had been resumed
+after a restart, so its lines had no command's scope and went to the public chat, which shows `quiet`; the owner was
+not on, and the note of the build's last process said only that one process's part.
+
+**Decision.**
+
+- A job is every process its command added (a build's sections, fetch rounds and box work together), a `!get` or
+  `!mend` job with its steps, or the processes of no command together. It ends when none is left for 3 s; its result
+  is the multi-step job's own, else its last that is not a step.
+- **Its end line reaches its asker.** When none of the job's own lines reached the game since its result came, the
+  job layer says `<job>: <state>: <why>` at `quiet` where its lines go (the asker's whisper, the chat for the panel,
+  Discord, the queue or none). Not for a cancel, a death or a restart: each says it itself.
+- **A long job that ended short reaches the owners.** A job of 10 minutes or more that ended partly done or failed,
+  not by a person, a death, a restart, a lost connection or the brake, gets one line to the owners in the game as a
+  whisper (the public chat only while none is in the game), as the danger alert does and at its priority (an alert,
+  decision 0164), and one note (`job.long`) that takes the place of its processes' and the queue's notes. An owner who already got its end line in the game is not
+  whispered again; the chat does not get it twice. A stall keeps its own note.
+- **A job that gets nowhere is said, never stopped.** A count of work done (`workSignal`) still for 30 minutes of the
+  job running, held time not counted; again every 30 minutes; once when it moves (`job.nowork`, `job.working`).
+
+**Evidence.** Unit: `test/unit/tasks/job-alerts.test.ts` (the end-line route: long, short, stopped by a person, failed,
+partly, the watchdog's stop, a build over its processes, no command, a `!get` job, a whisper once; the work clock: at
+30 minutes, the repeat, the over line, held time not counted, the held line, no line for a job that works).
+
 ## Measured: the lines a job ends with
 
 On bds-core (the job-lines e2e; a hut with a double chest and a barrel at home, an 11 x 11 wheat field, a pond, 7

@@ -32,6 +32,11 @@ export interface Progress {
 export interface Watched {
   readonly name: string;
   stallSignal?(): Progress | undefined;
+  /**
+   * The job's own count of work done (a build's cells placed, a mine's blocks mined): read by the work clock (WorkWatch),
+   * which only says when it stands still for long; it never stops anything.
+   */
+  workSignal?(): number;
   waitingFor?(): string | undefined;
   status(): { line: string };
 }
@@ -257,5 +262,168 @@ function lineOf(p: Watched): string {
     return p.status().line;
   } catch {
     return p.name;
+  }
+}
+
+// ---- the work clock: a job that runs and gets nothing done (docs/processes.md "Working without getting anywhere") -----
+//
+// Say-only: it never stops or pauses anything (the stop above is `stallMinutes`'s). A job that has a work count
+// (`workSignal()`) and runs while the count stands still for WORK_MS is told to the owners once, again every
+// WORK_REPEAT_MS while it lasts, and once more when the count moves again. The clock is the job's (its command's
+// processes: a build between two of its rounds keeps it), so a fetch round with no cell placed counts. It counts only
+// while the job's own processes have the body:
+//   on      the job's process has the body: the clock runs;
+//   held    a higher process has it (the night, a flee, the food stock, the walk home to heal) or the bot is in danger:
+//           the clock stands still, and a hold that itself lasts WORK_MS is said (once, then every WORK_REPEAT_MS);
+//   still   paused by `!pause`, waiting on purpose (the crops growing), a newer command of its own, the bot dead or away:
+//           the clock stands still, nothing is said.
+
+/** A job's count standing still this long while it runs is said to the owners (a build's fetch round with a trip home
+ * runs 10 to 20 min with no cell placed: 30 min is above that). */
+export const WORK_MS = 30 * 60_000;
+/** While it lasts, said again this often. */
+export const WORK_REPEAT_MS = 30 * 60_000;
+/** A job that ran this long and ended short is said to the owners (tasks/job-alerts.ts). */
+export const JOB_LONG_MS = 10 * 60_000;
+
+/**
+ * The times in force (tasks/job-alerts.ts and the notes read them live). Only an e2e suite changes them, to see an alert
+ * in seconds; nothing else writes them.
+ */
+export const jobAlertTimes = { longMs: JOB_LONG_MS, workMs: WORK_MS, repeatMs: WORK_REPEAT_MS };
+
+export type WorkState = 'on' | 'held' | 'still';
+
+/** One job as the manager sees it this tick. */
+export interface WorkView {
+  /** The job: its command's scope (every process it added), or one key for the processes of no command. */
+  key: object;
+  /** Its name (`build`). */
+  name: string;
+  /** Its process with a work count, while there is one (none between a build's rounds: the count read last is kept). */
+  p: Pick<Watched, 'workSignal'> | undefined;
+  state: WorkState;
+  /** held: what holds it (the process's name, or `danger`) and what that is doing (its behaviour line). */
+  heldBy?: string | undefined;
+  heldDoing?: string | undefined;
+  /** What the job does now (the status line of its process with the body, else its own). */
+  line: string;
+}
+
+/** What the work clock says (the words are the caller's: tasks/job-alerts.ts). */
+export interface WorkAlert {
+  /** stuck: running with the count still; held: held that long; over: the count moved after one of those. */
+  kind: 'stuck' | 'held' | 'over';
+  key: object;
+  name: string;
+  /** stuck: the running time with nothing done; held: how long the hold has lasted; over: since the last work. */
+  ms: number;
+  /** A repeat of the same alert. */
+  again: boolean;
+  heldBy?: string | undefined;
+  heldDoing?: string | undefined;
+  line: string;
+}
+
+interface WorkClockState {
+  value: number | undefined;
+  idleMs: number;
+  heldMs: number;
+  /** idleMs (heldMs) when its line was last said. */
+  saidIdle: number | undefined;
+  saidHeld: number | undefined;
+  /** A line was said since the last work: the next work says the over line. */
+  alerted: boolean;
+  lastWork: number;
+  at: number;
+}
+
+export interface WorkWatchOptions {
+  /** The limit now (ms); 0 = off. */
+  ms: () => number;
+  repeatMs?: () => number;
+  now?: () => number;
+}
+
+export class WorkWatch {
+  private readonly o: WorkWatchOptions;
+  private readonly clocks = new Map<object, WorkClockState>();
+
+  constructor(o: WorkWatchOptions) {
+    this.o = o;
+  }
+
+  /** The running time with nothing done of a job now (tests, the status). */
+  idleMs(key: object): number | undefined {
+    return this.clocks.get(key)?.idleMs;
+  }
+
+  /** One step over the jobs that have a work count; a job not in `views` has ended (its clock is dropped). */
+  observe(views: readonly WorkView[]): WorkAlert[] {
+    const now = this.o.now?.() ?? Date.now();
+    let limit: number;
+    let repeat: number;
+    try {
+      limit = this.o.ms();
+      repeat = this.o.repeatMs?.() ?? WORK_REPEAT_MS;
+    } catch {
+      limit = 0;
+      repeat = WORK_REPEAT_MS;
+    }
+    const out: WorkAlert[] = [];
+    const seen = new Set<object>();
+    for (const v of views) {
+      seen.add(v.key);
+      const value = readWork(v.p);
+      let c = this.clocks.get(v.key);
+      if (!c) {
+        this.clocks.set(v.key, { value, idleMs: 0, heldMs: 0, saidIdle: undefined, saidHeld: undefined, alerted: false, lastWork: now, at: now });
+        continue;
+      }
+      const dt = Math.min(Math.max(0, now - c.at), STEP_MAX_MS);
+      c.at = now;
+      const alert = (kind: WorkAlert['kind'], ms: number, again: boolean): void => {
+        out.push({ kind, key: v.key, name: v.name, ms, again, line: v.line, ...(kind === 'held' ? { heldBy: v.heldBy, heldDoing: v.heldDoing } : {}) });
+      };
+      if (value !== undefined && value !== c.value) {
+        const first = c.value === undefined;
+        c.value = value;
+        if (!first) {
+          if (c.alerted) alert('over', now - c.lastWork, false);
+          c = { value, idleMs: 0, heldMs: 0, saidIdle: undefined, saidHeld: undefined, alerted: false, lastWork: now, at: now };
+          this.clocks.set(v.key, c);
+          continue;
+        }
+      }
+      if (!(limit > 0)) continue;
+      if (v.state === 'on') {
+        c.heldMs = 0;
+        c.saidHeld = undefined;
+        c.idleMs += dt;
+        if (c.idleMs >= limit && (c.saidIdle === undefined || c.idleMs - c.saidIdle >= repeat)) {
+          alert('stuck', c.idleMs, c.saidIdle !== undefined);
+          c.saidIdle = c.idleMs;
+          c.alerted = true;
+        }
+      } else if (v.state === 'held') {
+        c.heldMs += dt;
+        if (c.heldMs >= limit && (c.saidHeld === undefined || c.heldMs - c.saidHeld >= repeat)) {
+          alert('held', c.heldMs, c.saidHeld !== undefined);
+          c.saidHeld = c.heldMs;
+          c.alerted = true;
+        }
+      }
+    }
+    for (const k of [...this.clocks.keys()]) if (!seen.has(k)) this.clocks.delete(k);
+    return out;
+  }
+}
+
+function readWork(p: Pick<Watched, 'workSignal'> | undefined): number | undefined {
+  try {
+    const v = p?.workSignal?.();
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  } catch {
+    return undefined;
   }
 }

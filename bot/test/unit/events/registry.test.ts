@@ -33,6 +33,9 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'job.partial': { job: 'mine', why: 'got 3 of 8 iron_ore: no more iron_ore known near: explore further, or mine elsewhere', durationS: 95, got: 3, wanted: 8 }, // decision 0150
   'job.failed': { job: 'mine', reason: 'no_pickaxe', durationS: 185 },
   'job.stopped': { job: 'goto', reason: 'stopped', durationS: 12, by: 'Steve' },
+  'job.long': { job: 'build', state: 'partial', durationS: 11_400, why: 'stopped at 212 of 640 placed: fetch round 4: nothing moved', text: 'build ended partly done after 3 h 10 min: stopped at 212 of 640 placed: fetch round 4: nothing moved' },
+  'job.nowork': { job: 'build', held: false, minutes: 45, again: false, text: 'the build has placed nothing for 45 min (300 blocks from home; last: build wall: 212 / 640 placed): !build status shows more, !build stop stops it' },
+  'job.working': { job: 'build', afterS: 3120, text: 'the build is placing again after 52 min with nothing placed' },
   'items.changed': { gained: { cobblestone: 32 }, lost: { torch: 4 }, jobs: ['mine'], periodS: 60 },
   'container.deposit': { at, block: 'chest', items: { cobblestone: 64 } },
   'container.withdraw': { at, items: { bread: 16 } },

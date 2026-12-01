@@ -3,7 +3,8 @@
 // added it), health, food, armour and free slots, Pause / Resume and Stop. The alert slot shows one thing at a time,
 // most urgent first, each with its own buttons: the bot in danger (starving or at critical health, tasks/danger.ts),
 // the brake (decision 0152), a question, a job the watchdog stopped
-// (stalled). Who is signed in: the server writes the device's role into the page (`data-role` on the root) and GET
+// (stalled), a long job that ended short or a job that gets nowhere (tasks/job-alerts.ts: its note, until a newer note
+// says it got on again). Who is signed in: the server writes the device's role into the page (`data-role` on the root) and GET
 // /api/me says it again with the name (decision 0155); the page hides what the role may not do (CSS on `data-role`,
 // the preview's checks).
 import { ME_PATH, SEEN_KEY, type QueueView } from '../shared.ts';
@@ -59,7 +60,7 @@ export function pillOf(s: Lite, q: QueueView | null): [string, string] {
 }
 
 export interface Alert {
-  kind: 'brake' | 'danger' | 'ask' | 'stalled';
+  kind: 'brake' | 'danger' | 'ask' | 'stalled' | 'job';
   crit: boolean;
   label: string;
   text: string;
@@ -193,6 +194,19 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
     const seen = Math.max(dismissed(), Number(ui.store.get(SEEN_KEY) ?? '0') || 0);
     const j = [...(queue()?.ended ?? [])].reverse().find((x) => x.endedBy === 'watchdog' && (x.endedAt ?? 0) > seen);
     const n = [...(s.away?.notes ?? [])].reverse().find((x) => x.title.endsWith(' stalled') && x.ts > seen);
+    // tasks/job-alerts.ts: the newest of a long job's end, a job that gets nowhere and its end (job.working: nothing shown)
+    const jn = [...(s.away?.notes ?? [])].reverse().find((x) => x.kind === 'job.long' || x.kind === 'job.nowork' || x.kind === 'job.working');
+    if (jn && jn.kind !== 'job.working' && jn.ts > seen && (!j || (j.endedAt ?? 0) < jn.ts) && (!n || n.ts < jn.ts)) {
+      const leaveJ = { label: 'Leave it', cls: 'btn quiet', run: () => ui.store.set(DISMISS_KEY, String(jn.ts)) };
+      return {
+        kind: 'job',
+        crit: false,
+        label: jn.kind === 'job.long' ? 'Job ended short' : 'No progress',
+        text: `${jn.title.charAt(0).toUpperCase()}${jn.title.slice(1)}.`,
+        sub: jn.body,
+        acts: [{ label: 'See what happened', run: () => views.show('activity') }, leaveJ],
+      };
+    }
     if (!j && !n) return null;
     const ts = Math.max(j?.endedAt ?? 0, n?.ts ?? 0);
     const leave = { label: 'Leave it', cls: 'btn quiet', run: () => ui.store.set(DISMISS_KEY, String(ts)) };

@@ -15,7 +15,8 @@ control gets it).
 |---|---|
 | `bot/src/tasks/process/manager.ts` | `ProcessManager`, the `Process` interface, `BaseProcess`, `PRIORITY`, `formatStack` |
 | `bot/src/tasks/process/result.ts` | `JobResult` and its helpers (`counted`, `stopped`, `skillResult`, `lineState`, `obtainResult`, `buildResult`): how a job ended ("How a job ended") |
-| `bot/src/tasks/process/watchdog.ts` | `Watchdog`: the stall clock per user process, its signals and waits ("The watchdog", decision 0152) |
+| `bot/src/tasks/process/watchdog.ts` | `Watchdog`: the stall clock per user process, its signals and waits ("The watchdog", decision 0152); `WorkWatch`: the work clock per job ("Working without getting anywhere") |
+| `bot/src/tasks/job-alerts.ts` | `JobEnds` (a job's end line where its lines go, and a long job that ended short told to the owners: "When a long job ends short"), the work clock's lines (`workLine`), `registerJobAlerts` |
 | `bot/src/tasks/process/goto.ts` | `GotoProcess` (`!goto`, `!home go`, the home return), `settingsMover`, the ETA (`navRemaining`, `etaFor`) |
 | `bot/src/tasks/process/night.ts` | `NightProcess` around `NightSafety` (tasks/night.ts) |
 | `bot/src/tasks/process/gather.ts` | `GatherProcess` and `AfkGather`: `!gather N [x y z]` on the afk task |
@@ -27,8 +28,8 @@ control gets it).
 | `bot/src/config/settings.ts` | `RuntimeSettings`, `SETTING_DEFS`, the settings file location and start-up precedence |
 | `bot/src/chat/commands.ts` | `!pause`, `!resume` (`registerProcessCommands`), `!set` (`registerSettingsCommands`), the `!status` stack line |
 | `bot/src/chat/commands-pve.ts` | `!stop` (with `!follow` `!come` `!guard` `!kill`) |
-| `bot/test/unit/process-manager.test.ts`, `afk-processes.test.ts`, `settings.test.ts`, `tasks/watchdog.test.ts` | unit tests on fakes |
-| `bot/test/e2e/core-process.test.ts`, `core-settings.test.ts`, `core-truth.ts` | e2e on bds-core |
+| `bot/test/unit/process-manager.test.ts`, `afk-processes.test.ts`, `settings.test.ts`, `tasks/watchdog.test.ts`, `tasks/job-alerts.test.ts` | unit tests on fakes |
+| `bot/test/e2e/core-process.test.ts`, `core-settings.test.ts`, `job-alerts.test.ts`, `core-truth.ts` | e2e on bds-core |
 | `docker/compose.core.yml` | `bds-core`, udp/19180, flat, difficulty normal |
 
 ## Processes and priorities
@@ -191,6 +192,32 @@ A build is read through its end and its progress line only (`buildResult` in res
 tasks/process/build.ts): a build stopped by a cause other than the manager is never a cancel by the owner. The build's
 fetch hand-over (`restock`) and its box steps are steps.
 
+### When a long job ends short
+
+A job is everything one command started: every process added in its scope (a build's sections, its fetch rounds, its
+box work and the steps it dispatched), a `!get` or `!mend` job with the processes of its steps, or the processes of no
+command together (a build resumed after a restart). It ends when none of its processes is left for 3 s; how it ended is
+its multi-step job's result, else its last result that is not a step (the queue's rule).
+
+- **Its end line goes where its lines go**, at the quiet level ([chat-style.md](chat-style.md) "Levels and channels"):
+  a whisper to the player who typed it, the chat for a command from the panel, Discord, the queue or none. The job
+  layer says it only when none of the job's own lines reached the game since its result came: a job that tags its end
+  line `quiet` says it itself (the builder does since decision 0164). A job whose end line is untagged (`verbose`), or
+  whose lines the game did not take, gets `mine: partly done: got 3 of 8 iron_ore: ...` from the job layer.
+  A job stopped by a person, a death or a restart gets no such line (the `!stop`, the death, the restart say it).
+- **A long one is told to the owners.** A job that ran 10 minutes or more and ended partly done or failed, not stopped
+  by a person and not by a death, a restart, a lost connection or the brake (each of those says it itself), gets one
+  line to the owners: a whisper to each owner in the game, the public chat only while no owner is in the game
+  (`tellOwners`, [survival.md](survival.md) "When the bot is in danger"): `build ended partly done after 3 h 12 min:
+  stopped at 212 of 640 placed: fetch round 4: ...: nothing moved`, `goto stalled after 11 min: ...`. An owner who
+  already got the job's end line in the game is not whispered again, and the public chat does not get it twice. The
+  event `job.long` is a note on the panel and Discord and shows in the alert slot ([panel.md](panel.md) "The alert
+  slot"); the job's own process and queue notes give way to it, a stall keeps its own `stalled` note.
+
+On the Realm a map art build ended at 12:19 with `fetch round 4 ... nothing moved` and nobody knew for 6 hours: its
+end line was untagged (`verbose`), the build had been resumed after a restart (no command's scope: the chat, at
+`quiet`, hid it), and the owner was not on.
+
 The old shapes stay readable (`events/jobs.ts` `outcomeOf`): `{ok, reason}`, a state word, `{state, reason}` and free
 text. Free text is read by its words (`lineState`); a lone reason word is a failure in plain words. A process with an
 `outcome` is read from it, never from the words.
@@ -251,6 +278,38 @@ longest stretch, the signal read, the time waited on purpose). That is how a nea
 Adding a signal to a process: `stallSignal(): Progress` returning a value that changes with the work (`only: true`
 when the body moving is no progress), and `waitingFor(): string | undefined` for a wait on purpose. The e2e case
 `stall` of panel-queue covers the stop; the numbers are in decision 0152 "Measured".
+
+### Working without getting anywhere
+
+The stall clock above counts every step as getting on: a build that pillars, skips and walks for 50 minutes over 5
+cells never trips it, and with `stallMinutes` 0 nothing would stop it anyway. The **work clock** only says: a job
+with a count of work done (`workSignal(): number`) whose count stands still while it runs is told to the owners. It
+never stops or pauses anything; `stallMinutes` and the stop are unchanged.
+
+| Job | Its count |
+|---|---|
+| `build` | the cells placed and replaced (not a scaffold, a dig or a skip) |
+| `mine` | the blocks mined |
+| `farm` | the crops harvested |
+| `quarry`, `tunnel` | the cells dug |
+
+- **30 minutes** of the job running with the count still: one line to the owners (the same way as a long job's end),
+  `the build has placed nothing for 45 min (300 blocks from home; last: build house: 212 / 640 placed, ...): !build
+  status shows more, !build stop stops it`; again every 30 minutes while it lasts (`the build still has placed nothing
+  after 1 h 15 min ...`); once when the count moves again (`the build is placing again after 52 min with nothing
+  placed`). Why 30: a build's fetch round with a trip home runs 10 to 20 minutes with no cell placed, and the clock is
+  the job's, not one process's, so the rounds count. The same 30 minutes holds for the others: a mine's trip home and its
+  exploring, a farm's walk round its field, take less. No setting.
+- **Held is not counted.** While a higher process has the body (the night, a flee, a fight, the food stock, the walk
+  home to heal) or the bot is in danger (tasks/danger.ts), the clock stands still. A hold that itself lasts 30
+  minutes is said: `the build has placed nothing for 31 min while I shelter for the night (at home): it goes on by
+  itself after that; !build stop stops it`.
+- **Still, and nothing said:** `!pause`, a wait on purpose (`waitingFor`: the crops growing), a newer command
+  someone typed, the bot dead or away.
+- The events: `job.nowork` (an alert: a note, the alert slot) and `job.working` (its end, a note too).
+
+Adding a count to a process: `workSignal(): number`, a number that only grows with the work the job is for. A
+process of the job without one (a fetch round) keeps the count read last.
 
 ## Settings
 

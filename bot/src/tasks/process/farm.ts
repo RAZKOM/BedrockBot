@@ -77,6 +77,11 @@ export class FarmProcess extends BaseProcess {
     return this.task.state === 'waiting' ? 'waiting for the crops to grow' : undefined;
   }
 
+  /** The work clock's count (watchdog.ts WorkWatch): the crops harvested. */
+  workSignal(): number {
+    return this.task.stats.harvested;
+  }
+
   behaviour(): string {
     return `farming (${this.task.stats.harvested} harvested)`;
   }
