@@ -19,6 +19,7 @@ import { mapDescribe, mapDescribeSlice, mapSurfaceAt } from './paint.ts';
 import type { Lite, Page } from './page.ts';
 import { setupTiles, type StoredTile } from './tiles.ts';
 import { setupOverview } from './overview.ts';
+import { setupLiveLayer } from './positions.ts';
 import { OVERVIEW_COARSE } from '../shared.ts';
 
 
@@ -101,6 +102,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       layout();
       marksTick();
     }
+    live.sync();
   });
 
   // ---- live overlays: the map-live topic (a snapshot, then deltas), else the polled tiles answer
@@ -116,7 +118,8 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     });
   };
   function afterLive(): void {
-    if (V.follow && V.live?.bot) {
+    live.live(V.live);
+    if (V.follow && V.live?.bot && !live.active()) {
       V.x = V.live.bot[0];
       V.z = V.live.bot[2];
       V.centred = true;
@@ -195,6 +198,12 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
   };
 
   const tex = setupTextures(page, tiles, () => drawSoon());
+  // decision 0161: the bot, the players and the mobs, about 10 a second on a canvas of their own
+  const live = setupLiveLayer(page, { cv, dpr, toScreen, scale: () => V.scale, shown: () => V.shown, on, follow: () => V.follow, centre: (x, z) => {
+    V.x = x;
+    V.z = z;
+    layout();
+  } });
 
   // ---- drawing
   function draw(): void {
@@ -219,8 +228,8 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
       g.drawImage(img, p[0], p[1], s, s);
     }
     if (useTex && tex.pending()) drawSoon(); // the tiles over this frame's build budget come next frame
-    V.list = markers(V.live, V.marks, on);
-    drawOverlays(g, { scale: V.scale, dpr: r, toScreen }, V.live, V.list, on, w, h);
+    V.list = markers(V.live, V.marks, on, false);
+    drawOverlays(g, { scale: V.scale, dpr: r, toScreen }, V.live, V.list, (id) => id !== 'bot' && on(id), w, h);
     const box = V.box;
     if (box) {
       const a = toScreen(Math.min(box.x1, box.x2), Math.min(box.z1, box.z2));
@@ -254,6 +263,7 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     }
     const i = tiles.info();
     const o = ov.info();
+    live.draw();
     ui.text('map-status', `${i.tiles} chunks${o.level ? `, overview 1:${o.level} (${o.squares})` : ''}${slice ? `, slice y ${tiles.sliceY() ?? '-'} (${i.slices})` : ''}${page.streaming() ? '' : ', polling'}`);
   }
 
@@ -286,13 +296,13 @@ export function setupMapView(page: Page, views: Views, bring?: (o: BringOpen) =>
     }
     const seen = t ? t.dec : o ? { live: o.live, updatedAt: o.at } : null;
     if (seen) lines.push(seen.live ? 'loaded now' : `remembered, seen ${dur((Date.now() - seen.updatedAt) / 1000)} ago`);
-    for (const m of nearMarkers(markers(V.live, V.marks, on), bx, bz)) {
+    for (const m of [...live.near(bx, bz), ...nearMarkers(markers(V.live, V.marks, on, false), bx, bz)]) {
       lines.push(`${m.label}${m.y !== null && m.overlay !== 'ores' ? ` (y ${Math.round(m.y)})` : ''}`);
       for (const l of m.more ?? []) lines.push(`  ${l}`);
     }
     const inv = page.last.inventory;
     const elytra = !!inv && (inv.armour.some((a) => a?.name === 'elytra') || inv.slots.some((a) => a?.name === 'elytra'));
-    const bot = V.live?.bot ? { x: V.live.bot[0], y: V.live.bot[1], z: V.live.bot[2] } : page.last.self.pos ?? null;
+    const bot = live.bot() ?? page.last.self.pos ?? null;
     V.sel = { x: bx, z: bz };
     // decision 0065: a chest with remembered contents offers Bring... (the picker; !bring picks its own source)
     const extra = bring && on('chests') ? (V.marks?.chests ?? []).filter((c) => Math.abs(c.x - bx) <= 1 && Math.abs(c.z - bz) <= 1 && c.top?.length).slice(0, 2) : [];

@@ -588,7 +588,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.root.dock).toBe('activity');
     expect(mapFetched(h)[0]).toMatch(/^\/api\/map\/tiles\?cid=m[0-9a-z]+&r=\d+&cx=1144&cz=1064&pal=0$/); // streaming: no live=1
     expect(mapFetched(h)[1]).toMatch(/^\/api\/marks\?cx=1144&cz=1064&r=\d+$/);
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,map,map-live');
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,map,map-live,positions'); // decision 0161: the positions while the map shows
     expect(status(h)).toBe('1 chunks');
     expect(h.els.get('v-health')!.textContent).toBe('17.5');
     expect(h.els.get('now-what')!.textContent).toBe('get');

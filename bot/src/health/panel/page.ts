@@ -113,7 +113,7 @@ function mapScreenHtml(): string {
   const layers = MAP_LAYERS.map((l) => `<label><input type="radio" name="map-layer" data-layer="${l.id}"${l.id === 'surface' ? ' checked' : ''}> ${esc(l.label)}</label>`).join('');
   const ovs = MAP_OVERLAYS.map((o) => `<label><input type="checkbox" data-ov="${o.id}"${o.on ? ' checked' : ''}><i style="background:${o.colour}"></i>${esc(o.label)}</label>`).join('');
   return `<div id="mapscreen" class="mapscreen">
-  <canvas id="mapcv" aria-label="map of the world around the bot"></canvas>
+  <canvas id="mapcv" aria-label="map of the world around the bot"></canvas><canvas id="mapmk" aria-hidden="true"></canvas>
   <div class="tools" role="group" aria-label="map tools">${btn('map-point', 'Point', 'pick a block, a chest, a waypoint, a mob or a player', 'on')}${btn('map-box', 'Area', 'drag an area: clear, fill, floor, wall, quarry')}</div>
   <div class="mapctl" role="group" aria-label="map view">${btn('map-zin', '+', 'zoom in')}${btn('map-zout', '&minus;', 'zoom out')}${btn('map-follow', '&#9678;', 'keep the bot in view', 'on')}${btn('map-layers-btn', '&#9776;', 'layers and overlays')}</div>
   <div id="map-layers" class="maplayers" hidden>
@@ -299,7 +299,7 @@ input[type=number],input[type=text],input[type=search],select{background:var(--s
 .vital i b{display:block;height:100%;width:0;background:var(--ink3)}
 .vital.low svg{color:var(--bad)}.vital.low i b{background:var(--bad)}
 .now-btns{display:flex;gap:6px}
-body.is-offline .vitals,body.is-offline #mapcv,body.is-offline #inventory .cell{opacity:.5;filter:grayscale(.7)}
+body.is-offline .vitals,body.is-offline #mapcv,body.is-offline #mapmk,body.is-offline #inventory .cell{opacity:.5;filter:grayscale(.7)}
 body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .alerts{grid-area:alert}
 .alert{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);background:var(--warn-soft)}
@@ -318,7 +318,7 @@ body.is-stale .dock,body.is-stale .now-job{opacity:.6}
 .link .code{font:700 18px/1.2 ui-monospace,monospace;letter-spacing:.12em;padding:2px 8px;border:1px dashed var(--accent);border-radius:4px}
 .stage{grid-area:stage;position:relative;min-height:0;overflow:hidden;background:var(--void)}
 .mapscreen{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
-.mapscreen canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.mapscreen canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}#mapmk{pointer-events:none}
 .tools,.mapctl{position:absolute;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden}
 .tools{left:10px;top:10px}.mapctl{right:10px;bottom:10px}
 .tools button,.mapctl button{border:0;border-radius:0;background:none;min-width:48px;min-height:40px;padding:4px;font-size:11px;color:var(--ink2)}

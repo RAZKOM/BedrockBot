@@ -27,6 +27,7 @@ import { fullState } from './panel-fixtures.ts';
 const FEATURES: [string, string, string[]][] = [
   ['map canvas, layers, Y-slice, overlays, overview', 'stage', ['mapcv', 'map-layers', 'map-slice', 'map-status']],
   ['map follow and zoom', 'stage', ['map-follow', 'map-zin', 'map-zout']],
+  ['decision 0161: the bot, the players and the mobs moving smoothly, faces with their facing (their own canvas)', 'stage', ['mapmk']],
   ['map tap sheet and its actions (go, fly, waypoint, home, shelter, dig, tunnel, bring)', 'stage', ['map-point', 'map-sheet', 'sheet-acts']],
   ['map box sheet (y range, block, size; clear, fill, floor, wall, quarry)', 'stage', ['map-box', 'sheet-box', 'box-y1', 'box-y2', 'box-block', 'box-size']],
   ['map HUD: health, food, the job, Stop', 'now', ['v-health', 'v-food', 'now-what', 'btn-stop']],

@@ -37,6 +37,8 @@ export interface Transport {
    * Registering while a stream is open reopens it with the new topic list (resuming from the last id).
    */
   on(topic: string, fn: (data: string, id: string) => void): void;
+  /** Decision 0161: stop listening to a topic (an open stream reopens without it, resuming from the last id). */
+  off(topic: string): void;
 }
 
 const CLOSED = 2;
@@ -217,6 +219,9 @@ export function setupTransport(page: Page, hooks: TransportHooks): Transport {
     on: (topic, fn) => {
       extra.set(topic, fn);
       if (es) openStream();
+    },
+    off: (topic) => {
+      if (extra.delete(topic) && es && !doc.hidden) openStream(); // hidden: the stream closes anyway
     },
   };
 }

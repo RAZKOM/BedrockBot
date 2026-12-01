@@ -9,7 +9,7 @@ guard test reads). Decisions: [0062](../decisions/0062-map-screen.md) (the map s
 layer, block colours), [0061](../decisions/0061-panel-push-and-modules.md) (the push channel, browser modules,
 budgets), [0046](../decisions/0046-item-icons.md) (the art reader),
 [0156](../decisions/0156-panel-by-the-owners-questions.md) (the panel's layout around the map, the preview, the limits
-before sending).
+before sending), [0161](../decisions/0161-live-map-positions-and-faces.md) (the live positions and the faces).
 
 ## Files
 
@@ -23,6 +23,7 @@ before sending).
 | `health/panel/client/mapinput.ts` | gestures (pan, pinch, wheel, tap, box handles) |
 | `health/panel/client/maptex.ts` | the textures of the closest zooms |
 | `health/panel/client/overlays.ts` | markers from `map-live` and marks, and their drawing |
+| `health/panel/client/positions.ts` | the live markers: the bot, the players and the mobs on their own canvas (`#mapmk`), the glide (`Tracks`), faces, names, follow ("Live positions") |
 | `health/panel/client/mapsheet.ts` | the sheet: what was tapped, the actions with their limits, the preview |
 | `health/panel/client/mapdefs.ts` | the registries: overlays (`MAP_OVERLAYS`), layers (`MAP_LAYERS`), actions (`MAP_ACTIONS`, `pointActions`, `boxActions`, `tunnelTo`), their limits (`boxLimit`) (pure; the server and the guards import it) |
 | `health/map/live.ts` | `MapLive`: the topics, `/api/map/tiles`, `/api/map/slice`, the window registry |
@@ -32,6 +33,8 @@ before sending).
 | `world/cache/summary.ts`, `world/cache/cache.ts` | `decodeMapColumns` (a record's columns and surface only); `regionVersion`, `mapRegions`, `mapRegion` |
 | `health/map/paint.ts` | `PAINT_JS` for the debug page, generated from `paint.ts` |
 | `health/panel/marks.ts` | `/api/marks`: chests with contents, herds, block marks |
+| `health/panel/positions.ts` | `PositionsLive`: the `positions` topic (`samplePositions`) and `GET /api/face/<id>` |
+| `health/panel/faces.ts` | `FaceStore`: the faces cut out of the player list's skins (`cutFace`), their PNGs ("Faces") |
 | `health/panel/icons/colours.ts` | `BlockColours.texture` (`/tex/`) |
 
 ## The screen
@@ -97,6 +100,8 @@ them off. Nothing derived from the art is in git.
 |---|---|
 | First load and window changes | `GET /api/map/tiles?cid&cx&cz&r&pal[&since&win][&live=1]`, gzipped. It returns the compact tiles of the window (r up to 16 chunks; incremental with `since` + `win` like `/map.json`) and registers the window of client `cid` for the `map` topic. The page asks when the view leaves the registered window or grows, and again every 45 s to keep the registration (it expires after 2 min). |
 | Tile changes | The `map` topic on the panel's stream (`GET /api/stream?topics=...,map`), an event topic. Every second, when the cache's revision moved, the server sends the tiles that changed in any registered window: `{from, rev, dim, tiles?, palFrom?, palette?}`. A message whose `from` is newer than the page's revision means one was missed, so the page fetches with `since` = its revision. A dimension change sends `{reset: true}` and the page reloads its window. With no streaming client nothing is sent, and the revision moves on, so a late client gets no backlog. |
+| Positions | The `positions` topic, a state topic out of the replay ring that only a stream naming it gets (the page names it while the map shows and the tab is visible): `{dim, e: {id: [kind, x, y, z, yaw, name, face?]}}`. Sampled every 100 ms while such a stream listens. See "Live positions". |
+| Faces | `GET /api/face/<id>?v=<face>`: a player's face, 8 x 8 PNG, for an owner or a member (403 below, 401 not signed in, 404 no face); cached a day (the URL carries the face's version). See "Faces". |
 | Overlays | The `map-live` topic, a state topic (a snapshot, then deltas): `{dim, bot: [x, y, z, yaw], trail: [[x, z]...], path, goal, busy, result, ents: {id: [kind, type, x, y, z, name?]}, home, shelter, wps: [[name, x, y, z]...]}`. Sampled every second while a stream listens. |
 | Marks | `GET /api/marks?cx&cz&r` for the view's window, every 15 s while the map shows: chests with what the chest memory knows (`top`, `stacks`, `size`, `readAt`), herds, and `blocks` (ores, spawners, beds, stations, farmland, forests) from the cache's marks. |
 | Y-slice | `GET /api/map/slice?y&cx&cz&r&pal` (r up to 8): `{y, tiles: [{cx, cz, live, updatedAt, y, c, n?, p?}]}`. `c` is the cache class of each cell (64 bytes), and `n` + `p` the block names of loaded columns (u8 indices into `p`, which indexes the palette; 255 = air or unknown). Fetched per height. |
@@ -106,11 +111,12 @@ them off. Nothing derived from the art is in git.
 Every action opens the panel's preview and is posted through `POST /api/cmd` on Run now or Add to queue, under the
 panel's rate limit and owner, like every panel action.
 
-**Overlay data.** Each overlay row of [../map.md](../map.md) "Overlays" reads one source: `bot` `map-live` `bot`;
+**Overlay data.** Each overlay row of [../map.md](../map.md) "Overlays" reads one source: `bot` `positions` `bot`;
 `trail` `map-live` `trail`; `path` `map-live` `path` and `goal` (the navigator's report); `waypoints` `map-live` `wps`
-(the afk task's waypoints); `home` `map-live` `home` and `shelter`; `players`, `hostiles`, `passive`, `items`
-`map-live` `ents` of kind player, hostile, passive or neutral, item (herds for `passive` from `/api/marks`); `ores`
-`/api/marks` `blocks.ore` (cache marks); `chests` `/api/marks` `chests`; `spawners`, `beds`, `stations`, `farmland`
+(the afk task's waypoints); `home` `map-live` `home` and `shelter`; `players`, `hostiles`, `passive` `positions` of
+kind player, hostile, passive or neutral (herds for `passive` from `/api/marks`); `items` `map-live` `ents` of kind
+item. Until the first `positions` message, and while the page polls, `bot` and the players and mobs come from
+`map-live` `bot` and `ents`. `ores` `/api/marks` `blocks.ore` (cache marks); `chests` `/api/marks` `chests`; `spawners`, `beds`, `stations`, `farmland`
 `/api/marks` `blocks.spawner`, `blocks.bed`, `blocks.station`, `blocks.farmland`; `forests` `/api/marks`
 `blocks.forest`: a chunk with `FOREST_LOGS` or more log marks, placed at the logs' centroid.
 
@@ -128,6 +134,76 @@ waits for an entry's colour before it sends the entry, so a colour never changes
 The overlays come once a second as `map-live` deltas. The budgets are in `health/panel/budgets.ts` (`mapMessage`,
 `mapLive`, `mapLiveDelta`, `mapFetch`); `panel-budgets.test.ts` checks them on synthetic worst cases. The measured
 sizes against `/map.json` are in decision 0062 "Measured".
+
+## Live positions
+
+The bot, the players and the mobs near the bot move on the map about 10 times a second (decision 0161).
+
+**The server** (`health/panel/positions.ts`). The `positions` topic is a state topic of the hub
+([../panel.md](../panel.md) "Live updates") with `sampleMs` `POSITIONS_SAMPLE_MS` (100), `replay: false` and
+`named: true`. Like every topic it is sampled only while a stream carries it. `named` keeps it out of a stream that
+asks for no topic list (a script's). `replay: false` keeps its messages out of the replay ring, which they would fill
+in under a minute; a stream that resumes gets its snapshot instead. A sample (`samplePositions`) reads only what is
+kept: the bot's feet from its input loop (the task's `position()`), its facing from the command it moves with
+(`loop.command.yaw`; the world model's own yaw changes only with a server move), and the players and mobs from the
+world model's entities (the server's move packets; a player's feet are its eye less 1.62, its facing the head yaw).
+Players: all the bot sees, at most 64. Mobs: hostile, neutral and passive, the `LIVE_ENTITIES` (64) nearest. Items
+stay on `map-live`. Places to 0.1 block, facings to whole degrees 0..359 (a mob's 0). No pitch: the map is 2D, and a
+delta would carry it on every turn of the head. An entry is `[kind, x, y, z, yaw, name, face?]` under the runtime id
+(`bot` for the bot), the name the player's or the mob's type. The hub sends the change (one or two numbers for a
+walking player) or the snapshot when that is shorter. The budgets are `positions`, `positionsDelta` and
+`positionsSecond`.
+
+**The page** (`client/positions.ts`). `setupLiveLayer` draws on its own canvas, `#mapmk`, over `#mapcv` (no pointer
+events), so a frame clears and redraws the markers only, never the tiles. It joins the topic (`page.listen`) when the
+map shows and the tab is visible, and leaves it (`page.unlisten`, the transport's `off`) otherwise; the transport
+reopens the stream with the new topic list and resumes. Until the first message, and while the page polls, it takes
+the bot and the `ents` of `map-live` instead (once a second, no facing for the players). `Tracks` keeps a track per id:
+
+- a new sample starts a glide from where the marker is drawn to the sample, over one sample period;
+- past the sample the marker goes on at its last speed for at most `EXTRAPOLATE_MS` (150 ms), then stops;
+- a step longer than `SNAP_MIN` (4 blocks) and faster than `SNAP_SPEED` (80 blocks a second) snaps (a teleport, a
+  respawn); a dimension change starts every track afresh;
+- an id missing from a sample fades over `FADE_MS` (2 s) and is dropped; a facing turns the short way.
+
+Frames come from `requestAnimationFrame` (`Env.requestAnimationFrame`; a 33 ms timer without it) only while something
+glides, goes on or fades, and none while the map or the tab is hidden. The bot and each player are drawn as their face
+(`GET /api/face/<id>?v=<face>`, an `<img>` drawn 16 CSS px square with image smoothing off) in a frame (white for the
+bot, the `players` colour for the others) or, without a face, a circle in a colour from the name with its first letter.
+The facing arrow starts at the frame's edge in its direction. Mobs are the dots of their overlay. Names show at 6 CSS
+px a block and closer, under a mouse pointer within 12 px, and for 4 s after a tap. The overlay switches (`bot`,
+`players`, `hostiles`, `passive`) apply as before; `overlays.ts` leaves these out of the base layer
+(`markers(..., false)`).
+
+**Follow.** While positions arrive, the layer re-centres the map (a full redraw) when the bot is drawn more than an
+eighth of the map's smaller side (at least 24 CSS px) off the centre, or has stopped off it. `map-live`'s
+once-a-second re-centring applies only while they do not. A tap reads the live markers where they are drawn
+(`LiveLayer.near`), within 14 CSS px.
+
+**What the bot can see.** The server sends the bot the entities within its entity range, about 70 blocks on BDS
+(`tasks/process/locator.ts`: a player tracked at 70, not at 80, whatever chunk radius the client asked for). A larger
+view distance would not show more players, and the panel adds no query of its own for players out of range.
+
+## Faces
+
+`health/panel/faces.ts`. `FaceStore` listens to the connection from the panel's start: `start_game` (the bot's own
+unique id; every face is forgotten), the `add` records of `player_list` (unique id, name, skin), its `remove` records
+(by uuid), and `player_skin` (a new skin by uuid). It cuts the face out at once and keeps only that (8 x 8 RGBA, 256
+bytes, at most 256 players). The skin itself is not kept, written or sent anywhere. `cutFace`:
+
+| Skin | Face | Hat layer |
+|---|---|---|
+| 64 x 64 | 8 x 8 at (8, 8) | 8 x 8 at (40, 8), laid over by its alpha |
+| 64 x 32 (the old layout) | 8 x 8 at (8, 8) | at (40, 8), only when it has a transparent pixel (the game's rule for that layout) |
+| 128 x 128 | 16 x 16 at (16, 16), each 2 x 2 block averaged by alpha | 16 x 16 at (80, 16), the same |
+| any other size, a persona (`persona` true or a `geometry.persona_...` patch), data of the wrong length, an empty face | none: the page draws the letter | |
+
+The face's own pixels are drawn opaque, as the game does. Its version is the first 8 hex digits of its SHA-1. The
+positions carry it, so a page asks for a face once and again only when the skin changes. The PNG (`icons/png.ts`
+`encodePng`, about 120 bytes) is made on the first request and kept. `GET /api/face/<id>` takes the positions' id
+(`bot`, or a runtime id whose unique id the world model knows) and answers `image/png` with
+`cache-control: private, max-age=86400`. bedrock-protocol logs the bot in with the library's 256 x 256 persona skin,
+so the bot's own marker is its letter.
 
 ## Overview
 
@@ -250,6 +326,9 @@ still drawn.
 - [ ] Nothing derived from Mojang art is committed: `/tex/` and `/icons/` read the installed package at run time.
 - [ ] A page that does not show the map still joins no map topic, and the map still works without the stream (it polls with
       `live=1`). The overview uses no topic, and an answer stays under `mapOverview`.
+- [ ] The live markers redraw only `#mapmk`; a frame is asked only while something moves or fades, and none while the
+      map or the tab is hidden. The `positions` topic stays out of the replay ring and under its budgets.
+- [ ] A skin is never stored or sent on: only its face, in memory, to a signed-in owner or member.
 - [ ] No real coordinates, names or server details in tests or docs.
 
 ## Tests
@@ -270,6 +349,13 @@ still drawn.
   painting in `squares.ts`, and the sizes (`PANEL_MEASURE=1`).
 - `test/unit/health/panel-menu.test.ts`: the action commands (`pointActions`, `boxActions`) and the block marks.
 - `test/unit/health/panel-shell.test.ts`: the limits before sending (`boxLimit`), with the panel's layout guards.
+- `test/unit/health/panel-positions.test.ts`: the faces (64 x 64 with a hat, 128 x 128, 64 x 32, the skins without a
+  face, the store following the player list, the PNG round trip), the sample, the topic (about 10 a second, only while
+  named, out of the ring, a resume's snapshot, the sampling stopping with the last stream) and `/api/face/<id>` by role.
+- `test/unit/health/panel-live.test.ts`: the page's live markers on the fake DOM with a clock and frames: the glide,
+  the extrapolation cap, the snap, the fade, the short turn; faces, letters and dots on `#mapmk`; hover and tap names;
+  no frame while hidden, the topic joined only while the map shows; the `map-live` fallback.
+- `test/unit/health/panel-budgets.test.ts`: the `positions` budgets with 1 and 10 players (`PANEL_MEASURE=1`).
 - `test/unit/health/panel-server.test.ts`: `/tex/` behind the token.
 - `test/unit/health/map-guards.test.ts`: the guards (decision 0062: each built command fits one chat message; every
   action, overlay and layer has exactly one row in [../map.md](../map.md); every overlay is drawn).
@@ -291,3 +377,8 @@ still drawn.
   lines).
 - The panel-core, panel-actions and panel-stream e2e also run on a generated world. They need
   `CORE_BDS_PORT=19184 CORE_BDS_CONTAINER=bds-cache CORE_FEET_Y=240`: their floor then floats at y 238 to 239.
+- `test/e2e/panel-positions.test.ts` on bds-core (`BDS_E2E=1`, `PANEL_POSITIONS_E2E_PORT`): two players with classic
+  64 x 64 skins; one walks a known path by its own client, and the `positions` topic carries it about 10 times a second
+  within a block of where that client had it; `/api/face/<id>` is each player's face, the bot's 404. The measured lines
+  go to `PANEL_POSITIONS_OUT`; `PANEL_POSITIONS_HOLD_MS` keeps both players there (the walker going round a square) for
+  screenshots of the page.

@@ -15,19 +15,19 @@ export interface OverlayDef {
   colour: string;
   /** Shown before the owner changed anything. */
   on: boolean;
-  /** Where the data comes from (docs/map.md "Overlays" lists it). */
-  source: 'map-live' | 'marks';
+  /** Where the data comes from (docs/map.md "Overlays" lists it; `positions` falls back to `map-live` while the page polls). */
+  source: 'map-live' | 'positions' | 'marks';
 }
 
 export const MAP_OVERLAYS: readonly OverlayDef[] = [
-  { id: 'bot', label: 'bot and heading', colour: '#ffffff', on: true, source: 'map-live' },
+  { id: 'bot', label: 'bot and heading', colour: '#ffffff', on: true, source: 'positions' },
   { id: 'trail', label: 'trail', colour: '#d0d4da', on: true, source: 'map-live' },
   { id: 'path', label: 'path and goal', colour: '#f5c542', on: true, source: 'map-live' },
   { id: 'waypoints', label: 'waypoints', colour: '#5cd6ff', on: true, source: 'map-live' },
   { id: 'home', label: 'home and shelter', colour: '#4ce08a', on: true, source: 'map-live' },
-  { id: 'players', label: 'players', colour: '#e8e8e8', on: true, source: 'map-live' },
-  { id: 'hostiles', label: 'hostile mobs', colour: '#ff5050', on: true, source: 'map-live' },
-  { id: 'passive', label: 'passive mobs', colour: '#9fcf6a', on: true, source: 'map-live' },
+  { id: 'players', label: 'players', colour: '#e8e8e8', on: true, source: 'positions' },
+  { id: 'hostiles', label: 'hostile mobs', colour: '#ff5050', on: true, source: 'positions' },
+  { id: 'passive', label: 'passive mobs', colour: '#9fcf6a', on: true, source: 'positions' },
   { id: 'items', label: 'items on the ground', colour: '#ffd27f', on: false, source: 'map-live' },
   { id: 'ores', label: 'ores', colour: '#7fe3ff', on: false, source: 'marks' },
   { id: 'chests', label: 'chests', colour: '#b5793a', on: true, source: 'marks' },
