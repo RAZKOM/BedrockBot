@@ -208,7 +208,7 @@ export interface RepairDeps {
   walkTo(anvil: Vec3, cancelled: () => boolean): Promise<boolean>;
   /** The anvil within reach of the feet. */
   inReach(anvil: Vec3): boolean;
-  anvil: { use(at: Vec3, u: AnvilUse, predict: (target: ItemStack) => ItemStack): Promise<AnvilOutcome>; takeOff(to: number): Promise<boolean> };
+  anvil: { use(at: Vec3, u: AnvilUse, predict: (target: ItemStack) => ItemStack): Promise<AnvilOutcome>; takeOff(to: number, armour?: number): Promise<boolean> };
   /** The elytra in player slot `from` onto the back. */
   wear(from: number): Promise<{ ok: boolean; reason?: string }>;
   isDay(): boolean;

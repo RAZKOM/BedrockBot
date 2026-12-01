@@ -39,6 +39,8 @@ export interface ChestRecord {
   boxList?: Record<string, number>[];
   /** Full stacks (count = max stack size) by item name when read (the tidy steps need 27 of them); absent when none. */
   fullStacks?: Record<string, number>;
+  /** Loose items with Mending by name when read (enchanted_book: the Mending books; `!mending`); absent: read before it was kept. */
+  mending?: Record<string, number>;
   /** A double chest (54 slots). */
   double: boolean;
   /** The other half of a double chest (never a target of its own). */
@@ -288,6 +290,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     ...(o.inBoxes && typeof o.inBoxes === 'object' && Object.keys(numbers(o.inBoxes)).length ? { inBoxes: numbers(o.inBoxes) } : {}),
     ...(Array.isArray(o.boxList) && o.boxList.length ? { boxList: o.boxList.map(numbers) } : {}),
     ...(o.fullStacks && typeof o.fullStacks === 'object' && Object.keys(numbers(o.fullStacks)).length ? { fullStacks: numbers(o.fullStacks) } : {}),
+    ...(o.mending && typeof o.mending === 'object' ? { mending: numbers(o.mending) } : {}),
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,

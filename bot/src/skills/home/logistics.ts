@@ -664,6 +664,9 @@ export class HomeLogistics {
     delete r3.boxList;
     if (Object.keys(fullStacks).length) r3.fullStacks = fullStacks;
     if (boxList.length) r3.boxList = boxList;
+    // the loose items with Mending by name (`!mending`: the gear at home, the Mending books)
+    r3.mending = {};
+    for (const st of view.slots) if (st?.enchants?.some((e) => e.id === 26)) r3.mending[st.name] = (r3.mending[st.name] ?? 0) + st.count;
     const rec: ChestRecord = Object.keys(inBoxes).length ? { ...r3, inBoxes } : r3;
     mem.set(rec);
     return rec;
