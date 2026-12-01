@@ -1,7 +1,8 @@
 // Decision 0156: the Now strip and the alert slot, on every tab. The strip answers "is it all right and what is it
 // doing": the link, the job in plain words with its count, bar and time left, why (the step, the queued job and who
 // added it), health, food, armour and free slots, Pause / Resume and Stop. The alert slot shows one thing at a time,
-// most urgent first, each with its own buttons: the brake (decision 0152), a question, a job the watchdog stopped
+// most urgent first, each with its own buttons: the bot in danger (starving or at critical health, tasks/danger.ts),
+// the brake (decision 0152), a question, a job the watchdog stopped
 // (stalled). Who is signed in: the server writes the device's role into the page (`data-role` on the root) and GET
 // /api/me says it again with the name (decision 0155); the page hides what the role may not do (CSS on `data-role`,
 // the preview's checks).
@@ -58,7 +59,7 @@ export function pillOf(s: Lite, q: QueueView | null): [string, string] {
 }
 
 export interface Alert {
-  kind: 'brake' | 'ask' | 'stalled';
+  kind: 'brake' | 'danger' | 'ask' | 'stalled';
   crit: boolean;
   label: string;
   text: string;
@@ -132,8 +133,9 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
       const box = ui.$(`v-${id}`)?.closest?.('.vital');
       if (box && box.classList.contains('low') !== low) box.classList.toggle('low', low);
     };
-    vital('health', v.health, 20, v.health != null && v.health <= 6);
-    vital('food', v.food, 20, v.food != null && v.food <= 6);
+    // the server's words (chat/vitals.ts, as !health says them): red when critical, hungry or starving
+    vital('health', v.health, 20, v.healthWord === 'critical' || v.healthWord === 'dead');
+    vital('food', v.food, 20, v.foodWord === 'hungry' || v.foodWord === 'starving');
     const inv = s.inventory;
     vital('armour', inv ? inv.armourPoints : null, 20, false);
     const free = inv ? inv.free : null;
@@ -149,6 +151,20 @@ export function setupShell(page: Page, views: Views, queue: () => QueueView | nu
   // ---- the alert slot
   const dismissed = (): number => Number(ui.store.get(DISMISS_KEY) ?? '0') || 0;
   function alertOf(s: Lite): Alert | null {
+    const dg = s.danger; // tasks/danger.ts: first, the bot may die
+    if (dg) {
+      return {
+        kind: 'danger',
+        crit: true,
+        label: dg.why === 'health' ? 'Health low' : 'Starving',
+        text: `${dg.text.charAt(0).toUpperCase()}${dg.text.slice(1)}.`,
+        sub: `Since ${new Date(dg.since).toLocaleTimeString()}. The bot says it in the game too, again every 30 min while it lasts.`,
+        acts: [
+          { label: 'Send it home', cls: 'btn primary', need: 'member', run: () => page.preview({ title: 'Send the bot home', cmd: '!home go' }) },
+          { label: 'See what happened', run: () => views.show('activity') },
+        ],
+      };
+    }
     const b = s.brake;
     if (b) {
       return {

@@ -59,7 +59,8 @@ export const PANEL_BUDGETS = {
    * Decision 0158's `discordSync`, `discordOwnerRole`, `discordMemberRole` and `discordNicknames` rows and Access's
    * Discord list with its Add took it from 190 351 to 193 517 on the same fixture: raised to 194 500.
    * Decision 0165 addendum's `recover` and `recoverTeleport` rows took it to 195 756 on the same fixture: raised to
-   * 196 500.
+   * 196 500. The vitals' words (`self.healthWord`, `self.foodWord`) and the danger alert (`danger`) in the embedded
+   * state add 52 bytes, within it.
    */
   html: 196_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
@@ -89,13 +90,16 @@ export const PANEL_BUDGETS = {
    * Decision 0161: the live markers (client/positions.ts 16 229: the glide, faces, names, follow), their wiring in
    * mapview.ts (18 438 -> 18 867), the transport's leaving of a topic and the frame clock (dom.ts, boot.ts, main.ts,
    * transport.ts, overlays.ts, shared.ts, the overlays' source in mapdefs.ts; 1 710 together) took it from 274 754 to
-   * 293 122 (36 modules, 97 799 gzip): raised to 295 000.
+   * 293 122 (36 modules, 97 799 gzip): raised to 295 000. The per-person bot chat and the owner's settings (decision
+   * 0155 "Addendum: whose replies") and the vitals' words and the danger alert in the Now strip together took it to
+   * 295 714: raised to 296 500.
    */
-  modules: 295_000,
+  modules: 296_500,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
-   * to 24 253: raised from 24 200.
+   * to 24 253: raised from 24 200. The vitals' words and the danger
+   * alert add 52 bytes, within it.
    */
   snapshot: 24_400,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */

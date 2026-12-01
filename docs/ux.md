@@ -196,7 +196,7 @@ Two quiet lines (chat-style.md "Levels and channels": they show on every channel
 
 ```
 doing: walking to 10 -60 3, 24 blocks left for Steve; next: !mine coal_ore 8 (+2 more)
-near home (12 blocks); health 6 of 20 (low); !status all: details
+near home (12 blocks); health 6 of 20 (critical); !status all: details
 ```
 
 - **doing**: the running job's own line; `for <player>` when a player typed it, `for the console`, `the panel`
@@ -205,7 +205,8 @@ near home (12 blocks); health 6 of 20 (low); !status all: details
 - **next**: the next waiting command of the queue (`+N more`), else the job paused behind the running one.
 - **where**: `at <waypoint>` within 3 blocks, `near <waypoint> (N blocks)` within 32 (the nearest of this
   dimension, never a death point), else `at x y z`; `in the Nether` / `in the End` outside the overworld.
-- **health and food** only when either is 13 or under.
+- **health and food** only when health is hurt or worse (under 14) or food hungry or worse (6 or less), with the
+  word `!health` uses ([survival.md](survival.md) "Health and food in words").
 
 `!status all` is the old reply (uptime, position, the process stack, the extra lines).
 

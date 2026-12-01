@@ -57,6 +57,8 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 | `life.died` | alert | `n` `cause` `messages?` `at?` | the bot died (cause from death_info when the server sent one) |
 | `life.respawned` | info | `at` | back alive after a death |
 | `life.playerdied` | alert | `player` `cause` `at?` `dim` `waypoint` | an owner or member died: where (when known), how, and the waypoint that marks it |
+| `life.danger` | alert | `why` `health` `food` `sinceS` `again` `text` | the bot has been starving with nothing to eat, or at critical health, for a minute (`again`: still so, every 30 min); `text` is the line it said |
+| `life.recovered` | notable | `health` `food` `afterS` `text` | the danger of life.danger has been over for a minute (not after a death: the death says it) |
 | `combat.fight` | info | `mob` `outcome` `ticks` `attacks` `landed` `damageTaken` `kills` | one fight ended: the damage summary (attacks, hits landed, damage taken, kills) |
 | `combat.kill` | info | `mob` | a mob the bot fought died |
 | `combat.flee` | notable | `why` `from` `health` | a flight started (low health, a creeper, recovering) |

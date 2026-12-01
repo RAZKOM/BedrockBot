@@ -15,6 +15,7 @@ import { registerPveCommandsFor } from '../chat/commands-pve.ts';
 import { registerSurvivalCommands, survivalKitOf } from '../chat/commands-survival.ts';
 import { registerNavCommands } from '../chat/commands-nav.ts';
 import { registerDeathNotice } from './death-notice.ts';
+import { registerDanger } from './danger.ts';
 import { registerFarmCommands } from '../chat/commands-farm.ts';
 import { registerFarmNewCommands } from '../chat/commands-farm-new.ts';
 import { registerNlCommands } from '../chat/commands-nl.ts';
@@ -397,6 +398,7 @@ export const afkTask: TaskDefinition = {
       (d) => registerFarmCommands({ chat: d.chat, returnHome: (why) => { if (d.task.home?.get()) void pve?.returnHome(why, { ifIdle: true, timeoutTicks: 6000 }); }, conn: d.conn, mob, processes: d.processes, hotbar: pve?.hotbar, containers, gather: d.task.gather?.task, alive: () => !respawn.dead, logger: (s) => ctx.logger(s), useBoneMeal: () => d.settings.get('useBoneMeal'), farmRoute: () => d.settings.get('farmRoute'), task: d.task /* the home chests' seeds */, mineTunnelLen: () => d.settings.get('mineTunnelLen'), mineSeenOnly: () => d.settings.get('mineSeenOnly'), mineDirect: () => d.settings.get('mineDirect'), mineMode: () => d.settings.get('mineMode'), toolOk: (it) => survivalKitOf(d.task)?.toolOk(it) ?? true }), // was processes, shared Hotbar/Containers, settings, cached forests for !gather
       () => registerNavCommands({ ctx, task, mob, pve, respawn }),
       (d) => void registerDeathNotice(d), // an owner's or member's death: where, the waypoint <name>_death, one line (deathNotice; decision 0165, docs/death.md); after the nav commands' store, before the say wrappers
+      (d) => void registerDanger(d), // the bot starving with nothing to eat or at critical health for a minute: one line to the owners, again every 30 min, and when it is over (docs/survival.md "When the bot is in danger")
       (d) => registerSurvivalCommands({ chat: d.chat, source: d.conn, mob, pve, task, containers, inactive: () => respawn.dead || ctx.conn.state !== 'spawned' || mob?.loop.state.gliding === true /* hotfix 2026-11-06: no meal, armour or keeper pass mid-glide (a meal took the hotbar from a rocket in a cave) */, logger: ctx.logger('survival'), settings: () => ({ toolWearLimit: d.settings.get('toolWearLimit'), mendAt: d.settings.get('mendAt'), throwawayMin: d.settings.get('throwawayMin'), avoidMobRadius: d.settings.get('avoidMobRadius'), avoidSpawnerRadius: d.settings.get('avoidSpawnerRadius') }) }), // the runtime settings reach the kit (they never did: !set toolWearLimit, avoidMobRadius and !mode had no effect on it)
       (d) => void registerNlCommands(d, ctx.values),
       (d) => void registerFoodCommands(d, { containers, clock }), // !food, !cook, the food chore

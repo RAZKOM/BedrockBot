@@ -510,10 +510,10 @@ describe('!status for a newcomer', () => {
 
   it('a job for a player, the next queued command, low health and food, a waypoint near', () => {
     const l = statusNowLines({ doing: { line: 'walking to 10 -60 3, 24 blocks left', by: 'Steve' }, next: { what: '!mine coal_ore 8', more: 2 }, health: 6, food: 18, where: { waypoint: 'home', dist: 12.4 } });
-    expect(l).toEqual(['doing: walking to 10 -60 3, 24 blocks left for Steve; next: !mine coal_ore 8 (+2 more)', 'near home (12 blocks); health 6 of 20 (low); !status all: details']);
+    expect(l).toEqual(['doing: walking to 10 -60 3, 24 blocks left for Steve; next: !mine coal_ore 8 (+2 more)', 'near home (12 blocks); health 6 of 20 (critical); !status all: details']);
     expect(statusNowLines({ doing: { line: 'fighting zombie', byItself: true }, held: true, where: { waypoint: 'home', dist: 2 }, food: 4 })).toEqual([
       'doing: fighting zombie (by itself) (held by !pause: !resume)',
-      'at home; food 4 of 20 (low); !status all: details',
+      'at home; food 4 of 20 (hungry); !status all: details',
     ]);
     for (const x of l) expect(x.length).toBeLessThanOrEqual(200);
   });

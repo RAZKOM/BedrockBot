@@ -60,6 +60,7 @@ import { StorageLive } from './storage.ts'; // decision 0065: storage as a datab
 import { JobsLive } from './jobs.ts'; // the job queue and the standing goals
 import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
 import { brakeOf } from '../../tasks/brake.ts';
+import { dangerOf } from '../../tasks/danger.ts';
 import { homeControlOf } from '../../chat/commands-home.ts';
 import { buildControllerOf } from '../../chat/commands-build.ts'; // GET /api/build
 import { operatorOf } from '../../chat/commands-operator.ts'; // GET /api/preview (decision 0157)
@@ -380,7 +381,9 @@ export function setupPanel(d: PanelDeps): Panel {
       vitals: () => ({
         health: built.respawn?.health ?? built.mobility?.world.self.health ?? null,
         food: built.mobility ? built.mobility.world.self.food : null,
+        dead: built.respawn?.dead ?? false, // the words of !health (chat/vitals.ts)
       }),
+      danger: () => dangerOf(runningTask)?.current(), // tasks/danger.ts: the alert slot
       position: () => runningTask.position(),
       dimension: () => built.mobility?.world.self.dimension,
       timeOfDay: () => clock?.timeOfDay,

@@ -266,7 +266,7 @@ export function payloadFor(note: NoteText, o: PayloadOptions = {}): DiscordPaylo
   // an alert: the matter and what happened in one line (a folded note: the last one)
   const title = cap(note.title);
   const line = note.line ? `${note.n > 1 ? 'the last: ' : ''}${note.line}` : undefined;
-  return payloadOf(escapeMarkdown(line ? `${title}: ${line}` : title), embedOf({ title: escapeMarkdown(title), lines: line ? [escapeMarkdown(cap(line))] : [], color: COLOUR.alert, ts: note.ts, bot: o.bot }));
+  return payloadOf(escapeMarkdown(line ? `${title}: ${line}` : title), embedOf({ title: escapeMarkdown(title), lines: line ? [escapeMarkdown(cap(line))] : [], color: note.kind === 'life.recovered' ? COLOUR.info : COLOUR.alert, ts: note.ts, bot: o.bot })); // a danger that ended is good news
 }
 
 /** `Answer: `!answer 3 retry`, `next` or `stop` in the game or the panel` (the webhook: no buttons). */

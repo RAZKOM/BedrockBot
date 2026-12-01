@@ -573,9 +573,12 @@ export class Chat {
   sayKept(message: string, tag: TagLike = 'quiet'): boolean {
     const now = Date.now();
     if (this.waiting.length === 0 && this.conn.state === 'spawned' && this.slotFree(now)) return this.say(message, tag);
-    if (!this.waiting.some((k) => k.kept && k.message === message)) {
+    const scope = currentScope();
+    // the same line kept once; for another player it is another line (a whisper to each owner)
+    const whose = (s: CommandScope | undefined): string | undefined => (s?.asker?.kind === 'player' ? s.asker.name : undefined);
+    if (!this.waiting.some((k) => k.kept && k.message === message && whose(k.scope) === whose(scope))) {
       if (this.keptCount >= KEPT_MAX) this.waiting.splice(this.waiting.findIndex((k) => k.kept), 1);
-      this.waiting.push({ message, until: now + KEPT_MS, scope: currentScope(), kept: true, tag });
+      this.waiting.push({ message, until: now + KEPT_MS, scope, kept: true, tag });
       this.log.info(`chat: keeping for a free slot: ${message}`);
     }
     this.flush();

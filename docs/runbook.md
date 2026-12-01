@@ -182,7 +182,7 @@ safety interrupt it and it goes on afterwards, `!pause` holds it, `!stop` ends i
 |---|---|---|
 | `!status` | front | `status: up 1h02m, session 12m03s, reconnects 0, kicks 0, pos 0.50 -60.00 0.50, version 1.26.60, tick 14460, task afk, nudges 15, corrections 0, deaths 0` |
 | `!pos` | more | `pos 0.50 -60.00 0.50` (feet) |
-| `!health` | more | `health: health 20, food 20, deaths 1, last death.attack.generic, alive, healthy` |
+| `!health` | more | `health 20 of 20 (healthy), food 20 of 20 (fed); deaths 1 (last: generic)` |
 | `!home [show]` / `!home set [x y z]` / `!home clear` | front | the home point (`set` without coordinates = where the bot is); needs walking |
 | `!shelter [show]` / `!shelter set [x y z]` / `!shelter clear` | more | the night shelter and its state (`day`, `going`, `sheltered`, `unreachable`, `gave_up`, `returning`); needs walking |
 | `!quit` | more | `bye (quit by console)`, then a clean disconnect and exit 0 |

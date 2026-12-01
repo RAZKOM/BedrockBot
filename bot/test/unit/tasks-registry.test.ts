@@ -74,7 +74,7 @@ describe('task registry', () => {
       return true;
     });
     registerHardeningCommands(chat, {
-      health: () => ({ health: 20, food: 20, deaths: 0, dead: false, healthy: true }),
+      health: () => ({ health: 20, food: 20, deaths: 0, dead: false }),
       shelter: t.shelter,
       home: t.home,
       position: () => ({ x: 5.3, y: -60, z: -2.7 }),
@@ -94,7 +94,7 @@ describe('task registry', () => {
       'home set to 7 -60 8',
       'home cleared',
       'usage: !shelter [show] | set [x y z] | go | clear',
-      'health: health 20, food 20, deaths 0, alive, healthy',
+      'health 20 of 20 (healthy), food 20 of 20 (fed); deaths 0',
     ]);
     t.stop();
   });

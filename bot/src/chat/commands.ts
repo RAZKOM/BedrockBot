@@ -11,6 +11,7 @@ import { FIRST_SETTINGS, type HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { commandRequestPacket } from './route.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { foodLow, healthLow, vitalsOf } from './vitals.ts'; // health and food in words (docs/survival.md)
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -75,12 +76,10 @@ export interface StatusNow {
   where?: { waypoint?: string; dist?: number; pos?: Vec3; dimension?: string } | undefined;
 }
 
-/** Health or food at or under this is said by `!status` (the trip readiness eats first below 14). */
-export const STATUS_LOW = 13;
-
 /**
- * `!status` for a newcomer: one or two lines, what the bot does and for whom, what is next, health and food when low,
- * where it is (a near waypoint by name and distance, else coordinates). `!status all` keeps the old detail lines.
+ * `!status` for a newcomer: one or two lines, what the bot does and for whom, what is next, health when hurt and food
+ * when hungry (in the words of `!health`, chat/vitals.ts), where it is (a near waypoint by name and distance, else
+ * coordinates). `!status all` keeps the old detail lines.
  */
 export function statusNowLines(s: StatusNow, prefix = '!'): string[] {
   const d = s.doing;
@@ -88,18 +87,23 @@ export function statusNowLines(s: StatusNow, prefix = '!'): string[] {
   const first = [`doing: ${d ? `${d.line}${who}` : 'nothing'}${s.held ? ` (held by ${prefix}pause: ${prefix}resume)` : ''}`];
   if (s.next) first.push(`next: ${s.next.what}${s.next.more > 0 ? ` (+${s.next.more} more)` : ''}`);
   const second: string[] = [];
-  const w = s.where;
-  if (w) {
-    const dim = w.dimension ? ` in ${w.dimension}` : '';
-    if (w.waypoint !== undefined && w.dist !== undefined) second.push(w.dist <= 3 ? `at ${w.waypoint}${dim}` : `near ${w.waypoint}${dim} (${Math.round(w.dist)} blocks)`);
-    else if (w.pos) second.push(`at ${Math.floor(w.pos.x)} ${Math.floor(w.pos.y)} ${Math.floor(w.pos.z)}${dim}`);
-  }
+  const at = whereText(s.where);
+  if (at) second.push(at);
+  const v = vitalsOf({ health: s.health, food: s.food });
   const low: string[] = [];
-  if (s.health !== undefined && s.health <= STATUS_LOW) low.push(`health ${Math.round(s.health)} of 20`);
-  if (s.food !== undefined && s.food <= STATUS_LOW) low.push(`food ${Math.round(s.food)} of 20`);
-  if (low.length) second.push(`${low.join(', ')} (low)`);
+  if (v.health !== null && healthLow(v)) low.push(`health ${v.health} of 20 (${v.healthWord})`);
+  if (v.food !== null && foodLow(v)) low.push(`food ${v.food} of 20 (${v.foodWord})`);
+  if (low.length) second.push(low.join(', '));
   second.push(`${prefix}status all: details`);
   return [first.join('; '), second.join('; ')];
+}
+
+/** Where the bot is in words: `at home`, `near home (12 blocks)`, `at 10 64 -4 in nether`; undefined when not known. */
+export function whereText(w: StatusNow['where']): string | undefined {
+  if (!w) return undefined;
+  const dim = w.dimension ? ` in ${w.dimension}` : '';
+  if (w.waypoint !== undefined && w.dist !== undefined) return w.dist <= 3 ? `at ${w.waypoint}${dim}` : `near ${w.waypoint}${dim} (${Math.round(w.dist)} blocks)`;
+  return w.pos ? `at ${Math.floor(w.pos.x)} ${Math.floor(w.pos.y)} ${Math.floor(w.pos.z)}${dim}` : undefined;
 }
 
 export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
@@ -161,8 +165,8 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
 // ---- Phase 5 hardening commands: !health !shelter !home ----------
 
 export interface HardeningDeps {
-  /** Health, food, deaths, last death cause, etc. for !health. */
-  health: () => { health: number | null; food?: number | null; deaths: number; dead: boolean; lastCause?: string | null; healthy: boolean };
+  /** Health, food, deaths and the last death cause for !health; `canEat`: something carried it may eat now (absent: not known). */
+  health: () => { health: number | null; food?: number | null | undefined; deaths: number; dead: boolean; lastCause?: string | null; canEat?: boolean | undefined };
   /** Night safety; undefined when the task cannot walk (no movement stack). */
   shelter?: {
     get(): Vec3 | undefined;
@@ -254,19 +258,14 @@ function pointCommand(name: string, target: NonNullable<HardeningDeps['home']>, 
 export function registerHardeningCommands(chat: Chat, deps: HardeningDeps): void {
   chat.register({
     name: 'health',
-    help: '(health, food, deaths, last death cause)',
+    help: '(health and food in words, deaths, last death cause)',
     group: 'info', example: '!health',
     run: ({ reply }) => {
       const h = deps.health();
-      const parts = [
-        `health ${h.health ?? '?'}`,
-        ...(h.food !== undefined ? [`food ${h.food ?? '?'}`] : []),
-        `deaths ${h.deaths}`,
-        ...(h.lastCause ? [`last ${h.lastCause}`] : []),
-        h.dead ? 'dead' : 'alive',
-        h.healthy ? 'healthy' : 'unhealthy',
-      ];
-      reply(`health: ${parts.join(', ')}`);
+      // chat/vitals.ts: the rounding and the words of !status, the panel and the danger alert
+      const v = vitalsOf({ health: h.health, food: h.food, dead: h.dead, canEat: h.canEat });
+      const cause = h.lastCause ? h.lastCause.replace(/^death\.attack\./, '') : undefined;
+      reply(`${v.line}; deaths ${h.deaths}${cause ? ` (last: ${cause})` : ''}`);
     },
   });
   const shelter = deps.shelter;

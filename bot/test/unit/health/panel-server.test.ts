@@ -100,13 +100,13 @@ describe('panel state JSON', () => {
   it('has the documented shape', () => {
     const { panel } = makePanel({ healthPort: 9999 });
     const s: PanelState = panel.state();
-    expect(Object.keys(s).sort()).toEqual(['bot', 'chat', 'commands', 'logs', 'quick', 'self', 'settings', 'stack', 'status', 'ts', 'v', 'inventory', 'icons', 'job', 'combat', 'memory', 'planner', 'conn', 'paused', 'link', 'away', 'brake'].sort()); // inventory .. conn; paused; icons: decision 0046; link: the offline banner; away; brake: decision 0156's alert slot
+    expect(Object.keys(s).sort()).toEqual(['bot', 'chat', 'commands', 'logs', 'quick', 'self', 'settings', 'stack', 'status', 'ts', 'v', 'inventory', 'icons', 'job', 'combat', 'memory', 'planner', 'conn', 'paused', 'link', 'away', 'brake', 'danger'].sort()); // inventory .. conn; paused; icons: decision 0046; link: the offline banner; away; brake: decision 0156's alert slot; danger: tasks/danger.ts
     expect(s.v).toBe(1);
     expect(s.bot).toEqual({ name: 'UnitBot', server: '127.0.0.1:19180 (raknet)', task: 'afk', state: 'idle', healthy: false, gameVersion: '1.26.51' });
     expect(s.status[0]).toMatch(/^status: up .*pos 1\.00 -60\.00 2\.00, version 1\.26\.51, tick 0, task afk, nudges 0$/);
     expect(s.status[1]).toBe('processes: idle');
     expect(s.stack).toEqual([{ name: 'guard', kind: 'guard', priority: 60, state: 'active', line: 'guarding r=16', etaS: null }]);
-    expect(s.self).toEqual({ health: 17, food: 18, pos: { x: 1, y: -60, z: 2 }, dimension: 'overworld', timeOfDay: 13500, phase: 'night', saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
+    expect(s.self).toEqual({ health: 17, food: 18, healthWord: 'healthy', foodWord: 'fed', pos: { x: 1, y: -60, z: 2 }, dimension: 'overworld', timeOfDay: 13500, phase: 'night', saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
     expect(s.job).toBeNull(); // the fake stack has only the guard (an auto process)
     expect(s.conn).toMatchObject({ server: '127.0.0.1:19180 (raknet)', state: 'idle', reconnects: 0, kicks: 0 });
     const guard = s.settings.find((r) => r.key === 'guardRadius');
@@ -123,7 +123,7 @@ describe('panel state JSON', () => {
     };
     const s = buildPanelState({ name: boom, server: 's', task: 't', connState: boom, healthy: boom, gameVersion: boom, statusLines: boom, vitals: boom, position: boom, dimension: boom, timeOfDay: boom, logs: boom, chat: boom, commands: boom });
     expect(s.bot.state).toBe('unknown');
-    expect(s.self).toEqual({ health: null, food: null, pos: null, dimension: null, timeOfDay: null, phase: null, saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
+    expect(s.self).toEqual({ health: null, food: null, healthWord: null, foodWord: null, pos: null, dimension: null, timeOfDay: null, phase: null, saturation: null, flight: null, milk: null, rockets: null, elytra: null, weather: null, day: null, deaths: null, lastDeath: null }); // flight; milk; elytra
     expect(s.settings).toEqual([]);
   });
 

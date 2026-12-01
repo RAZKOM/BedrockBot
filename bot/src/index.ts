@@ -40,6 +40,7 @@ import { waypointStoreOf } from './chat/commands-nav.ts'; // /goto's autocomplet
 import { events, eventsRoot, openEventStore, wireEvents } from './events/index.ts'; // decision 0059: the bot's history (docs/events.md)
 import { gatherTask } from './tasks/gatherWood.ts';
 import { registerTask } from './tasks/registry.ts';
+import { canEatNow } from './tasks/danger.ts'; // !health's "nothing to eat" (docs/survival.md)
 
 // ---- task registrations -------------------------------------------------------------------------
 // Built-ins (echo, afk) register themselves in tasks/registry.ts. Other tasks:
@@ -295,7 +296,7 @@ async function main(argv: string[]): Promise<number> {
       deaths: built.respawn?.deaths ?? metrics.counters.deaths ?? 0,
       dead: built.respawn?.dead ?? false,
       lastCause: built.respawn?.lastDeath?.cause ?? null,
-      healthy: conn.state === 'spawned' && (runningTask.alive?.() ?? true),
+      canEat: built.mobility ? canEatNow(built.mobility.world.inventory.slots, built.mobility.world.self.health, built.mobility.world.self.food) : undefined,
     }),
     shelter: walking.shelter,
     home: walking.home,

@@ -172,7 +172,7 @@ describe('chat: !wp, !goto <waypoint>, !top', () => {
       ...(opts.home ? { home: opts.home } : {}),
     });
     // index.ts registers the coordinate-only !goto after the task (and would replace ours)
-    registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false, healthy: true }), goto: () => Promise.resolve({ ok: false, reason: 'old goto' }), position: () => undefined });
+    registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false }), goto: () => Promise.resolve({ ok: false, reason: 'old goto' }), position: () => undefined });
     chat.start();
     client = await connectAndSpawn(conn, clients);
     return store;
