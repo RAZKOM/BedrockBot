@@ -197,7 +197,7 @@ export interface KeeperDeps {
   /** A hotbar slot changed client side (Hotbar.noteRaw: the wire item is rebuilt from the model). */
   noteHotbar?: (slot: number) => void;
   /** every drop request is announced first (skills/inventory/thrown.ts: the collector skips the throw). */
-  thrown?: () => { expect(name: string, count: number): void } | undefined;
+  thrown?: () => { expect(name: string, count: number): void; cameBack?(name: string): boolean } | undefined;
   logger?: Logger;
 }
 
@@ -224,7 +224,8 @@ export class InventoryKeeper {
   }
 
   plan(): KeeperStep[] {
-    return planKeeper(this.d.inventory.slots, this.d.settings());
+    // a junk kind picked back up after a throw near here is not thrown again here (skills/inventory/thrown.ts)
+    return planKeeper(this.d.inventory.slots, this.d.settings()).filter((st) => st.kind !== 'drop' || !this.d.thrown?.()?.cameBack?.(st.item));
   }
 
   /** One keeper pass (nothing to do: no packet). */

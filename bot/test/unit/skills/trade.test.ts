@@ -181,7 +181,7 @@ describe('the trade requests (skills/trade/trader.ts)', () => {
       hotbar: { select: () => true, rawItem: () => undefined },
     });
     const requests = () => sent.filter((s) => s.name === 'item_stack_request').map((s) => (s.p.requests as { request_id: number; actions: Record<string, unknown>[] }[])[0]!);
-    return { trader, sent, slots, requests };
+    return { trader, sent, slots, requests, resyncs: () => gen };
   }
   const ok = (containers: Resp['containers']): Resp => ({ status: 'ok', containers });
 
@@ -247,11 +247,20 @@ describe('the trade requests (skills/trade/trader.ts)', () => {
     expect(w.slots[2]).toMatchObject({ count: 30, customName: 'mine' });
   });
 
-  it('the close: the window closed by its id, then the inventory read again from the server', async () => {
+  it('the close: the window closed by its id; the inventory read again from the server only when something moved', async () => {
+    // a read (`!trades near`): nothing moved, no whole-inventory request (the Realm 2026-12-01: one per villager read)
     const w = wire(() => ok([]));
-    const win = parseUpdateTrade(FIXTURE)!;
+    const win = (await w.trader.open({ runtimeId: 140n, feet: { x: 2.5, y: 64, z: 0.5 } }))!;
     await w.trader.close(win);
-    expect(w.sent.map((s) => s.name)).toEqual(['container_close']);
+    expect(w.sent.map((s) => s.name).filter((n) => n !== 'interact' && n !== 'inventory_transaction')).toEqual(['container_close']);
+    expect(w.resyncs()).toBe(0);
+    // a trade made in the window: read again once
+    const t = wire((actions) => (actions[0]!.type_id === 'craft_recipe' ? ok([]) : ok([{ slot_type: { container_id: 'trade2_ingredient1' }, slots: [{ slot: 4, count: (actions[0]!.count as number), item_stack_id: 80 }] }])));
+    t.slots[1] = item('clay_ball', 25, { stackId: 11 });
+    const tw = (await t.trader.open({ runtimeId: 140n, feet: { x: 2.5, y: 64, z: 0.5 } }))!;
+    await t.trader.trade(tw, tw.offers[0]!, 1);
+    await t.trader.close(tw);
+    expect(t.resyncs()).toBe(1);
   });
 });
 

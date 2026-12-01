@@ -3,7 +3,7 @@
 // server holds a body there crouched (its box 1.49 high, no sneak key: physics.ts heldLow). Before R7 such a top was no
 // perch (NavGrid.perch asks 1.8 of head room): as a start no standable node and unreachable with no plan, as a goal
 // unreachable after a minute of plans.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PHYSICS, heldLow, stepBody } from '../../../src/skills/input/physics.ts';
 import { initialBody } from '../../../src/skills/input/types.ts';
@@ -331,6 +331,38 @@ describe('Track R7: a block goal nobody stands in (the real navigator, the close
       }
     }
   }
+});
+
+describe('!goto into a natural block (besideDig off): next to it, nothing dug, as for a built block', () => {
+  // the Realm 2026-12-01: `!goto` into natural sand dug it out and said `arrived at`; into placed bricks it ended next to it
+  for (const [name, y, set] of [
+    ['natural stone (a boulder)', G, (v: Vox) => v.set(GX, G, GZ, V.stone)],
+    ['natural stone over the cell (no head room)', G, (v: Vox) => v.set(GX, G + 1, GZ, V.stone)],
+  ] as const) {
+    it(`live (allowBreak): ${name}`, async () => {
+      const v = flatVox();
+      set(v);
+      const w: BenchWorld = { cls: 'fixture', seed: 0, vox: v, loadRadius: 4, coarse: false, pairs: [{ start: { x: GX + 15, y: G, z: GZ }, goal: { x: GX, y, z: GZ }, tag: name }] };
+      const live = { allowBreak: true, allowPlace: false, digPenalty: 500 };
+      const r = await runPair(w, w.pairs[0]!, new Map(), { speed: 1.25, timeoutTicks: 2400, startPos: { x: GX + 15.5, y: G, z: GZ + 0.5 }, ...live, gotoOpts: { beside: true, besideDig: false } });
+      expect(r.ok, r.reply).toBe(true);
+      expect(r.dug).toBe(0);
+      expect(r.nextTo, r.reply).toBeDefined();
+      expect(skillResult({ ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.nextTo ? { nextTo: r.nextTo } : {}) }).state).toBe('done');
+      // the default (a job's walk with beside) still digs it out and stands in the cell
+      const v2 = flatVox();
+      set(v2);
+      const w2: BenchWorld = { ...w, vox: v2 };
+      const r2 = await runPair(w2, w2.pairs[0]!, new Map(), { speed: 1.25, timeoutTicks: 2400, startPos: { x: GX + 15.5, y: G, z: GZ + 0.5 }, ...live, gotoOpts: { beside: true } });
+      expect(r2.ok, r2.reply).toBe(true);
+      expect(r2.dug).toBeGreaterThan(0);
+      expect(r2.nextTo).toBeUndefined();
+    }, 600_000);
+  }
+  it('the !goto command passes it', () => {
+    const src = readFileSync(new URL('../../../src/chat/commands-nav.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/explain: true, beside: true, besideDig: false/);
+  });
 });
 
 describe('Track R7: (results)', () => {

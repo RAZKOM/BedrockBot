@@ -66,7 +66,7 @@ The note always ends `stopped <distance> blocks from it`:
 
 | The note says | The spot is |
 |---|---|
-| `the goal's cell 4,65,9 (oak_planks) cannot be stood on (inside oak_planks): stopped 0.91 blocks from it` | inside a built block; the bot stops next to it (a natural block like stone or dirt is dug into instead when the bot may dig) |
+| `the goal's cell 4,65,9 (oak_planks) cannot be stood on (inside oak_planks): stopped 0.91 blocks from it` | inside a block, built or natural (stone, sand, an ore): the bot stops next to it and digs nothing out of the spot (`!mine` digs) |
 | `... (spruce_fence) cannot be stood on (inside spruce_fence, no room for a body in it) ...` | the fence block itself |
 | `... cannot be stood on (no head room: <block> over it) ...` | a spot with a block right over it |
 | `... cannot be stood on (in the air: the walk ends under it) ...` | in the air 1 to 5 blocks over a floor; the bot stops under it, within reach |

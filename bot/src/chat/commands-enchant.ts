@@ -33,6 +33,30 @@ const ENCHANT_USAGE = 'usage: !enchant <item>|slot <0..35> [best|cheap|<enchantm
 const BREW_USAGE = `usage: !brew <potion> [long|strong] [splash] [n] [at <waypoint>]; potions: ${POTION_LIST}`;
 /** Water this near is used to fill glass bottles. */
 const WATER_NEAR = 48;
+/** Why no water bottle was filled: no slot for it (water bottles never stack). */
+export const NO_BOTTLE_ROOM = 'no free inventory slot for a water bottle (they do not stack): make room (!drop <item>, or !unload at home), then brew again';
+
+/**
+ * Free slots `n` water bottles need: one each (they never stack), less one when the glass bottles carried are no more than
+ * `n` (the last one fills in its own slot).
+ */
+export function bottleSlots(n: number, glass: number): number {
+  return Math.max(0, glass <= n ? n - 1 : n);
+}
+
+/** The refusal before walking to the water when the inventory has no room for the bottles; undefined when it has. */
+export function bottleRoomWhy(n: number, glass: number, free: number): string | undefined {
+  const need = bottleSlots(n, glass);
+  if (free >= need) return undefined;
+  return `no room: water bottles do not stack, ${need} free slot${need === 1 ? ' is' : 's are'} needed and ${free === 0 ? 'none is' : `${free} ${free === 1 ? 'is' : 'are'}`} free; make room (!drop <item>, or !unload at home), then brew again`;
+}
+
+/** Why fewer water bottles were filled than wanted: the true reason first (no bottles, no room), else the water. */
+export function fillWhy(glassLeft: number, room: boolean): string {
+  if (glassLeft <= 0) return 'no glass bottles left';
+  if (!room) return NO_BOTTLE_ROOM;
+  return 'the water did not fill them';
+}
 
 /** `!enchant` arguments -> the request (without the role), `status`, or the reply that says what is wrong. */
 export function parseEnchantArgs(args: readonly string[]): Omit<EnchantRequest, 'owner'> | 'status' | { error: string } {
@@ -140,6 +164,11 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
     fillBottles: async (n, cancelled) => {
       const clicker = farmerOf(d.chat)?.clicker;
       if (!clicker) return { filled: 0, why: 'I cannot use items on blocks here' };
+      // a water bottle never stacks: each one filled needs a free slot, unless it is the last glass bottle (it fills in its own
+      // slot). With no room the server drops it (the Realm 2026-12-01: 3 filled, 1 on the ground, `no glass bottles left`).
+      const room = (): boolean => inv.freeSlots().length > 0 || inv.count(GLASS_BOTTLE) === 1;
+      const roomWhy = bottleRoomWhy(n, inv.count(GLASS_BOTTLE), inv.freeSlots().length); // before the walk to the water
+      if (roomWhy) return { filled: 0, why: roomWhy };
       const here = mobility.loop.state.pos;
       const water = world.find(surfaceSource((p) => world.blockAt(p)), { origin: { x: Math.floor(here.x), y: Math.floor(here.y), z: Math.floor(here.z) }, radius: WATER_NEAR, max: 4 })[0];
       if (!water) return { filled: 0, why: `no water within ${WATER_NEAR} blocks that I can see: bring water bottles, or bring me near water` };
@@ -150,14 +179,14 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
       const full = (): number => carriedPotions(inv.slots, POTION, WATER);
       const start = full();
       for (let tries = 0; tries < n * 2 && full() - start < n && !cancelled(); tries++) {
-        if (inv.count(GLASS_BOTTLE) <= 0) break;
+        if (inv.count(GLASS_BOTTLE) <= 0 || !room()) break;
         const before = full();
         // the water stays as it is: the answer is the inventory (a glass bottle less, a water bottle more)
         await clicker.useOn(w, GLASS_BOTTLE, { timeoutTicks: 2, keepsBlock: true });
         for (let i = 0; i < 20 && full() === before; i++) await mobility.loop.waitTicks(1);
       }
       const filled = full() - start;
-      return filled < n ? { filled, why: inv.count(GLASS_BOTTLE) <= 0 ? 'no glass bottles left' : 'the water did not fill them' } : { filled };
+      return filled < n ? { filled, why: fillWhy(inv.count(GLASS_BOTTLE), room()) } : { filled };
     },
   };
   const stop = task.stop.bind(task);

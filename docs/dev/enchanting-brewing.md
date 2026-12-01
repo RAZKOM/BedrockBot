@@ -101,6 +101,15 @@ potions skip the wart). A round is up to 3 bottles through every step; each step
 bottles cover the water bottles short. `shortOf` counts what the bot carries loose, in its carried boxes and in the
 chests at home when home is in reach (the supply layer's `available`); the line is said before anything moves.
 
+**Room for the water bottles** (`bottleSlots`, `bottleRoomWhy` in chat/commands-enchant.ts): a filled water bottle does
+not stack, so each needs a slot of its own; the last glass bottle of a stack becomes one in its own slot. With no room
+the server drops the filled bottle on the ground (the Realm: one free slot, `!brew` filled 1, lost 1 and blamed the
+bottles). Before it walks to the water the bot counts the slots it needs and refuses with `no room: water bottles do
+not stack, 2 free slots are needed and 1 is free; make room (!drop <item>, or !unload at home), then brew again`;
+while it fills it stops before a fill with no room (`fillWhy`). The brewer's take-back puts each bottle in an empty
+slot and drops what has none at the feet with a log line (it said so already); the enchanter's take-back stacks
+lapis and returns the item into the slot it came from: neither loses an item.
+
 **Waiting at the stand**: the job holds the bot while a step brews; the watchdog sees each step and each bottle made
 as progress, and `waitingFor` says it waits on the stand. A step whose brew time never starts within 2 s (an
 ingredient these bottles do not take) or that has not finished in 30 s ends the round.

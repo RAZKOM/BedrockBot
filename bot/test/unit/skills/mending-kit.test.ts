@@ -94,7 +94,14 @@ describe('the item', () => {
     const books = booksOf(inv, [9], [{ contents: { enchanted_book: 3 }, mending: { enchanted_book: 2 } }]);
     expect(books.map((b) => `${b.where}${b.count ?? ''}`)).toEqual(['box', 'home2']);
     expect(gearParts(g)[0]).toBe('carried and worn: Mending on elytra (worn); no Mending on iron pickaxe');
-    expect(gearParts(g)[2]).toBe('at home: 2 iron swords (1 with Mending), 1 shears (not known yet: !chests scan reads them)');
+    expect(gearParts(g)[2]).toBe('at home: 2 iron swords (1 with Mending), 1 shears (Mending not checked yet: !chests scan checks)');
+  });
+
+  it('the same item in the same place is counted once, told apart by wear only when it differs', () => {
+    // the Realm 2026-12-01: `netherite pickaxe` said 5 times in one line
+    const p = (left: number, mending = true, slot = 0): Gear => ({ name: 'netherite_pickaxe', where: 'carried', slot, mending, enchants: [], repairCost: 0, left, max: 2031 });
+    expect(gearParts([p(2031), p(2031, true, 1), p(2031, true, 2)])[0]).toBe('carried and worn: Mending on 3 netherite pickaxes');
+    expect(gearParts([p(2031), p(1200, true, 1), p(10, true, 2), p(5, false, 3)])[0]).toBe('carried and worn: Mending on 3 netherite pickaxes (2031, 1200 and 10 uses left); no Mending on netherite pickaxe');
   });
 });
 

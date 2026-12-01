@@ -103,7 +103,11 @@ the player's chunk (`inCommandReach`: dx² + dz² <= r², in chunks). Elsewhere 
 `commands.generic.outOfWorld` (`/testforblock`: `commands.testforblock.outOfWorld`, measured on BDS), whether the bot's world model has the chunk or not (the bot gets
 chunks out to its view distance, which is farther). Every server ticks at least 4 chunks round a player (the game's
 lowest simulation distance; a Realm's default and BDS's `tick-distance` default), so a box within 4 chunks of the bot
-asks nothing; a corner farther out is asked first, because a server set farther runs commands there too. A box's
+asks nothing; a corner farther out is asked first, because a server set farther runs commands there too. The chat's
+preview (`offer` without `yes`) of a box with a corner past 4 chunks runs the same `reachCheck` before it shows the
+box and keeps it for `yes`: a box out of reach is refused there and nothing waits for a `yes`; the run asks again. A
+box within 4 chunks is shown at once, in the same call (the panel's and Discord's replies are the lines said during
+it). A preview whose question gets no answer is shown as before (the run decides). A box's
 farthest chunk is one of its corners' (the chunk distance only grows outwards), so the corners answer for the box.
 The refusal names the corner and how far it is, then what to do: the box's middle (`!goto`) when the whole box is
 within 4 chunks of it, splitting the box when the bot is at the middle already, both otherwise. A refusal from the

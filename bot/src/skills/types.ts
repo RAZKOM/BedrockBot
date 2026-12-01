@@ -73,6 +73,13 @@ export interface GotoOptions {
    */
   beside?: boolean;
   /**
+   * With `beside`: a natural block in the goal's cell, or where the head goes, is dug out when the walk may dig
+   * (allowBreak or the dig way) and the body stands in the cell (default true). False: the walk ends next to it like any
+   * block. `!goto` sets it false: a cell asked for is a place, not a dig order (`!mine` digs), so a waypoint on sand or an
+   * ore ends next to it, as one inside placed bricks does.
+   */
+  besideDig?: boolean;
+  /**
    * docs/dev/pathfinding.md "A walk keeps to its way": a whole walk found just before by a plan of the same
    * kind (the landing probe's path from the cell a flight landed on): the goto walks it from the node the body stands on
    * instead of planning, and keeps to it. Not walked when the body stands on none of its first nodes (and is not within

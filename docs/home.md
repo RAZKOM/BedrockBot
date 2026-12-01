@@ -215,11 +215,14 @@ When a long job fills the inventory (`!mine`, `!quarry`, `!tunnel`, `!gather` wi
 the field) and the boxes and junk give no more room, the bot walks home, unloads and walks back, then goes on where it
 was. It says so once: `inventory full: unloading at home, back in about 2 min`. It keeps its tools, food and kit, and
 what the job uses (a tunnel's torches, a farm's bone meal). A quarry climbs out first; a gather counts the logs stored
-at home toward its target. The trip walks; it does not fly.
+at home toward its target. The trip walks; it does not fly. A job that already has what it was asked for (a `!mine`
+at its count) ends where it stands and never makes the trip.
 
 The job ends instead, with the reason, when:
 
 - no home is set: `inventory full and no home is set: !home set by a chest, then run it again`;
+- home is more than 1 000 blocks away (about 11 minutes home and back): `inventory full and home is 8193 blocks away: I
+  only go home to unload by myself within 1000 blocks; !home go sends me home, or !drop <item> makes room`;
 - the chests at home have no room: `inventory full and no home chest has room: put a chest at home, or !home set`;
 - everything carried is kept: `inventory full of things I keep (tools, food, rockets, the kit): !drop what I do not
   need`;

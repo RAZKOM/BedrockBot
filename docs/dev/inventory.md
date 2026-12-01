@@ -219,6 +219,18 @@ collect walks to anything in reach (on the Realm the stone step dropped 434 cobb
 The keeper's own junk drop at 36 of 36 runs during jobs too and does not move the body; the collector rule holds
 there. Measured: decision 0090 "Measured".
 
+Two more rules close the loop where a throw came back anyway (the Realm: the room chore threw 8 cobblestone, the walk
+away dug stone and made more, and the collect and the next throw went round for minutes):
+
+- **The walk away never digs or places** (`throwAway`'s goto: `allowBreak`, `allowPlace` and `digWay` off): a walk
+  that cannot get clear without digging ends where it can, and makes no new junk on the way.
+- **A throw that came back is not thrown again there.** The bot's own `take_item_entity` of one of its throws
+  (`entities.onTake`, the collector's runtime id) is remembered (`ThrownItems.taken`): for `THROWN_BACK_MS` (2 min)
+  and within `THROWN_BACK_R` (8 blocks) of where it was thrown, `cameBack(name)` is true and the keeper's plan, the
+  stash step's `dropJunk` (it throws through `throwAway` now, never at its feet), the room chore's drop and `!unload`'s
+  junk throw at home leave that kind carried (`stash: not throwing cobblestone again here: picked back up after the
+  last throw`). Elsewhere, or after 2 minutes, it is thrown again.
+
 ## The junk rule
 
 Decision [0137](../decisions/0137-junk-never-stored.md). One rule (`skills/inventory/junk.ts`), asked by the room

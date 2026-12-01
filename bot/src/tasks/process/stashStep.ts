@@ -2,7 +2,7 @@
 // `!quarry` / `!tunnel`; docs/dev/get.md "Stash"): every tick in control, when fewer than 2 inventory slots
 // are free, pause the job, run the stash step (chest, shulker box, drop junk) and resume it; still full:
 // a trip home (skills/home/trip.ts: walk home, unload, walk back) and resume; no home or no room there:
-// the job ends with why. A pre-emption cancels the step or the trip (the manager's control change,
+// the job ends with why. A job that has its count (StashJob.done) skips all of it. A pre-emption cancels the step or the trip (the manager's control change,
 // commands-get, commands-home) and the next tick in control checks again.
 import type { TagLike } from '../../chat/levels.ts';
 import { stashFor } from '../../skills/container/stash.ts';
@@ -12,6 +12,11 @@ import { homeTripFor } from '../../skills/home/trip.ts';
 export interface StashJob {
   /** `mine`, `quarry`: the stash step's log label. */
   label: string;
+  /**
+   * The job has what it was asked for (a mine at its count, in its end sweep): no stash step and no trip home, the job
+   * ends as it is. A job that has its count never walks off to make room for more.
+   */
+  done?(): boolean;
   /** The job's produce: never dropped as junk, packed first. */
   wanted(name: string): boolean;
   pause(): void;
@@ -44,7 +49,7 @@ export class StashStep {
    */
   check(manager: object | undefined, ready: boolean, job: StashJob, alive: () => boolean): void {
     const s = stashFor(manager);
-    if (!s || this.busy || !ready || !s.needed()) return;
+    if (!s || this.busy || !ready || job.done?.() || !s.needed()) return;
     this.busy = true;
     job.pause();
     void (async () => {

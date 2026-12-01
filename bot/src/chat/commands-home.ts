@@ -123,9 +123,11 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders
-  const throwJunk = async (orders: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
+  const throwJunk = async (all: readonly { name: string; count: number; slots?: readonly number[] }[]): Promise<{ dropped: { name: string; count: number }[]; reason?: string }> => {
     const k = survivalKitOf(d.task);
     if (!k) return { dropped: [], reason: 'no survival kit' };
+    const orders = all.filter((o) => !k.thrown?.cameBack(o.name)); // picked back up after a throw near here: not thrown again here
+    if (orders.length === 0) return { dropped: [], reason: 'it came back after the last throw here' };
     const dropped: { name: string; count: number }[] = [];
     let why: string | undefined;
     const r = await throwAway({
@@ -356,6 +358,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     drop: async (name, count, slots) => {
       const k = kit();
       if (!k) return { ok: false, dropped: 0, reason: 'no survival kit' };
+      // picked back up after a throw near here (the Realm 2026-12-01: the same cobblestone 5 times in 18 s): not again here
+      if (k.thrown?.cameBack(name)) return { ok: false, dropped: 0, reason: 'it came back after the last throw here' };
       const r = await throwAway({
         position: () => mob.position(),
         solidAt: (p) => {

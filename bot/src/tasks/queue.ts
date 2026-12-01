@@ -39,7 +39,7 @@ import { events } from '../events/bus.ts';
 import { resultPromise } from '../events/jobs.ts';
 import { done as doneResult, failed as failedResult, lineResult, lineState, stateWord, type EndedBy, type JobResult } from './process/result.ts'; // decision 0150
 import { clipText } from '../events/registry.ts';
-import { cutWords } from '../chat/style.ts';
+import { cutWords, strip } from '../chat/style.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, playerPerson, type CommandScope } from '../chat/scope.ts';
@@ -388,6 +388,20 @@ export interface QueueView {
 
 export type AddResult = { ok: true; job: QueueJob; pos: number } | { ok: false; why: string };
 
+/**
+ * A reply as a job's end line: plain words, never colour codes or a framed block's rules (on the Realm 2026-12-01 the
+ * ended list showed `#21 !help done` with the colour code and the rule of a `!help` page). A block (a Doc: several lines in one message) is its title, else its first line, with how
+ * many lines it had; its pages are one line.
+ */
+export function endWords(m: string): string {
+  const lines = strip(m).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rule = /^=+(?: (.*?) =+)?$/;
+  const body = lines.filter((l) => !rule.test(l));
+  if (lines.length <= 1) return body[0] ?? '';
+  const title = lines.map((l) => rule.exec(l)?.[1]?.replace(/ \d+\/\d+$/, '')).find((t) => !!t);
+  return title ? `answered with ${title} in the chat` : `${body[0] ?? ''}${body.length > 1 ? ` (and ${body.length - 1} more line${body.length === 2 ? '' : 's'})` : ''}`;
+}
+
 /** A job as `!queue` and the panel show it to everyone: no owner setting's value in its command (roles.ts hideCommandText). */
 const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: hideCommandText(j.command), by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
 
@@ -693,6 +707,9 @@ export class JobQueue {
     if (to === 'asker' || to === 'own') {
       m = `the answer went to ${w.job.by} only`;
       if (w.replies.at(-1)?.m === m) return; // one such line for a list of them
+    } else {
+      m = endWords(m);
+      if (!m || w.replies.at(-1)?.m === m) return; // a block's pages: one line for all of them
     }
     w.replies.push({ m, at: this.now() });
     if (w.replies.length > 20) w.replies.shift();

@@ -20,6 +20,7 @@ import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
 import { breakBlocker } from '../skills/nav/actions.ts';
 import { cellKey } from '../skills/nav/grid.ts';
 import { carriesPickaxe } from '../skills/mine/branch.ts';
+import { tooFarToUnload } from '../skills/home/trip.ts';
 import { checkQuarrySite, dirName, parseQuarryArgs, parseTunnelArgs, playerOver, QuarryJob, type QuarryHost, type QuarryKind, type QuarrySpec } from '../skills/mine/quarry.ts';
 import { feetFloorOf, minerTunnelWorld, throwawayCount } from '../skills/mine/wire.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -110,8 +111,8 @@ export function registerQuarryCommands(d: CommandDeps): void {
     proc = processes.add(p);
     void p.result.then((s) => {
       if (s !== 'stopped') reply(quarryEndLine(job, s), 'quiet');
-      // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05)
-      if (s !== 'stopped' && job.lastError?.startsWith('inventory full') && d.task.home?.get()) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
+      // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05), within the trip's cap
+      if (s !== 'stopped' && job.lastError?.startsWith('inventory full') && d.task.home?.get() && !tooFarToUnload(d.pve?.position(), d.task.home.get())) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
     });
     const b = spec.box;
     const stairs = spec.keep.length ? `, stairs from ${fmtCell(spec.keep[0]!)}` : '';

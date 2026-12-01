@@ -354,6 +354,18 @@ describe('!fill, !empty and !undo: the preview first, yes runs it, undo puts it 
     expect(b.outcomes[0]).toMatchObject({ state: 'failed', got: 0, wanted: 1 });
   });
 
+  it('the preview asks the reach too: a box past it is refused before `yes` is offered; a box near the bot asks nothing', async () => {
+    // the Realm 2026-12-01: the preview offered `!fill yes` for a box the run then refused
+    const r = rig({ reach: (x, z) => (Math.floor(x / 16) + 2) ** 2 + (Math.floor(z / 16) + 2) ** 2 <= 16 });
+    const out = await r.send('!fill 0 60 0 40 60 4 glass');
+    expect(out).toEqual(["fill: cannot run it: 40 0 is out of the server's reach from me (65 blocks): move me to the box's middle (!goto 20 61 2), then ask again; nothing was changed"]);
+    expect(r.sent).toEqual(['/testforblock 40 60 0 air']);
+    expect((await r.send('!fill yes')).at(-1)).toMatch(/nothing waits for a yes/);
+    const near = await r.send('!fill 2 59 2 4 61 4 glass');
+    expect(near.at(-1)).toMatch(/!fill yes/);
+    expect(r.sent).toEqual(['/testforblock 40 60 0 air']); // within the reach every server has: nothing asked
+  });
+
   it('a box past the server\'s reach: its far corner asked first, refused before any save with what to do; within the reach done', async () => {
     // the server takes commands within 4 chunks of the bot's chunk (the Realm's and BDS's default)
     const r = rig({ reach: (x, z) => (Math.floor(x / 16) + 2) ** 2 + (Math.floor(z / 16) + 2) ** 2 <= 16 });

@@ -1212,8 +1212,8 @@ the feet to the cell's floor centre). Kind by kind (`Navigator.lookBeside`, `Bes
 | Goal cell | With `beside` | Why |
 |---|---|---|
 | inside a built block (planks), a fence or a wall block's own cell | next to it: `getToBlock` on the cell, a face asked for a full cube only (`solid`) | a player walks up to it as to a chest; a fence has no face to ask for |
-| inside a natural block (stone, dirt) | dug into, as before, when `allowBreak` or the dig way is on | the cell can be opened and the body then stands in it, which is what was asked; next to it only with no dig at all |
-| no head room (a block where the head goes, a floor under it) | next to it (`getToBlock`, no face; `no head room`) | unless that block is natural and `allowBreak` is on: dug out, as before (the live settings) |
+| inside a natural block (stone, dirt, sand, an ore) | `!goto` (`besideDig` false): next to it, like a built block. Another caller with `beside` (`besideDig` default true): dug into when `allowBreak` or the dig way is on | a cell a player names is a place, not a dig order (`!mine` digs): a waypoint on sand or an ore would lose its block while the reply says `arrived at`. A job's walk may still open the cell it wants to stand in |
+| no head room (a block where the head goes, a floor under it) | next to it (`getToBlock`, no face; `no head room`) | for a caller other than `!goto`, when that block is natural and `allowBreak` is on: dug out (`besideDig`) |
 | open air with its own column's node 1 to 5 under it (`BESIDE_AIR_MAX` 5), nothing between | under it, on that node (`in the air`) | the eye is at most 3.9 from the cell's centre: in reach. With `allowPlace` on, the pillar's search as before |
 | open air whose own column's node has its feet less than 0.5 under the cell's floor (a path block's 0.94, farmland, soul sand, a chest's 0.875) | that node, with no note | the body stands where it was asked |
 | a cell no move enters (`no entry`): a hazard with no box at the feet, or at the head over an open cell | next to it (`getToBlock`, no face) | the planner never enters it (below) |

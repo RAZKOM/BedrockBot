@@ -440,6 +440,34 @@ describe.skipIf(!E2E)('@bds enchant and brew: a table with 15 bookshelves, a bre
     await setBlock(b, water, 'grass_block');
   }, 200_000);
 
+  it.skipIf(!REAL)('!brew with one free slot: 3 bottles refused before any is filled; 2 bottles fill (the last in its own slot) and brew', async () => {
+    // the Realm 2026-12-01: one free slot, `!brew` filled one bottle, the next fell on the ground, and the line blamed the bottles
+    const b = bot!;
+    const water: Vec3 = { x: area.x - 3, y: F - 1, z: area.z };
+    await setBlock(b, water, 'water');
+    await until(() => (b.built.mobility!.world.blockAt(water)?.name === 'water' ? true : undefined), 5000, 'the water in the model');
+    const filler = (from: number): (readonly [number, string, number])[] => Array.from({ length: 35 - from }, (_, i) => [from + i, 'cobblestone', 64] as const);
+    // 3 glass bottles, 34 slots taken: 1 free, 2 needed
+    await kit(b, 0, [[0, 'nether_wart', 1], [1, 'glistering_melon_slice', 1], [2, 'blaze_powder', 1], [3, 'glass_bottle', 3], ...filler(4)]);
+    expect(inv(b).freeSlots().length).toBe(1);
+    const at = { ...b.built.mobility!.loop.state.pos };
+    const r = await screens(b, () => ask(b, '!brew healing 3', 'brew:', 60_000));
+    expect(r.v.line).toBe('brew: filled 0 of 3 water bottles: no room: water bottles do not stack, 2 free slots are needed and 1 is free; make room (!drop <item>, or !unload at home), then brew again');
+    expect(r.opened).toEqual([]);
+    expect(Math.hypot(b.built.mobility!.loop.state.pos.x - at.x, b.built.mobility!.loop.state.pos.z - at.z)).toBeLessThan(0.5); // no walk to the water
+    expect((await b.truth.craftinv(b.name)).counts).toMatchObject({ glass_bottle: 3 });
+    // 2 glass bottles, the same one free slot: the first fills into it, the last in its own slot; then 2 healing potions
+    await kit(b, 0, [[0, 'nether_wart', 1], [1, 'glistering_melon_slice', 1], [2, 'blaze_powder', 1], [3, 'glass_bottle', 2], ...filler(4)]);
+    expect(inv(b).freeSlots().length).toBe(1);
+    const ok = await ask(b, '!brew healing 2', 'brew:', 150_000);
+    expect(ok.line).toMatch(/^brew: 2 healing potions in \d+ s /);
+    const truth = await b.truth.craftinv(b.name);
+    note(`brew with one free slot: ${json(truth.counts)}`);
+    expect(truth.counts).toMatchObject({ potion: 2 });
+    expect(truth.counts.glass_bottle ?? 0).toBe(0);
+    await setBlock(b, water, 'grass_block');
+  }, 240_000);
+
   it.skipIf(!REAL)('!brew with an ingredient missing says it in one line and nothing moves', async () => {
     const b = bot!;
     const mob = b.built.mobility!;

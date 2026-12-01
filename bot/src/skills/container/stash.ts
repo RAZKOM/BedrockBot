@@ -18,7 +18,9 @@
 //                with a second inventory slot free, so the keeper's full-inventory drops stay out), the
 //                produce fills the freed slots, the junk is dropped after the box is picked up again
 //                (`re-packed 1 box: dropped 1280 junk, boxed 20 stacks of sand`)
-//   (c) drop     else drop the junk (`!drop items` minus what the job is getting)
+//   (c) drop     else drop the junk (`!drop items` minus what the job is getting), thrown towards a free direction
+//                and walked away from (skills/inventory/thrown.ts throwAway); a kind the bot picked back up after
+//                throwing it near here is not thrown again here (ThrownItems.cameBack), so a throw cannot loop
 //   (d) full     if fewer than 2 slots are free after that, ifFull() answers false and the job ends
 //                with `inventory full` instead of looping
 //
@@ -173,6 +175,14 @@ export interface StashDeps {
   toHotbar?(slot: number): Promise<number | undefined>;
   /** Wait ticks (a busy drop is tried again after a moment). */
   waitTicks?(n: number): Promise<void>;
+  /**
+   * skills/inventory/thrown.ts throwAway: run the junk drops facing a free direction and walk out of reach of what was
+   * thrown (no dig, no place), so the job does not stand in its own junk when the pickup delay ends. Without it the junk
+   * is dropped where the bot stands.
+   */
+  throwAway?(drops: () => Promise<{ ok: boolean; dropped: number; reason?: string }>): Promise<{ ok: boolean; dropped: number; reason?: string }>;
+  /** skills/inventory/thrown.ts ThrownItems.cameBack: this kind was thrown near here and picked back up; it is not thrown again here. */
+  cameBack?(name: string): boolean;
   /**
    * skills/test/guard.ts: why no stash step may run now (a `!test inv` save waits: the full inventory
    * is a preset's, and its made-up items must not reach a chest or a box). ifFull() then answers false: the job ends
@@ -766,28 +776,40 @@ export class Stash {
       have.set(s.name, (have.get(s.name) ?? 0) + s.count);
     }
     const names = new Map<string, number>();
-    for (const [n, c] of have) if (junkDropCount(n, c) > 0) names.set(n, junkDropCount(n, c));
-    if (names.size === 0) step.reason = 'no junk';
-    for (const [n, count] of names) {
-      let r = await this.d.drop!(n, count);
-      if (!alive()) break;
-      if (!r.ok && r.reason === 'busy') {
-        // the keeper was dropping something else: once more a moment later (it used to give up on every junk kind left)
-        await (this.d.waitTicks?.(10) ?? new Promise<void>((res) => setTimeout(res, 500)));
-        if (!alive()) break;
-        r = await this.d.drop!(n, count);
-        if (!alive()) break;
-      }
-      step.requests++;
-      if (r.dropped > 0) {
-        step.moved[n] = (step.moved[n] ?? 0) + r.dropped;
-        step.total += r.dropped;
-      }
-      if (!r.ok && r.reason !== 'none') {
-        step.reason = `${n}: ${r.reason ?? 'failed'}`;
-        break;
-      }
+    const back: string[] = [];
+    for (const [n, c] of have) {
+      if (junkDropCount(n, c) <= 0) continue;
+      // thrown near here and picked back up: not thrown again here (a throw and its pickup would loop)
+      if (this.d.cameBack?.(n)) back.push(n);
+      else names.set(n, junkDropCount(n, c));
     }
+    if (back.length) this.log.info(`stash: not throwing ${back.join(', ')} again here: picked back up after the last throw`);
+    if (names.size === 0) step.reason = back.length ? `${back.join(', ')} came back after the last throw` : 'no junk';
+    const drops = async (): Promise<{ ok: boolean; dropped: number; reason?: string }> => {
+      for (const [n, count] of names) {
+        let r = await this.d.drop!(n, count);
+        if (!alive()) break;
+        if (!r.ok && r.reason === 'busy') {
+          // the keeper was dropping something else: once more a moment later (it used to give up on every junk kind left)
+          await (this.d.waitTicks?.(10) ?? new Promise<void>((res) => setTimeout(res, 500)));
+          if (!alive()) break;
+          r = await this.d.drop!(n, count);
+          if (!alive()) break;
+        }
+        step.requests++;
+        if (r.dropped > 0) {
+          step.moved[n] = (step.moved[n] ?? 0) + r.dropped;
+          step.total += r.dropped;
+        }
+        if (!r.ok && r.reason !== 'none') {
+          step.reason = `${n}: ${r.reason ?? 'failed'}`;
+          break;
+        }
+      }
+      return { ok: step.reason === undefined, dropped: step.total };
+    };
+    // facing a free direction and walking out of reach after (StashDeps.throwAway): the job never stands in its junk
+    if (names.size > 0) await (this.d.throwAway ? this.d.throwAway(drops) : drops());
     step.ok = step.total > 0;
     step.ms = this.now() - t0;
     return step;

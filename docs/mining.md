@@ -26,18 +26,26 @@ mining 8 coal_ore/deepslate_coal_ore
 mine coal_ore: 8/8 done
 ```
 
-Other end lines:
+Other end lines (the chat's end line and the job's note on the panel and Discord are the same words, from one
+function: `mineEnd` in tasks/process/mine.ts):
 
-- `mine coal_ore: 5/8, no seen coal_ore left (1 skipped as unsafe)`: nothing more of it is known and no new ore was
-  found by branch mining (below).
-- `mine coal_ore: stopped at 3/8, health low`: it stops below 8 health.
-- `mine coal_ore: stopped at 3/8, no pickaxe`, or `stopped at 0/4, no tool in the inventory harvests diamond_ore`
-  (diamond needs an iron pickaxe or better).
+- `mine coal_ore: partly done: got 5 of 8 coal_ore: no more coal_ore known near: explore further, or mine elsewhere;
+  1 skipped as unsafe`: nothing more of it is known and no new ore was found by branch mining (below).
+- When branch mining could not start, the end line says why and what to do:
+  `mine emerald_ore: failed: got 0 of 2 emerald_ore: no more emerald_ore known near, and emerald is mined at y 232 in
+  the mountains (standing at y 63): bring me up into the mountains, then run it again`; inside the base: `... walk me
+  out of the base, then run it again`.
+- `mine coal_ore: partly done: got 3 of 8 coal_ore: my health got low: let me heal, then run it again`: it stops
+  below 8 health.
+- `mine coal_ore: partly done: got 3 of 8 coal_ore: no pickaxe that can mine coal_ore is carried: craft or bring one`
+  (diamond needs an iron pickaxe or better); a pickaxe set aside to be mended says so:
+  `the netherite_pickaxe is set aside to be mended (10 uses left; !mend): bring another pickaxe, or mend this one`.
 - `mine coal_ore: stopped after 3/8`: the answer to `!mine stop`.
 - Several kinds: `mining in one trip: 8 iron_ore, 16 coal_ore, 4 diamond_ore`, then
   `mine iron+coal+diamond: iron 8/8, coal 16/16, diamond 4/4 done`.
 - After branch mining the end line says how far it dug:
-  `mine iron_ore: 212/1000, no seen iron_ore left, explored 3 rounds (420 blocks dug)`.
+  `mine iron_ore: partly done: got 212 of 1000 iron_ore: no more iron_ore known near: explore further, or mine
+  elsewhere; explored 3 rounds (420 blocks dug)`.
 
 `!status` shows the job with its progress and time left, for example `mine coal_ore 3/8 (dig, 1 skipped), eta 40 s`,
 `mine diamond_ore 3/7 (dig, 0 skipped, vein 3/7)` while it takes a group of ore blocks, or
@@ -127,11 +135,14 @@ the inventory is full instead.
 
 ## A full inventory
 
-With fewer than 2 free slots the job empties its inventory: into the `stashChest` when one is set, else a carried
+A job that has its count never empties its inventory or goes home: `!mine coal_ore 8` at 8 of 8 ends done where it
+stands, however full. With fewer than 2 free slots before that, the job empties its inventory: into the `stashChest` when one is set, else a carried
 shulker box, and junk is dropped. Still full, it walks home, unloads there and comes back to go on:
 `inventory full: unloading at home, back in about 2 min`. With no home, or no room in the home chests, the job ends
 with what it did:
-`mine coal_ore: failed after 2/4 (inventory full and no home chest has room: put a chest at home, or !home set)`. See docs/home.md "A full inventory is a trip home".
+`mine coal_ore: failed after 2/4 (inventory full and no home chest has room: put a chest at home, or !home set)`. Home more than 1 000 blocks away: it does not walk there by itself, and the job ends partly done with
+`inventory full and home is 8193 blocks away: I only go home to unload by myself within 1000 blocks; !home go sends me
+home, or !drop <item> makes room`. See docs/home.md "A full inventory is a trip home".
 
 ## Settings
 

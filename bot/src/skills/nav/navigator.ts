@@ -1138,6 +1138,7 @@ export class Navigator {
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: plan around falls onto farmland
       explain: options.explain ?? false,
       beside: options.beside ?? false,
+      besideDig: options.besideDig ?? true,
       ...(options.maxWay !== undefined ? { maxWay: options.maxWay } : {}),
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
     };
@@ -1662,15 +1663,15 @@ export class Navigator {
       why = `${shut.name}: a cell the walk never enters`;
       goal = { type: 'getToBlock', p, face: false, high: 0 };
     } else if (c.boxes.length > 0) {
-      if (isNaturalTerrain(c.name) && (a.opts.allowBreak || this.digWayOn(a))) {
-        a.beside = null; // dug into, as before
+      if (a.opts.besideDig && isNaturalTerrain(c.name) && (a.opts.allowBreak || this.digWayOn(a))) {
+        a.beside = null; // dug into, as before (not for `!goto`: GotoOptions.besideDig)
         return;
       }
       kind = 'solid';
       why = c.fullCube ? `inside ${c.name}` : `inside ${c.name}, no room for a body in it`;
       goal = c.fullCube ? { type: 'getToBlock', p, high: 0 } : { type: 'getToBlock', p, face: false, high: 0 };
     } else if (head.boxes.length > 0 && !head.liquid && under.boxes.length > 0) {
-      if (a.opts.allowBreak && isNaturalTerrain(head.name)) {
+      if (a.opts.besideDig && a.opts.allowBreak && isNaturalTerrain(head.name)) {
         a.beside = null; // its head block dug out, as before
         return;
       }

@@ -3,6 +3,7 @@
 // trip home of a full inventory (skills/home/trip.ts, docs/dev/home.md "The trip home"): the real home
 // logistics on the fake home (home-fakes.ts) walk home, unload by the unloader's rules (the kit and a job's own items
 // stay), walk back; no home and no room end the job with why; the stash step's job goes on after a trip.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GOTO_TICKS, TOP_TICKS } from '../../../src/chat/commands-nav.ts';
 import { MAX_FARM_RADIUS, MAX_MINE, parseMineArgs } from '../../../src/chat/commands-farm.ts';
@@ -10,7 +11,7 @@ import { MAX_SMELT, parseSmeltArgs } from '../../../src/chat/commands-smelt.ts';
 import { FIELD_MAX } from '../../../src/skills/farm/route.ts';
 import { tunnelTo } from '../../../src/health/panel/client/mapdefs.ts';
 import { setStash, type Stash } from '../../../src/skills/container/stash.ts';
-import { ALL_KIT_WHY, HomeTrip, NO_HOME_WHY, NO_ROOM_WHY, setHomeTrip, tripLine, tripSeconds, walkTicks, type HomeTripDeps, type TripJob, type TripResult } from '../../../src/skills/home/trip.ts';
+import { ALL_KIT_WHY, farWhy, HomeTrip, NO_HOME_WHY, NO_ROOM_WHY, setHomeTrip, tooFarToUnload, TRIP_MAX_BLOCKS, tripLine, tripSeconds, walkTicks, type HomeTripDeps, type TripJob, type TripResult } from '../../../src/skills/home/trip.ts';
 import { boxOf, checkQuarrySite, parseQuarryArgs, parseTunnelArgs, QUARRY_MAX_AWAY, QUARRY_MAX_DEPTH, QUARRY_MAX_SIDE, QUARRY_PART_SIDE, QUARRY_WALK_TICKS, TUNNEL_MAX_LEN, TUNNEL_MAX_SIDE } from '../../../src/skills/mine/quarry.ts';
 import type { MineTask } from '../../../src/skills/mine/miner.ts';
 import { GatherWoodTask, type GatherDeps } from '../../../src/tasks/gatherWood.ts';
@@ -141,6 +142,32 @@ describe('the trip home of a full inventory', () => {
     expect(t.refusal()).toBe(ALL_KIT_WHY);
   });
 
+  it('home farther than TRIP_MAX_BLOCKS: refused at once with why and what to do, no walk; at the limit it goes', async () => {
+    expect(TRIP_MAX_BLOCKS).toBe(1000);
+    const far = trip({ home: { x: 100 - 8193, y: 0, z: 0 } }); // the Realm 2026-12-01: a mine 8 193 blocks from home
+    expect(far.t.refusal()).toBe(farWhy(8193));
+    const r = await far.t.run({ label: 'mine', cancelled: never });
+    expect(r).toMatchObject({ ok: false, why: 'inventory full and home is 8193 blocks away: I only go home to unload by myself within 1000 blocks; !home go sends me home, or !drop <item> makes room' });
+    expect(far.walks).toEqual([]);
+    expect(far.said).toEqual([]);
+    const near = trip({ home: { x: 100 - 1000, y: 0, z: 0 } });
+    expect(near.t.refusal()).toBeUndefined();
+    expect((await near.t.run({ label: 'mine', cancelled: never })).ok).toBe(true);
+  });
+
+  it('the walk home after a job that ended with a full inventory keeps the same cap (mine and quarry)', () => {
+    // the e2e on bds-dig: the trip was refused 5 000 blocks out, then the mine's end walked home all the same
+    expect(tooFarToUnload({ x: 0, y: 0, z: 0 }, { x: 1001, y: 0, z: 0 })).toBe(true);
+    expect(tooFarToUnload({ x: 0, y: 0, z: 0 }, { x: 1000, y: 90, z: 0 })).toBe(false);
+    expect(tooFarToUnload(undefined, { x: 5000, y: 0, z: 0 })).toBe(false);
+    expect(tooFarToUnload({ x: 0, y: 0, z: 0 }, undefined)).toBe(false);
+    for (const f of ['commands-farm.ts', 'commands-quarry.ts']) {
+      const src = readFileSync(new URL(`../../../src/chat/${f}`, import.meta.url), 'utf8');
+      const line = src.split('\n').find((l) => /returnHome\??\.?\(.*inventory full/.test(l) || /lastError\?\.startsWith\('inventory full'\).*returnHome/.test(l));
+      expect(line, f).toMatch(/tooFarToUnload\(/);
+    }
+  });
+
   it('pre-empted on the way (cancel from the control change): interrupted, not a reason to end', async () => {
     const { t } = trip();
     let cancelled = false;
@@ -182,7 +209,7 @@ describe('a job that fills up goes home and goes on', () => {
       names: new Set(['coal_ore']),
       state: 'walk',
       lastError: undefined as string | undefined,
-      stats: { mined: 3, blacklisted: [], startedAt: 0 },
+      stats: { mined: 3, blacklisted: [], startedAt: 0, unsafe: [], skipped: [], rounds: 0, exploreBlocks: 0 },
       get running() {
         return ['scan', 'walk', 'dig', 'collect', 'waiting', 'paused'].includes(t.state);
       },
@@ -241,6 +268,46 @@ describe('a job that fills up goes home and goes on', () => {
     const out = await p.outcome;
     expect(out).toMatchObject({ state: 'partial', got: 3, wanted: 20 });
     expect(out.why).toContain('no home chest has room: put a chest at home, or !home set');
+  });
+
+  it('a mine that has its count (its end sweep) never stashes or goes home: it ends done as it is', async () => {
+    const pm = { finished: () => undefined } as unknown as ProcessManager;
+    let asked = 0;
+    setStash(pm, { needed: () => true, ifFull: async () => (asked++, false), cancel: () => undefined } as unknown as Stash);
+    const { t: trip, jobs } = fakeTrip({ ok: true });
+    setHomeTrip(pm, trip);
+    const { t, log } = mineTask();
+    t.stats.mined = 32;
+    const p = new MineProcess(t as unknown as MineTask, { block: 'stone', count: 32 });
+    p.attach(pm);
+    p.start();
+    for (let i = 0; i < 5; i++) p.tick();
+    await flush();
+    expect(log).toEqual([]); // never paused
+    expect(asked).toBe(0);
+    expect(jobs).toEqual([]);
+    expect(p.done).toBe(false); // the task's end sweep ends it
+    t.stats.mined = 31; // one short: the stash step runs as before
+    p.tick();
+    await flush();
+    expect(asked).toBe(1);
+    expect(jobs.map((j) => j.label)).toEqual(['mine']);
+  });
+
+  it('a home too far: the mine ends partly done with the refusal, said plainly with what to do', async () => {
+    const pm = { finished: () => undefined } as unknown as ProcessManager;
+    setStash(pm, fakeStash(false));
+    setHomeTrip(pm, fakeTrip({ ok: false, why: farWhy(8193) }).t);
+    const { t } = mineTask();
+    const p = new MineProcess(t as unknown as MineTask, { block: 'stone', count: 32 });
+    p.attach(pm);
+    p.start();
+    p.tick();
+    await flush();
+    const out = await p.outcome;
+    expect(out).toMatchObject({ state: 'partial', got: 3, wanted: 32 });
+    expect(out.why).toContain('home is 8193 blocks away');
+    expect(out.why).toContain('!home go sends me home');
   });
 
   it('an interrupted trip resumes the job (the next tick checks again), it does not end it', async () => {

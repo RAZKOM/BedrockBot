@@ -87,7 +87,7 @@ export interface SurvivalWorld extends SpawnerWorld {
   readonly self: { readonly food: number; readonly health: number; readonly runtimeId: bigint };
   readonly entities: ReadonlyMap<bigint, EntityInfo>;
   /** the entity adds (the bot's own throws are matched to its drops: skills/inventory/thrown.ts). */
-  readonly entityTracker?: { onAdd(fn: (e: EntityInfo) => void): () => void };
+  readonly entityTracker?: { onAdd(fn: (e: EntityInfo) => void): () => void; onTake?(fn: (e: EntityInfo, by: bigint) => void): () => void };
 }
 
 /** BotSkills as the kit uses it. */
@@ -167,6 +167,19 @@ export async function awaitIdle(op: () => Promise<unknown> | undefined, waitMs: 
   }
   return true;
 }
+
+/**
+ * `!inv`'s items part: the 8 biggest kinds by count, then how many kinds more there are (without it the line reads as
+ * everything carried).
+ */
+export function itemsSummary(slots: readonly (ItemStack | null)[], max = 8): string {
+  const counts = new Map<string, number>();
+  for (const s of slots) if (s) counts.set(s.name, (counts.get(s.name) ?? 0) + s.count);
+  const kinds = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const more = kinds.length > max ? `, and ${kinds.length - max} more kind${kinds.length - max === 1 ? '' : 's'}` : '';
+  return kinds.length ? `${kinds.slice(0, max).map(([k, v]) => `${k} x${v}`).join(', ')}${more}` : '';
+}
+
 export class SurvivalKit {
   readonly eater: EatController;
   readonly armour: ArmourController;
@@ -243,6 +256,8 @@ export class SurvivalKit {
       this.thrown = t;
       setThrown(world.inventory, t);
       this.unsubs.push(world.entityTracker.onAdd((e) => t.added(e)));
+      const offTake = world.entityTracker.onTake?.((e, by) => t.taken(e.runtimeId, by === world.self.runtimeId)); // a throw picked back up
+      if (offTake) this.unsubs.push(offTake);
     }
     this.spawners = new SpawnerIndex(world, () => (loop.state.ready ? loop.state.pos : undefined));
     this.avoidance = new Avoidance({
@@ -464,13 +479,7 @@ export class SurvivalKit {
     const slots = inv.slots.slice(0, 36);
     const used = slots.filter(Boolean).length;
     const held = inv.slots[inv.selected];
-    const counts = new Map<string, number>();
-    for (const s of slots) if (s) counts.set(s.name, (counts.get(s.name) ?? 0) + s.count);
-    const top = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([k, v]) => `${k} x${v}`)
-      .join(', ');
+    const top = itemsSummary(slots);
     const pins = this.armour.pinned();
     // a piece with Mending says so; a worn-out one without Mending cannot be mended
     const mark = (s: ItemStack): string => (hasMending(s) ? ' (Mending)' : '');

@@ -117,6 +117,7 @@ export function oreBase(name: string): string | undefined {
 }
 
 export type BranchTarget = { y: number; ore: string; why: string } | { skip: string };
+const NOT_AN_ORE = 'not an ore for branch mining';
 
 /**
  * The Y to branch-mine `names` (the miner's resolved target names) at: `setting` is `mineBranchY`
@@ -125,7 +126,7 @@ export type BranchTarget = { y: number; ore: string; why: string } | { skip: str
 export function branchTarget(names: Iterable<string>, setting: string, feetY: number): BranchTarget {
   let ore: string | undefined;
   for (const n of names) ore ??= oreBase(n);
-  if (!ore) return { skip: 'not an ore for branch mining' };
+  if (!ore) return { skip: NOT_AN_ORE };
   const s = setting.trim().toLowerCase();
   if (s !== 'auto' && s !== '') {
     const y = Number(s);
@@ -661,6 +662,17 @@ export class BranchRun {
 /** Per skills object (one bot): the host; per MineTask: the current run. */
 const hosts = new WeakMap<object, BranchHost>();
 const runs = new WeakMap<object, { startedAt: number | undefined; run: BranchRun | undefined; skip?: string }>();
+
+/**
+ * Why this run of `task` did not branch mine, when that says where the ore is or what stands in the way (emerald below
+ * the mountains, a base with no way out); undefined for a block that is no ore (nothing useful to say). The mine's end
+ * line carries it (tasks/process/mine.ts mineResult).
+ */
+export function branchSkipOf(task: BranchTask): string | undefined {
+  const r = runs.get(task);
+  if (!r || r.startedAt !== task.stats.startedAt || !r.skip || r.skip === NOT_AN_ORE) return undefined;
+  return r.skip;
+}
 
 /** Wire branch mining for the miner that uses `skills` (chat/commands-explore.ts). */
 export function attachBranch(skills: object, host: BranchHost): () => void {

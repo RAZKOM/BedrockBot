@@ -35,6 +35,7 @@ import {
   useItemTransaction,
   wantsToEat,
   wearMove,
+  itemsSummary,
 } from '../../../src/skills/survival/index.ts';
 import { BOX_FOOD_TAKE, type EatDeps } from '../../../src/skills/survival/eat.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
@@ -574,6 +575,25 @@ describe('inventory keeper', () => {
     expect(pickHotbarVictim(hotbar({ 0: item('cooked_beef') }), 0, DEFAULT_JUNK)).toBe(-1);
   });
 
+  it('a junk kind picked back up after a throw near here is not in the keeper\'s plan at 36 of 36 (no throw-and-pickup loop)', () => {
+    const full: Record<number, ItemStack> = {};
+    for (let i = 0; i < 36; i++) full[i] = item('iron_ingot', 64);
+    full[30] = item('string', 3);
+    full[31] = item('rotten_flesh', 30);
+    const inv = new FakeInv(slots36(full));
+    const back = new Set<string>();
+    const keeper = new InventoryKeeper({
+      inventory: inv,
+      requests: {} as StackRequests,
+      mover: { move: () => Promise.resolve({ ok: true }) },
+      settings: () => ({ ...keepSettings, throwawayMin: 0 }),
+      thrown: () => ({ expect: () => undefined, cameBack: (n: string) => back.has(n) }),
+    });
+    expect(keeper.plan().map((p) => p.kind === 'drop' && p.item)).toEqual(['rotten_flesh', 'string']);
+    back.add('rotten_flesh');
+    expect(keeper.plan().map((p) => p.kind === 'drop' && p.item)).toEqual(['string']);
+  });
+
   it('Track V1 follow-up 3: every drop request is announced to the thrown items first (the collector skips the throw)', async () => {
     const src = new FakeSource();
     const loop = new TickLoop();
@@ -818,5 +838,15 @@ describe('EatController.drink (Track M7: milk against the poison)', () => {
     };
     expect(await t.eater.drink('milk_bucket')).toMatchObject({ ok: true, fetched: true, slot: 7 });
     expect(t.fetched).toEqual([22]);
+  });
+});
+
+describe('!inv items', () => {
+  it('the 8 biggest kinds, then how many more (the Realm 2026-12-01: 8 of 14 kinds listed as if all)', () => {
+    const slots = Array.from({ length: 10 }, (_, i) => item(`thing_${i}`, 20 - i));
+    expect(itemsSummary(slots.slice(0, 8))).not.toMatch(/more/);
+    expect(itemsSummary(slots)).toBe('thing_0 x20, thing_1 x19, thing_2 x18, thing_3 x17, thing_4 x16, thing_5 x15, thing_6 x14, thing_7 x13, and 2 more kinds');
+    expect(itemsSummary(slots.slice(0, 9))).toMatch(/, and 1 more kind$/);
+    expect(itemsSummary([null])).toBe('');
   });
 });

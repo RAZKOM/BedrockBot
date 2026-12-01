@@ -10,7 +10,9 @@ import { gatherResult } from '../../../src/tasks/process/gather.ts';
 import { GotoProcess } from '../../../src/tasks/process/goto.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { mendResult } from '../../../src/tasks/process/mend.ts';
-import { mineResult } from '../../../src/tasks/process/mine.ts';
+import { mineEnd, mineResult, mineShort } from '../../../src/tasks/process/mine.ts';
+import { mineEndLine } from '../../../src/chat/commands-farm.ts';
+import type { MineTask } from '../../../src/skills/mine/miner.ts';
 import { quarryResult } from '../../../src/tasks/process/quarry.ts';
 import { buildResult, counted, isJobResult, lineState, obtainResult, skillResult, stepLine, stopped } from '../../../src/tasks/process/result.ts';
 import { smeltResult } from '../../../src/tasks/process/smelt.ts';
@@ -72,6 +74,20 @@ describe('every converted process ends with a result', () => {
     expect(mineResult('none_left', 3, 8, 'iron_ore', undefined)).toMatchObject({ state: 'partial', why: 'got 3 of 8 iron_ore: no more iron_ore known near: explore further, or mine elsewhere' });
     expect(mineResult('no_pickaxe', 0, 8, 'diamond_ore', undefined)).toMatchObject({ state: 'failed', why: expect.stringMatching(/no pickaxe that can mine diamond_ore is carried: craft or bring one/) as string });
     expect(mineResult('failed', 5, 8, 'coal_ore', 'inventory full')).toMatchObject({ state: 'partial', why: expect.stringMatching(/unload at home/) as string });
+  });
+
+  it('mine: one end line for the chat and the note, with where the ore is when branch mining was not started', () => {
+    // the Realm 2026-12-01: the chat said `0/2, no seen emerald_ore left`, the note other words, the reason only in the log
+    const skip = 'emerald is mined at y 232 in the mountains (standing at y 63)';
+    const r = mineResult('none_left', 0, 2, 'emerald_ore', undefined, skip);
+    expect(r).toMatchObject({ state: 'failed', why: `got 0 of 2 emerald_ore: no more emerald_ore known near, and ${skip}: bring me up into the mountains, then run it again` });
+    expect(mineShort('none_left', 'iron_ore', undefined, 'inside the base (protectRadius 48 round home) and no way out of it found')).toMatch(/: walk me out of the base, then run it again$/);
+    expect(mineShort('no_pickaxe', 'iron_ore', 'the netherite_pickaxe is set aside to be mended (10 uses left; !mend)')).toBe('the netherite_pickaxe is set aside to be mended (10 uses left; !mend): bring another pickaxe, or mend this one');
+    // a task: the chat's end line carries the result's why word for word, the skips and the rounds included
+    const task = { state: 'none_left', names: new Set(['emerald_ore']), quotas: [], opts: { block: 'emerald_ore', count: 2 }, lastError: undefined, stats: { mined: 0, unsafe: [], skipped: [{ p: { x: 0, y: 0, z: 0 }, why: 'next to liquid' }], rounds: 0, exploreBlocks: 0, startedAt: 1 } } as unknown as MineTask;
+    const end = mineEnd(task);
+    expect(end.why).toBe('got 0 of 2 emerald_ore: no more emerald_ore known near: explore further, or mine elsewhere; 1 skipped: next to liquid');
+    expect(mineEndLine(task)).toBe(`mine emerald_ore: failed: ${end.why!}`);
   });
 
   it('quarry and tunnel: cells left or a blocked way are partly done once anything was dug', () => {

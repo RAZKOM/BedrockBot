@@ -86,7 +86,9 @@ What the bot does:
 2. If anything is short it says so in one line and does nothing else:
    `brew: missing 1 sugar for 3 swiftness potions (I looked in my inventory, my boxes and the chests at home I know)`.
 3. It takes what it needs out of its boxes or the chests at home, fills the glass bottles at the nearest water it
-   can see (within 48 blocks), and walks to the stand.
+   can see (within 48 blocks), and walks to the stand. Water bottles do not stack: each needs a free slot, and
+   without enough it says so before it fills any (`no room: water bottles do not stack, ...`): drop something or
+   unload at home, then brew again.
 4. It stays at the stand while each step brews (20 seconds each), then takes the bottles out.
 
 ```

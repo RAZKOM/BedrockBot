@@ -168,8 +168,12 @@ describe.skipIf(!E2E)('villager trading: !trades, !trade (decision 0162)', () =>
     // memory: nothing yet
     expect(await cmd('!trades')).toEqual(["trades: I know no villager's trades yet: !trades near reads the villagers near me"]);
 
-    // read: walks up to the farmer, reads its window
+    // read: walks up to the farmer, reads its window; a read moves nothing, so no whole-inventory request on the close
+    const out0 = cli!.output().length;
     const read = await runJob('!trades near', /^trades: (read [0-9]|no villager)/);
+    const resyncs = cli!.output().slice(out0).split('\n').filter((l) => l.includes('the trades made'));
+    note(`read: ${resyncs.length} whole-inventory requests for the trades made`);
+    expect(resyncs).toEqual([]);
     expect(read.replies[0]).toBe('trades: reading the villagers within 24 blocks of me (I walk up to each)');
     expect(read.line).toBe('trades: read 1 of 1 villagers near me: !trades lists what they trade');
     const me = (await panel.state()).self.pos!;

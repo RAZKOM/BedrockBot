@@ -95,7 +95,9 @@ with the reason:
 | the brake tripped | the brake stopped its work (below) | `failed`, ended by the brake |
 
 A job's end time is when its work went (not the 2 s settle that confirmed it). Its end line is its last reply (or, for
-a process stopped by something else, the reason with the last reply in brackets), cut to 200 characters after a whole
+a process stopped by something else, the reason with the last reply in brackets), only a line said in the job's own
+command scope, in plain words: never colour codes, and a framed block (a `!help` or `!set all` answer of several
+lines) is `answered with <its title> in the chat`, its pages one line (`endWords` in tasks/queue.ts), cut to 200 characters after a whole
 word or list item, with `...` and its brackets closed (`chat/style.ts cutWords`, as every line the bot shortens). In
 `!queue` the ended jobs share one chat line: a short why stays whole and the long ones share the rest, each cut the
 same way (`#7 !farm done (harvested 120 wheat, kept 16 bread...)`, never `120 whea`). Beside it
