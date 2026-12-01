@@ -177,6 +177,46 @@ describe('InputLoop', () => {
     expect(await Promise.race([next, new Promise((r) => setTimeout(() => r('waiting'), 20))])).toBe('done');
   });
 
+  it('Slow Falling from mob_effect: the inputs after its tick are re-simulated with it; another entity, a respawn', () => {
+    const sky = () => {
+      const conn = new FakeConnection();
+      const loop = new InputLoop(conn, { world: { solidAt: () => false } });
+      const events: InputLoopEvent[] = [];
+      loop.onEvent((e) => events.push(e));
+      loop.start();
+      conn.spawn();
+      return { conn, loop, events };
+    };
+    const slow = { runtime_entity_id: 7n, event_id: 'add', effect_id: 27, amplifier: 0, duration: 1200, tick: 5n };
+    // the packet before input 6: the body sinks with it from input 6 on
+    const a = sky();
+    a.conn.tick(5);
+    a.conn.receive('mob_effect', slow);
+    a.conn.tick(5);
+    // the same packet after input 10 (it was on its way): inputs 6 to 10 are simulated again
+    const b = sky();
+    b.conn.tick(10);
+    const before = b.loop.state.pos.y;
+    b.conn.receive('mob_effect', slow);
+    expect(b.loop.state.pos.y).toBe(a.loop.state.pos.y);
+    expect(b.loop.state.vel.y).toBe(a.loop.state.vel.y);
+    expect(b.loop.state.pos.y).toBeGreaterThan(before);
+    expect(b.events.find((e) => e.kind === 'effect')).toMatchObject({ kind: 'effect', effectId: 27, tick: 5n, replayed: 5 });
+    expect(b.loop.effects.moveAt(11n)).toEqual({ slowFalling: 0 });
+    // a later fall step sinks with gravity 0.01: the velocity settles towards -0.49
+    b.conn.tick(200);
+    expect(b.loop.state.vel.y).toBeCloseTo(-0.49, 2);
+    // another entity's effect is not the bot's; a respawn clears the bot's
+    const c = sky();
+    c.conn.tick(3);
+    c.conn.receive('mob_effect', { ...slow, runtime_entity_id: 99n, tick: 3n });
+    expect(c.loop.effects.moveAt(4n)).toBeUndefined();
+    c.conn.receive('mob_effect', { ...slow, tick: 3n });
+    expect(c.loop.effects.moveAt(4n)).toEqual({ slowFalling: 0 });
+    c.conn.receive('respawn', { position: { x: 0.5, y: -58.38, z: 0.5 }, state: 1, runtime_entity_id: 7n });
+    expect(c.loop.effects.moveAt(4n)).toBeUndefined();
+  });
+
   it('sends idle inputs without simulating when the world is unknown', () => {
     const conn = new FakeConnection();
     const loop = new InputLoop(conn, { world: { solidAt: () => undefined } });

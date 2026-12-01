@@ -29,6 +29,7 @@ import type { BlockInfo, EntityInfo, ItemStack, PacketSource, Vec3 } from '../..
 import { classify as classifyEntity } from '../combat/hostiles.ts';
 import { clickBlockTransaction } from '../container/chest.ts';
 import { EYE_HEIGHT } from '../dig/look.ts';
+import { EFFECT, EffectTracker, type MobEffectPacket } from '../input/effects.ts';
 import type { InputLoop, InputLoopState } from '../input/inputLoop.ts';
 import { onClimbable, PHYSICS } from '../input/physics.ts';
 import type { BlockQuery, BodyState, LiquidCell } from '../input/types.ts';
@@ -37,7 +38,7 @@ import { cellKey, type NavGrid } from '../nav/grid.ts';
 import { acceptsDrop } from './plan.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH, wireItemOf } from '../place/place.ts';
 import { BurnWatch } from '../survival/fire.ts';
-import { damageForCounted, epfFactor, fallDamage, fallEpf, landingFactor } from './damage.ts';
+import { damageForCounted, epfFactor, fallDamage, fallEpf, fallStep, landingFactor } from './damage.ts';
 import { fallPolicy, FALL_HOSTILE_RADIUS, shouldClutch, type FallPolicy } from './policy.ts';
 import { clutchTarget, type ClutchTarget } from './waterlog.ts';
 
@@ -73,7 +74,7 @@ const HURT_COMBAT_TICKS = 60;
 /** Own reach for the pickup click: eye to the closest point of the water cell. */
 const PICKUP_REACH = 5;
 /** Bedrock effect id of Slow Falling (mob_effect; verified in test/e2e/fall-clutch.test.ts). */
-export const SLOW_FALLING_EFFECT = 27;
+export const SLOW_FALLING_EFFECT = EFFECT.slowFalling;
 /** Blocks that slow a fall (or end it) without a landing the model sees: no clutch is armed in or next to them. */
 const SLOWING_NAMES = new Set(['web', 'scaffolding', 'honey_block', 'powder_snow', 'sweet_berry_bush']);
 
@@ -168,8 +169,10 @@ export class FallGuard {
   private readonly refusedDrops = new Map<number, number>();
   /** the refused landings among them refused only because the policy was blocked for a reason that passes. */
   private readonly passingRefusals = new Set<number>();
-  /** Slow Falling on the bot (mob_effect for its own runtime id). */
-  private slowFalling = false;
+  /** the bot's effects by input tick (mob_effect for its own runtime id): Slow Falling, and the movement effects of the prediction. */
+  private readonly effects = new EffectTracker();
+  /** the last input the loop's state was at (the tick a mob_effect with tick 0 follows). */
+  private inputTick = 0n;
   private effectSource: unknown;
   private offEffect: (() => void) | undefined;
 
@@ -226,23 +229,37 @@ export class FallGuard {
     }
   }
 
-  /** Slow Falling on the bot: tracked from mob_effect on the packet source once it is attached. */
+  /** The bot's effects: tracked from mob_effect on the packet source once it is attached (a respawn clears them). */
   private watchEffects(): void {
     const src = this.d.source();
     if (!src?.on || src === this.effectSource) return;
     this.offEffect?.();
     this.effectSource = src;
-    this.offEffect = src.on('mob_effect', (p) => {
-      const q = p as { runtime_entity_id?: number | bigint; event_id?: string | number; effect_id?: number };
-      if (q.runtime_entity_id === undefined || BigInt(q.runtime_entity_id) !== (this.d.world.self.runtimeId ?? -1n)) return;
-      if (q.effect_id !== SLOW_FALLING_EFFECT) return;
-      this.slowFalling = q.event_id !== 'remove' && q.event_id !== 3;
-    });
+    const offs = [
+      src.on('mob_effect', (p) => {
+        const q = p as unknown as MobEffectPacket;
+        if (q.runtime_entity_id === undefined || BigInt(q.runtime_entity_id) !== (this.d.world.self.runtimeId ?? -1n)) return;
+        this.effects.apply(q, this.inputTick);
+      }),
+      src.on('respawn', (p) => {
+        if ((p as { state?: number }).state === 1) this.effects.clear();
+      }),
+    ];
+    this.offEffect = () => {
+      for (const off of offs) if (typeof off === 'function') off();
+    };
   }
 
-  /** The fall is slowed or caught where the model sees no landing: a climbable, cobweb, scaffolding, a honey wall, powder snow, Slow Falling (review B3). */
+  /** Slow Falling on input `tick` (as the movement model has it: from the input after the packet's tick, for its duration). */
+  private slowFallingAt(tick: bigint): boolean {
+    return this.effects.get(SLOW_FALLING_EFFECT, tick) !== undefined;
+  }
+
+  /**
+   * The fall is slowed or caught where the model sees no landing: a climbable, cobweb, scaffolding, a honey wall, powder
+   * snow (review B3); Slow Falling is `slowFallingAt`.
+   */
   private slowed(s: { pos: Vec3 }): boolean {
-    if (this.slowFalling) return true;
     // a ladder / vine only in the feet cell, as the physics and the server count it (review M2: a vine wall beside
     // the fall does not slow it)
     if (onClimbable(this.d.loop.world, s.pos)) return true;
@@ -401,6 +418,7 @@ export class FallGuard {
 
   private step(tick: bigint, s: InputLoopState): void {
     this.ticks++;
+    this.inputTick = s.tick;
     this.watchEffects();
     if (!s.ready) {
       this.prevY = undefined;
@@ -416,8 +434,10 @@ export class FallGuard {
     this.lastHealth = h;
     if (this.pendingDamage > 0 && this.ticks - this.fallLandAt > PENDING_TICKS) this.pendingDamage = 0;
     // the fall the server counts: downward movement since the body last stood, swam or climbed (a ladder,
-    // cobweb, scaffolding, honey wall or Slow Falling ends it too: review B3)
-    const slowed = !s.onGround && this.slowed(s);
+    // cobweb, scaffolding or honey wall ends it too: review B3); a tick that sinks under Slow Falling starts it again
+    // from that tick's own drop (damage.ts fallStep)
+    const slowFall = !s.onGround && this.slowFallingAt(s.tick);
+    const slowed = !s.onGround && (slowFall || this.slowed(s));
     const grounded = s.onGround || s.inWater || s.inLava || s.gliding || slowed;
     if (grounded && this.counted > 3) {
       this.fallLandAt = this.ticks; // the health drop of this landing is the fall's
@@ -429,7 +449,7 @@ export class FallGuard {
       }
     }
     if (grounded) {
-      this.counted = 0;
+      this.counted = slowFall && this.prevY !== undefined ? fallStep(0, this.prevY - s.pos.y, true) : 0;
       this.refusedNote = undefined; // a refusal is noted once per fall
     } else if (this.prevY !== undefined && s.pos.y < this.prevY) this.counted += this.prevY - s.pos.y;
     this.prevY = s.pos.y;
@@ -675,10 +695,14 @@ export class FallGuard {
    */
   predictLanding(s: InputLoopState): { ticks: number; counted: number; pos: Vec3; name: string; block: Vec3; floor: ClutchBlockLike | undefined; above: ClutchBlockLike | undefined } | undefined {
     const loop = this.d.loop;
-    const cmd = { ...loop.command, jump: false };
-    let b: BodyState = { pos: { ...s.pos }, vel: { ...s.vel }, onGround: false, collidedHorizontally: s.collidedHorizontally, collidedVertically: s.collidedVertically, jumpTicks: 0, sprinting: s.sprinting, sneaking: cmd.sneak, inWater: s.inWater, inLava: s.inLava, gliding: s.gliding, boostTicks: s.boostTicks };
+    const base = { ...loop.command, jump: false };
+    let b: BodyState = { pos: { ...s.pos }, vel: { ...s.vel }, onGround: false, collidedHorizontally: s.collidedHorizontally, collidedVertically: s.collidedVertically, jumpTicks: 0, sprinting: s.sprinting, sneaking: base.sneak, inWater: s.inWater, inLava: s.inLava, gliding: s.gliding, boostTicks: s.boostTicks };
     let counted = this.counted;
     for (let k = 1; k <= PREDICT_TICKS; k++) {
+      // the movement effects of each predicted input (Slow Falling, Levitation ... as the loop will simulate them)
+      const at = s.tick + BigInt(k);
+      const fx = this.effects.moveAt(at);
+      const cmd = fx ? { ...base, effects: fx } : base;
       const r = loop.engine.step(b, cmd, this.real ?? loop.world);
       if (!r.simulated) return undefined;
       const n = r.state;
@@ -692,7 +716,8 @@ export class FallGuard {
         const above = own ? undefined : g.cls(block.x, block.y + 1, block.z);
         return { ticks: k, counted, pos: n.pos, name: floor?.name ?? 'unknown', block, floor, above };
       }
-      if (this.slowed(n)) counted = 0; // a ladder / web / honey wall on the way ends the counted fall
+      if (this.slowFallingAt(at) && n.pos.y < b.pos.y) counted = fallStep(counted, b.pos.y - n.pos.y, true);
+      else if (this.slowed(n)) counted = 0; // a ladder / web / honey wall on the way ends the counted fall
       else if (n.pos.y < b.pos.y) counted += b.pos.y - n.pos.y;
       b = n;
     }

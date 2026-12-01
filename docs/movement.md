@@ -39,6 +39,7 @@ Path planning and following on top of the loop (`goto`, `lookAt`) are in [pathfi
 | `physics.ts` | the own movement model: `stepBody` (one tick), `moveBody` (collide + auto-step), `PHYSICS` constants, `ownEngine` |
 | `flags.ts` | `buildInputFlags` (the `input_data` flag set), `buildAuthInput` (the whole packet), `viewDirection` |
 | `history.ts` | `applyCorrection` (rewind + replay), `applyTeleport`, `applyMotion` (knockback), packet to server-state conversion |
+| `effects.ts` | `EffectTracker`: the bot's own status effects from `mob_effect`, by input tick; `MoveEffects`, `walkFactor` ("Effects") |
 | `sprint.ts` | BDS's own sprint rules: sticky sprint and the forward double tap (`stepSprint`) |
 | `inputLoop.ts` | `InputLoop`: the per-tick driver on top of `Connection.onTick` |
 | `world.ts` | `flatWorld()` and `withBoxes()`: BlockQueries for terrain known by construction (tests, spike courses) |
@@ -118,7 +119,8 @@ One tick, in this order (vanilla order; bedboo's recorded BDS traces confirm it 
    retry stepped up by at most 0.5625 and keep the move that went further horizontally.
 7. Blocked axes lose their velocity; `onGround` = blocked while moving down (or resting with no
    vertical motion).
-8. Gravity and drag: `vy = (vy - 0.08) * 0.98`; friction: `vx, vz *= inertia`.
+8. Gravity and drag: `vy = (vy - 0.08) * 0.98`; friction: `vx, vz *= inertia`. (Slow Falling, Levitation, Jump
+   Boost, Speed and Slowness change steps 3, 5 and 8: "Effects".)
 9. Positions and velocities are float32.
 
 Jump in place: apex 1.2522 blocks, back on the ground after 12 ticks.
@@ -161,8 +163,37 @@ after release), and a float32 contact tolerance far from the origin (2^-21 x max
 
 ### What the model does not cover
 
-Cobweb / powder snow / soul sand / honey speed factors, slime bounce, effects and the movement-speed attribute, flow
-push, underwater travel and sprint swimming, creative flight, riding. (The elytra glide is modelled: "Gliding".)
+Cobweb / powder snow / soul sand / honey speed factors, slime bounce, flow push, underwater travel and sprint swimming,
+creative flight, riding; the movement-speed attribute beyond what Speed and Slowness do to it; effects other than the
+ones in "Effects", and those in water, lava or on a ladder or vine, and Speed's air acceleration (none of it measured).
+(The elytra glide is modelled: "Gliding".)
+
+### Effects
+
+The bot's own status effects come from `mob_effect` for its runtime id (add, update, remove) and are kept by input tick
+(`effects.ts` `EffectTracker`, `loop.effects`). `mob_effect.tick` is the input the packet follows: an effect added
+with tick t and a duration of d ticks moves the body from input t + 1 through input t + d, and its remove comes with
+tick t + d (a packet with tick 0 applies from the next input). Each input carries the movement effects on it in
+`MoveCommand.effects`, so the history keeps what every input was simulated with: a packet that arrives after the
+inputs it covers re-simulates them from the history (as a correction does; `EffectEvent`), and a correction replays
+them with the effects they had. A respawn and a new spawn clear them, as the server does. Measured on BDS 1.26.60.6
+against the server's own per-tick trace (`test/e2e/fall-effects.test.ts`):
+
+| Effect | Rule (`EFFECTS` in physics.ts) |
+|---|---|
+| Slow Falling | after the move, while the body goes down (vy < 0): gravity 0.01 instead of 0.08 with the same drag, `vy = (vy - 0.01) x 0.98`, terminal -0.49. At rest, on the tick that leaves an edge, at the top of a jump and on a teleport the plain 0.08 applies. The glide's gravity becomes 0.01 the same way |
+| Levitation | `vy = (vy + (0.05 x (amplifier + 1) - vy) x 0.2) x 0.98`, from the ground too: terminal 0.0454 blocks a tick (I), 0.1361 (III); after it, the plain fall |
+| Jump Boost | the jump is 0.42 + 0.1 x (amplifier + 1): 0.52 (I), 0.62 (II) |
+| Speed, Slowness | the walking speed 0.1 x (1 + 0.2 x (Speed's amplifier + 1)) x (1 - 0.15 x (Slowness' amplifier + 1)), never below 0, x 1.3 sprinting: the server's `minecraft:movement` attribute showed 0.14 (Speed II), 0.07 (Slowness II), 0.182 (Speed II sprinting) from the effect's tick on |
+
+Without the effects the prediction was corrected all through such a move: a fall from 60 under Slow Falling 26 times,
+Levitation 5 to 8, a walk under Speed or Slowness 3 to 10, a glide under Slow Falling 76; with them every case had 0
+(decision 0003 "Addendum: effects").
+
+A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
+what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,
+factor, slowTicks)`). One that ends in the air hurts from there: 20 blocks with the effect for the fall's first 23 ticks
+took 13 HP (16 without it).
 
 ## Gliding
 
@@ -254,8 +285,10 @@ slime, powder snow, hay up to 12 blocks) are never clutched.
 **Nothing is armed while the fall is slowed** where the model sees no landing: a ladder or vine in the feet cell
 (`onClimbable`, as the physics and the server count it: a vine wall beside the fall slows nothing), a cobweb,
 scaffolding, powder snow or a berry bush in the body's cells, a honey block beside it (the wall slide), Slow Falling
-(`mob_effect` id 27 for the own runtime id); they also end the counted fall, as a teleport and a body that is not
-ready do.
+(`mob_effect` id 27 for the own runtime id, on the inputs the movement model has it: "Effects"); they also end the
+counted fall, as a teleport and a body that is not ready do, and a tick under Slow Falling starts it again from its own
+drop. The landing prediction steps each future input with the movement effects it will have, so Levitation predicts no
+landing and a Slow Falling that ends before the ground predicts the plain fall after it.
 
 **The click.** When it clutches and a water bucket is in the hotbar (`clutch` setting on, not in the Nether:
 `waterWorks`), and the landing block takes a clutch (`waterlog.ts` `clutchTarget`), the bucket is selected
@@ -302,8 +335,10 @@ bucket.
 `test/unit/skills/fall.test.ts` (the model, the table, the policy, the planner's long drops, the
 note, the clutch in a closed loop with a fake server), `test/unit/skills/nav-worker.test.ts` (long drops
 in the worker), `test/e2e/fall-model.test.ts`, `fall-long.test.ts`, `fall-clutch.test.ts` on bds-gaunt
-(`FALL_BDS_PORT` 19188, `FALL_BDS_CONTAINER`; or bds-surv on 19182; `FALL_OUT=<file>` appends the
-summaries).
+(`FALL_BDS_PORT` 19188, `FALL_BDS_CONTAINER`; or bds-surv on 19182, bds-hard on 19154; `FALL_OUT=<file>` appends the
+summaries). Effects: `test/unit/skills/effects.test.ts` (the tracker from captured packets, the curves against the
+server's) and `test/e2e/fall-effects.test.ts` on bds-hard (`HARD_BDS_PORT` 19154, `HARD_BDS_CONTAINER`; `PH_OUT=<file>`
+writes the traces).
 
 ## Testing
 
