@@ -616,6 +616,12 @@ export class SimWorld implements BlockReader {
 export interface StandRules {
   /** Cells never stood in (future targets). */
   isBlocked?(p: Cell): boolean;
+  /**
+   * Track B21 (decision 0154): reachableStands takes only the lowest stand of each column of the area's side faces as
+   * reached from outside (the ground), not every stand up the face: a face that cuts through a tall build already
+   * standing (a map art's neighbour tile) gave its tops 40 blocks up as reached, and the plan sent the bot to them.
+   */
+  lowSeeds?: boolean;
 }
 
 /** Feet cell `f` is a place the bot may stand (see the header). */
@@ -739,9 +745,12 @@ export function areaAround(cells: readonly Cell[], h = 6, v = 4, extra?: Cell): 
 
 const inArea = (a: Area, p: Cell) => p.x >= a.min.x && p.x <= a.max.x && p.y >= a.min.y && p.y <= a.max.y && p.z >= a.min.z && p.z <= a.max.z;
 
+/** Track B21: how far above the lowest stand of the face ring a face column's lowest stand still counts as the ground (lowSeeds). */
+export const LOW_SEED_RISE = 4;
+
 /**
  * Stands reachable inside `area` (see the header): from `start` (the bot's feet cell, taken as is)
- * and from every stand on the area's side faces.
+ * and from every stand on the area's side faces (Track B21, `lowSeeds`: the ground of them only).
  */
 export function reachableStands(w: BlockReader, area: Area, start: Cell | undefined, r: StandRules = {}): Set<string> {
   const seen = new Set<string>();
@@ -753,12 +762,30 @@ export function reachableStands(w: BlockReader, area: Area, start: Cell | undefi
     queue.push(c);
   };
   if (start && inArea(area, start)) push(start);
-  for (let y = area.min.y; y <= area.max.y; y++) {
-    for (let x = area.min.x; x <= area.max.x; x++) {
-      for (const z of [area.min.z, area.max.z]) if (canStand(w, { x, y, z }, r)) push({ x, y, z });
-    }
-    for (let z = area.min.z + 1; z < area.max.z; z++) {
-      for (const x of [area.min.x, area.max.x]) if (canStand(w, { x, y, z }, r)) push({ x, y, z });
+  if (r.lowSeeds) {
+    // Track B21: the lowest stand of each face column, and only near the lowest of the whole ring (a column whose lowest
+    // stand is a tower's top, a build standing on the face down to the ground, is no way in)
+    const lows: Cell[] = [];
+    const low = (x: number, z: number): void => {
+      for (let y = area.min.y; y <= area.max.y; y++) {
+        if (canStand(w, { x, y, z }, r)) {
+          lows.push({ x, y, z });
+          return;
+        }
+      }
+    };
+    for (let x = area.min.x; x <= area.max.x; x++) for (const z of [area.min.z, area.max.z]) low(x, z);
+    for (let z = area.min.z + 1; z < area.max.z; z++) for (const x of [area.min.x, area.max.x]) low(x, z);
+    const ground = Math.min(...lows.map((c) => c.y));
+    for (const c of lows) if (c.y <= ground + LOW_SEED_RISE) push(c);
+  } else {
+    for (let y = area.min.y; y <= area.max.y; y++) {
+      for (let x = area.min.x; x <= area.max.x; x++) {
+        for (const z of [area.min.z, area.max.z]) if (canStand(w, { x, y, z }, r)) push({ x, y, z });
+      }
+      for (let z = area.min.z + 1; z < area.max.z; z++) {
+        for (const x of [area.min.x, area.max.x]) if (canStand(w, { x, y, z }, r)) push({ x, y, z });
+      }
     }
   }
   for (const c of queue) {

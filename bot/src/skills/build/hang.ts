@@ -1,4 +1,4 @@
-// Track B11 (decision 0136, docs/build.md "Blocks nothing holds"): the blocks of a structure file that the file hangs
+// Track B11 (decision 0136, docs/build.md "The upper floor with a real kit"): the blocks of a structure file that the file hangs
 // on nothing the builder can click. A file made with creative tools may hold blocks no survival placement gives: a
 // button on a flower pot, a sign on a cauldron, two end rods that hold each other, a carpet on a crafter. The planner
 // found no click for them section after section and they ended the build as skipped cells; they are refused before

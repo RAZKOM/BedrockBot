@@ -87,6 +87,46 @@ export function pickHotbarVictim(slots: readonly (ItemStack | null | undefined)[
   return -1;
 }
 
+/** Track B21: tools a fight needs in the hand (never given up for a box while another tool can be). */
+const WEAPON = /(_sword|^bow|^crossbow|^trident|^mace|^shield)$/;
+/** Track B21: a tool's kind (pickaxe, axe, shovel, hoe, sword; else its name). */
+const toolKind = (name: string): string => /_(pickaxe|axe|shovel|hoe|sword)$/.exec(name)?.[1] ?? name;
+
+/**
+ * Track B21 (decision 0154): the hotbar slot a box taken out of the main inventory may swap with when pickHotbarVictim
+ * finds none (every slot a tool or the selected one): a tool goes to the box's main-inventory slot (pulled back by
+ * the dig or the fight when needed). First a tool kept back for wear (`toolOk` false), then a second tool of a kind
+ * the hotbar holds a better one of, then any other tool but a weapon; never the selected slot or the flight kit. On
+ * the Realm a fetch round stopped (`the box is not in the hotbar: every hotbar slot is a tool or the selected one`)
+ * with 6 pickaxes in the hotbar, 4 of them worn to 10 uses and kept back.
+ */
+export function pickHotbarToolVictim(slots: readonly (ItemStack | null | undefined)[], selected: number, toolOk: (item: ItemStack) => boolean): number {
+  const tool = (i: number): ItemStack | undefined => {
+    const s = slots[i];
+    return s && i !== selected && maxDurability(bare(s.name)) !== undefined && !isFlightKitItem(bare(s.name)) ? s : undefined;
+  };
+  const left = (s: ItemStack): number => (maxDurability(bare(s.name)) ?? 0) - (s.damage ?? 0);
+  for (let i = 8; i >= 0; i--) {
+    const s = tool(i);
+    if (s && !toolOk(s)) return i;
+  }
+  for (let i = 8; i >= 0; i--) {
+    const s = tool(i);
+    if (!s) continue;
+    const k = toolKind(bare(s.name));
+    for (let j = 0; j < 9; j++) {
+      const o = slots[j];
+      if (j === i || !o || toolKind(bare(o.name)) !== k || !toolOk(o)) continue;
+      if (left(o) > left(s) || (left(o) === left(s) && j < i)) return i;
+    }
+  }
+  for (let i = 8; i >= 0; i--) {
+    const s = tool(i);
+    if (s && !WEAPON.test(bare(s.name))) return i;
+  }
+  return -1;
+}
+
 /** What the keeper would do now (at most one stocking move and the drops for a full inventory). */
 export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: KeeperSettings): KeeperStep[] {
   const out: KeeperStep[] = [];

@@ -1,4 +1,4 @@
-// Track B19 (decision 0148, docs/build.md "Water in the site"): water or lava in the cells a structure file leaves empty
+// Track B19 (decision 0148, docs/build.md "What changes under a build"): water or lava in the cells a structure file leaves empty
 // inside its box (a site by a river, the sea or a cave lake). A build cell that holds a liquid takes its block like any
 // cell (sim.ts placeInto); an empty cell is drained: a throwaway block into each of its cells, then dug, as the last
 // stretch before the build's own water. Only a body of liquid the build closes in is drained: one that touches liquid

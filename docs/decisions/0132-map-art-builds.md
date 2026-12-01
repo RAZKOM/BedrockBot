@@ -1,6 +1,6 @@
 # 0132: Map art builds (Track B7)
 
-Date: 2026-11-23. Status: accepted. No new setting. Details: [../build.md](../build.md) "Map art (Track B7)"; large
+Date: 2026-11-23. Status: accepted. No new setting. Details: [../build.md](../build.md) "Map art"; large
 builds are [0128](0128-builder-at-full-size.md), shulker boxes [0129](0129-builds-from-shulker-boxes.md), replies
 [0130](0130-build-replies-that-fit.md).
 

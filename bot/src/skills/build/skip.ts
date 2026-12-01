@@ -1,4 +1,4 @@
-// Track B6 (decision 0131, docs/build.md "Skip what cannot be got"): `!build ... fetch skip missing` builds without the
+// Track B6 (decision 0131, docs/build.md "Trips, chores and a full inventory"): `!build ... fetch skip missing` builds without the
 // blocks the bill cannot get. Given how many of each build item cannot be got, the cells left out are that many of the
 // item's cells, the highest first (a build goes bottom up: what is left out is its top), each with its second cells
 // (a door's upper half, a bed's head); they are refused like the builder's own refusals (listed in the plan line).

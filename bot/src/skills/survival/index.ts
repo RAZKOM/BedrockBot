@@ -21,7 +21,7 @@ import { exchangeFor, setExchange } from '../container/exchange.ts';
 import { setThrown, thrownFor, ThrownItems } from '../inventory/thrown.ts';
 import { ARMOUR_SLOT_NAMES, ArmourController, type EquipResult, type WearResult } from './armour.ts';
 import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type EatResult, type EatState } from './eat.ts';
-import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
+import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarToolVictim, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
 import { inventorySlot, StackRequests, sureInventory, type ScreenContainers } from './screen.ts';
 import { RESYNC_WAIT_MS } from '../../world/resync.ts';
 import { DEFAULT_MEND_AT, DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft, hasMending, makeToolOk, maxDurability } from './tools.ts';
@@ -583,6 +583,8 @@ export class SurvivalKit {
     if (dst < 0) {
       // swap with the hotbar slot that is least useful: junk, else the last non-tool slot (keeper.ts pickHotbarVictim)
       dst = pickHotbarVictim(inv.slots, inv.selected, this.settings().junk);
+      // Track B21: else a tool kept back for wear, a second one of a kind, any but a weapon (keeper.ts pickHotbarToolVictim)
+      if (dst < 0) dst = pickHotbarToolVictim(inv.slots, inv.selected, this.toolOk);
       if (dst < 0) {
         this.log.warn(`hotbar: no slot to swap ${it.name} (slot ${slot}) into: every hotbar slot is a tool or the selected one`);
         return 'every hotbar slot is a tool or the selected one (no slot to swap the box into)';

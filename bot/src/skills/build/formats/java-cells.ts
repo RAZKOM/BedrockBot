@@ -1,4 +1,4 @@
-// Cells of a Java structure file to BuildBlocks (Track B2, docs/build.md "Java blocks"): each palette entry is
+// Cells of a Java structure file to BuildBlocks (Track B2, docs/build.md "Java files"): each palette entry is
 // mapped once (java.ts), air is left out, and a block with no Bedrock block is counted under its Java state with
 // the reason, for `!build materials` and the refusal (or `skip unknown`).
 import type { BuildBlock } from '../types.ts';

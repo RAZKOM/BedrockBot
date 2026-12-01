@@ -107,3 +107,8 @@ export function stockTakes(points: number, stock: number, home: ReadonlyMap<stri
   return out;
 }
 
+/** Hunger points of `n` items of `name` (0 for what is no real food). */
+export function pointsOf(name: string, n: number): number {
+  const f = foodInfo(name);
+  return f && !f.bad ? f.nutrition * n : 0;
+}

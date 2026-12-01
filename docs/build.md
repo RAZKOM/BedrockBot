@@ -3,13 +3,13 @@
 The bot builds simple structures legitimately, from its own inventory, with the same clicks a player
 makes: fill / clear / replace a box, walls, floors, pillars and structure files (`.mcstructure`, a
 hand-written JSON layer format, and since Track B2 the Java files people share: Sponge `.schem`, MCEdit
-`.schematic`, Litematica `.litematic`, vanilla `.nbt`). PLAN.md 7.17 "builder". Decision records:
+`.schematic`, Litematica `.litematic`, vanilla `.nbt`). Decision records:
 [decisions/0033-builder.md](decisions/0033-builder.md), [decisions/0124-block-states.md](decisions/0124-block-states.md)
 (block states: orientation, two-cell blocks, attached blocks), [decisions/0125-java-files-and-bill.md](decisions/0125-java-files-and-bill.md)
 (Java files, the bill of materials, a fetch that crafts and smelts), [decisions/0128-builder-at-full-size.md](decisions/0128-builder-at-full-size.md)
 (large builds in sections, tall builds, resume, speed: "Large builds (Track B3)"), [decisions/0129-builds-from-shulker-boxes.md](decisions/0129-builds-from-shulker-boxes.md)
 (a large build fed from shulker boxes: "Shulker boxes (Track B4)"), [decisions/0132-map-art-builds.md](decisions/0132-map-art-builds.md)
-(map art on the map grid, sparse files, tiled sections: "Map art (Track B7)"), [decisions/0136-upper-floor-with-a-real-kit.md](decisions/0136-upper-floor-with-a-real-kit.md)
+(map art on the map grid, sparse files, tiled sections: "Map art"), [decisions/0136-upper-floor-with-a-real-kit.md](decisions/0136-upper-floor-with-a-real-kit.md)
 (one load rule for the carried boxes, cells that wait, a stand on a carpet, blocks nothing holds refused: "The upper floor
 with a real kit (Track B11)"), [decisions/0140-every-block-of-a-file.md](decisions/0140-every-block-of-a-file.md)
 (the sneak key, water from buckets, vines, coral fans, banners, the cells no column reaches: "Every block of a file
@@ -83,7 +83,7 @@ Coordinates are block coordinates; `~` is the bot's own feet coordinate and `~N`
 | `!build floor x1 y z1 x2 z2 <block> [fetch]` | a one-block-high rectangle at y |
 | `!build pillar x y z <height> <block> [fetch]` | a column from y up (height 1..64) |
 | `!build file <name> [x y z] [0\|90\|180\|270] [skip unknown] [fetch]` | a structure file with its min corner at the bot's feet or at x y z, turned clockwise (seen from above) by the angle; a file with blocks that have no Bedrock block is refused unless `skip unknown` (see "Unknown blocks") |
-| `!build file <name> map [x z \| x y z] [valley] [skip unknown] [fetch]` | Track B7: a map art on the map grid (`building file art map at 1984 -60 -65 (2x2 maps from 1984 -64, noob line north): ...`): its first map square is the one holding x z (the bot's feet without them), the noob line north of it, and without a y every column's lowest block one above that column's highest block; blocks with another map colour on Bedrock are refused unless `skip unknown`; no rotation; Track B8: `valley` re-heights it to the lowest staircase with the same map and builds it from free stands with hidden supports (see "Map art (Track B7)") |
+| `!build file <name> map [x z \| x y z] [valley] [skip unknown] [fetch]` | Track B7: a map art on the map grid (`building file art map at 1984 -60 -65 (2x2 maps from 1984 -64, noob line north): ...`): its first map square is the one holding x z (the bot's feet without them), the noob line north of it, and without a y every column's lowest block one above that column's highest block; blocks with another map colour on Bedrock are refused unless `skip unknown`; no rotation; Track B8: `valley` re-heights it to the lowest staircase with the same map and builds it from free stands with hidden supports (see "Map art") |
 | `!build materials [<build>] [more [page]]` | `materials for wall 10x4 cobblestone: 40 cobblestone; need 40 more cobblestone (throwaway reserve 16 short, never built with)`, or `...; have everything`; without arguments: the running or the last build. Track B1: the blocks the builder refuses follow on the same line (`; 2 refused (water: no liquids; ...)`, see "Block states"), or on a line of their own when the first would pass the chat's length. When something is missing the bill follows (`bill for ...`, `bill: ...`, see "Bill of materials"), then one line per unknown block (`unknown: create:gearbox x 4 (not a Bedrock block)`). Track B5: all that only when it fits in 3 lines; else a summary in 3 (the totals, `most: ...`, the bill's steps) ending `(all: !build more)`; `more [page]` pages through the whole of it ("Replies that fit the chat") |
 | `!build more [page]` | Track B5: a page (3 lines) of the full text of the last reply that left something out (`... (page 1 of 9: !build more 2)`); past the end the last page; `build: nothing more to show (...)` when no reply left anything out |
 | `!build files [more [page]]` | Track B2: `build files: house (schem, 5x3x5, 65 blocks, 2.1 KB), tower (litematic, 7x20x7, 610 blocks, 4 unknown, 3.0 KB)`: the files of the folders with their format, size, block count, unknown blocks and bytes (at most 40 read; a file that cannot be read with its reason; `too big to build` past 262 144 blocks, 4096 before Track B3); Track B5: past 3 lines `build files: 40 files: ..., +33 more (all: !build more)`, `more [page]` pages through all of them |
@@ -718,6 +718,118 @@ south of the art (the rest of the exact bill):
 
 Every block high over the ground costs a scaffold column of its height, placed and dug: about 8 s a block. Map art
 needs another way of standing (on the art's own rows, or a flattened file) to be practical.
+
+### Tall valley builds (Track B21, decision [0154](decisions/0154-tall-valley-builds.md))
+
+A valley map art 230 to 280 blocks from home went at about 700 cells an hour on a live server and lost cells and a
+life on the way. Ten general rules came of it:
+
+- **Stands taken as reached from outside are the ground.** The planner takes the stands on the side faces of a
+  section's area as reached from outside. A face that cuts through a tall build already standing (the neighbour tile
+  of a map art) gave its tops, 20 to 100 blocks up, as reached, and the plan sent the bot to stands and column bases
+  no walk gets to (`walk to the column: unreachable` three times, then every cell of that column skipped). A `free`
+  (map art) plan takes only the lowest stand of each face column, and only within `LOW_SEED_RISE` (4) of the lowest
+  of the whole ring (sim.ts `lowSeeds`). Other builds keep every face stand.
+- **A column the bot is no longer on is dug and put up again.** A pillar step whose base holds the column's own
+  blocks (the bot pushed off, a pillar that failed part way) used to walk to the base, which its own block fills. The
+  runner digs what stands of it and pillars again from the base (`build: not on the column at X Y Z (N of it up):
+  digging it away and pillaring again`); in the air over its own column it lands first.
+- **A column is climbed again only for cells that waited for their item** (`out of <item> on the column`). Cells that
+  waited for a cell under them that was skipped find it missing again: on the live server each such column was climbed
+  4 more times for nothing.
+- **The scaffold is never dug by hand while a pickaxe kept for mending is in the hotbar.** A tool with Mending worn into
+  its reserve (`mendAt`, above the hard `toolWearLimit`) is set aside by the wear rule, so the build asks a round for
+  a stone pickaxe; when that round could not make or take one, the build dug its columns by hand (199 ticks a
+  cobblestone). Now, when no other tool can be got (no round, or the round brought none), the runner digs the scaffold
+  kinds with the kept tool, down to the hard limit, and says so once (`digging them with the netherite_pickaxe kept for
+  mending (150 uses left, used down to 10)`). Only a tool in the hotbar is used; a usable one that comes later wins.
+- **A round for the scaffold pickaxe counts the ones it brought.** The kit's tools are kept slots the bill never counts,
+  so a round for a stone pickaxe took 2 from home, then 2 more, then stopped on `cannot craft 2 stone_pickaxe yet`, and
+  the job asked no round for one again. A stone pickaxe with more uses left than the wear limit now counts as had, and a
+  round that stopped short but brought one goes on with it (`going on with the stone_pickaxe it brought`); later
+  rounds may ask again.
+- **A tool is crafted of what is carried, the build's own blocks too.** The bill's craft chain spares what the build
+  still needs (Track B15), so with oak planks and cobblestone carried but all needed by the art, a round for a stone
+  pickaxe planned its table of another wood and its head of cobbled deepslate, asked `!get` for both (none brought),
+  and stopped on `cannot craft 2 stone_pickaxe yet`. For an item with durability (a tool), when the sparing chain
+  misses what no carried box holds, the chain without sparing is used (bill.ts `craftChain`): 6 planks and 6
+  cobblestone are worth two pickaxes that dig hundreds of scaffold blocks.
+- **A descend whose dig times out waits for the hotbar and digs again.** When a scaffold pickaxe wears out on a column,
+  the dig pulls the next one from the main inventory. If the keeper is stacking blocks at that moment, the server
+  refuses the move, and the hotbar tries no pull for that job for `PULL_RETRY_MS` (10 s). The step's 3 tries fell
+  within 1.5 s, each with the wrong tool in hand (`timeout after 8 ticks (expected 3)`), so the column was left and the
+  bot fell 12 blocks off it. A descend dig that times out now waits `DESCEND_AGAIN_TICKS` (220, 11 s) and digs once
+  more (`build: descend at X Y Z timed out: waiting 11 s for the hotbar, then digging again`).
+- **A box taken out of the main inventory gets a hotbar slot from a tool.** A take out of a carried shulker box needs
+  the box in the hotbar. The swap gave up when every hotbar slot was a tool or the selected one, and a round stopped
+  (`my shulker boxes hold 3 light_blue_terracotta, but nothing came out of them (... no slot to swap the box into)`)
+  with 6 pickaxes in the hotbar, 4 of them worn to 10 uses and kept back. Now the box swaps with a tool, which goes to
+  the box's main-inventory slot (the dig or the fight pulls it back when it needs it). The order is: a tool kept back
+  for wear first, then a second tool of a kind the hotbar holds a better one of, then any other tool but a weapon.
+  It is never the selected slot or the flight kit (survival/keeper.ts `pickHotbarToolVictim`).
+- **A round takes for the sections ahead.** A round brought what the running section had left and nothing more
+  (Track B9: a round that gathered for later sections crafted their planks ahead and filled the inventory). Late in a
+  map art the sections are leftovers (25 cells to do of 1 039), and on the live server each sent the bot 230 blocks
+  home for one or a few blocks (`fetch round 2 ... : 1 light_gray_terracotta`) while the barrels held thousands: 26
+  cells placed in 37 minutes. Now a round whose running section fits goes on with the sections after it, in their
+  order, as far as the free slots and the boxes' room hold. It takes only the kinds the home chests hold loose (taken
+  as they are, never crafted ahead) (job.ts `roundAhead`).
+- **A site farther than the food chore reaches keeps its food through the rounds.** The food stock refills from home
+  only within `STOCK_HOME_NEAR` (64) of it. A build farther away takes food from the home chests in each fetch round
+  while fewer than `foodStock` points are carried, the most nourishing first, up to twice the stock
+  (`build: food for the far site (...): took 10 cooked_beef from home`).
+
+#### Measured (Track B21, 2026-11-30)
+
+Offline (bot/test/unit/skills/build-b21.test.ts with `B21_MAPART_FILE`): every section of the 2 x 2 valley art
+planned as the job plans it, each step applied to a flat world, each walk checked by a flood from where the bot really
+stands (step up 1 with head room, drops to 3):
+
+| What | Before | After |
+|---|---|---|
+| cells placed, skipped | 118 732, 0 | 118 732, 0 |
+| walks no flood gets to | 129 (68 of them to a column's base) | 5 (none to a column's base) |
+| column blocks a placed cell | 0.54 (64 049 in 3 264 columns, highest 98) | 0.57 (67 474 in 3 328 columns, highest 103) |
+| walks | 10 290 of 119 681 blocks | 10 145 of 117 197 blocks |
+| hours at the live rates (1.47 s a column block, 0.16 s a cell, 2.4 s a walk) | about 38 | about 40 |
+
+The columns stay the main cost: 26 of the 40 hours. The plan before was cheaper on paper because some of its stands
+were out of reach. A generated art 64 x 33 (61 high; the case CI runs) plans the same before and after: 4 035 of
+4 035, 137 columns, 0.74 column blocks a cell, 0 walks out of reach.
+
+E2E (bot/test/e2e/build-mapart-tall.test.ts, `BUILD_MAPART_TALL=1`, BDS 1.26.65.1, flat, peaceful). A generated art one
+map square wide and 15 rows deep, strips climbing and falling by turns, re-heighted by `valley` to 22 high: 1 920
+cells and 2 564 cobblestone supports. Its blocks are in 8 barrels at home 121 blocks south, with 8 stone pickaxes, a
+stack more of planks and of cobblestone, and 32 cooked beef. The bot carries 4 stacks of netherrack and a Mending
+netherite pickaxe worn to 150 of 2 031 (under its reserve), and no food. The same test, on the base code and on this
+track's:
+
+| What | Before (base code) | After |
+|---|---|---|
+| end | stopped at 88.8 min, not done: 3 724 place lines (a whole run logs about 4 710), 109 in its last 15 min | done, 4 484 / 4 484 placed, 0 skipped, in 85.9 to 87.7 min (3 runs: 3 069 to 3 133 cells an hour; 4 299 to 4 351 placed at 80 min) |
+| blocksdiff over the box | (not run) | 0 of 46 080 (2 runs) |
+| scaffold blocks dug | 986 with a stone pickaxe, then 290 by hand (192 netherrack at 2 s, 98 cobblestone at 10 s) | 1 941 and 1 939 with a stone pickaxe, 14 and 16 by hand (2 runs) |
+| stone pickaxes | the 8 from home; then `cannot craft 2 stone_pickaxe yet` and every later round went on without one | the 8 from home, then 8 crafted of what was carried |
+| fetch rounds | 10, the last ones for 5 to 29 cobblestone each (the hand dug the scaffold slowly while the stone ran short) | 11 to 12 for the whole art (2.5 to 2.7 per 1 000 cells) |
+| food | none taken (the chore's 64-block limit) | `took 10 cooked_beef from home` in the first round |
+| walks out of reach, skips, falls | 0, 0, 0 | 0, 0, 0 (before the descend retry: 2 descends skipped and a fall of 12 blocks, 10 HP) |
+| where the time went | (no end line) | pillar 1 897 s, place 1 514 s, walk 856 s, wait 175 s, collect 86 s |
+
+#### Still missing (Track B21)
+
+- Fewer column blocks: the columns are about two thirds of the time, on the live server and in the e2e alike, and the
+  new rules do not cut them (0.57 column blocks a cell offline). Standing on the art or bridging along a strip would.
+- A round takes ahead only what the home chests hold loose: a kind that must be crafted or got still waits for its
+  own section.
+- Tools kept back for wear stay carried: a build neither parks them at home nor drops them, and they take inventory
+  slots (only their hotbar slots are given up to a box). Scaffold digging wears a pickaxe by about 400 uses an hour,
+  and Mending gets no XP at a build site, so a kept tool only comes back by `!mend` at home.
+- The kept tool is taken from the hotbar only, and a box take may have moved it to the main inventory.
+- A tool's craft that falls back to the build's own blocks may leave the build short of them; the next round gets more
+  (`!get` the logs), which needs trees or a home that holds more than the exact need.
+- A round with no free slot cannot craft its pickaxe.
+- No Realm run of the new rules. A `!build resume` of a build that ran on older code goes on with these rules: the
+  progress file holds the cells done and the scaffolds standing, not an order, and every section left is planned again.
 
 ### Still missing
 
