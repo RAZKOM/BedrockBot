@@ -7,6 +7,9 @@
 //   node scripts/mac-run.mjs status                        slots, load, the live bot's test series, the checkouts
 //   node scripts/mac-run.mjs private <dir>                 copy a private fixture folder (bot/fixtures-private/cave)
 //   node scripts/mac-run.mjs clean                         remove this checkout's copy on the test host
+//   node scripts/mac-run.mjs prune [--keep N] [--days D] [--dry-run]   remove the copies not used for D days (3), keeping
+//                                                          at most N (12) of the rest; runs do it once an hour while
+//                                                          ~/<dir>/prune.on exists (off by default)
 //
 // A run: (1) the files git sees in the checkout (tracked and untracked, not ignored) are compared by SHA-1 with the
 // test host's copy in ~/<dir>/checkouts/<name>/ and only the changed ones are sent (a tar stream over ssh; files the
@@ -14,7 +17,9 @@
 // bot runs a `!test` series or the load is high, takes a slot (at most BEDROCKBOT_TEST_SLOTS heavy runs at once),
 // installs the dependencies when the lockfile or a package.json changed, and runs the command at low priority
 // (nice 10) with at most BEDROCKBOT_MAX_WORKERS (4) vitest and bench workers, HOME pointed at a sandbox so nothing
-// reads or writes the live bot's ~/.bedrockbot. The output streams back; the exit code is the command's.
+// reads or writes the live bot's ~/.bedrockbot. The output streams back; the exit code is the command's. Every run
+// marks its copy as used; prune removes old copies, and so do runs while ~/<dir>/prune.on exists (scripts/mac/prune.mjs:
+// never main, coord, a name in use or changed in the last 30 minutes, or one listed in ~/<dir>/keep).
 //
 // Options (before `--`):
 //   --name <n>       the test checkout's name (default: this checkout's folder name)
@@ -43,6 +48,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parsePruneArgs } from './mac/prune.mjs';
 
 const SAFE_HOST = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
 const SAFE_REL = /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/;
@@ -85,8 +91,15 @@ for (let i = 0; i < opts.length; i++) {
     break;
   } else fail(`unknown option ${a} (see the header of scripts/mac-run.mjs)`);
 }
-if (o.sub === undefined && command.length === 0) fail('nothing to run: node scripts/mac-run.mjs [options] -- <command...> (or bds | status | private | clean)');
-if (o.sub !== undefined && !['bds', 'status', 'private', 'clean'].includes(o.sub)) fail(`unknown subcommand ${o.sub}`);
+if (o.sub === undefined && command.length === 0) fail('nothing to run: node scripts/mac-run.mjs [options] -- <command...> (or bds | status | private | clean | prune)');
+if (o.sub !== undefined && !['bds', 'status', 'private', 'clean', 'prune'].includes(o.sub)) fail(`unknown subcommand ${o.sub}`);
+if (o.sub === 'prune') {
+  try {
+    parsePruneArgs(o.subArgs, { user: true });
+  } catch (e) {
+    fail(e.message);
+  }
+}
 
 const host = process.env.BEDROCKBOT_TEST_HOST || process.env.BEDROCKBOT_DEPLOY_HOST || '';
 if (!SAFE_HOST.test(host)) {
@@ -170,7 +183,8 @@ fs.mkdirSync(path.join(co, '.mac-run'), { recursive: true });
 // worktree started together extracted over each other: "Can't create ...: File exists"); stale after 2 minutes
 const lock = path.join(co, '.mac-run', 'sync.lock');
 for (const t0 = Date.now(); ;) {
-  try { fs.mkdirSync(lock); break; } catch {}
+  // (.mac-run again each time: a prune that removed this name deletes it last, with the lock it held)
+  try { fs.mkdirSync(path.join(co, '.mac-run'), { recursive: true }); fs.mkdirSync(lock); break; } catch {}
   try { if (Date.now() - fs.statSync(lock).mtimeMs > 120000) { fs.rmdirSync(lock); continue; } } catch {}
   if (Date.now() - t0 > 180000) { console.error('another sync of this checkout holds .mac-run/sync.lock'); process.exit(3); }
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
@@ -189,6 +203,8 @@ for (const f of list) {
   if (!ok) need.push(f.p);
 }
 fs.writeFileSync(manifest, JSON.stringify(list.map((f) => f.p)));
+// the last use, read by the prune of old copies (scripts/mac/prune.mjs); remote.sh marks it again when the run starts
+fs.writeFileSync(path.join(co, '.mac-run', 'last-used'), new Date().toISOString() + '\n');
 if (need.length === 0) fs.rmdirSync(lock);
 process.stdout.write(JSON.stringify({ need, deleted, fresh: !fs.existsSync(path.join(co, 'node_modules', '.modules.yaml')) }));
 `;
@@ -411,6 +427,8 @@ async function main() {
     const words = o.sub === 'bds' ? o.subArgs : [];
     for (const w of words) if (!/^[a-z0-9]+$/.test(w)) fail(`bds: unknown word ${w}`);
     code = await stream(remoteCall(o.sub === 'bds' ? `bds ${words.join(' ')}` : 'status', { MR_INSTALL: install ? '1' : '0' }));
+  } else if (o.sub === 'prune') {
+    code = await stream(remoteCall('prune', { MR_PRUNE: b64(o.subArgs.join(' ')) }));
   } else {
     const cmd = command.length === 1 ? command[0] : command.map(shq).join(' ');
     code = await stream(remoteCall('run', {
