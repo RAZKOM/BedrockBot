@@ -349,7 +349,9 @@ node scripts/mac-run.mjs -- pnpm --filter bot exec node scripts/cave-real-bench.
 node scripts/mac-run.mjs --as-live -- pnpm --filter bot exec node scripts/route-speed-bench.ts   # timed as the live bot gets it
 node scripts/mac-run.mjs --pull bot/reach-bench.jsonl -- pnpm --filter bot exec node scripts/reach-bench.ts   # copy a result back
 node scripts/mac-run.mjs --light -- cat bot/reach-bench.jsonl               # a quick look: no wait, no slot
-node scripts/mac-run.mjs status                # slots, load, the live bot's test series, the containers, the last runs
+node scripts/mac-run.mjs status                # slots, load, the live bot's test series, the containers, the last runs, the copies
+node scripts/mac-run.mjs prune --dry-run       # which old copies a prune would remove ("Disk: old checkouts")
+node scripts/mac-run.mjs clean                 # remove this worktree's copy and sandbox home
 ```
 
 The exit code is the command's; the output streams back as it comes (stderr stays stderr). Ctrl+C (or a dropped
@@ -371,11 +373,21 @@ connection) ends the command and everything it started on the test host. Judge g
 3. **A slot.** At most `BEDROCKBOT_TEST_SLOTS` (default 2) heavy runs at once on the host, of all worktrees
    together; a third waits for a slot (`waiting: all 2 slots taken (...)`). A slot whose holder died is freed.
 4. **Install.** `pnpm install --frozen-lockfile` when the copy is new or the lockfile, a `package.json` or a patch
-   changed (`--install` forces it), with its own pnpm store (`~/bbtest.noindex/store`). raknet-native has no
+   changed (`--install` forces it), with one pnpm store (`~/bbtest.noindex/store`) and one pnpm cache
+   (`~/bbtest.noindex/cache`, `--cache-dir` and `pnpm_config_cache_dir`) for every copy. The files come from the store
+   by pnpm's default import: clones on APFS, which cost the disk nothing until a file changes, hard links where the
+   file system cannot clone. `du` counts a clone in full, so judge the disk by `df`: a fresh copy's install took 23 MB
+   of it in 3 s as clones, 27 MB in 13 s as hard links (`--package-import-method hardlink`), so the default stays. The
+   cache holds the registry's package metadata (about 120 MB); each sandbox home held its own copy before, fetched
+   again by the first install of each name. The install's last line says how long it took and how much more of the
+   disk is in use (other work on the host included). raknet-native has no
    prebuild for Apple silicon and is built from source (cmake, as `deploy/update.sh` does), with
    `-fno-strict-float-cast-overflow`: without it Apple clang 21 compiles RakNet's
    `CCRakNetSlidingWindow::ShouldSendACKs` (a cast of the double -1 to an unsigned time) to a trap instruction, and
-   every RakNet connection dies with SIGTRAP at its first ACK. A copy built without the flag is rebuilt.
+   every RakNet connection dies with SIGTRAP at its first ACK. A copy built without the flag is rebuilt. The build
+   writes inside the package folder; pnpm copies a package with an install script rather than linking it, and should
+   its files ever be hard links into the store, the build first gives the package a copy of its own, so it never
+   changes a file the store or another copy shares.
 5. **The command,** in bash, in the copy, at `nice -n 10`, in its own process group, with:
    `HOME` = `~/bbtest.noindex/homes/<name>` (a sandbox: no run reads or writes the live bot's `~/.bedrockbot`, its
    config, settings, waypoints or cache); `VITEST_MAX_WORKERS=4` (vitest reads it) and `BEDROCKBOT_MAX_WORKERS=4`
@@ -387,9 +399,50 @@ connection) ends the command and everything it started on the test host. Judge g
    `taskpolicy -b`, the CPU policy the live bot had ("The live bot's CPU policy").
 
 `~/bbtest.noindex/runs.log` on the host has a line per start and end (name, slot, load, exit code, seconds).
+Every run, and every sync, marks its copy as used (`checkouts/<name>/.mac-run/last-used`), which the prune of old copies reads ("Disk: old checkouts").
 The folder's name ends in `.noindex` because Spotlight then leaves it alone: indexing a fresh `node_modules` and pnpm
 store under a plain name kept `mds_stores` at 1.2 cores and the load at 15 for minutes.
 
+### Disk: old checkouts
+
+Each `--name` keeps a copy (`checkouts/<name>`) and a sandbox home (`homes/<name>`) on the test host. With a
+worktree per task they piled up: 188 copies and 186 homes filled the disk to 93 %. Most of the copies' node_modules
+were APFS clones and freed little, and each home held 120 MB of pnpm metadata, about 21 GB in all. A **prune**
+removes a name's copy and home together:
+
+- the names not used for `--days` D (default 3: the newest of the run's mark, the last sync and the home folder);
+- of the rest, all but the newest `--keep` N (default 12).
+
+It never removes:
+
+- `main` or `coord`, or the name of the run doing the prune;
+- a name listed in `~/bbtest.noindex/keep` (one name a line, `#` comments; made once with `main`, `coord` and `b22`,
+  then a person's to edit);
+- a name whose copy or home changed in the last 30 minutes (its folder, `.mac-run`, `node_modules`, the marks);
+- a name in use: a slot holder that is alive, a sync in progress, or a process whose working folder is in the copy or
+  the home (`lsof`, or `/proc` on Linux). When it cannot see the processes' working folders it removes nothing.
+
+Those names do not count towards N. A name is deleted in place, one at a time: the prune takes the name's own sync
+lock (`checkouts/<name>/.mac-run/sync.lock`, the one a sync of that name takes, renewed while it deletes), checks the
+name again under it, deletes the home and the copy, and lets the lock go last. A sync of that name meanwhile waits
+and then starts a fresh copy, so a pruned name just syncs and installs again on its next run (a `--no-sync` run of a
+pruned name finds no copy: run it once without).
+
+- **By hand:** `node scripts/mac-run.mjs prune [--keep N] [--days D] [--dry-run]`. `--dry-run` lists the names it
+  keeps for a reason and the ones it would remove, and removes nothing. The real one says what it removed, what it
+  left and why, and how much more of the disk is free (`df`).
+- **By itself:** off by default. While `~/bbtest.noindex/prune.on` exists (and `prune.off` does not), a run starts a
+  prune in the background at most once an hour (the stamp `~/bbtest.noindex/locks/prune.last`, one prune at a time
+  under `locks/prune`), with its log in `~/bbtest.noindex/prune.log`.
+- **`status`** lists every name: its last use, its own files (the copy without node_modules), its home, and whether a
+  prune would remove it and why; and whether the automatic prune is on.
+- **`clean`** removes this worktree's copy and home at once.
+
+Test a prune that removes on a test root of its own (`BEDROCKBOT_TEST_DIR=<another folder>.noindex`), and on the
+shared one only with `--dry-run`: other sessions' copies are in use at any time.
+
+Measured: deleting a fresh copy freed 49 to 53 MB of the disk (`df`) in 8 to 10 s, whether its node_modules were
+clones or hard links.
 ### Settings of the test host
 
 Environment on the dev machine; nothing machine-specific is in the repository:

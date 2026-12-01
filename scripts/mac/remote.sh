@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The test host's side of scripts/mac-run.mjs (docs/dev/runbook.md "Tests on the Mac"). Started over ssh in
 # the host's home directory with its settings as environment variables (MR_*, set by mac-run.mjs):
-#   bash <test dir>/checkouts/<name>/scripts/mac/remote.sh run | bds <words...> | status
+#   bash <test dir>/checkouts/<name>/scripts/mac/remote.sh run | bds <words...> | status | prune
 # run: wait while the live bot runs a `!test` series or the load is high, take a slot, install when asked, run the
 # command (MR_CMD, base64) in the checkout at nice 10 in its own process group, with HOME pointed at a sandbox; when
 # the ssh connection goes away (stdin closes) the whole group is killed. The exit code is the command's.
+# Every run marks its checkout as used and, while <test dir>/prune.on exists, starts a prune of old checkouts in the
+# background at most once an hour (scripts/mac/prune.mjs, its log in <test dir>/prune.log).
 set -u
 
 REAL_HOME="$HOME"
@@ -22,10 +24,31 @@ export COREPACK_HOME="$T/corepack"
 export DOCKER_CONFIG="$REAL_HOME/.docker"   # keep Docker Desktop's context when HOME moves to the sandbox
 export BEDROCKBOT_TEST_ROOT="$T"
 export BEDROCKBOT_LIVE_HOME="$REAL_HOME"     # live.mjs reads the live bot's log there (read only)
+# one pnpm cache for every name (package metadata, about 120 MB): a sandbox HOME held its own copy of it, fetched again
+# by the first install of each name; HOME stays a sandbox per name for everything else
+export pnpm_config_cache_dir="$T/cache"
 LIVE="$CO/scripts/mac/live.mjs"
-mkdir -p "$T/locks" "$T/homes" "$T/data" "$T/store"
+PRUNE="$CO/scripts/mac/prune.mjs"
+mkdir -p "$T/locks" "$T/homes" "$T/data" "$T/store" "$T/cache"
+# the keep file: names a prune never removes, one a line; made once with the default names, then a person's to edit
+[ -e "$T/keep" ] || printf '%s\n' '# names a prune of old test checkouts never removes, one a line (scripts/mac/prune.mjs)' main coord b22 > "$T/keep"
 
 say() { printf 'mac-run[%s]: %s\n' "$(hostname -s)" "$*" >&2; }
+used_kb() { df -Pk "$T" 2>/dev/null | awk 'NR == 2 { print $3 } END { if (NR < 2) print 0 }'; }
+
+# ---- old checkouts -----------------------------------------------------------------------------------------------
+
+# the name's last use, read by the prune (a sync marks it too: mac-run.mjs REMOTE_DIFF)
+mark_used() { mkdir -p "$CO/.mac-run" && date -u +%FT%TZ > "$CO/.mac-run/last-used"; }
+# a prune in the background, only while <test dir>/prune.on exists and prune.off does not, when none started within
+# the hour (both are checked again under the prune's lock); it never removes this run's name, main, coord, the keep
+# file's names, a name changed in the last 30 minutes or a name in use
+auto_prune() {
+  [ -f "$PRUNE" ] && [ -e "$T/prune.on" ] && [ ! -e "$T/prune.off" ] || return 0
+  [ -n "$(find "$T/locks/prune.last" -mmin -60 2>/dev/null)" ] && return 0
+  nohup nice -n 15 node "$PRUNE" --auto --self "$MR_NAME" < /dev/null >> "$T/prune.log" 2>&1 &
+  disown $! 2>/dev/null || true
+}
 # a sleep the watchdog's TERM interrupts at once (a trap waits for a foreground command, not for `wait`)
 nap() { sleep "$1" & wait $!; }
 decode() { printf '%s' "$1" | base64 -d 2>/dev/null || printf '%s' "$1" | base64 -D; }
@@ -91,19 +114,28 @@ build_raknet() {
   fi
   say "building raknet-native for $(uname -m) ($RAKNET_FLAGS)"
   cj=$(ls -d "$CO"/node_modules/.pnpm/cmake-js@*/node_modules/cmake-js/bin/cmake-js 2>/dev/null | head -n 1)
+  # the build writes inside the package folder: if its files are hard links into the store (pnpm copies a package
+  # with an install script today, but a hardlink import would not), it gets its own copy first, so the build never
+  # changes a file another checkout or the store shares
+  if [ -n "$(find "$rn" -type f -links +1 2>/dev/null | head -n 1)" ]; then
+    say "raknet-native shares files with the store: building in a copy of its own"
+    rm -rf "$rn.own" && cp -R "$rn" "$rn.own" && rm -rf "$rn" && mv "$rn.own" "$rn" || return 1
+  fi
   rm -rf "$rn/build"
   # (the real HOME: pip installed cmake under ~/Library/Python, which the sandbox HOME of a run hides)
   (cd "$rn" && HOME="$REAL_HOME" nice -n "$NICE" node "$cj" compile "--CDCMAKE_CXX_FLAGS_RELEASE=$RAKNET_FLAGS" >/dev/null) \
     || { say "raknet-native did not build (needs cmake): the e2e suites cannot connect"; return 1; }
 }
 
+# pnpm's default import: clones of the store's files on APFS (no copy: a fresh checkout's node_modules took 23 MB of
+# the disk in 3 s, against 27 MB in 13 s as hard links), hard links where the file system cannot clone
 install_deps() {
-  local t0
-  t0=$(date +%s)
-  say "pnpm install (store $MR_DIR/store)"
-  (cd "$CO" && nice -n "$NICE" pnpm install --frozen-lockfile --store-dir "$T/store" --reporter=append-only) || return 1
+  local t0 u0
+  t0=$(date +%s); u0=$(used_kb)
+  say "pnpm install (store $MR_DIR/store, cache $MR_DIR/cache)"
+  (cd "$CO" && nice -n "$NICE" pnpm install --frozen-lockfile --store-dir "$T/store" --cache-dir "$T/cache" --reporter=append-only) || return 1
   build_raknet || return 1
-  say "install done in $(( $(date +%s) - t0 )) s"
+  say "install done in $(( $(date +%s) - t0 )) s (the disk's use $(( ($(used_kb) - u0) / 1024 )) MB more, other work included)"
 }
 
 # ---- modes -------------------------------------------------------------------------------------------------------
@@ -136,6 +168,8 @@ case "$mode" in
     # the sandbox home: nothing a run (or its install: cmake-js, corepack) does lands in the real home or ~/.bedrockbot
     export HOME="$T/homes/$MR_NAME"
     mkdir -p "$HOME"
+    mark_used
+    auto_prune
     if [ "${MR_LOCK:-1}" = 1 ]; then acquire; fi
     if [ "${MR_INSTALL:-0}" = 1 ] || [ ! -f "$CO/node_modules/.modules.yaml" ]; then
       if [ "${MR_LOCK:-1}" = 1 ] || [ "${MR_INSTALL:-0}" = 1 ]; then install_deps || exit 1; fi
@@ -175,6 +209,7 @@ case "$mode" in
   bds)
     export HOME="$T/homes/$MR_NAME"
     mkdir -p "$HOME"
+    mark_used
     if [ "${MR_INSTALL:-0}" = 1 ] || [ ! -f "$CO/node_modules/.modules.yaml" ]; then install_deps || exit 1; fi
     cd "$CO" && exec node scripts/mac/bds.mjs "$@"
     ;;
@@ -182,10 +217,25 @@ case "$mode" in
     say "slots ($SLOTS): $(holders || true)"
     say "load: $(sysctl -n vm.loadavg)"
     node "$LIVE" check --max-load "$MAX_LOAD" | sed 's/^/mac-run: live bot: /' >&2
-    say "checkouts: $(ls "$T/checkouts" 2>/dev/null | paste -sd ' ' -)"
     docker ps --filter name=bds- --format '{{.Names}} {{.Status}}' 2>/dev/null | sed 's/^/mac-run: container /' >&2
     tail -n 5 "$T/runs.log" 2>/dev/null | sed 's/^/mac-run: last runs: /' >&2
+    say "disk: $(df -Ph "$T" | awk 'NR == 2 { print $4 " free of " $2 " (" $5 " used)" }')"
+    if [ -f "$PRUNE" ]; then
+      node "$PRUNE" --list --self "$MR_NAME" 2>&1 | sed 's/^/mac-run: /' >&2
+      if [ -e "$T/prune.on" ] && [ ! -e "$T/prune.off" ]; then say "the automatic prune is on ($MR_DIR/prune.on)"
+      else say "the automatic prune is off (on while $MR_DIR/prune.on exists and prune.off does not)"; fi
+      tail -n 3 "$T/prune.log" 2>/dev/null | sed 's/^/mac-run: last prune: /' >&2
+    else
+      say "checkouts: $(ls "$T/checkouts" 2>/dev/null | paste -sd ' ' -)"
+    fi
     exit 0
+    ;;
+  prune)
+    # the arguments were checked by mac-run.mjs (--keep N, --days D, --dry-run) and are checked again by prune.mjs
+    mark_used
+    # shellcheck disable=SC2046
+    node "$PRUNE" --self "$MR_NAME" $(decode "${MR_PRUNE:-}")
+    exit $?
     ;;
   *)
     say "unknown mode ${mode}"; exit 2
