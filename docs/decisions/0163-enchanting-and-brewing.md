@@ -1,0 +1,57 @@
+# 0163: Enchanting and brewing at the world's own table and stand, never an enchanted item by name
+
+Date: 2026-11-30. Status: accepted. It uses the anvil's item stack requests of [0121](0121-renewing-an-elytra-at-an-anvil.md),
+a job's result of [0150](0150-how-a-job-ended.md), the watchdog of [0152](0152-watchdog-brake-alerts.md) and the roles
+of [0155](0155-roles-and-panel-sign-in.md). No new setting, no new dependency. Details are in
+[../enchanting-brewing.md](../enchanting-brewing.md) and [../dev/enchanting-brewing.md](../dev/enchanting-brewing.md).
+
+## Context
+
+The bot could renew an item at an anvil but not enchant one, and it could not brew. A player with a table, a stand,
+levels and the ingredients still had to do both by hand. Two things make doing it for them risky: the offers of a
+table differ from what its tooltip shows (each offer can hold several enchantments), and an enchanted item, Mending
+gear above all, is worth more than anything the table gives, so putting the wrong stack on the table is a loss.
+
+## Decision
+
+1. **The world's own table and stand.** `!enchant` and `!brew` walk to one the bot can see within 48 blocks, or the
+   one within 8 blocks of a named waypoint. The bot never builds or places either.
+2. **The whole offer.** The offers are read from `player_enchant_options`, every enchantment of each; `best` takes the
+   highest the bot can pay, `cheap` the lowest, a named enchantment the offer with the most of it. The reply says what
+   the item got, the levels and lapis it took, the three costs and the table's power from its bookshelves.
+3. **No experience farming.** The levels are the ones the bot has; with none, or too few for any offer, it says so and
+   what each offer needs.
+4. **Never an enchanted item by name.** An item with any enchantment never goes on a table (or into a stand) when named
+   by its kind, whoever asks; the plain stack of a name goes first. The owner can name one exactly by its slot.
+5. **What is short is said before anything moves.** `!brew` plans its steps and rounds (3 bottles a round, one
+   ingredient a step a round, one blaze powder when the stand's fuel last seen is too low), counts what it carries,
+   what its carried boxes and the chests at home hold, and says everything missing in one line. Otherwise it fetches,
+   fills glass bottles at water, and stays at the stand while each step brews.
+6. **Take it all back.** A table keeps nothing when its screen closes, so the enchanter takes back what it put in,
+   done or not; the brewer does the same at the stand, which would keep it, so nobody's stand is left holding the
+   bot's bottles. A stand already holding bottles or an ingredient is not used.
+7. **A member's commands**, as the other work (`COMMAND_ROLES`).
+
+## Measured
+
+On BDS 1.26.60.6 (bds-craft), with a table and 15 bookshelves and a stand set by command, levels by `/xp`:
+
+- The option id is the recipe network id of the choice; minecraft-data reads it as zigzag and BDS writes it plain, so it
+  is turned back before it is sent (sent as read: status 37). Taking option k took k + 1 levels and k + 1 lapis; the
+  item got exactly the offer's listed enchantments (3 of 3); an enchanted item got no offers; the item and lapis left in
+  the table at close were lost.
+- `!enchant best` at level 30: the third offer (30), level 27, in 1.2 s; `cheap`: the first, level 29, 1.3 s; a Mending
+  pickaxe by name: refused in 0.3 s with no screen opened; by slot as the owner: no offers, the pickaxe, its Mending,
+  the lapis and the levels all kept.
+- A glass bottle on a water source fills one, the water stays (3 of 3). A brew step is 20 s (the brew time 400 to 0); one
+  blaze powder into an empty tank burns at once for 20 brews. `!brew healing 3` from glass bottles: 3 healing potions
+  in 42 s, the stand empty after. Without sugar, `!brew swiftness 3`: the missing line in 0.6 s, nothing moved.
+
+## Consequences
+
+- An item whose enchantments are worth keeping is never lost to a table by a careless name; the owner can still
+  enchant it on purpose (a table offers nothing for an enchanted item anyway, so this is mostly for books).
+- Ingredients are fetched, not made: blaze powder from rods, glass bottles from glass, glistering melon and the other
+  crafted ingredients come from `!craft` first; the Nether ones (nether wart, blaze rods, ghast tears, magma cream)
+  from the player.
+- The stand's fuel is remembered only for the stands seen in this run; a stand never seen asks for one blaze powder.

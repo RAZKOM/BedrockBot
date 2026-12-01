@@ -1,0 +1,59 @@
+{
+  "options": [
+    {
+      "cost": 7,
+      "slot_flags": 1024,
+      "equip_enchants": [],
+      "held_enchants": [],
+      "self_enchants": [
+        {
+          "id": 15,
+          "level": 1
+        }
+      ],
+      "name": "other twist bless inside ",
+      "option_id": -2389
+    },
+    {
+      "cost": 16,
+      "slot_flags": 1024,
+      "equip_enchants": [],
+      "held_enchants": [
+        {
+          "id": 16,
+          "level": 1
+        },
+        {
+          "id": 17,
+          "level": 2
+        }
+      ],
+      "self_enchants": [],
+      "name": "air wet curse ",
+      "option_id": 2389
+    },
+    {
+      "cost": 30,
+      "slot_flags": 1024,
+      "equip_enchants": [],
+      "held_enchants": [
+        {
+          "id": 18,
+          "level": 2
+        },
+        {
+          "id": 17,
+          "level": 3
+        }
+      ],
+      "self_enchants": [
+        {
+          "id": 15,
+          "level": 4
+        }
+      ],
+      "name": "free humanoid creature curse ",
+      "option_id": -2390
+    }
+  ]
+}
