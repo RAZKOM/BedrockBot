@@ -195,19 +195,41 @@ describe('MapOverview (health/map/overview.ts)', () => {
     expect(e.ver).not.toBe(a.ver);
   });
 
-  it('a build yields to the event loop: no slice holds it much past sliceMs, and timers run during a build', async () => {
+  it('a build yields to the event loop: the clock is checked after every chunk and a slice that reached sliceMs gives the loop a turn, so other work and timers run during a build', async () => {
     const dir = tmpCacheDir();
     writeCache(dir, rect(0, 0, 31, 31));
-    const { ov } = overviewOn(dir, { sliceMs: 2 });
-    let ticks = 0;
-    const t = setInterval(() => ticks++, 1);
-    const t0 = performance.now();
-    await ov.answer(0, 4, [{ rx: 0, rz: 0, ver: -1 }], Date.now(), 60_000);
-    const ms = performance.now() - t0;
-    clearInterval(t);
-    show(`one full square (1 024 chunks), sliceMs 2: ${ms.toFixed(0)} ms in all, ${ov.stats.buildMs.toFixed(0)} ms of work, longest slice ${ov.stats.maxSliceMs.toFixed(1)} ms, ${ticks} timer ticks meanwhile`);
-    expect(ov.stats.maxSliceMs).toBeLessThan(25); // 2 ms plus one chunk (and a region read) on a slow runner
-    expect(ticks).toBeGreaterThan(0);
+    // The event-loop turns a build gives away, counted by an immediate that re-arms itself (it runs once a
+    // turn), not by the wall clock: a loaded machine makes chunks slower, never the count different.
+    const turnsDuring = async (sliceMs: number) => {
+      const { ov } = overviewOn(dir, { sliceMs });
+      let turns = 0;
+      let ticks = 0;
+      let on = true;
+      const spin = (): void => {
+        if (!on) return;
+        turns++;
+        setImmediate(spin);
+      };
+      setImmediate(spin);
+      const t = setInterval(() => ticks++, 1);
+      const t0 = performance.now();
+      await ov.answer(0, 4, [{ rx: 0, rz: 0, ver: -1 }], Date.now(), 60_000);
+      const ms = performance.now() - t0;
+      on = false;
+      clearInterval(t);
+      show(`one full square (1 024 chunks), sliceMs ${sliceMs}: ${ms.toFixed(0)} ms in all, ${ov.stats.buildMs.toFixed(0)} ms of work, longest slice ${ov.stats.maxSliceMs.toFixed(1)} ms, ${turns} turns and ${ticks} timer ticks meanwhile`);
+      return { turns, ticks, chunks: ov.stats.chunks };
+    };
+    // sliceMs 0: every chunk reaches it, so the build yields after each of the 1 024 and the other work
+    // runs between every two of them (the spin and the build alternate, one turn each)
+    const each = await turnsDuring(0);
+    expect(each.chunks).toBe(1024);
+    expect(each.turns).toBeGreaterThanOrEqual(1024 - 2);
+    expect(each.ticks).toBeGreaterThan(0); // a 1 ms timer fires inside a build of 1 024 turns
+    // a sliceMs no build reaches: the build never yields, so the clock and nothing else decides the yields
+    const never = await turnsDuring(3_600_000);
+    expect(never.chunks).toBe(1024);
+    expect(never.turns).toBeLessThanOrEqual(1);
   });
 
   it('the index: the squares of a rect that hold chunks (-1 before a build, then the ver); a changed square is rebuilt in the background once its refresh time has passed', async () => {

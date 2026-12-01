@@ -40,7 +40,7 @@ export interface PanelClient {
   state(): Promise<PanelState>;
   /** POST /api/cmd, at most one every 220 ms (the panel allows 5 per second); `raw` skips the wait (the rate-limit test). */
   cmd(text: string, raw?: boolean): Promise<CmdAnswer>;
-  /** GET a JSON path behind the token. */
+  /** GET a JSON path with the token as a Bearer (the scripts' route). */
   get<T>(path: string): Promise<T>;
   /** Wait for /healthz 200. */
   healthy(ms?: number): Promise<void>;

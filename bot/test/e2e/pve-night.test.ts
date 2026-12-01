@@ -7,12 +7,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { armWithIronSword, botDamage, botHits, centre, cleanSpot, E2E, FEET_Y, hdist, prepareServer, privateArea, pveCmd, sleep, startPveBot, teleport, type PveBot } from './pve-truth.ts';
 
-const NIGHT = process.env.BDS_PVE_NIGHT === '1'; // opt-in: in the wave-5 full gate (2026-10-29) the bot died once in a zombie crowd under machine load (no armour, no food yet, PLAN 7.11)
+const NIGHT = process.env.BDS_PVE_NIGHT === '1'; // opt-in: in the wave-5 full gate (2026-10-29) the bot died once in a zombie crowd under machine load (no armour, no food yet: the survival kit came later)
 const TICKS = Number(process.env.BDS_PVE_NIGHT_TICKS ?? 6000);
 /** Time of day at the start (default 16000, deep night; 13000 = night falls). */
 const START_TIME = Number(process.env.BDS_PVE_NIGHT_START ?? 16000);
 
-describe.skipIf(!E2E || !NIGHT)('pve: a night at home with guard on (task 7.4)', () => {
+describe.skipIf(!E2E || !NIGHT)('pve: a night at home with guard on', () => {
   let bot: PveBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

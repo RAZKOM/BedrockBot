@@ -13,7 +13,7 @@ import { centre, clearArea, coreCmd, E2E, FEET_Y, hdist, prepareServer, privateA
 
 const plan = (...steps: Record<string, unknown>[]) => ({ steps });
 
-describe.skipIf(!E2E)('core: natural language (task 7.18)', () => {
+describe.skipIf(!E2E)('core: natural language', () => {
   let bot: CoreBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

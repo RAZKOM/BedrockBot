@@ -345,7 +345,7 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
       ['the messages to Discord', JSON.stringify([...fake!.posts, ...fake!.edits, ...fake!.callbacks, ...fake!.followups, ...fake!.puts].map((p) => p.body))],
     ];
     for (const [what, t] of views) expect(t.includes(TOKEN), what).toBe(false);
-    // the chat's replies show the last 4 digits; the panel's settings editor (behind its token) holds the value it edits
+    // the chat's replies show the last 4 digits; the panel's settings editor (behind its sign-in) holds the value it edits
     expect(views[0]![1].includes(OWNER), 'replies: the whole id').toBe(false);
     expect(cli!.output()).toMatch(/discord bot: token set \(BEDROCKBOT_DISCORD_TOKEN\)/);
     note(`secret: the token in none of ${views.map(([w, t]) => `${w} (${t.length} chars)`).join(', ')}`);

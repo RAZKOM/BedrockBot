@@ -64,7 +64,7 @@ const RETARGET_RESISTANCE = Number(process.env.PVE_RETARGET_RESISTANCE ?? 1);
 /** the re-targeting pair's gear: `strip` (the default: no armour, no weapon), `keep` (as summoned), `diamond` (the first zombie in diamond armour). */
 const FLANK_GEAR = process.env.PVE_FLANK_GEAR ?? 'strip';
 
-describe.skipIf(!E2E)('pve: combat, guard, flee (task 7.4)', () => {
+describe.skipIf(!E2E)('pve: combat, guard, flee', () => {
   let bot: PveBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

@@ -1,4 +1,4 @@
-// Task 5.1: RespawnController (death cause from death_info or health 0, respawn press, death counter
+// RespawnController (death cause from death_info or health 0, respawn press, death counter
 // in metrics, after-respawn hooks) and the return-home hook. Packet order as measured on BDS 1.26.60.6:
 // death_info, respawn state 0, update_attributes health 0; after the press: respawn state 1.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

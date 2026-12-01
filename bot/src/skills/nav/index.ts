@@ -9,7 +9,7 @@ export type { Ternary, CellReader, HotbarView, BreakReason, BreakRuleOptions, Mi
 export { NavGrid, cellKey, CROSS_CLEAR, CROSS_TOGGLE, CROSS_BLOCKED, isPanel } from './grid.ts'; // isPanel
 export type { Crossing } from './grid.ts';
 export { goalTest, octile, localGround, threatsOf, DEFAULT_GET_TO_REACH } from './goals.ts';
-export type { Goal, GoalTest, NavGoal, AnyGoal, GetToBlockGoal, YLevelGoal, RunAwayGoal, SurfaceGoal, TwoBlocksGoal, ThreeBlocksGoal, Threat, GoalGrid } from './goals.ts'; // task 7.10 goals; twoBlocks, threeBlocks
+export type { Goal, GoalTest, NavGoal, AnyGoal, GetToBlockGoal, YLevelGoal, RunAwayGoal, SurfaceGoal, TwoBlocksGoal, ThreeBlocksGoal, Threat, GoalGrid } from './goals.ts'; // the goal types; twoBlocks, threeBlocks
 export { NavBlacklist, goalKey, blockKey, actionKey } from './blacklist.ts';
 export type { BlacklistEntry, BlacklistOptions, ActionKind } from './blacklist.ts';
 export { PathFollower, PressGuard, yawTowards, angleDiff, turnTowards } from './follower.ts';

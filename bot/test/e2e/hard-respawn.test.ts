@@ -8,7 +8,7 @@ import { centre, E2E, FEET_Y, fmt, hdist, prepareServer, sleep, startAfkBot, tel
 
 const HOME = { x: 14, y: FEET_Y, z: -9 };
 
-describe.skipIf(!E2E)('hard: death and respawn (task 5.1)', () => {
+describe.skipIf(!E2E)('hard: death and respawn', () => {
   let bot: HardBot | undefined;
   const events: RespawnEvent[] = [];
 

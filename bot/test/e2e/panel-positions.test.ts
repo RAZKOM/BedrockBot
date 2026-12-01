@@ -5,7 +5,7 @@
 //              each sample within a block of where the player's client had it (allowing for the relay: the nearest
 //              point of the client's last 500 ms); the bytes per message and per second are noted
 //   faces      GET /api/face/<id> for each player is the 8 x 8 face of the skin it joined with; the bot's own skin is
-//              the library's persona (no face: 404, the page draws its letter); no token, no face (401)
+//              the library's persona (no face: 404, the page draws its letter); not signed in, no face (401)
 // Env: PANEL_POSITIONS_E2E_PORT (default a random port in 10620..10629), PANEL_POSITIONS_TOKEN (the panel token;
 // default a random one), PANEL_POSITIONS_OUT=<file> (the measured lines appended), PANEL_POSITIONS_HOLD_MS (both
 // players stay this long at the end, the walker going round a square: for screenshots of the page), core-truth.ts
@@ -222,7 +222,7 @@ describe.skipIf(!E2E)('core: the map\'s live positions and the players\' faces (
     expect(samples.at(-1)!.p[3]).toBe(180);
   });
 
-  it('faces: each player\'s 8 x 8 face from the skin it joined with; the bot\'s persona has none; no token, no face', async () => {
+  it('faces: each player\'s 8 x 8 face from the skin it joined with; the bot\'s persona has none; not signed in, no face', async () => {
     const s = await openSse(`${BASE}/api/stream?topics=${POSITIONS_TOPIC}`, AUTH);
     open.push(s);
     const v = (JSON.parse((await s.next(POSITIONS_TOPIC, 5000)).data) as { snap: PositionsJson }).snap;

@@ -1,4 +1,4 @@
-// Task 5.2: WorldClock (sync_world_clocks as BDS 1.26.60 sends it, set_time, start_game, the
+// WorldClock (sync_world_clocks as BDS 1.26.60 sends it, set_time, start_game, the
 // doDayLightCycle rule) and the NightSafety state machine with a fake mover.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Metrics } from '../../src/connection/metrics.ts';

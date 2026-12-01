@@ -356,7 +356,7 @@ still drawn.
   the extrapolation cap, the snap, the fade, the short turn; faces, letters and dots on `#mapmk`; hover and tap names;
   no frame while hidden, the topic joined only while the map shows; the `map-live` fallback.
 - `test/unit/health/panel-budgets.test.ts`: the `positions` budgets with 1 and 10 players (`PANEL_MEASURE=1`).
-- `test/unit/health/panel-server.test.ts`: `/tex/` behind the token.
+- `test/unit/health/panel-server.test.ts`: `/tex/` behind the sign-in.
 - `test/unit/health/map-guards.test.ts`: the guards (decision 0062: each built command fits one chat message; every
   action, overlay and layer has exactly one row in [../map.md](../map.md); every overlay is drawn).
 - `test/e2e/panel-map.test.ts` on bds-cache (`BDS_E2E=1`). The map screen loads, and tiles over the stream match the

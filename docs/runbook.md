@@ -191,7 +191,7 @@ safety interrupt it and it goes on afterwards, `!pause` holds it, `!stop` ends i
 | `!help <command>` | front | `!cook: cook the raw food carried in ... [work, more]`, `example: !cook`, `also on its own: after every hunt ...`; `no command !x; !help all lists every command` |
 | `!help settings` | front | `settings: mode normal (!mode careful\|normal\|bold); safety: fleeHealth 8, guardRadius 16, ...` (the settings by group with their values) |
 | `!mode careful \| normal \| bold \| status` | more | `mode careful: fleeHealth 12, guardRadius 8, avoidMobRadius 8, avoidSpawnerRadius 16, allowBreak off, allowPlace off (was normal)`; `!mode status`: `mode careful (...)` or `mode custom (careful but fleeHealth 9 instead of 12) (...)` (docs/ux.md "Modes") |
-| `!panel` | more | `panel: http://192.168.1.20:9464/ http://127.0.0.1:9464/ (token required: config panel.token)` or `panel: http://127.0.0.1:9464/ (this machine only; ...)` or `panel is off: set healthPort (or panel.port) ...`: the control panel URLs, never the token (docs/panel.md) |
+| `!panel` | more | `panel: http://192.168.1.20:9464/ http://127.0.0.1:9464/ (the page shows a code: whisper it to me with !panel login <code>, ...)` or `panel is off: set healthPort (or panel.port) ...`: the control panel URLs and how to sign in, never the token; `!panel login <code>`, `!panel devices`, `!panel revoke <name>` (docs/panel.md "Sign-in") |
 | `!follow [name]` | front | `following Steve`: follows the player (default: the sender; the console must name one) until `!stop`; needs walking |
 | `!come [name] [now]` | front | `coming to Steve`, then `here (Steve)`: one walk to within 2 blocks of the player (also beyond the entity range, through the locator bar). Food or health below 14 and more than 16 blocks: `coming to Steve (eating first)`; at night without a chestplate refused unless `now` (docs/dev/pve.md "Trip readiness"; `!follow` and `!kill` likewise) |
 | `!sleep [on \| off \| status]` | more | `going to bed at x y z`, `sleeping (bed x y z)`, `good morning (slept 5 s)`: to bed now (night only; a bed within 8 of the shelter, home or the bot, or the `bed` waypoint); the bot also sleeps by itself at night (`!sleep off`); docs/dev/survival.md "Sleep" |
@@ -571,7 +571,7 @@ days, one JSON event per line), next to the world cache (decision 0059). `!set e
 `!set eventsMaxMb` (default 64) bound it; env `BEDROCKBOT_EVENTS_DIR` moves the root,
 `BEDROCKBOT_EVENTS=0` keeps it in memory only (also the case with `--no-config`). Deleting the
 directory is always safe. With the panel on, `GET /api/events?min=notable` and
-`GET /api/events/summary?hours=8` answer behind the panel token. Details: docs/events.md.
+`GET /api/events/summary?hours=8` answer behind the panel's sign-in (a signed-in device, or the token as a Bearer). Details: docs/events.md.
 
 ### LAN control panel
 
@@ -580,10 +580,10 @@ what it exposes and the safety rules: docs/panel.md.
 
 | Item | Value |
 |---|---|
-| Page | `GET /`: status and the job list, health / food / position / dimension / time, the last 50 log lines, the bot's chat replies, quick buttons (`!status`, `!home go`, `!stop`, `!guard on/off`, `!eat`, `!equip`, `!inv`), a command box (any `!command`, run as the first owner), the `!set` table (editable), the map (`/map`) on demand |
+| Page | `GET /`: the sign-in page until this browser signs in; then the Now strip (where, the job, health and food, Pause and Stop), the alert slot, the map with the command bar, and Activity, Items, Settings and Advanced; every action opens one preview with the exact command (docs/panel.md "Layout"); a command runs with the signed-in person's role |
 | API | `GET /api/state` (JSON, polled every 2 s); `POST /api/cmd` `{"text":"!wp set base"}` -> `{"ok":true,"replies":[...]}`, 5 per second (429 beyond) |
-| Config | `panel.host` (default `127.0.0.1`; `0.0.0.0` = the LAN, needs the token), `panel.port` (default `healthPort`; another port keeps `/metrics` token-free on 127.0.0.1), `panel.token` (`pnpm config:init` writes a random 24-character one and prints it once; env `BEDROCKBOT_PANEL_TOKEN` wins) |
-| Auth | with a token every path except `/healthz` needs it: `Authorization: Bearer <token>`, or `/?token=<token>` once in the browser (sets an HttpOnly cookie, redirects to `/`). Without a token: 127.0.0.1 only; a LAN host is refused with `panel: refusing to serve on 0.0.0.0 without panel.token; serving on 127.0.0.1 only ...` |
+| Config | `panel.host` (default `127.0.0.1`; `0.0.0.0` = the LAN), `panel.port` (default `healthPort`; another port keeps `/metrics` open on 127.0.0.1 without a sign-in), `panel.token` (optional: the scripts' route and the recovery link; `pnpm config:init` writes a random 24-character one and prints it once; env `BEDROCKBOT_PANEL_TOKEN` wins) |
+| Auth | every path except `/healthz` and the sign-in page needs a signed-in device, on the loopback as on the LAN: each browser signs in once with a code (`!panel login <code>` in the game, by Discord, or approved from a signed-in device; docs/panel.md "Sign-in"). Scripts send `Authorization: Bearer <token>` while `panelTokenLogin` is on (the default); `/?token=<token>` in a browser is the recovery link that makes it an owner's device |
 | Never | port-forward it or expose it beyond the LAN; it can make the bot walk, fight and quit |
 
 ```sh

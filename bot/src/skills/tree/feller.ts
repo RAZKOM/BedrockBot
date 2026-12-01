@@ -12,7 +12,7 @@
 // picks the blocks up on the way. Nothing is placed and no leaves are dug inside the protected area (the
 // owner's protectRadius around home): a log only a pillar there reaches is skipped with that reason.
 //
-// Blacklist (task 7.10): a log no stand cell could be reached for, or that failed to dig 3 times,
+// Blacklist (the navigator's failure blacklist, decision 0013): a log no stand cell could be reached for, or that failed to dig 3 times,
 // counts one failure on the navigator's blacklist (nav/blacklist.ts); a blacklisted log is skipped
 // at once, so after 3 failed attempts a gather stops walking back to it (the tree finder skips it too).
 import { silentLogger, type Logger } from '../../log.ts';

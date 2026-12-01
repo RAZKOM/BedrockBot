@@ -149,11 +149,13 @@ worktree habit applies here too: push only what is green.
 - Control panel on the LAN (docs/panel.md): with no change the panel is at `http://127.0.0.1:9465/` on
   the server itself (same port, nothing else changes). To use it from a phone or another machine on the
   home network, add to `~/.bedrockbot/config.json`:
-  `"panel": { "host": "0.0.0.0", "port": 9466, "token": "<24 random characters>" }` (a fresh
-  `pnpm config:init --print | grep '"token"'` shows a freshly generated one), then restart the service
+  `"panel": { "host": "0.0.0.0", "port": 9466, "token": "<24 random characters>" }` (the token is
+  optional: the scripts' route and the recovery link; `pnpm config:init --print | grep '"token"'` shows a
+  freshly generated one), then restart the service
   (`launchctl kickstart -k gui/$(id -u)/com.bedrockbot.realm` or `systemctl --user restart bedrockbot.service`).
-  A separate port keeps `curl http://127.0.0.1:9465/metrics` token-free; `!panel` in game prints the URLs
-  (`http://<server LAN address>:9466/`). Open `http://<address>:9466/?token=<token>` once per browser (a
-  cookie remembers it). macOS may ask to allow incoming connections for `node`: allow it. The panel can make
-  the bot walk, fight and quit: keep it on the LAN, never port-forward it on the router, and change the
-  token if it leaks.
+  A separate port keeps `curl http://127.0.0.1:9465/metrics` open without a sign-in; `!panel` in game prints the
+  URLs (`http://<server LAN address>:9466/`). Each browser signs in once: the page shows a code, and
+  `!panel login <code>` in the game (or a Discord message, or a device already signed in) lets it in
+  (docs/panel.md "Sign-in"). macOS may ask to allow incoming connections for `node`: allow it. The panel can make
+  the bot walk, fight and quit: keep it on the LAN, never port-forward it on the router; `!panel revoke <name>`
+  signs out a lost phone, and change the token if it leaks.

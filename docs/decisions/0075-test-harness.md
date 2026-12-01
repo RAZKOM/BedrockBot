@@ -1,7 +1,7 @@
 # 0075: The server as a test bench (op detection, commands from the bot, recovery, repeated runs)
 
 Date: 2026-11-08. Status: accepted (Track T1; builds on [0050](0050-chat-style.md) (the bot's own slash commands and
-their byte limit) and the death and respawn handling of task 5.1; the trips it runs are Track F5b's cave flight,
+their byte limit) and the death and respawn handling (`tasks/respawn.ts`); the trips it runs are Track F5b's cave flight,
 [0069](0069-cave-flight.md), and the walks of the navigator). Guide: [../runbook.md](../runbook.md) "The Realm as a test
 server (Track T1)".
 

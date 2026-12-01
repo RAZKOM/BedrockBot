@@ -1,4 +1,4 @@
-// e2e (tag @bds), task 1.1: reconnect across a real `docker restart bds-dev` and a console kick,
+// e2e (tag @bds): reconnect across a real `docker restart bds-dev` and a console kick,
 // with every disconnect reason in a jsonl log and no duplicated handlers afterwards.
 // Runs only with BDS_E2E=1:  BDS_E2E=1 pnpm --filter bot test:e2e
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

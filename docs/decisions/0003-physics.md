@@ -12,7 +12,7 @@ on a 1-block staircase.
 
 ## Method
 
-- **Own engine**: `bot/src/skills/input/physics.ts` (task 3.1): ground acceleration 0.098 x move
+- **Own engine**: `bot/src/skills/input/physics.ts`: ground acceleration 0.098 x move
   vector, ground inertia 0.546, gravity 0.08 with drag 0.98, air inertia 0.91 and acceleration 0.02,
   jump 0.42 with a 10-tick cooldown, sprint x1.3 (air 0.026, jump boost 0.2), AABB 0.6 x 1.8,
   auto-step 0.5625, float32, full cubes only.
@@ -75,7 +75,7 @@ no sneak edge avoidance; the server keeps the player on the platform.
 Trajectories are bit-identical (divergence 0) on flat-100, stairs-10, drop-3, sprint-jump-diag and
 stairs-diag; sneak-edge diverges from tick 44 (max 3.78 blocks).
 
-### Input loop e2e (task 3.1, `bot/test/e2e/skills-input.test.ts`, default settings)
+### Input loop e2e (`bot/test/e2e/skills-input.test.ts`, default settings)
 
 | Scenario | Corrections | Local vs truth |
 |---|---|---|
@@ -133,7 +133,7 @@ Why:
    path or slab edge is a correction.
 2. **Liquids.** Water: gravity 0.005, drag 0.8, acceleration 0.02, flow push 0.014 per tick, jump
    key +0.04 vertical, 0.3 impulse when pushing against a wall that can be climbed out of; lava 0.02
-   / 0.5. The planner will avoid water (task 3.4) but the bot must survive ending up in it.
+   / 0.5. The planner will avoid water but the bot must survive ending up in it.
 3. **Sneak edge avoidance.** While sneaking on the ground and not moving up: shrink the box by 0.025
    on x/z, probe 1.01 x step height below, cut the motion in 0.05 steps per axis while unsupported,
    and clip the velocity itself; sneaking box 1.49 high. Measured here: 1.19 blocks of error without

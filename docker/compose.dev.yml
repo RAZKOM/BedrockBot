@@ -33,7 +33,7 @@ services:
       - "19132:19132/udp"
     volumes:
       # Server files, worlds and logs (git-ignored). The truth pack is deployed into this folder by
-      # `pnpm pack:deploy` (packs/truth, task 0.4).
+      # `pnpm pack:deploy` (packs/truth).
       - ./data/dev:/data
     stdin_open: true
     tty: true

@@ -39,7 +39,7 @@ import { CLI_TARGET_ARGS } from './env.ts';
 
 const BOT_DIR = fileURLToPath(new URL('../..', import.meta.url));
 
-describe('core: CLI errors (task 7.8 item 4)', () => {
+describe('core: CLI errors (a bad flag exits 2 with one line)', () => {
   it('--guard 1 exits 2 with one line on stderr', () => {
     const r = spawnSync(process.execPath, ['src/index.ts', '--task', 'afk', ...CLI_TARGET_ARGS, '--walk', '--guard', '1', '--port', '1'], { cwd: BOT_DIR, encoding: 'utf8', timeout: 60_000 });
     console.log(`--guard 1: exit ${r.status}, stderr ${JSON.stringify(r.stderr)}, stdout ${JSON.stringify(r.stdout)}`);
@@ -49,7 +49,7 @@ describe('core: CLI errors (task 7.8 item 4)', () => {
   });
 });
 
-describe.skipIf(!E2E)('core: runtime settings (task 7.9)', () => {
+describe.skipIf(!E2E)('core: runtime settings', () => {
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };
   const measurements: string[] = [];

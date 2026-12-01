@@ -1,4 +1,4 @@
-// Task 1.3: metrics counters and the metrics.json writer.
+// Metrics counters and the metrics.json writer.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -29,12 +29,12 @@ function clear(x1: number, z1: number, x2: number, z2: number, top = -40): Fill[
   return [f(x1, -63, z1, x2, -62, z2, 'dirt'), f(x1, -61, z1, x2, -61, z2, 'grass_block'), f(x1, -60, z1, x2, top, z2, 'air')];
 }
 
-// ---- flat (task 3.3) ---------------------------------------------------------------------------
+// ---- flat: walking to points -------------------------------------------------------------------
 
 /** 73 x 73 flat area centred on (0, 0). Random goals within 30 blocks of the centre. */
 export const FLAT: Layout = { name: 'flat', anchor: { x: 0.5, y: -60, z: 0.5 }, fills: clear(-36, -36, 36, 36, -50) };
 
-// ---- hill (task 3.4) ---------------------------------------------------------------------------
+// ---- hill: a staircase up and a 3-block drop ---------------------------------------------------
 
 /** Hill area: x 60..100, z -20..30. */
 export const HILL = {
@@ -74,7 +74,7 @@ function hillFills(): Fill[] {
 
 export const HILL_LAYOUT: Layout = { name: 'hill', anchor: { x: 80.5, y: -60, z: 5.5 }, fills: hillFills() };
 
-// ---- long hills course (task 3.5 e2e: a 100-block goal over hills) -----------------------------
+// ---- long hills course (a 100-block goal over hills) -------------------------------------------
 
 export const LONG = { start: { x: -50.5, y: -60, z: 76.5 }, goal: { x: 50, y: -60, z: 76 } };
 
@@ -112,7 +112,7 @@ function longFills(): Fill[] {
 
 export const LONG_LAYOUT: Layout = { name: 'long', anchor: { x: 0.5, y: -60, z: 76.5 }, fills: longFills() };
 
-// ---- wall (task 3.6) ----------------------------------------------------------------------------
+// ---- wall: placed mid-path, the bot goes round --------------------------------------------------
 
 export const WALL = {
   start: { x: 0.5, y: -60, z: -99.5 },
@@ -123,7 +123,7 @@ export const WALL = {
 
 export const WALL_LAYOUT: Layout = { name: 'wall', anchor: { x: 0.5, y: -60, z: -82.5 }, fills: clear(-20, -106, 20, -58) };
 
-// ---- Navigation v2 (tasks 7.1 / 7.2): every run builds in its own random area ----------------------
+// ---- Navigation v2 (move costs, digging, pillaring): every run builds in its own random area ----------
 //
 // `privateOrigin()` picks a chunk-aligned origin far from the fixed layouts above (x 2000..10000, z
 // -8000..8000) so two runs on one server never share terrain. MOVE_AREA="x,z" pins it (reproduce a run).

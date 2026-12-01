@@ -16,7 +16,7 @@ with no bot state and no I/O. Its input:
 
 - the chest memory per dimension (`ChestMemory.byDimension()`: dims 0, 1 and 2, plus any other that was loaded);
 - what the bot carries (inventory slots 0 to 35). A carried shulker box adds its contents, read from the wire item's
-  NBT, the same reading the inventory card uses;
+  NBT, the same reading the inventory grid uses;
 - home (taken as the overworld: the home point has no dimension) and the bot's position and dimension;
 - now, and the stale age (`STALE_MS`, 24 h).
 
@@ -78,7 +78,7 @@ name must be a real item, and the guard test checks that. The aliases table in [
 
 ## Wire
 
-`bot/src/health/panel/storage.ts` (`StorageLive`) owns the storage wire. Every route sits behind the panel token like
+`bot/src/health/panel/storage.ts` (`StorageLive`) owns the storage wire. Every route sits behind the panel's sign-in like
 the rest of `/api/`. Other methods get 405.
 
 | Request | Answer |

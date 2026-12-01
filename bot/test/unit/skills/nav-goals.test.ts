@@ -1,4 +1,4 @@
-// Task 7.10 goal types and the failure blacklist, without a server: predicates and heuristics of
+// The navigator's goal types and the failure blacklist, without a server: predicates and heuristics of
 // any / getToBlock / yLevel / runAway / surface, closed-loop gotos in the nav sim for each, the
 // blacklist (goals, `any` members, action cells) and the report (`reached`, `skipped`, `blacklisted`).
 import { describe, expect, it } from 'vitest';

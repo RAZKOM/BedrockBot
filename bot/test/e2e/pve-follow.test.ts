@@ -22,7 +22,7 @@ import {
   type PveBot,
 } from './pve-truth.ts';
 
-describe.skipIf(!E2E)('pve: follow and come (tasks 7.5, 7.6)', () => {
+describe.skipIf(!E2E)('pve: follow and come', () => {
   let bot: PveBot | undefined;
   let owner: Awaited<ReturnType<typeof connectPlayer>> | undefined;
   const ownerName = uniqueName('PveOwner');

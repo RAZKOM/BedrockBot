@@ -80,7 +80,7 @@ export function goalsLayout(o: Origin) {
   };
 }
 
-describe.skipIf(!E2E)('@bds nav goals and blacklist (task 7.10, bds-move)', () => {
+describe.skipIf(!E2E)('@bds nav goals and blacklist (bds-move)', () => {
   let bot: MoveBot;
   const summary: string[] = [];
   const o = privateOrigin();

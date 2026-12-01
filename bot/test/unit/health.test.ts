@@ -1,4 +1,4 @@
-// Task 5.4: health endpoint (127.0.0.1 only, /healthz 200/503, /metrics JSON) and metric rates.
+// The health endpoint (127.0.0.1 only, /healthz 200/503, /metrics JSON) and metric rates.
 import { afterEach, describe, expect, it } from 'vitest';
 import { HEALTH_HOST, HealthServer, summarize } from '../../src/connection/health.ts';
 import { Metrics } from '../../src/connection/metrics.ts';

@@ -13,7 +13,7 @@ import { foodControllerOf } from '../../src/chat/commands-food.ts';
 import { inventoryFoodPoints } from '../../src/skills/food/finder.ts';
 import { centre, clearArea, E2E, FEET_Y, foodCmd, prepareServer, privateArea, sleep, startFoodBot, teleport, truthLoaded, until, type FoodBot } from './food-truth.ts';
 
-describe.skipIf(!E2E)('food: gather, cook, auto trigger (task 7.16)', () => {
+describe.skipIf(!E2E)('food: gather, cook, auto trigger', () => {
   let bot: FoodBot | undefined;
   const area = privateArea();
   const HOME = { x: area.x, y: FEET_Y, z: area.z };

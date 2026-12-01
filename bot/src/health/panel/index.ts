@@ -612,7 +612,7 @@ export function setupPanel(d: PanelDeps): Panel {
     build: () => ({ texts: buildControllerOf(runningTask)?.texts() ?? [] }), // the full texts of the build replies
     preview: (cmd) => operatorOf(runningTask)?.preview(cmd), // decision 0157: an operator command's preview
   });
-  // decision 0061: one route list behind the token: the panel's own routes, the stream, whatever other
+  // decision 0061: one route list behind the sign-in: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)
   let modulesRoute: HealthRoute | undefined;
   const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(positions ? [positions.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];

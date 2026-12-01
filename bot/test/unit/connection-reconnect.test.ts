@@ -1,4 +1,4 @@
-// Task 1.1: reconnect policy details and leak checks across many reconnects.
+// Reconnect policy details and leak checks across many reconnects.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
