@@ -161,13 +161,16 @@ The map never leaves the screen. Advanced widens the dock. The dock's tab is kep
 (`localStorage` `bbpanel-view`, read and written in try/catch); a tiny script in `<head>` applies it
 before the first paint.
 
+![The desktop layout in a test world: the Now strip with the farm job, a question in the alert slot, the map with two players' faces, and Activity's queue and results](media/panel-jobs.webp)
+
 **Phone** (under 800 px, `PHONE_MAX_PX` 799): not the desktop squeezed. It opens on **Now**: the strip
 grown into a card, the alert with full-width buttons, then Activity. A tab bar holds Now, Map,
 Command, Items and More. On the other tabs the strip folds to one line with Stop. Command opens the
 command bar as a bottom sheet; the preview is a bottom sheet over any tab. Buttons are at least 38 px
 high, rows wrap, and nothing is wider than the screen at 360 px (the fake-DOM tests check the CSS).
 The Activity count (open questions plus notes since the last look) shows on the Activity tab and the
-Now tab, and in the tab title: `(2) BedrockBot panel`.
+Now tab, and in the tab title: `(2) BedrockBot panel`. Screenshots: [Now](media/phone-away.webp),
+[Now, the queue](media/phone-jobs.webp), [Map](media/phone-map.webp), [Items](media/phone-cards.webp).
 
 Dark by default; **theme** in Advanced, Diagnostics switches and remembers the choice in the browser
 (`localStorage` `bbpanel-theme`). Without a stored choice the browser's `prefers-color-scheme: light`
@@ -453,6 +456,8 @@ and also shows over the command bar.
 actions, an inventory cell, an Items row, Bring..., a Retry, a Stop of a queue job, Clear, Read them
 now and a mode. It shows a plain title, the exact command and the checks, then **Run now**, **Add to
 queue** or **Cancel**. Nothing is sent before a tap.
+
+![The preview of a command typed in the bar while a typed farm job runs and three queue jobs wait](media/panel-preview.webp)
 
 | Check | When | Effect |
 |---|---|---|

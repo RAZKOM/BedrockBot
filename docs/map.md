@@ -96,6 +96,8 @@ about 10 times a second and glides each marker from one to the next. When an upd
 moment in the same direction and then stops. A jump faster than anyone walks or flies (a teleport, a respawn) is shown
 as a jump.
 
+![The map while the bot harvests and replants a wheat field, one test player walking and one standing by the hut](media/map-farm.webp)
+
 - **Faces.** Each player is their skin's face (8 x 8 pixels with the hat layer over it) in a square frame, with a small
   arrow for where they look. The bot's frame is white, the players' light grey. A skin that is not the classic layout
   (a skin made in the game's character creator, or one with its own shape) has no face that fits a square: that player
