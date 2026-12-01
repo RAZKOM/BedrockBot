@@ -98,3 +98,61 @@ about 2 s with a ticking area and `/tp`; and with nothing to stop it the bot put
   the void is said, not attempted.
 - Until every rule asks the mark, the armour pass may put a fetched piece on; the end line says so.
 - Not measured yet: the Realm, the ticking range there, the end-to-end runs (on the list for bds-hard).
+
+## Addendum: keepinventory and a fall's spot
+
+Date: 2026-12-01. No new setting, no new dependency. Details in [../death.md](../death.md) "What you see" and "How
+exact the spot is", [../dev/death.md](../dev/death.md) "Kept things", "A fall's spot" and "It waits for the respawn".
+
+**Context.** The owner died on purpose on the Realm a few times. The spots were right, but:
+
+- the Realm keeps inventories, and the line still said `Your things lie there and vanish 5 minutes after someone comes
+  near. !goto <name>_death sends me there`: nothing lay there, and sending the bot would waste its time;
+- a fall far from the bot was placed at its top (`death.fell.accident.generic at ... 150 ... (from the last position)`):
+  the locator bar's last update before the death was where the fall began;
+- a player who stayed on the death screen for 5 minutes got the line then, while still dead: the server refuses a
+  `/tell` to a dead player, and a refused reply is resent to the public chat.
+
+**Decision.**
+
+1. **The world's game rules are read as the server sends them** (`world/game-rules.ts`: `start_game.gamerules` at the
+   join, `game_rules_changed` on a change), one store a connection. A rule not received is unknown, never a default.
+2. **keepInventory on:** the line says where and how and `you kept your things`; no loss, no fetch advice. The
+   waypoint is still kept. `!recover` refuses plainly (`you kept your things when you died (the world keeps
+   inventories), so there is nothing to fetch`), on or off, by the rule at that death. The bot's own `deathReturn`
+   (decision 0101) never walks back: with it on the job goes on from the respawn. Unknown: today's words.
+3. **A fall's spot is where they landed.** A spot from the last position over ground the bot's world knows is that
+   ground. Over ground it does not know, a fall (or a player seen moving down) is said as `on the ground below X Y Z`
+   and the overworld waypoint keeps x and z only, so `!goto` walks to that column's ground. The game's death point
+   upgrades it as before.
+4. **The 5-minute fallback never risks the public chat.** With no sign of the respawn, a player the locator bar shows
+   waits on for it (the bar shows a respawn at any distance); one it cannot see gets the line as a whisper alone, which
+   is dropped if refused. A far respawn signal was looked for and not changed: the respawn of a player far from the
+   bot shows as `player_location` with coordinates and the bar's `visible: true` (DR1's raw packets, a respawn out of
+   the bot's entity range, 1.2 s after the message), which the notice already took; the late line on the Realm was a
+   player who had not respawned.
+
+**Measured** (BDS 1.26.60, its flat world at y -60, a member test player and a guest; the rule found on at the join,
+set off for the deaths, on again for the last one; 2 runs of 7 cases):
+
+- keepinventory off, a `/kill` 400 blocks from the bot: `you died at 460 -60 40 in the overworld. Your things lie
+  there and vanish ...` as before, 3.2 s after the server's event.
+- keepinventory on, the same: `<name>, you died at 460 -60 10 in the overworld; you kept your things`, the waypoint at
+  the spot; the member respawned 2.1 s after the death and had the whisper 1.2 s after the respawn. `!recover` from the
+  member, with the recover setting off and on: `you kept your things when you died (the world keeps inventories), so
+  there is nothing to fetch`.
+- A fall from 60 blocks up 100 blocks from the bot, over ground it had loaded: the spot was the ground, 0 blocks off.
+- A fall from 60 up 400 blocks off, a column the bot had not loaded: `you died in the overworld (fell), on the ground
+  below 460 -60 40, where I last saw you`, the waypoint `460 ? 40`, x and z 0 blocks off, on the map screen at its
+  column (the first run found the map dropped a waypoint with no height; it now takes one).
+- The near fall, the far kill and the Nether kill kept their spots (0 blocks off); the guest got no line.
+
+**Consequences.**
+
+- On a world that keeps inventories the line is short and true, and nothing sends the bot after things that are not
+  there.
+- A waypoint of x and z only has no height until the game's point arrives or the bot loads that column; `!recover`
+  on it asks for a `!goto` first.
+- A refused alone whisper still pauses whispers for a minute, as any refused `/tell` does.
+- Not measured: the Realm; the late whisper to a player still dead is unit-tested only (the e2e's far respawn case
+  was dropped).

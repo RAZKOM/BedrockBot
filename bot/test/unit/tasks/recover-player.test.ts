@@ -27,7 +27,10 @@ import {
   RECOVER_ROOM_UNSEEN,
   RECOVER_SEARCH,
   recoverCheck,
+  recoverColumnLine,
+  recoverControlOf,
   recoverEndWords,
+  recoverKeptLine,
   RecoverJob,
   recoverResult,
   teleportDrops,
@@ -493,5 +496,23 @@ describe('!recover on the afk task: the refusals', () => {
     } finally {
       b.task.stop();
     }
+  });
+
+  it('a death known by its column only (a fall far away, ground not seen): says so and how to fix it', () => {
+    const b = bot();
+    try {
+      b.settings.set('recover', true);
+      b.store.set('alex_death', { x: 3000, y: null, z: 2000 }, { auto: true, note: 'fell', at: new Date().toISOString() });
+      expect(b.send(line('chat', 'Alex', '!recover'))[0]).toBe(recoverColumnLine('Alex', { x: 3000, z: 2000 }, 'alex_death'));
+      expect(recoverControlOf(b.task)!.job()).toBeUndefined();
+    } finally {
+      b.task.stop();
+    }
+  });
+
+  it('the refusal lines: kept things, a column only', () => {
+    expect(recoverKeptLine('Steve', true)).toBe('you kept your things when you died (the world keeps inventories), so there is nothing to fetch');
+    expect(recoverKeptLine('Steve', false)).toBe('Steve kept their things when they died (the world keeps inventories), so there is nothing to fetch');
+    expect(recoverColumnLine('Steve', { x: 3000.5, z: -20.2 }, 'steve_death')).toBe('I know only the column where Steve died (x 3000, z -21), not how high the ground is there: !goto steve_death takes me there, then !recover Steve fetches');
   });
 });

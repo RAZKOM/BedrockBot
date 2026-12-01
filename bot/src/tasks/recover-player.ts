@@ -47,7 +47,8 @@ import type { GotoOptions, SkillResult } from '../skills/types.ts';
 import { dimWaypointName, NETHER, OVERWORLD, THE_END } from '../world/dimension.ts';
 import { WINDOW_ARMOR, WINDOW_OFFHAND } from '../world/inventory.ts';
 import type { EntityInfo, ItemStack } from '../world/types.ts';
-import { causeOf, deathNoticeOf, deathWaypointName, parseDeathText, type DeathLoss } from './death-notice.ts';
+import { keepsInventory } from '../world/game-rules.ts';
+import { causeOf, deathNoticeOf, deathWaypointName, groundBelow, parseDeathText, type DeathLoss } from './death-notice.ts';
 import type { CommandDeps } from './process/deps.ts';
 import { settingsMover } from './process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './process/manager.ts';
@@ -86,6 +87,8 @@ export const TELEPORT_LOAD_MS = 5000;
 export const TELEPORT_PICKUP_MS = 4000;
 
 const xyz = (p: Vec3): string => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
+/** Above the overworld's highest block: the ground of a column is looked for from here down. */
+const WORLD_TOP = 320;
 const stacks = (n: number): string => `${n} stack${n === 1 ? '' : 's'}`;
 const hdist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -153,6 +156,21 @@ export interface RecoverCheckInput {
 }
 
 export type RecoverCheck = { go: true; line: string; distance: number | undefined } | { go: false; why: string };
+
+/**
+ * The refusal when the world kept the player's things at the death (the game rule keepInventory): nothing lies there.
+ * `own`: the asker is the player who died.
+ */
+export function recoverKeptLine(name: string, own: boolean): string {
+  return own
+    ? 'you kept your things when you died (the world keeps inventories), so there is nothing to fetch'
+    : `${name} kept their things when they died (the world keeps inventories), so there is nothing to fetch`;
+}
+
+/** The refusal for a death the bot knows only the column of (a fall far away): where the ground is there is not known yet. */
+export function recoverColumnLine(name: string, at: { x: number; z: number }, wp: string, prefix = '!'): string {
+  return `I know only the column where ${name} died (x ${Math.floor(at.x)}, z ${Math.floor(at.z)}), not how high the ground is there: ${prefix}goto ${wp} takes me there, then ${prefix}recover ${name} fetches`;
+}
 
 /** Whether to go, and the one line said before anything moves. */
 export function recoverCheck(i: RecoverCheckInput): RecoverCheck {
@@ -871,20 +889,24 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
     log,
   };
 
-  const target = (name: string): RecoverTarget | undefined => {
+  /** A target, or `column` for a death waypoint of x and z only (a fall far away) whose ground the bot does not know. */
+  const target = (name: string): RecoverTarget | { column: { x: number; z: number }; wp: string } | undefined => {
     const store = waypointStoreOf(d.task);
     if (!store) return undefined;
     const base = deathWaypointName(name);
     for (const dim of [OVERWORLD, NETHER, THE_END]) {
       const w = store.get(dimWaypointName(dim, base));
-      if (w?.y === null || w?.y === undefined) continue;
+      if (!w) continue;
+      // x and z only: the ground below where the player was last seen falling, once the bot's world has that column
+      const y = w.y ?? (dim === world.self.dimension ? groundBelow((p) => world.blockAt(p), { x: w.x, y: WORLD_TOP, z: w.z }, WORLD_TOP + 64) : undefined);
+      if (y === undefined) return { column: { x: w.x, z: w.z }, wp: base };
       const rec = deathNoticeOf(d.task)?.last(name);
       const mine = rec?.waypoint === w.name ? rec : undefined;
       const recT = mine?.t;
       const atT = Date.parse(w.at);
       const t = recT ?? (Number.isFinite(atT) ? atT : undefined);
       const loss = mine ? causeOf(mine.key).loss : lossOfWords(w.note);
-      const spot = { x: w.x, y: w.y, z: w.z };
+      const spot = { x: w.x, y, z: w.z };
       const seen = watch.seen(name, spot, dim, t);
       return { name: mine?.name ?? name, spot, dim, loss, words: w.note && w.note !== 'died' ? w.note : '', ...(t !== undefined ? { t } : {}), ...(seen !== undefined ? { seen } : {}) };
     }
@@ -894,6 +916,12 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
   const ownName = (sender: Sender): string | undefined => (sender.kind === 'player' ? strip(sender.name) : undefined);
 
   const start = (sender: Sender, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void => {
+    // the world kept their things (keepInventory at that death, else now): nothing to fetch, whatever the setting says
+    const who = args.join(' ').trim() || ownName(sender);
+    if (who && marks.held(who).stacks === 0 && (deathNoticeOf(d.task)?.last(who)?.kept ?? keepsInventory(d.conn)) === true) {
+      reply(recoverKeptLine(who, who.toLowerCase() === ownName(sender)?.toLowerCase()));
+      return;
+    }
     if (!d.settings.get('recover')) {
       reply(`recover is off: ${chat.prefix}set recover on turns it on (an owner's setting); then ${chat.prefix}recover sends me to where you died to fetch your things`);
       return;
@@ -914,7 +942,12 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
       return;
     }
     const held = marks.held(name);
-    const t = target(name);
+    const found = target(name);
+    if (found && 'column' in found && held.stacks === 0) {
+      reply(recoverColumnLine(name, found.column, found.wp, chat.prefix));
+      return;
+    }
+    const t = found && !('column' in found) ? found : undefined;
     if (!t && held.stacks === 0) {
       // a death the notice placed nowhere (the void can leave no spot): its cause still says what is left
       const rec = deathNoticeOf(d.task)?.last(name);

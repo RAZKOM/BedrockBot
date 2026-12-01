@@ -36,6 +36,8 @@ interface HostOpts {
   /** A death in the first step whose command starts with this. */
   dieIn?: string;
   deathReturn?: boolean;
+  /** The world keeps inventories (keepInventory): a death drops nothing. */
+  kept?: boolean;
   time?: number;
 }
 
@@ -93,7 +95,7 @@ function host(start: readonly (readonly [string, number, number?])[], o: HostOpt
     dropped = slots.map((s) => (s ? { ...s } : null));
     const rec: DeathRecord = { n: 1, ts: '', cause: 'death.attack.mob', messages: [], at: { x: 30, y: 64, z: 40 } };
     ref.c!.onDeath(rec);
-    for (let i = 0; i < 36; i++) slots[i] = null;
+    if (!o.kept) for (let i = 0; i < 36; i++) slots[i] = null;
     furnaceHeld = FURNACE_AT;
     setTimeout(() => void ref.c!.afterRespawn({ x: 0, y: 64, z: 0 }, rec, new AbortController().signal), 20);
   };
@@ -113,6 +115,7 @@ function host(start: readonly (readonly [string, number, number?])[], o: HostOpt
   };
   const deaths: ObtainDeaths = {
     enabled: () => o.deathReturn === true,
+    kept: () => o.kept,
     time: () => o.time,
     allSlots: () => slots,
     recover: (req) => {
@@ -330,6 +333,22 @@ describe('Track E4: the obtain job through wear and setbacks', () => {
     expect(end).toMatch(/^get test: done in \d+ s, \d+ steps; recovered \d+ of \d+ stacks; steps: .*recover \d+\/\d+.*craft iron_helmet 1$/);
     expect(h.slots.some((s) => s?.name === 'iron_helmet')).toBe(true);
     expect(h.goHome).toEqual([]);
+  });
+
+  it('keepInventory on: nothing dropped, so no walk back; deathReturn on goes on with the job, off ends it without the walk-back advice', async () => {
+    const on = host(smeltStart, { dieIn: 'smelt', deathReturn: true, time: 2000, kept: true });
+    const end = await run(on, [{ item: 'iron_helmet', n: 1 }]);
+    expect(on.died()).toBe(true);
+    expect(on.recovered).toEqual([]);
+    expect(on.replies.some((r) => /^get test: died \(at !smelt raw_iron 5\) \(mob\); I kept my things \(the world keeps inventories\): going on with the job; the furnace at 3 64 1 holds the smelt$/.test(r))).toBe(true);
+    expect(end).toMatch(/^get test: done in /);
+    expect(on.goHome).toEqual([]);
+    const off = host(smeltStart, { dieIn: 'smelt', kept: true });
+    expect(await run(off, [{ item: 'iron_helmet', n: 1 }])).toMatch(/^get test: stopped by a death \(mob\) after \d+ s, \d+ steps? \(at !smelt raw_iron 5\); the furnace at 3 64 1 holds the smelt; I kept my things \(the world keeps inventories\); !set deathReturn on goes on with the job after a death$/);
+    // by night as well: nothing to walk back for, so the night rule does not stop it
+    const night = host(smeltStart, { dieIn: 'smelt', deathReturn: true, time: 15000, kept: true });
+    expect(await run(night, [{ item: 'iron_helmet', n: 1 }])).toMatch(/^get test: done in /);
+    expect(night.recovered).toEqual([]);
   });
 
   it('deathReturn on, by night: not going back; the walk home the respawn would make is made', async () => {

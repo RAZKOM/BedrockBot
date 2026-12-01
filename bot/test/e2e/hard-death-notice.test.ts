@@ -1,8 +1,11 @@
 // Decision 0165 (docs/dev/death.md): the bot notices a member's death, finds where, keeps the waypoint
 // `<name>_death` and whispers one line to them. On bds-hard (flat world, truth pack): the bot and a member (a second
-// client running the afk task) and a guest. The member dies near the bot (a fall), more than 200 blocks away (/kill
-// after a /tp) and in the Nether; the guest dies near. The truth pack's playerDie event is the server's own death
-// position: the waypoint must hold it within 1 block. Needs BDS_E2E=1 and bds-hard with the truth pack.
+// client running the afk task) and a guest. With keepinventory off: the member dies near the bot (a fall), more than
+// 200 blocks away (/kill after a /tp) and in the Nether; the guest dies near; a fall from 60 blocks up out of entity
+// range, where the bot's world knows the ground, and farther, where it does not. With keepinventory on (the bot hears
+// the change): a far death says the things were kept, and `!recover` refuses. The truth pack's playerDie event is the
+// server's own death position: the waypoint must hold it within 1 block. keepinventory is set back as the bot found it
+// at the join. Needs BDS_E2E=1 and bds-hard with the truth pack.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chat, type SaidLine } from '../../src/chat/chat.ts';
 import { waypointStoreOf } from '../../src/chat/commands-nav.ts';
@@ -13,7 +16,9 @@ import { asWaypoints } from '../../src/health/map/data.ts';
 import { createLogger, silentLogger } from '../../src/log.ts';
 import { deathNoticeOf, deathWaypointName } from '../../src/tasks/death-notice.ts';
 import { buildTaskContext } from '../../src/tasks/context.ts';
+import { recoverControlOf, recoverKeptLine } from '../../src/tasks/recover-player.ts';
 import { afkTask, type WalkingTask } from '../../src/tasks/registry.ts';
+import { keepsInventory } from '../../src/world/game-rules.ts';
 import { E2E_VERSION } from './env.ts';
 import { centre, E2E, FEET_Y, fmt, HARD_CONTAINER, HARD_TARGET, hardCmd, hdist, prepareServer, sleep, startAfkBot, teleport, uniqueName, until, VERBOSE, type HardBot } from './hard-truth.ts';
 import { Truth } from './skills-truth.ts';
@@ -79,11 +84,22 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
   const results: string[] = [];
   /** What the bot saw of the member around a death (ms after the kill): the signs of life and the /tell outcome. */
   const timeline: { t: number; what: string }[] = [];
+  /** The member's own respawns (Date.now()), from its client. */
+  const memberRespawns: number[] = [];
+  let found: boolean | undefined;
+  const command = (source: string, text: string): void => {
+    bot!.chat.handle({ type: 'chat', source, message: text, body: text, xuid: '', truth: false }, true);
+  };
 
   beforeAll(async () => {
+    bot = await startBot('DnBot');
+    // the world's keepinventory as found (start_game at the join), set back after
+    found = await until(() => keepsInventory(bot!.conn), 10_000, 'keepInventory from start_game').catch(() => undefined);
+    results.push(`keepInventory at the join: ${String(found)}`);
     await prepareServer('peaceful');
     await hardCmd('gamerule', 'showdeathmessages', 'true');
-    bot = await startBot('DnBot');
+    await hardCmd('gamerule', 'keepinventory', 'false');
+    await until(() => (keepsInventory(bot!.conn) === false ? true : undefined), 10_000, 'keepInventory off (game_rules_changed)');
     // which group handle the locator bar gave each player (one handle a player is what the notice relies on)
     bot.conn.on('locator_bar', (p) => {
       for (const w of (p.waypoints ?? []) as { group_handle?: string; waypoint?: { actor_unique_id?: unknown } }[]) {
@@ -116,7 +132,10 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
       const o = (p.output as { message_id?: string; success?: boolean }[] | undefined)?.[0];
       timeline.push({ t: Date.now(), what: `command_output ${String(p.success_count)} ${o?.message_id ?? ''}` });
     });
-    mem.conn.on('respawn', (p) => timeline.push({ t: Date.now(), what: `member: respawn state ${String(p.state)}` }));
+    mem.conn.on('respawn', (p) => {
+      timeline.push({ t: Date.now(), what: `member: respawn state ${String(p.state)}` });
+      if (p.state === 1) memberRespawns.push(Date.now()); // the server placed the player: alive again
+    });
     mem.conn.on('change_dimension', (p) => timeline.push({ t: Date.now(), what: `member: change_dimension ${String(p.dimension)}` }));
     mem.conn.on('play_status', (p) => timeline.push({ t: Date.now(), what: `member: play_status ${String(p.status)}` }));
     guest = await startAfkBot('DnGst', { walk: true, respawnDelayMs: 2000 });
@@ -139,7 +158,8 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
     await guest?.stop();
     await member?.stop();
     await bot?.stop();
-    await prepareServer('peaceful'); // keepinventory true as it was, daylight frozen, nothing left alive
+    await prepareServer('peaceful'); // daylight frozen, nothing left alive
+    await hardCmd('gamerule', 'keepinventory', String(found ?? true)); // as the bot found it at the join
   }, 60_000);
 
   /** Waits for the server's death event and the bot's notice of `who`, then checks the line and the waypoint. */
@@ -165,7 +185,7 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
         `from ${rec.spot?.source ?? 'none'}${rec.spot ? '' : ''}; line ${line.t - death.t} ms after the server's event, ${line.to ? `whispered to ${line.to}` : `in ${line.channel}`}${whisper ? `, the member got it ${whisper.t - death.t} ms after` : ', no whisper seen'}; on the map ${onMap}\n  "${line.text}"`,
     );
     expect(off.x, kind).toBeLessThanOrEqual(1);
-    expect(off.y, kind).toBeLessThanOrEqual(1);
+    if (w!.y !== null) expect(off.y, kind).toBeLessThanOrEqual(1); // x and z only: the ground below a fall not seen yet
     expect(off.z, kind).toBeLessThanOrEqual(1);
     expect(line.level).toBe('quiet');
     expect(line.text).not.toMatch(/metadata|locator|packet|source|undefined/i);
@@ -228,6 +248,56 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
     await respawned(m);
   }, 90_000);
 
+  /** A fall from 60 blocks up `dx` blocks from the bot; the spot the notice took from the last position, before the respawn. */
+  async function farFall(kind: string, dx: number) {
+    const m = member!;
+    const notice = deathNoticeOf(bot!.task)!;
+    const spot = { x: BOT_AT.x + dx, y: FEET_Y, z: BOT_AT.z };
+    await m.truth.tp(m.name, { x: spot.x + 0.5, y: FEET_Y, z: spot.z + 0.5 });
+    await sleep(3000);
+    const known = bot!.built.mobility?.world.blockAt({ x: spot.x, y: FEET_Y - 1, z: spot.z });
+    const stats0 = { ...notice.stats };
+    const t0 = Date.now();
+    await m.truth.tp(m.name, { x: spot.x + 0.5, y: FEET_Y + 60, z: spot.z + 0.5 });
+    // the spot as resolved from the last position (1.5 s after the message), before the respawn can upgrade it
+    const first = await until(() => {
+      const r = notice.last(m.name);
+      return r && r.t >= t0 && r.spot ? { ...r.spot, pos: { ...r.spot.pos } } : undefined;
+    }, 30_000, `${kind}: the first spot`, 20);
+    const wp0 = waypointStoreOf(bot!.task)!.get(deathWaypointName(m.name));
+    const r = await check(kind, m, t0, 0);
+    results.push(
+      `${kind}: the bot's world under the spot: ${known?.name ?? 'not loaded'}; first spot ${first.source}${first.below ? ' below' : ''} ${first.pos.x} ${first.pos.y} ${first.pos.z} ` +
+        `(waypoint then ${wp0?.x} ${wp0?.y} ${wp0?.z}), ground +${notice.stats.ground - stats0.ground}, below +${notice.stats.below - stats0.below}; after the respawn from ${r.rec.spot?.source}`,
+    );
+    await respawned(m);
+    return { r, first, known, wp0 };
+  }
+
+  it('a fall from 60 up out of entity range, over ground the bot has loaded: the spot is the ground, not the top', async () => {
+    const f = await farFall('fall 100 away', 100);
+    expect(f.first.source).toBe('last');
+    if (f.known) {
+      expect(f.first.below).toBeUndefined();
+      expect(Math.abs(f.first.pos.y - FEET_Y)).toBeLessThanOrEqual(1);
+      expect(Math.abs((f.wp0?.y ?? NaN) - FEET_Y)).toBeLessThanOrEqual(1);
+    } else {
+      expect(f.first.below).toBe(true);
+      expect(f.wp0?.y).toBeNull();
+    }
+    expect(f.r.rec.cause.words).toBe('fell');
+  }, 120_000);
+
+  it('a fall from 60 up 400 blocks away, ground not known: "on the ground below", x and z kept; the game\'s point later', async () => {
+    const f = await farFall('fall 400 away', 400);
+    expect(f.known).toBeUndefined();
+    expect(f.first).toMatchObject({ source: 'last', below: true });
+    expect(f.wp0?.y).toBeNull();
+    // the line waits for the respawn; a respawn near the bot gives the block, so the line says it
+    if (f.r.rec.spot?.source === 'point') expect(f.r.line.text).toMatch(/you died at -?\d+ -?\d+ -?\d+ in the overworld \(fell\)/);
+    else expect(f.r.line.text).toContain('on the ground below');
+  }, 120_000);
+
   it('a guest dies near the bot: no line, no waypoint', async () => {
     const g = guest!;
     await teleport(g, centre({ x: BOT_AT.x - 8, y: FEET_Y, z: BOT_AT.z }));
@@ -240,4 +310,38 @@ describe.skipIf(!E2E)('hard: the death notice of a member (decision 0165)', () =
     expect(deathNoticeOf(bot!.task)!.stats.ignored).toBeGreaterThanOrEqual(1);
     results.push(`guest: no line, no waypoint (ignored ${deathNoticeOf(bot!.task)!.stats.ignored})`);
   }, 60_000);
+
+  it('keepinventory on (heard as it changes): a far death says the things were kept, soon after the respawn; !recover refuses', async () => {
+    const b = bot!;
+    const m = member!;
+    await hardCmd('gamerule', 'keepinventory', 'true');
+    await until(() => (keepsInventory(b.conn) === true ? true : undefined), 10_000, 'keepInventory on (game_rules_changed)');
+    const far = { x: BOT_AT.x + 400, y: FEET_Y, z: BOT_AT.z - 30 };
+    await m.truth.tp(m.name, { x: far.x + 0.5, y: far.y, z: far.z + 0.5 });
+    await sleep(3000); // the locator bar's update
+    const t0 = Date.now();
+    await hardCmd('kill', m.name);
+    const r = await check('far kill, keepinventory on', m, t0, 0);
+    const back = memberRespawns.find((t) => t >= r.death.t);
+    results.push(`far kill, keepinventory on: the member respawned ${back !== undefined ? `${back - r.death.t} ms` : '(not seen)'} after the server's event; the line ${back !== undefined ? `${r.line.t - back} ms after the respawn` : ''}, the whisper ${r.whisper && back !== undefined ? `${r.whisper.t - back} ms after it` : 'not seen'}`);
+    expect(r.rec.kept).toBe(true);
+    expect(r.line.text).toMatch(new RegExp(`^${m.name}, you died at -?\\d+ -?\\d+ -?\\d+ in the overworld; you kept your things$`));
+    expect(r.line.text).not.toMatch(/lie there|!goto|fetch/);
+    expect(r.w.y).toBe(FEET_Y); // the waypoint is still kept
+    expect(back).toBeDefined();
+    expect(r.line.t - back!).toBeLessThan(5000);
+    expect(r.whisper).toBeDefined();
+    await respawned(m);
+    // !recover: refused plainly, whether the setting is on or not
+    for (const on of [false, true]) {
+      b.task.settings!.set('recover', on);
+      const t1 = Date.now();
+      command(m.name, '!recover');
+      const reply = await until(() => said.find((l) => l.t >= t1 && l.text.includes('nothing to fetch'))?.text, 5000, `!recover (recover ${on ? 'on' : 'off'})`);
+      results.push(`!recover with keepinventory on, recover ${on ? 'on' : 'off'}: "${reply}"`);
+      expect(reply).toBe(recoverKeptLine(m.name, true));
+      expect(recoverControlOf(b.task)?.job()).toBeUndefined();
+    }
+    b.task.settings!.set('recover', false);
+  }, 120_000);
 });

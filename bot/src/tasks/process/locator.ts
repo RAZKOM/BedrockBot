@@ -36,7 +36,12 @@ export interface LocatedPlayer {
 /** The newest position in any dimension: `dim` from the locator bar (undefined: only `player_location` told it). */
 export interface SeenPlayer extends LocatedPlayer {
   dim: number | undefined;
+  /** The position before it, within FALL_SEEN_MS in the same dimension, was higher: the player was moving down. */
+  falling?: true;
 }
+
+/** Two positions this far apart (ms) or nearer tell a player moving down (the death notice's fall, tasks/death-notice.ts). */
+export const FALL_SEEN_MS = 3000;
 
 export class PlayerLocator {
   private readonly byName = new Map<string, bigint>();
@@ -124,7 +129,13 @@ export class PlayerLocator {
 
   private setSeen(uid: bigint, eye: Vec3, dim: number | undefined): void {
     if (Math.abs(eye.y) > 4096) return;
-    this.seen.set(uid, { feet: { x: eye.x, y: eye.y - EYE, z: eye.z }, at: performance.now(), dim });
+    const feet = { x: eye.x, y: eye.y - EYE, z: eye.z };
+    const at = performance.now();
+    const had = this.seen.get(uid);
+    // the same place again (player_location and the bar's update of one move): it keeps what the move before said
+    const same = had?.feet.x === feet.x && had.feet.y === feet.y && had.feet.z === feet.z;
+    const falling = same ? had.falling === true : had !== undefined && had.dim === dim && at - had.at <= FALL_SEEN_MS && had.feet.y - feet.y > 0.5;
+    this.seen.set(uid, { feet, at, dim, ...(falling ? { falling: true as const } : {}) });
   }
 
   /** Feet of a player by name from the locator, if the server told us (the overworld only). */

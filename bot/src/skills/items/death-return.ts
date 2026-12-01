@@ -11,7 +11,9 @@
 //     while a player is near enough for the spot to be active (`dropClockMs`: measured, a player 6 blocks off ran it,
 //     250 blocks off or nobody near did not). So the walk counts only once within DROP_ACTIVE_RANGE of the spot, and
 //     the time since the death only when the bot respawned that near; walk plus collect must fit in what is left;
-//   - at most DEATH_RETURN_MAX returns a job (a death on the way back, or a second death in the same place, ends it).
+//   - at most DEATH_RETURN_MAX returns a job (a death on the way back, or a second death in the same place, ends it);
+//   - the world does not keep inventories (the game rule keepInventory): with it on nothing dropped, so there is no
+//     walk back and the job goes on from where the bot respawned (`kept`).
 // A player's things fetched with `!recover` (tasks/recover-player.ts) use the same two rules.
 // The walk is the normal nav (its lava, fall and protect rules), a user process: the flee and a guard fight pre-empt
 // it as any command. Nothing here loosens a survival rule.
@@ -75,13 +77,19 @@ export interface DeathReturnInput {
   time: number | undefined;
   /** Returns this job made already. */
   returns: number;
+  /** The world's keepInventory game rule (world/game-rules.ts; undefined: not known, the drops are assumed). */
+  kept?: boolean | undefined;
 }
 
 /** `partly`: lava or fire burned what fell in them; only what was thrown clear is left. */
-export type DeathReturnPlan = { go: true; distance: number; walkTicks: number; collectTicks: number; partly?: true } | { go: false; why: string };
+export type DeathReturnPlan = { go: true; distance: number; walkTicks: number; collectTicks: number; partly?: true } | { go: false; why: string; kept?: true };
 
-/** Whether to walk back for the drops, and with what budget. */
+/** The words for a death in a world that keeps inventories: the bot has all its things. */
+export const KEPT_WORDS = 'I kept my things (the world keeps inventories)';
+
+/** Whether to walk back for the drops, and with what budget. `kept`: no walk, the job goes on. */
 export function deathReturnPlan(i: DeathReturnInput): DeathReturnPlan {
+  if (i.kept === true) return { go: false, why: KEPT_WORDS, kept: true };
   if (i.returns >= DEATH_RETURN_MAX) return { go: false, why: `${i.returns} returns in this job already` };
   const at = i.at;
   if (!at) return { go: false, why: 'the death spot is not known' };

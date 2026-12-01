@@ -115,7 +115,7 @@ export const MapEntitySchema = z.object({
   z: num,
 });
 
-export const MapWaypointSchema = z.object({ name: z.string(), x: num, y: num, z: num });
+export const MapWaypointSchema = z.object({ name: z.string(), x: num, y: num.nullable(), z: num });
 
 export const MapJsonSchema = z
   .object({

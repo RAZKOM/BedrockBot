@@ -9,7 +9,8 @@ the chat levels of [0151](../decisions/0151-message-levels-and-channels.md) and 
 | File | What it holds |
 |---|---|
 | `bot/src/tasks/death-notice.ts` | everything: the parsers (`parseDeathText`, `deathPointOf`, `causeOf`), the lines (`deathLine`, `deathFoundLine`), `DeathNotice` (the sources, the wait, the upgrade, the waypoint, holding the line until the respawn) and `registerDeathNotice` (the afk task's wiring) |
-| `bot/src/tasks/process/locator.ts` | `PlayerLocator.lastSeen(name)`: the last locator position of a player in any dimension, with the dimension (`find` stays the overworld's, for `!come`) |
+| `bot/src/tasks/process/locator.ts` | `PlayerLocator.lastSeen(name)`: the last locator position of a player in any dimension, with the dimension (`find` stays the overworld's, for `!come`) and `falling` when the position before it, within 3 s, was higher |
+| `bot/src/world/game-rules.ts` | `GameRules` and `gameRulesOf(conn)`: the world's game rules as the server sends them (`start_game.gamerules`, `game_rules_changed`); `keepsInventory(conn)`: `keepInventory`, undefined until the server said it |
 | `bot/src/waypoints/store.ts` | the optional `note` of a waypoint (the cause) and `set(..., { at })` (the time of the death, not of an upgrade) |
 | `bot/src/chat/commands-nav.ts` | `!wp <name>` shows the note; `!goto <name>` also finds `nether_` and `end_` names from the overworld and says which dimension to go to first |
 | `bot/src/events/registry.ts`, `health/panel/notes.ts` | the event `life.playerdied` (an alert: a note on Discord and in the panel, a row in Activity) |
@@ -49,6 +50,23 @@ A death point that comes later (the respawn near the bot, up to 6 h after) **upg
 the waypoint moves; a line goes out only when there was no spot at all before (`deathFoundLine`). A point-spot is
 final.
 
+**A fall's spot.** The last position of a fall far from the bot is often its top: the locator bar was not updated on
+the way down (seen on the Realm: the spot said y 150 for a fall that ended on the ground). So a spot from the last
+position (`lastSpot`) is checked against the bot's world (`groundBelow`: down from the feet to the first solid block or
+liquid, in the bot's dimension; undefined as soon as a block on the way is not loaded):
+
+- **ground known below the feet:** the spot is that ground (`stats.ground`), for any cause: what dropped fell there too;
+- **ground not known, and a fall** (`isFall`: `death.fell.*`, `death.attack.fall`) **or a player the bar saw moving
+  down** (`lastSeen().falling`): the spot is `below` (`stats.below`). The line says `in the overworld (fell), on the
+  ground below X Y Z, where I last saw you`; in the overworld the waypoint keeps x and z only (`y: null`, so `!goto`
+  walks to that column's ground, `waypointPosOf`); in the Nether and the End it keeps the y (x and z alone could send a
+  walk onto the Nether's roof). The map screen draws such a waypoint at its column (`asWaypoints` and the map schema
+  take `y: null`; its label then has no height). The game's death point upgrades it as any spot from the last position;
+- **else** the last position as it is.
+
+`!recover` on a waypoint of x and z only takes the ground from the bot's world when it has that column, else refuses
+with `recoverColumnLine` (`!goto <wp>` first).
+
 ## The waypoint
 
 `<slug>_death`, the player's name in lower case with any run of other characters than letters, digits, `_` and `-` made one `_`, cut to 19
@@ -69,15 +87,32 @@ One line at the quiet level, topic `death` (`DEATH_TAG`), said in a chat scope o
 | lava, fire, cactus | the middle says what is likely lost (`Lava burns what falls in it: only what landed beside it may be left.`) |
 | the void | `<name>, you fell out of the world near X Z in ...: the void destroys everything that falls in, so nothing is left to fetch` |
 | no spot | `<name>, you died (<cause>) too far away for me to see where. When you come near me I learn the spot (!wp <wp>)` |
+| below a fall | `<name>, you died in the overworld (fell), on the ground below X Y Z, where I last saw you. Your things lie there ...` |
+| keepInventory on | where and how, then `; you kept your things`: `<name>, you died at X Y Z in the overworld (fell); you kept your things`, `<name>, you fell out of the world near X Z in the overworld; you kept your things`, `<name>, you died (fell) too far away for me to see where; you kept your things`. No loss, no fetch advice; the waypoint is kept |
+
+**Kept things.** The world's `keepInventory` is read as the server sends it (`world/game-rules.ts`: `start_game`'s
+`gamerules` at the join, `game_rules_changed` when an operator changes it; BDS 1.26.60 also sends the whole list once
+after the join). The notice reads it when the spot is resolved and keeps it on the record (`DeathNoticeRecord.kept`);
+`!recover` asks that record first, then the rule now. Unknown (not received): today's words. The found line
+(`deathFoundLine`) with it on ends `The waypoint <wp> marks it` instead of the `!goto` advice.
 
 **It waits for the respawn.** The server refuses a `/tell` to a dead player (the route then sends the text to the
 public chat and pauses whispers, `chat.ts onWhisperRefused`), so the line is held until a sign of life since the
 message: `add_player` of that player, a `player_location` with coordinates, or the locator bar showing them again
 (`visible: true` on their handle). Then it waits `DEATH_ALIVE_GRACE_MS` (1 s) more: after a death in another dimension
 the respawn's `add_player` reached the bot about 100 ms before the player was back in the world, and a `/tell` then
-got `commands.generic.noTargetMatch`. With no sign at all it goes after `DEATH_TELL_WAIT_MS` (5 minutes); a player who
-leaves (`player_list` remove) before that gets nothing. A better spot that comes while the line is held rewrites it.
-The event `life.playerdied` (the owner's note) goes at once, not held.
+got `commands.generic.noTargetMatch`. With no sign after `DEATH_TELL_WAIT_MS` (5 minutes) the player is most likely
+still on the death screen, so nothing risks the public chat:
+
+- **the locator bar shows them** (a group handle of theirs): the line waits on, with no limit, for the respawn
+  (`stats.waitedOn`); the bar shows a respawn at any distance;
+- **it does not** (the bar is off, or the player never had a handle): the line is whispered alone (`DEATH_ALONE_TAG`,
+  `to: 'asker'`: a whisper or nothing, tracked without its text, so a refusal is logged and never resent;
+  `stats.sentUnseen`). A refusal still pauses whispers for a minute, as any refused `/tell` does.
+
+A player who leaves (`player_list` remove) before the line goes gets nothing. A better spot that comes while the line
+is held rewrites it. The event `life.playerdied` (the owner's note) goes at once, not held; for a spot below a fall its
+cause reads `fell, on the ground below`.
 
 **Why its registry row is early.** Several modules wrap `chat.say` to watch replies (the kit, mending, `!do`, the test
 bench, the queue). The notice binds `chat.say` before they do, so its line is never taken for a reply to a command.
@@ -91,12 +126,21 @@ and members; a guest's death is counted (`stats.ignored`) and nothing else. `dea
 
 - `bot/test/unit/tasks/death-notice.test.ts`: each fixture case replayed with fake timers (the source, within 1 block
   of the server's position, one line, one event); the exact lines; the source order and the upgrade; held until the
-  respawn, the grace, the 5 minutes, a player who left; the dimensions and one waypoint a player; the roles; the afk
-  task's wiring (a `/tell` command request, `!goto` from the overworld to a Nether death).
-- `bot/test/e2e/hard-death-notice.test.ts` (bds-hard): a member dies near the bot (a 40-block fall), 400 blocks away
-  (`/kill` after `/tp`) and in the Nether (`/kill` on the bedrock roof), and a guest dies; it checks the line, the
-  whisper the member's client gets, the waypoint against the truth pack's `playerDie` position (within 1 block), the
-  map, and prints a timeline of the signs of life and the `/tell` outcomes.
+  respawn, the grace, the 5 minutes (waiting on when the bar shows the player, whispered alone when it does not), a
+  player who left; the dimensions and one waypoint a player; the roles; the game rules (`start_game`, a change, a new
+  session); each line with keepInventory on, off and unknown; a fall's spot (`groundBelow`, the ground known, below,
+  moving down, the Nether, the fixture fall seen from afar); the afk task's wiring (a `/tell` command request, `!goto`
+  from the overworld to a Nether death, the alone whisper refused and never in the public chat, keepInventory from
+  `game_rules_changed` and `!recover`'s refusal).
+- `bot/test/unit/tasks/recover-player.test.ts`: the refusals for kept things and for a waypoint of x and z only.
+- `bot/test/unit/skills/obtain-wear.test.ts`, `bot/test/unit/chat/kit-setbacks.test.ts`: `deathReturn` with
+  keepInventory on (no walk back; the job goes on, or ends without the walk-back advice).
+- `bot/test/e2e/hard-death-notice.test.ts` (bds-hard): keepinventory off: a member dies near the bot (a 40-block fall),
+  400 blocks away (`/kill` after `/tp`) and in the Nether (`/kill` on the bedrock roof), falls 60 blocks 100 and 400
+  blocks away, and a guest dies; keepinventory on: a far death and `!recover`. It checks the line, the whisper the
+  member's client gets, the waypoint against the truth pack's `playerDie` position (within 1 block), the map, the spot
+  before the respawn, and prints a timeline of the signs of life and the `/tell` outcomes. keepinventory is set back
+  as the bot found it at the join.
 
 ## Fetching: `!recover`
 
@@ -116,6 +160,8 @@ sees: [../death.md](../death.md) "Fetching your things". The decision: [0165](..
 
 Before anything moves, `recoverCheck` gives one line or a refusal:
 
+- **Kept, first of all:** with keepInventory on at that death (`DeathNoticeRecord.kept`, else the rule now) and nothing
+  of theirs carried, `recoverKeptLine`, whether `recover` is on or off.
 - **Refused:** the void (the cause, or a spot under the world's floor: y < -64 in the overworld, < 0 elsewhere), the
   End (the spot or the bot there), and a lava lake: `lavaShare` reads the 7 x 7 cells at the feet and one below from the
   bot's world (only in the bot's dimension, at least 20 known), and 60 % lava or more (`LAVA_LAKE_SHARE`) is a lake.
