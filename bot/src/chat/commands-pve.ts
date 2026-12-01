@@ -16,7 +16,7 @@ import type { Chat, Sender } from './chat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { refusedKillType } from '../tasks/pve.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { classify, entityFeet, normalizeTypeName, reachDistance } from '../skills/combat/hostiles.ts';
+import { classify, entityFeet, isProtected, normalizeTypeName, reachDistance } from '../skills/combat/hostiles.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { EYE_HEIGHT } from '../skills/combat/combat.ts';
 import { SleepController, SLEEP_FROM, SLEEP_UNTIL } from '../skills/survival/sleep.ts';
@@ -56,6 +56,8 @@ export const PVE_COMMANDS = ['follow', 'come', 'stop', 'guard', 'kill', 'sleep']
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 export const KILL_REFUSED = 'refused: I never attack players (PvE only)';
+/** Decision 0162: the village's people and their guards. */
+export const KILL_PROTECTED = 'refused: I never attack villagers, wandering traders or iron golems';
 const MAX_KILL = 64;
 const MAX_RADIUS = 64;
 
@@ -314,6 +316,10 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       const type = 'error' in s ? '' : resolveItemWord(s.words.join('_'), knownMob);
       if (deps.refused(type)) {
         reply(KILL_REFUSED);
+        return;
+      }
+      if (isProtected(type)) {
+        reply(KILL_PROTECTED);
         return;
       }
       // several words are one mob type only when it is one the bot knows (`cave spider`); `zombie x` stays a usage error

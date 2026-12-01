@@ -40,7 +40,7 @@ import type { Logger } from '../../log.ts';
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import { EYE_HEIGHT, type FightResult } from './combat.ts';
-import { aimPoint, bareType, classify, entityFeet, entitySize, isArcher, isCreeper, isFlying, isPlayerEntity, RANGED_TYPES, reachDistance, type MobTracker } from './hostiles.ts';
+import { aimPoint, bareType, classify, entityFeet, entitySize, isArcher, isCreeper, isFlying, isPlayerEntity, isProtected, RANGED_TYPES, reachDistance, type MobTracker } from './hostiles.ts';
 import { PROBE_GOAL_R, type PathVerdict } from './pathReach.ts';
 
 /** Eye-to-box distance that counts as "within reach now". */
@@ -132,7 +132,7 @@ export function wearsGold(world: object): boolean {
 
 /** Hostiles, plus neutral mobs that hit or target the bot. Never players, items or passive mobs. */
 export function isThreat(h: Pick<TargetingHost, 'mobs'> & { readonly d?: { readonly world: object } }, e: EntityInfo): boolean {
-  if (isPlayerEntity(e)) return false;
+  if (isPlayerEntity(e) || isProtected(e.type)) return false; // decision 0162: never a villager or an iron golem
   const st = h.mobs.get(e.runtimeId);
   if (st?.dead) return false;
   const cls = classify(e.type);

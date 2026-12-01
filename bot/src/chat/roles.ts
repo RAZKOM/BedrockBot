@@ -99,6 +99,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   inv: 'guest',
   role: 'guest',
   queue: (a) => (['', 'list', 'status'].includes(first(a)) ? 'guest' : 'member'),
+  trades: (a) => (first(a) === 'near' ? 'member' : 'guest'), // decision 0162: the memory is read-only; `near` walks to the villagers
   // the owner's alone
   run: 'owner',
   test: 'owner',
@@ -127,7 +128,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   kill: 'member', land: 'member', learn: 'member', mend: 'member', milk: 'member', mine: 'member', nether: 'member',
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',
   portal: 'member', quarry: 'member', repair: 'member', resume: 'member', rockets: 'member', say: 'member',
-  select: 'member', shelter: 'member', smelt: 'member', stock: 'member', stop: 'member', top: 'member', tunnel: 'member',
+  select: 'member', shelter: 'member', smelt: 'member', stock: 'member', stop: 'member', top: 'member', trade: 'member', tunnel: 'member',
   unload: 'member', wp: 'member', yes: 'member',
 };
 

@@ -88,7 +88,7 @@ describe('roles: the pure parts', () => {
     for (const n of ['run', 'test', 'quit']) expect(requiredRole(n, ['x'])).toBe('owner');
     expect(requiredRole('say', ['hello'])).toBe('member');
     expect(requiredRole('nosuchcommand')).toBe('owner'); // closed by default
-    expect(GUEST_COMMANDS).toEqual(['help', 'commands', 'status', 'pos', 'health', 'inv', 'role', 'queue']);
+    expect(GUEST_COMMANDS).toEqual(['help', 'commands', 'status', 'pos', 'health', 'inv', 'role', 'queue', 'trades']);
   });
 
   it('a queued line is checked against the role of whoever queues it', () => {
@@ -182,10 +182,10 @@ describe('the one check in the dispatch (the afk registry; the console an owner,
 
   it('a guest: the read-only commands; anything else refused once per 10 min, an unknown command ignored', () => {
     const b = bot();
-    expect(b.send(line('chat', 'Mallory', '!goto 1 2 3'))).toEqual(["!goto: only the bot's owners and members may use it; you may use !help, !commands, !status, !pos, !health, !inv, !role, !queue (an owner adds members with !set members)"]);
+    expect(b.send(line('chat', 'Mallory', '!goto 1 2 3'))).toEqual(["!goto: only the bot's owners and members may use it; you may use !help, !commands, !status, !pos, !health, !inv, !role, !queue, !trades (an owner adds members with !set members)"]);
     expect(b.send(line('whisper', 'Mallory', '!set guardRadius 8'))).toEqual([]); // told once already
     expect(b.send(line('chat', 'Mallory', '!nosuch'))).toEqual([]);
-    expect(b.send(line('chat', 'Mallory', '!role'))[0]).toBe('you are not an owner or a member: only !help, !commands, !status, !pos, !health, !inv, !role, !queue');
+    expect(b.send(line('chat', 'Mallory', '!role'))[0]).toBe('you are not an owner or a member: only !help, !commands, !status, !pos, !health, !inv, !role, !queue, !trades');
     expect(b.send(line('chat', 'Mallory', '!queue'))[0]).toMatch(/^queue: /);
     expect(b.send(line('chat', 'Mallory', '!queue add !pos'))).toEqual([]); // refused, told already
     expect(b.settings.get('guardRadius')).toBe(16);
