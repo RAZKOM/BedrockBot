@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HealthServer } from '../../../src/connection/health.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import { applyDelta, type DeltaOp, type Json } from '../../../src/health/panel/client/delta.ts';
-import { parseEventId, StreamHub } from '../../../src/health/panel/stream.ts';
+import { parseEventId, sees, StreamHub } from '../../../src/health/panel/stream.ts';
 import { HEARTBEAT_EVENT, HELLO_EVENT, STATE_TOPIC, type StreamHello } from '../../../src/health/panel/shared.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { onFetchablePort, openSse, type SseStream } from './panel-sse.ts';
@@ -130,6 +130,46 @@ describe('stream hub', () => {
     expect(data<StreamHello>(await s5.next(HELLO_EVENT)).resumed).toBe(false);
     expect(data<{ snap: Json }>(await s5.next('state')).snap).toEqual({ n: 9, pad }); // the loop left n at 9; open() reads it
     expect(hub.stats().resumed).toBe(2);
+  });
+
+  it('a message to one person reaches that person\'s streams and the owners\' only, live and in a replay; a fresh stream gets its own snapshot', async () => {
+    // who a stream is for: the test names it in a header (the panel reads the signed-in device)
+    const hub = new StreamHub({ boot: 'b4', audience: (req: IncomingMessage) => {
+      const who = req.headers['x-who'];
+      return who === 'owner' ? { all: true, keys: new Set(['player:steve']) } : who ? { all: false, keys: new Set([String(who)]) } : undefined;
+    } });
+    const said: { to?: string; text: string }[] = [];
+    const t = hub.topic('chat', { kind: 'event', named: true, snapshot: (aud) => said.filter((l) => sees(aud, l.to)).map((l) => l.text) });
+    expect(() => hub.topic('st', { kind: 'state', read: () => 1 }).publishTo('x', 1)).toThrow(/only an event topic/);
+    const base = await serve(hub);
+    const say = (text: string, to?: string): void => {
+      said.push({ text, ...(to ? { to } : {}) });
+      if (to) t.publishTo(to, { text });
+      else t.publish({ text });
+    };
+    say('food: ate 1 bread');
+    say('guardRadius = 8', 'player:steve');
+    const owner = await sse(`${base}/api/stream?topics=chat`, { 'x-who': 'owner' });
+    const alex = await sse(`${base}/api/stream?topics=chat`, { 'x-who': 'player:alex' });
+    const nobody = await sse(`${base}/api/stream?topics=chat`);
+    expect(data<{ snap: string[] }>(await owner.next('chat')).snap).toEqual(['food: ate 1 bread', 'guardRadius = 8']);
+    const first = await alex.next('chat');
+    expect(data<{ snap: string[] }>(first).snap).toEqual(['food: ate 1 bread']);
+    expect(data<{ snap: string[] }>(await nobody.next('chat')).snap).toEqual(['food: ate 1 bread']);
+    say('people: Alex (...1234)', 'player:steve');
+    say('pos 1 2 3', 'player:alex');
+    say('arrived');
+    expect(data<{ text: string }>(await owner.next('chat')).text).toBe('people: Alex (...1234)');
+    expect(data<{ text: string }>(await owner.next('chat')).text).toBe('pos 1 2 3');
+    expect(data<{ text: string }>(await alex.next('chat')).text).toBe('pos 1 2 3');
+    expect(data<{ text: string }>(await alex.next('chat')).text).toBe('arrived');
+    expect(data<{ text: string }>(await nobody.next('chat')).text).toBe('arrived');
+    expect(alex.messages.map((m) => m.data).join('\n')).not.toContain('1234');
+    // a resume after the member's snapshot: the replay keeps whom each line was for
+    const again = await sse(`${base}/api/stream?topics=chat&last=${first.id}`, { 'x-who': 'player:alex' });
+    expect(data<StreamHello>(await again.next(HELLO_EVENT)).resumed).toBe(true);
+    expect([data<{ text: string }>(await again.next('chat')).text, data<{ text: string }>(await again.next('chat')).text]).toEqual(['pos 1 2 3', 'arrived']);
+    expect(again.messages.map((m) => m.data).join('\n')).not.toContain('1234');
   });
 
   it('the sampler pushes while a stream listens; a quiet stream gets heartbeats', async () => {

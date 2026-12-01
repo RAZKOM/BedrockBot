@@ -149,10 +149,15 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     await until(() => Promise.resolve(fake!.readies >= 1 ? true : undefined), 30_000, 'READY at the fake gateway', 100);
     const id = fake!.frames.find((f) => f.op === 2)!;
     expect(id.d).toMatchObject({ token: TOKEN, intents: DISCORD_INTENTS });
+    const at = cli!.output().length;
     const status = (await cmd('!discord')).join(' | ');
-    expect(status).toMatch(/discord bot: on, token set \(BEDROCKBOT_DISCORD_TOKEN\); gateway ready/);
-    expect(status).toMatch(/1 user, 1 channel, notes channel \.\.\.3636/);
-    expect(status).not.toContain(OWNER);
+    expect(status).toMatch(/^discord: connected; knows 1 person/); // the plain line alone
+    expect(status).not.toContain(' | ');
+    // the diagnostics go to the log (and the panel's Advanced, Discord)
+    const diag = await until(() => Promise.resolve(cli!.output().slice(at).includes('notes channel') ? cli!.output().slice(at) : undefined), 10_000, "!discord's diagnostics in the log", 100);
+    expect(diag).toMatch(/discord bot: on, token set \(BEDROCKBOT_DISCORD_TOKEN\); gateway ready/);
+    expect(diag).toMatch(/1 user, 1 channel, notes channel \.\.\.3636/);
+    expect(status + diag).not.toContain(OWNER);
     note(`connect: IDENTIFY ${((id.at - t0) / 1000).toFixed(1)} s after the start; ${status}`);
   }, 60_000);
 
@@ -273,10 +278,10 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
       const j = (await jobs()).find((x) => x.id === id);
       return j && j.state !== 'running' && j.state !== 'waiting' ? j : undefined;
     }, 30_000, 'the job ended', 100);
-    expect(during.join(' ')).toMatch(/discord bot: on/);
+    expect(during.join(' ')).toMatch(/^discord: connected/);
     expect(end.state).toBe('failed');
     expect(end.end).toMatch(/zzqxtest/);
-    expect(end.end).not.toMatch(/discord bot/);
+    expect(end.end).not.toMatch(/discord/);
     note(`own lines: queued !goto zzqxtest, the panel's !discord status ${((sentAt - end.startedAt!) / 1000).toFixed(1)} s after it started: #${id} ${end.state} after ${((end.endedAt! - end.startedAt!) / 1000).toFixed(1)} s: ${end.end}`);
   }, 150_000);
 
@@ -325,9 +330,11 @@ describe.skipIf(!E2E)('core: the Discord bot (Track D1)', () => {
     // every answer went to the interactions; the end note of the job the test before queued may land meanwhile
     const answerPosts = fake!.posts.slice(posts0).filter((p) => !/^Job #\d+ /.test((typeof p.body.content === 'string' ? p.body.content : '')));
     expect(answerPosts.map((p) => ({ path: p.path, body: p.body }))).toEqual([]);
-    const status = (await cmd('!discord')).join(' | ');
+    const at = cli!.output().length;
+    await cmd('!discord');
+    const status = await until(() => Promise.resolve(cli!.output().slice(at).includes('slash commands') ? cli!.output().slice(at) : undefined), 10_000, "!discord's slash line in the log", 100);
     expect(status).toMatch(/slash commands 10 for DMs and 1 server/);
-    note(`slash: registered ${puts.length} scopes; /status type ${String(stCb.body.type)} ${((stCb.at - t) / 1000).toFixed(2)} s after the interaction: ${stText.replace(/\n/g, ' ').slice(0, 160)}; the stranger and /run quit ephemeral; autocomplete 'qu' offered ${offered.join(', ')}; the stranger's none; /run discord setup (${upsOf(su).length} follow-ups): ${said.replace(/\n/g, ' / ').slice(0, 400)}; ${status.split(' | ').at(-1)}`);
+    note(`slash: registered ${puts.length} scopes; /status type ${String(stCb.body.type)} ${((stCb.at - t) / 1000).toFixed(2)} s after the interaction: ${stText.replace(/\n/g, ' ').slice(0, 160)}; the stranger and /run quit ephemeral; autocomplete 'qu' offered ${offered.join(', ')}; the stranger's none; /run discord setup (${upsOf(su).length} follow-ups): ${said.replace(/\n/g, ' / ').slice(0, 400)}; ${/slash commands[^\n]*/.exec(status)?.[0] ?? ''}`);
   }, 90_000);
 
   it('secret: the token is in no output, state, reply or stored event', async () => {

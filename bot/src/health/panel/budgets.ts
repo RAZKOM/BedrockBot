@@ -100,6 +100,12 @@ export const PANEL_BUDGETS = {
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */
   event: 2_000,
   /**
+   * The chat topic's snapshot: the newest 100 bot-chat lines (index.ts CHAT_KEEP) a page gets when its stream opens (a
+   * reload, a phone that comes back after the replay ring lost its place; docs/panel.md "The bot chat"). 100 lines of
+   * about 480 characters, near the longest the game takes: 52 881 bytes measured.
+   */
+  chat: 60_000,
+  /**
    * Decision 0062: one `map` topic message. A walk across a chunk border loads a row of 21 tiles: about
    * 1.4 KB each on generated terrain, 3.6 KB each in the synthetic worst case (random heights over the
    * whole range, 60 names, liquid everywhere, the under-roof layer: 75 KB for the row).

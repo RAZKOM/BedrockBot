@@ -24,6 +24,8 @@ import { channelPermissions } from './discord-setup.ts';
 
 /** `...1234`: all any output shows of an id. */
 export const last4 = (id: string): string => `...${id.slice(-4)}`;
+/** A gamertag as the log shows it (`S***`): members read the panel's log, which must not tie a Discord person to a player. */
+export const maskTag = (name: string): string => `${name.slice(0, 1)}***`;
 
 // ---- the discordUsers setting --------------------------------------------------------------------------------------
 

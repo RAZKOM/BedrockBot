@@ -61,3 +61,35 @@ queue still stopped hours later.
 - A new command needs a line in `COMMAND_ROLES`, or only the owner can use it. The page's preview keeps its own copy
   of the rules (a browser module cannot import the chat's); a guard test runs every command for a member and a guest
   against `COMMAND_ROLES`.
+
+## Addendum: whose replies (2026-12-01)
+
+**Context.** The panel kept one bot-chat list that every signed-in device read. An owner's `!discord people` from the
+panel answered into it, so a member's device showed the Discord names, the last digits of their ids and their
+gamertags; any reply to an owner's command (`!set`, `!panel devices`) did the same, and the log (a member reads the
+Advanced log) held the same text.
+
+**Decision.** A reply to a command goes to the person who sent it, never into a list others read:
+
+1. A command carries its sender's person: the player of a game or panel command (a device signed in by a player), the
+   Discord person (or the player linked to them) of a Discord one, a queued job's `by`.
+2. The panel's bot chat is per audience. A line said by no command, or heard in the game's open chat, is everyone's;
+   any other line is its sender's and every owner's (a command with no person: the owners' alone). Owners read every
+   line, as they read the whole log.
+3. Every other place that shows a command's outcome to more than its sender says only whom a line for the asker
+   alone went to: a queued job's end line `the answer went to <name> only`, the log `(a line for the asker alone; its
+   text is not logged)`.
+4. **The settings that name or identify people are an owner's to read too** (`discordUsers`, `discordChannels`,
+   `discordNotes`, `members`: Discord ids with their gamertags, channel ids, the members' gamertags; roles.ts
+   `OWNER_SETTINGS`), since a member may do everything except settings, roles and the brake. A member's or a guest's
+   `!set`, `!set all` and `!help settings all` leave them out and `!set <one of them>` is refused like a change; the
+   panel's state, page, Help and shared stream carry them for an owner alone (owners' streams get them on an `owner`
+   topic); the panel's Discord diagnostics (list sizes, a channel's last digits) are an owner's; the events, the logs and
+   the queue's view show `!set discordUsers ***` and `!discord add ***`; the Discord bot's log masks a gamertag to its
+   first letter (`S***`), because members read the panel's log. The rest of the settings stay readable by a member,
+   read-only: they show how the bot behaves, and the option is simply absent where it would identify someone.
+
+**Consequences.** The stream's shared `state` topic carries no chat; a `chat` event topic delivers each line to its
+audience, and a stream that opens gets the newest 100 its device reads (docs/panel.md "The bot chat"). A role change
+reaches an open stream when it reconnects. A setting that names people is changed and read by an owner alone; the
+other settings stay readable by a member.

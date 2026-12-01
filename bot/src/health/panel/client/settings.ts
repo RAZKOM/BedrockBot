@@ -5,6 +5,7 @@
 // one chat command; only the owner changes settings (the page greys them for anyone else, the server refuses).
 import { orElse, type El } from './dom.ts';
 import { modeChanges, modeOf, setCommand, settingActions, settingVisible, type ModeDef } from './menu.ts';
+import { OWNER_TOPIC } from '../shared.ts';
 import type { Lite, Page } from './page.ts';
 import type { CheckKind } from './preview.ts';
 
@@ -90,8 +91,8 @@ export function setupSettings(page: Page): (s: Lite) => void {
       page.preview({ title: `Mode ${m}`, cmd: `!mode ${m}`, checks });
     });
 
-  return (s) => {
-    for (const r of s.settings) {
+  function take(rs: Lite['settings']): void {
+    for (const r of rs) {
       vals[r.key] = r.value;
       const src = doc.querySelector(`[data-src="${r.key}"]`);
       if (src && src.textContent !== r.source) src.textContent = r.source;
@@ -101,6 +102,15 @@ export function setupSettings(page: Page): (s: Lite) => void {
         if (inp.checked !== (r.value === 'on')) inp.checked = r.value === 'on';
       } else if (inp.value !== r.value) inp.value = r.value;
     }
+  }
+  // an owner's settings (not in the shared state)
+  page.listen(OWNER_TOPIC, (data) => {
+    const m = JSON.parse(data) as { snap?: { settings: Lite['settings'] }; settings?: Lite['settings'] };
+    take(m.snap?.settings ?? m.settings ?? []);
+    filter();
+  });
+  return (s) => {
+    take(s.settings);
     filter();
     const now = modeOf(modes, vals);
     ui.text('mode-now', now);

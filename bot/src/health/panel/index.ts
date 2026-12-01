@@ -17,7 +17,7 @@ import { senderLabel } from '../../chat/chat.ts';
 import type { TagLike } from '../../chat/levels.ts';
 import { formatStatus } from '../../chat/commands.ts';
 import type { Settings } from '../../config/resolve.ts';
-import type { RuntimeSettings } from '../../config/settings.ts';
+import { formatSettingValue, type RuntimeSettings, type SettingKey } from '../../config/settings.ts';
 import type { Connection } from '../../connection/connection.ts';
 import { HealthServer } from '../../connection/health.ts';
 import type { Metrics } from '../../connection/metrics.ts';
@@ -37,10 +37,10 @@ import { MapLive } from '../map/live.ts';
 import { FaceStore } from './faces.ts'; // decision 0161: the players' faces
 import { PositionsLive } from './positions.ts'; // decision 0161: the live positions
 import type { BlockColours } from './icons/colours.ts';
-import { isLoopbackInterface, panelAuth, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
+import { isLoopbackInterface, panelAuth, principalOf, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
 import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
-import { newScope, currentScope } from '../../chat/scope.ts';
-import { aRole, hideSignInCode, roleAllows, type Role } from '../../chat/roles.ts';
+import { newScope, currentScope, personOf, playerPerson } from '../../chat/scope.ts';
+import { aRole, hideCommandText, isOwnerSetting, OWNER_SETTINGS, roleAllows, type Role } from '../../chat/roles.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
 import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type PanelState } from './state.ts'; // buildPanelHelp; decision 0061: liteState for the stream
@@ -53,9 +53,9 @@ import { viaPanel } from '../../events/actor.ts';
 import { events as eventBus, type EventBus } from '../../events/bus.ts'; // decision 0061: the events topic
 import { formatEvent } from '../../events/registry.ts';
 import { clientModules } from './assets.ts'; // decision 0061: the page's browser modules
-import { StreamHub, type Topic } from './stream.ts'; // decision 0061: the push channel
+import { sees, StreamHub, type StreamAudience, type Topic } from './stream.ts'; // decision 0061: the push channel
 import { PANEL_BUDGETS } from './budgets.ts';
-import { EVENTS_TOPIC, STATE_SAMPLE_MS, STATE_TOPIC } from './shared.ts';
+import { CHAT_TOPIC, EVENTS_TOPIC, OWNER_TOPIC, STATE_SAMPLE_MS, STATE_TOPIC } from './shared.ts';
 import { StorageLive } from './storage.ts'; // decision 0065: storage as a database
 import { JobsLive } from './jobs.ts'; // the job queue and the standing goals
 import { goalsOf, queueOf } from '../../chat/commands-queue.ts';
@@ -107,41 +107,95 @@ export function panelUrls(host: string, port: number, ifaces: NodeJS.Dict<Networ
   return [...new Set([...lan, `http://127.0.0.1:${port}/`])];
 }
 
-/** The bot's own chat (everything Chat.say sends), newest last. */
+/** The config token (a script's Bearer): an owner; also who the panel's own callers run as. */
+const TOKEN_WHO: PanelPrincipal = { role: 'owner', name: 'token' };
+/** A stream key no person has: a message for it reaches owners' streams alone (they read every key). */
+const OWNERS_ONLY = 'owners';
+
+/** Lines of the bot chat kept for each audience (everyone's, and each person's own): what a page that opens gets. */
+export const CHAT_KEEP = 100;
+/** Lines in the state's `chat` (GET /api/state, the page's first paint and its poll). */
+export const CHAT_STATE = 30;
+/** People whose own lines are kept at once (the one quiet longest goes first). */
+const CHAT_PEOPLE = 32;
+
+interface TapLine extends PanelChatLine {
+  id: number;
+  /** The person it is for (chat/scope.ts personOf; '' a command of nobody the panel knows: the owners'); absent: everyone. */
+  to?: string;
+  /** The command scope it was said in. */
+  scope?: number;
+  /** For its asker alone (a sign-in reply): only in that command's answer, never in a list. */
+  private?: boolean;
+}
+
+/**
+ * The bot's own chat (everything Chat.say sends), newest last, by audience (decision 0155 "Addendum: whose replies"):
+ * a line said in the public game chat, or by no command (a chore, an alert), is everyone's; a reply to a command that
+ * was not said in the public chat (a whisper, a line the chat's level hides, a `!discord` list) is the sender's, read
+ * on their devices and by the owners. A line for its asker alone (a sign-in reply) is in no list at all.
+ */
 export class ChatTap {
-  private readonly lines: (PanelChatLine & { scope?: number; private?: boolean })[] = [];
+  private readonly shared: TapLine[] = [];
+  private readonly own = new Map<string, TapLine[]>();
+  /** The last lines of every kind, for a command's answer (since()). */
+  private readonly recent: TapLine[] = [];
+  /** Lines added so far (a line's id is its number). */
   total = 0;
   private readonly capacity: number;
+  /** Each listed line as it comes, with whom it is for (the stream's chat topic). */
+  onLine: ((line: PanelChatLine, to: string | undefined) => void) | undefined;
 
-  constructor(capacity = 30) {
+  constructor(capacity = CHAT_KEEP) {
     this.capacity = capacity;
   }
 
   /** Every line the chat says, at the panel's level (`verbosePanel`, docs/chat-style.md "Levels and channels"). */
   attach(chat: Pick<Chat, 'onSaid' | 'channelShows'>): void {
     chat.onSaid((l) => {
-      // decision 0155: a line for its asker alone (a sign-in reply) is kept for that command's answer, never listed
-      if (l.private || chat.channelShows('panel', l.level, l.topic)) this.add(l.text, l.sent, Date.now(), l.private ? currentScope()?.id : undefined);
+      const s = currentScope();
+      if (l.private) {
+        this.add(l.text, l.sent, { private: true, ...(s ? { scope: s.id } : {}) }); // only for that command's answer
+        return;
+      }
+      if (!chat.channelShows('panel', l.level, l.topic)) return;
+      const everyone = s === undefined || (l.sent && l.to === undefined); // no command's, or heard in the public chat
+      this.add(l.text, l.sent, { ...(s ? { scope: s.id } : {}), ...(everyone ? {} : { to: personOf(s) ?? '' }) });
     });
   }
 
-  /** `privateTo`: the scope whose answer alone may show it. */
-  add(text: string, sent: boolean, ts = Date.now(), privateTo?: number): void {
-    this.lines.push({ ts, text, sent, ...(privateTo !== undefined ? { scope: privateTo, private: true } : {}) });
-    this.total++;
-    if (this.lines.length > this.capacity) this.lines.splice(0, this.lines.length - this.capacity);
+  /** `o.to`: the person it is for; `o.private`: only for the answer of command scope `o.scope`. */
+  add(text: string, sent: boolean, o: { to?: string; scope?: number; private?: boolean } = {}, ts = Date.now()): void {
+    const line: TapLine = { id: ++this.total, ts, text, sent, ...o };
+    push(this.recent, line, 64);
+    if (line.private) return;
+    if (line.to === undefined) push(this.shared, line, this.capacity);
+    else {
+      const mine = this.own.get(line.to) ?? [];
+      this.own.delete(line.to); // the newest person last: the one quiet longest goes first
+      this.own.set(line.to, mine);
+      push(mine, line, this.capacity);
+      if (this.own.size > CHAT_PEOPLE) this.own.delete(this.own.keys().next().value!);
+    }
+    this.onLine?.({ id: line.id, ts, text, sent }, line.to);
   }
 
-  /** Lines added after `total` was `mark` (a private one only for `scope`). */
+  /** Lines added after `total` was `mark` that the command of scope `scope` may show: its own and everyone's. */
   since(mark: number, scope?: number): string[] {
-    const n = Math.min(this.total - mark, this.lines.length);
-    return n > 0 ? this.lines.slice(-n).filter((l) => !l.private || (scope !== undefined && l.scope === scope)).map((l) => l.text) : [];
+    return this.recent.filter((l) => l.id > mark && ((scope !== undefined && l.scope === scope) || (!l.private && l.to === undefined))).map((l) => l.text);
   }
 
-  /** The bot-chat list every signed-in device sees (no private line). */
-  list(): PanelChatLine[] {
-    return this.lines.filter((l) => !l.private).map(({ ts, text, sent }) => ({ ts, text, sent }));
+  /** The newest `n` lines `aud` reads (everyone's, its own; an owner every listed one), oldest first; `ids` for the chat topic. */
+  list(aud: StreamAudience | undefined, n = CHAT_STATE, ids = false): PanelChatLine[] {
+    const lists = [this.shared, ...[...this.own].filter(([to]) => sees(aud, to)).map(([, ls]) => ls)];
+    const all = lists.length === 1 ? this.shared.slice(-n) : lists.flatMap((ls) => ls.slice(-n)).sort((a, b) => a.id - b.id).slice(-n);
+    return all.map(({ id, ts, text, sent }) => (ids ? { id, ts, text, sent } : { ts, text, sent }));
   }
+}
+
+function push<T>(list: T[], v: T, cap: number): void {
+  list.push(v);
+  if (list.length > cap) list.splice(0, list.length - cap);
 }
 
 export interface PanelDeps {
@@ -165,7 +219,7 @@ export interface PanelDeps {
   /** docs/discord.md: more places notes go (the Discord bot); away mode runs with them too. */
   noteSinks?: readonly NoteSink[];
   /** Decision 0155: the Discord bot, for sign-in codes by direct message and a Discord user's role now. */
-  discordLogin?: DiscordCodeSender & { whoIs(id: string): { role: Role } };
+  discordLogin?: DiscordCodeSender & { whoIs(id: string): { role: Role; player?: string } };
 }
 
 export interface Panel {
@@ -176,7 +230,8 @@ export interface Panel {
   start(health: HealthServer | undefined): Promise<boolean>;
   stop(): Promise<void>;
   urls(): string[];
-  state(): PanelState;
+  /** The state as `who` sees it (its bot chat: everyone's lines and its own); undefined: as the token; null: nobody's own lines. */
+  state(who?: PanelPrincipal | null): PanelState;
   /** Run a command line as `who` (a device, the token); without one as the first owner (the bot's own callers). */
   run(text: string, who?: PanelPrincipal): CommandResult;
   /** Decision 0155: the signed-in devices and the codes waiting. */
@@ -215,7 +270,7 @@ export function setupPanel(d: PanelDeps): Panel {
   const { conn, metrics, chat, built, runningTask, log } = d;
   const plan = planPanel(d.settings.healthPort, d.settings.panel);
   const logs = new LogRing(200);
-  const replies = new ChatTap(30);
+  const replies = new ChatTap();
   const walking = runningTask as WalkingTask;
   const clock = plan.mode === 'off' ? undefined : built.ctx.clock(); // created before connecting (passive listener)
   replies.attach(chat); // every reply the bot says, also when the panel is off (cheap)
@@ -228,6 +283,17 @@ export function setupPanel(d: PanelDeps): Panel {
     return d.discordLogin?.whoIs(s.id).role ?? 'guest';
   };
   const devices = new DeviceBook({ file: devicesFileOf(d.runtime?.file), roleOf: roleOfSubject, log });
+  /** Who the panel knows a request's sender as: the person keys whose replies it reads (CommandScope.person). */
+  const personsOf = (who: PanelPrincipal): string[] => {
+    const s = who.device?.subject;
+    if (s?.kind === 'player') return [playerPerson(s.name)];
+    if (s?.kind === 'discord') {
+      const as = d.discordLogin?.whoIs(s.id).player; // a Discord user who plays as a gamertag reads that player's too
+      return [`discord:${s.id}`, ...(as ? [playerPerson(as)] : [])];
+    }
+    return ['token'];
+  };
+  const audienceOf = (who: PanelPrincipal | null): StreamAudience | undefined => (who ? { all: who.role === 'owner', keys: new Set(personsOf(who)) } : undefined);
   const auth = panelAuth({ token: plan.token, tokenLogin: () => d.runtime?.get('panelTokenLogin') !== false, loopback: isLoopbackInterface(plan.host), book: devices });
 
   // ---- what the statuses need beyond the existing closures (passive listeners, only when the panel serves)
@@ -272,7 +338,20 @@ export function setupPanel(d: PanelDeps): Panel {
   };
 
   let away: AwayLive | undefined; // away mode (made below, with the hub)
-  const state = (): PanelState =>
+  /** The state without an owner's settings unless `role` is an owner's (decision 0155 "Addendum: whose replies"). */
+  const forRole = (s: PanelState, role: Role | undefined): PanelState => (role === 'owner' ? s : { ...s, settings: s.settings.filter((r) => !isOwnerSetting(r.key)) });
+  /** An owner's settings as the lite state's rows. */
+  const ownerRows = (): { key: string; value: string; source: string }[] =>
+    d.runtime ? OWNER_SETTINGS.map((k) => ({ key: k, value: formatSettingValue(k as SettingKey, d.runtime!.get(k as SettingKey)), source: d.runtime!.source(k as SettingKey) })) : [];
+  /**
+   * The state `who` reads (undefined: as the token, the bot's own callers; null: no one signed in): the bot chat its
+   * person reads, and an owner's settings (roles.ts OWNER_SETTINGS: ids, gamertags) for an owner alone.
+   */
+  const state = (who?: PanelPrincipal | null): PanelState => {
+    const w = who === undefined ? TOKEN_WHO : who;
+    return forRole(stateWith(() => replies.list(audienceOf(w))), w?.role);
+  };
+  const stateWith = (chatLines: () => PanelChatLine[]): PanelState =>
     buildPanelState({
       away: () => away?.state(),
       brake: () => { const b = brakeOf(runningTask)?.data(); return b?.on ? { trigger: b.trigger ?? null, why: b.why ?? '', since: b.since ?? null } : undefined; }, // decision 0152: the alert slot
@@ -307,7 +386,7 @@ export function setupPanel(d: PanelDeps): Panel {
       timeOfDay: () => clock?.timeOfDay,
       settings: d.runtime,
       logs: () => logs.tail(50),
-      chat: () => replies.list(),
+      chat: chatLines,
       commands: () => chat.commandNames(),
       // inventory and statuses
       inventory: () => built.mobility?.world.inventory,
@@ -385,8 +464,19 @@ export function setupPanel(d: PanelDeps): Panel {
     });
 
   // ---- decision 0061: the push channel (GET /api/stream) and its state topic
-  const hub = new StreamHub({ log });
-  const stateTopic = hub.topic(STATE_TOPIC, { kind: 'state', read: () => liteState(state()), sampleMs: STATE_SAMPLE_MS, budget: PANEL_BUDGETS.snapshot, deltaBudget: PANEL_BUDGETS.delta });
+  // decision 0155 "Addendum: whose replies": a stream is for the person its device signed in as
+  const hub = new StreamHub({ log, audience: (req) => audienceOf(principalOf(req) ?? null) });
+  // the state everyone signed in shares carries no chat: the chat topic carries each line to whom it is for
+  const stateTopic = hub.topic(STATE_TOPIC, { kind: 'state', read: () => ({ ...liteState(forRole(stateWith(() => []), undefined)), chat: undefined }), sampleMs: STATE_SAMPLE_MS, budget: PANEL_BUDGETS.snapshot, deltaBudget: PANEL_BUDGETS.delta });
+  // the bot chat (docs/panel.md "The bot chat"): a fresh stream gets the newest CHAT_KEEP lines its person reads, then each line
+  const chatTopic = hub.topic(CHAT_TOPIC, { kind: 'event', named: true, budget: PANEL_BUDGETS.chat, snapshot: (aud) => replies.list(aud, CHAT_KEEP, true) });
+  replies.onLine = (l, to) => (to === undefined ? chatTopic.publish(l) : chatTopic.publishTo(to, l));
+  // an owner's settings (ids, gamertags) are not in the shared state: owners' streams get them here, and after a change
+  const ownerTopic = hub.topic(OWNER_TOPIC, { kind: 'event', named: true, snapshot: (aud) => (aud?.all ? { settings: ownerRows() } : undefined) });
+  const offOwner = d.runtime?.onChange((key) => {
+    if (isOwnerSetting(key)) ownerTopic.publishTo(OWNERS_ONLY, { settings: ownerRows() });
+  });
+  if (offOwner) unsubs.push(offOwner);
   // the events topic (decision 0059, docs/dev/events.md "Live subscription"): every new event as it is
   // recorded, with its display text; a page that connects late asks GET /api/events?since=<id> once
   const eventsTopic = hub.topic(EVENTS_TOPIC, { kind: 'event', budget: PANEL_BUDGETS.event });
@@ -408,9 +498,10 @@ export function setupPanel(d: PanelDeps): Panel {
     if (!line) return { ok: false, replies: [], error: 'no owner to run commands as (owners empty and consoleOwner off)' };
     const as = line.type === 'announcement' ? 'console' : line.source;
     const role = who?.role ?? 'owner';
-    log.info(`panel: ${hideSignInCode(text)} (as ${as}, ${who ? `${who.device ? `device ${who.name}` : 'the token'}, ${aRole(role)}` : 'the bot'})`);
+    log.info(`panel: ${hideCommandText(text)} (as ${as}, ${who ? `${who.device ? `device ${who.name}` : 'the token'}, ${aRole(role)}` : 'the bot'})`);
     const mark = replies.total;
-    const scope = newScope('panel', text, Date.now(), undefined, role);
+    // its replies go to whoever sent it (their devices) and the owners, unless said in the public chat
+    const scope = newScope('panel', text, Date.now(), undefined, role, personsOf(who ?? TOKEN_WHO)[0]);
     viaPanel(() => chat.handle(line, true, scope)); // decision 0059: command.received source panel; typed (the queue holds for it)
     pushSoon(); // decision 0061: the stream shows the effect without waiting for the sampler
     return { ok: true, replies: replies.since(mark, scope.id) };
@@ -600,7 +691,10 @@ export function setupPanel(d: PanelDeps): Panel {
     state,
     run,
     limiter: new RateLimiter(5, 1000),
-    help: () => buildPanelHelp({ commands: () => chat.commandInfo(), settings: d.runtime }), // Help tab
+    help: (who) => {
+      const h = buildPanelHelp({ commands: () => chat.commandInfo(), settings: d.runtime }); // Help tab
+      return who?.role === 'owner' ? h : { ...h, settings: h.settings.filter((r) => !isOwnerSetting(r.key)) };
+    },
     chests: () => chestRows(cache()?.chests.all() ?? [], runningTask.position()), // the memory block's list
     marks: (url) => {
       // chests and herds on the panel's map; decision 0062: the map's window and the block marks

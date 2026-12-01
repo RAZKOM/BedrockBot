@@ -22,6 +22,7 @@ import type { AskBox, AskCard, AskView } from '../../tasks/ask.ts';
 import type { HealthRoute } from '../map/routes.ts';
 import { NoteLimiter, noteFor, NOTES_KEEP, type Note } from './notes.ts';
 import { AWAY_PATH, SW_PATH, TIMELINE_PATH, type AwayDiscord } from './shared.ts';
+import { principalOf } from './auth.ts';
 import type { DiscordSink } from '../notify/discord.ts'; // the notes to Discord too
 
 /** Notes the state carries (the newest). */
@@ -236,7 +237,9 @@ export class AwayLive {
         return true;
       }
       if (path === AWAY_PATH) {
-        send(res, 200, { ...this.state(NOTES_KEEP), limiter: { ...this.limiter.stats, waiting: this.limiter.waiting }, ...this.discordLines() }, head); // the Discord line (masked); the bot's
+        // the Discord lines (masked; the lists' sizes, the notes channel's last digits) are an owner's: they read the settings
+        const owner = (principalOf(req)?.role ?? 'owner') === 'owner';
+        send(res, 200, { ...this.state(NOTES_KEEP), limiter: { ...this.limiter.stats, waiting: this.limiter.waiting }, ...(owner ? this.discordLines() : {}) }, head);
         return true;
       }
       const params = new URL(req.url ?? path, 'http://localhost').searchParams;

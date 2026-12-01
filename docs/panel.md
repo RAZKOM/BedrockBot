@@ -231,14 +231,53 @@ on once the brake is released.
   done job offers Retry (the preview of `!queue retry <id>`). What happened between jobs is the "By
   itself" group. Without the timeline (an old bot) it shows the queue's ended jobs.
 - **Notes**: the newest notes.
-- **Bot chat and replies**: the last 30 lines the bot said (also replies that arrive later, such as
-  `arrived at ...`; `(not sent to the game)` when the chat layer dropped one, docs/chat-style.md "The
-  reply queue").
+- **Bot chat and replies**: the newest 100 lines this device's person may read ("The bot chat" below), also
+  replies that arrive later, such as `arrived at ...`; `(not sent to the game)` when the chat layer dropped one,
+  docs/chat-style.md "The reply queue".
 
 The timeline (`GET /api/timeline`) is fetched when Activity shows, when the window changes, and again
 (at most every 3 s) when the state's `away.mark` moves. The queue arrives on the `jobs` topic, which the
 page always joins (the strip and the preview read it); without a stream it polls `GET /api/jobs` every
 3 s while Activity or Settings shows.
+
+### The bot chat
+
+A reply goes to whoever sent the command, never into a list other people read (decision 0155 "Addendum: whose
+replies"). Who reads a line on the panel:
+
+| The line | Shown on |
+|---|---|
+| said by no command (a chore, an alert, a death, a note) | every signed-in device |
+| heard in the game's open chat (a reply to a command typed in the open chat, `!say`) | every signed-in device: everyone near the bot read it anyway |
+| a reply to a command from the panel, the game (whispered) or Discord, said during the command or later (`arrived at`, the lists `!discord people` and `!discord setup` fetch) | the devices of the person who sent it, and every owner's |
+| a reply to a command with no person (the scripts' token, the console, a job queued from Discord or the console) | every owner's device |
+| a line for the asker alone that the panel never shows (a sign-in code) | no device |
+
+A device's person is the player who signed it in, or the Discord person who did and the player linked to them; a
+command carries its sender's person (`CommandScope.person`, a queued job its `by`). An owner reads every line, as an
+owner reads the whole log. The other places that show a command's outcome follow the same rule: a queued job's end
+line (Jobs, Activity's results, the notes) says `the answer went to Steve only` for such a reply, and the log keeps it
+without its text (the Advanced log is a member's too; a whole Discord id there shows as its last 4 digits).
+
+Where it travels: `/api/state` and the page's embedded state carry the newest 30 lines the viewer reads (the first
+paint and the poll of a browser without a stream). The streams share one `state` topic, so it carries no chat; the
+`chat` topic (an event topic) sends a stream that opens the newest 100 its device reads, `{"snap":[{"id":17,"ts":...,
+"text":"...","sent":true}]}`, then each line `{id, ts, text, sent}` to that audience only. A resume replays the lines
+it missed that its device reads. The page keeps the newest 100 and shows each id once. The server keeps 100 lines
+everyone reads and 100 a person for the last 32 people who sent a command (`index.ts` `ChatTap`).
+
+**Settings that name people.** `discordUsers`, `discordChannels`, `discordNotes` and `members` (Discord ids with their
+gamertags, channel ids, the members' gamertags: `chat/roles.ts` `OWNER_SETTINGS`) are an owner's to read. A member's
+device never gets them: not in `/api/state`, the page's rows, `/api/help`, the shared `state` topic or the replies to
+`!set`; the rows are simply not there. Owners' streams get their values on the `owner` topic (an event topic: the rows
+when a stream opens, again after each change), and the page's Settings fill them from it. Diagnostics' Discord lines
+(`GET /api/away` `discord`, `discordBot`) are an owner's too. The events, the log and the queue show such a command as
+`!set discordUsers ***` or `!discord add ***`.
+
+Why 100: the state held 30, so a page that opened again (a reload, a phone back from sleep past the replay ring)
+showed only the last 30, and a `!discord setup`, a `!build` materials list or a few chores in a row pushed the
+answer a player had just asked for out of it. 100 lines of the longest text are about 53 KB once, when a stream
+opens (the `chat` budget).
 
 ### Items
 
@@ -373,7 +412,7 @@ role may not use (`data-need="member"` or `"owner"` on the control):
 | Role | May |
 |---|---|
 | owner | everything: every command, the settings, the roles and the brake |
-| member | every command except changing the settings (`!set <key> <value>`, `!mode <mode>`, the `!verbose` levels), the roles, the brake (`!brake release`), `!run`, `!test` and `!quit` |
+| member | every command except changing the settings (`!set <key> <value>`, `!mode <mode>`, the `!verbose` levels), the roles, the brake (`!brake release`), `!run`, `!test` and `!quit`; the settings read-only, without those that name people ("The bot chat") and without Diagnostics' Discord lines |
 | anyone else | no panel: a device whose person is neither is signed out, so the sign-in page is all it gets; in the game the read-only commands (`!help`, `!status`, `!pos`, a bare `!queue` ...) |
 
 The preview says the same as the command dispatch (`client/preview.ts` `allowed` mirrors `chat/roles.ts`
@@ -619,7 +658,9 @@ Server-Sent Events behind the same sign-in as every route.
 
 | Topic | Kind | What |
 |---|---|---|
-| `state` | state | the lite state (what `/api/state?lite=1` answers) |
+| `state` | state | the lite state (what `/api/state?lite=1` answers) without the bot chat and the settings that name people |
+| `owner` | event | an owner's settings that name people ("The bot chat"), on owners' streams alone: `{"snap":{"settings":[...]}}` when the stream opens, `{"settings":[...]}` after each change |
+| `chat` | event | the bot chat its device reads ("The bot chat"): `{"snap":[...]}` when the stream opens, then each line; a line for one person reaches only that person's and the owners' streams, live and in a replay (`StreamHub` `audience`, `publishTo`) |
 | `events` | event | every bot event as it is recorded (decision 0059, [events.md](events.md)): the stored record plus its display text, e.g. `{"id":412,"ts":1762300000000,"kind":"command.received","sev":"info","data":{"command":"set","text":"!set guardRadius 9","source":"panel","sender":"console"},"text":"!set guardRadius 9 from console (panel)"}`, 200 to 400 bytes |
 
 Other modules add their own topics: `map`, `map-live` and `positions` ([map.md](map.md); `positions`, the bot, the
@@ -797,6 +838,7 @@ page, so a new card raises the piece it lives in. Raise a number only with the r
 | `snapshot`: a state snapshot (= the lite poll) | 24 200 (decision 0158's four Discord role rows took the worst case to 24 089; 24 000 before) | 24 089 (2026-11-30, with decision 0158; 19 569 when last written here) | 7.6 to 12.5 KB | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `delta`: one state delta on a busy second | 4 000 | 682 (14 ops) | 340 to 660 | `panel-budgets`, `panel-stream`, a log warning once at run time |
 | `event`: one message on the `events` topic | 2 000 | - | 242 | `panel-stream`, a log warning once at run time |
+| `chat`: the `chat` topic's snapshot (the newest 100 bot-chat lines a device reads) | 60 000 | 52 881 (100 lines of about 480 characters) | - | `panel-budgets`, a log warning once at run time |
 | `mapMessage`: one `map` topic message (decision 0062) | 96 000 | 75 259 (21 synthetic worst-case tiles) | 1.0 KB (1 tile) to 39 KB (27 tiles) | `panel-budgets`, `map-live`, `panel-map`, a log warning once |
 | `mapLive`: a `map-live` snapshot | 24 000 | 13 894 | - | `panel-budgets`, `map-live`, a log warning once |
 | `mapLiveDelta`: a `map-live` delta on a busy second | 4 000 | 1 276 | - | `panel-budgets`, a log warning once |
@@ -935,8 +977,8 @@ the game. Every panel command is logged first: `panel: !wp set panel (as Steve, 
 
 Replies are captured by wrapping the chat instance's `say` (everything the bot says goes through it),
 so they also go to the game chat, exactly as when the owner typed the command there. The replies said
-during the call come back in the response; later ones (`arrived at`, `kill zombie: 3/3 done`) appear
-in `chat` with the next state (pushed, or the next poll).
+during the call come back in the response; later ones (`arrived at`, `kill zombie: 3/3 done`) appear in the
+bot chat of the sender's devices ("The bot chat": the `chat` topic, or the next poll's `chat`).
 
 Discord is a second door to the same path (ADR 0118, [discord.md](discord.md)): a command from an allowed Discord
 user is one chat line through `Chat.handle` with that user's role (decision 0155: a bare id in `discordUsers` an
@@ -978,7 +1020,7 @@ events and the logs). The bot account's sign-in tokens (prismarine-auth cache) a
 
 | File | What |
 |---|---|
-| `health/panel/index.ts` | `setupPanel` (wiring, `!panel`), `planPanel` (where it serves), `panelLine` (the owner a command runs as), `panelUrls`, `ChatTap` (the bot's replies: the lines at or under `verbosePanel`, default `verbose`, chat-style.md "Levels and channels"); decision 0061: the stream hub and its `state` topic (`panel.hub`, `panel.stateTopic`), the push after a command, the route list other modules add to (`panel.use`) |
+| `health/panel/index.ts` | `setupPanel` (wiring, `!panel`), `planPanel` (where it serves), `panelLine` (the owner a command runs as), `panelUrls`, `ChatTap` (the bot's replies: the lines at or under `verbosePanel`, default `verbose`, chat-style.md "Levels and channels", each kept for its audience, "The bot chat", and the `chat` topic); decision 0061: the stream hub and its `state` topic (`panel.hub`, `panel.stateTopic`), the push after a command, the route list other modules add to (`panel.use`) |
 | `health/panel/auth.ts` | `checkRequest` (the device cookie, the token as recovery, loopback Host, POST rules), `panelAuth` (the health server hook; the sign-in page on a 401 at `/`; a signed-out device's streams end), `signInRoutes` (`/api/me`, `/api/login/*`, `/api/devices*`), `RateLimiter` |
 | `health/panel/devices.ts` | decision 0155: `DeviceBook` (the pending sign-ins and their codes, the wrong-try locks, the devices, their file), `deviceLabel`, `devicesFileOf` |
 | `health/panel/signin.html` | decision 0155: the sign-in page (plain HTML, its own small script; light and dark) |

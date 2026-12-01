@@ -2,9 +2,13 @@
 // weather, flight, milk, rockets, elytra, deaths; Connection, Fights, World memory, Planner), Processes (the stack
 // with Stop per user process, the raw status line) and the bot chat in Activity. Each node is written only when its
 // text or (for the stack) its signature changed.
+import { CHAT_TOPIC, type PanelChatLine } from '../shared.ts';
 import { atBottom, dur, nice, num } from './dom.ts';
 import { stackActions } from './menu.ts';
 import type { Lite, Page } from './page.ts';
+
+/** Bot-chat lines a page keeps (the server's CHAT_KEEP). */
+const CHAT_SHOW = 100;
 
 export function setupCards(page: Page): (s: Lite) => void {
   const { ui } = page;
@@ -109,11 +113,26 @@ export function setupCards(page: Page): (s: Lite) => void {
     text('k-last', k?.lastDisconnect ?? 'none');
   }
 
-  function chat(s: Lite): void {
+  // docs/panel.md "The bot chat"
+  let lines: PanelChatLine[] = [];
+  function drawChat(): void {
     const ch = ui.need('chat');
     const follow = atBottom(ch);
-    text('chat', s.chat.map((c) => `${new Date(c.ts).toLocaleTimeString()} ${c.text}${c.sent ? '' : '  (not sent to the game)'}`).join('\n'));
+    text('chat', lines.map((c) => `${new Date(c.ts).toLocaleTimeString()} ${c.text}${c.sent ? '' : '  (not sent to the game)'}`).join('\n'));
     if (follow) ch.scrollTop = ch.scrollHeight;
+  }
+  function takeChat(ls: readonly PanelChatLine[], whole: boolean): void {
+    lines = whole ? [...ls] : [...lines, ...ls.filter((l) => !lines.some((x) => x.id === l.id))];
+    if (lines.length > CHAT_SHOW) lines = lines.slice(-CHAT_SHOW);
+    drawChat();
+  }
+  page.listen(CHAT_TOPIC, (data) => {
+    const m = JSON.parse(data) as { snap?: PanelChatLine[] } & Partial<PanelChatLine>;
+    if (m.snap) takeChat(m.snap, true);
+    else if (typeof m.id === 'number') takeChat([m as PanelChatLine], false);
+  });
+  function chat(s: Lite): void {
+    if (s.chat) takeChat(s.chat, true); // the stream's state carries none: the chat topic does
   }
 
   return (s) => {

@@ -16,6 +16,9 @@
 // replays what it missed from a bounded ring when it can, else it gets `hello {resumed: false}` and a
 // snapshot of each state topic. A state topic with `replay: false` (the map's positions, ten a second) stays out
 // of the ring: a resumed stream gets its snapshot; with `named: true` only a stream that asks for it by name gets it.
+// A message published to one person (`publishTo`: the replies to their own commands) reaches only the streams whose
+// audience names them, and every owner's (decision 0155 "Addendum: whose replies"); the replay ring keeps whom it was
+// for. An event topic may give a fresh stream its recent past first (`snapshot`, per audience: the bot chat a page shows).
 // A quiet stream gets a heartbeat every HEARTBEAT_MS; a client whose
 // socket buffer grows past maxBuffered is dropped (it reconnects and resumes), and at most maxClients
 // streams are open (503 beyond: the page polls instead).
@@ -25,6 +28,13 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { diffJson, type Json } from './client/delta.ts';
 import { HEARTBEAT_EVENT, HEARTBEAT_MS, HELLO_EVENT, STREAM_PATH, type StreamHello } from './shared.ts';
 import type { HealthRoute } from '../map/routes.ts';
+
+/** Who a stream is for: `all` (an owner) gets every message; any other stream the messages for everyone and those to one of `keys`. */
+export interface StreamAudience {
+  all: boolean;
+  /** The person keys of whoever opened it (chat/scope.ts CommandScope.person: `player:<name>`, `discord:<id>`, `token`). */
+  keys: ReadonlySet<string>;
+}
 
 export interface TopicOptions {
   kind: 'state' | 'event';
@@ -43,12 +53,16 @@ export interface TopicOptions {
   replay?: boolean;
   /** true: only a stream that names the topic in ?topics= gets it (a stream with no list gets the others). Default false. */
   named?: boolean;
+  /** event: what a fresh (not resumed) stream of this audience gets first, as `{"snap": value}` (undefined: nothing); the budget applies. */
+  snapshot?: (aud: StreamAudience | undefined) => unknown;
 }
 
 export interface Topic {
   readonly name: string;
   /** state: the new full value (only the change is sent); event: one message. */
   publish(value: unknown): void;
+  /** event: one message for one person (a person key) and the owners only. */
+  publishTo(to: string, value: unknown): void;
   /** state: read() now and publish it (after a command, say). */
   refresh(): void;
 }
@@ -56,6 +70,8 @@ export interface Topic {
 export interface StreamHubOptions {
   /** Streams open at once (default 8); beyond: 503. */
   maxClients?: number;
+  /** Who a stream is for, read when it opens (absent or undefined: only the messages for everyone). */
+  audience?: (req: IncomingMessage) => StreamAudience | undefined;
   /** Bytes a client's socket may hold unsent before it is dropped (default 256 KiB). */
   maxBuffered?: number;
   /** Messages kept for resuming (default 512) and their bytes (default 1 MiB). */
@@ -88,12 +104,20 @@ interface Client {
   res: ServerResponse;
   topics: Set<string>;
   lastWrite: number;
+  aud: StreamAudience | undefined;
 }
 
 interface RingEntry {
   seq: number;
   topic: string;
   text: string;
+  /** The person it was for (publishTo); absent: everyone. */
+  to?: string;
+}
+
+/** Does a stream of `aud` get a message for `to` (undefined: everyone)? */
+export function sees(aud: StreamAudience | undefined, to: string | undefined): boolean {
+  return to === undefined || (aud !== undefined && (aud.all || aud.keys.has(to)));
 }
 
 interface TopicState {
@@ -117,7 +141,8 @@ export function parseEventId(id: string | undefined): { boot: string; seq: numbe
 
 export class StreamHub {
   readonly boot: string;
-  private readonly o: Required<Omit<StreamHubOptions, 'log' | 'boot'>>;
+  private readonly o: Required<Omit<StreamHubOptions, 'log' | 'boot' | 'audience'>>;
+  private readonly audience: StreamHubOptions['audience'];
   private readonly log: Logger;
   private readonly topics = new Map<string, TopicState>();
   private readonly clients = new Set<Client>();
@@ -133,6 +158,7 @@ export class StreamHub {
   constructor(opts: StreamHubOptions = {}) {
     this.boot = opts.boot ?? randomBytes(6).toString('base64url');
     this.log = opts.log ?? silentLogger;
+    this.audience = opts.audience;
     this.o = {
       maxClients: opts.maxClients ?? 8,
       maxBuffered: opts.maxBuffered ?? 256 * 1024,
@@ -153,6 +179,7 @@ export class StreamHub {
     return {
       name,
       publish: (v) => this.publish(name, v),
+      publishTo: (to, v) => this.publishTo(name, to, v),
       refresh: () => this.refresh(name),
     };
   }
@@ -189,6 +216,15 @@ export class StreamHub {
       if (t.opts.deltaBudget && delta.length > t.opts.deltaBudget) this.warnOnce(t, 'delta', delta.length, t.opts.deltaBudget);
     }
     this.emit(t, data);
+  }
+
+  /** Publish one event for one person (and the owners) only. */
+  publishTo(name: string, to: string, value: unknown): void {
+    const t = this.topics.get(name);
+    if (!t) throw new Error(`stream topic ${name} is not registered`);
+    if (t.opts.kind !== 'event') throw new Error(`stream topic ${name}: only an event topic publishes to one person`);
+    if (this.closed) return;
+    this.emit(t, JSON.stringify(value, bigintSafe) ?? 'null', to);
   }
 
   /** state: read the value now and publish it. */
@@ -236,14 +272,20 @@ export class StreamHub {
     }
     const header = req.headers['last-event-id'];
     const last = parseEventId((Array.isArray(header) ? header[0] : header) ?? url.searchParams.get('last') ?? undefined);
+    let aud: StreamAudience | undefined;
+    try {
+      aud = this.audience?.(req);
+    } catch {
+      aud = undefined; // nobody in particular: only the messages for everyone
+    }
 
     // the latest of every state topic first, so a replay ends where a snapshot would
     for (const n of topics) if (this.topics.get(n)!.opts.kind === 'state') this.refresh(n);
-    const replay = this.replayAfter(last, topics);
+    const replay = this.replayAfter(last, topics, aud);
 
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no', connection: 'keep-alive' });
     req.socket.setNoDelay(true);
-    const c: Client = { res, topics, lastWrite: Date.now() };
+    const c: Client = { res, topics, lastWrite: Date.now(), aud };
     this.clients.add(c);
     this.counts.opened++;
     const done = (): void => this.remove(c);
@@ -257,11 +299,25 @@ export class StreamHub {
       for (const e of replay) head += e.text;
       sent += replay.length;
     }
-    // a fresh stream: every state topic's snapshot; a resumed one: those of the topics the ring does not keep
+    // a fresh stream: every state topic's snapshot and each event topic's own (for its audience); a resumed one: the
+    // state snapshots of the topics the ring does not keep
     for (const n of topics) {
       const t = this.topics.get(n)!;
-      if (t.opts.kind !== 'state' || t.lastText === undefined || (replay && t.opts.replay !== false)) continue;
-      const msg = `{"snap":${t.lastText}}`;
+      let msg: string;
+      if (t.opts.kind === 'event') {
+        if (replay || !t.opts.snapshot) continue;
+        try {
+          const snap = t.opts.snapshot(aud);
+          if (snap === undefined) continue; // nothing for this audience
+          msg = `{"snap":${JSON.stringify(snap, bigintSafe) ?? 'null'}}`;
+        } catch (e) {
+          this.log.warn(`panel: stream topic ${n}: ${e instanceof Error ? e.message : String(e)}`);
+          continue;
+        }
+      } else {
+        if (t.lastText === undefined || (replay && t.opts.replay !== false)) continue;
+        msg = `{"snap":${t.lastText}}`;
+      }
       t.stats.snapshots++;
       t.stats.lastSnapshotBytes = msg.length;
       if (t.opts.budget && msg.length > t.opts.budget) this.warnOnce(t, 'snapshot', msg.length, t.opts.budget);
@@ -284,13 +340,13 @@ export class StreamHub {
 
   // ---- internals -----------------------------------------------------------------------------------
 
-  private replayAfter(last: { boot: string; seq: number } | undefined, topics: Set<string>): RingEntry[] | undefined {
+  private replayAfter(last: { boot: string; seq: number } | undefined, topics: Set<string>, aud: StreamAudience | undefined): RingEntry[] | undefined {
     if (last?.boot !== this.boot || last.seq > this.seq) return undefined;
     if (last.seq < this.lost) return undefined; // the ring lost messages after `last` (a topic out of the ring loses none)
-    return this.ring.filter((e) => e.seq > last.seq && topics.has(e.topic));
+    return this.ring.filter((e) => e.seq > last.seq && topics.has(e.topic) && sees(aud, e.to));
   }
 
-  private emit(t: TopicState, data: string): void {
+  private emit(t: TopicState, data: string, to?: string): void {
     this.seq++;
     const text = `id: ${this.boot}.${this.seq}\nevent: ${t.name}\ndata: ${data}\n\n`;
     t.stats.published++;
@@ -298,7 +354,7 @@ export class StreamHub {
     t.stats.maxBytes = Math.max(t.stats.maxBytes, data.length);
     if (t.opts.budget && t.opts.kind === 'event' && data.length > t.opts.budget) this.warnOnce(t, 'message', data.length, t.opts.budget);
     if (t.opts.replay !== false) {
-      this.ring.push({ seq: this.seq, topic: t.name, text });
+      this.ring.push({ seq: this.seq, topic: t.name, text, ...(to !== undefined ? { to } : {}) });
       this.ringBytes += text.length;
       while (this.ring.length > this.o.ring || (this.ringBytes > this.o.ringBytes && this.ring.length > 1)) {
         const old = this.ring.shift()!;
@@ -306,7 +362,7 @@ export class StreamHub {
         this.lost = old.seq;
       }
     }
-    for (const c of [...this.clients]) if (c.topics.has(t.name)) this.write(c, text, 1);
+    for (const c of [...this.clients]) if (c.topics.has(t.name) && sees(c.aud, to)) this.write(c, text, 1);
   }
 
   private write(c: Client, text: string, messages: number): void {

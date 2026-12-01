@@ -199,7 +199,7 @@ describe('the queue in Activity and the goals in Settings (decision 0156, fake D
   it('the jobs topic is joined from the start (the strip and the preview read it); Activity shows it', () => {
     const h = openJobs();
     expect(h.root.dock).toBe('activity');
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs');
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,chat,owner');
     h.tap('tb-more');
     expect(h.root.dock).toBe('settings');
     expect(h.streams).toHaveLength(1); // the topic was there already

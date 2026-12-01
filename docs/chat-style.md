@@ -153,7 +153,7 @@ command (a chore, a reflex).
 | `chat` | the public game chat: lines of no command (chores, alerts) and of panel, Discord and queue commands | `quiet` | `verboseChat` |
 | `whisper` | the lines of a command a player typed in the game, whispered to that player (`/tell "<player>" ...`) | `normal` | `verboseWhisper` |
 | `discord` | the Discord bot's copy of a line (docs/discord.md) | `normal` | `verboseDiscord` |
-| `panel` | the panel's bot-chat list | `verbose` | `verbosePanel` |
+| `panel` | the panel's bot-chat list: a reply to a command on the sender's own devices (and every owner's), a line of no command or heard in the game chat on every device (docs/panel.md "The bot chat") | `verbose` | `verbosePanel` |
 | `console` | the lines of a command typed in the server console (`tell <bot> !...`), in the chat: the e2e suites type there | `debug` | `verboseConsole` |
 | `log` | the bot's log (`said [level topic] channel: text`) | `debug` | `verboseLog` |
 
@@ -185,7 +185,8 @@ Discord user, their id or its last digits, a linked gamertag) carries `to: 'own'
 nowhere else, also when it comes late at `quiet`: a whisper to a player who typed it in the game (never the chat,
 whatever `replyTo` says), the panel's own bot chat for a panel command, the Discord reply for a Discord one, and no
 game copy for a console, panel, Discord or queue command. `to: 'asker'` is the same but kept out of the panel's list
-too (a sign-in code). `!discord` and all its parts answer so (a guard test runs each from the game, the panel and
+too (a sign-in code). The log keeps either kind without its text (`(a line for the asker alone; its text is not
+logged)`), because members read the panel's log, and a queued job's end line names only whom it went to. `!discord` and all its parts answer so (a guard test runs each from the game, the panel and
 Discord and checks no such line takes the public chat). An operator on the
 server also sees the server's grey feedback line of every whisper while the `sendcommandfeedback` game rule is
 on (see Limits).

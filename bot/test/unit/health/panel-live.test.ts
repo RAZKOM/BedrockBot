@@ -74,7 +74,7 @@ describe('the live markers on the page (decision 0161, fake DOM)', () => {
     const h = open(clock);
     await flush();
     const es = h.streams.at(-1)!;
-    expect(es.url).toBe('/api/stream?topics=state,jobs,map,map-live,positions');
+    expect(es.url).toBe('/api/stream?topics=state,jobs,chat,owner,map,map-live,positions');
     es.emit('positions', { snap: { dim: 0, e: { bot: BOT, '42': ALEX, '43': ZOMBIE } } }, 'b.1');
     expect(h.frames).toHaveLength(1);
     let c = frame(h);
@@ -138,16 +138,16 @@ describe('the live markers on the page (decision 0161, fake DOM)', () => {
     expect(frame(h)).toEqual([]); // the frame asked before is not drawn
     expect(h.frames).toEqual([]);
     h.visibility(false);
-    expect(h.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,map,map-live,positions');
+    expect(h.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,chat,owner,map,map-live,positions');
     // a phone: Now first, the Map tab joins, Now again leaves (the stream reopens without it)
     const p = open({ now: 0 }, false);
     await flush();
-    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs');
+    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,chat,owner');
     p.tap('tb-map');
     await flush();
-    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,map,map-live,positions');
+    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,chat,owner,map,map-live,positions');
     p.tap('tb-now');
-    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,map,map-live');
+    expect(p.streams.at(-1)!.url).toBe('/api/stream?topics=state,jobs,chat,owner,map,map-live');
   });
 
   it('before the first positions (or while polling) the 1 s overlays place the bot and the players', async () => {

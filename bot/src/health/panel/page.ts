@@ -216,7 +216,7 @@ function advancedHtml(s: PanelState): string {
     ${kv('World memory', [['m-chests', 'chests'], ['m-read', 'chests read'], ['m-herds', 'herds'], ['m-forests', 'forests'], ['m-ores', 'ores seen']], '<dd class="wide"><details id="chestbox"><summary class="small"><a href="/api/chests" onclick="return false">chest list</a></summary><div id="chestwrap" class="tw small"></div></details></dd>')}
     ${kv('Planner', [['p-threads', 'threads'], ['p-plans', 'plans'], ['p-forward', 'forwarding'], ['p-crashes', 'crashes']])}
     <dl class="kv"><h3>Notifications</h3><dt>the bot (notify)</dt><dd>${sw('aw-bot', 'the bot makes notifications (!set notify)')}</dd><dt>this device</dt><dd>${sw('aw-dev', 'notifications on this device')}</dd><dd class="wide small muted" id="aw-note"></dd></dl>
-    <dl class="kv"><h3>Discord</h3><dd class="wide" id="aw-discord"></dd></dl>
+    <dl class="kv" data-need="owner"><h3>Discord</h3><dd class="wide" id="aw-discord"></dd></dl>
     <dl class="kv"><h3>This page</h3><dt>updates</dt><dd id="pg-mode">-</dd><dt>theme</dt><dd><button type="button" id="theme" class="btn small" aria-label="switch theme">light</button></dd><dt>debug</dt><dd><a href="/map" target="_blank" rel="noopener">the debug map</a></dd></dl>
   </div></div>
   <div class="adv" id="a-access">

@@ -66,7 +66,7 @@ Leaving Activity, or Mark seen, sets it. Storage that the browser blocks is caug
 8 h. A first look from a browser is the last 8 h and says so.
 
 **The Discord part.** The panel's Advanced, Diagnostics shows the webhook's line (as `!notify` says it) and the Discord
-bot's three lines (as `!discord` says them), read from `GET /api/away` (`discord`, `discordBot`) when the section opens
+bot's three diagnostic lines (those `!discord` writes to the log), read from `GET /api/away` (`discord`, `discordBot`) when the section opens
 and every 10 s while it shows. They are not in the streamed state, because the gateway's age changes every second.
 Everything secret is masked there as in chat.
 

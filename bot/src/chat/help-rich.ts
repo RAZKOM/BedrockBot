@@ -9,7 +9,7 @@
 // (tier, group, help, example, auto) and settings from SETTING_DEFS grouped by SETTING_GROUPS. A new command
 // or setting shows up with the right heading without anyone touching this file.
 import { formatSettingValue, SETTING_KEYS } from '../config/settings.ts';
-import { byGroup, byKind, FIRST_SETTINGS, FOOTER, KIND_HEADING, placeLabel, settingGroups, type CommandInfo, type HelpOptions, type HelpSettings } from './help.ts';
+import { byGroup, byKind, FIRST_SETTINGS, FOOTER, KIND_HEADING, placeLabel, shownGroups, type CommandInfo, type HelpOptions, type HelpSettings } from './help.ts';
 import { Doc, type StyleMode } from './style.ts';
 
 export interface RichHelpOptions extends HelpOptions {
@@ -69,7 +69,7 @@ export function richSettings(s: HelpSettings | undefined, o: RichHelpOptions, al
   const mode = s.mode?.();
   // without `all`: the settings an owner may want to change (help.ts FIRST_SETTINGS), and the way to the rest
   d.title('settings', `${all ? SETTING_KEYS.length : `${FIRST_SETTINGS.length} of ${SETTING_KEYS.length}`}${mode ? ` · mode ${mode}` : ''}`);
-  for (const [g, keys] of settingGroups(all ? undefined : FIRST_SETTINGS)) {
+  for (const [g, keys] of shownGroups(s, all ? undefined : FIRST_SETTINGS)) {
     d.section(g);
     d.pairs(keys.map((k) => ({ key: k, value: formatSettingValue(k, s.get(k)) })));
   }

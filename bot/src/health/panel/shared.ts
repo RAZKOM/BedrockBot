@@ -125,6 +125,10 @@ export const STREAM_PATH = '/api/stream';
 export const STATE_TOPIC = 'state';
 /** The event topic: every new bot event (decision 0059) with its display text, published by index.ts. */
 export const EVENTS_TOPIC = 'events';
+/** docs/panel.md "The bot chat". */
+export const CHAT_TOPIC = 'chat';
+/** An owner's settings, on owners' streams alone (docs/panel.md "The bot chat"). */
+export const OWNER_TOPIC = 'owner';
 /** The first message of every stream (no id): what the client needs to know about the server. */
 export const HELLO_EVENT = 'hello';
 /** Sent when a stream has been quiet this long (so the client and any proxy know it is alive). */

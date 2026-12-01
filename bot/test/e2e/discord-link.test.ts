@@ -110,7 +110,7 @@ describe.skipIf(!E2E)('core: a Discord account linked to a gamertag (decision 01
     expect(otherGot.filter(([, j]) => j.includes(code))).toEqual([]);
     expect(fake!.rest.filter((r) => r.method !== 'GET' && JSON.stringify(r.body ?? '').includes(code))).toEqual([]);
     expect(cli!.output()).not.toContain(code);
-    expect(cli!.output()).toContain(`discord: a link code went to ${target!.name} by whisper, for user ...${NEWCOMER.slice(-4)}`);
+    expect(cli!.output()).toContain(`discord: a link code went to ${target!.name.slice(0, 1)}*** by whisper, for user ...${NEWCOMER.slice(-4)}`);
     // a stranger may do nothing else
     const wrong = await link(code === '000000' ? '000001' : '000000');
     expect(wrong.text).toBe(`Not linked: wrong code: type the 6 digits the bot whispered to ${target!.name} in the game.`);
@@ -125,7 +125,8 @@ describe.skipIf(!E2E)('core: a Discord account linked to a gamertag (decision 01
     const t2 = Date.now();
     fake!.message({ author: NEWCOMER, channel: DM, content: 'pos' });
     const pos = await until(() => Promise.resolve(fake!.posts.find((p) => p.path === `/channels/${DM}/messages` && p.at >= t2)), 10_000, 'the reply to pos', 50);
-    expect(cli!.output()).toMatch(new RegExp(`discord: !pos \\(as ${target!.name}, a member, from ${NEWCOMER}\\)`));
+    expect(cli!.output()).toMatch(new RegExp(`discord: !pos \\(as ${target!.name.slice(0, 1)}\\*\\*\\*, a member, from ${NEWCOMER}\\)`)); // the gamertag masked: members read the log
+    expect(cli!.output()).not.toMatch(new RegExp(`discord: [^\\n]*(?:linked to ${target!.name}|as ${target!.name},|went to ${target!.name})`));
     expect(cli!.output()).not.toContain(code);
     note(`link: no player NoSuchPlayer42 answered in ${absent.ms} ms; /link answered in ${asked.ms} ms and the whisper reached the player ${heardMs} ms after the /link; ${otherGot.length} packets the other player got meanwhile, none with the code, nor any call to Discord or the bot's output; the wrong code: "${wrong.text}"; linked in ${done.ms} ms: "${done.text.slice(0, 80)}..."; the player told ("${(JSON.parse(told[1]) as { message: string }).message}"); the account's pos: "${String(pos.body.content).replace(/\n/g, ' ')}"`);
   }, 90_000);

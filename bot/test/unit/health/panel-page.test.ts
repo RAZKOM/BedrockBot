@@ -588,7 +588,7 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.root.dock).toBe('activity');
     expect(mapFetched(h)[0]).toMatch(/^\/api\/map\/tiles\?cid=m[0-9a-z]+&r=\d+&cx=1144&cz=1064&pal=0$/); // streaming: no live=1
     expect(mapFetched(h)[1]).toMatch(/^\/api\/marks\?cx=1144&cz=1064&r=\d+$/);
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,map,map-live,positions'); // decision 0161: the positions while the map shows
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,chat,owner,map,map-live,positions'); // decision 0161: the positions while the map shows
     expect(status(h)).toBe('1 chunks');
     expect(h.els.get('v-health')!.textContent).toBe('17.5');
     expect(h.els.get('now-what')!.textContent).toBe('get');
@@ -602,11 +602,34 @@ describe('panel page script: the map screen (decision 0062, fake DOM and canvas)
     expect(h.root.sub).toBe('all');
   });
 
+  it('the bot chat: the embedded lines first; the chat topic\'s snapshot replaces them, its lines add on (once each, the newest 100); the stream\'s state (no chat) leaves them', () => {
+    const h = runPage(renderPanelPage(fullState()), { stream: true });
+    const chat = (): string[] => h.els.get('chat')!.textContent.split('\n');
+    expect(chat()).toHaveLength(30); // the state's 30 lines (the first paint)
+    expect(chat()[0]).toMatch(/ waypoint panel set to 18304 -60 17024 \(0\)$/);
+    const es = h.streams[0]!;
+    const line = (id: number, text: string, sent = true) => ({ id, ts: 1761753600000 + id * 1000, text, sent });
+    es.emit('hello', { boot: 'b', resumed: false, topics: ['state', 'jobs', 'chat'], hb: 5000 });
+    const { chat: _none, ...shared } = liteState(fullState());
+    es.emit('state', { snap: shared }, 'b.1');
+    expect(chat()).toHaveLength(30); // the state every stream shares carries no chat: the list stays
+    es.emit('chat', { snap: Array.from({ length: 40 }, (_, i) => line(i + 1, `line ${i + 1}`)) }, 'b.2');
+    expect(chat()).toHaveLength(40);
+    expect(chat()[0]).toMatch(/ line 1$/);
+    es.emit('chat', line(41, 'my own reply', false), 'b.3');
+    expect(chat().at(-1)).toMatch(/ my own reply {2}\(not sent to the game\)$/);
+    es.emit('chat', line(41, 'my own reply', false), 'b.3'); // a line replayed after a resume: once
+    expect(chat()).toHaveLength(41);
+    for (let i = 42; i <= 150; i++) es.emit('chat', line(i, `line ${i}`), `b.${i}`);
+    expect(chat()).toHaveLength(100);
+    expect(chat()[0]).toMatch(/ line 51$/);
+  });
+
   it('a phone opens on Now: no map topic, no tile until the Map tab; Command opens the bar as a sheet; More is Settings', async () => {
     const h = runPage(renderPanelPage(fullState()), { stream: true, storage: { 'bbpanel-view': 'items' } });
     expect(h.root.tab).toBe('now');
     expect(h.root.dock).toBe('activity'); // a phone always opens on Now (the stored tab is the desktop's)
-    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs');
+    expect(h.streams[0]!.url).toBe('/api/stream?topics=state,jobs,chat,owner');
     expect(mapFetched(h)).toEqual([]);
     h.tap('tb-now');
     expect(h.root.dock).toBe('activity');
