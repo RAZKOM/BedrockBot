@@ -274,6 +274,7 @@ export const SETTING_DEFS = {
   // decision 0155 (docs/commands.md "Who may do what", docs/panel.md "Sign-in"): the members, and the panel's old token link
   members: { kind: 'text', default: 'none', values: 'names|none', parse: (raw: string) => { try { return parseMembers(raw); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'players who may use every command except settings, roles, the brake, !run, !test, !quit and the world commands !fill, !empty, !clone, !structure, !undo (gamertags or xuid:<xuid>)' },
   panelTokenLogin: { kind: 'boolean', default: true, description: 'the panel also takes its config token (?token= links, Bearer) as an owner sign-in; off: only signed-in devices' },
+  deathNotice: { kind: 'boolean', default: true, description: 'when an owner or member dies: tell them where and how (a whisper) and keep the spot as the waypoint <name>_death' }, // decision 0165 (docs/death.md)
 
 } as const satisfies Record<string, SettingDef>;
 

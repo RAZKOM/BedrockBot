@@ -34,6 +34,7 @@ anywhere in the repository names a heading that is not there.
 - [inventory.md](inventory.md): how the bot keeps room in its inventory
 - [pathfinding.md](pathfinding.md): `!goto`, `!come` and getting places on foot
 - [waypoints.md](waypoints.md): waypoints, `!goto <waypoint>` and `!top`
+- [death.md](death.md): when an owner or member dies: the whispered line, the `<name>_death` waypoint, how long things wait
 - [explore.md](explore.md): `!explore`, walking the land it has not seen
 - [pve.md](pve.md): fighting mobs, guard, follow; never players
 - [survival.md](survival.md): eating, armour, tool wear, mending, sleeping, keeping away from mobs and spawners
@@ -81,6 +82,7 @@ the bot works a field: [map-farm.webp](media/map-farm.webp).
 - [dev/pathfinding.md](dev/pathfinding.md): the planner, goals, path following, the moves it knows, water, reachability
 - [dev/pve.md](dev/pve.md): the fight loop, the reflex, the flee and the cases measured against each mob
 - [dev/survival.md](dev/survival.md): eating, armour, wear, mending, sleeping and the fire escape
+- [dev/death.md](dev/death.md): a player's death: the death message, the death point, the locator bar, the line held until the respawn
 - [dev/nether.md](dev/nether.md): portals, the Nether and the End
 - [dev/flight.md](dev/flight.md): elytra flight: the controller, manoeuvres, the descent, and the map of the other flight guides
 - [dev/flight-kit.md](dev/flight-kit.md): rockets and the elytra: the kit, rocket counts, wear and renewal
@@ -306,4 +308,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0161](decisions/0161-live-map-positions-and-faces.md): The live map: the bot, the players and the mobs about 10 times a second, players as their faces
 - [0162](decisions/0162-villager-trading.md): Villager trading: offers read from the trade window and remembered, the best offer chosen, villagers never hit
 - [0163](decisions/0163-enchanting-and-brewing.md): Enchanting and brewing at the world's own table and stand, never an enchanted item by name
+- [0165](decisions/0165-death-notice.md): An owner's or member's death: where and how, whispered once they respawn, kept as a waypoint
 <!-- decisions:end -->

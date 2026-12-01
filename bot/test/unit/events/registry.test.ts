@@ -21,6 +21,7 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'connection.lost': { reason: 'outdated_client', kind: 'version' },
   'life.died': { n: 1, cause: 'death.attack.zombie', messages: ['Bot', 'Zombie'], at },
   'life.respawned': { at },
+  'life.playerdied': { player: 'Steve', cause: 'fell', at, dim: 0, waypoint: 'steve_death' },
   'combat.fight': { mob: 'zombie', outcome: 'killed', ticks: 80, attacks: 5, landed: 4, damageTaken: 3, kills: 1 },
   'combat.kill': { mob: 'zombie' },
   'combat.flee': { why: 'low', from: 'skeleton', health: 6.5 },

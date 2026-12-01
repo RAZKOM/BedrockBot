@@ -134,7 +134,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         return;
       }
       const w = store.get(sub!);
-      reply(w ? `waypoint ${w.name}${w.auto ? ' (auto)' : ''}: ${fmtW(w)}, set ${w.at}` : `no waypoint "${sub}"; usage: !wp [list] | set <name> [x y z] | del <name>`);
+      reply(w ? `waypoint ${w.name}${w.auto ? ' (auto)' : ''}: ${fmtW(w)}${w.note ? ` (${w.note})` : ''}, set ${w.at}` : `no waypoint "${sub}"; usage: !wp [list] | set <name> [x y z] | del <name>`);
     },
   });
 
@@ -156,13 +156,15 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       if (args.length === 1) {
         // in the Nether / End `portal` means `nether_portal` / `end_portal`; the overworld's waypoints are not walkable there
         const dim = d.dimension?.() ?? 0;
-        const w = (dim !== 0 ? store.get(dimWaypointName(dim, args[0]!)) : undefined) ?? store.get(args[0]!);
+        // a name kept in another dimension (`nether_steve_death` for `steve_death`) is found too, to say where it is
+        const w = (dim !== 0 ? store.get(dimWaypointName(dim, args[0]!)) : undefined) ?? store.get(args[0]!) ?? [1, 2].map((d) => store.get(dimWaypointName(d, args[0]!))).find((x) => x !== undefined);
         if (!w) {
           reply(`no waypoint "${args[0]}" (!wp list)`);
           return;
         }
         if (waypointDimension(w.name) !== dim) {
-          reply(`waypoint ${w.name} is in ${dimensionWords(waypointDimension(w.name))}, not in ${dimensionWords(dim)} (${dim === 0 ? '!overworld' : '!overworld first'})`);
+          const there = waypointDimension(w.name);
+          reply(`waypoint ${w.name} is in ${dimensionWords(there)}, not in ${dimensionWords(dim)} (${dim !== 0 ? '!overworld first' : there === 1 ? '!nether first' : 'I cannot go there'})`);
           return;
         }
         goal = waypointGoal(w);
@@ -402,7 +404,7 @@ export function statusNow(s: StatusSource): StatusNow {
   if (pos) {
     let near: { name: string; d: number } | undefined;
     for (const w of s.waypoints()) {
-      if (w.name.startsWith('death') || waypointDimension(w.name) !== dim) continue;
+      if (w.name.startsWith('death') || w.name.endsWith('_death') || waypointDimension(w.name) !== dim) continue; // a death spot is no place to be "at" (`death`, a player's `<name>_death`)
       const d = w.y === null ? Math.hypot(w.x + 0.5 - pos.x, w.z + 0.5 - pos.z) : Math.hypot(w.x + 0.5 - pos.x, w.y - pos.y, w.z + 0.5 - pos.z);
       if (d <= NEAR_WAYPOINT && (!near || d < near.d)) near = { name: w.name, d };
     }
