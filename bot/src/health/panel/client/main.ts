@@ -69,6 +69,7 @@ export function start(env: Env): Started {
     applyLink: unset,
     refreshSoon: () => undefined,
     listen: (topic, fn) => listeners.push([topic, fn]), // handed to the transport once it exists (below)
+    unlisten: (topic) => listeners.splice(0, listeners.length, ...listeners.filter(([t]) => t !== topic)),
     streaming: () => !!env.EventSource, // until the transport exists (below): a browser with EventSource streams
   };
 
@@ -182,6 +183,7 @@ export function start(env: Env): Started {
   page.refreshSoon = () => transport.refreshSoon();
   for (const [topic, fn] of listeners.splice(0)) transport.on(topic, fn);
   page.listen = (topic, fn) => transport.on(topic, fn);
+  page.unlisten = (topic) => transport.off(topic);
   page.streaming = () => transport.mode() === 'stream';
 
   timed(last, initial.length, '');

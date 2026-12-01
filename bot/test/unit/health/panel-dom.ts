@@ -65,14 +65,26 @@ export class FakeEl {
   clientWidth = 0;
   /** what was drawn into this canvas (drawImage calls: the source element and the rest of the arguments). */
   draws: unknown[][] = [];
+  /** decision 0161: every call into this canvas's context ([name, ...arguments]) and every property set ([`=name`, value]). */
+  calls: unknown[][] = [];
   /** A canvas context that accepts every call (the map draws into it); image data sized as asked. */
   getContext(): unknown {
     const draws = this.draws;
+    const calls = this.calls;
     return new Proxy(
       {},
       {
-        get: (_t, k) => (k === 'createImageData' ? (w = 16, h = 16) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'drawImage' ? (...a: unknown[]) => void draws.push(a) : () => undefined),
-        set: () => true,
+        get: (_t, k) =>
+          k === 'createImageData'
+            ? (w = 16, h = 16) => ({ data: new Uint8ClampedArray(w * h * 4) })
+            : (...a: unknown[]) => {
+                calls.push([k, ...a]);
+                if (k === 'drawImage') draws.push(a);
+              },
+        set: (_t, k, v) => {
+          calls.push([`=${String(k)}`, v]);
+          return true;
+        },
       },
     );
   }
@@ -188,6 +200,11 @@ export interface Harness {
   streams: FakeEventSource[];
   /** Fire the document's visibilitychange. */
   visibility(hidden: boolean): void;
+  /** decision 0161: the animation frames asked for (with `raf: true`); frame() runs those pending now. */
+  frames: (() => void)[];
+  frame(): void;
+  /** decision 0161: every element the page made (createElement), in order. */
+  created: FakeEl[];
 }
 
 export interface PageOptions {
@@ -212,6 +229,9 @@ export interface PageOptions {
   serve?: string[];
   /** Answers by URL from the start (before start() fetches who is signed in); the harness's `route` after. */
   route?: (url: string) => (() => Promise<unknown>) | undefined;
+  /** decision 0161: give the page requestAnimationFrame (frames wait in `frames`); `clock` is performance.now(). */
+  raf?: boolean;
+  clock?: { now: number };
 }
 
 const QUIET = ['/api/timeline', '/api/jobs', '/api/away', '/api/storage', '/api/help'];
@@ -316,6 +336,8 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     debug: [],
     storage: new Map(Object.entries({ ...opts.storage })),
     streams: [],
+    frames: [],
+    created: [],
   } as unknown as Harness;
   const document = {
     getElementById: el,
@@ -349,7 +371,11 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
       const src = /^\[data-src="([^"]+)"\]$/.exec(sel)?.[1];
       return src ? (srcs.get(src) ?? null) : null;
     },
-    createElement: () => new FakeEl(),
+    createElement: () => {
+      const e = new FakeEl();
+      h.created.push(e);
+      return e;
+    },
     addEventListener: (t: string, fn: () => unknown) => h.doc.listeners.set(t, [...(h.doc.listeners.get(t) ?? []), fn]),
     get hidden() {
       return h.doc.hidden;
@@ -403,9 +429,10 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
     localStorage,
     console: { debug: (m: string) => h.debug.push(m) },
     location: { href: '/' },
-    performance,
+    performance: opts.clock ? { now: () => opts.clock!.now } : performance,
     atob: (s: string) => atob(s),
     ...(opts.stream ? { EventSource: Source } : {}),
+    ...(opts.raf ? { requestAnimationFrame: (fn: () => void) => h.frames.push(fn) } : {}),
     ...(opts.notify ? { notify: opts.notify } : {}),
   };
   h.root = h.doc.documentElement.dataset;
@@ -413,6 +440,9 @@ export function runPage(html: string, opts: PageOptions = {}): Harness {
   h.resize = (w) => {
     env.window.innerWidth = w;
     for (const f of resizers) f();
+  };
+  h.frame = () => {
+    for (const f of h.frames.splice(0)) f();
   };
   h.visibility = (hidden) => {
     h.doc.hidden = hidden;

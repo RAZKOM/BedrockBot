@@ -69,14 +69,14 @@ Each overlay has a switch in the layers panel.
 
 | id | Default | Data | Drawn as |
 |---|---|---|---|
-| `bot` | on | the bot's position and heading | a white arrow by its heading, drawn last |
+| `bot` | on | the bot's position and facing, about 10 times a second | its face in a white frame (or a circle with its first letter) and a small arrow for its facing, drawn last |
 | `trail` | on | where the bot went (about one point a second, 300 kept) | a faint line |
 | `path` | on | the bot's planned path and goal | a yellow line and an X at the goal |
 | `waypoints` | on | the bot's waypoints | cyan diamonds, named at close zoom |
 | `home` | on | home and the night shelter | green (home) and violet (shelter) squares |
-| `players` | on | players the bot sees | dots, named at close zoom |
-| `hostiles` | on | hostile mobs | red dots |
-| `passive` | on | passive and neutral mobs, and the herds the bot remembers | green dots; herds as rings (`herd: 5 cow (penned)`) |
+| `players` | on | players the bot sees, about 10 times a second | their faces in a grey frame (or a circle with the first letter) and a small arrow for where they look; named at close zoom, under the mouse and after a tap |
+| `hostiles` | on | hostile mobs near the bot, about 10 times a second | red dots |
+| `passive` | on | passive and neutral mobs near the bot, about 10 times a second, and the herds the bot remembers | green dots; herds as rings (`herd: 5 cow (penned)`) |
 | `items` | off | items on the ground | small yellow dots |
 | `ores` | off | ores the bot's memory marks | diamonds coloured by ore (diamond cyan, iron tan, gold yellow ...). Off by default (the owner's choice): the marks include ores buried in stone the bot never saw (the server sends whole chunks), so it is x-ray. A switch stored by an older page is dropped once |
 | `chests` | on | the chests the bot remembers | brown squares; a tap shows what the bot knows is inside (`holds 12 coal, 3 iron ingot (2/27 slots)`, `read 3 min ago`) |
@@ -86,7 +86,30 @@ Each overlay has a switch in the layers panel.
 | `farmland` | on | farmland | brown cells |
 | `forests` | off | a chunk with many logs, at the logs' centre | green rings with the log count |
 
-A tap lists the markers within 1.5 blocks under the block's name: its height, and for a chest its contents.
+A tap lists the markers within 1.5 blocks under the block's name: its height, and for a chest its contents. A tap on a
+face (or near a mob dot at a far zoom) lists it too.
+
+## The bot and the players
+
+While the map shows, the bot, the players it can see and the mobs near it move smoothly. The page gets their places
+about 10 times a second and glides each marker from one to the next. When an update is late, a marker goes on a
+moment in the same direction and then stops. A jump faster than anyone walks or flies (a teleport, a respawn) is shown
+as a jump.
+
+- **Faces.** Each player is their skin's face (8 x 8 pixels with the hat layer over it) in a square frame, with a small
+  arrow for where they look. The bot's frame is white, the players' light grey. A skin that is not the classic layout
+  (a skin made in the game's character creator, or one with its own shape) has no face that fits a square: that player
+  is a coloured circle with the first letter of their name. The faces are cut out of the skins the server sends, kept
+  in the bot's memory only, and shown only to the panel's owner and members.
+- **Names** show at close zoom (6 CSS px a block and closer), under the mouse, and for a few seconds after a tap on a
+  face.
+- **Only what the bot can see.** The server sends the bot the players and mobs within about 70 blocks of it, whatever
+  its view distance. A player who walks out of that range fades out over 2 seconds and is gone. The map does not show
+  where they were last.
+- **Follow** keeps the bot near the centre: the map moves when the bot is an eighth of the map away from the centre or
+  stops walking. In between only the markers move, so the map itself is not redrawn many times a second.
+- **Nothing is sent for it** while the tab is hidden or a phone shows another tab.
+- **Without the live connection** (the page polls) the markers move once a second and the players have no arrow.
 
 ## Actions
 
@@ -132,6 +155,11 @@ panel's menus do.
 - **The overview fills in late**: a square is built when the page first asks for it; one still building is asked
   again a second later. Remembered ground in the overview can be up to 30 s behind the bot's memory.
 - **The map lags a second or two**: the page lost its live connection and is polling (every 2 s); it still works.
+  The bot and the players then move once a second, and the players have no arrow.
+- **A player is a letter, not a face**: their skin is not the classic layout (a character-creator skin, or a skin with
+  its own shape). The bot's own skin is one of those unless it was given a classic one.
+- **A player is missing**: they are more than about 70 blocks from the bot. The server does not send the bot players
+  out of that range.
 - **Ground you panned away from looks pale**: the page keeps tiles it showed before, but treats them as remembered once
   they leave the detailed area; they are fetched fresh when you come back.
 - **An action is missing from the sheet**: it does not apply there (Fly here needs an elytra, Dig a known solid block,
@@ -141,4 +169,5 @@ panel's menus do.
 
 How it works: [dev/map.md](dev/map.md). Decisions [0062](decisions/0062-map-screen.md) (the map screen),
 [0141](decisions/0141-map-overview.md) (the overview), [0060](decisions/0060-surface-layer.md) (the surface layer and
-colours), [0156](decisions/0156-panel-by-the-owners-questions.md) (the panel's layout around the map).
+colours), [0156](decisions/0156-panel-by-the-owners-questions.md) (the panel's layout around the map),
+[0161](decisions/0161-live-map-positions-and-faces.md) (the bot and the players moving smoothly, their faces).

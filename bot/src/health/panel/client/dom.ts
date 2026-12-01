@@ -51,6 +51,11 @@ export interface Ctx2D {
   stroke(): void;
   createImageData(w: number, h: number): { data: Uint8ClampedArray };
   putImageData(img: { data: Uint8ClampedArray }, x: number, y: number): void;
+  /** Decision 0161: the live markers' layer (a fading marker, a cleared frame, a centred letter). */
+  globalAlpha: number;
+  clearRect(x: number, y: number, w: number, h: number): void;
+  textAlign: string;
+  textBaseline: string;
 }
 
 /** An element: every property any module touches (inputs, buttons, details, img, canvas). */
@@ -157,6 +162,8 @@ export interface Env {
   EventSource?: new (url: string) => EventSourceLike;
   /** the browser's notifications as boot.ts finds them (absent: none). */
   notify?: NotifyLike;
+  /** Decision 0161: a frame of the live markers (absent: a 33 ms timer). */
+  requestAnimationFrame?(fn: () => void): unknown;
 }
 
 /** docs/dev/away.md "Notifications": what boot.ts finds of the Notification API, the secure context and sound. */

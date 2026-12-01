@@ -14,7 +14,9 @@
 //
 // Every message has a monotonic id `<boot>.<seq>`; a reconnect with Last-Event-ID (or ?last=<id>)
 // replays what it missed from a bounded ring when it can, else it gets `hello {resumed: false}` and a
-// snapshot of each state topic. A quiet stream gets a heartbeat every HEARTBEAT_MS; a client whose
+// snapshot of each state topic. A state topic with `replay: false` (the map's positions, ten a second) stays out
+// of the ring: a resumed stream gets its snapshot; with `named: true` only a stream that asks for it by name gets it.
+// A quiet stream gets a heartbeat every HEARTBEAT_MS; a client whose
 // socket buffer grows past maxBuffered is dropped (it reconnects and resumes), and at most maxClients
 // streams are open (503 beyond: the page polls instead).
 import { randomBytes } from 'node:crypto';
@@ -34,6 +36,13 @@ export interface TopicOptions {
   budget?: number;
   /** state: bytes one delta may take (warning once over it). */
   deltaBudget?: number;
+  /**
+   * state: false keeps the topic's messages out of the replay ring (a value sent many times a second would push the
+   * other topics' messages out of it); a stream that resumes gets the topic's snapshot instead. Default true.
+   */
+  replay?: boolean;
+  /** true: only a stream that names the topic in ?topics= gets it (a stream with no list gets the others). Default false. */
+  named?: boolean;
 }
 
 export interface Topic {
@@ -114,6 +123,8 @@ export class StreamHub {
   private readonly clients = new Set<Client>();
   private readonly ring: RingEntry[] = [];
   private ringBytes = 0;
+  /** The newest seq the ring dropped: a stream that last saw an older one missed it (0: none dropped). */
+  private lost = 0;
   private seq = 0;
   private hb: NodeJS.Timeout | undefined;
   private closed = false;
@@ -217,7 +228,7 @@ export class StreamHub {
     if (this.closed) return json(503, { error: 'the panel is stopping' });
     const url = new URL(req.url ?? STREAM_PATH, 'http://panel');
     const asked = url.searchParams.get('topics');
-    const topics = new Set(asked === null ? this.topics.keys() : asked.split(',').filter((n) => this.topics.has(n)));
+    const topics = new Set(asked === null ? [...this.topics.values()].filter((t) => !t.opts.named).map((t) => t.name) : asked.split(',').filter((n) => this.topics.has(n)));
     if (topics.size === 0) return json(400, { error: `no such topic; there are: ${this.topicNames().join(', ')}` });
     if (this.clients.size >= this.o.maxClients) {
       this.counts.refused++;
@@ -240,21 +251,24 @@ export class StreamHub {
     res.on('error', done);
     const hello: StreamHello = { boot: this.boot, resumed: replay !== undefined, topics: [...topics], hb: this.o.heartbeatMs };
     let head = `retry: ${this.o.retryMs}\n\nevent: ${HELLO_EVENT}\ndata: ${JSON.stringify(hello)}\n\n`;
+    let sent = 1;
     if (replay) {
       this.counts.resumed++;
       for (const e of replay) head += e.text;
-    } else {
-      for (const n of topics) {
-        const t = this.topics.get(n)!;
-        if (t.opts.kind !== 'state' || t.lastText === undefined) continue;
-        const msg = `{"snap":${t.lastText}}`;
-        t.stats.snapshots++;
-        t.stats.lastSnapshotBytes = msg.length;
-        if (t.opts.budget && msg.length > t.opts.budget) this.warnOnce(t, 'snapshot', msg.length, t.opts.budget);
-        head += `id: ${this.boot}.${this.seq}\nevent: ${n}\ndata: ${msg}\n\n`;
-      }
+      sent += replay.length;
     }
-    this.write(c, head, 1 + (replay?.length ?? topics.size));
+    // a fresh stream: every state topic's snapshot; a resumed one: those of the topics the ring does not keep
+    for (const n of topics) {
+      const t = this.topics.get(n)!;
+      if (t.opts.kind !== 'state' || t.lastText === undefined || (replay && t.opts.replay !== false)) continue;
+      const msg = `{"snap":${t.lastText}}`;
+      t.stats.snapshots++;
+      t.stats.lastSnapshotBytes = msg.length;
+      if (t.opts.budget && msg.length > t.opts.budget) this.warnOnce(t, 'snapshot', msg.length, t.opts.budget);
+      head += `id: ${this.boot}.${this.seq}\nevent: ${n}\ndata: ${msg}\n\n`;
+      sent++;
+    }
+    this.write(c, head, sent);
     this.timers();
   }
 
@@ -272,8 +286,7 @@ export class StreamHub {
 
   private replayAfter(last: { boot: string; seq: number } | undefined, topics: Set<string>): RingEntry[] | undefined {
     if (last?.boot !== this.boot || last.seq > this.seq) return undefined;
-    const oldest = this.ring.length ? this.ring[0]!.seq : this.seq + 1;
-    if (last.seq < oldest - 1) return undefined; // the ring lost messages after `last`
+    if (last.seq < this.lost) return undefined; // the ring lost messages after `last` (a topic out of the ring loses none)
     return this.ring.filter((e) => e.seq > last.seq && topics.has(e.topic));
   }
 
@@ -284,9 +297,15 @@ export class StreamHub {
     t.stats.lastBytes = data.length;
     t.stats.maxBytes = Math.max(t.stats.maxBytes, data.length);
     if (t.opts.budget && t.opts.kind === 'event' && data.length > t.opts.budget) this.warnOnce(t, 'message', data.length, t.opts.budget);
-    this.ring.push({ seq: this.seq, topic: t.name, text });
-    this.ringBytes += text.length;
-    while (this.ring.length > this.o.ring || (this.ringBytes > this.o.ringBytes && this.ring.length > 1)) this.ringBytes -= this.ring.shift()!.text.length;
+    if (t.opts.replay !== false) {
+      this.ring.push({ seq: this.seq, topic: t.name, text });
+      this.ringBytes += text.length;
+      while (this.ring.length > this.o.ring || (this.ringBytes > this.o.ringBytes && this.ring.length > 1)) {
+        const old = this.ring.shift()!;
+        this.ringBytes -= old.text.length;
+        this.lost = old.seq;
+      }
+    }
     for (const c of [...this.clients]) if (c.topics.has(t.name)) this.write(c, text, 1);
   }
 

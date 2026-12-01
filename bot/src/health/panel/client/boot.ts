@@ -80,5 +80,6 @@ start({
   performance: w.performance,
   atob: (s) => w.atob(s),
   ...(typeof w.EventSource === 'function' ? { EventSource: w.EventSource } : {}),
+  ...(typeof w.requestAnimationFrame === 'function' ? { requestAnimationFrame: (fn: () => void) => w.requestAnimationFrame!(fn) } : {}),
   notify,
 });

@@ -34,6 +34,8 @@ import type { WorldCache } from '../../world/cache/cache.ts';
 import { mapRoutes, mapSource, type HealthRoute } from '../map/routes.ts';
 import { MapBuilder } from '../map/data.ts'; // decision 0062: the map screen
 import { MapLive } from '../map/live.ts';
+import { FaceStore } from './faces.ts'; // decision 0161: the players' faces
+import { PositionsLive } from './positions.ts'; // decision 0161: the live positions
 import type { BlockColours } from './icons/colours.ts';
 import { isLoopbackInterface, panelAuth, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
 import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
@@ -189,6 +191,8 @@ export interface Panel {
   readonly stateTopic: Topic;
   /** Decision 0062: the map screen's tiles, overlays and slices (topics `map`, `map-live`; /api/map/*); undefined while the panel is off. */
   readonly map: MapLive | undefined;
+  /** Decision 0161: the live positions (topic `positions`) and the faces (/api/face/<id>); undefined while the panel is off. */
+  readonly positions: PositionsLive | undefined;
   /** Decision 0065: the storage index's wire (topic `storage`, /api/storage*); undefined while the panel is off. */
   readonly storage: StorageLive | undefined;
   /** the job queue's wire (topic `jobs`, /api/jobs); undefined while the panel is off. */
@@ -505,6 +509,9 @@ export function setupPanel(d: PanelDeps): Panel {
   });
   const colours = mapSrc.colours as BlockColours | null | undefined;
   const map = plan.mode === 'off' ? undefined : new MapLive({ hub, builder: new MapBuilder(mapSrc), source: mapSrc, colours, log });
+  // decision 0161: the bot, the players and the mobs about 10 a second while a page shows the map; the players' faces
+  const faces = plan.mode === 'off' ? undefined : new FaceStore(conn);
+  const positions = plan.mode === 'off' ? undefined : new PositionsLive({ hub, source: { position: () => runningTask.position(), yaw: () => mob?.loop?.command.yaw, name: () => conn.username, world: mob?.world, faces } });
 
   // ---- decision 0065: storage as a database (docs/storage.md): the same chest memory `!stock` reads, what the bot carries
   const storage =
@@ -608,7 +615,7 @@ export function setupPanel(d: PanelDeps): Panel {
   // decision 0061: one route list behind the token: the panel's own routes, the stream, whatever other
   // modules add with use() (docs/panel.md "Add a topic"), then the page's modules (/ui/<hash>/...)
   let modulesRoute: HealthRoute | undefined;
-  const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];
+  const routeList: HealthRoute[] = [signIn, routes, hub.route(), ...(map ? [map.route()] : []), ...(positions ? [positions.route()] : []), ...(storage ? [storage.route()] : []), ...(jobs ? [jobs.route()] : []), ...(away ? [away.route()] : [])];
   const allRoutes: HealthRoute = (path, req, res) => {
     for (const r of routeList) if (r(path, req, res)) return true;
     return modulesRoute?.(path, req, res) ?? false;
@@ -625,6 +632,7 @@ export function setupPanel(d: PanelDeps): Panel {
     hub,
     stateTopic,
     map,
+    positions,
     storage,
     jobs,
     use: (route) => {
@@ -664,6 +672,7 @@ export function setupPanel(d: PanelDeps): Panel {
       logs.stop();
       hub.close(); // decision 0061: ends every stream
       map?.stop(); // decision 0062
+      faces?.dispose(); // decision 0161
       storage?.stop(); // decision 0065
       jobs?.stop();
       away?.stop();

@@ -84,8 +84,12 @@ export const PANEL_BUDGETS = {
    * 273 290 (91 522 gzip): raised to 274 000.
    * Decision 0157: the bot's own preview of an operator command, fetched before Run now (preview.ts 9 026 -> 10 490),
    * took it from 273 290 to 274 754 (92 046 gzip): raised to 276 000.
+   * Decision 0161: the live markers (client/positions.ts 16 229: the glide, faces, names, follow), their wiring in
+   * mapview.ts (18 438 -> 18 867), the transport's leaving of a topic and the frame clock (dom.ts, boot.ts, main.ts,
+   * transport.ts, overlays.ts, shared.ts, the overlays' source in mapdefs.ts; 1 710 together) took it from 274 754 to
+   * 293 122 (36 modules, 97 799 gzip): raised to 295 000.
    */
-  modules: 276_000,
+  modules: 295_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
    * it from 23 818 to 24 089: raised from 24 000.
@@ -105,6 +109,12 @@ export const PANEL_BUDGETS = {
   mapLive: 24_000,
   /** Decision 0062: a `map-live` delta on a busy second (the bot, a trail point, moving entities). */
   mapLiveDelta: 4_000,
+  /** Decision 0161: a `positions` snapshot (the bot, 10 players with faces, 64 mobs; 5 346 worst case, far from 0 0). */
+  positions: 8_000,
+  /** Decision 0161: one `positions` delta (the bot, 10 players and 64 mobs all moving at once; 3 135 worst case). */
+  positionsDelta: 6_000,
+  /** Decision 0161: the `positions` topic's bytes a second, the bot and 10 players walking and turning (10 deltas; 8 707; 1 517 with 1 player). */
+  positionsSecond: 12_000,
   /** Decision 0062: GET /api/map/tiles for a radius 8 window (289 tiles), gzipped: the map screen's first load (39 KB on generated terrain; random worst-case art does not compress and is only measured). */
   mapFetch: 120_000,
   /** one GET /api/map/overview answer, gzipped (a batch of squares on natural terrain; random worst-case art does not compress and is only measured). */

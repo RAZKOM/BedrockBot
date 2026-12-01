@@ -45,6 +45,13 @@ export const OVERVIEW_BATCH_COARSE = 64;
 export const OVERVIEW_REFRESH_MS = 30_000;
 /** Tiles the map screen keeps (an LRU): about 2 windows of radius 16, or 25 of radius 4; about 15 KB each in a browser. */
 export const MAP_TILES_KEEP = 2048;
+// ---- the live positions and the faces (docs/dev/map.md "Live positions", decision 0161) --------------
+/** The positions topic (state: the bot, the players and the nearby mobs; sampled while a page with the map on screen listens). */
+export const POSITIONS_TOPIC = 'positions';
+/** The server samples the positions this often (about 10 a second). */
+export const POSITIONS_SAMPLE_MS = 100;
+/** GET /api/face/<id>?v=<ver>: a player's face, 8 x 8 PNG (id: `bot` or the runtime id the positions carry). */
+export const FACE_PATH = '/api/face/';
 // ---- decision 0065: storage as a database (docs/storage.md) ------------------------------------------
 
 /** The storage topic (state: the summary, deltas on chest memory / inventory changes) and its routes. */
@@ -151,6 +158,7 @@ export type { PanelMarks } from './marks.ts';
 export type { PanelChestRow } from './memory.ts';
 export type { MapJson, MapTileJson, CompactTileJson, SliceTileJson } from '../map/schema.ts';
 export type { MapLiveJson } from '../map/data.ts';
+export type { PositionsJson, PositionEntry } from './positions.ts';
 export type { StorageSummary, StorageOverview, StorageSearchAnswer, StorageChange, StorageRow, StorageContainerAnswer } from './storage.ts';
 export type { StoragePlace } from '../../skills/home/storage.ts';
 export type { JobsSummary } from './jobs.ts';

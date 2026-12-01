@@ -35,8 +35,8 @@ const ago = (ms: number): string => {
   return s < 120 ? `${Math.round(s)} s ago` : s < 7200 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
 };
 
-/** Every marker of the switched-on overlays (the bot last, so it is drawn on top). */
-export function markers(live: MapLiveJson | null, marks: PanelMarks | null, on: (id: string) => boolean): Marker[] {
+/** Every marker of the switched-on overlays; `mobs` false leaves out the players and mobs (decision 0161: positions.ts draws them). */
+export function markers(live: MapLiveJson | null, marks: PanelMarks | null, on: (id: string) => boolean, mobs = true): Marker[] {
   const out: Marker[] = [];
   const b = marks?.blocks;
   if (b && on('farmland')) for (const f of b.farmland ?? []) out.push({ x: f[0], y: f[1], z: f[2], overlay: 'farmland', colour: COL.farmland!, label: 'farmland', shape: 'cell' });
@@ -59,7 +59,7 @@ export function markers(live: MapLiveJson | null, marks: PanelMarks | null, on: 
     if (on('waypoints')) for (const w of live.wps) out.push({ x: w[1] + 0.5, y: w[2], z: w[3] + 0.5, overlay: 'waypoints', colour: COL.waypoints!, label: `waypoint ${w[0]}`, shape: 'diamond' });
     for (const [, e] of Object.entries(live.ents)) {
       const ov = entityOverlay(String(e[0]));
-      if (!ov || !on(ov)) continue;
+      if (!ov || !on(ov) || (!mobs && ov !== 'items')) continue;
       const name = e[5] !== undefined ? String(e[5]) : nice(e[1]);
       out.push({ x: Number(e[2]), y: Number(e[3]), z: Number(e[4]), overlay: ov, colour: COL[ov]!, label: name, shape: 'dot' });
     }

@@ -298,4 +298,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
 - [0157](decisions/0157-operator-mode.md): Operator mode: the owner's box changes with the game's commands, previewed first and undone from saves
 - [0158](decisions/0158-discord-people-links-and-roles.md): Discord people by command, linking a gamertag by a whispered code, and Discord roles in step
+- [0161](decisions/0161-live-map-positions-and-faces.md): The live map: the bot, the players and the mobs about 10 times a second, players as their faces
 <!-- decisions:end -->

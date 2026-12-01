@@ -14,6 +14,9 @@ import { fullInventory, fullSource, fullState, stack } from './panel-fixtures.ts
 import { gzipSync } from 'node:zlib';
 import { GlobalPalette, packTile, type MapLiveJson } from '../../../src/health/map/data.ts';
 import type { MapTile } from '../../../src/world/cache/cache.ts';
+import { samplePositions, type PositionsJson } from '../../../src/health/panel/positions.ts';
+import type { FaceStore } from '../../../src/health/panel/faces.ts';
+import type { EntityInfo } from '../../../src/world/types.ts';
 import { NO_NAME, type SurfaceData, type SurfaceLayer } from '../../../src/world/cache/surface.ts';
 
 const lite = (s: ReturnType<typeof fullState>): Json => JSON.parse(JSON.stringify(liteState(s))) as Json;
@@ -187,5 +190,40 @@ describe('map screen budgets (decision 0062)', () => {
     const d = bytes({ d: diffJson(snap as unknown as Json, next as unknown as Json) });
     show('map-live busy delta (bot, trail, 20 entities)', d, PANEL_BUDGETS.mapLiveDelta);
     expect(d).toBeLessThan(PANEL_BUDGETS.mapLiveDelta);
+  });
+});
+
+// ---- decision 0161: the live positions (the bot, the players, the mobs about 10 a second while the map shows) ----
+describe('positions budgets (decision 0161)', () => {
+  /** The bot and `players` players (16-letter names, faces) walking, `mobs` mobs wandering, at sample `t` (100 ms apart), far from 0 0. */
+  const at = (players: number, mobs: number, t: number): PositionsJson => {
+    const ents = new Map<bigint, EntityInfo>();
+    const ent = (rid: number, type: string, x: number, z: number, yaw: number, username?: string): void =>
+      void ents.set(BigInt(rid), { runtimeId: BigInt(rid), uniqueId: BigInt(-rid), type, username, pos: { x, y: 65.62, z }, vel: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, headYaw: yaw, onGround: true, updatedAt: 0 });
+    for (let i = 0; i < players; i++) ent(400_000 + i, 'minecraft:player', -1_234_567.8 + i + 0.43 * t, 1_234_567.8 - 0.21 * t, 90 + 7 * t + i, `Gamertag_Name${String(i).padStart(3, '0')}`);
+    for (let i = 0; i < mobs; i++) ent(500_000 + i, 'minecraft:zombie_villager_v2', -1_234_560.3 - i + 0.2 * t, 1_234_560.1 + i, 0);
+    const faces = { ver: () => 'ab12cd34', selfId: () => -1n } as unknown as FaceStore;
+    return samplePositions({ position: () => ({ x: -1_234_567.8 + 0.43 * t, y: 64, z: 1_234_567.8 }), yaw: () => 180 + 5 * t, name: () => 'Gamertag_Bot0001', world: { self: { dimension: 0 }, entities: ents }, faces });
+  };
+  /** The message the hub sends for a change: the delta, or the snapshot when that is shorter. */
+  const msg = (a: PositionsJson, b: PositionsJson): number => Math.min(bytes({ d: diffJson(a as unknown as Json, b as unknown as Json) }), bytes({ snap: b }));
+  const second = (players: number, mobs: number): number => {
+    let n = 0;
+    for (let t = 1; t <= 10; t++) n += msg(at(players, mobs, t - 1), at(players, mobs, t));
+    return n;
+  };
+
+  it('a snapshot, a delta with everything moving, and a second of walking with 1 and 10 players', () => {
+    for (const [p, m] of [[1, 0], [10, 0], [10, 64]] as const) show(`positions snapshot (the bot, ${p} players, ${m} mobs)`, bytes({ snap: at(p, m, 0) }), PANEL_BUDGETS.positions);
+    expect(bytes({ snap: at(10, 64, 0) })).toBeLessThan(PANEL_BUDGETS.positions);
+    const all = msg(at(10, 64, 0), at(10, 64, 1));
+    show('positions delta (the bot, 10 players and 64 mobs all moving)', all, PANEL_BUDGETS.positionsDelta);
+    expect(all).toBeLessThan(PANEL_BUDGETS.positionsDelta);
+    for (const p of [1, 10]) {
+      show(`positions a second (the bot and ${p} players walking and turning: 10 messages)`, second(p, 0), PANEL_BUDGETS.positionsSecond);
+      expect(second(p, 0)).toBeLessThan(PANEL_BUDGETS.positionsSecond);
+    }
+    show('positions a second (the bot, 10 players and 64 mobs all moving: 10 deltas)', second(10, 64), PANEL_BUDGETS.positionsDelta * 10);
+    expect(second(10, 64)).toBeLessThan(PANEL_BUDGETS.positionsDelta * 10);
   });
 });
