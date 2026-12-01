@@ -1,4 +1,4 @@
-// Track AW (wave 11, docs/crafting.md "Recipes"): the recipe index built from the server's
+// Track AW (wave 11, docs/crafting.md "The recipe index and the plan"): the recipe index built from the server's
 // `crafting_data` packet (sent once at join, 1219 shaped + 2068 shapeless recipes on BDS 1.26.60.6),
 // and the pure planning behind `!craft`: which recipe makes an item, what it consumes, whether it
 // needs a crafting table (a 3 x 3 grid) or fits the 2 x 2 grid of the inventory screen.

@@ -19,6 +19,7 @@
 import { planChain, TAG_DEFAULT, type ChainOptions, type ChainStep } from '../craft/chain.ts';
 import { TAGS, usablePool, type RecipeIndex } from '../craft/recipes.ts';
 import { fuelRank, fuelValue } from '../food/finder.ts';
+import { maxDurability } from '../survival/tools.ts'; // Track B21: a tool's craft
 import { PLANNED_SMELTS, SMELTS } from '../food/smelt.ts';
 import { lookup, notGotIn } from '../items/catalog.ts';
 import { maxStackOf } from '../container/chest.ts';
@@ -905,8 +906,21 @@ export function deadWeight(b: Bill, now: FetchNow): { items: string[]; boxes: nu
 /** `!craft item n` would craft now from what is carried (the craft chain finds nothing missing). */
 export function canCraftNow(now: FetchNow, item: string, n: number): boolean {
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return false;
-  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
-  return p.missing.length === 0;
+  return craftChain(now, item, n).missing.length === 0;
+}
+
+/**
+ * The craft chain for `n` more of `item` from what is carried. Track B21 (decision 0154): a tool is made of what is
+ * carried, the build's own planks and cobblestone too, when the chain that spares them (`needed`) lacks what no box
+ * holds: a round for a stone pickaxe took 6 oak planks and 6 cobblestone from home, then planned the table of mangrove
+ * planks and the head of cobbled deepslate (`!get` brought none of either) and stopped on `cannot craft 2 stone_pickaxe
+ * yet`; the scaffold went by hand.
+ */
+function craftChain(now: FetchNow, item: string, n: number): ReturnType<typeof planChain> {
+  const p = planChain(now.recipes!, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
+  if (!p.missing.some((m) => (now.boxed?.get(m.item) ?? 0) < m.n) || !now.chain?.needed || maxDurability(item) === undefined) return p;
+  const { needed: _spare, ...plain } = now.chain;
+  return planChain(now.recipes!, [{ item, n: held(now, item) + n }], chainSlots(now), plain);
 }
 
 /**
@@ -916,7 +930,7 @@ export function canCraftNow(now: FetchNow, item: string, n: number): boolean {
  */
 function chunkOf(now: FetchNow, item: string, n: number): { unbox: Record<string, number>; slots: number } | undefined {
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return undefined;
-  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
+  const p = craftChain(now, item, n); // (Track B21)
   const unbox: Record<string, number> = {};
   for (const m of p.missing) {
     if ((now.boxed?.get(m.item) ?? 0) < m.n) return undefined;

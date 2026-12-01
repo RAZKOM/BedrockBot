@@ -93,6 +93,8 @@ export interface JobDeps {
   canFetch?(items: readonly string[]): boolean;
   /** Of an item, how many the build may use now (loose beyond the reserve, and in the carried boxes). */
   have?(item: string): number;
+  /** Track B21: the loose items in the home chests by kind (a round takes the sections ahead's kinds of these). */
+  homeLoose?(): ReadonlyMap<string, number>;
   /** Throwaway blocks that can go into scaffolds now (beyond the reserve). */
   scaffoldHave?(): number;
   /** Walk near a cell (after a fetch round; Track B20: `r` how near, default the host's). */
@@ -198,7 +200,7 @@ function sectionArea(box: { min: Cell; max: Cell }, floorY: number): Area {
 /**
  * Track B11 (decision 0136): the area of a section whose cells lie inside the build (the cells a section skipped, the
  * sweep, the last blocks, a scaffold block left): the whole build's, when that is not too many cells. The planner takes
- * every stand on its area's side faces as reachable from outside (docs/build.md "Reachability"); with an area cut close
+ * every stand on its area's side faces as reachable from outside (docs/build.md "Order rules"); with an area cut close
  * round a few cells on a roof those faces were on the roof itself, the plan stood there, and every walk was
  * `unreachable` (71 cells of a house's roof, half a minute each).
  */
@@ -844,8 +846,34 @@ export class BuildJob implements BuildWork {
     // (no stack is filled up from later cells: what a round brings is the prefix the runner places before it runs out
     // again, so nothing of it is left over to fill the boxes; filled up, a test kit of 17 slots stuck in round 8)
     if (short !== undefined && !got && !tool) add(short, (now?.items ?? this.sections[this.index]?.items)?.get(short) ?? 1, true);
+    if (short === undefined) this.roundAhead(add);
     if (!this.runner && this.sections[this.index]) scaffolds = Math.max(scaffolds, 24);
     return { materials: out, scaffoldPeak: scaffolds };
+  }
+
+  /**
+   * Track B21 (decision 0154): a round whose running section fits goes on with the sections after it, in their order, as
+   * far as the room left holds, for the kinds the home chests hold loose (`homeLoose`: taken as they are, never crafted
+   * ahead, which is what Track B9 kept a round to its section for). On the Realm a map art's leftover sections (25 cells
+   * of 1 039 to do) each sent the bot home 230 blocks for one or a few blocks (`fetch round 2 ... : 1
+   * light_gray_terracotta`) while the barrels held thousands of each: 26 cells placed in 37 minutes.
+   */
+  private roundAhead(add: (item: string, n: number) => number): void {
+    const loose = this.d.homeLoose?.();
+    if (!loose?.size) return;
+    const taken = new Map<string, number>();
+    for (let i = this.index + 1; i < this.sections.length; i++) {
+      const sec = this.sections[i]!;
+      if (sec.cleanup) continue;
+      for (const [item, n] of sec.items) {
+        if (unboxable(item)) continue;
+        const want = Math.min(n, (loose.get(item) ?? 0) - (taken.get(item) ?? 0));
+        if (want <= 0) continue;
+        const a = add(item, want);
+        taken.set(item, (taken.get(item) ?? 0) + a);
+        if (a < want) return; // the room is out
+      }
+    }
   }
 
   /**

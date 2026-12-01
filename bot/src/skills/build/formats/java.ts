@@ -1,4 +1,4 @@
-// Java block ids and states to Bedrock (Track B2, docs/build.md "Java blocks", ADR 0125). One data file
+// Java block ids and states to Bedrock (Track B2, docs/build.md "Java files", ADR 0125). One data file
 // (java-blocks.json) holds every rule: renames, regex renames, states that pick another block, the state rules
 // by family, and MCEdit's numeric ids. This module applies them and checks each result against the game's own
 // block list (bot/data/block-palette/<version>.json): a name the game does not know is never produced, and a

@@ -1,4 +1,4 @@
-// The build runner (wave 9, Track AL; docs/build.md "Execution"): executes a plan's steps on the bot,
+// The build runner (wave 9, Track AL; docs/build.md "Order rules"): executes a plan's steps on the bot,
 // one at a time, against the live world model.
 //
 //   place / scaffold   stand where the cell is in reach and the stand is not a cell filled later (the
@@ -60,7 +60,8 @@ export interface RunnerDeps {
   onGround(): boolean;
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
   place(p: Cell, opts: PlaceOptions): Promise<PlaceResult>;
-  dig(p: Cell): Promise<DigResult>;
+  /** Track B21: `tool` a hotbar slot to dig with (a tool kept back only for mending: keptTool). */
+  dig(p: Cell, o?: { tool?: number }): Promise<DigResult>;
   collect(radius: number, timeoutTicks: number): Promise<SkillResult>;
   waitTicks(n: number): Promise<void>;
   inventory: InventoryCounts;
@@ -102,6 +103,12 @@ export interface RunnerDeps {
    * few uses left is kept, not used) harvests `block`. Without it: any carried pickaxe or shovel that harvests it.
    */
   harvests?: ((block: string) => boolean) | undefined;
+  /**
+   * Track B21 (decision 0154): a hotbar tool that harvests `block` and that only its Mending reserve keeps back (`mendAt`;
+   * still above the hard `toolWearLimit`): the build digs its scaffold blocks with it when no other tool can be got,
+   * never by hand (199 ticks a cobblestone against 6 to 10). Undefined: none.
+   */
+  keptTool?: ((block: string) => { slot: number; name: string; left: number; limit: number } | undefined) | undefined;
   /**
    * Track B11 (decision 0136): the items the whole build places (a job: every section's). Loose ones the running plan
    * does not place go into a carried box when the plan's own blocks need their slots (BuildRunner.evict).
@@ -280,6 +287,11 @@ export function cleanerWork(of: BuildWork, clean: () => Promise<RunnerEnd>): Bui
 
 /** Attempts per step (the first + 2 retries). */
 export const STEP_ATTEMPTS = 3;
+/**
+ * Track B21: a descend dig that timed out waits this long, then digs once more (past the hotbar's 10 s pause after a
+ * refused pull, PULL_RETRY_MS, so the tool is pulled again).
+ */
+export const DESCEND_AGAIN_TICKS = 220;
 /** Stands offered to one goto. */
 const MAX_STANDS = 12;
 /** Track B3: the tools a scaffold kind is harvested with (scaffoldItems: the kinds these take down first). */
@@ -331,6 +343,8 @@ export const DIG_COST = { scaffold: 1, world: 4, build: 6, lost: 30 } as const;
  * load that fits the inventory is placed first, the rest after a refill on the ground), at most.
  */
 export const COLUMN_CLIMBS = 4;
+/** Track B21: a wait for the cell's item on a column top (`out of <item> on the column`): a climb again can place it. */
+export const ITEM_WAIT = /^out of .+ on the column$/;
 /** Track B11: how far round the plan's cells the reach proof looks (sideways, and up and down). */
 const REACH_MARGIN = 3;
 /**
@@ -449,6 +463,20 @@ export class BuildRunner implements BuildWork {
   }
   /** Track B3: a round was asked for SCAFFOLD_PICK and none harvests the scaffold kind yet (asked once until one does). */
   private toolAsked = false;
+  /** Track B21: the scaffold blocks are dug with the tool kept back for mending (none other could be got: keptTool). */
+  private keptDig = false;
+
+  /** Track B21: the dig's tool: the kept tool's slot for a scaffold kind while keptDig, else the digger's own choice. */
+  private keptOpts(p: Cell): { tool?: number } | undefined {
+    if (!this.keptDig || !this.d.keptTool) return undefined;
+    const b = this.d.blockAt(p);
+    if (!b) return undefined;
+    const k = blockId(b.name);
+    if (!(this.d.reserve().throwaway ?? THROWAWAY_BLOCKS).includes(k)) return undefined;
+    if (this.d.harvests?.(k)) return undefined; // a tool came that the wear rule lets the digger use
+    const t = this.d.keptTool(k);
+    return t ? { tool: t.slot } : undefined;
+  }
 
   constructor(plan: Plan, deps: RunnerDeps) {
     this.plan = plan;
@@ -575,7 +603,7 @@ export class BuildRunner implements BuildWork {
       ...d,
       goto: (g, o) => count(() => 'walk', () => d.goto(g, o)),
       place: (p, o) => count(() => this.clickKind, () => d.place(p, o)),
-      dig: (p) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p)),
+      dig: (p) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p, this.keptOpts(p))),
       collect: (r, n) => count(() => 'collect', () => d.collect(r, n)),
       waitTicks: (n) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'wait'), () => d.waitTicks(n)),
       ...(d.tap ? { tap: (p: Cell, v?: { yaw: number; pitch: number }) => count(() => 'place', () => d.tap!(p, v)) } : {}),
@@ -1314,6 +1342,10 @@ export class BuildRunner implements BuildWork {
     }
     if (p0 < 0) return undefined;
     const waits = [...this.waiting.keys()].filter((j) => j > p0 && j < this.index && this.plan.steps[j]!.op === 'place');
+    // Track B21 (decision 0154): only a cell that waited for its item brings the bot up again; cells that waited for a
+    // cell under them that was skipped (`nothing else to click`) find it missing again. On the Realm each such column was
+    // climbed 4 more times for nothing (about 24 s a climb), its cells' items being carried all along.
+    if (!waits.some((j) => ITEM_WAIT.test(this.waiting.get(j) ?? ''))) return undefined;
     if (!waits.length) return undefined;
     const pillar = this.plan.steps[p0]! as Extract<Step, { op: 'pillar' }>;
     const kb = key(pillar.base);
@@ -2009,6 +2041,7 @@ export class BuildRunner implements BuildWork {
 
   /** Track B3: the hand or a carried tool harvests block `k` (it drops when dug). */
   private harvested(k: string): boolean {
+    if (this.keptDig && this.d.keptTool?.(k)) return true; // Track B21: the tool kept for mending digs them
     if (this.d.harvests) return this.d.harvests(k);
     const m = blockMining(k);
     return !m || canHarvest(m, null) || SCAFFOLD_TOOLS.some((t) => this.d.inventory.count(t) > 0 && canHarvest(m, toolOf(t)));
@@ -2136,15 +2169,26 @@ export class BuildRunner implements BuildWork {
    */
   private toolRestock(kind: string): string | undefined {
     if (this.harvested(kind)) {
-      this.toolAsked = false;
+      if (!this.keptDig) this.toolAsked = false;
       return undefined;
     }
-    if (this.toolAsked) return undefined;
-    const r = this.askRestock([SCAFFOLD_PICK]);
-    if (!r) return undefined;
-    this.toolAsked = true;
-    this.log.info(`build: no tool I carry digs ${kind} (the scaffold blocks): a fetch round for ${SCAFFOLD_PICK}`);
-    return r;
+    if (!this.toolAsked) {
+      const r = this.askRestock([SCAFFOLD_PICK]);
+      if (r) {
+        this.toolAsked = true;
+        this.log.info(`build: no tool I carry digs ${kind} (the scaffold blocks): a fetch round for ${SCAFFOLD_PICK}`);
+        return r;
+      }
+    }
+    // Track B21 (decision 0154): none could be got (no round, or the round brought none): a tool only its Mending reserve
+    // keeps back digs them, never the hand. On the Realm a valley map art dug its columns by hand at 199 ticks a block with
+    // a netherite pickaxe at 198 of 2 031 uses in the hotbar (its reserve at mendAt 10 %: 204).
+    const kept = this.d.keptTool?.(kind);
+    if (kept) {
+      this.keptDig = true;
+      this.log.info(`build: no other tool digs ${kind} (the scaffold blocks) and none could be got: digging them with the ${kept.name} kept for mending (${kept.left} uses left, used down to ${kept.limit})`);
+    }
+    return undefined;
   }
 
   /** Track B3: `restock:<items>` once a step when the job can fetch them (else undefined: the caller stops as before). */
@@ -2540,9 +2584,28 @@ export class BuildRunner implements BuildWork {
   private async pillar(base: Cell, height: number, epoch: number): Promise<true | string> {
     const top = add(base, 0, height, 0);
     if (this.atTop(top)) return true;
-    const f = this.feet();
+    // Track B21 (decision 0154): over its own column and in the air (the last jump of the column, a hit): landed first
+    for (let i = 0; i < 20 && !this.d.onGround(); i++) {
+      const g = this.feet();
+      if (g?.x !== base.x || g.z !== base.z || g.y <= base.y) break;
+      await this.d.waitTicks(1);
+      if (epoch !== this.epoch) return 'interrupted';
+    }
+    let f = this.feet();
     // (Track B11: on its base cell the bot stands on the ground: a column climbed again is loaded there first)
     const onColumn = f?.x === base.x && f.z === base.z && f.y > base.y && f.y < top.y && this.d.onGround();
+    // Track B21: a column begun here that the bot is no longer on (pushed or fallen off, a pillar that failed part way):
+    // its blocks are dug first and it is put up again from its base. The walk to the base, which its own block fills,
+    // was `unreachable` three times, and every cell of the column was skipped.
+    if (!onColumn && this.outstanding.has(key(base))) {
+      let h = 0;
+      while (this.outstanding.has(key(add(base, 0, h, 0)))) h++;
+      this.log.info(`build: not on the column at ${fmtCell(base)} (${h} of it up): digging it away and pillaring again`);
+      const r = await this.digColumn({ base, height: h }, epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (r !== true) return r;
+      f = this.feet();
+    }
     if (!onColumn) {
       if (!f || key(f) !== key(base) || !this.d.onGround()) {
         this.stats.walks++;
@@ -2614,8 +2677,18 @@ export class BuildRunner implements BuildWork {
         this.out(c, false);
         continue;
       }
-      const r = await this.d.dig(c);
+      let r = await this.d.dig(c);
       if (epoch !== this.epoch) return 'interrupted';
+      if (!r.ok && r.reason === 'timeout') {
+        // Track B21 (decision 0154): the server did not break it in the time the held tool gives: the tool is not the one
+        // the dig counted on (a worn pickaxe's replacement pulled while the keeper stacked: the move refused, and no pull
+        // for PULL_RETRY_MS). The step's 3 tries fell within 1.5 s, the column was left and the bot fell 12 blocks off it.
+        this.log.info(`build: descend at ${fmtCell(c)} timed out: waiting ${DESCEND_AGAIN_TICKS / 20} s for the hotbar, then digging again`);
+        await this.d.waitTicks(DESCEND_AGAIN_TICKS);
+        if (epoch !== this.epoch) return 'interrupted';
+        r = await this.d.dig(c);
+        if (epoch !== this.epoch) return 'interrupted';
+      }
       if (!r.ok) return `descend: ${r.reason}`;
       this.stats.scaffoldsRemoved++;
       this.lent = Math.max(0, this.lent - 1);

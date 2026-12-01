@@ -7,7 +7,9 @@
 // for a stone pickaxe). A worn tool is never an ingredient (chain.ts `neverConsume`), so dropping it from the plan's
 // inventory changes nothing else. Pure: the inventory and the rule in, the answer out.
 import type { ItemStack } from '../../world/types.ts';
-import { maxDurability } from '../survival/tools.ts';
+import { maxDurability, setAsideForMending } from '../survival/tools.ts';
+import { blockMining, toolOf } from '../../data/mining.ts';
+import { canHarvest } from '../dig/breakTime.ts';
 
 type Slots = readonly (ItemStack | null | undefined)[];
 export type ToolOk = (item: ItemStack) => boolean;
@@ -51,4 +53,23 @@ export function replacedBy(before: Slots, item: string, toolOk: ToolOk): string 
   if (!kind) return undefined;
   const worn = wornTools(before, toolOk).filter((n) => toolKind(n) === kind);
   return worn.find((n) => n === item) ?? worn[0];
+}
+
+/**
+ * Track B21 (decision 0154): the hotbar tool (slots 0 to 8) that harvests `block` and that only its Mending reserve keeps
+ * back (skills/survival/tools.ts setAsideForMending: above the hard `limit`, at or under `mendAt` percent), the most uses
+ * left first; undefined when none. The build digs its scaffold blocks with it when no other tool can be got, never by
+ * hand, and stops using it at the hard limit (`limit`: the used-down-to of its line).
+ */
+export function keptForMending(slots: Slots, block: string, limit: number, mendAt: number): { slot: number; name: string; left: number; limit: number } | undefined {
+  const m = blockMining(block);
+  if (!m || canHarvest(m, null)) return undefined;
+  let best: { slot: number; name: string; left: number; limit: number } | undefined;
+  for (let i = 0; i < Math.min(slots.length, 9); i++) {
+    const s = slots[i];
+    if (!s || s.count <= 0 || !canHarvest(m, toolOf(s.name))) continue;
+    const a = setAsideForMending(s, limit, mendAt);
+    if (a && (!best || a.left > best.left)) best = { slot: i, name: s.name, left: a.left, limit };
+  }
+  return best;
 }

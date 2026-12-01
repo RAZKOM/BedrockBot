@@ -328,7 +328,7 @@ class Planner {
 
   private reachable(fresh: boolean): Set<string> {
     if (!this.cache || (fresh && this.cache.version !== this.sim.version)) {
-      this.cache = { version: this.sim.version, set: reachableStands(this.sim, this.area, this.cur, { isBlocked: (p) => this.sim.isBlocked(p) }) };
+      this.cache = { version: this.sim.version, set: reachableStands(this.sim, this.area, this.cur, { isBlocked: (p) => this.sim.isBlocked(p), ...(this.o.free ? { lowSeeds: true } : {}) }) };
     }
     return this.cache.set;
   }

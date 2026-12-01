@@ -54,7 +54,7 @@ import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } fr
 import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildSpec, type Cell } from '../skills/build/types.ts';
 import { resolveBlocks } from '../skills/build/states.ts';
 import { isShulkerBox, maxStackOf, shulkerSlotsUsed } from '../skills/container/chest.ts';
-import { FOODS } from '../skills/survival/eat.ts'; // Track B9: the kit is never parked
+import { BOX_FOODS, FOODS } from '../skills/survival/eat.ts'; // Track B9: the kit is never parked
 import type { ChainOptions } from '../skills/craft/chain.ts';
 import type { RecipeIndex } from '../skills/craft/recipes.ts';
 import { furnacesCarried } from '../skills/food/furnace.ts';
@@ -62,12 +62,14 @@ import { sourceRecords } from '../skills/home/bring.ts';
 import { supplyOf } from '../skills/supply/supply.ts'; // Track BJ
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the scaffold tool
-import { usableSlots } from '../skills/items/wear.ts';
+import { keptForMending, usableSlots } from '../skills/items/wear.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
-import type { ItemStack } from '../world/types.ts';
+import type { ItemStack, Vec3 } from '../world/types.ts';
+import { pointsOf, STOCK_HOME_NEAR, stockTakes } from '../skills/food/stock.ts'; // Track B21: a far build's food
+import { DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft } from '../skills/survival/tools.ts'; // Track B21
 import type { Logger } from '../log.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { farmerOf } from './commands-farm.ts';
@@ -224,6 +226,8 @@ export interface BuildHost {
    */
   homeLoose?(): ReadonlyMap<string, number>;
   takeHome?(want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number): Promise<{ taken: Record<string, number>; chests: number; reason?: string }>;
+  /** Track B21: the food points carried (loose and boxed, real food) and the `foodStock` setting; undefined: no food rule. */
+  food?(): { points: number; stock: number } | undefined;
   /** Track B9: free slots in the read home chests a park can use (0 or none: the fetch parks nothing). */
   parkRoom?(): number;
   /** Track B10: read home chests a park could use (no shulker box block): with parkRoom 0 they are full. */
@@ -427,6 +431,29 @@ export function landOff(box: { min: Cell; max: Cell }, goal: Cell, from: Cell, w
 
 /** Track B9: how far past landOff's point offBuild looks for a stand with a cell for a box. */
 export const BOX_OFF_MORE = 8;
+
+/**
+ * Track B21 (decision 0154): a carried `name` with more uses left than the default wear limit (DEFAULT_TOOL_WEAR_LIMIT):
+ * a fetch round counts it as had (kept slots hold the tools, which the bill never counts).
+ */
+export function freshTool(s: ItemStack | null | undefined, name: string): boolean {
+  if (s?.name !== name || s.count <= 0) return false;
+  const left = durabilityLeft(s);
+  return left === undefined || left > DEFAULT_TOOL_WEAR_LIMIT;
+}
+
+/**
+ * Track B21 (decision 0154): the food a build's fetch round takes from home when the site is farther from home than
+ * the food chore reaches (STOCK_HOME_NEAR) and fewer than `stock` points are carried: the home chests' loose food, the
+ * most nourishing first, up to STOCK_FILL x stock (skills/food/stock.ts stockTakes). Empty: none to take.
+ */
+export function farFoodTakes(o: { points: number; stock: number; site: Vec3; home: Cell | undefined; homeFood: ReadonlyMap<string, number> }): Record<string, number> {
+  if (o.stock <= 0 || !o.home || o.points >= o.stock) return {};
+  if (Math.hypot(o.site.x - o.home.x, o.site.z - o.home.z) <= STOCK_HOME_NEAR) return {};
+  const out: Record<string, number> = {};
+  for (const t of stockTakes(o.points, o.stock, o.homeFood)) if (t.n > 0) out[t.name] = t.n;
+  return out;
+}
 
 /**
  * Track B9 (decision 0134): a fetch round asked for the scaffold tool (SCAFFOLD_PICK) that stopped: the build goes on and
@@ -1387,7 +1414,7 @@ export class BuildController {
     // `!get spruce_log 1 changed nothing` at 8 266 of 9 573)
     const carryOnly = new Set([...looseOnly, ...JOB_CARRIED]);
     const build = all ? { buildItem: (n: string) => (all[n] ?? 0) > 0 || looseOnly.has(n), roomAhead: this.jobRun!.job.stacksAhead((it) => this.stackOf(it)), carryOnly } : {};
-    const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed
+    const kept = this.keptNow(); // Track F23: never counted, planned on, parked or stowed (Track B21: a fresh scaffold pickaxe is no kept slot)
     return { slots, ...(kept.size ? { kept } : {}), ...(ctx?.recipes ? { recipes: ctx.recipes } : {}), ...(ctx?.chain ? { chain: ctx.chain } : {}), ...boxes, ...park, ...homeFull, ...loose, ...build, stack: (it: string) => this.stackOf(it) };
   }
 
@@ -1934,6 +1961,25 @@ export class BuildController {
    * last scan stopped `cannot get` while the bot stood at the build (the rescan read nothing out of reach). The scan's
    * line, or undefined (no home, or not there).
    */
+  /**
+   * Track B21 (decision 0154): a build farther from home than the food chore reaches (STOCK_HOME_NEAR) keeps its food
+   * through its fetch rounds: under `foodStock` points carried, the round takes food out of the home chests too
+   * (farFoodTakes). On the Realm a map art 230 to 280 blocks from home ran out of food (`home is farther than 64`) and
+   * the bot died at the site.
+   */
+  private async roundFood(job: BuildJob, cancelled: () => boolean): Promise<void> {
+    const food = this.h.food?.();
+    // (the site: the middle of its box, else its first cell: a file build has no box)
+    const box = job.plan.spec.box;
+    const site = box ? { x: (box.min.x + box.max.x) / 2, y: box.min.y, z: (box.min.z + box.max.z) / 2 } : job.plan.spec.places[0]?.pos;
+    if (!food || !site || !this.h.takeHome || !this.h.homeLoose) return;
+    const want = farFoodTakes({ ...food, site, home: this.h.home?.(), homeFood: this.h.homeLoose() });
+    if (!Object.keys(want).length) return;
+    const r = await this.h.takeHome(want, cancelled, HOME_TAKE_FREE);
+    const got = Object.entries(r.taken).filter(([, v]) => v > 0);
+    this.h.log.info(`build: food for the far site (${food.points} food points carried, foodStock ${food.stock}): took ${got.length ? got.map(([k, v]) => `${v} ${k}`).join(', ') : 'none'} from home${r.reason ? ` (${r.reason})` : ''}`);
+  }
+
   private async readHomeAgain(why: string): Promise<string | undefined> {
     if (!this.h.rescan) return undefined;
     const r = await this.h.rescan();
@@ -2169,6 +2215,7 @@ export class BuildController {
       options: this.planOptions(),
       ...(ctx.fetch ? { canFetch: (items: readonly string[]) => (this.jobRun?.job.rounds ?? 0) < MAX_ROUNDS && (!items.includes(SCAFFOLD_PICK) || this.toolGettable()) } : {}),
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
+      ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.h.homeLoose!() } : {}), // Track B21: rounds take ahead
       scaffoldHave: () => Math.max(0, THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k) + (this.h.boxed?.(k) ?? 0), 0) - this.h.throwawayMin()),
       ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number }) => this.travel(c, o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build', o?.r) } : {}), // Track B6: flown when far (Track B20: `r`)
       // Track B4: the boxes a stop, a death or a restart left out, picked up before anything is built
@@ -2329,6 +2376,7 @@ export class BuildController {
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
         // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
         if (!stopped && f.step === 0 && !run.cancelled && !(end.room && freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN)) stopped = await this.boxedRestock(end.items, need.materials, f);
+        if (!run.cancelled && stopped !== 'cancelled') await this.roundFood(job, () => run.cancelled);
         if (stopped === 'cancelled' || run.cancelled) {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
@@ -2337,8 +2385,11 @@ export class BuildController {
         if (toolRoundGoesOn(end.items, stopped, run.noTool)) {
           // Track B9: a round for the scaffold tool that cannot make it: the build goes on digging them by hand (the runner's
           // rule), not stopped (the house: `cannot craft 1 stone_pickaxe yet` stopped it at 3 685 of 9 219)
-          run.noTool = true;
-          this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${stopped}: going on, the scaffold blocks dug by hand`);
+          // Track B21 (decision 0154): a round that brought one but not all it asked for got the tool: later rounds may ask
+          // again (with none, the rest of the job asked for none, and the scaffold went by hand once the kept tool was down)
+          const got = (this.h.slots?.() ?? []).slice(0, 36).some((s) => freshTool(s, SCAFFOLD_PICK));
+          if (!got) run.noTool = true;
+          this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${stopped}: ${got ? `going on with the ${SCAFFOLD_PICK} it brought` : 'going on without it (the scaffold blocks dug with a tool kept for mending, else by hand)'}`);
           job.roundDone();
           continue;
         }
@@ -2601,7 +2652,10 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     const o = { keepName: keepBoxNameOf(d.task), flightBoxSlot: flightKitMemoryOf(d.task).namedBoxSlot };
     const key = `${o.keepName ?? ''}|${o.flightBoxSlot ?? ''}`;
     if (keptCache?.key !== key) {
-      const list = keptSlots(world.inventory, o);
+      // (Track B21, decision 0154: a scaffold pickaxe over the wear limit is no kept tool, so a round counts it as had:
+      // kept like every tool, a round for it took 4 from home and still asked to craft 2 (`cannot craft 2 stone_pickaxe
+      // yet`), and the job went on without one for good)
+      const list = keptSlots(world.inventory, o).filter((k) => !freshTool(world.inventory.slots[k.slot], SCAFFOLD_PICK));
       keptCache = { key, list, set: keptSet(list) };
     }
     return keptCache;
@@ -2614,7 +2668,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     onGround: () => mob.loop.state.onGround,
     goto: (g, o) => mover.goto(g, o),
     place: (p, o) => skills.place(p, { ...o, skipSlot: skipKept }), // Track F23: never from a kept slot
-    dig: (p) => skills.dig(p),
+    dig: (p, o) => skills.dig(p, o?.tool !== undefined ? { tool: o.tool } : undefined), // Track B21: the kept tool's slot
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
     waitTicks: (n) => mob.loop.waitTicks(n),
@@ -2647,6 +2701,12 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     burst: () => d.settings.get('buildBurst'),
     // Track B3: a tool the kit keeps from wearing out (a few uses left) does not count, as for the digger
     harvests: (block) => canHarvestWith(usableSlots(world.inventory.slots, survivalKitOf(d.task)?.toolOk ?? (() => true)), block),
+    // Track B21 (decision 0154): a hotbar tool only its Mending reserve keeps back digs the scaffold blocks when no
+    // other can be got (down to the hard wear limit), never the hand
+    keptTool: (block) => {
+      const s = survivalKitOf(d.task)?.settings();
+      return s ? keptForMending(world.inventory.slots, block, s.toolWearLimit, s.mendAt) : undefined;
+    },
     log,
   };
   // Track B3: a large build's sections planned in a worker on a snapshot of their area (the main thread on a failure)
@@ -2858,6 +2918,15 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       return { taken: r.taken, chests: r.chests, ...(r.reason ? { reason: r.reason } : {}) };
     },
     homeChests: () => homeControlOf(d.task)?.logistics.parkChests() ?? 0, // Track B10
+    // Track B21 (decision 0154): the food carried, loose and boxed, against foodStock (a far build's rounds keep it)
+    food: () => {
+      const stock = d.settings.get('foodStock');
+      let points = 0;
+      for (const s of world.inventory.slots.slice(0, 36)) if (s) points += pointsOf(s.name, s.count);
+      const sup = supplyOf(d.task);
+      if (sup) for (const n of BOX_FOODS) points += pointsOf(n, sup.carried(n));
+      return { points, stock };
+    },
     kit: kitItem,
   });
   controllers.set(d.task, c);

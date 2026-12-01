@@ -296,6 +296,7 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0151](decisions/0151-message-levels-and-channels.md): Message levels and channels, replies whispered to the asker, a welcome for a new owner
 - [0152](decisions/0152-watchdog-brake-alerts.md): A watchdog for stuck jobs, a brake after repeated trouble, alerts on by default
 - [0153](decisions/0153-retries-and-resume.md): Queued jobs are tried again after a restart, a death or a passing fault, and go on from what they had done
+- [0154](decisions/0154-tall-valley-builds.md): A tall valley build plans from the ground, digs with a tool, and keeps its food far from home
 - [0155](decisions/0155-roles-and-panel-sign-in.md): Three roles checked in the command dispatch, and the panel signs in each device with a code
 - [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
 - [0157](decisions/0157-operator-mode.md): Operator mode: the owner's box changes with the game's commands, previewed first and undone from saves

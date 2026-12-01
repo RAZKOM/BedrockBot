@@ -1017,14 +1017,14 @@ describe('carried shulker boxes (Track B4)', () => {
       expect(t.said.join(' | ')).toMatch(/^build file room at 0 -60 10: done, 120 \/ 120 placed/);
       expect(t.dispatched.filter((d) => d.startsWith('bring '))).toEqual([]);
       const rounds = t.lines.filter((l) => /^build: fetch round \d+ for .* done in /.test(l));
-      // a round a section (the room is two): the first names its 29 kinds
-      expect(rounds).toHaveLength(2);
+      // one round for the room's two sections (Track B21: a round takes the kinds home holds for the sections ahead;
+      // before, a round a section: the second took the last 4 blocks)
+      expect(rounds).toHaveLength(1);
       // before: 29 brings and a stow every few of them, past the limit of 40 commands (the build stopped)
       // (a take a stow follows fills every free slot: 112 put in, 104 before; the free slots after it said)
-      expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 112 put in\) \(3 taking 116 from home\); \d+ free slots after it$/);
-      expect(rounds[1]).toMatch(/done in 1 commands, .*\(1 taking 4 from home\); \d+ free slots after it$/);
-      expect(t.takes.map((x) => Object.keys(x).length)).toEqual([14, 14, 1, 1]);
-      expect(c.fetched.filter((x) => x.startsWith('take from home: ')).length).toBe(4);
+      expect(rounds[0]).toMatch(/done in 5 commands, .*\(2 with my boxes: 0 taken out, 112 put in\) \(3 taking 120 from home\); \d+ free slots after it$/);
+      expect(t.takes.map((x) => Object.keys(x).length)).toEqual([14, 14, 2]);
+      expect(c.fetched.filter((x) => x.startsWith('take from home: ')).length).toBe(3);
       expect(c.fetched.filter((x) => x.startsWith('stow into my boxes: ')).map((x) => x.split(', ').length)).toEqual([14, 14]);
     });
 
