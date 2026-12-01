@@ -40,6 +40,7 @@ leave`.
 | Name | Set from |
 |---|---|
 | `death` | where the bot died: the last known feet block before the death |
+| `<player>_death` | where an owner or member died, with how (`!wp steve_death` shows it); one per player, `nether_` / `end_` in front in those dimensions ([death.md](death.md)) |
 | `spawn` | the player's spawn point (a bed, `/spawnpoint`), else the world spawn. On BDS the world spawn has no height: `!goto spawn` walks to its column |
 | `home` | follows the home point: `--home` / the config's `home` at start, `!home set` / `!home clear`, `!wp set home` / `!wp del home`. A home chosen by a command wins over the config's `home` at the next start; `--home` on the command line wins over both; `!home clear` forgets it (the config's `home` applies again) |
 
@@ -87,7 +88,8 @@ skills (the PlaceSkill and UseSkill need them), which also makes the navigator's
   `realm-invite-<code>` otherwise); anything but `A-Z a-z 0-9 . _ -` becomes `_`.
 - **Format**:
   `{ "version": 1, "server": "127.0.0.1_19146", "waypoints": { "base": { "x": 10, "y": -60, "z": 20, "auto": false, "at": "<ISO time>" } } }`.
-  `y` is `null` when unknown. Written on every change (temp file + rename); an unchanged automatic waypoint is not
+  `y` is `null` when unknown; `note` (optional, at most 80 characters) says what it marks (a player's death: how they
+  died, and `at` is the time of the death). Written on every change (temp file + rename); an unchanged automatic waypoint is not
   rewritten. A file that does not parse is renamed to `<file>.bad` and the store starts empty.
 - **Restart**: a new run of the bot reads the file at task creation (before the connection), so every waypoint, including
   `death` and a bed `spawn`, survives a restart.
@@ -97,6 +99,7 @@ skills (the PlaceSkill and UseSkill need them), which also makes the navigator's
 ### Where the automatic waypoints come from
 
 - `death`: the death event of tasks/respawn.ts: the last known feet block before the death.
+- `<player>_death`: an owner's or member's death (tasks/death-notice.ts, [dev/death.md](dev/death.md)).
 - `spawn`: `set_spawn_position` with a usable position: the player's spawn point (a bed, `/spawnpoint`) when
   `spawn_type` is `player`, else `world_position`. BDS 1.26.60.6 sends one at every join with all coordinates -2^31
   (fixtures/1.26.60/login-idle), which is ignored; until a usable one arrives the world spawn from

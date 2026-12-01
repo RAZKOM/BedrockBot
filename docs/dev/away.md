@@ -78,6 +78,7 @@ because it needs an answer before its wait runs out).
 | Event | Title |
 |---|---|
 | `life.died` | the bot died |
+| `life.playerdied` | `<player> died` (an owner's or member's death, decision 0165) |
 | `connection.kicked` | the bot was kicked |
 | `connection.lost` | the bot lost the connection for good |
 | `ask.asked` | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` |

@@ -110,6 +110,14 @@ export const EVENT_KINDS = {
     schema: z.object({ at: vec3 }),
     format: (d) => `respawned at ${xyz(d.at)}`,
   }),
+  // decision 0165 (tasks/death-notice.ts): an owner's or member's death, once the spot is known as well as it will be soon
+  'life.playerdied': def({
+    category: 'life',
+    severity: 'alert',
+    doc: 'an owner or member died: where (when known), how, and the waypoint that marks it',
+    schema: z.object({ player: text, cause: text, at: vec3.optional(), dim: z.number(), waypoint: text }),
+    format: (d) => `${d.player} died${d.cause ? ` (${d.cause})` : ''}${d.at ? ` at ${xyz(d.at)}` : ' where the bot could not see'}${d.dim === 1 ? ' in the Nether' : d.dim === 2 ? ' in the End' : ''} (waypoint ${d.waypoint})`,
+  }),
   // ---- combat (skills/combat/combat.ts, tasks/pve.ts, MobTracker.onHit batched) -----------------
   'combat.fight': def({
     category: 'combat',

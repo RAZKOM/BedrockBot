@@ -56,6 +56,7 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 | `connection.lost` | alert | `reason` `kind` | the session ended for good: a version mismatch, retries used up, reconnect off (the bot leaving on purpose is not recorded) |
 | `life.died` | alert | `n` `cause` `messages?` `at?` | the bot died (cause from death_info when the server sent one) |
 | `life.respawned` | info | `at` | back alive after a death |
+| `life.playerdied` | alert | `player` `cause` `at?` `dim` `waypoint` | an owner or member died: where (when known), how, and the waypoint that marks it |
 | `combat.fight` | info | `mob` `outcome` `ticks` `attacks` `landed` `damageTaken` `kills` | one fight ended: the damage summary (attacks, hits landed, damage taken, kills) |
 | `combat.kill` | info | `mob` | a mob the bot fought died |
 | `combat.flee` | notable | `why` `from` `health` | a flight started (low health, a creeper, recovering) |
