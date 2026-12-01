@@ -127,9 +127,13 @@ Add it to `SETTING_DEFS` **and to a group in `SETTING_GROUPS`** (`bot/src/chat/h
 4. **Messages are at most 480 BYTES with their codes** (see Limits; `wireSize(s)` counts them, a `§` is 2). `Chat.say`
    guarantees it (`fitWire` falls back to the plain text); Doc packs to it. Never measure with `.length`, and do not send
    long text around `say`.
-5. **8 replies per 10 seconds** (`maxReplies`). A Doc of 4 messages uses half. Do not turn a one-line reply into
-   a Doc without need; `!help settings` is 4 messages, a table of 30 rows should not be 12. Past the limit a reply
-   waits (see "The reply queue"); it is not lost, but it is late.
+5. **8 messages per 10 seconds** (`maxReplies`), chat and whispers together. A Doc of 4 messages uses half. Do not
+   turn a one-line reply into a Doc without need; `!help settings` is 4 messages, a table of 30 rows should not be 12.
+   Past the limit a reply waits (see "The reply queue"); it is not lost, but it is late. A job's progress lines get at
+   most half of the window (see "Which line goes first").
+6. **Dark colours are not used** (the chat background is dark): the tones in `style.ts` are the palette.
+7. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
+   bold, `sub` yellow bold, `name` purple. A new tone is a change to `CODE` in style.ts, not a literal elsewhere.
 
 ## Levels and channels
 
@@ -159,7 +163,7 @@ command (a chore, a reflex).
 
 `verboseTopics` (default `discord:build=verbose whisper:build=verbose`, or `none`) sets one topic on one channel:
 `whisper:fly=verbose` shows every fly line to whoever asked for a flight and leaves the rest at the channel's level.
-The default keeps `!build`'s lines (not tagged yet) on Discord and in the whisper as they were.
+The default keeps `!build`'s step lines (they carry no level) on Discord and in the whisper as they were.
 
 **How a line gets its level** (first that applies):
 
@@ -205,15 +209,17 @@ nothing in the game, so a newcomer typing `!help` then `!status` lost an answer)
 the loop and spam guard that keeps a reply loop or a burst from flooding the chat, so the wire never carries more than
 8 messages in 10 seconds, queue or not.
 
-- A reply past the limit **waits for a slot**, oldest first, and goes out when the window frees (the oldest of the 8
-  is 10 s old). Lines kept by `sayKept` (a job's end line) wait in the same line, after the replies said before them.
-- A waiting reply is held as its wire text. The next reply **of the same command** (the same Track D2 scope) is
-  joined to it with ` | ` while the joined text stays within 480 bytes (`wireSize`, `MAX_WIRE`), so a long answer
-  takes fewer slots. Lines of different commands, lines said outside any command (a chore, an alert) and multi-line
-  blocks (a Doc) are never joined.
-- **At most 16 waiting messages** (`REPLY_QUEUE_MAX`, two windows), each for at most 60 s (`REPLY_QUEUE_MS`). A reply
-  past that is dropped (`say` returns false; the log says `chat rate limit, queue full, dropping: ...`), and once the
-  queue has drained the bot says how many, once: `(3 lines dropped: too fast)`.
+- A reply past the limit **waits for a slot**, and goes out when the window frees (the oldest of the 8 is 10 s old):
+  alerts first, then replies, then progress, and within one priority in the order said ("Which line goes first").
+  Lines kept by `sayKept` (a job's end line) wait in the same line as the replies, after the replies said before them.
+- A waiting reply is held as its wire text. The next line **of the same command** (the same Track D2 scope) and the
+  same priority is joined to it with ` | ` while the joined text stays within 480 bytes (`wireSize`, `MAX_WIRE`), so a
+  long answer takes fewer slots. Lines of different commands, lines said outside any command (a chore, an alert) and
+  multi-line blocks (a Doc) are never joined.
+- **At most 16 waiting replies and alerts** (`REPLY_QUEUE_MAX`, two windows), each for at most 60 s
+  (`REPLY_QUEUE_MS`). This is the loop guard: a reply past it is dropped (`say` returns false; the log says `chat rate
+  limit, queue full, dropping: ...`; an alert takes the newest reply's place instead), and once the queue has drained
+  the bot says how many, once: `(3 lines dropped: too fast)`. Progress lines have their own, smaller bound (below).
 - A reply said while the bot is not spawned is still dropped at once (as before); one already waiting waits out a
   death or a reconnect up to its 60 s. `sayKept` lines keep their own limits (4 lines, 120 s).
 - The panel and Discord see a reply when it is said (`Chat.onSaid`), not when it is sent; `say` returns true
@@ -225,9 +231,71 @@ Measured on a local server: see docs/getting-started.md "The first commands" and
 A command whose answer can be long keeps it within a few lines and keeps the rest for a follow-up command instead of
 filling the queue: `!build` replies are at most 3 lines of 250 bytes with `+N more` and `(all: !build more)` (Track B5,
 decision [0130](decisions/0130-build-replies-that-fit.md), docs/build.md "Replies that fit the chat").
-6. **Dark colours are not used** (the chat background is dark): the tones in `style.ts` are the palette.
-7. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
-   bold, `sub` yellow bold, `name` purple. A new tone is a change to `CODE` in style.ts, not a literal elsewhere.
+
+## Which line goes first
+
+Decision record: [decisions/0164-which-line-goes-first.md](decisions/0164-which-line-goes-first.md).
+A busy bot used to answer late: every line waited in one queue, so a player's `!pos` or a refusal waited behind the
+step lines of a job nobody was watching (6.9 to 8.4 s on a local server, below). Now each line has a **priority**, set
+where the line is made, never guessed from its words:
+
+| Priority | What | How it gets it |
+|---|---|---|
+| `alert` | the brake, a death, the watchdog's stop, a bot that needs help, an item set aside to keep it from breaking, the danger line and `out of danger` (tasks/danger.ts), a player's death notice (tasks/death-notice.ts) | tagged where it is said: `{ level: 'quiet', priority: 'alert' }` (with `say`, `sayKept` or `at()`) |
+| `reply` | the answer to the person who typed a command (also a refusal), a job's start line, its end line, a question, a sign-in whisper | every `quiet` line, every `to: 'asker'` line, `sayKept`, and what a typed command says while its handler runs plus its first line (also after an `await`) |
+| `progress` | a job's steps, a chore's notes, the lines of a job the queue started | everything else |
+
+"Typed" means a person sent it: the game chat, the server console, the panel's Run now, Discord. A command the queue
+or another command dispatches is not typed, so its answer is progress (its end line is still `quiet`: a reply).
+
+The rules, all in `Chat` (chat.ts `priorityOf`, `sayWire`, `flush`):
+
+- **Order.** When the window frees, every waiting alert goes before every waiting reply, and every reply before every
+  progress line. Within one priority the lines go in the order they were said, so a job's steps never swap.
+- **The reserve.** A progress line goes only while the window holds fewer than `maxReplies - PROGRESS_RESERVE` (8 - 4)
+  messages, so progress uses at most half of it and a reply or an alert said meanwhile goes at once. With 2 kept free
+  a player asking every 3 s on a busy bot waited 2 s for the third answer; with 4, never.
+- **A job's own order.** When a reply or an alert of a job is said while that job's steps wait (its end line, a
+  question), the newest waiting step goes just before it, at its priority, and older steps of that job are dropped, so
+  `done` never comes before the step it ends.
+- **Merging.** Waiting lines of one command and one priority are joined with ` | ` (as in "The reply queue"), so a
+  job saying a line a second sends a few joined messages, not one each.
+- **Dropping (progress only).** At most 6 progress messages wait (`PROGRESS_QUEUE_MAX`; the oldest goes). A progress
+  line still waiting 10 s after it was said (`PROGRESS_WAIT_MS`), when a slot came and it did not get one, is dropped.
+  Replies and alerts are never dropped for progress.
+- **The log, not the chat**, says what happened: `chat: sent 5 progress lines of quarry as one message` and, at most
+  once a window, `chat: dropped 12 progress lines from the chat (busy 12): ...`. Nothing about it is said in the game.
+- **Nothing is lost elsewhere.** The panel's list and Discord get a line through `onSaid` when it is said, before it
+  waits, so a dropped step is still in the panel's Activity (bot chat). The events (`/api/events`) never carry chat
+  lines: a job's start and end are events of their own (`job.started`, `job.finished`, ...), whatever the chat did.
+
+**The limit itself.** 8 messages in 10 s is the bot's own loop and spam guard (chosen in Phase 1, not a server value),
+and whispers (`/tell`) count in the same window as chat lines. On BDS 1.26.60.6 a player connection that sent 40 chat
+lines at once, 40 `/tell` whispers at once, and 20 of each mixed, had every one relayed to another player within
+0.12 s, and was not kicked (e2e `chat-queue`, "the server's own limit", 3 runs): the server counts neither. The Realm
+was not measured; the guard stays at 8 for both together until it is.
+
+Measured on a local server (e2e `chat-queue`, "a bot busy with a job", bds-reg): a job inside the bot says a progress
+line every 250 ms into the public chat, and a player whispers `!pos` 6 times, 3 s apart. Before: the answer came 6 948
+to 8 370 ms after the whisper (2 runs, n = 12). After: 107 to 236 ms (4 runs, n = 24; a run with 2 slots kept free
+had 109 to 157 ms and one at 2 092 ms), the bot sent at most 7 messages in a 10 s window, and about half the job's
+lines reached the chat (64 to 65 of 119, in 14 to 15 messages), the rest dropped from the chat and counted in the log.
+
+The builder and `!get` tag their own lines (chat/commands-build.ts `BUILD_START`, `BUILD_ALERT`; chat/commands-kit.ts):
+
+| Line | Priority |
+|---|---|
+| `building ...` (also for a build the queue or an auto-resume started) | reply (`normal`) |
+| a build's end line: `done`, `stopped at ...` | reply (`quiet`) |
+| `stopped at ...: out of ...`, `stopped at ...: cut off from the build's stands` | alert |
+| `build: nothing fetched: cannot get ...` and its totals line, `build: fetch for ... stopped after ...` (a command that changed nothing, nothing moved, brought none), a fetch round's stop, a fetch ended by a death | alert |
+| `build: ... was running when I went away, but it is ... away: !build resume goes on` | alert |
+| `get <item>: <what it cannot get>` at once, and the end of a `!get` job that came to what it cannot get or to a step that got nothing at all (`!kill sheep 3 got nothing`) | alert |
+| the end of any other `!get` job (`done`, done short: `food 2 of 6`, stopped by a command) | reply (`quiet`) |
+| `resuming build ...`, a fetch round's steps, `picked up N shulker boxes` (after the command's first line) | progress |
+
+So an auto-resumed build's end line reaches the chat while another job fills it with steps (unit test
+`build-commands` "which build line goes first": untagged, the same end line never reached it).
 
 ## Limits (measured, not assumed)
 
@@ -314,13 +382,15 @@ the plain word. Add to the word lists in style.ts when a common reply is missed,
 - [ ] Nothing builds a `command_request` for chat output outside route.ts / `Chat.send`.
 - [ ] Sizes are measured with `wireSize` (bytes), never `.length`; no message can pass 480 bytes with codes.
 - [ ] A job's end line is tagged `quiet` (`reply(m, 'quiet')`, or `at('quiet', ...)` round a plain callback); an alert said outside a command too.
+- [ ] An alert (the brake, a death, a stop that needs the owner) carries `priority: 'alert'` ("Which line goes first").
 
 ## Brief for an agent that touches chat output
 
 > Read docs/chat-style.md first. One-line replies need nothing special. Several lines: `chat.layout(plain,
 > build)` with a `Doc`. Never type `§`, never read chatColor / chatLines / chatVia. New setting: add it to
 > `SETTING_GROUPS` in chat/help.ts. New command: set tier, group, help, example. Keep every message under 480
-> BYTES with codes (`wireSize`, a `§` is 2) and remember the 8 replies / 10 s limit (past it replies wait, at most 16). Run `pnpm exec vitest run --project unit
+> BYTES with codes (`wireSize`, a `§` is 2) and remember the 8 messages / 10 s limit (past it replies wait, at most 16;
+> a job's steps get half of it and are dropped first). Run `pnpm exec vitest run --project unit
 > test/unit/chat` before you finish.
 
 ## Not converted yet

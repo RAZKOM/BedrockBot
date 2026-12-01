@@ -110,8 +110,8 @@ export function dangerWhere(o: { pos?: Vec3 | undefined; dimension?: number | un
   return d <= o.radius ? AT_HOME : `${Math.round(d)} blocks from home`;
 }
 
-/** The game copy's level: an alert (shown at every level but off). */
-export const DANGER_TAG: TagLike = { level: 'quiet', topic: 'danger' };
+/** The game copy's level: an alert (shown at every level but off), sent before any reply (decision 0164); the danger line and "out of danger" alike. */
+export const DANGER_TAG: TagLike = { level: 'quiet', topic: 'danger', priority: 'alert' };
 
 /**
  * The game copy of a danger line: a whisper to each owner in the game (by name; an owner known by XUID alone cannot be
@@ -124,7 +124,7 @@ export function tellOwners(chat: Pick<Chat, 'sayKept' | 'roleOf'>, online: reado
     chat.sayKept(line, DANGER_TAG);
     return [];
   }
-  for (const name of owners) inScope(newScope('chat', '(danger)', now, { kind: 'player', name }), () => chat.sayKept(line, { level: 'quiet', topic: 'danger', to: 'asker' }));
+  for (const name of owners) inScope(newScope('chat', '(danger)', now, { kind: 'player', name }), () => chat.sayKept(line, { level: 'quiet', topic: 'danger', priority: 'alert', to: 'asker' }));
   return owners;
 }
 

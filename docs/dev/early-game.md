@@ -637,9 +637,10 @@ It is off by default because it digs the ground on its own (one-deep holes, 10 a
 
 A job's end line (`get kit iron: done ...`, `stopped ...`, `failed ...`) goes out through `Chat.sayKept`: when the chat
 rate limit is full, or the bot is not spawned (a death, a reconnect), the line is kept and sent as soon as a slot frees,
-in order. At most 4 lines are kept, each for 2 minutes; the same line is kept once. Every other reply is dropped by a
-full rate limit as before. Seen once on a fresh world: a job's `stopped` line and its last step's reply in the same
-second, and the owner saw neither.
+in order. At most 4 lines are kept, each for 2 minutes; the same line is kept once. A kept line is a reply (or an
+alert when tagged so): it goes before the job steps waiting, after the newest step of its own job, and is never dropped
+for them (docs/chat-style.md "Which line goes first"). Seen once on a fresh world: a job's `stopped` line and its last
+step's reply in the same second, and the owner saw neither.
 
 ## The way home and the morning after
 

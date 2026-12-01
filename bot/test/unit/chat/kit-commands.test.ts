@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import type { CommandEvent } from '../../../src/chat/chat.ts';
 import { ironKitWords, kitWords, OBTAIN_ABORT_ON, ObtainController, targetsText } from '../../../src/chat/commands-kit.ts';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
+import { GetController } from '../../../src/chat/commands-get.ts';
+import type { TagLike } from '../../../src/chat/levels.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
 import { planChain } from '../../../src/skills/craft/chain.ts';
 import { planCraft, RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
@@ -312,5 +314,64 @@ describe('the obtain job (Track E1)', () => {
     const c2 = new ObtainController(h2.host);
     const k = ObtainController.targetsFor('kit', undefined);
     expect(await c2.start(LINE, k.label, k.targets, () => undefined)!.result).toMatch(/^get kit: stopped after \d+ s, 1 step: !food 6 got nothing/);
+  });
+});
+
+// decision 0164, docs/chat-style.md "Which line goes first": what !get cannot get is an alert, its other end a reply
+describe('which !get line goes first (decision 0164)', () => {
+  const ALERT = { level: 'quiet', priority: 'alert' };
+
+  it('cannot get it at once: an alert, also through !get', () => {
+    const h = host();
+    const c = new ObtainController(h.host);
+    const replies: [string, TagLike | undefined][] = [];
+    expect(c.start(LINE, 'diamond_pickaxe', [{ item: 'diamond_pickaxe', n: 1 }], (m, tag) => replies.push([m, tag]))).toBeUndefined();
+    expect(replies).toEqual([['get diamond_pickaxe: no recipe for diamond_pickaxe', { level: 'normal', priority: 'alert' }]]);
+    // !get passes the tag on to the chat's reply
+    const get = new GetController({ dispatch: () => undefined, processes: { userProcesses: () => [], stop: () => true, find: () => undefined } as never });
+    get.obtain = { run: (_l, name, _n, reply) => c.start(LINE, name, [{ item: name, n: 1 }], reply) === undefined, stop: () => undefined, status: () => undefined };
+    const viaGet: [string, TagLike | undefined][] = [];
+    get.run(LINE, ['diamond_pickaxe'], (m, tag) => viaGet.push([m, tag]));
+    expect(viaGet).toEqual(replies);
+  });
+
+  it('a job that comes to what it cannot get ends with an alert; a done job with a quiet reply', async () => {
+    const h = host();
+    const c = new ObtainController(h.host);
+    const said: [string, TagLike | undefined][] = [];
+    const job = c.start(LINE, 'kit', ObtainController.targetsFor('kit', undefined).targets, (m, tag) => said.push([m, tag]))!;
+    expect(said[0]![1]).toBeUndefined(); // the start line: a reply as the command's first line
+    h.host.recipes = new RecipeIndex(() => undefined); // the server's recipes gone: nothing makes the table any more
+    const end = await job.result;
+    expect(end).toMatch(/^get kit: stopped after \d+ s, \d+ steps?: /);
+    expect(said.at(-1)).toEqual([end, ALERT]);
+    const h2 = host();
+    const c2 = new ObtainController(h2.host);
+    const said2: [string, TagLike | undefined][] = [];
+    const end2 = await c2.start(LINE, 'stone_sword', [{ item: 'stone_sword', n: 1 }], (m, tag) => said2.push([m, tag]))!.result;
+    expect(end2).toMatch(/^get stone_sword: done/);
+    expect(said2.at(-1)).toEqual([end2, 'quiet']);
+  });
+
+  it('a job that ends on a step that got nothing at all (0 of n) ends with an alert', async () => {
+    const h = host({ sheep: false });
+    const c = new ObtainController(h.host);
+    const said: [string, TagLike | undefined][] = [];
+    const job = c.start(LINE, 'bed', [{ item: 'bed', n: 1 }], (m, tag) => said.push([m, tag]))!;
+    setTimeout(() => c.observeReply('kill sheep: 0/3, no more within 32 blocks'), 30);
+    const end = await job.result;
+    expect(end).toMatch(/^get bed: stopped after \d+ s, 2 steps: !kill sheep 3 got nothing/);
+    expect(said.at(-1)).toEqual([end, ALERT]);
+  });
+
+  it('a job that ends short (got some of n) ends with a quiet reply', async () => {
+    const h = host({ animals: false });
+    h.slots[0] = { name: 'bread', count: 2, networkId: 1, metadata: 0 };
+    const c = new ObtainController(h.host);
+    const said: [string, TagLike | undefined][] = [];
+    const job = c.start(LINE, 'food', [{ item: 'food', n: 6 }], (m, tag) => said.push([m, tag]))!;
+    const end = await job.result;
+    expect(end).toMatch(/^get food: done in \d+ s.*; food 2 of 6: !food \d+ got nothing/);
+    expect(said.at(-1)).toEqual([end, 'quiet']);
   });
 });

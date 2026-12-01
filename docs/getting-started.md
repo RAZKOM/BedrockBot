@@ -262,6 +262,7 @@ To open it from a phone on your network, set `"panel": { "host": "0.0.0.0" }` an
 | `kicked: outdated_client`, exit code 3 | the bot and the server speak different game versions | [versions.md](versions.md); `pnpm bot:check --ping` shows both |
 | the bot ignores your commands | your name is not in `owners` | `pnpm bot:check` |
 | replies come a few seconds late, joined with ` \| ` | more than 8 lines in 10 s: they wait their turn | nothing; `(N lines dropped: too fast)` means over 16 waited |
+| a busy job's step lines are missing from the chat | the chat was full: answers to you and alerts went first, and steps that waited 10 s were left out | the panel's Activity lists every line |
 | `come needs a task that can walk` | walking is off | `"walk": true` in the config, or `--walk` |
 | `EADDRINUSE` on the health port | another bot or program uses it | another `--health-port` |
 | the panel shows a six-digit code | this browser is not signed in yet | whisper `!panel login <code>` to the bot, then `!panel login yes` |

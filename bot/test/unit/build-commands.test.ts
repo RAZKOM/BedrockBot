@@ -3,8 +3,13 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
-import { BuildController, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, REFUSED_KEEP_MS, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { Chat, parseOwners } from '../../src/chat/chat.ts';
+import { currentTag, type TagLike } from '../../src/chat/levels.ts';
+import { inScope, newScope } from '../../src/chat/scope.ts';
+import type { Logger } from '../../src/log.ts';
+import { connectAndSpawn, setup } from './connection-fakes.ts';
+import { BUILD_ALERT, BUILD_START, BuildController, FetchProcess, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, REFUSED_KEEP_MS, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
 import { billOf, inventoryFullWhy, nextFetchStep, type Bill } from '../../src/skills/build/bill.ts';
 import { withoutMissing } from '../../src/skills/build/skip.ts';
 import { resolveBringItem } from '../../src/skills/home/bring.ts';
@@ -1437,9 +1442,11 @@ describe('carried shulker boxes (Track B4)', () => {
     it('a kit that fills the inventory: what the bill does not use goes into the home chests, then the crafts; never the kit', async () => {
       // before: stuck at once (`nothing to do from what I carry ...; my inventory is full`)
       const t0 = boxHost(kitted(), { oak_log: 10 }, S4);
+      const tags0 = tagged(t0);
       await cmd(new BuildController(t0.h), 'file hut 2 -60 5 fetch');
       await until(() => t0.said.length > 0);
       expect(t0.said[0]).toMatch(/fetch round 1: nothing to do from what I carry .*my inventory is full/);
+      expect(tags0[0]![1]).toEqual(BUILD_ALERT); // a round's stop needs the owner (decision 0164)
       const t = parkHost(S4);
       const c = new BuildController(t.h);
       const r = await cmd(c, 'file hut 2 -60 5 fetch');
@@ -1655,5 +1662,172 @@ describe('Track B16: the connection lost during a start or a round; a refused bu
     expect(c.buildKinds().items).toEqual(['sea_lantern']);
     await cmd(c, `wall 0 ${F} 9 1 ${F} 9 1 dirt`);
     expect(c.buildKinds().items).not.toContain('sea_lantern');
+  });
+});
+
+/** What `h.say` was given, with the tag each line was said with (decision 0164). */
+function tagged(t: { h: BuildHost }): [string, TagLike | undefined][] {
+  const out: [string, TagLike | undefined][] = [];
+  const say0 = t.h.say.bind(t.h);
+  t.h.say = (m, tag) => {
+    out.push([m, tag]);
+    say0(m, tag);
+  };
+  return out;
+}
+
+/** A command's replies with the tag each was said under (atLevel around the reply). */
+async function cmdTags(c: BuildController, text: string): Promise<[string, TagLike | undefined][]> {
+  const out: [string, TagLike | undefined][] = [];
+  await c.run(LINE, text.split(' '), (m) => out.push([m, currentTag()]));
+  return out;
+}
+
+// decision 0164, docs/chat-style.md "Which line goes first": the builder's lines carry their priority where they are
+// said: the start line a reply, the end a reply (quiet), the stops that need the owner an alert, the rest progress
+describe('which build line goes first (decision 0164)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'build-prio-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  const blocks = (names: string[]) => names.map((name, i) => ({ pos: { x: i, y: 0, z: 0 }, name }));
+
+  it('the start line is a reply, the end line quiet (a reply)', async () => {
+    const t = host({ stone: 40, dirt: 16 });
+    const said = tagged(t);
+    const r = await cmdTags(new BuildController(t.h), `wall 0 ${F} 9 9 9 2 stone`);
+    expect(r[0]![0]).toMatch(/^building wall 10x2 stone/);
+    expect(r[0]![1]).toEqual(BUILD_START);
+    await until(() => said.length > 0);
+    expect(said[0]![0]).toMatch(/^build wall 10x2 stone: done/);
+    expect(said[0]![1]).toBe('quiet');
+  });
+
+  it('out of blocks and cut off from the stands end the build as alerts', async () => {
+    for (const [end, words] of [
+      [{ state: 'restock', items: ['stone'] }, /: out of stone$/],
+      [{ state: 'again' }, /: cut off from the build's stands$/],
+    ] as const) {
+      const t = host({ stone: 40, dirt: 16 });
+      t.h.runner = (plan, hooks) => {
+        const r = new BuildRunner(plan, { ...t.bot.deps(), ...hooks });
+        r.run = () => Promise.resolve(end.state === 'again' ? { state: 'again' } : { state: 'restock', items: ['stone'] });
+        return r;
+      };
+      const said = tagged(t);
+      await cmd(new BuildController(t.h), `wall 0 ${F} 9 9 9 2 stone`);
+      await until(() => said.length > 0);
+      expect(said[0]![0]).toMatch(words);
+      expect(said[0]![1]).toEqual(BUILD_ALERT);
+    }
+  });
+
+  it('nothing fetched (cannot get) is an alert, both its lines', async () => {
+    const t = fetchHost({}, {}, { name: 'hut', size: { x: 1, y: 1, z: 1 }, blocks: blocks(['end_stone']) });
+    const r = await cmdTags(new BuildController(t.h), 'file hut 2 -60 5 fetch');
+    expect(r[0]![0]).toMatch(/^build: nothing fetched: cannot get 1 end_stone/);
+    expect(r.map(([, g]) => g)).toEqual([BUILD_ALERT, BUILD_ALERT]);
+  });
+
+  it('a fetch stopped by a command that changed nothing is an alert; its first line is not', async () => {
+    const t = host({ dirt: 16 });
+    const r = await cmdTags(new BuildController(t.h), `wall 0 ${F} 5 9 5 4 cobblestone fetch`);
+    expect(r[0]![0]).toBe('build wall 10x4 cobblestone: fetching first: !get 40 cobblestone');
+    expect(r[0]![1]).toBeUndefined();
+    expect(r[1]![0]).toBe('build: fetch for wall 10x4 cobblestone stopped after 1 command: !get cobblestone 40 changed nothing');
+    expect(r[1]![1]).toEqual(BUILD_ALERT);
+  });
+
+  it('a fetch ended by a death is an alert', async () => {
+    const t = fetchHost({ dirt: 16 }, { oak_log: 10, sand: 4, cobblestone: 20 }, { name: 'hut', size: { x: 2, y: 1, z: 1 }, blocks: blocks(['oak_planks', 'oak_planks']) });
+    const said = tagged(t);
+    t.h.dispatch = (_l, command) => void t.dispatched.push(command); // a step that never ends
+    const sleep0 = t.h.sleep!.bind(t.h);
+    let n = 0;
+    t.h.sleep = async (ms) => {
+      if (++n === 3) for (const p of t.pm.userProcesses()) if (p instanceof FetchProcess) t.pm.stop(p, 'death');
+      await sleep0(ms);
+    };
+    await cmd(new BuildController(t.h), 'file hut 2 -60 5 fetch');
+    await until(() => said.length > 0);
+    expect(said[0]![0]).toMatch(/^build: fetch for file hut at 2 -60 5 ended at step 1: death$/);
+    expect(said[0]![1]).toEqual(BUILD_ALERT);
+  });
+
+  /** A build left running in its progress file, as when the task stops part-way (the restart test's way). */
+  async function leftRunning(file: string) {
+    const t = host({ stone: 100, dirt: 16 });
+    t.h.progressFile = () => file;
+    const c = new BuildController(t.h);
+    let n = 0;
+    t.bot.onStep = () => {
+      if (++n === 10) {
+        c.dispose();
+        for (const p of t.pm.userProcesses()) t.pm.stop(p, 'stopped');
+        t.pm.dispose();
+      }
+    };
+    await cmd(c, `wall 0 ${F} 9 9 9 2 stone`);
+    await until(() => t.pm.userProcesses().length === 0 && (JSON.parse(readFileSync(file, 'utf8')) as { state: string }).state === 'running');
+    const t2 = host({ stone: 100, dirt: 16 });
+    t2.bot.world.cells.clear();
+    for (const [k, v] of t.bot.world.cells) t2.bot.world.cells.set(k, v);
+    t2.h.progressFile = () => file;
+    return t2;
+  }
+
+  it('an auto-resume too far away is an alert; the resume lines are progress, its end a reply', async () => {
+    const t2 = await leftRunning(join(tmp, 'far.json'));
+    const said = tagged(t2);
+    const c2 = new BuildController(t2.h);
+    const home = { ...t2.bot.feet };
+    t2.bot.feet = { x: 400, y: F, z: 9 };
+    c2.autoResume();
+    expect(said).toEqual([['build: wall 10x2 stone was running when I went away, but it is 391 blocks away: !build resume goes on', BUILD_ALERT]]);
+    said.length = 0;
+    t2.bot.feet = home;
+    c2.autoResume();
+    await until(() => said.length >= 2 && t2.pm.userProcesses().length === 0);
+    expect(said[0]![0]).toMatch(/^resuming build wall 10x2 stone/);
+    expect(said[0]![1]).toBeUndefined(); // progress: may be merged or left out under load
+    expect(said.at(-1)![0]).toMatch(/^build wall 10x2 stone: done/);
+    expect(said.at(-1)![1]).toBe('quiet');
+  });
+
+  it('an auto-resumed build: its end line reaches the chat through a burst of progress lines', async () => {
+    const t2 = await leftRunning(join(tmp, 'burst.json'));
+    vi.useFakeTimers();
+    try {
+      const { conn, clients } = setup({ username: 'Bot' });
+      const logs: string[] = [];
+      const log: Logger = { debug: () => undefined, info: (m) => void logs.push(m), warn: (m) => void logs.push(m), error: (m) => void logs.push(m) };
+      const chat = new Chat(conn, { owners: parseOwners(['Steve']), log });
+      chat.start();
+      const client = await connectAndSpawn(conn, clients);
+      const wire: [number, string][] = [];
+      const t0 = Date.now();
+      const q = client.queue.bind(client);
+      client.queue = (name: string, params: object) => {
+        if (name === 'text') wire.push([Date.now() - t0, String((params as { message: unknown }).message)]);
+        q(name, params);
+      };
+      t2.h.say = (m, tag) => void chat.say(m, tag); // as the bot wires it (untagged, the end line never reached the chat here)
+      // another job in the bot says a step every 100 ms: the chat is full of progress lines before the build goes on
+      const job = newScope('queue', '!busy');
+      let k = 0;
+      const timer = setInterval(() => inScope(job, () => chat.say(`busy: step ${++k} of a long job, with a few words about what it is doing now`)), 100);
+      await vi.advanceTimersByTimeAsync(5_000);
+      new BuildController(t2.h).autoResume();
+      const isEnd = (m: string) => m.includes('build wall 10x2 stone: done');
+      for (let i = 0; i < 200 && !wire.some(([, m]) => isEnd(m)); i++) await vi.advanceTimersByTimeAsync(50);
+      clearInterval(timer);
+      const end = wire.find(([, m]) => isEnd(m));
+      expect(end).toBeDefined();
+      expect(end![0] - 5_000).toBeLessThan(2_000); // at once, never behind the burst
+      // the burst was left out of the chat in part (counted in the log), never more than 8 messages in 10 s
+      expect(logs.some((l) => /^chat: dropped \d+ progress line/.test(l))).toBe(true);
+      for (const [s] of wire) expect(wire.filter(([t]) => t >= s && t < s + 10_000).length).toBeLessThanOrEqual(8);
+      conn.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

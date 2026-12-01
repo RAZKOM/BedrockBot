@@ -5,6 +5,7 @@
 // (the panel, Discord) and the panel's alert slot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, parseOwners } from '../../../src/chat/chat.ts';
+import { inScope, newScope } from '../../../src/chat/scope.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { connectAndSpawn, setup } from '../connection-fakes.ts';
 import { EventBus } from '../../../src/events/bus.ts';
@@ -264,7 +265,7 @@ describe('where it is and who hears it', () => {
 
     it('past the rate limit both whispers wait for a slot (the same line for two owners is two lines), then go out', async () => {
       const { chat, tells, texts } = await spawned();
-      for (let i = 0; i < 8; i++) chat.say(`chore line ${i}`);
+      for (let i = 0; i < 8; i++) chat.say(`chore line ${i}`, 'quiet'); // replies fill the window
       tellOwners(chat, ['Steve', 'Alex'], LINE);
       tellOwners(chat, ['Steve', 'Alex'], LINE); // said again before a slot: still one each
       await vi.advanceTimersByTimeAsync(100);
@@ -272,6 +273,21 @@ describe('where it is and who hears it', () => {
       await vi.advanceTimersByTimeAsync(11_000);
       expect(tells()).toEqual([`/tell "Steve" ${LINE}`, `/tell "Alex" ${LINE}`]);
       expect(texts().filter((t) => t === LINE)).toEqual([]);
+    });
+
+    it('the danger line and "out of danger" are alerts: they go before replies said earlier and through a job\'s steps (decision 0164)', async () => {
+      const { chat, tells, texts } = await spawned();
+      for (let i = 0; i < 8; i++) chat.say(`chore line ${i}`, 'quiet'); // the window full of replies
+      chat.say('a reply said before the danger', 'quiet');
+      const job = newScope('queue', '!busy');
+      for (let i = 0; i < 6; i++) inScope(job, () => chat.say(`busy: step ${i}`)); // progress
+      tellOwners(chat, ['Steve'], LINE);
+      tellOwners(chat, [], 'out of danger after 2 minutes: health 20 of 20, food 18 of 20');
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(tells()).toEqual([`/tell "Steve" ${LINE}`]);
+      const after = texts().slice(8);
+      expect(after.indexOf('out of danger after 2 minutes: health 20 of 20, food 18 of 20')).toBeLessThan(after.indexOf('a reply said before the danger'));
+      expect(after.findIndex((t) => t.startsWith('busy: step'))).toBeGreaterThan(after.indexOf('a reply said before the danger'));
     });
   });
 });

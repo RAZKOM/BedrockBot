@@ -82,6 +82,12 @@ import { worldSource } from '../skills/terrain/query.ts'; // Track B7
 import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skills/build/kept.ts'; // Track F23
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
 import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot's own named boxes
+import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
+
+/** A build's line that needs the owner (out of blocks, cut off, nothing fetched, a fetch stopped): before any reply (decision 0164). */
+export const BUILD_ALERT: LineTag = { level: 'quiet', priority: 'alert' };
+/** The build's start line: a reply, also for a build the queue started (decision 0164). */
+export const BUILD_START: LineTag = { level: 'normal', priority: 'reply' };
 
 export const BUILD_HELP = 'fill|clear|replace|wall|floor|pillar|file ... [fetch [skip missing]]; materials, files, status, stop, resume, more [page] (builds walls, floors, boxes, saved structures)';
 /** Track B3: after the bot is back, this long before a build that was running goes on (the chunks come in). */
@@ -167,7 +173,7 @@ export interface BuildHost {
   dispatch(line: ChatLine, command: string): void;
   /** Load a structure file by name. */
   load(name: string): Structure & { file?: string };
-  say(m: string): void;
+  say(m: string, tag?: TagLike): void;
   log: Logger;
   /** Tests: the fetch's clock and wait. */
   now?(): number;
@@ -1249,7 +1255,7 @@ export class BuildController {
     }
     const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up) } : undefined));
     this.proc = p;
-    say(`building ${planLine(plan)}`);
+    atLevel(BUILD_START, () => say(`building ${planLine(plan)}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
     progress?.setState('running');
     if (progress) this.watchBoxes(progress); // Track B4
@@ -1322,7 +1328,8 @@ export class BuildController {
       this.keep('end', `build ${r.plan.spec.label}: the end`, [line, ...(kinds.length ? [`missing by kind: ${kinds.join(', ')}`] : []), ...(skips.length ? [`skipped: ${skips.join(', ')}`] : []), ...(wrongs.length ? [`with other states: ${wrongs.join(', ')}`] : []), ...(r.plan.refused?.length ? [refusedLine(r.plan.refused, Infinity, Infinity)] : [])]);
     }
     // a !stop / !build stop / replacement answers for itself; a death is said (Track B5: in the lines it fits)
-    if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l);
+    // (decision 0164: the end is a reply; out of blocks or cut off from the stands needs the owner: an alert)
+    if (end.state !== 'cancelled' || end.reason === 'death') for (const l of said.lines) this.h.say(l, end.state === 'restock' || end.state === 'again' ? BUILD_ALERT : 'quiet');
   }
 
   stop(): string {
@@ -1462,7 +1469,7 @@ export class BuildController {
         const l = `build: fetch for ${label} ended at step ${f.step}: ${reason}`;
         this.ends.push(l);
         this.h.log.info(l);
-        if (reason === 'death') this.h.say(l);
+        if (reason === 'death') this.h.say(l, BUILD_ALERT);
       },
     );
     this.h.processes.add(f.proc);
@@ -2052,7 +2059,7 @@ export class BuildController {
     if (bill.cannot.length) {
       // nothing is fetched: what nothing makes, then the materials line
       this.refusedAfterPlan(plan0); // Track B16
-      for (const l of this.cannotFor(plan0, m0, bill)) reply(l);
+      atLevel(BUILD_ALERT, () => this.cannotFor(plan0, m0, bill).forEach((l) => reply(l)));
       return;
     }
     const f = this.beginFetch(spec.label);
@@ -2069,7 +2076,7 @@ export class BuildController {
     f.proc!.end();
     if (stopped) {
       this.refusedAfterPlan(plan0); // Track B16
-      say('fetch', `build: fetch for ${spec.label} stopped after ${f.step} command${f.step === 1 ? '' : 's'}: ${stopped}`);
+      atLevel(BUILD_ALERT, () => say('fetch', `build: fetch for ${spec.label} stopped after ${f.step} command${f.step === 1 ? '' : 's'}: ${stopped}`));
       return;
     }
     // Track B6: back to the build first when the fetch ended farther than flyMin from it (flown when it can be)
@@ -2296,7 +2303,7 @@ export class BuildController {
       }
       if (bill.cannot.length) {
         this.refusedAfterPlan(job.plan); // Track B16
-        for (const l of this.cannotFor(job.plan, m, bill)) reply(l);
+        atLevel(BUILD_ALERT, () => this.cannotFor(job.plan, m, bill).forEach((l) => reply(l)));
         return;
       }
     }
@@ -2401,7 +2408,7 @@ export class BuildController {
           // Track B19 (decision 0148): with the cells of these kinds a check found gone since placed (a blast, a player)
           const lost = job.undoneNote([...Object.keys(need.materials), ...end.items]);
           const why = `fetch round ${n}: ${stopped}${lost ? `; ${lost}` : ''}`;
-          for (const l of this.fit('fetch', `build ${job.plan.spec.label}: fetch round ${n}`, [`build ${job.plan.spec.label}: ${why}`])) this.h.say(l);
+          for (const l of this.fit('fetch', `build ${job.plan.spec.label}: fetch round ${n}`, [`build ${job.plan.spec.label}: ${why}`])) this.h.say(l, BUILD_ALERT); // the round's stop
           end = { state: 'stopped', reason: why };
           // the scaffold blocks of the section down again, in a process of its own
           const clean = new BuildProcess(job.cleaner(why));
@@ -2514,7 +2521,7 @@ export class BuildController {
     if (far > AUTO_RESUME_NEAR) {
       const why = `build: ${d.label} was running when I went away, but it is ${Number.isFinite(far) ? `${Math.round(far)} blocks` : 'too far'} away: !build resume goes on`;
       this.h.log.info(why);
-      this.h.say(why);
+      this.h.say(why, BUILD_ALERT);
       return;
     }
     this.h.log.info(`build: ${d.label} was running when I went away: resuming it`);
@@ -2791,7 +2798,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     runner: (plan, hooks) => new BuildRunner(plan, hooks ? withHooks(hooks) : runnerDeps),
     dispatch: (line, command) => d.chat.handle({ ...line, body: `${d.chat.prefix}${command}`, message: `${d.chat.prefix}${command}` }),
     load: (name) => loadStructure(name, dirs),
-    say: (m) => d.chat.say(m),
+    say: (m, tag) => d.chat.say(m, tag),
     log,
     // Track B3
     planSection,

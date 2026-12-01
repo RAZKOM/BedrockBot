@@ -16,6 +16,7 @@ import {
   causeOf,
   DEATH_ALIVE_GRACE_MS,
   DEATH_POINT_WAIT_MS,
+  DEATH_TAG,
   DEATH_TELL_WAIT_MS,
   deathFoundLine,
   deathLine,
@@ -359,6 +360,10 @@ describe('who gets a line', () => {
 describe('the line for each kind of death', () => {
   const spot = (dim = 0) => ({ pos: { x: -12345678, y: 319, z: 12345678 }, dim, source: 'point' as const });
   const long = 'Abcdefghijklmnop'; // 16, the longest gamertag
+
+  it('the line is a quiet alert of its own topic: it goes before replies (decision 0164)', () => {
+    expect(DEATH_TAG).toEqual({ level: 'quiet', topic: 'death', priority: 'alert' });
+  });
 
   it('says how, what is likely lost and what to do now; never longer than a reply may be', () => {
     const cases = [

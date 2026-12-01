@@ -25,6 +25,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import type { ChatLine } from './text.ts';
+import type { TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
 import { cutWords } from './style.ts';
@@ -77,14 +78,14 @@ export class GetController {
    * items the catalog does not know but a recipe makes (`stone_pickaxe`, `bed`) and `!get kit`: the obtain
    * job (chat/commands-kit.ts). Returns false when it does not take the item (the catalog's reply then).
    */
-  obtain: { run(line: ChatLine, name: string, n: number | undefined, reply: (m: string) => void): boolean; stop(): string | undefined; status(): string | undefined; last?(): { line: string; at: number } | undefined } | undefined;
+  obtain: { run(line: ChatLine, name: string, n: number | undefined, reply: (m: string, tag?: TagLike) => void): boolean; stop(): string | undefined; status(): string | undefined; last?(): { line: string; at: number } | undefined } | undefined;
 
   constructor(h: GetHost) {
     this.h = h;
   }
 
-  /** `!get <args>`: the reply (the command it runs then answers for itself). */
-  run(line: ChatLine, args: readonly string[], reply: (m: string) => void): void {
+  /** `!get <args>`: the reply (the command it runs then answers for itself); a line's tag goes through (cannot get it: an alert, decision 0164). */
+  run(line: ChatLine, args: readonly string[], reply: (m: string, tag?: TagLike) => void): void {
     const a = (args[0] ?? '').toLowerCase();
     if (args.length === 0) return reply('usage: !get <item> [n] | stop | status');
     if (args.length === 1 && a === 'stop') {

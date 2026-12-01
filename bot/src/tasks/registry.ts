@@ -177,7 +177,7 @@ export const afkTask: TaskDefinition = {
           metrics: ctx.metrics,
           stallMs: () => settings.get('stallMinutes') * 60_000, // decision 0152
           body: () => ({ pos: mob.loop.state.pos, inv: invChanges }),
-          onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, 'quiet'), // an end line (decision 0151)
+          onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, { level: 'quiet', priority: 'alert' }), // an end line (decision 0151), an alert
         })
       : undefined;
     const afk = new AfkTask(ctx.conn, {

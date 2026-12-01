@@ -13,7 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Chat, chatPacket, parseOwners } from '../../src/chat/chat.ts';
+import { Chat, chatPacket, parseOwners, type ChatOptions } from '../../src/chat/chat.ts';
 import { registerBuiltinCommands, registerHardeningCommands } from '../../src/chat/commands.ts';
 import { RuntimeSettings, SETTINGS_VALUE_KEY } from '../../src/config/settings.ts';
 import { Connection } from '../../src/connection/connection.ts';
@@ -99,13 +99,15 @@ export interface CoreBot {
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts) incl. the process stack on !status. */
-export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings; statusNow?: boolean; owners?: string[] } = {}): Promise<CoreBot> {
+export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings; statusNow?: boolean; owners?: string[]; chat?: ChatOptions } = {}): Promise<CoreBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
   const metrics = new Metrics();
   metrics.attach(conn);
-  const chat = new Chat(conn, { log, owners: parseOwners(extra.owners ?? []), maxReplies: 50 }); // owners: players by name (the console is one always)
+  // owners: players by name (the console is one always); the suites lift the chat's limit to 50 a 10 s, `extra.chat`
+  // sets it (the chat-queue suite runs the real 8)
+  const chat = new Chat(conn, { log, owners: parseOwners(extra.owners ?? []), maxReplies: 50, ...extra.chat });
   const common: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 1000, ...options };
   const settings = extra.settings ?? new RuntimeSettings();
   const ref: { task?: WalkingTask } = {};

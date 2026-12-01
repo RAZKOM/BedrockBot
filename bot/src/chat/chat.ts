@@ -8,7 +8,7 @@ import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from '.
 import { richHelpReplies } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { colorize, cutWords, Doc, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
 import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute, tellCommand, type CommandOutputLike, type RouteStatus, type RouteStyle, type RouteVia } from './route.ts'; // the optional /me, /say, /tellraw routes
-import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
+import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type LineTag, type Priority, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
 import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
 import { aRole, refusalText, requiredRole, roleAllows, roleOf, seesSetting, type Role } from './roles.ts'; // who may do what (decision 0155)
@@ -39,6 +39,25 @@ export const REPLY_QUEUE_MS = 60_000;
 
 /** between waiting lines of one command merged into one message. */
 export const MERGE_SEP = ' | ';
+
+/**
+ * docs/chat-style.md "Which line goes first": progress lines (a job's steps, a chore's notes) use at most
+ * maxReplies - PROGRESS_RESERVE slots of the window (half of it), so a reply or an alert said while a job is busy finds
+ * a slot at once, also for a player typing a command every 3 s (with 2 kept free, the third answer in 10 s waited 2 s on
+ * bds-reg). A progress line that waited PROGRESS_WAIT_MS is dropped from the chat (the log says how many; the panel's
+ * list got it when it was said), and at most PROGRESS_QUEUE_MAX progress messages wait (the oldest goes first).
+ */
+export const PROGRESS_RESERVE = 4;
+export const PROGRESS_WAIT_MS = 10_000;
+export const PROGRESS_QUEUE_MAX = 6;
+/**
+ * When a reply or an alert of a job waits or goes out while that job's progress lines wait, the newest of them goes
+ * just before it at its priority (so the job's own lines stay in order) and the older ones are dropped.
+ */
+export const PROGRESS_CARRIED = 1;
+
+/** The rank of a priority: lower goes first. */
+const RANK: Readonly<Record<Priority, number>> = { alert: 0, reply: 1, progress: 2 };
 
 /** A guest whose command is refused is told so at most this often (a stranger's chat never turns into a stream of refusals). */
 export const GUEST_TELL_MS = 10 * 60_000;
@@ -545,40 +564,65 @@ export class Chat {
     };
   }
 
-  /** A reply may go out now: the rate limit's window has room (the old entries are dropped). */
-  private slotFree(now: number): boolean {
+  /** Drop the window's entries older than replyWindowMs; how many messages it holds now. */
+  private windowCount(now: number): number {
     while (this.replyTimes.length > 0 && now - (this.replyTimes[0] ?? 0) > this.replyWindowMs) this.replyTimes.shift();
-    return this.replyTimes.length < this.maxReplies;
+    return this.replyTimes.length;
+  }
+
+  /** How many messages of the window a line of `prio` may find taken and still go: progress leaves PROGRESS_RESERVE free. */
+  private limitFor(prio: Priority): number {
+    return prio === 'progress' ? Math.max(1, this.maxReplies - PROGRESS_RESERVE) : this.maxReplies;
+  }
+
+  /** A line of `prio` may go out now: the rate limit's window has room for it (the old entries are dropped). */
+  private slotFor(prio: Priority, now: number): boolean {
+    return this.windowCount(now) < this.limitFor(prio);
+  }
+
+  /** A line of `prio` waits (one at or above it is waiting). */
+  private waitingAtOrAbove(prio: Priority): boolean {
+    return this.waiting.some((k) => RANK[k.prio] <= RANK[prio]);
   }
 
   /**
-   * Lines waiting for a slot, oldest first (say() past the rate limit; sayKept). `kept` lines are
-   * sayKept's: they also wait out a death or a reconnect, KEPT_MAX of them for KEPT_MS. The others are say()'s:
-   * REPLY_QUEUE_MAX of them for REPLY_QUEUE_MS, each held as its finished wire text (lines of one command merged).
-   * each carries the scope it was said in.
+   * Lines waiting for a slot, in the order they were said; flush() sends the first of the highest priority waiting
+   * (docs/chat-style.md "Which line goes first"). `kept` lines are sayKept's: they also wait out a death or a reconnect,
+   * KEPT_MAX of them for KEPT_MS, and are said again when they go. The others are say()'s, each held as its finished
+   * wire text (lines of one command and one priority merged; `lines` counts them): replies and alerts REPLY_QUEUE_MAX of
+   * them for REPLY_QUEUE_MS, progress PROGRESS_QUEUE_MAX for PROGRESS_WAIT_MS. Each carries the scope it was said in.
    */
-  private readonly waiting: { message: string; until: number; scope: CommandScope | undefined; kept: boolean; to?: string; priv?: boolean; tag?: TagLike }[] = [];
+  private readonly waiting: { message: string; until: number; scope: CommandScope | undefined; kept: boolean; prio: Priority; lines: number; topic: string; to?: string; priv?: boolean; tag?: TagLike }[] = [];
   private keptTimer: ReturnType<typeof setTimeout> | undefined;
   /** say() lines the full queue turned away since the last notice. */
   private droppedFast = 0;
   /** True while flush() hands a kept line to say(): it goes out at once (the slot was checked). */
   private direct = false;
+  /** Progress lines dropped from the chat since the last log line, by topic (logged once per flush). */
+  private readonly droppedProgress = new Map<string, number>();
+  /** When the last "dropped N progress lines" log line was written. */
+  private dropLoggedAt = 0;
 
   /**
    * docs/dev/early-game.md "The end line": a line that must reach the owner (a `!get` job's end line). Sent at once
    * when the rate limit has room; else (the limit full, or the bot not spawned: a death, a reconnect) it is kept and sent
-   * as soon as it has, after the lines waiting before it. At most KEPT_MAX lines, each for KEPT_MS. Seen on fresh
-   * worlds: a job's end line dropped by say() when its step's own replies had filled the window.
+   * as soon as it has, after the lines of its priority waiting before it. At most KEPT_MAX lines, each for KEPT_MS. Its
+   * priority is its tag's, else `reply`: it is never dropped for progress. Seen on fresh worlds: a job's end line dropped
+   * by say() when its step's own replies had filled the window.
    */
   sayKept(message: string, tag: TagLike = 'quiet'): boolean {
     const now = Date.now();
-    if (this.waiting.length === 0 && this.conn.state === 'spawned' && this.slotFree(now)) return this.say(message, tag);
+    const base = toTag(tag) ?? { level: 'quiet' as const };
+    const prio: Priority = base.priority ?? 'reply';
+    const t: LineTag = { ...base, priority: prio };
     const scope = currentScope();
+    if (this.conn.state === 'spawned' && !this.waitingAtOrAbove(prio) && !this.progressOf(scope) && this.slotFor(prio, now)) return this.say(message, t);
     // the same line kept once; for another player it is another line (a whisper to each owner)
     const whose = (s: CommandScope | undefined): string | undefined => (s?.asker?.kind === 'player' ? s.asker.name : undefined);
     if (!this.waiting.some((k) => k.kept && k.message === message && whose(k.scope) === whose(scope))) {
+      this.carryProgress(scope, prio);
       if (this.keptCount >= KEPT_MAX) this.waiting.splice(this.waiting.findIndex((k) => k.kept), 1);
-      this.waiting.push({ message, until: now + KEPT_MS, scope, kept: true, tag });
+      this.waiting.push({ message, until: now + KEPT_MS, scope, kept: true, prio, lines: 1, topic: t.topic ?? topicOf(scope), tag: t });
       this.log.info(`chat: keeping for a free slot: ${message}`);
     }
     this.flush();
@@ -590,27 +634,76 @@ export class Chat {
     return this.waiting.filter((k) => k.kept).length;
   }
 
-  /** say() lines waiting for a slot. */
+  /** say() lines waiting for a slot (every priority). */
   get waitingCount(): number {
     return this.waiting.filter((k) => !k.kept).length;
   }
 
-  /** Send what waits while the window has room, oldest first; then the overflow notice; then wait for the next slot. */
+  /** say() replies and alerts waiting for a slot (REPLY_QUEUE_MAX bounds them). */
+  private get replyWaiting(): number {
+    return this.waiting.filter((k) => !k.kept && k.prio !== 'progress').length;
+  }
+
+  /** Progress messages waiting for a slot. */
+  get progressCount(): number {
+    return this.waiting.filter((k) => k.prio === 'progress').length;
+  }
+
+  /** A job's progress lines wait. */
+  private progressOf(scope: CommandScope | undefined): boolean {
+    return scope !== undefined && this.waiting.some((k) => k.prio === 'progress' && k.scope === scope);
+  }
+
+  /** Count a progress message dropped from the chat (flush logs the count). */
+  private dropProgress(k: { lines: number; topic: string }): void {
+    this.droppedProgress.set(k.topic, (this.droppedProgress.get(k.topic) ?? 0) + k.lines);
+  }
+
+  /**
+   * A reply or an alert of `scope` is about to wait or go: that job's waiting progress lines must not come after it. The
+   * newest PROGRESS_CARRIED go first at its priority (to the end of that priority's line, where the new line goes too);
+   * the older ones are dropped from the chat.
+   */
+  private carryProgress(scope: CommandScope | undefined, prio: Priority): void {
+    if (scope === undefined || prio === 'progress') return;
+    const mine = this.waiting.filter((k) => k.prio === 'progress' && k.scope === scope);
+    if (mine.length === 0) return;
+    const keep = mine.slice(-PROGRESS_CARRIED);
+    for (const k of mine) {
+      this.waiting.splice(this.waiting.indexOf(k), 1);
+      if (!keep.includes(k)) this.dropProgress(k);
+    }
+    for (const k of keep) this.waiting.push({ ...k, prio, until: Math.max(k.until, Date.now() + REPLY_QUEUE_MS) });
+  }
+
+  /** Index of the next line to send: the first waiting line of the highest priority waiting, or -1. */
+  private nextIndex(): number {
+    let best = -1;
+    for (let i = 0; i < this.waiting.length; i++) if (best < 0 || RANK[this.waiting[i]!.prio] < RANK[this.waiting[best]!.prio]) best = i;
+    return best;
+  }
+
+  /**
+   * Send what waits while the window has room, the highest priority first and in order within one; then the overflow
+   * notice; then wait for the next slot. Progress lines that waited too long are dropped here, and the log says how many.
+   */
   private flush(): void {
     clearTimeout(this.keptTimer);
     this.keptTimer = undefined;
     let now = Date.now();
     for (let i = this.waiting.length - 1; i >= 0; i--) {
       const k = this.waiting[i]!;
-      if (now <= k.until) continue;
+      if (now <= k.until || (k.prio === 'progress' && !k.kept)) continue; // progress: after the sends below
       this.waiting.splice(i, 1);
       if (!k.kept) this.droppedFast++;
       this.log.warn(`chat: a ${k.kept ? 'kept' : 'waiting'} line expired unsent: ${logText(k.message, k.priv)}`);
     }
-    while (this.waiting.length > 0) {
-      const k = this.waiting[0]!;
-      if (this.conn.state !== 'spawned' || !this.slotFree(now)) break;
-      this.waiting.shift();
+    for (;;) {
+      const i = this.nextIndex();
+      if (i < 0) break;
+      const k = this.waiting[i]!;
+      if (this.conn.state !== 'spawned' || !this.slotFor(k.prio, now)) break;
+      this.waiting.splice(i, 1);
       if (k.kept) {
         this.direct = true;
         try {
@@ -622,10 +715,26 @@ export class Chat {
         // the wrappers of say() (panel, Discord) saw these lines when they were said: the wire text goes straight out
         this.replyTimes.push(now);
         this.send(k.message, k.to, k.priv);
+        if (k.lines > 1) this.log.info(`chat: sent ${k.lines} ${k.prio} lines of ${k.topic} as one message`);
       }
       now = Date.now();
     }
-    if (this.droppedFast > 0 && !this.waiting.some((k) => !k.kept) && this.conn.state === 'spawned' && this.slotFree(now)) {
+    // a progress line still waiting after PROGRESS_WAIT_MS (a slot came, and it did not get one) leaves the chat's line
+    for (let i = this.waiting.length - 1; i >= 0; i--) {
+      const k = this.waiting[i]!;
+      if (k.prio !== 'progress' || k.kept || now <= k.until) continue;
+      this.waiting.splice(i, 1);
+      this.dropProgress(k);
+    }
+    // one log line per window at most while it goes on, and the rest when the line has emptied
+    if (this.droppedProgress.size > 0 && (!this.waiting.some((k) => k.prio === 'progress') || now - this.dropLoggedAt >= this.replyWindowMs)) {
+      const parts = [...this.droppedProgress].map(([topic, n]) => `${topic} ${n}`);
+      const total = [...this.droppedProgress.values()].reduce((a, b) => a + b, 0);
+      this.droppedProgress.clear();
+      this.dropLoggedAt = now;
+      this.log.info(`chat: dropped ${total} progress line${total === 1 ? '' : 's'} from the chat (${parts.join(', ')}): the chat was full, replies and alerts went first; the panel's list has them`);
+    }
+    if (this.droppedFast > 0 && this.replyWaiting === 0 && this.conn.state === 'spawned' && this.slotFor('reply', now)) {
       const n = this.droppedFast;
       this.droppedFast = 0;
       this.replyTimes.push(now);
@@ -634,8 +743,11 @@ export class Chat {
     }
     if (this.waiting.length === 0 && this.conn.state !== 'spawned') this.droppedFast = 0; // the notice is for the burst it was in, not a later session
     if (this.waiting.length === 0 && this.droppedFast === 0) return;
-    // the window frees when its oldest entry ages out; not spawned: look again in a second
-    const wait = this.conn.state === 'spawned' && this.replyTimes.length > 0 ? Math.max(20, (this.replyTimes[0] ?? now) + this.replyWindowMs - now + 20) : 1000;
+    // the next line can go when enough of the window's oldest entries have aged out; not spawned: look again in a second
+    const head = this.waiting[this.nextIndex()];
+    const limit = this.limitFor(head?.prio ?? 'reply');
+    const frees = this.replyTimes[Math.max(0, this.replyTimes.length - limit)];
+    const wait = this.conn.state === 'spawned' && frees !== undefined ? Math.max(20, frees + this.replyWindowMs - now + 20) : 1000;
     this.keptTimer = outsideScope(() => setTimeout(() => this.flush(), wait));
     this.keptTimer.unref?.();
   }
@@ -659,8 +771,9 @@ export class Chat {
    * else `normal` while its command's handler runs, else `verbose`. Its game copy goes to the player who typed the
    * command (a whisper, `replyTo whisper`), to the chat for a console command, or to the chat for everyone else, each
    * at that channel's level; the panel and Discord read it through onSaid, the log at its own level. Past the rate limit
-   * the line waits for a slot (at most REPLY_QUEUE_MAX). Returns false when the game copy was dropped (not
-   * spawned, or the waiting queue full); a line the game channel's level hides returns true.
+   * the line waits for a slot by its priority (priorityOf; docs/chat-style.md "Which line goes first"). Returns false
+   * when the game copy was dropped (not spawned, or the waiting queue full); a line the game channel's level hides
+   * returns true.
    */
   say(message: string, tag?: TagLike): boolean {
     const scope = currentScope();
@@ -674,7 +787,8 @@ export class Chat {
     const priv = toAsker && !(own && scope?.via === 'panel');
     const dest = toAsker ? this.askerOnly(scope) : t?.to === 'chat' ? { channel: 'chat' as const } : this.destination(scope);
     const onWire = (!toAsker || dest.to !== undefined) && this.channelShows(dest.channel, level, topic);
-    const sent = onWire ? this.sayWire(message, dest.to, toAsker, t?.to === 'chat') : false;
+    const prio = this.priorityOf(t, level, scope, toAsker); // a line for the asker alone is a reply (decision 0164)
+    const sent = onWire ? this.sayWire(message, dest.to, toAsker, t?.to === 'chat', prio, topic) : false;
     if (this.levelSource && this.channelShows('log', level, topic)) this.log.info(`said [${level} ${topic}] ${dest.to ? `to ${dest.to}` : dest.channel}${onWire ? '' : ' (not in the game)'}: ${logText(message, toAsker)}`);
     const said: SaidLine = { text: message, level, topic, channel: dest.channel, ...(dest.to ? { to: dest.to } : {}), sent, ...(priv ? { private: true } : {}) };
     for (const fn of [...this.saidListeners]) {
@@ -685,6 +799,28 @@ export class Chat {
       }
     }
     return onWire ? sent : true;
+  }
+
+  /** Commands a person typed (the game, the console, the panel, Discord): their answer is a reply. */
+  private readonly typedScopes = new WeakSet<CommandScope>();
+  /** Typed commands whose handler is running right now. */
+  private readonly typedRun: CommandScope[] = [];
+  /** Typed commands that have said their first line (their acknowledgement). */
+  private readonly answered = new WeakSet<CommandScope>();
+
+  /**
+   * A line's priority, from where it was made, never from its words (docs/chat-style.md "Which line goes first"): the
+   * tag's; `reply` for a line for the asker alone, a `quiet` line (an end line, a question, a refusal), and what a typed
+   * command says while its handler runs and its first line (its answer, a job's start line, also after an await);
+   * else `progress` (a job's steps, a chore's notes, the start line of a job the queue started).
+   */
+  private priorityOf(t: LineTag | undefined, level: Level, scope: CommandScope | undefined, priv: boolean): Priority {
+    let p: Priority = t?.priority ?? (priv || level === 'quiet' ? 'reply' : 'progress');
+    if (scope !== undefined && this.typedScopes.has(scope)) {
+      if (p === 'progress' && (this.typedRun.includes(scope) || !this.answered.has(scope))) p = 'reply';
+      this.answered.add(scope);
+    }
+    return p;
   }
 
   /**
@@ -723,40 +859,64 @@ export class Chat {
 
   /**
    * The game copy: at once, or waiting for a slot past the rate limit (to `to` as a whisper, else the chat). `priv`: a
-   * whisper that is never sent to the chat instead; `bare`: no next-step hint (a `!say` text).
+   * whisper that is never sent to the chat instead; `bare`: no next-step hint (a `!say` text); `prio`: which line goes
+   * first (a progress line goes at once only while the window keeps PROGRESS_RESERVE free).
    */
-  private sayWire(message: string, to?: string, priv = false, bare = false): boolean {
+  private sayWire(message: string, to?: string, priv = false, bare = false, prio: Priority = 'reply', topic = 'other'): boolean {
     if (this.conn.state !== 'spawned') {
       this.log.warn(`not spawned, dropping chat: ${logText(message, priv)}`);
       return false;
     }
     const now = Date.now();
     const text = bare ? this.finish(message) : this.finishReply(message);
-    if ((this.direct || this.waiting.length === 0) && this.slotFree(now)) {
+    const scope = currentScope();
+    if (this.direct) {
+      // a kept line flush() hands back: its slot was checked
       this.replyTimes.push(now);
       this.send(text, to, priv);
       return true;
     }
-    // past the limit: the line waits as its wire text, after the last waiting line of the same command in one message
-    // while the bytes allow (docs/chat-style.md "The reply queue"; a multi-line block stays a message of its own)
-    const scope = currentScope();
-    const last = this.waiting.at(-1);
+    this.carryProgress(scope, prio); // a job's reply never goes before its own waiting steps
+    if (!this.waitingAtOrAbove(prio) && this.slotFor(prio, now)) {
+      this.replyTimes.push(now);
+      this.send(text, to, priv);
+      return true;
+    }
+    // past the limit: the line waits as its wire text, after the last waiting line of its priority when that is of the
+    // same command, in one message while the bytes allow (docs/chat-style.md "The reply queue"; a multi-line block stays
+    // a message of its own)
+    let last: (typeof this.waiting)[number] | undefined;
+    for (let i = this.waiting.length - 1; i >= 0 && !last; i--) if (this.waiting[i]!.prio === prio) last = this.waiting[i];
     if (last && !last.kept && scope !== undefined && last.scope === scope && last.to === to && (last.priv ?? false) === priv && !last.message.includes('\n') && !text.includes('\n')) {
       const joined = `${last.message}${MERGE_SEP}${text}`;
       if (wireSize(joined) <= MAX_WIRE) {
         last.message = joined;
+        last.lines++;
         this.log.info(`chat rate limit, waiting for a slot (with the line before): ${logText(message, priv)}`);
         return true;
       }
     }
-    if (this.waitingCount >= REPLY_QUEUE_MAX) {
+    if (prio === 'progress') {
+      // under pressure the oldest progress goes (from the chat only: the panel's list got it when it was said)
+      while (this.progressCount >= PROGRESS_QUEUE_MAX) {
+        const i = this.waiting.findIndex((k) => k.prio === 'progress');
+        this.dropProgress(this.waiting[i]!);
+        this.waiting.splice(i, 1);
+      }
+    } else if (this.replyWaiting >= REPLY_QUEUE_MAX) {
+      // the loop guard: replies past two windows' worth are dropped (an alert takes the place of the newest reply)
+      const i = prio === 'alert' ? this.waiting.findLastIndex((k) => !k.kept && k.prio === 'reply') : -1;
       this.droppedFast++;
-      this.log.warn(`chat rate limit, queue full, dropping: ${logText(message, priv)}`);
-      this.flush();
-      return false;
+      if (i < 0) {
+        this.log.warn(`chat rate limit, queue full, dropping: ${logText(message, priv)}`);
+        this.flush();
+        return false;
+      }
+      this.log.warn(`chat rate limit, queue full, dropping for an alert: ${logText(this.waiting[i]!.message, this.waiting[i]!.priv ?? false)}`);
+      this.waiting.splice(i, 1);
     }
-    this.waiting.push({ message: text, until: now + REPLY_QUEUE_MS, scope, kept: false, ...(to ? { to } : {}), ...(priv ? { priv } : {}) });
-    this.log.info(`chat rate limit, waiting for a slot: ${logText(message, priv)}`);
+    this.waiting.push({ message: text, until: now + (prio === 'progress' ? PROGRESS_WAIT_MS : REPLY_QUEUE_MS), scope, kept: false, prio, lines: 1, topic, ...(to ? { to } : {}), ...(priv ? { priv } : {}) });
+    this.log.info(`chat rate limit, waiting for a slot${prio === 'reply' ? '' : ` (${prio})`}: ${logText(message, priv)}`);
     this.flush();
     return true;
   }
@@ -843,6 +1003,7 @@ export class Chat {
     if (!sender) return;
     const cmd = parseCommand(line.body, this.prefix);
     if (!cmd) return;
+    if (typed) this.typedScopes.add(scope); // a person waits for its answer: a reply (priorityOf)
     // the one role check (decision 0155): the scope's role (the panel device's, the Discord user's, the queued job's,
     // the command's that dispatched this step), else the sender's
     const role = scope.role ?? this.roleOf(sender);
@@ -867,6 +1028,7 @@ export class Chat {
     this.log.info(`${this.prefix}${cmd.name} from ${senderLabel(sender)}`);
     this.emit({ kind: 'run', name: cmd.name, sender, args: cmd.args, typed });
     this.inRun.push(scope); // what the handler says before it returns is its start line or its answer: `normal` untagged
+    if (typed) this.typedRun.push(scope);
     try {
       def.run({ line, sender, args: cmd.args, role, reply: (m, tag) => { inScope(scope, () => this.say(m, tag)); } }); // a later reply is still this command's
     } catch (e) {
@@ -874,6 +1036,7 @@ export class Chat {
       this.say(`${this.prefix}${cmd.name} failed`, 'quiet');
     } finally {
       this.inRun.splice(this.inRun.lastIndexOf(scope), 1);
+      if (typed) this.typedRun.splice(this.typedRun.lastIndexOf(scope), 1);
     }
   }
 
