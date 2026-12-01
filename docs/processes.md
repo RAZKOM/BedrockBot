@@ -66,6 +66,14 @@ ends (`!come` while following: come, then follow again). A new command with the 
 the old one (`!goto` while walking somewhere else; the old promise ends `interrupted`). Any new
 command drops a pending home return (the owner moved the bot on purpose).
 
+**The home return judges "home" on loaded world** (`pve.returnHome`, `homeLoaded`; decision 0115's seen rule, for
+blocks). Whoever asks for it (a chore after its job, the respawn hook, a guard fight, dawn, the brake), with home
+within `HOME_LOAD_NEAR` (96) of the bot it first waits up to `HOME_LOAD_MS` (10 s) for the columns within 8 blocks of
+home and of the bot; right after a spawn, a respawn or a teleport they are still being sent, and a walk planned then
+can find no way to a home 1.5 blocks off. Then a bot within `HOME_AT` (2 blocks level, 1.5 of height) of the home
+point is home and does not walk, and a walk that fails with the body ended that near is home too (`done`). Home farther
+off: no wait, the walk loads the world as it goes.
+
 The keepalive nudge (tasks/afk.ts) is not a process: it runs while no process moves the bot (no
 active process, or the night process holding the bot inside the shelter).
 
@@ -172,7 +180,7 @@ own mapping of its old result.
 | `farm` | its rounds ended | - | the farmer's error |
 | `food` (hunt, cook) | the food wanted | some got or cooked, then the cause | nothing got, nothing raw to cook |
 | `smelt` | all smelted | some, then out of fuel or input | none |
-| `goto`, `come`, `fly`, `home` | arrived | - | why not, in words (`no way there was found: pick a nearer place, or open a way`) |
+| `goto`, `come`, `fly`, `home` | arrived, or next to a goal cell nobody stands in, within 2.5 blocks (`!goto`'s `arrived next to ...`) | only near such a cell: under it high in the air, or within reach of a cell it could not get onto (`!goto`'s `stopped near ...`: the note says where and why; decision 0150 addendum) | why not, in words (`no way there was found: pick a nearer place, or open a way`) |
 | `bring` | all brought | fewer in the chests than asked, or brought home instead of to the player | none in the chests, or the walk failed |
 | `unload`, `!chests scan` | all stored, every container read | items left carried, containers not read | nothing done |
 | the `!mend` job | every Mending piece mended | some uses mended, then the bound or no source | none mended |

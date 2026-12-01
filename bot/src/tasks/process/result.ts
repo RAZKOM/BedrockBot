@@ -14,6 +14,7 @@
 //   readonly outcome = this.outcomeFrom(this.result, (v) => counted(got, want, 'no more trees near'));   // a process
 //   stopped('replaced')                       // {state: 'cancelled', by: 'newer command', why: ...}
 //   lineState('get kit: done in 212 s; short: bed (...)')   // 'partial' (a reply's words, for reply-only commands)
+import { cutWords } from '../../chat/style.ts';
 import type { StopReason } from './manager.ts';
 
 export const RESULT_STATES = ['done', 'partial', 'failed', 'cancelled'] as const;
@@ -51,7 +52,7 @@ const clean = (r: JobResult): JobResult => {
   if (r.by !== undefined) out.by = r.by;
   if (r.wanted !== undefined) out.wanted = r.wanted;
   if (r.got !== undefined) out.got = r.got;
-  if (r.why) out.why = r.why.length > 200 ? `${r.why.slice(0, 197)}...` : r.why;
+  if (r.why) out.why = cutWords(r.why, 200);
   if (r.step) out.step = true;
   return out;
 };
@@ -150,9 +151,15 @@ export function reasonWords(r: string | undefined, fallback = 'it did not finish
   return REASON_WORDS[r] ?? r.replace(/_/g, ' ');
 }
 
-/** A walk's or a flight's `{ok, reason?, note?}` (SkillResult) as a result. */
-export function skillResult(r: { ok: boolean; reason?: string; note?: string }): JobResult {
-  if (r.ok) return done(r.note);
+/**
+ * A walk's or a flight's `{ok, reason?, note?, nextTo?}` (SkillResult) as a result (decision 0150 addendum). An `ok` with
+ * a note ended beside a goal cell nobody stands in: with `nextTo` it stood next to it, within the goal's reach
+ * (navigator.ts NEXT_TO_REACH: a waypoint on a chest, a tree, a fence), which is done; without it, it only got near
+ * (under a cell high in the air, finishShort within reach of a cell it could not get onto), which is partly done. The
+ * note says where it stopped and why either way.
+ */
+export function skillResult(r: { ok: boolean; reason?: string; note?: string; nextTo?: string }): JobResult {
+  if (r.ok) return !r.note ? done() : r.nextTo ? done(r.note) : partial(r.note);
   if (r.reason === 'interrupted') return { state: 'cancelled', why: 'interrupted' };
   if (r.reason === 'replaced') return stopped('replaced');
   const words = reasonWords(r.reason, 'it did not get there');
@@ -167,9 +174,9 @@ export function errorResult(e: unknown): JobResult {
 // ---- a reply's words (reply-only commands, a multi-step job's end line) ---------------------------------------------
 
 /** Replies that read as a refusal or a failure (the chat's common forms, nl/plan.ts COMMON_FAIL, and the job words). */
-export const FAIL_RE = /(^usage: |^unknown command |needs a task that can walk|^refused|not available|\bfailed\b|\bstopped\b|\bcannot\b|\bcan't\b|\bunreachable\b|\bgot nothing\b|\bno way\b| must be |^unknown setting|^no command |\bgave up\b|\btimed? ?out\b|^no |^[a-z]+: no [\w ]+ (for|to|in|near|within|known|carried)\b|\bmissing\b|\bnot (found|known|set)\b)/i;
+export const FAIL_RE = /(^usage: |^unknown command |needs a task that can walk|^refused|not available|\bfailed\b|\bstopped\b|\bcannot\b|\bcan't\b|\bunreachable\b|\bgot nothing\b|\bno way\b| must be |^unknown setting|^no command |\bgave up\b|\btimed? ?out\b|^no |^[a-z]+: no [\w ]+ (for|to|in|near|within|known|carried)\b|\bmissing\b|\bnot (found|known|set)\b|^[a-z]+: no \w+ set\b|^[a-z]+: I know no\b)/i;
 /** Replies that say the goal was reached, whatever other words they hold. */
-export const OK_RE = /(: done in |already carried|^arrived at |^here \(|^landed )/i;
+export const OK_RE = /(: done in |already carried|^arrived at |^arrived next to |^here \(|^landed )/i;
 /** An explicit shortfall: some of it is missing (`; short: bed`, `3 skipped`, `skipped: ...`). Never done. */
 export const SHORT_RE = /(; short: |\bshort of\b|\b[1-9]\d* (cells? )?skipped\b|\bskipped: )/i;
 /** Nothing came of it (`got nothing`, `took nothing`, `0 of 6`). Never done. */

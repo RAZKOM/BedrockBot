@@ -58,6 +58,7 @@ import { isChoreTime } from './commands-food.ts';
 import { flightLine, preemptPort, StepFlights, type Preempt } from './kit-flights.ts';
 import { HUNT_SEARCH_OUT, huntSearch, searchPorts } from './kit-search.ts';
 import { at as atLevel, type TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { cutWords } from './style.ts';
 
 /** The job's phases while it waits out a night (`!get status`). */
 const PHASE_NIGHT = 'paused for the night';
@@ -517,7 +518,7 @@ export class ObtainController {
         }
       }
       if (job.aborted) return `${head()}: stopped by ${job.aborted} after ${took()}${notes()}`;
-      const why = reply ? ` (${reply.length > 120 ? `${reply.slice(0, 117)}...` : reply})` : '';
+      const why = reply ? ` (${cutWords(reply, 120)})` : '';
       // food is the last step and some is carried: done, with what is short (no animals left near is common by day one);
       // in a kit with soft targets (the iron kit) also with none carried: everything else is made, and the
       // kit's food was eaten during the mine and the smelt (measured on a fresh world: 14 minutes, 0 of 6 at the end)

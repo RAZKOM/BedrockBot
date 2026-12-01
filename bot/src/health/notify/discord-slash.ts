@@ -18,6 +18,7 @@ import type { CommandInfo } from '../../chat/help.ts';
 import type { Logger } from '../../log.ts';
 import { COMMAND_MAX, DISCORD_REFUSE, SNOWFLAKE_RE } from './discord-access.ts';
 import type { RestResult } from './discord-rest.ts';
+import { cutWords } from '../../chat/style.ts';
 
 /** Discord's interaction types (INTERACTION_CREATE `type`). */
 export const INTERACTION = { ping: 1, command: 2, component: 3, autocomplete: 4 } as const;
@@ -163,7 +164,7 @@ export interface AutocompleteInput {
   prefix: string;
 }
 
-const cut = (s: string, n = CHOICE_MAX): string => (s.length <= n ? s : `${s.slice(0, n - 3)}...`);
+const cut = (s: string, n = CHOICE_MAX): string => cutWords(s, n);
 const choice = (value: string, label?: string): Choice => ({ name: cut(label ?? value), value: cut(value) });
 
 /** Fit a list for Discord: no empty or doubled value, at most 25. */

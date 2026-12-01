@@ -6,7 +6,7 @@ import { createLogger, type Logger } from '../log.ts';
 import { parseText, type ChatLine } from './text.ts';
 import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from './help.ts';
 import { richHelpReplies } from './help-rich.ts'; // chat style (docs/chat-style.md)
-import { colorize, Doc, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
+import { colorize, cutWords, Doc, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
 import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute, tellCommand, type CommandOutputLike, type RouteStatus, type RouteStyle, type RouteVia } from './route.ts'; // the optional /me, /say, /tellraw routes
 import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
@@ -796,7 +796,7 @@ export class Chat {
     const mode = this.styleMode();
     if (isStyled(message)) return fitWire(message, message);
     const limit = mode.lines && message.includes('\n') ? MAX_BLOCK : this.maxReplyLength;
-    const text = message.length > limit ? `${message.slice(0, limit - 3)}...` : message;
+    const text = cutWords(message, limit); // at a word, its brackets closed
     return mode.color ? fitWire(colorize(text), strip(text)) : fitWire(text, text); // bytes, not characters: see style.ts MAX_WIRE
   }
 

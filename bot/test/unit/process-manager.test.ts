@@ -260,6 +260,36 @@ describe('GotoProcess', () => {
     expect(mover.calls).toHaveLength(1);
   });
 
+  it('a home return waits for `ready` before it judges and walks; a failed walk that ended within reach is home', async () => {
+    const mover = new FakeMover();
+    const pm = new ProcessManager();
+    // right after a spawn: the position known only once the world is in (here: 1.5 off, then within 2)
+    let pos = { x: 20, y: -60, z: 0 };
+    let open!: () => void;
+    const ready = new Promise<void>((r) => (open = r));
+    const h = pm.add(new GotoProcess({ goal: { type: 'block', p: { x: 0, y: -60, z: 0 } }, kind: 'auto', name: 'home', mover: mover as never, position: () => pos, skipWithin: 2, ready: () => ready }));
+    await tick();
+    expect(mover.calls).toHaveLength(0); // nothing planned while the world round home is not in
+    pos = { x: 2, y: -60, z: 0.5 };
+    open();
+    expect(await h.result).toEqual({ ok: true });
+    expect(mover.calls).toHaveLength(0); // home already: no walk
+    // farther off: the walk goes; it fails but the body stopped 1.2 from home: home
+    pos = { x: 6, y: -60, z: 0.5 };
+    const h2 = pm.add(new GotoProcess({ goal: { type: 'block', p: { x: 0, y: -60, z: 0 } }, kind: 'auto', name: 'home', mover: mover as never, position: () => pos, skipWithin: 2, ready: () => Promise.resolve() }));
+    await tick();
+    expect(mover.calls).toHaveLength(1);
+    pos = { x: 1.7, y: -60, z: 0.5 };
+    mover.finish({ ok: false, reason: 'unreachable' });
+    expect(await h2.result).toEqual({ ok: true });
+    // and one that stopped far off fails as before
+    pos = { x: 6, y: -60, z: 0.5 };
+    const h3 = pm.add(new GotoProcess({ goal: { type: 'block', p: { x: 0, y: -60, z: 0 } }, kind: 'auto', name: 'home', mover: mover as never, position: () => pos, skipWithin: 2, ready: () => Promise.resolve() }));
+    await tick();
+    mover.finish({ ok: false, reason: 'unreachable' });
+    expect(await h3.result).toEqual({ ok: false, reason: 'unreachable' });
+  });
+
   it('ETA: remaining path length over the measured speed', () => {
     const path = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((x) => ({ x, feet: -60, z: 0 }));
     const nav = { active: { goal: { type: 'block', p: { x: 10, y: -60, z: 0 } }, path, passedAbs: 2, status: 'found' } };

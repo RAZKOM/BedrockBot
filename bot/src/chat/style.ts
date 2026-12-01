@@ -166,13 +166,75 @@ export function colorize(text: string): string {
   return paintSpans(main, true) + tail;
 }
 
-/** `text` cut so that it, with "..." added, is at most `bytes` bytes (text that fits is returned as it is). */
-/** `text` cut (with `...`) to at most `bytes` UTF-8 bytes. */
+/** `text` cut (with `...`) to at most `bytes` UTF-8 bytes, at a word (cutWords). */
 export function cutTo(text: string, bytes: number): string {
-  if (wireSize(text) <= bytes) return text;
-  let t = text.slice(0, bytes - 3);
-  while (t.length > 0 && wireSize(t) > bytes - 3) t = t.slice(0, -1);
-  return `${t}...`;
+  return cutWords(text, bytes, wireSize);
+}
+
+const OPENS = '([{';
+const CLOSES = ')]}';
+/** A cut in a list loses at most this many more characters to end after a whole item (`, ` or `; `) than after a word. */
+const LIST_SLACK = 24;
+
+/** The brackets `s` leaves open, closed in order (`a (b [c` -> `])`). */
+export function openBrackets(s: string): string {
+  const stack: string[] = [];
+  for (const ch of s) {
+    const i = OPENS.indexOf(ch);
+    if (i >= 0) stack.push(CLOSES[i]!);
+    else if (CLOSES.includes(ch) && stack.at(-1) === ch) stack.pop();
+  }
+  return stack.reverse().join('');
+}
+
+/**
+ * `text` at most `max` long, cut after a whole word, or a whole list item (`, ` or `; `) when that loses little more,
+ * with `...` and every bracket the cut left open closed: `ended #3 !farm done (harvested 120 wheat, kept 16 bread, 32
+ * wheat_seeds)` at 52 is `ended #3 !farm done (harvested 120 wheat, kept...)`, never `... 120 whea`. Text that fits
+ * comes back as it is. `size` measures a candidate: characters by default, cutTo passes UTF-8 bytes. A text with no
+ * space in the room is cut inside its first word, never between the two halves of a surrogate pair.
+ */
+export function cutWords(text: string, max: number, size: (s: string) => number = (s) => s.length): string {
+  if (size(text) <= max) return text;
+  if (max < 3) return '';
+  const fits = (head: string): string | undefined => {
+    const out = `${head}...${openBrackets(head)}`;
+    return size(out) <= max ? out : undefined;
+  };
+  // a cut ends on a whole word: no separator, space or lone opening bracket before the "..."
+  const trimmed = (end: number): string => text.slice(0, end).replace(/[\s,;:([{-]+$/, '');
+  let word: { end: number; out: string } | undefined;
+  for (let end = Math.min(text.length, max); end > 0; end--) {
+    if (!/\s/.test(text[end] ?? ' ')) continue; // `end` must be followed by a space (or be the end)
+    const head = trimmed(end);
+    if (!head) continue;
+    const out = fits(head);
+    if (out) {
+      word = { end: head.length, out };
+      break;
+    }
+  }
+  if (word) {
+    // a whole list item when the last one ends near: `kept 16 bread...` rather than `kept 16 bread, 32...`
+    for (let end = word.end; end > 0 && word.end - end <= LIST_SLACK; end--) {
+      if ((text[end] === ',' || text[end] === ';') && text[end + 1] === ' ') {
+        const head = trimmed(end);
+        const out = head ? fits(head) : undefined;
+        if (out) return out;
+        break;
+      }
+    }
+    return word.out;
+  }
+  // one word longer than the room: cut inside it
+  let end = Math.min(text.length, max - 3);
+  for (; end > 0; end--) {
+    const c = text.charCodeAt(end - 1);
+    if (c >= 0xd800 && c <= 0xdbff) continue; // never half a surrogate pair
+    const out = fits(text.slice(0, end));
+    if (out) return out;
+  }
+  return '...';
 }
 
 /** `styled` when it fits the wire limit, else the plain fallback cut to fit (the server would drop a longer one). */

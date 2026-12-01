@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';
 import { registerGatherCommands } from '../../../src/chat/commands.ts';
 import type { FellResult, Tree } from '../../../src/skills/index.ts';
-import { GatherWoodTask, logsIn, parseBlockPos, type GatherDeps } from '../../../src/tasks/gatherWood.ts';
+import { GatherWoodTask, logsIn, noTreesLine, parseBlockPos, type GatherDeps } from '../../../src/tasks/gatherWood.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
 import type { ContainerView, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -142,6 +142,17 @@ describe('GatherWoodTask', () => {
     expect(g.lastError).toMatch(/no trees/);
   });
 
+  it('says that the trees near stand in the base when those are all it found', async () => {
+    const w = world([]);
+    const deps = fakeDeps(w);
+    deps.skills = { ...deps.skills, findTrees: (_r, o) => { if (o?.left) Object.assign(o.left, { base: 7, baseRadius: 48 }); return []; } };
+    const g = new GatherWoodTask(deps);
+    expect(await g.start({ target: 4, noTreeRounds: 1 })).toBe('failed');
+    expect(g.lastError).toBe('no trees within 48 blocks outside the base: the 7 trees near stand within 48 blocks of home, where I fell none (!set protectRadius makes the base smaller, or send me further out)');
+    expect(noTreesLine(32, { base: 0, baseRadius: 48 })).toBe('no trees within 32 blocks');
+    expect(noTreesLine(48, { base: 1, baseRadius: 24 })).toMatch(/^no trees within 48 blocks outside the base: the 1 tree near stands within 24 blocks of home/);
+  });
+
   it('without a chest it stops once it carries the target', async () => {
     const w = world([tree(3, 5), tree(6, 5)]);
     const g = new GatherWoodTask(fakeDeps(w));
@@ -268,6 +279,34 @@ describe('remembered forests (Track Z)', () => {
     const g2 = new GatherWoodTask(fakeDeps(w2));
     g2.useForests(cachedForests({ find: () => [] }));
     expect(await g2.start({ target: 2, noTreeRounds: 2 })).toBe('failed');
+  });
+
+  it('a cluster inside the base is never walked to (its trees are never felled), the one outside is', async () => {
+    const w = world([]);
+    const deps = fakeDeps(w);
+    const walked: number[] = [];
+    (deps.skills as { goto: unknown }).goto = (g: { type: string; goals: { p: Vec3 }[] }) => {
+      walked.push(Math.floor(g.goals[0]!.p.x));
+      if (Math.floor(g.goals[0]!.p.x) === 100) w.trees = [tree(100, 9)];
+      return Promise.resolve({ ok: true });
+    };
+    (deps.skills as { inBase?: unknown }).inBase = (p: Vec3) => Math.hypot(p.x, p.z) <= 48;
+    const { cachedForests } = await import('../../../src/tasks/gatherWood.ts');
+    const g = new GatherWoodTask(deps);
+    g.useForests(cachedForests({ find: () => [log(20, -60, 0), log(30, -60, 5), log(100, -60, 0, true)] }));
+    expect(await g.start({ target: 8 })).toBe('done');
+    expect(walked).toEqual([100]);
+    expect(g.stats.forestsBlacklisted).toBe(0);
+    // only base forests: no walk, the no-tree failure
+    const w2 = world([]);
+    const d2 = fakeDeps(w2);
+    let walks = 0;
+    (d2.skills as { goto: unknown }).goto = () => (walks++, Promise.resolve({ ok: true }));
+    (d2.skills as { inBase?: unknown }).inBase = () => true;
+    const g2 = new GatherWoodTask(d2);
+    g2.useForests(cachedForests({ find: () => [log(20, -60, 0), log(30, -60, 5)] }));
+    expect(await g2.start({ target: 2, noTreeRounds: 1 })).toBe('failed');
+    expect(walks).toBe(0);
   });
 
   it('an unreachable cluster is blacklisted at once', async () => {

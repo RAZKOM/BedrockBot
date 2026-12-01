@@ -45,7 +45,20 @@ import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions,
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
 
 /**
- * why a `block` goal's cell cannot be stood on, when the walk ends next to it (GotoOptions.beside). 
+ * A walk that ended beside a goal cell nobody stands in arrived (decision 0150 addendum: done, `nextTo`) when the feet
+ * stopped within this of the cell's floor centre: next to a block (about 1), beside a fence top (a corner 2.06 off).
+ * Farther (under a cell high in the air) it only got near: partly done.
+ */
+export const NEXT_TO_REACH = 2.5;
+/** where a walk beside its goal ended: the reply's note, why the cell cannot be stood on, the feet's distance. */
+interface Beside {
+  note: string;
+  why: string;
+  dist: number;
+}
+
+/**
+ * why a `block` goal's cell cannot be stood on, when the walk ends next to it (GotoOptions.beside).
  * `no entry`, a cell no move ever enters (a portal, fire, a cobweb, a berry bush, powder snow: a hazard with no box).
  */
 export type BesideKind = 'solid' | 'no head room' | 'in the air' | 'no entry';
@@ -1592,7 +1605,7 @@ export class Navigator {
   }
 
   /** the end of a walk to a perch goal: the report's `perchGoal` and, beside it, the reply's note. */
-  private perchArrival(a: Active): string | undefined {
+  private perchArrival(a: Active): Beside | undefined {
     const pg = a.perchGoal;
     if (!pg) return undefined;
     const p = this.loop.state.pos;
@@ -1605,7 +1618,7 @@ export class Navigator {
     const why = pg.low ? 'under 1.8 of head room: a body gets onto it only crouching' : pg.enter ? 'no step or jump leads onto it' : 'no move goes onto it';
     const note = `the goal's cell ${pg.x},${pg.y},${pg.z} (on ${pg.on}) cannot be stood on (${why}): stopped ${dist} blocks from it`;
     this.log.info(`goto: ${note}`);
-    return note;
+    return { note, why, dist };
   }
 
   /**
@@ -1705,7 +1718,7 @@ export class Navigator {
   }
 
   /** the end of a walk next to a goal nobody stands in: the report's `beside` and the reply's note. */
-  private besideArrival(a: Active): string | undefined {
+  private besideArrival(a: Active): Beside | undefined {
     const b = a.beside;
     if (!b) return undefined;
     const p = this.loop.state.pos;
@@ -1713,7 +1726,7 @@ export class Navigator {
     a.report.beside = { kind: b.kind, what: b.what, dist };
     const note = `the goal's cell ${b.x},${b.y},${b.z} (${b.what}) cannot be stood on (${b.why}): stopped ${dist} blocks from it`;
     this.log.info(`goto: ${note}`);
-    return note;
+    return { note, why: b.why, dist };
   }
 
   // ---- a `!goto` that stands as near as it gets (decisions/0072-reachability.md "R8") -------------------
@@ -3617,8 +3630,10 @@ export class Navigator {
         a.replan ??= 'partial';
         return;
       }
-      const note = this.perchArrival(a) ?? this.besideArrival(a); // beside a goal on a top no move goes onto; a cell nobody stands in
-      a.finish(note ? { ok: true, note } : { ok: true });
+      // beside a goal on a top no move goes onto; a cell nobody stands in: within NEXT_TO_REACH it arrived next to it
+      // (nextTo: why it stood beside), farther (under a cell high in the air) it only got near
+      const by = this.perchArrival(a) ?? this.besideArrival(a);
+      a.finish(by ? { ok: true, note: by.note, ...(by.dist <= NEXT_TO_REACH ? { nextTo: by.why } : {}) } : { ok: true });
       return;
     }
     // the end of a partial segment: wait for the plan-ahead (or the worker's final answer), else re-plan from here

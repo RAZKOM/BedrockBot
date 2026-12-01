@@ -8,7 +8,7 @@ import { Chat, KICK_OFF_MS, type CommandDef } from '../../../src/chat/chat.ts';
 import { colorsDemo, registerStyleCommands } from '../../../src/chat/commands-style.ts';
 import { FIRST_SETTINGS, settingGroups, SETTING_GROUPS } from '../../../src/chat/help.ts';
 import { SETTING_DEFS, SETTING_KEYS } from '../../../src/config/settings.ts';
-import { colorize, DOC_MESSAGE, DOC_TELLRAW, Doc, fitWire, isStyled, MAX_WIRE, paint, RULE_WIDTH, strip, wireSize } from '../../../src/chat/style.ts';
+import { colorize, cutTo, cutWords, DOC_MESSAGE, DOC_TELLRAW, Doc, fitWire, isStyled, MAX_WIRE, openBrackets, paint, RULE_WIDTH, strip, wireSize } from '../../../src/chat/style.ts';
 import { commandRequestPacket, fitsTellraw, isRouteStyle, ROUTE_INFO, ROUTE_VIAS, routeCommand, SLASH_MAX, SlashRoute, tellrawCommand } from '../../../src/chat/route.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { connectAndSpawn, setup, type FakeClient } from '../connection-fakes.ts';
@@ -245,7 +245,8 @@ describe('Chat.say, layout and the rich help', () => {
     mode = { color: false, lines: true };
     chat.say(block);
     const [off, on] = await sent();
-    expect(off).toHaveLength(256);
+    expect(off!.length).toBeLessThanOrEqual(256); // cut at a word: after a whole line
+    expect(off).toMatch(/\nline\.\.\.$/);
     expect(on).toBe(block);
   });
 
@@ -688,5 +689,41 @@ describe('guards for future work', () => {
       if ((src.includes('§') || /\\u00a7|\\xa7/i.test(src)) && !(file in ALLOWED)) offenders.push(file);
     }
     expect(offenders, 'these files build colour codes by hand: use the style module instead (docs/chat-style.md)').toEqual([]);
+  });
+});
+
+describe('cutWords: a line cut at a word, its brackets closed', () => {
+  const farm = '#3 !farm done (harvested 120 wheat, kept 16 bread, 32 wheat_seeds, 2 iron_hoe)';
+  it('leaves a line that fits as it is', () => {
+    expect(cutWords(farm, farm.length)).toBe(farm);
+  });
+  it('never cuts inside a word, and closes what it left open', () => {
+    for (let n = 12; n < farm.length; n++) {
+      const out = cutWords(farm, n);
+      expect(out.length, `${n}: ${out}`).toBeLessThanOrEqual(n);
+      expect(out, `${n}`).toMatch(/\.\.\.\)?$/);
+      const head = out.replace(/\.\.\.\)?$/, '');
+      expect(farm.startsWith(head), `${n}: ${out}`).toBe(true);
+      expect(/[\w)]/.test(farm[head.length - 1] ?? '') && !/\w/.test(farm[head.length] ?? ' '), `${n}: ${out}`).toBe(true);
+      expect(openBrackets(out), `${n}: ${out}`).toBe('');
+    }
+  });
+  it('ends after a whole list item when one ends near', () => {
+    expect(cutWords(farm, 52)).toBe('#3 !farm done (harvested 120 wheat...)');
+    expect(cutWords(farm, 53)).toBe('#3 !farm done (harvested 120 wheat, kept 16 bread...)');
+    expect(cutWords("the goal's cell 1,2,3 (air) cannot be stood on (no head room: oak_planks over it): stopped 1.2 blocks from it", 60)).toBe("the goal's cell 1,2,3 (air) cannot be stood on (no head...)");
+  });
+  it('cuts a word longer than the room inside it, never half a surrogate pair', () => {
+    expect(cutWords('abcdefghijklmnopqrstuvwxyz', 10)).toBe('abcdefg...');
+    expect(cutWords('\u{1F600}'.repeat(5), 8)).toBe('\u{1F600}\u{1F600}...');
+  });
+  it('counts bytes for the wire (cutTo)', () => {
+    const out = cutTo(`harvested 120 wheat and ${'é'.repeat(30)} and more words here`, 40);
+    expect(wireSize(out)).toBeLessThanOrEqual(40);
+    expect(out).toBe('harvested 120 wheat and...');
+  });
+  it('closes square and curly brackets too, innermost first', () => {
+    expect(openBrackets('a (b [c {d')).toBe('}])');
+    expect(cutWords('items [stone (64), dirt (12), sand (3)] carried', 30)).toBe('items [stone (64)...]');
   });
 });

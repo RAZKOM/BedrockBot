@@ -1182,7 +1182,7 @@ the block is never done: a post in a deck had no end, and a walk switched to bes
 that block, with its face. It is not a radius round the top: a radius wide enough for a fence's corner (2.06 from its
 top) took a column two blocks from a cauldron. The walk then ends `ok` with a note that says the goal's cell cannot be
 stood on, why, and how far the body is from the top's centre (`GotoReport.perchGoal`: `on` or `beside` and the
-distance). The reply to `!goto` beside the goal reads `arrived at ... (the goal's cell x,y,z (on spruce_fence) cannot
+distance). The reply to `!goto` beside the goal reads `arrived next to ... (its cell cannot be stood on: no step or jump leads onto it; stopped 1.76 blocks from it)` within `NEXT_TO_REACH` (2.5, the result `nextTo`: done) and `stopped near ... (the goal's cell x,y,z (on spruce_fence) cannot
 be stood on (no step or jump leads onto it): stopped 1.76 blocks from it)`; for a low top the reason is `under 1.8 of
 head room: a body gets onto it only crouching`, for a rim or hazard `no move goes onto it`.
 
@@ -1302,7 +1302,7 @@ it). A goal whose own chunks or the 8 round it are not loaded waits as before; u
 to wait for a goal 8 away. A corridor waypoint's search is never a near end.
 
 **The answer** (`Navigator.finishShort`, `GotoReport.short`). With the eye within 3.9 (`NEAR_REACH`, the reach for an
-air cell 5 over a floor) of the cell's centre: `arrived at X (the goal's cell x,y,z (what) cannot be reached (why):
+air cell 5 over a floor) of the cell's centre: `stopped near X (the goal's cell x,y,z (what) cannot be reached (why):
 stopped D blocks from it)`. Farther: `goto: stopped short (D blocks from the goal's cell x,y,z (what): why)`, a failure
 that is not `unreachable`, since the goal was not reached and a person or a caller must be able to tell. "Why" is what
 the rest of the way needs (`shortWhy`): `the rest needs a block placed (a goto places no blocks)`, a fall over the

@@ -22,6 +22,7 @@ import type { PathResult } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { dropAt, LEDGE_MIN_DROP, standable } from './glide.ts';
 import type { CellQuery } from './plan.ts';
+import { cutWords } from '../../chat/style.ts';
 
 /** Floors are looked for within this many blocks of the feet, horizontally ... */
 export const FLOOR_RADIUS = 24;
@@ -266,7 +267,7 @@ export async function searchFloors<T>(d: FloorDeps<T>, from: Vec3, o: { radius?:
   // (the owner's words: a reply is 256 characters, so the first floor's reason only, cut short; the log has the rest)
   const reach = closed !== undefined ? `, all it reaches is ${closed} cells` : '';
   const said = reached.length
-    ? `${reached.length} reached, ${cellName(reached[0]!.f)}: ${reached[0]!.why.slice(0, 80)}`
+    ? `${reached.length} reached, ${cellName(reached[0]!.f)}: ${cutWords(reached[0]!.why, 80)}`
     : `none of ${scan.floors.length} with an edge within ${radius}${reach}`;
   return out({ probes, reached: reached.length, sims, tail, said, ...(closed !== undefined ? { closed } : {}) });
 }

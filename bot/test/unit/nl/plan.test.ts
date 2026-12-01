@@ -115,7 +115,7 @@ describe('plan schema', () => {
 
   it('endless commands and questions only as the last step', () => {
     expect(ok({ steps: [{ command: 'follow' }, { command: 'stop' }] })).toBe(false);
-    expect(ok({ steps: [{ command: 'farm' }, { command: 'eat' }] })).toBe(false);
+    expect(ok({ steps: [{ command: 'farm' }, { command: 'eat' }] })).toBe(true); // a farm run ends once nothing is ready
     expect(ok({ steps: [{ command: 'question', text: 'x?' }, { command: 'stop' }] })).toBe(false);
     expect(ok({ steps: [{ command: 'goto', waypoint: 'farm' }, { command: 'farm' }] })).toBe(true);
   });

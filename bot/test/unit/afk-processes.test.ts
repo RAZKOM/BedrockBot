@@ -35,7 +35,7 @@ class PveMover extends FakeMover {
 
 const tick = () => new Promise<void>((r) => setImmediate(r));
 
-function world(opts: { home?: Vec3; shelter?: Vec3; guard?: boolean; night?: NightSafety } = {}) {
+function world(opts: { home?: Vec3; shelter?: Vec3; guard?: boolean; night?: NightSafety; loaded?: (cx: number, cz: number) => boolean } = {}) {
   const src = new FakeSource();
   const loop = new FakeLoop();
   const mover = new PveMover();
@@ -45,7 +45,7 @@ function world(opts: { home?: Vec3; shelter?: Vec3; guard?: boolean; night?: Nig
   settings.set('mobReflex', false); // the flee and guard as they run without the reflex (on by default)
   const pve = new PveController({
     source: src,
-    world: { entities: ents, inventory, self: { runtimeId: 1n, health: 20 } },
+    world: { entities: ents, inventory, self: { runtimeId: 1n, health: 20 }, ...(opts.loaded ? { isLoaded: opts.loaded } : {}) },
     loop,
     skills: mover,
     home: () => opts.home,
@@ -110,6 +110,26 @@ function gatherFake() {
 }
 
 describe('afk processes', () => {
+  it('the walk home waits for the columns round home and the bot, then a bot within 2 blocks of home does not walk', async () => {
+    let loaded = false;
+    const s = world({ home: { x: 1, y: -60, z: 0 }, loaded: () => loaded });
+    s.loop.pos = { x: 3, y: -60, z: 0.5 }; // 1.5 from the home point's centre, just after a spawn
+    let r: unknown;
+    void s.pve.returnHome('respawn').then((x) => (r = x));
+    await new Promise((res) => setTimeout(res, 300));
+    expect(s.mover.gotos).toHaveLength(0); // no plan while the world round home is not in
+    expect(r).toBeUndefined();
+    loaded = true;
+    await new Promise((res) => setTimeout(res, 400));
+    expect(r).toEqual({ ok: true });
+    expect(s.mover.gotos).toHaveLength(0);
+    // home 6 off once loaded: the walk goes
+    s.loop.pos = { x: 8, y: -60, z: 0.5 };
+    void s.pve.returnHome('respawn');
+    await tick();
+    expect(s.mover.gotos).toHaveLength(1);
+  });
+
   it('a guard fight interrupts a running gather; the gather resumes on the same tree and finishes', async () => {
     const s = world({ home: { x: 0, y: -60, z: 0 } });
     const g = gatherFake();

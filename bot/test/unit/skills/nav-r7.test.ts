@@ -14,6 +14,7 @@ import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { blockQueryOf } from '../../../src/skills/terrain/query.ts';
 import { flatGen } from './genworld.ts';
 import { runPair, type PairRun, type SimOptions } from './reach-sim.ts';
+import { skillResult } from '../../../src/tasks/process/result.ts';
 
 const GX = 20;
 const GZ = 24;
@@ -286,15 +287,15 @@ describe('Track R7: a walk to the cell over the fence under the eave (a low perc
 });
 
 /** Part 2: the kinds of `block` goal nobody stands in, at (GX, y, GZ) on the grass; `set` builds the site, `y` the goal's level. */
-const KINDS: { name: string; y: number; set: (v: Vox) => void }[] = [
+const KINDS: { name: string; y: number; set: (v: Vox) => void; state?: 'done' | 'partial' }[] = [
   { name: 'inside natural stone (underground)', y: G - 2, set: () => {} },
-  { name: 'inside a built block (planks)', y: G, set: (v) => v.set(GX, G, GZ, V.planks) },
+  { name: 'inside a built block (planks)', y: G, set: (v) => v.set(GX, G, GZ, V.planks), state: 'done' },
   { name: 'inside natural stone (a boulder)', y: G, set: (v) => v.set(GX, G, GZ, V.stone) },
-  { name: 'no head room (planks over the cell)', y: G, set: (v) => v.set(GX, G + 1, GZ, V.planks) },
+  { name: 'no head room (planks over the cell)', y: G, set: (v) => v.set(GX, G + 1, GZ, V.planks), state: 'done' },
   { name: 'no head room (stone over the cell)', y: G, set: (v) => v.set(GX, G + 1, GZ, V.stone) },
-  { name: 'in the air 1 over the floor', y: G + 1, set: () => {} },
+  { name: 'in the air 1 over the floor', y: G + 1, set: () => {}, state: 'done' },
   { name: 'in the air 2 over the floor', y: G + 2, set: () => {} },
-  { name: 'in the air 5 over the floor', y: G + 5, set: () => {} },
+  { name: 'in the air 5 over the floor', y: G + 5, set: () => {}, state: 'partial' },
   { name: 'in the air 6 over the floor', y: G + 6, set: () => {} },
   { name: "inside a fence block's own cell", y: G, set: (v) => v.set(GX, G, GZ, V.fence) },
   { name: 'in water', y: G - 1, set: (v) => v.set(GX, G - 1, GZ, V.water) },
@@ -323,6 +324,8 @@ describe('Track R7: a block goal nobody stands in (the real navigator, the close
             const r = await runPair(w, w.pairs[0]!, new Map(), { speed: 1.25, timeoutTicks: 2400, startPos: { x: GX + 15.5, y: G, z: GZ + 0.3 + (0.4 * k) / Math.max(1, KIND_N - 1) }, ...o, ...(mode === 'after' ? { gotoOpts: { beside: true } } : {}) });
             push(mode, config, kind.name, k, r, { x: GX + 0.5, y: kind.y + 0.5, z: GZ + 0.5 });
             expect(r.died).toBe(false);
+            // decision 0150 addendum: next to the cell (within NEXT_TO_REACH) is done, under a cell high in the air only near it
+            if (mode === 'after' && kind.state) expect(skillResult({ ok: r.ok, ...(r.note ? { note: r.note } : {}), ...(r.nextTo ? { nextTo: r.nextTo } : {}) }).state, r.note ?? r.reply).toBe(kind.state);
           }
         }, 600_000);
       }

@@ -53,7 +53,7 @@ with the reason:
 | `!stop`, `!pause`, `!resume`, `!<x> stop` | they act on the running work: type them when they are wanted (`!queue pause` pauses the queue) |
 | `!quit` | it ends the bot |
 | `!follow` | it never ends by itself |
-| `!farm` (except `!farm new` and `!farm status`) | it farms until stopped (`!farm new` sets a plot up and ends) |
+| `!farm ... wait` | it waits for crops until stopped (`!farm` without `wait` follows the field and ends once nothing is ready to harvest or plant, so it can be queued) |
 | `!learn` | it records a flight the owner flies |
 | `!test` | the test bench runs its own series |
 | `!do`, `!yes`, `!no` | a plan waits for `!yes`: queue the plan's commands themselves |
@@ -88,14 +88,17 @@ with the reason:
 |---|---|---|
 | a command that starts processes (`!goto`, `!gather`, `!mine`, `!smelt`, `!milk`, `!rockets`, `!home go`, `!fly`, `!build` ...) | the user processes added by its dispatch, until none is left and SETTLE_MS (2 s) passed: a command whose steps follow each other (`!fly`'s ground work, then the flight) is one job | the last process's result (decision 0150, [processes.md](processes.md) "How a job ended"): `done`, `partial`, `failed`, or `cancelled` only when the owner or a newer command stopped it; a step's result (a build's box work) never decides over the build's own |
 | a multi-step job (`!get`, `!mend`) | the job object, until its end line (`get iron_chestplate: done in 128 s, 6 steps; paused for 1 night; ...`); its processes come and go between steps | the job's result: `!mend` its own; `!get` read from its end line and what its steps gained (`obtainResult`: `short:` or `got nothing` in a done line, or a stop after a step gained something, is `partial`) |
-| a command that only answers (`!pos`, `!set`, `!wp set`, `!craft`, `!unload` when it says why not ...) | its replies, until 1 s passed with none (START_MS 1.5 s at least; 5 s for a command that usually starts work; 20 s at most) | the reply's words (`lineState`): a shortfall (`; short: `, `short of`, `N skipped` with N over 0, `got nothing`, `took nothing`, `0 of N`) is `partial` when the line also says it got somewhere, else `failed`, never `done`; `usage:`, `cannot`, `no way`, `not found`, `missing`, `failed`, `stopped` ... = `failed`; else `done` |
+| a command that only answers (`!pos`, `!set`, `!wp set`, `!craft`, `!unload` when it says why not ...) | its replies, until 1 s passed with none (START_MS 1.5 s at least; 5 s for a command that usually starts work; 20 s at most) | the reply's words (`lineState`): a shortfall (`; short: `, `short of`, `N skipped` with N over 0, `got nothing`, `took nothing`, `0 of N`) is `partial` when the line also says it got somewhere, else `failed`, never `done`; `usage:`, `cannot`, `no way`, `not found`, `missing`, `failed`, `stopped`, `<x>: no home set`, `<x>: I know no chest ...` ... = `failed`; else `done` |
 | removed while it ran | `!queue remove` stopped its work | `cancelled`, by the owner |
 | the 3 h limit | the queue stopped its work | `failed`, ended by the time limit |
 | nothing changed for `stallMinutes` (10 min) | the process manager's watchdog stopped its work ([processes.md](processes.md) "The watchdog") | `failed`, ended by the watchdog, the why says what it was doing and since when nothing changed |
 | the brake tripped | the brake stopped its work (below) | `failed`, ended by the brake |
 
 A job's end time is when its work went (not the 2 s settle that confirmed it). Its end line is its last reply (or, for
-a process stopped by something else, the reason with the last reply in brackets), clipped to 200 characters. Beside it
+a process stopped by something else, the reason with the last reply in brackets), cut to 200 characters after a whole
+word or list item, with `...` and its brackets closed (`chat/style.ts cutWords`, as every line the bot shortens). In
+`!queue` the ended jobs share one chat line: a short why stays whole and the long ones share the rest, each cut the
+same way (`#7 !farm done (harvested 120 wheat, kept 16 bread...)`, never `120 whea`). Beside it
 the job keeps the result's `why` (what would let it finish), `endedBy` (owner, newer command, death, disconnect,
 restart, time limit, watchdog, brake) and the counts; `!queue` and the panel show the why first (`#3 !get quartz 64 partly done (got 10
 of 64 nether_quartz_ore: no more known near: explore further, or mine elsewhere)`). When the last waiting job ends the

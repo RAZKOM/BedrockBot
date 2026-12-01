@@ -1217,7 +1217,13 @@ export class HomeLogistics {
     const t0 = this.now();
     const r0 = this.requests();
     const rep: ScanReport = { ok: false, found: 0, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 0, radius: this.radius(), unreachable: [], pending: [] };
+    let foundKeys: string[] = [];
+    let reachKeys: string[] | undefined;
     const finish = (reason?: string): ScanReport => {
+      // a double chest is one container: its other half (a known partner) is not counted
+      const halves = partnerKeys(this.d.memory().all());
+      if (foundKeys.length) rep.found = foundKeys.filter((k) => !halves.has(k)).length;
+      if (reachKeys) rep.reachable = reachKeys.filter((k) => !halves.has(k)).length;
       rep.ok = reason === undefined;
       if (reason) rep.reason = reason;
       rep.requests = this.requests() - r0;
@@ -1240,7 +1246,8 @@ export class HomeLogistics {
     const inBuild = this.inBuild();
     const found = findContainers(this.d.world, home, radius).filter((f) => !inBuild?.(f.p)); // Track B15: not a build's
     rep.found = found.length;
-    const at = new Set(found.map((f) => chestKey(f.p)));
+    foundKeys = found.map((f) => chestKey(f.p));
+    const at = new Set(foundKeys);
     // forget remembered containers whose (loaded) block is no container any more
     for (const r of mem.near(centre(home), radius + 1)) {
       if (at.has(chestKey(r))) continue;
@@ -1323,6 +1330,7 @@ export class HomeLogistics {
       } else {
         rep.walk = walk;
         rep.reachable = out.length;
+        reachKeys = out.map((x) => chestKey(x.f.p));
         reach = out.sort((a, b) => a.blocks - b.blocks);
         this.log.info(`chests: probed ${probes} containers in ${((rep.probeMs ?? 0) / 1000).toFixed(1)} s (${probes ? ((rep.probeMs ?? 0) / probes).toFixed(1) : 0} ms each): ${out.length} within ${walk} path blocks, ${rep.unreachable!.length} unreachable`);
       }

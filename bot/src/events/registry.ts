@@ -8,6 +8,7 @@
 // docs/events.md, one line of doc, a zod schema, a formatter), regenerate the table in docs/events.md
 // (the guard test prints it), then one emit line at the seam. Never rename a kind: stored lines keep it.
 import { z } from 'zod';
+import { cutWords } from '../chat/style.ts';
 import { ENDED_BY } from '../tasks/process/result.ts';
 
 export const SEVERITIES = ['info', 'notable', 'alert'] as const;
@@ -53,9 +54,9 @@ export function durationText(s: number): string {
   return `${Math.floor(r / 3600)} h ${Math.floor((r % 3600) / 60)} min`;
 }
 const by = (b: string | undefined): string => (b ? ` by ${b}` : '');
-/** Cut a payload string to `n` characters (the schemas allow 400; the seams keep reasons to 200). */
+/** Cut a payload string to `n` characters at a word (the schemas allow 400; the seams keep reasons to 200). */
 export function clipText(s: string, n = 200): string {
-  return s.length > n ? `${s.slice(0, n - 3)}...` : s;
+  return cutWords(s, n);
 }
 
 export const EVENT_KINDS = {

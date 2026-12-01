@@ -115,6 +115,8 @@ export interface PairRun {
   ok: boolean;
   reason?: string;
   note?: string;
+  /** an arrival beside a goal cell nobody stands in, within its reach: why the cell cannot be stood on (SkillResult `nextTo`). */
+  nextTo?: string;
   /** The navigator's last failure reason (report.why). */
   why?: string;
   /** the unreachable cause class the goto reported, when it did (SkillResult `cause`). */
@@ -488,7 +490,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   const end = loop.state.pos;
   const run: PairRun = {
     ok: r.ok && !died,
-    ...(r.ok ? (r.note ? { note: r.note } : {}) : { reason: r.reason, ...(r.note ? { note: r.note } : {}) }), // (an arrival's note)
+    ...(r.ok ? { ...(r.note ? { note: r.note } : {}), ...(r.nextTo ? { nextTo: r.nextTo } : {}) } : { reason: r.reason, ...(r.note ? { note: r.note } : {}) }), // (an arrival's note)
     ...(rep?.why ? { why: rep.why } : {}),
     ...(!r.ok && (r as { cause?: string }).cause ? { cause: (r as { cause?: string }).cause } : {}),
     reply: r.ok ? 'arrived' : `goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`,

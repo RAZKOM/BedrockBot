@@ -30,7 +30,7 @@ describe('home logistics: scan', () => {
       inv: [],
     });
     const r: ScanReport = await h.logistics.scan(never);
-    expect(r).toMatchObject({ ok: true, found: 4, fresh: 0, forgotten: 0, failed: [] });
+    expect(r).toMatchObject({ ok: true, found: 3, fresh: 0, forgotten: 0, failed: [] }); // 4 blocks: the double chest counts once
     expect(r.read.map((x) => chestKey(x)).sort()).toEqual(['-3,0,0', '0,0,-4', '3,0,0'].sort());
     expect(h.memory.get({ x: 3, y: 0, z: 0 })).toMatchObject({ kind: 'chest', contents: { coal: 20 }, free: 26, size: 27, readAt: 1_000_000 });
     expect(h.memory.get({ x: 0, y: 0, z: -4 })).toMatchObject({ kind: 'barrel', contents: { dirt: 5 } });
@@ -41,7 +41,7 @@ describe('home logistics: scan', () => {
     // again: everything was read less than 10 minutes ago
     h.boxes.delete('3,0,0');
     const again = await h.logistics.scan(never);
-    expect(again).toMatchObject({ found: 3, fresh: 2, forgotten: 1 }); // 3 blocks: the double chest's partner is neither read nor fresh
+    expect(again).toMatchObject({ found: 2, fresh: 2, forgotten: 1 }); // the double chest once, the barrel
     expect(again.read).toHaveLength(0);
     expect(h.memory.get({ x: 3, y: 0, z: 0 })).toBeUndefined();
   });

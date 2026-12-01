@@ -6,7 +6,8 @@
 // settings; "before" is Navigator.nearEnds off.
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { dimensionWords } from '../../../src/chat/commands-nav.ts';
+import { dimensionWords, gotoReply } from '../../../src/chat/commands-nav.ts';
+import { skillResult } from '../../../src/tasks/process/result.ts';
 import type { BenchWorld } from '../../../src/skills/nav/bench/worlds.ts';
 import { V, Vox } from '../../../src/skills/nav/bench/vox.ts';
 import { NEAR_END, NEAR_REACH, shortWhy } from '../../../src/skills/nav/navigator.ts';
@@ -212,6 +213,11 @@ describe('Track R8: the rules round the near end', () => {
     push('after', 'default', 'a goal cell holding a cobweb', 0, r, { x: GX, y: -60, z: GZ });
     expect(r.reply, r.log.slice(-12).join('\n')).toBe('arrived');
     expect(r.note).toMatch(/^the goal's cell 20,-60,20 \(web\) cannot be stood on \(web: a cell the walk never enters\): stopped [\d.]+ blocks from it$/);
+    // next to it, within its reach: arrived (decision 0150 addendum: done, `!goto` says `arrived next to`)
+    expect(r.nextTo).toBe('web: a cell the walk never enters');
+    const end = { ...(r.note ? { note: r.note } : {}), ...(r.nextTo ? { nextTo: r.nextTo } : {}) };
+    expect(skillResult({ ok: true, ...end }).state).toBe('done');
+    expect(gotoReply('20 -60 20', end)).toMatch(/^arrived next to 20 -60 20 \(its cell cannot be stood on: web: a cell the walk never enters; stopped [\d.]+ blocks from it\)$/);
   }, 900_000);
   it('within reach of the cell (a fence on a tower 3 high, the eye 3 from the cell): arrived next to the tower with the note', async () => {
     const v = ground(-61);
@@ -225,6 +231,10 @@ describe('Track R8: the rules round the near end', () => {
     expect(r.note).toMatch(/^the goal's cell 20,-56,20 \(on oak_fence\) cannot be reached \(the rest needs a block placed \(a goto places no blocks\)\): stopped [\d.]+ blocks from it$/);
     expect(r.short?.within).toBe(true);
     expect(r.short!.eye).toBeLessThanOrEqual(NEAR_REACH);
+    // within reach of the cell but not onto it: only near it (partly done, `!goto` says `stopped near`)
+    expect(r.nextTo).toBeUndefined();
+    expect(skillResult({ ok: true, ...(r.note ? { note: r.note } : {}) }).state).toBe('partial');
+    expect(gotoReply('20 -56 20', { ...(r.note ? { note: r.note } : {}) })).toMatch(/^stopped near 20 -56 20 \(the goal's cell/);
   }, 900_000);
   it('the words', () => {
     expect(shortWhy({ cls: 'rule', rules: ['place'] })).toBe('the rest needs a block placed (a goto places no blocks)');

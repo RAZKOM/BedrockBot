@@ -51,7 +51,7 @@ describe('!queue on the afk registry', () => {
     expect(b.send('!queue add get kit iron')).toEqual(['queue: added #2 !get kit iron (2 of 2)']);
     expect(b.send('!queue add !follow Steve')).toEqual(['queue: cannot queue !follow: it never ends by itself']);
     expect(b.send('!queue add !nosuch')).toEqual(['queue: cannot queue !nosuch: no command !nosuch']);
-    expect(b.send('!queue add !farm')).toEqual(['queue: cannot queue !farm: it farms until stopped (!farm new sets a plot up and ends)']);
+    expect(b.send('!queue add !farm wait')).toEqual(['queue: cannot queue !farm: it waits for crops until stopped (!farm without wait ends once nothing is ready)']);
     expect(b.send('!queue')[0]).toBe('queue: waiting #1 !goto 1 2 3, #2 !get kit iron'); // (the tick says why it waits: not in the game)
     b.send('!status', true);
     b.send('!set autoMilk on', true);

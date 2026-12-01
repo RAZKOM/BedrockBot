@@ -17,6 +17,7 @@
 // A new try is the same job going on (RESUME: what each kind keeps). A kind not in the list is not tried again after a
 // restart, a disconnect or a death: it may have half done its work (a quarry digs from where the bot stands).
 import type { EndedBy } from './process/result.ts';
+import { cutWords } from '../chat/style.ts';
 
 export type RetryCause = 'restart' | 'disconnect' | 'death' | 'passing';
 
@@ -160,7 +161,7 @@ export function causeText(cause: RetryCause, why?: string): string {
     case 'death':
       return 'the bot died';
     case 'passing':
-      return why ? (why.length > 90 ? `${why.slice(0, 87)}...` : why) : 'it failed for a moment';
+      return why ? cutWords(why, 90) : 'it failed for a moment';
   }
 }
 

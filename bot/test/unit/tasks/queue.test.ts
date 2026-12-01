@@ -5,7 +5,8 @@ import { events } from '../../../src/events/bus.ts';
 import { buildResult, obtainResult, stepLine, stopped, type JobResult } from '../../../src/tasks/process/result.ts';
 import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
-import { ASK_KEY, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, type JobHolder, type QueueData, type QueuePorts } from '../../../src/tasks/queue.ts';
+import { ASK_KEY, ENDED_LINE, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, whyRoom, type JobHolder, type QueueData, type QueueJob, type QueuePorts } from '../../../src/tasks/queue.ts';
+import { openBrackets } from '../../../src/chat/style.ts';
 
 interface FakeProc {
   name: string;
@@ -142,13 +143,38 @@ describe('what can be queued', () => {
     expect(queueRefusal('follow', [], has)).toMatch(/never ends/);
     expect(queueRefusal('stop', [], has)).toMatch(/running work/);
     expect(queueRefusal('get', ['stop'], has)).toMatch(/running work/);
-    expect(queueRefusal('farm', [], has)).toMatch(/until stopped/);
+    // `!farm` follows the field and ends once nothing is ready; only its `wait` form runs until stopped
+    expect(queueRefusal('farm', [], has)).toBeUndefined();
+    expect(queueRefusal('farm', ['16'], has)).toBeUndefined();
+    expect(queueRefusal('farm', ['wait'], has)).toMatch(/until stopped/);
+    expect(queueRefusal('farm', ['16', 'WAIT'], has)).toMatch(/until stopped/);
     expect(queueRefusal('farm', ['new'], has)).toBeUndefined();
     expect(queueRefusal('queue', ['add', 'x'], has)).toMatch(/own commands/);
     expect(queueRefusal('quit', [], has)).toMatch(/ends the bot/);
     expect(queueRefusal('nope', [], has)).toMatch(/no command/);
     expect(queueRefusal('goto', ['home'], has)).toBeUndefined();
     expect(queueRefusal('get', ['kit', 'iron'], has)).toBeUndefined();
+  });
+  it("!queue's ended jobs are cut at a word with their brackets closed, and the line fits one chat message", () => {
+    const ended = (id: number, command: string, state: QueueJob['state'], why: string): QueueJob => ({ id, command, by: 'Steve', via: 'chat', addedAt: 0, state, startedAt: 1, endedAt: 2, end: why, why });
+    const h = harness({}, {
+      v: 1,
+      paused: false,
+      onFail: 'next',
+      nextId: 4,
+      jobs: [
+        ended(1, '!chests scan', 'done', 'read 2 of 2'),
+        ended(2, '!goto woods', 'partial', "the goal's cell 17805,-60,18299 (air) cannot be stood on (no head room: oak_planks over it): stopped 1.21 blocks from it"),
+        ended(3, '!farm', 'done', 'farm r=8 at 17785 -60 18299: 120 harvested, 118 planted, 0 bone meal, 2 trips (done); unloaded: kept 16 bread, 32 wheat_seeds, 1 iron_hoe'),
+      ],
+    });
+    const line = h.q.lines()[1]!;
+    expect(line.length).toBeLessThanOrEqual(ENDED_LINE);
+    expect(line).toMatch(/^ended: #3 !farm done \(farm r=8 at 17785 -60 18299: 120 harvested[^;]*\.\.\.\); #2 !goto woods partly done \(the goal's cell 17805,-60,18299 \(air\)[^;]*\.\.\.\)+; #1 !chests scan done \(read 2 of 2\)$/);
+    for (const part of line.slice('ended: '.length).split(/; (?=#\d)/)) expect(openBrackets(part), part).toBe('');
+    // the short why whole, the long ones share the rest
+    expect(whyRoom([11, 120, 150], 150)).toEqual([11, 69, 70]);
+    expect(whyRoom([10, 20], 100)).toEqual([10, 20]);
   });
   it('a typed command pauses the queue only when it does work', () => {
     expect(typedWork('goto', ['home'])).toBe(true);

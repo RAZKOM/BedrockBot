@@ -120,7 +120,7 @@ export interface CommandSpec {
    * `none`: done once the command answered (instant: guard, set, pause);
    * `process`: done when the process manager has no user process left (or `done` matched);
    * `reply`: done when a reply matches `done` (commands outside the manager: mine, eat, equip);
-   * `endless`: runs until !stop (follow, farm): only allowed as the last step, done once started.
+   * `endless`: runs until !stop (follow): only allowed as the last step, done once started.
    */
   wait: 'none' | 'process' | 'reply' | 'endless';
   /** A reply that ends the step successfully. */
@@ -130,8 +130,8 @@ export interface CommandSpec {
 }
 
 export const COMMAND_SPECS: Record<Exclude<StepKind, TalkKind>, CommandSpec> = {
-  goto: { chat: 'goto', wait: 'process', done: /^arrived at /, fail: /^(goto: |no waypoint )/ },
-  goto_xyz: { chat: 'goto', wait: 'process', done: /^arrived at /, fail: /^goto: / },
+  goto: { chat: 'goto', wait: 'process', done: /^(arrived at |arrived next to |stopped near )/, fail: /^(goto: |no waypoint )/ },
+  goto_xyz: { chat: 'goto', wait: 'process', done: /^(arrived at |arrived next to |stopped near )/, fail: /^goto: / },
   come: { chat: 'come', wait: 'process', done: /^here \(/, fail: /^come: / },
   follow: { chat: 'follow', wait: 'endless', fail: /^I cannot follow/ },
   stop: { chat: 'stop', wait: 'none' },
@@ -139,7 +139,7 @@ export const COMMAND_SPECS: Record<Exclude<StepKind, TalkKind>, CommandSpec> = {
   kill: { chat: 'kill', wait: 'process', done: /^kill \S+: / },
   gather: { chat: 'gather', wait: 'process' },
   mine: { chat: 'mine', wait: 'reply', done: /^mine \S+: /, fail: /^(mine: |usage: !mine)/ },
-  farm: { chat: 'farm', wait: 'endless', fail: /^farm: / },
+  farm: { chat: 'farm', wait: 'process', fail: /^farm: / }, // it follows the field and ends once nothing is ready
   food: { chat: 'food', wait: 'process' },
   eat: { chat: 'eat', wait: 'reply', done: /^(ate |eat: )/ },
   equip: { chat: 'equip', wait: 'reply', done: /^equip: / },

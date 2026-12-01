@@ -17,6 +17,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { ELYTRA_MIN_DEFAULT } from './kit.ts';
 import { fmtCell, type RestoreResult } from './recovery.ts';
+import { cutWords } from '../../chat/style.ts';
 
 export type RunKind = 'cavestart' | 'cave' | 'route' | 'goto';
 
@@ -91,7 +92,7 @@ export interface SeriesSummary {
 
 /** End lines of the trips (the start of a reply). `done` ends a run that reached its end, `fail` one that did not. */
 export const TERMINAL: Readonly<Record<'goto' | 'fly' | 'route', { done: RegExp; fail: RegExp }>> = {
-  goto: { done: /^arrived at /, fail: /^(goto: |no waypoint |usage: |waypoint \S+ is in (the )?)/ },
+  goto: { done: /^(arrived at |arrived next to |stopped near )/, fail: /^(goto: |no waypoint |usage: |waypoint \S+ is in (the )?)/ },
   fly: { done: /^(landed at |arrived at .+ along a corridor|walked to )/, fail: /^(fly: (?!proving |the shortcut |landing )|landed \(|usage: |elytra worn)/ },
   route: { done: /^arrived at .+ along a corridor/, fail: /^(fly: (?!proving |the shortcut |landing )|usage: )/ },
 };
@@ -130,7 +131,7 @@ export const QUIET_MS = 15_000;
 export const PROGRESS_BLOCKS = 2;
 /** Feet within this distance (blocks) of the goal cell's centre: arrived. */
 export const ARRIVE_RADIUS = 2.5;
-/** an `arrived at` reply whose note says where the walk stopped (R6, R7, R8: next to, under or in reach of the goal's cell). */
+/** an `arrived next to` or `stopped near` reply whose note says where the walk stopped (R6, R7, R8: next to, under or in reach of the goal's cell). */
 export const NOTED_ARRIVAL = /stopped [\d.]+ blocks from it\)$/;
 /** the navigator's reply for a walk that ended short of its goal (navigator.ts finishShort). */
 export const STOPPED_SHORT = /^goto: stopped short\b/;
@@ -188,7 +189,7 @@ export function runLine(r: RunRecord): string {
   const stats = [`damage ${round(r.damage)}`, `flown ${Math.round(r.flownShare * 100)}%`];
   if (r.bailouts) stats.push(`${r.bailouts} bail-out${r.bailouts === 1 ? '' : 's'}`);
   if (r.heals) stats.push(`${r.heals} heal${r.heals === 1 ? '' : 's'}`);
-  const why = r.end === 'arrived' ? '' : ` (${r.reason.length > 90 ? `${r.reason.slice(0, 87)}...` : r.reason})`;
+  const why = r.end === 'arrived' ? '' : ` (${cutWords(r.reason, 90)})`;
   return `test ${r.series} ${r.run}/${r.of}: ${what}${why}; ${stats.join(', ')}`;
 }
 

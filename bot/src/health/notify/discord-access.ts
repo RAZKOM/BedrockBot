@@ -11,7 +11,7 @@
 //   buttonId(run, ask, choice) / parseButtonId(id)                // `bb:<run>:<ask id>:<choice>`
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { strip } from '../../chat/style.ts';
+import { cutWords, strip } from '../../chat/style.ts';
 import { SettingError } from '../../config/settings.ts';
 
 export const BOT_TOKEN_ENV = 'BEDROCKBOT_DISCORD_TOKEN';
@@ -400,13 +400,9 @@ export function plainLine(s: string): string {
   return strip(s).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/```/g, "'''");
 }
 
-/** Cut to `n` UTF-16 units on a code point (never more than Discord counts). */
+/** Cut to `n` UTF-16 units (never more than Discord counts) at a word, never inside a code point (cutWords). */
 export function cutText(s: string, n: number): string {
-  if (s.length <= n) return s;
-  let end = n - 3;
-  const c = s.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end--;
-  return `${s.slice(0, end)}...`;
+  return cutWords(s, n);
 }
 
 // ---- the buttons ---------------------------------------------------------------------------------------------------
