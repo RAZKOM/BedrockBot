@@ -161,7 +161,7 @@ export async function startFoodBot(prefix: string, options: Partial<CommonTaskOp
     quit: () => undefined,
   });
   registerHardeningCommands(chat, {
-    health: () => ({ health: built.respawn?.health ?? null, deaths: built.respawn?.deaths ?? 0, dead: built.respawn?.dead ?? false, healthy: true }),
+    health: () => ({ health: built.respawn?.health ?? null, deaths: built.respawn?.deaths ?? 0, dead: built.respawn?.dead ?? false }),
     shelter: t.shelter,
     home: t.home,
     goto: t.goto ? (p) => t.goto!(p) : undefined,

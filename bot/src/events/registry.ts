@@ -119,6 +119,21 @@ export const EVENT_KINDS = {
     schema: z.object({ player: text, cause: text, at: vec3.optional(), dim: z.number(), waypoint: text }),
     format: (d) => `${d.player} died${d.cause ? ` (${d.cause})` : ''}${d.at ? ` at ${xyz(d.at)}` : ' where the bot could not see'}${d.dim === 1 ? ' in the Nether' : d.dim === 2 ? ' in the End' : ''} (waypoint ${d.waypoint})`,
   }),
+  // tasks/danger.ts (docs/survival.md "When the bot is in danger"): the bot's own health or food, said to the owners
+  'life.danger': def({
+    category: 'life',
+    severity: 'alert',
+    doc: 'the bot has been starving with nothing to eat, or at critical health, for a minute (`again`: still so, every 30 min); `text` is the line it said',
+    schema: z.object({ why: z.enum(['starving', 'health', 'both']), health: z.number(), food: z.number(), sinceS: z.number(), again: z.boolean(), text }),
+    format: (d) => `${d.again ? 'still in danger' : 'in danger'}: ${d.text}`,
+  }),
+  'life.recovered': def({
+    category: 'life',
+    severity: 'notable',
+    doc: 'the danger of life.danger has been over for a minute (not after a death: the death says it)',
+    schema: z.object({ health: z.number(), food: z.number(), afterS: z.number(), text }),
+    format: (d) => d.text,
+  }),
   // ---- combat (skills/combat/combat.ts, tasks/pve.ts, MobTracker.onHit batched) -----------------
   'combat.fight': def({
     category: 'combat',

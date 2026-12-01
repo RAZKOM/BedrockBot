@@ -36,6 +36,6 @@ export function afkChat(settings = new RuntimeSettings(), values: Readonly<Recor
   };
   const task = afkTask.create(ctx);
   registerBuiltinCommands(chat, { conn, metrics: new Metrics(), position: () => undefined, quit: () => undefined, now: () => (task as WalkingTask).statusNow?.() });
-  registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false, healthy: true }), position: () => undefined });
+  registerHardeningCommands(chat, { health: () => ({ health: 20, deaths: 0, dead: false }), position: () => undefined });
   return { chat, task, settings };
 }

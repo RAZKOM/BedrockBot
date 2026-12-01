@@ -59,6 +59,11 @@ export class FakeEl {
   replaceChildren(): void {
     this.children.length = 0;
   }
+  private box: FakeEl | undefined;
+  /** The Now strip's `.vital` box round a number (its `low` class); nothing else has an ancestor here. */
+  closest(sel: string): FakeEl | null {
+    return sel === '.vital' ? (this.box ??= new FakeEl()) : null;
+  }
   contains(e: unknown): boolean {
     return e === this || this.children.some((c) => c.contains(e));
   }

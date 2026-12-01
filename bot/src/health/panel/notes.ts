@@ -139,6 +139,14 @@ export function noteFor(e: BotEvent): NoteDraft | undefined {
       return { ...base, key: e.kind, title: 'the bot died', body: `${text}. It respawns by itself; what it carried lies at the spot for 5 minutes. The panel's Activity shows what led to it.`, line: deathLine(d) };
     case 'life.playerdied': // decision 0165: an owner's or member's death
       return { ...base, key: e.kind, title: clip(`${String(d.player)} died`, NOTE_TITLE_MAX), body: clip(`${text}. The bot told them in the game; the waypoint ${String(d.waypoint)} marks the spot.`, NOTE_BODY_MAX), line: clip(text, NOTE_LINE_MAX) };
+    case 'life.danger': {
+      // tasks/danger.ts: urgent (never behind the window: the bot may die before it frees); once a 30 min at most
+      const what = d.why === 'both' ? 'the bot is starving and its health is low' : d.why === 'starving' ? 'the bot is starving' : "the bot's health stays low";
+      const title = d.again === true && typeof d.sinceS === 'number' ? `${what} (for ${Math.max(1, Math.round(d.sinceS / 60))} min)` : what;
+      return { ...base, key: e.kind, urgent: true, title: clip(title, NOTE_TITLE_MAX), body: clip(`${String(d.text)}. The panel's Activity shows what led to it.`, NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
+    }
+    case 'life.recovered': // the end of a life.danger: a note though notable, so whoever heard of the danger hears it ended
+      return { ...base, key: e.kind, title: 'the bot is out of danger', body: clip(String(d.text), NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
     case 'connection.kicked':
       return { ...base, key: e.kind, title: 'the bot was kicked', body: `${text}. ${d.willReconnect === true ? 'It reconnects by itself; nothing to do unless it happens again.' : 'It does not reconnect: start it again on its machine.'}`, line: clip(`${typeof d.message === 'string' ? d.message : typeof d.reason === 'string' ? d.reason : 'no reason'}: ${d.willReconnect === true ? 'it reconnects by itself' : 'start it again on its machine'}`, NOTE_LINE_MAX) };
     case 'connection.lost':

@@ -9,6 +9,7 @@ import type { SettingValue } from '../../config/settings.ts';
 import { buildInventory, type InventorySource, type PanelInventory } from './inventory.ts';
 import type { PanelMemory } from './memory.ts';
 import type { PanelAway } from './away.ts';
+import { vitalsOf, type FoodWord, type HealthWord } from '../../chat/vitals.ts'; // the words of !health
 
 export const PANEL_STATE_VERSION = 1;
 
@@ -45,8 +46,11 @@ export interface PanelState {
   /** `!pause` holds the commands (the Pause / Resume buttons); null without a process manager. */
   paused: boolean | null;
   self: {
+    /** As a player reads them, and their state in words (chat/vitals.ts: the same as !health and !status). */
     health: number | null;
     food: number | null;
+    healthWord: HealthWord | null;
+    foodWord: FoodWord | null;
     pos: { x: number; y: number; z: number } | null;
     dimension: string | null;
     timeOfDay: number | null;
@@ -89,11 +93,20 @@ export interface PanelState {
   away: PanelAway | null;
   /** Decision 0152: the brake while it is on (the alert slot; null: off, or no brake in this task). */
   brake: PanelBrake | null;
+  /** The danger alert's episode while it lasts (tasks/danger.ts; the alert slot); null: the bot is fine. */
+  danger: PanelDanger | null;
   settings: PanelSetting[];
   logs: string[];
   chat: PanelChatLine[];
   commands: string[];
   quick: string[];
+}
+
+/** docs/survival.md "When the bot is in danger": why (starving, health or both), the line it said, since when (wall-clock ms). */
+export interface PanelDanger {
+  why: string;
+  text: string;
+  since: number;
 }
 
 /** Decision 0152, docs/panel.md "The alert slot": why the brake tripped and since when (wall-clock ms). */
@@ -216,7 +229,7 @@ export interface PanelStateSource {
   gameVersion: () => string;
   statusLines: () => string[];
   stack?: () => readonly StackEntry[] | undefined;
-  vitals: () => { health: number | null; food: number | null | undefined };
+  vitals: () => { health: number | null; food: number | null | undefined; dead?: boolean };
   position: () => Vec3 | undefined;
   dimension: () => number | undefined;
   timeOfDay: () => number | undefined;
@@ -252,6 +265,8 @@ export interface PanelStateSource {
   away?: () => PanelAway | undefined;
   /** Decision 0152: the brake while it is on (undefined: off). */
   brake?: () => PanelBrake | undefined;
+  /** The danger alert while it lasts (undefined: the bot is fine). */
+  danger?: () => PanelDanger | undefined;
 }
 
 const DIMENSIONS: Record<number, string> = { 0: 'overworld', 1: 'nether', 2: 'the_end' };
@@ -302,7 +317,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     }
   };
   const pos = safe(src.position, undefined);
-  const v = safe(src.vitals, { health: null, food: null });
+  const v = vitalsOf(safe(src.vitals, { health: null, food: null }));
   const tod = safe(src.timeOfDay, undefined);
   const settings = src.settings;
   const stack = safe(() => src.stack?.() ?? [], []).map((e) => ({ name: e.name, kind: e.kind, priority: e.priority, state: e.held ? 'held' : e.state, line: e.line, etaS: e.etaS ?? null }));
@@ -326,8 +341,10 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     stack,
     paused: opt(src.paused),
     self: {
-      health: v.health ?? null,
-      food: v.food ?? null,
+      health: v.health,
+      food: v.food,
+      healthWord: v.healthWord,
+      foodWord: v.foodWord,
       pos: pos ? { x: round2(pos.x), y: round2(pos.y), z: round2(pos.z) } : null,
       dimension: dimensionName(safe(src.dimension, undefined)),
       timeOfDay: tod ?? null,
@@ -352,6 +369,7 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
     link: panelLink(safe(() => src.link?.() ?? { state: safe(src.connState, 'unknown') }, { state: safe(src.connState, 'unknown') }), now),
     away: opt(src.away),
     brake: opt(src.brake),
+    danger: opt(src.danger),
     settings: settings ? SETTING_KEYS.map((k) => safe(() => settingRow(k, settings), undefined)).filter((r): r is PanelSetting => r !== undefined) : [],
     logs: safe(src.logs, []),
     chat: safe(src.chat, []),

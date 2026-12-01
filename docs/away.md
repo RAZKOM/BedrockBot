@@ -70,7 +70,7 @@ as `!notify` and `!discord` say them, read when it opens and every 10 s while it
 
 ## Notifications
 
-What notifies: every **alert** and every **question**. Each note says what happened and what you can do:
+What notifies: every **alert**, every **question**, and the end of a danger. Each note says what happened and what you can do:
 
 | What happened | The note | What you can do |
 |---|---|---|
@@ -80,6 +80,7 @@ What notifies: every **alert** and every **question**. Each note says what happe
 | a question | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` | answer in the panel's alert slot or Activity, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
 | a job failed, ended partly done or stalled | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alerts") | the job's why says what would let it finish |
 | the brake tripped | the bot stopped working (the brake) | look at why, then `!brake release` ([queue.md](queue.md) "The brake") |
+| the bot starving with nothing to eat, or at critical health, for a minute | the bot is starving, the bot's health stays low (again every 30 min, `(for 31 min)`); the bot is out of danger when it is over | bring it food, or send it home ([survival.md](survival.md) "When the bot is in danger") |
 | another alert | its line | the panel's Activity has the rest |
 
 **The rate limit**, so 3 deaths in a minute are not 3 pings:
@@ -101,6 +102,9 @@ A job that ends short is an alert: you hear of it without opening the timeline.
 - A job the bot stopped because it made no progress says `stalled` ([processes.md](processes.md) "The watchdog").
 - The brake ([queue.md](queue.md) "The brake"): urgent, never held by the 5 in 10 minutes.
 - Deaths, kicks and a lost connection.
+- The bot starving with nothing to eat, or at critical health, for a minute: urgent, never held by the 5 in 10
+  minutes; again every 30 minutes while it lasts, and a note when it is over
+  ([survival.md](survival.md) "When the bot is in danger").
 
 A job ended by a death, a restart or the brake makes no job note: the death, the restart or the brake has its own.
 Neither does a job you or a newer command stopped (it is cancelled, not short). A queued job that is tried again

@@ -72,8 +72,8 @@ Everything secret is masked there as in chat.
 
 ## Notifications
 
-What notifies (`notes.ts` `noteFor`): every event of severity alert and every `ask.asked` (notable, the one exception,
-because it needs an answer before its wait runs out).
+What notifies (`notes.ts` `noteFor`): every event of severity alert and every `ask.asked` (notable, an exception, because
+it needs an answer before its wait runs out), and `life.recovered` (notable: the end of a danger that was noted).
 
 | Event | Title |
 |---|---|
@@ -84,6 +84,8 @@ because it needs an answer before its wait runs out).
 | `ask.asked` | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` |
 | `queue.failed`, `queue.partial`, `job.failed`, `job.partial` | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alert rules") |
 | `brake.tripped` | the bot stopped working (the brake) |
+| `life.danger` | the bot is starving, the bot's health stays low, or both; `(for N min)` on a repeat (`tasks/danger.ts`) |
+| `life.recovered` | the bot is out of danger (the owner who heard of the danger hears it ended) |
 | another alert kind | its line |
 
 **The rate limit** (`NoteLimiter`):
@@ -94,7 +96,7 @@ because it needs an answer before its wait runs out).
   by kind, until the window frees a place.
 - A question skips the window and is never folded with another, because it has a deadline. Its own cooldown is
   10 s. The box keeps at most 4 questions open.
-- `brake.tripped` is urgent: it skips the window too.
+- `brake.tripped` is urgent: it skips the window too. So is `life.danger`: the bot may die before the window frees.
 
 Notes are kept by the bot (the newest 20, `GET /api/away`). The newest 3 ride in the state's `away` block. Notes are
 made while `notify` or `notifyDiscord` is on; each sink (`NoteSink`: the open pages, the webhook, the Discord bot)
@@ -112,7 +114,15 @@ Decision 0152. The alert-level events ([../events.md](../events.md) "Kinds"):
 - the watchdog's stop is `job.failed` / `queue.failed` with `endedBy` `watchdog`, worded `stalled`
   ([processes.md](../processes.md) "The watchdog");
 - `brake.tripped` ([queue.md](../queue.md) "The brake");
-- the deaths, kicks and lost connections.
+- the deaths, kicks and lost connections;
+- `life.danger` (`tasks/danger.ts`): starving with nothing to eat (`skills/survival/eat.ts` `chooseFood` finds
+  nothing) or health at 6 or less (`chat/vitals.ts`), each for a minute without a break; the same again every 30
+  minutes while it lasts, `life.recovered` once both have been clear for a minute; a death ends it without an event.
+  Its game line is a whisper to each owner in the game (`tellOwners`: the online names from the server's player list,
+  `OnlinePlayers`, whose role is owner; `sayKept` in a scope of that owner with `to: 'asker'`), the public chat only
+  while no owner is in the game.
+  Before it there was no alert for either: `resource.low` (food carried at 2 items or fewer) is notable, so it made a
+  timeline line and no note, and nothing read the health and food bars.
 
 A job ended by a death, a restart or the brake (`endedBy`) makes no job note: the death, the restart or the brake has
 its own. Neither does a cancelled job (stopped by the owner or a newer command). A queued job that is tried again

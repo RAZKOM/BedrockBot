@@ -22,6 +22,8 @@ export const SAMPLES: { [K in EventKind]: EventData<K> } = {
   'life.died': { n: 1, cause: 'death.attack.zombie', messages: ['Bot', 'Zombie'], at },
   'life.respawned': { at },
   'life.playerdied': { player: 'Steve', cause: 'fell', at, dim: 0, waypoint: 'steve_death' },
+  'life.danger': { why: 'starving', health: 0.6, food: 0, sinceS: 60, again: false, text: "I'm starving with nothing to eat (health 0.6 of 20), 300 blocks from home: bring me food, or !home go sends me home" },
+  'life.recovered': { health: 12, food: 18, afterS: 2520, text: 'out of danger after 42 min: health 12 of 20 (hurt), food 18 of 20 (fed)' },
   'combat.fight': { mob: 'zombie', outcome: 'killed', ticks: 80, attacks: 5, landed: 4, damageTaken: 3, kills: 1 },
   'combat.kill': { mob: 'zombie' },
   'combat.flee': { why: 'low', from: 'skeleton', health: 6.5 },

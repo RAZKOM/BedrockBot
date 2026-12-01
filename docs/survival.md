@@ -33,6 +33,7 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 
 | Command | What it does | Example reply |
 |---|---|---|
+| `!health` | health and food in words ("Health and food in words" below), the deaths and the last death cause | `health 0.6 of 20 (critical), food 0 of 20 (starving, nothing to eat); deaths 1 (last: zombie)` |
 | `!eat` | eat the best food now | `ate cooked_beef: food 19 -> 20` |
 | `!equip` | wear the best armour carried (and forget pieces worn by hand) | `equip: wearing chest diamond_chestplate` |
 | `!equip slot <0..35>`, `!equip <item>` | wear exactly that piece or the elytra, even a worse one (the panel's **Wear this**) | `equip: wearing elytra (chest), netherite_chestplate into slot 14; kept on until !equip` |
@@ -55,6 +56,51 @@ All of this needs walking on (`--walk`, `--home`, `--shelter` or a Realm). Witho
 it walks. It stays on until you type `!equip` with nothing after it, until the bot needs the slot itself (the elytra
 before a flight, the chestplate after the landing) or until the piece is gone. `!inv` marks it `(by hand)`. A restart
 forgets which pieces you put on by hand.
+
+## Health and food in words
+
+`!health`, `!status`, the panel's Now strip and the danger alert below all round the two bars and name them the same
+way, so they never disagree:
+
+- **Health** (of 20) is shown to one decimal (`0.6`, `13.5`, `20`); a living bot never shows 0 (under 0.05 it shows
+  0.1). **Food** (of 20) is shown in whole points.
+- **Health**: `critical` at 6 or less (three hearts), `hurt` under 14 (seven hearts), `healthy` from 14; `dead` while
+  the death screen shows.
+- **Food**: `starving` at 0 (health drains), `hungry` at 6 or less (the body cannot sprint), `fed` above.
+- **Nothing to eat**: hungry or starving, and nothing carried that the bot may eat now by the eating rule above.
+- The word follows the number as it is shown: 6.04 shows as 6, so it is critical.
+
+`!status` adds them to its second line only when health is hurt or worse or food is hungry or worse (`near home (12
+blocks); health 6 of 20 (critical), food 4 of 20 (hungry); !status all: details`). The panel's health and food turn
+red at critical, hungry and starving.
+
+## When the bot is in danger
+
+When the bot has been **starving with nothing to eat**, or at **critical health**, for a whole minute, it tells the
+owners once, with what you can do:
+
+```
+I'm starving with nothing to eat and my health is low (0.6 of 20), 300 blocks from home: bring me food, or !home go sends me home
+my health has stayed low: health 3 of 20 (critical), food 15 of 20 (fed), at home: come and help, or !come brings me to you
+```
+
+- **To whom**: in the game a whisper to each owner who is in the game (an alert, so the quiet level shows it), in the
+  public chat only while no owner is in the game; in the panel's alert slot (with **Send it home** and **See what
+  happened**) and as a note on the open panel pages and on Discord when it is set up ([away.md](away.md)
+  "Notifications"). An owner set by XUID alone cannot be whispered to (the server's `/tell` takes a name). When the
+  server takes no command from the bot for a while the whisper is not sent and the line goes nowhere in the game; the
+  panel and Discord still have it.
+- **Where it is**: `at home` within `homeChestRadius` blocks of home (16 by default, the radius of the chests at
+  home), else how far from home (`300 blocks from home`); without a home, or in the Nether or the End, a waypoint
+  within 32 blocks or the coordinates, as in `!status`.
+- **Again** every 30 minutes while it lasts (`still in danger after 31 min: ...`), and **once when it is over**: both
+  bars clear for a minute (`out of danger after 42 min: health 12 of 20 (hurt), food 18 of 20 (fed)`).
+- When one has lasted the minute and the other is true too (it began a moment later), the line names both.
+- A short dip (a fight, a fall) is no danger: the minute starts again after a break. A death ends it without another
+  line (the death has its own note). While the bot is not in the game nothing is said; the minute starts again when it
+  is back.
+- Without a home, or at home, the line says `!come brings me to you` instead of `!home go`.
+- It only says. What the bot does about it (eating, the food a long job keeps, going home) is unchanged.
 
 ## Sleep and phantoms
 
@@ -125,6 +171,8 @@ Change with `!set <name> <value>`.
 | Reply | What it means, what to do |
 |---|---|
 | `eat: no food` | nothing edible carried: `!food` hunts, or put food in a home chest |
+| `I'm starving with nothing to eat ...: bring me food, or !home go sends me home` | it has been at food 0 with nothing it may eat for a minute: hand it food (drop it near the bot), or send it home where the chests and the food chore are |
+| `my health has stayed low: ...: come and help, ...` | health has been at 6 or less for a minute: look at what hurts it (the panel's Activity), or send it home |
 | `eat: not hungry (food 20)` | the food bar is full |
 | `equip: nothing better (iron_helmet, ...)` | nothing carried beats what it wears |
 | `equip: no diamond_helmet in the inventory` | give it the piece first |

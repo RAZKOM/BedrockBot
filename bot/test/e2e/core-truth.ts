@@ -25,6 +25,7 @@ import { buildTaskContext, type BuiltContext } from '../../src/tasks/context.ts'
 import type { ProcessManager } from '../../src/tasks/process/manager.ts';
 import type { PveController } from '../../src/tasks/pve.ts';
 import { afkTask, type WalkingTask } from '../../src/tasks/registry.ts';
+import { canEatNow } from '../../src/tasks/danger.ts';
 import { bdsTarget, CLI_TARGET_ARGS, E2E_VERSION } from './env.ts';
 import { PveTruth } from './pve-truth.ts';
 import { consoleCommand } from './skills-truth.ts';
@@ -98,13 +99,13 @@ export interface CoreBot {
 }
 
 /** Connect a bot running the afk task (walking on), wired like the CLI (index.ts) incl. the process stack on !status. */
-export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings; statusNow?: boolean } = {}): Promise<CoreBot> {
+export async function startCoreBot(prefix: string, options: Partial<CommonTaskOptions> = {}, extra: { values?: Record<string, unknown>; settings?: RuntimeSettings; statusNow?: boolean; owners?: string[] } = {}): Promise<CoreBot> {
   const name = uniqueName(prefix);
   const log = VERBOSE ? createLogger('info', name) : silentLogger;
   const conn = new Connection({ version: E2E_VERSION, username: name, logger: log, reconnect: false });
   const metrics = new Metrics();
   metrics.attach(conn);
-  const chat = new Chat(conn, { log, owners: parseOwners([]), maxReplies: 50 });
+  const chat = new Chat(conn, { log, owners: parseOwners(extra.owners ?? []), maxReplies: 50 }); // owners: players by name (the console is one always)
   const common: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 1000, ...options };
   const settings = extra.settings ?? new RuntimeSettings();
   const ref: { task?: WalkingTask } = {};
@@ -133,7 +134,10 @@ export async function startCoreBot(prefix: string, options: Partial<CommonTaskOp
   });
   // !goto / !home / !shelter / !health as index.ts registers them
   registerHardeningCommands(chat, {
-    health: () => ({ health: built.respawn?.health ?? null, deaths: built.respawn?.deaths ?? 0, dead: built.respawn?.dead ?? false, healthy: true }),
+    health: () => {
+      const w = built.mobility?.world;
+      return { health: built.respawn?.health ?? null, food: w?.self.food, deaths: built.respawn?.deaths ?? 0, dead: built.respawn?.dead ?? false, canEat: w ? canEatNow(w.inventory.slots, w.self.health, w.self.food) : undefined };
+    },
     shelter: t.shelter,
     home: t.home,
     goto: t.goto ? (p) => t.goto!(p) : undefined,

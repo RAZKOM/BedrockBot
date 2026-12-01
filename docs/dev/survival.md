@@ -50,6 +50,8 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/skills/survival/index.ts` | `SurvivalKit` (the 10-tick rules, the hooks), `SurvivalSettings`, `DEFAULT_SURVIVAL_SETTINGS` |
 | `bot/src/skills/nav/avoidance.ts` | `penalty`, `costFunction`, `Avoidance` (sources per plan), `SpawnerIndex`, `LavaIndex` |
 | `bot/src/chat/commands-survival.ts` | `registerSurvivalCommands`, `createSurvivalKit`, `survivalKitOf(task)`; `!eat` `!equip` `!inv` `!drop`; the set-aside alert |
+| `bot/src/chat/vitals.ts` | `vitalsOf`: health and food rounded and in words (`HEALTH_CRITICAL` 6, `HEALTH_HURT` 14, `FOOD_HUNGRY` 6), the one source of `!health`, `!status`, the panel's Now strip (`self.healthWord`, `self.foodWord`) and the danger alert |
+| `bot/src/tasks/danger.ts` | `DangerWatch`: starving with nothing to eat (`chooseFood`) or critical health for `DANGER_HOLD_MS`, the line again every `DANGER_REPEAT_MS`, the events `life.danger` and `life.recovered`; `registerDanger` (one row in `tasks/registry.ts`), `dangerOf(task)` for the panel's alert slot, `canEatNow` |
 | `bot/src/skills/survival/sleep.ts` | `SleepController` (click a bed, the sleeping state from `player_flags`, the refusal texts, the held position, `wake()`), `findBeds`, `bedHead`, `inSleepWindow`, `SLEEP_FROM` / `SLEEP_UNTIL`, `BED_TEXTS` |
 | `bot/src/tasks/process/night.ts` | `NightProcess.attachBed`, `requestSleep`, `autoSleep`, `yieldWhile`, the bed routine (`bedLoop`), `sleepStatus`, `nightsAwake` |
 | `bot/src/chat/commands-pve.ts` | `!sleep [on \| off \| status]`; wires the sleep controller into the night process (`registerPveCommandsFor`) |
