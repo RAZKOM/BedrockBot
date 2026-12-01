@@ -77,6 +77,11 @@ One operator job at a time (`busyLine`); it is the user process (`OperatorProces
 command reach it through its gate between commands. `execute()`:
 
 1. the op check;
+1. the reach: the corners of every box beyond `COMMAND_REACH_CHUNKS` (4) of the bot's chunk (`farCorners`, one a chunk,
+   the farthest first) are asked with one `/testforblock <corner> air` each; `outOfWorld` refuses the job before any
+   save with what to do (`outOfReachWords`), a passed or failed block test means the server takes commands there, any
+   other answer is no answer (the job goes on, and a save the server refuses says why). A box within 4 chunks asks
+   nothing ("The command reach" below);
 2. the saves: `book.takeNumber()`, one `/structure save` per part (`bbundo_<n>`, or `bbundo_<n>_<k>` in parts); a
    refused save deletes the ones made and ends failed with nothing changed;
 3. the entry goes in the book (the ones pushed out beyond `UNDO_KEEP` lose their structures);
@@ -89,6 +94,22 @@ command reach it through its gate between commands. `execute()`:
 An undo loads its parts, then drops its entry; the confirmation checks the entry is still the newest. Structures
 nobody needs any more (an undone entry's, one pushed out of the book, the saves of a change that changed nothing) are
 deleted after the end line: at the runner's limit the deletes wait for room, and the end line should not.
+
+## The command reach
+
+Decision [0157](../decisions/0157-operator-mode.md) "Addendum: the command reach". A command changes or saves blocks
+only where the server ticks the world: the chunks within its simulation distance of a player, a disc of chunks round
+the player's chunk (`inCommandReach`: dx² + dz² <= r², in chunks). Elsewhere `/fill`, `/clone` and `/structure` answer
+`commands.generic.outOfWorld` (`/testforblock`: `commands.testforblock.outOfWorld`, measured on BDS), whether the bot's world model has the chunk or not (the bot gets
+chunks out to its view distance, which is farther). Every server ticks at least 4 chunks round a player (the game's
+lowest simulation distance; a Realm's default and BDS's `tick-distance` default), so a box within 4 chunks of the bot
+asks nothing; a corner farther out is asked first, because a server set farther runs commands there too. A box's
+farthest chunk is one of its corners' (the chunk distance only grows outwards), so the corners answer for the box.
+The refusal names the corner and how far it is, then what to do: the box's middle (`!goto`) when the whole box is
+within 4 chunks of it, splitting the box when the bot is at the middle already, both otherwise. A refusal from the
+server later on (a player who kept a chunk running walked off) says the same in `serverWords`. The world model's
+own gap (`notLoadedWords`) says `!goto near it` only when the cell is beyond 4 chunks of the bot; nearer, the chunk is
+still to come.
 
 ## The undo book
 
@@ -105,7 +126,8 @@ the saves it knew stay in the world, and new saves reuse their names.
   structure, air top first), the commands and `sendable`, the server's words, the preview's counts, warnings and
   refusals, a clone's count, the undo lines, the book on disk.
 - `bot/test/unit/chat/operator-commands.test.ts`: on a fake world and a fake server: preview, yes, undo; a box in
-  parts; the refusals (a player, the bot, not loaded, not op'd, the server's own); partly done; clone and structure;
+  parts; the refusals (a player, the bot, not loaded, not op'd, the server's own, past the reach: asked first, refused
+  before any save, done from the middle); partly done; clone and structure;
   the end line before the deletes; the queue's rule; the panel's preview; one job at a time.
 - `roles.test.ts`, `panel-shell.test.ts`, `panel-server.test.ts`, `ux.test.ts`: the owner's rows, the page's preview,
   the route's roles, the help tiers.

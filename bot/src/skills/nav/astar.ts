@@ -155,6 +155,11 @@ export interface PathOptions {
    * with nothing unloaded inside it), at once instead of a search of the whole loaded world. Default none.
    */
   maxCost?: number;
+  /**
+   * docs/dev/pathfinding.md "A near walk has a bound": nodes whose column is farther than `r` blocks (level) from
+   * (x, z) are not expanded (the navigator's falls that hurt after a closed level). Within it the search is exhaustive.
+   */
+  maxRange?: { x: number; z: number; r: number };
   /** Plan dig-through moves (needs a dig action). Default false. */
   allowBreak?: boolean;
   /** Plan pillar-up moves (needs a place action and throwaway blocks). Default false. */
@@ -760,6 +765,8 @@ export class PathSearch {
       }
       // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it)
       if (this.opts.maxCost !== undefined && nodes.g[cur]! > this.opts.maxCost) continue;
+      const range = this.opts.maxRange; // and past the range (PathOptions.maxRange)
+      if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) continue;
       // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
       if (++this.expanded >= this.maxNodes && (!this.bests.failing || this.expanded >= this.maxNodes * FAILURE_NODES_FACTOR)) {
         this.limited = true;

@@ -45,6 +45,8 @@ export interface WorkerPlanOptions {
   maxMs: number;
   /** the cost bound (PathOptions.maxCost). */
   maxCost?: number;
+  /** the range bound (PathOptions.maxRange). */
+  maxRange?: { x: number; z: number; r: number };
   allowBreak: boolean;
   allowPlace: boolean;
   allowOpen: boolean;
@@ -756,6 +758,7 @@ function workerOptions(o: WorkerPlanOptions): PathOptions {
     maxNodes: o.maxNodes,
     maxMs: o.maxMs,
     ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}),
+    ...(o.maxRange ? { maxRange: o.maxRange } : {}),
     allowBreak: o.allowBreak,
     allowPlace: o.allowPlace,
     allowOpen: o.allowOpen,

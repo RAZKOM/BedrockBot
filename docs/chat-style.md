@@ -180,7 +180,13 @@ A console, panel, Discord or queue command has no player to whisper to: its line
 as `/tell` through the command route; a text with an `@` (a selector) or a server that refuses `/tell` sends it to
 the chat instead. On a refusal the text is sent to the chat at once, whispers pause for a minute, and the bot
 says once: `replies come in the chat, not as whispers: the server refused /tell (<message id>); !set replyTo chat
-keeps them there`. Lines for everyone (alerts, deaths, chores) always go to the chat. An operator on the
+keeps them there`. Lines for everyone (alerts, deaths, chores) always go to the chat. A line that names people (a
+Discord user, their id or its last digits, a linked gamertag) carries `to: 'own'`: it goes back to whoever asked and
+nowhere else, also when it comes late at `quiet`: a whisper to a player who typed it in the game (never the chat,
+whatever `replyTo` says), the panel's own bot chat for a panel command, the Discord reply for a Discord one, and no
+game copy for a console, panel, Discord or queue command. `to: 'asker'` is the same but kept out of the panel's list
+too (a sign-in code). `!discord` and all its parts answer so (a guard test runs each from the game, the panel and
+Discord and checks no such line takes the public chat). An operator on the
 server also sees the server's grey feedback line of every whisper while the `sendcommandfeedback` game rule is
 on (see Limits).
 

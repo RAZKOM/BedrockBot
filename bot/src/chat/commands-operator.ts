@@ -29,6 +29,7 @@ import {
   clonePlan,
   COMMAND_BLOCKS,
   deleteCommand,
+  farCorners,
   fillPlan,
   loadPlan,
   OperatorBook,
@@ -40,6 +41,10 @@ import {
   parseUndoArgs,
   PREVIEW_TTL_MS,
   previewLines,
+  reachCommand,
+  reachOf,
+  outOfReachWords,
+  notLoadedWords,
   saveCommand,
   sendable,
   serverWords,
@@ -412,6 +417,23 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     return `${cmd}: failed: ${why}: ${OP_NEEDED}; nothing was changed`;
   };
 
+  /**
+   * The boxes' corners beyond the reach every server has, asked first with one /testforblock each: a box the server
+   * takes no commands in is refused before anything that changes or saves it is sent (decision 0157, "Addendum: the
+   * command reach").
+   */
+  const reachCheck = async (cmd: string, boxes: readonly Box[]): Promise<string | undefined> => {
+    const self = facts().self;
+    if (!self) return undefined;
+    for (const p of farCorners(boxes, self)) {
+      const r = await send(reachCommand(p));
+      const ok = reachOf(r);
+      log.info(`operator: ${cmd}: ${p.x} ${p.z} (${Math.round(Math.hypot(p.x + 0.5 - self.x, p.z + 0.5 - self.z))} blocks out): ${ok === undefined ? `no answer (${serverWords(r)})` : ok ? 'the server takes commands there' : `out of the server's reach (${r.messageId ?? ''})`}`);
+      if (ok === false) return outOfReachWords(cmd, boxes, p, self);
+    }
+    return undefined;
+  };
+
   /** The structures of undo entries pushed out of the book (and of an entry dropped), deleted from the world. */
   const deleteStructures = async (names: readonly string[]): Promise<void> => {
     for (const n of names) {
@@ -433,6 +455,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
     const t0 = now();
     const notOp = await opCheck(cmd);
     if (notOp) return failed(notOp);
+    const far = await reachCheck(cmd, [...plan.changes, ...plan.reads]);
+    if (far) return failed(far);
     const total = plan.saves.length + plan.steps.length;
     let sent = 0;
     // 1. what is there, saved for !undo (a part at a time: one structure holds at most 64 x 384 x 64)
@@ -576,7 +600,7 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       return reply(`structure: cannot run it: ${sizeWords(a.box)} is larger than a structure holds (${STRUCTURE_MAX.x} x ${STRUCTURE_MAX.y} x ${STRUCTURE_MAX.z}): save it in smaller boxes`);
     if (book.structure(a.name)) return reply(`structure: cannot run it: ${a.name} is saved already: !structure delete ${a.name} first, or pick another name`);
     const u = unloadedIn(a.box, (p) => world.blockAt(p));
-    if (u) return reply(`structure: cannot run it: the box is not loaded (${u.x} ${u.y} ${u.z}): !goto near it first, then ask again`);
+    if (u) return reply(`structure: cannot run it: ${notLoadedWords(u, facts().self)}`);
     reply(`structure: saving ${boxWords(a.box)} as ${a.name}`);
     startJob(
       'structure',
@@ -584,6 +608,8 @@ export function registerOperatorCommands(d: CommandDeps, o: OperatorOptions = {}
       async (g) => {
         const notOp = await opCheck('structure');
         if (notOp) return failed(notOp);
+        const far = await reachCheck('structure', [a.box]);
+        if (far) return failed(far.replace(/nothing was changed$/, 'nothing was saved'));
         if (!(await g.go())) return failed('structure: stopped before it was saved');
         const r = await send(saveCommand(a.name, a.box));
         g.step(1, 1);

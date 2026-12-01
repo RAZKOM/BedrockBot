@@ -80,6 +80,33 @@ undo of 3 parts said its end line 39 to 40 s after its blocks were back (2 runs)
 the deletes moved after the end line, it says it 1.3 s after the post. ux-core 6 of 6 and panel-actions 8 of 8 passed
 on the same server.
 
+## Addendum: the command reach
+
+On a Realm a `!structure save` of a box whose far corner was about 5 chunks from the bot failed with
+`commands.generic.outOfWorld`, and the job said `that place is not loaded: !goto near it` with the bot standing next to
+the box. The server runs commands only in the chunks it ticks: a disc of chunks round a player, its simulation
+distance. Measured on the Realm with `/testforblock` from the bot: chunk offset (0, 4) took it, (0, 5) and (3, 4) did
+not, so a disc of 4 chunks (the Realm's setting), whatever the bot's view distance.
+
+1. **Asked, not assumed.** Every server ticks at least 4 chunks round a player (the game's lowest simulation
+   distance), so a box within 4 chunks of the bot is sent as before. For the corners of a box farther out, the server
+   is asked first with one `/testforblock <corner> air` each (it changes nothing; `sendable` takes it), before any
+   save. A bound of 4 chunks alone would have needed no question, but would refuse boxes a server set to a larger
+   simulation distance (BDS's `tick-distance` goes up to 12) runs without trouble; the question costs one command a
+   far corner (at most 4 a box, 8 for a clone) and only for a box past 4 chunks. The panel's preview stays
+   synchronous: a box past 4 chunks is asked when it runs, and refused with nothing changed.
+2. **What to do, plainly.** `out of the server's reach from me` with the corner and its distance, then: move the bot to
+   the box's middle (`!goto x y z`) when the box fits within 4 chunks of the middle, split the box when the bot is at
+   the middle already, both otherwise. `!goto near it` is said only for a box the world model lacks and that lies
+   beyond 4 chunks of the bot; nearer, `wait a moment`.
+
+Measured on bds-dig (BDS 1.26.65.1; its server.properties sets no `tick-distance`, so the default 4), the e2e's reach
+case, twice: `/testforblock` from the bot took 3 and 4 chunks west (`commands.testforblock.success`) and refused 5, 6
+and 8 (`commands.testforblock.outOfWorld`): the same disc of 4 as the Realm. A `!fill` of 33 blocks whose far corner
+was 6 chunks out: one question, refused 213 ms after the post with the middle to go to, no save, no undo entry; the
+same fill 4 chunks out: asked nothing, done in 0.2 s, undone. The truth pack cannot read the far box either (its
+chunks are not running). The whole operator e2e 8 of 8 after it.
+
 ## Open points
 
 - No Realm run and no real-player run; the timings are a local server's.

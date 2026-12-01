@@ -291,6 +291,28 @@ describe('Chat: levels per channel and whispered replies', () => {
     expect(await sent()).toEqual(['chat: hello all']);
   });
 
+  it('an own line (a late quiet answer that names people): a whisper to a game asker, never the chat; the panel asker reads it in the panel, Discord in its reply', async () => {
+    await start();
+    chat.register({ name: 'people', help: '(test)', run: ({ reply }) => void Promise.resolve().then(() => reply('people: alex (...1234): an owner', { level: 'quiet', to: 'own' })) });
+    settings.set('replyTo', 'chat');
+    client.receive('text', steveSays('!people'));
+    expect(await sent()).toEqual(['tell Steve: people: alex (...1234): an owner']);
+    expect(said.at(-1)).toMatchObject({ channel: 'whisper', to: 'Steve', private: true, sent: true });
+    client.sent.length = 0;
+    const { viaPanel, viaDiscord } = await import('../../../src/events/actor.ts');
+    const { newScope } = await import('../../../src/chat/scope.ts');
+    const line = { type: 'chat', source: 'Steve', message: '!people', body: '!people', xuid: '', truth: false } as never;
+    viaPanel(() => chat.handle(line, true, newScope('panel', '!people')));
+    expect(await sent()).toEqual([]); // no game copy
+    expect(said.at(-1)).toMatchObject({ sent: false });
+    expect(said.at(-1)!.private).toBeUndefined(); // the panel's bot chat lists it (only signed-in devices read it)
+    viaDiscord(() => chat.handle(line, true, newScope('discord', '!people')));
+    expect(await sent()).toEqual([]);
+    expect(said.at(-1)).toMatchObject({ sent: false, private: true }); // Discord's reply follows the scope; no panel list
+    client.receive('text', consoleTells('!people'));
+    expect(await sent()).toEqual([]);
+  });
+
   it('a secret whisper (decision 0158: a Discord link code): to that player alone, never to the chat, the listeners or a resend', async () => {
     await start();
     settings.set('replyTo', 'chat');

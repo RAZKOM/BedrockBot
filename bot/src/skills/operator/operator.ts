@@ -306,8 +306,8 @@ const onShell = (b: Box, c: Vec3): boolean => c.x === b.min.x || c.x === b.max.x
 
 // ---- commands -------------------------------------------------------------------------------------------------------
 
-/** Every command operator mode sends starts so: never /clear (the inventory command), never anything of !run's refusals. */
-const SENDABLE = /^\/(fill|clone|structure) /;
+/** Every command operator mode sends starts so (/testforblock only asks; it changes nothing): never /clear (the inventory command), never anything of !run's refusals. */
+const SENDABLE = /^\/(fill|clone|structure|testforblock) /;
 
 export function sendable(cmd: string): boolean {
   return SENDABLE.test(cmd) && !/[\r\n]/.test(cmd);
@@ -652,6 +652,83 @@ export function unloadedIn(b: Box, blockAt: BlockAt): Vec3 | undefined {
   return undefined;
 }
 
+// ---- the server's command reach ---------------------------------------------------------------------------------------
+// A command changes or saves blocks only where the server ticks the world: the chunks within its simulation distance of
+// a player, a disc round the player's chunk. Elsewhere it answers commands.generic.outOfWorld (a /structure save 5
+// chunks from the bot on a Realm), whether the bot has the chunk or not. Every server ticks at least 4 chunks round a
+// player (the game's lowest simulation distance, a Realm's and BDS's default), so a box within 4 chunks of the bot needs
+// no question; for a corner farther out the server is asked with one /testforblock first (decision 0157, "Addendum: the
+// command reach"), as a server set farther takes commands there too.
+
+/** Chunks round a player every server takes commands in (the lowest simulation distance). */
+export const COMMAND_REACH_CHUNKS = 4;
+
+const chunkOf = (v: number): number => Math.floor(v / 16);
+
+/** Is the chunk of `p` within `r` chunks of the chunk of `self` (a disc of chunks, as the server ticks them)? */
+export function inCommandReach(p: { x: number; z: number }, self: { x: number; z: number }, r = COMMAND_REACH_CHUNKS): boolean {
+  const dx = chunkOf(p.x) - chunkOf(self.x);
+  const dz = chunkOf(p.z) - chunkOf(self.z);
+  return dx * dx + dz * dz <= r * r;
+}
+
+/**
+ * The corners of `boxes` (x and z; y the box's lowest in the world) whose chunk is beyond COMMAND_REACH_CHUNKS of
+ * `self`, one a chunk, the farthest first. A box's farthest chunk is one of its corners' (the chunk distance grows
+ * outwards in every direction), so the server taking commands at these takes them in the whole box.
+ */
+export function farCorners(boxes: readonly Box[], self: Vec3): Vec3[] {
+  const out = new Map<string, Vec3>();
+  for (const b of boxes) {
+    const y = Math.max(WORLD_MIN_Y, Math.min(WORLD_MAX_Y, b.min.y));
+    for (const x of [b.min.x, b.max.x])
+      for (const z of [b.min.z, b.max.z]) {
+        if (inCommandReach({ x, z }, self)) continue;
+        const k = `${chunkOf(x)},${chunkOf(z)}`;
+        if (!out.has(k)) out.set(k, { x, y, z });
+      }
+  }
+  const far = (p: Vec3): number => (p.x + 0.5 - self.x) ** 2 + (p.z + 0.5 - self.z) ** 2;
+  return [...out.values()].sort((a, b) => far(b) - far(a));
+}
+
+/** Why a box the world model lacks a cell of (`u`) is refused: far, walk near it; near, the chunk is still to come. */
+export function notLoadedWords(u: Vec3, self: Vec3 | undefined): string {
+  if (self && inCommandReach(u, self)) return `I do not have that part of the world from the server yet (${at(u)}): wait a moment, then ask again`;
+  return `the box is not loaded (${at(u)}): !goto near it first, then ask again`;
+}
+
+/** The question for a corner: one /testforblock, which changes nothing. */
+export function reachCommand(p: Vec3): string {
+  return `/testforblock ${at(p)} air`;
+}
+
+/** The server's answer to reachCommand: it takes commands there (true), it does not (false), or it did not say (undefined). */
+export function reachOf(r: Answer): boolean | undefined {
+  const id = r.messageId ?? '';
+  if (r.ok || /testforblock\.failed/i.test(id)) return true;
+  if (/outofworld|notloaded|unloaded/i.test(id)) return false;
+  return undefined;
+}
+
+/**
+ * The refusal of a box the server takes no commands at (corner `p`), with what to do: move the bot to the middle of the
+ * box when the whole box is within COMMAND_REACH_CHUNKS of it there, else split the box (and move the bot, when it is
+ * not at the middle already).
+ */
+export function outOfReachWords(cmd: string, boxes: readonly Box[], p: Vec3, self: Vec3): string {
+  const lo = { x: Math.min(...boxes.map((b) => b.min.x)), z: Math.min(...boxes.map((b) => b.min.z)) };
+  const hi = { x: Math.max(...boxes.map((b) => b.max.x)), z: Math.max(...boxes.map((b) => b.max.z)) };
+  const mid = { x: Math.floor((lo.x + hi.x) / 2), y: Math.floor(self.y), z: Math.floor((lo.z + hi.z) / 2) };
+  const fits = [lo.x, hi.x].every((x) => [lo.z, hi.z].every((z) => inCommandReach({ x, z }, mid)));
+  const atMid = chunkOf(mid.x) === chunkOf(self.x) && chunkOf(mid.z) === chunkOf(self.z);
+  const away = Math.round(Math.hypot(p.x + 0.5 - self.x, p.z + 0.5 - self.z));
+  const go = `move me to the box's middle (!goto ${at(mid)})`;
+  const split = `split the box (each part within ${COMMAND_REACH_CHUNKS * 16} blocks of me)`;
+  const what = fits && !atMid ? go : atMid ? split : `${go} and split the box`;
+  return `${cmd}: cannot run it: ${p.x} ${p.z} is out of the server's reach from me (${away} blocks): ${what}, then ask again; nothing was changed`;
+}
+
 /**
  * May plan `p` run, and what should the owner know first. Refused: a box outside the world or over
  * OPERATOR_MAX_BLOCKS, not loaded, with a player in or on a changed box (the bot too), or over a running build's site;
@@ -668,7 +745,7 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
   if (p.blocks > OPERATOR_MAX_BLOCKS) return no(`${p.blocks} blocks is more than one go takes (${OPERATOR_MAX_BLOCKS}): do it in smaller boxes`);
   for (const b of all) {
     const u = unloadedIn(b, f.blockAt);
-    if (u) return no(`the box is not loaded (${at(u)}): !goto near it first, then ask again`);
+    if (u) return no(notLoadedWords(u, f.self));
   }
   for (const b of p.changes) {
     const pl = f.players.find((q) => playerOver(b, [q.feet]));
@@ -684,7 +761,7 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
   }
   if (!tally) return { warnings };
   const t = tallyPlan(p, f.blockAt);
-  if (t.unloaded) return no(`the box is not loaded (${at(t.unloaded)}): !goto near it first, then ask again`);
+  if (t.unloaded) return no(notLoadedWords(t.unloaded, f.self));
   if (p.kind !== 'load' && p.kind !== 'undo' && changedCells(t) === 0) return { refusal: `${p.command}: nothing to change (${t.same ? `${t.same} already as asked` : 'no block there matches'}${t.kept ? `, ${t.kept} left as they are` : ''})`, warnings: [], tally: t };
   const replaced = new Map<string, number>();
   for (const g of t.into.values()) for (const [k, v] of g) replaced.set(k, (replaced.get(k) ?? 0) + v);
@@ -692,7 +769,7 @@ export function checkPlan(p: OpPlan, f: Facts, tally = true): Checked {
   // an undo replaces what the change put there: only what holds items is worth a word
   const built = new Map([...replaced].filter(([k]) => p.kind !== 'undo' && !holdsItems(k) && isBuiltBlock(k)));
   const careful: string[] = [];
-  if (items.size) careful.push(`${kindsWords(items, 3)} (what they hold goes too; !undo puts it back)`);
+  if (items.size) careful.push(`${kindsWords(items, 3)} (what ${sumOf(items) === 1 ? 'it holds' : 'they hold'} goes too; !undo puts it back)`);
   if (built.size) careful.push(`${sumOf(built)} block${sumOf(built) === 1 ? '' : 's'} someone built (${kindsWords(built, 3)})`);
   if (careful.length) warnings.unshift(`it replaces ${careful.join(' and ')}`);
   return { warnings, tally: t };
@@ -743,7 +820,7 @@ export function serverWords(r: Answer): string {
   if (/permission|not\s*op/i.test(id)) plain = "I am not op'd: op me, then ask again";
   else if (/cheat|disabled/i.test(id)) plain = 'cheats are off on this world';
   else if (/toomany/i.test(id)) plain = 'too many blocks for one command';
-  else if (/outofworld|notloaded|unloaded|loaded/i.test(id)) plain = 'that place is not loaded: !goto near it';
+  else if (/outofworld|notloaded|unloaded|loaded/i.test(id)) plain = "out of the server's reach from me: move me to the box's middle, or split the box";
   else if (/overlap/i.test(id)) plain = 'the copy overlaps its own box';
   else if (/notfound|doesnotexist|unknown/i.test(id)) plain = 'the server does not know it';
   return plain ? `${plain} (${words})` : words;

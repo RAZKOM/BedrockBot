@@ -39,6 +39,12 @@ export interface ClickOptions {
   reach?: number;
   /** Turn to the block first (2 ticks). Default true. */
   look?: boolean;
+  /**
+   * The click leaves the block as it is (a glass bottle filled at water): the same block in the answer (a Realm resends
+   * the water), or no answer at all (BDS sends none), is the click done, not refused; the caller reads what it did from
+   * the inventory. Default false.
+   */
+  keepsBlock?: boolean;
 }
 
 export interface ClickLoop {
@@ -167,6 +173,10 @@ export class ItemClicker {
       for (let i = 0; i < timeout && !answer && !this.cancelled; i++) await loop.waitTicks(1);
     } finally {
       off();
+    }
+    if (opts.keepsBlock && !this.cancelled && (!answer || sameState(answer, before))) {
+      this.log.debug(`click ${fmt(p)} ${before.name} with ${item ?? 'hand'}: used (the block stays as it was)`);
+      return { ok: true, before, ...(answer ? { after: answer } : {}), slot };
     }
     if (!answer) return { ok: false, reason: this.cancelled ? 'interrupted' : 'timeout', before, slot };
     const ticks = Number(at - t0);

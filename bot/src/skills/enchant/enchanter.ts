@@ -57,6 +57,8 @@ export interface ScreenDeps {
     onOpen(fn: (c: { id: number; type: string; pos: Vec3 }) => void): () => void;
     onClose(fn: (id: number, byServer: boolean) => void): () => void;
     close(id: number, type?: string): void;
+    /** Response slots the model held nothing for (world/containers.ts): more after a screen means the model is in doubt. */
+    readonly stats?: { readonly unknownSlots: number };
   };
   hotbar?: { rawItem(slot: number): ItemV4 | undefined; noteRaw?(slot: number, item: ItemV4 | undefined): void };
   log?: Logger;
@@ -141,6 +143,8 @@ export class Enchanter {
   private readonly log: Logger;
   readonly req: AnvilRequests;
   readonly stats = { opens: 0, enchants: 0, refused: 0, noOffers: 0 };
+  /** A request of this enchant was refused (its prediction rolled back): the model may differ from the server. */
+  private doubt = false;
 
   constructor(d: ScreenDeps) {
     this.d = d;
@@ -175,6 +179,8 @@ export class Enchanter {
     }
     this.stats.opens++;
     const lv0 = world.self.level;
+    this.doubt = false;
+    const unknown0 = this.d.containers.stats?.unknownSlots ?? 0;
     if (lv0 !== undefined) out.levelsBefore = lv0;
     // what lies in the table, with the stack ids the responses gave, and where each came from
     const inTable: { item?: { it: ItemStack; raw: ItemV4 | undefined; id: number | undefined }; lapis?: { count: number; raw: ItemV4 | undefined; id: number | undefined; from: number } } = {};
@@ -189,6 +195,7 @@ export class Enchanter {
       if (!isOk(f)) {
         inv.setItem(0, input, target, tRaw);
         inv.setItem(w.id, W_INPUT, null);
+        this.doubt = true;
         this.log.warn(`enchant: the item was refused by the table (${String(f.status)})`);
         return { ...out, reason: f.status === 'timeout' ? 'timeout' : 'fill_refused', status: f.status };
       }
@@ -207,6 +214,7 @@ export class Enchanter {
         if (!isOk(r)) {
           inv.setItem(0, s, st, raw);
           inv.setItem(w.id, W_LAPIS, have > 0 ? { ...st, count: have } : null, raw);
+          this.doubt = true;
           this.log.warn(`enchant: the lapis was refused by the table (${String(r.status)})`);
           break;
         }
@@ -279,6 +287,7 @@ export class Enchanter {
             out.why = `the table refused it (status ${String(r.status)})`;
             inv.setItem(0, dstSlot, null);
             inv.setItem(w.id, W_INPUT, inTable.item.it, tRaw);
+            this.doubt = true;
           }
         }
       }
@@ -289,7 +298,10 @@ export class Enchanter {
     }
     if (out.ok) for (let i = 0; i < LEVEL_TICKS && world.self.level === lv0; i++) await this.d.loop.waitTicks(1);
     if (world.self.level !== undefined) out.levelsAfter = world.self.level;
-    await resyncInventory(this.d, 'the enchanted item');
+    // the enchanted item's NBT (its enchantments as the server wrote them) only the server has; else the model already
+    // holds what the responses said, and the whole inventory is asked for only when a request was refused or a response
+    // named a slot the model did not expect
+    if (out.ok || this.doubt || (this.d.containers.stats?.unknownSlots ?? 0) > unknown0) await resyncInventory(this.d, out.ok ? 'the enchanted item' : 'the table');
     out.item = inv.slots[out.slot] ?? null;
     for (const s of new Set([input, out.slot])) if (s < 9) this.d.hotbar?.noteRaw?.(s, wireItemOf(inv.slots[s], inv.rawItem(0, s)));
     if (left.length) out.left = left.join(', ');
@@ -315,11 +327,17 @@ export class Enchanter {
         continue;
       }
       const dst = inv.slots[to];
+      const dstRaw = inv.rawItem(0, to);
+      const was = inv.window(window)?.slots[c.wslot] ?? null;
+      const wasRaw = inv.rawItem(window, c.wslot);
+      // the model first, so the response finds each slot it names (its counts and stack ids go on what is there)
+      inv.setItem(window, c.wslot, null);
+      inv.setItem(0, to, dst ? { ...dst, count: dst.count + c.it.count } : { ...c.it }, dst ? dstRaw : c.raw);
       const r: AnvilStackResponse = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: c.it.count, source: slotInfo(c.container, c.slot, c.id), destination: inventorySlot(to, dst?.stackId) }]);
-      if (isOk(r)) {
-        inv.setItem(window, c.wslot, null);
-        inv.setItem(0, to, dst ? { ...dst, count: dst.count + c.it.count } : { ...c.it }, dst ? inv.rawItem(0, to) : c.raw);
-      } else {
+      if (!isOk(r)) {
+        inv.setItem(0, to, dst ?? null, dstRaw);
+        inv.setItem(window, c.wslot, was, wasRaw);
+        this.doubt = true;
         this.log.warn(`enchant: taking ${c.it.count} ${c.it.name} back out of the table refused (${String(r.status)})`);
         stayed.push(`${c.it.count} ${c.it.name}`);
       }

@@ -1,6 +1,7 @@
 // e2e (tag @bds), enchanting at a table and brewing at a stand, on bds-craft (flat, peaceful, truth pack), decision 0163.
 // The commands: `!enchant` best and cheap at a table with 15 bookshelves, a Mending item refused by name and taken back
-// whole by slot, `!brew healing 3` from glass bottles filled at water, `!brew` with an ingredient missing.
+// whole by slot, `!brew healing 3` from glass bottles filled at water sunk in the floor 3 and 6 blocks away (one plan
+// to the water, no unknown slot, no resync), `!brew` with an ingredient missing.
 // The probes behind the measured facts of skills/enchant/enchanter.ts and skills/brew/brewer.ts (EB_PROBE, the commands'
 // cases then skip): EB_PROBE=enchant: the table over the protocol (the screen, the offers packet, the request that
 // takes the result), every packet logged to EB_OUT. EB_PROBE=brew: the stand the same way. EB_PROBE=bottle: a glass
@@ -376,9 +377,12 @@ describe.skipIf(!E2E)('@bds enchant and brew: a table with 15 bookshelves, a bre
     expect(refused.opened).toEqual([]);
     expect(Math.hypot(mob.loop.state.pos.x - at.x, mob.loop.state.pos.z - at.z)).toBeLessThan(0.5);
     // the console is an owner: by its slot the pickaxe goes on; the table offers nothing for an enchanted item
+    const logFrom = b.logs.length;
     const named = await screens(b, () => ask(b, '!enchant slot 0', 'enchant:'));
+    // the table's slots are in the inventory model: no unknown slot, and nothing enchanted asks for no resync
+    expect(b.logs.slice(logFrom).filter((l) => /unknown slot|asked the server for the whole inventory/.test(l))).toEqual([]);
     expect(named.opened).toEqual(['enchantment']);
-    expect(named.v.line).toBe('enchant: did not enchant the diamond_pickaxe: the table offers nothing for the diamond_pickaxe (table power 15)');
+    expect(named.v.line).toBe('enchant: did not enchant the diamond_pickaxe: the table offers nothing for the diamond_pickaxe: it is already enchanted (Mending) (table power 15)');
     await until(() => ((inv(b).slots.find((s) => s?.name === 'diamond_pickaxe')?.enchants ?? []).some((e) => e.id === 26) ? true : undefined), 5000, 'the Mending pickaxe back');
     expect(inv(b).count('lapis_lazuli')).toBe(3);
     expect(self(b).level).toBe(30);
@@ -406,6 +410,33 @@ describe.skipIf(!E2E)('@bds enchant and brew: a table with 15 bookshelves, a bre
     const stand = await b.truth.box(standAt).catch((e: unknown) => ({ error: String(e) }));
     note(`brew: the stand after ${json(stand)}`);
     if ('total' in stand) expect(stand.total).toBe(0);
+    await setBlock(b, water, 'grass_block');
+  }, 200_000);
+
+  it.skipIf(!REAL)('!brew with the water sunk in the floor 6 blocks away: filled from the floor beside it, a short search', async () => {
+    const b = bot!;
+    await teleport(b, feet);
+    const water: Vec3 = { x: area.x - 6, y: F - 1, z: area.z };
+    await setBlock(b, water, 'water');
+    await until(() => (b.built.mobility!.world.blockAt(water)?.name === 'water' ? true : undefined), 5000, 'the water in the model');
+    await kit(b, 0, [
+      [0, 'nether_wart', 1],
+      [1, 'glistering_melon_slice', 1],
+      [3, 'glass_bottle', 3],
+    ]);
+    const from = b.logs.length;
+    const { line, s } = await ask(b, '!brew healing 3', 'brew:', 150_000);
+    const walks = b.logs.slice(from).filter((l) => l.includes('goto {"type":"getToBlock"')).map((l) => l.replace(/^.*goto /, ''));
+    note(`brew, water 6 away in the floor: ${line} (${s} s); walks: ${walks.join(' / ')}`);
+    expect(line).toMatch(/^brew: 3 healing potions in \d+ s \(2 brews of 20 s at the brewing stand at -?\d+ -?\d+ -?\d+; fuel left for \d+\)$/);
+    // the walk to the water: one plan, found at once (on the Realm a floor-level pool cost a search of 1.2 M nodes)
+    expect(walks.length).toBeGreaterThan(0);
+    expect(walks[0]).toMatch(/: ok after \d+ ticks, .* 1 plan\(s\)/);
+    // the stand's and the bottles' slots are in the inventory model (no unknown slot, no resync); a bottle filled is no refusal
+    const after = b.logs.slice(from);
+    expect(after.filter((l) => /unknown slot|asked the server for the whole inventory|with glass_bottle: rejected/.test(l))).toEqual([]);
+    const truth = await b.truth.craftinv(b.name);
+    expect(truth.counts).toEqual({ potion: 3 });
     await setBlock(b, water, 'grass_block');
   }, 200_000);
 

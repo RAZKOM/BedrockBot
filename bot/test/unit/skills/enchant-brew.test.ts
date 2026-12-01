@@ -6,12 +6,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseBrewCommand, parseEnchantArgs } from '../../../src/chat/commands-enchant.ts';
 import { COMMAND_ROLES, requiredRole } from '../../../src/chat/roles.ts';
-import { Brewer } from '../../../src/skills/brew/brewer.ts';
+import { Brewer, holdsWords } from '../../../src/skills/brew/brewer.ts';
 import { brewSteps, missingLine, parseBrewArgs, planBrew, potionText, POTIONS, requestText, shortOf, type BrewRequest } from '../../../src/skills/brew/recipes.ts';
 import { Enchanter, type ScreenDeps } from '../../../src/skills/enchant/enchanter.ts';
 import { candidates, chooseOffer, enchantedRefusal, enchantIdOf, enchantText, optionNetworkId, parseOffers, tablePower, tableTakes, type Offer } from '../../../src/skills/enchant/table.ts';
 import { BrewJob, type BrewDeps } from '../../../src/tasks/process/brew.ts';
-import { EnchantJob, type EnchantDeps } from '../../../src/tasks/process/enchant.ts';
+import { EnchantJob, enchantLine, type EnchantDeps } from '../../../src/tasks/process/enchant.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('../fixtures/enchant-options-1.26.60.json', import.meta.url), 'utf8')) as unknown;
@@ -423,7 +423,11 @@ describe('one round at the stand (Brewer)', () => {
       respond: () => ({ status: 'ok', containers: [] }),
       onPlace: (emit, actions, windows, later) => {
         const d = dest(actions[0]!);
-        if (d?.slot_type.container_id === 'brewing_fuel') emit('container_set_data', { window_id: 2, property: 1, value: 20 });
+        // into an empty tank the powder burns at once: the tank fills, and the server's inventory_slot empties the fuel slot
+        if (d?.slot_type.container_id === 'brewing_fuel') {
+          emit('container_set_data', { window_id: 2, property: 1, value: 20 });
+          windows.get(2)![4] = null;
+        }
         if (d?.slot_type.container_id === 'brewing_input') {
           emit('container_set_data', { window_id: 2, property: 0, value: 400 });
           later(400, () => {
@@ -466,6 +470,13 @@ describe('one round at the stand (Brewer)', () => {
     b.dispose();
   });
 
+  it('what a stand holds, the same things counted together: 4 sticks, them; 1 healing potion, it', () => {
+    const stick = item('stick');
+    expect(holdsWords([stick, stick, stick, stick])).toEqual({ text: '4 sticks', n: 4 });
+    expect(holdsWords([potion(21)])).toEqual({ text: '1 healing potion', n: 1 });
+    expect(holdsWords([potion(21), potion(21), item('blaze_powder', { count: 2 }), item('nether_wart')])).toEqual({ text: '2 healing potions, 2 blaze powder, 1 nether wart', n: 5 });
+  });
+
   it('a stand that already holds bottles is not used', async () => {
     const w = wire({ block: 'brewing_stand', windowType: 'brewing_stand', respond: () => ({ status: 'ok', containers: [] }) });
     const b = new Brewer(w.deps);
@@ -477,7 +488,7 @@ describe('one round at the stand (Brewer)', () => {
     const r = await b.round({ x: 2, y: 0, z: 0 }, brewSteps({ potion: POTIONS[0]!, splash: false }), 1, () => false);
     open();
     expect(r).toMatchObject({ ok: false, reason: 'stand_busy' });
-    expect(r.why).toContain('holds healing potion already: take it out first');
+    expect(r.why).toContain('holds 1 healing potion already: take it out first');
     expect(requests(w.sent)).toEqual([]);
     b.dispose();
   });
@@ -549,6 +560,13 @@ describe('the enchant job', () => {
     const ro = await new EnchantJob({ slot: 3, ask: { kind: 'best' }, owner: true }).run(o.d, () => false);
     expect(ro.ok).toBe(true);
     expect(o.calls).toEqual(['enchant 3 best']);
+  });
+
+  it('no offers: the line says why when the item is enchanted already', () => {
+    const power = { shelves: 15, blocked: 0, power: 15 };
+    const pick = item('iron_pickaxe', { enchants: [{ id: 18, lvl: 3 }, { id: 15, lvl: 4 }] });
+    expect(enchantLine({ ok: false, reason: 'no_offers', offers: [], slot: 15, item: pick }, 'iron_pickaxe', power).line).toBe('enchant: did not enchant the iron_pickaxe: the table offers nothing for the iron_pickaxe: it is already enchanted (Fortune III, Efficiency IV) (table power 15)');
+    expect(enchantLine({ ok: false, reason: 'no_offers', offers: [], slot: 15, item: item('iron_pickaxe') }, 'iron_pickaxe', power).line).toBe('enchant: did not enchant the iron_pickaxe: the table offers nothing for the iron_pickaxe (table power 15)');
   });
 
   it('no levels: said plainly, nothing collected; no lapis and no table: said with what to do', async () => {

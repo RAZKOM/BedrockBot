@@ -79,7 +79,7 @@ function glassShell(gen: GenWorld, p: Vec3): void {
 
 describe('goal predicates and heuristics', () => {
   // (the twoBlocks / threeBlocks below: nav/goals.ts, mine/baritone/mineProcess.ts)
-  it('getToBlock: the 8 columns around (block at the feet or the head), on top, 2 below; in reach; never the cell itself', () => {
+  it('getToBlock: the 8 columns around (block at the feet, the head or a level under the feet), on top, 2 below; in reach; never the cell itself', () => {
     const gen = flatGen();
     const grid = new NavGrid(gen);
     const t = { x: 5, y: -60, z: 5 };
@@ -92,7 +92,9 @@ describe('goal predicates and heuristics', () => {
     expect(ok(5, -62, 5)).toBe(false); // 2 below: the only face it sees is on the ground
     expect(goalTest({ type: 'getToBlock', p: t, face: false }, grid).done(5, -62, 5, -62)).toBe(true); // 2 below (block above the head)
     expect([ok(4, -60, 4), ok(6, -61, 4)]).toEqual([true, true]); // diagonals (faces west / north visible)
-    expect([ok(5, -60, 5), ok(3, -60, 5), ok(4, -59, 5), ok(5, -58, 5), ok(4, -62, 5)]).toEqual([false, false, false, false, false]);
+    expect([ok(5, -60, 5), ok(3, -60, 5), ok(5, -58, 5), ok(4, -62, 5), ok(4, -58, 5)]).toEqual([false, false, false, false, false]);
+    expect([ok(4, -59, 5), ok(6, -59, 6)]).toEqual([true, true]); // a level over it, beside it: its top face in view
+    expect(goalTest({ type: 'getToBlock', p: t, high: 0 }, grid).done(4, -59, 5, -59)).toBe(false); // high 0: the feet or the head only
     // heuristic: octile distance to the column, minus a diagonal step
     expect(g.h(0, -60, 5)).toBeCloseTo(5 - Math.SQRT2, 9);
     expect(g.h(4, -60, 5)).toBe(0);
@@ -201,6 +203,34 @@ describe('goal predicates and heuristics', () => {
     expect(r.path.at(-1)).toMatchObject({ x: 7, z: 0 });
     const end = r.path.at(-1)!;
     expect(goalTest(goal, grid).member!(end.x, end.y, end.z, end.feet)).toBe(1);
+  });
+});
+
+/** A stone floor in the air (feet -49 on it, 11 over the flat ground) with water sunk in it at (6, -50, 0). */
+function sunkWater(): { gen: GenWorld; water: Vec3; start: Vec3 } {
+  const gen = flatGen();
+  gen.fill({ x: -3, y: -50, z: -4 }, { x: 8, y: -50, z: 4 }, 'stone');
+  const water = { x: 6, y: -50, z: 0 };
+  gen.put(water.x, water.y, water.z, 'water');
+  return { gen, water, start: { x: 0, y: -49, z: 0 } };
+}
+
+describe('getToBlock: a block one level under the floor (decision 0163, "Addendum: water a level down")', () => {
+  it('water sunk in a floor 6 blocks off: found beside it on the floor in under 1 000 nodes; without the level over it (high 0) no cell exists', () => {
+    const { gen, water, start } = sunkWater();
+    const goal: NavGoal = { type: 'getToBlock', p: water, reach: 3.5 };
+    const r = findPath(new NavGrid(gen), start, goal);
+    expect(r.status).toBe('found');
+    expect(r.expanded).toBeLessThan(1000);
+    const end = r.path.at(-1)!;
+    expect(end.y).toBe(-49); // on the floor, a level over the water
+    expect(Math.max(Math.abs(end.x - water.x), Math.abs(end.z - water.z))).toBe(1);
+    const eye = { x: end.x + 0.5, y: end.feet + EYE_HEIGHT, z: end.z + 0.5 };
+    expect(checkReach(eye, water, 3.5).ok).toBe(true);
+    // the goal as it was: no cell to stand in on the floor; an exhaustive search of the floor alone
+    const old = findPath(new NavGrid(gen), start, { ...goal, high: 0 });
+    expect(old.status).toBe('none');
+    expect(old.unknown).toBe(false);
   });
 });
 

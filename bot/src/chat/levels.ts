@@ -53,10 +53,13 @@ export interface LineTag {
   topic?: string;
   /**
    * Where the game copy goes, whatever `replyTo` says: `asker` only to the player who typed the command, as a whisper,
-   * never the public chat (no game copy for a console, panel, Discord or queue command; the sign-in replies); `chat` the
-   * public chat for everyone (`!say`). Default: the line's channel (chat.ts destination).
+   * never the public chat (no game copy for a console, panel, Discord or queue command; the sign-in replies); `own` the
+   * same game copy, and the line goes back to whoever asked on every door: the panel's bot chat for a panel command, the
+   * Discord reply for a Discord one, no list other people read for a command typed elsewhere (people's names and
+   * Discord ids: the `!discord` lists); `chat` the public chat for everyone (`!say`). Default: the line's channel
+   * (chat.ts destination).
    */
-  to?: 'asker' | 'chat';
+  to?: 'asker' | 'own' | 'chat';
 }
 
 /** What callers pass: a level alone, or a level and a topic. */

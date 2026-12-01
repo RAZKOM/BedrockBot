@@ -11,7 +11,10 @@
 //              the copy turned (x and z swapped), the same blocks; undone; `!structure delete`
 //   parts      a box over 32 768 blocks (40 x 22 x 40) and one of 40 x 60 x 40: in parts, every part saved first;
 //              the time the saves add; undone
-//   refusals   a member's `!fill` refused in the game; a player standing in the box refused; a box not loaded refused;
+//   reach      the server's command reach from the bot measured with `!run /testforblock` at whole chunks west; a box
+//              whose far corner is 6 chunks out: asked first, refused before any save with what to do, nothing
+//              changed; a box 4 chunks out: done, undone
+//   refusals  a member's `!fill` refused in the game; a player standing in the box refused; a box not loaded refused;
 //              the bot not op'd: the job fails with the server's words and nothing changes; the queue refuses a
 //              `!fill` without `yes` and runs one with it
 // At the end: nothing left to undo, no structure kept, every box and the area as they were (grass that turned to dirt
@@ -326,7 +329,7 @@ describe.skipIf(!E2E)('operator mode: !fill, !empty, !clone, !structure, !undo (
         500,
       );
       expect(pv[0]).toContain('1 chest');
-      expect(pv[1]).toBe('empty: careful: it replaces 1 chest (what they hold goes too; !undo puts it back)');
+      expect(pv[1]).toBe('empty: careful: it replaces 1 chest (what it holds goes too; !undo puts it back)');
       const e = await runJob('!empty yes', /^empty: (done|failed|\d+ of)/);
       expect(e.line).toMatch(/^empty: done: 1 block in /);
       expect(await diffs(b, () => 'air')).toBe(0);
@@ -433,6 +436,48 @@ describe.skipIf(!E2E)('operator mode: !fill, !empty, !clone, !structure, !undo (
       }
     },
     900_000,
+  );
+
+  it.runIf(want('reach'))(
+    "reach: the server's command reach measured; a box past it refused before anything is sent, with what to do; one inside it done",
+    async () => {
+      // the measure: /testforblock from the bot at x offsets of whole chunks (west, away from the observer)
+      const reach: string[] = [];
+      for (const k of [3, 4, 5, 6, 8]) {
+        const r = await runJob(`!run /testforblock ${X - 16 * k} ${G} ${Z} air`, /^run \/testforblock: /);
+        reach.push(`${k} chunks: ${r.line.replace(/^run \/testforblock: /, '')}`);
+      }
+      note(`reach from the bot (x - 16 k): ${reach.join('; ')}`);
+      // past the reach: the far corner asked, refused, no save, nothing changed
+      const far = box(X - 90, G, Z, X - 80, G, Z + 2);
+      const before = await listed();
+      const t0 = Date.now();
+      const replies = await cmd(`!fill ${words(far)} glass yes`);
+      const line = await said(/^fill: (cannot run it|done|failed|\d+ of)/, before);
+      expect(line).toBe(`fill: cannot run it: ${X - 90} ${Z} is out of the server's reach from me (90 blocks): move me to the box's middle (!goto ${X - 85} ${G} ${Z + 1}), then ask again; nothing was changed`);
+      note(`past the reach: ${line} (${Date.now() - t0} ms; replies ${JSON.stringify(replies)})`);
+      const asked = cli!
+        .output()
+        .split('\n')
+        .filter((l) => /operator: fill: .* blocks out\)/.test(l))
+        .map((l) => l.replace(/^.*operator: fill: /, ''));
+      note(`asked: ${asked.join(' / ')}`);
+      // the server keeps no chunk of it running, so neither a command nor the truth pack can read it: nothing was saved
+      // or sent for it (one question, the refusal, no undo entry)
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(/out of the server's reach \(commands\.testforblock\.outOfWorld\)$/);
+      expect((await cmd('!undo'))[0]).toMatch(/^undo: nothing to undo/);
+      // inside the reach (4 chunks west): nothing asked, done; undone
+      const near = box(X - 60, G, Z, X - 55, G, Z + 2);
+      touched.push(near);
+      const ok = await runJob(`!fill ${words(near)} glass yes`, /^fill: (done|failed|cannot run it|\d+ of)/);
+      expect(ok.line).toMatch(/^fill: done: 18 blocks/);
+      expect(await diffs(near, () => 'glass')).toBe(0);
+      note(`inside the reach: ${ok.line} (${ok.ms} ms)`);
+      expect(await undo()).toMatch(/^undo: put back 18 blocks/);
+      expect(await asGround(near)).toBe(0);
+    },
+    180_000,
   );
 
   it.runIf(want('refusals'))(
