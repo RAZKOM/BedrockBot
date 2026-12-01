@@ -82,6 +82,34 @@ const C0 = -3;
 const C1 = 2;
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/**
+ * The ms budget of the cases that compare a real worker thread's plan with the thread's: none, the node budget alone
+ * bounds both. The worker thread reads the wall clock (the unit run's work clock is this thread's), so a 20 s budget
+ * there could cut a failing dig search of up to 4 x 60 000 nodes on a slow enough machine, and the case would compare
+ * the machine instead of the plans.
+ */
+const NO_MS = Infinity;
+
+/**
+ * Sends a worker search's request (its corridor's cached columns first), so the worker searches while this thread
+ * plans the same pair: the case waits for the slower of the two, not their sum.
+ */
+async function posted(s: WorkerSearch): Promise<void> {
+  while (s.state === 'waiting') {
+    s.step();
+    if (s.state === 'waiting') await sleep(1);
+  }
+}
+
+/** The worker search's answer. */
+async function answered(s: WorkerSearch): Promise<PathResult> {
+  let r: PathResult | undefined;
+  while (!(r = s.step())) {
+    if (s.failed) throw new Error('worker search failed');
+    await sleep(1);
+  }
+  return r;
+}
 const hash = (x: number, z: number): number => {
   let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -556,14 +584,11 @@ describe('planner worker: a real worker thread', () => {
       const b = i < 20 ? pick(2 * i + 1, -3) : i === 20 ? { x: 0, y: groundY(0, 30) + 1, z: 30 } : { x: 5, y: -58, z: 25 }; // inside the stone, 3 under the grass
       const allowGravityAbove = i % 2 === 0;
       const allowPlace = i % 3 !== 0;
-      const spec: WorkerPlanOptions = { maxNodes: 60_000, maxMs: 20_000, allowBreak: true, allowPlace, allowOpen: true, allowGravityAbove, throwaway: allowPlace ? 64 : 0, inventory: inv };
-      const t = findPath(main(), a, { type: 'block', p: b }, { maxNodes: 60_000, maxMs: 20_000, allowBreak: true, allowPlace, allowOpen: true, allowGravityAbove, throwaway: allowPlace ? 64 : 0, breakTicks: (c) => breakTicksWith(c, inv) });
+      const spec: WorkerPlanOptions = { maxNodes: 60_000, maxMs: NO_MS, allowBreak: true, allowPlace, allowOpen: true, allowGravityAbove, throwaway: allowPlace ? 64 : 0, inventory: inv };
       const s = client.search('main', a, { type: 'block', p: b }, spec, 0);
-      let w: PathResult | undefined;
-      while (!(w = s.step())) {
-        if (s.failed) throw new Error('worker search failed');
-        await sleep(1);
-      }
+      await posted(s); // the worker searches while this thread plans the same pair
+      const t = findPath(main(), a, { type: 'block', p: b }, { maxNodes: 60_000, maxMs: NO_MS, allowBreak: true, allowPlace, allowOpen: true, allowGravityAbove, throwaway: allowPlace ? 64 : 0, breakTicks: (c) => breakTicksWith(c, inv) });
+      const w = await answered(s);
       const breaks = (r: PathResult) => JSON.stringify(r.path.map((n) => [n.move, n.act?.dig ?? null, n.act?.place?.p ?? null]));
       const nDigs = t.path.reduce((n, p) => n + (p.act?.dig?.length ?? 0), 0);
       dug += nDigs;
@@ -629,14 +654,11 @@ describe('planner worker: a real worker thread', () => {
       }
       const goal: NavGoal = { type: 'any', goals };
       const allowPlace = i % 3 !== 0;
-      const spec: WorkerPlanOptions = { maxNodes: 60_000, maxMs: 20_000, allowBreak: true, allowPlace, allowOpen: true, throwaway: allowPlace ? 64 : 0, inventory: inv };
-      const t = findPath(main(), a, goal, { maxNodes: 60_000, maxMs: 20_000, allowBreak: true, allowPlace, allowOpen: true, throwaway: allowPlace ? 64 : 0, breakTicks: (c) => breakTicksWith(c, inv) });
+      const spec: WorkerPlanOptions = { maxNodes: 60_000, maxMs: NO_MS, allowBreak: true, allowPlace, allowOpen: true, throwaway: allowPlace ? 64 : 0, inventory: inv };
       const s = client.search('main', a, goal, spec, 0);
-      let w: PathResult | undefined;
-      while (!(w = s.step())) {
-        if (s.failed) throw new Error('worker search failed');
-        await sleep(1);
-      }
+      await posted(s); // the worker searches while this thread plans the same goals
+      const t = findPath(main(), a, goal, { maxNodes: 60_000, maxMs: NO_MS, allowBreak: true, allowPlace, allowOpen: true, throwaway: allowPlace ? 64 : 0, breakTicks: (c) => breakTicksWith(c, inv) });
+      const w = await answered(s);
       const breaks = (r: PathResult) => JSON.stringify(r.path.map((p) => [p.move, p.act?.dig ?? null, p.act?.place?.p ?? null]));
       const end = (r: PathResult) => {
         const e = r.path.at(-1);

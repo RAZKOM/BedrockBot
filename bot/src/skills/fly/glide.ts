@@ -21,6 +21,7 @@ import { GLIDE } from '../input/physics.ts';
 import { hdist, onTarget, takeoffSky, yawDiff, yawTo, type CellQuery, type LandingTarget } from './plan.ts';
 import { assumedTop, type TerrainQuery } from './terrain.ts';
 import type { TakeoffRoute } from './route/takeoff.ts';
+import { routeClock } from './route/types.ts';
 import { BURN_PLAIN, proofBurns, proofDuds, proofMixes, searchProofBurns } from './burn.ts';
 
 /** The ledge's fall corridor: no solid at the body's height (feet .. head + 1) this many blocks out along the heading, a block either side. */
@@ -894,6 +895,7 @@ export interface GlideDownOptions {
   rockets?: number;
   /** The flight's other options (flyMargin, flyGoArounds; the burn the open-air flight plans with), the same as the real flight's. */
   flight?: Pick<BrainOptions, 'margin' | 'goArounds' | 'burn'>;
+  /** The budget's clock (default routeClock: performance.now() in the bot). */
   now?: () => number;
 }
 
@@ -912,7 +914,7 @@ export type GlideDownPlan = { ok: true; ledge: Ledge; sim: SimResult; line: stri
  * failure goes into the line.
  */
 export async function planGlideDown(deps: SimDeps & { cell: CellQuery }, from: Vec3, target: LandingTarget, o: GlideDownOptions): Promise<GlideDownPlan> {
-  const now = o.now ?? (() => performance.now());
+  const now = o.now ?? (() => routeClock.now());
   const t0 = now();
   const drop = from.y - target.top;
   const dist = hdist(from, target);

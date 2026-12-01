@@ -669,6 +669,8 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
       const w = world({ stateDir: dir });
       w.bot.start();
       await vi.waitFor(() => expect(fake!.puts).toHaveLength(2), { timeout: 5000 });
+      // the fake counts a PUT as it arrives; the registry writes COMMANDS_FILE once both answers are in (its status then)
+      await vi.waitFor(() => expect(w.bot.slash.status()).toHaveLength(2), { timeout: 5000 });
       const app = '1000000000000000001';
       expect(fake.puts.map((p) => p.path)).toEqual([`/applications/${app}/commands`, `/applications/${app}/guilds/${GUILD}/commands`]);
       expect(fake.puts.every((p) => p.auth === `Bot ${FAKE_TOKEN}`)).toBe(true);
@@ -823,6 +825,8 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     const w = world();
     w.bot.start();
     await vi.waitFor(() => expect(fake!.puts).toHaveLength(2), { timeout: 5000 });
+    // the slash step reads the registry's status, set once both answers are in (the fake counts a PUT as it arrives)
+    await vi.waitFor(() => expect(w.bot.slash.status()).toHaveLength(2), { timeout: 5000 });
     const before = fake.rest.filter((r) => r.method !== 'GET').length;
     w.game('!discord setup');
     await vi.waitFor(() => expect(w.said.some((l) => l.startsWith('invite: '))).toBe(true), { timeout: 5000 });
@@ -848,6 +852,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     const b = world();
     b.bot.start();
     await vi.waitFor(() => expect(fake!.puts).toHaveLength(1), { timeout: 5000 }); // DMs only: the channel's server is unknown
+    await vi.waitFor(() => expect(b.bot.slash.status()).toHaveLength(1), { timeout: 5000 });
     b.game('!discord setup');
     await vi.waitFor(() => expect(b.said.some((l) => l.startsWith('invite: '))).toBe(true), { timeout: 5000 });
     const lines = b.said.filter((l) => /^(missing|unknown) /.test(l) || l.startsWith('discord setup: ') || l.startsWith('ok: '));

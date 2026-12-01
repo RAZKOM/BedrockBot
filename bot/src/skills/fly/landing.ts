@@ -47,7 +47,7 @@ import { PATH_MIN_S_PER_BLOCK, UNKNOWN_DETOUR, UNKNOWN_RISK_S, WALK_S_PER_BLOCK,
 import { ApproachPlanner, APPROACH_DISTANCE, APPROACH_HEIGHT, columnKey, entryTop, hdist, landingRim, OVER, rimReach, wayIn, yawDiff, yawDir, yawTo, type FlightBody, type LandingTarget, type Obstacle } from './plan.ts';
 import type { RouteGrid } from './route/grid.ts';
 import { planLandingRoute, type LandingRouteSpec } from './route/landing.ts';
-import type { KitBurn } from './route/types.ts';
+import { routeClock, type KitBurn } from './route/types.ts';
 import type { Planner } from './route/tracker.ts';
 
 /** A cell of the live world model as the search sees it. */
@@ -176,6 +176,7 @@ export interface LandingDeps {
   dryGround?: (x: number, z: number) => number | undefined;
   /** Let the event loop run (the search is sliced). */
   yieldNow?: () => Promise<void>;
+  /** The budget's clock (default routeClock: performance.now() in the bot). */
   now?: () => number;
   /**
    * the route planner for a precision goal the brake cannot land (a cell under a roof 2 above, a
@@ -934,7 +935,7 @@ export const LONG_PROBE_MIN_MS = 400;
  * The landing for a walk to `goal` (see the file comment). `label` names the goal in the log line.
  */
 export async function findLanding(goal: Vec3, label: string, deps: LandingDeps, o: LandingOptions): Promise<LandingPlan> {
-  const now = deps.now ?? (() => performance.now());
+  const now = deps.now ?? (() => routeClock.now());
   const t0 = now();
   const yieldNow = deps.yieldNow ?? (() => Promise.resolve());
   const gx = Math.floor(goal.x);

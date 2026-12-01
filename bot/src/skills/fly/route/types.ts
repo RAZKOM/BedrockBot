@@ -335,6 +335,15 @@ export const RISK_RANGE = 1.0;
 /** Ticks per primitive edge (the look lags the velocity by about 2 ticks under a rocket: 3 ticks is one decision). */
 export const EDGE_TICKS = 3;
 export const EDGE_MAX_TICKS = 40;
+
+/**
+ * The clock (ms) of the flight planners' time budgets: a route search's `maxMs` (read once every 64 expansions and at
+ * a search's start and end, search.ts) and the default `now` of the searches made of them (the takeoff's, the landing's,
+ * the glide down's, the floor search's, the learned ways' budgets). The bot reads performance.now(). docs/testing.md
+ * "Time in the unit run": the unit run replaces it with the work clock of the A* planner (test/unit/setup.ts), so a
+ * budget runs out after the same work on any machine under any load; nothing in the bot changes it.
+ */
+export const routeClock: { now: () => number } = { now: () => performance.now() };
 /**
  * Airborne inputs of plain jump physics before the server's glide takes after a jump. Measured on
  * bds-fly (docs/flight-envelope.md section 8): the input right after the jump's is refused, the glide takes from

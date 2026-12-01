@@ -9,7 +9,7 @@
 // request (in the worker, over its snapshot) and dropped with it.
 import type { Vec3 } from '../../../connection/types.ts';
 import type { RouteGrid } from './grid.ts';
-import { goalPoint, landingCells, type RouteGoal } from './types.ts';
+import { goalPoint, landingCells, routeClock, type RouteGoal } from './types.ts';
 
 /** Blocks round the start and the goals the field covers (outside it the heuristic falls back to the straight line). */
 export const FIELD_PAD = 10;
@@ -90,7 +90,7 @@ const HALF = 0.3;
  * of goal i is the least distance from any of its cells to goal i + 1 (FAR when none reaches), plus the rest of i + 1.
  */
 export function buildField(grid: RouteGrid, start: Vec3, goals: readonly RouteGoal[], margin = 0): DistanceField {
-  const t0 = performance.now();
+  const t0 = routeClock.now();
   const { min, size } = fieldBox(grid, start, goals);
   const n = size.x * size.y * size.z;
   const sx = size.x;
@@ -181,7 +181,7 @@ export function buildField(grid: RouteGrid, start: Vec3, goals: readonly RouteGo
     }
     rest[g] = link === FAR ? FAR : link + rest[g + 1]!;
   }
-  return { min, size, dist, rest, cells, ms: performance.now() - t0 };
+  return { min, size, dist, rest, cells, ms: routeClock.now() - t0 };
 }
 
 /** The geodesic blocks from the cell of `p` to goal `g` and on through the rest, or undefined when the cell is outside the field, solid or cut off from the goal. */

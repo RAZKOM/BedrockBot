@@ -37,7 +37,7 @@ import { yawTo } from '../plan.ts';
 import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
 import type { Planner } from './tracker.ts';
-import { NO_BOOST, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
+import { NO_BOOST, routeClock, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
 
 /** The flood fill's reach (cells) and the open sky an exit needs over it (cells of known air). */
 export const EXIT_FLOOD_MAX = 6000;
@@ -302,6 +302,7 @@ export interface TakeoffRouteOptions {
   far?: { top: number; radius?: number; tries?: number; rockets?: number; margin?: number; riskCost?: number; maxNodes?: number; maxMs?: number };
   /** no new plan or proof once this long has gone (default TAKEOFF_BUDGET_MS). */
   budgetMs?: number;
+  /** The budget's clock (default routeClock: performance.now() in the bot). */
   now?: () => number;
   /**
    * the recorded flights that leave the ground where the body stands and come out under open sky (learn/match.ts
@@ -397,7 +398,7 @@ export function exitsToTry(exits: readonly Exit[], tries: number, apart = EXIT_A
 export async function planTakeoffRoute(grid: RouteGrid, from: Vec3, target: { x: number; z: number }, o: TakeoffRouteOptions = {}, plan?: Planner): Promise<{ route: TakeoffRoute | undefined; exits: number; tried: string[]; ways?: number; learned?: number; drawn?: { lines: number; ways: number; cells: number; ms: number } }> {
   const exits = exitsFrom(grid, from);
   const tried: string[] = [];
-  const now = o.now ?? (() => performance.now());
+  const now = o.now ?? (() => routeClock.now());
   const t0 = now();
   const spent = (): boolean => now() - t0 > (o.budgetMs ?? TAKEOFF_BUDGET_MS);
   const run: Planner = plan ?? ((req) => planRoute(req, grid));

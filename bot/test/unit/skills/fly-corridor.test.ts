@@ -169,22 +169,25 @@ describe('fly legs into stretches and windows (stretches.ts)', () => {
 });
 
 describe('corridor stretches flown offline (stepBody, the chain of trackers)', () => {
-  it('flies the 140-block bore from standing inside the mouth and lands before the bend (3 seeds)', { timeout: 120_000 }, () => {
+  // one case a seed: each flight is a few seconds of route searches alone, and the guard is a case's, not the three's
+  describe('the 140-block bore, flown from standing inside the mouth, lands before the bend', () => {
     const w = corridorWorld({ x: 1000, z: 2000 });
     const solid = (x: number, y: number, z: number) => w.solidAt(x, y, z);
     const st = stretchesOf(w);
     const land = changeCell(w.mouth, w.start, st[1]!.points[1]!, 'under', solid)!;
     const win = nextWindow(st[1]!, land, { loaded: () => true, solid, endCell: w.flyEnd })!;
     for (const seed of [1, 2, 3]) {
-      const r = flyChain({ solidAt: solid }, { x: land.x + 0.5, y: land.y, z: land.z + 0.5, yaw: -90 }, win.goals, win.margin, { seed });
-      console.log(line(`bore, seed ${seed}`, r));
-      expect(r.end).toBe('done');
-      expect(r.damage).toBe(0);
-      expect(r.windows).toBeGreaterThan(1);
+      it(`seed ${seed}`, () => {
+        const r = flyChain({ solidAt: solid }, { x: land.x + 0.5, y: land.y, z: land.z + 0.5, yaw: -90 }, win.goals, win.margin, { seed });
+        console.log(line(`bore, seed ${seed}`, r));
+        expect(r.end).toBe('done');
+        expect(r.damage).toBe(0);
+        expect(r.windows).toBeGreaterThan(1);
+      });
     }
   });
 
-  it('flies a bend with a long tail after it and lands 60 blocks on (recorded)', { timeout: 120_000 }, () => {
+  describe('a bend with a long tail after it, landed 60 blocks on (recorded)', () => {
     const w = corridorWorld({ x: 1000, z: 2000 }, { after: 70 });
     const solid = (x: number, y: number, z: number) => w.solidAt(x, y, z);
     const st = stretchesOf(w);
@@ -192,14 +195,19 @@ describe('corridor stretches flown offline (stepBody, the chain of trackers)', (
     const lastX = w.tunnelPortals.filter((p) => p.axis === 'x').at(-1)!;
     const from = { x: lastX.center.x - 16, y: F, z: w.start.z };
     const win = nextWindow(st[1]!, from, { loaded: () => true, solid, endCell: w.flyEnd })!;
-    expect(win.cut).toBe(false);
     const ends: string[] = [];
     for (const seed of [1, 2, 3]) {
-      const r = flyChain({ solidAt: solid }, { x: from.x + 0.5, y: from.y, z: from.z + 0.5, yaw: -90 }, win.goals, win.margin, { seed });
-      console.log(line(`bend, seed ${seed}`, r));
-      ends.push(r.end);
+      it(`seed ${seed} (recorded)`, () => {
+        expect(win.cut).toBe(false);
+        const r = flyChain({ solidAt: solid }, { x: from.x + 0.5, y: from.y, z: from.z + 0.5, yaw: -90 }, win.goals, win.margin, { seed });
+        console.log(line(`bend, seed ${seed}`, r));
+        ends.push(r.end);
+      });
     }
-    expect(ends.filter((e) => e === 'done').length).toBeGreaterThanOrEqual(1);
+    it('lands at one seed of the three at least', () => {
+      expect(ends).toHaveLength(3);
+      expect(ends.filter((e) => e === 'done').length).toBeGreaterThanOrEqual(1);
+    });
   });
 });
 
