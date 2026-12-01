@@ -58,8 +58,10 @@ export const PANEL_BUDGETS = {
    * choice and Confirm took it from 188 493 to 190 351 on the same fixture: raised to 191 000.
    * Decision 0158's `discordSync`, `discordOwnerRole`, `discordMemberRole` and `discordNicknames` rows and Access's
    * Discord list with its Add took it from 190 351 to 193 517 on the same fixture: raised to 194 500.
+   * Decision 0165 addendum's `recover` and `recoverTeleport` rows took it to 195 756 on the same fixture: raised to
+   * 196 500.
    */
-  html: 194_500,
+  html: 196_500,
   /** One browser module after type stripping (client/*.ts, shared.ts; the largest, paint.ts and mapview.ts, about 15.5 KB). */
   module: 20_000,
   /**
@@ -92,9 +94,10 @@ export const PANEL_BUDGETS = {
   modules: 295_000,
   /**
    * A state snapshot on the stream (= the lite poll; worst case 19.5 KB). Decision 0158's four Discord role rows took
-   * it from 23 818 to 24 089: raised from 24 000.
+   * it from 23 818 to 24 089: raised from 24 000. Decision 0165 addendum's `recover` and `recoverTeleport` rows took it
+   * to 24 253: raised from 24 200.
    */
-  snapshot: 24_200,
+  snapshot: 24_400,
   /** A state delta on a busy second (a few cells, a log line, chat, the clock, uptime; about 700 bytes). */
   delta: 4_000,
   /** One message on the events topic (an event with its text; typically 200 to 400 bytes). */

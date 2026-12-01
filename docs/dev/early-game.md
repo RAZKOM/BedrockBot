@@ -493,10 +493,18 @@ before the death; it waits up to 120 s for the respawn (`OBTAIN_DEATH_WAIT_MS`).
   walks back by the normal nav as the `recover` user process (the flee, a guard fight and the night process take the
   body from it) only when all of these hold (`deathReturnPlan`):
   - the death spot is known and not in the void;
-  - the cause is not lava, fire or the void (the drops burn or fall);
+  - the cause is not the void (`dropsLost`: everything fell out of the world); after lava or fire it goes with
+    `partly` (what fell in burned; in a measured small pool 3 of 7 stacks were thrown clear and lay there), and the
+    walk-back line says so;
   - it is day, with 1 200 ticks of daylight left;
   - the spot is within 160 blocks of where the bot respawned;
-  - the walk, at 3 blocks a second, ends before the drops despawn 5 minutes after the death;
+  - the walk, at 3 blocks a second, ends before the drops despawn (`dropClockMs`): items despawn 5 minutes after they
+    fall, but only while a player is near enough for their chunk to tick (the server's simulation distance; measured:
+    with a player 250 blocks off the items lay 426 s and were gone 297 s after one came near). `DROP_ACTIVE_RANGE`
+    (128 blocks, more than that server's tick distance of 4 chunks, so a wrong guess errs on the clock running) is the
+    range taken: a respawn farther off means the clock stood still,
+    and only the walk's last 128 blocks count. A respawn within 128 blocks counts the time since the death as before. The walk budget is what is left
+    plus the part of the walk outside the range;
   - fewer than 2 returns in this job.
 
   It picks the drops up within 8 of the spot (20 s at most). If a smelt was stopped, it then goes back to that furnace,

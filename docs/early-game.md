@@ -174,7 +174,8 @@ off:
   one within 16 of home stays as the home's table.
 - **A death in a job.** By default the job ends: `get kit iron: stopped by a death (arrow) after 580 s, 5 steps (at
   !smelt raw_iron 33); !set deathReturn on walks back for the drops`. With `!set deathReturn on`, by day it walks back
-  (up to 160 blocks, before the drops vanish 5 minutes after the death), picks the drops up, takes a smelt's output
+  (up to 160 blocks, before the drops vanish: 5 minutes once someone is near them; after a lava or fire death it goes
+  for what landed beside it), picks the drops up, takes a smelt's output
   from the furnace and goes on: `recovered 5 of 5 stacks in 21 s; ...; going on with the job`.
 - **Low health.** A mine step that stopped for low health is followed by a wait until the health is back to 14 (up to
   3 minutes), then the job goes on.

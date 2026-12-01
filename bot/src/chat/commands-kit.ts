@@ -26,6 +26,7 @@
 import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { DEATH_COLLECT_RADIUS, deathReturnPlan, stacksRecovered } from '../skills/items/death-return.ts';
+import { slotsWithoutRecovered } from '../skills/items/recovered.ts';
 import { affordable, canHarvestWith, COAL_NEAR, EARLY_KIT, foodCarried, haveCount, IRON_KIT, itemAlias, nextAction, type ObtainAction, type ObtainOptions, type ObtainTarget } from '../skills/items/obtain.ts';
 import { replacedBy, usableSlots, type ToolOk } from '../skills/items/wear.ts';
 import { claimRespawn, respawnClaimed } from '../skills/test/recovery.ts';
@@ -873,7 +874,7 @@ export class ObtainController {
     job.returns++;
     const spot = death.record.at!;
     const fmt = (p: Vec3) => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
-    atLevel('quiet', () => this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops`)); // an alert: a death
+    atLevel('quiet', () => this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops${plan.partly ? ' (what fell in the fire or lava burned; only what landed beside it may be left)' : ''}`)); // an alert: a death
     job.phase = 'walking back for the drops';
     const r0 = this.now();
     const rec = dd.recover({ spot, walkTicks: plan.walkTicks, collectTicks: plan.collectTicks, radius: DEATH_COLLECT_RADIUS });
@@ -1288,7 +1289,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
   const c = new ObtainController({
     dispatch: (line, command) => d.chat.handle({ ...line, body: `${d.chat.prefix}${command}`, message: `${d.chat.prefix}${command}` }),
     processes,
-    slots: () => world.inventory.slots,
+    slots: () => slotsWithoutRecovered(world.inventory), // a player's things fetched by !recover are not the kit's (decision 0165 addendum)
     recipes: craft.recipes,
     options: () => {
       // a furnace where the cooker looks, a coal ore near, the worn armour and the offhand

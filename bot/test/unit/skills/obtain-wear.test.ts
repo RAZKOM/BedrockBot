@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
-import { DEATH_RETURN_MAX, DEATH_RETURN_RANGE, DROP_DESPAWN_MS, deathReturnPlan, stacksRecovered } from '../../../src/skills/items/death-return.ts';
+import { DEATH_RETURN_MAX, DEATH_RETURN_RANGE, DROP_ACTIVE_RANGE, DROP_DESPAWN_MS, deathReturnPlan, dropClockMs, dropsLost, stacksRecovered } from '../../../src/skills/items/death-return.ts';
 import { EARLY_KIT, IRON_KIT, nextAction } from '../../../src/skills/items/obtain.ts';
 import { FURNACE_RECALL, PLACED_MAX, PlacedBlocks, placedOf } from '../../../src/skills/items/placed.ts';
 import { isWorn, replacedBy, toolKind, usableSlots, wornTools } from '../../../src/skills/items/wear.ts';
@@ -121,8 +121,7 @@ describe('death-return.ts: back to the death spot (deathReturn)', () => {
   it.each([
     ['no spot', { at: undefined }, 'the death spot is not known'],
     ['the void', { at: { x: 0, y: -70, z: 0 } }, 'void'],
-    ['lava', { cause: 'death.attack.lava' }, 'the drops are gone (lava)'],
-    ['fire', { cause: 'death.attack.onFire' }, 'the drops are gone'],
+    ['out of the world', { cause: 'death.attack.outOfWorld' }, 'the drops are gone (outOfWorld)'],
     ['night', { time: 14000 }, 'night'],
     ['near dusk', { time: 11500 }, 'near dusk'],
     ['too far', { at: { x: DEATH_RETURN_RANGE + 10, y: 64, z: 0 } }, `walks back within ${DEATH_RETURN_RANGE}`],
@@ -132,6 +131,23 @@ describe('death-return.ts: back to the death spot (deathReturn)', () => {
     const p = deathReturnPlan({ ...base, ...over });
     expect(p.go).toBe(false);
     if (!p.go) expect(p.why).toContain(why);
+  });
+
+  it('lava and fire burn only what falls in them: it goes for what was thrown clear (3 of 7 stacks beside a small pool)', () => {
+    for (const cause of ['death.attack.lava', 'death.attack.onFire', 'death.attack.inFire']) expect(deathReturnPlan({ ...base, cause })).toMatchObject({ go: true, partly: true });
+    expect(deathReturnPlan({ ...base, cause: 'death.attack.magma' })).not.toHaveProperty('partly');
+    expect([dropsLost('death.attack.outOfWorld'), dropsLost('death.attack.lava'), dropsLost('death.attack.fall')]).toEqual(['gone', 'partly', 'kept']);
+  });
+
+  it('the despawn clock runs only while someone is near the spot: a respawn far off leaves it stopped until the walk comes near', () => {
+    // near: the time since the death counts, and the whole walk
+    expect(dropClockMs({ distance: 50, sinceMs: 10_000, near: true })).toBeCloseTo(10_000 + (50 / 3) * 1000);
+    // far: nothing ran while nobody was near; only the walk's last DROP_ACTIVE_RANGE blocks count
+    expect(dropClockMs({ distance: 150, sinceMs: 290_000, near: false })).toBeCloseTo((DROP_ACTIVE_RANGE / 3) * 1000);
+    const far = { x: DROP_ACTIVE_RANGE + 20, y: 64, z: 0 };
+    // 290 s after the death, respawned 148 blocks off: still goes (the clock stood still); near, it would not
+    expect(deathReturnPlan({ ...base, at: far, sinceMs: 290_000 })).toMatchObject({ go: true });
+    expect(deathReturnPlan({ ...base, at: { x: 60, y: 64, z: 0 }, sinceMs: 290_000 }).go).toBe(false);
   });
 
   it('an unknown clock counts as day', () => {

@@ -48,6 +48,7 @@ import { registerTradeCommands } from '../chat/commands-trade.ts'; // decision 0
 import { registerMendingCommands } from '../chat/commands-mending.ts'; // decision 0162 addendum: !mending
 import { registerLearnCommands } from '../chat/commands-learn.ts'; // !learn: recorded flight paths
 import { registerRoleCommands } from '../chat/roles.ts'; // decision 0155: members, !role, !say
+import { registerRecoverCommands } from './recover-player.ts'; // decision 0165 addendum: !recover
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { formatChatLine } from '../chat/text.ts';
 import type { RuntimeSettings } from '../config/settings.ts';
@@ -427,6 +428,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerOperatorCommands(d, { values: ctx.values }), // !fill, !empty, !clone, !structure, !undo: the game's commands, previewed, with an undo (after !run's runner and op check; decision 0157)
       (d) => void registerTradeCommands(d, { containers, values: ctx.values, logger: ctx.logger('trade') }), // !trades, !trade: villager trading, the book kept in <config dir>/trades (after the supply layer and the waypoints; decision 0162)
       (d) => registerMendingCommands(d), // !mending: Mending books bought and put on gear (after the trade and the anvil of !repair; decision 0162)
+      (d) => void registerRecoverCommands(d), // !recover: a dead owner's or member's things fetched and handed back, the marks that keep them theirs (recover, recoverTeleport; decision 0165 addendum, docs/death.md)
       (d) => void registerAskCommands(d), // !answer, the task's question box (the queue asks with askOwner; !yes / !no answer; the panel's alert slot and Activity; decision 0116, docs/away.md)
       (d) => void registerQueueCommands(d, { values: ctx.values }), // !queue, !goals, the job queue kept in <config dir>/queue (last: it wraps chat.say and !status; decision 0115, docs/queue.md)
     ];

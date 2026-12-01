@@ -275,6 +275,9 @@ export const SETTING_DEFS = {
   members: { kind: 'text', default: 'none', values: 'names|none', parse: (raw: string) => { try { return parseMembers(raw); } catch (e) { throw new SettingError(e instanceof Error ? e.message : String(e)); } }, description: 'players who may use every command except settings, roles, the brake, !run, !test, !quit and the world commands !fill, !empty, !clone, !structure, !undo (gamertags or xuid:<xuid>)' },
   panelTokenLogin: { kind: 'boolean', default: true, description: 'the panel also takes its config token (?token= links, Bearer) as an owner sign-in; off: only signed-in devices' },
   deathNotice: { kind: 'boolean', default: true, description: 'when an owner or member dies: tell them where and how (a whisper) and keep the spot as the waypoint <name>_death' }, // decision 0165 (docs/death.md)
+  // decision 0165 addendum (docs/death.md "Fetching your things"): off until it has fetched on the Realm
+  recover: { kind: 'boolean', default: false, description: "!recover: fetch an owner's or member's things from where they died and hand them back (to them, else into a chest at home)" },
+  recoverTeleport: { kind: 'boolean', default: false, description: "!recover with the bot op'd: bring the things here with a ticking area and /tp instead of going there (cheats on)" },
 
 } as const satisfies Record<string, SettingDef>;
 

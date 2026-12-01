@@ -97,3 +97,115 @@ and members; a guest's death is counted (`stats.ignored`) and nothing else. `dea
   (`/kill` after `/tp`) and in the Nether (`/kill` on the bedrock roof), and a guest dies; it checks the line, the
   whisper the member's client gets, the waypoint against the truth pack's `playerDie` position (within 1 block), the
   map, and prints a timeline of the signs of life and the `/tell` outcomes.
+
+## Fetching: `!recover`
+
+`!recover [name]` sends the bot to the `<name>_death` spot to pick the things up and hand them back. What the player
+sees: [../death.md](../death.md) "Fetching your things". The decision: [0165](../decisions/0165-death-notice.md)
+"Addendum: fetching". Behind `recover` (off) and, for the op way, `recoverTeleport` (off).
+
+| File | What it holds |
+|---|---|
+| `bot/src/tasks/recover-player.ts` | everything of the command: `recoverCheck` (the first line and the refusals), `lavaShare`, `DropWatch` (the stacks seen falling), `teleportDrops` (the op way), `RecoverJob` and its `FetchAnchor`, `recoverEndWords` and `recoverResult` (the end line, decision 0150), `registerRecoverCommands` (the afk task's wiring) |
+| `bot/src/skills/items/recovered.ts` | `RecoveredMarks` (whose each stack is, by slot and item identity) and the checks for the rest of the bot: `recoveredSlots`, `recoveredWorn`, `slotsWithoutRecovered` |
+| `bot/src/skills/items/death-return.ts` | `dropsLost` (the void: gone; lava and fire: partly) and `dropClockMs` (the despawn clock), shared with the bot's own `deathReturn` |
+| `bot/src/chat/commands-kit.ts` | the kit's planner counts `slotsWithoutRecovered`; the walk-back line of `deathReturn` says when lava or fire burned some |
+| `bot/src/tasks/registry.ts`, `chat/roles.ts`, `config/settings.ts`, `chat/help.ts` | one row each (the command after `!mending`, a member's command, the two settings in the deaths group) |
+
+### The check
+
+Before anything moves, `recoverCheck` gives one line or a refusal:
+
+- **Refused:** the void (the cause, or a spot under the world's floor: y < -64 in the overworld, < 0 elsewhere), the
+  End (the spot or the bot there), and a lava lake: `lavaShare` reads the 7 x 7 cells at the feet and one below from the
+  bot's world (only in the bot's dimension, at least 20 known), and 60 % lava or more (`LAVA_LAKE_SHARE`) is a lake.
+  A death beside a small pool goes: what was thrown clear lies there (3 of 7 stacks in the measured pool).
+- **The line:** where, how far (in the same dimension) or `through the portal`, the cause in words, what is likely lost
+  (the death notice's words), the stacks seen falling, and `I am an operator ...` for the op way. Never a time.
+- **Who:** the command is a member's (`COMMAND_ROLES`); a member only for their own name, an owner for anyone's.
+
+### The stacks seen falling
+
+`DropWatch` keeps the last 30 s of `add_item_entity` packets and, at each death message of another player, the item
+actors of the 500 ms before and `DROPS_SEEN_MS` (3 s) after (they came 224 ms after the message), with the bot's
+dimension and place. `seen(name, spot)` counts those within `RECOVER_RADIUS` (8) of the spot; undefined when the bot
+was in another dimension or more than `DROPS_SEEN_RANGE` (64) from the spot, or the death was not this one (5 s off
+the waypoint's time). That number is what the end line counts against and the room asked for; unseen, the end line
+counts against what lay there and the room is `RECOVER_ROOM_UNSEEN` (9) slots.
+
+### The job
+
+One user process, `fetch` (`FetchAnchor`), stays on the stack while the job runs: the queue, the panel and `!stop`
+see it, and its outcome is the job's (`recoverResult`). Each step is its own user process on top of it, one at a time:
+the unload at home (`HomeJobProcess`), the portal (`PortalProcess`), the walk (`pve.walk`: the auto-flight takes a long
+trip), the pick-up (`RecoverProcess` with `skills.collect(..., { hard: true })`, the radius `RECOVER_SEARCH`: the 8
+and 2 more for a waypoint a block off the body; the walk in is skipped within 4 of the spot, and a failed one within
+`RECOVER_CLOSE_ENOUGH` still picks up, since the pick-up walks to each stack itself: a spot in lava has no cell within 2
+to stand on), the walk to the player
+(`pve.come`) or home, and the park into a chest (`WorkProcess` over `logistics.park`). The anchor stands back while a
+step runs (`wants()` is false) and holds the bot between steps.
+
+- **Stops.** `!stop` and `!recover stop` stop the anchor (by the owner: `cancelled`) and every user process the job
+  started; the bot's death stops it with the death's result. A change of dimension drops every user process but the
+  portal trip (decision 0041), so a `dropped` stop during the portal step puts a new anchor back; the dropped one ends
+  `cancelled` by a newer command, which the queue skips.
+- **Picked up.** After the pick-up the item actors still within `RECOVER_SEARCH` + 2 of the spot are the ones left;
+  the rest are `got`.
+- **Back to the overworld** first when the things were in the Nether (home and most players are there).
+- **The hand-back.** The player online and in reach (`pve.playerFeet`, then `pve.come`): the bot looks over their head
+  and drops each marked stack with the keeper's `drop`, only that slot and only the player's count. For
+  `HAND_RECHECK_MS` (3 s) after the drops the marks capture again: a stack the player did not take within its pick-up
+  delay lands back at the bot, is marked theirs again and handed over once more; what still comes back is named
+  (`n stacks came back to me`, partial). Otherwise home and `logistics.park` on the marked slots, the chests named in
+  the end line. No home, a failed walk, full chests or a stop: the bot keeps them and the end line says
+  `!recover <name> hands them over`; that `!recover` (same death) skips the trip and only hands back.
+- **The end line** (`recoverEndWords`): `<got> of <seen or there> stacks back` (more lying there than it saw fall
+  counts as what fell: something else dropped nearby), then what is short: burned (lava, fire), destroyed by the
+  cactus, `were gone before I came` (someone near it took them, or they vanished: the clock ran), `left there`
+  (inventory full, out of reach); where they went; the notes. Nothing there: `nothing left there: ...`. The result:
+  nothing back is failed; short, not handed back or ended early is partial; else done.
+
+### The marks
+
+`RecoveredMarks` (registered on `world.inventory`) watches the 41 slots (36 main, the 4 worn, the offhand) on every
+inventory change. While `capture(owner)` runs (the pick-up, the teleport), whatever is new to the inventory is that
+owner's; afterwards a stack's mark follows it:
+
+- **a move**: a slot loses marked items and another gains the same identity (`itemPrint`: name, metadata, wear,
+  enchantments, an anvil name, a rocket's flight), in one update or two up to `MOVE_GRACE_MS` (3 s) apart;
+- **a merge** onto the bot's own stack: only the player's count is marked, and the bot's own part leaves first;
+- **gone**: marked items that show up nowhere in 3 s (handed over, parked, dropped, eaten) lose the mark.
+
+The rest of the bot asks `recoveredSlots(inv)`, `recoveredWorn(inv)` or `slotsWithoutRecovered(inv)`. The kit's
+planner does. The keeper's junk and hotbar rules, the armour pass, the elytra spares, the mending pieces, the unloader
+and the food count each take a one-line call in their own files; until those land, the armour pass may put a player's
+piece on, and the hand-back leaves a worn piece on and names it in the end line.
+
+### The op way
+
+With `recoverTeleport` on, the bot op'd (the operator check of `!test`) and the spot in the bot's dimension,
+`teleportDrops` sends, in order: `tickingarea remove bbrecover` (one left by a crash), `tickingarea add circle X Y Z 1
+bbrecover`, `testfor @e[type=item,x,y,z,r=8]` every 250 ms until the spot has loaded (5 s at most), `tp <that> @s`,
+and in a `finally` `tickingarea remove bbrecover`, whatever happened: a refusal, an error, a stop. It touches no other
+area (a world may hold build areas) and never sends `/clear` or `/kill`. The items land on the bot; it waits up to 4 s
+for the pick-ups. A refusal or a bot without op falls back to the trip, said in the end line.
+
+### The despawn clock
+
+Items vanish 300 s after they fall, but the clock only runs while their chunk ticks (a player within the server's tick
+distance): with nobody near, or a player 250 blocks off, they lay over 7 minutes and were gone 297 s after one came.
+`!recover` therefore never says how long is left; when it finds nothing it says so. The bot's own `deathReturn` uses
+the same rule (`dropClockMs`): a respawn beyond `DROP_ACTIVE_RANGE` (128) counts only the walk's last 128 blocks.
+
+### Tests
+
+- `bot/test/unit/tasks/recover-player.test.ts`: the check (the line, each refusal, the lava share), every end line and
+  its result, `DropWatch` (the radius, too far, another dimension), the op way's commands and its cleanup on each path
+  (found, nothing there, refused, `/tp` refused, stopped, an error), the job over a fake host (room, the radius 8 given
+  to the pick-up, the hand-back to the player or a chest, no home, a failed walk, a stop, the Nether and the dropped
+  anchor, the op way and its fallback, a hand-back only) and the command's refusals on the afk task.
+- `bot/test/unit/skills/recovered-marks.test.ts`: the capture, moves in one and two updates, a split and a swap, the
+  armour swap, a merge and what leaves, the identity, release, the checks.
+- `bot/test/unit/skills/obtain-wear.test.ts`: `dropsLost`, `dropClockMs` and the far respawn.
+- `bot/test/e2e/hard-recover.test.ts` (bds-hard): a member's fall 40 blocks off (handed back), the same offline (a chest
+  at home), a lava death (partly), the void (refused), the op way from far away, `!stop` mid-trip.
