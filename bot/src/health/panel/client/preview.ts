@@ -31,6 +31,7 @@ export function readOnly(cmd: string): boolean {
   const [w = '', ...a] = words(cmd);
   if (['status', 'pos', 'inv', 'health', 'help', 'commands', 'stock', 'boxes', 'colors'].includes(w)) return true;
   if (['queue', 'goals', 'brake', 'notify', 'discord'].includes(w)) return a.length === 0 || a[0] === 'status';
+  if (w === 'trades') return a[0] !== 'near';
   return w === 'wp' && (a.length === 0 || a[0] === 'list');
 }
 
@@ -40,7 +41,7 @@ export const roleOf = (r: unknown): Role => {
   return s === 'owner' ? 'owner' : s === 'member' ? 'member' : 'guest';
 };
 
-/** What a guest may run (chat/roles.ts COMMAND_ROLES `guest`, a bare `!queue` besides). */
+/** What a guest may run (chat/roles.ts COMMAND_ROLES `guest`, a bare `!queue` and `!trades` but `near` besides). */
 const GUEST = ['help', 'commands', 'status', 'pos', 'health', 'inv', 'role'];
 
 /** What only the owner may run (chat/roles.ts COMMAND_ROLES; a guard test keeps the two the same). */
@@ -89,7 +90,7 @@ export function allowed(role: Role, cmd: string): boolean {
     if (a.length === 0 || a[0] === 'list' || a[0] === 'status') return true;
     return role === 'member' && (a[0] !== 'add' || allowed(role, a.slice(1).join(' ')));
   }
-  if (role === 'guest') return GUEST.includes(w);
+  if (role === 'guest') return GUEST.includes(w) || (w === 'trades' && a[0] !== 'near');
   return !ownersOnly(w, a);
 }
 

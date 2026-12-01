@@ -242,6 +242,18 @@ export const PASSIVE_TYPES: ReadonlySet<string> = new Set([
   'nautilus',
 ]);
 
+/**
+ * Decision 0162: the village's people and their guards, never hit: no fight, no reflex, no `!kill`, even when one hits
+ * the bot (an iron golem defends its village; the bot walks off instead).
+ */
+export const PROTECTED_TYPES: ReadonlySet<string> = new Set(['villager', 'villager_v2', 'wandering_trader', 'iron_golem']);
+
+/** A villager, a wandering trader or an iron golem (by type or a typed name: `villagers` matches `villager_v2`). */
+export function isProtected(type: string): boolean {
+  const t = normalizeTypeName(type);
+  return PROTECTED_TYPES.has(t) || PROTECTED_TYPES.has(t.replace(/s$/, ''));
+}
+
 /** A player entity (by type or because it carries a username). Never a target, under any command. */
 export function isPlayerEntity(e: Pick<EntityInfo, 'type' | 'username'>): boolean {
   return classify(e.type) === 'player' || e.username !== undefined;

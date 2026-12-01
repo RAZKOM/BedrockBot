@@ -72,7 +72,7 @@ import type { MoveCommand } from '../input/types.ts';
 import { angleDiff, turnTowards, yawTowards } from '../nav/follower.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { aimPoint, bareType, classify, entityFeet, isArcher, isCreeper, isFlying, isPlayerEntity, reachDistance, type MobTracker } from './hostiles.ts';
+import { aimPoint, bareType, classify, entityFeet, isArcher, isCreeper, isFlying, isPlayerEntity, isProtected, reachDistance, type MobTracker } from './hostiles.ts';
 import { safeCell } from './dodge.ts'; // the rush's straight line
 import { CREEPER_BLOCK_TICKS, ShieldController } from './shield.ts';
 import { crowdOf, CROWD_COUNT, CROWD_HEALTH, inReach, pickInReach, type GridLike } from './targeting.ts';
@@ -202,6 +202,7 @@ export type FightOutcome =
   | 'unreachable'
   | 'interrupted'
   | 'refused_player'
+  | 'refused_protected'
   | 'no_target'
   | 'creeper_avoided'
   | 'took_cover'
@@ -726,6 +727,10 @@ export class CombatController {
     if (isPlayerEntity(e)) {
       this.log.warn(`combat: refusing to fight player ${e.username ?? e.type} (PvE only)`);
       return Promise.resolve({ ok: false, reason: 'refused_player', ...base });
+    }
+    if (isProtected(e.type)) {
+      this.log.warn(`combat: refusing to fight a ${bareType(e.type)} (villagers, wandering traders and iron golems are never hit)`);
+      return Promise.resolve({ ok: false, reason: 'refused_protected', ...base });
     }
     const weapon = this.selectWeapon();
     this.totals.fights++;
