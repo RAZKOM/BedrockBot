@@ -38,6 +38,7 @@ import { milkStatusOf, registerMilkCommands } from '../chat/commands-milk.ts';
 import { registerRocketCommands, rocketsStatusOf } from '../chat/commands-rockets.ts';
 import { elytraStatusOf, registerElytraCommands } from '../chat/commands-elytra.ts';
 import { registerRepairCommands } from '../chat/commands-repair.ts';
+import { registerEnchantCommands } from '../chat/commands-enchant.ts';
 import { registerQueueCommands } from '../chat/commands-queue.ts';
 import { registerAskCommands } from '../chat/commands-ask.ts';
 import { registerTestCommands } from '../chat/commands-test.ts';
@@ -413,6 +414,7 @@ export const afkTask: TaskDefinition = {
       (d) => void registerMilkCommands(d, { clock }), // !milk, the milk chore (autoMilk), the trip readiness's milk (after the food commands, the home logistics and the crafter; decision 0096)
       (d) => void registerElytraCommands(d, { clock }), // !elytra, the elytra chore (autoElytra), the trip readiness's and the takeoff's spare elytra (before the rockets: their trip step asks whether the kit flies; after the home logistics and the flight kit; decision 0108)
       (d) => void registerRepairCommands(d, { containers, clock }), // !repair, the renewal chore (autoRepair), the takeoff's hint (after the elytra: its pieces and sources; decision 0121)
+      (d) => registerEnchantCommands(d, { containers }), // !enchant, !brew: the enchanting table and the brewing stand (after the farm's clicker and the home logistics; decision 0163)
       (d) => void registerRocketCommands(d, { clock }), // !rockets, the rockets chore (autoRockets), the trip readiness's rockets (after the crafter, the home logistics and the flight kit; decision 0097)
       (d) => registerLearnCommands(d, { logger: ctx.logger('learn') }), // !learn: the owner flies a path while the bot watches; kept in <config dir>/paths (docs/dev/flight-lines.md "Learned paths")
       (d) => void registerBedCommands(d), // !bed, the bed set down where the night rule sleeps (after the PvE commands; docs/dev/early-game.md "A bed", decision 0100)

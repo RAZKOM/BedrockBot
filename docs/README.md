@@ -26,6 +26,7 @@ anywhere in the repository names a heading that is not there.
 - [farming.md](farming.md): `!farm`: harvest, replant, bone meal, new fields
 - [food.md](food.md): hunting, cooking and the food chore
 - [crafting.md](crafting.md): `!craft`, `!compact` and compaction when a chest is full
+- [enchanting-brewing.md](enchanting-brewing.md): `!enchant` at an enchanting table, `!brew` at a brewing stand
 - [build.md](build.md): `!build`: boxes, walls, floors, pillars and structure files from the bot's own blocks
 - [operator.md](operator.md): `!fill`, `!empty`, `!clone`, `!structure`, `!undo`: the owner's box changes at once with the game's commands on a world where the bot is op'd, shown first and undone
 - [home.md](home.md): the chests around home, `!unload`, `!bring`, spare shulker boxes
@@ -41,7 +42,7 @@ anywhere in the repository names a heading that is not there.
 
 ### The panel and away mode
 
-- [panel.md](panel.md): the LAN control panel: the Now strip, the alert slot, Activity, Items, Settings, Advanced, the preview, sign-in and devices, the API, the budgets
+- [panel.md](panel.md): the LAN control panel: the Now strip, the alert slot, Activity, Items, Settings, Advanced, the preview, the token, the API, the budgets
 - [map.md](map.md): the panel's map screen
 - [storage.md](storage.md): the panel's Items: what you have and where
 - [queue.md](queue.md): the job queue and the standing goals
@@ -71,6 +72,7 @@ the bot works a field: [map-farm.webp](media/map-farm.webp).
 - [dev/mining.md](dev/mining.md): the mine loop, branch mining, quarries and tunnels
 - [dev/farming.md](dev/farming.md): the field, its route, planting and new fields
 - [dev/food.md](dev/food.md): hunting, cooking, fuel and the food chore
+- [dev/enchanting-brewing.md](dev/enchanting-brewing.md): the enchanting table and the brewing stand on the wire: the offers, the choice, the power, the steps, the fuel
 - [dev/home.md](dev/home.md): home logistics: the chest memory, unloading, boxing, supply and the trip home
 - [dev/operator.md](dev/operator.md): operator mode: the commands sent, the parts, the preview's count and checks, the job and the undo book
 - [dev/inventory.md](dev/inventory.md): room in the inventory and the junk rule
@@ -299,4 +301,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0157](decisions/0157-operator-mode.md): Operator mode: the owner's box changes with the game's commands, previewed first and undone from saves
 - [0158](decisions/0158-discord-people-links-and-roles.md): Discord people by command, linking a gamertag by a whispered code, and Discord roles in step
 - [0161](decisions/0161-live-map-positions-and-faces.md): The live map: the bot, the players and the mobs about 10 times a second, players as their faces
+- [0163](decisions/0163-enchanting-and-brewing.md): Enchanting and brewing at the world's own table and stand, never an enchanted item by name
 <!-- decisions:end -->

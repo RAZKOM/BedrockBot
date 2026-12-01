@@ -18,7 +18,8 @@
 //           is taken off first (the inventory screen: `place` armor 1 -> an empty slot) and put on again afterwards
 //
 // Request ids from -500001 down (world/containers.ts counts from -1, survival/screen.ts from -100001, food/cook.ts from
-// -200001, combat/shield.ts from -300001, craft/crafter.ts from -400001).
+// -200001, combat/shield.ts from -300001, craft/crafter.ts from -400001; after this one enchant/enchanter.ts from -600001
+// and brew/brewer.ts from -700001).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { BlockInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
@@ -50,15 +51,19 @@ export interface AnvilStackResponse {
   containers?: { slot_type: { container_id: string | number }; slots: { slot: number; count: number; item_stack_id?: number; durability_correction?: number }[] }[];
 }
 
-/** Item stack requests with names (an anvil's custom_names) and ids of their own (see the file comment). */
+/**
+ * Item stack requests with names (an anvil's custom_names) and ids of their own (see the file comment). `start`: the
+ * first id of another user's range (the enchanting table from -600001, the brewing stand from -700001).
+ */
 export class AnvilRequests {
-  private next = -500001;
+  private next: number;
   private readonly pending = new Map<number, (r: AnvilStackResponse) => void>();
   private readonly off: () => void;
   private readonly source: Pick<PacketSource, 'on' | 'queue'>;
   private readonly waitTicks: (n: number) => Promise<void>;
 
-  constructor(source: Pick<PacketSource, 'on' | 'queue'>, waitTicks: (n: number) => Promise<void>) {
+  constructor(source: Pick<PacketSource, 'on' | 'queue'>, waitTicks: (n: number) => Promise<void>, start = -500001) {
+    this.next = start;
     this.source = source;
     this.waitTicks = waitTicks;
     this.off = source.on('item_stack_response', (p) => {

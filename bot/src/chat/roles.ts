@@ -120,9 +120,9 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   discord: (a) => (['add', 'remove', 'people', 'sync'].includes(first(a)) || (first(a) === 'commands' && ['sync', 'remove'].includes((a[1] ?? '').toLowerCase())) ? 'owner' : 'member'),
   panel: (a) => (first(a) === 'devices' || first(a) === 'revoke' ? 'owner' : 'member'), // the devices: the owner's
   // the rest: a member's
-  answer: 'member', bed: 'member', boxes: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
+  answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',
-  elytra: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',
+  elytra: 'member', enchant: 'member', equip: 'member', explore: 'member', face: 'member', farm: 'member', fly: 'member', follow: 'member',
   food: 'member', furnace: 'member', gather: 'member', get: 'member', goals: 'member', goto: 'member', home: 'member',
   kill: 'member', land: 'member', learn: 'member', mend: 'member', milk: 'member', mine: 'member', nether: 'member',
   no: 'member', notify: 'member', offhand: 'member', overworld: 'member', pause: 'member',
