@@ -56,3 +56,45 @@ the final code):
 - The line is tagged quiet; when the alert priority of the chat lands, it should carry it.
 - Not measured: several players' locator handles at once beyond two (one handle a player is what the mapping relies
   on; a shared handle is ignored), the End, a Realm.
+
+## Addendum: fetching (`!recover`)
+
+Date: 2026-12-01. Two new settings, `recover` (off) and `recoverTeleport` (off). No new dependency. Details in
+[../death.md](../death.md) "Fetching your things" and [../dev/death.md](../dev/death.md) "Fetching: `!recover`".
+
+**Context.** With the spot known, the player still had to fetch their things themselves. A feasibility study on BDS
+1.26.60 measured what a fetch can count on: the drops land within 7 blocks of the spot 224 ms after the message; they
+vanish 300 s after they fall only while a player is near (with nobody near, or one 250 blocks off, they lay over 7
+minutes, then were gone 297 s after a player came); lava burns what falls in it but not what was thrown clear (3 of 7
+stacks beside a small pool); the void removes everything within 30 ms; an op'd bot brought every stack from 2.5 km in
+about 2 s with a ticking area and `/tp`; and with nothing to stop it the bot put on a fetched iron chestplate within
+1.5 s.
+
+**Decision.**
+
+1. **`!recover [name]`, a member's command.** A member fetches only their own things, an owner anyone's. It uses the
+   `<name>_death` waypoint. Off by default (`recover`): it walks to where someone died, and risky features ship off
+   until they are proven on the Realm.
+2. **One line before anything moves**: where, how far, how, what is likely lost and the stacks seen falling. Refused
+   plainly: the void, the End, and a lava lake (60 % or more of the cells round the spot); a spot beside lava goes,
+   for what was thrown clear. No time is ever promised (the clock depends on who is near, which the bot cannot see);
+   when it arrives and finds nothing it says so.
+3. **The trip is the bot's own ways**: room made at home first, the walk with its auto-flight, the known portal for
+   the Nether, every item within 8 blocks of the spot. One user process stands for the job (the queue, the panel,
+   `!stop`), its steps on top of it.
+4. **The hand-back**: to the player when online and reachable (dropped towards them), else a chest at home, named.
+   The end line counts what came back against what the bot saw fall, or what lay there: `7 of 7 stacks back`,
+   `4 burned in the lava`, `nothing left there: someone near it took them, or they vanished`; a JobResult (0150).
+5. **The things stay the player's.** A mark by slot and item identity follows each fetched stack through the bot's
+   own moves until it is handed back; the bot's rules (junk, armour, elytra, mending, the kit, storage) ask one check.
+6. **The op way** (`recoverTeleport`, off): with the bot op'd, a ticking area of its own name loads the spot, `/tp`
+   brings the items, and the area is removed on every path. Never `/clear`, never `/kill`, never another area.
+7. **The bot's own deaths share the rules**: `deathReturn` goes after a lava or fire death (partly), and its despawn
+   budget counts the time since the death only when the bot respawned near the spot.
+
+**Consequences.**
+
+- A player can get their things back from a death they could not reach, or while offline; what burned or fell into
+  the void is said, not attempted.
+- Until every rule asks the mark, the armour pass may put a fetched piece on; the end line says so.
+- Not measured yet: the Realm, the ticking range there, the end-to-end runs (on the list for bds-hard).

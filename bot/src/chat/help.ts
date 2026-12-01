@@ -109,7 +109,7 @@ export const SETTING_GROUPS: readonly (readonly [string, readonly string[]])[] =
   ['system', ['nudgeInterval', 'eventsDays', 'eventsMaxMb', 'notify', 'notifyDiscord', 'discordBot', 'discordUsers', 'discordChannels', 'discordNotes', 'discordText', 'discordSync', 'discordOwnerRole', 'discordMemberRole', 'discordNicknames', 'askOwner', 'askWaitS', 'stallMinutes', 'brake', 'retryMax', 'resumeTyped']], // away mode (decision 0116); notifyDiscord; the discord* rows; discordText; decision 0152: stallMinutes, brake; decision 0153: retryMax, resumeTyped; decision 0158: discordSync and its three
   ['test', ['testMode', 'testKit']], // decision 0075
   ['access', ['members', 'panelTokenLogin']], // decision 0155: roles, the panel's token link
-  ['deaths', ['deathNotice']], // decision 0165: an owner's or member's death
+  ['deaths', ['deathNotice', 'recover', 'recoverTeleport']], // decision 0165: an owner's or member's death; recover, recoverTeleport (its addendum)
 ];
 
 /**

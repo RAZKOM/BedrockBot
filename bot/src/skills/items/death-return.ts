@@ -3,12 +3,16 @@
 //
 // Behind `deathReturn` (default off: it walks back into where the bot died). The rules, all of them:
 //   - the spot is known (the last feet position before the death) and not in the void (under y -64);
-//   - the cause did not burn the drops (lava, fire) or drop them out of the world;
+//   - the cause did not drop them out of the world (`dropsLost`). Lava and fire burn only what falls in them: what was
+//     thrown clear survives (measured: 3 of 7 stacks beside a small pool), so the bot goes for the rest;
 //   - by day, with a minute of daylight left at least (the night rule would take the bot to its shelter);
 //   - within DEATH_RETURN_RANGE of where the bot respawned (blocks, horizontally);
-//   - the drops are still there when it arrives: items despawn 5 minutes after they fall (in loaded chunks), so the
-//     walk (at DEATH_RETURN_SPEED blocks a second, plus the collect) must fit in what is left of that;
+//   - the drops are still there when it arrives: items despawn 5 minutes after they fall, but that clock only runs
+//     while a player is near enough for the spot to be active (`dropClockMs`: measured, a player 6 blocks off ran it,
+//     250 blocks off or nobody near did not). So the walk counts only once within DROP_ACTIVE_RANGE of the spot, and
+//     the time since the death only when the bot respawned that near; walk plus collect must fit in what is left;
 //   - at most DEATH_RETURN_MAX returns a job (a death on the way back, or a second death in the same place, ends it).
+// A player's things fetched with `!recover` (tasks/recover-player.ts) use the same two rules.
 // The walk is the normal nav (its lava, fall and protect rules), a user process: the flee and a guard fight pre-empt
 // it as any command. Nothing here loosens a survival rule.
 import type { ItemStack, Vec3 } from '../../world/types.ts';
@@ -29,8 +33,34 @@ export const DEATH_RETURN_DAYLIGHT = 1200;
 /** Items within this many blocks of the spot are collected. */
 export const DEATH_COLLECT_RADIUS = 8;
 
-/** Causes whose drops are gone (Bedrock `death_info.cause` keys). */
-const LOST = /lava|fire|onfire|infire|outofworld|void|magma/i;
+/**
+ * The despawn clock of a spot runs while a player is within this many blocks of it (blocks, horizontally). The game
+ * ticks the chunks round each player; a player 6 blocks off ran the clock and one 250 blocks off did not (BDS 1.26.60,
+ * tick distance 4 chunks). Taken larger than the measured ticking range, so a guess errs on the clock running.
+ */
+export const DROP_ACTIVE_RANGE = 128;
+
+/** Causes whose drops are all gone: out of the world (Bedrock `death_info.cause` keys and `death.*` message keys). */
+const LOST = /outofworld|void/i;
+/** Causes that burn what falls in them: what lies beside is left. */
+const BURNED = /lava|fire|onfire|infire/i;
+
+/** What a death does to the drops: `gone` (the void), `partly` (lava, fire: what was thrown clear is left), `kept`. */
+export function dropsLost(cause: string): 'gone' | 'partly' | 'kept' {
+  if (LOST.test(cause)) return 'gone';
+  if (BURNED.test(cause)) return 'partly';
+  return 'kept';
+}
+
+/**
+ * Ms of the 5-minute despawn clock a trip to the spot uses up: the time since the death when someone was near the
+ * spot all along (`near`: the bot respawned within DROP_ACTIVE_RANGE), plus the walk's last DROP_ACTIVE_RANGE blocks
+ * at `speed` blocks a second (the clock starts when the walker comes near).
+ */
+export function dropClockMs(o: { distance: number; sinceMs: number; near: boolean; speed?: number }): number {
+  const speed = o.speed ?? DEATH_RETURN_SPEED;
+  return (o.near ? o.sinceMs : 0) + (Math.min(o.distance, DROP_ACTIVE_RANGE) / speed) * 1000;
+}
 
 export interface DeathReturnInput {
   /** The death spot (DeathRecord.at). */
@@ -47,7 +77,8 @@ export interface DeathReturnInput {
   returns: number;
 }
 
-export type DeathReturnPlan = { go: true; distance: number; walkTicks: number; collectTicks: number } | { go: false; why: string };
+/** `partly`: lava or fire burned what fell in them; only what was thrown clear is left. */
+export type DeathReturnPlan = { go: true; distance: number; walkTicks: number; collectTicks: number; partly?: true } | { go: false; why: string };
 
 /** Whether to walk back for the drops, and with what budget. */
 export function deathReturnPlan(i: DeathReturnInput): DeathReturnPlan {
@@ -55,16 +86,20 @@ export function deathReturnPlan(i: DeathReturnInput): DeathReturnPlan {
   const at = i.at;
   if (!at) return { go: false, why: 'the death spot is not known' };
   if (at.y < -64) return { go: false, why: 'it died in the void' };
-  if (LOST.test(i.cause)) return { go: false, why: `the drops are gone (${i.cause.replace(/^death\.attack\./, '')})` };
+  if (dropsLost(i.cause) === 'gone') return { go: false, why: `the drops are gone (${i.cause.replace(/^death\.attack\./, '')})` };
   if (i.time !== undefined && (isNight(i.time) || isNight(i.time + DEATH_RETURN_DAYLIGHT))) return { go: false, why: 'it is night or near dusk (deathReturn walks back by day only)' };
   const distance = Math.hypot(at.x - i.feet.x, at.z - i.feet.z);
   if (distance > DEATH_RETURN_RANGE) return { go: false, why: `the death spot is ${Math.round(distance)} blocks away (deathReturn walks back within ${DEATH_RETURN_RANGE})` };
-  const left = DROP_DESPAWN_MS - i.sinceMs - DEATH_COLLECT_MS;
-  const walkMs = (distance / DEATH_RETURN_SPEED) * 1000;
-  if (walkMs > left) return { go: false, why: `the drops despawn before I get there (${Math.round(distance)} blocks, ${Math.max(0, Math.round((DROP_DESPAWN_MS - i.sinceMs) / 1000))} s left)` };
-  // the walk may take what is left of the despawn time (a slow way still finds the drops), at least 30 s
-  const walkTicks = Math.max(600, Math.floor(left / 50));
-  return { go: true, distance, walkTicks, collectTicks: Math.floor(DEATH_COLLECT_MS / 50) };
+  // the clock ran since the death only when the bot respawned near the spot; the walk counts from DROP_ACTIVE_RANGE on
+  const near = distance <= DROP_ACTIVE_RANGE;
+  const ranMs = near ? i.sinceMs : 0;
+  const left = DROP_DESPAWN_MS - ranMs - DEATH_COLLECT_MS;
+  if (dropClockMs({ distance, sinceMs: i.sinceMs, near }) + DEATH_COLLECT_MS > DROP_DESPAWN_MS) return { go: false, why: `the drops despawn before I get there (${Math.round(distance)} blocks, ${Math.max(0, Math.round((DROP_DESPAWN_MS - ranMs) / 1000))} s left)` };
+  // the walk may take what is left of the despawn time (a slow way still finds the drops), plus the part of the walk
+  // outside the active range, at least 30 s
+  const outsideMs = (Math.max(0, distance - DROP_ACTIVE_RANGE) / DEATH_RETURN_SPEED) * 1000;
+  const walkTicks = Math.max(600, Math.floor((left + outsideMs) / 50));
+  return { go: true, distance, walkTicks, collectTicks: Math.floor(DEATH_COLLECT_MS / 50), ...(dropsLost(i.cause) === 'partly' ? { partly: true } : {}) };
 }
 
 /**
