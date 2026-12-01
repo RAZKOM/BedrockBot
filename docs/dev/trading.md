@@ -91,6 +91,41 @@ the reflex nor a flee's fight takes one, even an iron golem that hits the bot; `
 (`refused_protected`); `!kill` answers `KILL_PROTECTED` for a typed villager, wandering trader or iron golem. The trade
 itself sends only the interact click.
 
+## The Mending kit
+
+`!mending` ([../trading.md](../trading.md) "A Mending book for your gear"; decision 0162 "Addendum: the Mending kit").
+
+| File | What |
+|---|---|
+| `bot/src/skills/items/mending.ts` | the rules, pure: the gear and books wherever the bot keeps them (`gearOf`, `booksOf`, `boxItems`), the offers (`bookOffers`), the choices (`chooseBook`, `chooseTarget`, `allTargets`), the refusals (`itemRefusal`), the anvil's check (`costCheck`), the emeralds (`missingLine`, `saleHints`), the lines |
+| `bot/src/tasks/process/mending.ts` | `MendingJob` and `MendingProcess` (a user process with a result, decision 0150) |
+| `bot/src/chat/commands-mending.ts` | `!mending`: the arguments (`parseMendingArgs`) and the wiring |
+
+- **Gear.** `survival/mend.ts gearPieces` gives what is worn, in the offhand, held and carried, with its Mending; a
+  carried shulker box's NBT `Items` (as `boxElytra` reads them) gives the boxed gear and books; the chest records give
+  counts by name and, since this kit, `ChestRecord.mending` (the loose items with Mending by name, filled where
+  `skills/home/logistics.ts` builds a record; absent on a record read before, which status says as "not known yet").
+  Boxes come from `supplyOf(task).boxes()` (not the fireworks box) less any box whose kind or contents a build uses
+  (`tasks/process/build.ts buildKindsOf`).
+- **The book.** Mending alone first (carried, boxed, home; the lowest prior-work penalty), one with more on it only
+  with `extra`. Else the cheapest open offer in the trade book whose goods are an enchanted book with Mending; with none
+  known and villagers in view not read in the last 10 minutes, the trade code's read runs first. The buy is the trade
+  code's own (`TradeController.runner.go({ kind: 'buy', item: 'mending', want: 1 })`), so the payment, the walk and
+  the trade are `!trade`'s.
+- **Every check before anything moves.** `itemRefusal` (no durability, Mending already, Infinity:
+  `NOT_WITH_MENDING`), `costCheck` (`anvil.ts combineOp` with the book as the sacrifice: Mending's book multiplier 2 at
+  level 1, plus both prior-work penalties; `checkOp` with `last: true`, so 40 or more is refused with the cost), the
+  levels, `missingLine` (the emeralds and the plain book the offer asks against `supplyOf(task).available`), an anvil
+  within 48 blocks in the world model.
+- **The anvil.** `!repair`'s `AnvilUser` (`repairControlOf(task).d.anvil`): `takeOff(to, armour)` for a worn piece
+  (any armour slot), `use(at, { input, material: { slot: book, count: 1 } })`. Just before, the slots are checked again:
+  the target without Mending and the book with exactly the chosen enchantments, else nothing is sent. The result
+  predicted is `combineOp`'s; the server's inventory after is what the end line and `!mending status` read. A worn
+  piece is worn again (`survivalKitOf(task).armour.wear`). The anvil's wear in the end line is its block before and
+  after (`anvil`, `chipped_anvil`, `damaged_anvil`, gone).
+- **An elytra with Mending already** gets `elytraRenewLine`: `!repair`'s previews (`membranes`, `combine`) when the
+  bot has levels and the material, else experience (`!mend elytra`).
+
 ## Tests
 
 - `bot/test/unit/skills/trade.test.ts`: the window from a mason's captured `update_trade`
@@ -100,3 +135,11 @@ itself sends only the interact click.
 - `bot/test/e2e/trade.test.ts` on bds-world (`BDS_E2E=1 CORE_BDS_PORT=19142 CORE_BDS_CONTAINER=bds-world`, panel
   ports 10670..10679): a farmer next to a composter; `!trades` with nothing known, `!trades near`, a buy, a sell, a
   partly done buy out of emeralds, the server's hurt log with no villager in it, `!kill villager` refused.
+- `bot/test/unit/skills/mending-kit.test.ts`: the gear and books read from the inventory, a box's NBT and the chest
+  records, the choice of book and item, the refusals, the anvil's cost and its 40-level refusal, the missing emeralds
+  with what could be sold, the lines, the arguments and roles, the job on fakes (bought, carried, refused before
+  anything moves, a worn piece taken off and worn again, `all` until the emeralds run out).
+- `bot/test/e2e/mending.test.ts` on bds-world (panel ports 10690..10699; its own 256-block grid at 26 624): librarians
+  summoned next to a lectern (`minecraft:become_librarian`, slowed) and read by the bot until one sells a Mending book
+  at its level; `!mending status`, `!mending iron_pickaxe` (the server's inventory and level after), again (refused),
+  one emerald short (the missing line, nothing spent). `MK2_PROBE=lib` stops after the librarian.

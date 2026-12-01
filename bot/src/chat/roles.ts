@@ -120,6 +120,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   // decision 0158: adding, removing and listing Discord people is changing roles; the role sync changes the server's roles
   discord: (a) => (['add', 'remove', 'people', 'sync'].includes(first(a)) || (first(a) === 'commands' && ['sync', 'remove'].includes((a[1] ?? '').toLowerCase())) ? 'owner' : 'member'),
   panel: (a) => (first(a) === 'devices' || first(a) === 'revoke' ? 'owner' : 'member'), // the devices: the owner's
+  mending: (a) => (first(a) === 'slot' ? 'owner' : 'member'), // the bot's gear by name a member's; any slot the owner's
   // the rest: a member's
   answer: 'member', bed: 'member', boxes: 'member', brew: 'member', bring: 'member', build: 'member', chests: 'member', colors: 'member',
   come: 'member', compact: 'member', cook: 'member', craft: 'member', do: 'member', drop: 'member', eat: 'member',

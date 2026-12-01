@@ -73,6 +73,8 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
       return ['add', 'remove', 'people', 'sync'].includes(f) || (f === 'commands' && (a[1] === 'sync' || a[1] === 'remove'));
     case 'panel':
       return f === 'devices' || f === 'revoke';
+    case 'mending':
+      return f === 'slot';
     default:
       return false;
   }

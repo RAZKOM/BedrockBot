@@ -91,7 +91,7 @@ export function traderLines(t: TraderRecord, from: Vec3 | undefined, now: number
 }
 
 /** The known villagers with where they stand now (in view) or last stood. */
-function known(h: TradeHost): TraderRecord[] {
+export function known(h: TradeHost): TraderRecord[] {
   const seen = new Map(h.villagers().map((v) => [v.id, v]));
   return h.book.all().map((t) => {
     const s = seen.get(t.id);
@@ -321,6 +321,14 @@ export class TradeController {
 
   constructor(c: TradeControllerHost) {
     this.c = c;
+  }
+
+  /** The trading work and what it uses (the Mending kit reads the villagers and buys a book through them). */
+  get runner(): TradeRunner {
+    return this.c.runner;
+  }
+  get host(): TradeHost {
+    return this.c.h;
   }
 
   /** `!trades [near|<waypoint>]`. */

@@ -60,6 +60,55 @@ level, its offers with the uses left, where it stood, its workstation when one w
 list is kept in `trades/<server>.json` next to the config file, at most 200 villagers. It can be out of date: `!trades`
 says how old each entry is, `!trades near` reads them again, and every trade reads the villager's window again first.
 
+## A Mending book for your gear
+
+Mending makes an item mend itself from the experience you pick up. `!mending` finds out what has it and puts it on what
+has not, with a book bought from a librarian when the bot has none.
+
+| Command | What it does |
+|---|---|
+| `!mending status` | Which of the bot's gear has Mending and which has not: carried and worn, in its carried shulker boxes, in the chests at home it has read. Then the Mending books it has, and those the librarians it knows sell, cheapest first, with how long ago each was read; its level and the nearest anvil. |
+| `!mending <item>` | Puts Mending on that item (`!mending iron_pickaxe`): one in the hand or carried first, then one worn, in a carried box, in the chests at home. |
+| `!mending slot <n>` | The item in that inventory slot (0 to 35, `!inv` lists them). The owner's only. |
+| `!mending all` | Every piece carried or worn that can take Mending, the cheapest first, until a book, the emeralds or the levels run out. |
+| `!mending ... extra` | Lets a Mending book that also has other enchantments be spent (they go on the item too). |
+| `!mending stop` | Stops. A book already bought stays in the bot's inventory. |
+
+What it does for one item:
+
+1. **The book.** A book with Mending alone that the bot carries, then one in its carried boxes, then one in the chests at
+   home. Without one it buys one from the librarian it knows that sells it cheapest (`!trades near` reads the villagers
+   near the bot first when it knows none), paying as `!trade` does: emeralds and a plain book carried, in its boxes or
+   at home.
+2. **The checks, before anything is bought or moved.** The item can take Mending (only things that wear out do; not one
+   that has it already; not a bow with Infinity, which Mending cannot sit with). The anvil would take it: a Mending book
+   costs 2 levels on a new item, plus what earlier anvil work added to the item and the book; at 40 levels or more the
+   anvil says "too expensive", and the bot says the cost and does nothing. The bot has the levels. It can pay for the
+   book. An anvil is within 48 blocks (the bot never places one).
+3. **The anvil.** It walks there (no digging, no placing), takes a worn piece off, puts the item and the book in, takes
+   the item out and wears it again.
+4. **The end line**: `mending: the iron pickaxe has Mending now, for 2 levels (level 30 -> 28) and 12 emeralds (the book
+   from a librarian); the anvil is intact`. An anvil wears with use: the line says when it got chipped or damaged, or
+   broke.
+
+When it cannot:
+
+- `mending: my iron pickaxe has Mending already`
+- `mending: the Mending book costs 12 emeralds and a book; I have 5 emeralds (5 carried): 7 missing; I could sell 40
+  wheat to a farmer (novice) for 2 emeralds (!trade sell wheat 40)`: the sales come from what the villagers it knows
+  buy and what the bot has.
+- `mending: the only Mending book I carry also has unbreaking III, which would go on the iron pickaxe too: !mending
+  iron_pickaxe extra spends it, or bring a book with Mending alone`
+- `mending: not the iron pickaxe: it would cost 41 levels at the anvil, and the anvil refuses 40 or more ("too
+  expensive") ...`
+- An elytra that has Mending already needs no book. The bot says how to renew it instead: with levels, `!repair elytra`
+  (phantom membranes) or `!repair elytra combine` (with a second elytra) at an anvil; without, by experience: wear it
+  while smelting or near an experience farm (`!mend elytra`).
+
+It never takes an item a builder's box holds, never takes armour off a player, and only uses items in its own
+inventory: give it the item first (drop it to it). `!mending status` and `!mending <item>` are for the bot's owners and
+members; `!mending slot <n>` is the owner's.
+
 ## Limits
 
 - One villager a command. When it runs out, the end line says how many other villagers you know make the trade:

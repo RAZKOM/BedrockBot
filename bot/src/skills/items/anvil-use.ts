@@ -242,21 +242,21 @@ export class AnvilUser {
   }
 
   /**
-   * The worn elytra (the armour's chest slot) into the empty player slot `to`, with the inventory screen (the anvil does
-   * not take from the armour slot). True when it is there.
+   * The worn piece in armour slot `armour` (default the chest's: the elytra) into the empty player slot `to`, with the
+   * inventory screen (the anvil does not take from the armour slot). True when it is there.
    */
-  async takeOff(to: number): Promise<boolean> {
+  async takeOff(to: number, armour = 1): Promise<boolean> {
     const inv = this.d.world.inventory;
-    const worn = inv.window(WINDOW_ARMOR)?.slots[1] ?? null;
+    const worn = inv.window(WINDOW_ARMOR)?.slots[armour] ?? null;
     const screen = this.d.screen;
     if (!worn || !screen || inv.slots[to]) return false;
-    const raw = inv.rawItem(WINDOW_ARMOR, 1);
+    const raw = inv.rawItem(WINDOW_ARMOR, armour);
     const r = await screen.withScreen(async () => {
       inv.setItem(0, to, { ...worn }, raw);
-      inv.setItem(WINDOW_ARMOR, 1, null);
-      const res = await screen.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: slotInfo('armor', 1, worn.stackId), destination: inventorySlot(to, undefined) }]);
+      inv.setItem(WINDOW_ARMOR, armour, null);
+      const res = await screen.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: slotInfo('armor', armour, worn.stackId), destination: inventorySlot(to, undefined) }]);
       if (isOk(res)) return true;
-      inv.setItem(WINDOW_ARMOR, 1, worn, raw);
+      inv.setItem(WINDOW_ARMOR, armour, worn, raw);
       inv.setItem(0, to, null);
       this.log.warn(`anvil: taking the ${worn.name} off refused (${String(res.status)})`);
       return false;
