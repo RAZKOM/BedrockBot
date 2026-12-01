@@ -85,6 +85,9 @@ describe('/map.json', () => {
     ]);
     expect(asWaypoints({ home: { p: { x: 1, y: 2, z: 3 } } })).toEqual([{ name: 'home', x: 1, y: 2, z: 3 }]);
     expect(asWaypoints(undefined)).toEqual([]);
+    // a far fall's death waypoint: x and z only until the ground is known; it is on the map, y null
+    expect(asWaypoints([{ name: 'p_death', x: 460, y: null, z: 40 }, { name: 'bad', x: 1, z: 2 }])).toEqual([{ name: 'p_death', x: 460, y: null, z: 40 }]);
+    expect(MapJsonSchema.shape.waypoints.element.safeParse({ name: 'p_death', x: 460, y: null, z: 40 }).success).toBe(true);
   });
 });
 

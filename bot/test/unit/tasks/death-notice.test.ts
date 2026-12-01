@@ -24,11 +24,15 @@ import {
   deathNoticeOf,
   deathPointOf,
   deathWaypointName,
+  groundBelow,
   killerOf,
   parseDeathText,
+  type DeathCause,
   type DeathNoticeDeps,
+  type DeathSpot,
   type PlayerDiedData,
 } from '../../../src/tasks/death-notice.ts';
+import { gameRulesOf, GameRules, keepsInventory } from '../../../src/world/game-rules.ts';
 import { createMobility, type Mobility } from '../../../src/tasks/mobility.ts';
 import { WorldClock } from '../../../src/tasks/night.ts';
 import { PlayerLocator } from '../../../src/tasks/process/locator.ts';
@@ -68,24 +72,26 @@ function victimOf(c: Case): string {
   return String((t!.params.parameters as string[])[0]);
 }
 
-function make(o: { self?: string; selfDim?: number; roles?: Record<string, Role>; enabled?: boolean; source?: Source } = {}) {
+function make(o: { self?: string; selfDim?: number; roles?: Record<string, Role>; enabled?: boolean; source?: Source; kept?: () => boolean | undefined; ground?: DeathNoticeDeps['ground'] } = {}) {
   const source = o.source ?? new Source();
   const locator = new PlayerLocator(source);
   const store = new WaypointStore();
-  const said: { to: string; text: string }[] = [];
+  const said: { to: string; text: string; alone: boolean }[] = [];
   const emitted: PlayerDiedData[] = [];
   const d: DeathNoticeDeps = {
     source,
     lastPosition: (n) => {
       const s = locator.lastSeen(n);
-      return s ? { feet: s.feet, dim: s.dim } : undefined;
+      return s ? { feet: s.feet, dim: s.dim, ...(s.falling ? { falling: true } : {}) } : undefined;
     },
+    ...(o.kept ? { kept: o.kept } : {}),
+    ...(o.ground ? { ground: o.ground } : {}),
     selfName: () => o.self ?? 'Bot',
     selfDim: () => o.selfDim ?? 0,
     roleOf: (n, xuid) => (xuid === '2535400000000001' ? 'owner' : (o.roles?.[n.toLowerCase()] ?? 'guest')),
     enabled: () => o.enabled ?? true,
     waypoints: store,
-    tell: (to, text) => said.push({ to, text }),
+    tell: (to, text, alone) => said.push({ to, text, alone: alone ?? false }),
     emit: (e) => emitted.push(e),
   };
   const notice = new DeathNotice(d);
@@ -246,8 +252,9 @@ describe('the order of the sources and the upgrade', () => {
     m.source.emit('locator_bar', at(500.5, 80, 20.5));
     m.source.emit('text', text());
     vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
-    expect(m.store.get('steve_death')).toMatchObject({ x: 500, y: 80, z: 20 });
-    expect(m.notice.last('Steve')?.spot?.source).toBe('last');
+    // a fall over ground the bot does not know: below the last position, the waypoint x and z only
+    expect(m.store.get('steve_death')).toMatchObject({ x: 500, y: null, z: 20 });
+    expect(m.notice.last('Steve')?.spot).toMatchObject({ source: 'last', below: true, pos: { x: 500, y: 80, z: 20 } });
     m.source.emit('add_player', { username: 'Steve', runtime_id: '9', metadata: point(500, 77, 21, 0) });
     expect(m.store.get('steve_death')).toMatchObject({ x: 500, y: 77, z: 21 });
     // the line, held until the respawn (this add_player), says the death point
@@ -307,20 +314,41 @@ describe('the order of the sources and the upgrade', () => {
     expect(m.said).toEqual([]); // not at once: a player back from another dimension is not in the world yet
     vi.advanceTimersByTime(DEATH_ALIVE_GRACE_MS);
     expect(m.said).toHaveLength(1);
-    // no sign at all: said after DEATH_TELL_WAIT_MS anyway
+    // no sign for DEATH_TELL_WAIT_MS (still on the death screen): the locator bar shows them, so it waits on for the
+    // respawn instead of a /tell the server would refuse (and the chat would resend to everyone)
     m.source.emit('text', text());
     vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
     expect(m.said).toHaveLength(1);
     vi.advanceTimersByTime(DEATH_TELL_WAIT_MS);
+    expect(m.said).toHaveLength(1);
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(m.said).toHaveLength(1);
+    m.source.emit('locator_bar', { waypoints: [{ group_handle: 'g', waypoint: { visible: true }, action: 'update' }] });
+    vi.advanceTimersByTime(DEATH_ALIVE_GRACE_MS);
     expect(m.said).toHaveLength(2);
-    expect(m.notice.stats).toMatchObject({ heldForRespawn: 2, sentUnseen: 1 });
+    expect(m.said[1]).toMatchObject({ to: 'Steve', alone: false });
+    expect(m.said[1]!.text.startsWith('Steve, you died')).toBe(true);
+    expect(m.notice.stats).toMatchObject({ heldForRespawn: 2, waitedOn: 1, sentUnseen: 0 });
     // gone before respawning: dropped
     m.source.emit('text', text());
     vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    vi.advanceTimersByTime(DEATH_TELL_WAIT_MS); // waits on
     m.source.emit('player_list', { records: { records: [{ type: 'remove', uuid: 'u1' }] } });
     vi.advanceTimersByTime(DEATH_TELL_WAIT_MS);
     expect(m.said).toHaveLength(2);
     expect(m.notice.stats.droppedLeft).toBe(1);
+  });
+
+  it('no sign of the respawn and no locator bar for them: after DEATH_TELL_WAIT_MS the line is whispered alone', () => {
+    const m = make({ roles: { steve: 'member' } });
+    m.source.emit('player_list', steveList);
+    m.source.emit('text', text('death.attack.generic'));
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1); // the line is made: DEATH_TELL_WAIT_MS from here
+    vi.advanceTimersByTime(DEATH_TELL_WAIT_MS - 10);
+    expect(m.said).toEqual([]);
+    vi.advanceTimersByTime(20);
+    expect(m.said).toEqual([{ to: 'Steve', text: 'Steve, you died too far away for me to see where. When you come near me I learn the spot (!wp steve_death)', alone: true }]);
+    expect(m.notice.stats).toMatchObject({ sentUnseen: 1, waitedOn: 0 });
   });
 
   it('a point without its dimension is in the bot\'s; one waypoint per player across the dimensions', () => {
@@ -333,6 +361,188 @@ describe('the order of the sources and the upgrade', () => {
     expect(m.notice.last('Steve')?.waypoint).toBe('nether_steve_death');
     expect(m.store.get('nether_steve_death')).toMatchObject({ x: 12, y: 60, z: 9 });
     expect(m.store.get('steve_death')).toBeUndefined();
+  });
+});
+
+describe("the world's keepInventory game rule (world/game-rules.ts)", () => {
+  // the rule list as BDS 1.26.60 sends it (DR1's raw game_rules_changed after the join, cut to a few rules)
+  const list = (keep: boolean) => [
+    { name: 'doDayLightCycle', editable: true, type: 'bool', value: false },
+    { name: 'keepInventory', editable: true, type: 'bool', value: keep },
+    { name: 'playerWaypoints', editable: true, type: 'int', value: 1 },
+    { name: 'spawnRadius', editable: true, type: 'int', value: 10 },
+  ];
+
+  it('read from start_game at the join and from game_rules_changed; unknown until then; a new session starts over', () => {
+    const s = new Source();
+    const rules = new GameRules(s);
+    expect(rules.bool('keepInventory')).toBeUndefined();
+    s.emit('start_game', { gamerules: list(true) });
+    expect([rules.bool('keepInventory'), rules.bool('keepinventory'), rules.get('spawnRadius'), rules.bool('spawnRadius')]).toEqual([true, true, 10, undefined]);
+    s.emit('game_rules_changed', { rules: [{ name: 'keepInventory', editable: true, type: 'bool', value: false }] }); // an op's /gamerule
+    expect(rules.bool('keepInventory')).toBe(false);
+    expect(rules.get('playerWaypoints')).toBe(1); // the others stay
+    s.emit('start_game', {}); // another session that says nothing: unknown again, not the old world's
+    expect(rules.bool('keepInventory')).toBeUndefined();
+    s.emit('game_rules_changed', { rules: list(true) }); // BDS sends the whole list once after the join
+    expect(keepsInventory(s)).toBeUndefined(); // keepsInventory reads the one store of that source (gameRulesOf), not this one
+    expect(gameRulesOf(s)).toBe(gameRulesOf(s));
+    s.emit('game_rules_changed', { rules: list(true) });
+    expect(keepsInventory(s)).toBe(true);
+    rules.dispose();
+  });
+});
+
+describe('keepInventory on: where and how, and that the things were kept', () => {
+  const steveList = { records: { records: [{ type: 'add', uuid: 'u1', entity_unique_id: '-7', username: 'Steve', xbox_user_id: '' }] } };
+  const at = (x: number, y: number, z: number) => ({ waypoints: [{ group_handle: 'g', waypoint: { world_position: { position: { x, y: y + 1.62, z }, dimension_id: 0 }, actor_unique_id: '-7' }, action: 'update' }] });
+  const spot = (o: Partial<DeathSpot> = {}): DeathSpot => ({ pos: { x: 120, y: 64, z: -30 }, dim: 0, source: 'point', ...o });
+
+  it('each line with the rule on, off and unknown', () => {
+    const fell = causeOf('death.fell.accident.generic');
+    const lava = causeOf('death.attack.lava');
+    const out = causeOf('death.attack.outOfWorld');
+    const l = (cause: DeathCause, s: DeathSpot | undefined, kept: boolean | undefined) => deathLine({ name: 'Steve', cause, spot: s, wp: 'steve_death', kept });
+    expect(l(fell, spot(), true)).toBe('Steve, you died at 120 64 -30 in the overworld (fell); you kept your things');
+    expect(l(lava, spot(), true)).toBe('Steve, you died at 120 64 -30 in the overworld (lava); you kept your things');
+    expect(l(fell, spot({ dim: 1 }), true)).toBe('Steve, you died at 120 64 -30 in the Nether (fell); you kept your things');
+    expect(l(out, spot({ pos: { x: 120, y: -70, z: -30 } }), true)).toBe('Steve, you fell out of the world near 120 -30 in the overworld; you kept your things');
+    expect(l(fell, undefined, true)).toBe('Steve, you died (fell) too far away for me to see where; you kept your things');
+    expect(l(fell, spot({ source: 'last', below: true, pos: { x: 3000, y: 150, z: 2000 } }), true)).toBe('Steve, you died in the overworld (fell), on the ground below 3000 150 2000, where I last saw you; you kept your things');
+    for (const kept of [false, undefined]) {
+      expect(l(fell, spot(), kept)).toBe('Steve, you died at 120 64 -30 in the overworld (fell). Your things lie there and vanish 5 minutes after someone comes near. !goto steve_death sends me there');
+      expect(l(out, spot(), kept)).toContain('nothing is left to fetch');
+      expect(l(fell, undefined, kept)).toContain('When you come near me I learn the spot (!wp steve_death)');
+    }
+    for (const kept of [true, false, undefined]) {
+      const t = l(fell, spot(), kept);
+      expect(t.length).toBeLessThanOrEqual(256);
+      expect(t).not.toMatch(/metadata|locator|source|packet|point|undefined|keepInventory/i);
+    }
+    expect(deathFoundLine({ name: 'Steve', spot: spot(), wp: 'steve_death', kept: true })).toBe('Steve, I know where you died now: 120 64 -30 in the overworld. The waypoint steve_death marks it');
+    expect(deathFoundLine({ name: 'Steve', spot: spot(), wp: 'steve_death' })).toBe('Steve, I know where you died now: 120 64 -30 in the overworld. !goto steve_death sends me there');
+  });
+
+  it('the notice reads the rule at the death: the line says so, the record keeps it, the waypoint is still kept', () => {
+    let kept: boolean | undefined = true;
+    const m = make({ roles: { steve: 'member' }, kept: () => kept });
+    m.source.emit('player_list', steveList);
+    m.source.emit('locator_bar', at(500.5, 70, 20.5));
+    m.source.emit('text', { type: 'translation', message: 'death.attack.mob', parameters: ['Steve', '%entity.zombie.name'] });
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    m.source.emit('player_location', { entity_unique_id: '-7', type: 'coordinates', position: { x: 0.5, y: 65.62, z: 0.5 } });
+    vi.advanceTimersByTime(DEATH_ALIVE_GRACE_MS);
+    expect(m.said.map((s) => s.text)).toEqual(['Steve, you died at 500 70 20 in the overworld (killed by a zombie); you kept your things']);
+    expect(m.notice.last('Steve')?.kept).toBe(true);
+    expect(m.store.get('steve_death')).toMatchObject({ x: 500, y: 70, z: 20, note: 'killed by a zombie' });
+    // off, then unknown: today's words
+    kept = false;
+    m.source.emit('text', { type: 'translation', message: 'death.attack.generic', parameters: ['Steve'] });
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.kept).toBe(false);
+    expect(m.notice.last('Steve')?.lines[0]).toContain('Your things lie there');
+    kept = undefined;
+    m.source.emit('text', { type: 'translation', message: 'death.attack.generic', parameters: ['Steve'] });
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.kept).toBeUndefined();
+    expect(m.notice.last('Steve')?.lines[0]).toContain('!goto steve_death sends me there');
+  });
+});
+
+describe("a fall's spot: where they landed, not the top of the fall", () => {
+  const steveList = { records: { records: [{ type: 'add', uuid: 'u1', entity_unique_id: '-7', username: 'Steve', xbox_user_id: '' }] } };
+  const at = (x: number, y: number, z: number, dim = 0) => ({ waypoints: [{ group_handle: 'g', waypoint: { world_position: { position: { x, y: y + 1.62, z }, dimension_id: dim }, actor_unique_id: '-7' }, action: 'update' }] });
+  const fell = { type: 'translation', message: 'death.fell.accident.generic', parameters: ['Steve'] };
+  const generic = { type: 'translation', message: 'death.attack.generic', parameters: ['Steve'] };
+  /** A world with grass at y 63 in the columns x 0..3999 (feet 64), water at y 70 at x 77, nothing known elsewhere. */
+  const blockAt = (p: Vec3) => {
+    if (p.x < 0 || p.x >= 4000) return undefined;
+    if (p.x === 77 && p.y === 70) return { name: 'water', solid: false };
+    return p.y === 63 ? { name: 'grass_block', solid: true } : p.y < 63 ? { name: 'stone', solid: true } : { name: 'air', solid: false };
+  };
+  const ground = (feet: Vec3, dim: number) => (dim === 0 ? groundBelow(blockAt, feet) : undefined);
+
+  it('groundBelow: the first solid block or liquid under the feet, plus one; undefined over a column not known', () => {
+    expect(groundBelow(blockAt, { x: 3000.5, y: 150, z: 2000.5 })).toBe(64);
+    expect(groundBelow(blockAt, { x: 3000.5, y: 64, z: 2000.5 })).toBe(64); // standing on it
+    expect(groundBelow(blockAt, { x: 77.5, y: 90, z: 0.5 })).toBe(71); // the water's top
+    expect(groundBelow(blockAt, { x: -5, y: 90, z: 0 })).toBeUndefined();
+    expect(groundBelow(() => ({ name: 'air', solid: false }), { x: 0, y: 90, z: 0 }, 50)).toBeUndefined(); // none within the depth
+  });
+
+  it('over ground the world knows: the spot and the waypoint are the ground under the last position', () => {
+    const m = make({ roles: { steve: 'member' }, ground });
+    m.source.emit('player_list', steveList);
+    m.source.emit('locator_bar', at(3000.5, 150, 2000.5)); // the top: the bar was not updated on the way down
+    m.source.emit('text', fell);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot).toEqual({ pos: { x: 3000, y: 64, z: 2000 }, dim: 0, source: 'last' });
+    expect(m.store.get('steve_death')).toMatchObject({ x: 3000, y: 64, z: 2000 });
+    expect(m.notice.stats.ground).toBe(1);
+    // any death whose last position is in the air over known ground: the ground (what dropped fell there too)
+    m.source.emit('locator_bar', at(100.5, 66, 5.5));
+    m.source.emit('text', generic);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot?.pos).toEqual({ x: 100, y: 64, z: 5 });
+  });
+
+  it('over ground it does not know: "on the ground below" and a waypoint of x and z; the death point later sets the block', () => {
+    const m = make({ roles: { steve: 'member' }, ground });
+    m.source.emit('player_list', steveList);
+    m.source.emit('locator_bar', at(-3000.5, 150, 2000.5));
+    m.source.emit('text', fell);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot).toEqual({ pos: { x: -3001, y: 150, z: 2000 }, dim: 0, source: 'last', below: true });
+    expect(m.store.get('steve_death')).toMatchObject({ x: -3001, y: null, z: 2000, note: 'fell' }); // !goto walks to that column's ground
+    m.source.emit('player_location', { entity_unique_id: '-7', type: 'coordinates', position: { x: 0.5, y: 65.62, z: 0.5 } });
+    vi.advanceTimersByTime(DEATH_ALIVE_GRACE_MS);
+    expect(m.said.map((s) => s.text)).toEqual(['Steve, you died in the overworld (fell), on the ground below -3001 150 2000, where I last saw you. Your things lie there and vanish 5 minutes after someone comes near. !goto steve_death sends me there']);
+    // the respawn near the bot: the game's death point, the exact block
+    m.source.emit('add_player', { username: 'Steve', runtime_id: '9', metadata: [{ key: 'player_last_death_position', value: { x: -3001, y: 72, z: 2000 } }, { key: 'player_last_death_dimension', value: 0 }] });
+    expect(m.store.get('steve_death')).toMatchObject({ x: -3001, y: 71, z: 2000 });
+    expect(m.notice.last('Steve')?.spot).toEqual({ pos: { x: -3001, y: 71, z: 2000 }, dim: 0, source: 'point' });
+    expect(m.said).toHaveLength(1); // the line gave the column already
+  });
+
+  it('not a fall: below only when the bar saw them moving down; else the last position as it is', () => {
+    const m = make({ roles: { steve: 'member' }, ground });
+    m.source.emit('player_list', steveList);
+    m.source.emit('locator_bar', at(-500.5, 120, 0.5));
+    vi.advanceTimersByTime(1000);
+    m.source.emit('locator_bar', at(-500.5, 100, 0.5)); // moving down (killed in the air: an arrow, a phantom)
+    m.source.emit('text', generic);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot).toMatchObject({ below: true, pos: { x: -501, y: 100, z: 0 } });
+    // standing still before a /kill: as it is
+    vi.advanceTimersByTime(10_000);
+    m.source.emit('locator_bar', at(-600.5, 90, 0.5));
+    vi.advanceTimersByTime(5000);
+    m.source.emit('locator_bar', at(-600.5, 90.5, 0.5));
+    m.source.emit('text', generic);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot).toEqual({ pos: { x: -601, y: 90, z: 0 }, dim: 0, source: 'last' });
+    // a fall in the Nether over ground not known: below, but the waypoint keeps the y (x and z alone in the Nether could
+    // send a walk onto its roof)
+    m.source.emit('locator_bar', at(40.5, 90, 40.5, 1));
+    m.source.emit('text', fell);
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 1);
+    expect(m.notice.last('Steve')?.spot).toMatchObject({ below: true, dim: 1 });
+    expect(m.store.get('nether_steve_death')).toMatchObject({ x: 40, y: 90, z: 40 });
+  });
+
+  it('the fixture fall far from the bot, the locator bar left at the top: the spot is the ground', () => {
+    // the DR1 "fall" case seen from afar: the death point never came, the last update was the top of the /tp
+    const c = FX.cases.fall!;
+    const victim = victimOf(c);
+    const m = make({ self: c.self.name, roles: { [victim.toLowerCase()]: 'member' }, ground: (feet) => groundBelow((p) => (p.y < -60 ? { name: 'grass_block', solid: true } : { name: 'air', solid: false }), feet) });
+    for (const p of c.packets) {
+      if (p.name === 'set_entity_data' || p.name === 'add_player') continue; // out of entity range
+      if (p.name === 'text') m.source.emit('locator_bar', { waypoints: [{ group_handle: '7b40a2fd-abd1-e609-8068-08577b4fa4a8', waypoint: { world_position: { position: { x: 70.5, y: -18.38, z: 40.5 }, dimension_id: 0 } }, action: 'update' }] });
+      m.source.emit(p.name, p.params);
+    }
+    vi.advanceTimersByTime(DEATH_POINT_WAIT_MS + 100);
+    const w = m.store.get(deathWaypointName(victim))!;
+    expect(within1(w, c.truth.location), `${w.x} ${w.y} ${w.z}`).toBe(true);
   });
 });
 
@@ -465,6 +675,58 @@ describe('the afk task wiring (tasks/registry.ts)', () => {
       b.client.receive('text', { type: 'translation', message: 'death.attack.generic', parameters: ['Alex'] });
       await vi.advanceTimersByTimeAsync(DEATH_POINT_WAIT_MS + 100);
       expect(b.said.some((l) => l.startsWith('Alex'))).toBe(false);
+    } finally {
+      b.task.stop();
+    }
+  });
+
+  it('the line said without a sign of the respawn: the server refuses the /tell (still dead), and the line never reaches the public chat', async () => {
+    const b = await afkBot();
+    b.chat.start(); // the chat hears command_output: a refused whisper is resent to the chat by its rule
+    try {
+      b.settings.set('members', 'Steve');
+      b.client.receive('player_list', { records: { type: 'add', records: [{ type: 'add', uuid: 'u1', entity_unique_id: -9n, username: 'Steve', xbox_user_id: '' }] } });
+      b.client.receive('text', { type: 'translation', message: 'death.attack.generic', parameters: ['Steve'] });
+      await vi.advanceTimersByTimeAsync(DEATH_POINT_WAIT_MS + DEATH_TELL_WAIT_MS + 100);
+      const tell = b.client.sentOf('command_request').filter((r) => String(r.command).startsWith('/tell "Steve" Steve, you died'));
+      expect(tell).toHaveLength(1);
+      // the answer of a /tell to a dead player
+      b.client.receive('command_output', { origin: { type: 'player', uuid: (tell[0]!.origin as { uuid: string }).uuid, request_id: '', player_entity_id: 0n }, output_type: 'all', success_count: 0, output: [{ success: false, message_id: 'commands.generic.noTargetMatch', parameters: [] }] });
+      await vi.advanceTimersByTimeAsync(5000);
+      const chat = b.client.sentOf('text').map((t) => String(t.message));
+      expect(chat.filter((m) => m.includes('you died'))).toEqual([]);
+      expect(chat.filter((m) => m.includes('replies come in the chat'))).toEqual([]); // and no note that whispers failed
+      expect(deathNoticeOf(b.task)!.stats.sentUnseen).toBe(1);
+    } finally {
+      b.chat.stop();
+      b.task.stop();
+    }
+  });
+
+  it('keepInventory from the server: the line says the things were kept; !recover refuses plainly, on or off', async () => {
+    const b = await afkBot();
+    try {
+      b.settings.set('members', 'Steve');
+      b.client.receive('game_rules_changed', { rules: [{ name: 'keepInventory', editable: true, type: 'bool', value: true }] });
+      b.client.receive('player_list', { records: { type: 'add', records: [{ type: 'add', uuid: 'u1', entity_unique_id: -9n, username: 'Steve', xbox_user_id: '' }] } });
+      b.client.receive('locator_bar', { waypoints: [{ group_handle: 'g1', waypoint: { world_position: { position: { x: 300.5, y: 71.62, z: -20.5 }, dimension_id: 0 }, actor_unique_id: -9n }, action: 'add' }] });
+      b.client.receive('text', { type: 'translation', message: 'death.attack.mob', parameters: ['Steve', '%entity.zombie.name'] });
+      await vi.advanceTimersByTimeAsync(DEATH_POINT_WAIT_MS + 100);
+      b.client.receive('player_location', { entity_unique_id: -9n, type: 'coordinates', position: { x: 0.5, y: -58.38, z: 0.5 } });
+      await vi.advanceTimersByTimeAsync(DEATH_ALIVE_GRACE_MS + 100);
+      expect(b.said).toContain('Steve, you died at 300 70 -21 in the overworld (killed by a zombie); you kept your things');
+      expect(waypointStoreOf(b.task)!.get('steve_death')).toMatchObject({ x: 300, y: 70, z: -21 });
+      const kept = 'Steve kept their things when they died (the world keeps inventories), so there is nothing to fetch';
+      expect(b.settings.get('recover')).toBe(false);
+      b.command('!recover Steve');
+      expect(b.said.at(-1)).toBe(kept);
+      b.settings.set('recover', true);
+      b.command('!recover Steve');
+      expect(b.said.at(-1)).toBe(kept);
+      // the rule as it was at that death counts: turned off since, that death's things were still kept
+      b.client.receive('game_rules_changed', { rules: [{ name: 'keepInventory', editable: true, type: 'bool', value: false }] });
+      b.command('!recover Steve');
+      expect(b.said.at(-1)).toBe(kept);
     } finally {
       b.task.stop();
     }

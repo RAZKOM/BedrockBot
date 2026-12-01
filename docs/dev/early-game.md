@@ -489,6 +489,11 @@ before the death; it waits up to 120 s for the respawn (`OBTAIN_DEATH_WAIT_MS`).
 
 - **Off:** the job ends `stopped by a death (cause) after T, N steps (at !step)`, names the furnace that holds a stopped
   smelt, and points at the setting (`!set deathReturn on walks back for the drops`).
+- **The world keeps inventories** (the game rule `keepInventory`, read by `world/game-rules.ts` from `start_game` and
+  `game_rules_changed`; `ObtainDeaths.kept`): nothing dropped, so `deathReturnPlan` never walks back (`kept`, first of
+  its rules, by day or night). On: the job goes on from the respawn (`died ...; I kept my things (the world keeps
+  inventories): going on with the job`). Off: the end line says it kept its things instead of the walk-back advice. An
+  unknown rule (not received) counts as off.
 - **On:** the job holds the afk task's walk home after the respawn (`respawnClaimed`). Once the respawn has settled, it
   walks back by the normal nav as the `recover` user process (the flee, a guard fight and the night process take the
   body from it) only when all of these hold (`deathReturnPlan`):

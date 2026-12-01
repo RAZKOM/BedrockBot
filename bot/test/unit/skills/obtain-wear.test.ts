@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
-import { DEATH_RETURN_MAX, DEATH_RETURN_RANGE, DROP_ACTIVE_RANGE, DROP_DESPAWN_MS, deathReturnPlan, dropClockMs, dropsLost, stacksRecovered } from '../../../src/skills/items/death-return.ts';
+import { DEATH_RETURN_MAX, DEATH_RETURN_RANGE, DROP_ACTIVE_RANGE, DROP_DESPAWN_MS, deathReturnPlan, dropClockMs, dropsLost, KEPT_WORDS, stacksRecovered } from '../../../src/skills/items/death-return.ts';
 import { EARLY_KIT, IRON_KIT, nextAction } from '../../../src/skills/items/obtain.ts';
 import { FURNACE_RECALL, PLACED_MAX, PlacedBlocks, placedOf } from '../../../src/skills/items/placed.ts';
 import { isWorn, replacedBy, toolKind, usableSlots, wornTools } from '../../../src/skills/items/wear.ts';
@@ -152,6 +152,13 @@ describe('death-return.ts: back to the death spot (deathReturn)', () => {
 
   it('an unknown clock counts as day', () => {
     expect(deathReturnPlan({ ...base, time: undefined }).go).toBe(true);
+  });
+
+  it('the world keeps inventories (keepInventory): nothing dropped, no walk back, by day or night; unknown or off: the drops', () => {
+    expect(deathReturnPlan({ ...base, kept: true })).toEqual({ go: false, why: KEPT_WORDS, kept: true });
+    expect(deathReturnPlan({ ...base, time: 14000, kept: true })).toMatchObject({ go: false, kept: true });
+    expect(deathReturnPlan({ ...base, kept: false })).toMatchObject({ go: true });
+    expect(deathReturnPlan({ ...base, kept: undefined })).toMatchObject({ go: true });
   });
 
   it('counts the stacks recovered against the stacks dropped (greedy by item), and what is lost', () => {

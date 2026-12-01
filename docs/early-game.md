@@ -176,7 +176,10 @@ off:
   !smelt raw_iron 33); !set deathReturn on walks back for the drops`. With `!set deathReturn on`, by day it walks back
   (up to 160 blocks, before the drops vanish: 5 minutes once someone is near them; after a lava or fire death it goes
   for what landed beside it), picks the drops up, takes a smelt's output
-  from the furnace and goes on: `recovered 5 of 5 stacks in 21 s; ...; going on with the job`.
+  from the furnace and goes on: `recovered 5 of 5 stacks in 21 s; ...; going on with the job`. In a world that keeps
+  inventories (`/gamerule keepinventory true`) nothing drops, so it never walks back: with `deathReturn` on the job goes
+  on from where the bot respawned (`died (mob); I kept my things (the world keeps inventories): going on with the
+  job`); off, it ends as above, saying it kept its things.
 - **Low health.** A mine step that stopped for low health is followed by a wait until the health is back to 14 (up to
   3 minutes), then the job goes on.
 - **No room for the table in a mine.** A craft that fails for want of room is tried again at home.

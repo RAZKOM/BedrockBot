@@ -9,11 +9,20 @@ How it works inside: [dev/death.md](dev/death.md); the decision: [0165](decision
 ## What you see
 
 A whisper from the bot, about a second after you respawn (the game refuses a whisper to a player who is dead, so the
-bot waits; if you stay on the death screen for 5 minutes it whispers anyway):
+bot waits for you to respawn, however long you stay on the death screen):
 
 ```
 Steve, you died at 120 64 -30 in the overworld (fell). Your things lie there and vanish 5 minutes after someone comes near. !goto steve_death sends me there
 ```
+
+In a world that keeps inventories (`/gamerule keepinventory true`) nothing lies there, so the line says only where and
+how:
+
+```
+Steve, you died at 120 64 -30 in the overworld (fell); you kept your things
+```
+
+The waypoint is kept all the same, in case you want to go back.
 
 - **Where**: the block you died on, and the dimension.
 - **How**, in a few words: `fell`, `lava`, `drowned`, `killed by a zombie`, `blown up by a creeper`. A `/kill` or a
@@ -95,6 +104,8 @@ ticking area. It cannot bring back what burned or fell into the void. When the b
 
 **What it refuses**, plainly:
 
+- **Nothing dropped**: in a world that keeps inventories you kept your things, so there is nothing to fetch (whether
+  `recover` is on or off).
 - **The void**: nothing is left.
 - **The End**: most of it is the void, and the bot does not go there.
 - **A lava lake**: what fell in burned, and it does not walk into lava. A death beside a small pool is fetched: what
@@ -105,6 +116,8 @@ ticking area. It cannot bring back what burned or fell into the void. When the b
 
 | You see | Why, and what to do |
 |---|---|
+| `you kept your things when you died (the world keeps inventories), so there is nothing to fetch` | The world keeps inventories: nothing lies there. It says so whether `recover` is on or off. |
+| `I know only the column where Steve died (x 3000, z 2000), not how high the ground is there: ...` | A long fall far away. `!goto steve_death` takes the bot there; then `!recover` goes. |
 | `recover is off: !set recover on turns it on ...` | The owner has not turned it on. |
 | `I know no death of Steve (no waypoint steve_death) ...` | No waypoint: the death notice was off, or the death was not seen. `!set deathNotice on` for next time; you can still `!goto` a spot you know. |
 | `recover: a member may send me only for their own things ...` | Ask an owner. |
@@ -123,8 +136,12 @@ ticking area. It cannot bring back what burned or fell into the void. When the b
 ## How exact the spot is
 
 - **When you die within about 75 blocks of the bot**, the game itself tells the bot the block you died on: it is exact.
-- **Farther away**, the bot takes the last place it saw you on the locator bar. That is exact for most deaths. For a
-  long fall it can be a little above the ground.
+- **Farther away**, the bot takes the last place it saw you on the locator bar. That is exact for most deaths. A long
+  fall is different: the last place it saw you is often where the fall began.
+  - When the bot has that part of the world loaded (it is near enough to see the ground there), the spot is that
+    ground.
+  - Otherwise the line says `you died in the overworld (fell), on the ground below 3000 150 2000, where I last saw you`,
+    and the waypoint keeps only x and z: `!goto steve_death` walks to that column and down to its ground.
 - **When you respawn near the bot** (at the world spawn or your bed), the game tells it the exact block. The line,
   which waits for your respawn, then says that block. If you respawn near the bot later, after the line, the waypoint
   moves to the exact block without a second line.
@@ -148,7 +165,6 @@ The line is whispered while `replyTo` is `whisper` (the default); with `!set rep
 |---|---|
 | No line at all | The game's death messages are off: `/gamerule showdeathmessages true`. Or you are not an owner or member: `!role` says what you are. Or `deathNotice` is off. |
 | `Steve, you died (fell) too far away for me to see where. When you come near me I learn the spot (!wp steve_death)` | You died far from the bot and the locator bar told it nothing (it is off: `/gamerule locatorbar true`). Come within about 75 blocks of the bot and the game tells it the spot; then it whispers where. |
-| The waypoint is a few blocks off after a long fall far away | The locator bar's last update was in the air. Come near the bot once, and the game's exact spot replaces it. |
+| `!wp steve_death` shows `?` for the height | A long fall far from the bot: it knows the column, not the ground. `!goto steve_death` still gets there; come near the bot once, and the game's exact spot replaces it. |
 | `!goto steve_death` says `waypoint nether_steve_death is in the Nether, not in the overworld (!nether first)` | You died in the Nether and the bot is in the overworld. `!nether` first, then `!goto steve_death`. |
-| The line came only after 5 minutes | You stayed on the death screen; the bot whispers once you respawn. |
-| You left before respawning and got no line | The bot drops it: a whisper finds nobody. The owner's note on Discord and in the panel went out at once. |
+| The line came only when you respawned, minutes later | You stayed on the death screen; the bot whispers once you respawn, never in the public chat. When it cannot see you at all (the locator bar is off), it tries the whisper after 5 minutes, and nothing is said if you are still dead. || You left before respawning and got no line | The bot drops it: a whisper finds nobody. The owner's note on Discord and in the panel went out at once. |

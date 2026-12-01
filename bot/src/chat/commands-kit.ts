@@ -25,7 +25,7 @@
 //     taken, the job goes on (`recovered 31 of 34 stacks`); off, the job ends `stopped by a death` with what is left.
 import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
-import { DEATH_COLLECT_RADIUS, deathReturnPlan, stacksRecovered } from '../skills/items/death-return.ts';
+import { DEATH_COLLECT_RADIUS, deathReturnPlan, KEPT_WORDS, stacksRecovered } from '../skills/items/death-return.ts';
 import { slotsWithoutRecovered } from '../skills/items/recovered.ts';
 import { affordable, canHarvestWith, COAL_NEAR, EARLY_KIT, foodCarried, haveCount, IRON_KIT, itemAlias, nextAction, type ObtainAction, type ObtainOptions, type ObtainTarget } from '../skills/items/obtain.ts';
 import { replacedBy, usableSlots, type ToolOk } from '../skills/items/wear.ts';
@@ -33,6 +33,7 @@ import { claimRespawn, respawnClaimed } from '../skills/test/recovery.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { RecoverProcess, WorkProcess, type RecoverRequest, type RecoverResult } from '../tasks/process/recover.ts';
 import type { DeathRecord, RespawnHook } from '../tasks/respawn.ts';
+import { keepsInventory } from '../world/game-rules.ts';
 import { WINDOW_ARMOR, WINDOW_OFFHAND } from '../world/inventory.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
@@ -168,6 +169,8 @@ export interface ObtainTables {
 export interface ObtainDeaths {
   /** The `deathReturn` setting. */
   enabled(): boolean;
+  /** The world's keepInventory game rule (undefined: not known): with it on nothing dropped. */
+  kept?(): boolean | undefined;
   /** The world clock (undefined: unknown). */
   time(): number | undefined;
   /** Every slot that drops at a death: the main inventory, the armour, the offhand. */
@@ -859,7 +862,7 @@ export class ObtainController {
     let heldText = held ? `; the furnace at ${held.x} ${held.y} ${held.z} holds the smelt` : '';
     if (!dd?.enabled()) {
       job.death = undefined;
-      return `${head()}: stopped by a death (${cause}) after ${took()}${at}${heldText}; !set deathReturn on walks back for the drops`;
+      return `${head()}: stopped by a death (${cause}) after ${took()}${at}${heldText}; ${dd?.kept?.() === true ? `${KEPT_WORDS}; !set deathReturn on goes on with the job after a death` : '!set deathReturn on walks back for the drops'}`;
     }
     job.phase = 'waiting for the respawn';
     const t0 = this.now();
@@ -873,7 +876,12 @@ export class ObtainController {
     // (the stopped smelt has told by now where its input is)
     held = dd.heldFurnace();
     heldText = held ? `; the furnace at ${held.x} ${held.y} ${held.z} holds the smelt` : '';
-    const plan = deathReturnPlan({ at: death.record.at, cause: death.record.cause, feet: death.feet, sinceMs: this.now() - death.ms, time: dd.time(), returns: job.returns });
+    const plan = deathReturnPlan({ at: death.record.at, cause: death.record.cause, feet: death.feet, sinceMs: this.now() - death.ms, time: dd.time(), returns: job.returns, kept: dd.kept?.() });
+    if (!plan.go && plan.kept) {
+      job.death = undefined; // nothing dropped (keepInventory): no walk back, the job goes on from the respawn
+      atLevel({ level: 'quiet', priority: 'alert' }, () => this.reply?.(`${head()}: died${at} (${cause}); ${plan.why}: going on with the job${heldText}`));
+      return undefined;
+    }
     if (!plan.go) {
       job.death = undefined;
       dd.goHome();
@@ -1165,6 +1173,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     skills && pve
       ? {
           enabled: () => d.settings.get('deathReturn'),
+          kept: () => keepsInventory(d.conn),
           time: () => extra.clock?.time,
           allSlots,
           recover: (req) => {

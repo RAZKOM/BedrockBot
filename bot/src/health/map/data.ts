@@ -65,17 +65,26 @@ export function asVec3(v: unknown): Vec3 | null {
   return null;
 }
 
-/** Waypoints in any of the shapes a status may carry: [{name, x, y, z}], [{name, pos | p}], {name: vec}. */
-export function asWaypoints(v: unknown): { name: string; x: number; y: number; z: number }[] {
-  const out: { name: string; x: number; y: number; z: number }[] = [];
+/** A waypoint's place: y is null for a column whose ground height is not known yet (a far fall's death spot). */
+export interface WaypointPos {
+  x: number;
+  y: number | null;
+  z: number;
+}
+const asWaypointPos = (p: unknown): WaypointPos | null =>
+  asVec3(p) ?? (isRec(p) && p.y === null && finite(p.x) && finite(p.z) ? { x: p.x, y: null, z: p.z } : null);
+
+/** Waypoints in any of the shapes a status may carry: [{name, x, y, z}], [{name, pos | p}], {name: vec}; y may be null. */
+export function asWaypoints(v: unknown): ({ name: string } & WaypointPos)[] {
+  const out: ({ name: string } & WaypointPos)[] = [];
   const push = (name: unknown, p: unknown) => {
-    const q = asVec3(p);
+    const q = asWaypointPos(p);
     if (typeof name === 'string' && q) out.push({ name, ...q });
   };
   if (Array.isArray(v)) {
-    for (const w of v) if (isRec(w)) push(w.name, asVec3(w) ? w : (w.pos ?? w.p ?? w.position));
+    for (const w of v) if (isRec(w)) push(w.name, asWaypointPos(w) ? w : (w.pos ?? w.p ?? w.position));
   } else if (isRec(v)) {
-    for (const [name, p] of Object.entries(v)) push(name, isRec(p) && !asVec3(p) ? (p.pos ?? p.p ?? p.position) : p);
+    for (const [name, p] of Object.entries(v)) push(name, isRec(p) && !asWaypointPos(p) ? (p.pos ?? p.p ?? p.position) : p);
   }
   return out.slice(0, 500);
 }
@@ -252,8 +261,8 @@ export interface MapLiveJson {
   ents: Record<string, (string | number)[]>;
   home: [number, number, number] | null;
   shelter: [number, number, number] | null;
-  /** [name, x, y, z]. */
-  wps: [string, number, number, number][];
+  /** [name, x, y, z]; y null: a column whose ground height is not known yet. */
+  wps: [string, number, number | null, number][];
 }
 
 export const LIVE_TRAIL = 300;
@@ -334,7 +343,7 @@ export class MapBuilder {
     result: string | null;
     plans: number;
     entities: MapEntityJson[];
-    waypoints: { name: string; x: number; y: number; z: number }[];
+    waypoints: ({ name: string } & WaypointPos)[];
   } {
     const { world } = this.src;
     const pos = this.position();
@@ -398,7 +407,7 @@ export class MapBuilder {
       ents,
       home: v3(asVec3(x.task?.home)),
       shelter: v3(asVec3(x.task?.shelter)),
-      wps: x.waypoints.map((w): [string, number, number, number] => [w.name, w.x, w.y, w.z]),
+      wps: x.waypoints.map((w): [string, number, number | null, number] => [w.name, w.x, w.y, w.z]),
     };
   }
 
