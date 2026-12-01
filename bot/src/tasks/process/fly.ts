@@ -760,7 +760,7 @@ export class FlyProcess extends BaseProcess {
       const u = await this.d.unprone();
       if (t !== this.token) return;
       this.log.info(`fly: prone after the landing: ${u.ok ? `standing again${u.dug.length ? ` after breaking ${u.dug.join(', ')}` : ''}` : `still prone (${u.why ?? '?'})`}`);
-      if (!u.ok) atLevel('quiet', () => this.d.say(`fly: I landed somewhere I cannot stand up (${u.why ?? '?'}); help me out`)); // an alert: stuck
+      if (!u.ok) atLevel({ level: 'quiet', priority: 'alert' }, () => this.d.say(`fly: I landed somewhere I cannot stand up (${u.why ?? '?'}); help me out`)); // an alert: stuck
     }
     const c = await this.d.kitOps.wearChestplate();
     if (t !== this.token) return;

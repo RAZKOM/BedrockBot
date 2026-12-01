@@ -574,8 +574,8 @@ function emitPlayerDied(d: PlayerDiedData): void {
   events.emit('life.playerdied', d);
 }
 
-/** The line's tag: a quiet line (an alert, decision 0151) of its own topic. */
-export const DEATH_TAG: TagLike = { level: 'quiet', topic: 'death' };
+/** The line's tag: a quiet line (decision 0151) of its own topic, sent before any reply (an alert, decision 0164). */
+export const DEATH_TAG: TagLike = { level: 'quiet', topic: 'death', priority: 'alert' };
 
 const notices = new WeakMap<object, DeathNotice>();
 /** The afk task's death notice (tests, the next track's `!recover`). */

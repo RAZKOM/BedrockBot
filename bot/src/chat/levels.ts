@@ -24,6 +24,9 @@
 //   3. a line said while the command's own handler runs (before it returns): `normal` (its start line or its answer);
 //   4. `sayKept` (a line that must reach the owner): `quiet`;
 //   5. anything else: `verbose`.
+//
+// A line also has a priority (LineTag.priority, chat.ts priorityOf): which line goes first when the chat's rate limit
+// is full (alert, reply, progress; docs/chat-style.md "Which line goes first").
 import type { CommandScope } from './scope.ts';
 
 export type Level = 'quiet' | 'normal' | 'verbose' | 'debug';
@@ -60,7 +63,22 @@ export interface LineTag {
    * (chat.ts destination).
    */
   to?: 'asker' | 'own' | 'chat';
+  /**
+   * Which line goes first past the chat's rate limit (docs/chat-style.md "Which line goes first"). Default (chat.ts
+   * priorityOf): `reply` for a line for the asker alone, a `quiet` line, and the lines a typed command answers with (what
+   * it says while its handler runs, and its first line); else `progress`. Set `alert` where the line is made for the
+   * brake, a death, a stop by the watchdog, a bot that needs help.
+   */
+  priority?: Priority;
 }
+
+/**
+ * The order lines leave past the rate limit: every waiting `alert` before every waiting `reply`, every reply before every
+ * waiting `progress` line; within one priority, the order they were said. Only progress lines are merged or dropped
+ * under pressure, and progress may use only part of the window, so a reply or an alert finds a slot.
+ */
+export type Priority = 'alert' | 'reply' | 'progress';
+export const PRIORITIES: readonly Priority[] = ['alert', 'reply', 'progress'];
 
 /** What callers pass: a level alone, or a level and a topic. */
 export type TagLike = Level | LineTag;

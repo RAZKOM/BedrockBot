@@ -311,5 +311,6 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0161](decisions/0161-live-map-positions-and-faces.md): The live map: the bot, the players and the mobs about 10 times a second, players as their faces
 - [0162](decisions/0162-villager-trading.md): Villager trading: offers read from the trade window and remembered, the best offer chosen, villagers never hit
 - [0163](decisions/0163-enchanting-and-brewing.md): Enchanting and brewing at the world's own table and stand, never an enchanted item by name
+- [0164](decisions/0164-which-line-goes-first.md): A reply to a person goes first; a job's steps wait, merge or leave the chat
 - [0165](decisions/0165-death-notice.md): An owner's or member's death: where and how, whispered once they respawn, kept as a waypoint
 <!-- decisions:end -->

@@ -278,7 +278,7 @@ export function registerBrake(d: CommandDeps, queueFile: string | undefined, que
       goHome: () => {
         void d.pve?.returnHome('brake', { timeoutTicks: 6000 }).catch(() => undefined);
       },
-      say: (m) => void d.chat.sayKept(m),
+      say: (m) => void d.chat.sayKept(m, { level: 'quiet', priority: 'alert' }), // an alert: before any reply
       save: (data) => {
         if (file) saveBrakeFile(file, data);
       },

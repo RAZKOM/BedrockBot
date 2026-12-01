@@ -142,7 +142,7 @@ export interface ObtainHost {
   /** the shell's blocks (`shellBlocks`). */
   blocks?: ObtainBlocks;
   /** the end line, sent past the chat rate limit (Chat.sayKept); default the start line's reply. */
-  sayEnd?(m: string): void;
+  sayEnd?(m: string, tag?: TagLike): void;
   /** what holds the body instead of the step now (the flee process) and the hostile kinds near. */
   preempt?(): Preempt | undefined;
   /** the hunt's search (chat/kit-search.ts): the nearest mob of `kind` the server sent, the feet, a standing cell. */
@@ -203,6 +203,8 @@ export interface ObtainStepRecord {
 }
 
 export interface ObtainJob {
+  /** It stopped where the owner has to act (something it cannot get, a step that got nothing at all): its end line is an alert (decision 0164). */
+  needsOwner?: boolean;
   label: string;
   targets: readonly ObtainTarget[];
   startedAt: number;
@@ -355,7 +357,7 @@ export class ObtainController {
       return undefined;
     }
     if (first.kind === 'stuck') {
-      reply(`get ${label}: ${first.reason}`);
+      reply(`get ${label}: ${first.reason}`, { level: 'normal', priority: 'alert' }); // cannot get it: an alert (decision 0164)
       return undefined;
     }
     const worn = this.h.options().worn;
@@ -369,14 +371,14 @@ export class ObtainController {
     this.alive = [];
     this.h.tables?.hold(true);
     // the end line goes past the chat rate limit (seen dropped once: the owner never saw how the job ended)
-    const sayEnd = (m: string): void => (this.h.sayEnd ? this.h.sayEnd(m) : reply(m, 'quiet'));
+    const sayEnd = (m: string, tag: TagLike = 'quiet'): void => (this.h.sayEnd ? this.h.sayEnd(m, tag) : reply(m, tag));
     void this.run(line, job).then(
       (end) => {
         if (this.job === job) this.job = undefined;
         if (!this.job) this.h.tables?.hold(false);
         this.last = { label, line: end, at: Date.now() };
         this.log.info(end);
-        if (!job.silent) sayEnd(end);
+        if (!job.silent) sayEnd(end, job.needsOwner ?{ level: 'quiet', priority: 'alert' } : 'quiet');
         resolve(end);
       },
       (e: unknown) => {
@@ -435,7 +437,10 @@ export class ObtainController {
       const a = nextAction(this.h.recipes, job.targets, this.planSlots(), this.opts(job));
       // what fell short goes before the step list (a long list is cut by the chat line's limit)
       if (a.kind === 'done') return leave(() => `${head()}: done in ${took()}${tail()}${tail() ? `; steps: ${list()}` : ` (${list()})`}`);
-      if (a.kind === 'stuck') return leave(() => `${head()}: stopped after ${took()}: ${a.reason}${tail()}`);
+      if (a.kind === 'stuck') {
+        job.needsOwner = true; // something it cannot get (decision 0164: the end line is an alert)
+        return leave(() => `${head()}: stopped after ${took()}: ${a.reason}${tail()}`);
+      }
       job.step = a;
       // a step that walks off takes the tables with it
       if (WALKS.has(a.kind)) await this.sweep(job);
@@ -562,7 +567,10 @@ export class ObtainController {
         continue;
       }
       // a pickaxe worn out before the first ore is no dead end (the next plan replaces it)
-      if (g === 0 && !wornOut) return leave(() => `${head()}: stopped after ${took()}: !${a.command} got nothing${why}${notes()}`);
+      if (g === 0 && !wornOut) {
+        job.needsOwner = true; // a step that got nothing at all (decision 0164: an alert; a short done stays a reply)
+        return leave(() => `${head()}: stopped after ${took()}: !${a.command} got nothing${why}${notes()}`);
+      }
     }
     return leave(() => `${head()}: stopped after ${took()}: ${OBTAIN_MAX_STEPS} steps and not done${notes()}`);
   }
@@ -874,7 +882,7 @@ export class ObtainController {
     job.returns++;
     const spot = death.record.at!;
     const fmt = (p: Vec3) => `${Math.floor(p.x)} ${Math.floor(p.y)} ${Math.floor(p.z)}`;
-    atLevel('quiet', () => this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops${plan.partly ? ' (what fell in the fire or lava burned; only what landed beside it may be left)' : ''}`)); // an alert: a death
+    atLevel({ level: 'quiet', priority: 'alert' }, () => this.reply?.(`${head()}: died${at} (${cause}); walking back ${Math.round(plan.distance)} blocks to ${fmt(spot)} for the drops${plan.partly ? ' (what fell in the fire or lava burned; only what landed beside it may be left)' : ''}`)); // an alert: a death
     job.phase = 'walking back for the drops';
     const r0 = this.now();
     const rec = dd.recover({ spot, walkTicks: plan.walkTicks, collectTicks: plan.collectTicks, radius: DEATH_COLLECT_RADIUS });
@@ -1317,7 +1325,7 @@ export function registerKitCommands(d: CommandDeps, extra: KitExtra = {}): Obtai
     ...(deaths ? { deaths } : {}),
     ...(night ? { night } : {}),
     ...(blocks ? { blocks } : {}),
-    sayEnd: (m) => void d.chat.sayKept(m), // the end line past the rate limit
+    sayEnd: (m, tag) => void d.chat.sayKept(m, tag), // the end line past the rate limit
     // the flights in a step (kit-flights.ts) and the hunt's search walk (kit-search.ts)
     preempt: preemptPort({ active: () => processes.active, position: () => d.position(), entities: () => world.entities.values(), dead: (id) => pve?.mobs.get(id)?.dead === true }),
     ...searchPorts({

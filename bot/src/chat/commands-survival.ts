@@ -155,7 +155,7 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       if (told.has(k)) continue;
       told.add(k);
-      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, 'quiet'); // an alert; chat/commands-mend.ts
+      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, { level: 'quiet', priority: 'alert' }); // an alert; chat/commands-mend.ts
     }
   });
   chat.register({

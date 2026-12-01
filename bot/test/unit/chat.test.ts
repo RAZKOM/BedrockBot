@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { Chat, chatPacket, isOwner, KEPT_MAX, KEPT_MS, parseCommand, parseOwners, senderOf, type CommandEvent, type Sender } from '../../src/chat/chat.ts';
 import { formatStatus, registerBuiltinCommands } from '../../src/chat/commands.ts';
 import { currentScope, inScope, newScope, type CommandScope } from '../../src/chat/scope.ts';
+import type { TagLike } from '../../src/chat/levels.ts';
 import { parseText } from '../../src/chat/text.ts';
 import { Metrics } from '../../src/connection/metrics.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
@@ -219,9 +220,9 @@ describe('Chat with built-in commands', () => {
     await start();
     expect(chat.sayKept('first')).toBe(true);
     expect(await replies()).toEqual(['first']);
-    for (let i = 0; i < 7; i++) chat.say(`burst ${i}`);
+    for (let i = 0; i < 7; i++) chat.say(`burst ${i}`, 'quiet'); // replies (docs/chat-style.md "Which line goes first")
     expect(await replies()).toHaveLength(7);
-    expect(chat.say('waiting')).toBe(true); // the plain reply waits too (it was dropped)
+    expect(chat.say('waiting', 'quiet')).toBe(true); // the plain reply waits too (it was dropped)
     expect(chat.sayKept('get kit: done in 80 s')).toBe(false);
     expect(chat.sayKept('get kit: done in 80 s')).toBe(false); // the same line once
     expect(chat.sayKept('second end')).toBe(false);
@@ -237,11 +238,11 @@ describe('Chat with built-in commands', () => {
     await start();
     const scopes: (CommandScope | undefined)[] = [];
     const orig = chat.say.bind(chat);
-    chat.say = (m: string) => {
+    chat.say = (m: string, tag?: TagLike) => {
       if (m === 'get iron: done in 80 s') scopes.push(currentScope());
-      return orig(m);
+      return orig(m, tag);
     };
-    for (let i = 0; i < 8; i++) chat.say(`burst ${i}`);
+    for (let i = 0; i < 8; i++) chat.say(`burst ${i}`, 'quiet');
     await replies();
     const a = newScope('discord', '!get iron');
     inScope(a, () => expect(chat.sayKept('get iron: done in 80 s')).toBe(false));
