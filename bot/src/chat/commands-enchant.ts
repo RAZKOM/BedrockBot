@@ -153,7 +153,7 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
         if (inv.count(GLASS_BOTTLE) <= 0) break;
         const before = full();
         // the water stays as it is: the answer is the inventory (a glass bottle less, a water bottle more)
-        await clicker.useOn(w, GLASS_BOTTLE, { timeoutTicks: 2 });
+        await clicker.useOn(w, GLASS_BOTTLE, { timeoutTicks: 2, keepsBlock: true });
         for (let i = 0; i < 20 && full() === before; i++) await mobility.loop.waitTicks(1);
       }
       const filled = full() - start;

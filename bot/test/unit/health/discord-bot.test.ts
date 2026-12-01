@@ -10,7 +10,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Chat, parseOwners, senderLabel } from '../../../src/chat/chat.ts';
+import { Chat, parseOwners, senderLabel, type SaidLine } from '../../../src/chat/chat.ts';
+import type { TagLike } from '../../../src/chat/levels.ts';
+import { newScope } from '../../../src/chat/scope.ts';
 import { registerSettingsCommands } from '../../../src/chat/commands.ts';
 import { answerHow } from '../../../src/chat/commands-ask.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
@@ -432,9 +434,9 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     const made = new DiscordBot({ chat, settings: runtime, tokens, log, bus, origin: o.origin ?? fake!.origin, ...(o.blocked ? { blocked: o.blocked } : {}), bot: () => 'UnitBot', backoffBaseMs: 100, waypoints: () => ['home', 'base', 'mine'], ...(o.stateDir ? { stateDir: o.stateDir } : {}), ...(o.players ? { players: o.players } : {}), ...(o.whisper ? { whisper: o.whisper } : {}) });
     bot = made;
     const orig = chat.say.bind(chat);
-    chat.say = (m: string) => {
+    chat.say = (m: string, tag?: TagLike) => {
       said.push(m);
-      return orig(m);
+      return orig(m, tag);
     };
     away?.stop(); // a second world in one test
     away = new AwayLive({ bus, source: { asks: () => box, notify: () => false }, sinks: [made] });
@@ -917,6 +919,39 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     const rm = fake.slash({ user: OWNER3, name: 'remove', options: { user: STRANGER }, channel: CHAN, guild: GUILD });
     await vi.waitFor(() => expect(cb(rm)).toBeDefined(), { timeout: 5000 });
     await vi.waitFor(() => expect(w.runtime.get('discordUsers')).toBe(`${OWNER},${OWNER2}=member,${OWNER3}`), { timeout: 5000 });
+  });
+
+  it('guard: every !discord answer goes back to whoever asked; no line with a Discord id, its last digits or a linked gamertag takes the public chat, from the game, the panel or Discord', async () => {
+    const LINKED = '171717171717171717';
+    fake = await fakeDiscord({ token: FAKE_TOKEN, ports: [0, 0], ...D3 });
+    fake.answer = (r) => {
+      const u = /^\/users\/(\d+)$/.exec(r.path)?.[1];
+      return u ? { status: 200, body: { id: u, username: `name${u.slice(-4)}` } } : undefined;
+    };
+    const w = world({ users: `${OWNER},${OWNER2}=member,${LINKED}=Wanderer` });
+    const lines: SaidLine[] = [];
+    w.chat.onSaid((l) => lines.push(l));
+    w.bot.start();
+    await vi.waitFor(() => expect(fake!.readies).toBe(1), { timeout: 5000 });
+    const panel = (body: string) => viaPanel(() => w.chat.handle({ type: 'chat', source: 'Steve', message: body, body, xuid: '', truth: false }, true, newScope('panel', body)));
+    for (const sub of ['', 'people', `add ${STRANGER}`, `remove ${STRANGER}`, 'sync', 'setup', 'test', 'commands']) {
+      w.game(`!discord ${sub}`.trim());
+      panel(`!discord ${sub}`.trim());
+    }
+    const DM = '959595959595959595';
+    fake.message({ author: OWNER, channel: DM, content: '!discord people' });
+    await vi.waitFor(() => expect(postsTo(DM)).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(lines.filter((l) => l.text.startsWith('discord people')).length).toBe(3), { timeout: 5000 });
+    await settle(1500);
+    const secret = [OWNER, OWNER2, LINKED, STRANGER].flatMap((id) => [id, `...${id.slice(-4)}`]).concat(['Wanderer']);
+    const named = lines.filter((l) => secret.some((s) => l.text.includes(s)));
+    expect(named.length).toBeGreaterThan(5);
+    expect(named.filter((l) => l.channel === 'chat' || l.channel === 'console')).toEqual([]);
+    for (const l of named) expect(l.to === undefined || l.to === 'Steve', l.text).toBe(true);
+    // the list: whispered to the player who asked, kept for the panel's own chat, the Discord reply
+    const people = lines.filter((l) => l.text.startsWith('discord people'));
+    expect(people.map((l) => `${l.to ?? '-'} ${String(l.private ?? false)}`).sort()).toEqual(['- false', '- true', 'Steve true']);
+    expect((postsTo(DM)[0]!.body as { content: string }).content).toContain('Wanderer');
   });
 
   it('decision 0158: /link: a code whispered to that player only, never on Discord; wrong, used up, not in the game; then the stranger acts as the player', async () => {

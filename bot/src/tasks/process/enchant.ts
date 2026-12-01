@@ -75,7 +75,7 @@ export function enchantLine(o: EnchantOutcome, item: string, p: TablePower): Enc
   }
   const why =
     o.reason === 'no_offers'
-      ? `the table offers nothing for the ${word(item)}`
+      ? `the table offers nothing for the ${word(item)}${o.item?.enchants?.length ? `: it is already enchanted (${o.item.enchants.map(enchantText).join(', ')})` : ''}`
       : o.reason === 'open_failed'
         ? 'the enchanting table did not open: try again next to it'
         : o.reason === 'out_of_reach'

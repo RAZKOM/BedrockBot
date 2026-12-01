@@ -41,7 +41,8 @@ the field as a zigzag varint and BDS writes it plain, so 4777 arrives as -2389 a
 the choice was refused (status 37); `optionNetworkId` turns it back. The unit test reads a captured packet
 (`test/unit/fixtures/enchant-options-1.26.60.json`).
 
-**An enchanted item** (a Mending pickaxe) gets an empty offers packet, and a choice for it is refused with status 37.
+**An enchanted item** (a Mending pickaxe) gets an empty offers packet, and a choice for it is refused with status 37;
+the end line then says why (`the table offers nothing for the iron_pickaxe: it is already enchanted (Fortune III)`).
 
 **What stays in a table is lost.** Unlike a chest or a stand, the table keeps nothing: the item and the lapis left in it
 when the screen closes were gone from the player and the table in every probe. So the enchanter takes back what it put
@@ -60,6 +61,19 @@ at least the cost and it has k + 1 levels and k + 1 lapis in the table.
 line says Mending when it has it. Named by slot, it goes on for an owner only (the scope's role, `currentScope()`).
 `candidates` puts the plain stacks of a name first, so a plain pickaxe is taken before an enchanted one.
 
+**The inventory model.** A response names the table's slots by the screen's numbers (`enchanting_input` 14,
+`enchanting_lapis` 15) where the window's own `inventory_content` holds them at 0 and 1: `windowSlotOf`
+(world/containers.ts) turns one into the other, so the response's counts and stack ids land on what the model holds.
+Every request writes the model first (the item and the lapis in, the result, each take-back) and puts it back if the
+request is refused, so no response names a slot the model holds nothing for (on a Realm every enchant logged
+`... items in unknown slot 59:14` and the like, then asked the server for the whole inventory). After an enchant
+that took, the whole inventory is still asked for once: only the server has the enchanted item's NBT. A screen that
+enchanted nothing asks for it only when a request was refused or a response named a slot the model did not expect
+(`Containers.stats.unknownSlots`). The brewer does the same at the stand (its slot numbers are the window's): the
+brewed bottles come into the window's model by the server's own `inventory_slot` and back by the take-back, so a
+round asks for the whole inventory only on such a doubt. The unit test (`stack-raws.test.ts`) replays the Realm's
+responses on the real model.
+
 ## The stand
 
 Measured on BDS 1.26.60.6 (`EB_PROBE=brew`, `EB_PROBE=bottle`):
@@ -71,7 +85,7 @@ Measured on BDS 1.26.60.6 (`EB_PROBE=brew`, `EB_PROBE=bottle`):
 | bottles | one request of up to 3 `place` actions into `brewing_result` slots 1 to 3 |
 | brew | `place` of 1 ingredient into `brewing_input` slot 0; property 0 counts 400 down to 0 in 20 s, then each bottle changes in place (`inventory_slot`: `potion:0` -> `potion:4`, new stack ids) and the ingredient is gone |
 | back | `place` from `brewing_result` into an empty player slot, one bottle each (potions do not stack: into an occupied slot status 50) |
-| water | a `click_block` on a water source holding a glass bottle fills one; the water stays (no `update_block`), so the answer is the inventory: a glass bottle less, `potion:0` more (3 of 3) |
+| water | a `click_block` on a water source holding a glass bottle fills one; the water stays (no `update_block`), so the answer is the inventory: a glass bottle less, `potion:0` more (3 of 3). The click asks `keepsBlock` (farm/click.ts): the same block in the answer (a Realm resends the water) or none is a click done, not `rejected` |
 
 A stand keeps its contents when the screen closes, so a round that stops midway (`!stop`, a refusal) takes its bottles
 and the unused ingredient back before it closes. The brewer only uses a stand whose bottles and ingredient slots are

@@ -77,6 +77,18 @@ export type MoveResult =
   | { ok: true; requestId: number; response: StackResponse }
   | { ok: false; reason: 'error' | 'timeout' | 'empty_source' | 'bad_destination' | 'no_window'; requestId?: number; response?: StackResponse };
 
+/**
+ * The screen slots a response names by their own numbers, as the window's slots (inventory_content of the window):
+ * the enchanting table's item is slot 14 of enchanting_input and window slot 0, its lapis slot 15 of enchanting_lapis
+ * and window slot 1 (docs/dev/enchanting-brewing.md "The table"). The brewing stand's slot numbers are the window's.
+ */
+const SCREEN_SLOTS: Readonly<Record<string, Readonly<Record<number, number>>>> = { enchanting_input: { 14: 0 }, enchanting_lapis: { 15: 1 } };
+
+/** The window slot of a slot a response names in its container. */
+export function windowSlotOf(containerId: string | number, slot: number): number {
+  return (typeof containerId === 'string' ? SCREEN_SLOTS[containerId]?.[slot] : undefined) ?? slot;
+}
+
 /** Container slot types (ContainerSlotType names) that address the player inventory. */
 const PLAYER_SLOT_TYPES = new Set<string | number>(['hotbar', 'inventory', 'hotbar_and_inventory', 12, 28, 29]);
 
@@ -104,8 +116,8 @@ export class Containers {
   private readonly openFns = new Set<(c: OpenContainer) => void>();
   private readonly closeFns = new Set<(id: number, byServer: boolean) => void>();
   private readonly unsubs: (() => void)[] = [];
-  /** Responses seen (ok / error), for status and tests. */
-  readonly stats = { requests: 0, ok: 0, error: 0, opens: 0, closes: 0 };
+  /** Responses seen (ok / error), for status and tests; unknownSlots: response slots the model held nothing for (the model and the server differ). */
+  readonly stats = { requests: 0, ok: 0, error: 0, opens: 0, closes: 0, unknownSlots: 0 };
 
   constructor(source: PacketSource, inventory: Inventory, opts: ContainersOptions = {}) {
     this.source = source;
@@ -311,24 +323,26 @@ export class Containers {
       if (window === undefined) continue;
       const slots = this.slotsOf(window);
       for (const s of c.slots) {
-        const cur = slots?.[s.slot] ?? null;
+        const slot = windowSlotOf(c.slot_type.container_id, s.slot);
+        const cur = slots?.[slot] ?? null;
         if (s.count <= 0) {
-          this.inventory.setItem(window, s.slot, null);
+          this.inventory.setItem(window, slot, null);
         } else if (cur) {
           const next: ItemStack = { ...cur, count: s.count };
           if (s.item_stack_id !== undefined) next.stackId = s.item_stack_id;
           // keep the wire item (NBT); with the server's count and stack id, so a use echoes the stack as it holds it
-          const raw = this.inventory.rawItem(window, s.slot) ?? this.inventory.rawOfStack(cur);
-          this.inventory.setItem(window, s.slot, next, raw ? rawLike(raw, next) : undefined);
-        } else if (this.predicted.get(r.request_id)?.find((x) => x.window === window && x.slot === s.slot)) {
+          const raw = this.inventory.rawItem(window, slot) ?? this.inventory.rawOfStack(cur);
+          this.inventory.setItem(window, slot, next, raw ? rawLike(raw, next) : undefined);
+        } else if (this.predicted.get(r.request_id)?.find((x) => x.window === window && x.slot === slot)) {
           // the slot this request filled was emptied meanwhile (another request's rollback): the server says it holds the item
-          const was = this.predicted.get(r.request_id)!.find((x) => x.window === window && x.slot === s.slot)!;
+          const was = this.predicted.get(r.request_id)!.find((x) => x.window === window && x.slot === slot)!;
           const next: ItemStack = { ...was.item, count: s.count };
           if (s.item_stack_id !== undefined) next.stackId = s.item_stack_id;
-          this.inventory.setItem(window, s.slot, next, was.raw ? rawLike(was.raw, next) : undefined);
+          this.inventory.setItem(window, slot, next, was.raw ? rawLike(was.raw, next) : undefined);
         } else if (window !== WINDOW_ARMOR && window !== WINDOW_OFFHAND) {
           // (an armour or offhand slot the requester fills after the response: the server's inventory_slot confirms it, armour.ts)
-          this.log.warn(`item_stack_response ${r.request_id}: ${s.count} items in unknown slot ${window}:${s.slot}`);
+          this.stats.unknownSlots++;
+          this.log.warn(`item_stack_response ${r.request_id}: ${s.count} items in unknown slot ${window}:${slot}`);
         }
       }
     }

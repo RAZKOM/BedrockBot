@@ -44,6 +44,12 @@ import {
   type Facts,
   type FillAsk,
   type ParseCtx,
+  farCorners,
+  inCommandReach,
+  notLoadedWords,
+  outOfReachWords,
+  reachCommand,
+  reachOf,
 } from '../../../src/skills/operator/operator.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
 
@@ -194,7 +200,46 @@ describe('parts: 32 768 blocks a command, 64 x 384 x 64 a structure', () => {
   });
 });
 
-describe('the commands: only /fill, /clone and /structure', () => {
+describe('the command reach (decision 0157, "Addendum: the command reach")', () => {
+  const self = { x: 8.5, y: 64, z: 8.5 }; // chunk 0 0
+  it('a disc of 4 chunks round the bot\'s chunk: the Realm\'s measure, chunk (0, 4) takes commands, (0, 5) and (3, 4) do not', () => {
+    expect(inCommandReach({ x: 8, z: 4 * 16 + 15 }, self)).toBe(true);
+    expect(inCommandReach({ x: 8, z: 5 * 16 }, self)).toBe(false);
+    expect(inCommandReach({ x: 3 * 16, z: 4 * 16 }, self)).toBe(false);
+    expect(inCommandReach({ x: -2 * 16, z: -3 * 16 }, self)).toBe(true);
+    expect(inCommandReach({ x: 6 * 16, z: 0 }, self, 6)).toBe(true);
+  });
+
+  it('the far corners: one a chunk beyond the reach, the farthest first; a box within it asks nothing', () => {
+    expect(farCorners([boxOf({ x: -30, y: 60, z: -30 }, { x: 40, y: 70, z: 40 })], self)).toEqual([]);
+    const b = boxOf({ x: 0, y: -80, z: 0 }, { x: 90, y: 70, z: 70 });
+    expect(farCorners([b], self)).toEqual([{ x: 90, y: -64, z: 70 }, { x: 90, y: -64, z: 0 }]);
+    // a clone's two boxes: each box's corners, one per chunk
+    expect(farCorners([boxOf({ x: 0, y: 60, z: 0 }, { x: 4, y: 62, z: 4 }), boxOf({ x: 100, y: 60, z: 0 }, { x: 104, y: 62, z: 4 })], self)).toEqual([{ x: 100, y: 60, z: 0 }]);
+  });
+
+  it('the answer: the block test passed or failed means the server takes commands there; outOfWorld means not', () => {
+    const a = (ok: boolean, messageId: string) => ({ ok, successCount: ok ? 1 : 0, messageId, params: [] });
+    expect(reachCommand({ x: 90, y: -64, z: 70 })).toBe('/testforblock 90 -64 70 air');
+    expect(sendable(reachCommand({ x: 1, y: 2, z: 3 }))).toBe(true);
+    expect([reachOf(a(true, 'commands.testforblock.success')), reachOf(a(false, 'commands.testforblock.failed.tile')), reachOf(a(false, 'commands.generic.outOfWorld')), reachOf(a(false, 'commands.testforblock.outOfWorld')), reachOf(a(false, 'commands.generic.permission.selector'))]).toEqual([true, true, false, false, undefined]);
+    expect(reachOf({ ok: false, successCount: 0, params: [], error: 'timeout' })).toBeUndefined();
+  });
+
+  it('the refusal says what to do: the box\'s middle when it fits there, split it when the bot is at the middle already, both else; never !goto near it', () => {
+    const small = boxOf({ x: 100, y: 60, z: 0 }, { x: 140, y: 62, z: 30 });
+    expect(outOfReachWords('fill', [small], { x: 140, y: 60, z: 30 }, self)).toBe("fill: cannot run it: 140 30 is out of the server's reach from me (134 blocks): move me to the box's middle (!goto 120 64 15), then ask again; nothing was changed");
+    const wide = boxOf({ x: -100, y: 60, z: 0 }, { x: 120, y: 62, z: 10 });
+    expect(outOfReachWords('fill', [wide], { x: 120, y: 60, z: 10 }, { x: 10.5, y: 64, z: 5.5 })).toBe("fill: cannot run it: 120 10 is out of the server's reach from me (110 blocks): split the box (each part within 64 blocks of me), then ask again; nothing was changed");
+    expect(outOfReachWords('empty', [wide], { x: 120, y: 60, z: 10 }, { x: 300.5, y: 64, z: 5.5 })).toBe("empty: cannot run it: 120 10 is out of the server's reach from me (180 blocks): move me to the box's middle (!goto 10 64 5) and split the box, then ask again; nothing was changed");
+    expect(serverWords({ ok: false, successCount: 0, messageId: 'commands.generic.outOfWorld', params: [] })).toBe("out of the server's reach from me: move me to the box's middle, or split the box (commands.generic.outOfWorld)");
+    // a box the world model lacks: far, walk near it; near (within the reach), the chunk is still to come
+    expect(notLoadedWords({ x: 500, y: 60, z: 0 }, self)).toBe('the box is not loaded (500 60 0): !goto near it first, then ask again');
+    expect(notLoadedWords({ x: 20, y: 60, z: 0 }, self)).toBe('I do not have that part of the world from the server yet (20 60 0): wait a moment, then ask again');
+  });
+});
+
+describe('the commands: only /fill, /clone and /structure (and /testforblock, which asks)', () => {
   it('every builder makes a sendable command; /clear and anything else is never sent', () => {
     const b = boxOf({ x: 1, y: 2, z: 3 }, { x: 4, y: 5, z: 6 });
     const all = [fillCommand(b, 'air', { kind: 'all' }), fillCommand(b, 'stone', { kind: 'replace', from: 'dirt' }), cloneCommand(b, { x: 9, y: 2, z: 3 }, true, true), saveCommand('bbundo_1', b), loadCommand('bbundo_1', b.min), deleteCommand('bbundo_1')];
@@ -248,6 +293,9 @@ describe('the preview: counts from the world model, warnings and refusals', () =
     const c = checkPlan(p, facts({ blockAt: world(set), sites: [{ label: 'file house', box: boxOf({ x: 10, y: 60, z: 10 }, { x: 20, y: 65, z: 20 }), running: false, state: 'done' }] }));
     expect(c.refusal).toBeUndefined();
     expect(previewLines(p, c).careful).toBe('fill: careful: it replaces 1 chest, 1 shulker_box (what they hold goes too; !undo puts it back) and 2 blocks someone built (1 glass, 1 oak_planks); it overlaps the site of the build file house (done) at 10 60 10 to 20 65 20');
+    // one container: `what it holds`
+    const one = checkPlan(p, facts({ blockAt: world({ '5,61,5': 'chest' }) }));
+    expect(previewLines(p, one).careful).toBe('fill: careful: it replaces 1 chest (what it holds goes too; !undo puts it back)');
     expect(holdsItems('minecraft:red_shulker_box')).toBe(true);
     expect(holdsItems('ender_chest')).toBe(false);
   });
@@ -258,9 +306,10 @@ describe('the preview: counts from the world model, warnings and refusals', () =
     expect(checkPlan(p, facts({ players: [{ name: 'Alex', feet: { x: 6.5, y: 66, z: 6.5 } }] })).refusal).toBeUndefined(); // well above it
     expect(checkPlan(p, facts({ self: { x: 5.5, y: 61, z: 5.5 } })).refusal).toBe('fill: cannot run it: I am in or on the box (at 5 61 5): move me off it first (!goto), then ask again');
     expect(checkPlan(p, facts({ sites: [{ label: 'fill 5x3x5 cobblestone', box: boxOf({ x: 14, y: 60, z: 0 }, { x: 18, y: 62, z: 4 }), running: true, state: 'running' }] })).refusal).toBe('fill: cannot run it: the box overlaps the build running at 14 60 0 to 18 62 4 (fill 5x3x5 cobblestone): !build stop first, or pick another box');
-    expect(checkPlan(p, facts({ blockAt: world({}, 10) })).refusal).toBe('fill: cannot run it: the box is not loaded (11 59 4): !goto near it first, then ask again');
+    expect(checkPlan(p, facts({ blockAt: world({}, 10) })).refusal).toBe('fill: cannot run it: I do not have that part of the world from the server yet (11 59 4): wait a moment, then ask again');
+    expect(checkPlan(p, facts({ blockAt: world({}, 10), self: { x: 300.5, y: 61, z: 0.5 } })).refusal).toBe('fill: cannot run it: the box is not loaded (11 59 4): !goto near it first, then ask again');
     const wide = fillPlan({ op: 'fill', box: boxOf({ x: 4, y: 59, z: 4 }, { x: 40, y: 59, z: 4 }), block: 'stone', mode: { kind: 'all' }, yes: false, empty: false });
-    expect(checkPlan(wide, facts({ blockAt: world({}, 31) })).refusal).toBe('fill: cannot run it: the box is not loaded (32 59 4): !goto near it first, then ask again'); // one cell a chunk column first
+    expect(checkPlan(wide, facts({ blockAt: world({}, 31), self: { x: 300.5, y: 61, z: 0.5 } })).refusal).toBe('fill: cannot run it: the box is not loaded (32 59 4): !goto near it first, then ask again'); // one cell a chunk column first
     const deep = fillPlan({ op: 'fill', box: boxOf({ x: 0, y: -70, z: 0 }, { x: 1, y: -60, z: 1 }), block: 'stone', mode: { kind: 'all' }, yes: false, empty: false });
     expect(checkPlan(deep, facts()).refusal).toBe('fill: cannot run it: the box reaches below the world (y -64 is the lowest)');
     const huge = fillPlan({ op: 'fill', box: boxOf({ x: 0, y: 0, z: 0 }, { x: 99, y: 30, z: 99 }), block: 'stone', mode: { kind: 'all' }, yes: false, empty: false });

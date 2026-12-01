@@ -181,7 +181,7 @@ export interface SaidLine {
   to?: string;
   /** It went to the game (or waits for a slot): false when the game channel's level hides it or the chat layer dropped it. */
   sent: boolean;
-  /** Only for the one who asked (a sign-in reply, `to: 'asker'`): never in a list other people read (the panel's bot chat). */
+  /** Only for the one who asked (a sign-in reply, `to: 'asker'`; an `own` line of a command not typed on the panel): never in a list other people read (the panel's bot chat). */
   private?: boolean;
 }
 
@@ -654,10 +654,14 @@ export class Chat {
     const t = toTag(tag) ?? currentTag();
     const level: Level = t?.level ?? (scope !== undefined && this.inRun.includes(scope) ? 'normal' : 'verbose');
     const topic = t?.topic ?? topicOf(scope);
-    const priv = t?.to === 'asker';
-    const dest = priv ? this.askerOnly(scope) : t?.to === 'chat' ? { channel: 'chat' as const } : this.destination(scope);
-    const onWire = (!priv || dest.to !== undefined) && this.channelShows(dest.channel, level, topic);
-    const sent = onWire ? this.sayWire(message, dest.to, priv, t?.to === 'chat') : false;
+    // `asker` and `own`: the game copy is a whisper to the player who asked, or none (levels.ts LineTag.to); an `own`
+    // line of a panel command stays in the panel's bot chat (its asker reads it there), any other is private
+    const own = t?.to === 'own';
+    const toAsker = t?.to === 'asker' || own;
+    const priv = toAsker && !(own && scope?.via === 'panel');
+    const dest = toAsker ? this.askerOnly(scope) : t?.to === 'chat' ? { channel: 'chat' as const } : this.destination(scope);
+    const onWire = (!toAsker || dest.to !== undefined) && this.channelShows(dest.channel, level, topic);
+    const sent = onWire ? this.sayWire(message, dest.to, toAsker, t?.to === 'chat') : false;
     if (this.levelSource && this.channelShows('log', level, topic)) this.log.info(`said [${level} ${topic}] ${dest.to ? `to ${dest.to}` : dest.channel}${onWire ? '' : ' (not in the game)'}: ${message}`);
     const said: SaidLine = { text: message, level, topic, channel: dest.channel, ...(dest.to ? { to: dest.to } : {}), sent, ...(priv ? { private: true } : {}) };
     for (const fn of [...this.saidListeners]) {

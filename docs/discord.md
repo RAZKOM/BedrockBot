@@ -163,6 +163,10 @@ display name or server nickname of the people in the servers the bot is in; when
 the id or an @mention. Looking names up needs the **Server Members Intent** (Developer Portal, the application, Bot,
 Privileged Gateway Intents); without it give the id or an @mention. The list holds at most 10 people.
 
+Every answer of `!discord` (the people, add, remove, sync, setup and the rest) goes back only to whoever asked: a
+whisper to a player who typed it in the game, the panel's bot chat for the panel, the reply in Discord. It never
+goes to the public game chat, also when it comes a moment later.
+
 An added person may also get a panel sign-in code by Discord ([panel.md](panel.md) "Sign-in"). Removing a person
 signs out the panel devices they signed in. The panel's Advanced, Access has the same list with Remove and Add.
 

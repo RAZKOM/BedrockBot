@@ -51,7 +51,7 @@ it). With 15 the third offer needs level 30. Below 15 the line says so and how t
 | `none of the offers has Silk Touch (7: Efficiency I; 16: ...)` | The table did not offer it this time. The offers change after each enchant, so enchanting a book with `cheap` first gives new offers. |
 | `no lapis lazuli in my inventory, my boxes or the chests at home I know: bring some` | Give it lapis or put some in a chest at home. |
 | `no enchanting table within 48 blocks that I can see ...` | Stand nearer one, or set a waypoint by it and add `at <waypoint>`. |
-| `the table offers nothing for the ...` | The item is enchanted already, or the table does not take it. |
+| `the table offers nothing for the ...` | The table does not take that item; `: it is already enchanted (...)` after it says the item has enchantments, and a table never adds to them (an anvil and a book do). |
 
 When the table refuses, the bot takes the item and the lapis back out before it closes the table, because the game
 keeps nothing in a table: what is left there when the screen closes is lost.
@@ -102,7 +102,7 @@ in only when the stand needs it, so a stand with fuel left needs no blaze powder
 | Line | What to do |
 |---|---|
 | `brew: missing ...` | Bring what it names, or put it in a chest at home. `(or water bottles)` after glass bottles: water bottles count too. |
-| `the brewing stand at ... holds healing potion already: take it out first` | The bot only uses an empty stand. |
+| `the brewing stand at ... holds 4 sticks already: take them out first` | The bot only uses an empty stand. |
 | `no brewing stand within 48 blocks that I can see ...` | Stand nearer one, or add `at <waypoint>`. |
 | `filled 1 of 3 water bottles: no water within 48 blocks that I can see ...` | Bring water bottles, or bring the bot near water. |
 | `the brewing stand does not brew ... into these bottles` | The bottles are not what the step needs (a potion of another kind). |

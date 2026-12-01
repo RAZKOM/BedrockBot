@@ -58,6 +58,25 @@ export interface RoundOutcome {
 const sameItem = (a: ItemStack | null | undefined, item: string, aux: number): boolean => !!a && a.name === item && a.metadata === aux && a.count > 0;
 const plain = (s: ItemStack | null | undefined): boolean => (s?.enchants?.length ?? 0) === 0;
 
+/** `n` of a thing in words: `1 stick`, `4 sticks`, `2 healing potions`, `3 blaze powder`. */
+function countWords(n: number, what: string): string {
+  if (n === 1) return `1 ${what}`;
+  if (/(potion|bottle)$/.test(what)) return `${n} ${what}s`;
+  return `${n} ${/(s|dust|powder|sugar|redstone|glowstone|gunpowder)$/.test(what) ? what : `${what}s`}`;
+}
+
+/** What a stand holds, the same things counted together (`4 sticks`, `1 healing potion, 2 sugar`), and how many in all. */
+export function holdsWords(items: readonly ItemStack[]): { text: string; n: number } {
+  const counts = new Map<string, number>();
+  for (const s of items) {
+    const what = s.name === 'potion' || s.name === 'splash_potion' ? potionText({ item: s.name, aux: s.metadata }) : s.name.replace(/^minecraft:/, '').replace(/_/g, ' ');
+    counts.set(what, (counts.get(what) ?? 0) + s.count);
+  }
+  let n = 0;
+  for (const v of counts.values()) n += v;
+  return { text: [...counts].map(([w, c]) => countWords(c, w)).join(', '), n };
+}
+
 /** Player slots (0..35) holding `item:aux`, never an enchanted stack. */
 export function slotsOf(slots: readonly (ItemStack | null)[], item: string, aux?: number): number[] {
   const out: number[] = [];
@@ -78,6 +97,8 @@ export class Brewer {
   /** The fuel left in the stands seen (`x y z` -> brews), for the plan before the next walk. */
   readonly fuelAt = new Map<string, number>();
   readonly stats = { rounds: 0, steps: 0, refused: 0 };
+  /** A request of this round was refused (its prediction rolled back): the model may differ from the server. */
+  private doubt = false;
   /** What the round does now (the job's line). */
   phase = 'idle';
 
@@ -125,6 +146,8 @@ export class Brewer {
     const w = await openScreen(this.d, at, 'brew');
     if (!w) return end({ reason: 'open_failed' });
     this.stats.rounds++;
+    this.doubt = false;
+    const unknown0 = this.d.containers.stats?.unknownSlots ?? 0;
     for (let i = 0; i < 10 && !inv.window(w.id); i++) await this.d.loop.waitTicks(1);
     const win = (): readonly (ItemStack | null)[] => inv.window(w.id)?.slots ?? [];
     const prop = (k: number): number | undefined => this.data.get(w.id)?.get(k);
@@ -135,7 +158,8 @@ export class Brewer {
     try {
       const busy = [0, 1, 2, 3].map((k) => win()[k]).filter((s): s is ItemStack => !!s && s.count > 0);
       if (busy.length > 0) {
-        return end({ reason: 'stand_busy', why: `the brewing stand at ${key} holds ${busy.map((s) => (s.name === 'potion' || s.name === 'splash_potion' ? potionText({ item: s.name, aux: s.metadata }) : `${s.count} ${s.name}`)).join(', ')} already: take it out first` });
+        const h = holdsWords(busy);
+        return end({ reason: 'stand_busy', why: `the brewing stand at ${key} holds ${h.text} already: take ${h.n === 1 ? 'it' : 'them'} out first` });
       }
       // the fuel: what the tank has, and blaze powder lying in the fuel slot
       const tank = (): number => (prop(P_FUEL) ?? 0) + FUEL_STEPS * (win()[W_FUEL]?.name === BLAZE_POWDER ? win()[W_FUEL]!.count : 0);
@@ -149,25 +173,40 @@ export class Brewer {
         const s = pow[0]!;
         const st = inv.slots[s]!;
         const raw = inv.rawItem(0, s);
-        const before = win()[W_FUEL];
-        const r = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: inventorySlot(s, st.stackId), destination: slotInfo(FUEL, W_FUEL, before?.stackId ?? 0) }]);
-        if (!isOk(r)) return end({ reason: 'refused', why: `the brewing stand refused the blaze powder (status ${String(r.status)})` });
+        const before = win()[W_FUEL] ?? null;
+        const beforeRaw = inv.rawItem(w.id, W_FUEL);
+        // the model first, so the response finds each slot it names
         inv.setItem(0, s, st.count > 1 ? { ...st, count: st.count - 1 } : null, raw);
-        // into an empty tank it burns at once (the server's inventory_slot empties the slot); else it waits there
-        for (let i = 0; i < 10 && tank() < steps.length; i++) await this.d.loop.waitTicks(1);
+        inv.setItem(w.id, W_FUEL, before ? { ...before, count: before.count + 1 } : { ...st, count: 1 }, before ? beforeRaw : raw);
+        const r = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: inventorySlot(s, st.stackId), destination: slotInfo(FUEL, W_FUEL, before?.stackId ?? 0) }]);
+        if (!isOk(r)) {
+          inv.setItem(0, s, st, raw);
+          inv.setItem(w.id, W_FUEL, before, beforeRaw);
+          this.doubt = true;
+          return end({ reason: 'refused', why: `the brewing stand refused the blaze powder (status ${String(r.status)})` });
+        }
+        // into an empty tank it burns at once (the tank fills, and the server's inventory_slot empties the slot); else it waits there
+        for (let i = 0; i < 10 && (prop(P_FUEL) ?? 0) < steps.length; i++) await this.d.loop.waitTicks(1);
         if (win()[W_FUEL]?.name === BLAZE_POWDER) ours.add(W_FUEL);
       }
       // the bottles
       this.phase = `putting ${from.length} ${potionText(first.from)}${from.length === 1 ? '' : 's'} in`;
       const actions = from.map((s, j) => ({ type_id: 'place', legacy_type_id: 1, count: 1, source: inventorySlot(s, inv.slots[s]!.stackId), destination: slotInfo(RESULT, j + 1, 0) }));
       const raws = from.map((s) => ({ it: inv.slots[s]!, raw: inv.rawItem(0, s) }));
-      const rb = await this.req.send(actions);
-      if (!isOk(rb)) return end({ reason: 'refused', why: `the brewing stand refused the bottles (status ${String(rb.status)})` });
       from.forEach((s, j) => {
         inv.setItem(0, s, null);
-        if (!win()[j + 1]) inv.setItem(w.id, j + 1, raws[j]!.it, raws[j]!.raw);
-        ours.add(j + 1);
+        inv.setItem(w.id, j + 1, raws[j]!.it, raws[j]!.raw);
       });
+      const rb = await this.req.send(actions);
+      if (!isOk(rb)) {
+        from.forEach((s, j) => {
+          inv.setItem(0, s, raws[j]!.it, raws[j]!.raw);
+          inv.setItem(w.id, j + 1, null);
+        });
+        this.doubt = true;
+        return end({ reason: 'refused', why: `the brewing stand refused the bottles (status ${String(rb.status)})` });
+      }
+      from.forEach((_s, j) => ours.add(j + 1));
       const k = from.length;
       // the steps
       for (const step of steps) {
@@ -177,10 +216,15 @@ export class Brewer {
         this.phase = `brewing ${potionText(step.to)} with ${step.ingredient}`;
         const st = inv.slots[src]!;
         const raw = inv.rawItem(0, src);
-        const ri = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: inventorySlot(src, st.stackId), destination: slotInfo(INPUT, W_INPUT, 0) }]);
-        if (!isOk(ri)) return end({ reason: 'refused', why: `the brewing stand refused the ${step.ingredient} (status ${String(ri.status)})` });
         inv.setItem(0, src, st.count > 1 ? { ...st, count: st.count - 1 } : null, raw);
-        if (!win()[W_INPUT]) inv.setItem(w.id, W_INPUT, { ...st, count: 1 }, raw);
+        inv.setItem(w.id, W_INPUT, { ...st, count: 1 }, raw);
+        const ri = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: 1, source: inventorySlot(src, st.stackId), destination: slotInfo(INPUT, W_INPUT, 0) }]);
+        if (!isOk(ri)) {
+          inv.setItem(0, src, st, raw);
+          inv.setItem(w.id, W_INPUT, null);
+          this.doubt = true;
+          return end({ reason: 'refused', why: `the brewing stand refused the ${step.ingredient} (status ${String(ri.status)})` });
+        }
         ours.add(W_INPUT);
         const doneStep = (): boolean => [...Array(k).keys()].every((j) => sameItem(win()[j + 1], step.to.item, step.to.aux));
         let started = false;
@@ -206,7 +250,10 @@ export class Brewer {
       const fuel = prop(P_FUEL);
       if (fuel !== undefined) this.fuelAt.set(key, fuel + FUEL_STEPS * (win()[W_FUEL]?.name === BLAZE_POWDER ? win()[W_FUEL]!.count : 0));
       await closeScreen(this.d, w.id, w.type);
-      await resyncInventory(this.d, 'the brewed bottles');
+      // the brewed bottles came into the window's model by the server's own inventory_slot (their new kind, stack ids
+      // and wire items) and back by the take-back above: the whole inventory is asked for only when a request was
+      // refused or a response named a slot the model did not expect
+      if (this.doubt || (this.d.containers.stats?.unknownSlots ?? 0) > unknown0) await resyncInventory(this.d, 'the brewed bottles');
       for (let s = 0; s < 9; s++) this.d.hotbar?.noteRaw?.(s, wireItemOf(inv.slots[s], inv.rawItem(0, s)));
       const last = steps[out.steps - 1];
       out.made = last ? slotsOf(inv.slots, last.to.item, last.to.aux).length : 0;
@@ -235,11 +282,14 @@ export class Brewer {
         continue;
       }
       const raw: ItemV4 | undefined = inv.rawItem(window, k);
+      // the model first, so the response finds the player slot it names (the brewed bottle's wire item goes with it)
+      inv.setItem(window, k, null);
+      inv.setItem(0, to, { ...it }, raw);
       const r = await this.req.send([{ type_id: 'place', legacy_type_id: 1, count: it.count, source: slotInfo(container(k), k, it.stackId), destination: inventorySlot(to, undefined) }]);
-      if (isOk(r)) {
-        inv.setItem(window, k, null);
-        inv.setItem(0, to, { ...it }, raw);
-      } else {
+      if (!isOk(r)) {
+        inv.setItem(0, to, null);
+        inv.setItem(window, k, it, raw);
+        this.doubt = true;
         this.log.warn(`brew: taking ${what} back out of the stand refused (${String(r.status)})`);
         stayed.push(what);
       }

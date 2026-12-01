@@ -19,7 +19,7 @@ const v4 = (id: number, count: number, stackId: number): ItemV4 => ({ network_id
 const EMPTY: ItemV4 = { network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0 };
 
 /** A clicker on a full inventory (sticks in the hotbar, cobblestone in the main inventory, bone meal in slot 20). */
-function setup(slots: (ItemV4 | undefined)[]) {
+function setup(slots: (ItemV4 | undefined)[], answer: 'change' | 'same' | 'none' = 'change') {
   const inv = new Inventory(toItem, () => 1n);
   inv.handleInventoryContent({ window_id: 'inventory', input: Array.from({ length: 36 }, (_, i) => slots[i] ?? EMPTY) });
   const p: Vec3 = { x: 1, y: 0, z: 0 };
@@ -48,9 +48,10 @@ function setup(slots: (ItemV4 | undefined)[]) {
         if (name !== 'inventory_transaction') return;
         const slot = (params as { transaction: { transaction_data: { hotbar_slot: number } } }).transaction.transaction_data.hotbar_slot;
         sent.push(`held ${inv.slots[slot]?.name} in ${slot}`);
+        if (answer === 'none') return;
         pending.push(() => {
           const before = block;
-          block = blockInfoOf('dirt');
+          if (answer === 'change') block = blockInfoOf('dirt');
           for (const f of [...fns]) f(p, before, block);
         });
       },
@@ -153,5 +154,21 @@ describe('hotbarRoom and the rate limit', () => {
     expect(r.ok('a')).toBe(false);
     t = 60_000;
     expect(r.ok('a')).toBe(true);
+  });
+});
+
+describe('a click that leaves the block as it is (a glass bottle at water)', () => {
+  it('the same block in the answer is refused for a click that should change it, done for one that keeps it (Realm: rejected 3 times while 3 bottles filled)', async () => {
+    const slots = full();
+    const plain = setup(slots, 'same');
+    expect(await plain.clicker.useOn(plain.p, 'iron_pickaxe', { timeoutTicks: 2 })).toMatchObject({ ok: false, reason: 'rejected' });
+    expect(plain.infos.filter((m) => m.endsWith(': rejected'))).toHaveLength(1);
+    const keeps = setup(slots, 'same');
+    expect(await keeps.clicker.useOn(keeps.p, 'iron_pickaxe', { timeoutTicks: 2, keepsBlock: true })).toMatchObject({ ok: true, slot: 0 });
+    expect(keeps.infos.filter((m) => m.includes('rejected'))).toEqual([]);
+    // BDS sends no answer at all: done too
+    const none = setup(slots, 'none');
+    expect(await none.clicker.useOn(none.p, 'iron_pickaxe', { timeoutTicks: 2, keepsBlock: true })).toMatchObject({ ok: true, slot: 0 });
+    expect(await none.clicker.useOn(none.p, 'iron_pickaxe', { timeoutTicks: 2 })).toMatchObject({ ok: false, reason: 'timeout' });
   });
 });

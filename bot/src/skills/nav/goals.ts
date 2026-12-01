@@ -28,9 +28,9 @@ export interface AnyGoal {
 
 /**
  * Stand in a cell next to block `p` (Baritone's GoalGetToBlock plus the diagonals: one of the 8
- * columns around it with the block at the feet or the head, on top of it, or 2 below it) with the
- * block within `reach` (eye to the closest point, plus the server's corner limit: docs/digging.md)
- * and, when the block has an exposed face at all, an exposed face turned to the eye (from a
+ * columns around it with the block at the feet, at the head or one level under the feet, on top of it, or 2
+ * below it) with the block within `reach` (eye to the closest point, plus the server's corner limit:
+ * docs/digging.md) and, when the block has an exposed face at all, an exposed face turned to the eye (from a
  * diagonal the eye sees two side faces, which walls or glass may cover).
  */
 export interface GetToBlockGoal {
@@ -42,6 +42,12 @@ export interface GetToBlockGoal {
   face?: boolean;
   /** a side cell's feet may be up to this many blocks below p (a chest on a shelf or a pillar above the head; reach still decides). Default 1: p at the feet or the head. */
   low?: number;
+  /**
+   * a side cell's feet may be this many blocks above p: 1 (the default), the block one level under the feet beside
+   * them too (water sunk in a floor, a chest set into it: the bot stands on the floor next to it and clicks its top);
+   * 0, the block at the feet or the head only (an item's pickup box does not reach a level down).
+   */
+  high?: 0 | 1;
 }
 
 /** Any cell with the feet cell at `y`, nearest first. */
@@ -272,6 +278,7 @@ function getToBlockTest(goal: GetToBlockGoal, grid: GoalGrid | undefined, levels
   const t = cell(goal.p);
   const reach = goal.reach ?? DEFAULT_GET_TO_REACH;
   const low = Math.max(1, goal.low ?? 1);
+  const high = goal.high ?? 1;
   /** The face across which (dx, dy, dz) points is exposed: the neighbour is not a full cube. undefined = not loaded. */
   const open = (dx: number, dy: number, dz: number): boolean | undefined => {
     const c = grid?.cls(t.x + dx, t.y + dy, t.z + dz);
@@ -294,8 +301,8 @@ function getToBlockTest(goal: GetToBlockGoal, grid: GoalGrid | undefined, levels
       if (Math.abs(dx) > 1 || Math.abs(dz) > 1) return false;
       if (dx === 0 && dz === 0) {
         if (dy !== 1 && dy !== -2) return false; // on top of it, or under it with the block above the head
-      } else if (dy > 0 || dy < -low) {
-        return false; // a side cell: the block at the feet or at the head
+      } else if (dy > high || dy < -low) {
+        return false; // a side cell: the block at the feet, at the head, or one level under the feet
       }
       const eye = { x: x + 0.5, y: feet + EYE_HEIGHT, z: z + 0.5 };
       if (!checkReach(eye, t, reach).ok) return false;
@@ -309,7 +316,7 @@ function getToBlockTest(goal: GetToBlockGoal, grid: GoalGrid | undefined, levels
       if (eye.z > t.z + 1 && open(0, 0, 1)) return true;
       return false;
     },
-    // the feet levels done accepts: t.y - low (a side cell) or t.y - 2 (under it) .. t.y + 1 (on top of it)
+    // the feet levels done accepts: t.y - low (a side cell) or t.y - 2 (under it) .. t.y + 1 (on top of it, a side cell over it)
     h: (x, y, z) => columnH(Math.max(0, octile(t.x - x, t.z - z) - SQRT2), 0, levelsOff(y, t.y - Math.max(low, 2), t.y + 1), levels),
   };
 }

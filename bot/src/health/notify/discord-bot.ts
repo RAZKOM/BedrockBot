@@ -253,7 +253,10 @@ export class DiscordBot {
       tier: 'more',
       group: 'info',
       example: '!discord add 111111111111111111 member',
-      run: ({ reply, args }) => {
+      run: ({ reply: say, args }) => {
+        // every line of !discord goes back to whoever asked and nowhere else (people's names, Discord ids, gamertags):
+        // never the public chat, also when it comes late (the lists come after a Discord call; a late line is quiet)
+        const reply = (l: string, tag?: TagLike): void => say(l, { level: typeof tag === 'string' ? tag : (tag?.level ?? 'normal'), to: 'own' });
         const sub = (args[0] ?? 'status').toLowerCase();
         this.reload();
         if (sub === 'status') {

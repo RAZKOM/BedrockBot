@@ -55,3 +55,28 @@ On BDS 1.26.60.6 (bds-craft), with a table and 15 bookshelves and a stand set by
   crafted ingredients come from `!craft` first; the Nether ones (nether wart, blaze rods, ghast tears, magma cream)
   from the player.
 - The stand's fuel is remembered only for the stands seen in this run; a stand never seen asks for one blaze powder.
+
+## Addendum: water a level down
+
+On a Realm a `!brew` walked to water sunk in a floor with nothing under the floor, and found no way: the walk's goal
+(`getToBlock`, next to the block in reach) took a side cell only where the block was at the feet or at the head, so
+water one level under the feet, beside them, had no cell at all. The plain walk and the dig way each ended at once (225
+nodes), and the falls that hurt then searched everything below, into unloaded world: about 1.9 M nodes and 15 s before
+`could not get to the water`. A player just stands on the floor beside the water and fills the bottle.
+
+1. **The goal.** A side cell's feet may be one level above the block (`high`, default 1), the block still in reach and,
+   when it has an exposed face, that face turned to the eye: water sunk in a floor, a chest set into it. Every
+   `getToBlock` caller was checked: the walks to blocks the bot uses (water, a table, a stand, a furnace, a chest, a
+   crop, a dig target) take it as it is; the walk to an item on the ground (`collect`) and the navigator's own goals
+   beside a cell (the perch ring, the look beside, the beside ring) keep `high: 0`, as an item's pickup box and a cell
+   to stand next to do not reach down a level.
+2. **The bound.** When the plain walk or the dig way ended an exhaustive `none` that touched no unloaded world, the
+   falls that hurt search only within a near walk's range round the bot (docs/dev/pathfinding.md "A near walk has a
+   bound", "After a closed level").
+
+Measured: the guard unit test (water one level under a floor in the air, the bot 6 blocks away) finds the side cell in
+under 1 000 nodes; a goal no cell serves (with `high: 0`) ends `unreachable` in 3 plans of under 20 000 nodes, none
+touching unloaded world, the body never leaving the floor. On bds-craft, `!brew healing 3` with the water sunk in the
+floor 3 blocks away: 3 potions in 42 s, as before; 6 blocks away: 3 potions in 45 s, the walk to the water one plan
+(5.1 blocks in 30 ticks), with no unknown slot, no inventory resync and no refused bottle click in the log.
+

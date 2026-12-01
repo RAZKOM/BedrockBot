@@ -39,6 +39,8 @@ function rig(
     refuse?: (cmd: string) => string | undefined;
     /** A command the fake server never answers (the runner waiting for room or for its timeout). */
     hang?: (cmd: string) => boolean;
+    /** Where the server takes commands (default: the loaded world, within 100 of 0 0). */
+    reach?: (x: number, z: number) => boolean;
   } = {},
 ) {
   const { conn } = connSetup();
@@ -87,6 +89,11 @@ function rig(
           };
         const w = cmd.split(' ');
         let n = 0;
+        if (w[0] === '/testforblock') {
+          const q = v(w, 1);
+          if (!(o.reach ?? ((x: number, z: number) => Math.abs(x) <= 100 && Math.abs(z) <= 100))(q.x, q.z)) return { ok: false, successCount: 0, messageId: 'commands.generic.outOfWorld', params: [], ms: 2 };
+          return nameAt(q.x, q.y, q.z) === w[4] ? { ok: true, successCount: 1, messageId: 'commands.testforblock.success', params: [], ms: 2 } : { ok: false, successCount: 0, messageId: 'commands.testforblock.failed.tile', params: [], ms: 2 };
+        }
         if (w[0] === '/fill') {
           each(v(w, 1), v(w, 4), (x, y, z) => {
             if (nameAt(x, y, z) !== w[7]) n++;
@@ -199,7 +206,8 @@ function rig(
     },
   };
   const processes = new ProcessManager();
-  let pos: Vec3 = { x: -50.5, y: 61, z: -50.5 };
+  // off every box of the cases, and within 4 chunks of them (beyond that the server is asked first: the reach case)
+  let pos: Vec3 = { x: -20.5, y: 61, z: -20.5 };
   const d = {
     chat,
     task: {},
@@ -300,7 +308,9 @@ describe('!fill, !empty and !undo: the preview first, yes runs it, undo puts it 
     const fills = r.sent.filter((c) => c.startsWith('/fill'));
     expect(fills).toHaveLength(8);
     expect(fills[0]).toBe('/fill 0 50 0 49 59 49 air'); // the top layer first
-    expect(r.sent.indexOf(fills[0]!)).toBe(8); // after every save
+    expect(r.sent.filter((c) => !c.startsWith('/testforblock')).indexOf(fills[0]!)).toBe(8); // after every save
+    // the far corners asked first (3 beyond 4 chunks of the bot), before any save
+    expect(r.sent.slice(0, 3)).toEqual(['/testforblock 99 40 99 air', '/testforblock 0 40 99 air', '/testforblock 99 40 0 air']);
     expect(ok.at(-1)).toMatch(/^empty: done: 200000 blocks in \d+\.\d s \(8 commands; saving for !undo took/);
     expect(r.book.lastUndo()?.parts.map((p) => p.name)).toEqual(['bbundo_1_1', 'bbundo_1_2', 'bbundo_1_3', 'bbundo_1_4', 'bbundo_1_5', 'bbundo_1_6', 'bbundo_1_7', 'bbundo_1_8']);
     expect(r.nameAt(10, 45, 10)).toBe('air');
@@ -344,13 +354,40 @@ describe('!fill, !empty and !undo: the preview first, yes runs it, undo puts it 
     expect(b.outcomes[0]).toMatchObject({ state: 'failed', got: 0, wanted: 1 });
   });
 
+  it('a box past the server\'s reach: its far corner asked first, refused before any save with what to do; within the reach done', async () => {
+    // the server takes commands within 4 chunks of the bot's chunk (the Realm's and BDS's default)
+    const r = rig({ reach: (x, z) => (Math.floor(x / 16) + 2) ** 2 + (Math.floor(z / 16) + 2) ** 2 <= 16 });
+    const out = await r.send('!fill 0 60 0 40 60 4 glass yes');
+    expect(out.at(-1)).toBe("fill: cannot run it: 40 0 is out of the server's reach from me (65 blocks): move me to the box's middle (!goto 20 61 2), then ask again; nothing was changed");
+    expect(r.sent).toEqual(['/testforblock 40 60 0 air']); // one corner a chunk
+    expect(r.book.undos()).toHaveLength(0);
+    expect(r.outcomes[0]).toMatchObject({ state: 'failed' });
+    expect(r.nameAt(20, 60, 2)).toBe('dirt');
+    // !structure save: the same, nothing saved
+    const s = await r.send('!structure save hut 0 60 0 40 61 4');
+    expect(s.at(-1)).toBe("structure: cannot run it: 40 0 is out of the server's reach from me (65 blocks): move me to the box's middle (!goto 20 61 2), then ask again; nothing was saved");
+    expect(r.sent.filter((c) => c.startsWith('/structure'))).toEqual([]);
+    // moved to the middle: the box is within 4 chunks, nothing asked, done
+    r.moveTo({ x: 20.5, y: 61, z: 10.5 });
+    const ok = await r.send('!fill 0 60 0 40 60 4 glass yes');
+    expect(ok.at(-1)).toMatch(/^fill: done: 205 blocks/);
+    expect(r.sent.slice(2)).toEqual(['/structure save bbundo_1 0 60 0 40 60 4 false disk true', '/fill 0 60 0 40 60 4 glass']);
+  });
+
+  it('a box a little past 4 chunks on a server that reaches farther: asked, then done', async () => {
+    const r = rig({ reach: () => true });
+    const ok = await r.send('!fill 0 60 0 70 60 4 glass yes');
+    expect(ok.at(-1)).toMatch(/^fill: done: 355 blocks/);
+    expect(r.sent.filter((c) => c.startsWith('/testforblock'))).toEqual(['/testforblock 70 60 0 air']);
+  });
+
   it('a part refused after others: partly done, with what !undo does', async () => {
     let n = 0;
     const r = rig({
       refuse: (c) => (c.startsWith('/fill') && ++n === 3 ? 'commands.fill.outOfWorld' : undefined),
     });
     const said = await r.send('!fill 0 40 0 99 49 99 glass yes');
-    expect(said.at(-1)).toBe('fill: 2 of 4 parts done, then the server refused part 3: that place is not loaded: !goto near it (commands.fill.outOfWorld); !undo puts back what changed');
+    expect(said.at(-1)).toBe("fill: 2 of 4 parts done, then the server refused part 3: out of the server's reach from me: move me to the box's middle, or split the box (commands.fill.outOfWorld); !undo puts back what changed");
     expect(r.outcomes[0]).toMatchObject({
       state: 'partial',
       got: 2,

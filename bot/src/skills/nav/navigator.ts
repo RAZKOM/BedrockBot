@@ -38,6 +38,7 @@ import { trappedWhy, waterDigConditions } from './digout.ts';
 import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BACK, clearlyShorter, nearestOnWay, nodeOnWay, wayActions, wayBlocks, wayBroken, wayFrom } from './way.ts';
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, type DigWayLevel } from './digway.ts'; // the long dig search
 import { isNaturalTerrain } from '../place/scaffold.ts';
+import { nearWay } from './nearway.ts';
 import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
@@ -447,6 +448,11 @@ interface Active {
   lastMain: PathResult['status'] | undefined;
   /** the goto's partial plans led back and forth (no way on in the loaded world, as an exhaustive `none`). */
   looped: boolean;
+  /**
+   * a level's search ended an exhaustive `none` that touched no unloaded world: the loaded world round the body is closed
+   * and the goal is not in it. The falls that hurt (level 2) then plan within a near walk's bound (closedBound).
+   */
+  closed?: boolean;
   opts: Required<Omit<GotoOptions, 'way' | 'resume' | 'maxWay' | 'digWay'>> & Pick<GotoOptions, 'maxWay' | 'digWay'>;
   pathOpts: PathOptions;
   path: PathNode[];
@@ -668,8 +674,8 @@ function perchRing(pg: { x: number; y: number; z: number; block: Vec3 }): NavGoa
   // next to the goal's cell, the air over the fence, with no face asked (it has none). That takes a side cell at the
   // fence's level (the ground beside a post) and one at the goal's level (a deck the post stands in: on the block's
   // own goal, a side cell over the block is never done, and a walk switched there by a failure had no end at all)
-  if (pg.block.y === pg.y) return { type: 'getToBlock', p: { ...pg.block } };
-  return { type: 'getToBlock', p: { x: pg.x, y: pg.y, z: pg.z }, face: false };
+  if (pg.block.y === pg.y) return { type: 'getToBlock', p: { ...pg.block }, high: 0 };
+  return { type: 'getToBlock', p: { x: pg.x, y: pg.y, z: pg.z }, face: false, high: 0 };
 }
 
 /** The coarse modes a goto's corridors plan in (the modes a failed waypoint's portal is marked for). */
@@ -1641,7 +1647,7 @@ export class Navigator {
       kind = 'no entry';
       what = shut.name;
       why = `${shut.name}: a cell the walk never enters`;
-      goal = { type: 'getToBlock', p, face: false };
+      goal = { type: 'getToBlock', p, face: false, high: 0 };
     } else if (c.boxes.length > 0) {
       if (isNaturalTerrain(c.name) && (a.opts.allowBreak || this.digWayOn(a))) {
         a.beside = null; // dug into, as before
@@ -1649,7 +1655,7 @@ export class Navigator {
       }
       kind = 'solid';
       why = c.fullCube ? `inside ${c.name}` : `inside ${c.name}, no room for a body in it`;
-      goal = c.fullCube ? { type: 'getToBlock', p } : { type: 'getToBlock', p, face: false };
+      goal = c.fullCube ? { type: 'getToBlock', p, high: 0 } : { type: 'getToBlock', p, face: false, high: 0 };
     } else if (head.boxes.length > 0 && !head.liquid && under.boxes.length > 0) {
       if (a.opts.allowBreak && isNaturalTerrain(head.name)) {
         a.beside = null; // its head block dug out, as before
@@ -1657,7 +1663,7 @@ export class Navigator {
       }
       kind = 'no head room';
       why = `no head room: ${head.name} over it`;
-      goal = { type: 'getToBlock', p, face: false };
+      goal = { type: 'getToBlock', p, face: false, high: 0 };
     } else {
       if (a.opts.allowPlace) {
         a.beside = null; // the pillar's search, as before
@@ -1768,7 +1774,7 @@ export class Navigator {
     b.ring = true;
     if (!any) return false;
     b.why = 'in the air: the walk ends next to it';
-    a.planGoal = { type: 'getToBlock', p: { x: b.x, y: b.y, z: b.z }, face: false };
+    a.planGoal = { type: 'getToBlock', p: { x: b.x, y: b.y, z: b.z }, face: false, high: 0 };
     a.noProgress = undefined;
     a.partialFrom.clear();
     a.offPathFrom.clear();
@@ -2490,10 +2496,27 @@ export class Navigator {
       o.costs = { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) };
     }
     if (o.falls) o.falls = a.level < 2 ? harmlessFalls(o.falls) : lastResortFalls(o.falls, dig);
+    if (a.level === 2) this.closedBound(a, o);
     // at the last level, a goal in unloaded world with no partial end worth walking is headed for by the
     // frontier end (a few legs a goto: the loaded world moves with the body and the next one may lead back)
     if (this.nextLevel(a) === undefined && a.frontierLegs < FRONTIER_MAX_LEGS) o.frontier = true;
     else delete o.frontier;
+  }
+
+  /**
+   * docs/dev/pathfinding.md "A near walk has a bound": a goto whose lower levels found the loaded world round the body
+   * closed (Active.closed) plans the falls that hurt within a near walk's range of the body (nearWay to the goal, as a
+   * radius: PathOptions.maxRange), unless the goto has a bound of its own. Off a closed perch (a floor in the air, a
+   * tower top) a fall that hurts opens the whole world below: a goal 5 blocks off with no cell to stand in searched
+   * 1.2 M nodes into unloaded world, about 15 s (decision 0163, "Addendum: water a level down"). A range, not a cost:
+   * a fall's HP is priced at hundreds of ticks while the dig way is open, so a cost bound would be no bound.
+   */
+  private closedBound(a: Active, o: PathOptions): void {
+    if (!a.closed || o.maxCost !== undefined) return;
+    const gp = goalPoint(a.planGoal);
+    if (!gp) return;
+    const p = this.loop.state.pos;
+    o.maxRange = { x: p.x, z: p.z, r: nearWay(p, { x: gp.x, y: gp.y ?? p.y, z: gp.z }) };
   }
 
   /** the level after the goto's own, undefined at the last one. */
@@ -3009,6 +3032,7 @@ export class Navigator {
       maxNodes: this.pathOpts.maxNodes ?? (main ? Math.round(b.mainNodes * (a.big ? BIG_SEARCH : 1) * (a.scale ?? 1)) : b.segmentNodes),
       maxMs: this.pathOpts.maxMs ?? (main ? Math.round(b.mainMs * (a.big ? BIG_SEARCH : 1) * (a.scale ?? 1)) : b.segmentMs),
       ...(o.maxCost !== undefined ? { maxCost: o.maxCost } : {}),
+      ...(o.maxRange ? { maxRange: { ...o.maxRange } } : {}),
       allowBreak: o.allowBreak ?? false,
       allowPlace: o.allowPlace ?? false,
       allowOpen: o.allowOpen ?? false,
@@ -3310,6 +3334,7 @@ export class Navigator {
         return false;
       }
       a.why = this.noPathWhy(res);
+      if (!res.unknown && !res.limited) a.closed = true; // the loaded world round the body is closed (closedBound)
       if (this.perchBeside(a, a.why) || this.besideRing(a, a.why)) {
         // no way onto the goal's top: beside it, at the same level (or next to an air cell)
         this.loop.release();

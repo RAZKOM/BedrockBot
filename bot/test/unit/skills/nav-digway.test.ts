@@ -290,6 +290,43 @@ describe('Track W3 navigator: the levels, closed loop', () => {
   });
 });
 
+describe('the falls that hurt after a closed level: within the bound of a near walk (decision 0163, "Addendum: water a level down")', () => {
+  /** A stone floor in the air (feet -49 on it, 11 over the flat ground, a fall of 8 HP) with water sunk in it at (6, -50, 0). */
+  function floorInTheAir(): { gen: GenWorld; water: Vec3 } {
+    const gen = flatGen();
+    gen.fill({ x: -3, y: -50, z: -4 }, { x: 8, y: -50, z: 4 }, 'stone');
+    const water = { x: 6, y: -50, z: 0 };
+    gen.put(water.x, water.y, water.z, 'water');
+    return { gen, water };
+  }
+
+  it('a goal with no cell to stand in, 6 off a floor in the air: unreachable after bounded plans, none into the world below (Realm: 1.2 M nodes, 15 s)', async () => {
+    const { gen, water } = floorInTheAir();
+    const run = await drive(gen, { x: 0.5, y: -49, z: 0.5 }, { type: 'getToBlock', p: water, reach: 3.5, high: 0 }, { digWay: true, maxTicks: 1200 });
+    expect(run.result?.ok, run.info.join('\n')).toBe(false);
+    expect(run.info.some((l) => l.includes('no way without a fall that hurts'))).toBe(true);
+    const plans = run.skills.status().lastGoto!.plans;
+    expect(plans.length).toBeGreaterThanOrEqual(3);
+    for (const p of plans) {
+      expect(p.expanded).toBeLessThan(20_000);
+      expect(p.unknown ?? false).toBe(false);
+      expect(p.limited ?? false).toBe(false);
+    }
+    expect(run.ticks).toBeLessThan(200);
+    expect(run.pos.y).toBeCloseTo(-49, 3); // never jumped off
+  });
+
+  it('the same water with the cells a level over it: reached on the floor beside it, no level above the first', async () => {
+    const { gen, water } = floorInTheAir();
+    const run = await drive(gen, { x: 0.5, y: -49, z: 0.5 }, { type: 'getToBlock', p: water, reach: 3.5 }, { digWay: true });
+    expect(run.result, run.info.join('\n')).toEqual({ ok: true });
+    expect(run.pos.y).toBeCloseTo(-49, 3);
+    expect(Math.max(Math.abs(Math.floor(run.pos.x) - water.x), Math.abs(Math.floor(run.pos.z) - water.z))).toBe(1);
+    expect(run.skills.status().lastGoto!.plans[0]!.status).toBe('found');
+    expect(run.info.some((l) => l.includes('no way without'))).toBe(false);
+  });
+});
+
 describe('Track W3 guards (decision 0070 "W3")', () => {
   const DOC = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
   const ADR = readFileSync(new URL('../../../../docs/decisions/0070-water-travel.md', import.meta.url), 'utf8');

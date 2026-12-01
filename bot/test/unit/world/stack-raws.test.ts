@@ -8,7 +8,10 @@ import { swapSlots } from '../../../src/chat/commands-fly.ts';
 import { RocketHand } from '../../../src/skills/fly/rocket.ts';
 import { wireItemOf } from '../../../src/skills/place/place.ts';
 import { StackRequests } from '../../../src/skills/survival/screen.ts';
-import { Containers, type StackResponse } from '../../../src/world/containers.ts';
+import { brewSteps, POTIONS } from '../../../src/skills/brew/recipes.ts';
+import { Brewer } from '../../../src/skills/brew/brewer.ts';
+import { Enchanter, type ScreenDeps } from '../../../src/skills/enchant/enchanter.ts';
+import { Containers, windowSlotOf, type StackResponse } from '../../../src/world/containers.ts';
 import { Hotbar } from '../../../src/world/hotbar.ts';
 import { Inventory, rawLike, WINDOW_ARMOR } from '../../../src/world/inventory.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
@@ -19,7 +22,11 @@ const DIRT = 3;
 const BOX = 205;
 const ELYTRA = 574;
 const CHEST = 347;
-const NAMES: Record<number, string> = { [ROCKET]: 'firework_rocket', [DIRT]: 'dirt', [BOX]: 'undyed_shulker_box', [ELYTRA]: 'elytra', [CHEST]: 'iron_chestplate' };
+const PICK = 257;
+const LAPIS = 414;
+const POTION = 426;
+const WART = 294;
+const NAMES: Record<number, string> = { [ROCKET]: 'firework_rocket', [DIRT]: 'dirt', [BOX]: 'undyed_shulker_box', [ELYTRA]: 'elytra', [CHEST]: 'iron_chestplate', [PICK]: 'iron_pickaxe', [LAPIS]: 'lapis_lazuli', [POTION]: 'potion', [WART]: 'nether_wart' };
 const FIREWORKS = { version: 1, nbt: { type: 'compound', name: '', value: { Fireworks: { type: 'compound', value: { Flight: { type: 'byte', value: 1 } } } } } };
 type Wire = ItemV4 & { extra: { has_nbt: number | boolean; nbt?: unknown; can_place_on: unknown[]; can_destroy: unknown[] } };
 const wire = (id: number, count: number, stackId: number, nbt?: unknown): Wire => ({
@@ -222,5 +229,174 @@ describe('Track F12: wire items follow the bot’s own stack requests', () => {
     expect(warns).toEqual([]);
     // the worn piece keeps its wire item (the elytra's durability NBT) with the stack
     expect(s.inv.rawItem(WINDOW_ARMOR, 1)).toMatchObject({ network_id: ELYTRA, stack_id: 50 });
+  });
+});
+
+// ---- the enchanting table and the brewing stand: every slot a response names is one the model holds -------------------
+// On the Realm each enchant logged `item_stack_response ...: 1 items in unknown slot 59:14` (and 59:15, 0:9, 0:15) and each
+// brew `... unknown slot 0:5` (0:9, 0:15), then asked the server for the whole inventory: a response names the table's
+// item by enchanting_input slot 14 where the window's model holds it at 0 (the lapis 15 at 1), and the bottles and the
+// items taken back went into the model only after the response. The fake server below answers as the Realm's responses
+// did: each container a place touched, with the slot's count and stack id after it.
+
+const potionWire = (aux: number, sid: number): Wire => ({ ...wire(POTION, 1, sid), metadata: aux });
+
+/** A server for the screen at `at` (window `win`): it answers places, opens and closes, and brews in `brewTicks`. */
+function screenServer(s: ReturnType<typeof setup>, o: { block: string; windowType: string; win: number; slots: number; level?: number; brewTicks?: number }) {
+  const at = { x: 4, y: 64, z: 0 };
+  const truth = new Map<string, { net: number; aux: number; count: number; sid: number }>();
+  const key = (cid: string, slot: number): string => (cid === 'hotbar' || cid === 'inventory' ? `p:${slot}` : `${cid}:${slot}`);
+  for (let i = 0; i < 36; i++) {
+    const r = s.inv.rawItem(0, i);
+    if (r && r.network_id !== 0) truth.set(`p:${i}`, { net: r.network_id, aux: r.metadata, count: r.count, sid: r.stack_id ?? 0 });
+  }
+  let sid = 900;
+  let tick = 0;
+  const timers: { at: number; fn: () => void }[] = [];
+  const resyncs: string[] = [];
+  s.inv.resyncer = (why) => {
+    resyncs.push(why);
+    // the server's whole inventory, as it holds it
+    const input: Wire[] = Array.from({ length: 36 }, (_, i) => {
+      const t = truth.get(`p:${i}`);
+      return t ? { ...wire(t.net, t.count, t.sid), metadata: t.aux } : AIR;
+    });
+    s.inv.handleInventoryContent({ window_id: 'inventory', input });
+  };
+  const queue = s.src.queue.bind(s.src);
+  s.src.queue = (name: string, params: Record<string, unknown>) => {
+    queue(name, params);
+    if (name === 'inventory_transaction') {
+      queueMicrotask(() => {
+        s.src.receive('container_open', { window_id: o.win, window_type: o.windowType, coordinates: at, runtime_entity_id: -1n });
+        s.inv.handleInventoryContent({ window_id: o.win, input: Array.from({ length: o.slots }, () => AIR) });
+      });
+    }
+    if (name === 'container_close') queueMicrotask(() => s.src.receive('container_close', { window_id: o.win, window_type: o.windowType, server: false }));
+    if (name !== 'item_stack_request') return;
+    const req = (params.requests as { request_id: number; actions: Record<string, unknown>[] }[])[0]!;
+    const touched = new Map<string, Map<number, { count: number; sid: number }>>();
+    const note = (cid: string, slot: number): void => {
+      const t = truth.get(key(cid, slot));
+      const m = touched.get(cid) ?? new Map<number, { count: number; sid: number }>();
+      touched.set(cid, m);
+      m.set(slot, { count: t?.count ?? 0, sid: t?.sid ?? 0 });
+    };
+    for (const a of req.actions) {
+      if (a.type_id !== 'place') continue;
+      const src = a.source as { slot_type: { container_id: string }; slot: number };
+      const dst = a.destination as { slot_type: { container_id: string }; slot: number };
+      const n = a.count as number;
+      const from = truth.get(key(src.slot_type.container_id, src.slot))!;
+      const to = truth.get(key(dst.slot_type.container_id, dst.slot));
+      from.count -= n;
+      if (from.count <= 0) truth.delete(key(src.slot_type.container_id, src.slot));
+      if (to) to.count += n;
+      else truth.set(key(dst.slot_type.container_id, dst.slot), { net: from.net, aux: from.aux, count: n, sid: ++sid });
+      note(src.slot_type.container_id, src.slot);
+      note(dst.slot_type.container_id, dst.slot);
+      // the ingredient in: the brew starts, and after brewTicks the bottles change in place (the window's inventory_slot)
+      if (dst.slot_type.container_id === 'brewing_input' && o.brewTicks) {
+        s.src.receive('container_set_data', { window_id: o.win, property: 0, value: 400 });
+        timers.push({
+          at: tick + o.brewTicks,
+          fn: () => {
+            for (const k of [1, 2, 3]) {
+              const b = truth.get(`brewing_result:${k}`);
+              if (!b) continue;
+              b.aux = 4;
+              b.sid = ++sid;
+              s.inv.handleInventorySlot({ window_id: o.win, slot: k, item: potionWire(4, b.sid) });
+            }
+            truth.delete('brewing_input:0');
+            s.inv.handleInventorySlot({ window_id: o.win, slot: 0, item: AIR });
+            s.src.receive('container_set_data', { window_id: o.win, property: 0, value: 0 });
+          },
+        });
+      }
+    }
+    const containers = [...touched].map(([cid, m]) => ({ slot_type: { container_id: cid }, slots: [...m].map(([slot, v]) => ({ slot, hotbar_slot: slot, count: v.count, item_stack_id: v.sid })) }));
+    queueMicrotask(() => s.src.receive('item_stack_response', { responses: [ok(req.request_id, containers)] }));
+  };
+  const deps: ScreenDeps = {
+    source: s.src,
+    loop: {
+      state: { pos: { x: 4.5, y: 64, z: 2.5 }, ready: true },
+      setCommand: () => undefined,
+      waitTicks: async (n: number) => {
+        for (let i = 0; i < n; i++) {
+          tick++;
+          for (const t of timers.filter((x) => x.at <= tick)) {
+            timers.splice(timers.indexOf(t), 1);
+            t.fn();
+          }
+          await Promise.resolve();
+          await Promise.resolve();
+        }
+      },
+    },
+    world: { blockAt: () => ({ name: o.block }) as never, chunks: { runtimeIdAt: () => 1 }, inventory: s.inv, self: { level: o.level ?? 0 } },
+    containers: s.ctr,
+  };
+  return { deps, at, truth, resyncs };
+}
+
+describe('the enchanting table and the brewing stand: the responses find every slot they name (no resync)', () => {
+  it('the screen slots a response names: enchanting_input 14 is window slot 0, enchanting_lapis 15 is 1, the stand its own', () => {
+    expect([windowSlotOf('enchanting_input', 14), windowSlotOf('enchanting_lapis', 15), windowSlotOf('brewing_result', 2), windowSlotOf('brewing_input', 0), windowSlotOf('hotbar', 5), windowSlotOf(7, 3)]).toEqual([0, 1, 2, 0, 5, 3]);
+  });
+
+  it('an enchanted pickaxe the table offers nothing for, and 3 lapis: in and back out, no "unknown slot", no resync', async () => {
+    const warns: string[] = [];
+    const s = setup([wire(PICK, 1, 10)], { 9: wire(LAPIS, 3, 11) }, warns);
+    const w = screenServer(s, { block: 'enchanting_table', windowType: 'enchantment', win: 59, slots: 2, level: 30 });
+    const e = new Enchanter(w.deps);
+    const out = await e.enchant(w.at, 0, { kind: 'best' });
+    e.dispose();
+    expect(out).toMatchObject({ ok: false, reason: 'no_offers' });
+    expect(warns).toEqual([]);
+    expect(s.ctr.stats.unknownSlots).toBe(0);
+    expect(w.resyncs).toEqual([]);
+    // the model is what the server holds: the pickaxe and the lapis back where they were, with the server's stack ids
+    expect([s.inv.slots[0], s.inv.slots[9]].map((x) => x && `${x.name} ${x.count} ${String(x.stackId)}`)).toEqual([`iron_pickaxe 1 ${w.truth.get('p:0')!.sid}`, `lapis_lazuli 3 ${w.truth.get('p:9')!.sid}`]);
+    expect(s.inv.window(59)?.slots.filter(Boolean) ?? []).toEqual([]);
+  });
+
+  it('three water bottles and nether wart at a stand: in, brewed, back out with the brew\'s stack ids, no "unknown slot", no resync', async () => {
+    const warns: string[] = [];
+    const s = setup([wire(WART, 2, 20)], { 9: potionWire(0, 21), 15: potionWire(0, 22), 21: potionWire(0, 23) }, warns);
+    const w = screenServer(s, { block: 'brewing_stand', windowType: 'brewing_stand', win: 60, slots: 5, brewTicks: 400 });
+    const b = new Brewer(w.deps);
+    s.src.receive('container_set_data', { window_id: 60, property: 1, value: 18 }); // the stand's fuel, before it opens
+    const out = await b.round(w.at, brewSteps({ potion: POTIONS[0]!, splash: false }).slice(0, 1), 3, () => false);
+    b.dispose();
+    expect({ ...out, ms: 0 }).toMatchObject({ ok: true, steps: 1, made: 3 });
+    expect(warns).toEqual([]);
+    expect(s.ctr.stats.unknownSlots).toBe(0);
+    expect(w.resyncs).toEqual([]);
+    const bottles = s.inv.slots.flatMap((x, i) => (x?.name === 'potion' ? [`${i} ${x.metadata} ${String(x.stackId)} ${String(s.inv.rawItem(0, i)?.metadata)}`] : []));
+    const server = [...w.truth].filter(([k, v]) => k.startsWith('p:') && v.net === POTION).map(([k, v]) => `${k.slice(2)} ${v.aux} ${v.sid} ${v.aux}`);
+    expect(bottles.sort()).toEqual(server.sort());
+    expect(s.inv.slots[0]).toMatchObject({ name: 'nether_wart', count: 1 });
+  });
+
+  it('a refused take-back puts the prediction back and asks for the whole inventory', async () => {
+    const warns: string[] = [];
+    const s = setup([wire(PICK, 1, 10)], { 9: wire(LAPIS, 3, 11) }, warns);
+    const w = screenServer(s, { block: 'enchanting_table', windowType: 'enchantment', win: 61, slots: 2, level: 30 });
+    // the server refuses the lapis coming back out
+    const answer = s.src.receive.bind(s.src);
+    s.src.receive = (name: string, p: object) => {
+      const r = (p as { responses?: StackResponse[] }).responses?.[0];
+      if (name === 'item_stack_response' && r?.containers?.some((c) => c.slot_type.container_id === 'enchanting_lapis' && c.slots[0]!.count === 0)) {
+        return answer(name, { responses: [{ status: 'error', request_id: r.request_id }] });
+      }
+      answer(name, p);
+    };
+    const e = new Enchanter(w.deps);
+    const out = await e.enchant(w.at, 0, { kind: 'best' });
+    e.dispose();
+    expect(out.left).toBe('3 lapis_lazuli');
+    expect(w.resyncs).toEqual(['the table']);
   });
 });

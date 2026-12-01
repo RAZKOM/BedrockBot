@@ -87,6 +87,8 @@ before Run now, and Run now sends the command with `yes`.
 | `fill: cannot run it: Alex is in or on the box (at 2 60 2): ask them to step off, then ask again` | Nobody may stand in or on a box that changes. |
 | `fill: cannot run it: I am in or on the box (...): move me off it first (!goto), then ask again` | Move the bot off the box. |
 | `fill: cannot run it: the box is not loaded (...): !goto near it first, then ask again` | The bot only changes what it can see: bring it near. |
+| `fill: cannot run it: I do not have that part of the world from the server yet (...): wait a moment, then ask again` | The bot is near, but that part of the world has not reached it yet. |
+| `fill: cannot run it: 140 30 is out of the server's reach from me (134 blocks): move me to the box's middle (!goto 120 64 15), then ask again; nothing was changed` | The server only runs commands in the part of the world it keeps running round a player: on most servers 4 chunks (64 blocks or so) round the bot. Move the bot to the middle of the box, or (`split the box`) do it in smaller boxes. |
 | `fill: cannot run it: the box overlaps the build running at ... (...): !build stop first, or pick another box` | The builder is working there: stop it or pick another box. |
 | `fill: cannot run it: no block called "stoen" (a block id such as oak_planks, stone or glass)` | Use the block's id. |
 | `fill: nothing to change (75 already as asked)` | The box is already like that. |

@@ -1699,6 +1699,18 @@ once more after 10 ticks (leaves decay), then skips it; the feller tries its nex
 short way reaches is found as before (the same path: the bound is above its cost). A walk to anything far (a `!goto`, a
 tree 40 blocks off, the miner's walk to an ore) has no bound.
 
+**After a closed level.** Decision record: [../decisions/0163-enchanting-and-brewing.md](../decisions/0163-enchanting-and-brewing.md)
+"Addendum: water a level down". When the plain walk (level 0) or the dig way (level 1) ended an exhaustive `none` that
+touched no unloaded world and hit no budget, the way to the goal is closed where the bot can walk; the falls that hurt
+(level 2) are the last thing left, and a way down that hurts is worth a near way only. So level 2 then searches within
+`PathOptions.maxRange`: a disc round the bot's column of radius `nearWay(bot, goal)` (the same 3 x the straight line +
+16 blocks, at least 24). It is a horizontal range, not a cost: a fall that hurts costs its blocks plus 400 a hit point
+while the dig way is on (`DIG_WAY_HP_COST`), so a cost bound would cut off the very drops this level is for. Without it, a
+goal nobody could stand by (water sunk in a floor in the air: a `!brew` on the Realm) took level 2 through the whole
+world below: 391 593 nodes, then 4 x the budget into unloaded chunks (1 214 456 nodes), then 264 197, about 15 s, before
+`unreachable`. With it the same case (the guard test in nav-digway.test.ts) ends `unreachable` in 3 plans of under
+20 000 nodes each, none touching unloaded world. A walk that passes its own `maxWay` keeps that bound instead.
+
 ## Long trips: the coarse layer
 
 Decision [0066](../decisions/0066-coarse-layer.md). A goto whose goal is farther than `coarseMin` (96 blocks, straight
@@ -1805,7 +1817,7 @@ a node (feet cell + feet height) and an estimate in blocks (`GoalTest.done` / `h
 | `near {p, r}` | feet within r of p (3D) | octile - r |
 | `xz {x, z}` | any cell of the column | octile |
 | `any {goals}` | some member is done; `member()` says which (the first) | min over the members |
-| `getToBlock {p, reach = 4.5, face = true}` | the feet cell is in one of the 8 columns around p with p at the feet or the head (feet cell y or y - 1), or right on top of p, or 2 below it; p within `reach` (eye to the closest point, plus the server's corner limit: `checkReach`, docs/digging.md); and when p has an exposed face at all (a neighbour that is not a full cube), one such face turned to the eye. From the 4 sides, on top or below, that face borders the cell the bot stands in; from a diagonal the eye sees two side faces, which walls or glass may cover. `low` (default 1) lets a side cell's feet be up to `low` blocks below p (home logistics uses 3: chests on stacks and pillars) | `columnH`: octile - sqrt 2, levels to p.y - max(low, 2) .. p.y + 1 |
+| `getToBlock {p, reach = 4.5, face = true}` | the feet cell is in one of the 8 columns around p with p at the feet or the head (feet cell y or y - 1) or, with `high` 1 (the default), one level under the feet beside it (feet cell y + 1: water sunk in a floor, a chest set into it), or right on top of p, or 2 below it; p within `reach` (eye to the closest point, plus the server's corner limit: `checkReach`, docs/digging.md); and when p has an exposed face at all (a neighbour that is not a full cube), one such face turned to the eye. From the 4 sides, on top or below, that face borders the cell the bot stands in; from a diagonal the eye sees two side faces, which walls or glass may cover. `low` (default 1) lets a side cell's feet be up to `low` blocks below p (home logistics uses 3: chests on stacks and pillars); `high` 0 leaves out the level above (an item's pickup box does not reach down a level: the collect's walks, the navigator's own beside goals) | `columnH`: octile - sqrt 2, levels to p.y - max(low, 2) .. p.y + 1 |
 | `yLevel {y}` | the feet cell's y is y | difference in y |
 | `runAway {from, r}` | at least r (horizontally, from the cell centre) from every threat; `from` is a point, points, or a function read at every plan | r - distance to the nearest threat |
 | `surface` | sky above the head (`NavGrid.skyTop`, the sky-column cache) and the feet no more than a step (0.5625) below the local ground: the 25th percentile of the column tops in the 7 x 7 columns around, + 1. A 1 x 1 to 3 x 3 pit or a ravine floor is below it, the foot of a cliff or a tree is not | the rise to the local ground |
