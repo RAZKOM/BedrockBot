@@ -12,6 +12,7 @@
 //   runs out; the box keeps at most 4 open), but has its own cooldown of ASK_NOTE_COOLDOWN_MS.
 import { durationText, formatEvent, type BotEvent } from '../../events/registry.ts';
 import { cutWords } from '../../chat/style.ts';
+import { jobAlertTimes } from '../../tasks/process/watchdog.ts';
 
 export const NOTE_COOLDOWN_MS = 60_000;
 export const NOTE_WINDOW_MS = 10 * 60_000;
@@ -107,11 +108,19 @@ export const JOB_NOTE_KEY = 'job.end';
 /** A job ended by these has its note already (the death, the restart, the brake). */
 const NOTED_ELSEWHERE = new Set(['death', 'restart', 'brake', 'owner', 'newer command']);
 
+/**
+ * A long job's end that job.long does not note (tasks/job-alerts.ts): these keep their own note (a stall's note says
+ * `stalled`; job.long says nothing of a time limit or a lost connection).
+ */
+const LONG_NOT_NOTED = new Set(['time limit', 'disconnect', 'watchdog']);
+
 /** Decision 0152: a job's end that notifies: a command typed outside the queue, or a queued job (its queue event). */
 function jobNote(e: BotEvent, d: Record<string, unknown>, base: Omit<NoteDraft, 'key' | 'title' | 'body'>): NoteDraft | undefined {
   const queue = e.kind.startsWith('queue.');
   if (!queue && (d.kind !== 'user' || d.queued === true)) return undefined;
   if (typeof d.endedBy === 'string' && NOTED_ELSEWHERE.has(d.endedBy)) return undefined;
+  // a job that ran long has one note, job.long's (it ran as long when this one did)
+  if (typeof d.durationS === 'number' && d.durationS * 1000 >= jobAlertTimes.longMs && !(typeof d.endedBy === 'string' && LONG_NOT_NOTED.has(d.endedBy))) return undefined;
   const partial = e.kind.endsWith('.partial');
   const word = partial ? 'partly done' : d.endedBy === 'watchdog' ? 'stalled' : 'failed';
   const what = queue ? `#${String(d.id)} ${String(d.command)}` : String(d.job);
@@ -147,6 +156,15 @@ export function noteFor(e: BotEvent): NoteDraft | undefined {
     }
     case 'life.recovered': // the end of a life.danger: a note though notable, so whoever heard of the danger hears it ended
       return { ...base, key: e.kind, title: 'the bot is out of danger', body: clip(String(d.text), NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
+    case 'job.long': // tasks/job-alerts.ts: a long job ended short; one note per job (its processes' and the queue's notes give way)
+      if (typeof d.endedBy === 'string' && LONG_NOT_NOTED.has(d.endedBy)) return undefined;
+      return { ...base, key: e.kind, title: clip(`job ${String(d.job)} ${d.state === 'partial' ? 'partly done' : 'failed'} after ${durationText(Number(d.durationS))}`, NOTE_TITLE_MAX), body: clip(`${String(d.text)}. The panel's Activity shows what led to it.`, NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
+    case 'job.nowork': {
+      const title = `job ${String(d.job)} ${d.held === true ? 'held' : 'made no progress'} for ${Math.max(1, Math.round(Number(d.minutes)))} min`;
+      return { ...base, key: e.kind, title: clip(title, NOTE_TITLE_MAX), body: clip(`${String(d.text)}. Nothing was stopped.`, NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
+    }
+    case 'job.working': // the end of a job.nowork: a note though notable, so whoever heard of it hears it ended
+      return { ...base, key: e.kind, title: clip(`job ${String(d.job)} is getting on again`, NOTE_TITLE_MAX), body: clip(String(d.text), NOTE_BODY_MAX), line: clip(String(d.text), NOTE_LINE_MAX) };
     case 'connection.kicked':
       return { ...base, key: e.kind, title: 'the bot was kicked', body: `${text}. ${d.willReconnect === true ? 'It reconnects by itself; nothing to do unless it happens again.' : 'It does not reconnect: start it again on its machine.'}`, line: clip(`${typeof d.message === 'string' ? d.message : typeof d.reason === 'string' ? d.reason : 'no reason'}: ${d.willReconnect === true ? 'it reconnects by itself' : 'start it again on its machine'}`, NOTE_LINE_MAX) };
     case 'connection.lost':

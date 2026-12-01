@@ -107,6 +107,11 @@ export class QuarryProcess extends BaseProcess {
     this.resolve('stopped');
   }
 
+  /** The work clock's count (watchdog.ts WorkWatch): the cells dug. */
+  workSignal(): number {
+    return this.job.stats.dug;
+  }
+
   behaviour(): string {
     return `${this.job.spec.label}: ${this.job.progress()}`;
   }

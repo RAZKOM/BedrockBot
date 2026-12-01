@@ -199,6 +199,28 @@ export const EVENT_KINDS = {
     schema: z.object({ job: text, reason: text, durationS: z.number(), by: text.optional(), endedBy: endedBy.optional(), why: text.optional() }),
     format: (d) => `${d.job} stopped (${d.reason})${by(d.by)} after ${durationText(d.durationS)}`,
   }),
+  // tasks/job-alerts.ts (docs/processes.md "When a long job ends short", "Working without getting anywhere"): said to the owners
+  'job.long': def({
+    category: 'job',
+    severity: 'alert',
+    doc: 'a job that ran 10 min or more ended partly done or failed, not stopped by a person (a command, all its processes and steps); `text` is the line the owners got',
+    schema: z.object({ job: text, state: z.enum(['partial', 'failed']), durationS: z.number(), why: text, endedBy: endedBy.optional(), text }),
+    format: (d) => d.text,
+  }),
+  'job.nowork': def({
+    category: 'job',
+    severity: 'alert',
+    doc: 'a running job whose count of work done (cells placed, blocks mined, crops harvested) stood still for 30 min (`held`: held that long by the night, a flee, food, danger); again every 30 min while it lasts; nothing is stopped',
+    schema: z.object({ job: text, held: z.boolean(), minutes: z.number(), again: z.boolean(), text }),
+    format: (d) => d.text,
+  }),
+  'job.working': def({
+    category: 'job',
+    severity: 'notable',
+    doc: 'the count of a job of job.nowork moved again',
+    schema: z.object({ job: text, afterS: z.number(), text }),
+    format: (d) => d.text,
+  }),
   // ---- items (inventory diffs outside storage containers, batched) -------------------------------
   'items.changed': def({
     category: 'items',

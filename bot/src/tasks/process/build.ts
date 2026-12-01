@@ -35,6 +35,9 @@ export class BuildProcess extends BaseProcess {
     const s = this.runner.stats;
     return { value: `${s.placed} ${s.dug} ${s.replaced} ${s.scaffoldsPlaced} ${s.scaffoldsRemoved} ${s.skipped.length} ${s.processed} ${s.refills ?? 0} ${this.runner.detail?.() ?? ''}` };
   }
+  workSignal(): number {
+    const s = this.runner.stats; return s.placed + s.replaced;
+  }
 
   get priority(): number {
     return PRIORITY.user;

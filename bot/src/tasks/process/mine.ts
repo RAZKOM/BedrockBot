@@ -109,6 +109,11 @@ export class MineProcess extends BaseProcess {
     return `mining ${this.task.stats.mined}/${this.opts.count ?? 1} ${[...this.task.names][0] ?? this.opts.block}`;
   }
 
+  /** The work clock's count (watchdog.ts WorkWatch): the blocks mined. */
+  workSignal(): number {
+    return this.task.stats.mined;
+  }
+
   /** Decision 0153: the blocks mined so far (a resumed job asks only for the rest). */
   jobCounts(): { got: number; wanted: number } {
     return { got: this.task.stats.mined, wanted: this.opts.count ?? 1 };

@@ -68,6 +68,9 @@ Every event has a kind and a severity. The table is generated from the bot's reg
 | `job.partial` | alert | `job` `why` `durationS` `got?` `wanted?` `kind?` `queued?` | a job ended by itself short of its goal (state partial: got some, or skipped some), with why and what would finish it; `kind` and `queued` say whose (decision 0152: a command typed outside the queue notifies) |
 | `job.failed` | alert | `job` `reason` `durationS` `got?` `wanted?` `endedBy?` `kind?` `queued?` | a job ended without its goal (state failed), with why; `endedBy` when a death, a restart, a limit, the watchdog or the brake ended it; `kind` and `queued` as for job.partial |
 | `job.stopped` | info | `job` `reason` `durationS` `by?` `endedBy?` `why?` | the owner or a newer command stopped a job before it ended (state cancelled; `reason` the manager's), and by whom when a command did it |
+| `job.long` | alert | `job` `state` `durationS` `why` `endedBy?` `text` | a job that ran 10 min or more ended partly done or failed, not stopped by a person (a command, all its processes and steps); `text` is the line the owners got |
+| `job.nowork` | alert | `job` `held` `minutes` `again` `text` | a running job whose count of work done (cells placed, blocks mined, crops harvested) stood still for 30 min (`held`: held that long by the night, a flee, food, danger); again every 30 min while it lasts; nothing is stopped |
+| `job.working` | notable | `job` `afterS` `text` | the count of a job of job.nowork moved again |
 | `items.changed` | info | `gained` `lost` `jobs` `periodS` | what the inventory gained and lost outside chests, batched: at the end of each job and once a minute |
 | `container.deposit` | info | `at` `block?` `items` | items put into a chest, barrel or shulker box (one event per open) |
 | `container.withdraw` | info | `at` `block?` `items` | items taken out of a chest, barrel or shulker box (one event per open) |

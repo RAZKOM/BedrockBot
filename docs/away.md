@@ -79,6 +79,8 @@ What notifies: every **alert**, every **question**, and the end of a danger. Eac
 | the connection was lost for good | the bot lost the connection for good | start it again on its machine |
 | a question | the bot asks (#N); on Discord the question's own title, such as `Job #7 failed: !goto zzqxtest` | answer in the panel's alert slot or Activity, or `!answer N <choice>` in the game, before the wait runs out (the default is named) |
 | a job failed, ended partly done or stalled | `job #4 !mine coal 16 failed`, `... partly done`, `... stalled` ("Alerts") | the job's why says what would let it finish |
+| a job that ran 10 min or more ended partly done or failed | `job build partly done after 3 h 12 min`; the owners in the game get the line as a whisper | the job's why says what would let it finish |
+| a running job got nothing done for 30 min (cells placed, blocks mined, crops harvested), or was held that long | `job build made no progress for 45 min`, `job build held for 31 min`; again every 30 min; `job build is getting on again` when it does | look where it is and what it does (`!build status`), or stop it ([processes.md](processes.md) "Working without getting anywhere") |
 | the brake tripped | the bot stopped working (the brake) | look at why, then `!brake release` ([queue.md](queue.md) "The brake") |
 | the bot starving with nothing to eat, or at critical health, for a minute | the bot is starving, the bot's health stays low (again every 30 min, `(for 31 min)`); the bot is out of danger when it is over | bring it food, or send it home ([survival.md](survival.md) "When the bot is in danger") |
 | another alert | its line | the panel's Activity has the rest |
@@ -100,6 +102,11 @@ A job that ends short is an alert: you hear of it without opening the timeline.
 - A queued job that failed (by its own result, a stall, a time limit, a disconnect) or ended partly done.
 - The same for a command typed outside the queue. A chore's end makes no note.
 - A job the bot stopped because it made no progress says `stalled` ([processes.md](processes.md) "The watchdog").
+- A job that ran 10 minutes or more and ended short: one note for the whole job (a build's rounds and steps
+  together), in place of its own; the owners in the game also get it as a whisper, or the public chat when no owner
+  is in the game ([processes.md](processes.md) "When a long job ends short").
+- A running job that got nothing done for 30 minutes, or was held that long; nothing is stopped
+  ([processes.md](processes.md) "Working without getting anywhere").
 - The brake ([queue.md](queue.md) "The brake"): urgent, never held by the 5 in 10 minutes.
 - Deaths, kicks and a lost connection.
 - The bot starving with nothing to eat, or at critical health, for a minute: urgent, never held by the 5 in 10

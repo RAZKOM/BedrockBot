@@ -241,7 +241,7 @@ where the line is made, never guessed from its words:
 
 | Priority | What | How it gets it |
 |---|---|---|
-| `alert` | the brake, a death, the watchdog's stop, a bot that needs help, an item set aside to keep it from breaking, the danger line and `out of danger` (tasks/danger.ts), a player's death notice (tasks/death-notice.ts) | tagged where it is said: `{ level: 'quiet', priority: 'alert' }` (with `say`, `sayKept` or `at()`) |
+| `alert` | the brake, a death, the watchdog's stop, a bot that needs help, an item set aside to keep it from breaking, the danger line and `out of danger` (tasks/danger.ts), a long job that ended short, a job that got nothing done for 30 min and its end (tasks/job-alerts.ts, through tellOwners), a player's death notice (tasks/death-notice.ts) | tagged where it is said: `{ level: 'quiet', priority: 'alert' }` (with `say`, `sayKept` or `at()`) |
 | `reply` | the answer to the person who typed a command (also a refusal), a job's start line, its end line, a question, a sign-in whisper | every `quiet` line, every `to: 'asker'` line, `sayKept`, and what a typed command says while its handler runs plus its first line (also after an `await`) |
 | `progress` | a job's steps, a chore's notes, the lines of a job the queue started | everything else |
 
@@ -399,4 +399,4 @@ These still print as packed one-line lists and would gain from `chat.layout`: `!
 `!wp` (waypoint list), `!status` (long form), `!build list`. Each is a few lines: keep the current lines as
 `plain`, build the Doc, add a test next to the command's own.
 
-Not tagged with a level yet: the lines of `!build` (`chat/commands-build.ts`, `skills/build/*`): its answer and start line are `normal`, its questions `quiet` (they go through the question box), every later line, the end line too, `verbose`: the `verboseTopics` default shows `build` at `verbose` in whispers and on Discord, so the owner who asked still gets them all, but the public chat of a build started from the panel or Discord does not show its end line. The stash step's lines (`chat/commands-get.ts`) are untagged too (`verbose`).
+Not tagged with a level yet: the lines of `!build` (`chat/commands-build.ts`, `skills/build/*`): its answer and start line are `normal`, its questions `quiet` (they go through the question box), its end line `quiet` and its lines that need the owner alerts ("Which line goes first"), every other later line `verbose`: the `verboseTopics` default shows `build` at `verbose` in whispers and on Discord, so the owner who asked still gets them all. A job whose own lines reached no one in the game when it ended (a build started from the panel, Discord, the queue or a restart) gets its end line from the job layer at `quiet`, where its lines go ([processes.md](processes.md) "When a long job ends short"). The stash step's lines (`chat/commands-get.ts`) are untagged too (`verbose`).
