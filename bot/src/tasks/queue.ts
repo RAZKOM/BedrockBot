@@ -42,8 +42,9 @@ import { clipText } from '../events/registry.ts';
 import { cutWords } from '../chat/style.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
-import { currentScope, inScope, newScope, type CommandScope } from '../chat/scope.ts';
-import type { Role } from '../chat/roles.ts';
+import { currentScope, inScope, newScope, playerPerson, type CommandScope } from '../chat/scope.ts';
+import { currentTag, toTag, type TagLike } from '../chat/levels.ts';
+import { hideCommandText, type Role } from '../chat/roles.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
 import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, type Progress, type ResumePlan, type RetryCause, type TryEnd } from './retry.ts'; // decision 0153
 
@@ -387,7 +388,8 @@ export interface QueueView {
 
 export type AddResult = { ok: true; job: QueueJob; pos: number } | { ok: false; why: string };
 
-const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: j.command, by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
+/** A job as `!queue` and the panel show it to everyone: no owner setting's value in its command (roles.ts hideCommandText). */
+const viewOf = (j: QueueJob): QueueJobView => ({ id: j.id, command: hideCommandText(j.command), by: j.by, via: j.via, state: j.state, addedAt: j.addedAt, startedAt: j.startedAt ?? null, endedAt: j.endedAt ?? null, end: j.end ?? null, why: j.why ?? null, endedBy: j.endedBy ?? null, ...((j.try ?? 1) > 1 ? { try: j.try!, tries: j.tries ?? j.try! } : {}) });
 
 /** Decision 0153: `try 2 of 3`. */
 export const tryText = (j: Pick<QueueJob, 'try' | 'tries'>): string => `try ${j.try ?? 1} of ${j.tries ?? j.try ?? 1}`;
@@ -678,11 +680,20 @@ export class JobQueue {
 
   // ---- what the bot said and what the owner typed --------------------------------------------------------------------
 
-  /** Every reply the bot says (wired over chat.say): the running job keeps its own (said in its scope) for its end line. */
-  observeReply(m: string): void {
+  /**
+   * Every reply the bot says (wired over chat.say): the running job keeps its own (said in its scope) for its end line.
+   * A line for whoever asked alone (`to: 'asker' | 'own'`: the `!discord` lists) is never an end line, which everyone
+   * signed in to the panel reads: the job keeps that it answered, not what.
+   */
+  observeReply(m: string, tag?: TagLike): void {
     const w = this.w;
     if (!w || w.frozen || m.startsWith('queue:')) return; // after a typed command the replies are its own
     if (currentScope() !== w.scope) return; // another command's line (typed in the game, the panel, Discord)
+    const to = (toTag(tag) ?? currentTag())?.to;
+    if (to === 'asker' || to === 'own') {
+      m = `the answer went to ${w.job.by} only`;
+      if (w.replies.at(-1)?.m === m) return; // one such line for a list of them
+    }
     w.replies.push({ m, at: this.now() });
     if (w.replies.length > 20) w.replies.shift();
   }
@@ -865,7 +876,8 @@ export class JobQueue {
     job.retryAt = undefined;
     const w: Watch = {
       job,
-      scope: newScope('queue', line ?? job.command, now, undefined, job.role ?? 'owner'), // the queuer's role (chat/roles.ts)
+      // the queuer's role (chat/roles.ts); its replies the panel shows to the player who queued it (CommandScope.person)
+      scope: newScope('queue', line ?? job.command, now, undefined, job.role ?? 'owner', job.via === 'chat' || job.via === 'panel' ? playerPerson(job.by) : undefined),
       t0: now,
       startMs: START_MS,
       before: new Set(this.p.userProcesses().filter((p) => p !== adopt)),

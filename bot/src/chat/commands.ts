@@ -5,6 +5,7 @@ import type { Vec3 } from '../connection/types.ts';
 import type { Chat, Sender } from './chat.ts';
 import { senderLabel } from './chat.ts';
 import { describeSetting, formatSettingValue, SETTING_KEYS, SettingError, settingKey } from '../config/settings.ts';
+import { isOwnerSetting, seesSetting } from './roles.ts'; // an owner's settings (decision 0155 "Addendum: whose replies")
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { FIRST_SETTINGS, type HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
@@ -151,8 +152,8 @@ export function registerBuiltinCommands(chat: Chat, deps: BuiltinDeps): void {
     name: 'help',
     help: '[all | settings | <command>] (this list; all: every command)',
     tier: 'front', group: 'info', example: '!help get',
-    run: ({ reply, args }) => {
-      for (const line of chat.helpReplies(args)) reply(line); // help.ts
+    run: ({ reply, args, role }) => {
+      for (const line of chat.helpReplies(args, role)) reply(line); // help.ts
     },
   });
 }
@@ -451,8 +452,11 @@ export function registerSettingsCommands(deps: CommandDeps): void {
     name: 'set',
     help: '[all | <key> [<value>|default]] (runtime settings; no args: the ones you may want to change; all: every one)',
     group: 'control', example: '!set fleeHealth 10',
-    run: ({ reply, args }) => {
+    run: ({ reply: say, args, role }) => {
       const [name, ...rest] = args;
+      // an owner's setting (roles.ts OWNER_SETTINGS: ids, gamertags) is answered to its asker alone and listed for an owner alone
+      const reply = (m: string): void => (name && isOwnerSetting(name) ? say(m, { level: 'normal', to: 'own' }) : say(m));
+      const shows = (k: string): boolean => role === undefined || seesSetting(role, k); // no role: the bot's own callers (the dispatch always names one)
       // no args: the settings an owner may want to change (help.ts FIRST_SETTINGS); `all`: every setting
       const all = name?.toLowerCase() === 'all' && rest.length === 0;
       if (name === undefined || all) {
@@ -460,12 +464,12 @@ export function registerSettingsCommands(deps: CommandDeps): void {
         if (mode.lines) {
           // chatLines on: grouped, one heading per group (the same Doc as `!help settings`)
           const modeLine = deps.chat.helpSettings?.mode;
-          const hs: HelpSettings = { get: (k) => s.get(k), ...(modeLine ? { mode: modeLine } : {}) };
+          const hs: HelpSettings = { get: (k) => s.get(k), shows, ...(modeLine ? { mode: modeLine } : {}) };
           for (const m of richSettings(hs, { prefix: deps.chat.prefix, mode }, all)) reply(m);
           return;
         }
         const p = deps.chat.prefix;
-        const keys = all ? SETTING_KEYS : FIRST_SETTINGS;
+        const keys = (all ? SETTING_KEYS : FIRST_SETTINGS).filter(shows);
         const lines = chunkLine(all ? 'settings: ' : 'settings you may want to change: ', keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`));
         if (!all) lines.push(`${p}set <key> explains one, ${p}set <key> <value> changes it, ${p}set all lists all ${SETTING_KEYS.length}`);
         for (const line of lines) reply(line);

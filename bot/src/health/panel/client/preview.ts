@@ -57,7 +57,8 @@ function ownersOnly(w: string, a: readonly string[]): boolean {
     case 'structure':
     case 'undo':
       return true;
-    case 'set':
+    case 'set': // roles.ts OWNER_SETTINGS
+      return a.length >= 2 || /^(discordusers|discordchannels|discordnotes|members)$/i.test(f);
     case 'verbose':
       return a.length >= 2;
     case 'mode':

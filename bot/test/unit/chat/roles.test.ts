@@ -9,10 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SaidLine } from '../../../src/chat/chat.ts';
 import { parseOwners } from '../../../src/chat/chat.ts';
 import { queueOf } from '../../../src/chat/commands-queue.ts';
-import { COMMAND_ROLES, GUEST_COMMANDS, hideSignInCode, lowerRole, memberList, parseMembers, queuedLineRefusal, requiredRole, roleAllows, roleOf } from '../../../src/chat/roles.ts';
+import { COMMAND_ROLES, GUEST_COMMANDS, hideCommandText, hideSignInCode, OWNER_SETTINGS, seesSetting, lowerRole, memberList, parseMembers, queuedLineRefusal, requiredRole, roleAllows, roleOf } from '../../../src/chat/roles.ts';
 import { newScope } from '../../../src/chat/scope.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
-import { RuntimeSettings } from '../../../src/config/settings.ts';
+import { RuntimeSettings, SETTING_KEYS } from '../../../src/config/settings.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import { EventBus } from '../../../src/events/bus.ts';
 import { tokenSource } from '../../../src/health/notify/discord-access.ts';
@@ -89,6 +89,26 @@ describe('roles: the pure parts', () => {
     expect(requiredRole('say', ['hello'])).toBe('member');
     expect(requiredRole('nosuchcommand')).toBe('owner'); // closed by default
     expect(GUEST_COMMANDS).toEqual(['help', 'commands', 'status', 'pos', 'health', 'inv', 'role', 'queue', 'trades']);
+  });
+
+  it('an owner\'s settings (ids, gamertags): an owner\'s to read; their values and Discord people stay out of the events, the logs and the queue', () => {
+    for (const k of OWNER_SETTINGS) {
+      expect(requiredRole('set', [k])).toBe('owner');
+      expect(requiredRole('set', [k.toUpperCase()])).toBe('owner');
+      expect([k, seesSetting('member', k), seesSetting(undefined, k), seesSetting('owner', k)]).toEqual([k, false, false, true]);
+    }
+    expect(requiredRole('set', ['all'])).toBe('member');
+    expect(seesSetting('member', 'guardRadius')).toBe(true);
+    for (const k of OWNER_SETTINGS) expect(SETTING_KEYS).toContain(k); // each a real setting
+    expect(hideCommandText('!set discordUsers 123456789012345678=Steve')).toBe('!set discordUsers ***');
+    expect(hideCommandText('!set members Alex, Bob')).toBe('!set members ***');
+    expect(hideCommandText('!set guardRadius 8')).toBe('!set guardRadius 8');
+    expect(hideCommandText('!set discordUsers')).toBe('!set discordUsers');
+    expect(hideCommandText('!discord add @Steve member')).toBe('!discord add ***');
+    expect(hideCommandText('!discord remove 5678')).toBe('!discord remove ***');
+    expect(hideCommandText('!discord people')).toBe('!discord people');
+    expect(hideCommandText('!queue add !set discordChannels 987654321098765432')).toBe('!queue add !set discordChannels ***');
+    expect(hideCommandText('!panel login 123456')).toBe('!panel login ******');
   });
 
   it('a queued line is checked against the role of whoever queues it', () => {

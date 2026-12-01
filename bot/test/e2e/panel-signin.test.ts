@@ -8,13 +8,17 @@
 //   member  `!set members <name>`: the member's `!set guardRadius 20` in the game is refused with what to do and the
 //           setting is unchanged; the member signs a device in (a member's), whose `!set` and `!run` are refused and
 //           whose `!say` is said in the chat
+//   replies (after member) the owner's `!discord people` from the owner's device: its late lines reach the owner's
+//           state and stream; the member's device (its state, its open stream, a stream that opens after, the page)
+//           gets none of them, and gets the reply to its own `!pos`; the owner's settings (`discordUsers` and the other
+//           ids and gamertags) are in the owner's state and in no part of the member's, and its `!set discordUsers` is refused
 //   owner   `!say <text>` from the owner in the game is in the chat for a player who is neither; `!run /time set day`
 //           from the panel sends it and says the server's answer, the clock reads day; `!test cmd` is the same
 //   token   the scripts' route: with panelTokenLogin on (the default) a POST /api/cmd with the panel token as a Bearer
 //           runs the owner's `!test cmd` as an owner, the API paths answer the token, the token in an API call's query
 //           too, and none of it makes a device
-// Env: R1_PANEL_PORT (default a random port in 10620..10629), R1_CASE=signin,member,owner,token (a subset; member needs
-// signin), R1_OUT=<file> (the measured lines appended), core-truth.ts (CORE_BDS_*). Needs BDS_E2E=1 and bds-core.
+// Env: R1_PANEL_PORT (default a random port in 10620..10629), R1_CASE=signin,member,replies,owner,token (a subset; member
+// needs signin, replies needs member), R1_OUT=<file> (the measured lines appended), core-truth.ts (CORE_BDS_*). Needs BDS_E2E=1 and bds-core.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { commandRequestPacket } from '../../src/chat/route.ts';
@@ -100,6 +104,7 @@ describe.skipIf(!E2E)('core: roles and the panel sign-in (decision 0155)', () =>
   };
   let code = '';
   const ownerPage = browser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36');
+  let memberPage = browser('');
 
   beforeAll(async () => {
     await prepareServer({ time: 'noon' });
@@ -202,7 +207,7 @@ describe.skipIf(!E2E)('core: roles and the panel sign-in (decision 0155)', () =>
     expect(await told(member!, n, (m) => m.startsWith('role') || m.includes('member'), 'the role')).toMatch(/member/);
 
     // the member's own device
-    const memberPage = browser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1');
+    memberPage = browser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1');
     const start = await memberPage.req('/api/login/start', {});
     const mcode = String(start.json.code);
     n = seen(member!);
@@ -234,6 +239,68 @@ describe.skipIf(!E2E)('core: roles and the panel sign-in (decision 0155)', () =>
     expect((devices.json.devices as Json[]).length).toBe(2);
     note(`member: in the game "${refused}"; the member's device (${String((me.device as Json | undefined)?.name)}) !set: "${set}"; !run: "${runR}"; !say heard by another player as [${heard[0]}, ${heard[1]}] "${heard[2]}"; guardRadius still "${before}"`);
   }, 90_000);
+
+  it.runIf(want('replies'))("replies: the owner's !discord people from the panel reaches the owner's device alone, never the member's", async () => {
+    /** The page's push channel as `page` opens it: everything it got, until closed. */
+    const stream = (page: ReturnType<typeof browser>) => {
+      const ac = new AbortController();
+      let text = '';
+      void (async () => {
+        const r = await fetch(`${panel.base}/api/stream?topics=state,chat`, { headers: { cookie: [...page.jar].map(([k, v]) => `${k}=${v}`).join('; ') }, signal: ac.signal });
+        const rd = (r.body as ReadableStream<Uint8Array>).getReader();
+        const dec = new TextDecoder();
+        for (;;) {
+          const { done, value } = await rd.read();
+          if (done) return;
+          text += dec.decode(value, { stream: true });
+        }
+      })().catch(() => undefined);
+      return { text: () => text, close: () => ac.abort() };
+    };
+    const ID = '123456789012345678';
+    await cmd(`!set discordUsers ${ID}=${member!.name}`);
+    const mine = stream(memberPage);
+    const ownerStream = stream(ownerPage);
+    await sleep(1000);
+    const t0 = Date.now();
+    const r = await ownerPage.req('/api/cmd', { text: '!discord people' });
+    expect(r.status).toBe(200);
+    const chatOf = async (page: ReturnType<typeof browser>): Promise<string[]> => ((await page.req('/api/state')).json.chat as { text: string }[]).map((c) => c.text);
+    const line = await until(async () => (await chatOf(ownerPage)).find((t) => t.startsWith('discord people')), 10_000, "the owner's people list", 200);
+    const ms = Date.now() - t0;
+    expect(line).toContain(`...${ID.slice(-4)}`);
+    await until(() => Promise.resolve(ownerStream.text().includes('discord people') ? true : undefined), 5_000, "the list on the owner's stream", 100);
+    await sleep(250);
+    const pos = await memberPage.req('/api/cmd', { text: '!pos' });
+    expect((pos.json.replies as string[])[0]).toMatch(/^pos /);
+    await until(async () => ((await chatOf(memberPage)).some((t) => t.startsWith('pos ')) ? true : undefined), 5_000, "the member's own reply", 200);
+    await sleep(1000);
+    const late = stream(memberPage); // a page that opens after: its snapshot
+    await sleep(1500);
+    const views: [string, string][] = [
+      ["the member's chat", (await chatOf(memberPage)).join('\n')],
+      ["the member's open stream", mine.text()],
+      ["the member's new stream", late.text()],
+      ["the member's page", (await memberPage.req('/')).text],
+    ];
+    for (const st of [mine, late, ownerStream]) st.close();
+    // the list itself (`discord people (1 of 10): ...5678: <gamertag>, a member`), not the command's name in the log
+    const leak = (t: string): string => new RegExp(`.{0,80}(?:discord people \\(\\d+ of|\\.\\.\\.${ID.slice(-4)}).{0,80}`).exec(t)?.[0] ?? '';
+    expect(line).toMatch(/^discord people \(\d+ of/);
+    for (const [what, t] of views) expect(leak(t), what).toBe('');
+    expect(views[1]![1]).toMatch(/event: chat\ndata: [^\n]*"pos /); // the member's own reply came on its stream
+    // an owner's settings (ids, gamertags): in the owner's state, in none of the member's (state, stream, page, !set)
+    const keys = async (page: ReturnType<typeof browser>): Promise<string[]> => ((await page.req('/api/state')).json.settings as { key: string }[]).map((x) => x.key);
+    expect(await keys(ownerPage)).toEqual(expect.arrayContaining(['discordUsers', 'members']));
+    const memberKeys = await keys(memberPage);
+    expect(memberKeys).toContain('guardRadius');
+    for (const k of ['discordUsers', 'discordChannels', 'discordNotes', 'members']) expect(memberKeys, k).not.toContain(k);
+    await sleep(250);
+    const readSet = await memberPage.req('/api/cmd', { text: '!set discordUsers' });
+    expect((readSet.json.replies as string[]).join(' ')).toMatch(/only the bot's owner may do that/);
+    await cmd('!set discordUsers none');
+    note(`replies: the owner's !discord people in the owner's state ${ms} ms after the post; in none of ${views.map(([w, t]) => `${w} (${t.length} chars)`).join(', ')}; the member's !pos reached the member`);
+  }, 60_000);
 
   it.runIf(want('owner'))('owner: !say in the chat for everyone; !run and !test cmd send a slash command as the bot', async () => {
     const k = seen(other!);

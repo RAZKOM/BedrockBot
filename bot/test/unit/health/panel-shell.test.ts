@@ -138,7 +138,7 @@ describe('the preview rules', () => {
   });
 
   it('the preview says what the command dispatch says: every command of chat/roles.ts, for a member and a guest (a guard)', () => {
-    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos'], ['remove', 'x'], ['people'], ['sync'], ['setup'], ['slot', '3']];
+    const samples: string[][] = [[], ['status'], ['list'], ['on'], ['off'], ['8'], ['pen'], ['guardRadius'], ['guardRadius', '8'], ['discordUsers'], ['discordChannels'], ['discordNotes'], ['members'], ['all'], ['careful'], ['release'], ['commands'], ['commands', 'sync'], ['commands', 'remove'], ['devices'], ['revoke', 'x'], ['login', '123456'], ['clear'], ['add', '!goto', 'home'], ['add', '!set', 'x', '1'], ['add', '!pos'], ['remove', 'x'], ['people'], ['sync'], ['setup'], ['slot', '3']];
     for (const name of Object.keys(COMMAND_ROLES)) {
       for (const args of samples) {
         for (const role of ['member', 'guest'] as const) {

@@ -7,6 +7,7 @@ import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
 import { ASK_KEY, ENDED_LINE, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, whyRoom, type JobHolder, type QueueData, type QueueJob, type QueuePorts } from '../../../src/tasks/queue.ts';
 import { openBrackets } from '../../../src/chat/style.ts';
+import type { TagLike } from '../../../src/chat/levels.ts';
 
 interface FakeProc {
   name: string;
@@ -53,9 +54,9 @@ function makeBot() {
     saved: undefined as QueueData | undefined,
     obtain: undefined as (object & { result?: Promise<string>; finish?: (l: string) => void }) | undefined,
     q: undefined as unknown as JobQueue,
-    reply(m: string) {
+    reply(m: string, tag?: TagLike) {
       h.said.push(m);
-      h.q.observeReply(m);
+      h.q.observeReply(m, tag);
     },
     start(name: string): FakeProc {
       const p = proc(name);
@@ -288,6 +289,20 @@ describe('the queue', () => {
     expect(h.said).toContain('discord bot: 1 user, 1 channel, notes channel ...8587');
     expect(h.q.get(1)).toMatchObject({ state: 'failed', end: 'no waypoint zzqxtest (!wp list)', how: 'reply' });
     expect(h.q.paused).toBe(false);
+  });
+
+  it('a line for whoever asked alone (the !discord lists: names, the last digits of ids) is never a job\'s end line, which everyone signed in reads', async () => {
+    const h = harness({
+      discord: (x) => {
+        // `!discord people` queued from the panel: every line goes to whoever asked, the list after a Discord call
+        setTimeoutFake(x, 250, () => x.reply('people: Alex (...1234, plays as Alex)', { level: 'quiet', to: 'own' }));
+      },
+    });
+    h.q.add('!discord people', 'Steve', 'panel');
+    await run(h, GAP_MS + 6000);
+    expect(h.said).toContain('people: Alex (...1234, plays as Alex)'); // said: it reaches whoever asked
+    expect(h.q.get(1)).toMatchObject({ state: 'done', end: 'the answer went to Steve only', how: 'reply' });
+    expect(JSON.stringify(h.q.view())).not.toContain('1234');
   });
 
   it('Track D2: a job\'s process says its lines in the job\'s scope: its end line is kept; another command\'s later line is not', async () => {

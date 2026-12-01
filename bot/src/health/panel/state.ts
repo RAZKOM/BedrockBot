@@ -27,6 +27,8 @@ export interface PanelSetting {
 }
 
 export interface PanelChatLine {
+  /** On the chat topic: its number in the bot's run (one count for every line), so a replayed line shows once. */
+  id?: number;
   ts: number;
   text: string;
   /** False when the chat layer dropped it (not spawned, rate limit): shown only here. */
@@ -361,7 +363,12 @@ export function buildPanelState(src: PanelStateSource, now = Date.now()): PanelS
 // ---- the page's poll (GET /api/state?lite=1) ----------------------------------------------
 
 /** The state without what never changes while the bot runs (setting descriptions, defaults, ranges; the command names; the quick buttons): the page has those from its first render. */
-export type PanelStateLite = Omit<PanelState, 'settings' | 'commands' | 'quick'> & { lite: true; settings: Pick<PanelSetting, 'key' | 'value' | 'source'>[] };
+export type PanelStateLite = Omit<PanelState, 'settings' | 'commands' | 'quick' | 'chat'> & {
+  lite: true;
+  settings: Pick<PanelSetting, 'key' | 'value' | 'source'>[];
+  /** The bot chat the viewer reads (the page's first paint, its poll); absent on the stream, whose chat topic carries it. */
+  chat?: PanelChatLine[];
+};
 
 export function liteState(s: PanelState): PanelStateLite {
   const { settings, commands: _c, quick: _q, ...rest } = s;

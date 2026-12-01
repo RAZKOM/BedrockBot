@@ -11,7 +11,7 @@ import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute
 import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
 import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
-import { aRole, refusalText, requiredRole, roleAllows, roleOf, type Role } from './roles.ts'; // who may do what (decision 0155)
+import { aRole, refusalText, requiredRole, roleAllows, roleOf, seesSetting, type Role } from './roles.ts'; // who may do what (decision 0155)
 
 /** Longest multi-line block (visible text plus codes) say() lets through when `chatLines` is on; the wire limit is style.ts MAX_WIRE. */
 const MAX_BLOCK = 440;
@@ -132,6 +132,8 @@ export interface CommandContext {
   args: string[];
   /** Say a line of this command (later too). `tag`: its level (and topic); untagged it is `normal` while run() runs, else `verbose` (chat/levels.ts). */
   reply: (message: string, tag?: TagLike) => void;
+  /** The role the command runs as (the dispatch's one check, decision 0155). */
+  role?: Role;
 }
 
 /** docs/ux.md: `front` commands are the short `!help`; everything else is `more` (`!help all`). */
@@ -184,6 +186,12 @@ export interface SaidLine {
   /** Only for the one who asked (a sign-in reply, `to: 'asker'`; an `own` line of a command not typed on the panel): never in a list other people read (the panel's bot chat). */
   private?: boolean;
 }
+
+/**
+ * A line for the asker alone (`to: 'asker' | 'own'`: the sign-in replies, the `!discord` lists) is logged without its
+ * text: the panel shows the log to every signed-in member (decision 0155 "Addendum: whose replies").
+ */
+export const logText = (message: string, priv: boolean | undefined): string => (priv ? '(a line for the asker alone; its text is not logged)' : message);
 
 /** After the server refused a whisper: this one line, once, says why replies come in the chat. */
 export const WHISPER_REFUSED = (why: string, prefix: string): string => `replies come in the chat, not as whispers: the server refused /tell (${why}); ${prefix}set replyTo chat keeps them there`;
@@ -396,11 +404,13 @@ export class Chat {
   }
 
   /** the `!help [all | settings | <command>]` reply lines. */
-  helpReplies(args: readonly string[] = []): string[] {
+  helpReplies(args: readonly string[] = [], role?: Role): string[] {
     const mode = this.styleMode();
     const infos = this.commandInfo();
-    if (mode.lines) return richHelpReplies(infos, args, { prefix: this.prefix, maxLength: this.maxReplyLength, settings: this.helpSettings, mode });
-    return helpReplies(infos, args, { prefix: this.prefix, maxLength: this.maxReplyLength, settings: this.helpSettings });
+    // an owner's settings for an owner alone; no role: the bot's own callers (the dispatch always names one)
+    const settings = role === undefined || !this.helpSettings ? this.helpSettings : { ...this.helpSettings, shows: (k: string) => seesSetting(role, k) };
+    if (mode.lines) return richHelpReplies(infos, args, { prefix: this.prefix, maxLength: this.maxReplyLength, settings, mode });
+    return helpReplies(infos, args, { prefix: this.prefix, maxLength: this.maxReplyLength, settings });
   }
 
   start(): void {
@@ -592,7 +602,7 @@ export class Chat {
       if (now <= k.until) continue;
       this.waiting.splice(i, 1);
       if (!k.kept) this.droppedFast++;
-      this.log.warn(`chat: a ${k.kept ? 'kept' : 'waiting'} line expired unsent: ${k.message}`);
+      this.log.warn(`chat: a ${k.kept ? 'kept' : 'waiting'} line expired unsent: ${logText(k.message, k.priv)}`);
     }
     while (this.waiting.length > 0) {
       const k = this.waiting[0]!;
@@ -662,7 +672,7 @@ export class Chat {
     const dest = toAsker ? this.askerOnly(scope) : t?.to === 'chat' ? { channel: 'chat' as const } : this.destination(scope);
     const onWire = (!toAsker || dest.to !== undefined) && this.channelShows(dest.channel, level, topic);
     const sent = onWire ? this.sayWire(message, dest.to, toAsker, t?.to === 'chat') : false;
-    if (this.levelSource && this.channelShows('log', level, topic)) this.log.info(`said [${level} ${topic}] ${dest.to ? `to ${dest.to}` : dest.channel}${onWire ? '' : ' (not in the game)'}: ${message}`);
+    if (this.levelSource && this.channelShows('log', level, topic)) this.log.info(`said [${level} ${topic}] ${dest.to ? `to ${dest.to}` : dest.channel}${onWire ? '' : ' (not in the game)'}: ${logText(message, toAsker)}`);
     const said: SaidLine = { text: message, level, topic, channel: dest.channel, ...(dest.to ? { to: dest.to } : {}), sent, ...(priv ? { private: true } : {}) };
     for (const fn of [...this.saidListeners]) {
       try {
@@ -714,7 +724,7 @@ export class Chat {
    */
   private sayWire(message: string, to?: string, priv = false, bare = false): boolean {
     if (this.conn.state !== 'spawned') {
-      this.log.warn(`not spawned, dropping chat: ${message}`);
+      this.log.warn(`not spawned, dropping chat: ${logText(message, priv)}`);
       return false;
     }
     const now = Date.now();
@@ -732,18 +742,18 @@ export class Chat {
       const joined = `${last.message}${MERGE_SEP}${text}`;
       if (wireSize(joined) <= MAX_WIRE) {
         last.message = joined;
-        this.log.info(`chat rate limit, waiting for a slot (with the line before): ${message}`);
+        this.log.info(`chat rate limit, waiting for a slot (with the line before): ${logText(message, priv)}`);
         return true;
       }
     }
     if (this.waitingCount >= REPLY_QUEUE_MAX) {
       this.droppedFast++;
-      this.log.warn(`chat rate limit, queue full, dropping: ${message}`);
+      this.log.warn(`chat rate limit, queue full, dropping: ${logText(message, priv)}`);
       this.flush();
       return false;
     }
     this.waiting.push({ message: text, until: now + REPLY_QUEUE_MS, scope, kept: false, ...(to ? { to } : {}), ...(priv ? { priv } : {}) });
-    this.log.info(`chat rate limit, waiting for a slot: ${message}`);
+    this.log.info(`chat rate limit, waiting for a slot: ${logText(message, priv)}`);
     this.flush();
     return true;
   }
@@ -771,7 +781,7 @@ export class Chat {
       return;
     }
     if (priv) {
-      this.log.info(`not sent: a line for ${to ?? 'the asker'} alone that cannot be whispered: ${text}`);
+      this.log.info(`not sent: a line for ${to ?? 'the asker'} alone that cannot be whispered`);
       return;
     }
     const style = this.slashStyle();
@@ -855,7 +865,7 @@ export class Chat {
     this.emit({ kind: 'run', name: cmd.name, sender, args: cmd.args, typed });
     this.inRun.push(scope); // what the handler says before it returns is its start line or its answer: `normal` untagged
     try {
-      def.run({ line, sender, args: cmd.args, reply: (m, tag) => { inScope(scope, () => this.say(m, tag)); } }); // a later reply is still this command's
+      def.run({ line, sender, args: cmd.args, role, reply: (m, tag) => { inScope(scope, () => this.say(m, tag)); } }); // a later reply is still this command's
     } catch (e) {
       this.log.error(`${this.prefix}${cmd.name} failed: ${e instanceof Error ? e.message : String(e)}`);
       this.say(`${this.prefix}${cmd.name} failed`, 'quiet');

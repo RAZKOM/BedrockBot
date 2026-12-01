@@ -37,13 +37,29 @@ export interface CommandScope {
    * step the command dispatches later (an obtain job's, a plan's) is checked as that command. Undefined: the sender's.
    */
   readonly role?: Role;
+  /**
+   * Who sent it, as the panel knows people (decision 0155 "Addendum: whose replies"): `player:<name>` (lower case),
+   * `discord:<id>`, `token`. The panel shows the command's replies that were not said in the public chat to that
+   * person's devices (and to owners) only. Undefined: the game asker's (`player:<name>`), else nobody's but the owners'.
+   */
+  readonly person?: string;
 }
 
 const store = new AsyncLocalStorage<CommandScope>();
 let nextId = 1;
 
-export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?: CommandScope['asker'], role?: Role): CommandScope {
-  return { id: nextId++, via, command: cutWords(command, 120), at, ...(asker ? { asker } : {}), ...(role ? { role } : {}) };
+export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?: CommandScope['asker'], role?: Role, person?: string): CommandScope {
+  return { id: nextId++, via, command: cutWords(command, 120), at, ...(asker ? { asker } : {}), ...(role ? { role } : {}), ...(person ? { person } : {}) };
+}
+
+/** `player:steve`: the person key of a player (chat/scope.ts CommandScope.person). */
+export const playerPerson = (name: string): string => `player:${name.toLowerCase()}`;
+
+/** The person a command's lines belong to: its own, else the player who typed it in the game. */
+export function personOf(s: CommandScope | undefined): string | undefined {
+  if (!s) return undefined;
+  if (s.person) return s.person;
+  return s.asker?.kind === 'player' ? playerPerson(s.asker.name) : undefined;
 }
 
 /** The command the running code belongs to, or undefined (a line from nobody's command). */

@@ -104,6 +104,10 @@ restart, time limit, watchdog, brake) and the counts; `!queue` and the panel sho
 of 64 nether_quartz_ore: no more known near: explore further, or mine elsewhere)`). When the last waiting job ends the
 queue says how the run went: `queue: all 4 jobs ended: 2 done, 1 partly done, 1 failed`.
 
+A reply meant for the asker alone (one that names people: `!discord people`, `!discord setup`) is never an end line:
+the job's line says `the answer went to Steve only`, because everyone signed in reads the queue (decision 0155
+"Addendum: whose replies"); the answer itself is in the asker's own bot chat or whisper.
+
 The result decides; the reply words decide only for a command that only answers (and for an old shape a process still
 hands out with no result). Before decision 0150 a build stopped by `cannot get` was filed `cancelled`, a `!get` whose
 line said `short:` was `done`, and a box step's success line (`took 64 stone out of 2 chests`) was logged failed.

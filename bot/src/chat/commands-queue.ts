@@ -174,7 +174,7 @@ export function registerQueueCommands(d: CommandDeps, extra: QueueExtra = {}): J
   // every reply: the running job keeps them for its end line
   const say = d.chat.say.bind(d.chat);
   d.chat.say = (m, tag) => {
-    queue.observeReply(m);
+    queue.observeReply(m, tag);
     return say(m, tag);
   };
   // a command typed (the game, the panel, Discord) that does work holds the queue until that work has ended

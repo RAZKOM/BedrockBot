@@ -9,17 +9,19 @@ import { Chat, parseOwners, type SaidLine } from '../../../src/chat/chat.ts';
 import type { Role } from '../../../src/chat/roles.ts';
 import type { ChatLine } from '../../../src/chat/text.ts';
 import { registerBuiltinCommands, registerSettingsCommands } from '../../../src/chat/commands.ts';
+import { settingsLevels } from '../../../src/chat/levels.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { HealthServer } from '../../../src/connection/health.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import { setupPanel, type Panel, type PanelDeps } from '../../../src/health/panel/index.ts';
-import { buildPanelState, phaseOf, dimensionName, QUICK_COMMANDS, type PanelState } from '../../../src/health/panel/state.ts';
+import { buildPanelState, phaseOf, dimensionName, QUICK_COMMANDS, type PanelChatLine, type PanelState } from '../../../src/health/panel/state.ts';
+import { CHAT_TOPIC, OWNER_TOPIC, STATE_TOPIC } from '../../../src/health/panel/shared.ts';
 import { parseCommandBody } from '../../../src/health/panel/routes.ts';
-import { createLogger, silentLogger } from '../../../src/log.ts';
+import { createLogger, silentLogger, type Logger } from '../../../src/log.ts';
 import type { CommandDeps } from '../../../src/tasks/process/deps.ts';
 import { setup } from '../connection-fakes.ts';
 import { applyDelta, type DeltaOp, type Json } from '../../../src/health/panel/client/delta.ts'; // decision 0061
-import { onFetchablePort, openSse } from './panel-sse.ts';
+import { onFetchablePort, openSse, type SseStream } from './panel-sse.ts';
 import { decodePng } from '../../../src/health/panel/icons/png.ts'; // decision 0062: the textures
 import { EventBus } from '../../../src/events/bus.ts'; // decision 0059: the events topic
 import { BOT_TOKEN_ENV, tokenSource } from '../../../src/health/notify/discord-access.ts';
@@ -37,11 +39,11 @@ afterEach(async () => {
   health = undefined;
 });
 
-function makePanel(opts: { healthPort?: number; port?: number; token?: string; owners?: string[]; icons?: PanelDeps['icons']; events?: PanelDeps['events']; discordLogin?: PanelDeps['discordLogin'] }) {
+function makePanel(opts: { healthPort?: number; port?: number; token?: string; owners?: string[]; icons?: PanelDeps['icons']; events?: PanelDeps['events']; discordLogin?: PanelDeps['discordLogin']; chatLog?: Logger; noteSinks?: PanelDeps['noteSinks'] }) {
   const { conn } = setup();
   const metrics = new Metrics();
   metrics.attach(conn);
-  const chat = new Chat(conn, { owners: parseOwners(opts.owners ?? ['Steve']), log: silentLogger });
+  const chat = new Chat(conn, { owners: parseOwners(opts.owners ?? ['Steve']), log: opts.chatLog ?? silentLogger });
   const runtime = new RuntimeSettings();
   const task = {
     name: 'afk',
@@ -72,6 +74,7 @@ function makePanel(opts: { healthPort?: number; port?: number; token?: string; o
     ...(opts.icons !== undefined ? { icons: opts.icons } : {}),
     events: opts.events ?? new EventBus(), // never the process's bus in a unit test
     ...(opts.discordLogin ? { discordLogin: opts.discordLogin } : {}),
+    ...(opts.noteSinks ? { noteSinks: opts.noteSinks } : {}),
   };
   panel = setupPanel(deps);
   return { panel, chat, runtime };
@@ -84,8 +87,8 @@ async function startOwn(m: ReturnType<typeof makePanel>): Promise<number> {
   return Number(new URL(m.panel.urls()[0]!).port);
 }
 
-async function startSeparate(token?: string, owners?: string[], events?: PanelDeps['events']) {
-  const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, token, owners, events }), startOwn, (m) => m.panel.stop());
+async function startSeparate(token?: string, owners?: string[], events?: PanelDeps['events'], chatLog?: Logger, noteSinks?: PanelDeps['noteSinks']) {
+  const { server: made, port } = await onFetchablePort(() => makePanel({ port: 0, token, owners, events, ...(chatLog ? { chatLog } : {}), ...(noteSinks ? { noteSinks } : {}) }), startOwn, (m) => m.panel.stop());
   return { ...made, base: `http://127.0.0.1:${port}` };
 }
 
@@ -416,8 +419,8 @@ describe('panel sign-in (decision 0155)', () => {
   const cookieOf = (r: Response, name: string): string => r.headers.getSetCookie().map((c) => c.split(';')[0]!).find((c) => c.startsWith(`${name}=`)) ?? '';
   const postJson = (base: string, path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
-  async function signInPanel(token?: string) {
-    const made = await startSeparate(token);
+  async function signInPanel(token?: string, chatLog?: Logger, noteSinks?: PanelDeps['noteSinks']) {
+    const made = await startSeparate(token, undefined, undefined, chatLog, noteSinks);
     const { chat } = made;
     chat.memberSource = () => ['Alex'];
     const said: SaidLine[] = [];
@@ -683,6 +686,126 @@ describe('panel sign-in (decision 0155)', () => {
     const page = await (await fetch(`${s.base}/`)).text();
     expect(page).not.toMatch(/token/i);
     expect(page).toContain('/tell ');
+  });
+
+  it('a reply goes to whoever sent the command: an owner\'s !set and a late people list from the panel never reach a member\'s device', async () => {
+    const s = await signInPanel(TOKEN, createLogger('info', 'chat')); // the chat's log reaches the panel's log, as in the bot
+    s.chat.levelSource = settingsLevels(s.runtime); // as the bot runs: every line at its level, and in the log
+    // a stand-in for `!discord people` (every line for whoever asked, the list after a Discord call)
+    s.chat.register({ name: 'people', help: '', run: ({ reply }) => void setTimeout(() => reply('people: Alex (...1234, plays as Alex)', { level: 'quiet', to: 'own' }), 20) });
+    const steve = await s.inGame('Steve');
+    const alex = await s.inGame('Alex', SAFARI);
+    const chatOf = (st: SseStream): string[] =>
+      st.messages.filter((m) => m.event === CHAT_TOPIC).flatMap((m) => {
+        const d = JSON.parse(m.data) as { snap?: { text: string }[]; text?: string };
+        return d.snap ? d.snap.map((l) => l.text) : [d.text ?? ''];
+      });
+    const owner = await openSse(`${s.base}/api/stream?topics=state,chat`, { cookie: steve });
+    const member = await openSse(`${s.base}/api/stream?topics=state,chat`, { cookie: alex });
+    await owner.next(CHAT_TOPIC); // the snapshot: the lines each reads so far
+    await member.next(CHAT_TOPIC);
+    s.chat.say('food: ate 1 bread'); // a line from nobody's command: everyone's
+    expect((await post(s.base, '!set guardRadius 8', { cookie: steve }).then(json)).replies).toEqual(['guardRadius = 8 (was 16), not saved (no settings file)']);
+    expect((await post(s.base, '!people', { cookie: steve }).then(json)).ok).toBe(true);
+    expect((await post(s.base, '!pos', { cookie: alex }).then(json)).replies).toEqual(['pos 1.00 -60.00 2.00']); // the member's own
+    const stateOf = async (cookie: string) => (await (await fetch(`${s.base}/api/state`, { headers: { cookie } })).json()) as PanelState;
+    await expect.poll(async () => (await stateOf(steve)).chat.map((c) => c.text), { timeout: 5000 }).toContain('people: Alex (...1234, plays as Alex)');
+    await expect.poll(() => chatOf(owner), { timeout: 5000 }).toContain('people: Alex (...1234, plays as Alex)');
+    // the owner reads every line: its own replies, everyone's, the member's
+    expect(chatOf(owner)).toEqual(expect.arrayContaining(['food: ate 1 bread', 'guardRadius = 8 (was 16), not saved (no settings file)', 'pos 1.00 -60.00 2.00']));
+    expect((await stateOf(steve)).chat.map((c) => c.text)).toEqual(expect.arrayContaining(['food: ate 1 bread', 'guardRadius = 8 (was 16), not saved (no settings file)', 'pos 1.00 -60.00 2.00']));
+    // the member: everyone's line and the reply to its own command; never the owner's replies, in no place it reads
+    await expect.poll(() => chatOf(member), { timeout: 5000 }).toContain('pos 1.00 -60.00 2.00');
+    const mine = await stateOf(alex);
+    expect(chatOf(member)).toContain('food: ate 1 bread');
+    expect(mine.chat.map((c) => c.text)).toEqual(['food: ate 1 bread', 'pos 1.00 -60.00 2.00']);
+    expect([...chatOf(member), ...mine.chat.map((c) => c.text)].join('\n')).not.toMatch(/guardRadius = 8|people:/);
+    // nor anywhere else the member's device reads: the stream (the shared state's log), the state, the page
+    const read = [...member.messages.map((m) => m.data), JSON.stringify(mine), await (await fetch(`${s.base}/`, { headers: { cookie: alex } })).text()].join('\n');
+    expect(read).not.toMatch(/people:|\.\.\.1234/);
+    // a page that opens again (a reload): its snapshot; one that resumes: the lines it missed, still only its own and everyone's
+    member.close();
+    const again = await openSse(`${s.base}/api/stream?topics=chat`, { cookie: alex });
+    expect(chatOf({ ...again, messages: [await again.next(CHAT_TOPIC)] })).toEqual(['food: ate 1 bread', 'pos 1.00 -60.00 2.00']);
+    again.close();
+    const from = member.messages.find((m) => m.event === CHAT_TOPIC)!.id; // the member's first snapshot: before every line
+    const resumed = await openSse(`${s.base}/api/stream?topics=chat&last=${encodeURIComponent(from)}`, { cookie: alex });
+    await expect.poll(() => chatOf(resumed), { timeout: 5000 }).toContain('pos 1.00 -60.00 2.00');
+    expect(chatOf(resumed).join('\n')).not.toMatch(/guardRadius = 8|people:/);
+    resumed.close();
+    owner.close();
+  });
+
+  it('an owner\'s settings (Discord ids, gamertags, the members) reach no member\'s device: not the state, the page, the stream, Help, the Discord lines, !set or the log', async () => {
+    const sink = { active: () => true, send: () => undefined, test: () => Promise.resolve(''), statusLine: () => 'discord bot: on', statusLines: () => ['discord: connected; knows 1 person', 'discord bot: 1 user, 1 channel, notes channel ...4321'] };
+    const s = await signInPanel(TOKEN, createLogger('info', 'chat'), [sink]);
+    s.chat.levelSource = settingsLevels(s.runtime);
+    const steve = await s.inGame('Steve');
+    const alex = await s.inGame('Alex', SAFARI);
+    const ID = '123456789012345678';
+    const PRIVATE = ['discordUsers', 'discordChannels', 'discordNotes', 'members'];
+    const ownerStream = await openSse(`${s.base}/api/stream?topics=state,owner`, { cookie: steve });
+    const memberStream = await openSse(`${s.base}/api/stream?topics=state,owner`, { cookie: alex });
+    const ownerSnap = JSON.parse((await ownerStream.next(OWNER_TOPIC)).data) as { snap: { settings: { key: string; value: string }[] } };
+    expect(ownerSnap.snap.settings.map((r) => r.key)).toEqual(PRIVATE);
+    // the owner sets them from the panel: its own replies; the owner's stream gets the new values
+    const set = await post(s.base, `!set discordUsers ${ID}=Alex`, { cookie: steve }).then(json);
+    expect(set.replies).toEqual([`discordUsers = 1 id (...5678 Alex) (was none), not saved (no settings file)`]);
+    await post(s.base, '!set discordChannels 987654321098765432', { cookie: steve });
+    await expect.poll(() => ownerStream.messages.filter((m) => m.event === OWNER_TOPIC).map((m) => m.data).join('\n'), { timeout: 5000 }).toContain('...5678 Alex');
+    const stateOf = async (cookie: string) => (await (await fetch(`${s.base}/api/state`, { headers: { cookie } })).json()) as PanelState;
+    const keysOf = (st: PanelState): string[] => st.settings.map((r) => r.key);
+    expect(keysOf(await stateOf(steve))).toEqual(expect.arrayContaining(PRIVATE));
+    expect((await stateOf(steve)).settings.find((r) => r.key === 'discordUsers')!.value).toBe('1 id (...5678 Alex)');
+    // the member: the rest of the settings, read-only; these are simply not there
+    const mine = await stateOf(alex);
+    expect(keysOf(mine)).toContain('guardRadius');
+    for (const k of PRIVATE) expect(keysOf(mine)).not.toContain(k);
+    const page = await (await fetch(`${s.base}/`, { headers: { cookie: alex } })).text();
+    for (const k of PRIVATE) expect(page).not.toContain(`data-row="${k}"`);
+    const help = (await (await fetch(`${s.base}/api/help`, { headers: { cookie: alex } })).json()) as { settings: { key: string }[] };
+    expect(help.settings.map((r) => r.key)).toContain('guardRadius');
+    for (const k of PRIVATE) expect(help.settings.map((r) => r.key)).not.toContain(k);
+    const ownerHelp = (await (await fetch(`${s.base}/api/help`, { headers: { cookie: steve } })).json()) as { settings: { key: string }[] };
+    expect(ownerHelp.settings.map((r) => r.key)).toEqual(expect.arrayContaining(PRIVATE));
+    const away = (await (await fetch(`${s.base}/api/away`, { headers: { cookie: alex } })).json()) as Record<string, unknown>;
+    expect(away).not.toHaveProperty('discordBot');
+    expect((await (await fetch(`${s.base}/api/away`, { headers: { cookie: steve } })).json()) as Record<string, unknown>).toHaveProperty('discordBot');
+    // the member's !set: the list without them, the setting itself refused
+    const list = (await post(s.base, '!set all', { cookie: alex }).then(json)).replies as string[];
+    expect(list.join(' ')).toContain('guardRadius');
+    expect(list.join(' ')).not.toMatch(/discordUsers|discordChannels|discordNotes|members /);
+    expect(((await post(s.base, '!set discordUsers', { cookie: alex }).then(json)).replies as string[])[0]).toMatch(/^!set: only the bot's owner may do that/);
+    const helpAll = (await post(s.base, '!help settings all', { cookie: alex }).then(json)).replies as string[];
+    expect(helpAll.join(' ')).not.toMatch(/discordUsers|5678/);
+    // nowhere the member's device reads: the stream (the shared state with its log), the state, the page
+    await new Promise((r) => setTimeout(r, 600)); // a state push after the commands
+    const read = [...memberStream.messages.map((m) => m.data), JSON.stringify(await stateOf(alex)), page].join('\n');
+    expect(read).not.toMatch(/5678|5432|discordUsers =|=Alex/);
+    expect(memberStream.messages.filter((m) => m.event === OWNER_TOPIC)).toEqual([]);
+    // the log the member reads names the command, never the value
+    expect((await stateOf(alex)).logs.join('\n')).toContain('panel: !set discordUsers *** (as Steve');
+    ownerStream.close();
+    memberStream.close();
+  });
+
+  it('the bot chat a page gets: the newest 100 lines when its stream opens, though the state carries 30 (a reload, a phone that comes back)', async () => {
+    const s = await signInPanel(TOKEN);
+    const steve = await s.inGame('Steve');
+    for (let i = 1; i <= 120; i++) s.chat.say(`line ${i}`);
+    const st = (await (await fetch(`${s.base}/api/state`, { headers: { cookie: steve } })).json()) as PanelState;
+    expect(st.chat).toHaveLength(30); // the first paint and the poll
+    expect(st.chat[0]!.text).toBe('line 91');
+    const page = await openSse(`${s.base}/api/stream?topics=state,chat`, { cookie: steve });
+    const state = JSON.parse((await page.next(STATE_TOPIC)).data) as { snap: Record<string, unknown> };
+    expect(state.snap.bot).toBeDefined();
+    expect(state.snap).not.toHaveProperty('chat'); // the state every stream shares carries none
+    const snap = JSON.parse((await page.next(CHAT_TOPIC)).data) as { snap: PanelChatLine[] };
+    expect(snap.snap.map((l) => l.text)).toEqual(Array.from({ length: 100 }, (_, i) => `line ${i + 21}`));
+    expect(snap.snap.every((l, i) => i === 0 || l.id! > snap.snap[i - 1]!.id!)).toBe(true);
+    s.chat.say('line 121');
+    expect(JSON.parse((await page.next(CHAT_TOPIC)).data)).toMatchObject({ text: 'line 121', sent: false });
+    page.close();
   });
 
   it('starting sign-ins is limited (10 a minute)', async () => {

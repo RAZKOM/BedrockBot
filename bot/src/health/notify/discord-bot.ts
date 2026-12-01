@@ -27,7 +27,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { parseCommand, type Chat } from '../../chat/chat.ts';
 import { settingNotes } from '../../chat/commands.ts';
-import { currentScope, newScope, outsideScope, type CommandScope } from '../../chat/scope.ts';
+import { currentScope, newScope, outsideScope, playerPerson, type CommandScope } from '../../chat/scope.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { viaDiscord } from '../../events/actor.ts';
 import { events as globalBus, type EventBus } from '../../events/bus.ts';
@@ -35,12 +35,12 @@ import { durationText, type BotEvent } from '../../events/registry.ts';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
 import { panelLine, playerLine } from '../panel/index.ts';
-import { aRole, hideSignInCode, roleWords, type Role } from '../../chat/roles.ts';
+import { aRole, hideCommandText, roleWords, type Role } from '../../chat/roles.ts';
 import type { Note } from '../panel/notes.ts';
 import { choiceShort, outcomePayload, payloadFor, type AskOutcome, type DiscordPayload } from './discord.ts';
 import { appIdFromToken, buttonId, COMMAND_MAX, cutText, discordUserAs, gate, idSet, idsText, IDS_MAX, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, mentionId, notesText, parseButtonId, refusal, scrubToken, SNOWFLAKE_RE, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
 import { stripFormatting } from '../../chat/text.ts';
-import { asWord, last4, LinkBook, roleText, syncRoles, SYNC_FILE, SyncStore, userEntries, withoutUser, withUser } from './discord-people.ts'; // decision 0158
+import { asWord, last4, LinkBook, maskTag, roleText, syncRoles, SYNC_FILE, SyncStore, userEntries, withoutUser, withUser } from './discord-people.ts'; // decision 0158
 import { replyMessages } from './discord-reply.ts';
 import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl, SLASH_ONLY_INTENTS, type GatewayState, type WsFactory } from './discord-gateway.ts';
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
@@ -198,6 +198,8 @@ export class DiscordBot {
   private lastWaitLog = -Infinity;
   private lastFailLog = -Infinity;
   private lastFail: string | undefined;
+  /** The last message to Discord went (false: it failed; `!discord` then says what to do). */
+  private lastSent = true;
   private token: string | undefined;
   private started = false;
   /** the slash commands' registration (its hashes in the config directory). */
@@ -260,7 +262,12 @@ export class DiscordBot {
         const sub = (args[0] ?? 'status').toLowerCase();
         this.reload();
         if (sub === 'status') {
-          for (const l of this.statusLines()) reply(l);
+          // the owner's rule: a reply never explains the bot's insides. The plain line says connected or not, who it
+          // knows and what to do; the counts go to the log (the panel's Advanced, Discord, shows them too) and
+          // `!discord setup` checks each set-up step with its fix
+          const [plain, ...diagnostics] = this.statusLines();
+          reply(plain!);
+          for (const l of diagnostics) this.d.log.info(l);
           return;
         }
         // decision 0158: who the bot knows on Discord (the owner's; chat/roles.ts)
@@ -570,15 +577,16 @@ export class DiscordBot {
     const line = who.player ? playerLine(who.player, text) : panelLine(this.d.chat.owners, text);
     if (!line) return undefined;
     const as = line.type === 'announcement' ? 'console' : line.source;
-    this.d.log.info(`discord: ${hideSignInCode(text)} (${how === 'press' ? 'a button, ' : how === 'slash' ? 'a slash command, ' : ''}as ${as}, ${aRole(who.role)}, from ${from})`);
+    this.d.log.info(`discord: ${hideCommandText(text)} (${how === 'press' ? 'a button, ' : how === 'slash' ? 'a slash command, ' : ''}as ${as === 'console' ? as : maskTag(as)}, ${aRole(who.role)}, from ${from})`);
     this.stats.run++;
     const prev = this.capturing;
-    const cap = { scope: newScope('discord', text, this.now(), undefined, who.role), lines: [] as string[] };
+    // the person (CommandScope.person): the panel shows this command's replies on that person's devices and the owners'
+    const cap = { scope: newScope('discord', text, this.now(), undefined, who.role, who.player ? playerPerson(who.player) : `discord:${from}`), lines: [] as string[] };
     this.capturing = cap;
     try {
       viaDiscord(() => this.d.chat.handle(line, true, cap.scope));
     } catch (e) {
-      this.d.log.warn(`discord: ${text} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
+      this.d.log.warn(`discord: ${hideCommandText(text)} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
     } finally {
       this.capturing = prev;
     }
@@ -675,6 +683,7 @@ export class DiscordBot {
   }
 
   private count(r: RestResult, what: string): boolean {
+    this.lastSent = r.ok;
     if (r.ok) {
       this.stats.sent++;
       return true;
@@ -1021,10 +1030,14 @@ export class DiscordBot {
     return `${ids.length} ${ids.length === 1 ? 'person' : 'people'} (${parts.join(', ')}; !discord people lists them)`;
   }
 
-  /** `!discord`: connected or not and who it knows (plainly), then the state, the lists' sizes (never the ids' whole digits), the counts. */
+  /**
+   * `!discord`'s plain line (connected or not, who it knows, what to do), then the diagnostics for the log and the panel's
+   * Advanced: the state, the lists' sizes (never the ids' whole digits), the counts.
+   */
   statusLines(): string[] {
     const why = this.connWhy();
-    const plain = `discord: ${why ? `not connected (${why})` : 'connected'}; knows ${this.knownText()}`;
+    const failed = !why && !this.lastSent ? '; its last message could not be sent: !discord setup says why' : '';
+    const plain = `discord: ${why ? `not connected (${why})` : 'connected'}; knows ${this.knownText()}${failed}`;
     const g = this.gw.status();
     const t = this.tokenState();
     const state = g.state === 'ready' ? `ready for ${durationText((this.now() - g.since) / 1000)}` : g.state === 'stopped' && g.why ? `stopped: ${g.why}` : g.state;
@@ -1177,7 +1190,7 @@ export class DiscordBot {
         return;
       }
       this.stats.links++;
-      this.d.log.info(`discord: a link code went to ${online} by whisper, for user ${last4(user)}`);
+      this.d.log.info(`discord: a link code went to ${maskTag(online)} by whisper, for user ${last4(user)}`);
       answer(`A code went to ${online} in the game as a whisper (only they see it). Type it here within 5 minutes: /link <the code> (or ${p}link <the code>).`);
     } catch (e) {
       this.d.log.warn(this.scrub(`discord: a link failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -1200,7 +1213,7 @@ export class DiscordBot {
     }
     const who = this.whoIs(user);
     const name = this.names.get(user)?.name ?? `user ${last4(user)}`;
-    this.d.log.info(`discord: user ${last4(user)} linked to ${r.gamertag} (${aRole(who.role)})`);
+    this.d.log.info(`discord: user ${last4(user)} linked to ${maskTag(r.gamertag)} (${aRole(who.role)})`);
     this.d.whisper?.(r.gamertag, `Linked: ${name} on Discord now acts as you with the bot (the owner can undo it: ${this.d.chat.prefix}discord remove).`);
     const may = who.role === 'guest' ? `you may use ${roleWords('guest', this.d.chat.prefix)}; the owner can make ${r.gamertag} a member` : `you may use ${roleWords(who.role, this.d.chat.prefix)}`;
     answer(`Linked: on Discord you act as ${r.gamertag} now, ${roleText(who.role)}: ${may}. Send commands in a direct message to the bot${this.channels().size ? ' or in its channel' : ''}.`);
@@ -1261,7 +1274,7 @@ export class DiscordBot {
     s.set('discordUsers', withUser(this.text('discordUsers', 'none'), f.id, as)); // a SettingError (a full list) is the reply
     const now = this.whoIs(f.id);
     const what = now.player ? `acting as ${now.player}, ${roleText(now.role)}` : roleText(now.role);
-    this.d.log.info(`discord: ${listed ? 'changed' : 'added'} user ${last4(f.id)}: ${what}`);
+    this.d.log.info(`discord: ${listed ? 'changed' : 'added'} user ${last4(f.id)}: ${now.player ? `acting as ${maskTag(now.player)}, ${roleText(now.role)}` : what}`);
     return listed ? `discord: ${this.personText(f.id)} is now ${what} (was ${roleText(before)})` : `discord: added ${this.personText(f.id)}, ${what}: they may command the bot from Discord and get a panel sign-in code by Discord`;
   }
 

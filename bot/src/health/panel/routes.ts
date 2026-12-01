@@ -21,18 +21,19 @@ import { liteState, type PanelState } from './state.ts';
 
 export interface CommandResult {
   ok: boolean;
-  /** Replies said while the command ran (later ones show in the state's `chat`). */
+  /** Replies said while the command ran (later ones come on the chat topic and in the state's `chat`, to the sender). */
   replies: string[];
   error?: string;
 }
 
 export interface PanelRouteDeps {
-  state: () => PanelState;
+  /** The state as the request's sender sees it (null: not signed in). */
+  state: (who: PanelPrincipal | null) => PanelState;
   /** `who`: the signed-in device or the token that sent it (its role is checked by the dispatch). */
   run: (text: string, who?: PanelPrincipal) => CommandResult;
   limiter?: RateLimiter;
   /** GET /api/help (the Help tab fetches it once). */
-  help?: () => unknown;
+  help?: (who: PanelPrincipal | null) => unknown;
   /** GET /api/chests (the remembered containers, panel/memory.ts chestRows). */
   chests?: () => unknown;
   /** GET /api/marks (panel/marks.ts mapMarks: chests and herds for the map); decision 0062: the request URL (a window). */
@@ -106,7 +107,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
         return true;
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' });
-      res.end(method === 'HEAD' ? undefined : renderPanelPage(deps.state(), undefined, principalOf(req)?.role));
+      res.end(method === 'HEAD' ? undefined : renderPanelPage(deps.state(principalOf(req) ?? null), undefined, principalOf(req)?.role));
       return true;
     }
     if (path === '/api/state') {
@@ -116,7 +117,8 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
       }
       try {
         const lite = /[?&]lite=1(&|$)/.test(req.url ?? ''); // the page's poll leaves out the static parts
-        send(res, 200, lite ? liteState(deps.state()) : deps.state(), method === 'HEAD');
+        const s = deps.state(principalOf(req) ?? null);
+        send(res, 200, lite ? liteState(s) : s, method === 'HEAD');
       } catch (e) {
         send(res, 500, { error: e instanceof Error ? e.message : String(e) });
       }
@@ -124,7 +126,7 @@ export function panelRoutes(deps: PanelRouteDeps): HealthRoute {
     }
     if (path === '/api/help' && deps.help && read) { // commands, settings, modes for the Help tab
       try {
-        send(res, 200, deps.help(), method === 'HEAD');
+        send(res, 200, deps.help(principalOf(req) ?? null), method === 'HEAD');
       } catch (e) {
         send(res, 500, { error: e instanceof Error ? e.message : String(e) });
       }

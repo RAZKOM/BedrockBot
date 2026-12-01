@@ -17,7 +17,8 @@ export function redact(line: string): string {
     .replace(/(user_code["']?\s*[=:]\s*["']?)[^\s"',]+/gi, '$1***')
     .replace(/(webhooks\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***') // a Discord webhook's token
     .replace(/[A-Za-z0-9_-]{18,100}\.[A-Za-z0-9_-]{4,20}\.[A-Za-z0-9_-]{20,200}/g, '***') // a Discord bot token's shape
-    .replace(/(interactions\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***'); // an interaction's token
+    .replace(/(interactions\/\d+\/)[A-Za-z0-9_.-]+/gi, '$1***') // an interaction's token
+    .replace(/\b\d{13,16}(\d{4})\b/g, '...$1'); // a whole Discord id (17 to 20 digits): every signed-in member reads this log
 }
 
 export class LogRing {

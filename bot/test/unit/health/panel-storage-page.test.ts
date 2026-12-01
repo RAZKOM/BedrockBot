@@ -67,7 +67,7 @@ describe('Items, stored (decisions 0065 and 0156, fake DOM)', () => {
   it('the Items tab joins the storage topic and renders the summary; Carried, Stored and Changes', () => {
     const h = openStorage();
     expect(h.root.dock).toBe('items');
-    expect(es(h).url).toMatch(/^\/api\/stream\?topics=state,jobs,storage/);
+    expect(es(h).url).toMatch(/^\/api\/stream\?topics=state,jobs,chat,owner,storage/);
     es(h).emit('storage', { snap: summary() }, 'b.1');
     expect(h.els.get('st-fresh')!.textContent).toBe('4 containers: 3 read, 1 never opened, 1 stale (read over 24 h ago); 20/108 slots used; carrying 2 items');
     expect(h.els.get('st-scan')!.hidden).toBe(false);

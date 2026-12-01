@@ -209,5 +209,8 @@ describe('panel log ring', () => {
     expect(redact('To sign in, use a web browser to open the page and enter the code ABCD-1234 to authenticate')).toContain('enter the code ***');
     expect(redact('"token": "xyz"')).toBe('"token": "***"');
     expect(redact('walking to home 1 2 3')).toBe('walking to home 1 2 3');
+    // a whole Discord id (17 to 20 digits) by its last 4: every signed-in member reads the panel's log; a XUID (16) stays
+    expect(redact('discord: !pos (as Steve, an owner, from 123456789012345678)')).toBe('discord: !pos (as Steve, an owner, from ...5678)');
+    expect(redact('xuid 2535412345678901 at 1761753600000')).toBe('xuid 2535412345678901 at 1761753600000');
   });
 });

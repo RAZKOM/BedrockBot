@@ -110,7 +110,7 @@ export const COMMAND_ROLES: Readonly<Record<string, RoleRule>> = {
   clone: 'owner',
   structure: 'owner',
   undo: 'owner',
-  set: (a) => (a.length <= 1 ? 'member' : 'owner'),
+  set: (a) => (a.length === 0 || (a.length === 1 && !isOwnerSetting(first(a))) ? 'member' : 'owner'), // an owner's setting is theirs to read too
   mode: readOr(['', 'status']),
   verbose: (a) => (a.length <= 1 ? 'member' : 'owner'),
   brake: readOr(['', 'status']),
@@ -153,6 +153,30 @@ export function roleWords(r: Role, prefix = '!'): string {
 /** A command line with any sign-in or link code hidden (`!panel login 123456` -> `!panel login ******`, `!link 123456`): for the events and the logs. */
 export function hideSignInCode(text: string): string {
   return text.replace(/(panel\s+login\s+)\d+/gi, '$1******').replace(/((?:^|[\s!/])link\s+)\d{6}\b/gi, '$1******');
+}
+
+// ---- what names or identifies people (decision 0155 "Addendum: whose replies") ---------------------------------------
+
+/**
+ * The settings whose values name or identify people: Discord ids with their gamertags, the channels and where notes go
+ * (ids), the members' gamertags. Only an owner reads them: a member's or a guest's `!set`, `!set all`, `!help settings
+ * all`, the panel's state, page, stream and Help never carry them, and a change to one is answered to its sender alone.
+ */
+export const OWNER_SETTINGS: readonly string[] = ['discordUsers', 'discordChannels', 'discordNotes', 'members'];
+const OWNER_SET = new Set(OWNER_SETTINGS.map((k) => k.toLowerCase()));
+export const isOwnerSetting = (key: string): boolean => OWNER_SET.has(key.toLowerCase());
+/** May `role` read the setting `key`? */
+export const seesSetting = (role: Role | undefined, key: string): boolean => role === 'owner' || !isOwnerSetting(key);
+
+/**
+ * A command line as the events, the logs and the panel show it to everyone: no sign-in or link code (hideSignInCode),
+ * and no value of an owner's setting or Discord person (`!set discordUsers 1234...=Steve` -> `!set discordUsers ***`,
+ * `!discord add @Steve member` -> `!discord add ***`).
+ */
+export function hideCommandText(text: string): string {
+  return hideSignInCode(text)
+    .replace(/((?:^|\s)[!/]?set\s+)(\S+)\s+\S.*$/i, (m: string, head: string, key: string) => (isOwnerSetting(key) ? `${head}${key} ***` : m))
+    .replace(/((?:^|\s)[!/]?discord\s+(?:add|remove)\s+)\S.*$/i, '$1***');
 }
 
 /** The role with its article, for logs: `an owner`, `a member`, `a guest`. */

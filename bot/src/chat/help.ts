@@ -87,6 +87,8 @@ export interface HelpSettings {
   get(key: SettingKey): boolean | number | string;
   /** `careful` / `normal` / `bold` / `custom (...)`. */
   mode?: () => string;
+  /** Whether the asker may read this setting (roles.ts seesSetting); absent: every one. */
+  shows?: (key: SettingKey) => boolean;
 }
 
 /**
@@ -133,6 +135,10 @@ export const FIRST_SETTINGS: readonly SettingKey[] = [
 ];
 
 /** [group, keys] for every setting key that exists (unknown names dropped, the rest in `other`). `only`: just these keys. */
+/** settingGroups with only the settings `s` shows (an owner's settings for an owner alone). */
+export const shownGroups = (s: HelpSettings, only?: readonly SettingKey[]): [string, SettingKey[]][] =>
+  settingGroups(only).map(([g, ks]): [string, SettingKey[]] => [g, ks.filter((k) => s.shows?.(k) ?? true)]).filter(([, ks]) => ks.length > 0);
+
 export function settingGroups(only?: readonly SettingKey[]): [string, SettingKey[]][] {
   if (only) return settingGroups().map(([g, ks]) => [g, ks.filter((k) => only.includes(k))] as [string, SettingKey[]]).filter(([, ks]) => ks.length > 0);
   const known = new Set<string>(SETTING_KEYS);
@@ -258,7 +264,7 @@ export function settingsHelp(s: HelpSettings | undefined, o: HelpOptions = {}, a
   const max = o.maxLength ?? 256;
   if (!s) return [`settings need a task with runtime settings (the afk task); ${p}help all lists the commands`];
   const parts = [`mode ${s.mode?.() ?? 'unknown'} (${p}mode careful|normal|bold)`];
-  for (const [g, keys] of settingGroups(all ? undefined : FIRST_SETTINGS)) parts.push(`${g}: ${keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`).join(', ')}`);
+  for (const [g, keys] of shownGroups(s, all ? undefined : FIRST_SETTINGS)) parts.push(`${g}: ${keys.map((k) => `${k} ${formatSettingValue(k, s.get(k))}`).join(', ')}`);
   const lines = pack(parts, max, all ? 'settings: ' : 'settings you may want to change: ');
   const tail = all ? `; ${p}set <key> explains one` : `; ${p}set <key> explains one, ${p}set all lists all ${SETTING_KEYS.length}`;
   if (lines[lines.length - 1]!.length + tail.length <= max) lines[lines.length - 1] += tail;

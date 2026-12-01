@@ -13,6 +13,7 @@
 // Needs BDS_E2E=1 and bds-core with the truth pack (`node scripts/bds.mjs --profile core up` and `... pack`).
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { isOwnerSetting } from '../../src/chat/roles.ts';
 import { PANEL_BUDGETS } from '../../src/health/panel/budgets.ts';
 import { applyDelta, type DeltaOp, type Json } from '../../src/health/panel/client/delta.ts';
 import { EVENTS_TOPIC, HELLO_EVENT, STATE_TOPIC, type PanelStateLite, type StreamHello } from '../../src/health/panel/shared.ts';
@@ -167,7 +168,9 @@ describe.skipIf(!E2E)('core: panel push channel and browser modules (decision 00
     // the applied state matches the server's
     const lite = (await fetch(`${BASE}/api/state?lite=1`, { headers: AUTH }).then((r) => r.json())) as PanelStateLite;
     expect(have.v.bot.name).toBe(lite.bot.name);
-    expect(have.v.settings).toEqual(lite.settings);
+    // the shared stream carries every setting but those that name people (an owner's: the `owner` topic; the token is an owner)
+    expect(have.v.settings).toEqual(lite.settings.filter((x) => !isOwnerSetting(x.key)));
+    expect(lite.settings.filter((x) => isOwnerSetting(x.key)).map((x) => x.key)).toEqual(['discordUsers', 'discordChannels', 'discordNotes', 'members']);
     measurements.push(
       `stream: first snapshot ${first.bytes} bytes after ${firstMs.toFixed(0)} ms (budget ${PANEL_BUDGETS.snapshot}); idle 10 s: ${idle.length} deltas (median ${med(sizes)}, max ${Math.max(0, ...sizes)} bytes; budget ${PANEL_BUDGETS.delta}), ${hb.length} heartbeats, ${(total / 10).toFixed(0)} bytes/s`,
     );

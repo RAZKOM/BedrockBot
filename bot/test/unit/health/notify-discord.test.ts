@@ -136,7 +136,7 @@ describe('where the URL comes from, and what any output says of it', () => {
     expect(s).not.toContain('abc_DEF-1');
     expect(s).toContain(`webhooks/${ID}/***`);
     expect(redact(line)).not.toContain('abc_DEF-1');
-    expect(redact(`posting to ${URL_OK}`)).toBe(`posting to https://discord.com/api/webhooks/${ID}/***`);
+    expect(redact(`posting to ${URL_OK}`)).toBe(`posting to https://discord.com/api/webhooks/...${ID.slice(-4)}/***`); // the id by its last 4 digits too
   });
 
   it('a test origin is only http on 127.0.0.1 or localhost', () => {

@@ -59,8 +59,8 @@ things from time to time.
    !set discordBot on
    ```
 
-7. **Test it.** `!discord` says whether it is connected (`discord bot: on, token set (discord-bot.token); gateway ready
-   for 5 s (1 session, ...)`). `!discord test` sends one test note to where notes go. Then, in the listed channel, send
+7. **Test it.** `!discord` says whether it is connected (`discord: connected; knows 1 person (1 owner; !discord
+   people lists them)`). `!discord test` sends one test note to where notes go. Then, in the listed channel, send
    `!pos`: the reply comes back as a reply to your message. In a direct message to the bot the `!` may be left out.
    Type `/` in the channel: the bot's ten slash commands are listed (they can take a minute to show the first time).
    `!discord setup` checks every step above and says what is missing ("The set-up check" below).
@@ -97,7 +97,7 @@ an owner changes `discordUsers` from Discord only through `!discord add` and `!d
 
 | Command | What it does |
 |---|---|
-| `!discord` (or `!discord status`) | connected or not and how many people it knows, then the lists and the counts, text and slash commands |
+| `!discord` (or `!discord status`) | one line: connected or not, how many people it knows by role, and what to do when something is wrong |
 | `!discord people` | who may command the bot from Discord: their Discord name, role and gamertag (the owner's) |
 | `!discord add <who> [member\|owner\|<gamertag>]` | lets that Discord user command the bot (member when left out); `<who>` is an @mention, an id, or a name ("People") |
 | `!discord remove <who>` | takes that person off (an id, an @mention, the last 4 digits, their name or gamertag); their panel devices are signed out |
@@ -114,6 +114,16 @@ an owner changes `discordUsers` from Discord only through `!discord add` and `!d
 
 ```
 discord: connected; knows 2 people (1 owner, 1 member; !discord people lists them)
+```
+
+When something is wrong the same line says what to do: `discord: not connected (the token was refused (401): make a
+new one in the developer portal)`, `knows nobody yet (an owner adds people: !discord add <id or @name>; ...)`, or
+`; its last message could not be sent: !discord setup says why`. `!discord setup` checks each step with its fix.
+
+The counts behind it go to the log, not the reply: a reply says what a player can do, not the bot's insides, and the
+same three lines are in the panel's Advanced, Diagnostics (the owner reads the log there too):
+
+```
 discord bot: on, token set (BEDROCKBOT_DISCORD_TOKEN); gateway ready for 3 min 2 s (1 session, 1 resumed, 1 reconnects, heartbeat 48 ms)
 discord bot: 1 user, 1 channel, notes dm; in: 4 run, 1 presses, 1 refused, 0 rate-limited, 3 ignored; out: 9 sent, 0 failed, 0 waiting
 discord bot: text commands on; slash commands 10 for DMs and 1 server; 2 run, 5 autocompletes
@@ -164,8 +174,12 @@ the id or an @mention. Looking names up needs the **Server Members Intent** (Dev
 Privileged Gateway Intents); without it give the id or an @mention. The list holds at most 10 people.
 
 Every answer of `!discord` (the people, add, remove, sync, setup and the rest) goes back only to whoever asked: a
-whisper to a player who typed it in the game, the panel's bot chat for the panel, the reply in Discord. It never
-goes to the public game chat, also when it comes a moment later.
+whisper to a player who typed it in the game, the bot chat of the asker's own panel devices for the panel (never a
+member's, [panel.md](panel.md) "The bot chat"), the reply in Discord. It never goes to the public game chat, also when
+it comes a moment later; a queued job's end line says `the answer went to <name> only`, and the log keeps the line
+without its text. The log masks a gamertag next to a Discord person to its first letter (`discord: !pos (as S***, an
+owner, from <id>)`, `user ...1234 linked to S***`): members read the panel's log. `discordUsers`, `discordChannels`
+and `discordNotes` are an owner's to read ([panel.md](panel.md) "The bot chat").
 
 An added person may also get a panel sign-in code by Discord ([panel.md](panel.md) "Sign-in"). Removing a person
 signs out the panel devices they signed in. The panel's Advanced, Access has the same list with Remove and Add.

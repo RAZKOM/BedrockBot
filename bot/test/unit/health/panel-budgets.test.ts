@@ -10,6 +10,7 @@ import { PANEL_BUDGETS } from '../../../src/health/panel/budgets.ts';
 import { diffJson, type Json } from '../../../src/health/panel/client/delta.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
 import { liteState } from '../../../src/health/panel/state.ts';
+import { CHAT_KEEP, ChatTap } from '../../../src/health/panel/index.ts';
 import { fullInventory, fullSource, fullState, stack } from './panel-fixtures.ts';
 import { gzipSync } from 'node:zlib';
 import { GlobalPalette, packTile, type MapLiveJson } from '../../../src/health/map/data.ts';
@@ -43,6 +44,16 @@ describe('panel budgets (decision 0061)', () => {
     show(`modules ${mods.length} (gzip ${gz})`, raw, PANEL_BUDGETS.modules);
     expect(raw).toBeLessThan(PANEL_BUDGETS.modules);
     expect(gz).toBeLessThan(raw / 2);
+  });
+
+  it('the chat topic\'s snapshot: the newest 100 lines a page gets when its stream opens, each as long as the game takes', () => {
+    const tap = new ChatTap();
+    for (let i = 0; i < CHAT_KEEP + 20; i++) tap.add(`${'a long reply with many words '.repeat(20).slice(0, 470)} (${String(i).padStart(4, '0')})`, i % 2 === 0, {}, 1761753600000 + i * 1000);
+    const lines = tap.list(undefined, CHAT_KEEP, true);
+    expect(lines).toHaveLength(CHAT_KEEP);
+    const n = bytes({ snap: lines });
+    show('chat snapshot', n, PANEL_BUDGETS.chat);
+    expect(n).toBeLessThan(PANEL_BUDGETS.chat);
   });
 
   it('a state snapshot (the stream on connect, and the lite poll)', () => {
