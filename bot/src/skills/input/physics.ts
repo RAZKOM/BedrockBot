@@ -5,6 +5,7 @@
 // Constants are the vanilla values. Where a Bedrock-specific value or the update order comes from
 // LiteLDev/bedboo's measurements (LGPL-3.0, packages/mineflayer-bedrock/lib/physics/engine.js and
 // docs/differences/U5.md) the comment says so; no code is copied from it.
+import { walkFactor, type MoveEffects } from './effects.ts';
 import type { BlockQuery, BodyState, MoveCommand, PhysicsEngine, StepResult, Vec3 } from './types.ts';
 import { cloneBody } from './types.ts';
 
@@ -46,6 +47,42 @@ export const PHYSICS = Object.freeze({
   /** Penetrations below this count as touching (positions are float32). */
   contactEpsilon: 1e-4,
 });
+
+/**
+ * the movement effects (effects.ts), measured on BDS 1.26.60.6 against the server's per-tick trace (bds-hard,
+ * test/e2e/fall-effects.test.ts; decision 0003 "Addendum: effects"; docs/movement.md "Effects"):
+ * - Slow Falling: after the move, a body still going down (vy < 0, strictly: a body at rest, a teleported one and the
+ *   apex of a jump fall with 0.08) has gravity 0.01 instead of 0.08, drag 0.98 as before (terminal 0.49 a tick); the
+ *   glide's gravity is 0.01 too while it sinks.
+ * - Levitation: instead of gravity, vy += (0.05 x (amplifier + 1) - vy) x 0.2, then the drag 0.98 (level I settles at
+ *   0.04537 a tick up, III at 0.13611), also from the ground.
+ * - Jump Boost: the jump is 0.42 + 0.1 x (amplifier + 1) (I 0.52, II 0.62).
+ * - Speed and Slowness: the walking speed x effects.ts walkFactor (the server's movement attribute), the sprint on top.
+ */
+export const EFFECTS = Object.freeze({ slowFallGravity: 0.01, levitationSpeed: 0.05, levitationPull: 0.2, jumpBoost: 0.1 });
+
+/** the ground speed (the walking acceleration's base): 0.1, x 1.3 sprinting, x the effects' walkFactor. */
+export function walkSpeedOf(sprinting: boolean, fx?: MoveEffects): number {
+  const k = walkFactor(fx);
+  if (k === 1) return f32(PHYSICS.walkSpeed * (sprinting ? PHYSICS.sprintMultiplier : 1));
+  const base = f32(PHYSICS.walkSpeed * k);
+  return sprinting ? f32(base * PHYSICS.sprintMultiplier) : base;
+}
+
+/** the jump's vertical speed: 0.42, plus 0.1 for each level of Jump Boost. */
+export function jumpVelocityOf(fx?: MoveEffects): number {
+  return fx?.jumpBoost === undefined ? f32(PHYSICS.jumpVelocity) : f32(PHYSICS.jumpVelocity + EFFECTS.jumpBoost * (fx.jumpBoost + 1));
+}
+
+/** the vertical speed after a tick's move: gravity (Slow Falling's while it sinks) or Levitation's pull, then the drag. */
+export function airVertical(vy: number, fx?: MoveEffects): number {
+  if (fx?.levitation !== undefined) {
+    const target = EFFECTS.levitationSpeed * (fx.levitation + 1);
+    return f32(f32(vy + f32(f32(target - vy) * EFFECTS.levitationPull)) * PHYSICS.drag);
+  }
+  const g = fx?.slowFalling !== undefined && vy < 0 ? EFFECTS.slowFallGravity : PHYSICS.gravity;
+  return f32(f32(vy - g) * PHYSICS.drag);
+}
 
 export type Box = [minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number];
 
@@ -358,7 +395,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
   let inertia: number;
   if (s.onGround) {
     inertia = f32(groundFriction(world, s.pos) * PHYSICS.airInertia);
-    const speed = f32(PHYSICS.walkSpeed * (s.sprinting ? PHYSICS.sprintMultiplier : 1));
+    const speed = walkSpeedOf(s.sprinting, cmd.effects);
     accel = f32(speed * f32(PHYSICS.groundAccelFactor / f32(inertia * inertia * inertia)));
   } else {
     inertia = PHYSICS.airInertia;
@@ -370,7 +407,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
 
   let jumped = false;
   if (cmd.jump && s.onGround && s.jumpTicks === 0) {
-    v.y = Math.max(f32(PHYSICS.jumpVelocity), v.y);
+    v.y = Math.max(jumpVelocityOf(cmd.effects), v.y);
     if (s.sprinting) {
       const { s: sin, c: cos } = yawSinCos(cmd.yaw);
       v.x = f32(v.x - sin * PHYSICS.sprintJumpBoost);
@@ -409,7 +446,7 @@ export function stepBody(prev: BodyState, cmd: MoveCommand, world: BlockQuery): 
   if (m.dz !== v.z) v.z = 0;
   if (m.dy !== v.y) v.y = 0;
 
-  v.y = f32(f32(v.y - PHYSICS.gravity) * PHYSICS.drag);
+  v.y = airVertical(v.y, cmd.effects);
   v.x = f32(v.x * inertia);
   v.z = f32(v.z * inertia);
   // pushing against a wall sets the next tick's rise after gravity and drag (BDS 1.26.60)
@@ -669,15 +706,18 @@ export function lookVector(yawDeg: number, pitchDeg: number): { x: number; y: nu
   return { x: f32(-f32(Math.sin(yaw)) * cp), y: f32(-sp), z: f32(f32(Math.cos(yaw)) * cp), cos: cp, sin: sp };
 }
 
-/** One glide tick on the velocity alone (no collisions): the formula above, float32. */
-export function glideVelocity(vel: Vec3, yawDeg: number, pitchDeg: number, boosting: boolean): Vec3 {
+/**
+ * One glide tick on the velocity alone (no collisions): the formula above, float32. `gravity`: GLIDE.gravity, or
+ * EFFECTS.slowFallGravity while Slow Falling holds a sinking glide (glideGravity).
+ */
+export function glideVelocity(vel: Vec3, yawDeg: number, pitchDeg: number, boosting: boolean, gravity: number = GLIDE.gravity): Vec3 {
   const l = lookVector(yawDeg, pitchDeg);
   let vx = vel.x;
   let vy = vel.y;
   let vz = vel.z;
   const h = f32(Math.sqrt(vx * vx + vz * vz));
   const cos2 = f32(l.cos * l.cos);
-  vy = f32(vy + f32(GLIDE.gravity * f32(-1 + f32(cos2 * GLIDE.lift))));
+  vy = f32(vy + f32(gravity * f32(-1 + f32(cos2 * GLIDE.lift))));
   if (vy < 0 && l.cos > 0) {
     const d = f32(f32(vy * -GLIDE.dive) * cos2);
     vx = f32(vx + f32(f32(l.x * d) / l.cos));
@@ -702,10 +742,15 @@ export function glideVelocity(vel: Vec3, yawDeg: number, pitchDeg: number, boost
   return { x: f32(vx * GLIDE.dragH), y: f32(vy * GLIDE.dragV), z: f32(vz * GLIDE.dragH) };
 }
 
+/** the glide's gravity this tick: Slow Falling's while the glide sinks (vy < 0 entering the tick), else GLIDE.gravity. */
+export function glideGravity(vy: number, fx?: MoveEffects): number {
+  return fx?.slowFalling !== undefined && vy < 0 ? EFFECTS.slowFallGravity : GLIDE.gravity;
+}
+
 /** one gliding tick of the body (velocity by `glideVelocity`, then the 0.6-high box moves). */
 function stepGliding(s: BodyState, cmd: MoveCommand, world: BlockQuery, prev: BodyState): StepResult {
   const boosting = (s.boostTicks ?? 0) > 0;
-  const v = glideVelocity(s.vel, cmd.yaw, cmd.pitch, boosting);
+  const v = glideVelocity(s.vel, cmd.yaw, cmd.pitch, boosting, glideGravity(s.vel.y, cmd.effects));
   if (boosting) s.boostTicks = (s.boostTicks ?? 0) - 1;
   const m = moveBody(world, s.pos, v, false, GLIDE.height);
   if (!m) return { state: cloneBody(prev), jumped: false, simulated: false };

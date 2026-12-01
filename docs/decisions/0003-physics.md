@@ -142,3 +142,44 @@ Why:
 After those: climbables (ladder, vines: fall at most 0.2, jump climbs 0.2), knockback
 (`set_entity_motion` with tick, re-simulating the in-flight inputs), the movement-speed attribute
 and effects from `update_attributes` / `mob_effect`, then soul sand, honey, slime and cobweb.
+
+## Addendum: effects (2026-12-01)
+
+The model fell with plain gravity whatever the bot had on. A fall from 60 blocks under Slow Falling was corrected 26
+times on its way down (and every 6 ticks on a Realm), Levitation 5 to 8 times, a walk under Speed or Slowness 3 to 10, a
+jump under Jump Boost once, a glide under Slow Falling 76 times; the clutch predicted a landing from a plain fall and
+counted no fall at all while Slow Falling was on, so one that ended in the air hurt with no water placed.
+
+**Decision: the bot's own effects are part of every input's command, applied as the server applies them, measured on
+BDS rather than taken from Java.** `mob_effect` for the bot's runtime id goes into an `EffectTracker` (skills/input/
+effects.ts) by input tick: the packet's tick is the input it follows, so an effect with tick t and a duration d moves
+inputs t + 1 through t + d (the remove comes with tick t + d; 40 of 40 and 60 of 60 ticks seen), tick 0 means the next
+input. `MoveCommand.effects` carries the movement effects of each input, the history keeps them, and a packet that
+arrives late re-simulates the inputs it covers; a respawn clears them. The rules (docs/movement.md "Effects"), each
+fitted to the server's own per-tick trace (truth:glidelog) on BDS 1.26.60.6 (bds-hard, test/e2e/fall-effects.test.ts):
+
+- Slow Falling: after the move, only while the body goes down (vy < 0 strictly), gravity 0.01 in place of 0.08, the
+  same 0.98 drag (terminal -0.49); at rest, on the tick that leaves an edge (first move -0.0784), at a jump's top and on
+  a teleport the plain gravity. The glide's gravity is 0.01 the same way.
+- Levitation: vy = (vy + (0.05 x (amplifier + 1) - vy) x 0.2) x 0.98, from the ground too; terminal 0.045372 (I) and
+  0.13611 (III).
+- Jump Boost: a jump of 0.42 + 0.1 x (amplifier + 1) (0.52, 0.62).
+- Speed and Slowness: the walking speed x (1 + 0.2 (a + 1)) x (1 - 0.15 (a + 1)), never below 0, as the movement
+  attribute showed (0.14 Speed II, 0.07 Slowness II, 0.182 Speed II sprinting), from the effect's tick on.
+- Fall damage: each tick that ends with Slow Falling's gravity starts the counted fall again from its own drop (60
+  blocks under it: counted 0.47, no damage; 20 blocks with the effect for the fall's first 27 / 24 / 23 ticks: 12 / 13 /
+  13 HP, the rule gives 12 / 13 / 13; without the restart it would be 16 and 17). Levitation III rising about 5 blocks
+  took 2 HP on the way back, counted from the top.
+
+Measured (corrections that moved the body, error over 0.001, per case; before: 3 runs; after: 2 runs, the second on the
+final tree): plain fall 0 / 0, Slow Falling from 60 26 / 0 (no damage either way), Slow Falling given 15 ticks into a
+fall 8 / 0, one that ends in the air 4 to 5 / 0, a jump under it 0 / 0, a walk off a 20-high edge under it 11 / 0,
+Levitation I 8 / 0, Levitation III 5 / 0, Jump Boost II 1 / 0, Jump Boost I 1 / 0, Speed II walking 4 / 0, sprinting
+10 / 0, Slowness II 3 / 0, a glide 0 / 0, a glide under Slow Falling 76 / 0. Every airborne position of the server's
+trace while the bot recorded its own was within 0.00003 of a predicted one (0.00016 in the plain glide).
+
+Still missing: liquids, ladders and vines with an effect, Speed's air acceleration and the movement attribute from
+anything but these effects were not measured and keep the plain rules; the flight's planning (glide simulations,
+burns, routes) and the planner's fall policy still assume plain gravity (the bot never takes Slow Falling itself; the
+live glide is right, its plan is not); the effects a reconnect finds already on are not known until the server sends
+them again.

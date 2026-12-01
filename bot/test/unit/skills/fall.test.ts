@@ -65,6 +65,21 @@ describe('fall damage model (measured on BDS 1.26.60.6)', () => {
     expect(maxDropFor(12)).toBe(15);
     expect(maxDropFor(12, epfFactor(20))).toBeGreaterThan(60);
   });
+
+  it('Slow Falling: no damage under it; one that ends in the air counts from its last tick (measured)', () => {
+    // a fall under Slow Falling from 60 (and higher, onto stone): 0 (bds-hard, 3 runs; the Realm from 160)
+    expect(fallDamage(60, 'stone', 1, Infinity)).toBe(0);
+    expect(fallDamage(160, 'stone', 1, Infinity)).toBe(0);
+    expect(countedFall(60, Infinity)).toBeLessThan(0.5);
+    // a 2 s Slow Falling given on the ground, then a teleport 20 up: it lasted the fall's first 27 / 24 ticks: 12 / 13 HP
+    expect(fallDamage(20, 'stone', 1, 27)).toBe(12);
+    expect(fallDamage(20, 'stone', 1, 24)).toBe(13);
+    expect(fallDamage(20)).toBe(16); // without it
+    // a fall that lands before the effect ends is a slow one; the landing comes later
+    expect(fallDamage(20, 'stone', 1, 1000)).toBe(0);
+    expect(landingTick(20, Infinity)).toBeGreaterThan(landingTick(20) * 2);
+    expect(countedFall(20, 0)).toBe(countedFall(20));
+  });
 });
 
 describe('waterloggable blocks and the clutch target (measured on BDS 1.26.60.6)', () => {
@@ -500,6 +515,36 @@ describe('closed loop: the navigator drops 12 blocks; the FallGuard clutches', (
     });
     expect(placeClicks(slow.clicks), 'slow falling').toBe(0);
     slow.guard.dispose();
+  });
+
+  it('effects in the prediction: Levitation on a falling body arms nothing; Slow Falling that ends in the air leaves a hurting fall', async () => {
+    // the server's packets reach both the loop (the body moves with them) and the guard (its prediction and count)
+    const give = (r: ReturnType<typeof clutchRig>, p: Record<string, unknown>) => {
+      r.h.conn.receive('mob_effect', p);
+      r.source.emit('mob_effect', p);
+    };
+    // 30 blocks over the stone with Levitation II from the first input: the body rises, so no clutch is armed (the
+    // prediction without the effect saw a 26 HP landing and armed one)
+    const lev = await fallRun(-30, {
+      ticks: 60,
+      before: (r) => give(r, { runtime_entity_id: 7n, event_id: 'add', effect_id: 24, amplifier: 1, duration: 200, tick: 0n }),
+    });
+    expect(lev.h.loop.state.vel.y).toBeGreaterThan(0);
+    expect(lev.h.loop.state.pos.y).toBeGreaterThan(-30);
+    expect(lev.guard.stats.clutches).toBe(0);
+    expect(placeClicks(lev.clicks)).toBe(0);
+    lev.guard.dispose();
+    // Slow Falling for the first 30 ticks of a 50-block fall: about 46 blocks fall plainly after it (36 HP): clutched
+    const ends = await fallRun(-10, {
+      ticks: 200,
+      before: (r) => {
+        r.h.conn.tick();
+        give(r, { runtime_entity_id: 7n, event_id: 'add', effect_id: 27, amplifier: 0, duration: 30, tick: r.h.loop.state.tick });
+      },
+    });
+    expect(placeClicks(ends.clicks), 'slow falling that ends').toBe(1);
+    expect(ends.guard.last?.counted ?? 0).toBeGreaterThan(30);
+    ends.guard.dispose();
   });
 
   it('B4: no clutch for a fall within the margin, in creative, in a fight or in the base unless it kills', async () => {

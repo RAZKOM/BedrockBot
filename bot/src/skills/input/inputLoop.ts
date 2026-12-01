@@ -18,6 +18,7 @@ import {
   serverStateFromMovePlayer,
   type HistoryEntry,
 } from './history.ts';
+import { EffectTracker, sameMoveEffects, type MobEffectPacket } from './effects.ts';
 import { GLIDE, PHYSICS, boostTicksExpected, ownEngine } from './physics.ts';
 import { newSprintTracker, stepSprint } from './sprint.ts';
 import type { BlockQuery, BodyState, MoveCommand, PhysicsEngine, Vec3 } from './types.ts';
@@ -121,7 +122,21 @@ export interface GlideEvent {
   refused?: true;
 }
 
-export type InputLoopEvent = CorrectionEvent | TeleportEvent | ReadyEvent | MotionEvent | GlideEvent;
+/** a `mob_effect` for the own player that changes how it moves (effects.ts): the inputs after `tick` were re-simulated. */
+export interface EffectEvent {
+  kind: 'effect';
+  /** add / update / remove, as the packet says. */
+  event: string | number;
+  effectId: number;
+  amplifier: number;
+  /** Ticks (0 with a remove). */
+  duration: number;
+  /** The last input the change leaves as it was. */
+  tick: bigint;
+  replayed: number;
+}
+
+export type InputLoopEvent = CorrectionEvent | TeleportEvent | ReadyEvent | MotionEvent | GlideEvent | EffectEvent;
 
 /** See `InputLoop.setTickExtras`. */
 export type TickExtrasProvider = (tick: bigint) => Partial<PlayerAuthInputPacket> | undefined;
@@ -178,6 +193,11 @@ export class InputLoop {
   private readonly historySize: number;
   private readonly canSprint: () => boolean;
   private readonly canGlide: () => boolean;
+  /**
+   * the bot's own status effects by input tick (its `mob_effect` packets; cleared on a spawn or a respawn). The
+   * movement model gets the movement effects of each input (MoveCommand.effects); other skills read the rest.
+   */
+  readonly effects = new EffectTracker();
   /** a rocket was used since the last input: the next input carries boostStart. */
   private pendingBoost: number | undefined;
   /** the tick of the input that carried start_gliding, until the server's flag confirms it. */
@@ -234,6 +254,9 @@ export class InputLoop {
       // Not in the typed overloads (kept stable for other fakes): Connection's untyped `on` serves it.
       (this.conn as unknown as UntypedOn).on('set_entity_motion', (p) => {
         this.onMotion(p as SetEntityMotionPacket);
+      }),
+      (this.conn as unknown as UntypedOn).on('mob_effect', (p) => {
+        this.onEffect(p as MobEffectPacket);
       }),
       // the own `gliding` actor flag confirms a glide or ends it (ground, water, no elytra)
       (this.conn as unknown as UntypedOn).on('set_entity_data', (p) => {
@@ -388,6 +411,7 @@ export class InputLoop {
 
   private reset(feet: Vec3): void {
     this.body = initialBody(feet);
+    this.effects.clear();
     this.sprint = newSprintTracker();
     this.history = [];
     this.prevCmd = undefined;
@@ -427,6 +451,9 @@ export class InputLoop {
     let moving = true;
     // BDS's own sprint rules (sticky sprint, double-tapped forward): the body sprints when the server will
     const simCmd: MoveCommand = { ...cmd, sprint: stepSprint(this.sprint, cmd, prev, this.canSprint()) };
+    // the movement effects on this input (Slow Falling, Levitation, Jump Boost, Speed, Slowness)
+    const fx = this.effects.moveAt(tick);
+    if (fx) simCmd.effects = fx;
     // the glide only with an elytra on; a rocket used since the last input starts its boost here
     if (cmd.glide && !this.canGlide()) simCmd.glide = false;
     // BDS refuses a glide request on the input right after a ground jump (4 of 4) and takes it
@@ -473,7 +500,10 @@ export class InputLoop {
 
     // the history keeps what was simulated (the effective sprint), so replays reproduce it
     this.history.push({ tick, cmd: moving ? simCmd : sentCmd, state: cloneBody(state), simulated });
-    if (this.history.length > this.historySize) this.history.splice(0, this.history.length - this.historySize);
+    if (this.history.length > this.historySize) {
+      this.history.splice(0, this.history.length - this.historySize);
+      this.effects.prune(this.history[0]!.tick);
+    }
     this.prevCmd = sentCmd;
     this.lastJumped = jumped;
     this.body = state;
@@ -591,6 +621,34 @@ export class InputLoop {
       replayed: out.replayed,
       count: this.corrections,
     });
+  }
+
+  /**
+   * a `mob_effect` for the own player: the tracker takes it, and the inputs after the packet's tick that move
+   * differently with it are re-simulated (an effect given or ended while inputs were in flight).
+   */
+  private onEffect(p: MobEffectPacket): void {
+    if (p.runtime_entity_id === undefined || BigInt(p.runtime_entity_id) !== this.conn.runtimeId) return;
+    const at = this.effects.apply(p, this.lastTick);
+    if (at === undefined) return;
+    const index = this.history.findIndex((e) => e.tick > at);
+    let replayed = 0;
+    if (index >= 0 && this.history.slice(index).some((e) => !sameMoveEffects(e.cmd.effects, this.effects.moveAt(e.tick)))) {
+      const entries = this.history.map((e) => ({ ...e, state: cloneBody(e.state) }));
+      for (let i = index; i < entries.length; i++) {
+        const e = entries[i]!;
+        const cmd: MoveCommand = { ...e.cmd };
+        delete cmd.effects;
+        const fx = this.effects.moveAt(e.tick);
+        if (fx) cmd.effects = fx;
+        e.cmd = cmd;
+      }
+      replayed = this.replayFrom(entries, index);
+    }
+    const amplifier = typeof p.amplifier === 'number' ? p.amplifier : 0;
+    const duration = typeof p.duration === 'number' ? p.duration : 0;
+    this.log.debug(`effect ${String(p.event_id)} ${p.effect_id} level ${amplifier + 1} for ${duration} ticks after input ${at} (now ${this.lastTick}); replayed ${replayed}`);
+    this.emit({ kind: 'effect', event: p.event_id, effectId: p.effect_id, amplifier, duration, tick: at, replayed });
   }
 
   private onMotion(p: SetEntityMotionPacket): void {

@@ -1,5 +1,6 @@
 // Input loop and movement model types.
 import type { Vec3 } from '../../connection/types.ts';
+import type { MoveEffects } from './effects.ts';
 
 export type { Vec3 };
 
@@ -42,6 +43,8 @@ export interface LiquidCell {
  *   (`start_gliding` with a jump press goes out) until it touches the ground or water
  * - `boostStart`: a firework rocket was used before this tick: the glide boost runs for
  *   this many ticks from this tick on (recorded in the history so replays reproduce it)
+ * - `effects`: the bot's movement effects on this input (effects.ts; the input loop sets them from the server's
+ *   `mob_effect` packets, the history keeps them so replays reproduce them)
  */
 export interface MoveCommand {
   forward: number;
@@ -53,6 +56,7 @@ export interface MoveCommand {
   sprint: boolean;
   glide?: boolean;
   boostStart?: number;
+  effects?: MoveEffects;
 }
 
 export const IDLE_COMMAND: Readonly<MoveCommand> = Object.freeze({
