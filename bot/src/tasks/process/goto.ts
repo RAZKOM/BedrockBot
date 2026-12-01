@@ -109,8 +109,13 @@ export interface GotoProcessOptions {
   position: () => Vec3 | undefined;
   /** Sprint setting for the ETA's fallback speed. */
   sprint?: () => boolean;
-  /** Done when within this horizontal distance of a block goal before starting (home return). */
+  /**
+   * Done when within this horizontal distance (and 1.5 of height) of a block goal (home return): judged before the walk
+   * starts, and again when a walk fails (a body that ended that near is there).
+   */
   skipWithin?: number;
+  /** Awaited before the first look and the walk (home return: the columns round home and the bot loaded); undefined: none. */
+  ready?: () => Promise<void> | undefined;
 }
 
 export class GotoProcess extends BaseProcess {
@@ -146,9 +151,24 @@ export class GotoProcess extends BaseProcess {
 
   protected run(t: number, resumed: boolean): void {
     if (resumed) this.resumes++;
+    const wait = this.o.ready?.();
+    if (!wait) return this.walk(t, resumed);
+    void wait.then(
+      () => this.token === t && this.walk(t, resumed),
+      () => this.token === t && this.walk(t, resumed),
+    );
+  }
+
+  /** Within skipWithin of the block goal (undefined: no such option or goal). */
+  private there(): boolean {
     const g = this.goal;
     const pos = this.o.position();
-    if (this.o.skipWithin !== undefined && pos && g.type === 'block' && Math.hypot(pos.x - (g.p.x + 0.5), pos.z - (g.p.z + 0.5)) <= this.o.skipWithin && Math.abs(pos.y - g.p.y) < 1.5) {
+    return this.o.skipWithin !== undefined && !!pos && g.type === 'block' && Math.hypot(pos.x - (g.p.x + 0.5), pos.z - (g.p.z + 0.5)) <= this.o.skipWithin && Math.abs(pos.y - g.p.y) < 1.5;
+  }
+
+  private walk(t: number, resumed: boolean): void {
+    const g = this.goal;
+    if (this.there()) {
       this.end({ ok: true });
       return;
     }
@@ -156,7 +176,7 @@ export class GotoProcess extends BaseProcess {
     // along the way it was on (the navigator kept it), not along whatever a fresh plan from here finds
     void this.o.mover.goto(g, resumed ? { ...this.o.opts, resume: true } : this.o.opts).then(
       (r) => {
-        if (t === this.token) this.end(r);
+        if (t === this.token) this.end(!r.ok && this.there() ? { ok: true } : r);
       },
       (e: unknown) => {
         if (t === this.token) this.end({ ok: false, reason: e instanceof Error ? e.message : String(e) });

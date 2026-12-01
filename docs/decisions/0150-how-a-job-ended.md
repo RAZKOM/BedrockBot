@@ -46,3 +46,52 @@ reader guessed the job's end from it or from the reply words:
 - A job that ended partly done pauses the queue under `onfail stop` where it used to run on as done.
 - The `!get` job is still read from its end line (with the gained counts): its builder is not converted here.
 - A command that only answers and fails without a failure word still reads as done.
+
+## Addendum (2026-12-01): a walk next to its goal says so, one that only got near is partly done; lines are cut at a word
+
+**Context.** On a test world a queued `!goto` to a waypoint whose cell had a block where the head goes ended `done`:
+decision 0072 (R7, R8) ends such a walk next to the cell with a note, as `ok`, and `skillResult` read every `ok` as
+done. The reply said `arrived at woods (...)` although the bot stood a block off, and a walk that ended under a cell
+high in the air, or within reach of a cell it could not get onto, was filed done the same way. In `!queue` the same job's why was
+cut to 60 characters in the middle of a bracket (`... cannot be stood on (no`), and a farm's end line in the middle
+of a word (`120 whea`). `!chests scan` with no home said `chests: no home set` and was filed done.
+
+**Decision.**
+
+1. **Done means the goal was reached, or stood next to.** The navigator ends a walk to a cell nobody stands in `ok`
+   with a note (`besideArrival`, `perchArrival`, `finishShort`); each ending is judged by what its note means.
+   - **Done:** `besideArrival` and `perchArrival` with the feet within `NEXT_TO_REACH` (2.5 blocks) of the cell's floor
+     centre: next to a block, beside a fence top (its corner 2.06 off), under a cell 1 or 2 over the floor. The note only
+     says why the body stands beside the goal; the result carries it as `nextTo`. The reply is `arrived next to <goal>
+     (its cell cannot be stood on: <why>; stopped <d> blocks from it)`, never `arrived at`. People set waypoints on
+     chests, trees and fences all the time: a left-alone bot must not pause its queue or ask over them.
+   - **Partial:** `besideArrival` farther than that (under a cell high in the air) and `finishShort` within reach (a cell
+     a body could be in but the walk could not get onto: the rest needs a block placed, no walk gets nearer). The reply
+     is `stopped near <goal> (<note>)`: how far off and why. The queue counts it as a failure under `onfail stop` and
+     `askOwner`, as every partial job. `finishShort` beyond reach stays a failure (`goto: stopped short`).
+   - `!test goto` and the plan steps count all three replies as the end of the walk.
+2. **A reply that says nothing was set or known fails.** `<x>: no home set` and `<x>: I know no ...` are failure
+   words for a command that only answers.
+3. **One way to shorten a line** (`chat/style.ts cutWords`): after a whole word, or a whole list item (`, ` or `; `)
+   when that loses at most 24 characters more, then `...` and every bracket the cut left open closed. The chat's reply
+   limit, the wire limit (in bytes), the job's why and end line (200), the events' texts, the panel's notes, the
+   Discord messages and buttons, the watchdog's and the retries' words, the help lines and the plan's lines all use
+   it. `!queue`'s ended jobs share one line of at most 250 characters: a short why whole, the long ones share the rest.
+
+**Evidence.** Unit: `cutWords` at every length of a farm line, the list item rule, bytes, surrogate pairs and
+brackets (`test/unit/chat/style.test.ts`); `skillResult` with a note, the new failure words
+(`test/unit/tasks/result.test.ts`); `!queue`'s ended line (`test/unit/tasks/queue.test.ts`). e2e on bds-core: see
+"Measured: the lines a job ends with".
+
+## Measured: the lines a job ends with
+
+On bds-core (the job-lines e2e; a hut with a double chest and a barrel at home, an 11 x 11 wheat field, a pond, 7
+trees placed by command 10 to 25 blocks off, all inside the base round home). Before the addendum: a queued `!goto`
+to a waypoint with a block where the head goes ended `done` in 6.5 s, 0.99 blocks from the cell, and said `arrived at
+woods (...)`; `!queue`'s ended line read `#2 !goto woods done (the goal's cell ... cannot be stood on (no)`; `!chests
+scan` read `read 2 of 3`; `!queue add !farm` was refused. After (3 full runs, 7 of 7 cases in the last two; the last
+with the next-to rule): the walk ended `done` in 6.8 s, 1.01 to 1.05 blocks from the cell, its reply `arrived next to
+woods (17812 -60 18299) (its cell cannot be stood on: no head room: oak_planks over it; stopped 1.05 blocks from
+it)` and its why whole in `!queue` and the panel (the run before it, with every note partial: `partial`, `stopped near
+woods (...)`); `!chests scan` `read 2 of 2`; a queued `!farm` ended `done` in 128 to 184 s (119 to 120 harvested);
+`!queue`'s ended line held all three jobs whole (216 to 223 characters).

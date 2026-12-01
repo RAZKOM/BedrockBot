@@ -106,6 +106,26 @@ describe('every converted process ends with a result', () => {
   it('goto and come: arrived, or why not in words', () => {
     expect(skillResult({ ok: true })).toEqual({ state: 'done' });
     expect(skillResult({ ok: false, reason: 'unreachable', note: 'sealed in bedrock' })).toMatchObject({ state: 'failed', why: expect.stringMatching(/^no way there was found.*\(sealed in bedrock\)$/) as string });
+    // next to a goal cell nobody stands in, within its reach (nextTo): arrived, done, the note kept as its why
+    const note = "the goal's cell 17812,-60,18299 (air) cannot be stood on (no head room: oak_planks over it): stopped 1.03 blocks from it";
+    expect(skillResult({ ok: true, note, nextTo: 'no head room: oak_planks over it' })).toEqual({ state: 'done', why: note });
+    // only near it (under a cell 4 over the floor, within reach of a cell it could not get onto): partly done
+    const under = "the goal's cell 5,68,5 (air, 4 over the floor) cannot be stood on (in the air: the walk ends under it): stopped 4 blocks from it";
+    expect(skillResult({ ok: true, note: under })).toEqual({ state: 'partial', why: under });
+    const short = "the goal's cell 4,66,9 (air, 3 over the floor) cannot be reached (the rest needs a block placed (a goto places no blocks)): stopped 3.35 blocks from it";
+    expect(skillResult({ ok: true, note: short })).toEqual({ state: 'partial', why: short });
+    expect(skillResult({ ok: false, reason: 'stopped short', note: '6.0 blocks from the goal' }).state).toBe('failed');
+    const long = `${note}; ${'and more words '.repeat(12)}`;
+    const why = skillResult({ ok: true, note: long }).why!; // (partial: no nextTo)
+    expect(why.length).toBeLessThanOrEqual(200);
+    expect(why).toMatch(/ (and|more|words)\.\.\.$/);
+  });
+
+  it('a reply that says nothing was set or known is no success', () => {
+    expect(lineState('chests: no home set (!home set)')).toBe('failed');
+    expect(lineState('unload: no home set (!home set)')).toBe('failed');
+    expect(lineState('unload: I know no chest near home yet (!chests scan)')).toBe('failed');
+    expect(lineState('home: 10 64 20')).toBe('done');
   });
 
   it('bring: fewer in the chests than asked is partly done; none is failed with what to do', () => {
@@ -125,6 +145,9 @@ describe('every converted process ends with a result', () => {
     expect(homeJobResult(u({ moved: [{}], left: [{ name: 'cobblestone', count: 64 }] }))).toMatchObject({ state: 'partial', why: expect.stringMatching(/64 items stayed carried \(cobblestone\): no room/) as string });
     const s: HomeJobResult = { kind: 'scan', report: { ok: true, found: 5, read: [{}, {}, {}] as never, fresh: 0, forgotten: 0, failed: [{ p: { x: 0, y: 0, z: 0 }, reason: 'x' }], requests: 0, ms: 0 } };
     expect(homeJobResult(s)).toMatchObject({ state: 'partial', got: 3, wanted: 5 });
+    // the ones not opened say why
+    const fresh: HomeJobResult = { kind: 'scan', report: { ok: true, found: 4, read: [{}] as never, fresh: 2, forgotten: 0, failed: [], requests: 0, ms: 0, pending: [{ x: 1, y: 0, z: 0 }] } };
+    expect(homeJobResult(fresh)).toEqual({ state: 'done', got: 1, wanted: 4, why: 'read 1 of 4 (2 read less than 10 minutes ago, 1 left for the next look)' });
     expect(homeJobResult(undefined).state).toBe('failed');
   });
 

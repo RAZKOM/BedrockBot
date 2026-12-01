@@ -11,6 +11,11 @@ export type SkillResult =
       ok: true;
       /** arrived, with something to say (the goal's cell is a top no move goes onto: where the walk stopped). */
       note?: string;
+      /**
+       * the walk stood next to a goal cell nobody stands in, within its reach (navigator.ts NEXT_TO_REACH): why the cell
+       * cannot be stood on. A note without it: the walk only got near (decision 0150 addendum: partly done).
+       */
+      nextTo?: string;
     }
   | {
       ok: false;

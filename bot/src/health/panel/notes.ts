@@ -11,6 +11,7 @@
 // - a question (`ask.asked`) is never folded with another and skips the window (it needs an answer before its wait
 //   runs out; the box keeps at most 4 open), but has its own cooldown of ASK_NOTE_COOLDOWN_MS.
 import { durationText, formatEvent, type BotEvent } from '../../events/registry.ts';
+import { cutWords } from '../../chat/style.ts';
 
 export const NOTE_COOLDOWN_MS = 60_000;
 export const NOTE_WINDOW_MS = 10 * 60_000;
@@ -62,7 +63,7 @@ export interface NoteDraft {
   item?: string;
 }
 
-const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
+const clip = (s: string, n: number): string => cutWords(s, n);
 /** a note's one line at most. */
 export const NOTE_LINE_MAX = 160;
 const xyz = (p: unknown): string | undefined => {

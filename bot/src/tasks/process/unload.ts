@@ -35,7 +35,10 @@ export function homeJobResult(r: HomeJobResult | undefined): JobResult {
     const s = r.report;
     if (!s.ok) return failed(reasonWords(s.reason, 'the scan failed'));
     const bad = s.failed.length + (s.unreachable?.length ?? 0);
-    return bad > 0 ? partial(`read ${s.read.length} of ${s.found}; ${bad} I could not open or reach: clear the way to them`, { got: s.read.length, wanted: s.found }) : done(`read ${s.read.length} of ${s.found}`, { got: s.read.length, wanted: s.found });
+    // the ones not opened this time say why: read a little while ago, or left for the next look
+    const rest = [s.fresh ? `${s.fresh} read less than 10 minutes ago` : '', s.pending?.length ? `${s.pending.length} left for the next look` : ''].filter(Boolean).join(', ');
+    const read = `read ${s.read.length} of ${s.found}${rest ? ` (${rest})` : ''}`;
+    return bad > 0 ? partial(`${read}; ${bad} I could not open or reach: clear the way to them`, { got: s.read.length, wanted: s.found }) : done(read, { got: s.read.length, wanted: s.found });
   }
   const u = r.report;
   if (!u.ok) return failed(reasonWords(u.reason, 'it failed'));

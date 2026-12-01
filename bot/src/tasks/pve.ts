@@ -57,6 +57,7 @@ export const FLEE_TETHER = 64;
 import { throwawayCount } from '../skills/mine/wire.ts'; // the rise's blocks
 import { ArchersProcess, ARCHERS_MIN, ARCHERS_RANGE, type ArcherSeen, type ArchersView } from './work-archers.ts'; // `workArchers`
 import { Hotbar } from '../world/hotbar.ts';
+import { notInView } from '../world/seen.ts';
 import type { Inventory } from '../world/inventory.ts';
 import { armourScore, WINDOW_ARMOR } from '../skills/survival/armour.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
@@ -96,6 +97,8 @@ export interface PveWorld {
   readonly self: { readonly runtimeId: bigint; readonly health: number; readonly food?: number };
   /** drowning attribution (the eyes in water); optional. */
   blockAt?(p: Vec3): { name: string } | undefined;
+  /** a chunk column in the world model (the walk home waits for the columns round home); optional. */
+  isLoaded?(cx: number, cz: number): boolean;
 }
 
 /** The InputLoop as PvE drives it (`InputLoop` satisfies it). */
@@ -478,6 +481,14 @@ export const BACK_HOME_MS = 10 * 60_000;
 export const BACK_HOME_AT = 3;
 /** `backHome`: looked at every this many ticks. */
 const BACK_HOME_EVERY = 10;
+/** The walk home: within this of the home point (blocks, level; and 1.5 of height) the bot is home and does not walk. */
+export const HOME_AT = 2;
+/** The walk home waits at most this long (ms) for the columns round home and the bot when home is near (HOME_LOAD_NEAR). */
+export const HOME_LOAD_MS = 10_000;
+/** Home within this of the bot (blocks, level): the walk home waits for its columns first (farther: the walk loads them). */
+export const HOME_LOAD_NEAR = 96;
+/** The columns this far round home and the bot (blocks) must be loaded. */
+const HOME_LOAD_R = 8;
 
 /**
  * `backHome`: why the bot may not walk home yet, or undefined when it may. `melee`: threats other than archers
@@ -1283,9 +1294,41 @@ export class PveController {
       mover: this.mover,
       position: () => this.position(),
       sprint: () => this.settings.get('sprint'),
-      skipWithin: 1.0,
+      skipWithin: HOME_AT,
+      ready: () => this.homeLoaded(home),
     });
     return this.processes.add(p).result;
+  }
+
+  /**
+   * Before the walk home (decision 0115's seen rule, for blocks): with home within HOME_LOAD_NEAR, wait up to
+   * HOME_LOAD_MS for the columns round home and round the bot. Right after a spawn, a respawn or a teleport they are
+   * still being sent, and a walk planned then can find no way to a home 1.5 blocks off; once they are in, a bot that
+   * is home already (HOME_AT) does not walk. Undefined: nothing to wait for (the walk starts at once).
+   */
+  homeLoaded(home: Vec3): Promise<void> | undefined {
+    const w = this.d.world;
+    if (!w.isLoaded) return undefined;
+    const src = { position: () => this.position(), isLoaded: (cx: number, cz: number) => w.isLoaded!(cx, cz) };
+    const missing = (): string | undefined => {
+      const me = this.position();
+      if (Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) > HOME_LOAD_NEAR) return undefined;
+      return notInView(src, me, HOME_LOAD_R, Infinity, 'blocks') ?? notInView(src, { x: home.x + 0.5, y: home.y, z: home.z + 0.5 }, HOME_LOAD_R, Infinity, 'blocks');
+    };
+    const first = missing();
+    if (!first) return undefined;
+    return this.waitLoaded(first, missing);
+  }
+
+  private async waitLoaded(first: string, missing: () => string | undefined): Promise<void> {
+    const t0 = performance.now();
+    let why: string | undefined = first;
+    this.log.info(`home: waiting for the world round home (${why})`);
+    while (why && performance.now() - t0 < HOME_LOAD_MS) {
+      await (this.d.loop.waitTicks ? this.d.loop.waitTicks(5) : new Promise<void>((r) => setTimeout(r, 250)));
+      why = missing();
+    }
+    if (why) this.log.info(`home: walking with the world round home not loaded after ${HOME_LOAD_MS / 1000} s (${why})`);
   }
 
   /** Kill up to `n` mobs of `type` within 32 blocks, nearest first. Refuses players. */

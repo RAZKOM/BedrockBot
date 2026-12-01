@@ -53,6 +53,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { BaseProcess, PRIORITY, type ProcessKind } from '../tasks/process/manager.ts';
 import { homeControlOf } from './commands-home.ts';
 import { readKit } from '../skills/fly/kit.ts';
+import { cutWords } from './style.ts';
 
 /** At most this many runs in one series. */
 export const MAX_RUNS = 50;
@@ -688,7 +689,7 @@ export function registerTestCommands(d: CommandDeps, extra: TestExtra): TestCont
         try {
           const k = resolveKit(settings.get('testKit'), () => snapshotKit(kitView(world?.inventory ?? { slots: [] })), dir());
           const text = formatKit(k.kit) || 'nothing';
-          reply(`test kit (${k.from}): ${text.length > 200 ? `${text.slice(0, 197)}...` : text}`);
+          reply(`test kit (${k.from}): ${cutWords(text, 200)}`);
         } catch (e) {
           reply(`test: ${e instanceof Error ? e.message : String(e)}`);
         }

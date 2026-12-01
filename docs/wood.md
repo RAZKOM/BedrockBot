@@ -79,6 +79,7 @@ respawn point must be near the forest (`/spawnpoint`).
 | You see | What to do |
 |---|---|
 | `gather failed: 3/16 logs (no trees within 48 blocks)` | walk it to a forest, or give a chest near one, and run it again |
+| `gather failed: 0/4 logs (no trees within 48 blocks outside the base: the 7 trees near stand within 48 blocks of home, where I fell none (...))` | the only trees near are in the base round home (`protectRadius`): `!set protectRadius` smaller, or send it further out |
 | `usage: !gather <n> [x y z] \| stop` | check the count and the chest's coordinates |
 | `gather failed: ... (inventory full and no chest)` | give it a chest (`!gather 16 x y z`) or room in the inventory |
 | `gather failed: ... (deposit failed 3 times in a row)`, `(open chest: ...)`, `(goto chest: ...)` | look at the chest: reachable, not full |
@@ -87,6 +88,7 @@ respawn point must be near the forest (`/spawnpoint`).
 
 - It does not plant saplings.
 - It does not walk back to where it died to fetch dropped logs; a later pickup near a tree may find them.
-- It does not fell trees inside the base, even tall ones the ground does not reach.
+- It does not fell trees inside the base, even tall ones the ground does not reach, and it does not walk to a forest
+  there when none is near: the failure line counts the trees it left in the base.
 
 How it works: [dev/wood.md](dev/wood.md). Decisions 0006, 0051, 0021.

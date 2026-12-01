@@ -15,6 +15,7 @@ import { rocketsReply, type RocketReport } from './process/rockets.ts';
 import type { Process, ProcessManager } from './process/manager.ts';
 import type { FoodJobResult } from './process/food.ts';
 import type { RefillResult } from '../skills/survival/shell-blocks.ts';
+import { cutWords } from '../chat/style.ts';
 
 /** A setting's value as the goals read it. */
 export type GoalSettings = (key: SettingKey) => boolean | number | string;
@@ -239,7 +240,7 @@ export class StandingGoals {
         running,
         lastAt: open?.at ?? last?.at ?? null,
         lastS: open ? null : (last?.s ?? null),
-        lastLine: lastLine && lastLine.length > LINE_MAX ? `${lastLine.slice(0, LINE_MAX - 3)}...` : lastLine,
+        lastLine: lastLine ? cutWords(lastLine, LINE_MAX) : lastLine,
         relation,
       };
     });

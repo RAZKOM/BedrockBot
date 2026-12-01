@@ -27,6 +27,7 @@ import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import type { ChatLine } from './text.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
+import { cutWords } from './style.ts';
 
 
 /** The processes `!get` may start (by the command it runs). */
@@ -164,7 +165,7 @@ export class GetController {
     // an obtain job that ended after the last plain `!get` is the last (seen: `get: idle (last: 8 oak_log via
     // !gather 8)` right after `get oak_planks: done in 111 s, 3 steps`)
     const ob = this.obtain?.last?.();
-    if (!p && ob && (!this.job || ob.at >= this.job.startedAt)) return `get: idle (last: ${ob.line.length > 160 ? `${ob.line.slice(0, 157)}...` : ob.line})${stash}`;
+    if (!p && ob && (!this.job || ob.at >= this.job.startedAt)) return `get: idle (last: ${cutWords(ob.line, 160)})${stash}`;
     if (!p) return `get: idle${this.job ? ` (last: ${this.job.item.count || ''} ${this.job.item.item} via !${this.job.command})` : ''}${stash}`;
     const job = this.job;
     const j = job?.process === p ? `${job.item.count || ''} ${job.item.item} via !${job.command}: ` : '';

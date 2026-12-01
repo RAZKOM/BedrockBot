@@ -44,7 +44,7 @@ const STEP_DOCS: Record<StepKind, string> = {
   kill: '{"command":"kill","type":"zombie","count":N}: kill N mobs of one type (singular mob id, e.g. zombie, skeleton, spider, creeper); count 1 when not said; never players',
   gather: '{"command":"gather","count":N}: gather N logs (wood); ask when no number is given',
   mine: '{"command":"mine","block":"iron_ore","count":N}: mine N seen blocks of one ore or block id (iron -> iron_ore, coal -> coal_ore, diamonds -> diamond_ore)',
-  farm: '{"command":"farm","radius":R?}: farm the crops around the bot (harvest, replant) until stopped; last step only',
+  farm: '{"command":"farm","radius":R?}: farm the crops around the bot (harvest, replant); it ends once nothing is ready',
   food: '{"command":"food","pen":true?}: go and get food; pen true only when the request allows animals in pens',
   eat: '{"command":"eat"}: eat now',
   equip: '{"command":"equip"}: put on the best armour',
@@ -119,7 +119,7 @@ export function buildSystemParts(c: PromptContext): SystemParts {
     '- A place must be a waypoint from the waypoint list, or coordinates the request states. Otherwise answer one question step.',
     '- "me", "here", "to me" mean the person asking: come / follow without a player.',
     '- When the request is unclear, unsafe, about attacking players, or not about these commands, answer one question step.',
-    '- follow and farm run until stopped: only as the last step. A question is always the last step.',
+    '- follow runs until stopped: only as the last step. A question is always the last step.',
     // answers
     '- When the person asks about the bot (what it can do, can you cook, what are you doing) and asks for no action, answer one answer step, from the command reference and the bot state below only. Never invent abilities: what is not listed, the bot cannot do.',
     '- When the person asks for an action, answer a plan, not an answer step. An answer is always the only step.',

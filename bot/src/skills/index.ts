@@ -790,6 +790,11 @@ export class BotSkills implements Skills {
     return this.placer?.place(p, { face: 'up', item: kinds, look: false }) ?? Promise.resolve({ ok: false, reason: 'no_placer' });
   }
 
+  /** Inside the base (protectRadius of home), where no tree is felled: a forest walk skips the logs there. */
+  inBase(p: Vec3): boolean {
+    return this.inProtectedArea(p);
+  }
+
   /** Inside the protected area (the base around home, protectRadius): the navigator's break rules' distance test. */
   private inProtectedArea(p: Vec3): boolean {
     const a = this.nav.breakRules().protectedArea;
@@ -869,8 +874,11 @@ export class BotSkills implements Skills {
     return detectTree(w.blockAt.bind(w), p, opts);
   }
 
-  /** Trees with a log within `radius` of `origin` (default the bot), closest base first. */
-  findTrees(radius: number, opts: TreeOptions & { origin?: Vec3; maxLogs?: number } = {}): Tree[] {
+  /**
+   * Trees with a log within `radius` of `origin` (default the bot), closest base first. `left`: filled with the trees
+   * left out because they stand in the base (so that a search that finds none can say why).
+   */
+  findTrees(radius: number, opts: TreeOptions & { origin?: Vec3; maxLogs?: number; left?: { base: number; baseRadius: number } } = {}): Tree[] {
     const w = this.world;
     if (!w.blockAt || !w.find) return [];
     const origin = opts.origin ?? this.loop.state.pos;
@@ -878,7 +886,13 @@ export class BotSkills implements Skills {
     // never a tree inside the base (protectRadius of home): the owner's own trees and log builds stay
     const area = this.nav.breakRules().protectedArea;
     const inBase = (p: Vec3) => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
-    return treesFrom(w.blockAt.bind(w), logs, origin, { skip: (p) => this.nav.blacklist.blocked(p), ...opts }).filter((t) => !t.logs.some(inBase)); // skip blacklisted logs
+    const all = treesFrom(w.blockAt.bind(w), logs, origin, { skip: (p) => this.nav.blacklist.blocked(p), ...opts }); // skip blacklisted logs
+    const out = all.filter((t) => !t.logs.some(inBase));
+    if (opts.left) {
+      opts.left.base = all.length - out.length;
+      opts.left.baseRadius = area?.r ?? 0;
+    }
+    return out;
   }
 
   /** Fell a tree from the bottom up, re-pathing when the next log is out of reach (skills/tree/feller.ts). */

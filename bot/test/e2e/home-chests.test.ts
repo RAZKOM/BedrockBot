@@ -54,7 +54,7 @@ describe.skipIf(!E2E)('@bds home: chest memory, !stock, !unload (Track AG)', () 
     // the session scan of the chore may have read some of them first: read + fresh = 5
     const m = /^chests: (\d+) within 16 blocks, (\d+) reachable within \d+ path blocks, read (\d+)/.exec(end); // the scan line (homeChestWalk default 64)
     expect(m).not.toBeNull();
-    expect(Number(m![1])).toBe(6); // 6 blocks (the double chest has two)
+    expect(Number(m![1])).toBe(5); // 5 containers: the double chest counts once (6 blocks; decision 0150 addendum)
     const mem = b.home.memory();
     for (const [what, p] of Object.entries({ coal: l.coal, wood: l.wood, boxes: l.boxes, barrel: l.barrel })) {
       const rec = mem.get(p);

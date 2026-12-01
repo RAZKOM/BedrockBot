@@ -17,6 +17,7 @@
 //   if (s) manager.stop(p, 'stalled');       // s.why: `nothing changed for 10 min since 14:02 (walking to ...): ...`
 import type { Vec3 } from '../../connection/types.ts';
 import { durationText } from '../../events/registry.ts';
+import { cutWords } from '../../chat/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 
 /** A process's own progress signal. */
@@ -95,7 +96,7 @@ interface Clock {
   warned: boolean;
 }
 
-const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
+const clip = (s: string, n: number): string => cutWords(s, n);
 const two = (n: number): string => String(n).padStart(2, '0');
 /** `14:02` (the bot's local clock). */
 export function clockText(ms: number): string {

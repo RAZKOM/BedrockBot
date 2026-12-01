@@ -32,6 +32,7 @@ import { join } from 'node:path';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
 import { durationText } from '../../events/registry.ts';
+import { cutWords } from '../../chat/style.ts';
 import type { Note } from '../panel/notes.ts';
 
 export const DISCORD_ENV = 'BEDROCKBOT_DISCORD_WEBHOOK';
@@ -149,13 +150,9 @@ export function testOrigin(raw: string | undefined): string | undefined {
   return undefined;
 }
 
-/** Cut to `n` characters (UTF-16 units: never more than Discord counts), on a code point. */
+/** Cut to `n` characters (UTF-16 units: never more than Discord counts) at a word, never inside a code point (cutWords). */
 export function cut(s: string, n: number): string {
-  if (s.length <= n) return s;
-  let end = n - 3;
-  const c = s.charCodeAt(end - 1);
-  if (c >= 0xd800 && c <= 0xdbff) end--; // never split a surrogate pair
-  return `${s.slice(0, end)}...`;
+  return cutWords(s, n);
 }
 
 export interface DiscordEmbed {

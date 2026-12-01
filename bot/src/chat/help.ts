@@ -10,6 +10,7 @@
 // "needs walking" stubs register only name and help).
 import { formatSettingValue, SETTING_KEYS, type SettingKey } from '../config/settings.ts';
 import type { CommandDef, CommandGroup, CommandTier } from './chat.ts';
+import { cutWords } from './style.ts';
 
 /**
  * The front door: what `!help` shows. After the wave-9 merge `build`, `explore`
@@ -163,7 +164,7 @@ export function pack(parts: readonly string[], max: number, first = '', next = '
     fresh = false;
   }
   if (!fresh || lines.length === 0) lines.push(cur);
-  return lines.map((l) => (l.length > max ? `${l.slice(0, max - 3)}...` : l));
+  return lines.map((l) => cutWords(l, max));
 }
 
 export function byGroup(infos: readonly CommandInfo[]): [CommandGroup, CommandInfo[]][] {
@@ -245,7 +246,7 @@ export function commandHelp(info: CommandInfo, o: HelpOptions = {}): string[] {
   const lines = [head];
   lines.push(`example: ${info.example ?? `${p}${info.name}`}`);
   if (info.auto) lines.push(`also on its own: ${info.auto}`);
-  return lines.map((l) => (l.length > max ? `${l.slice(0, max - 3)}...` : l));
+  return lines.map((l) => cutWords(l, max));
 }
 
 /**

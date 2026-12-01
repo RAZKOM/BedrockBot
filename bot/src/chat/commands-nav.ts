@@ -35,6 +35,17 @@ import { queueOf } from './commands-queue.ts';
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /** `!goto`'s walk: 1 hour (was 5 minutes); the supervisor's watchdog ends a walk that gets nowhere (tasks/process/watchdog.ts). */
 export const GOTO_TICKS = 72_000;
+/**
+ * `!goto`'s answer to a walk that ended `ok` (decision 0150 addendum): `arrived at` the goal; `arrived next to` it when
+ * its cell cannot be stood on and the body stood within its reach (`nextTo`: why, and how far); `stopped near` it with
+ * the navigator's note when it only got near (under a cell high in the air, within reach of a cell it could not get onto).
+ */
+export function gotoReply(what: string, r: { note?: string; nextTo?: string }): string {
+  if (!r.note) return `arrived at ${what}`;
+  if (!r.nextTo) return `stopped near ${what} (${r.note})`;
+  const at = /stopped [\d.]+ blocks from it$/.exec(r.note)?.[0];
+  return `arrived next to ${what} (its cell cannot be stood on: ${r.nextTo}${at ? `; ${at}` : ''})`;
+}
 /** `!top`'s climb: 20 minutes (was 2), the watchdog likewise. */
 export const TOP_TICKS = 24_000;
 
@@ -181,7 +192,8 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       reply(`walking to ${what}${now ? ' now' : ''}`);
       // `beside`: a cell nobody stands in (inside a block, no head room, in the air) ends next to it with a note
       void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true }, `walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
-        if (r.ok) reply(`arrived at ${what}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // beside a top no move goes onto
+        // a note: it ended next to, under or within reach of a cell nobody stands in (gotoReply)
+        if (r.ok) reply(gotoReply(what, r), 'quiet');
         else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
       });
     },

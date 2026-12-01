@@ -39,6 +39,7 @@ import { events } from '../events/bus.ts';
 import { resultPromise } from '../events/jobs.ts';
 import { done as doneResult, failed as failedResult, lineResult, lineState, stateWord, type EndedBy, type JobResult } from './process/result.ts'; // decision 0150
 import { clipText } from '../events/registry.ts';
+import { cutWords } from '../chat/style.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
 import { currentScope, inScope, newScope, type CommandScope } from '../chat/scope.ts';
@@ -181,7 +182,8 @@ export function queueRefusal(name: string, args: readonly string[], has: (name: 
   const r = QUEUE_REFUSE[n];
   if (r) return r;
   if (a === 'stop') return 'it acts on the running work: type it when you want it';
-  if (n === 'farm' && a !== 'new' && a !== 'status') return 'it farms until stopped (!farm new sets a plot up and ends)';
+  // `!farm [radius]` follows the field and ends once nothing is ready; `wait` stays and looks again every minute
+  if (n === 'farm' && args.some((w) => w.toLowerCase() === 'wait')) return 'it waits for crops until stopped (!farm without wait ends once nothing is ready)';
   return operatorRefusal(n, args);
 }
 
@@ -212,7 +214,26 @@ export function typedWork(name: string, args: readonly string[]): boolean {
 /** The state a reply-only command gives (its words; decision 0150: an explicit shortfall is never done). */
 export { lineState };
 
-const clip = (s: string): string => (s.length > LINE_MAX ? `${s.slice(0, LINE_MAX - 3)}...` : s);
+const clip = (s: string): string => cutWords(s, LINE_MAX);
+
+/** `!queue`'s ended line at most (a chat reply is cut at 256 characters: Chat's maxReplyLength). */
+export const ENDED_LINE = 250;
+
+/**
+ * The room each why gets in `!queue`'s ended line (`budget`: the characters the whys may take in all): the short ones
+ * whole, the rest share what is left equally.
+ */
+export function whyRoom(lengths: readonly number[], budget: number): number[] {
+  const out = lengths.map(() => 0);
+  let left = Math.max(0, budget);
+  const order = lengths.map((n, i) => ({ n, i })).sort((a, b) => a.n - b.n);
+  order.forEach(({ n, i }, k) => {
+    const give = Math.min(n, Math.floor(left / (order.length - k)));
+    out[i] = give;
+    left -= give;
+  });
+  return out;
+}
 
 /** A multi-step job the chat starts (the obtain job of `!get`, `!mend`): its processes come and go between steps. */
 export interface JobHolder {
@@ -1452,7 +1473,19 @@ export class JobQueue {
     else if (!v.running) parts.push('nothing waits');
     if (!v.running && v.hold && v.waiting.length) parts.push(`next when free: ${v.hold}`);
     const out = [`${head} ${parts.join('; ')}`];
-    if (v.ended.length) out.push(`ended: ${[...v.ended].reverse().map((j) => `#${j.id} ${j.command} ${stateWord(j.state)}${j.try !== undefined ? ` after ${j.try} tries` : ''}${(j.why ?? j.end) ? ` (${(j.why ?? j.end)!.replace(/ \(after \d+ tries\)$/, '').slice(0, 60)})` : ''}`).join('; ')}`);
+    if (v.ended.length) {
+      // each ended job's why cut at a word with its brackets closed, so that the line fits one chat message
+      const ended = [...v.ended].reverse();
+      const heads = ended.map((j) => `#${j.id} ${j.command} ${stateWord(j.state)}${j.try !== undefined ? ` after ${j.try} tries` : ''}`);
+      const whys = ended.map((j) => (j.why ?? j.end ?? '').replace(/ \(after \d+ tries\)$/, ''));
+      const fixed = 'ended: '.length + heads.reduce((a, h) => a + h.length, 0) + 2 * (ended.length - 1) + 3 * whys.filter(Boolean).length;
+      const room = whyRoom(whys.map((w) => w.length), ENDED_LINE - fixed);
+      const parts = heads.map((h, i) => {
+        const w = whys[i] ? cutWords(whys[i], room[i]!) : '';
+        return w && w !== '...' ? `${h} (${w})` : h;
+      });
+      out.push(`ended: ${parts.join('; ')}`);
+    }
     return out;
   }
 }

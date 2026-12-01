@@ -205,7 +205,10 @@ describe('Track E10: the obtain job and the flights', () => {
     // a long end line is cut
     const long = `get kit: done in 900 s, 20 steps (${'mine stone 3, '.repeat(20)})`;
     get.obtain = { run: () => true, stop: () => undefined, status: () => undefined, last: () => ({ line: long, at: Date.now() + 5000 }) };
-    expect(get.status()).toBe(`get: idle (last: ${long.slice(0, 157)}...)`);
+    // (after a whole list item, its bracket closed: never `mine sto...`)
+    const cut = get.status().replace(/^get: idle \(last: /, '').replace(/\)$/, '');
+    expect(cut.length).toBeLessThanOrEqual(160);
+    expect(cut).toMatch(/^get kit: done in 900 s, 20 steps \((mine stone 3, )*mine stone 3\.\.\.\)$/);
     expect(ended).toBe(false);
   });
 });

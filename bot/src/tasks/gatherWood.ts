@@ -104,7 +104,7 @@ export interface GatherStats {
 }
 
 export interface GatherDeps {
-  skills: Pick<BotSkills, 'findTrees' | 'fellTree' | 'collect' | 'goto' | 'open' | 'deposit' | 'closeContainer' | 'cancel' | 'status'>;
+  skills: Pick<BotSkills, 'findTrees' | 'fellTree' | 'collect' | 'goto' | 'open' | 'deposit' | 'closeContainer' | 'cancel' | 'status'> & { inBase?(p: Vec3): boolean };
   inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[] };
   /** Feet position when known. */
   position: () => Vec3 | undefined;
@@ -120,6 +120,16 @@ export interface GatherDeps {
 }
 
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
+
+/**
+ * Why a gather found no tree: none in the search radius, or the ones there all stand in the base (protectRadius round
+ * home: BotSkills.findTrees leaves the owner's own trees and log builds there alone).
+ */
+export function noTreesLine(radius: number, left: { base: number; baseRadius: number }): string {
+  if (left.base <= 0) return `no trees within ${radius} blocks`;
+  const n = left.base === 1 ? 'the 1 tree' : `the ${left.base} trees`;
+  return `no trees within ${radius} blocks outside the base: ${n} near ${left.base === 1 ? 'stands' : 'stand'} within ${left.baseRadius} blocks of home, where I fell none (!set protectRadius makes the base smaller, or send me further out)`;
+}
 
 /** Logs (any kind) carried in the player inventory. */
 export function logsIn(slots: readonly (ItemStack | null)[]): number {
@@ -355,8 +365,9 @@ export class GatherWoodTask {
       // find-tree
       this.state = 'find';
       const pos = this.d.position() ?? this.origin!;
+      const left = { base: 0, baseRadius: 0 };
       const trees = this.d.skills
-        .findTrees(o.searchRadius ?? 48, { origin: this.origin ?? pos })
+        .findTrees(o.searchRadius ?? 48, { origin: this.origin ?? pos, left })
         .filter((t) => (this.treeFails.get(key(t.base)) ?? 0) < (o.treeAttempts ?? 2));
       if (trees.length === 0) {
         // a remembered (or just far) forest
@@ -369,7 +380,7 @@ export class GatherWoodTask {
           continue;
         }
         if (noTree >= (o.noTreeRounds ?? 5)) {
-          this.lastError = `no trees within ${o.searchRadius ?? 48} blocks`;
+          this.lastError = noTreesLine(o.searchRadius ?? 48, left);
           return this.end(gen, 'failed');
         }
         this.state = 'waiting';
@@ -432,7 +443,12 @@ export class GatherWoodTask {
       this.forest = undefined;
     }
     if (this.stats.forestWalks >= (o.maxForestWalks ?? 8)) return 'none';
-    const cluster = f.clusters(pos, o.forestRadius ?? 256)[0];
+    // the logs inside the base are never felled (findTrees leaves them out): a forest there is no forest to walk to
+    const inBase = this.d.skills.inBase?.bind(this.d.skills);
+    const cluster = f
+      .clusters(pos, o.forestRadius ?? 256)
+      .map((k) => (inBase ? { ...k, logs: k.logs.filter((p) => !inBase(p)) } : k))
+      .find((k) => k.logs.length > 0);
     if (!cluster) return 'none';
     const members = cluster.logs.slice(0, 8).map((p) => ({ type: 'near' as const, p: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, r: 4 }));
     const c = cluster.center;

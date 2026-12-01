@@ -50,11 +50,19 @@ puts the bot at the start and times `n` walks to the goal ([testing.md](testing.
 
 The answer to a goal it cannot reach may take a few seconds: the bot checks why before it replies.
 
-### Arrived next to the spot
+### Stopped next to the spot
 
 When the spot itself is not a place a body can be (inside a block, in the air, on a fence top nothing leads onto), the
-bot walks as near as it can, counts it as arrived and says why in brackets. The note always ends
-`stopped <distance> blocks from it`:
+bot walks as near as it can, never answering `arrived at`:
+
+- **Next to it** (its feet within 2.5 blocks of the spot: beside a chest, a tree, a fence, under a spot 1 or 2 over the
+  floor): `arrived next to <spot> (its cell cannot be stood on: <why>; stopped <distance> blocks from it)`. The walk is
+  **done**: people set waypoints on things, and a player would stand there too.
+- **Only near it** (under a spot high in the air, or within reach of a spot it could not get onto): `stopped near <spot>
+  (<note>)`. The walk is **partly done** in the queue, the panel's Activity and the Discord notes, with the note as
+  its why.
+
+The note always ends `stopped <distance> blocks from it`:
 
 | The note says | The spot is |
 |---|---|
