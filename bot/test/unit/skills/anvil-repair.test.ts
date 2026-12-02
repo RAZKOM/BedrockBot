@@ -236,7 +236,7 @@ function fakeDeps(o: { slots: Slots; worn?: ItemStack | null; level?: number; an
     },
     walkTo: () => {
       calls.push('walk');
-      return Promise.resolve(true);
+      return Promise.resolve({ ok: true as const });
     },
     inReach: () => true,
     anvil: {

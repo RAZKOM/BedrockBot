@@ -12,7 +12,7 @@ import { benchWorld } from '../../../src/skills/nav/bench/worlds.ts';
 import { DIG_WAY_MAX_BLOCKS } from '../../../src/skills/nav/digway.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { BIG_SEARCH, EXPLAIN_MAX_SEARCHES, FRONTIER_MAX_LEGS, OFF_PATH_LOOP } from '../../../src/skills/nav/navigator.ts';
-import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, causeTag, causeWords, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
+import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, causeTag, causeWords, goalCells, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
 import { fallPolicy } from '../../../src/skills/fall/policy.ts';
 import { wireSize } from '../../../src/chat/style.ts';
 import { GenWorld, flatGen } from './genworld.ts';
@@ -94,6 +94,60 @@ describe('Track R1: the sealed pocket (sealedPocket) and the cause words', () =>
     expect(sealedPocket(new NavGrid(g), goal, { x: 9, y: -60, z: 9 })).toBe(false);
     g.put(12, -60, 10, 'stone');
     expect(sealedPocket(new NavGrid(g), goal, { x: 0, y: -60, z: 0 })).toBe(false);
+  });
+
+  it('goalSealed: a goal no goto digs into, under the break rules; any opening, the start inside or unloaded world: not sealed', () => {
+    const room = (): GenWorld => {
+      const g = flatGen();
+      g.fill({ x: 8, y: -61, z: 8 }, { x: 12, y: -57, z: 12 }, 'bedrock');
+      g.fill({ x: 9, y: -60, z: 9 }, { x: 11, y: -59, z: 11 }, 'air');
+      return g;
+    };
+    const far = { x: 0, y: -60, z: 0 };
+    const block = { type: 'block' as const, p: { x: 10, y: -60, z: 10 } };
+    expect(goalSealed(new NavGrid(room()), block, far, {})).toBe(18);
+    expect(goalSealed(new NavGrid(room()), block, { x: 9, y: -60, z: 9 }, {})).toBeUndefined();
+    // the miner's goal: every member's cells (one member outside the room: not sealed)
+    const three = (x: number, z: number) => ({ type: 'threeBlocks' as const, p: { x, y: -59, z } });
+    expect(goalSealed(new NavGrid(room()), { type: 'any', goals: [three(10, 10), three(9, 11)] }, far, {})).toBe(18);
+    expect(goalSealed(new NavGrid(room()), { type: 'any', goals: [three(10, 10), three(20, 20)] }, far, {})).toBeUndefined();
+    // a stone block in the shell is dug; a door is opened
+    for (const name of ['stone', 'wooden_door']) {
+      const g = room();
+      g.put(12, -60, 10, name);
+      expect(goalSealed(new NavGrid(g), block, far, {}), name).toBeUndefined();
+    }
+    // lava walls it in
+    const lava = room();
+    lava.fill({ x: 12, y: -60, z: 9 }, { x: 12, y: -59, z: 11 }, 'lava');
+    expect(goalSealed(new NavGrid(lava), block, far, {})).toBe(18);
+    // a shell of stone the rules never dig: inside the base (protectedArea), not sealed without it
+    const stone = flatGen();
+    stone.fill({ x: 8, y: -61, z: 8 }, { x: 12, y: -57, z: 12 }, 'stone');
+    stone.fill({ x: 9, y: -60, z: 9 }, { x: 11, y: -59, z: 11 }, 'air');
+    expect(goalSealed(new NavGrid(stone), block, far, { protectedArea: { x: 10.5, y: -59, z: 10.5, r: 5 } })).toBe(18);
+    expect(goalSealed(new NavGrid(stone), block, far, {})).toBeUndefined();
+    // no goal cell can hold the feet (each one beside lava): sealed with none inside
+    const hot = flatGen();
+    hot.fill({ x: 8, y: -62, z: 8 }, { x: 12, y: -56, z: 12 }, 'lava');
+    hot.fill({ x: 9, y: -61, z: 9 }, { x: 11, y: -57, z: 11 }, 'stone');
+    expect(goalSealed(new NavGrid(hot), { type: 'twoBlocks', p: { x: 10, y: -59, z: 9 } }, far, {})).toBe(0);
+    // open ground is never sealed (the flood runs into the box edge: unloaded)
+    expect(goalSealed(new NavGrid(flatGen()), { type: 'block', p: far }, { x: 20, y: -60, z: 20 }, {})).toBeUndefined();
+  });
+
+  it('goalCells: the feet cells of each goal kind; none for a goal with no small set of cells', () => {
+    expect(goalCells({ type: 'threeBlocks', p: { x: 1.5, y: 5, z: 2 } })).toEqual([
+      { x: 1, y: 5, z: 2 },
+      { x: 1, y: 4, z: 2 },
+      { x: 1, y: 3, z: 2 },
+    ]);
+    // a getToBlock: the 8 columns round it and its own, 2 under to 1 over (on top, the cells beside, 2 below)
+    expect(goalCells({ type: 'getToBlock', p: { x: 0, y: 0, z: 0 } })).toHaveLength(9 * 4);
+    expect(goalCells({ type: 'getToBlock', p: { x: 0, y: 0, z: 0 }, low: 3 })).toHaveLength(9 * 5);
+    expect(goalCells({ type: 'near', p: { x: 0, y: 0, z: 0 }, r: 5 })).toBeUndefined();
+    expect(goalCells({ type: 'xz', x: 0, z: 0 })).toBeUndefined();
+    expect(goalCells({ type: 'any', goals: [{ type: 'block', p: { x: 0, y: 0, z: 0 } }, { type: 'surface' }] })).toBeUndefined();
   });
 
   it('open ground is never sealed (the flood runs into the box edge: unloaded)', () => {

@@ -8,6 +8,8 @@ import { boxSpots, carveSpots, depositable, lidOpen, isShulkerBox, MIN_FREE_SLOT
 import { DEFAULT_JUNK, pickHotbarVictim } from '../../../src/skills/survival/keeper.ts';
 import { ThrownItems, THROWN_BACK_MS } from '../../../src/skills/inventory/thrown.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
+import { nearWay } from '../../../src/skills/nav/nearway.ts';
+import type { GotoOptions } from '../../../src/skills/types.ts';
 
 const item =(name: string, count = 64): ItemStack => ({ name, count, networkId: 1, metadata: 0 });
 const AIR: BlockInfo = { name: 'air', stateId: 0, states: {}, hardness: 0, solid: false, boxes: [] };
@@ -43,6 +45,8 @@ interface Opts {
   cameBack?: (name: string) => boolean;
   /** Called after each drop with the kind and count (a pickup model). */
   onDrop?: (name: string, n: number, slots: (ItemStack | null)[]) => void;
+  /** the walk to a chest answers this failure (a goto reason). */
+  chestWalk?: string;
 }
 
 function harness(o: Opts) {
@@ -65,10 +69,13 @@ function harness(o: Opts) {
   let pos: Vec3 = { x: 0.5, y: 0, z: 0.5 };
   const intr = (name: string) => o.interruptAt === name;
   const blocks: Record<string, BlockInfo> = { ...o.blocks };
+  const gotoOpts: (GotoOptions | undefined)[] = [];
   const skills: StashSkills = {
-    goto: async (g) => {
+    goto: async (g, opts) => {
       calls.push(`goto ${JSON.stringify((g as { p?: Vec3 }).p)}`);
+      gotoOpts.push(opts);
       if (intr('goto')) return { ok: false, reason: 'interrupted' };
+      if (o.chestWalk && g.type === 'getToBlock') return { ok: false, reason: o.chestWalk };
       const p = (g as { p: Vec3 }).p;
       pos = { x: Math.floor(p.x) + 0.5, y: p.y, z: Math.floor(p.z) + 0.5 };
       return { ok: true };
@@ -195,7 +202,7 @@ function harness(o: Opts) {
         }
       : {}),
   });
-  return { stash, slots, calls, containers, slotTypes, dropped, said, settings };
+  return { stash, slots, calls, containers, slotTypes, dropped, said, settings, gotoOpts };
 }
 
 const full = (extra: (ItemStack | null)[] = [], fill = 'cobblestone') => [...extra, ...Array.from({ length: 36 - extra.length }, () => item(fill))];
@@ -256,6 +263,19 @@ describe('stash step', () => {
     expect(h.calls).toEqual(['goto {"x":10,"y":0,"z":0}', 'open 10,0,0', 'deposit', 'close', 'goto {"x":0,"y":0,"z":0}']); // getToBlock on the chest cell (within reach from any height)
     expect(h.slotTypes).toEqual(['container']);
     expect(h.stash.attempts[0]!.steps.map((s) => s.kind)).toEqual(['chest']);
+  });
+
+  it('chest: a chest near the body is walked to by a near way only; one far off with no bound; no short way says so plainly', async () => {
+    // (nav/nearway.ts nearBlockBound: a chest no short way reaches is no way at once, not after a search of the loaded world)
+    const near = harness({ slots: full([item('stone_pickaxe', 1)]), settings: { stashChest: '10 0 0', stashShulker: false } });
+    await near.stash.ifFull({ label: 'mine' });
+    expect(near.gotoOpts[0]?.maxWay).toBe(nearWay({ x: 0.5, y: 0, z: 0.5 }, { x: 10.5, y: 0.5, z: 0.5 }));
+    const far = harness({ slots: full([item('stone_pickaxe', 1)]), settings: { stashChest: '99 0 0', stashShulker: false } });
+    await far.stash.ifFull({ label: 'mine' });
+    expect(far.gotoOpts[0]?.maxWay).toBeUndefined();
+    const shut = harness({ slots: full([item('stone_pickaxe', 1)]), settings: { stashChest: '10 0 0', stashShulker: false }, chestWalk: 'unreachable' });
+    await shut.stash.ifFull({ label: 'mine' });
+    expect(shut.stash.attempts[0]!.steps[0]!.reason).toBe(`goto: no way of ${nearWay({ x: 0.5, y: 0, z: 0.5 }, { x: 10.5, y: 0.5, z: 0.5 })} blocks or less gets there: clear a way to it, or bring me closer`);
   });
 
   it("chest: the job's own chest when stashChest is none", async () => {

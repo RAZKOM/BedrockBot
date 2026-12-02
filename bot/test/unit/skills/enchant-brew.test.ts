@@ -12,6 +12,7 @@ import { Enchanter, type ScreenDeps } from '../../../src/skills/enchant/enchante
 import { candidates, chooseOffer, enchantedRefusal, enchantIdOf, enchantText, optionNetworkId, parseOffers, tablePower, tableTakes, type Offer } from '../../../src/skills/enchant/table.ts';
 import { BrewJob, type BrewDeps } from '../../../src/tasks/process/brew.ts';
 import { EnchantJob, enchantLine, type EnchantDeps } from '../../../src/tasks/process/enchant.ts';
+import { nearWalk } from '../../../src/skills/nav/nearway.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('../fixtures/enchant-options-1.26.60.json', import.meta.url), 'utf8')) as unknown;
@@ -512,7 +513,7 @@ function enchantDeps(slots: (ItemStack | null)[], o: { level?: number; table?: V
     },
     walkTo: () => {
       calls.push('walk');
-      return Promise.resolve(true);
+      return Promise.resolve({ ok: true as const });
     },
     inReach: () => true,
     enchanter: {
@@ -560,6 +561,19 @@ describe('the enchant job', () => {
     const ro = await new EnchantJob({ slot: 3, ask: { kind: 'best' }, owner: true }).run(o.d, () => false);
     expect(ro.ok).toBe(true);
     expect(o.calls).toEqual(['enchant 3 best']);
+  });
+
+  it('a table no short way reaches: the line says so and what to do (the walk bounded: nav/nearway.ts)', async () => {
+    const slots = empty();
+    slots[0] = item('diamond_pickaxe');
+    slots[1] = item('lapis_lazuli', { count: 5 });
+    const { d, calls } = enchantDeps(slots, { level: 30, table: T });
+    d.inReach = () => false;
+    d.walkTo = () => Promise.resolve(nearWalk({ ok: false, reason: 'unreachable' }, 28));
+    const r = await new EnchantJob({ item: 'diamond_pickaxe', ask: { kind: 'best' }, owner: false }).run(d, () => false);
+    expect(r).toMatchObject({ ok: false, result: { state: 'failed' } });
+    expect(r.line).toContain('could not get to the enchanting table at 4 64 0: no way of 28 blocks or less gets there: clear a way to it, or bring me closer');
+    expect(calls).toEqual([]);
   });
 
   it('no offers: the line says why when the item is enchanted already', () => {
@@ -624,7 +638,7 @@ describe('the brew job', () => {
       },
       walkTo: () => {
         calls.push('walk');
-        return Promise.resolve(true);
+        return Promise.resolve({ ok: true as const });
       },
       inReach: () => true,
       brewer: {

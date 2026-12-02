@@ -22,6 +22,7 @@ import { ANVIL_NEAR, MendingProcess, type MendingDeps, type MendingRequest } fro
 import { packLines } from '../tasks/process/repair.ts';
 import type { TradeProgress } from '../tasks/process/trade.ts';
 import type { Vec3 } from '../world/types.ts';
+import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { homeControlOf } from './commands-home.ts';
 import { repairControlOf } from './commands-repair.ts';
 import { survivalKitOf } from './commands-survival.ts';
@@ -117,7 +118,10 @@ export function registerMendingCommands(d: CommandDeps): void {
     },
     anvils: (origin, radius) => world.find((b) => isAnvil(b.name), { origin: { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) }, radius, max: 4 }).map((p) => ({ x: p.x, y: p.y, z: p.z })),
     blockName: (p) => world.blockAt(p)?.name,
-    walkTo: async (p) => (await mobility.skills.goto({ type: 'getToBlock', p, reach: ANVIL_REACH - 0.5 }, { allowBreak: false, timeoutTicks: 1200 })).ok,
+    walkTo: async (p) => {
+      const bound = nearBlockBound(pos(), p); // an anvil near the body: a near way only (nav/nearway.ts)
+      return nearWalk(await mobility.skills.goto({ type: 'getToBlock', p, reach: ANVIL_REACH - 0.5 }, { allowBreak: false, timeoutTicks: 1200, ...bound }), bound.maxWay);
+    },
     inReach: (p) => anvilDistance(pos(), p) <= ANVIL_REACH,
     anvil: {
       use: (at, u, predict) => {

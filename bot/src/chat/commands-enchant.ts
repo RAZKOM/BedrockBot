@@ -19,6 +19,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BrewProcess, carriedPotions, type BrewDeps, type BrewJobRequest } from '../tasks/process/brew.ts';
 import { EnchantProcess, TABLE_NEAR, type EnchantDeps, type EnchantRequest } from '../tasks/process/enchant.ts';
 import type { Vec3 } from '../world/types.ts';
+import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
@@ -148,7 +149,11 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
       const r = await s.ensure(name, n, { cancelled: o.cancelled, home: o.home && homeInReach() });
       return { loose: r.loose, why: r.reason };
     },
-    walkTo: async (p: Vec3, reach: number) => (await mobility.skills.goto({ type: 'getToBlock', p, reach }, { allowBreak: false, timeoutTicks: 1200 })).ok,
+    walkTo: async (p: Vec3, reach: number) => {
+      // a table, a stand or water near the body: a near way only (nav/nearway.ts)
+      const bound = nearBlockBound(mobility.loop.state.pos, p);
+      return nearWalk(await mobility.skills.goto({ type: 'getToBlock', p, reach }, { allowBreak: false, timeoutTicks: 1200, ...bound }), bound.maxWay);
+    },
     inReach: (p: Vec3, reach: number) => anvilDistance(mobility.loop.state.pos, p) <= reach,
     cancel: () => {
       if (pve.mover.nav.busy) pve.mover.cancel();
@@ -174,7 +179,8 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
       if (!water) return { filled: 0, why: `no water within ${WATER_NEAR} blocks that I can see: bring water bottles, or bring me near water` };
       const w = { x: water.x, y: water.y, z: water.z };
       if (anvilDistance(mobility.loop.state.pos, w) > 4) {
-        if (!(await common.walkTo(w, 3.5))) return { filled: 0, why: `could not get to the water at ${w.x} ${w.y} ${w.z}` };
+        const walk = await common.walkTo(w, 3.5);
+        if (!walk.ok) return { filled: 0, why: `could not get to the water at ${w.x} ${w.y} ${w.z}: ${walk.why}` };
       }
       const full = (): number => carriedPotions(inv.slots, POTION, WATER);
       const start = full();

@@ -16,6 +16,7 @@ import { TradeBook, tradeBookFile } from '../../../src/skills/trade/book.ts';
 import { buyChoices, offerWords, parseUpdateTrade, plainNbt, professionOf, sellChoices, traderId, tradesFor, type Offer, type TradeWindow } from '../../../src/skills/trade/offers.ts';
 import { batchSize, INGREDIENT_A, payable, Trader, type TradeRun } from '../../../src/skills/trade/trader.ts';
 import { tradeResult, type TradeJob, type TradeProgress } from '../../../src/tasks/process/trade.ts';
+import { nearWalkWhy } from '../../../src/skills/nav/nearway.ts';
 import type { EntityInfo, ItemStack } from '../../../src/world/types.ts';
 
 const FIXTURE = JSON.parse(readFileSync(join(import.meta.dirname, '../fixtures/update-trade-mason-1.26.60.json'), 'utf8')) as Record<string, unknown>;
@@ -275,7 +276,7 @@ describe('the job (TradeJobRunner on a fake world)', () => {
       { netId: 11, buyA: { name: 'emerald', count: 1 }, sell: { name: 'bread', count: 6 }, uses, maxUses: 16, tier: 0 },
     ],
   });
-  function host(o: { carried?: Record<string, number>; home?: Record<string, number>; villagers?: SeenTrader[]; window?: TradeWindow | undefined; refuse?: boolean } = {}) {
+  function host(o: { carried?: Record<string, number>; home?: Record<string, number>; villagers?: SeenTrader[]; window?: TradeWindow | undefined; refuse?: boolean; walkFails?: string } = {}) {
     const carried: Record<string, number> = { ...(o.carried ?? {}) };
     const home: Record<string, number> = { ...(o.home ?? {}) };
     const book = new TradeBook(undefined);
@@ -287,7 +288,7 @@ describe('the job (TradeJobRunner on a fake world)', () => {
       villagers: () => o.villagers ?? [{ id: '-7', runtimeId: 7n, feet: { x: 1, y: 64, z: 0 } }],
       walk: (p) => {
         log.push(`walk ${p.x}`);
-        return Promise.resolve({ ok: true });
+        return Promise.resolve(o.walkFails ? { ok: false, reason: o.walkFails } : { ok: true });
       },
       fetch: (it, n) => {
         const take = Math.min(home[it] ?? 0, Math.max(0, n - (carried[it] ?? 0)));
@@ -346,6 +347,15 @@ describe('the job (TradeJobRunner on a fake world)', () => {
     const rec = f.book.get('-7')!;
     expect(rec).toMatchObject({ profession: 'farmer', level: 0, pos: { x: 1, y: 64, z: 0 } });
     expect(traderLines(rec, { x: 0, y: 64, z: 0 }, rec.readAt + 120_000)).toEqual(['farmer (novice), 1 block away, read 2 min ago: 20 wheat -> 1 emerald (16 left); 1 emerald -> 6 bread (16 left)']);
+  });
+
+  it('!trades near: a villager no short way reaches is skipped and the line says why and what to do (nav/nearway.ts)', async () => {
+    // the wiring bounds each walk to a villager near the body (nearBlockBound) and hands an `unreachable` back in these words
+    const why = nearWalkWhy({ reason: 'unreachable' }, 40);
+    expect(why).toBe('no way of 40 blocks or less gets there: clear a way to it, or bring me closer');
+    const f = host({ villagers: [{ id: '-7', runtimeId: 7n, feet: { x: 8, y: 64, z: 0 } }], walkFails: why });
+    const { o } = await go(f.h, { kind: 'read', radius: 24 });
+    expect(o.line).toBe('trades: read 0 of 1 villagers near me; 1 did not trade (no way of 40 blocks or less gets there: clear a way to it, or bring me closer): !trades lists what they trade');
   });
 
   it('a buy: done, with the emeralds carried; the uses kept in the book', async () => {

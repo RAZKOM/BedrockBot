@@ -22,6 +22,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
+import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { checkOp, chooseBase, combineOp, materialOp, penaltyLine, pieceOf, pieceText, renewalsLeft, repairMaterials, unitsNeeded, type AnvilOp, type AnvilPiece, type OpRefusal } from '../../skills/items/anvil.ts';
 import type { AnvilOutcome, AnvilUse } from '../../skills/items/anvil-use.ts';
 import { covers, ELYTRA, ELYTRA_LOW_USES, type ElytraNeed, type ElytraState } from '../../skills/supply/elytra.ts';
@@ -205,7 +206,8 @@ export interface RepairDeps {
   /** A second elytra out of a carried box (its slot, the slot inside), or out of the chests at home (ranked by uses). */
   elytraFromBox?(slot: number, inBox: number, cancelled: () => boolean): Promise<{ got: number; why: string }>;
   elytraFromHome?(rank: (st: ItemStack) => number, cancelled: () => boolean): Promise<{ got: number; why?: string | undefined }>;
-  walkTo(anvil: Vec3, cancelled: () => boolean): Promise<boolean>;
+  /** A walk to the anvil (bounded when it is near: nav/nearway.ts nearBlockBound): arrived, or why not. */
+  walkTo(anvil: Vec3, cancelled: () => boolean): Promise<NearWalk>;
   /** The anvil within reach of the feet. */
   inReach(anvil: Vec3): boolean;
   anvil: { use(at: Vec3, u: AnvilUse, predict: (target: ItemStack) => ItemStack): Promise<AnvilOutcome>; takeOff(to: number, armour?: number): Promise<boolean> };
@@ -358,9 +360,9 @@ export class RepairJob {
     // the anvil
     if (!d.inReach(anvil)) {
       this.phase = `walking to the anvil at ${anvil.x} ${anvil.y} ${anvil.z}`;
-      const ok = await d.walkTo(anvil, cancelled);
+      const w = await d.walkTo(anvil, cancelled);
       if (cancelled()) return end('', 'interrupted');
-      if (!ok || !d.inReach(anvil)) return end(`could not reach the anvil at ${anvil.x} ${anvil.y} ${anvil.z}`, 'failed');
+      if (!w.ok || !d.inReach(anvil)) return end(`could not reach the anvil at ${anvil.x} ${anvil.y} ${anvil.z}: ${w.ok ? 'the walk ended out of its reach' : w.why}`, 'failed');
     }
     // a worn elytra comes off first (the anvil does not take from the armour slot)
     let slot = target.slot;

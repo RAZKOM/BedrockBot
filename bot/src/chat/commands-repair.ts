@@ -22,6 +22,7 @@ import { registerGoal } from '../tasks/goals.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { ANVIL_NEAR, REPAIR_THREAT, RepairController, repairLines, type RepairAsk, type RepairMode } from '../tasks/process/repair.ts';
 import type { Vec3 } from '../world/types.ts';
+import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { elytraControlOf } from './commands-elytra.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeControlOf } from './commands-home.ts';
@@ -131,7 +132,10 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       const src = elytraControlOf(task)?.d.source;
       return src ? src.fromHome({ accept: () => true, rank }, cancelled) : { got: 0, why: 'no elytra controller' };
     },
-    walkTo: async (p) => (await mobility.skills.goto({ type: 'getToBlock', p, reach: ANVIL_REACH - 0.5 }, { allowBreak: false, timeoutTicks: 1200 })).ok,
+    walkTo: async (p) => {
+      const bound = nearBlockBound(mobility.loop.state.pos, p); // an anvil near the body: a near way only (nav/nearway.ts)
+      return nearWalk(await mobility.skills.goto({ type: 'getToBlock', p, reach: ANVIL_REACH - 0.5 }, { allowBreak: false, timeoutTicks: 1200, ...bound }), bound.maxWay);
+    },
     inReach: (p) => anvilDistance(mobility.loop.state.pos, p) <= ANVIL_REACH,
     anvil,
     wear: async (from) => {

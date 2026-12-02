@@ -262,7 +262,7 @@ function fake(o: { slots?: Record<number, ItemStack>; armour?: Record<number, It
     blockName: () => 'anvil',
     walkTo: () => {
       calls.push('walk');
-      return Promise.resolve(true);
+      return Promise.resolve({ ok: true as const });
     },
     inReach: () => calls.includes('walk'),
     anvil: {

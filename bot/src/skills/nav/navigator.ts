@@ -39,7 +39,7 @@ import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BAC
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { nearWay } from './nearway.ts';
-import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
+import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
@@ -349,6 +349,8 @@ export interface GotoReport {
   shortDigPlans?: number;
   /** the goto found its body shut in and planned with the dig way's DIG_OUT_MAX_BLOCKS (digOutShutIn). */
   shutIn?: boolean;
+  /** the goal's cells lay in a pocket no goto digs into (reach.ts goalSealed): the cells flooded; the goto ended there (sealedEnd). */
+  sealed?: number;
   /** why a failed goto failed (the planner's own words: `no path (exhaustive search, 1708 nodes expanded)`), for the glide-down line. */
   why?: string;
   /** doors / hatches that stayed open behind the body (two close clicks failed; not a goto failure). */
@@ -573,6 +575,8 @@ interface Active {
    */
   shortTried: Set<number>;
   shortDig?: { key: number; r: number };
+  /** reach.ts goalSealed: the start nodes (cellKey) whose no-way answer had the goal's pocket flooded (sealedEnd). */
+  sealedTried: Set<number>;
   /** the next main plan walks no interim answer (two final answers in a row did not meet their interim paths). */
   noInterim: boolean;
   /** found final answers in a row that did not meet their interim path (from 2: `noInterim`). */
@@ -810,6 +814,8 @@ export class Navigator {
   keepWays = true;
   /** digway.ts SHORT_DIG_GOAL: a short walk that digs plans the walk within the near bound, then the short dig search (false: the behaviour before, for the tests). */
   shortDigs = true;
+  /** reach.ts goalSealed: a goto that digs anyway ends at its first no-way answer when its goal is sealed off (false: the behaviour before, for the tests). */
+  sealedEnds = true;
   private protect: NavigatorOptions['protect'];
   /** cells (cellKey) no goto may dig while a job holds them (a quarry's stair treads); every goto's noBreak starts with them. */
   readonly keptCells = new Set<number>();
@@ -1238,6 +1244,7 @@ export class Navigator {
         long: false,
         longTried: new Set(),
         shortTried: new Set(),
+      sealedTried: new Set(),
         noInterim: false,
         unmetFinals: 0,
         ownChunks: new Map(),
@@ -1414,6 +1421,13 @@ export class Navigator {
     const why = `no path (exhaustive search, ${res.expanded} nodes expanded)`;
     const s = res.path[0];
     return res.expanded <= 1 && s ? `${why}: no move from the ${explainStart(this.grid, s)}` : why;
+  }
+
+  /** the reason of a search whose path ends where it starts (no progress, or trapped in water). */
+  private stuckWhy(res: PathResult): string {
+    const lim = `${res.limited ? ', search limit hit' : ''}${res.unknown ? ', touched unloaded world' : ''}`;
+    const what = res.reason === 'no_progress' ? 'no partial end 5+ blocks from the start' : 'no node closer to the goal than the start';
+    return res.digOut && !res.unknown && !res.limited ? trappedWhy(res.digOut, res.expanded) : `no progress possible (${what}; ${res.expanded} expanded${lim})`; // not "trapped" on a search cut short
   }
 
   private fail(a: Active, why: string): boolean {
@@ -2521,6 +2535,31 @@ export class Navigator {
     return { step: 'walk', r: nearWay(start, { x: start.x + d, y: start.y, z: start.z }) };
   }
 
+  /**
+   * decisions/0072-reachability.md "Addendum: a goal with no way at all": a main plan of a goto that digs anyway found no
+   * way to its goal from `s0` (`why`, the words the ladder would give for it): when the goal's cells lie in a pocket no
+   * goto digs into (reach.ts goalSealed: walled by lava and by full blocks the break rules never dig, all loaded), no
+   * bigger search, long dig search or level finds one either, so the goto gives up now with those words (giveUp: the
+   * "why" searches of a `!goto`, a `beside` goto's end near its goal). Once a start node; not towards a corridor
+   * waypoint or a goal that moves. True when the goto gave up.
+   */
+  private sealedEnd(a: Active, search: Search, s0: PathNode | undefined, why: string): boolean {
+    if (!this.sealedEnds || !this.longDigOn(a) || search.wp !== undefined || !s0 || movingGoal(a.planGoal)) return false;
+    const key = cellKey(s0.x, s0.y, s0.z);
+    if (a.sealedTried.has(key)) return false;
+    a.sealedTried.add(key);
+    const o = a.pathOpts;
+    const rules = { protectedBlocks: o.protectedBlocks, protectedArea: o.protectedArea, allowGravityAbove: o.allowGravityAbove ?? false, ...this.breakRules() };
+    const n = goalSealed(this.grid, a.planGoal, s0, rules);
+    if (n === undefined) return false;
+    this.loop.release();
+    a.why = why;
+    a.report.sealed = n;
+    this.log.info(`goto: no way at all (${why}): the goal is closed off by blocks no goto digs (bedrock, lava, blocks beside water or lava, under sand or gravel, built or in the base; ${n} cells inside): no bigger search`);
+    this.giveUp(a);
+    return true;
+  }
+
   /** the long dig search can run: the goto digs anyway and the dig action is wired. */
   private longDigOn(a: Active): boolean {
     return a.opts.allowBreak && this.actions.dig !== undefined;
@@ -3371,6 +3410,8 @@ export class Navigator {
       const d = goalDistance(search.goal, s0) ?? 0;
       if (res.status !== 'found') {
         this.loop.release();
+        // a goal sealed off: no dig search, no ladder (the walk step's own words: it was exhaustive within its bound)
+        if (search.short === 'walk' && this.sealedEnd(a, search, s0, res.status === 'none' ? this.noPathWhy(res) : this.stuckWhy(res))) return false;
         if (search.short === 'walk') {
           a.shortDig = { key, r: nearWay(s0, { x: s0.x + d, y: s0.y, z: s0.z }) };
           this.log.info(`goto: no walk to the goal ${d.toFixed(1)} blocks off within ${a.shortDig.r} blocks (${res.expanded} expanded): the short dig search (digs at ${DIG_WAY_PRICE} a block at most, the heuristic x ${SHORT_DIG_WEIGHT}, within ${a.shortDig.r} blocks)`);
@@ -3436,6 +3477,7 @@ export class Navigator {
         a.waitUntil = a.t + 1;
         return false;
       }
+      if (this.sealedEnd(a, search, res.path[0], a.why)) return false; // no level opens a goal sealed off
       if (this.escalate(a, a.why)) {
         // the next level before giving up
         this.loop.release();
@@ -3452,9 +3494,7 @@ export class Navigator {
     if (res.path.length === 1 && res.status !== 'found') {
       this.loop.release();
       // the closest reachable node is where we stand: nothing to do but wait for the world to change
-      const lim = `${res.limited ? ', search limit hit' : ''}${res.unknown ? ', touched unloaded world' : ''}`;
-      const what = res.reason === 'no_progress' ? 'no partial end 5+ blocks from the start' : 'no node closer to the goal than the start';
-      const why = res.digOut && !res.unknown && !res.limited ? trappedWhy(res.digOut, res.expanded) : `no progress possible (${what}; ${res.expanded} expanded${lim})`; // not "trapped" on a search cut short
+      const why = this.stuckWhy(res);
       // a worker search, or in-thread with no worker at all (not the 40 ms in-thread stand-in while the worker starts:
       // its retry runs in the worker with 50 x the budget)
       const full = search.via === 'worker' || !this.planner || this.plannerThreads() <= 0;
@@ -3469,6 +3509,8 @@ export class Navigator {
       // for the node (the bench's 2 x 2 towers: the stair up is found by one of them), then the answer
       const retry = (): boolean => res.limited && search.via === 'worker' && bigKey !== undefined && (!a.bigTried.has(bigKey) || (!search.long && this.longDigOn(a) && !a.longTried.has(bigKey) && !goalUnloaded(search.goal, this.grid)));
       if (search.wp === undefined && full && !(res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks && !this.loadedRound(a)) && this.nearNoWay(a, why, res.limited, retry)) return false;
+      // a goal sealed off: no bigger search, long dig search or level finds a way in
+      if (full && this.sealedEnd(a, search, s0, why)) return false;
       if (res.limited && search.via === 'worker' && bigKey !== undefined && !a.bigTried.has(bigKey)) {
         a.bigTried.add(bigKey);
         a.big = true;
