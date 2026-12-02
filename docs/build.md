@@ -519,6 +519,14 @@ the home chests. The box work is the task's `Supply` (docs/home.md "Supply"), un
   more; Track B9: with none within 6 (deep inside a wide build, every cell round the bot a cell of a later layer), the
   nearest within 32 sideways and 12 below, and a fetch round's box step goes `LAND_MARGIN` outside the build's box
   ("What a fetch round gathers").
+- **Only where its drop stays in reach** (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md)). A
+  dug box pops out a little sideways, so a cell takes a box only when each of its 8 neighbours stops the drop (a block
+  with a collision box) or has a floor at most 3 below the box's floor (`BOX_DROP_FALL`), with no water or lava and
+  nothing unloaded on the way (supply/boxes.ts `boxDropSafe`). This holds for every box job, the home chores' and
+  `!bring`'s too. A column top or a 1-wide strip at height has no such cell (`no free cell for the box next to the bot
+  (none where its drop stays in reach)`); a wide floor of the build at height has them away from its edges. The bot
+  up over a drop with none near walks down to the nearest stand on the ground a walk reaches (steps up of 1, drops
+  of 3, 24 sideways), or with no such walk comes down the job's way down ("Scaffold the build hides"), and tries again.
 - **No box left in the world.** The progress file records every box set down and not yet picked up (`boxes`: standing,
   or broken and lying on the ground), saved before the box's place request goes. `!build stop`, a stopped fetch and a
   build's end pick the boxes up in a process of their own once the work has wound down (`stopped build ...: 612 / 2348
@@ -527,6 +535,18 @@ the home chests. The box work is the task's `Supply` (docs/home.md "Supply"), un
   box left out (picked up first)`); a recovery still waiting when the resume comes gives way to it. A box not found
   where it was left (a player took it) is given up with a line in chat, as before (docs/home.md). Empty boxes are
   kept, never dropped.
+- **A pickup is the box gained** (decision 0167). A box counts as picked up only when the boxes carried went up by
+  count and a box of its kind, name and contents is carried more often than before; a carried box that only changed
+  slots (the keeper's hotbar move, a resync) is no pickup. Before, a new slot index counted, so a pickup that gained
+  nothing could be logged `picked up on the second try`.
+- **Where it fell.** A box not picked up round its cell is looked for where its item lies: a shulker box item within 8
+  blocks sideways (`DROP_LOOK`) and not above the cell, the nearest first (`the box left at X Y Z (its drop 12 below):
+  picked up on the second try`). Right after any box work the runner walks to a box left within 32 blocks
+  (`FALLEN_NEAR`), down first when it stands up on the build, before it places anything else.
+- **A box lost is an alert.** What a box holds is noted when it is set down and each time it is closed. A box given up
+  says so as an alert with what it held (`build ...: lost a shulker box at X Y Z (not found where it fell), holding
+  1664 blue_terracotta: my materials are counted again without it`); the next bill counts only what is there, and a
+  kind that is now short is said ("Short of a kind").
 
 ## Map art (Track B7, decision [0132](decisions/0132-map-art-builds.md))
 
@@ -1144,6 +1164,85 @@ and has to gather no more than the next blocks need.
   ticks while the build goes on (175 cells of the house by the first stop). Track B10: a dirt cell that is grass now
   is the dirt placed (`sameBlock`), for a resume and every check; before, a resume left such a cell as it was
   (`another block (left)`, 180 of the house). The house e2e counts a dirt cell that is grass now as matching.
+
+## Room at home and short kinds (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md))
+
+### Room at home
+
+A fetch round at home that is still short of inventory room after its park (fewer than 3 free slots, `UNBOX_MIN`: a
+round for room, or a step that found the inventory full) makes room before it stops. One kind of step after the
+other, each only while fewer than 5 slots are free (`UNBOX_FREE`), and once more while a pass made room
+(skills/build/room.ts, chat/commands-build.ts `makeRoom`):
+
+1. the park, as before ("What a fetch round gathers");
+2. the stacks of a full carried box (27 slots used) that the next sections do not place: out of the box (two slots
+   kept free for the take) and into the home chests by the unload's rules (`boxStacks`), then the loose build items the
+   stretch does not place go into the room that made in the box;
+3. a whole carried box that holds nothing the next sections place, the fullest first (`wholeBoxes`): never a box kind
+   the build places, never the bot's named box, never the fireworks box (not in the list);
+4. last, a tool carried twice or more of the same item that has fewer uses left than the best of that item and no
+   Mending, the most worn first (`spareTools`): never the best of a kind, never a Mending item, never armour, the
+   elytra, a bucket or the flight kit.
+
+The next sections are the running one (what it still places) and the next one not done. The round says what it put
+away (`build ...: fetch round 1: made room at home: put 64 items out of a full shulker box, a full
+orange_shulker_box, 1 worn iron_pickaxe (a better one kept) into the chests (2 -> 4 free slots)`) and goes on. It stops
+only when none of that leaves 3 slots free, with the reason as before (`... nothing more to park at home (the kit, the
+blocks placed next, no box or worn spare tool to put away)`). Only at home: without the home logistics, or with the
+home chests full, nothing is put away.
+
+### Short of a kind
+
+What the cells still to place use (`BuildJob.needAhead`) against what the bot carries, its carried boxes hold and the
+home chests hold (by the chest memory) together: a kind that falls short and that the bill cannot get (no recipe,
+`!get` does not know it, its raw material short) is said once a job, as an alert (decision
+[0164](decisions/0164-which-line-goes-first.md)): `build ...: the build needs 260 more blue_terracotta than home and I
+hold: it will stop when those run out`. It is checked at the start and at a resume, after each fetch round (the chests
+it read may hold less than the memory said) and when a box is lost. The build goes on; it stops when the kind runs out
+at the cells that need it, as before.
+
+### The scaffold still standing
+
+The cells no other walk, `!get`'s mine or direct dig breaks while a build exists (decision
+[0144](decisions/0144-room-near-home.md), `Navigator.setBuildKept`) are its placed cells, and also its scaffold blocks
+still out and the scaffold runs it left hidden ("Scaffold the build hides"): a walk that digs plans round a column the
+bot may still stand on. The set is made again when a scaffold block is placed or dug (`BuildProgress.scaffoldGen`). The
+runner's own walks never dig and it takes its scaffold down with the digger, so its own work is not held back (e2e
+build-height `scaffold`: a pillar of 8, 2 scaffolds placed and 2 removed, nothing left round it).
+
+### Measured (decision 0167, 2026-12-02, BDS 1.26.60, flat, peaceful)
+
+- e2e build-height `strip` (the bot on a 1-wide strip 15 up with a stair down at its end, 64 stone only in a carried
+  box, a row of 8 on the ground): before, the box was set down on the strip beside the bot, 16 over the ground (1 of 1
+  runs; picked up there, as the bot stood beside it); after, `no free cell for the box next to the bot (none where its
+  drop stays in reach)`, `walking down to` a stand on the ground 17 blocks along, the box set down there, done 8 of 8 in
+  22 to 23 s, no box left (4 of 4 runs).
+- e2e build-height `drop` (the bot in the middle of a 5 x 5 platform 12 up with a stair down; while the box stands the
+  floor round it, but under the bot, is taken away and the console breaks the box): before, in 1 of 4 runs the drop fell
+  to the ground, the pickups round its cell and the walk to the cell found nothing, the box was given up (`still not
+  found (picked up by a player, or gone)`, no alert) and lay on the ground after `done`; in 3 the bot beside it caught
+  the drop at once. After, 3 of 7 runs had the drop fall: the pickups round the cell gained nothing (3 collects), the one
+  where it lay gained it (70 ticks), carried boxes 1 -> 1, no alert; in 4 it was caught at once.
+- e2e build-room `fullbox` (1 free slot: 30 tools, a worn second iron pickaxe, a white box of 64 stone and 26 stacks
+  of gunpowder, an orange box of 27 stacks of gunpowder, the glass and planks loose; a row of 30): before (the room steps
+  off), the round parked the compass and stopped at 0 of 30 (`my inventory is full (2 free slots, my shulker boxes full,
+  they hold 64 stone) and nothing more to park at home`); after, 4 of 4 runs: `made room at home: put 64 items out of a
+  full shulker box, a full orange_shulker_box, 1 worn iron_pickaxe (a better one kept) into the chests (2 -> 4 free
+  slots)`, 0 stops, done 30 of 30 in 68 to 72 s, blocksdiff 0, every tool of the kit and the box of stone kept.
+
+### Still missing (decision 0167)
+
+- No Realm run. The drop rule is checked for the box's own cell's neighbours only: a drop that pops farther than one
+  cell (an explosion) is looked for within 8 blocks sideways; one farther is not.
+- A box that fell where no walk gets (into lava, a closed cave) is given up after 3 tries, with the alert.
+- The walk down for box work needs a walk to the ground (a stair, a slope) or the job's way down (a water drop, a map
+  art's dig down); a build at height on a floor with no way down at all and no drop-safe cell still uses the relaxed
+  rule (a cell of the build not placed yet) as before.
+- Room at home puts a box's stacks away only out of a full box; a box with free slots but none of the next sections'
+  kinds goes whole. The worn-tool step compares uses left only: a worse material (an iron pickaxe beside a netherite
+  one) is not spare.
+- The shortage check counts the home chests by the memory of their last read; a chest not read since it changed is
+  counted as it was.
 
 ## Never stranded (Track B10, decision [0135](decisions/0135-never-stranded.md))
 

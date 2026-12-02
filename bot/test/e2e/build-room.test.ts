@@ -8,12 +8,15 @@
 //           placements (the measure behind the round that ended at 0 free slots)
 //   room    a build whose next block is in a carried box while the inventory has 0 free slots and the boxes no room:
 //           the build parks at home what the next stretch does not place and goes on; done, every cell matches
+//   fullbox (decision 0167) 1 free slot, a full box of gunpowder and a full one of the build's stone and gunpowder, a
+//           worn second pickaxe, nothing the park may put away: the round makes room at home and the build goes on
+//           (ROOM_BEFORE=1: without the room steps)
 //   chore   a build stopped with its own empty boxes carried and parked in a home chest, its blocks and other items
 //           loose: the home chore's unload leaves the build's boxes empty and its blocks out of every box
 //   mine    a build stopped after its stone floor, the stone it carried gone, resumed: its round's `!get cobblestone`
 //           mines a stone patch off the site, never the build's own floor
 //   BUILD_ROOM=1        run it (with BDS_E2E=1)
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|chore|mine)
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|chore|mine)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -199,6 +202,68 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     expect(placedOf(end)).toBe(30);
     expect(cmp.diffs).toBe(0);
     expect(fetched.some((x) => x.startsWith('park at home'))).toBe(true);
+  }, 900_000);
+
+  // decision 0167: the Realm's map art stopped with 2 free slots at home, its boxes full, the chests with room: the park had
+  // nothing it may put away. ROOM_BEFORE=1 takes the room steps away (BuildHost.parkSlots unset): the build before.
+  it.skipIf(!want('fullbox'))('fullbox: 1 free slot, full boxes and a worn spare pickaxe, nothing to park: the round makes room at home and the build goes on', async () => {
+    const b = bot!;
+    await freshSite(b);
+    const before = process.env.ROOM_BEFORE === '1';
+    const host = (b.build as unknown as { h: { parkSlots?: unknown } }).h;
+    const parkSlots0 = host.parkSlots;
+    if (before) delete host.parkSlots;
+    const cells: JavaCell[] = [];
+    for (const [z, java] of ['glass', 'oak_planks', 'stone'].entries()) for (let x = 0; x < 10; x++) cells.push({ pos: { x, y: 0, z }, java });
+    const size = { x: 10, y: 1, z: 3 };
+    writeFileSync(join(builds, 'fullrow.schem'), writeSchem(size, cells, 3));
+    // a white box: the stone and 26 stacks of gunpowder; an orange box: 27 stacks of gunpowder (nothing the build places);
+    // the glass and planks loose, 30 tools and a worn second iron pickaxe without Mending: 1 free slot
+    await carryBox(b, { x: L.home.x + 4, y: F, z: L.home.z - 4 }, 'white', [['stone', 64], ...Array.from({ length: 26 }, (): [string, number] => ['gunpowder', 64])]);
+    await carryBox(b, { x: L.home.x + 6, y: F, z: L.home.z - 4 }, 'orange', Array.from({ length: 27 }, (): [string, number] => ['gunpowder', 64]));
+    await b.truth.ok('give', [b.name, 'glass', 10]);
+    await b.truth.ok('give', [b.name, 'oak_planks', 10]);
+    for (const t of TOOLS) await b.truth.ok('give', [b.name, t, 1]);
+    await b.truth.ok('givedamaged', [b.name, 'iron_pickaxe', 200, 1]);
+    await until(() => (free(b) === 1 ? true : undefined), 10_000, '1 free slot');
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    say(`fullbox${before ? ' (before)' : ''}: kit ${free(b)} free | ${slotsLine(b)}`);
+    const site = { x: L.home.x + 3, y: F, z: L.home.z + 4 };
+    const label = `file fullrow at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const fetchFrom = b.build.fetched.length;
+    const t0 = Date.now();
+    try {
+      await b.command(`!build file fullrow ${site.x} ${site.y} ${site.z} fetch`);
+      // (a round's own line, `made room at home: ...`, is no end line)
+      const end = await until(() => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !/: (fetching|fetch round \d+: made room)/.test(x)) || /^build: (nothing fetched|fetch for .* stopped)/.test(x)), 600_000, 'the end line', 1000);
+      await idle(b, 'the build over');
+      const s = (Date.now() - t0) / 1000;
+      const cmp = await compare(b, size, cells, site);
+      const fetched = b.build.fetched.slice(fetchFrom);
+      const logs = b.logs.slice(logFrom).filter((l) => / build: (fetch round|no room|.*free slots|park|made room)/.test(l));
+      const chest = await chestAt(b, L.chest);
+      const stops = b.said.slice(from).filter((x) => /inventory is full|stopped/.test(x)).length;
+      say(`fullbox${before ? ' (before)' : ''}: ${end} (${s.toFixed(0)} s); ${stops} stops; fetch steps ${fetched.join(' | ')}; blocksdiff ${cmp.diffs} of ${cmp.compared}; chest ${JSON.stringify(chest)}; ${free(b)} free at the end | carried boxes ${JSON.stringify(boxes(b).map((x) => x.name))} | logs ${logs.join(' || ')}`);
+      say(`fullbox: replies ${b.said.slice(from).join(' || ')}`);
+      if (before) return;
+      expect(end).toMatch(/: done, /);
+      expect(placedOf(end)).toBe(30);
+      expect(cmp.diffs).toBe(0);
+      expect(stops).toBe(0);
+      expect(b.said.slice(from).some((x) => x.includes('made room at home: put '))).toBe(true);
+      // the tools of the kit stay (one of each; the compass stacks, so the park may take it), the worn second pickaxe may go,
+      // the box of stone stays carried
+      for (const t of TOOLS.filter((x) => x !== 'compass')) expect(b.built.mobility!.world.inventory.count(t), t).toBeGreaterThanOrEqual(1);
+      expect(boxes(b).map((x) => x.name)).toContain('white_shulker_box');
+    } finally {
+      if (before) host.parkSlots = parkSlots0;
+      await b.command('!build stop').catch(() => undefined);
+      await idle(b, 'the stop over').catch(() => undefined);
+    }
   }, 900_000);
 
   it.skipIf(!want('chore'))("chore: a stopped build, the home unload: the build's boxes stay empty, its blocks out of every box", async () => {

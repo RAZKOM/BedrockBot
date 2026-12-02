@@ -315,4 +315,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0164](decisions/0164-which-line-goes-first.md): A reply to a person goes first; a job's steps wait, merge or leave the chat
 - [0165](decisions/0165-death-notice.md): An owner's or member's death: where and how, whispered once they respawn, kept as a waypoint
 - [0166](decisions/0166-chests-by-family.md): The home chests hold one item family each; spare gear is judged by everything the bot owns
+- [0167](decisions/0167-a-build-never-loses-what-it-carries.md): A build never loses what it carries
 <!-- decisions:end -->

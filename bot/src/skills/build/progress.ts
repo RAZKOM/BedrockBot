@@ -206,6 +206,7 @@ export class BuildProgress {
     if (up === this.scaff.has(k)) return;
     if (up) this.scaff.add(k);
     else this.scaff.delete(k);
+    this.scaffGen++;
     this.dirty = true;
     if (up && this.now() - this.savedAt >= SCAFFOLD_SAVE_MS) this.save();
   }
@@ -214,8 +215,16 @@ export class BuildProgress {
   keep(base: Cell, n: number): void {
     if (n <= 0) return;
     this.keptRuns.add(`${base.x},${base.y},${base.z},${n}`);
+    this.scaffGen++;
     this.dirty = true;
   }
+
+  /** decision 0167: bumped by every scaffold block placed or dug and every kept run (a cache of the cells no walk digs). */
+  get scaffoldGen(): number {
+    return this.scaffGen;
+  }
+
+  private scaffGen = 0;
 
   /** Track B22: the scaffold runs left hidden, `[x, y, z, n]`. */
   keptRunsOf(): number[][] {

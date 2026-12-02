@@ -1554,6 +1554,89 @@ describe('carried shulker boxes (Track B4)', () => {
       expect(t.said[0]).toMatch(/my inventory is full/);
       expect(stepCommand({ kind: 'park', items: ['tuff', 'quartz'] })).toBe('park at home: tuff, quartz');
     });
+
+    // decision 0167: the Realm's stop with 2 free slots: the kit and full boxes of other things filled the inventory and
+    // the park had nothing it may put away
+    it('a round at home short of room after its park puts whole full boxes into the chests and goes on (0 stops)', async () => {
+      const colours = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'black', 'undyed'];
+      const tools = ['diamond_sword', 'diamond_axe', 'diamond_shovel', 'diamond_hoe', 'iron_sword', 'iron_axe', 'iron_shovel', 'iron_hoe', 'golden_sword', 'golden_axe', 'golden_pickaxe', 'stone_sword', 'stone_axe', 'stone_pickaxe', 'wooden_sword', 'wooden_axe'];
+      const inv: Record<string, number> = { dirt: 16, iron_pickaxe: 1, firework_rocket: 64, bread: 32 };
+      for (const c of colours) inv[`${c}_shulker_box`] = 1;
+      for (const k of tools) inv[k] = 1;
+      const t = parkHost(hut);
+      t.bot.inv.items.clear();
+      for (const [k, n] of Object.entries(inv)) t.bot.inv.add(k, n);
+      const slots = () => t.h.slots!();
+      expect(slots().length).toBe(36);
+      // what each box holds: the logs the build crafts its planks from in one, gunpowder filling the others
+      const held = (name: string): Record<string, number> => (name === 'undyed_shulker_box' ? { oak_log: 10 } : { gunpowder: 1728 });
+      const bx = t.h.boxes!()!;
+      const parkedSlots: string[] = [];
+      t.h.boxes = () => ({
+        ...bx,
+        list: () => slots().flatMap((s, i) => (s?.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, contents: held(s.name), used: s.name === 'undyed_shulker_box' ? 1 : 27, named: false }] : [])),
+      });
+      t.h.parkSlots = (ix) => {
+        const parked: Record<string, number> = {};
+        for (const i of ix) {
+          const s = slots()[i];
+          if (!s) continue;
+          parkedSlots.push(s.name);
+          t.bot.inv.add(s.name, -s.count);
+          parked[s.name] = s.count;
+        }
+        return Promise.resolve({ parked });
+      };
+      const c = new BuildController(t.h);
+      await cmd(c, 'file hut 2 -60 5 fetch');
+      await until(() => t.said.some((l) => l.includes(' done, ')) || t.pm.userProcesses().length === 0);
+      await until(() => t.pm.userProcesses().length === 0);
+      const all = t.said.join(' | ');
+      expect(all).toMatch(/fetch round 1: made room at home: put a full \w+_shulker_box, a full \w+_shulker_box(, a full \w+_shulker_box)* into the chests \(0 -> [5-9] free slots\)/);
+      expect(all).toMatch(/build file hut at 2 -60 5: done, 4 \/ 4 placed/);
+      expect(all).not.toMatch(/inventory is full/);
+      // never the box of logs the build uses, never a tool of the kit (each is the only one of its item)
+      expect(parkedSlots.every((n) => n.endsWith('_shulker_box') && n !== 'undyed_shulker_box')).toBe(true);
+      expect(parkedSlots.length).toBeGreaterThanOrEqual(5);
+    });
+
+    it('a kind home and the bot hold too few of is said once as an alert when known; the build goes on; a box lost is an alert with what it held', async () => {
+      // 40 stacks: more than the inventory holds, so a job fetched in rounds (a small build's fetch first stops on it)
+      const lamps: Structure = { name: 'lamps', size: { x: 64, y: 1, z: 40 }, blocks: Array.from({ length: 64 * 40 }, (_, i) => ({ pos: { x: i % 64, y: 0, z: Math.floor(i / 64) }, name: 'sea_lantern' })), format: 'schem' };
+      const t = boxHost({ dirt: 16 }, {}, lamps);
+      t.homeLeft.set('sea_lantern', 64 * 40);
+      const tags = tagged(t);
+      let lost: ((at: Cell, held: Readonly<Record<string, number>> | undefined) => void) | undefined;
+      const bx0 = t.h.boxes!()!;
+      t.h.boxes = () => ({
+        ...bx0,
+        onLost: (fn) => {
+          lost = fn;
+        },
+      });
+      // someone empties the chest but 300 while the first round walks there
+      const dispatch = t.h.dispatch.bind(t.h);
+      let first = true;
+      t.h.dispatch = (l, command) => {
+        if (first && command.startsWith('bring sea_lantern')) {
+          t.homeLeft.set('sea_lantern', 300);
+          lost?.({ x: 4, y: 20, z: 5 }, { sea_lantern: 128 }); // a box given up while the build runs
+        }
+        first = false;
+        dispatch(l, command);
+      };
+      const lines: string[] = [];
+      t.h.log = { ...silentLogger, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
+      const r = await cmd(new BuildController(t.h), 'file lamps 2 -60 5 fetch');
+      expect(r.at(-1)).toMatch(/fetching in rounds as it goes/);
+      await until(() => t.pm.userProcesses().length === 0 && t.said.some((m) => /done|stopped|fetch round/.test(m)));
+      const short = tags.filter(([m]) => /the build needs \d+ more sea_lantern than home and I hold: it will stop when those run out/.test(m));
+      expect(short, [...t.said, ...lines].join(' / ')).toHaveLength(1);
+      expect(tags.filter(([m, tag]) => tag === BUILD_ALERT && m.includes('lost a shulker box at 4 20 5 (not found where it fell), holding 128 sea_lantern'))).toHaveLength(1);
+      expect(short[0]![1]).toEqual(BUILD_ALERT);
+      // the build went on with what it got
+      expect([...t.bot.world.cells.values()].filter((b) => b.name === 'sea_lantern').length).toBeGreaterThan(0);
+    });
   });
 });
 
