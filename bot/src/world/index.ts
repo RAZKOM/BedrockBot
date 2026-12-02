@@ -281,7 +281,15 @@ export class World implements WorldView {
 
     // Self.
     this.on<P.Respawn>('respawn', (p) => {
-      if (p.state === 1) self.pos = feet(p.position);
+      if (p.state !== 1) return;
+      self.pos = feet(p.position);
+      // decision 0168: after a death (the server's health 0) the body respawns whole; the dead body's health is not read
+      // after it (a flight home took off at the death's health and landed at once for it). The server's next health says
+      // the real value. (State 1 also comes at the join, before or after the first health: left alone then.)
+      if (self.health <= 0) {
+        self.health = 20;
+        self.healthKnown = false;
+      }
     });
     this.on<P.MovePlayer>('move_player', (p) => {
       if (toBigInt(p.runtime_id) === self.runtimeId) {

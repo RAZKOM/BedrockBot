@@ -293,6 +293,21 @@ left the bot in the crawl pose: "Prone after a glide" below).
 The cave exits (learned, drawn, the hop) sit in front of the walk for a takeoff under a roof when their settings are
 on: [flight-cave-learning.md](flight-cave-learning.md), [flight-lines.md](flight-lines.md).
 
+### No takeoff that a knock kills
+
+Before any of the chain (decision [0168](../decisions/0168-no-takeoff-a-knock-kills.md), skills/fly/health.ts): the
+floor is `max(fleeHealth, 6)` (`takeoffHealthFloor`; 6 is chat/vitals.ts `HEALTH_CRITICAL`). The automatic flight
+(commands-fly.ts `autoFlyFrom`) refuses under it like any other refusal, so the trip walks, says why once (`walking to
+... not flying: health 3.0 is under 8: no takeoff (...)`) and its walk re-checks (`flyRecheckBlocks`) fly once the
+health is back. A `FlyProcess` (`!fly`, and a flight a trip started) ends in `prepare` with `fly: health ...` before
+the kit is touched, and the trip's `afterFlight` walks on that reason. A flee flight (`flee`) is not checked. An unknown
+health (the world model's `healthKnown` false: between a respawn and the server's word) refuses nothing.
+
+Why `fleeHealth`: the brain lands at once under it (brain.ts `landNow('health')`), but not in the takeoff phase, so a
+takeoff under it is a takeoff and a forced landing together: the ledge step, a wall and the landing's fall are each a
+knock. On a live server a fetch round took off at 0.78 health, took 0.4 at once and died flying into a wall. The
+corridor's 12 (`CORRIDOR_HEALTH_MIN`) is the bar for a long corridor flight, not for every takeoff.
+
 ### Ledge takeoff (step off an edge)
 
 `findLedges` looks at the platform the bot stands on: the cells at the same feet height it can walk to, up to 10

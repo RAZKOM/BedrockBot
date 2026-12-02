@@ -518,7 +518,7 @@ describe('fly: the kit rules', () => {
  * |x|, |z| <= 10 with a 2-high tunnel at x = 0 (the bot underground), optionally a mountain plateau
  * 100 high around the player (its top more than 80 above the bot: skyTop's scan starts inside it).
  */
-function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[] } = {}) {
+function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; y: number; z: number }; users?: number; slots?: (ItemStack | null)[]; health?: number } = {}) {
   const solid = (x: number, y: number, z: number): boolean => {
     if (y < -64 || y > 319) return false;
     if (y <= FEET - 1) return true;
@@ -529,7 +529,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const block = (s: boolean) => ({ name: s ? 'stone' : 'air', stateId: 1, states: {}, hardness: s ? 1.5 : 0, solid: s, boxes: [] });
   const slots: (ItemStack | null)[] = o.slots ? [...o.slots, ...Array.from({ length: 36 - o.slots.length }, () => null)] : [item('firework_rocket', 64), item('elytra', 1, 0), ...Array.from({ length: 34 }, () => null)];
   const inventory = { slots, selected: 0, rawItem: () => undefined, window: (id: number) => (id === 120 ? { slots: [null, null, null, null] } : undefined) };
-  const world = { blockAt: (p: { x: number; y: number; z: number }) => block(solid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))), inventory, entityTracker: {}, self: { health: 20, dimension: 0 }, cache: undefined };
+  const world = { blockAt: (p: { x: number; y: number; z: number }) => block(solid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))), inventory, entityTracker: {}, self: { health: o.health ?? 20, dimension: 0 }, cache: undefined };
   const loop = { state: { ready: true, pos: { x: 0.5, y: FEET, z: 0.5 }, gliding: false, onGround: true }, waitTicks: () => Promise.resolve() };
   const added: unknown[] = [];
   const said: string[] = [];
@@ -562,7 +562,7 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
     needsWalking: (c: string) => `${c} needs walking`,
   } as unknown as CommandDeps;
   registerFlyCommands(deps);
-  return { pve: pve as unknown as { come(n: string): Promise<SkillResult>; returnHome(why: string, o?: { ifIdle?: boolean }): Promise<SkillResult> }, said, walks, comes, added, settings, homes };
+  return { pve: pve as unknown as { come(n: string): Promise<SkillResult>; returnHome(why: string, o?: { ifIdle?: boolean; walkMax?: number }): Promise<SkillResult> }, said, walks, comes, added, settings, homes };
 }
 // (the takeoff is simulated before the reply now: wait for the first line, up to 5 s)
 const settle = async (rig?: { said: string[] }): Promise<void> => {
@@ -683,5 +683,51 @@ describe('fly: rockets by need and no silent walk (Track F23)', () => {
     expect(await r.pve.returnHome('dawn')).toMatchObject({ ok: true });
     expect(r.homes).toEqual(['dawn']);
     expect(r.said).toEqual(['walking to home (300 blocks), not flying: no elytra (I need one in the inventory or on my back)']);
+  });
+});
+
+// decision 0168: no takeoff that a knock kills; a respawn too far to walk home flies or stays
+describe('fly: the takeoff`s health floor and the trip home from far away (decision 0168)', () => {
+  const waitFly = async (r: { added: unknown[] }): Promise<FlyProcess | undefined> => {
+    for (let i = 0; i < 250 && !r.added.some((p) => p instanceof FlyProcess); i++) await new Promise((res) => setTimeout(res, 20));
+    return r.added.find((p): p is FlyProcess => p instanceof FlyProcess);
+  };
+
+  it('!come 300 blocks off at 3 health: walked, said why (fleeHealth 8 is the floor); at 20: flown', async () => {
+    const r = comeRig({ health: 3 });
+    await r.pve.come('Steve');
+    expect(r.comes).toEqual(['Steve']);
+    expect(r.said).toEqual(['walking to Steve (300 blocks), not flying: health 3.0 is under 8: no takeoff (a knock at the takeoff or the landing would kill)']);
+    expect(r.added.some((p) => p instanceof FlyProcess)).toBe(false);
+    const ok = comeRig({ health: 20 });
+    void ok.pve.come('Steve');
+    expect(await waitFly(ok)).toBeDefined();
+  });
+
+  it('fleeHealth 0 (never flee): the floor is still the critical health 6', async () => {
+    const r = comeRig({ health: 5 });
+    r.settings.set('fleeHealth', 0);
+    await r.pve.come('Steve');
+    expect(r.comes).toEqual(['Steve']);
+    expect(r.said[0]).toMatch(/not flying: health 5\.0 is under 6: no takeoff/);
+  });
+
+  it('the trip home from farther than walkMax with no elytra: not walked, not said as a walk; `cannot fly` and why', async () => {
+    const r = comeRig({ home: { x: 0, y: FEET, z: 9500 }, slots: [item('firework_rocket', 64)] });
+    const res = await r.pve.returnHome('respawn', { walkMax: 1000 });
+    expect(res).toEqual({ ok: false, reason: 'cannot fly: no elytra (I need one in the inventory or on my back)' });
+    expect(r.homes).toEqual([]);
+    expect(r.said).toEqual([]);
+  });
+
+  it('the trip home from farther than walkMax with the kit: flown as the home return; nearer than walkMax: walked as before', async () => {
+    const r = comeRig({ home: { x: 0, y: FEET, z: 1500 } });
+    void r.pve.returnHome('respawn', { walkMax: 1000 });
+    const fly = await waitFly(r);
+    expect(fly).toMatchObject({ name: 'home', kind: 'auto' });
+    expect(r.homes).toEqual([]);
+    const near = comeRig({ home: { x: 0, y: FEET, z: 300 }, slots: [item('firework_rocket', 64)] });
+    expect(await near.pve.returnHome('respawn', { walkMax: 1000 })).toMatchObject({ ok: true });
+    expect(near.homes).toEqual(['respawn']);
   });
 });

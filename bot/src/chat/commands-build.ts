@@ -69,8 +69,9 @@ import { survivalKitOf } from './commands-survival.ts';
 import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { WINDOW_ARMOR } from '../skills/survival/armour.ts';
-import type { ItemStack, Vec3 } from '../world/types.ts';
-import { pointsOf, STOCK_HOME_NEAR, stockTakes } from '../skills/food/stock.ts'; // Track B21: a far build's food
+import type { ItemStack } from '../world/types.ts';
+import { pointsOf, STOCK_HOME_NEAR } from '../skills/food/stock.ts'; // Track B21: a far build's food
+import { buildFoodStep, FOOD_ROUND_RETRY_MS, homeFoodPoints, homeFoodTakes, STARVE_STOP_HEALTH, type BuildFoodStep } from '../skills/build/food.ts'; // decision 0154 addendum
 import { DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft } from '../skills/survival/tools.ts'; // Track B21
 import type { Logger } from '../log.ts';
 import { craftControlOf } from './commands-craft.ts';
@@ -241,8 +242,11 @@ export interface BuildHost {
    */
   homeLoose?(): ReadonlyMap<string, number>;
   takeHome?(want: Readonly<Record<string, number>>, cancelled: () => boolean, keepFree: number): Promise<{ taken: Record<string, number>; chests: number; reason?: string }>;
-  /** Track B21: the food points carried (loose and boxed, real food) and the `foodStock` setting; undefined: no food rule. */
-  food?(): { points: number; stock: number } | undefined;
+  /**
+   * Track B21: the food points carried (loose and boxed, real food) and the `foodStock` setting; undefined: no food rule.
+   * decision 0154 addendum: and `foodMin`, the food bar and the health (the build's food step, skills/build/food.ts).
+   */
+  food?(): { points: number; stock: number; min?: number; bar?: number; health?: number } | undefined;
   /** Track B9: free slots in the read home chests a park can use (0 or none: the fetch parks nothing). */
   parkRoom?(): number;
   /** Track B10: read home chests a park could use (no shulker box block): with parkRoom 0 they are full. */
@@ -489,17 +493,17 @@ export function freshTool(s: ItemStack | null | undefined, name: string): boolea
 }
 
 /**
- * Track B21 (decision 0154): the food a build's fetch round takes from home when the site is farther from home than
- * the food chore reaches (STOCK_HOME_NEAR) and fewer than `stock` points are carried: the home chests' loose food, the
- * most nourishing first, up to STOCK_FILL x stock (skills/food/stock.ts stockTakes). Empty: none to take.
+ * decision 0154 addendum: a round takes food at home when the bot stands within this of home (the food rules' "near
+ * home", STOCK_HOME_NEAR): a round that ran from the carried boxes alone makes no trip home for food (the food step does,
+ * under foodMin).
  */
-export function farFoodTakes(o: { points: number; stock: number; site: Vec3; home: Cell | undefined; homeFood: ReadonlyMap<string, number> }): Record<string, number> {
-  if (o.stock <= 0 || !o.home || o.points >= o.stock) return {};
-  if (Math.hypot(o.site.x - o.home.x, o.site.z - o.home.z) <= STOCK_HOME_NEAR) return {};
-  const out: Record<string, number> = {};
-  for (const t of stockTakes(o.points, o.stock, o.homeFood)) if (t.n > 0) out[t.name] = t.n;
-  return out;
-}
+export const ROUND_FOOD_NEAR = STOCK_HOME_NEAR;
+
+/**
+ * decision 0154 addendum: a build resumed after a death waits for the bot to be within this of home (blocks): a respawn
+ * farther away flies home or stays (tasks/registry.ts RESPAWN_WALK_MAX), and a walk there from the build is no better.
+ */
+export const RESUME_HOME_MAX = 1000;
 
 /**
  * Track B9 (decision 0134): a fetch round asked for the scaffold tool (SCAFFOLD_PICK) that stopped: the build goes on and
@@ -542,7 +546,16 @@ interface JobRun {
   toolSaid?: boolean;
   /** Track B9: a fetch round for the scaffold tool got stuck: no round asks for it again in this job. */
   noTool?: boolean;
+  /** decision 0154 addendum: when a food round last came back with less than foodMin (none is asked again for FOOD_ROUND_RETRY_MS). */
+  foodEmptyAt?: number;
+  /** decision 0154 addendum: the food alert said (once until the food carried is back over foodMin). */
+  foodSaid?: boolean;
+  /** decision 0154 addendum: the last food step and its reading (kept a second while the reading is the same: the runner asks between every two steps). */
+  foodLast?: { at: number; key: string; step: BuildFoodStep | undefined };
 }
+
+/** decision 0154 addendum: what a run keeps of its food steps (a job's JobRun, a plain run's own). */
+type FoodState = Pick<JobRun, 'foodEmptyAt' | 'foodSaid' | 'foodLast'>;
 
 /** Track B3: the hash of a structure: its file's bytes, else its blocks (a structure made in code). */
 export function structureHash(s: Structure & { file?: string }): string {
@@ -1299,7 +1312,10 @@ export class BuildController {
     } catch (e) {
       this.h.log.warn(`build: no progress kept: ${e instanceof Error ? e.message : String(e)}`);
     }
-    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up) } : undefined));
+    // decision 0154 addendum: a plain run (no rounds) says when food runs low and stops before starving to death
+    const fed: FoodState = {};
+    const food = this.h.food ? { food: () => this.foodStep(fed, plan.spec.label, false) } : {};
+    const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...food } : this.h.food ? food : undefined));
     this.proc = p;
     atLevel(BUILD_START, () => say(`building ${planLine(plan)}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
@@ -1319,6 +1335,7 @@ export class BuildController {
   }
 
   private ended(p: BuildProcess, end: BuildEnd): void {
+    this.diedOut = end.state === 'cancelled' && end.reason === 'death'; // decision 0154 addendum: a resume waits for home
     const r = p.runner;
     const s = r.stats;
     const secs = s.activeMs / 1000;
@@ -2157,22 +2174,94 @@ export class BuildController {
    * line, or undefined (no home, or not there).
    */
   /**
-   * Track B21 (decision 0154): a build farther from home than the food chore reaches (STOCK_HOME_NEAR) keeps its food
-   * through its fetch rounds: under `foodStock` points carried, the round takes food out of the home chests too
-   * (farFoodTakes). On the Realm a map art 230 to 280 blocks from home ran out of food (`home is farther than 64`) and
-   * the bot died at the site.
+   * Track B21 (decision 0154), decision 0154 addendum: a build keeps its food through its rounds: at home (within
+   * ROUND_FOOD_NEAR) under `foodStock` points carried, the round takes food out of the home chests too (food.ts
+   * homeFoodTakes), wherever the site is. B21 took it only for a site farther than STOCK_HOME_NEAR, measured from the
+   * build's first cell when it had no box (a file build): on a live map art whose first cell lay 17 blocks from home and
+   * whose middle lay 170 away, no round of two days took food, and the bot died starving. `force`: a food round, which
+   * came home for it (the near check is not asked; it fills to foodMin at least). What was taken, by item.
    */
-  private async roundFood(job: BuildJob, cancelled: () => boolean): Promise<void> {
+  /** decision 0154 addendum: the slots the food a round will take at home needs (1: under foodStock with food at home). */
+  private foodSlots(): number {
     const food = this.h.food?.();
-    // (the site: the middle of its box, else its first cell: a file build has no box)
-    const box = job.plan.spec.box;
-    const site = box ? { x: (box.min.x + box.max.x) / 2, y: box.min.y, z: (box.min.z + box.max.z) / 2 } : job.plan.spec.places[0]?.pos;
-    if (!food || !site || !this.h.takeHome || !this.h.homeLoose) return;
-    const want = farFoodTakes({ ...food, site, home: this.h.home?.(), homeFood: this.h.homeLoose() });
-    if (!Object.keys(want).length) return;
+    if (!food || !this.h.takeHome || !this.h.homeLoose || !this.h.home?.()) return 0;
+    return Object.keys(homeFoodTakes({ points: food.points, stock: food.stock > 0 ? Math.max(food.stock, food.min ?? 0) : 0, homeFood: this.h.homeLoose() })).length;
+  }
+
+  private async takeFood(why: string, cancelled: () => boolean, force = false): Promise<Record<string, number>> {
+    const food = this.h.food?.();
+    if (!food || !this.h.takeHome || !this.h.homeLoose) return {};
+    const h = this.h.home?.();
+    const me = this.h.position();
+    if (!h || (!force && (!me || Math.hypot(me.x - (h.x + 0.5), me.z - (h.z + 0.5)) > ROUND_FOOD_NEAR))) return {};
+    // (to twice the larger of foodStock and foodMin: a round that leaves the bot under foodMin would send it home again for
+    // food at its first step back at the site; e2e build-food hungry, foodStock 5: a 77-block trip right after a round.
+    // foodStock 0 (off): a fetch round takes none; a food round, which came for it, does)
+    const want = homeFoodTakes({ points: food.points, stock: force || food.stock > 0 ? Math.max(food.stock, food.min ?? 0) : 0, homeFood: this.h.homeLoose() });
+    if (!Object.keys(want).length) return {};
     const r = await this.h.takeHome(want, cancelled, HOME_TAKE_FREE);
     const got = Object.entries(r.taken).filter(([, v]) => v > 0);
-    this.h.log.info(`build: food for the far site (${food.points} food points carried, foodStock ${food.stock}): took ${got.length ? got.map(([k, v]) => `${v} ${k}`).join(', ') : 'none'} from home${r.reason ? ` (${r.reason})` : ''}`);
+    this.h.log.info(`build: food at home for ${why} (${food.points} food points carried, foodStock ${food.stock}): took ${got.length ? got.map(([k, v]) => `${v} ${k}`).join(', ') : 'none'} from home${r.reason ? ` (${r.reason})` : ''}`);
+    return Object.fromEntries(got);
+  }
+
+  /**
+   * decision 0154 addendum (skills/build/food.ts): the build's food step, asked by the runner between two steps. Read
+   * at most once a second; the alert (no food at home, or a food round that brought none) is said once until the food
+   * carried is back over foodMin. `rounds` false (a plain run, which makes no trip home): the alert and the stop.
+   */
+  private foodStep(run: FoodState, label: string, rounds = true): BuildFoodStep | undefined {
+    const now = this.now();
+    const f = this.h.food?.();
+    // (the same reading within a second: the last answer; the home chests are not read again for it)
+    const key = f ? `${f.points} ${f.bar ?? '?'} ${f.health ?? '?'}` : '';
+    if (run.foodLast?.key === key && now - run.foodLast.at < 1000) return run.foodLast.step;
+    let step: BuildFoodStep | undefined;
+    if (f) {
+      const min = f.min ?? 0;
+      const starving = f.bar !== undefined && f.bar <= 0;
+      // (the home chests are read only when the step may need them)
+      const need = f.points < min || (starving && f.points <= 0);
+      const homeFood = need && this.h.homeLoose && this.h.home?.() ? homeFoodPoints(this.h.homeLoose()) : 0;
+      const roundOk = rounds && !!this.h.takeHome && !!this.h.home?.() && (run.foodEmptyAt === undefined || now - run.foodEmptyAt >= FOOD_ROUND_RETRY_MS);
+      // (a plain run makes no trip home: the alert and the stop before starving to death)
+      step = buildFoodStep({ points: f.points, min, stock: f.stock, bar: f.bar, health: f.health, homeFood, roundOk, ...(rounds ? {} : { noRounds: 'this build makes no trip home for food (one bigger than a section, or short of room, does)' }) });
+      if (f.points >= min) run.foodSaid = false;
+      if (step?.kind === 'alert' && !run.foodSaid) {
+        run.foodSaid = true;
+        // (not `build <label>: ...`: that is the form of the build's end and stop lines)
+        // (home has food: what helps is food brought to the bot; none: food put at home)
+        const line = `food while building ${label}: ${step.why}: ${homeFood > 0 ? 'bring me food' : 'put food in a home chest'} (the build goes on while my health is over ${STARVE_STOP_HEALTH})`;
+        this.h.log.info(`build: food: ${line}`);
+        this.h.say(line, BUILD_ALERT);
+      }
+    }
+    run.foodLast = { at: now, key, step };
+    return step;
+  }
+
+  /**
+   * decision 0154 addendum: a food round, for food alone (the runner's food step): home (flown when farther than flyMin),
+   * the food out of the home chests (to twice foodStock, at least foodMin), and back to the build as after a round.
+   * One that leaves fewer than foodMin points carried asks no food round again for FOOD_ROUND_RETRY_MS (the alert says so).
+   */
+  private async foodRound(run: JobRun, cancelled: () => boolean): Promise<void> {
+    const label = run.job.plan.spec.label;
+    const f0 = this.h.food?.();
+    this.h.log.info(`build: food round for ${label}: ${f0 ? `${f0.points} food points carried (foodMin ${f0.min ?? 0}), food bar ${f0.bar ?? '?'}, health ${f0.health?.toFixed(1) ?? '?'}` : 'no food reading'}: going home for food`);
+    const t0 = this.now();
+    await this.toHomeFor('food');
+    if (cancelled()) return;
+    let got = await this.takeFood('a food round', cancelled, true);
+    // (a take another process interrupted, the food stock's own refill at home: once more, for what is still short; e2e
+    // build-food hungry: the stock took its 2 cooked beef and the round's take ended with none)
+    if (!Object.keys(got).length && !cancelled()) got = await this.takeFood('a food round, again', cancelled, true);
+    run.foodLast = undefined;
+    const f1 = this.h.food?.();
+    const short = !f1 || f1.points < (f1.min ?? 0);
+    if (short) run.foodEmptyAt = this.now();
+    const took = Object.entries(got).map(([k, v]) => `${v} ${k}`).join(', ');
+    this.h.log.info(`build: food round for ${label} done in ${Math.round((this.now() - t0) / 1000)} s: ${took ? `took ${took}` : 'took none'}; ${f1?.points ?? '?'} food points carried${short ? `: no food round again for ${FOOD_ROUND_RETRY_MS / 60_000} min` : ''}`);
   }
 
   private async readHomeAgain(why: string): Promise<string | undefined> {
@@ -2261,6 +2350,9 @@ export class BuildController {
       return this.billFor(plan0);
     });
     if (stopped === 'cancelled') return;
+    // decision 0154 addendum: the fetch ends at home: food for the trip out too, under foodStock points carried
+    if (!stopped) await this.takeFood('the start', () => f.cancelled);
+    if (f.cancelled) return;
     f.proc!.end();
     if (stopped) {
       this.refusedAfterPlan(plan0); // Track B16
@@ -2420,6 +2512,8 @@ export class BuildController {
       ...(this.h.keepMode ? { keepMode: () => this.h.keepMode!() } : {}),
       ...(this.h.waterReady ? { waterReady: () => this.h.waterReady!() } : {}),
       ...(this.h.comeDown ? { comeDown: this.h.comeDown } : {}),
+      // decision 0154 addendum: the food step between two steps (a food round, a stop before starving to death)
+      ...(this.h.food ? { food: () => (this.jobRun ? this.foodStep(this.jobRun, this.jobRun.job.plan.spec.label) : undefined) } : {}),
       log: this.h.log,
     };
   }
@@ -2547,6 +2641,19 @@ export class BuildController {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
         }
+        if (end.food) {
+          // decision 0154 addendum: a food round, for food alone, as a fetch's user process (started before any await)
+          const f = this.beginFetch(`${job.plan.spec.label} (food)`);
+          await this.foodRound(run, () => run.cancelled || f.cancelled);
+          if (this.fetching === f) this.fetching = undefined;
+          if (run.cancelled) {
+            end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
+            break;
+          }
+          f.proc!.end();
+          job.foodDone();
+          continue;
+        }
         // a fetch round: started before any await (FetchProcess replaces the build process at once)
         const n = job.rounds + 1;
         const f = this.beginFetch(`${job.plan.spec.label} (round ${n})`, n);
@@ -2570,13 +2677,14 @@ export class BuildController {
         // no slot already, so counted here too the round named twice the kinds it had room for; on the Realm kit with no
         // spare box the rounds ended at 1 free slot and the house stopped at 5 955 of 9 573. The ones the round does not
         // name are parked by deadWeight and give their slots to the next round.)
-        const need = job.roundNeed(this.freeSlots([]) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare, (it) => this.stackOf(it));
+        // (decision 0154 addendum: a slot kept for the food the round takes at home, when it will take some)
+        const need = job.roundNeed(Math.max(0, this.freeSlots([]) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare - this.foodSlots()), (it) => this.stackOf(it));
         this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${[...new Set(end.items)].join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots`);
         let stopped = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
         // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
         if (!stopped && f.step === 0 && !run.cancelled && !(end.room && freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN)) stopped = await this.boxedRestock(end.items, need.materials, f);
-        if (!run.cancelled && stopped !== 'cancelled') await this.roundFood(job, () => run.cancelled);
+        if (!run.cancelled && stopped !== 'cancelled') await this.takeFood(`fetch round ${n}`, () => run.cancelled);
         if (stopped === 'cancelled' || run.cancelled) {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
@@ -2665,6 +2773,23 @@ export class BuildController {
   /** Track B3: the progress kept in memory (no file: --no-config), the last build's. */
   private progress: BuildProgress | undefined;
 
+  /** decision 0154 addendum: the last build ended by a death (a resume waits for the bot to be home: resumeAway). */
+  private diedOut = false;
+
+  /**
+   * decision 0154 addendum: why a resume after a death does not start yet: the bot farther than RESUME_HOME_MAX from home
+   * (a respawn it could not fly home from; tasks/registry.ts says why). Undefined: it may start.
+   */
+  private resumeAway(label: string): string | undefined {
+    if (!this.diedOut) return undefined;
+    const h = this.h.home?.();
+    const me = this.h.position();
+    if (!h || !me) return undefined;
+    const far = Math.hypot(me.x - (h.x + 0.5), me.z - (h.z + 0.5));
+    if (far <= RESUME_HOME_MAX) return undefined;
+    return `build: ${label} waits until I am home: I am ${Math.round(far)} blocks from home after the death (more than ${RESUME_HOME_MAX}); !home go or bring me back, then !build resume`;
+  }
+
   /** `!build resume`: the last build goes on where it stopped (its cells checked against the world first). */
   resume(line: ChatLine | undefined, reply: (m: string) => void): void {
     if (this.fetching || this.jobRun || (this.proc && !this.proc.done)) return reply('build: a build is running (!build stop ends it)');
@@ -2674,6 +2799,9 @@ export class BuildController {
     const file = this.h.progressFile?.();
     const d = file ? loadProgress(file, (m) => this.h.log.warn(m)) : this.progress?.data;
     if (!d) return reply('build: nothing to resume');
+    const away = this.resumeAway(d.label); // decision 0154 addendum
+    if (away) return reply(away);
+    this.diedOut = false;
     // Track B13 (decision 0138): a build that ended `done` with cells left (skipped: out of reach from where the bot
     // stood, a block in the way) goes on: its skips are tried again
     const isDone = d.state === 'done' && d.count >= d.total;
@@ -3229,7 +3357,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       for (const s of world.inventory.slots.slice(0, 36)) if (s) points += pointsOf(s.name, s.count);
       const sup = supplyOf(d.task);
       if (sup) for (const n of BOX_FOODS) points += pointsOf(n, sup.carried(n));
-      return { points, stock };
+      // decision 0154 addendum: foodMin, the bar and the health for the build's food step (the health once the server said it)
+      const self = world.self;
+      return { points, stock, min: d.settings.get('autoFood') ? d.settings.get('foodMin') : 0, bar: self.food, ...(self.healthKnown !== false ? { health: self.health } : {}) };
     },
     kit: kitItem,
   });

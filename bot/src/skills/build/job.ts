@@ -24,6 +24,7 @@ import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
 import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { columnsOf, Keeper, keepRuleOf, type DownWay } from './descent.ts'; // Track B22
+import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
 
 
 /** A section's area around its cells, sideways (the stands' room). */
@@ -130,6 +131,8 @@ export interface JobDeps {
    * a water drop, else digging under its feet when that is sure or `force`d after a walk found no way).
    */
   comeDown?(o: { onBuild: (c: Cell) => boolean; force?: boolean; digFirst?: boolean; cancelled: () => boolean }): Promise<{ way: DownWay; why?: string }>;
+  /** decision 0154 addendum: the build's food step between two steps (the controller: food.ts buildFoodStep). */
+  food?(): BuildFoodStep | undefined;
   log?: Logger;
 }
 
@@ -622,6 +625,8 @@ export class BuildJob implements BuildWork {
   /** The runner of that descend while it runs (paused with the job). */
   private side: BuildRunner | undefined;
   rounds = 0;
+  /** decision 0154 addendum: the food rounds run (foodDone). */
+  foodRounds = 0;
   planMs = 0;
   /** Steps of the plans in all (stats). */
   steps = 0;
@@ -1099,6 +1104,7 @@ export class BuildJob implements BuildWork {
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
             buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
             down: async () => (await this.downFirst('box work', true)).came, // decision 0167: no box work up on the build
+            ...(this.d.food ? { food: () => this.d.food!() } : {}), // decision 0154 addendum: food between two steps
           });
           // Track B13: planned again on the way back from a trip: its first walk that finds no way asks at once too
           if (this.tripNext) this.runner.afterTrip();
@@ -1353,6 +1359,12 @@ export class BuildJob implements BuildWork {
   /** A fetch round ran: walk back before going on. */
   roundDone(): void {
     this.rounds++;
+    this.back = true;
+  }
+
+  /** decision 0154 addendum: a food round ran (no fetch round: it counts towards no round limit); the bot goes back as after a round. */
+  foodDone(): void {
+    this.foodRounds++;
     this.back = true;
   }
 

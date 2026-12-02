@@ -1929,3 +1929,170 @@ describe('which build line goes first (decision 0164)', () => {
     }
   });
 });
+
+// decision 0154 addendum: a build never starves (docs/build.md "Food through a build", skills/build/food.ts)
+describe('food through a build (decision 0154 addendum)', () => {
+  const junk = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`junk_${i}`, 1]));
+  const tmp = mkdtempSync(join(tmpdir(), 'b24-food-'));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  /** A stone slab 10 x 8 x 3 as a file (a file build has no box: the rule before measured the site from its first cell). */
+  const slab: Structure = { name: 'slab', size: { x: 10, y: 3, z: 8 }, blocks: [], format: 'schem' };
+  for (let x = 0; x < 10; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 8; z++) slab.blocks.push({ pos: { x, y, z }, name: 'stone' });
+  /**
+   * The fetch host with a home at the origin whose chests hold `food` cooked beef besides the stone (taken by the home
+   * logistics' takes), the food reading of the carried beef, and the log kept. `bar`, `health`: the vitals read.
+   */
+  function foodHost(food: number, o: { min?: number; stock?: number; bar?: number; health?: number; inv?: Record<string, number>; stone?: number } = {}) {
+    // (an item given 0 or less in `inv` is left out: a slot more for the rounds)
+    const inv = Object.fromEntries(Object.entries({ dirt: 16, ...junk, ...o.inv }).filter(([, n]) => n > 0));
+    const t = fetchHost(inv, { stone: o.stone ?? 400, ...(food ? { cooked_beef: food } : {}) }, slab);
+    const items = t.bot.inv;
+    t.h.home = () => ({ x: 0, y: F, z: 0 });
+    const takes: Record<string, number>[] = [];
+    t.h.homeLoose = () => new Map([...t.homeLeft].filter(([, n]) => n > 0));
+    t.h.takeHome = (want) => {
+      const taken: Record<string, number> = {};
+      for (const [k, n] of Object.entries(want)) {
+        const m = Math.min(n, t.homeLeft.get(k) ?? 0);
+        if (m <= 0) continue;
+        t.homeLeft.set(k, (t.homeLeft.get(k) ?? 0) - m);
+        items.add(k, m);
+        taken[k] = m;
+      }
+      takes.push(taken);
+      return Promise.resolve({ taken, chests: 1 });
+    };
+    t.h.food = () => ({ points: items.count('cooked_beef') * 8, stock: o.stock ?? 40, min: o.min ?? 10, ...(o.bar !== undefined ? { bar: o.bar } : {}), ...(o.health !== undefined ? { health: o.health } : {}) });
+    const lines: string[] = [];
+    t.h.log = { ...silentLogger, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
+    return { ...t, takes, lines };
+  }
+  const beefTakes = (takes: Record<string, number>[]) => takes.filter((x) => (x.cooked_beef ?? 0) > 0);
+  /** Room for 240 stone: 20 of the junk kinds gone. */
+  const roomy = (t: { bot: FakeBot }) => {
+    for (let i = 0; i < 20; i++) t.bot.inv.add(`junk_${i}`, -1);
+  };
+
+  it('a fetch round at home takes food under foodStock, though the file build`s first cell lies near home (the live map art took none in 27 rounds)', async () => {
+    // foodMin 0: no food step, the rounds alone. Before: `food for the far site` only for a site farther than 64 from
+    // home, measured from the first cell of a file build (5 blocks off here; 17 on the live art, whose middle was 170 off)
+    const t = foodHost(30, { min: 0 });
+    const c = new BuildController(t.h);
+    await cmd(c, 'file slab 0 -60 5 fetch');
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.said.at(-1)).toMatch(/^build file slab at 0 -60 5: done, 240 \/ 240 placed/);
+    const rounds = t.lines.filter((l) => /^build: fetch round \d+ for .* done in /.test(l));
+    expect(rounds.length).toBeGreaterThanOrEqual(2);
+    // the first round took the food (10 cooked beef: twice foodStock), the later ones none (80 points carried)
+    expect(beefTakes(t.takes)).toEqual([{ cooked_beef: 10 }]);
+    expect(t.lines.some((l) => l.startsWith('build: food at home for fetch round 1 (0 food points carried, foodStock 40): took 10 cooked_beef from home'))).toBe(true);
+    expect(t.bot.inv.count('cooked_beef')).toBe(10);
+  });
+
+  it('foodStock 0: no round takes food', async () => {
+    const t = foodHost(30, { min: 0, stock: 0 });
+    const c = new BuildController(t.h);
+    await cmd(c, 'file slab 0 -60 5 fetch');
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.said.at(-1)).toMatch(/: done, 240 \/ 240 placed/);
+    expect(beefTakes(t.takes)).toEqual([]);
+  });
+
+  it('under foodMin carried: the next step is a food round (food alone), then the build goes on to done', async () => {
+    // a job (31 kinds of junk: the stone comes in rounds); 3 cooked beef (24 points: the rounds take none), 2 of them eaten
+    // after the 30th step (8 points, under foodMin 10); food at home
+    const t = foodHost(30, { inv: { cooked_beef: 3, junk_0: -1 }, stock: 5 });
+    let n = 0;
+    t.bot.onStep = () => {
+      if (++n === 30) t.bot.inv.add('cooked_beef', -2);
+    };
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.said.at(-1)).toMatch(/^build fill 10x3x8 stone: done, 240 \/ 240 placed/);
+    expect(t.lines.some((l) => l.startsWith('build: food round for fill 10x3x8 stone: 8 food points carried (foodMin 10)'))).toBe(true);
+    // to twice the larger of foodStock and foodMin: 20 points, 2 more beef
+    expect(t.lines.find((l) => l.startsWith('build: food round for fill 10x3x8 stone done in '))).toMatch(/: took 2 cooked_beef; 24 food points carried$/);
+    expect(beefTakes(t.takes)).toEqual([{ cooked_beef: 2 }]);
+    expect(t.bot.places).toBe(240);
+  });
+
+  it('a fetch round at home with foodStock under foodMin fills to twice foodMin (no food round right after it)', async () => {
+    // foodStock 5, foodMin 10, 1 cooked beef (8 points): the first round takes 2 beef (24 points), no food round follows
+    const t = foodHost(30, { inv: { cooked_beef: 1, junk_0: -1 }, stock: 5 });
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => t.said.length > 0 && t.pm.userProcesses().length === 0);
+    expect(t.said.at(-1)).toMatch(/: done, 240 \/ 240 placed/);
+    expect(beefTakes(t.takes)).toEqual([{ cooked_beef: 2 }]);
+    expect(t.lines.some((l) => l.startsWith('build: food round'))).toBe(false);
+  });
+
+  it('under foodMin with no food at home: said once as an alert, the build goes on (no round)', async () => {
+    const t = foodHost(0);
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => t.said.some((l) => l.startsWith('build fill 10x3x8 stone: done')) && t.pm.userProcesses().length === 0);
+    const alerts = t.said.filter((l) => l.startsWith('food while building fill 10x3x8 stone: '));
+    expect(alerts).toEqual(['food while building fill 10x3x8 stone: 0 food points carried (under foodMin 10), and the home chests hold no food: put food in a home chest (the build goes on while my health is over 6)']);
+    expect(t.lines.some((l) => l.startsWith('build: food round'))).toBe(false);
+  });
+
+  it('starving at critical health with no food anywhere: the build stops with why, before it places a block', async () => {
+    const t = foodHost(0, { bar: 0, health: 5 });
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => t.said.some((l) => l.startsWith('build fill 10x3x8 stone: ')) && t.pm.userProcesses().length === 0);
+    const end = t.said.find((l) => l.startsWith('build fill 10x3x8 stone: '))!;
+    expect(end).toMatch(/^build fill 10x3x8 stone: stopped at 0 \/ 240 placed.*starving with no food at home or carried: put food in a home chest and !build resume/);
+    expect(t.bot.places).toBe(0);
+  });
+
+  it('a plain run (no rounds) stops before starving to death too', async () => {
+    const t = foodHost(30, { inv: { stone: 240 }, stone: 0, bar: 0, health: 5 });
+    roomy(t);
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone`);
+    await until(() => t.said.some((l) => l.startsWith('build fill 10x3x8 stone: ')) && t.pm.userProcesses().length === 0);
+    expect(t.said.find((l) => l.startsWith('build fill 10x3x8 stone: '))).toMatch(/starving with no food at home or carried/);
+    expect(t.bot.places).toBe(0);
+  });
+
+  it('a plain run (no rounds) under foodMin with food at home: the alert says it makes no trip home, once; the build goes on', async () => {
+    const t = foodHost(30, { inv: { stone: 240, cooked_beef: 1 }, stone: 0 });
+    roomy(t);
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone`);
+    await until(() => t.said.some((l) => l.startsWith('build fill 10x3x8 stone: done')) && t.pm.userProcesses().length === 0);
+    expect(t.said.filter((l) => l.startsWith('food while building '))).toEqual(['food while building fill 10x3x8 stone: 8 food points carried (under foodMin 10), and this build makes no trip home for food (one bigger than a section, or short of room, does): bring me food (the build goes on while my health is over 6)']);
+    expect(beefTakes(t.takes)).toEqual([]);
+  });
+
+  it('starving at critical health with food at home: a food round first, not a stop', async () => {
+    // foodStock 0: the rounds take none; the food round fills to twice foodMin
+    const t = foodHost(30, { bar: 0, health: 5, stock: 0 });
+    const c = new BuildController(t.h);
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => t.said.some((l) => l.startsWith('build fill 10x3x8 stone: done')) && t.pm.userProcesses().length === 0);
+    expect(beefTakes(t.takes)).toEqual([{ cooked_beef: 3 }]);
+  });
+
+  it('a resume after a death waits while the bot is farther than 1000 blocks from home', async () => {
+    const file = join(tmp, 'died.json');
+    const t = foodHost(0, { min: 0 });
+    t.h.progressFile = () => file;
+    const c = new BuildController(t.h);
+    let n = 0;
+    t.bot.onStep = () => {
+      if (++n === 12) t.pm.onDeath();
+    };
+    await cmd(c, `fill 0 ${F} 5 9 ${F + 2} 12 stone fetch`);
+    await until(() => n >= 12 && t.pm.userProcesses().length === 0);
+    t.bot.onStep = undefined;
+    t.bot.feet = { x: 9500.5, y: F, z: 0.5 }; // respawned at the world spawn
+    expect(await cmd(c, 'resume')).toEqual(['build: fill 10x3x8 stone waits until I am home: I am 9500 blocks from home after the death (more than 1000); !home go or bring me back, then !build resume']);
+    t.bot.feet = { x: 0.5, y: F, z: 0.5 };
+    expect((await cmd(c, 'resume'))[0]).toMatch(/^resuming build fill 10x3x8 stone: \d+ of 240 done/);
+    await until(() => t.said.some((l) => l.includes(': done, ')) && t.pm.userProcesses().length === 0);
+  });
+});

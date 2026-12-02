@@ -101,7 +101,23 @@ my health has stayed low: health 3 of 20 (critical), food 15 of 20 (fed), at hom
   line (the death has its own note). While the bot is not in the game nothing is said; the minute starts again when it
   is back.
 - Without a home, or at home, the line says `!come brings me to you` instead of `!home go`.
-- It only says. What the bot does about it (eating, the food a long job keeps, going home) is unchanged.
+- It only says. What the bot does about it (eating, the food a long job keeps, going home) is unchanged; a build stops
+  by itself when it starves at critical health with no food to be had ([build.md](build.md) "Food through a build").
+
+## After a respawn
+
+After a death the bot respawns (after `respawnDelayMs`) and goes home (decision
+[0168](decisions/0168-no-takeoff-a-knock-kills.md)). It decides on the respawned body's health, not the dead one's: it
+waits up to 5 s for the server to say it. Within 1 000 blocks of home it goes home as any trip does (it flies farther
+than `flyMin` with the kit and health over the takeoff floor, else walks). Farther than that the walk would be hours of
+corridor, so the trip home is a flight; when it cannot fly the bot stays where it respawned and says, as an alert:
+
+```
+I respawned 9512 blocks from home and cannot fly: no elytra (I need one in the inventory or on my back); I stay here (bring me an elytra and rockets, or !home go to walk)
+```
+
+`!home go` still walks when you ask. A build stopped by the death does not resume while the bot is farther than 1 000
+blocks from home (`!build resume` says so).
 
 ## Sleep and phantoms
 

@@ -316,4 +316,5 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0165](decisions/0165-death-notice.md): An owner's or member's death: where and how, whispered once they respawn, kept as a waypoint
 - [0166](decisions/0166-chests-by-family.md): The home chests hold one item family each; spare gear is judged by everything the bot owns
 - [0167](decisions/0167-a-build-never-loses-what-it-carries.md): A build never loses what it carries
+- [0168](decisions/0168-no-takeoff-a-knock-kills.md): No takeoff that a knock kills, and no walk home from a far respawn
 <!-- decisions:end -->

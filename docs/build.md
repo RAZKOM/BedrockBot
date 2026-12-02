@@ -797,8 +797,8 @@ life on the way. Ten general rules came of it:
   as they are, never crafted ahead) (job.ts `roundAhead`).
 - **A site farther than the food chore reaches keeps its food through the rounds.** The food stock refills from home
   only within `STOCK_HOME_NEAR` (64) of it. A build farther away takes food from the home chests in each fetch round
-  while fewer than `foodStock` points are carried, the most nourishing first, up to twice the stock
-  (`build: food for the far site (...): took 10 cooked_beef from home`).
+  while fewer than `foodStock` points are carried, the most nourishing first, up to twice the stock. Replaced by
+  "Food through a build": the rule measured the site from a file build's first cell and never ran on a live art.
 
 #### Measured (Track B21, 2026-11-30)
 
@@ -1243,6 +1243,95 @@ build-height `scaffold`: a pillar of 8, 2 scaffolds placed and 2 removed, nothin
   one) is not spare.
 - The shortage check counts the home chests by the memory of their last read; a chest not read since it changed is
   counted as it was.
+
+## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
+
+A build of hours must never starve the bot. The food stock ([food.md](food.md) "What it does by itself") refills only
+within 64 blocks of home, and a build at a far site spends most of its time there. So the build looks after its own food
+(skills/build/food.ts, chat/commands-build.ts `takeFood`, `foodStep`, `foodRound`):
+
+- **Every round at home takes food.** A fetch round, and a build's start fetch, take food out of the home chests while
+  fewer than `foodStock` (40) points are carried (loose and in the carried boxes; rotten flesh and the like do not
+  count), wherever the site is: the best food first, up to twice the larger of `foodStock` and `foodMin` (a round that
+  left the bot under `foodMin` would send it home again at its first step back). A round keeps a slot for it when it
+  names its blocks. The log says what it took (`build: food at home for fetch round 1 (0 food points carried,
+  foodStock 40): took 10 cooked_beef from home`). `foodStock` 0 takes none.
+- **Under `foodMin` (10) points carried the next step is a food step.** Between two steps (on the ground, never in the
+  middle of a column) a build with fetch makes a trip home for food alone: a food round, `build: food round for <label>:
+  8 food points carried (foodMin 10)`, which takes food up to twice the larger of `foodStock` and `foodMin`, and back to
+  the build as after a round (`build: food round for <label> done in 41 s: took 9 cooked_beef; 80 food points
+  carried`). The eater eats food in the carried boxes by itself, so boxed food counts as carried. With no food at home
+  (by the chest memory), or a food round in the last 10 minutes that brought none, it says so once as an alert and goes
+  on: `food while building <label>: 0 food points carried (under foodMin 10), and the home chests hold no food: put
+  food in a home chest (the build goes on while my health is over 6)`; with food at home it ends `bring me food`. A
+  plain run (a build of one section whose blocks are all in hand: it has no rounds) makes no trip home: it says so in
+  the same alert (`..., and this build makes no trip home for food (one bigger than a section, or short of room,
+  does)`).
+- **Starving at critical health with no food to be had, the build stops.** With the food bar at 0, the health at 6 or
+  less, no food carried and no food round to be had, the build takes its scaffold down and stops: `build <label>:
+  stopped at N / M placed ...: starving with no food at home or carried: put food in a home chest and !build resume`.
+  With food at home it makes the food round instead. A plain build stops too.
+- **No takeoff at a health a knock kills.** A build's trips fly by the automatic flight, which refuses to take off
+  under `fleeHealth` (never under 6); the trip walks and says why (decision 0168, docs/flight.md "A walk instead of a
+  flight is always explained").
+- **A resume after a death waits until the bot is home.** After a death, `!build resume` farther than 1 000 blocks from
+  home says `build: <label> waits until I am home: I am 9500 blocks from home after the death (more than 1000); !home go
+  or bring me back, then !build resume` and resumes nothing.
+
+### Why the rule before never ran
+
+The far-site rule took food only for a site farther than 64 blocks from home, measured from the box's middle, else from
+the plan's first cell. A file build has no box; on a live map art the first cell lay 17 blocks from home while the art's
+middle was about 170 away, so the rule took nothing, and said nothing, in 27 rounds over two days, with 160 golden
+carrots in the home barrels. At the site the food stock refused (home farther than 64), the bot starved for 25 minutes,
+built on to 0.78 health and died on the next round's takeoff.
+
+### Measured (2026-12-02, BDS 1.26.60, flat)
+
+The e2e build-food (test/e2e/build-food.test.ts, `BUILD_FOOD=1`) on a flat world, the site about 80 blocks from home,
+before (the source before this change) and after:
+
+- **A round takes food.** A fill 10x2x8 of stone with nothing carried and 32 cooked beef in a home chest: before, 1
+  fetch round, no food taken, 0 beef carried at the end (35 s); after, `food at home for fetch round 1 (0 food points
+  carried, foodStock 40): took 10 cooked_beef from home`, 10 beef carried at the end, 160 of 160 placed, blocksdiff 0
+  (42 to 43 s, 3 of 3 runs).
+- **Hungry in the middle of a section.** A job (fill 12x2x24, 576 cells, its stone fetched in rounds), 2 beef carried,
+  `foodStock` 5, then `/effect hunger 60 255` (the bar empties in seconds) on normal difficulty: before, no food round,
+  the food stock refused (home farther than 64), the health under 6 69 to 76 s after the effect, stopped by the test at
+  126 to 464 placed (3 runs); after, a food round 51 to 52 s after the effect, the least health 7.0, 576 of 576 in 133
+  to 135 s with 3 fetch rounds (3 of 3 runs).
+- **No takeoff at 3 HP.** `/damage` to 3 HP, the automatic flight on: before, `!goto` 300 blocks off started a flight
+  and `!fly` said `flying to ...` and took off; after, `!goto` walks with `not flying: health 3.0 is under 8: no takeoff
+  (a knock at the takeoff or the landing would kill)` (the test's `fleeHealth` is 8), and `!fly` answers `fly: health
+  4.0 is under 8: ...` and stays on the ground (2 of 2 runs).
+- **A respawn far from home.** A death by `/kill` about 54 000 blocks from the world spawn, no elytra: before, the bot
+  set off to walk home and was still walking after 120 s; after, `I respawned 54130 blocks from home and cannot fly: no
+  elytra (...); I stay here (bring me an elytra and rockets, or !home go to walk)`, and the health the trip read was
+  the server's 20 (3 of 3 runs).
+
+A long build with food at home (build-mapart-tall, water on, 21 stacks of cobblestone over the need, 32 cooked beef in
+a barrel; 4 484 cells): the first round took 10 cooked beef, no food step and no food round in 78.8 min (the bar never
+went low enough to eat). It stopped at 4 465 of 4 484, at fetch round 11: 2 stone, 3 terracotta and 1 wool short at
+home after every stack of them had been taken. The losses came after a refused hotbar move left the bot unable to dig
+down a column (`descend ... timed out: waiting 11 s for the hotbar`), shut in, digging 2 of the build's blocks to get
+out; no food work ran then. A run of the source before this change with the same configuration placed 4 484 of 4 484
+in 76.9 min.
+
+### Still missing
+
+- No run on a live world yet.
+- The eater is interrupted by the build's own steps (`eat: ... interrupted`, often several times a minute while a
+  section places): the bar falls faster than it would with whole meals.
+- A food round can come home to find the food stock has already taken food for it (the food stock acts at home): the
+  round then says `took none`, and the bot is fed all the same.
+- A plain run (one section, all its blocks in hand) makes no trip home for food; it only says so once.
+- The food step runs between steps on the ground only, never in the middle of a column; a column of many blocks goes
+  on while the bar is low.
+- After a respawn far from home the bot stays where it respawned when it cannot fly; nothing yet fetches an elytra for
+  it.
+- The hunger in the e2e is extreme (`/effect hunger` at amplifier 255); a real day's hunger was not measured.
+- A long build can end a few blocks short when blocks are lost on the way (seen once: a refused hotbar move, then a
+  dig-out from a column); nothing counts or replaces them before the last round.
 
 ## Never stranded (Track B10, decision [0135](decisions/0135-never-stranded.md))
 

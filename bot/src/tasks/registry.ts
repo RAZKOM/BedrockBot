@@ -70,6 +70,7 @@ import { settingsMover } from './process/goto.ts';
 import { formatStack, ProcessManager } from './process/manager.ts';
 import { NightProcess } from './process/night.ts';
 import { PveController, pveOptionsFrom } from './pve.ts';
+import { RESPAWN_HEALTH_MS, RESPAWN_WALK_MAX, respawnFarLine } from './respawn.ts'; // decision 0168: the trip home after a respawn
 
 const TASKS = new Map<string, TaskDefinition>();
 
@@ -292,10 +293,19 @@ export const afkTask: TaskDefinition = {
         }
         // a test series' recovery takes the bot back to the run's start by /tp instead (skills/test/recovery.ts)
         if (signal.aborted || !home || n.wantsShelter() || respawnClaimed(task)) return;
-        log.info(`returning home to ${home.x} ${home.y} ${home.z} after death ${death?.n ?? '?'}`);
-        const r = await p.returnHome('respawn', { timeoutTicks: 6000 });
+        // decision 0168: the trip home decides on the respawned body's health, not the dead one's (the server's word, up
+        // to RESPAWN_HEALTH_MS; the world model takes full health at the respawn meanwhile)
+        const h0 = Date.now();
+        while (respawn.health === undefined && Date.now() - h0 < RESPAWN_HEALTH_MS && !signal.aborted) await mob.loop.waitTicks(5);
+        if (signal.aborted) return;
+        const me = mob.position();
+        const far = me ? Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) : 0;
+        log.info(`returning home to ${home.x} ${home.y} ${home.z} after death ${death?.n ?? '?'} (${Math.round(far)} blocks; health ${respawn.health ?? `not said in ${RESPAWN_HEALTH_MS} ms`}, ${mob.world.self.health} in the model)`);
+        // (farther than RESPAWN_WALK_MAX: flown with the kit, else the bot stays and says why)
+        const r = await p.returnHome('respawn', { timeoutTicks: 6000, walkMax: RESPAWN_WALK_MAX });
         log[r.ok ? 'info' : 'warn'](`return home: ${r.ok ? 'arrived' : r.reason}`);
         ctx.metrics.inc(r.ok ? 'home.returns' : 'home.failed');
+        if (!r.ok && /^(cannot fly|far): /.test(r.reason ?? '')) ctx.chat.say(respawnFarLine(far, r.reason.replace(/^(cannot fly|far): /, '')), { level: 'quiet', priority: 'alert' });
       });
     }
     log.info(

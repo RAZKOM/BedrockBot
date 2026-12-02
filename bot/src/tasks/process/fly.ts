@@ -34,6 +34,7 @@ import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
 import { skillResult, type JobResult } from './result.ts';
+import { takeoffHealthWhy } from '../../skills/fly/health.ts'; // decision 0168
 
 /** The flight in the air outranks flee (100): nothing pre-empts a glide. */
 export const FLIGHT_PRIORITY = PRIORITY.flee + 1;
@@ -205,6 +206,8 @@ export interface FlyDeps {
   mobs?: (near: { x: number; z: number }) => readonly LandMob[];
   /** The owner's lines (the supply whispers, the kept-kit notes). */
   say(msg: string): void;
+  /** decision 0168: the health now (undefined: not known), for the takeoff's floor (skills/fly/health.ts). */
+  health?(): number | undefined;
   waitTicks(n: number): Promise<void>;
   supply?: SupplyWatch;
   log?: Logger;
@@ -393,6 +396,13 @@ export class FlyProcess extends BaseProcess {
 
   private async prepare(t: number): Promise<void> {
     const s = this.d.settings;
+    // decision 0168: no takeoff a knock kills, before anything is moved (the elytra flee keeps its own rule)
+    const hurt = this.flee ? undefined : takeoffHealthWhy(this.d.health?.(), s.get('fleeHealth'));
+    if (hurt) {
+      this.log.info(`fly: ${hurt} (${this.target.label})`);
+      this.end({ ok: false, reason: `fly: ${hurt}` });
+      return;
+    }
     const wear = s.get('toolWearLimit');
     let kit = this.kit();
     const glide = this.target.glide === true;
