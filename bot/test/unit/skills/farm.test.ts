@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../../src/chat/chat.ts';
 import { DEFAULT_FARM_RADIUS, registerFarmChat, type FarmController } from '../../../src/chat/commands-farm.ts';
 import { CROPS, cropForSeed, fieldCell, growthOf, isMature, scanField } from '../../../src/skills/farm/crops.ts';
-import { addArea, FarmTask, FARM_FOLLOW_AREAS, eyeAt, farmlandDrop, floorOf, routeTramples, workInReach, type FarmDeps, type FarmPlan } from '../../../src/skills/farm/farmer.ts';
+import { addArea, FarmTask, FARM_FOLLOW_AREAS, eyeAt, farmlandDrop, floorOf, routeTramples, sweepCells, sweepRows, shortenWalk, walkLength, SWEEP_COVER, workInReach, type FarmDeps, type FarmPlan } from '../../../src/skills/farm/farmer.ts';
 import { hotbarRoom } from '../../../src/skills/place/place.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -511,6 +511,239 @@ describe('FarmTask', () => {
     expect(f.stats.harvested).toBe(9);
     expect(f.stats.planted).toBe(9);
     expect(f.stats.pauses).toBe(1);
+  });
+});
+
+describe('FarmTask: harvest and planting several a tick, the drops on one walk', () => {
+  /** The batch skills on the harness: what each call was given. */
+  function batch(h: Harness): { breaks: Vec3[][]; plants: { cells: Vec3[]; item: string; face?: string }[] } {
+    const out = { breaks: [] as Vec3[][], plants: [] as { cells: Vec3[]; item: string; face?: string }[] };
+    h.deps.skills.breakMany = (cells) => {
+      out.breaks.push([...cells]);
+      const broken: Vec3[] = [];
+      for (const p of cells) {
+        const b = h.w.blockAt(p);
+        h.w.set(p, 'air');
+        broken.push(p);
+        if (b.name === 'wheat' && Number(b.states.growth) >= 7) {
+          h.inv.add('wheat', 1);
+          h.inv.add('wheat_seeds', 2);
+        }
+      }
+      return Promise.resolve({ ok: true, broken, failed: [], ticks: Math.ceil(cells.length / 8) });
+    };
+    h.deps.skills.placeMany = (cells, o) => {
+      out.plants.push({ cells: [...cells], item: o.item, ...(o.face ? { face: o.face } : {}) });
+      const placed: Vec3[] = [];
+      const failed: { pos: Vec3; reason: string }[] = [];
+      for (const p of cells) {
+        if (h.w.blockAt({ x: p.x, y: p.y - 1, z: p.z }).name !== 'farmland') failed.push({ pos: p, reason: 'rejected' });
+        else if (!h.inv.take(o.item)) failed.push({ pos: p, reason: 'no_item' });
+        else {
+          h.w.set(p, cropForSeed(o.item)!.block, { growth: 0 });
+          placed.push(p);
+        }
+      }
+      return Promise.resolve({ ok: failed.length === 0, placed, failed, ticks: 2 });
+    };
+    return out;
+  }
+
+  it('harvests every ripe crop in reach in one call and replants them in one, onto the farmland; never an unripe crop', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 3, 3, 'wheat', 7);
+    h.w.set({ x: 1, y: FEET, z: 1 }, 'wheat', { growth: 3 }); // growing: left alone
+    h.boneMeal = false;
+    const b = batch(h);
+    const f = new FarmTask(h.deps);
+    expect(await f.start({ center: { x: 1.5, y: FEET, z: 1.5 }, radius: 1, maxRounds: 3, waitTicks: 20 })).toBe('idle');
+    expect(f.stats.harvested).toBe(8);
+    expect(f.stats.planted).toBe(8);
+    expect(h.calls.filter((c) => c.startsWith('dig') || c.startsWith('place'))).toEqual([]); // nothing one by one
+    expect(b.breaks.flat()).toHaveLength(8);
+    for (const p of b.breaks.flat()) expect(p).not.toEqual({ x: 1, y: FEET, z: 1 });
+    expect(b.plants.every((x) => x.item === 'wheat_seeds' && x.face === 'up')).toBe(true);
+    expect(h.w.blockAt({ x: 1, y: FEET, z: 1 })).toMatchObject({ name: 'wheat', states: { growth: 3 } });
+    for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) if (x !== 1 || z !== 1) expect(h.w.blockAt({ x, y: FEET, z })).toMatchObject({ name: 'wheat', states: { growth: 0 } });
+    expect(h.inv.count('wheat')).toBe(8);
+    expect(h.inv.count('wheat_seeds')).toBe(8); // 16 dropped, 8 planted
+  });
+
+  it('keeps the counts true when the server refuses some: a refused break or planting is not counted and is tried again', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 3, 1, 'wheat', 7);
+    h.inv.add('wheat_seeds', 1);
+    const b = batch(h);
+    const brk = h.deps.skills.breakMany!.bind(h.deps.skills);
+    let first = true;
+    h.deps.skills.breakMany = async (cells, o) => {
+      if (!first) return brk(cells, o);
+      first = false;
+      // the first crop refused (put back), the others broken
+      const r = await brk(cells.slice(1), o);
+      return { ...r, ok: false, failed: [{ pos: cells[0]!, reason: 'restored' }] };
+    };
+    const f = new FarmTask(h.deps);
+    expect(await f.start({ center: { x: 1.5, y: FEET, z: 0.5 }, radius: 1, maxRounds: 4, waitTicks: 20 })).toBe('idle');
+    expect(f.stats.harvested).toBe(3);
+    expect(f.stats.planted).toBe(3);
+    expect(h.inv.count('wheat')).toBe(3);
+    // the refused crop was broken again (alone: one crop is a plain dig)
+    expect(b.breaks.flat()).toHaveLength(2);
+    expect(h.calls.filter((c) => c.startsWith('dig '))).toHaveLength(1);
+  });
+
+  it('a cell the batch planting finds no face for is planted on its own', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 3, 1, null);
+    h.inv.add('wheat_seeds', 3);
+    const b = batch(h);
+    const many = h.deps.skills.placeMany!.bind(h.deps.skills);
+    h.deps.skills.placeMany = async (cells, o) => {
+      const r = await many(cells.slice(1), o);
+      return { ...r, ok: false, failed: [...r.failed, { pos: cells[0]!, reason: 'no_face' }] };
+    };
+    const f = new FarmTask(h.deps);
+    expect(await f.start({ center: { x: 1.5, y: FEET, z: 0.5 }, radius: 1, follow: true })).toBe('done');
+    expect(f.stats.planted).toBe(3);
+    expect(b.plants.flatMap((x) => x.cells)).toHaveLength(2);
+    expect(h.calls.filter((c) => c.startsWith('place '))).toHaveLength(1);
+    expect(f.stats.plantRejected).toBe(0);
+  });
+
+  it('sweepCells: the fewest cells whose 3 x 3 covers every drop, walked nearest first; drops no stand covers are left out', () => {
+    // 9 x 9 drops at every cell centre of a field 0..8 (a body stands anywhere on it)
+    const drops: Vec3[] = [];
+    for (let x = 0; x < 9; x++) for (let z = 0; z < 9; z++) drops.push({ x: x + 0.5, y: FEET + 0.1, z: z + 0.5 });
+    const stand = (x: number, y: number, z: number) => (y === FEET && x >= 0 && x < 9 && z >= 0 && z < 9 ? FEET : NaN);
+    const cells = sweepCells(drops, stand, { x: -2, y: FEET, z: 0 });
+    expect(cells).toHaveLength(9);
+    const covered = new Set(cells.flatMap((c) => c.drops));
+    expect(covered.size).toBe(81);
+    for (const c of cells) for (const i of c.drops) expect(Math.max(Math.abs(c.x + 0.5 - drops[i]!.x), Math.abs(c.z + 0.5 - drops[i]!.z))).toBeLessThanOrEqual(SWEEP_COVER);
+    // the first is the nearest to the start, and the walk goes along the field in rows: 8 legs of 3 at most
+    expect(cells[0]!.x).toBeLessThanOrEqual(1);
+    expect(walkLength(cells, { x: -2, z: 0 })).toBeLessThanOrEqual(walkLength([cells[0]!], { x: -2, z: 0 }) + 8 * 3 + 1e-9);
+    // a drop over water (no stand within the cover) is left out
+    const wet = sweepCells([{ x: 20.5, y: FEET, z: 20.5 }, { x: 1.5, y: FEET, z: 1.5 }], stand, { x: 0, y: FEET, z: 0 });
+    expect(wet.flatMap((c) => c.drops)).toEqual([1]);
+  });
+
+  it('sweepRows: bands 3 wide along the longer side, walked to and fro from the nearer end; a band end with no cell gives no walk', () => {
+    // drops on a field 0..8 x 0..4 (longer along x), the body west of it
+    const drops: Vec3[] = [];
+    for (let x = 0; x < 9; x++) for (let z = 0; z < 5; z++) drops.push({ x: x + 0.5, y: FEET + 0.1, z: z + 0.5 });
+    const stand = (x: number, y: number, z: number) => (y === FEET && x >= 0 && x < 9 && z >= 0 && z < 5 ? FEET : NaN);
+    const from = { x: -2, y: FEET, z: 0.5 };
+    const rows = sweepRows(drops, stand, from);
+    // band z 0..2 (middle 1) then z 3..5 (middle 4, the field ends at 4): west to east, then back
+    expect(rows.map((c) => [c.x, c.z])).toEqual([
+      [0, 1],
+      [8, 1],
+      [8, 4],
+      [0, 4],
+    ]);
+    expect(rows[0]!.drops).toHaveLength(27);
+    expect(rows[2]!.drops).toHaveLength(18);
+    // every drop is within 1 of its band's middle line
+    for (const c of rows) for (const i of c.drops) expect(Math.abs(drops[i]!.z - (c.z + 0.5))).toBeLessThanOrEqual(1);
+    // the east end of the first band is water (no stand within 2 inward): that band gives no walk
+    const wet = (x: number, y: number, z: number) => (z <= 2 && x >= 6 ? NaN : stand(x, y, z));
+    expect(sweepRows(drops, wet, from).map((c) => [c.x, c.z])).toEqual([
+      [0, 4],
+      [8, 4],
+    ]);
+    expect(sweepRows([], stand, from)).toEqual([]);
+    // a 9 x 9 field and one drop on its rim (z -1): laid across x from the rim's edge that is four bands of 8; the
+    // layout chosen is three along z, the middle one a block longer for the rim drop
+    const field9: Vec3[] = [{ x: 4.5, y: FEET + 0.1, z: -0.5 }];
+    for (let x = 0; x < 9; x++) for (let z = 0; z < 9; z++) field9.push({ x: x + 0.5, y: FEET + 0.1, z: z + 0.5 });
+    const all = (x: number, y: number) => (y === FEET ? FEET : NaN);
+    const r9 = sweepRows(field9, all, { x: -2, y: FEET, z: 4.5 });
+    const len = (cells: { x: number; z: number }[]) => walkLength(cells, { x: -2, z: 4.5 });
+    expect(r9.map((c) => [c.x, c.z])).toEqual([
+      [1, 0],
+      [1, 8],
+      [4, 8],
+      [4, -1],
+      [7, 0],
+      [7, 8],
+    ]);
+    expect(new Set(r9.flatMap((c) => c.drops)).size).toBe(82);
+    expect(len(r9)).toBeLessThan(40);
+  });
+
+  it('shortenWalk: a nearest-first walk that zigzags is made shorter, never longer, the start kept', () => {
+    // nearest first from the left end takes the near row's cells, crosses over and comes back
+    const cells = [
+      { x: 1, z: 0 },
+      { x: 2, z: 3 },
+      { x: 3, z: 0 },
+      { x: 4, z: 3 },
+      { x: 5, z: 0 },
+      { x: 6, z: 3 },
+    ];
+    const from = { x: 0.5, z: 0.5 };
+    const w = shortenWalk(cells, from);
+    expect(w).toHaveLength(6);
+    expect(new Set(w)).toEqual(new Set(cells));
+    expect(walkLength(w, from)).toBeLessThan(walkLength(cells, from));
+    // a walk already in a row stays as it is
+    const row = [1, 2, 3, 4].map((x) => ({ x, z: 0 }));
+    expect(shortenWalk(row, from)).toEqual(row);
+    expect(shortenWalk([], from)).toEqual([]);
+  });
+
+  it('the drops round a stand are picked up on one walk through the cells that cover them, then the rest planted from the stand', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 7, 7, 'wheat', 7);
+    h.boneMeal = false;
+    batch(h);
+    const ents = new Map<bigint, { type: string; pos: Vec3; item?: ItemStack }>();
+    (h.deps.world as { entities?: typeof ents }).entities = ents;
+    // the drops lie in the crop cells; the seeds come only by picking them up (a body within 1.3 picks a drop up)
+    let id = 0n;
+    h.deps.skills.breakMany = (cells) => {
+      for (const p of cells) {
+        expect(h.w.blockAt(p)).toMatchObject({ name: 'wheat', states: { growth: 7 } });
+        h.w.set(p, 'air');
+        ents.set(++id, { type: 'minecraft:item', pos: { x: p.x + 0.5, y: p.y + 0.1, z: p.z + 0.5 }, item: { name: 'wheat', networkId: 1, count: 1, metadata: 0 } });
+        ents.set(++id, { type: 'minecraft:item', pos: { x: p.x + 0.5, y: p.y + 0.1, z: p.z + 0.5 }, item: { name: 'wheat_seeds', networkId: 1, count: 2, metadata: 0 } });
+      }
+      return Promise.resolve({ ok: true, broken: [...cells], failed: [], ticks: 2 });
+    };
+    const pickUp = () => {
+      for (const [k, e] of ents) {
+        if (Math.abs(e.pos.x - h.pos.x) <= 1.3 && Math.abs(e.pos.z - h.pos.z) <= 1.3) {
+          h.inv.add(e.item!.name, e.item!.count);
+          ents.delete(k);
+        }
+      }
+    };
+    const goto = h.deps.skills.goto.bind(h.deps.skills);
+    const walks: string[] = [];
+    h.deps.skills.goto = async (g, o) => {
+      const r = await goto(g, o);
+      walks.push(`${Math.floor(h.pos.x)} ${Math.floor(h.pos.z)}`);
+      pickUp();
+      return r;
+    };
+    let collects = 0;
+    h.deps.skills.collect = () => {
+      collects++;
+      return Promise.resolve({ ok: true, gained: {}, pickedUp: 0, skipped: 0, ticks: 0, corrections: 0 });
+    };
+    const f = new FarmTask(h.deps);
+    expect(await f.start({ center: { x: 3.5, y: FEET, z: 3.5 }, radius: 4, follow: true, route: true })).toBe('done');
+    expect(f.stats.harvested).toBe(49);
+    expect(f.stats.planted).toBe(49);
+    expect(ents.size).toBe(0);
+    expect(collects).toBe(0); // nothing left for a walk to each drop
+    expect(f.stats.sweeps).toBeGreaterThan(0);
+    expect(h.inv.count('wheat')).toBe(49);
+    expect(h.inv.count('wheat_seeds')).toBe(49);
+    // a walk to each covering cell: far fewer than one a drop
+    expect(walks.length).toBeLessThan(30);
   });
 });
 

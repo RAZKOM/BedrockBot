@@ -112,3 +112,25 @@ About 0.9 s per crop for a full harvest-and-replant cycle of a 9 x 9 field, walk
   after it); a "farm in the background" mode would need a lower priority.
 - The trampling rule is a route check plus the planner's farmland drop cost (`avoidFarmlandDrops`), not a per-cell
   planner rule.
+
+## Addendum (2026-12-02): a reach of crops at once, the drops in rows
+
+The farm ran at about a third of a player's pace: per crop about 6 ticks to harvest (the look, the break, the answer
+and the 5-tick break delay after it), about 5 to plant, and about 12 to pick its drops up (a walk to each drop and a
+wait there). Points 1 and 2 change: the farmer uses two more BotSkills calls, and the break delay is not paid between
+instant blocks.
+
+6. **Every ripe crop in reach in one batch** (`Digger.breakMany`, 8 a tick): the instant break of `dig()` with no look
+   and no break delay between two. Measured on BDS: the server checks neither for an instant block (80 of 80 broken at
+   1 to 16 a tick, none put back); 80 in one input disconnected the player, so the Digger sends at most 16 a tick. The
+   farmer lists only crops read mature just now; the Digger sends only blocks instant with the held item.
+7. **Seeds in one batch** (`PlaceSkill.placeMany`, decision 0128, 8 a tick) onto the farmland's top face only, after
+   the wait for pickups about to land in the held stack; a click the server refuses is counted and tried again later,
+   as before.
+8. **The drops in rows**: one straight walk per band 3 wide along the field, to and fro, then a cell next to each drop
+   the rows left; the plain collect only for what no walk covers. The walks keep the farm's rules (no fall onto
+   farmland, no dig).
+
+The rules stay: no trampling, no unripe crop broken, every harvested cell replanted where its seed is carried, the
+seeds a field needs kept, the counts and the end line from the server's answers. Measured: docs/benchmarks.md "The
+fixes, before and after" (the farm at a player's pace).

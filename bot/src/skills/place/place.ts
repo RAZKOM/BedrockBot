@@ -387,6 +387,8 @@ export interface ManyOptions {
   reach?: number;
   /** inventory slots never placed from (PlaceOptions.skipSlot). */
   skipSlot?: (slot: number) => boolean;
+  /** click only this face of a neighbour (`up`: a seed goes onto the farmland under its cell, never against a wall beside it). */
+  face?: BlockFace;
 }
 
 export interface ManyResult {
@@ -557,7 +559,7 @@ export class PlaceSkill {
         else if (cellInBody(p, loop.state.pos)) failed.push({ pos: p, reason: 'in_body' });
         else {
           const eye = this.eye();
-          const c = this.manyFace(p, eye, reach, (s) => mine.has(k(s)));
+          const c = this.manyFace(p, eye, reach, (s) => mine.has(k(s)), opts.face);
           if (!c) failed.push({ pos: p, reason: 'no_face' });
           else {
             const rid = mine.has(k(c.support)) ? placedRid : (world.chunks.runtimeIdAt(c.support.x, c.support.y, c.support.z) ?? 0);
@@ -590,9 +592,9 @@ export class PlaceSkill {
   }
 
   /** placeMany's face for `p`: a clickable neighbour (or one clicked before in the call) in reach, visible first, then the nearest click point. */
-  private manyFace(p: Vec3, eye: Vec3, reach: number, coming: (s: Vec3) => boolean): Candidate | undefined {
+  private manyFace(p: Vec3, eye: Vec3, reach: number, coming: (s: Vec3) => boolean, only?: BlockFace): Candidate | undefined {
     const out: Candidate[] = [];
-    for (const face of BLOCK_FACES) {
+    for (const face of only ? [only] : BLOCK_FACES) {
       const support = supportOf(p, face);
       if (!coming(support) && !this.clickable(this.d.world.blockAt(support))) continue;
       const c: Candidate = { face, support, visible: faceVisibleFrom(eye, support, face), distance: closestDistance(eye, support), serverDistance: cornerDistance(eye, support) };

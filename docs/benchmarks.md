@@ -204,6 +204,27 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    iron_ore 16` with stone tools: the spot that lost 426 ticks 103 -> 66 s, the others within a second or two (the
    median 123 -> 116 s). Every other job is within its run-to-run spread (the table).
 
+3. **The farm at a player's pace** (skills/farm/farmer.ts, dig/digger.ts `breakMany`; docs/dev/farming.md "Harvest
+   and planting several a tick", "Drops picked up on one walk"). Two arms (2026-12-02) on the same five spots, every
+   run on a freshly reset world: **before** (the tree before the change) and **after**.
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | Slow with the break delay | Walk speed (b/s) |
+   |---|---|---|---|---|---|---|---|---|---|
+   | farm | before | 5 of 5 | 78.2 | 74, 71, 78, 78, 79 | 81, 81, 81, 81, 81 | 3 729 | 5.76 | 2.28 | 2.92 |
+   | farm | after | 5 of 5 | 30 | 30, 30, 30, 31, 31 | 81, 81, 81, 81, 81 | 9 720 | 1.88 | 0.84 | 3.59 |
+   | get-wheat | before | 5 of 5 | 75.1 | 75, 78, 70, 78, 75 | 81, 81, 80, 81, 81 | 3 883 | 6.17 | 2.31 | 2.85 |
+   | get-wheat | after | 5 of 5 | 30.7 | 29, 33, 35, 30, 31 | 81, 81, 81, 81, 81 | 9 498 | 1.85 | 0.84 | 3.59 |
+
+   Where the ticks went (the job's state, the mean ticks of a run), farm before -> after: harvest 500 -> 16, planting
+   381 -> 44, picking up the drops 546 -> 457, the other walks 90 -> 83; by bucket the Digger's share 33 -> 3 % and the
+   walking 33 -> 83 %. Each harvest of a stand is one batch (74 and 6 crops in 10 and 2 ticks), each planting one or
+   two batches; the drops of the first stand (94 to 202) are picked up on 4 rows of 9 to 11 blocks (once 2 rows and 12
+   cells for the 34 drops they left), 49 to 63 blocks in all, and 15 to 23 walks a run where there were 36 to 54. The pickup walk now dominates: 88 to 101 blocks walked against 58 to 83 before (the
+   rows also cross ground the walks to each drop never needed), at 3.6 blocks a second where a player sprints. slow
+   with the break delay is under 1 because the pace counts the game's 5-tick break delay for every crop and an instant
+   block in a batch does not pay it (docs/digging.md "Instant blocks several a tick"). The bot's rules held on every
+   run: 80 harvested and 80 planted, no farmland trampled, no unripe crop broken.
+
 ### Tried and dropped
 
 - **Sprinting through steps and turns** (the third cause; a setting `sprintMore`, off, while it was measured): a

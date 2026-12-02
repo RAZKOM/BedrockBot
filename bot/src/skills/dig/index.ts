@@ -1,6 +1,6 @@
 // Digging; see docs/digging.md.
 export { Digger, BREAK_COOLDOWN_TICKS, TIMEOUT_FACTOR, MIN_TIMEOUT_SLACK } from './digger.ts';
-export type { DigLoop, DigWorld, DigOptions, DigResult, SlotSelector } from './digger.ts';
+export type { DigLoop, DigWorld, DigOptions, DigResult, ManyBreakOptions, ManyBreakResult, SlotSelector } from './digger.ts';
 export { estimateBreak, breakTicks, canHarvest, isEffective, MODIFIERS } from './breakTime.ts';
 export type { BreakConditions, BreakEstimate } from './breakTime.ts';
 export { chooseTool, HOTBAR_SIZE } from './tools.ts';

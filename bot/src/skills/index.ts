@@ -22,7 +22,7 @@ import type { Inventory } from '../world/inventory.ts';
 import type { ContainerView, EntityInfo, ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import { collectItems, type CollectOptions, type CollectResult } from './collect/collect.ts';
 import { ChestSkill, type DepositResult, type OpenOptions, type OpenResult } from './container/chest.ts';
-import { Digger, type DigOptions, type DigResult } from './dig/digger.ts';
+import { Digger, type DigOptions, type DigResult, type ManyBreakOptions, type ManyBreakResult } from './dig/digger.ts';
 import type { InputLoop } from './input/inputLoop.ts';
 import { PHYSICS } from './input/physics.ts';
 import { Navigator, type GotoReport, type NavGotoOptions, type NavigatorOptions } from './nav/navigator.ts';
@@ -557,6 +557,18 @@ export class BotSkills implements Skills {
     if (!d) return Promise.resolve({ ok: false, reason: 'no_digger' });
     const token = this.begin('dig');
     const r = d.dig(p, opts);
+    void r.finally(() => {
+      this.end(token);
+    });
+    return r;
+  }
+
+  /** instant blocks (ripe crops) several a tick from where the bot stands (Digger.breakMany). */
+  breakMany(cells: readonly Vec3[], opts?: ManyBreakOptions): Promise<ManyBreakResult> {
+    const d = this.digger;
+    if (!d) return Promise.resolve({ ok: false, reason: 'no_digger', broken: [], failed: cells.map((pos) => ({ pos, reason: 'no_digger' })), ticks: 0 });
+    const token = this.begin('dig');
+    const r = d.breakMany(cells, opts);
     void r.finally(() => {
       this.end(token);
     });

@@ -81,6 +81,41 @@ Measured on a 9 x 9 field: harvest 1 tick median (0 to 2; table 0, hardness 0); 
 the call (2 look ticks + 1 to 2 for the answer); about 0.9 s per crop for a full harvest-and-replant cycle, walking and
 collecting included (decision 0016 "Measured: farming").
 
+## Harvest and planting several a tick
+
+One crop at a time cost about 6 ticks a harvest (`dig()`: the look, the break, the server's answer, then the 5-tick
+break delay counted from it) and about 5 a planting (2 look ticks and the answer). A player does neither: a ripe crop
+breaks at the first touch and a click plants. So the farmer sends the whole reach at once:
+
+- **Harvest**: every crop read mature just now in reach from where the body stands goes to `Digger.breakMany`
+  (`HARVEST_PER_TICK` 8 a tick; one crop alone is a plain `dig()`). Each break is the instant break of `dig()` (start,
+  predict and stop in one input) with no look first and no break delay between two; the button is released with the
+  next input. A crop the server put back (`restored`) is not counted and is tried again in a later pass, like a refused
+  dig. The Digger sends only blocks that are instant with the held item (`not_instant` otherwise); an unripe crop is
+  instant too, so it is the farmer that never lists one (each cell read again right before the batch).
+- **Planting**: the cells to plant, grouped by seed, go to `PlaceSkill.placeMany` (decision 0128) with `face: 'up'`
+  (the farmland's top only, never a wall beside the cell), `PLANT_PER_TICK` 8 clicks a tick. Before each batch the
+  farmer waits for the pickups about to land in the held stack (the next part's `settle`); a click past the held
+  stack's end (`no_item`) goes into the next batch with the next stack; a cell the batch finds no face for
+  (`no_face`, its reach is not the farm's) is planted on its own after it; a refused click (`rejected`) is counted and
+  tried again in a later pass.
+
+Measured on bds-farm (a 9 x 9 field of ripe wheat round the body, 80 crops):
+
+| What | Ticks for 80 | Answers |
+|---|---|---|
+| raw breaks, 1 a tick | 81 | 80 broken, 0 put back |
+| 2, 4, 8, 16 a tick | 42, 21, 11, 7 | 80 broken, 0 put back each |
+| 80 in one input | - | the player was disconnected |
+| `breakMany` 4 and 16 a tick | 21 and 6 | 80 broken, 0 failed |
+| `placeMany` of wheat seeds, 16 a tick | 5 for one stack of 64 | 64 planted (the rest `no_item` and `no_face`) |
+
+So the server checks neither the break delay nor the look for an instant block, takes at least 16 a tick, and the
+Digger never sends more than `MANY_MAX_PER_TICK` (16) in one input. The farm uses half that. In `farm-field` a
+harvest-and-replant cycle of the 9 x 9 field took 29.8 and 30.9 s (72.2 and 68.2 s in decision 0016 "Measured:
+farming"), 81 of 81 each, 0 plantings refused, no seed left lying; the bench's farm jobs: docs/benchmarks.md "The
+fixes, before and after".
+
 ## The farm as a process
 
 `!farm` adds a `FarmProcess` (`bot/src/tasks/process/farm.ts`, user priority 40) to the afk task's ProcessManager
@@ -318,10 +353,11 @@ Each pass: inventory check -> scan -> work -> stand -> act:
   wait. A stand where nothing got done counts as a failed one (two and it is left: on a dry 3 x 3 plot the only stand
   off the farmland was the middle, its planting of the cell next to the body was refused before any click, and the
   loop chose the same stand for ever).
-- **Act** at the chosen cell, everything in reach from where the body actually stopped: harvest each mature crop; bone
-  meal each growing crop until mature (at most 8 uses), then harvest it; plant the empty cells (each planting waits
-  while a fresh seed drop lies within pickup range, next part); collect drops within 6 blocks; plant what is still
-  empty. Harvest comes first and planting after.
+- **Act** at the chosen cell, everything in reach from where the body actually stopped: harvest every mature crop in
+  one batch; bone meal each growing crop until mature (at most 8 uses), then harvest it; plant the empty cells in one
+  batch a seed (after the wait for a fresh seed drop within pickup range, next part); pick the drops within 6 blocks
+  up on one walk ("Drops picked up on one walk"); plant what is still empty, from the stand again when the walk ended
+  off it. Harvest comes first and planting after.
 - **Nothing to do**: collect drops still lying in the field, then following: `done`; else (`wait`) state `waiting` and
   re-scan after `waitTicks` (1200) until `stop()`. With bone meal on, replanted crops are bone-mealed in the next passes
   until the bone meal is gone.
@@ -350,6 +386,32 @@ was built (the server decides the pickup 1 to 2 ticks later), so refreshing the 
 
 The final collect uses the field square's circumradius (`ceil((radius + 2) x sqrt 2)`, 9 for radius 4): a circle of
 the square's own radius (6) missed a corner drop up to 6.4 away (`dropsNear` looks in a square).
+
+## Drops picked up on one walk
+
+The server picks an item up when it lies in the body's box grown by 1 block sideways (about 1.3 from the body's
+centre). A walk to each drop (the `collect` skill: nearest first, a stop and a short wait at each) cost about 12 ticks
+a drop; on a 9 x 9 field the pickups took a third of the job's ticks. The farmer's own sweep (`sweepDrops`) instead:
+
+- takes the farm's drops (`FARM_ITEMS`, only those the inventory has room for) within 6 of where it stands;
+- walks them in rows (`sweepRows`): the drops are cut into bands 3 wide (`SWEEP_COVER` 1 to each side of a middle
+  line), laid along x or z at the offset that gives the shortest walk (the bands' lengths, the steps between them and
+  `SWEEP_BAND_COST` 2 blocks a band for its stop; a tie goes along the longer side: one drop on a field's rim makes a
+  band a block longer rather than a fourth band), and each band is one straight walk along its middle line,
+  from a cell next to its first drop to a cell next to its last (a cell a body stands in, its floor within 1.5 of the
+  drop's height, looked for up to 2 cells inward). The bands go to and fro, the nearer one first, so a 9 x 9 field is
+  three walks along it. A band end with no cell to stand in (water, a wall) gives no walk;
+- then, for the drops the rows left (`sweepCells`): the fewest cells whose 3 x 3 covers them all (greedy, the most
+  drops first, ties to the nearer cell), walked nearest first and the walk shortened (`shortenWalk`, 2-opt). A row
+  or cell whose drops are gone already (picked up on the way) is passed over;
+- each walk is a block goal with the farm's rules (no fall onto farmland, no dig, the near bound), so it never tramples;
+- waits after the rows and at the end at most `SWEEP_SETTLE` (4) ticks while a listed drop lies within 1.5 of the
+  body (the server hands an item over a tick or two after the touch);
+- counts what came into the inventory, per item, as collected (`stats.sweeps` counts the sweeps).
+
+What no cell covers (a drop over water, on a ledge) is left to the plain `collect` after it, as before; the end of the
+job sweeps first too. A sweep that ended away from the stand walks back to it when cells of that stand are still empty
+and in its reach (the seeds came with the drops), and plants them from there.
 
 ## A starter farm
 
@@ -474,7 +536,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 
 | Test | What |
 |---|---|
-| `bot/test/unit/skills/farm.test.ts` | crops and growth, field scan and crop memory, reaches (the 9-wide field's middle), floors, `routeTramples`; the loop with a fake world and skills: 3 x 3 harvest + replant from off-field cells, bone meal on / off, deposit when full keeping one seed stack, a trampling route refused, stop; `!farm` / `!mine` parsing; harvest-first order and the pickup wait, pause / resume, `FarmProcess` paused by a fake guard and resumed, `!stop`; a stand where nothing got done |
+| `bot/test/unit/skills/farm.test.ts` | crops and growth, field scan and crop memory, reaches (the 9-wide field's middle), floors, `routeTramples`; the loop with a fake world and skills: 3 x 3 harvest + replant from off-field cells, bone meal on / off, deposit when full keeping one seed stack, a trampling route refused, stop; `!farm` / `!mine` parsing; harvest-first order and the pickup wait, pause / resume, `FarmProcess` paused by a fake guard and resumed, `!stop`; a stand where nothing got done; the batch harvest and planting (never an unripe crop, the seed onto the farmland's top, a refused break or planting not counted, a cell with no face planted alone), `sweepCells` and the sweep of a stand's drops |
 | `bot/test/e2e/farm-field.test.ts` | the 9 x 9 wheat field, two cycles, chest deposit when full, bone meal (decision 0016 "Measured: farming") |
 | `bot/test/e2e/farm-sneak-land.test.ts` (probe) | drops off 1- and 2-block ledges onto fresh farmland with and without sneak held in the air; prints trampled / tries per condition (env `SNEAK_TRIES`, default 12) |
 | `bot/test/unit/skills/farm-new.test.ts` | the plot site (flat, covers, soil, built blocks, no floor, the rim, a farm set up before, the protected base), `ownBase`, `!farm new` words, fence names, the plot job's phases on a fake world (pond water, dry, no hoe, no seeds, a pause), the farm chore's trigger and `canFeed` |

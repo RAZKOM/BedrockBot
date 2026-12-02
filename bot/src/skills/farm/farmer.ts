@@ -29,11 +29,11 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import type { DepositResult, OpenResult } from '../container/chest.ts';
-import type { DigOptions, DigResult } from '../dig/digger.ts';
+import type { DigOptions, DigResult, ManyBreakOptions, ManyBreakResult } from '../dig/digger.ts';
 import { EYE_HEIGHT, serverReachDistance } from '../dig/look.ts';
 import type { Goal, NavGoal } from '../nav/goals.ts';
 import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
-import type { PlaceOptions, PlaceResult } from '../place/place.ts';
+import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
@@ -113,6 +113,8 @@ export interface FarmStats {
   /** Standing cells reached by stepping down one terrace onto farmland (no other route; TERRACE_FALL). */
   terraceSteps: number;
   collectRounds: number;
+  /** walks through the cells that cover the drops (sweepDrops). */
+  sweeps: number;
   collected: Record<string, number>;
   trips: number;
   deposited: Record<string, number>;
@@ -151,6 +153,10 @@ export interface FarmSkills {
   dig(p: Vec3, opts?: DigOptions): Promise<DigResult>;
   place(p: Vec3, opts?: PlaceOptions): Promise<PlaceResult>;
   collect(radius: number, timeoutTicks: number, opts?: CollectOptions): Promise<CollectResult>;
+  /** ripe crops several a tick (BotSkills.breakMany); without it each crop is dug on its own. */
+  breakMany?(cells: readonly Vec3[], opts?: ManyBreakOptions): Promise<ManyBreakResult>;
+  /** plantings several a tick (BotSkills.placeMany); without it each cell is planted on its own. */
+  placeMany?(cells: readonly Vec3[], opts: ManyOptions): Promise<ManyResult>;
   open(p: Vec3): Promise<OpenResult>;
   deposit(view: ContainerView, filter: (i: ItemStack) => boolean): Promise<DepositResult>;
   closeContainer(view: ContainerView | number): Promise<boolean>;
@@ -282,6 +288,213 @@ export const PICKUP_RANGE = 2;
 export const PICKUP_FRESH_MS = 1000;
 /** at most this many ticks of waiting for such a pickup before a planting (drops are picked up about 10 ticks after they spawn). */
 export const SETTLE_TICKS = 16;
+/** ripe crops broken a tick, and seeds planted a tick (docs/dev/farming.md "Harvest and planting several a tick"). */
+export const HARVEST_PER_TICK = 8;
+export const PLANT_PER_TICK = 8;
+
+/**
+ * A drop this far (blocks, on each horizontal axis) from the centre of a cell the body walks into is picked up there:
+ * the server's pickup box is the body grown by 1 block sideways (1.3 from its centre, 1.425 to an item's centre), less
+ * the 0.3 a walk to a cell may end off its centre.
+ */
+export const SWEEP_COVER = 1;
+/** ticks a sweep waits at its end for the last pickups (the server hands an item over a tick or two after the touch). */
+export const SWEEP_SETTLE = 4;
+/** A band's walk costs this many blocks more than its length (the stop at its end and the start of the next). */
+export const SWEEP_BAND_COST = 2;
+
+/** A cell a sweep walks into, and the drops (indices into the drops given) it picks up there. */
+export interface SweepCell {
+  x: number;
+  y: number;
+  z: number;
+  feet: number;
+  drops: number[];
+}
+
+/**
+ * The drops walked in rows (docs/dev/farming.md "Drops picked up on one walk"), pure: the drops are cut into bands
+ * 2 x `cover` + 1 wide, laid along x or z at the offset that gives the shortest walk (the bands' lengths, the steps
+ * between them and SWEEP_BAND_COST a band; a tie goes along the longer side), and each band is one straight walk along its
+ * middle line from the cell next to its first drop to the cell next to its last (the body picks up what it passes
+ * within `cover`); the bands are walked to and fro, the first the one nearer to `from`, from its end nearer to `from`.
+ * Each cell carries the drops of its band. A band end with no cell to stand in near it (water, a wall) gives no walk:
+ * its drops are left to the cell sweep after it.
+ */
+export function sweepRows(drops: readonly Vec3[], stand: (x: number, y: number, z: number) => number | undefined, from: Vec3, cover = SWEEP_COVER): SweepCell[] {
+  if (drops.length === 0) return [];
+  const width = 2 * cover + 1;
+  /** The bands for one way of laying them: along x or z, shifted by `shift` cells; `cost` the walk's rough length. */
+  const layout = (alongX: boolean, shift: number) => {
+    const across = (p: { x: number; z: number }) => (alongX ? p.z : p.x);
+    const along = (p: { x: number; z: number }) => (alongX ? p.x : p.z);
+    const lo = Math.min(...drops.map((d) => Math.floor(across(d)))) - shift;
+    const bands = new Map<number, number[]>();
+    drops.forEach((d, i) => {
+      const k = Math.floor((Math.floor(across(d)) - lo) / width);
+      (bands.get(k) ?? bands.set(k, []).get(k)!).push(i);
+    });
+    let cost = (bands.size - 1) * width + bands.size * SWEEP_BAND_COST;
+    for (const idx of bands.values()) cost += Math.max(...idx.map((i) => along(drops[i]!))) - Math.min(...idx.map((i) => along(drops[i]!)));
+    return { alongX, lo, bands, cost, along, across };
+  };
+  // the layout with the shortest walk: bands along either side, at any of their `width` offsets (ties: along the
+  // longer side, unshifted)
+  const span = (f: (d: Vec3) => number) => Math.max(...drops.map(f)) - Math.min(...drops.map(f));
+  const longX = span((d) => d.x) >= span((d) => d.z);
+  let best = layout(longX, 0);
+  for (const ax of [longX, !longX])
+    for (let s = 0; s < width; s++) {
+      const l = layout(ax, s);
+      if (l.cost < best.cost - 1e-9) best = l;
+    }
+  const { alongX, lo, bands, along, across } = best;
+  let keys = [...bands.keys()].sort((a, b) => a - b);
+  const mid = (k: number) => lo + k * width + cover + 0.5;
+  if (Math.abs(across(from) - mid(keys.at(-1)!)) < Math.abs(across(from) - mid(keys[0]!))) keys = keys.reverse();
+  const cellAt = (a: number, c: number) => (alongX ? { x: a, z: c } : { x: c, z: a });
+  /** A cell to stand in near (alongCell, the band's middle) for a drop at height y, looking inward (`step`) first. */
+  const find = (a0: number, c0: number, y: number, step: number): SweepCell | undefined => {
+    const fy = Math.floor(y + 0.01);
+    for (const da of [0, step, 2 * step])
+      for (const dc of [0, -1, 1].filter((v) => Math.abs(v) <= cover)) {
+        const { x, z } = cellAt(a0 + da, c0 + dc);
+        for (const ny of [fy, fy - 1, fy + 1]) {
+          const feet = stand(x, ny, z);
+          if (feet !== undefined && Number.isFinite(feet) && Math.abs(feet - y) <= 1.5) return { x, y: ny, z, feet, drops: [] };
+        }
+      }
+    return undefined;
+  };
+  const out: SweepCell[] = [];
+  let at = along(from);
+  for (const k of keys) {
+    const idx = bands.get(k)!;
+    const sorted = [...idx].sort((i, j) => along(drops[i]!) - along(drops[j]!));
+    const first = drops[sorted[0]!]!;
+    const last = drops[sorted.at(-1)!]!;
+    // to and fro: start at the end nearer to where the last band ended
+    const forward = Math.abs(at - along(first)) <= Math.abs(at - along(last));
+    const [s, e] = forward ? [first, last] : [last, first];
+    const c0 = lo + k * width + cover;
+    const dir = Math.sign(along(e) - along(s)) || 1;
+    const a = find(Math.floor(along(s)), c0, s.y, dir);
+    const b = find(Math.floor(along(e)), c0, e.y, -dir);
+    if (!a || !b) continue;
+    a.drops = [...idx];
+    out.push(a);
+    if (b.x !== a.x || b.z !== a.z || b.y !== a.y) out.push({ ...b, drops: [...idx] });
+    at = along({ x: b.x + 0.5, z: b.z + 0.5 });
+  }
+  return out;
+}
+
+/**
+ * The cells to walk through so the body passes within SWEEP_COVER of every drop (docs/dev/farming.md "Drops picked up
+ * on one walk"), pure: of the cells a body can stand in (`stand`: feet height, NaN or undefined when not) next to the
+ * drops, the one that covers the most drops not covered yet (ties: the nearer to `from`), again until every drop that any
+ * cell covers is covered; then walked nearest first from `from`. Drops no standable cell covers are left out.
+ */
+export function sweepCells(drops: readonly Vec3[], stand: (x: number, y: number, z: number) => number | undefined, from: Vec3, cover = SWEEP_COVER): SweepCell[] {
+  const cands = new Map<string, SweepCell>();
+  drops.forEach((d, i) => {
+    const fx = Math.floor(d.x);
+    const fz = Math.floor(d.z);
+    const fy = Math.floor(d.y + 0.01);
+    for (let x = fx - 1; x <= fx + 1; x++)
+      for (let z = fz - 1; z <= fz + 1; z++) {
+        if (Math.abs(x + 0.5 - d.x) > cover || Math.abs(z + 0.5 - d.z) > cover) continue;
+        // the node a body stands in next to an item: its own level, the farmland under it (node = the farmland), one up
+        for (const y of [fy, fy - 1, fy + 1]) {
+          const k = `${x},${y},${z}`;
+          const known = cands.get(k);
+          if (known) {
+            known.drops.push(i);
+            break;
+          }
+          const feet = stand(x, y, z);
+          if (feet === undefined || !Number.isFinite(feet) || Math.abs(feet - d.y) > 1.5) continue;
+          cands.set(k, { x, y, z, feet, drops: [i] });
+          break;
+        }
+      }
+  });
+  const covered = new Set<number>();
+  const picked: SweepCell[] = [];
+  const all = [...cands.values()];
+  const dist = (c: SweepCell, p: Vec3) => Math.hypot(c.x + 0.5 - p.x, c.z + 0.5 - p.z);
+  for (;;) {
+    let best: SweepCell | undefined;
+    let bestN = 0;
+    for (const c of all) {
+      const n = c.drops.filter((i) => !covered.has(i)).length;
+      if (n > bestN || (n === bestN && n > 0 && best && dist(c, from) < dist(best, from))) {
+        best = c;
+        bestN = n;
+      }
+    }
+    if (!best) break;
+    for (const i of best.drops) covered.add(i);
+    picked.push(best);
+  }
+  // nearest first from `from`, then the walk shortened (2-opt: a stretch walked the other way round when that is
+  // shorter): nearest first alone zigzags across a field and leaves far cells for the end
+  const out: SweepCell[] = [];
+  let at = from;
+  const left = new Set(picked);
+  while (left.size) {
+    let next: SweepCell | undefined;
+    for (const c of left) if (!next || dist(c, at) < dist(next, at)) next = c;
+    left.delete(next!);
+    out.push(next!);
+    at = { x: next!.x + 0.5, y: next!.feet, z: next!.z + 0.5 };
+  }
+  return shortenWalk(out, from);
+}
+
+/** The cells' centres' distance on the ground. */
+const cellDist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/**
+ * An open walk from `from` through `cells` made shorter by 2-opt (any stretch reversed when the walk gets shorter;
+ * at most SWEEP_2OPT_ROUNDS passes). The first leg starts at `from`; the walk's end is free.
+ */
+export function shortenWalk<T extends { x: number; z: number }>(cells: readonly T[], from: { x: number; z: number }): T[] {
+  const w = [...cells];
+  const n = w.length;
+  if (n < 3) return w;
+  const pt = (i: number) => (i < 0 ? { x: from.x - 0.5, z: from.z - 0.5 } : w[i]!);
+  for (let round = 0; round < SWEEP_2OPT_ROUNDS; round++) {
+    let better = false;
+    for (let i = 0; i < n - 1; i++)
+      for (let j = i + 1; j < n; j++) {
+        // legs (i-1 -> i) and (j -> j+1) become (i-1 -> j) and (i -> j+1); past the end there is no leg
+        const a = pt(i - 1);
+        const before = cellDist(a, w[i]!) + (j + 1 < n ? cellDist(w[j]!, w[j + 1]!) : 0);
+        const after = cellDist(a, w[j]!) + (j + 1 < n ? cellDist(w[i]!, w[j + 1]!) : 0);
+        if (after < before - 1e-9) {
+          for (let lo = i, hi = j; lo < hi; lo++, hi--) [w[lo], w[hi]] = [w[hi]!, w[lo]!];
+          better = true;
+        }
+      }
+    if (!better) break;
+  }
+  return w;
+}
+
+/** Most 2-opt passes over a sweep's walk (each pass is n^2 / 2 checks; a sweep has tens of cells). */
+export const SWEEP_2OPT_ROUNDS = 8;
+
+/** The length on the ground of the open walk from `from` through `cells` (cell centres). */
+export function walkLength(cells: readonly { x: number; z: number }[], from: { x: number; z: number }): number {
+  let len = 0;
+  let at = { x: from.x - 0.5, z: from.z - 0.5 };
+  for (const c of cells) {
+    len += cellDist(at, c);
+    at = c;
+  }
+  return len;
+}
 
 /** Standing cells (best first) whose routes are planned before giving up on a round. */
 export const STAND_TRIES = 24;
@@ -704,6 +917,9 @@ export class FarmTask {
         // anything left on the ground in the field? (following: around the bot, which is where it last worked)
         const dropsAt = o.follow ? (this.d.position() ?? o.center) : o.center;
         if (this.dropsNear(dropsAt, radius + 2) && inv.freeSlots().length > 0) {
+          const swept = await this.sweepDrops(gen, dropsAt, radius + 2);
+          if (!this.alive(gen)) break;
+          if (swept > 0) continue;
           this.state = 'collect';
           this.stats.collectRounds++;
           // dropsNear looks in a square; the collect radius is a circle: cover the square's corners (a
@@ -773,7 +989,7 @@ export class FarmTask {
       this.stats.stands++;
       const did = (): number => this.stats.harvested + this.stats.planted + this.stats.tilled + this.stats.boneMealUsed;
       const before = did();
-      await this.workHere(gen, scan, work.filter((w) => w.kind === 'till').map((w) => w.cell));
+      await this.workHere(gen, scan, work.filter((w) => w.kind === 'till').map((w) => w.cell), stand);
       // a stand where nothing got done (a planting refused for the body next to the cell: a 3 x 3 plot's dry
       // middle reached every cell and was chosen again for ever) counts as a failed stand, so the next round stands elsewhere
       if (this.alive(gen) && !this.paused && did() === before) {
@@ -992,6 +1208,9 @@ export class FarmTask {
         // drops left in the field, then the seed taken back for empty cells, then the end
         const here = this.d.position();
         if (here && this.dropsNear(here, radius + 2) && inv.freeSlots().length > 0) {
+          const swept = await this.sweepDrops(gen, here, radius + 2);
+          if (!this.alive(gen)) break;
+          if (swept > 0) continue;
           this.state = 'collect';
           this.stats.collectRounds++;
           const c = await this.d.skills.collect(Math.ceil((radius + 2) * Math.SQRT2), 300, { origin: here, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
@@ -1119,7 +1338,7 @@ export class FarmTask {
         if (this.paused) i--; // pre-empted on the way: the same stand after the resume
         continue;
       }
-      await this.workHere(gen, scan, work.filter((x) => x.kind === 'till').map((x) => x.cell));
+      await this.workHere(gen, scan, work.filter((x) => x.kind === 'till').map((x) => x.cell), st);
       if (this.paused) {
         i--;
         continue;
@@ -1695,7 +1914,7 @@ export class FarmTask {
   }
 
   /** Everything in reach of where the bot stands: harvest + replant, bone meal, collect, plant. */
-  private async workHere(gen: number, scan: FieldScan, tills: FieldCell[] = []): Promise<void> {
+  private async workHere(gen: number, scan: FieldScan, tills: FieldCell[] = [], stand?: { x: number; y: number; z: number; feet: number }): Promise<void> {
     const w = this.d.world;
     const fresh = (c: FieldCell): FieldCell => fieldCell((p) => w.blockAt(p), c.soil, this.memory.get(posKey(c.soil)) ?? c.kind);
     const byDistance = (cells: FieldCell[]) => {
@@ -1703,21 +1922,34 @@ export class FarmTask {
       return eye ? [...cells].sort((a, b) => closestDistance(eye, a.crop) - closestDistance(eye, b.crop)) : cells;
     };
     const plantAll = async (cells: FieldCell[]): Promise<boolean> => {
+      const ready = (c0: FieldCell): FieldCell | undefined => {
+        const c = fresh(c0);
+        return c.state === 'empty' && this.canPlant(c) && this.inReachNow('plant', c) ? c : undefined;
+      };
+      if (this.d.skills.placeMany) {
+        await this.plantMany(gen, byDistance(cells), ready);
+        return this.go(gen);
+      }
       for (const c0 of byDistance(cells)) {
         if (!this.go(gen)) return false;
-        const c = fresh(c0);
-        if (c.state !== 'empty' || !this.canPlant(c) || !this.inReachNow('plant', c)) continue;
-        await this.plant(gen, c);
+        const c = ready(c0);
+        if (c) await this.plant(gen, c);
       }
       return this.go(gen);
     };
     // 1. harvest everything mature in reach (planting waits: the drops are picked up meanwhile)
+    const ripe: FieldCell[] = [];
     for (const c0 of byDistance(scan.mature)) {
-      if (!this.go(gen)) return;
       const c = fresh(c0);
-      if (c.state !== 'mature' || !this.inReachNow('harvest', c)) continue;
-      await this.harvest(c);
+      if (c.state === 'mature' && this.inReachNow('harvest', c)) ripe.push(c);
     }
+    if (this.d.skills.breakMany && ripe.length > 1) await this.harvestMany(gen, ripe);
+    else
+      for (const c of ripe) {
+        if (!this.go(gen)) return;
+        await this.harvest(c);
+      }
+    if (!this.go(gen)) return;
     // 2. bone meal growing crops in reach, then harvest them
     if (this.boneMealOn()) {
       for (const c0 of byDistance([...scan.growing, ...scan.empty])) {
@@ -1766,17 +1998,36 @@ export class FarmTask {
     }
     // 3. replant the harvested cells (and any empty one) in reach
     if (!(await plantAll([...scan.mature, ...scan.empty, ...scan.growing, ...tilled]))) return;
-    // 4. collect the drops around here
+    // 4. the drops around here: one walk through the cells that cover them, then a collect for any left over
     const here = this.d.position();
     if (here && this.dropsNear(here, 6)) {
-      this.state = 'collect';
-      this.stats.collectRounds++;
-      const r = await this.d.skills.collect(6, 200, { origin: here, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
-      this.addCollected(r);
+      await this.sweepDrops(gen, here, 6);
       if (!this.go(gen)) return;
+      if (this.dropsNear(here, 6)) {
+        this.state = 'collect';
+        this.stats.collectRounds++;
+        const r = await this.d.skills.collect(6, 200, { origin: here, filter: (i) => FARM_ITEMS.has(i.name), avoidFarmlandDrops: true });
+        this.addCollected(r);
+        if (!this.go(gen)) return;
+      }
     }
-    // 5. plant what is still empty in reach (seeds may have come with the drops)
-    await plantAll([...scan.empty, ...scan.mature, ...scan.growing, ...tilled]);
+    // 5. plant what is still empty in reach (seeds may have come with the drops), then from the stand again for the
+    // rest of its cells (the walk over the drops ended elsewhere)
+    const all = [...scan.empty, ...scan.mature, ...scan.growing, ...tilled];
+    if (!(await plantAll(all))) return;
+    if (!stand) return;
+    const eye = eyeAt(stand.x, stand.feet, stand.z);
+    const left = all.filter((c0) => {
+      const c = fresh(c0);
+      return c.state === 'empty' && this.canPlant(c) && workInReach(eye, 'plant', c, 0.05) && !this.inReachNow('plant', c);
+    });
+    const at = this.d.position();
+    // still on the stand: what is left is out of reach from it anyway (a cell next to the body), no walk helps
+    if (left.length === 0 || (at && Math.hypot(stand.x + 0.5 - at.x, stand.z + 0.5 - at.z) < 0.75)) return;
+    this.state = 'walk';
+    const g = await this.d.skills.goto({ type: 'block', p: { x: stand.x, y: stand.y, z: stand.z } }, { timeoutTicks: 400, avoidFarmlandDrops: true, digWay: false, ...(at ? { maxWay: wayBound(Math.hypot(stand.x + 0.5 - at.x, stand.z + 0.5 - at.z)) } : {}) });
+    if (!this.go(gen) || !g.ok) return;
+    await plantAll(left);
   }
 
   /** First time each item drop was seen (ms): only fresh drops are still waiting for their pickup delay. */
@@ -1835,6 +2086,99 @@ export class FarmTask {
     return true;
   }
 
+  /**
+   * Every ripe crop in reach at once (docs/dev/farming.md "Harvest and planting several a tick"): HARVEST_PER_TICK
+   * breaks a tick, none waiting for the server's answer to the one before. Only cells read mature just now are sent.
+   */
+  private async harvestMany(gen: number, cells: FieldCell[]): Promise<void> {
+    this.state = 'harvest';
+    const byKey = new Map(cells.map((c) => [posKey(c.crop), c]));
+    const r = await this.d.skills.breakMany!(
+      cells.map((c) => c.crop),
+      { perTick: HARVEST_PER_TICK },
+    );
+    const each = r.broken.length ? Math.round((r.ticks / r.broken.length) * 10) / 10 : 0;
+    for (const p of r.broken) {
+      const c = byKey.get(posKey(p));
+      if (!c) continue;
+      this.stats.harvested++;
+      const k = c.kind?.block ?? '?';
+      this.stats.harvestedByCrop[k] = (this.stats.harvestedByCrop[k] ?? 0) + 1;
+      this.stats.harvestTicks.push(each);
+      if (c.kind) this.memory.set(posKey(c.soil), c.kind);
+    }
+    this.noteDrops();
+    for (const f of r.failed) {
+      const c = byKey.get(posKey(f.pos));
+      if (!c || f.reason === 'interrupted' || !this.go(gen)) continue;
+      this.failCell(c);
+      this.log.info(`farm: harvest ${fmt(c.crop)}: ${f.reason}`);
+    }
+  }
+
+  /**
+   * Plant the cells `ready` passes, several a tick (docs/dev/farming.md "Harvest and planting several a tick"): per seed,
+   * the pickups about to land in the held stack first (settle), then one placeMany a stack, PLANT_PER_TICK clicks a
+   * tick onto the farmland's top. A refused click (the held stack changed under it) is left for the next planting round.
+   */
+  private async plantMany(gen: number, cells: FieldCell[], ready: (c: FieldCell) => FieldCell | undefined): Promise<void> {
+    const bySeed = new Map<string, FieldCell[]>();
+    for (const c0 of cells) {
+      const c = ready(c0);
+      if (c?.kind) (bySeed.get(c.kind.seed) ?? bySeed.set(c.kind.seed, []).get(c.kind.seed)!).push(c);
+    }
+    for (const [seed, list] of bySeed) {
+      let left = list;
+      // cells the batch found no face for (its reach is not the farm's): planted one by one after it
+      const single: FieldCell[] = [];
+      // one stack a call: go on while a call plants anything
+      for (let round = 0; left.length && round < 8 && this.go(gen); round++) {
+        this.state = 'plant';
+        await this.settle(gen, seed);
+        if (!this.go(gen)) return;
+        // the cells as they are now (a pickup may have taken the last seed; nothing planted twice)
+        left = left.map((c) => ready(c)).filter((c): c is FieldCell => !!c && c.kind?.seed === seed);
+        if (!left.length) break;
+        const r = await this.d.skills.placeMany!(
+          left.map((c) => c.crop),
+          { item: seed, perTick: PLANT_PER_TICK, face: 'up' },
+        );
+        const byKey = new Map(left.map((c) => [posKey(c.crop), c]));
+        for (const p of r.placed) {
+          this.stats.planted++;
+          this.plantedSeeds.set(seed, (this.plantedSeeds.get(seed) ?? 0) + 1);
+          this.stats.plantTicks.push(Math.round((r.ticks / r.placed.length) * 10) / 10);
+          byKey.delete(posKey(p));
+        }
+        let more = false;
+        for (const f of r.failed) {
+          const c = byKey.get(posKey(f.pos));
+          if (!c) continue;
+          if (f.reason === 'no_item') {
+            more = true; // past the stack's end: the next call takes the next stack
+            continue;
+          }
+          byKey.delete(posKey(f.pos));
+          if (f.reason === 'interrupted') continue;
+          if (f.reason === 'no_face') {
+            single.push(c);
+            continue;
+          }
+          if (f.reason === 'rejected') this.stats.plantRejected++;
+          this.failCell(c);
+          this.log.info(`farm: plant ${seed} at ${fmt(c.crop)}: ${f.reason}`);
+        }
+        if (!r.placed.length || !more) break;
+        left = [...byKey.values()];
+      }
+      for (const c0 of single) {
+        if (!this.go(gen)) return;
+        const c = ready(c0);
+        if (c) await this.plant(gen, c);
+      }
+    }
+  }
+
   private async plant(gen: number, c: FieldCell): Promise<boolean> {
     const kind = c.kind;
     if (!kind) return false;
@@ -1862,6 +2206,79 @@ export class FarmTask {
     this.plantedSeeds.set(kind.seed, (this.plantedSeeds.get(kind.seed) ?? 0) + 1);
     if (r.ticks !== undefined) this.stats.plantTicks.push(r.ticks);
     return true;
+  }
+
+  /**
+   * The farm's drops within `r` of `origin` (that fit the inventory) picked up on one walk through the cells that cover
+   * them (sweepCells): no walk to each drop, no wait at each. A cell whose drops are gone already (picked up on the
+   * way) is passed over. Returns the items gained; what is left is for collect().
+   */
+  /** Drops a sweep walked past and left (in water, out of the pickup's height): the next sweeps leave them to collect(). */
+  private readonly sweepMissed = new Set<bigint>();
+
+  private async sweepDrops(gen: number, origin: Vec3, r: number): Promise<number> {
+    const w = this.d.world;
+    const ents = w.entities;
+    const pos = this.d.position();
+    if (!ents || !pos) return 0;
+    const inv = w.inventory;
+    const fits = (name: string) => inv.freeSlots().length > 0 || inv.slots.some((s) => s?.name === name && s.count < 64);
+    const list: { id: bigint; pos: Vec3 }[] = [];
+    for (const [id, e] of ents) {
+      if (e.type !== 'minecraft:item' || !e.item || !FARM_ITEMS.has(e.item.name) || !fits(e.item.name) || this.sweepMissed.has(id)) continue;
+      if (Math.abs(e.pos.x - origin.x) > r || Math.abs(e.pos.z - origin.z) > r || Math.abs(e.pos.y - origin.y) > 4) continue;
+      list.push({ id, pos: { ...e.pos } });
+    }
+    if (list.length === 0) return 0;
+    const standAt = (x: number, y: number, z: number) => this.d.stand(x, y, z);
+    const counts = () => new Map([...FARM_ITEMS].map((n) => [n, inv.count(n)]));
+    const before = counts();
+    this.state = 'collect';
+    this.stats.sweeps++;
+    let walked = 0;
+    let blocks = 0;
+    /** Walk `cells` in order, passing over a cell whose drops (indices into `of`) are gone; false when stopped. */
+    const walk = async (cells: SweepCell[], of: { id: bigint }[]): Promise<boolean> => {
+      for (const c of cells) {
+        if (!this.go(gen)) return false;
+        if (!c.drops.some((i) => ents.has(of[i]!.id))) continue;
+        const here = this.d.position();
+        if (here) blocks += Math.hypot(c.x + 0.5 - here.x, c.z + 0.5 - here.z);
+        const g = await this.d.skills.goto({ type: 'block', p: { x: c.x, y: c.y, z: c.z } }, { timeoutTicks: 200, avoidFarmlandDrops: true, digWay: false, ...(here ? { maxWay: wayBound(Math.hypot(c.x + 0.5 - here.x, c.z + 0.5 - here.z)) } : {}) });
+        if (!this.alive(gen)) return false;
+        if (!g.ok && g.reason === 'interrupted') return false;
+        walked++;
+      }
+      return true;
+    };
+    // the rows first (long straight walks), then a cell next to each drop they left
+    const rows = sweepRows(list.map((d) => d.pos), standAt, pos);
+    const near = (d: Vec3) => {
+      const f = this.d.position() ?? pos;
+      return Math.abs(d.x - f.x) <= 1.5 && Math.abs(d.z - f.z) <= 1.5;
+    };
+    /** The last pickups by the body (the server hands an item over a tick or two after the touch). */
+    const settle = async () => {
+      for (let i = 0; i < SWEEP_SETTLE && this.go(gen) && list.some((d) => ents.has(d.id) && near(d.pos)); i++) await this.d.waitTicks(1);
+    };
+    if (!(await walk(rows, list))) return 0;
+    await settle();
+    const rest = list.filter((d) => ents.has(d.id));
+    const cells = rest.length ? sweepCells(rest.map((d) => d.pos), standAt, this.d.position() ?? pos) : [];
+    if (!(await walk(cells, rest))) return 0;
+    await settle();
+    let gained = 0;
+    for (const [n, c] of counts()) {
+      const d = c - (before.get(n) ?? 0);
+      if (d <= 0) continue;
+      gained += d;
+      this.stats.collected[n] = (this.stats.collected[n] ?? 0) + d;
+    }
+    const missed = list.filter((d) => ents.has(d.id));
+    for (const d of missed) this.sweepMissed.add(d.id);
+    if (this.sweepMissed.size > 512) for (const id of [...this.sweepMissed]) if (!ents.has(id)) this.sweepMissed.delete(id);
+    this.log.info(`farm: sweep of ${list.length} drops: ${rows.length} row ends, then ${cells.length} cells for ${rest.length} drops left by the rows; ${walked} walked to, ${Math.round(blocks)} blocks, ${gained} items picked up, ${missed.length} drops left`);
+    return gained;
   }
 
   private addCollected(c: CollectResult): void {
@@ -1947,6 +2364,7 @@ function newStats(): FarmStats {
     trampleRoutesRefused: 0,
     terraceSteps: 0,
     collectRounds: 0,
+    sweeps: 0,
     collected: {},
     trips: 0,
     deposited: {},
