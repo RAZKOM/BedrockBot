@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../../src/connection/types.ts';
 import { Digger, type DigLoop, type DigResult, type DigWorld } from '../../../src/skills/dig/index.ts';
+import { MANY_MAX_PER_TICK } from '../../../src/skills/dig/digger.ts';
 import type { TickExtrasProvider } from '../../../src/skills/input/inputLoop.ts';
 import type { BlockInfo, ItemStack } from '../../../src/world/types.ts';
 
@@ -284,5 +285,97 @@ describe('Digger', () => {
     world.blocks.set('2,-60,0', 'stone');
     world.give(0, 'stone_axe');
     expect(await digger.dig(P, { requireHarvest: true })).toMatchObject({ ok: false, reason: 'no_tool' });
+  });
+});
+
+describe('Digger.breakMany (instant blocks several a tick)', () => {
+  const crops = (n: number): Vec3[] => Array.from({ length: n }, (_, i) => ({ x: 1 + (i % 3), y: -60, z: -1 + Math.floor(i / 3) }));
+  const breaks = (n: number) => Array.from({ length: n }, () => ['start_break', 'predict_break', 'stop_break']).flat();
+
+  it('sends perTick instant breaks a tick, no aim and no break delay, releases each on the next input, and ends on the answers', async () => {
+    const { loop, world, digger } = setup();
+    const cells = crops(6);
+    for (const c of cells) world.blocks.set(`${c.x},${c.y},${c.z}`, 'wheat');
+    const pending = digger.breakMany(cells, { perTick: 4 });
+    expect(digger.busy).toBe(true);
+    loop.tick(); // 4 breaks
+    loop.tick(); // the 4 released, the last 2 broken
+    expect(loop.sent[0]!.actions).toEqual(breaks(4));
+    expect(loop.sent[0]!.flags).toEqual(['block_action']);
+    expect(loop.sent[1]!.actions).toEqual([...Array<string>(4).fill('abort_break'), ...breaks(2)]);
+    for (const c of cells.slice(0, 5)) world.set(c, 'air');
+    world.set(cells[5]!, 'wheat'); // refused: the server put it back
+    loop.tick(); // the last 2 released
+    const r = await pending;
+    expect(r.broken).toHaveLength(5);
+    expect(r.failed).toEqual([{ pos: cells[5], reason: 'restored' }]);
+    expect(r.ok).toBe(false);
+    expect(loop.sent[2]!.actions).toEqual(['abort_break', 'abort_break']);
+    expect(digger.stats).toMatchObject({ digs: 6, done: 5, failed: { restored: 1 } });
+    loop.tick();
+    expect(loop.sent.at(-1)!.actions).toEqual([]);
+    expect(digger.busy).toBe(false);
+  });
+
+  it('never sends more than MANY_MAX_PER_TICK in one input (the server dropped a player for 80)', async () => {
+    const { loop, world, digger } = setup();
+    const cells: Vec3[] = [];
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) if (x || z) cells.push({ x, y: -60, z });
+    for (const c of cells) world.blocks.set(`${c.x},${c.y},${c.z}`, 'wheat');
+    const pending = digger.breakMany(cells, { perTick: 80, timeoutTicks: 2 });
+    loop.tick();
+    expect(loop.sent[0]!.actions).toEqual(breaks(MANY_MAX_PER_TICK));
+    digger.cancel();
+    expect((await pending).broken).toEqual([]);
+  });
+
+  it('never sends a block that is not instant with the held item, out of reach or air; an unanswered one times out', async () => {
+    const { loop, world, digger } = setup();
+    world.blocks.set('1,-60,0', 'wheat');
+    world.blocks.set('2,-60,0', 'dirt');
+    world.blocks.set('9,-60,0', 'wheat');
+    const pending = digger.breakMany([{ x: 1, y: -60, z: 0 }, { x: 2, y: -60, z: 0 }, { x: 9, y: -60, z: 0 }, { x: 3, y: -60, z: 0 }], { timeoutTicks: 5 });
+    loop.ticks(10);
+    const r = await pending;
+    expect(r.broken).toEqual([]);
+    expect(r.failed).toEqual(
+      expect.arrayContaining([
+        { pos: { x: 2, y: -60, z: 0 }, reason: 'not_instant' },
+        { pos: { x: 9, y: -60, z: 0 }, reason: 'unreachable' },
+        { pos: { x: 3, y: -60, z: 0 }, reason: 'no_block' },
+        { pos: { x: 1, y: -60, z: 0 }, reason: 'timeout' },
+      ]),
+    );
+    expect(r.failed).toHaveLength(4);
+    expect(loop.trace()[0]).toBe('1:start_break+predict_break+stop_break');
+  });
+
+  it('cancel() ends it at once (what was not answered: interrupted), the release goes out with the next input', async () => {
+    const { loop, world, digger } = setup();
+    const cells = crops(6);
+    for (const c of cells) world.blocks.set(`${c.x},${c.y},${c.z}`, 'carrots');
+    const pending = digger.breakMany(cells, { perTick: 2 });
+    loop.tick();
+    digger.cancel();
+    const r = await pending;
+    expect(r).toMatchObject({ ok: false, reason: 'interrupted', broken: [] });
+    expect(r.failed).toHaveLength(6);
+    loop.tick();
+    expect(loop.sent.at(-1)!.actions).toEqual(['abort_break', 'abort_break']);
+    expect(digger.busy).toBe(false);
+  });
+
+  it('busy while a dig runs, and a dig is busy while it runs', async () => {
+    const { world, digger } = setup();
+    world.blocks.set('2,-60,0', 'dirt');
+    world.blocks.set('1,-60,0', 'wheat');
+    const d = digger.dig(P);
+    expect(await digger.breakMany([{ x: 1, y: -60, z: 0 }])).toMatchObject({ ok: false, reason: 'busy' });
+    digger.cancel();
+    await d;
+    const m = digger.breakMany([{ x: 1, y: -60, z: 0 }]);
+    expect(await digger.dig(P)).toMatchObject({ ok: false, reason: 'busy' });
+    digger.cancel();
+    await m;
   });
 });

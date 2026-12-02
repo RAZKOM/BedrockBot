@@ -93,6 +93,45 @@ export type DigResult = SkillResult & {
   ms?: number;
 };
 
+/** breakMany's options. */
+export interface ManyBreakOptions {
+  /** Blocks a tick. Default 4, at most MANY_MAX_PER_TICK. */
+  perTick?: number;
+  /** Ticks to wait for the answers after the last break went out. Default 10. */
+  timeoutTicks?: number;
+  /** Own reach (eye to the closest point of the block); default look.ts DEFAULT_REACH (5). */
+  reach?: number;
+  /** server-authoritative-block-breaking-pick-range-scalar of the server; default 1.5. */
+  pickRangeScalar?: number;
+}
+
+export interface ManyBreakResult {
+  ok: boolean;
+  reason?: string;
+  /** Cells the server answered with another block (broken), in the order they were sent. */
+  broken: Vec3[];
+  /** Cells not broken: refused (`restored`), no answer (`timeout`), or never sent (`unreachable`, `not_instant`, ...). */
+  failed: { pos: Vec3; reason: string }[];
+  /** Bot ticks from the first break input to the last answer. */
+  ticks: number;
+}
+
+interface ManyJob {
+  queue: { p: Vec3; original: string }[];
+  perTick: number;
+  reach: number | undefined;
+  scalar: number | undefined;
+  /** sent and not answered yet, by key */
+  pending: Map<string, { p: Vec3; original: string }>;
+  /** the cells sent last tick (released with abort_break on the next) */
+  release: Vec3[];
+  broken: Vec3[];
+  failed: { pos: Vec3; reason: string }[];
+  firstTick: bigint | undefined;
+  lastTick: bigint | undefined;
+  stop: boolean;
+}
+
 type Phase = 'aim' | 'breaking' | 'waiting' | 'done';
 
 interface BlockAction {
@@ -120,6 +159,11 @@ interface Job {
 }
 
 const sameBlock = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+const keyOf = (p: Vec3) => `${p.x},${p.y},${p.z}`;
+/** the face an abort_break names (the server ends the held button whatever the face). */
+const FACE_UP = 1;
+/** breakMany's most blocks in one input: BDS took 16 a tick (80 of 80 broken) and dropped the player for 80 in one. */
+export const MANY_MAX_PER_TICK = 16;
 
 export class Digger {
   private readonly loop: DigLoop;
@@ -153,7 +197,129 @@ export class Digger {
   readonly stats = { digs: 0, done: 0, failed: {} as Record<string, number>, ticks: 0, expected: 0 };
 
   get busy(): boolean {
-    return this.job !== undefined;
+    return this.job !== undefined || this.many !== undefined;
+  }
+
+  private many: (ManyJob & { timeoutTicks: number; finish: (reason?: string) => void }) | undefined;
+
+  /**
+   * Instant blocks (hardness 0 with the held item: ripe crops, short grass, flowers) from where the body stands,
+   * `perTick` a tick, none waiting for the answer to the one before and no break delay between them (docs/digging.md
+   * "Instant blocks several a tick"). The held item is kept (no tool breaks them faster). Each break is the instant
+   * break of `dig()` (start, predict and stop in one input), the button released (abort_break) with the next input. A
+   * cell the server refused (it put the block back) or did not answer is reported, not tried again.
+   */
+  breakMany(cells: readonly Vec3[], opts: ManyBreakOptions = {}): Promise<ManyBreakResult> {
+    const all = (reason: string): ManyBreakResult => ({ ok: false, reason, broken: [], failed: cells.map((pos) => ({ pos, reason })), ticks: 0 });
+    if (this.job || this.many) return Promise.resolve(all('busy'));
+    if (!this.loop.state.ready) return Promise.resolve(all('not_ready'));
+    const inv = this.world.inventory;
+    const tool = toolOf(inv.slots[inv.selected]?.name ?? null);
+    const eye = this.eye();
+    const failed: { pos: Vec3; reason: string }[] = [];
+    const queue: { p: Vec3; original: string }[] = [];
+    const seen = new Set<string>();
+    for (const pos of cells) {
+      const p = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
+      if (seen.has(keyOf(p))) continue;
+      seen.add(keyOf(p));
+      const b = this.world.blockAt(p);
+      const mining = b ? blockMining(b.name) : undefined;
+      if (!b) failed.push({ pos: p, reason: 'unloaded' });
+      else if (b.name === 'air' || b.name === 'unknown') failed.push({ pos: p, reason: 'no_block' });
+      else if (!mining || mining.hardness < 0 || estimateBreak(mining, tool).ticks > 0) failed.push({ pos: p, reason: 'not_instant' });
+      else if (!checkReach(eye, p, opts.reach, opts.pickRangeScalar).ok) failed.push({ pos: p, reason: 'unreachable' });
+      else queue.push({ p, original: b.name });
+    }
+    if (queue.length === 0) return Promise.resolve({ ok: failed.length === 0, broken: [], failed, ticks: 0 });
+    return new Promise<ManyBreakResult>((resolve) => {
+      const job: ManyJob & { timeoutTicks: number; finish: (reason?: string) => void } = {
+        queue,
+        perTick: Math.min(MANY_MAX_PER_TICK, Math.max(1, Math.floor(opts.perTick ?? 4))),
+        reach: opts.reach,
+        scalar: opts.pickRangeScalar,
+        pending: new Map(),
+        release: [],
+        broken: [],
+        failed,
+        firstTick: undefined,
+        lastTick: undefined,
+        stop: false,
+        timeoutTicks: opts.timeoutTicks ?? 10,
+        finish: () => undefined,
+      };
+      const st = this.stats;
+      const off = this.world.onBlockUpdate((q, _before, after) => {
+        const c = job.pending.get(keyOf(q));
+        if (!c) return;
+        job.pending.delete(keyOf(q));
+        job.lastTick = this.loop.state.tick;
+        st.digs++;
+        if (after.name === c.original) {
+          job.failed.push({ pos: c.p, reason: 'restored' });
+          st.failed.restored = (st.failed.restored ?? 0) + 1;
+          return;
+        }
+        job.broken.push(c.p);
+        this.lastBreakTick = this.loop.state.tick;
+        st.done++;
+        st.ticks += Number(this.loop.state.tick - (job.firstTick ?? this.loop.state.tick));
+      });
+      job.finish = (reason) => {
+        if (this.many !== job) return;
+        this.many = undefined;
+        off();
+        // the button released on the next input (the last tick's cells)
+        for (const p of job.release) this.pending.push({ action: 'abort_break', position: p, face: FACE_UP });
+        job.release = [];
+        for (const c of job.queue) job.failed.push({ pos: c.p, reason: reason ?? 'interrupted' });
+        for (const c of job.pending.values()) {
+          job.failed.push({ pos: c.p, reason: reason ?? 'timeout' });
+          st.digs++;
+          st.failed[reason ?? 'timeout'] = (st.failed[reason ?? 'timeout'] ?? 0) + 1;
+        }
+        job.queue = [];
+        job.pending.clear();
+        const ticks = job.firstTick !== undefined && job.lastTick !== undefined ? Number(job.lastTick - job.firstTick) : 0;
+        this.log.info(`dig: ${job.broken.length} of ${cells.length} instant blocks in ${ticks} ticks (${job.perTick} a tick)${job.failed.length ? `, ${job.failed.length} not: ${[...new Set(job.failed.map((f) => f.reason))].join(', ')}` : ''}`);
+        resolve({ ok: job.failed.length === 0, ...(reason ? { reason } : {}), broken: job.broken, failed: job.failed, ticks });
+      };
+      this.many = job;
+      this.install();
+    });
+  }
+
+  /** This tick's block actions for breakMany: release last tick's cells, break the next `perTick`. */
+  private manyStep(tick: bigint): ReturnType<TickExtrasProvider> {
+    const job = this.many!;
+    const acts: BlockAction[] = job.release.map((p) => ({ action: 'abort_break', position: p, face: FACE_UP }));
+    job.release = [];
+    if (job.stop) {
+      job.finish('interrupted');
+      return acts.length ? { input_data: ['block_action'], block_action: acts } : undefined;
+    }
+    const eye = this.eye();
+    let sent = 0;
+    while (sent < job.perTick && job.queue.length) {
+      const c = job.queue.shift()!;
+      // the body may have been moved since the call
+      if (!checkReach(eye, c.p, job.reach, job.scalar).ok) {
+        job.failed.push({ pos: c.p, reason: 'unreachable' });
+        continue;
+      }
+      const face = faceToward(eye, c.p);
+      acts.push({ action: 'start_break', position: c.p, face }, { action: 'predict_break', position: c.p, face }, { action: 'stop_break', position: c.p, face });
+      job.pending.set(keyOf(c.p), c);
+      job.release.push(c.p);
+      job.firstTick ??= tick;
+      job.lastTick = tick;
+      sent++;
+    }
+    if (sent === 0 && job.queue.length === 0) {
+      if (job.pending.size === 0) job.finish();
+      else if (job.lastTick !== undefined && Number(tick - job.lastTick) > job.timeoutTicks) job.finish('timeout');
+    }
+    return acts.length ? { input_data: ['block_action'], block_action: acts } : undefined;
   }
 
   /** Eye position from the input loop's feet position. */
@@ -171,6 +337,7 @@ export class Digger {
 
   /** Abort a running dig (abort_break is sent with the next input). */
   cancel(): void {
+    this.many?.finish('interrupted');
     const job = this.job;
     if (!job || job.phase === 'done') return;
     // Resolve now: the loop may not tick any more (disconnected). The abort rides on the next input.
@@ -178,7 +345,7 @@ export class Digger {
   }
 
   dig(pos: Vec3, opts: DigOptions = {}): Promise<DigResult> {
-    if (this.job) return Promise.resolve({ ok: false, reason: 'busy' });
+    if (this.job || this.many) return Promise.resolve({ ok: false, reason: 'busy' });
     const p = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
     if (!this.loop.state.ready) return Promise.resolve({ ok: false, reason: 'not_ready' });
     const block = this.world.blockAt(p);
@@ -296,9 +463,9 @@ export class Digger {
 
   private onTick(tick: bigint): ReturnType<TickExtrasProvider> {
     const closing = this.pending.splice(0);
-    const own = this.step(tick);
+    const own = this.many ? this.manyStep(tick) : this.step(tick);
     const actions = [...closing, ...((own?.block_action as BlockAction[] | undefined) ?? [])];
-    if (!this.job) this.loop.setTickExtras(undefined);
+    if (!this.job && !this.many && this.pending.length === 0) this.loop.setTickExtras(undefined);
     return actions.length ? { input_data: ['block_action'], block_action: actions } : undefined;
   }
 

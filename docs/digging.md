@@ -126,6 +126,21 @@ Server-authoritative breaking, as measured on BDS 1.26.51:
 - The 5-tick survival delay between breaks (Mojang build-action guide: 250 ms; the wiki says 6 ticks for Java) is
   honoured by `dig()` (`BREAK_COOLDOWN_TICKS`); back-to-back digs were on time.
 
+### Instant blocks several a tick
+
+`Digger.breakMany(cells, { perTick })` breaks blocks that are instant with the held item (hardness 0: ripe crops,
+short grass, flowers) from where the body stands, several a tick: each is `dig()`'s instant break (start_break,
+predict_break, stop_break in one input), the button released (abort_break) with the next input, no look and no break
+delay between two. A cell is reported `broken` on its `update_block` to another block, `restored` when the server put
+the same block back, and `timeout` when no answer came within `timeoutTicks` (10) after the last break went out; it is
+never sent twice. `not_instant`, `unreachable`, `no_block` and `unloaded` cells are never sent. The Digger is busy
+meanwhile (`dig()` answers `busy`), and `cancel()` ends it with the release on the next input.
+
+Measured on BDS (80 ripe wheat in reach): 1, 2, 4, 8 and 16 a tick all broke 80 of 80 with none put back (81, 42,
+21, 11 and 7 ticks to the last answer), so the break delay is not checked for an instant block; 80 in one input
+disconnected the player. `MANY_MAX_PER_TICK` is 16. The farm uses it (docs/dev/farming.md "Harvest and planting
+several a tick").
+
 ## Reach
 
 `server-authoritative-block-breaking-pick-range-scalar=1.5` (BDS default). Measured with the bot standing at many
