@@ -1711,6 +1711,13 @@ world below: 391 593 nodes, then 4 x the budget into unloaded chunks (1 214 456 
 `unreachable`. With it the same case (the guard test in nav-digway.test.ts) ends `unreachable` in 3 plans of under
 20 000 nodes each, none touching unloaded world. A walk that passes its own `maxWay` keeps that bound instead.
 
+**A block found near the body.** Decision record: [../decisions/0072-reachability.md](../decisions/0072-reachability.md)
+point 74. The walks to an enchanting table, an anvil, a brewing stand, the mending table, a crafting table, a stash
+or farm chest and a villager pass `nearBlockBound(body, block)`: `maxWay` = `nearWay` to the block's centre within
+`NEAR_BLOCK_MAX = 48` blocks, no bound farther. Their failure lines say why with `nearWalk` / `nearWalkWhy`: an
+`unreachable` under the bound is `no way of N blocks or less gets there: clear a way to it, or bring me closer`. A
+block in a closed room 6 off: 9 692 nodes and 11 ticks instead of 1.9 to 3.3 M nodes and up to the walk's timeout.
+
 ### A short walk that digs
 
 Decision record: [../decisions/0072-reachability.md](../decisions/0072-reachability.md) "Addendum: a short walk that

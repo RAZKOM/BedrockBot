@@ -8,7 +8,7 @@ import { collectItems, type CollectDeps } from '../../../src/skills/collect/coll
 import { BotSkills, type SkillResult } from '../../../src/skills/index.ts';
 import type { Goal, NavGoal } from '../../../src/skills/nav/goals.ts';
 import { DEFAULT_COSTS, findPath, NavGrid } from '../../../src/skills/nav/index.ts';
-import { NEAR_WAY, nearWay } from '../../../src/skills/nav/nearway.ts';
+import { NEAR_BLOCK_MAX, NEAR_WAY, nearBlockBound, nearWalk, nearWay } from '../../../src/skills/nav/nearway.ts';
 import type { GotoOptions } from '../../../src/skills/types.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { EntityInfo, Vec3 } from '../../../src/world/types.ts';
@@ -79,7 +79,7 @@ describe('findPath with a cost bound (PathOptions.maxCost)', () => {
   });
 });
 
-async function goto(gen: GenWorld, start: Vec3, goal: Goal, opts: GotoOptions, maxTicks = 1500): Promise<{ result: SkillResult | undefined; ticks: number }> {
+async function goto(gen: GenWorld, start: Vec3, goal: NavGoal, opts: GotoOptions, maxTicks = 1500): Promise<{ result: SkillResult | undefined; ticks: number }> {
   const { conn, loop } = harness(start);
   const skills = new BotSkills({ loop, world: fakeWorld(gen) });
   conn.tick(5);
@@ -182,5 +182,40 @@ describe('collect bounds each pickup walk', () => {
     await collectItems(8, 200, deps);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.maxWay).toBe(nearWay(at(0.5, -60, 0.5), e.pos));
+  });
+});
+
+describe('a walk to a block found near the body (nearBlockBound, nearWalk)', () => {
+  it('bounds a walk to a block within NEAR_BLOCK_MAX by nearWay to its centre; none farther, none with no position', () => {
+    expect(nearBlockBound(at(0.5, 64, 0.5), at(10, 64, 0))).toEqual({ maxWay: nearWay(at(0.5, 64, 0.5), at(10.5, 64.5, 0.5)) });
+    expect(nearBlockBound(at(0.5, 64, 0.5), at(NEAR_BLOCK_MAX + 1, 64, 0))).toEqual({});
+    expect(nearBlockBound(undefined, at(3, 64, 0))).toEqual({});
+  });
+
+  it("says a failed walk in a player's words, with what to do", () => {
+    expect(nearWalk({ ok: true })).toEqual({ ok: true });
+    expect(nearWalk({ ok: false, reason: 'unreachable' }, 31)).toEqual({ ok: false, why: 'no way of 31 blocks or less gets there: clear a way to it, or bring me closer' });
+    expect(nearWalk({ ok: false, reason: 'unreachable' })).toEqual({ ok: false, why: 'no way there was found: clear a way to it, or bring me closer' });
+    expect(nearWalk({ ok: false, reason: 'timeout' }, 31)).toEqual({ ok: false, why: 'the walk there took too long' });
+    expect(nearWalk({ ok: false, reason: 'stopped short', note: '2.1 blocks from the cell' })).toEqual({ ok: false, why: 'I stopped short of it (2.1 blocks from the cell)' });
+    expect(nearWalk({ ok: false, reason: 'no_path' })).toEqual({ ok: false, why: 'no path' });
+  });
+
+  it('a chest shut in a room of planks 6 off: unreachable within a few ticks bounded; the same goto unbounded searches far longer', async () => {
+    const room = (): GenWorld => {
+      const w = flatGen();
+      w.fill(at(4, -61, -2), at(8, -57, 2), 'oak_planks');
+      w.fill(at(5, -60, -1), at(7, -58, 1), 'air');
+      w.put(6, -60, 0, 'oak_planks');
+      return w;
+    };
+    const start = at(0.5, -60, 0.5);
+    const goal: NavGoal = { type: 'getToBlock', p: at(6, -60, 0), reach: 4, face: false };
+    const bound = await goto(room(), start, goal, { ...nearBlockBound(start, at(6, -60, 0)), timeoutTicks: 1200 });
+    expect(bound.result).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(bound.ticks).toBeLessThan(60);
+    const free = await goto(room(), start, goal, { timeoutTicks: 1200 });
+    expect(free.result?.ok).toBe(false);
+    expect(free.ticks).toBeGreaterThan(bound.ticks);
   });
 });

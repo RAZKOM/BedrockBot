@@ -41,6 +41,7 @@ import {
 import { ENCH_MENDING, hasMending } from '../../skills/survival/tools.ts';
 import type { KnownTrader } from '../../skills/trade/offers.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
+import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
@@ -82,7 +83,8 @@ export interface MendingDeps {
   /** Anvils within `radius` of `origin`, nearest first. */
   anvils(origin: Vec3, radius: number): Vec3[];
   blockName(p: Vec3): string | undefined;
-  walkTo(p: Vec3, cancelled: () => boolean): Promise<boolean>;
+  /** A walk to the anvil (bounded when it is near: nav/nearway.ts nearBlockBound): arrived, or why not. */
+  walkTo(p: Vec3, cancelled: () => boolean): Promise<NearWalk>;
   inReach(p: Vec3): boolean;
   anvil: { use(at: Vec3, u: AnvilUse, predict: (t: ItemStack) => ItemStack): Promise<AnvilOutcome>; takeOff(to: number, armourSlot?: number): Promise<boolean> };
   /** The piece in inventory slot `from` worn in armour slot `slot` again. */
@@ -307,9 +309,9 @@ export class MendingJob {
     // ---- the walk ------------------------------------------------------------------------------------------------
     if (!d.inReach(anvil)) {
       this.phase = `walking to the anvil at ${fmt(anvil)}`;
-      const ok = await d.walkTo(anvil, cancelled);
+      const w = await d.walkTo(anvil, cancelled);
       if (cancelled()) return fail('stopped');
-      if (!ok || !d.inReach(anvil)) return fail(`could not get to the anvil at ${fmt(anvil)}: no way there was found${emeraldsPaid ? ' (the book I bought is carried)' : ''}`);
+      if (!w.ok || !d.inReach(anvil)) return fail(`could not get to the anvil at ${fmt(anvil)}: ${w.ok ? 'the walk ended out of its reach' : w.why}${emeraldsPaid ? ' (the book I bought is carried)' : ''}`);
     }
     // ---- a worn piece comes off ----------------------------------------------------------------------------------
     let slot = at.slot;

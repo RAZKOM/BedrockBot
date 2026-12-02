@@ -8,6 +8,7 @@ import { cropForSeed } from '../../../src/skills/farm/crops.ts';
 import { countText, depositPlan, FarmTask, fieldOf, foundLine, isSunk, wayBound, type FarmDeps, type FarmPlan, type FarmPlanOptions } from '../../../src/skills/farm/farmer.ts';
 import { cellKey, floodField, planRoute, type ColumnKind, type StandOption } from '../../../src/skills/farm/route.ts';
 import type { Goal } from '../../../src/skills/nav/goals.ts';
+import { NEAR_WAY } from '../../../src/skills/nav/nearway.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 
@@ -230,6 +231,11 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     expect(f.stats.planted).toBe(81);
     expect(f.stats.trips).toBe(1);
     expect(h.chest.get('carrot')).toBe(4 * 64); // minFree 2 + DEPOSIT_SPARE 2 slots, not 35 stacks
+    // the chest near the field is walked to by a near way only (nav/nearway.ts nearBlockBound), nothing dug
+    const chestWalks = h.gotos.filter((g) => g.goal.type === 'getToBlock');
+    expect(chestWalks).toHaveLength(1);
+    expect(chestWalks[0]!.o).toMatchObject({ digWay: false, maxWay: expect.any(Number) as unknown });
+    expect(chestWalks[0]!.o!.maxWay as number).toBeGreaterThanOrEqual(NEAR_WAY.min);
     // it said what it found first, then the deposit, both at once
     expect(h.said[0]).toMatch(/^farm: 81 farmland: 81 empty, 0 ripe, 0 growing; planting 81 with carrot$/);
     expect(h.said[1]).toMatch(/^farm: inventory full, storing 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);

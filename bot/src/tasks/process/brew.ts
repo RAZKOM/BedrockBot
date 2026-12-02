@@ -7,6 +7,7 @@ import type { Logger } from '../../log.ts';
 import type { RoundOutcome } from '../../skills/brew/brewer.ts';
 import { BLAZE_POWDER, BREWING_STAND, BREW_TICKS, brewSteps, GLASS_BOTTLE, missingLine, planBrew, POTION, potionText, requestText, shortOf, STAND_BOTTLES, WATER, type BrewRequest, type BrewStep } from '../../skills/brew/recipes.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
+import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, failed, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
@@ -29,7 +30,8 @@ export interface BrewDeps {
   fetch(name: string, n: number, o: { cancelled: () => boolean; home: boolean }): Promise<{ loose: number; why?: string | undefined }>;
   /** Fill `n` glass bottles at the nearest water (walks there): how many it filled, and why not more. */
   fillBottles(n: number, cancelled: () => boolean): Promise<{ filled: number; why?: string | undefined }>;
-  walkTo(p: Vec3, reach: number): Promise<boolean>;
+  /** A walk to within `reach` of `p` (bounded when `p` is near: nav/nearway.ts nearBlockBound): arrived, or why not. */
+  walkTo(p: Vec3, reach: number): Promise<NearWalk>;
   inReach(p: Vec3, reach: number): boolean;
   brewer: {
     fuelKnown(at: Vec3): number | undefined;
@@ -99,7 +101,8 @@ export class BrewJob {
       stand = d.find(BREWING_STAND, wp, WAYPOINT_NEAR)[0];
       if (!stand) {
         this.phase = `walking to ${this.req.at}`;
-        if (!(await d.walkTo(wp, 3))) return end(`could not get to the waypoint ${this.req.at}`);
+        const w = await d.walkTo(wp, 3);
+        if (!w.ok) return end(`could not get to the waypoint ${this.req.at}: ${w.why}`);
         if (cancelled()) return end('stopped');
         stand = d.find(BREWING_STAND, wp, WAYPOINT_NEAR)[0];
       }
@@ -147,7 +150,8 @@ export class BrewJob {
     // the stand
     if (!d.inReach(stand, d.reach)) {
       this.phase = `walking to the brewing stand at ${fmt(stand)}`;
-      if (!(await d.walkTo(stand, d.reach - 0.5))) return end(`could not get to the brewing stand at ${fmt(stand)}: no way there was found`);
+      const w = await d.walkTo(stand, d.reach - 0.5);
+      if (!w.ok) return end(`could not get to the brewing stand at ${fmt(stand)}: ${w.why}`);
       if (cancelled()) return end('stopped');
     }
     const run = steps.slice(plan.start);

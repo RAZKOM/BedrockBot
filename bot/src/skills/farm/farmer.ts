@@ -32,6 +32,7 @@ import type { DepositResult, OpenResult } from '../container/chest.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import { EYE_HEIGHT, serverReachDistance } from '../dig/look.ts';
 import type { Goal, NavGoal } from '../nav/goals.ts';
+import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -1400,9 +1401,10 @@ export class FarmTask {
     if (!this.d.take) return { got: 0, why: 'cannot take from a chest' };
     this.state = 'to_chest';
     this.stats.takeTrips++;
-    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false });
+    const bound = nearBlockBound(this.d.position(), chest); // a chest near the body: a near way only (nav/nearway.ts)
+    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false, ...bound });
     if (!this.go(gen)) return { got: 0, why: 'interrupted' };
-    if (!g.ok) return { got: 0, why: `the chest not reached (${g.reason})` };
+    if (!g.ok) return { got: 0, why: `the chest not reached (${g.reason === 'unreachable' ? nearWalkWhy(g, bound.maxWay) : g.reason})` };
     const o = await this.d.skills.open(chest);
     if (!this.go(gen)) {
       if (o.ok) await this.d.skills.closeContainer(o.view);
@@ -1903,10 +1905,11 @@ export class FarmTask {
   private async depositTrip(gen: number, chest: Vec3): Promise<boolean> {
     this.state = 'to_chest';
     this.stats.trips++;
-    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false }); // within reach from any height; nothing dug
+    const bound = nearBlockBound(this.d.position(), chest); // a chest near the body: a near way only (nav/nearway.ts)
+    const g = await this.d.skills.goto({ type: 'getToBlock', p: chest, reach: 4, face: false }, { timeoutTicks: 4000, avoidFarmlandDrops: true, digWay: false, ...bound }); // within reach from any height; nothing dug
     if (!this.alive(gen)) return false;
     if (!g.ok) {
-      this.lastError = `goto chest: ${g.reason}`;
+      this.lastError = `goto chest: ${g.reason === 'unreachable' ? nearWalkWhy(g, bound.maxWay) : g.reason}`;
       this.log.warn(`farm: ${this.lastError}`);
       return false;
     }

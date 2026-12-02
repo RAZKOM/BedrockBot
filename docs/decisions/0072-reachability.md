@@ -597,6 +597,58 @@ portal; the other was open air over a lone block left in a dug-out pit.
     19 on bds-build). A staircase of at most `DIG_WAY_MAX_BLOCKS` (12) now goes before the pillar, as that dig way
     did; a longer one after it (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s).
 
+## Addendum: a goal with no way at all (2026-12-01)
+
+73. **A goal closed off by blocks no goto digs ends at the first no-way answer.** After point 71 a goal near the body
+    that no way reaches still paid the whole ladder: the short steps, the plain search cut by its budget, the 4 x
+    search, the long dig search and the levels, about 2 M nodes and 40 s on the unit clock (an ore in a shell of
+    bedrock, an ore with lava round it). Each of those searches answers `no way` only after it has expanded every
+    node within its budget, though the answer can be proved in a few hundred cells. Now, for a goto that digs
+    (`allowBreak` and the dig action), when a plan of the goal's own search ends with no way (the near walk's step of
+    point 71, an exhaustive `none`, or no progress with the whole budget spent), `goalSealed` (nav/reach.ts) floods
+    from the goal's cells through every cell a body could stand in or dig open, at most `SEALED_MAX_CELLS` (20 000).
+    The walls are lava and the full blocks the break rules never dig (bedrock, barriers; a block beside water or lava,
+    under sand or gravel, a built block, one in the base). When the flood touches no unloaded cell and does not reach the
+    start, no plan of any level reaches the goal: they all dig under the same rules, and a body cannot pass between
+    two full blocks that meet at an edge. The goto then gives up at once with the answer it has: the result kind,
+    the reason and the words (`no path (exhaustive search, N nodes expanded)` or `no progress possible (...)`) are those
+    the ladder gave, only N is smaller. A `!goto` that stands as near as it gets (point 63) does so as before. Once per
+    start node; not towards a corridor waypoint or a goal that moves. The goto's report counts the pocket's cells
+    (`sealed`). A walk that digs nothing is bounded by the near walk instead (point 74).
+74. **A walk to a block found near the body is worth a near way only.** The same pattern as decision 0127's: the walks
+    to an enchanting table, an anvil, a brewing stand, the table where items are mended, a crafting table, a chest a
+    stash or a farm stores in, and a villager `!trades near` reads searched the whole loaded world when the block could
+    not be reached (1.9 to 3.3 M nodes, 5 to 30 s on the unit clock; one ran into its timeout). Now each passes
+    `nearBlockBound` (nav/nearway.ts): `maxWay` = `nearWay(body, block)` for a block within `NEAR_BLOCK_MAX` (48)
+    blocks, none farther (a table by a waypoint across the map). What changes: a block that only a way longer than
+    3 x the straight line + 16 blocks (at least 24) reaches is refused where it was walked to before; the refusal says
+    `no way of N blocks or less gets there: clear a way to it, or bring me closer` (`nearWalk`) where it said
+    `unreachable` or nothing.
+
+## Measured: a goal with no way at all
+
+The unit fixture (`nav-short-dig.test.ts`, rolling ground loaded 10 chunks round the body, the live settings and
+budgets, the miner's goal), the goal's cell shut in a shell 5 blocks off, the body free. Nodes over all the plans of
+the goto before (`Navigator.sealedEnds = false`) and after.
+
+| scene | dig price | before | after |
+|---|---|---|---|
+| vault: a shell of bedrock | 500 | 2 046 154 nodes, 851 ticks, 44.9 s, no progress | 855 nodes, 2 ticks, 0.6 s, no path |
+| vault | 60 | 1 681 340, no progress | 136 517, no progress |
+| lava round the goal | 500 | 1 992 096 | 841 |
+| lava | 60 | 1 241 925 | 113 750 |
+| a `!goto` into the vault (stands as near as it gets) | 500 | 901 989, stopped short | 928, stopped short, the same note |
+| the same | 60 | 738 298 | 227 858 |
+| the vault 30 off | 500 | 2 123 361 | 28 760 |
+| the vault 30 off | 60 | 1 253 226 | 136 135 |
+
+The walks of point 74 on the same kind of fixture (a block in a closed room of planks 6 off, the body outside): an
+enchanting table, a stash chest or a crafting table 3 343 475 nodes and 746 ticks unbounded (the crafting table's walk
+ran into its 600-tick timeout at 2 518 114), 9 692 nodes and 11 ticks bounded; a farm's chest or a villager 1 934 760
+nodes and 314 ticks, 4 846 and 4. A room with a door: 18 to 28 nodes either way, the same walk. A room whose door is
+about 90 blocks of walking round: walked (3 479 nodes, 417 ticks) before, refused (2 900 to 5 800 nodes, 4 to 8 ticks)
+after.
+
 ## Measured: a short walk that digs
 
 The unit fixture (`nav-short-dig.test.ts`): rolling ground 320 wide loaded 10 chunks round the body, the live settings

@@ -13,6 +13,7 @@ import { Crafter, CRAFT_RECIPE_WIRE_TYPE, craftLine, destinationSlot, TABLE_REAC
 import { gridSlots, RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import { isPlainRocketRecipe, recipeFlight } from '../../../src/skills/fly/rockets.ts';
 import { handsBusy } from '../../../src/skills/survival/index.ts';
+import { nearWay } from '../../../src/skills/nav/nearway.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
 import type { ItemV4 } from '../../../src/world/packets.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -307,6 +308,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
     },
   };
   const skillCalls: string[] = [];
+  const gotoOpts: ({ maxWay?: number } | undefined)[] = [];
   const skills = o.skills === false ? undefined : {
     place: async (p: Vec3, opts?: { item?: string | string[] }) => {
       skillCalls.push(`place ${p.x} ${p.y} ${p.z} ${String(opts?.item)}`);
@@ -334,8 +336,9 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
     },
     ...(o.goto
       ? {
-          goto: async (g: { type: string; p?: Vec3 }) => {
+          goto: async (g: { type: string; p?: Vec3 }, opts?: { maxWay?: number }) => {
             skillCalls.push(`goto ${g.type} ${g.p ? `${g.p.x} ${g.p.y} ${g.p.z}` : ''}`);
+            gotoOpts.push(opts);
             if (g.p) loop.state.pos = { x: g.p.x + 1.5, y: -60, z: g.p.z + 0.5 }; // the far side of the wall
             return { ok: true as const };
           },
@@ -385,7 +388,7 @@ function harness(initial: (ItemStack | null)[], o: Opts = {}) {
   };
   const cancelled = () => (o.cancelAfterBatches !== undefined ? requests().filter((r) => r.actions.some((a) => a.type_id === 'craft_recipe')).length >= o.cancelAfterBatches : false);
   const kinds = () => requests().map((q) => q.actions.map((a) => `${a.type_id}${a.source?.slot_type.container_id === 'crafting_input' && a.type_id === 'place' ? '<' : ''}`).join(','));
-  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws, slots };
+  return { crafter, server, sent, requests, modelCounts, skillCalls, noted, cancelled, blockAt, blocks, windows, kinds, loop, raws, slots, gotoOpts };
 }
 
 /** The invariants every run must keep: nothing destroyed at close, the model equal to the server, no window left. */
@@ -503,6 +506,8 @@ describe('Crafter on a fake server', () => {
     const rw = await walk.crafter.craft('iron_block', 1);
     expect(rw).toMatchObject({ ok: true, crafted: 1, table: { placed: false } });
     expect(walk.skillCalls).toEqual(['goto getToBlock 3 -60 0']);
+    // a table near the body is worth a near way only (nav/nearway.ts nearBlockBound): one no short way reaches is skipped at once
+    expect(walk.gotoOpts[0]?.maxWay).toBe(nearWay(FEET, { x: 3.5, y: -59.5, z: 0.5 }));
     const h2 = harness([item('iron_ingot', 9, 1)]);
     expect((await h2.crafter.craft('iron_block', 1)).reason).toBe('no_table');
     const h3 = harness([item('iron_ingot', 9, 1), item('oak_planks', 4, 2)]);

@@ -25,7 +25,8 @@ import { isNaturalTerrain } from '../place/scaffold.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
 import type { PathNode, PathOptions, PathRelax } from './astar.ts';
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_MAX_TICKS } from './digway.ts';
-import { isUnbreakable } from './baritone/helper.ts';
+import { avoidBreaking, isUnbreakable, type BreakRuleOptions } from './baritone/helper.ts';
+import type { NavGoal } from './goals.ts';
 import { cellKey, type NavGrid } from './grid.ts';
 
 export type ReachRule = 'protected_area' | 'built' | 'liquid' | 'gravity' | 'falls' | 'dig_budget' | 'place';
@@ -206,7 +207,7 @@ function gravityRefuses(grid: NavGrid, x: number, y: number, z: number): boolean
   return false;
 }
 
-/** Cells `sealedPocket` floods at most before it says "not sealed". */
+/** Cells `goalSealed` floods at most before it says "not sealed". */
 export const SEALED_MAX_CELLS = 20_000;
 
 /**
@@ -242,6 +243,102 @@ export function sealedPocket(grid: NavGrid, goal: { x: number; y: number; z: num
     }
   }
   return true;
+}
+
+/** A getToBlock goal's feet cells lie within this box round its block (goals.ts: the 8 columns, on top, 2 below). */
+const GET_TO_DOWN = 2;
+
+/**
+ * The cells a body's feet may be in when `goal` is done, or a set holding them all (a getToBlock's box round its
+ * block); undefined for a goal with no small set of cells (a column, a height, the surface, a flight from something,
+ * a `near` wider than 4).
+ */
+export function goalCells(goal: NavGoal): { x: number; y: number; z: number }[] | undefined {
+  const at = (p: { x: number; y: number; z: number }) => ({ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) });
+  switch (goal.type) {
+    case 'block':
+      return [at(goal.p)];
+    case 'twoBlocks':
+    case 'threeBlocks': {
+      const p = at(goal.p);
+      const n = goal.type === 'twoBlocks' ? 2 : 3;
+      return Array.from({ length: n }, (_, k) => ({ x: p.x, y: p.y - k, z: p.z }));
+    }
+    case 'getToBlock':
+    case 'near': {
+      const p = at(goal.p);
+      const r = goal.type === 'near' ? Math.ceil(goal.r) : 1;
+      if (r > 4) return undefined;
+      const down = goal.type === 'near' ? r : Math.max(GET_TO_DOWN, goal.low ?? 1);
+      const up = goal.type === 'near' ? r : 1;
+      const out: { x: number; y: number; z: number }[] = [];
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) for (let dy = -down; dy <= up; dy++) out.push({ x: p.x + dx, y: p.y + dy, z: p.z + dz });
+      return out;
+    }
+    case 'any': {
+      const out: { x: number; y: number; z: number }[] = [];
+      for (const m of goal.goals) {
+        const c = goalCells(m);
+        if (!c) return undefined;
+        out.push(...c);
+      }
+      return out;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** What `goalSealed` reads of a cell: a wall to every goto, open to some, or not known. */
+function sealCell(grid: NavGrid, x: number, y: number, z: number, rules: BreakRuleOptions): 'wall' | 'open' | 'unknown' {
+  const c = grid.cls(x, y, z);
+  if (!c) return 'unknown';
+  if (c.liquid === 'lava') return 'wall';
+  // (a cell the body may stand in or pass: no box, water, a slab, a fence, a door or a hatch)
+  if (c.boxes.length === 0 || c.liquid || !c.fullCube || c.openable) return 'open';
+  const why = avoidBreaking(grid, x, y, z, rules);
+  if (why === undefined) return 'open';
+  return why === 'unknown' || why === 'unknown_block' ? 'unknown' : 'wall';
+}
+
+/**
+ * decisions/0072-reachability.md "Addendum: a goal with no way at all": the goal's cells lie in a pocket no goto
+ * that digs gets into. A flood from them through every cell a body could be in or dig open (no box, water, a block
+ * that is not a full cube, a door or a hatch, a full block the break `rules` let a goto dig) stops at lava and at full
+ * blocks no goto digs (bedrock and barriers; under the rules, a block beside water or lava, under sand or gravel, a
+ * built block, one in the base). It touches no unloaded cell, does not reach the `start` cell and floods at most
+ * `maxCells`: then no plan of any level, the bigger budgets or the long dig search included, reaches the goal (they all
+ * dig under the same rules; a body cannot pass between two full blocks that meet at an edge). The size of the pocket
+ * (0 when no goal cell can hold the feet), or undefined when it is not sealed or cannot tell.
+ */
+export function goalSealed(grid: NavGrid, goal: NavGoal, start: { x: number; y: number; z: number }, rules: BreakRuleOptions, maxCells = SEALED_MAX_CELLS): number | undefined {
+  const seeds = goalCells(goal);
+  if (!seeds) return undefined;
+  const minY = grid.source.minY ?? -64;
+  const maxY = grid.source.maxY ?? 320;
+  const startKey = cellKey(start.x, start.y, start.z);
+  const seen = new Set<number>();
+  const queue: number[] = [];
+  const visit = (x: number, y: number, z: number): boolean => {
+    if (y < minY || y >= maxY) return true;
+    const k = cellKey(x, y, z);
+    if (seen.has(k)) return true;
+    const s = sealCell(grid, x, y, z, rules);
+    if (s === 'unknown') return false;
+    if (s === 'wall') return true;
+    if (k === startKey || seen.size >= maxCells) return false;
+    seen.add(k);
+    queue.push(x, y, z);
+    return true;
+  };
+  for (const p of seeds) if (!visit(p.x, p.y, p.z)) return undefined;
+  for (let q = 0; q < queue.length; q += 3) {
+    const x = queue[q]!;
+    const y = queue[q + 1]!;
+    const z = queue[q + 2]!;
+    for (const [dx, dy, dz] of NEIGHBOURS) if (!visit(x + dx, y + dy, z + dz)) return undefined;
+  }
+  return seen.size;
 }
 
 /** What each rule forbids, in a few words (the `!goto` reply names it). */

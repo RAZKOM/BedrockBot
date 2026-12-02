@@ -97,6 +97,8 @@ export interface SimOptions {
   noWay?: boolean;
   /** no short steps for a short walk that digs (Navigator.shortDigs false: the behaviour before). */
   noShortDig?: boolean;
+  /** no end at the first no-way answer for a goal sealed off (Navigator.sealedEnds false: the behaviour before). */
+  noSealedEnd?: boolean;
   /** cells no goto may dig (a build's placed cells: Navigator.setBuildKept). */
   kept?: readonly Vec3[];
   /** called once the planner is ready, before the goto (a landing's probe from the start, a way handed to the goto). */
@@ -153,6 +155,8 @@ export interface PairRun {
   stranded?: boolean;
   /** the goto's plans (GotoReport.plans: status, expanded, ms, ...). */
   planList?: GotoReport['plans'];
+  /** the goal's sealed pocket's cells when the goto ended on it (GotoReport.sealed). */
+  sealed?: number;
   log: string[];
 }
 
@@ -390,6 +394,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   if (o.noNear) skills.nav.nearEnds = false;
   if (o.noWay) skills.nav.keepWays = false;
   if (o.noShortDig) skills.nav.shortDigs = false;
+  if (o.noSealedEnd) skills.nav.sealedEnds = false;
   if (o.kept) {
     const kept = new Set(o.kept.map((c) => cellKey(c.x, c.y, c.z)));
     skills.nav.setBuildKept(() => kept);
@@ -525,6 +530,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
     ...(rep?.nearTicks !== undefined ? { nearTicks: rep.nearTicks } : {}),
     ...(rep?.corridor ? { corridor: `${rep.corridor.status ?? 'pending'} ${rep.corridor.requests}req ${rep.corridor.passed}passed ${rep.corridor.failed}failed` } : {}),
     planList: rep?.plans ?? [],
+    ...(rep?.sealed !== undefined ? { sealed: rep.sealed } : {}),
     log,
   };
   skills.dispose();

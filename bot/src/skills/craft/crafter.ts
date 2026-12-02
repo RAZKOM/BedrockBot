@@ -38,6 +38,7 @@ import type { CollectOptions, CollectResult } from '../collect/collect.ts';
 import type { DigOptions, DigResult } from '../dig/digger.ts';
 import { blockCenter, EYE_HEIGHT, faceToward, lookAngles } from '../dig/look.ts';
 import type { NavGoal } from '../nav/goals.ts';
+import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import { wireItemOf } from '../place/place.ts';
 import { isBuiltBlock } from '../terrain/classify.ts';
@@ -913,9 +914,11 @@ export class Crafter {
     for (const t of [...around, ...own.slice(0, 1).map((p) => ({ p }))]) {
       if (cancelled()) return undefined;
       this.phase = `walking to the crafting table at ${fmt(t.p)}`;
-      const r = await sk.goto({ type: 'getToBlock', p: t.p, reach: 3 }, { timeoutTicks: 600 });
+      // a table near the body: a near way only (nav/nearway.ts); one no short way reaches is skipped at once (the next one, or a new one set down)
+      const bound = nearBlockBound(this.d.loop.state.pos, t.p);
+      const r = await sk.goto({ type: 'getToBlock', p: t.p, reach: 3 }, { timeoutTicks: 600, ...bound });
       if (!r.ok) {
-        this.log.info(`craft: table at ${fmt(t.p)}: ${r.reason ?? 'unreachable'}`);
+        this.log.info(`craft: table at ${fmt(t.p)}: ${r.reason === 'unreachable' ? nearWalkWhy(r, bound.maxWay) : (r.reason ?? 'unreachable')}`);
         continue;
       }
       const again = this.nearbyTable() ?? this.ownTableInReach();
@@ -1092,7 +1095,7 @@ export class Crafter {
       }
       if (d > TABLE_REACH) {
         this.phase = `walking back to the crafting table at ${fmt(p)}`;
-        const w = await sk!.goto!({ type: 'getToBlock', p, reach: 3 }, { timeoutTicks: Math.max(400, Math.ceil(d * 30)) });
+        const w = await sk!.goto!({ type: 'getToBlock', p, reach: 3 }, { timeoutTicks: Math.max(400, Math.ceil(d * 30)), ...nearBlockBound(this.d.loop.state.pos, p) }); // a table no short way reaches is left standing
         if (!w.ok || cancelled()) {
           res.left.push(p);
           continue;

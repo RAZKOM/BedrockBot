@@ -7,6 +7,7 @@ import type { Logger } from '../../log.ts';
 import type { EnchantOutcome } from '../../skills/enchant/enchanter.ts';
 import { candidates, ENCHANTING_TABLE, enchantedRefusal, enchantText, LAPIS, lapisCarried, MAX_POWER, offerText, powerText, tableTakes, type EnchantAsk, type TablePower } from '../../skills/enchant/table.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
+import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
@@ -37,7 +38,8 @@ export interface EnchantDeps {
   /** Carried loose, in the carried boxes, at home (and whether home is in reach). */
   available(name: string): { loose: number; boxes: number; home: number; homeInReach: boolean };
   fetch(name: string, n: number, o: { cancelled: () => boolean; home: boolean }): Promise<{ loose: number; why?: string | undefined }>;
-  walkTo(p: Vec3, reach: number): Promise<boolean>;
+  /** A walk to within `reach` of `p` (bounded when `p` is near: nav/nearway.ts nearBlockBound): arrived, or why not. */
+  walkTo(p: Vec3, reach: number): Promise<NearWalk>;
   inReach(p: Vec3, reach: number): boolean;
   enchanter: { enchant(at: Vec3, slot: number, ask: EnchantAsk): Promise<EnchantOutcome> };
   /** The table's reach (skills/enchant/enchanter.ts TABLE_REACH). */
@@ -154,7 +156,8 @@ export class EnchantJob {
       table = d.find(ENCHANTING_TABLE, wp, WAYPOINT_NEAR)[0];
       if (!table) {
         this.phase = `walking to ${this.req.at}`;
-        if (!(await d.walkTo(wp, 3))) return fail(`could not get to the waypoint ${this.req.at}`);
+        const w = await d.walkTo(wp, 3);
+        if (!w.ok) return fail(`could not get to the waypoint ${this.req.at}: ${w.why}`);
         if (cancelled()) return fail('stopped');
         table = d.find(ENCHANTING_TABLE, wp, WAYPOINT_NEAR)[0];
       }
@@ -165,7 +168,8 @@ export class EnchantJob {
     }
     if (!d.inReach(table, d.reach)) {
       this.phase = `walking to the enchanting table at ${fmt(table)}`;
-      if (!(await d.walkTo(table, d.reach - 0.5))) return fail(`could not get to the enchanting table at ${fmt(table)}: no way there was found`);
+      const w = await d.walkTo(table, d.reach - 0.5);
+      if (!w.ok) return fail(`could not get to the enchanting table at ${fmt(table)}: ${w.why}`);
       if (cancelled()) return fail('stopped');
     }
     const power = d.power(table);

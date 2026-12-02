@@ -23,6 +23,7 @@ import { reasonWords } from '../tasks/process/result.ts';
 import { TradeProcess, type TradeJob, type TradeOutcome, type TradeProgress, type TradeRunner } from '../tasks/process/trade.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { navRemaining } from '../tasks/process/goto.ts';
+import { nearBlockBound, nearWalkWhy } from '../skills/nav/nearway.ts';
 import { packLines } from '../tasks/process/repair.ts'; // lines of at most REPLY_MAX
 import type { ProcessManager } from '../tasks/process/manager.ts';
 import type { Containers } from '../world/containers.ts';
@@ -460,9 +461,12 @@ export function registerTradeCommands(d: CommandDeps, extra: TradeExtra = {}): T
           return { id, runtimeId: e.runtimeId, feet: { ...e.pos } };
         }),
     walk: async (p, r, cancelled) => {
-      const res = await pve.mover.goto({ type: 'near', p, r }, { timeoutTicks: 2400, allowBreak: false, allowPlace: false, digWay: false, closeDoors: true, avoidFarmlandDrops: true });
+      // a villager near the body (`!trades near` reads those within READ_RADIUS): a near way only (nav/nearway.ts)
+      const bound = nearBlockBound(mob.position(), p);
+      const res = await pve.mover.goto({ type: 'near', p, r }, { timeoutTicks: 2400, allowBreak: false, allowPlace: false, digWay: false, closeDoors: true, avoidFarmlandDrops: true, ...bound });
       if (cancelled()) return { ok: false, reason: 'interrupted' };
-      return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+      if (res.ok) return { ok: true };
+      return { ok: false, reason: res.reason === 'unreachable' && bound.maxWay !== undefined ? nearWalkWhy(res, bound.maxWay) : res.reason };
     },
     fetch: async (item, n, cancelled) => {
       const s = supplyOf(d.task);

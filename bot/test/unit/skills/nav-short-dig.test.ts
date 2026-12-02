@@ -148,6 +148,56 @@ describe('a short walk that digs: the walk within the near bound, then the short
     expect(after.log.some((l) => l.includes('the short dig search found no whole way'))).toBe(true);
   });
 
+  // decisions/0072-reachability.md "Addendum: a goal with no way at all": the ore in a shell no goto digs (bedrock, or
+  // lava two blocks round its column: the stone between is beside lava), the body in its hole 6 blocks off. Before, the
+  // ladder ran to its end: 2 046 154 nodes (bedrock) and 1 992 096 (lava) at 500, 1 681 340 and 1 241 925 at 60, the
+  // same result and words (`no progress possible (no partial end 5+ blocks from the start; 91565 expanded, search limit hit)`)
+  const sealed = (wall: 'bedrock' | 'lava', far = false): Scene & { p: Vec3 } => {
+    const { bw, x, z, top } = ground(320, 128, 4, 10);
+    const v = bw.vox;
+    for (let y = top - 2; y <= top; y++) v.set(x, y, z, V.air);
+    const p = { x: x + (far ? 30 : 5), y: top - 4, z: z + 2 };
+    if (wall === 'bedrock') {
+      v.fill({ x: p.x - 1, y: p.y - 3, z: p.z - 1 }, { x: p.x + 1, y: p.y + 1, z: p.z + 1 }, V.bedrock);
+      v.fill({ x: p.x, y: p.y - 2, z: p.z }, { x: p.x, y: p.y, z: p.z }, V.stone);
+    } else {
+      v.fill({ x: p.x - 2, y: p.y - 4, z: p.z - 2 }, { x: p.x + 2, y: p.y + 2, z: p.z + 2 }, V.lava);
+      v.fill({ x: p.x - 1, y: p.y - 3, z: p.z - 1 }, { x: p.x + 1, y: p.y + 1, z: p.z + 1 }, V.stone);
+    }
+    return { bw, start: { x, y: top - 2, z }, goal: { type: 'any', goals: [three(p)] }, p };
+  };
+  const NO_PATH = /^no path \(exhaustive search, \d+ nodes expanded\)$/;
+  const NO_PROGRESS = /^no progress possible \(no partial end 5\+ blocks from the start; \d+ expanded, search limit hit\)$/;
+
+  for (const wall of ['bedrock', 'lava'] as const) {
+    it(`an ore sealed off by ${wall}: unreachable at the walk within the near bound, in its words; at 60 after one plain search`, async () => {
+      const r = await run(sealed(wall));
+      expect({ ok: r.ok, reason: r.reason, sealed: r.sealed }, r.log.join('\n')).toEqual({ ok: false, reason: 'unreachable', sealed: 3 });
+      expect(r.why).toMatch(NO_PATH);
+      expect(expanded(r)).toBeLessThan(5000);
+      expect(r.log.some((l) => l.includes('short dig search ('))).toBe(false);
+      const at60 = await run(sealed(wall), { digPenalty: 60 });
+      expect({ ok: at60.ok, reason: at60.reason, sealed: at60.sealed }, at60.log.join('\n')).toEqual({ ok: false, reason: 'unreachable', sealed: 3 });
+      expect(at60.why).toMatch(NO_PROGRESS);
+      expect(expanded(at60)).toBeLessThan(200_000);
+    });
+  }
+
+  it('an ore sealed off 30 blocks away: the plain search once, then the answer', async () => {
+    const r = await run(sealed('bedrock', true));
+    expect({ ok: r.ok, reason: r.reason, sealed: r.sealed }, r.log.join('\n')).toEqual({ ok: false, reason: 'unreachable', sealed: 3 });
+    expect(expanded(r)).toBeLessThan(200_000);
+  });
+
+  it('a `!goto` into a sealed cell ends as before: stopped short with the world cause and the same note', async () => {
+    const s = sealed('bedrock');
+    const p = s.p;
+    const r = await run({ ...s, goal: { type: 'block', p: { x: p.x, y: p.y - 1, z: p.z } } }, { gotoOpts: { explain: true, beside: true } });
+    expect({ ok: r.ok, reason: r.reason, cause: r.cause, sealed: r.sealed }, r.log.join('\n')).toEqual({ ok: false, reason: 'stopped short', cause: 'world', sealed: 3 });
+    expect(r.note).toMatch(/^6\.2 blocks from the goal's cell -?\d+,-?\d+,-?\d+ \(stone\): no walk, swim or dig gets nearer$/);
+    expect(expanded(r)).toBeLessThan(5000);
+  });
+
   it('goalDistance: the nearest member of an `any`; none for a goal with no place', () => {
     const from = { x: 0, y: 0, z: 0 };
     expect(goalDistance({ type: 'any', goals: [three({ x: 10, y: 0, z: 0 }), { type: 'block', p: { x: 3.7, y: 4.2, z: 0 } }, { type: 'xz', x: 1, z: 1 }] }, from)).toBe(5);
