@@ -22,6 +22,11 @@
 // `lavaNear` (60) at Chebyshev distance 1 (or 0) and `lavaFar` (8) at distance 2 (the largest one
 // counts, not the sum). Walking along a lava lake therefore keeps one free block between the body and
 // the lava when any detour exists (a cell at distance 1 costs as much as 17 sprinted blocks).
+//
+// docs/dev/inventory.md "A drop stays dropped": the bot's own thrown stacks (`throws`, skills/inventory/thrown.ts
+// throwSpots) are sources of radius THROWN_AVOID_R, horizontal like a mob's: the server hands a stack to a body that
+// passes within about a block, so a walk after a throw (the home chore going to the next chest) goes round it when a
+// short detour exists (a cell on the stack costs about 36 ticks, 10 sprinted blocks) and over it when there is none.
 import { classify, entityFeet } from '../combat/hostiles.ts';
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 
@@ -46,6 +51,8 @@ export interface AvoidanceCosts {
 }
 
 export const DEFAULT_AVOIDANCE_COSTS: Readonly<AvoidanceCosts> = Object.freeze({ base: 8, slope: 12, margin: 1, max: 80, mobHeight: 3, lavaNear: 60, lavaFar: 8 });
+/** The radius kept round each of the bot's own thrown stacks (the pickup reach, about 1 block, and half a body). */
+export const THROWN_AVOID_R = 1.3;
 /** lava within this many blocks of the bot becomes a source. */
 export const LAVA_RADIUS = 20;
 
@@ -68,6 +75,8 @@ export interface AvoidanceDeps {
   range?: number;
   /** the world to find lava in (an own LavaIndex around `origin`); omit for no lava costs. */
   lavaWorld?: LavaWorld;
+  /** where the bot's own thrown stacks lie (skills/inventory/thrown.ts throwSpots); omit for none. */
+  throws?: () => readonly Vec3[];
   costs?: Partial<AvoidanceCosts>;
 }
 
@@ -130,11 +139,14 @@ export class Avoidance {
   /** lava cells near the bot (when `lavaWorld` is given). */
   readonly lava: LavaIndex | undefined;
   /** Sources of the last snapshot (for logs and tests). */
-  last: { mobs: number; spawners: number; lava?: number } = { mobs: 0, spawners: 0 };
+  last: { mobs: number; spawners: number; lava?: number; throws?: number } = { mobs: 0, spawners: 0 };
+  /** the bot's own thrown stacks (AvoidanceDeps.throws); settable after construction by whoever owns them. */
+  throws: (() => readonly Vec3[]) | undefined;
 
   constructor(deps: AvoidanceDeps) {
     this.d = deps;
     this.c = { ...DEFAULT_AVOIDANCE_COSTS, ...deps.costs };
+    this.throws = deps.throws;
     this.lava = deps.lavaWorld ? new LavaIndex(deps.lavaWorld, deps.origin ?? (() => undefined)) : undefined;
   }
 
@@ -169,7 +181,12 @@ export class Avoidance {
       out.push({ x: p.x, y: p.y, z: p.z, r: 0, zone: 0, flat: false, lava: true });
       lava++;
     }
-    this.last = { mobs, spawners, ...(this.lava ? { lava } : {}) };
+    let throws = 0;
+    for (const p of this.throws?.() ?? []) {
+      out.push({ x: p.x, y: Math.floor(p.y + 1e-3), z: p.z, r: THROWN_AVOID_R, zone: THROWN_AVOID_R + this.c.margin, flat: true });
+      throws++;
+    }
+    this.last = { mobs, spawners, ...(this.lava ? { lava } : {}), ...(throws ? { throws } : {}) };
     return out;
   }
 

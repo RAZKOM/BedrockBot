@@ -20,6 +20,8 @@ import { buildHome, E2E, FEET_Y, homeCmd, prepareServer, privateArea, removeHome
 import type { Vec3 } from '../../src/world/types.ts';
 
 const F = FEET_Y;
+/** The pickup case's ground round the summon point: the kill, the loot and the junk thrown away again (a throw and the walk clear of it reach 8 more). */
+const LOOT_R = 24;
 const RUN = E2E && process.env.HOME_JUNK === '1';
 
 describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
@@ -65,8 +67,15 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     const b = await startHomeBot('Junk');
     bot = b;
     b.settings.set('autoUnload', 'off');
+    // the chests are read here, once: the chore's first scan of the session walks to them, and when it ran into the
+    // pickup case it took the bot home, 40 blocks from the pig (`kill pig: 0/1, no more within 32 blocks`)
+    b.home.chore.sessionScan = false;
     L = await buildHome(b, area);
     b.task.home!.set(L.home);
+    const from = b.said.length;
+    await b.command('!chests scan');
+    notes.push(`setup: ${await b.reply((s) => /^chests: \d+ within /.test(s), from, 120_000)}`);
+    b.home.chore.pending.clear(); // the double chest the bot placed was seen appear: read by the scan above
   }, 180_000);
 
   afterAll(async () => {
@@ -83,7 +92,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     const b = bot!;
     const spot = { x: area.x + 40, y: F, z: area.z };
     await teleport(b, { x: spot.x + 0.5, y: F, z: spot.z + 0.5 });
-    await b.truth.clearAround({ x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, 16);
+    await b.truth.clearAround({ x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, LOOT_R);
     await b.truth.ok('clear', [b.name]);
     await b.truth.ok('unequip', [b.name]).catch(() => undefined);
     await b.truth.ok('setslot', [b.name, 0, 'diamond_sword', 1]);
@@ -91,6 +100,9 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     await until(() => (carried(b, 'diamond_sword') === 1 && carried(b, 'bread') === 8 ? true : undefined), 10_000, 'the kit in the model');
     const pig = { x: spot.x + 3.5, y: F, z: spot.z + 0.5 };
     await b.truth.summon('pig', pig);
+    // a hit pig runs: once it died 15 blocks off, beyond the collect after the fight (8 around the kill), so the loot
+    // spawned here was never in its reach; slowed, it dies beside the loot as a mob that drops it would
+    await homeCmd('effect', '@e[type=pig]', 'slowness', '120', '255', 'true');
     const loot: [string, number, number, number][] = [
       ['iron_sword', 1, 3.2, 1.4],
       ['leather_chestplate', 1, 3.8, -0.6],
@@ -102,7 +114,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     ];
     for (const [name, n, dx, dz] of loot) await b.truth.ok('spawnitem', [spot.x + dx, F + 0.2, spot.z + dz, name, n]);
     await sleep(1500);
-    const before = await ground(b, { x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, 12);
+    const before = await ground(b, { x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, LOOT_R);
     notes.push(`pickup: on the ground before: ${JSON.stringify(before)}`);
     const from = b.said.length;
     const logFrom = b.logs.length;
@@ -113,7 +125,9 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     expect(killed).toBe('kill pig: 1/1 done');
     await until(() => (carried(b, 'coal') >= 3 && carried(b, 'bone') >= 2 ? true : undefined), 30_000, 'the coal and bones picked up').catch(() => undefined);
     await sleep(3000);
-    const after = await ground(b, { x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, 12);
+    const after = await ground(b, { x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, LOOT_R);
+    const me = b.built.mobility!.position();
+    notes.push(`pickup: the bot ${me ? Math.hypot(me.x - spot.x - 0.5, me.z - spot.z - 0.5).toFixed(1) : '?'} blocks from where the pig was summoned`);
     const have: Record<string, number> = Object.fromEntries(['coal', 'bone', 'gunpowder', 'porkchop', 'leather_chestplate', 'iron_sword', 'rotten_flesh', 'arrow'].map((n) => [n, carried(b, n)]));
     const worn = inv(b).window(120)?.slots.flatMap((x) => (x ? [x.name] : [])) ?? [];
     notes.push(`pickup: ${((Date.now() - t0) / 1000).toFixed(1)} s; said ${JSON.stringify(b.said.slice(from))}`);
@@ -129,7 +143,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     expect(after.iron_sword).toBe(1);
     expect(after.rotten_flesh).toBe(5);
     expect(after.arrow).toBe(6);
-    await b.truth.clearAround({ x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, 16);
+    await b.truth.clearAround({ x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, LOOT_R);
   }, 180_000);
 
   it('unload: junk is thrown away, never stored; the Sharpness sword, coal, bones and 8 membranes are stored', async () => {
@@ -214,7 +228,11 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     const c1 = await chests(b);
     const g = await ground(b, { x: l.home.x + 0.5, y: F, z: l.home.z + 0.5 }, 20);
     notes.push(`clean: ${((Date.now() - t0) / 1000).toFixed(1)} s; ${start} | ${end}`);
-    notes.push(`clean: chests after ${JSON.stringify(c1)}; on the ground ${JSON.stringify(g)}`);
+    const kept = Object.fromEntries(['phantom_membrane', 'rotten_flesh', 'string', 'iron_sword', 'leather_chestplate', 'golden_chestplate'].map((n) => [n, carried(b, n)]));
+    notes.push(`clean: chests after ${JSON.stringify(c1)}; on the ground ${JSON.stringify(g)}; carried ${JSON.stringify(kept)}`);
+    notes.push(`clean: log ${JSON.stringify(b.logs.filter((x) => /threw away|came back|unload junk: /.test(x)).slice(-12).map((x) => x.replace(/^\S+ /, '')))}`);
+    // what was thrown stays thrown: the walks between the chests never pick it back up (the throw lands away from them)
+    expect(kept).toEqual({ phantom_membrane: 0, rotten_flesh: 0, string: 0, iron_sword: 0, leather_chestplate: 0, golden_chestplate: 0 });
     expect(end).toMatch(/^unload junk: threw away .*\(from \d+ chests?\), \d+ in all$/);
     expect(c1.rotten_flesh ?? 0).toBe(0);
     expect(c1.string ?? 0).toBe(0);
