@@ -1277,11 +1277,16 @@ export class PveController {
   /**
    * Walk home as the low-priority home-return process (after a guard fight, at dawn, after a
    * respawn). `ifIdle`: only when no command is queued. Resolves `no_home` without a home point.
+   * `walkMax` (decision 0168, the trip home after a respawn): no walk from farther than this (blocks, level): resolves
+   * `far: ...` instead (the caller says why; a flight home is the wrapper's, chat/commands-fly.ts).
    */
-  returnHome(why: string, opts: { timeoutTicks?: number; ifIdle?: boolean } = {}): Promise<SkillResult> {
+  returnHome(why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number } = {}): Promise<SkillResult> {
     const home = this.d.home();
     if (!home) return Promise.resolve({ ok: false, reason: 'no_home' });
     if (opts.ifIdle && this.processes.userProcesses().length > 0) return Promise.resolve({ ok: false, reason: 'busy' });
+    const me = this.position();
+    const far = me ? Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) : 0;
+    if (opts.walkMax !== undefined && far > opts.walkMax) return Promise.resolve({ ok: false, reason: `far: ${Math.round(far)} blocks from home, more than ${opts.walkMax} to walk` });
     for (const p of this.processes.find('home')) this.processes.stop(p, 'replaced');
     this.log.info(`${why}: returning home to ${home.x} ${home.y} ${home.z}`);
     const p = new GotoProcess({

@@ -44,3 +44,26 @@ The offline measure of the art goes from 129 walks out of reach to 5 (none to a 
 (0.57 column blocks a placed cell, about 26 of 40 hours at the live rates): standing on the art or bridging along a
 strip, which would cut it, is not done (the drops beside a 1-wide strip are deeper than the stand rules allow). A kept
 tool wears towards the hard limit when nothing else digs; the owner's `mendAt` still keeps it from breaking.
+
+## Addendum (2026-12-02): a build never starves
+
+Point 10 never ran on a live map art: 0 food lines in 27 fetch rounds over two days, with 160 golden carrots in the home
+barrels. The rule measured the site from the box's middle, else from the plan's first cell; a file build has no box, and
+the art's first cell lay 17 blocks from home while its middle was about 170 away, so the site counted as near (under
+`STOCK_HOME_NEAR` 64) and the rule took nothing, silently. The food stock (decision 0139) refused too: at the site home
+was farther than 64. The bot starved for 25 minutes (the danger line said so), built on to 0.78 health, and died on the
+next round's takeoff (decision [0168](0168-no-takeoff-a-knock-kills.md)). In place of point 10:
+
+10. **Every fetch round at home takes food** from the home chests while fewer than `foodStock` points are carried,
+    wherever the site is, and so does a build's start fetch; the round keeps a slot for it. The log says what it took
+    (`build: food at home for fetch round 1 (0 food points carried, foodStock 40): took 10 cooked_beef from home`).
+11. **Under `foodMin` points carried the build's next step is a food step**: a trip home for food alone (a food round,
+    to twice the larger of `foodStock` and `foodMin`), when the home chests hold food and no food round came back
+    empty in the last 10 minutes; else an alert, once, and the build goes on. Boxed food counts as carried (the eater
+    takes it out by itself). The runner asks between two steps, on the ground and out of a column.
+12. **Starving at critical health with no food to be had, a build stops** (`stopped at N / M placed ...: starving with
+    no food at home or carried: put food in a home chest and !build resume`), its scaffold taken down, instead of
+    working on to death. A plain build (no fetch) has this stop too, not the rounds.
+
+No new setting: `foodMin` and `foodStock` are the food stock's own. Details are in [../build.md](../build.md) "Food
+through a build".

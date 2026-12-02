@@ -109,6 +109,12 @@ about 10`. Other reasons: `no elytra (I need one in the inventory or on my back)
 for a refill, a landing where the bot already is. The elytra is named before the rockets. Nothing is said with
 `autoFly` off or under `flyMin`.
 
+**No takeoff at a health a knock kills** (decision [0168](decisions/0168-no-takeoff-a-knock-kills.md)): under
+`fleeHealth` (8), and never under 6 (with `fleeHealth` 0), no flight takes off. A trip walks and says `walking to
+<goal> (300 blocks), not flying: health 3.0 is under 8: no takeoff (a knock at the takeoff or the landing would
+kill)`; its walk looks again on the way and flies once the health is back. `!fly` ends with the same reason before
+anything is moved. The elytra flee from a fight keeps its own rule.
+
 ## Taking off
 
 The bot takes off where the sky is clear for `flyTakeoffRun` (12) blocks ahead. Where it is not, it tries in turn:

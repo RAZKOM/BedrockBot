@@ -55,6 +55,21 @@ export interface RespawnOptions {
   historySize?: number;
 }
 
+/**
+ * decision 0168, docs/survival.md "After a respawn": the trip home after a respawn walks only from within this many blocks
+ * of home (level). Farther, it flies with the kit or the bot stays and says why (respawnFarLine). The trip home's walk
+ * has 6000 ticks (5 min: about 1 290 blocks on open ground at 4.3 a second), and the coarse layer finds a corridor only
+ * over chunks the bot has seen; a respawn at the world spawn 9 500 blocks from home walked on for hours.
+ */
+export const RESPAWN_WALK_MAX = 1000;
+/** After a respawn, the trip home waits up to this long for the server's health of the respawned body (ms). */
+export const RESPAWN_HEALTH_MS = 5000;
+
+/** The line a respawn too far to walk home says when no flight goes (`why`: the flight's refusal). */
+export function respawnFarLine(blocks: number, why: string): string {
+  return `I respawned ${Math.round(blocks)} blocks from home and cannot fly: ${why.replace(/^cannot fly: /, '')}; I stay here (bring me an elytra and rockets, or !home go to walk)`;
+}
+
 /** A hook run after each respawn; `signal` aborts when the bot dies again or disconnects. */
 export type RespawnHook = (feet: Vec3, death: DeathRecord | undefined, signal: AbortSignal) => Promise<void> | void;
 

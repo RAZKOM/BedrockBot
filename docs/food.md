@@ -56,6 +56,11 @@ The commands need walking on and are owner only; without walking they answer `<c
   on. 40 points is 5 cooked beef or 8 bread, about a night of healing. If nothing can be had it tries again 10 minutes
   later and the job goes on meanwhile; "nothing to hunt near home" counts only once the bot has seen home's area (at
   work farther out it looks again each second).
+- **Food through a build** (decision 0154 addendum; [build.md](build.md) "Food through a build"): the stock above
+  refills only within 64 blocks of home, so a build looks after its own food wherever its site is. Each fetch round at
+  home takes food while fewer than `foodStock` points are carried. Under `foodMin` points carried the build's next step
+  is a trip home for food alone; with no food at home it says so once and goes on. Starving (the food bar at 0) at
+  health 6 or less with no food to be had, the build stops and says why instead of working on to death.
 - **Cooking after a hunt**: only at a furnace or smoker within 32 blocks of where the hunt ended; far from home it
   keeps the raw meat (`!cook` at home cooks it). With no furnace near home and `cookFurnace` on, it crafts one from 8
   cobblestone and sets it down by home.
@@ -120,6 +125,10 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `breed: no two cows ready within 16 blocks (babies, and parents fed in the last 5 minutes, do not count)` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence |
 | `breed: the cows did not take the food` | the animals refused; try again later |
 | `breed: stopped after 0/1 pairs` | `!stop` or another command ended it |
+| `food while building <label>: 0 food points carried (under foodMin 10), and the home chests hold no food: put food in a home chest (...)` | a build ran low and home has no food (by the chest memory; `!chests scan` reads them again); the build goes on |
+| `food while building <label>: ..., and the last trip home for food brought none: bring me food (...)` | a food round found less than the chests were thought to hold; no food round again for 10 minutes |
+| `food while building <label>: ..., and this build makes no trip home for food (...): bring me food (...)` | a build of one section with all its blocks in hand makes no rounds; bring it food |
+| `build <label>: stopped at N / M placed ...: starving with no food at home or carried: put food in a home chest and !build resume` | the bot starved at health 6 or less with no food anywhere it could get; give it food or put some at home, then `!build resume` |
 | `!food status` shows `no hunt at time of day 11400 (...)` or `no hunt 200 blocks from home (within 64 only)` | the chore hunts only by day with time to come back and near home; your own `!food` is not held to this |
 
 ## What it does not do
@@ -131,4 +140,4 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 - It waits at the furnace while it cooks; it does not load the furnace and come back later.
 
 How it works: [dev/food.md](dev/food.md). Decisions 0019 (hunting and cooking), 0027 (herds, pens, breeding), 0139
-(food through a long job).
+(food through a long job), 0154's addendum (food through a build).

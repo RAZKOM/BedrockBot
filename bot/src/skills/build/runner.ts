@@ -51,6 +51,7 @@ import { comesBack, isSource, isWaterBlock } from './water.ts';
 import { MISSING_REASON } from './skip.ts'; // Track B6
 import { chooseLanding, DOWN_CELLS, DOWN_RADIUS, heightOver, landings, standsFrom, STEP_DROP, WATER_DROP_MAX, type DropResult } from './descent.ts'; // Track B22
 import { boxDropSafe } from '../supply/boxes.ts'; // decision 0167
+import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
@@ -158,6 +159,12 @@ export interface RunnerDeps {
    * it came down. Box work with no cell beside the bot where a box's drop stays in reach asks it when no walk gets to one.
    */
   down?: (() => Promise<boolean>) | undefined;
+  /**
+   * decision 0154 addendum (food.ts buildFoodStep): asked between two steps. `round`: off a column and standing, the run
+   * ends `restock` with `food` (the job's food round brings food from home, then the run goes on at the same step);
+   * `stop`: the run stops with its reason, the scaffold taken down; `alert` and undefined: it goes on.
+   */
+  food?: (() => BuildFoodStep | undefined) | undefined;
   log?: Logger;
 }
 
@@ -250,13 +257,13 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox' | 'down'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox' | 'down' | 'food'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
 // no inventory slot takes it out and no carried box takes anything in; the round parks at home what the stretch does
-// not place)
-export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[]; room?: boolean } | { state: 'again' };
+// not place; decision 0154 addendum: `food`, a food round, for food alone)
+export type RunnerEnd = { state: 'done' } | { state: 'stopped'; reason: string } | { state: 'paused' } | { state: 'restock'; items: string[]; room?: boolean; food?: boolean } | { state: 'again' };
 
 /**
  * Track B3: what a build process drives: one runner, or a large build's job (job.ts) of one runner a section.
@@ -699,6 +706,10 @@ export class BuildRunner implements BuildWork {
       if (this.index === 0 && this.plan.scaffoldPeak > 0) await this.topUpScaffold(this.plan.scaffoldPeak, epoch); // Track BJ
       while (this.index < this.plan.steps.length) {
         if (epoch !== this.epoch) return { state: 'paused' };
+        // decision 0154 addendum: food before the next step (a food round off a column, or a stop before starving to death)
+        const food = this.d.food?.();
+        if (food?.kind === 'stop') return await this.stopCleaning(food.why, epoch);
+        if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround()) return { state: 'restock', items: [], food: true };
         const step = this.plan.steps[this.index]!;
         // Track B11: a column climbed again for its waiting cells passes what it did the first time
         if (this.finished.has(this.index) && this.doneBefore(step)) {

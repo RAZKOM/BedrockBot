@@ -70,6 +70,7 @@ import { takeoffWet } from '../skills/fly/takeoff-water.ts';
 import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts';
 import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // fleeToward
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { takeoffHealthWhy } from '../skills/fly/health.ts'; // decision 0168
 
 export const FLY_COMMANDS = ['fly', 'land'] as const;
 
@@ -822,6 +823,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       prone: () => loop.state.prone === true,
       unprone: () => (skills as { unprone?: () => Promise<{ ok: boolean; dug: string[]; why?: string }> }).unprone?.() ?? Promise.resolve({ ok: false, dug: [], why: 'no digging' }),
       say: (m) => d.chat.say(m),
+      health: () => (world.self.healthKnown === false ? undefined : world.self.health), // decision 0168: the takeoff's floor
       restock: (item, n) => restockFromBoxes(d.task, item, n),
       elytra: (distance, hold, climb, over, arrive) => spareFor(distance, false, hold, climb, over, arrive), // the climb, the cruise's height and the arrival of the second check
       ...(routeOn() ? { route: { grid: routeGrid, plan: routePlanner } } : {}),
@@ -1318,6 +1320,9 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
     // a refusal of a trip farther than flyMin is recorded with why (decline: the trip says it once, sayWalk)
     const over = distance > d.settings.get('flyMin');
     const refuse = (why: string): undefined => (over ? decline(label, why, o.quiet) : undefined);
+    // decision 0168: no takeoff a knock kills (the trip walks; its re-checks fly once the health is back over the floor)
+    const hurt = takeoffHealthWhy(world.self.healthKnown === false ? undefined : world.self.health, d.settings.get('fleeHealth'));
+    if (hurt) return refuse(hurt);
     const spare = await spareFor(distance, o.walking === true); // a better elytra to hand first (nothing moves while a walk runs)
     let k = readKit(inv, memory());
     const boxed = supplyOf(d.task)?.carried(ROCKET) ?? 0; // rockets in the other carried boxes come out before the takeoff
@@ -1413,7 +1418,8 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   const afterFlight = (r: FlyOutcome, walk: () => Promise<SkillResult>): Promise<SkillResult> => {
     // no_glide too: the server let no glide start (rockets that fired nothing at the takeoff; the Realm, 2026-11-09, the trip
     // home ended there 520 blocks short): the walk goes on and looks for another takeoff on the way
-    if (r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_glide' || r.reason?.startsWith('fly: no open sky')) return walk();
+    // (decision 0168: and a takeoff the health refused: the trip walks)
+    if (r.ok || r.reason === 'landed_off' || r.reason === 'roof' || r.reason === 'no_landing' || r.reason === 'no_glide' || r.reason?.startsWith('fly: no open sky') || r.reason?.startsWith('fly: health ')) return walk();
     if (r.reason === 'interrupted' || r.reason === 'replaced') return Promise.resolve({ ok: false, reason: 'interrupted' });
     // the elytra did not cover the trip after all (the count with the elytra on the back), or the flight came down
     // on the worn landing short of its goal: the body stands on safe ground and the trip goes on on foot, said once
@@ -2159,12 +2165,29 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
   // the trips home the bot makes by itself (dawn, respawn, after a guard fight, after a food or branch mining job): they
   // fly too, over flyMin, as the low-priority home return (the owner: far from home it walked the whole way back)
   const returnHome0 = pve.returnHome.bind(pve);
-  pve.returnHome = async (why: string, opts: { timeoutTicks?: number; ifIdle?: boolean } = {}): Promise<SkillResult> => {
+  pve.returnHome = async (why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number } = {}): Promise<SkillResult> => {
     const h = task.home?.get();
     if (!h || controller.active) return returnHome0(why, opts);
     const busy = (): boolean => !!opts.ifIdle && processes.userProcesses().length > 0;
     if (busy()) return { ok: false, reason: 'busy' };
     const goal = { x: Math.floor(h.x), y: Math.floor(h.y), z: Math.floor(h.z) };
+    // decision 0168: a trip home farther than `walkMax` (after a respawn) is flown or not made: nothing says it walks,
+    // and the reason it cannot fly is the answer (the caller says it)
+    const from = position();
+    if (opts.walkMax !== undefined && from && hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) > opts.walkMax) {
+      declined = undefined;
+      const far = await autoFly(goal, 'home', 1, { site: false, quiet: true, auto: true });
+      if (far?.kind !== 'fly' || controller.active) {
+        const no = far?.kind === 'walk_out' ? far.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '') : (declined ?? (d.settings.get('autoFly') ? 'no flight was found' : 'autoFly is off'));
+        declined = undefined;
+        return { ok: false, reason: `cannot fly: ${no}` };
+      }
+      if (busy()) return { ok: false, reason: 'busy' };
+      for (const p of processes.find('home')) processes.stop(p, 'replaced');
+      log.info(`${why}: flying home to ${goal.x} ${goal.y} ${goal.z} (${far.line})`);
+      const r = await start(far.target, { home: true }).result;
+      return afterFlight(r, () => returnHome0(why, { ...opts, ifIdle: false }));
+    }
     const f = await tripFly(goal, 'home', 1, { site: false, quiet: true, auto: true }); // a refusal says why (sayWalk)
     // (and a closed sky, which the trip home does not walk out of: said too)
     if (f?.kind === 'walk_out') {
@@ -2604,6 +2627,12 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         const noRefill = refillRefusal(k);
         if (noRefill) {
           reply(noRefill, 'quiet');
+          return;
+        }
+        // decision 0168: the health under the takeoff's floor: the reason alone (the FlyProcess would refuse it after `flying to`)
+        const hurt = takeoffHealthWhy(world.self.healthKnown === false ? undefined : world.self.health, d.settings.get('fleeHealth'));
+        if (hurt) {
+          reply(`fly: ${hurt}`, 'quiet');
           return;
         }
         const f = await planFlight(from, t.goal, t.label, t.half, true);

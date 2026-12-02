@@ -15,7 +15,8 @@ import type { PlanOptions } from '../../../src/skills/build/plan.ts';
 import { reachableStands } from '../../../src/skills/build/sim.ts';
 import { key } from '../../../src/skills/build/types.ts';
 import { keptForMending } from '../../../src/skills/items/wear.ts';
-import { farFoodTakes, freshTool } from '../../../src/chat/commands-build.ts';
+import { freshTool } from '../../../src/chat/commands-build.ts';
+import { homeFoodTakes } from '../../../src/skills/build/food.ts';
 import type { ItemStack } from '../../../src/world/types.ts';
 import { nextFetchStep, type Bill, type FetchNow } from '../../../src/skills/build/bill.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
@@ -237,21 +238,19 @@ describe('Track B21: a round takes for the sections ahead', () => {
   });
 });
 
-describe('Track B21: a far site keeps its food', () => {
-  const home = { x: 0, y: 64, z: 0 };
+describe('Track B21: a site keeps its food through the rounds (decision 0154 addendum: wherever the site is)', () => {
   const homeFood = new Map([
     ['cooked_beef', 30],
     ['bread', 20],
   ]);
-  it('under foodStock and farther than the chore reaches: the round takes food from home, the best first', () => {
-    expect(farFoodTakes({ points: 0, stock: 40, site: { x: 250, y: 64, z: 0 }, home, homeFood })).toEqual({ cooked_beef: 10 });
-    expect(farFoodTakes({ points: 30, stock: 40, site: { x: 250, y: 64, z: 0 }, home, homeFood })).toEqual({ cooked_beef: 7 });
+  it('under foodStock: the round takes food from home, the best first, up to twice the stock', () => {
+    expect(homeFoodTakes({ points: 0, stock: 40, homeFood })).toEqual({ cooked_beef: 10 });
+    expect(homeFoodTakes({ points: 30, stock: 40, homeFood })).toEqual({ cooked_beef: 7 });
   });
-  it('near home, with enough carried, foodStock 0 or no home: nothing', () => {
-    expect(farFoodTakes({ points: 0, stock: 40, site: { x: 40, y: 64, z: 0 }, home, homeFood })).toEqual({});
-    expect(farFoodTakes({ points: 40, stock: 40, site: { x: 250, y: 64, z: 0 }, home, homeFood })).toEqual({});
-    expect(farFoodTakes({ points: 0, stock: 0, site: { x: 250, y: 64, z: 0 }, home, homeFood })).toEqual({});
-    expect(farFoodTakes({ points: 0, stock: 40, site: { x: 250, y: 64, z: 0 }, home: undefined, homeFood })).toEqual({});
+  it('with enough carried, foodStock 0 or no food at home: nothing', () => {
+    expect(homeFoodTakes({ points: 40, stock: 40, homeFood })).toEqual({});
+    expect(homeFoodTakes({ points: 0, stock: 0, homeFood })).toEqual({});
+    expect(homeFoodTakes({ points: 0, stock: 40, homeFood: new Map([['rotten_flesh', 64]]) })).toEqual({});
   });
 });
 
