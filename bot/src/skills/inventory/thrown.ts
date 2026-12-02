@@ -22,6 +22,11 @@
 //      first (the stash step, the room chore, the keeper's junk at 36 of 36) and leaves that kind alone there, so a
 //      throw and its pickup cannot loop (the Realm 2026-12-01: a mine threw the same 3 dirt and 1 wheat seeds 18 times
 //      in 48 s and got nowhere). An owner's `!drop` is not asked: it is a person's order.
+//   4. a job that walks on after a throw (`!unload junk` goes from chest to chest at home) names the places it goes to
+//      (`ThrowAwayDeps.clearOf`): the throw lands away from them, so the next walk does not pass over it and hand it
+//      back (bds-home: the membranes thrown at the barrel were picked up on the walk to the next chest and kept, while
+//      the reply said they were thrown away). What came back all the same is counted (`ThrownItems.returned`), so a
+//      reply can say it.
 import type { EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -42,6 +47,12 @@ export const THROW_CLEAR_R = 3;
 export const THROWN_BACK_MS = 2 * 60_000;
 /** ... within this many blocks (sideways) of where it was thrown: the walk away is 4, a job's few steps more. */
 export const THROWN_BACK_R = 8;
+/** Where a throw is taken to land, in blocks from the feet along its direction (it is aimed 4 out, a little up). */
+export const THROW_LAND = 3;
+/** A place to keep clear nearer the feet than this is the one the job stands at now: it is not judged (blocks). */
+export const THROW_HERE_R = 2.5;
+/** ... and one farther than this is not on the next few steps (a throw in the field far from home): not judged either. */
+export const THROW_NEAR_R = 16;
 
 interface Pending {
   name: string;
@@ -56,6 +67,8 @@ export class ThrownItems {
   private readonly ids = new Map<bigint, { name: string; count: number; until: number; at: Vec3 | undefined }>();
   /** Kinds the bot picked back up after throwing them: where they were thrown, until when they stay unthrown there. */
   private readonly back: { name: string; at: Vec3 | undefined; until: number }[] = [];
+  /** Items of the bot's own throws it picked back up, by name, since it started (never trimmed: callers take differences). */
+  private readonly returnedBy = new Map<string, number>();
   private readonly now: () => number;
   private readonly position: () => Vec3 | undefined;
   readonly stats = { expected: 0, matched: 0, back: 0 };
@@ -101,6 +114,7 @@ export class ThrownItems {
     if (!x) return;
     this.ids.delete(runtimeId);
     if (!byBot || x.until <= this.now()) return;
+    this.returnedBy.set(x.name, (this.returnedBy.get(x.name) ?? 0) + x.count);
     this.back.push({ name: x.name, at: x.at ?? this.position(), until: this.now() + THROWN_BACK_MS });
     this.stats.back++;
   }
@@ -113,10 +127,22 @@ export class ThrownItems {
     return this.back.some((b) => b.name === n && (!b.at || !at || Math.hypot(b.at.x - at.x, b.at.z - at.z) <= THROWN_BACK_R));
   }
 
+  /** Items of its own throws the bot picked back up, by name, since it started: a job takes the difference over its run. */
+  returned(): ReadonlyMap<string, number> {
+    return new Map(this.returnedBy);
+  }
+
   /** The runtime ids thrown and still remembered. */
   list(): bigint[] {
     this.trim(this.now());
     return [...this.ids.keys()];
+  }
+
+  /** The runtime ids thrown within the last `ms` (the ones a walk keeps off: THROWN_BACK_MS, as long as `cameBack` holds). */
+  recent(ms: number = THROWN_BACK_MS): bigint[] {
+    const t = this.now();
+    this.trim(t);
+    return [...this.ids].flatMap(([id, x]) => (x.until - THROWN_KEEP_MS > t - ms ? [id] : []));
   }
 
   private trim(t: number): void {
@@ -128,6 +154,53 @@ export class ThrownItems {
 }
 
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
+
+/**
+ * Where the bot's own recent throws lie (ThrownItems.recent, the item actors still on the ground): the planner keeps a
+ * walk off them (nav/avoidance.ts AvoidanceDeps.throws), so the walk after a throw does not hand them back.
+ */
+export function throwSpots(t: ThrownItems | undefined, entities: ReadonlyMap<bigint, EntityInfo>): Vec3[] {
+  return (t?.recent() ?? []).flatMap((id) => {
+    const e = entities.get(id);
+    return e ? [e.pos] : [];
+  });
+}
+
+/** A report's `dropped` less what came back and is still carried (`back`, returnedSince): what really stays thrown (the line counts it). */
+export function lessReturned<T extends { dropped?: { name: string; count: number }[] }>(rep: T, back: readonly { name: string; count: number }[]): T {
+  if (back.length === 0 || !rep.dropped) return rep;
+  const dropped = rep.dropped.map((d) => ({ ...d }));
+  for (const b of back) {
+    let left = b.count;
+    for (const d of dropped) {
+      if (d.name !== b.name || left <= 0) continue;
+      const n = Math.min(left, d.count);
+      d.count -= n;
+      left -= n;
+    }
+  }
+  return { ...rep, dropped }; // a kind that all came back stays, at 0: `threw away 0 phantom_membrane`, then why
+}
+
+/**
+ * What of its own throws the bot picked back up since `before` (a snapshot of ThrownItems.returned) and still carries
+ * (`carried`: the inventory's count), by name.
+ */
+export function returnedSince(t: ThrownItems | undefined, before: ReadonlyMap<string, number> | undefined, carried: (name: string) => number): { name: string; count: number }[] {
+  if (!t || !before) return [];
+  return [...t.returned()].flatMap(([name, n]) => {
+    const count = Math.min(n - (before.get(name) ?? 0), carried(name));
+    return count > 0 ? [{ name, count }] : [];
+  });
+}
+
+/** A job's reply with what came back added: `...; 4 phantom_membrane came back to me on my way and I still carry it (!drop phantom_membrane)`. */
+export function withReturned(line: string, back: readonly { name: string; count: number }[]): string {
+  if (back.length === 0) return line;
+  const what = back.map((b) => `${b.count} ${b.name}`).join(', ');
+  const full = `${line}; ${what} came back to me on my way and I still carry ${back.length === 1 && back[0]!.count === 1 ? 'it' : 'them'} (!drop ${back[0]!.name})`;
+  return Buffer.byteLength(full) <= 256 ? full : `${line}; ${what} came back to me`;
+}
 
 /** An item actor at `p` spawned at the body standing at `feet` (unknown feet: yes). */
 function spawnedAt(p: Vec3, feet: Vec3 | undefined): boolean {
@@ -163,9 +236,11 @@ const DIRS: readonly { x: number; z: number }[] = [
 
 /**
  * A direction to throw in from `feet`: no block (and nothing unloaded) within 3 cells at the feet and the head, so the
- * items fly away and do not bounce back; one whose opposite is free too first (the body steps back that way).
+ * items fly away and do not bounce back. With places to keep clear (`clear`: block positions the job walks to next;
+ * those within THROW_HERE_R of the feet left out), the one whose landing point (THROW_LAND out) is farthest from the
+ * nearest of them; then one whose opposite is free too (the body steps back that way).
  */
-export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3): { x: number; z: number } | undefined {
+export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: Vec3, clear: readonly Vec3[] = []): { x: number; z: number } | undefined {
   const fy = Math.floor(feet.y + 1e-6);
   const free = (d: { x: number; z: number }, n: number): boolean => {
     for (let k = 1; k <= n; k++)
@@ -176,7 +251,15 @@ export function throwDirection(solidAt: (p: Vec3) => boolean | undefined, feet: 
     return true;
   };
   const open = DIRS.filter((d) => free(d, 3));
-  return open.find((d) => free({ x: -d.x, z: -d.z }, 2)) ?? open[0];
+  const away = clear.map((p) => ({ x: p.x + 0.5, z: p.z + 0.5 })).filter((p) => {
+    const r = Math.hypot(p.x - feet.x, p.z - feet.z);
+    return r >= THROW_HERE_R && r <= THROW_NEAR_R;
+  });
+  // the landing point's distance to the nearest place kept clear (none: Infinity, every direction ties)
+  const room = (d: { x: number; z: number }): number => Math.min(...away.map((p) => Math.hypot(feet.x + d.x * THROW_LAND - p.x, feet.z + d.z * THROW_LAND - p.z)));
+  const best = Math.max(...open.map(room));
+  const top = open.filter((d) => room(d) >= best - 0.1);
+  return top.find((d) => free({ x: -d.x, z: -d.z }, 2)) ?? top[0];
 }
 
 export interface ThrowAwayDeps {
@@ -191,6 +274,8 @@ export interface ThrowAwayDeps {
   thrown(): ThrownItems | undefined;
   entities(): ReadonlyMap<bigint, EntityInfo>;
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>;
+  /** Block positions the job walks to after the throw (`!unload junk`: the home's containers): the throw lands away from them. */
+  clearOf?(): readonly Vec3[];
 }
 
 export interface ThrowAwayResult {
@@ -231,7 +316,7 @@ export function throwDeps(mob: ThrowBody, thrown: () => ThrownItems | undefined,
 /** Face a free direction, drop, and walk out of reach of what was thrown (see the file comment). */
 export async function throwAway(d: ThrowAwayDeps): Promise<ThrowAwayResult> {
   const feet = d.position();
-  const dir = feet ? throwDirection((p) => d.solidAt(p), feet) : undefined;
+  const dir = feet ? throwDirection((p) => d.solidAt(p), feet, d.clearOf?.() ?? []) : undefined;
   if (feet && dir) {
     // a little above the eye, 4 blocks out: the throw carries further than looking straight ahead
     await d.lookAt({ x: feet.x + dir.x * 4, y: feet.y + 1.62 + 1.2, z: feet.z + dir.z * 4 });

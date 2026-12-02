@@ -188,6 +188,7 @@ afresh for every main plan (plan-ahead segments reuse the main plan's snapshot) 
 |---|---|---|---|
 | hostile mob (`classify` = hostile, never players, not the current combat target) | horizontal from the cell centre to the mob's feet, only within 3 blocks of height | `avoidMobRadius` (4) | `8 + 12 x (r + 1 - d)` for d < r + 1, at most 80 |
 | spawner (`mob_spawner`, `trial_spawner`) | 3D from the cell centre to the block centre | `avoidSpawnerRadius` (8) | same |
+| the bot's own thrown stack of the last 2 minutes (`Avoidance.throws`, inventory/thrown.ts `throwSpots`) | horizontal, within 3 blocks of height | `THROWN_AVOID_R` (1.3) | same (about 36 ticks on the stack) |
 
 A sprinted block costs 3.56 ticks, so crossing the middle of a spawner zone costs about 1 100 extra ticks (any detour
 shorter than about 300 blocks wins), one cell at the edge 8 to 20 ticks. A goal inside a zone stays reachable

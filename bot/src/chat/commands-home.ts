@@ -51,7 +51,7 @@ import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { throwAway } from '../skills/inventory/thrown.ts';
+import { lessReturned, returnedSince, throwAway, throwSpots, withReturned } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
@@ -139,6 +139,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     if (!k) return { dropped: [], reason: 'no survival kit' };
     const orders = all.filter((o) => !k.thrown?.cameBack(o.name)); // picked back up after a throw near here: not thrown again here
     if (orders.length === 0) return { dropped: [], reason: 'it came back after the last throw here' };
+    k.avoidance.throws ??= () => throwSpots(k.thrown, world.entities); // every walk keeps off the bot's own recent throws
     const dropped: { name: string; count: number }[] = [];
     let why: string | undefined;
     const r = await throwAway({
@@ -163,9 +164,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       thrown: () => k.thrown,
       entities: () => world.entities,
       goto: (g, o) => mob.skills.goto(g, o),
+      clearOf: () => logistics.records(), // the home's containers: the next walk goes there, the throw lands away from them
     });
     if (r.dropped > 0) log.info(`inventory: threw away ${r.dropped} junk: ${r.seen} item${r.seen === 1 ? '' : 's'} seen thrown${r.away ? `, walked out of reach: ${r.away}` : ''}`);
     return { dropped, ...(why ? { reason: why } : {}) };
+  };
+  // what of the bot's own throws it picked back up from now on and still carries (skills/inventory/thrown.ts returnedSince)
+  const backFrom = (): (() => { name: string; count: number }[]) => {
+    const t = survivalKitOf(d.task)?.thrown;
+    const before = t?.returned();
+    return () => returnedSince(t, before, (n) => world.inventory.count(n));
   };
   let closes = 0; // decision 0145: the connection's closes so far (a scan's session)
   const building = (): boolean => buildRuns(processes, d.task); // decision 0166
@@ -429,13 +437,15 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         // decision 0137: the junk out of the home chests and thrown away
         reply(`unload junk: taking the junk out of ${known} known container${known === 1 ? '' : 's'} and throwing it away${processes.paused ? ' (held: !resume)' : ''}`);
         const p = start({ kind: 'unload', junk: true });
-        void p.result.then((r) => reply(r?.kind === 'unload' ? junkCleanLine(r.report) : 'unload junk: stopped', 'quiet'));
+        const back = backFrom(); // a throw picked back up on the way is said, not counted as gone
+        void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(junkCleanLine(lessReturned(r.report, back())), back()) : 'unload junk: stopped', 'quiet'));
         return;
       }
       const load = logistics.load();
       reply(`unloading ${load.stacks} stack${load.stacks === 1 ? '' : 's'}${load.fullBoxes ? ` and ${load.fullBoxes} full shulker box${load.fullBoxes === 1 ? '' : 'es'}` : ''} into ${known} known container${known === 1 ? '' : 's'}${processes.paused ? ' (held: !resume)' : ''}`);
       const p = start({ kind: 'unload', all: a === 'all' });
-      void p.result.then((r) => reply(r?.kind === 'unload' ? unloadLine(r.report) : 'unload: stopped', 'quiet'));
+      const back = backFrom();
+      void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(unloadLine(lessReturned(r.report, back())), back()) : 'unload: stopped', 'quiet'));
     },
   });
 

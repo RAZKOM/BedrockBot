@@ -10,7 +10,8 @@
 //             their reasons; the scan line has the counts; `!chests unreachable` lists them; `!chests`
 //             counts them apart
 //   walk 0    `!set homeChestWalk 0` and `!chests scan`: radius only, the far chest is read too (the walled
-//             ones stay unreachable: their walks fail)
+//             ones stay unreachable: their walks fail); `!chests scan` reads every chest again, the 3 read a
+//             minute before too (decision 0131: a chest may have changed since), so it reads 4
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
@@ -158,6 +159,7 @@ describe.skipIf(!E2E)('@bds home: containers by walking distance (Track AN)', ()
     const from = b.said.length;
     await b.command('!set homeChestWalk 0');
     expect(await b.reply((s) => s.startsWith('homeChestWalk = '), from)).toMatch(/^homeChestWalk = 0/);
+    const readBefore = Object.fromEntries(Object.entries({ a: l.a, b: l.b, pillar: l.pillar }).map(([k, p]) => [k, b.home.memory().get(p)?.readAt ?? 0]));
     const f2 = b.said.length;
     const t0 = Date.now();
     await b.command('!chests scan');
@@ -169,7 +171,9 @@ describe.skipIf(!E2E)('@bds home: containers by walking distance (Track AN)', ()
     expect(mem.get(l.far)!.unreachable).toBeUndefined();
     expect(mem.get(l.walledA)!.unreachable).toMatch(/^goto: /);
     expect(mem.get(l.walledB)!.unreachable).toMatch(/^goto: /);
-    expect(end).toMatch(/^chests: 6 within 16 blocks, read 1, 2 unreachable, 3 read less than 10 min ago, in \d+(\.\d)? s$/);
+    // the 3 read by the first case are read again (forced), not skipped as read less than 10 min ago
+    for (const [what, p] of Object.entries({ a: l.a, b: l.b, pillar: l.pillar })) expect(mem.get(p)!.readAt, what).toBeGreaterThan(readBefore[what]!);
+    expect(end).toMatch(/^chests: 6 within 16 blocks, read 4, 2 unreachable, in \d+(\.\d)? s$/);
     notes.push(`walled: ${mem.get(l.walledA)!.unreachable} / ${mem.get(l.walledB)!.unreachable}; far: read ${chestKey(l.far)}`);
     b.settings.reset('homeChestWalk');
   }, 300_000);
