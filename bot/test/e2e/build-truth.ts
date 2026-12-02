@@ -5,7 +5,8 @@
 // from its own temporary folder, in its own random area, and removes what it built at the end.
 //
 // Env: BUILD_BDS_HOST (127.0.0.1), BUILD_BDS_PORT (19200), BUILD_BDS_CONTAINER (bds-build); game version
-// and transport from env.ts (BOT_VERSION, BDS_TRANSPORT); BUILD_VERBOSE=1 logs the bot's lines.
+// and transport from env.ts (BOT_VERSION, BDS_TRANSPORT); BUILD_VERBOSE=1 logs the bot's lines; BUILD_LIVE_NAV=1 walks
+// with the owner's live settings (allowBreak, allowPlace, digPenalty 500) where the test sets none of them.
 import { randomInt } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { Chat, parseOwners } from '../../src/chat/chat.ts';
@@ -179,6 +180,7 @@ export async function startBuildBot(prefix: string, builds: string, options: Par
   const common: CommonTaskOptions = { nudgeIntervalS: 240, heartbeat: false, home: undefined, shelter: undefined, walk: true, respawnDelayMs: 1000, ...options };
   const settings = new RuntimeSettings();
   for (const [k, v] of Object.entries(extra.settings ?? {})) settings.set(k as Parameters<RuntimeSettings['set']>[0], v);
+  if (process.env.BUILD_LIVE_NAV === '1') for (const [k, v] of [['allowBreak', true], ['allowPlace', true], ['digPenalty', 500]] as const) if (!(k in (extra.settings ?? {}))) settings.set(k, v);
   const logs: string[] = [];
   const ref: { task?: WalkingTask } = {};
   const built = buildTaskContext({

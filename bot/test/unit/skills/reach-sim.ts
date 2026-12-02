@@ -20,13 +20,14 @@ import { BotSkills } from '../../../src/skills/index.ts';
 import type { NavActions } from '../../../src/skills/nav/actions.ts';
 import { Avoidance } from '../../../src/skills/nav/avoidance.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
-import type { NavGotoOptions } from '../../../src/skills/nav/navigator.ts';
+import type { GotoReport, NavGotoOptions } from '../../../src/skills/nav/navigator.ts';
 import type { BenchPair, BenchWorld } from '../../../src/skills/nav/bench/worlds.ts';
 import { MIN_Y, V, VOX_BLOCKS, isDoor, isDoorLower, isGravityVox, toggledDoor, type Vox } from '../../../src/skills/nav/bench/vox.ts';
 import type { SkillResult } from '../../../src/skills/types.ts';
 import { WorldCache } from '../../../src/world/cache/index.ts';
 import { World } from '../../../src/world/index.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
+import { cellKey } from '../../../src/skills/nav/grid.ts';
 import { encodeSubChunk, fillSection, readyRegistry, recordedLogin, ReplaySource } from '../world/helpers.ts';
 import { workNow } from '../setup.ts';
 import { harness } from './fakes.ts';
@@ -94,6 +95,10 @@ export interface SimOptions {
   noNear?: boolean;
   /** no handed, kept or resumed ways (Navigator.keepWays false: the behaviour before). */
   noWay?: boolean;
+  /** no short steps for a short walk that digs (Navigator.shortDigs false: the behaviour before). */
+  noShortDig?: boolean;
+  /** cells no goto may dig (a build's placed cells: Navigator.setBuildKept). */
+  kept?: readonly Vec3[];
   /** called once the planner is ready, before the goto (a landing's probe from the start, a way handed to the goto). */
   before?: (skills: BotSkills) => Promise<Partial<NavGotoOptions> | void>;
   /**
@@ -146,6 +151,8 @@ export interface PairRun {
   corridor?: string;
   /** the end is stranded (scripts/reach-bench.ts: no way back to the start without a hurting fall, one before). */
   stranded?: boolean;
+  /** the goto's plans (GotoReport.plans: status, expanded, ms, ...). */
+  planList?: GotoReport['plans'];
   log: string[];
 }
 
@@ -382,6 +389,11 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
   if (o.noLow) skills.nav.lowPerch = false;
   if (o.noNear) skills.nav.nearEnds = false;
   if (o.noWay) skills.nav.keepWays = false;
+  if (o.noShortDig) skills.nav.shortDigs = false;
+  if (o.kept) {
+    const kept = new Set(o.kept.map((c) => cellKey(c.x, c.y, c.z)));
+    skills.nav.setBuildKept(() => kept);
+  }
   // the survival layer's avoidance (skills/survival: lava proximity costs, no mobs here)
   const avoidance = new Avoidance({ entities: () => server.world.entities, origin: () => (loop.state.ready ? loop.state.pos : undefined), lavaWorld: server.world });
   skills.nav.cellCost = () => avoidance.costFn();
@@ -512,6 +524,7 @@ export async function runPair(bw: BenchWorld, pair: BenchPair, payloads: Map<num
     ...(rep?.short ? { short: rep.short } : {}),
     ...(rep?.nearTicks !== undefined ? { nearTicks: rep.nearTicks } : {}),
     ...(rep?.corridor ? { corridor: `${rep.corridor.status ?? 'pending'} ${rep.corridor.requests}req ${rep.corridor.passed}passed ${rep.corridor.failed}failed` } : {}),
+    planList: rep?.plans ?? [],
     log,
   };
   skills.dispose();

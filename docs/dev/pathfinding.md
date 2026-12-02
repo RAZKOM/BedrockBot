@@ -1711,6 +1711,57 @@ world below: 391 593 nodes, then 4 x the budget into unloaded chunks (1 214 456 
 `unreachable`. With it the same case (the guard test in nav-digway.test.ts) ends `unreachable` in 3 plans of under
 20 000 nodes each, none touching unloaded world. A walk that passes its own `maxWay` keeps that bound instead.
 
+### A short walk that digs
+
+Decision record: [../decisions/0072-reachability.md](../decisions/0072-reachability.md) "Addendum: a short walk that
+digs". A goto that digs anyway (`allowBreak`: the miner's walks to ore, a `!goto` with the setting on) at a dig price
+above the dig way's `DIG_WAY_PRICE` (the owner's `digPenalty` over 60) towards a goal near the body plans in two short
+steps before the plain search (`navigator.ts shortStep`, `onMainResult`;
+`digway.ts shortDigOptions`):
+
+1. **The walk within the near bound.** The level's own search with `PathOptions.maxCost` = `nearWay(start, goal)`
+   (nav/nearway.ts: 3 x the straight line + 16 blocks, at least 24) of walking. Within it the search is exhaustive and
+   small (9 to 2 500 nodes measured); a way it finds is the best way there is (nothing cheaper lies outside the bound),
+   so a walk round, or a dig the level's price allows within it, is taken as before.
+2. **The short dig search.** When that found nothing: the level's moves, rules and falls with a dug block priced at
+   most the dig way's `DIG_WAY_PRICE` (60), the heuristic weighted `SHORT_DIG_WEIGHT = 4`, no node farther than the
+   same bound from the start's column (`maxRange`), `SHORT_DIG_SCALE = 0.25` of the main budget. Only a whole way is
+   walked (a partial end of a search that digs cheaply digs into the way, as with the long dig search).
+
+When the goal is near: its nearest member (`goalDistance`: the nearest cell of an `any`) within `SHORT_DIG_GOAL = 16`
+blocks of the start node, and loaded. Not for a goto with its own bound (`maxWay`, the falls' range after a closed
+level), towards a corridor waypoint, after an open way, for the long dig search or a near end's search. From a start
+node where both steps found nothing (once a goto; a way they found that fails as it is walked is planned again with
+them from where the body stands), the plain search and its ladder run as before
+(the bigger search, the long dig search, the levels), so a goal with no way at all ends with the same result and the
+same words as without the steps. Their interim answers are not walked. The log says `goto: no walk to the goal ... the
+short dig search` and `goto: the short dig search found a way (N nodes, D block(s) to dig, E expanded)`; the goto's
+report counts them (`shortDigPlans`). `Navigator.shortDigs = false` is the behaviour before (tests). At a dig price of
+60 or less (the setting's default) the plain search digs a short way within its budget and the steps never run: the
+weighted dig search's ways are worse there (on bds-dig the mine e2e's stone block at 60 took 94 to 97 s with them
+against 87 s without, 29 blocks placed against 16).
+
+**Why.** At the owner's dig price (500) an ore in a wall a few blocks off costs thousands of ticks to dig to; the
+heuristic prices a block at a walk's 3.6 ticks, so the plain search expands every node cheaper than the dug way
+first: the whole loaded world. It is cut by its budget, and a goal that near gives no partial end 5 blocks from the
+start (`MIN_DIST_PATH`), so the ladder's bigger search and the long dig search follow: on the Realm 2 to 10 s for
+walks of 3 to 12 blocks. The measurements: the decision's "Measured: a short walk that digs".
+
+A goal a walk of the near bound does not reach but a longer walk does (a pit's far side round a ravine) is now dug to
+at the dig way's price instead of walked round at the owner's: a walk 3 times the straight line and more is not worth
+it for something that near, the rule of "A near walk has a bound".
+
+**The same pattern in a walk that digs nothing.** A goto without `allowBreak` towards a cell it cannot reach has no
+partial end either and searches the whole loaded world before it answers (`unreachable`). The miner's and the
+quarry's climb back up (skills/mine/tunnel.ts `climbTo`) walks first, then digs a staircase or pillars: the walk and
+the pillar walk carry `maxWay` = `climbWay(from, top)`, the near bound plus `CLIMB_RISE_BLOCKS = 8` blocks a block of
+height (a pillar's jump and place is about 5.3 blocks of walking). The bound also cuts the dig way's levels inside that
+first walk (a dug block is priced far above a walked one), which before dug the few steps out of a shallow pit; so a
+staircase of at most `DIG_WAY_MAX_BLOCKS` goes before the pillar, as that dig way did, and a climb does not spend the
+throwaway blocks a job mined where a short staircase would do. A longer staircase comes after the pillar. Measured on bds-dig (the mine e2e's
+`realm` case): the walk up out of the pit before the staircase 1.22 to 1.29 M nodes and 17 to 20 s, after 27 000
+nodes and 0.5 to 0.7 s, with the same answer.
+
 ## Long trips: the coarse layer
 
 Decision [0066](../decisions/0066-coarse-layer.md). A goto whose goal is farther than `coarseMin` (96 blocks, straight

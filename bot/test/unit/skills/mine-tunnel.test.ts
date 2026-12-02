@@ -5,9 +5,15 @@
 // back never undercut, runTunnel's re-check on the live world, the vein flood fill, the sweep helper.
 import { describe, expect, it } from 'vitest';
 import type { BlockInfo, EntityInfo, Vec3 } from '../../../src/world/types.ts';
-import { chooseTunnel, clearStep, planTunnel, runTunnel, SHAFT_SAVES, shaftRule, type TunnelIO, type TunnelPlan, type TunnelWorld } from '../../../src/skills/mine/tunnel.ts';
+import { CLIMB_RISE_BLOCKS, chooseTunnel, clearStep, climbTo, climbWay, planTunnel, runTunnel, SHAFT_SAVES, shaftRule, type TunnelIO, type TunnelPlan, type TunnelWorld } from '../../../src/skills/mine/tunnel.ts';
+import { nearWay } from '../../../src/skills/nav/nearway.ts';
+import { DIG_WAY_MAX_BLOCKS } from '../../../src/skills/nav/digway.ts';
+import type { GotoOptions } from '../../../src/skills/types.ts';
 import { oreKind, veinFrom, VEIN_NEIGHBOURS } from '../../../src/skills/mine/vein.ts';
 import { isWoodDrop, itemsOfKind, sweepItems } from '../../../src/skills/collect/sweep.ts';
+import { minerTunnelWorld } from '../../../src/skills/mine/wire.ts';
+import { NavGrid, cellKey as gridCellKey } from '../../../src/skills/nav/grid.ts';
+import { flatGen } from './genworld.ts';
 
 const k = (p: Vec3) => `${p.x},${p.y},${p.z}`;
 const LIQ = new Set(['water', 'lava']);
@@ -416,5 +422,144 @@ describe('sweepItems (produce on the floor)', () => {
     expect(seen[0]!.opts.graceTicks).toBe(0);
     expect(seen[0]!.opts.filter!({ name: 'oak_sapling' })).toBe(true);
     expect(seen[0]!.opts.filter!({ name: 'dirt' })).toBe(false);
+  });
+});
+
+describe('climbTo: the walks that dig nothing are bounded (docs/dev/pathfinding.md "A short walk that digs")', () => {
+  it('the walk and the pillar walk carry the near bound plus CLIMB_RISE_BLOCKS a block of height; the walk after the staircase none', async () => {
+    const asked: GotoOptions[] = [];
+    const io = {
+      alive: () => true,
+      breakRule: () => undefined,
+      dig: () => Promise.resolve({ ok: true }),
+      goto: (_g: unknown, o?: GotoOptions) => {
+        asked.push(o ?? {});
+        return Promise.resolve({ ok: false, reason: 'unreachable' });
+      },
+      position: () => ({ x: 0.5, y: -10, z: 0.5 }),
+      waitTicks: () => Promise.resolve(),
+      throwaways: () => 16,
+    };
+    const top = { x: 6, y: 0, z: 0 };
+    const r = await climbTo(io as never, undefined, top);
+    expect(r.ok).toBe(false);
+    expect(asked).toHaveLength(2);
+    const want = nearWay({ x: 0.5, y: -10, z: 0.5 }, top) + CLIMB_RISE_BLOCKS * 10;
+    expect(climbWay({ x: 0.5, y: -10, z: 0.5 }, top)).toBe(want);
+    for (const o of asked) {
+      expect(o.allowBreak).toBe(false);
+      expect(o.maxWay).toBe(want);
+    }
+    expect(asked[1]!.allowPlace).toBe(true);
+    expect(climbWay({ x: 0, y: 5, z: 0 }, { x: 0, y: 0, z: 0 })).toBe(nearWay({ x: 0, y: 5, z: 0 }, { x: 0, y: 0, z: 0 })); // no rise: the near bound alone
+  });
+
+  /** A climb's IO on voxels: the walk goes only when `walkOk` says so; a pillar walk spends a throwaway block. */
+  function climbIo(v: Voxels, start: Vec3, walkOk: (o: GotoOptions, pos: Vec3) => boolean) {
+    const s = {
+      pos: { x: start.x + 0.5, y: start.y, z: start.z + 0.5 },
+      throwaway: 16,
+      asked: [] as GotoOptions[],
+      dug: [] as Vec3[],
+      alive: () => true,
+      breakRule: (p: Vec3) => tw(v).breakRule(p),
+      free: (p: Vec3) => v.get(p) === 'air',
+      dig: (p: Vec3) => {
+        v.set(p, 'air');
+        s.dug.push(p);
+        return Promise.resolve({ ok: true });
+      },
+      goto: (g: { type: string; p?: Vec3 }, o: GotoOptions = {}) => {
+        if (g.type === 'block') s.asked.push(o);
+        if (!walkOk(o, s.pos)) return Promise.resolve({ ok: false, reason: 'unreachable' });
+        if (o.allowPlace) s.throwaway--;
+        if (g.p) s.pos = { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 };
+        return Promise.resolve({ ok: true });
+      },
+      position: () => s.pos,
+      waitTicks: () => Promise.resolve(),
+      throwaways: () => s.throwaway,
+    };
+    return s;
+  }
+
+  it('the staircase goes before the pillar: a pit is left by digging, no throwaway block spent', async () => {
+    // a pit 3 deep in stone, the top 8 blocks off: no walk out but by digging or a pillar
+    const v = new Voxels(0);
+    const pit = { x: 0, y: -3, z: 0 };
+    v.box({ x: 0, y: -3, z: 0 }, { x: 0, y: -1, z: 0 }, 'air');
+    const top = { x: 8, y: 0, z: 0 };
+    // the plain walk finds no way; the walk after the staircase (allowBreak) and a pillar would
+    const io = climbIo(v, pit, (o) => o.allowBreak === true || o.allowPlace === true);
+    const r = await climbTo(io as never, tw(v), top);
+    expect(r.ok).toBe(true);
+    expect(r.dug).toBeGreaterThan(0);
+    expect(r.placed).toBe(0);
+    expect(io.throwaway).toBe(16);
+    expect(io.asked.some((o) => o.allowPlace)).toBe(false);
+  });
+
+  it("a staircase longer than the dig way's 12 blocks (a 10-deep shaft): the pillar first, nothing dug", async () => {
+    const v = new Voxels(0);
+    const pit = { x: 0, y: -10, z: 0 };
+    v.box({ x: 0, y: -10, z: 0 }, { x: 0, y: -1, z: 0 }, 'air');
+    const top = { x: 0, y: 0, z: 0 };
+    const plan = planTunnel(tw(v), pit, { kind: 'feet', p: top }, { mode: 'stairs' });
+    expect(plan.ok && plan.dug > DIG_WAY_MAX_BLOCKS).toBe(true);
+    const io = climbIo(v, pit, (o) => o.allowBreak === true || o.allowPlace === true);
+    const r = await climbTo(io as never, tw(v), top);
+    expect(r.ok).toBe(true);
+    expect(r.dug).toBe(0);
+    expect(r.placed).toBe(1);
+    // the pillar failing too: the long staircase after it
+    const v2 = new Voxels(0);
+    v2.box({ x: 0, y: -10, z: 0 }, { x: 0, y: -1, z: 0 }, 'air');
+    const io2 = climbIo(v2, pit, (o) => o.allowBreak === true);
+    const r2 = await climbTo(io2 as never, tw(v2), top);
+    expect(r2.ok).toBe(true);
+    expect(r2.dug).toBeGreaterThan(DIG_WAY_MAX_BLOCKS);
+    // the climb's own walks: the first, the pillar, then the staircase's steps and the walk after it
+    const kinds = io2.asked.map((o) => (o.allowBreak ? 'after' : o.allowPlace ? 'pillar' : 'walk'));
+    expect(kinds.slice(0, 2)).toEqual(['walk', 'pillar']);
+    expect(kinds.at(-1)).toBe('after');
+  });
+
+  it('no staircase (a protected block in every way up): the pillar, bounded from where the body stands', async () => {
+    const v = new Voxels(0);
+    const pit = { x: 0, y: -3, z: 0 };
+    v.box({ x: -6, y: -6, z: -6 }, { x: 6, y: -1, z: 6 }, 'stone_bricks');
+    v.box({ x: 0, y: -3, z: 0 }, { x: 0, y: -1, z: 0 }, 'air');
+    const top = { x: 0, y: 0, z: 0 };
+    const io = climbIo(v, pit, (o) => o.allowPlace === true);
+    const r = await climbTo(io as never, tw(v), top);
+    expect(r.ok).toBe(true);
+    expect(r.dug).toBe(0);
+    expect(r.placed).toBe(1);
+    const pillar = io.asked.find((o) => o.allowPlace)!;
+    expect(pillar.allowBreak).toBe(false);
+    expect(pillar.maxWay).toBe(climbWay({ x: 0.5, y: -3, z: 0.5 }, top));
+  });
+});
+
+describe('minerTunnelWorld: a tunnel or a staircase back up digs nothing a walk would not', () => {
+  it('the base, a build\'s placed cells and the navigator\'s kept cells (a quarry\'s treads) are refused', () => {
+    const gen = flatGen();
+    gen.put(4, -60, 4, 'stone');
+    gen.put(5, -60, 4, 'stone');
+    gen.put(6, -60, 4, 'stone');
+    gen.put(7, -60, 4, 'stone');
+    const grid = new NavGrid(gen);
+    const keptCells = new Set<number>([gridCellKey(5, -60, 4)]);
+    const build = new Set<number>([gridCellKey(6, -60, 4)]);
+    const nav = {
+      grid,
+      keptCells,
+      breakRules: () => ({ protectedArea: { x: 7.5, y: -59.5, z: 4.5, r: 0.5 }, kept: (x: number, y: number, z: number) => build.has(gridCellKey(x, y, z)) }),
+    };
+    const w = minerTunnelWorld({ skills: { nav }, world: {} } as never);
+    expect(w.breakRule({ x: 4, y: -60, z: 4 })).toBeUndefined();
+    expect(w.breakRule({ x: 5, y: -60, z: 4 })).toBe('protected'); // a quarry's tread
+    expect(w.breakRule({ x: 6, y: -60, z: 4 })).toBe('protected'); // a build's placed or kept cell
+    expect(w.breakRule({ x: 7, y: -60, z: 4 })).toBe('protected_area'); // the base
   });
 });

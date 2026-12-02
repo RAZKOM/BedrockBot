@@ -1,0 +1,167 @@
+// docs/dev/pathfinding.md "A short walk that digs"; decisions/0072-reachability.md "Addendum: a short walk that
+// digs": a goto that digs anyway towards a goal a few blocks off. The Realm's mine (2026-12-01): walks to ore 3 to 12
+// blocks away planned 2 to 10 s each (`the plan was cut by its budget with no progress (378515 expanded)`, then 4 x
+// the budget, then the long dig search), at the owner's dig price of 500. The scenes rebuild that: rolling ground 320
+// wide loaded 10 chunks round the body (as a Realm's view), the owner's live settings (allowBreak, allowPlace with
+// cobblestone, digPenalty 500), the planner worker at the live budgets, and the miner's goal (an `any` of Baritone's
+// `threeBlocks` round each ore). Before the short steps the plain search was cut at its budget with no progress in
+// stone3, hole and deep (139 000 nodes, then 247 000 to 450 000 more: 386 000 to 587 000 a walk); with them each walk
+// plans in 850 to 5 700 nodes.
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { CLIMB_RISE_BLOCKS } from '../../../src/skills/mine/tunnel.ts';
+import { SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT } from '../../../src/skills/nav/digway.ts';
+import { surfaceFeet, type BenchWorld } from '../../../src/skills/nav/bench/worlds.ts';
+import { MIN_Y, V, Vox } from '../../../src/skills/nav/bench/vox.ts';
+import type { NavGoal } from '../../../src/skills/nav/goals.ts';
+import { goalDistance } from '../../../src/skills/nav/navigator.ts';
+import type { Vec3 } from '../../../src/world/types.ts';
+import { runPair, type PairRun, type SimOptions } from './reach-sim.ts';
+
+/** The most nodes a short walk that digs expands over all its plans (measured 851 to 5 627; before: 1 082 to 587 493). */
+const SHORT_NODES = 8000;
+
+interface Scene {
+  bw: BenchWorld;
+  start: Vec3;
+  goal: NavGoal;
+}
+
+/** Rolling ground size x size (the grass about y `base`), deepslate, stone, 3 dirt; a start column flat round it. */
+function ground(size: number, height: number, base: number, loadRadius: number): { bw: BenchWorld; x: number; z: number; top: number } {
+  const v = new Vox(size, size, height);
+  const h = (x: number, z: number): number => base + Math.round(3 * Math.sin(x / 9) + 3 * Math.cos(z / 11) + 2 * Math.sin((x + z) / 7));
+  for (let z = 0; z < v.sz; z++)
+    for (let x = 0; x < v.sx; x++) {
+      const top = h(x, z);
+      for (let y = MIN_Y; y <= top; y++) v.set(x, y, z, y === MIN_Y ? V.bedrock : y < -20 ? V.deepslate : y === top ? V.grass : y > top - 4 ? V.dirt : V.stone);
+    }
+  const bw: BenchWorld = { cls: 'hills', seed: 0, vox: v, loadRadius, coarse: false, pairs: [] };
+  const c = size >> 1;
+  for (let r = 0; r < 40; r++)
+    for (const [dx, dz] of [[r, 0], [0, r], [-r, 0], [0, -r]] as const) {
+      const x = c + dx;
+      const z = c + dz;
+      const f = surfaceFeet(v, x, z);
+      if (f === undefined) continue;
+      let flat = true;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (surfaceFeet(v, x + a, z + b) !== f) flat = false;
+      if (flat) return { bw, x, z, top: f - 1 };
+    }
+  throw new Error('no flat spot');
+}
+
+const three = (p: Vec3): NavGoal => ({ type: 'threeBlocks', p });
+
+function scene(tag: 'walk' | 'stone3' | 'hole' | 'deep' | 'pocket'): Scene {
+  const { bw, x, z, top } = ground(320, 128, 4, 10);
+  const v = bw.vox;
+  switch (tag) {
+    case 'walk':
+      // a cell on the ground 8 off: walked, nothing dug, as before
+      return { bw, start: { x, y: top + 1, z }, goal: { type: 'block', p: { x: x + 6, y: surfaceFeet(v, x + 6, z + 5)!, z: z + 5 } } };
+    case 'stone3':
+      // on the ground, the nearest stone under the dirt beside the body (`!mine stone`: "nearest stone ..., 3 blocks")
+      return { bw, start: { x, y: top + 1, z }, goal: { type: 'any', goals: [three({ x: x + 1, y: top - 3, z }), three({ x: x + 5, y: top - 4, z: z + 2 })] } };
+    case 'hole':
+      // the body in the hole it dug for the last ore (grass, dirt, ore), the next ore 4 off and 1 under its floor, two farther
+      for (let y = top - 2; y <= top; y++) v.set(x, y, z, V.air);
+      return { bw, start: { x, y: top - 2, z }, goal: { type: 'any', goals: [three({ x: x - 4, y: top - 3, z: z - 1 }), three({ x: x + 9, y: top - 8, z: z + 6 }), three({ x: x - 12, y: top - 5, z: z + 9 })] } };
+    case 'deep':
+      // the same hole, the ore 6 off and 4 under its floor
+      for (let y = top - 2; y <= top; y++) v.set(x, y, z, V.air);
+      return { bw, start: { x, y: top - 2, z }, goal: { type: 'any', goals: [three({ x: x - 6, y: top - 6, z: z + 1 })] } };
+    case 'pocket': {
+      // a closed pocket 20 under the ground, the ore 7 off in the rock
+      const y0 = top - 20;
+      v.fill({ x: x - 1, y: y0, z: z - 1 }, { x: x + 1, y: y0 + 1, z: z + 1 }, V.air);
+      return { bw, start: { x, y: y0, z }, goal: { type: 'any', goals: [three({ x: x + 7, y: y0 + 1, z: z + 2 })] } };
+    }
+  }
+}
+
+/** The owner's live settings (docs/dev/pathfinding.md "The live settings"), the live budgets. */
+const LIVE: SimOptions = { allowBreak: true, allowPlace: true, digPenalty: 500, blocks: [{ name: 'cobblestone', count: 64 }], speed: 1, timeoutTicks: 2400, logLines: 200, gotoOpts: { explain: false } };
+
+const run = (s: Scene, o: SimOptions = {}): Promise<PairRun> => runPair(s.bw, { start: s.start, goal: s.start, tag: 'short' }, new Map(), { ...LIVE, goal: s.goal, ...o });
+const expanded = (r: PairRun): number => (r.planList ?? []).reduce((n, p) => n + p.expanded, 0);
+
+describe('a short walk that digs: the walk within the near bound, then the short dig search (decision 0072 addendum)', () => {
+  it('a walk on open ground is planned as before: one plan, found, nothing dug', async () => {
+    const r = await run(scene('walk'));
+    expect(r.ok, r.log.join('\n')).toBe(true);
+    expect(r.dug).toBe(0);
+    expect(r.planList?.map((p) => p.status)).toEqual(['found']);
+    expect(r.log.some((l) => l.includes('short dig search'))).toBe(false);
+  });
+
+  for (const tag of ['stone3', 'hole', 'deep', 'pocket'] as const) {
+    it(`${tag}: the ore is reached within ${SHORT_NODES} nodes, the plain search never cut by its budget`, async () => {
+      const r = await run(scene(tag));
+      expect(r.ok, r.log.join('\n')).toBe(true);
+      expect(expanded(r), r.log.join('\n')).toBeLessThan(SHORT_NODES);
+      expect(r.planList?.some((p) => p.limited)).toBe(false);
+      expect(r.log.some((l) => l.includes('cut by its budget'))).toBe(false);
+      expect(r.log.some((l) => l.includes('goto: the short dig search found a way'))).toBe(true);
+      expect(r.dug).toBeLessThanOrEqual(14);
+    });
+  }
+
+  it('at the dig way price of 60 or less the plain search plans as before (no short step)', async () => {
+    const r = await run(scene('hole'), { digPenalty: 60 });
+    expect(r.ok, r.log.join('\n')).toBe(true);
+    expect(r.log.some((l) => l.includes('short dig search'))).toBe(false);
+  });
+
+  it("a cell no goto may dig (a build's placed cell) on the cheap dug line is never dug by the short steps", async () => {
+    // the cells the short dig search dug with nothing kept, then the same walk with those cells kept
+    const dugCells = (r: PairRun): Vec3[] =>
+      r.log.flatMap((l) => {
+        const m = /\[sim\] dig (-?\d+),(-?\d+),(-?\d+)/.exec(l);
+        return m ? [{ x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) }] : [];
+      });
+    const free = await run(scene('hole'));
+    const line = dugCells(free);
+    expect(line.length, free.log.join('\n')).toBeGreaterThan(0);
+    const s = scene('hole');
+    const r = await run(s, { kept: line });
+    const k = (c: Vec3): string => `${c.x},${c.y},${c.z}`;
+    const kept = new Set(line.map(k));
+    expect(dugCells(r).filter((c) => kept.has(k(c))), r.log.join('\n')).toEqual([]);
+    for (const c of line) expect(s.bw.vox.get(c.x, c.y, c.z)).not.toBe(V.air);
+    expect(r.log.some((l) => l.includes('short dig search'))).toBe(true);
+  });
+
+  it('a goal with no way at all ends as before: the same result, the same reason', async () => {
+    // the body shut in a cell of bedrock under the ground, the ore 5 off in the stone
+    const mk = (): Scene => {
+      const { bw, x, z, top } = ground(320, 128, 4, 10);
+      const y0 = top - 12;
+      bw.vox.fill({ x: x - 1, y: y0 - 1, z: z - 1 }, { x: x + 1, y: y0 + 2, z: z + 1 }, V.bedrock);
+      bw.vox.fill({ x, y: y0, z }, { x, y: y0 + 1, z }, V.air);
+      return { bw, start: { x, y: y0, z }, goal: { type: 'any', goals: [three({ x: x + 5, y: y0, z: z + 1 })] } };
+    };
+    const after = await run(mk());
+    const before = await run(mk(), { noShortDig: true });
+    expect(before.ok).toBe(false);
+    expect({ ok: after.ok, reason: after.reason, why: after.why, cause: after.cause, dug: after.dug }).toEqual({ ok: false, reason: before.reason, why: before.why, cause: before.cause, dug: before.dug });
+    expect(after.log.some((l) => l.includes('the short dig search found no whole way'))).toBe(true);
+  });
+
+  it('goalDistance: the nearest member of an `any`; none for a goal with no place', () => {
+    const from = { x: 0, y: 0, z: 0 };
+    expect(goalDistance({ type: 'any', goals: [three({ x: 10, y: 0, z: 0 }), { type: 'block', p: { x: 3.7, y: 4.2, z: 0 } }, { type: 'xz', x: 1, z: 1 }] }, from)).toBe(5);
+    expect(goalDistance({ type: 'xz', x: 1, z: 1 }, from)).toBeUndefined();
+    expect(goalDistance({ type: 'yLevel', y: 5 }, from)).toBeUndefined();
+  });
+
+  it('the guide names the constants with their values; the decision has its addendum', () => {
+    const doc = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
+    const adr = readFileSync(new URL('../../../../docs/decisions/0072-reachability.md', import.meta.url), 'utf8');
+    const at = doc.indexOf('\n### A short walk that digs\n');
+    expect(at).toBeGreaterThan(0);
+    const part = doc.slice(at, doc.indexOf('\n## ', at));
+    for (const [k, v] of [['SHORT_DIG_GOAL', SHORT_DIG_GOAL], ['SHORT_DIG_WEIGHT', SHORT_DIG_WEIGHT], ['SHORT_DIG_SCALE', SHORT_DIG_SCALE], ['CLIMB_RISE_BLOCKS', CLIMB_RISE_BLOCKS]] as const) expect(part).toContain(`${k} = ${v}`);
+    expect(adr).toContain('\n## Addendum: a short walk that digs');
+  });
+});

@@ -32,6 +32,8 @@ import type { TerrainClass } from '../terrain/classify.ts';
 import { closestDistance } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { lineOfSight } from './seen.ts';
+import { nearWay } from '../nav/nearway.ts';
+import { DIG_WAY_MAX_BLOCKS } from '../nav/digway.ts';
 
 export type Dir = readonly [number, number];
 export const DIRS: readonly Dir[] = [
@@ -485,33 +487,73 @@ export interface ClimbResult {
 }
 
 /**
- * Back up to feet cell `top` after a run that dug down: a walk (staircases are climbable), else a walk that
- * may place (a pillar up a shaft, when throwaway blocks are carried), else a staircase dug up from where the
- * bot stands (planTunnel 'feet' on `w`, every cell under its break rules) and the walk again. `hooks.phase`
- * hears the walk / dig phases (the miner's state).
+ * Blocks of walking a climb back up may rise by for each block of height (a pillar's jump and place, 19 ticks, is
+ * about 5.3 blocks at a sprint; a stair's jump about 2.5), on top of the near walk's bound.
+ */
+export const CLIMB_RISE_BLOCKS = 8;
+
+/**
+ * The bound (GotoOptions.maxWay, blocks) of a climb's walks that dig nothing: the near walk's (nav/nearway.ts) plus
+ * CLIMB_RISE_BLOCKS a block of height. Without it a walk with no way up but digging searched the whole loaded world
+ * (1.2 to 1.3 M nodes, 17 to 20 s on bds-dig) before the staircase was dug.
+ */
+export function climbWay(from: Vec3, top: Vec3): number {
+  return nearWay(from, top) + CLIMB_RISE_BLOCKS * Math.max(0, Math.ceil(top.y - from.y));
+}
+
+/**
+ * Back up to feet cell `top` after a run that dug down: a walk (staircases are climbable), then a staircase dug up
+ * from where the bot stands (planTunnel 'feet' on `w`, every cell under its break rules) and the walk again, or a walk
+ * that may place (a pillar up a shaft, when throwaway blocks are carried). The walks that dig nothing are bounded
+ * (climbWay); that bound also cuts the dig way's levels inside the first walk (a dug block is priced far above a
+ * walked one), which before dug a shallow pit's few steps. So a staircase of at most DIG_WAY_MAX_BLOCKS goes before
+ * the pillar, as that walk's dig way did: it adds the blocks it digs, where a pillar spends throwaway blocks a job may
+ * have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
+ * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s).
+ * `hooks.phase` hears the walk / dig phases (the miner's state).
  */
 export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3, hooks: { phase?(p: 'walk' | 'dig'): void; onDug?(p: Vec3): void; log?(m: string): void } = {}): Promise<ClimbResult> {
   const have0 = io.throwaways?.() ?? 0;
   let dug = 0;
   const cut = (): ClimbResult => ({ ok: false, dug, placed: 0, interrupted: true });
   hooks.phase?.('walk');
-  let g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: false, timeoutTicks: 1200 });
+  // the walks that dig nothing are worth a near way only (climbWay): the staircase is dug when they find none
+  const from = io.position();
+  const bound = from ? { maxWay: climbWay(from, top) } : {};
+  let g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: false, timeoutTicks: 1200, ...bound });
   if (!io.alive()) return cut();
-  if (!g.ok && have0 > 0) {
-    g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: true, timeoutTicks: 2400 });
-    if (!io.alive()) return cut();
-  }
+  // the staircase from where the body stands now; false when the body is gone
+  const staircase = async (plan: TunnelPlan | undefined): Promise<boolean> => {
+    const pos = io.position();
+    if (!w || !pos) return true;
+    const feet = { x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) };
+    const climb = plan ?? planTunnel(w, feet, { kind: 'feet', p: top }, { mode: 'stairs' });
+    if (!climb.ok) {
+      hooks.log?.(`no staircase back up: ${climb.why ?? 'blocked'}`);
+      return true;
+    }
+    hooks.phase?.('dig');
+    const r = await runTunnel(io, w, climb, (p) => hooks.onDug?.(p));
+    dug += r.dug;
+    if (!io.alive()) return false;
+    hooks.phase?.('walk');
+    if (r.ok) g = await io.goto({ type: 'block', p: top }, { allowBreak: true, allowPlace: false, timeoutTicks: 1200 });
+    return io.alive();
+  };
+  // a short staircase first (what the first walk's dig way dug before its bound)
+  let short: TunnelPlan | undefined;
   const pos = io.position();
   if (!g.ok && w && pos) {
-    const feet = { x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) };
-    const climb = planTunnel(w, feet, { kind: 'feet', p: top }, { mode: 'stairs' });
-    if (climb.ok) {
-      hooks.phase?.('dig');
-      const r = await runTunnel(io, w, climb, (p) => hooks.onDug?.(p));
-      dug = r.dug;
-      if (!io.alive()) return cut();
-      if (r.ok) g = await io.goto({ type: 'block', p: top }, { allowBreak: true, allowPlace: false, timeoutTicks: 1200 });
-    } else hooks.log?.(`no staircase back up: ${climb.why ?? 'blocked'}`);
+    const plan = planTunnel(w, { x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) }, { kind: 'feet', p: top }, { mode: 'stairs' });
+    if (plan.ok && plan.dug <= DIG_WAY_MAX_BLOCKS) short = plan;
   }
+  if (short && !(await staircase(short))) return cut();
+  if (!g.ok && have0 > 0) {
+    // the pillar from where the body stands now (the staircase's end when it stopped part way)
+    const at = io.position();
+    g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: true, timeoutTicks: 2400, ...(at ? { maxWay: climbWay(at, top) } : bound) });
+    if (!io.alive()) return cut();
+  }
+  if (!g.ok && !short && !(await staircase(undefined))) return cut();
   return { ok: g.ok, ...(g.ok ? {} : { reason: g.reason ?? 'failed' }), dug, placed: Math.max(0, have0 - (io.throwaways?.() ?? 0)) };
 }

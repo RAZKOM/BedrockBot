@@ -9,6 +9,7 @@
 import type { FarmParts } from '../farm/index.ts';
 import { breakBlocker, DEFAULT_THROWAWAY } from '../nav/actions.ts';
 import { findPath, locateStart } from '../nav/astar.ts';
+import { cellKey } from '../nav/grid.ts';
 import { probePath } from '../home/reach.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { MineTask } from './miner.ts';
@@ -44,7 +45,9 @@ export function feetFloorOf(pos: Vec3): Vec3[] {
 export function minerTunnelWorld(p: Pick<FarmParts, 'skills' | 'world'>): TunnelWorld {
   const nav = p.skills.nav;
   return {
-    breakRule: (q) => breakBlocker(nav.grid, q.x, q.y, q.z, nav.breakRules(), []),
+    // the navigator's break rules (the base, a build's placed and kept cells) plus its kept cells (a quarry's stair
+    // treads, which no walk digs): a tunnel, a staircase back up (climbTo) never digs what a walk would not
+    breakRule: (q) => (nav.keptCells.has(cellKey(q.x, q.y, q.z)) ? 'protected' : breakBlocker(nav.grid, q.x, q.y, q.z, nav.breakRules(), [])),
     cell: (q) => {
       const c = nav.grid.cls(q.x, q.y, q.z);
       return c && tunnelCell(c); // the shared rule set (helper canWalkThrough / canWalkOn)
