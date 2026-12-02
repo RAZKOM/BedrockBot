@@ -572,6 +572,67 @@ portal; the other was open air over a lone block left in a dug-out pit.
     callers of `beside`; `!goto` passes false, so a natural block in the cell or at the head is ended next to like a
     built one, with the same note. The walk to it still digs its way where `allowBreak` lets it.
 
+## Addendum: a short walk that digs (2026-12-01)
+
+71. **A goto that digs anyway plans a short goal in two short steps first.** On the Realm a mine's walks to ore 3 to 12
+    blocks off took 2 to 10 s each: at the owner's dig price of 500 the plain search was cut by its budget with no
+    progress (250 911 to 392 200 nodes), then the 4 x search (1 085 358 and 1 180 343 nodes), then the long dig search
+    of point 24 found the way in 93 to 148 nodes. The rule that a search cut by its budget is no answer (point 4)
+    held; the price did not: an optimal search at 500 a dug block has to expand the whole loaded world before it may
+    dig a few blocks, and a goal that near has no partial end 5 blocks from the start to walk meanwhile. Now, for a goal
+    within `SHORT_DIG_GOAL` (16) blocks at a dig price above `DIG_WAY_PRICE` (at 60 or less the plain search digs a short
+    way within its budget), from each start node until both steps found nothing there: the level's search bounded by the near walk's cost
+    (decision 0127, `nearWay`), exhaustive and small, whose answer is the best way there is; then the short dig search
+    (the dig way's price of 60 at most, the heuristic x 4, within the same bound round the start, a quarter of the
+    main budget, only a whole way walked); then the plain search and its ladder as before, which give the same answer
+    and words when there is no way at all. The price of the rule: a goal that near is dug to rather than walked to by
+    a way longer than the near bound (docs/dev/pathfinding.md "A short walk that digs").
+72. **The miner's climb back up walks a near way only before it digs its staircase.** The same pattern in a walk
+    that digs nothing: a goto without `allowBreak` to a cell it cannot reach has no partial end and searches the whole
+    loaded world before it says `unreachable` (1.22 to 1.29 M nodes, 17 to 20 s on bds-dig, out of a pit 4 deep).
+    `climbTo` (skills/mine/tunnel.ts, the miner's and the quarry's way up) now bounds its walk and its pillar walk by
+    `maxWay` = the near bound plus `CLIMB_RISE_BLOCKS` (8) blocks a block of height; the staircase and the walk after
+    it are unchanged. The bound also cut the dig way's levels inside the first walk, which had dug the steps out of a
+    shallow pit, so the pillar walk came first and spent a block the job had mined (`!get cobblestone 20` ended with
+    19 on bds-build). A staircase of at most `DIG_WAY_MAX_BLOCKS` (12) now goes before the pillar, as that dig way
+    did; a longer one after it (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s).
+
+## Measured: a short walk that digs
+
+The unit fixture (`nav-short-dig.test.ts`): rolling ground 320 wide loaded 10 chunks round the body, the live settings
+(allowBreak, allowPlace with cobblestone, digPenalty 500), the worker at the live budgets on the unit run's work
+clock, the miner's goal (an `any` of `threeBlocks`). Nodes over all the walk's plans, ticks from the goto to the
+arrival, blocks dug.
+
+| scene | before: plans (nodes) | before | after: plans (nodes) | after |
+|---|---|---|---|---|
+| walk: a cell on the ground 8 off | found (55) | 55 nodes, 70 ticks, 0 dug | found (55) | 55 nodes, 70 ticks, 0 dug |
+| stone3: stone under the dirt beside the body | cut (139 002), 4 x found (246 727) | 385 729 nodes, 155 ticks, 4 dug | none (1 502), short dig found (1 481) | 2 983 nodes, 47 ticks, 4 dug |
+| hole: the body in its last ore's hole, the ore 4 off, 1 under the floor | cut (138 552), 4 x found (250 767) | 389 319 nodes, 208 ticks, 4 dug, 2 placed | none (493), short dig found (2 133) | 2 626 nodes, 99 ticks, 4 dug, 2 placed |
+| deep: the same, the ore 6 off, 4 under the floor | cut (137 351), 4 x found (450 142) | 587 493 nodes, 316 ticks, 6 dug, 2 placed | none (1 199), short dig found (4 428) | 5 627 nodes, 131 ticks, 7 dug, 1 placed |
+| pocket: a closed pocket 20 down, the ore 7 off | found (1 082) | 1 082 nodes, 193 ticks, 14 dug | none (9), short dig found (842) | 851 nodes, 195 ticks, 14 dug |
+| vault: the ore 5 off in a shell of bedrock | 9 plans | 1 963 174 nodes, 737 ticks, unreachable | 11 plans | 1 990 986 nodes, 751 ticks, unreachable, the same reason |
+
+The planner alone on a 128-wide hilly world (the deep scene's shape, the ore 8 off and 6 down: 8 blocks dug at the
+owner's price): dig price and heuristic weight against nodes and blocks dug.
+
+| dig price | weight 1 | weight 2 | weight 4 | weight 8 |
+|---|---|---|---|---|
+| 12 | 9 945 (9 dug) | 3 504 (9) | 1 280 (15) | 452 (24) |
+| 60 | 52 851 (8) | 21 951 (8) | 6 455 (8) | 1 674 (10) |
+| 500 | 118 580 (8) | 113 245 (8) | 104 061 (8) | 77 609 (8) |
+
+60 with weight 4 digs what the owner's price digs in a twentieth of its nodes; 12 with weight 8 (the long dig search)
+digs three times as many blocks.
+
+On bds-dig (BDS 1.26.60; the mine e2e's `realm` case: a stone mass under dirt and grass with a stair down to the flat
+world, the body in a hole 3 deep, 4 iron ores 4 to 13 blocks off in the walls and under the floor, digPenalty 500,
+mode baritone, the planner worker): with the short steps off (`MINE_SHORT_DIGS=0`, before the climb's bound) the four walks to ore planned
+266 323, 274 885, 481 105 and 300 392 nodes, each cut by its budget (3.9 to 8.0 s of planning, 13.6 to 27.3 s a
+walk), and the walk up out of the pit 1 222 757 nodes (19.5 s) before the staircase; the mine took 137 s. With them,
+3 runs: each walk to ore 2 232 to 8 011 nodes (39 to 555 ms of planning), none cut; the walk up 26 688 to 26 806
+nodes (0.3 to 0.5 s); the mine 75 to 86 s.
+
 ## Measured: the reach bench and the cause classes
 
 The rules: docs/dev/pathfinding.md "Reachability". The bench on this PC, the worker's budgets scaled to the owner's

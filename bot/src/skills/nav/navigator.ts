@@ -36,7 +36,7 @@ import type { CoarseLayer, CoarseMode, CorridorStatus } from '../coarse/types.ts
 import { AirClock, bodyInWater, headUnderWater } from './water.ts';
 import { trappedWhy, waterDigConditions } from './digout.ts';
 import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BACK, clearlyShorter, nearestOnWay, nodeOnWay, wayActions, wayBlocks, wayBroken, wayFrom } from './way.ts';
-import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, type DigWayLevel } from './digway.ts'; // the long dig search
+import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { nearWay } from './nearway.ts';
 import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
@@ -345,6 +345,8 @@ export interface GotoReport {
   overruns?: number;
   /** ways the long dig search found and the goto walked (a partial one only towards a corridor waypoint). */
   longDigPlans?: number;
+  /** ways the short dig search found and the goto walked (digway.ts SHORT_DIG_GOAL). */
+  shortDigPlans?: number;
   /** the goto found its body shut in and planned with the dig way's DIG_OUT_MAX_BLOCKS (digOutShutIn). */
   shutIn?: boolean;
   /** why a failed goto failed (the planner's own words: `no path (exhaustive search, 1708 nodes expanded)`), for the glide-down line. */
@@ -368,6 +370,8 @@ interface Search {
   slices: number;
   /** the long dig search (digway.ts LONG_DIG_WEIGHT). */
   long?: boolean;
+  /** a short walk that digs (digway.ts SHORT_DIG_GOAL): the walk within the near bound, or the short dig search. */
+  short?: 'walk' | 'dig';
   /** the body waits for the final answer (no interim walked: the last two finals did not meet their interim paths, or the long dig search). */
   noInterim?: boolean;
   /** a near end's search (PathOptions.nearEnd). */
@@ -563,6 +567,12 @@ interface Active {
    */
   long: boolean;
   longTried: Set<string>;
+  /**
+   * digway.ts SHORT_DIG_GOAL: the start nodes (cellKey) whose short steps found no way (the walk within the near
+   * bound, then the short dig search); `shortDig` the node whose short dig search is the next main plan, and its bound in blocks.
+   */
+  shortTried: Set<number>;
+  shortDig?: { key: number; r: number };
   /** the next main plan walks no interim answer (two final answers in a row did not meet their interim paths). */
   noInterim: boolean;
   /** found final answers in a row that did not meet their interim path (from 2: `noInterim`). */
@@ -798,6 +808,8 @@ export class Navigator {
   nearEnds = true;
   /** nav/way.ts: a handed way is walked, a kept way rejoined, a resume walks on along its way (false: the behaviour before, for the bench). */
   keepWays = true;
+  /** digway.ts SHORT_DIG_GOAL: a short walk that digs plans the walk within the near bound, then the short dig search (false: the behaviour before, for the tests). */
+  shortDigs = true;
   private protect: NavigatorOptions['protect'];
   /** cells (cellKey) no goto may dig while a job holds them (a quarry's stair treads); every goto's noBreak starts with them. */
   readonly keptCells = new Set<number>();
@@ -1225,6 +1237,7 @@ export class Navigator {
         bigTried: new Set(),
         long: false,
         longTried: new Set(),
+        shortTried: new Set(),
         noInterim: false,
         unmetFinals: 0,
         ownChunks: new Map(),
@@ -2485,6 +2498,29 @@ export class Navigator {
     return false;
   }
 
+  /**
+   * digway.ts SHORT_DIG_GOAL: the short step the next main plan from `start` is, with the near walk's bound in blocks
+   * (nearway.ts, from the goal's nearest member): the dig step once the walk step from this node found no way, else
+   * the walk step for a goto that digs anyway at a dig price above DIG_WAY_PRICE (the owner's digPenalty) towards a
+   * loaded goal within SHORT_DIG_GOAL of the node, until both steps found no way from it.
+   * Not with a bound of the goto's own (maxWay, the falls' range after a closed level), towards a corridor waypoint, or
+   * after an open way.
+   */
+  private shortStep(a: Active, start: { x: number; y: number; z: number }): { step: 'walk' | 'dig'; r: number } | undefined {
+    const key = cellKey(start.x, start.y, start.z);
+    if (a.shortDig) {
+      if (a.shortDig.key === key) return { step: 'dig', r: a.shortDig.r };
+      a.shortDig = undefined; // the body moved: from the new node the walk step first
+    }
+    // only above the dig way's price: at or under it the plain search digs a short way within its budget, and the
+    // weighted dig search would only give a worse way (more pillars: 10 % slower on the mine e2e at the default 60)
+    if ((a.pathOpts.costs?.dig ?? 0) <= DIG_WAY_PRICE) return undefined;
+    if (!this.shortDigs || a.shortTried.has(key) || !this.longDigOn(a) || a.openWalks > 0 || a.opts.maxWay !== undefined || a.corridor || a.pathOpts.maxCost !== undefined || a.pathOpts.maxRange) return undefined;
+    const d = goalDistance(a.planGoal, start);
+    if (d === undefined || d > SHORT_DIG_GOAL || goalUnloaded(a.planGoal, this.grid)) return undefined;
+    return { step: 'walk', r: nearWay(start, { x: start.x + d, y: start.y, z: start.z }) };
+  }
+
   /** the long dig search can run: the goto digs anyway and the dig action is wired. */
   private longDigOn(a: Active): boolean {
     return a.opts.allowBreak && this.actions.dig !== undefined;
@@ -3265,6 +3301,13 @@ export class Navigator {
     const nearSearch = a.nearSearch === true; // a partial end at any distance (the node nearest the goal)
     a.nearSearch = false;
     if (nearSearch && a.goal.type === 'block') a.pathOpts = { ...a.pathOpts, nearEnd: { x: Math.floor(a.goal.p.x) + 0.5, y: Math.floor(a.goal.p.y) + 0.5, z: Math.floor(a.goal.p.z) + 0.5 } };
+    // a short walk that digs (digway.ts SHORT_DIG_GOAL): the walk within the near bound first, then the short dig search
+    const short = a.long || nearSearch ? undefined : this.shortStep(a, start);
+    if (short?.step === 'walk') a.pathOpts = { ...a.pathOpts, maxCost: short.r * (a.pathOpts.costs?.walk ?? TICKS.sprint) };
+    else if (short?.step === 'dig') {
+      a.pathOpts = shortDigOptions(a.pathOpts, start, short.r);
+      a.scale = SHORT_DIG_SCALE;
+    }
     if (start.perch) {
       a.report.perchStarts = (a.report.perchStarts ?? 0) + 1;
       const own = this.grid.cls(start.x, start.y, start.z);
@@ -3277,7 +3320,13 @@ export class Navigator {
     // it led the body into a tower's foot, where the level's plans found nothing more, pits:12:10)
     if (a.long) a.search.long = true;
     if (nearSearch) a.search.near = true;
-    if (a.noInterim || a.long) a.search.noInterim = true;
+    if (short) {
+      // (their interim answers are not walked: the walk step's bound answers within a few ms, the dig step's partial
+      // end would dig cheaply into the way)
+      a.search.short = short.step;
+      a.scale = undefined;
+    }
+    if (a.noInterim || a.long || short) a.search.noInterim = true;
     a.noInterim = false;
     a.pathOpts = levelOpts;
     a.big = false; // one bigger search per ask
@@ -3313,6 +3362,37 @@ export class Navigator {
   private onMainResult(a: Active, res: PathResult, search: Search, flags: { interim?: boolean } = {}): boolean {
     this.record(a, res, search, flags);
     a.lastMain = res.status;
+    // a short walk that digs (digway.ts SHORT_DIG_GOAL): no walk within the near bound, the short dig search from the
+    // same node next; no way from that either (or only a partial one: it digs cheaply), the plain search and its ladder
+    // as before, which give the answer when there is no way at all
+    if (search.short && !flags.interim && res.path.length > 0) {
+      const s0 = res.path[0]!;
+      const key = cellKey(s0.x, s0.y, s0.z);
+      const d = goalDistance(search.goal, s0) ?? 0;
+      if (res.status !== 'found') {
+        this.loop.release();
+        if (search.short === 'walk') {
+          a.shortDig = { key, r: nearWay(s0, { x: s0.x + d, y: s0.y, z: s0.z }) };
+          this.log.info(`goto: no walk to the goal ${d.toFixed(1)} blocks off within ${a.shortDig.r} blocks (${res.expanded} expanded): the short dig search (digs at ${DIG_WAY_PRICE} a block at most, the heuristic x ${SHORT_DIG_WEIGHT}, within ${a.shortDig.r} blocks)`);
+        } else {
+          a.shortDig = undefined;
+          a.shortTried.add(key);
+          this.log.info(`goto: the short dig search found no whole way (${res.status}, ${res.expanded} expanded${res.limited ? ', search limit hit' : ''}): the plain search`);
+        }
+        a.replan = 'retry';
+        a.waitUntil = a.t + 1;
+        return false;
+      }
+      if (search.short === 'dig') {
+        // (the node is not marked tried: a way that fails as it is walked is planned again from where the body stands,
+        // the short steps first; the goto's failure count bounds it)
+        a.shortDig = undefined;
+        a.report.shortDigPlans = (a.report.shortDigPlans ?? 0) + 1;
+        let digs = 0;
+        for (const n of res.path) digs += n.act?.dig?.length ?? 0;
+        this.log.info(`goto: the short dig search found a way (${res.path.length} nodes, ${digs} block(s) to dig, ${res.expanded} expanded)`);
+      }
+    }
     // the long dig search's partial answer is walked only towards a corridor waypoint (the corridor's next
     // window re-aims it; on a loaded machine the long trips' crossings came as partial ways of 30 to 50 nodes, and
     // the waypoints failed without them). Towards the goal itself only a whole way: weighted and digging cheaply,
@@ -4046,6 +4126,31 @@ export function goalPoint(g: NavGoal): { x: number; y: number | undefined; z: nu
     case 'any': {
       const pts = g.goals.map(goalPoint).filter((p): p is { x: number; y: number | undefined; z: number } => p !== undefined);
       return pts[0];
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Straight-line distance (blocks) from a node's cell to the goal's nearest member's cell; undefined for a goal with no
+ * place (a column, a height, the surface, a flight from something).
+ */
+export function goalDistance(g: NavGoal, from: { x: number; y: number; z: number }): number | undefined {
+  switch (g.type) {
+    case 'block':
+    case 'near':
+    case 'getToBlock':
+    case 'twoBlocks':
+    case 'threeBlocks':
+      return Math.hypot(Math.floor(g.p.x) - from.x, Math.floor(g.p.y) - from.y, Math.floor(g.p.z) - from.z);
+    case 'any': {
+      let m: number | undefined;
+      for (const member of g.goals) {
+        const d = goalDistance(member, from);
+        if (d !== undefined && (m === undefined || d < m)) m = d;
+      }
+      return m;
     }
     default:
       return undefined;

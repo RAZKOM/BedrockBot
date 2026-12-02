@@ -90,6 +90,8 @@ describe.skipIf(!E2E)('@bds mine: Baritone MineProcess vs v3 on one stone block 
     // the Realm's configuration: the planner worker (a dig-heavy search is 10-20x per expansion)
     detach = bot.skills.nav.attachPlanner(bot.world);
     expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
+    // MINE_SHORT_DIGS=0: the walks without the short steps (docs/dev/pathfinding.md "A short walk that digs")
+    if (process.env.MINE_SHORT_DIGS === '0') bot.skills.nav.shortDigs = false;
   }, 180_000);
 
   afterAll(async () => {

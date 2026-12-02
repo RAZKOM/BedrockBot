@@ -64,6 +64,34 @@ export function longDigOptions(o: PathOptions): PathOptions {
   return { ...o, relax: { ...o.relax, weight: Math.max(o.relax?.weight ?? 1, LONG_DIG_WEIGHT) }, costs: { ...o.costs, dig: Math.min(o.costs?.dig ?? LONG_DIG_PRICE, LONG_DIG_PRICE) } };
 }
 
+/**
+ * docs/dev/pathfinding.md "A short walk that digs"; decision 0072 "Addendum: a short walk that digs": a goto that
+ * digs anyway whose goal is this near (blocks, straight line from the start node to the goal's nearest member) plans
+ * in two steps before the plain search. An ore in a wall 3 to 12 blocks off at the owner's dig price (500) costs
+ * thousands of ticks to dig to; the plain search expands every node cheaper than that first (the whole loaded world,
+ * 250 000 to 390 000 nodes on the Realm), is cut by its budget, and a goal that near never gives a partial end 5 blocks
+ * from the start: 2 to 10 s of planning a walk.
+ */
+export const SHORT_DIG_GOAL = 16;
+/** the short dig search's heuristic weight (a dug way of 8 blocks in 6 500 nodes where the unweighted search took 53 000). */
+export const SHORT_DIG_WEIGHT = 4;
+/** the short dig search's share of the main budget (worker: 125 000 nodes, 500 ms). */
+export const SHORT_DIG_SCALE = 0.25;
+
+/**
+ * The short dig search's options: the level's moves, rules and falls; a dug block priced at most the dig way's
+ * DIG_WAY_PRICE; the heuristic weighted SHORT_DIG_WEIGHT; no node farther than `r` (the near walk's bound) from the
+ * start's column.
+ */
+export function shortDigOptions(o: PathOptions, start: { x: number; z: number }, r: number): PathOptions {
+  return {
+    ...o,
+    relax: { ...o.relax, weight: Math.max(o.relax?.weight ?? 1, SHORT_DIG_WEIGHT) },
+    costs: { ...o.costs, dig: Math.min(o.costs?.dig ?? DIG_WAY_PRICE, DIG_WAY_PRICE) },
+    maxRange: { x: start.x + 0.5, z: start.z + 0.5, r },
+  };
+}
+
 /** The goto's planning level (see above). */
 export type DigWayLevel = 0 | 1 | 2;
 

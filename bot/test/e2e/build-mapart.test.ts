@@ -20,7 +20,8 @@
 //                         the run a map of the built part is made and its pixels compared with the art's expected ones
 //   BUILD_MAPART_MEASURE=0 skip the grid and colour measurements (they take about 3 minutes)
 //   BUILD_MAPART_SHADE=1  measure the shade of steps of 1 to 3 up and down at both pixel parities
-// Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1.
+// Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LIVE_NAV=1 (build-truth.ts:
+// the walks with the owner's live allowBreak, allowPlace and digPenalty 500).
 import { randomInt } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

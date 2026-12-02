@@ -15,11 +15,18 @@
 //            around) and no opened cell has a liquid next to it (truth:find over the opened cells)
 //   cheap    an ore under the floor walled in by stone bricks: skipped as unreachable after one probe
 //            and one tunnel plan (the time to the verdict is printed: the "unreachable" cost)
+//   realm    the Realm's mine of 2026-12-01 (docs/dev/pathfinding.md "A short walk that digs"): ground of stone under
+//            dirt and grass, the bot in the 3-deep hole of its last ore, 4 iron ores 3 to 9 blocks off in the walls
+//            and under the floor; mode baritone with the planner worker, the owner's digPenalty 500, cobblestone
+//            carried: every walk that digs plans within SHORT_WALK_NODES nodes, no plan cut by its budget (each walk's
+//            nodes and planning ms printed)
+// MINE_SHORT_DIGS=0 runs the realm case with the short steps off (Navigator.shortDigs), the numbers only.
 // MINE_BEFORE=1 runs the measurements without the assertions (the numbers of the code before direct tunnels).
 import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MineTask } from '../../src/skills/mine/miner.ts';
 import { createMinerFor } from '../../src/skills/mine/wire.ts';
+import { goalDistance } from '../../src/skills/nav/navigator.ts';
 import type { Vec3 } from '../../src/world/types.ts';
 import { DIG_CONTAINER, DIG_TARGET } from './dig-truth.ts';
 import { E2E_VERSION } from './env.ts';
@@ -32,6 +39,8 @@ const MINE_MODE = process.env.MINE_MODE === 'baritone' ? 'baritone' : 'v3';
 /** the assertions on v3's own tunnel planner (tunnel records, the straight line, the probe verdict) hold in mode v3 only. */
 const V3 = MINE_MODE === 'v3';
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
+/** the most nodes one walk of the realm case plans (the unit fixture's short walks: 851 to 5 627; before: up to 587 493). */
+const SHORT_WALK_NODES = 20_000;
 const N6 = [
   [1, 0, 0],
   [-1, 0, 0],
@@ -330,6 +339,74 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     expect(await blockName(lava)).toBe('lava');
     // the straight tunnel stops at the liquid's neighbour; the dig-through walk (same rules) may still find a way around
   }, 300_000);
+
+  it("the Realm's mine: short walks to ores in the walls and under the floor plan in thousands of nodes, not budgets", async () => {
+    const s = await newSite();
+    // stone F-3 .. F+6, dirt F+7 .. F+8, grass F+9 (feet F+10 on top), with a stair down to the flat world east of it
+    // (as on the Realm, the ground round the hole walks on into the whole loaded world); the hole of the last ore:
+    // feet F+7. The body waits on the flat ground west of the mass while it is filled (the site's start is inside it).
+    await bot.teleport({ x: s.x - 13.5, y: F, z: s.z + 0.5 }, -90);
+    await fill({ x: s.x - 9, y: F - 3, z: s.z - 9 }, { x: s.x + 5, y: F + 6, z: s.z + 9 }, 'stone');
+    await fill({ x: s.x - 9, y: F + 7, z: s.z - 9 }, { x: s.x + 5, y: F + 8, z: s.z + 9 }, 'dirt');
+    await fill({ x: s.x - 9, y: F + 9, z: s.z - 9 }, { x: s.x + 5, y: F + 9, z: s.z + 9 }, 'grass_block');
+    for (let k = 1; k <= 9; k++) await fill({ x: s.x + 5 + k, y: F - 3, z: s.z - 1 }, { x: s.x + 5 + k, y: F + 9 - k, z: s.z + 1 }, 'stone');
+    await fill({ x: s.x, y: F + 7, z: s.z }, { x: s.x, y: F + 9, z: s.z }, 'air');
+    const ores = [
+      { x: s.x - 4, y: F + 6, z: s.z - 1 },
+      { x: s.x + 3, y: F + 4, z: s.z + 3 },
+      { x: s.x - 2, y: F + 3, z: s.z + 8 },
+      { x: s.x - 6, y: F + 5, z: s.z - 5 },
+    ];
+    for (const o of ores) await set(o, 'iron_ore');
+    await bot.teleport({ x: s.x + 0.5, y: F + 7, z: s.z + 0.5 }, -90);
+    await bot.loadout([
+      ['iron_pickaxe', 1],
+      ['cobblestone', 32],
+    ]);
+    for (const o of ores) expect(await waitName(o, 'iron_ore')).toBe(true);
+    // full health (the server keeps a player's health between runs; the miner stops at low health)
+    await bot.truth.ok('sethealth', [bot.name, 20]);
+    expect(await pollUntil(() => bot.world.self.health >= 19, 10_000), `health ${bot.world.self.health}`).toBeGreaterThanOrEqual(0);
+    const detach = bot.skills.nav.planner ? undefined : bot.skills.nav.attachPlanner(bot.world);
+    expect(await pollUntil(() => !!bot.skills.nav.planner?.ready, 20_000)).toBeGreaterThanOrEqual(0);
+    bot.skills.nav.setDigPenalty(() => 500);
+    // MINE_SHORT_DIGS=0: the walks as before the short steps (the numbers only, no assertions)
+    const before = process.env.MINE_SHORT_DIGS === '0';
+    bot.skills.nav.shortDigs = !before;
+    // every walk the miner asks for: its planning (nodes, ms) and its time
+    const walks: { goal: string; digs: boolean; ok: boolean; nodes: number; planMs: number; limited: boolean; s: number; near: number; plans: string; why: string }[] = [];
+    const goto = bot.skills.goto.bind(bot.skills);
+    bot.skills.goto = async (g, o) => {
+      const t0 = performance.now();
+      const at = bot.loop.state.pos;
+      const near = goalDistance(g, { x: Math.floor(at.x), y: Math.floor(at.y + 1e-6), z: Math.floor(at.z) }) ?? -1;
+      const res = await goto(g, o);
+      const rep = bot.skills.nav.lastReport;
+      walks.push({ goal: g.type, digs: o?.allowBreak === true, ok: res.ok, nodes: rep?.plans.reduce((n, p) => n + p.expanded, 0) ?? 0, planMs: rep?.planMs ?? 0, limited: rep?.plans.some((p) => p.limited) ?? false, s: (performance.now() - t0) / 1000, near, plans: rep?.plans.map((p) => `${p.reason}:${p.status}/${p.expanded}${p.limited ? 'L' : ''}`).join(' ') ?? '', why: res.ok ? '' : `${res.reason ?? ''} ${(res as { why?: string }).why ?? ''}`.slice(0, 200) });
+      return res;
+    };
+    try {
+      const parts = { skills: bot.skills, world: bot.world, loop: bot.loop, source: bot.conn, hotbar: bot.hotbar, containers: bot.containers, log: bot.logger };
+      const m = createMinerFor(parts, { seenOnly: () => false, tunnelLen: () => 64, direct: () => true, mode: () => 'baritone' }).mine;
+      const r = await run(m, 'iron_ore', 4, 240_000);
+      const w = walks.map((x) => `${x.goal}${x.digs ? ' (digs)' : ''} ${x.near.toFixed(1)} off: ${x.ok ? 'ok' : 'failed'} ${x.nodes} nodes ${x.planMs.toFixed(0)} ms planning${x.limited ? ' (cut by its budget)' : ''} ${x.s.toFixed(1)} s [${x.plans}]${x.why ? ` (${x.why})` : ''}`);
+      notes.push(`${line(`realm (digPenalty 500, mode baritone${before ? ', short steps off' : ''})`, m, r)}; walks: ${w.join('; ')}`);
+      if (!STRICT || before) return;
+      expect(r.end).toBe('done');
+      // the walks that dig (to the ores; the climb out after the last one walks without digging first)
+      const digging = walks.filter((x) => x.digs);
+      expect(digging.length).toBeGreaterThanOrEqual(4);
+      for (const x of digging) {
+        expect(x.limited, w.join('; ')).toBe(false);
+        expect(x.nodes, w.join('; ')).toBeLessThan(SHORT_WALK_NODES);
+      }
+    } finally {
+      bot.skills.goto = goto;
+      bot.skills.nav.shortDigs = true;
+      bot.skills.nav.setDigPenalty(() => undefined);
+      detach?.();
+    }
+  }, 600_000);
 
   it('the unreachable verdict is cheap: an ore walled in by stone bricks under the floor', async () => {
     const s = await newSite();
