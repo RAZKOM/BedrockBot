@@ -42,11 +42,11 @@ describe('the room rule (roomChoice)', () => {
   const chests = [chest('a', 3), chest('b', 6, { contents: { granite: 10 }, free: 20 })];
   const plan = planUnload(slots, chests, { boxing: false, milkKeep: 2, fireworksKeep: 64 });
 
-  it('the fewest chests first; the main inventory before the hotbar, the last slot first', () => {
-    expect(roomChoice(slots, plan, 3, { protect: ['bucket'] })).toMatchObject({ slots: [35, 9, 8], short: 0 });
+  it('the fewest chests first (the stone chest takes the stone, decision 0166); the main inventory before the hotbar, the last slot first', () => {
+    expect(roomChoice(slots, plan, 3, { protect: ['bucket'] })).toMatchObject({ slots: [35, 10, 9], short: 0 });
     const four = roomChoice(slots, plan, 4, { protect: ['bucket'] });
-    expect(four.slots).toEqual([35, 9, 8, 10]);
-    expect(four.moves.map((m) => [m.slot, m.to])).toEqual([[35, 'a'], [9, 'a'], [8, 'a'], [10, 'b']]);
+    expect(four.slots).toEqual([35, 10, 9, 8]);
+    expect(four.moves.map((m) => [m.slot, m.to])).toEqual([[35, 'b'], [10, 'b'], [9, 'b'], [8, 'a']]);
   });
 
   it('never the kit, the reserves, a partial stack, a carried box or the take\'s item: short when that is all', () => {

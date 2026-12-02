@@ -12,7 +12,8 @@
 //                                      most 64 per scan, and the unreachable ones are probed again
 //   !chests unreachable                the containers the bot could not get to, with the reasons
 //   !chests clear                      forget every container (read and unreachable)
-//   !chests label x y z <text>|none    give a container a label (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`)
+//   !chests label x y z <text>|none    give a container a label (a family word: `ores`, `wood`, `stone`, `food` ...)
+//   !chests sort                       move stored stacks so each chest holds one family (decision 0166; refused while a build runs)
 //   !boxes                             the spare empty shulker boxes known (carried, in the chests) and
 //                                      the boxes named keepBoxName (bot_loot) carried
 //
@@ -29,7 +30,8 @@ import type { Containers } from '../world/containers.ts';
 import { blocksSeen } from '../world/seen.ts';
 import { HomeLogistics, junkCleanLine, type ScanReport, unloadLine, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
-import { chestKey, chestName, chestsLine, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
+import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
+import { toolKind } from '../skills/items/wear.ts';
 import { probePath } from '../skills/home/reach.ts';
 import { stashFor } from '../skills/container/stash.ts';
 import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts';
@@ -47,13 +49,22 @@ import { classify } from '../skills/combat/hostiles.ts'; // the room chore
 import { TABLE_REACH } from '../skills/craft/crafter.ts';
 import { readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
-import { compactRunner } from '../skills/home/unloader.ts';
+import { compactRunner, sortLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
 import { throwAway } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { ROOM_MOB_RANGE, RoomChore } from '../tasks/process/room.ts';
 import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
+
+/**
+ * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
+ * it (a command, the queue, or the auto-resume of `buildResume` with no command at all), or its controller holds a job
+ * (`buildKeepsOf`). Stored stock then stays where it is and `!chests sort` is refused.
+ */
+export function buildRuns(processes: { userProcesses(): readonly { name: string }[] }, task: object): boolean {
+  return processes.userProcesses().some((p) => p.name === 'build' || p.name === 'build-hold' || p.name === 'build-boxes') || buildKeepsOf(task).length > 0;
+}
 
 export const HOME_COMMANDS = ['unload', 'stock', 'chests', 'boxes'] as const; // boxes
 
@@ -157,6 +168,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     return { dropped, ...(why ? { reason: why } : {}) };
   };
   let closes = 0; // decision 0145: the connection's closes so far (a scan's session)
+  const building = (): boolean => buildRuns(processes, d.task); // decision 0166
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -187,6 +199,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     stored: () => (d.settings.get('elytraSpare') ? elytraToStore(elytraPieces(world.inventory, []), d.settings.get('toolWearLimit')) : new Set<number>()), // the low spare elytra (elytraSpare off: every elytra stays, as before)
     junkOptions: () => junkSettings(), // decision 0137: the junk rule
     dropJunk: (orders) => throwJunk(orders), // junk is thrown away, never stored
+    building, // decision 0166
+    blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
+    // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
+    gearKeep: () => (building() ? new Set(world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : []))) : new Set<number>()),
     log,
   });
   // the junk a collect after a fight picked up with the drops is thrown away again at once (pve.ts collectAfterFight)
@@ -201,6 +217,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     scan: (c, o) => logistics.scan(c, o),
     tidy: (c) => logistics.tidy(c),
     returnSpares: (c) => logistics.returnSpares(c), // the spares job
+    sort: (c) => logistics.sort(c), // decision 0166: `!chests sort`
     cancel: () => mob.skills.cancel(),
   };
   // the !get job the chore has seen end (once per job)
@@ -436,13 +453,15 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   d.chat.register({
     name: 'chests',
     tier: 'more', group: 'home', example: '!chests scan', auto: 'the first time each session the bot stands near home it reads every container within homeChestRadius',
-    help: '[scan | unreachable | clear | label x y z <text>|none] (the containers at home; scan: look inside again; unreachable: the ones I cannot walk to; clear: forget them all)',
+    help: '[scan | sort | unreachable | clear | label x y z <text>|none] (the containers at home by family; scan: look inside again; sort: move stacks so each chest holds one family; unreachable: the ones I cannot walk to; clear: forget them all)',
     run: ({ args, reply }) => {
       const a = (args[0] ?? '').toLowerCase();
       const h = home();
       if (a === '') {
         const at = h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : mob.position();
-        reply(chestsLine(at ? memory().near(at, d.settings.get('homeChestRadius') + 1) : memory().all(), Date.now(), at));
+        const recs = at ? memory().near(at, d.settings.get('homeChestRadius') + 1) : memory().all();
+        reply(chestsLine(recs));
+        for (const line of familyLines(recs, at)) reply(line); // decision 0166: one line per family
         return;
       }
       if (a === 'scan') {
@@ -458,6 +477,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
           for (const q of r.report.pending ?? []) chore.appeared(q); // read by the chore at the next idle moment
           reply(scanLine(r.report), 'quiet');
         });
+        return;
+      }
+      if (a === 'sort') {
+        // decision 0166: never while a build runs (it takes its blocks from these chests)
+        if (args.length > 1) return reply('usage: !chests sort');
+        if (!h) return reply('chests: no home set (!home set)');
+        if (building()) return reply(sortLine({ ok: false, reason: 'building', moved: [], left: [], chests: 0, requests: 0, ms: 0 }));
+        reply(`chests sort: moving stored stacks so each chest holds one family${processes.paused ? ' (held: !resume)' : ''}`);
+        const p = start({ kind: 'sort' });
+        void p.result.then((r) => reply(r?.kind === 'sort' ? sortLine(r.report) : 'chests sort: stopped', 'quiet'));
         return;
       }
       if (a === 'unreachable') {
@@ -492,7 +521,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         reply(next.label ? `chests: ${chestName(next)} labelled` : `chests: label of ${chestName(next)} removed`);
         return;
       }
-      reply('usage: !chests [scan | unreachable | clear | label x y z <text>|none]');
+      reply('usage: !chests [scan | sort | unreachable | clear | label x y z <text>|none]');
     },
   });
   d.chat.register({

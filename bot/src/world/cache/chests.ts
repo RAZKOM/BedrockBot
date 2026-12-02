@@ -21,6 +21,8 @@ export interface ChestRecord {
   kind: string;
   /** The owner's label (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`, or free text). */
   label?: string;
+  /** decision 0166: what the bot read on the container when it last opened it: its own name (an anvil name) or a sign on it; a family word there names its family. */
+  sign?: string;
   /** Window size when read (27; a double chest 54); 0 = never opened. */
   size: number;
   /** Free slots when read. */
@@ -281,6 +283,7 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     z: n[2]!,
     kind: o.kind,
     ...(typeof o.label === 'string' && o.label ? { label: o.label } : {}),
+    ...(typeof o.sign === 'string' && o.sign ? { sign: o.sign } : {}),
     size: n[3]!,
     free: n[4]!,
     stacks: n[5]!,

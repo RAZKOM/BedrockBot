@@ -2,10 +2,12 @@
 // at home. Pure: the inventory and the chest memory in, a list of (slot, count, chest) moves out; the
 // home logistics (logistics.ts) walks, opens and deposits, then plans again with what it saw.
 //
-// Per stack, the first rule that has a chest with room wins (and a stack may be split over chests):
+// Per stack, the first rule that has a chest with room wins (and a stack may be split over chests; decision 0166):
 //   1. same     a chest that already holds this item (the one holding most of it first)
-//   2. label    a chest whose label names the item's category (ores, wood, food, blocks, junk, tools) or the item
-//   3. emptiest the unlabelled chest with the most free slots
+//   2. family   a chest of the item's family (families.ts): one whose label, own name or sign names the family first,
+//               then the one holding the most of that family
+//   3. empty    an empty chest that names no family (it becomes the family of what goes in)
+//   4. any      any chest with room (one that names no family first, the chest of spares last): never left while room exists
 // A chest with no free slot and no partial stack of the item is skipped. What fits nowhere is overflow:
 // the logistics then fills an empty shulker box from the box chest with it.
 //
@@ -64,9 +66,9 @@ import { materialsReserve } from '../fly/rockets.ts';
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { isShulkerBox, maxStackOf } from '../container/chest.ts';
 import type { Vec3 } from '../../world/types.ts';
-import { labelMatches } from './categories.ts';
+import { chestFamily, declaredFamily, FAMILY_NAMES, familyOf, familyStacks, type Family } from './families.ts';
 import { BOX_SLOTS, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS } from './boxing.ts';
-import { maxDurability } from '../survival/tools.ts';
+import { ENCH_MENDING, maxDurability } from '../survival/tools.ts';
 import { foodInfo } from '../survival/eat.ts';
 import { SEEDS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
@@ -100,6 +102,8 @@ export interface PlanChest {
   pos: Vec3;
   kind: string;
   label?: string | undefined;
+  /** decision 0166: its own name or a sign on it (ChestRecord.sign). */
+  sign?: string | undefined;
   free: number;
   contents: Readonly<Record<string, number>>;
   room: Readonly<Record<string, number>>;
@@ -110,7 +114,8 @@ export interface PlanChest {
   fullStacks?: Readonly<Record<string, number>> | undefined;
 }
 
-export type Rule = 'same' | 'label' | 'emptiest' | 'boxes';
+/** decision 0166: same item, the item's family, an empty chest (it becomes that family's), any chest with room; boxes go with boxes. */
+export type Rule = 'same' | 'family' | 'empty' | 'any' | 'boxes';
 
 export interface UnloadMove {
   slot: number;
@@ -240,6 +245,8 @@ export interface PlanOptions {
   keepMobGear?: boolean;
   /** never junk (a running build's bill, a `!get`'s item). */
   protect?: readonly string[];
+  /** decision 0166: gear slots that are never spare (a tool kept for mending, what a running build carries for itself): never junk, never unloaded. */
+  keepGear?: ReadonlySet<number>;
 }
 
 /** crops that are food too: kept only within the food reserve (see the file comment). */
@@ -318,9 +325,10 @@ export function isGear(name: string): boolean {
  * The gear slots `!unload` keeps: per class (each armour slot, each tool kind, shield, shears, elytra ...) the
  * carried pieces of the best rank among those carried and the armour worn (spares of that rank stay too);
  * worse pieces and `UNUSED_GEAR` are unloaded (2026-10-31 Realm: leather and gold armour, bows and an iron
- * sword stayed with a bot in full netherite).
+ * sword stayed with a bot in full netherite). Decision 0166: a piece that is never spare stays too: one with Mending (it
+ * is mended while carried) and the `keep` slots (a tool kept for mending, what a running build carries for itself).
  */
-export function gearKept(slots: readonly { slot: number; name: string; count: number }[], worn: readonly string[] = []): Set<number> {
+export function gearKept(slots: readonly { slot: number; name: string; count: number; enchants?: readonly { id: number }[] | undefined }[], worn: readonly string[] = [], keep?: ReadonlySet<number>): Set<number> {
   const best = new Map<string, number>();
   const strip = (x: string) => (x.startsWith('minecraft:') ? x.slice(10) : x);
   for (const name of [...worn, ...slots.filter((s) => s.count > 0).map((s) => s.name)].map(strip)) {
@@ -332,6 +340,7 @@ export function gearKept(slots: readonly { slot: number; name: string; count: nu
     const n = strip(s.name);
     const c = gearClass(n);
     if (s.count > 0 && c !== undefined && gearRank(n) >= best.get(c)!) out.add(s.slot);
+    else if (s.count > 0 && (keep?.has(s.slot) || s.enchants?.some((e) => e.id === ENCH_MENDING))) out.add(s.slot);
   }
   return out;
 }
@@ -401,7 +410,7 @@ function put(s: SimChest, name: string, n: number, max: number): void {
 const dist = (c: PlanChest, o: Vec3 | undefined): number => (o ? Math.hypot(c.pos.x + 0.5 - o.x, c.pos.y + 0.5 - o.y, c.pos.z + 0.5 - o.z) : 0);
 
 /** Pick the target for `name` by the rules; undefined when no chest has room. */
-function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3 | undefined, boxUsed?: number): { s: SimChest; rule: Rule } | undefined {
+function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3 | undefined, boxUsed?: number, mode: 'unload' | 'sort' = 'unload'): { s: SimChest; rule: Rule } | undefined {
   const box = isShulkerBox(name);
   const open = sims.filter((s) => capacity(s, name, max) > 0 && !(box && isShulkerBox(s.c.kind)));
   const near = (a: SimChest, b: SimChest) => dist(a.c, origin) - dist(b.c, origin);
@@ -412,13 +421,34 @@ function pick(sims: readonly SimChest[], name: string, max: number, origin: Vec3
     const alike = open.filter((s) => (full ? s.c.boxes.full : s.c.boxes.empty) > 0).sort((a, b) => (full ? b.c.boxes.full - a.c.boxes.full : b.c.boxes.empty - a.c.boxes.empty) || near(a, b));
     if (alike[0]) return { s: alike[0], rule: 'boxes' };
   }
+  return placeIn(open, name, origin, mode);
+}
+
+/** A sim's family now (what it names, else what it holds: an empty chest filled in the plan takes the family of what went in). */
+const simFamily = (s: SimChest): Family | undefined => chestFamily({ label: s.c.label, sign: s.c.sign, contents: s.contents, inBoxes: s.inBoxes });
+/** Nothing in it, no family named on it, not the chest of spares. */
+const isEmptySim = (s: SimChest): boolean => Object.values(s.contents).every((v) => v <= 0) && Object.values(s.inBoxes).every((v) => v <= 0) && declaredFamily(s.c) === undefined && !isSpareChest(s.c);
+
+/**
+ * decision 0166: the rules among the containers with room (`open`): the same item, the item's family, an empty one, any
+ * one (`unload` only: a stack is never left while room exists; a chest of no family first, the chest of spares last).
+ * `sort` (`!chests sort`): the same item only in a chest of the item's family, no `any`.
+ */
+function placeIn(open: readonly SimChest[], name: string, origin: Vec3 | undefined, mode: 'unload' | 'sort'): { s: SimChest; rule: Rule } | undefined {
+  const near = (a: SimChest, b: SimChest) => dist(a.c, origin) - dist(b.c, origin);
+  const fam = familyOf(name);
   const held = (s: SimChest) => (s.contents[name] ?? 0) + (s.inBoxes[name] ?? 0); // the boxes' contents count
-  const same = open.filter((s) => held(s) > 0).sort((a, b) => held(b) - held(a) || near(a, b));
+  const same = open.filter((s) => held(s) > 0 && (mode === 'unload' || simFamily(s) === fam)).sort((a, b) => held(b) - held(a) || near(a, b));
   if (same[0]) return { s: same[0], rule: 'same' };
-  const label = open.filter((s) => labelMatches(s.c.label, name)).sort((a, b) => b.free - a.free || near(a, b));
-  if (label[0]) return { s: label[0], rule: 'label' };
-  const empty = open.filter((s) => !s.c.label).sort((a, b) => b.free - a.free || near(a, b));
-  if (empty[0]) return { s: empty[0], rule: 'emptiest' };
+  // a chest that names the family first, then the one holding the most of it
+  const ofFam = (s: SimChest): number => familyStacks(s.contents, s.inBoxes).get(fam) ?? 0;
+  const family = open.filter((s) => !isSpareChest(s.c) && simFamily(s) === fam).sort((a, b) => Number(declaredFamily(b.c) === fam) - Number(declaredFamily(a.c) === fam) || ofFam(b) - ofFam(a) || b.free - a.free || near(a, b));
+  if (family[0]) return { s: family[0], rule: 'family' };
+  const empty = open.filter(isEmptySim).sort((a, b) => b.free - a.free || near(a, b));
+  if (empty[0]) return { s: empty[0], rule: 'empty' };
+  if (mode === 'sort') return undefined;
+  const any = [...open].sort((a, b) => Number(isSpareChest(a.c)) - Number(isSpareChest(b.c)) || Number(declaredFamily(a.c) !== undefined) - Number(declaredFamily(b.c) !== undefined) || b.free - a.free || near(a, b));
+  if (any[0]) return { s: any[0], rule: 'any' };
   return undefined;
 }
 
@@ -438,7 +468,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   const loose = opts0.build?.loose;
   const opts: PlanOptions = loose?.size ? { ...opts0, noBox: new Set([...(opts0.noBox ?? []), ...loose]), noFill: new Set([...(opts0.noFill ?? []), ...loose]) } : opts0;
   const maxOf = opts.maxStack ?? maxStackOf;
-  const gear = gearKept(slots, opts.worn);
+  const gear = gearKept(slots, opts.worn, opts.keepGear);
   // (a chest's boxes of a kind the build places are none of its spares: every one of them is taken off the empties)
   const buildBoxes = (c: PlanChest): number => [...(opts.buildBoxes ?? [])].reduce((a, k) => a + (c.contents[k] ?? 0), 0);
   const sims: SimChest[] = chests.map((c) => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: Math.max(0, c.boxes.empty - buildBoxes(c)) }));
@@ -526,9 +556,12 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   if (!opts.spares) {
     const stored: Record<string, number> = {};
     for (const c of chests) for (const src of [c.contents, c.inBoxes ?? {}]) for (const [k, v] of Object.entries(src)) stored[k] = (stored[k] ?? 0) + v;
+    // decision 0166: what the carried boxes hold is what the bot has too
+    const boxed: Record<string, number> = {};
+    for (const sl of slots) for (const [k, v] of Object.entries(sl.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
     plan.junk = junkOf(
       slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
-      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), stored },
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear ? { keep: opts.keepGear } : {}), stored, boxed },
     );
     for (const j of plan.junk) {
       const s = slots.find((x) => x.slot === j.slot);
@@ -718,11 +751,7 @@ function fillTarget(sims: readonly SimChest[], name: string, origin: Vec3 | unde
   const open = sims.filter((s) => s.free >= 1 && !isShulkerBox(s.c.kind) && !isSpareChest(s.c)); // never the chest of spares
   const near = (a: SimChest, b: SimChest) => dist(a.c, origin) - dist(b.c, origin);
   const held = (s: SimChest) => (s.contents[name] ?? 0) + (s.inBoxes[name] ?? 0);
-  return (
-    open.filter((s) => held(s) > 0).sort((a, b) => held(b) - held(a) || near(a, b))[0] ??
-    open.filter((s) => labelMatches(s.c.label, name)).sort((a, b) => b.free - a.free || near(a, b))[0] ??
-    open.filter((s) => !s.c.label).sort((a, b) => b.free - a.free || near(a, b))[0]
-  );
+  return open.filter((s) => held(s) > 0).sort((a, b) => held(b) - held(a) || near(a, b))[0] ?? placeIn(open, name, origin, 'unload')?.s;
 }
 
 /**
@@ -776,7 +805,7 @@ function planFillSteps(slots: readonly UnloadSlot[], sims: SimChest[], movable: 
 }
 
 /** A chest that holds the spare boxes (or is labelled for boxes): never tidied, its room is the spares'. */
-function isSpareChest(c: PlanChest): boolean {
+export function isSpareChest(c: Pick<PlanChest, 'boxes' | 'label'>): boolean {
   return c.boxes.empty > 0 || /\b(shulkers?|boxes|box|spares?)\b/i.test(c.label ?? '');
 }
 
@@ -934,4 +963,146 @@ export function slotsForTake(
   const stacks = Math.ceil(Math.max(0, want - partial) / max);
   const base = o.mode === 'box' ? Math.max(1, o.boxes ?? 1) : o.mode === 'extract' ? Math.max(3, stacks + 2) : stacks;
   return base + Math.max(0, Math.floor(o.spare ?? 0));
+}
+
+/** A container as the simulation starts it (no build boxes taken off its spares). */
+const simOf = (c: PlanChest): SimChest => ({ c, free: c.free, room: { ...c.room }, contents: { ...c.contents }, boxes: c.boxes.empty + c.boxes.full, inBoxes: { ...(c.inBoxes ?? {}) }, empties: c.boxes.empty });
+
+/**
+ * decision 0166: where these stacks go by the unload's rules (same item, family, empty, any), simulated over `chests`, by
+ * chest key; a stack no chest has room for is left out. A build's park asks this for the stacks it chose.
+ */
+export function placeStacks(stacks: readonly { slot: number; name: string; count: number }[], chests: readonly PlanChest[], origin?: Vec3, maxOf: (name: string) => number = maxStackOf): Map<string, number[]> {
+  const sims = chests.map(simOf);
+  const out = new Map<string, number[]>();
+  for (const st of stacks) {
+    if (st.count <= 0) continue;
+    const max = maxOf(st.name);
+    const t = pick(sims, st.name, max, origin);
+    if (!t) continue;
+    put(t.s, st.name, Math.min(st.count, capacity(t.s, st.name, max)), max);
+    out.set(t.s.c.key, [...(out.get(t.s.c.key) ?? []), st.slot]);
+  }
+  return out;
+}
+
+/** One move of `!chests sort`: `count` of `item` out of chest `from` into chest `to` (keys). */
+export interface SortMove {
+  from: string;
+  to: string;
+  item: string;
+  count: number;
+  family: Family;
+}
+
+/** What `!chests sort` would move, what stays where it is for want of room, and each chest's family before the moves. */
+export interface SortPlan {
+  moves: SortMove[];
+  left: { from: string; item: string; count: number; family: Family }[];
+  families: Map<string, Family | undefined>;
+}
+
+/** The simulation's chest gives `n` of `name` (its slots freed as the stacks go). */
+function takeOut(s: SimChest, name: string, n: number, max: number): void {
+  const before = s.contents[name] ?? 0;
+  const after = Math.max(0, before - n);
+  s.free += Math.ceil(before / max) - Math.ceil(after / max);
+  if (after > 0) {
+    s.contents[name] = after;
+    s.room[name] = Math.ceil(after / max) * max - after;
+  } else {
+    delete s.contents[name];
+    delete s.room[name];
+  }
+}
+
+/**
+ * decision 0166, `!chests sort`: each chest (not a shulker box block, not the chest of spares) keeps the family it names or
+ * holds most of (judged before any move); every loose stack of another family moves to a chest of its family (the one
+ * holding that item first), else to an empty chest (which becomes that family's); where neither has room it stays (`left`).
+ * Shulker boxes and what is inside them never move. The nearest chests first; `skip` (`chestKey|item`): not again this run.
+ */
+export function planSort(chests: readonly PlanChest[], opts: { origin?: Vec3; maxStack?: (name: string) => number; skip?: ReadonlySet<string> } = {}): SortPlan {
+  const maxOf = opts.maxStack ?? maxStackOf;
+  const sims = chests.filter((c) => !isShulkerBox(c.kind) && !isSpareChest(c)).map(simOf);
+  const families = new Map(sims.map((s) => [s.c.key, simFamily(s)] as const));
+  const plan: SortPlan = { moves: [], left: [], families };
+  const near = (a: SimChest, b: SimChest) => dist(a.c, opts.origin) - dist(b.c, opts.origin);
+  for (const src of [...sims].sort(near)) {
+    const own = families.get(src.c.key);
+    for (const item of Object.keys(src.c.contents).sort()) {
+      const fam = familyOf(item);
+      let count = src.c.contents[item] ?? 0;
+      if (count <= 0 || isShulkerBox(item) || fam === own || opts.skip?.has(`${src.c.key}|${item}`)) continue;
+      const max = maxOf(item);
+      while (count > 0) {
+        const t = placeIn(sims.filter((s) => s !== src && capacity(s, item, max) > 0), item, opts.origin, 'sort');
+        if (!t) {
+          plan.left.push({ from: src.c.key, item, count, family: fam });
+          break;
+        }
+        const n = Math.min(count, capacity(t.s, item, max));
+        put(t.s, item, n, max);
+        takeOut(src, item, n, max);
+        plan.moves.push({ from: src.c.key, to: t.s.c.key, item, count: n, family: fam });
+        count -= n;
+      }
+    }
+  }
+  return plan;
+}
+
+/** decision 0166: inventory slots `!chests sort` keeps free while it carries stacks between chests. */
+export const SORT_FREE = 2;
+/** decision 0166: chests `!chests sort` takes stacks out of in one run at most. */
+export const MAX_SORT_TRIPS = 32;
+
+/** decision 0166: what `!chests sort` did: the stacks moved (from, to: chest names), what stays where it is, why it ended. */
+export interface SortReport {
+  ok: boolean;
+  reason?: string;
+  moved: { name: string; count: number; from: string; to: string; family: Family }[];
+  /** Left where they are: no chest of their family and no empty chest has room. */
+  left: { name: string; count: number; from: string; family: Family }[];
+  /** Taken out but no chest took them back (`no_room`): they stay carried. */
+  carried?: { name: string; count: number }[];
+  /** Chests the stacks were taken out of. */
+  chests: number;
+  requests: number;
+  ms: number;
+}
+
+export const sortReport = (reason?: string): SortReport => ({ ok: !reason, ...(reason ? { reason } : {}), moved: [], left: [], chests: 0, requests: 0, ms: 0 });
+
+/**
+ * decision 0166, the reply of `!chests sort` (at most 256 characters): what moved where, with the family; what stays where
+ * it is for want of room and what to do; or why it did not start.
+ */
+export function sortLine(rep: SortReport, max = 256): string {
+  if (rep.reason === 'building') return 'chests sort: not while a build runs (it takes its blocks from these chests); after the build ends';
+  if (rep.reason === 'no_home') return 'chests sort: no home set (!home set)';
+  if (rep.reason === 'no_chests') return 'chests sort: I know no chest near home yet (!chests scan)';
+  if (rep.reason?.startsWith('held: ')) return `chests sort: not now: ${rep.reason.slice(6)} (!test inv restore first)`;
+  if (rep.reason === 'inventory_full' && rep.moved.length === 0) return `chests sort: I need ${SORT_FREE + 1} free slots to carry stacks between the chests: !unload first`;
+  const by = new Map<string, { name: string; count: number; to: string; family: Family }>();
+  for (const m of rep.moved) {
+    const k = `${m.name}|${m.to}`;
+    const o = by.get(k);
+    if (o) o.count += m.count;
+    else by.set(k, { name: m.name, count: m.count, to: m.to, family: m.family });
+  }
+  const leftKinds = new Set(rep.left.map((l) => l.name)).size;
+  const leftText = rep.left.length
+    ? `; ${leftKinds} kind${leftKinds === 1 ? '' : 's'} stay where they are (no chest of their family and no empty chest has room: add a chest${rep.left[0] ? `; ${rep.left[0].count} ${rep.left[0].name} in ${rep.left[0].from}` : ''})`
+    : '';
+  const carried = rep.carried?.length ? `; I still carry ${rep.carried.map((c) => `${c.count} ${c.name}`).join(', ')} (no chest had room)` : '';
+  const why = rep.reason === 'interrupted' ? ' (stopped)' : rep.reason === 'inventory_full' ? ' (my inventory is full: !unload, then again)' : '';
+  if (by.size === 0) return rep.left.length ? `chests sort: nothing moved${leftText}${why}` : `chests sort: every chest holds one family already${why}`;
+  const items = rep.moved.reduce((a, m) => a + m.count, 0);
+  const head = `chests sort: moved ${[...by.values()].map((m) => `${m.count} ${m.name} -> ${m.to} (${FAMILY_NAMES[m.family]})`).join(', ')}`;
+  const full = `${head}${leftText}${carried}${why}`;
+  if (full.length <= max) return full;
+  const kinds = new Set(rep.moved.map((m) => m.name)).size;
+  const into = new Set(rep.moved.map((m) => m.to)).size;
+  return `chests sort: moved ${items} items of ${kinds} kind${kinds === 1 ? '' : 's'} out of ${rep.chests} chest${rep.chests === 1 ? '' : 's'} into ${into}${leftText}${carried}${why}`.slice(0, max);
 }

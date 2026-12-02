@@ -20,8 +20,9 @@ for a take), [0137](../decisions/0137-junk-never-stored.md) (junk), [0144](../de
 | `bot/src/skills/home/discovery.ts` | `findContainers` (World.find over loaded columns plus the world cache's marks), `chestNeighbours` (double chest halves), `visitOrder` |
 | `bot/src/skills/home/unloader.ts` | `planUnload`: the decision table, pure; `unloadableStacks` (the chore's trigger); `UnloadStep` (`box`, `compact`), `planBoxSteps`, `emptyNamed`, `blocked`; `fill` steps (`planFillSteps`, `fillTarget`), tidy steps (`planTidySteps`, `box` with `tidy`); `slotsForTake`, `roomChoice`; `setCompactPlanner`, `setCompactRunner` |
 | `bot/src/skills/inventory/junk.ts` | the junk rule (`junkOf`, `chestJunk`, `junkCandidate`, `dropOrders`); the unloader takes the junk out of its plan, the logistics throw it away (`dropPlannedJunk`, `doCleanJunk`, `junkCleanLine`) |
-| `bot/src/skills/home/categories.ts` | item categories and label matching (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`) |
-| `bot/src/skills/home/memory.ts` | snapshot -> record, records -> unloader targets, the `!chests` / `!stock` lines |
+| `bot/src/skills/home/families.ts` | decision 0166: every item's family (`familyOf`: rules, then a table; `misc` only with a reason, `miscReason`), the words on a chest that name one (`familyOfWords`, `declaredFamily`), a chest's family (`chestFamily`: declared, else the most stacks) |
+| `bot/src/skills/home/categories.ts` | the coarser categories of `!stock` and the storage search (`ores`, `wood`, `food`, `blocks`, `junk`, `tools`) |
+| `bot/src/skills/home/memory.ts` | snapshot -> record, records -> unloader targets, the `!chests` / `!stock` lines (`chestsLine`, `familyLines`), `signOf` (a container's own name or a sign on it) |
 | `bot/src/skills/home/stock.ts`, `storage.ts`, `search.ts` | decision 0065: the counting `!stock` and the storage index share; the storage index (every container in every dimension plus the carried items, freshness); the ranked search with its groups and aliases ([storage.md](storage.md)) |
 | `bot/src/skills/home/logistics.ts` | `HomeLogistics`: the scan and unload jobs (walk, open, snapshot, deposit, spare boxes), serialised; `withdraw` (walk, open, take, refresh); `takeLoose`; `fillStep` (rounds through the carried boxes: `emptyBox` with `only`), `tidy` / `tidyDue` / `tidySteps`, `settle` / `debts` (a failed or interrupted box step puts back what it took), `leftBoxes` / `pickUpOrFetch`, `MAX_FILL_ROUNDS`; `returnSpares`, `spareChest` |
 | `bot/src/skills/home/trip.ts` | `HomeTrip`: a long job's full inventory walked home, unloaded (`unload`'s `hold`: the job's own items stay) and walked back ("The trip home" below) |
@@ -157,24 +158,50 @@ slots and partial stacks are simulated as the plan goes):
 
 | # | Rule | Order among candidates |
 |---|---|---|
-| 1 | same: the container already holds this item | most of the item first |
-| 2 | label: its label names the item's category, or the item itself (`coal`, `oak_log`) | most free slots first |
-| 3 | emptiest: an unlabelled container | most free slots first |
+| 1 | `same`: the container already holds this item | most of the item first |
+| 2 | `family`: the container's family is the item's (`chestFamily`: a family word on it, else what it holds most stacks of) | a container that names the family first, then the most stacks of the family, then the most free slots |
+| 3 | `empty`: an empty container that names no family (it becomes the item's family's for the rest of the plan) | most free slots first |
+| 4 | `any`: any other container with room | not the chest of spares first, then one that names no family, then the most free slots |
 | - | overflow: no container has room | spare shulker box ("Spare shulker boxes" below) |
 
-Ties go to the container nearest the bot. A container with no free slot and no partial stack of the item is skipped; a
-labelled container that does not match is used only by rule 1. Rule 1 counts the items inside a chest's full boxes
-too (a chest holding the item only inside full boxes is its home), and the kinds with a home (rule 1) claim their room
-before the others' label / emptiest rules.
+Ties go to the container nearest the bot. A container with no free slot and no partial stack of the item is skipped.
+Rule 1 counts the items inside a chest's full boxes too (a chest holding the item only inside full boxes is its home),
+and the kinds with a home (rule 1) claim their room before the others' rules. The chest of spare shulker boxes is never
+a family or an empty container (rule 4 only, last). Rule 4 is why a stack is never left carried while there is room at
+home; the old rule kept a labelled chest for what matched its label and left items carried beside a half-empty chest.
+`placeIn` is the one function behind the four rules: the unload, the fill step's target (`fillTarget`), the box step,
+a build's park (`placeStacks`) and the sort all ask it.
 
-### Categories and label words
+### Item families
 
-Categories (`categories.ts`): ores (ores, raw metals, ingots, gems, coal, redstone, lapis, quartz, their blocks), wood
-(logs, wood, planks, stems, saplings, sticks), food (real food, crops, seeds, eggs), blocks (stone-like and building
-blocks), junk (the stash step's junk list), tools (anything with durability, armour), misc. Label words: `ores` / `ore`
-/ `metals` / `minerals` / `ingots` / `gems` / the metal names; `wood` / `logs` / `planks` / `timber`; `food` / `meat` /
-`crops` / `farm`; `blocks` / `stone` / `cobble` / `building` / `dirt`; `junk` / `trash` / `misc` / `drops`; `tools` /
-`gear` / `weapons` / `armour`. The storage search's groups are built on the same categories ([storage.md](storage.md)).
+Decision [0166](../decisions/0166-chests-by-family.md). `families.ts` gives every item of the block data one of 17
+families (ores, wood, stone, dirt, food, farming, redstone, tools, combat, drops, brewing, enchanting, decoration,
+transport, nether, end, misc), by rules first (`_log`, `_planks`, `_ore`, `raw_`, `_ingot`, `_sword`, the armour
+pieces, the dyes and colours ...; inedible food such as rotten flesh is a drop, `foodInfo` decides the rest of food),
+then a table for what no rule reaches. `misc` holds only items with a reason (`miscReason`: not an item, creative
+only, Education Edition, storage, an old name ...): the unit test runs every item through `familyOf` and fails on a misc
+without one. Shulker boxes and chests are `misc` (storage): the box rules place them, never the families.
+
+A container's family: a family word in its label, its own name (the block entity's `CustomName`, an anvil name) or a
+sign on it (the four sides or the cell above, either half of a double chest; `signOf`, read at each open and kept as
+`ChestRecord.sign`); else the family it holds most stacks of (`judgedFamily`, a tie in `FAMILIES` order; boxes in it
+are left out). The categories of `!stock` and the storage search (`categories.ts`) stay as they were.
+
+### `!chests` and `!chests sort`
+
+`!chests` is `chestsLine` (the counts, the kinds with their labels, then `N families, M mixed, E empty, U not read
+yet`) and `familyLines`: one line per family in `FAMILIES` order with its reachable containers nearest first and the
+slots used, `(mixed)` on one holding more than one family; then the empty ones, the chest of spares, and a hint when
+one is mixed. Each line at most 256 characters (`... and N more`).
+
+`!chests sort` (`HomeJob` `sort`, `HomeLogistics.sort`): `planSort` freezes each container's family, then for each
+container nearest first and each item not of its family places the item by rules 1 to 3 only, in containers of the
+item's family (rule 1 counts only there); what finds no room is `left`. Never a shulker box block, the stacks of boxes
+inside a chest, or the chest of spares. The job opens the nearest container with stacks to move, takes them while 2
+inventory slots stay free (`SORT_FREE`), puts each into the planned container (the nearest first), what did not fit by
+the unload's rules (rule 4 too, at worst back where it was), then the next, at most `MAX_SORT_TRIPS` (32). A container
+that gave nothing is skipped for that item for the run. It is refused while a build runs (`HomeDeps.building`: a
+build process, or the build's controller holding a job) and while a `!test inv` save holds the chests.
 
 ### Reserves: crops, seeds, milk and rocket materials
 
@@ -208,7 +235,9 @@ Food (other than the crops above), totems, ender chests, and of the gear (anythi
 best of each class (`gearKept`: each armour slot with the worn armour counted, each tool kind by tier, shield, shears,
 elytra ...; spares of that rank stay). Worse pieces and the gear the bot has no skill for (`UNUSED_GEAR`: bow,
 crossbow, trident, fishing rod, mace ...) are unloaded like loot, unless they are junk ("Junk is never stored" below).
-A bot in full netherite no longer carries leather and gold armour, bows and an iron sword around.
+A bot in full netherite no longer carries leather and gold armour, bows and an iron sword around. Decision 0166: a
+piece with Mending is never unloaded (it mends while carried), nor the slots `HomeDeps.gearKeep` names (`PlanOptions.keepGear`:
+while a build runs, the digging tools it carries; it fetches and crafts several and wears them down).
 
 Also kept: the throwaway reserve (`throwawayMin`, 16 blocks of cobblestone, dirt, cobbled deepslate and netherrack in
 all, cobblestone first, held back from the last slots of a kind) and one empty shulker box (the stash step's; none when
@@ -343,8 +372,8 @@ of dumping it all loose into the item's chest.
   other full box too; never the fireworks box, never an unknown box), less the reserve those items would add once
   emptied (cobbled deepslate is a throwaway kind: 16 stay with the bot). Every full box's worth (27 x maxStack: 1728
   deepslate) is one `fill` step, `MAX_FILL_STEPS` (6) a run: 36 slots and a handful of bot_loot boxes hold about 6.
-- **Target**: rule 1 (the chest holding the most of it, loose or boxed), else 2 (label), else 3 (the emptiest
-  unlabelled chest); never the chest of spares (one holding unnamed empty boxes, or labelled for boxes: a chest of
+- **Target**: rule 1 (the chest holding the most of it, loose or boxed), else 2 (its family's), else 3 (an empty
+  chest), else 4 (any with room); never the chest of spares (one holding unnamed empty boxes, or labelled for boxes: a chest of
   empty boxes is not one of full ones), not even by rule 1; a full box needs one free slot. A carried unnamed full box
   of one kind (a step that could not store it) is stored by the same rule; only with no other room does it go to the
   box chest. No target or no spare: no step, the items unload loose (with every chest full the overflow fills a spare).
@@ -638,6 +667,11 @@ names what it places. The home logistics then:
 
 A finished build's boxes are home containers again.
 
+While a build runs (decision 0166, `HomeDeps.building`) stored stock never moves by itself: no tidy step
+(`tidyDue` is false, `tidySteps` does nothing) and `!chests sort` is refused. A build's park (`park`, `parkRoom`,
+`parkChests`) puts each stack by the unload's rules within the home chests (`records()`, within `homeChestRadius`),
+the nearest chest with a stack for it first, and falls back to any chest with room.
+
 ### What a build carries
 
 Decision [0145](../decisions/0145-a-start-that-loses-the-connection.md). `HomeDeps.build` also names the build's
@@ -725,6 +759,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/skills/home-boxing.test.ts`, `stash-packing.test.ts` | boxing and packing priority on fakes |
 | `bot/test/unit/skills/supply.test.ts`, `supply-recovery.test.ts`, `build-supply.test.ts`, `home-crops.test.ts`, `home-fakes.ts` | the supply layer on fakes (the fake home is `home-fakes.ts`) |
 | `bot/test/unit/skills/take-room.test.ts`, `home-trip.test.ts` | room for a take, the trip home |
+| `bot/test/unit/skills/home-families.test.ts` | the families (every item), where a stack goes, `!chests` lines, `!chests sort`, the spare judgement, park by family |
 | `bot/test/e2e/home-chests.test.ts`, `home-shulker.test.ts`, `home-reach.test.ts`, `home-bring.test.ts`, `home-truth.ts` | e2e on bds-home (`home-truth.ts` holds the truth helpers) |
 | `bot/test/e2e/home-boxing.test.ts`, `bot/test/e2e/home-supply.test.ts` | e2e on bds-home |
 

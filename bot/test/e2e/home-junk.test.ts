@@ -6,13 +6,13 @@
 //            `!kill pig`; the collect after the fight takes the coal, bones, gunpowder, the porkchop and the leather
 //            chestplate (better than none worn) and leaves the iron sword, the rotten flesh and the arrows (no bow) on
 //            the ground (the walk to the coal picks up what lies within reach of it: thrown away again at once)
-//   unload   at home, carried: a diamond sword, a plain iron sword, a Mending iron sword, rotten flesh, string,
+//   unload   at home, carried: a diamond sword, a plain iron sword, a Sharpness iron sword, rotten flesh, string,
 //            arrows (no bow), 12 phantom membranes, coal, bones; `!unload`: the chests gain the coal, the bones, the
-//            Mending sword and 8 membranes, never the plain sword, the flesh, the string, the arrows or the other
+//            Sharpness sword (any enchantment keeps a piece, decision 0166) and 8 membranes, never the plain sword, the flesh, the string, the arrows or the other
 //            4 membranes; those are thrown away (on the ground, not carried) and the reply says so
 //   clean    an iron chestplate worn; junk put into the chests by truth (rotten flesh, a plain iron sword, string, a
 //            leather and a golden chestplate, 12 more membranes) and `!unload junk`: the junk leaves the chests (both
-//            chestplates rank below the worn one), 8 membranes stay in all, the coal and the Mending sword stay; the
+//            chestplates rank below the worn one), 8 membranes stay in all, the coal and the Sharpness sword stay; the
 //            reply says how much
 // Gated: BDS_E2E=1 HOME_JUNK=1. Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -132,7 +132,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     await b.truth.clearAround({ x: spot.x + 0.5, y: F, z: spot.z + 0.5 }, 16);
   }, 180_000);
 
-  it('unload: junk is thrown away, never stored; the Mending sword, coal, bones and 8 membranes are stored', async () => {
+  it('unload: junk is thrown away, never stored; the Sharpness sword, coal, bones and 8 membranes are stored', async () => {
     const b = bot!;
     const l = L!;
     await teleport(b, { x: l.home.x + 0.5, y: F, z: l.home.z + 0.5 });
@@ -153,7 +153,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     ];
     for (const [s, n, c] of kit) await b.truth.ok('setslot', [b.name, s, n, c]);
     await until(() => (carried(b, 'iron_sword') === 2 && carried(b, 'bone') === 6 ? true : undefined), 10_000, 'the inventory in the model');
-    await enchant(b, 2, 'mending');
+    await enchant(b, 2, 'sharpness'); // decision 0166: any enchantment (a Mending piece would stay carried)
     const c0 = await chests(b);
     notes.push(`unload: chests before ${JSON.stringify(c0)}`);
     const from = b.said.length;
@@ -172,7 +172,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     expect(gained.coal).toBe(16);
     expect(gained.bone).toBe(6);
     expect(gained.phantom_membrane).toBe(8);
-    expect(gained.iron_sword).toBe(1); // the Mending one: worse than the diamond sword, stored like loot
+    expect(gained.iron_sword).toBe(1); // the Sharpness one: worse than the diamond sword, stored like loot
     for (const n of ['rotten_flesh', 'string', 'arrow']) expect(gained[n] ?? 0, n).toBe(0);
     expect(carried(b, 'rotten_flesh') + carried(b, 'string') + carried(b, 'arrow') + carried(b, 'phantom_membrane')).toBe(0);
     expect(carried(b, 'iron_sword')).toBe(0);
@@ -220,7 +220,7 @@ describe.skipIf(!RUN)('@bds home: junk is never stored (Track B12)', () => {
     expect(c1.string ?? 0).toBe(0);
     expect(c1.leather_chestplate ?? 0).toBe(0);
     expect(c1.golden_chestplate ?? 0).toBe(0); // below the worn iron chestplate
-    expect(c1.iron_sword).toBe(1); // the Mending one stored by the unload; the plain one is gone
+    expect(c1.iron_sword).toBe(1); // the Sharpness one stored by the unload; the plain one is gone
     expect(c1.phantom_membrane).toBe(8);
     expect(c1.coal).toBe(c0.coal);
     expect(c1.bone).toBe(c0.bone);

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { collectItems, type CollectDeps } from '../../../src/skills/collect/collect.ts';
 import { junkCleanLine, unloadLine } from '../../../src/skills/home/logistics.ts';
 import { planUnload, unloadableStacks, type PlanChest, type UnloadSlot } from '../../../src/skills/home/unloader.ts';
-import { ARROW_KEEP, chestJunk, dropOrders, isMobGear, junkCandidate, junkOf, junkPickup, MEMBRANE_KEEP, mobGearJunk, valuedEnchant, type JunkItem } from '../../../src/skills/inventory/junk.ts';
+import { ARROW_KEEP, chestJunk, dropOrders, isMobGear, junkCandidate, junkOf, junkPickup, MEMBRANE_KEEP, mobGearJunk, neverSpare, type JunkItem } from '../../../src/skills/inventory/junk.ts';
 import { planRoom, type RoomSlot } from '../../../src/skills/inventory/room.ts';
 import { ENCH_MENDING, ENCH_UNBREAKING } from '../../../src/skills/survival/tools.ts';
 import { ENCH_PROTECTION } from '../../../src/skills/fall/damage.ts';
@@ -46,10 +46,13 @@ describe('junk rule: mob gear', () => {
     expect([...mobGearJunk(items, { worn: ['iron_boots'] })].sort()).toEqual([0, 2]);
   });
 
-  it('enchanted with Mending, Unbreaking or Protection: kept; another enchantment does not keep it', () => {
-    expect(valuedEnchant({ enchants: [{ id: ENCH_MENDING }] })).toBe(true);
-    const items = [j(0, 'diamond_sword'), j(1, 'iron_sword', 1, { enchants: [{ id: ENCH_MENDING, lvl: 1 }] }), j(2, 'iron_helmet', 1, { enchants: [{ id: ENCH_PROTECTION, lvl: 2 }] }), j(3, 'bow', 1, { enchants: [{ id: ENCH_UNBREAKING, lvl: 3 }] }), j(4, 'iron_boots', 1, { enchants: [{ id: 9, lvl: 1 }] })];
-    expect([...mobGearJunk(items, { worn: netherite })]).toEqual([4]);
+  it('decision 0166: any enchantment keeps a piece (Mending, Unbreaking, Protection, any other); a plain one beside it goes', () => {
+    expect(neverSpare({ enchants: [{ id: ENCH_MENDING }] })).toBe(true);
+    expect(neverSpare({ enchants: [{ id: 9 }] })).toBe(true);
+    expect(neverSpare({ enchants: [] })).toBe(false);
+    expect(neverSpare({})).toBe(false);
+    const items = [j(0, 'diamond_sword'), j(1, 'iron_sword', 1, { enchants: [{ id: ENCH_MENDING, lvl: 1 }] }), j(2, 'iron_helmet', 1, { enchants: [{ id: ENCH_PROTECTION, lvl: 2 }] }), j(3, 'bow', 1, { enchants: [{ id: ENCH_UNBREAKING, lvl: 3 }] }), j(4, 'iron_boots', 1, { enchants: [{ id: 9, lvl: 1 }] }), j(5, 'iron_boots')];
+    expect([...mobGearJunk(items, { worn: netherite })]).toEqual([5]);
   });
 
   it('bows: the one best bow stays when no other is carried or in the home chests; keepMobGear keeps all; protect keeps a kind', () => {

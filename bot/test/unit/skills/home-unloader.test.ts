@@ -1,7 +1,8 @@
-// the unloading decision (skills/home/unloader.ts), the categories behind chest
-// labels (categories.ts) and the memory lines of !stock / !chests (memory.ts). Pure, no fakes needed.
+// the unloading decision (skills/home/unloader.ts), the categories of !stock (categories.ts) and the memory lines of
+// !stock / !chests (memory.ts). Pure, no fakes needed. The item families and where a stack goes by them:
+// home-families.test.ts.
 import { describe, expect, it } from 'vitest';
-import { categoryOf, labelCategory, labelMatches } from '../../../src/skills/home/categories.ts';
+import { categoryOf } from '../../../src/skills/home/categories.ts';
 import { chestsLine, itemMatches, itemQuery, kindsLine, kindWord, planChests, recordFrom, stockLine, unreachableLines, unreadRecord } from '../../../src/skills/home/memory.ts';
 import { gearKept, planUnload, reserveByKind, spareChestState, unloadableStacks, type PlanChest, type UnloadSlot } from '../../../src/skills/home/unloader.ts';
 import { snapshotOf } from '../../../src/skills/container/chest.ts';
@@ -52,29 +53,30 @@ describe('unloader: the decision table', () => {
     expect(p.overflow).toEqual([]);
   });
 
-  it('rule 2: a chest labelled for the category; rule 3: the emptiest unlabelled chest', () => {
+  it('rule 2: a chest labelled for the family; rule 3: an empty chest (the most free slots)', () => {
     const wood = chest({ key: 'wood', label: 'wood', free: 5 });
     const ores = chest({ key: 'ores', label: 'ores and metals', free: 3 });
     const full = chest({ key: 'full', free: 26 });
     const emptier = chest({ key: 'emptier', free: 27 });
     const p = planUnload([s(0, 'oak_log'), s(1, 'raw_iron', 10), s(2, 'andesite', 30)], [wood, ores, full, emptier]);
     expect(p.moves).toEqual([
-      { slot: 0, name: 'oak_log', count: 64, to: 'wood', rule: 'label' },
-      { slot: 1, name: 'raw_iron', count: 10, to: 'ores', rule: 'label' },
-      { slot: 2, name: 'andesite', count: 30, to: 'emptier', rule: 'emptiest' },
+      { slot: 0, name: 'oak_log', count: 64, to: 'wood', rule: 'family' },
+      { slot: 1, name: 'raw_iron', count: 10, to: 'ores', rule: 'family' },
+      { slot: 2, name: 'andesite', count: 30, to: 'emptier', rule: 'empty' },
     ]);
   });
 
-  it('a labelled chest that does not match is not a target; a chest with no free slot and no partial stack is skipped', () => {
+  it('rule 4: a chest of another family takes what has no place (never refused while room exists); a chest with no free slot and no partial stack is skipped', () => {
     const food = chest({ key: 'food', label: 'food', free: 27 });
     const full = chest({ key: 'full', free: 0, contents: { coal: 64 * 27 } });
     const partial = chest({ key: 'partial', free: 0, contents: { dirt: 20 }, room: { dirt: 44 } });
     const p = planUnload([s(0, 'coal'), s(1, 'dirt', 50)], [food, full, partial], { reserve: 0 });
-    expect(p.moves).toEqual([{ slot: 1, name: 'dirt', count: 44, to: 'partial', rule: 'same' }]);
-    expect(p.overflow).toEqual([
-      { slot: 0, name: 'coal', count: 64 },
-      { slot: 1, name: 'dirt', count: 6 },
+    expect(p.moves).toEqual([
+      { slot: 0, name: 'coal', count: 64, to: 'food', rule: 'any' },
+      { slot: 1, name: 'dirt', count: 44, to: 'partial', rule: 'same' },
+      { slot: 1, name: 'dirt', count: 6, to: 'food', rule: 'any' },
     ]);
+    expect(p.overflow).toEqual([]);
   });
 
   it('a stack is split over chests as they fill (simulated free slots and partial room)', () => {
@@ -84,7 +86,7 @@ describe('unloader: the decision table', () => {
     expect(p.moves).toEqual([
       { slot: 0, name: 'cobblestone', count: 64, to: 'a', rule: 'same' },
       { slot: 1, name: 'cobblestone', count: 4, to: 'a', rule: 'same' },
-      { slot: 1, name: 'cobblestone', count: 60, to: 'b', rule: 'emptiest' },
+      { slot: 1, name: 'cobblestone', count: 60, to: 'b', rule: 'empty' },
       { slot: 2, name: 'cobblestone', count: 16, to: 'b', rule: 'same' },
     ]);
   });
@@ -101,8 +103,8 @@ describe('unloader: the decision table', () => {
       { name: 'totem_of_undying', count: 1, why: 'kept' },
     ]);
     expect(p.moves).toEqual([
-      { slot: 4, name: 'cobblestone', count: 58, to: 'e', rule: 'emptiest' },
-      { slot: 6, name: 'dirt', count: 30, to: 'e', rule: 'emptiest' },
+      { slot: 4, name: 'cobblestone', count: 58, to: 'e', rule: 'empty' },
+      { slot: 6, name: 'dirt', count: 30, to: 'e', rule: 'any' },
     ]);
     expect(p.junk).toEqual([{ slot: 7, name: 'rotten_flesh', count: 3, why: 'junk' }]); // never stored
     expect(reserveByKind([s(0, 'dirt', 10), s(1, 'cobblestone', 5)])).toEqual(new Map([['cobblestone', 5], ['dirt', 10]]));
@@ -214,7 +216,7 @@ describe('unloader: the spares job (planUnload spares)', () => {
   });
 });
 
-describe('categories and labels', () => {
+describe('categories (!stock)', () => {
   it('maps items to categories', () => {
     expect(categoryOf('coal')).toBe('ores');
     expect(categoryOf('minecraft:raw_gold')).toBe('ores');
@@ -229,15 +231,6 @@ describe('categories and labels', () => {
     expect(categoryOf('redstone_torch')).toBe('misc');
   });
 
-  it('matches labels by category word or item name', () => {
-    expect(labelCategory('Ores')).toBe('ores');
-    expect(labelCategory('my logs')).toBe('wood');
-    expect(labelCategory('stuff')).toBeUndefined();
-    expect(labelMatches('metals', 'iron_ingot')).toBe(true);
-    expect(labelMatches('wood', 'coal')).toBe(false);
-    expect(labelMatches('string', 'string')).toBe(true);
-    expect(labelMatches(undefined, 'coal')).toBe(false);
-  });
 });
 
 describe('chest memory lines', () => {
@@ -267,11 +260,8 @@ describe('chest memory lines', () => {
     expect(stockLine(new ChestMemory(), 'coal')).toBe('stock: no chest read yet (try !chests scan near home)');
   });
 
-  it('!chests: counts by kind with the labels, then every container with free slots, top contents and the age', () => {
-    const line = chestsLine(memory().all(), now, { x: 100, y: 63, z: -48 });
-    expect(line).toBe(
-      'chests: 3 remembered (3 reachable): 1 barrel, 1 chest (ores), 1 trapped chest | chest 100 63 -48 (ores): 24/27 free, 128 iron_ingot, 30 coal (2 min ago) | trapped chest 95 63 -44: not read yet | barrel 90 63 -48: 25/27 free, 64 iron_ingot, 1 undyed_shulker_box, 1 empty shulker box (0 min ago)',
-    );
+  it('!chests: counts by kind with the labels, then how they sort by family', () => {
+    expect(chestsLine(memory().all())).toBe('chests: 3 remembered (3 reachable): 1 barrel, 1 chest (ores), 1 trapped chest | 1 family, 1 not read yet');
   });
 
   it('Track AN: unreachable containers: counted apart, listed by !chests unreachable, never unload targets', () => {
@@ -279,10 +269,7 @@ describe('chest memory lines', () => {
     m.set({ ...unreadRecord({ x: 110, y: 63, z: -48 }, 'chest'), unreachable: 'no path', unreachableAt: now - 3 * 60_000 });
     m.set({ ...m.get({ x: 90, y: 63, z: -48 })!, unreachable: 'path 40 blocks', unreachableAt: now });
     m.set({ ...unreadRecord({ x: 111, y: 63, z: -48 }, 'chest'), label: 'wood' });
-    const line = chestsLine(m.all(), now, { x: 100, y: 63, z: -48 });
-    expect(line).toBe(
-      'chests: 5 remembered (3 reachable, 2 unreachable: !chests unreachable): 3 chests (ores, wood), 1 barrel, 1 trapped chest | chest 100 63 -48 (ores): 24/27 free, 128 iron_ingot, 30 coal (2 min ago) | trapped chest 95 63 -44: not read yet | chest 111 63 -48 (wood): not read yet',
-    );
+    expect(chestsLine(m.all())).toBe('chests: 5 remembered (3 reachable, 2 unreachable: !chests unreachable): 3 chests (ores, wood), 1 barrel, 1 trapped chest | 1 family, 2 not read yet');
     expect(unreachableLines(m.all(), now, { x: 100, y: 63, z: -48 })).toEqual(['chests: 2 unreachable: chest 110 63 -48: no path (3 min ago) | barrel 90 63 -48: path 40 blocks (0 min ago)']);
     expect(unreachableLines(new ChestMemory().all(), now)).toEqual(['chests: none unreachable']);
     expect(planChests(m.all()).map((c) => c.key)).toEqual(['100,63,-48']); // the barrel was read but is unreachable now

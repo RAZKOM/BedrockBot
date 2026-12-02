@@ -33,7 +33,10 @@
 //            free slot for what it wants (and the `spare` slots its job needs after it) makes room first when the
 //            bot is in reach of home (homeChestReach): the stacks the take needs only, unloaded by the unloader's
 //            own rules (roomChoice: loot, never the kit, the reserves or a carried box), then the take.
-//   park     Track B9 (a build's fetch): the inventory slots the caller chose, whole, into the nearest chests with room.
+//   park     Track B9 (a build's fetch): the inventory slots the caller chose, whole, into the chests at home by the
+//            unload's rules (decision 0166: same item, family, empty, any with room).
+//   sort     decision 0166 (`!chests sort`): stored stacks moved so each chest holds one family where room allows
+//            (unloader.ts planSort); refused while a build runs.
 //   junk     Track B12 (ADR 0137, `!unload junk`): the carried junk thrown away, then the junk of the home chests
 //            (skills/inventory/junk.ts chestJunk) taken out a chest at a time and thrown away. An unload also throws
 //            the carried junk away at its end (unloader.ts `junk`: never stored).
@@ -54,10 +57,12 @@ import type { NavGoal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld } from './discovery.ts';
-import { chestName, fmtPos, partnerKeys, planChests, recordFrom, unreadRecord } from './memory.ts';
+import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
 import { chestGoal, homeChestReach, standOf, verdict } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
-import { compactRunner, heldBack, planUnload, roomChoice, slotsForTake, spareChestState, unloadableStacks, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
+import { compactRunner, heldBack, MAX_SORT_TRIPS, placeStacks, planSort, planUnload, roomChoice, slotsForTake, sortLine, sortReport, SORT_FREE, spareChestState, unloadableStacks, type SortReport, type UnloadPlan, type UnloadSlot, type UnloadStep } from './unloader.ts';
+import { familyOf } from './families.ts'; // decision 0166
+import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover (decision 0165 addendum)
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
@@ -153,6 +158,12 @@ export interface HomeDeps {
    * of them (skills/inventory/thrown.ts throwAway). Without it the unload keeps its junk and `!unload junk` refuses.
    */
   dropJunk?(orders: readonly { name: string; count: number; slots?: readonly number[] }[], cancelled: () => boolean): Promise<{ dropped: { name: string; count: number }[]; reason?: string }>;
+  /** decision 0166: a build runs (its processes, or its controller holds a job): stored stock is never moved by itself then, and `!chests sort` refuses. */
+  building?(): boolean;
+  /** decision 0166: the block entity at a cell (simplified NBT): a container's own name, a sign on it. */
+  blockEntityAt?(p: Vec3): Record<string, unknown> | undefined;
+  /** decision 0166: inventory slots of gear that is never spare (the kit's kept items, a tool kept for mending, what a running build carries for itself): the unload keeps them. */
+  gearKeep?(): ReadonlySet<number>;
   log?: Logger;
   now?: () => number;
 }
@@ -457,8 +468,9 @@ export class HomeLogistics {
     const keep = this.keepName();
     const owed = this.owedSlots(); // Track BJ: a box owed to a chest is never unloaded elsewhere
     const stored = this.d.stored?.() ?? new Set<number>(); // Track K4: the worn spare elytra
+    const theirs = recoveredSlots(this.d.inventory); // a player's things fetched by !recover (decision 0165 addendum)
     this.d.inventory.slots.slice(0, 36).forEach((s, i) => {
-      if (!s || s.count <= 0 || owed.has(i)) return;
+      if (!s || s.count <= 0 || owed.has(i) || theirs.has(i)) return;
       const raw = this.d.inventory.rawItem?.(0, i);
       out.push({ slot: i, name: s.name, count: s.count, ...(s.damage !== undefined ? { damage: s.damage } : {}), ...(s.enchants ? { enchants: s.enchants } : {}), ...(stored.has(i) ? { store: true } : {}),...(isShulkerBox(s.name) ? { boxUsed: shulkerSlotsUsed(raw) } : {}), ...(isShulkerBox(s.name) && shulkerSlotsUsed(raw) > 0 ? { boxItems: shulkerContents(raw) } : {}), ...(isFireworksBox(s.name, raw) || this.d.flightBoxSlot?.() === i ? { flightKit: true } : {}), ...(isKeptBox(s.name, raw, keep) ? { named: true } : {}), ...(isShulkerBox(s.name) && raw === undefined ? { unknown: true } : {}) }); // Track AU: the fireworks box is kept; Track AV: named boxes
     });
@@ -550,6 +562,7 @@ export class HomeLogistics {
       worn: (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : [])),
       ...this.crops(), // Track BJ
       ...this.junkOpts(), // Track B12
+      ...(this.d.gearKeep ? { keepGear: this.d.gearKeep() } : {}), // decision 0166: never spare
     });
   }
 
@@ -662,6 +675,9 @@ export class HomeLogistics {
     const r3: ChestRecord = { ...r2 };
     delete r3.fullStacks;
     delete r3.boxList;
+    // decision 0166: its own name or a sign on it (a family word there names its family)
+    const sign = this.d.blockEntityAt ? signOf((q) => this.d.blockEntityAt!(q), p, partner) : undefined;
+    if (sign) r3.sign = sign;
     if (Object.keys(fullStacks).length) r3.fullStacks = fullStacks;
     if (boxList.length) r3.boxList = boxList;
     // the loose items with Mending by name (`!mending`: the gear at home, the Mending books)
@@ -737,6 +753,7 @@ export class HomeLogistics {
 
   /** A tidy step is due: a home chest holds 27 full stacks' worth of one item loose and a spare is known. */
   tidyDue(): boolean {
+    if (this.d.building?.()) return false; // decision 0166: stored stock never moves by itself while a build runs
     return this.plan(false, undefined, { tidy: true }).steps.length > 0;
   }
 
@@ -746,10 +763,11 @@ export class HomeLogistics {
   }
 
   /**
-   * Track B9 (decision 0134, docs/build.md "What a fetch round gathers"): these inventory slots, whole, into the chests at home: the nearest
-   * read chest with a free slot first (never a shulker box block, nor the other half of a double chest), the next while
-   * slots are left, each chest's memory read again. No unloader rule is asked: the caller (a build's fetch) chose the
-   * stacks. What moved by item and chest; `reason` when something is left.
+   * Track B9 (decision 0134, docs/build.md "What a fetch round gathers"): these inventory slots, whole, into the chests at home: each
+   * stack where the unload's rules put it (decision 0166: the same item, its family, an empty chest, else any chest with
+   * room; never a shulker box block, nor the other half of a double chest), the nearest of those chests first, the next
+   * while slots are left, each chest's memory read again. The caller (a build's fetch) chose the stacks; nothing the
+   * unload keeps is asked about. What moved by item and chest; `reason` when something is left.
    */
   park(cancelled: () => boolean, slots: readonly number[]): Promise<ParkReport> {
     const why = this.d.held?.();
@@ -776,7 +794,11 @@ export class HomeLogistics {
     const tried = new Set<string>();
     while (todo.length && !cancelled()) {
       const here = this.d.position();
-      const list = planChests(this.records()).filter((c) => !isShulkerBox(c.kind) && c.free > 0 && !tried.has(c.key));
+      // decision 0166: each stack where an unload puts it (the same item, its family, an empty chest, else any chest
+      // with room), the nearest of those chests first
+      const chests = planChests(this.records()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key));
+      const placed = placeStacks(todo.map((slot) => ({ slot, name: inv[slot]!.name, count: inv[slot]!.count })), chests, here);
+      const list = chests.filter((c) => placed.has(c.key));
       if (here) list.sort((a, b) => Math.hypot(a.pos.x - here.x, a.pos.z - here.z) - Math.hypot(b.pos.x - here.x, b.pos.z - here.z));
       const t = list[0];
       if (!t) {
@@ -792,7 +814,7 @@ export class HomeLogistics {
       }
       rep.chests++;
       try {
-        const moves = todo.slice(0, Math.max(1, v.record.free)).map((slot) => ({ slot, count: inv[slot]!.count, name: inv[slot]!.name }));
+        const moves = placed.get(t.key)!.filter((slot) => (inv[slot]?.count ?? 0) > 0).slice(0, Math.max(1, v.record.free)).map((slot) => ({ slot, count: inv[slot]!.count, name: inv[slot]!.name }));
         const r = await this.d.skills.depositSlots(v.view, moves);
         rep.requests += r.requests;
         const to = chestName(this.remember(t.pos, v.record.kind, v.view));
@@ -915,6 +937,184 @@ export class HomeLogistics {
     }
     if (cancelled()) return finish('interrupted');
     return finish(full && kinds.some((k) => left(k) > 0) ? 'inventory_full' : undefined);
+  }
+
+  /**
+   * decision 0166, `!chests sort`: stored stacks moved so each chest holds one family (unloader.ts planSort). The nearest
+   * chest with stacks to move is opened and those stacks taken out (while SORT_FREE inventory slots stay free), then each
+   * goes to its family's chest, the nearest first; a stack whose chest turned out full goes where an unload would put it
+   * (any chest with room, its own chest again at the worst), so none stays carried while room exists. Then the next
+   * chest, at most MAX_SORT_TRIPS. Refused while a build runs (`building`: the build takes its blocks from these chests)
+   * and while a `!test inv` save holds the chests.
+   */
+  sort(cancelled: () => boolean): Promise<SortReport> {
+    const why = this.d.held?.();
+    if (why !== undefined) return Promise.resolve(sortReport(`held: ${why}`));
+    if (this.d.building?.()) return Promise.resolve(sortReport('building'));
+    return this.serial(() => this.doSort(cancelled));
+  }
+
+  private async doSort(cancelled: () => boolean): Promise<SortReport> {
+    const t0 = this.now();
+    const rep = sortReport();
+    const finish = (reason?: string): SortReport => {
+      if (reason) rep.reason = reason;
+      rep.ok = !reason;
+      rep.ms = this.now() - t0;
+      const here = this.d.position();
+      rep.left = planSort(planChests(this.records()), here ? { origin: here } : {}).left.map((l) => ({ name: l.item, count: l.count, from: this.nameOf(l.from), family: l.family }));
+      this.log.info(`chests sort: ${sortLine(rep)}`);
+      return rep;
+    };
+    if (!this.d.home()) return finish('no_home');
+    if (this.records().filter((r) => r.readAt > 0).length === 0) return finish('no_chests');
+    const skip = new Set<string>(); // chest|item that gave nothing this run
+    const failed = new Set<string>(); // chests that did not open this run
+    for (let trip = 0; trip < MAX_SORT_TRIPS; trip++) {
+      if (cancelled()) return finish('interrupted');
+      if (this.d.building?.()) return finish('building');
+      const here = this.d.position();
+      const chests = planChests(this.records()).filter((c) => !failed.has(c.key));
+      const plan = planSort(chests, { ...(here ? { origin: here } : {}), skip });
+      if (plan.moves.length === 0) break;
+      const byKey = new Map(chests.map((c) => [c.key, c] as const));
+      const d = (key: string): number => {
+        const c = byKey.get(key)!;
+        return here ? Math.hypot(c.pos.x - here.x, c.pos.z - here.z) : 0;
+      };
+      const srcKey = [...new Set(plan.moves.map((m) => m.from))].sort((a, b) => d(a) - d(b))[0]!;
+      const src = byKey.get(srcKey)!;
+      const want = new Map<string, number>();
+      for (const m of plan.moves) if (m.from === srcKey) want.set(m.item, (want.get(m.item) ?? 0) + m.count);
+      if (this.boxes.freeSlots().length <= SORT_FREE) return finish('inventory_full');
+      const v = await this.visit(src.pos, src.kind, cancelled);
+      if (!v.ok) {
+        if (v.reason === 'interrupted') return finish('interrupted');
+        this.log.info(`chests sort: ${src.kind} ${fmtPos(src.pos)}: ${v.reason}`);
+        failed.add(srcKey);
+        continue;
+      }
+      rep.chests++;
+      const taken = new Map<string, number>();
+      const prefer: number[] = [];
+      try {
+        for (let i = 0; i < v.view.slots.length; i++) {
+          if (cancelled()) break;
+          const st = v.view.slots[i];
+          if (!st || st.count <= 0 || isShulkerBox(st.name)) continue;
+          const n = Math.min(st.count, (want.get(st.name) ?? 0) - (taken.get(st.name) ?? 0));
+          if (n <= 0) continue;
+          if (slotsForTake(this.d.inventory.slots, [st.name], n) > 0 && this.boxes.freeSlots().length <= SORT_FREE) break;
+          const t = await this.d.skills.take(v.view, i, n);
+          if (t.moved > 0) {
+            rep.requests++;
+            taken.set(st.name, (taken.get(st.name) ?? 0) + t.moved);
+            if (t.to !== undefined) prefer.push(t.to);
+          }
+          if (!t.ok) break;
+        }
+        this.remember(src.pos, v.record.kind, v.view);
+      } finally {
+        await this.d.skills.closeContainer(v.view);
+      }
+      if (taken.size === 0) {
+        for (const k of want.keys()) skip.add(`${srcKey}|${k}`);
+        continue;
+      }
+      // each taken item to the chests the plan named, nearest first
+      const budget = new Map(taken);
+      const targets = new Map<string, Map<string, number>>();
+      for (const m of plan.moves) {
+        if (m.from !== srcKey) continue;
+        const n = Math.min(m.count, budget.get(m.item) ?? 0);
+        if (n <= 0) continue;
+        budget.set(m.item, budget.get(m.item)! - n);
+        const t = targets.get(m.to) ?? new Map<string, number>();
+        t.set(m.item, (t.get(m.item) ?? 0) + n);
+        targets.set(m.to, t);
+      }
+      const rest = new Map(taken);
+      const from = chestName(this.d.memory().get(src.pos) ?? unreadRecord(src.pos, src.kind));
+      const put = async (key: string, items: Map<string, number>): Promise<boolean> => {
+        const r = await this.putItems(key, items, prefer, cancelled);
+        if (r === 'interrupted') return false;
+        rep.requests += r.requests;
+        for (const [name, count] of r.moved) {
+          rest.set(name, (rest.get(name) ?? 0) - count);
+          rep.moved.push({ name, count, from, to: r.to, family: familyOf(name) });
+        }
+        return true;
+      };
+      const tried = new Set<string>();
+      for (const key of [...targets.keys()].sort((a, b) => d(a) - d(b))) {
+        tried.add(key);
+        if (!(await put(key, targets.get(key)!))) return finish('interrupted');
+      }
+      // what did not fit where the plan said: where an unload puts it (any chest with room, at worst back where it was)
+      for (let n = 0; n < 4 && [...rest.values()].some((x) => x > 0); n++) {
+        const stacks = [...rest].filter(([, c]) => c > 0).map(([name, count], i) => ({ slot: i, name, count }));
+        const placed = placeStacks(stacks, planChests(this.records()).filter((c) => !isShulkerBox(c.kind) && !tried.has(c.key)), this.d.position());
+        if (placed.size === 0) break;
+        for (const [key, idx] of placed) {
+          tried.add(key);
+          if (!(await put(key, new Map(idx.map((i) => [stacks[i]!.name, stacks[i]!.count] as const))))) return finish('interrupted');
+        }
+      }
+      const stuck = [...rest].filter(([, c]) => c > 0);
+      if (stuck.length) {
+        rep.carried = stuck.map(([name, count]) => ({ name, count }));
+        return finish('no_room');
+      }
+    }
+    return finish();
+  }
+
+  /** decision 0166: a chest's name from its key (`chest 1 2 3 (ores)`). */
+  private nameOf(key: string): string {
+    const [x, y, z] = key.split(',').map(Number);
+    const r = this.d.memory().get({ x: x!, y: y!, z: z! });
+    return r ? chestName(r) : key.replace(/,/g, ' ');
+  }
+
+  /**
+   * decision 0166: `items` (counts by name) out of the inventory into the chest `key`: the slots in `prefer` first (where a
+   * take put them), then the main inventory before the hotbar; the chest's memory read again. What went in, by name.
+   */
+  private async putItems(key: string, items: ReadonlyMap<string, number>, prefer: readonly number[], cancelled: () => boolean): Promise<{ moved: Map<string, number>; to: string; requests: number } | 'interrupted'> {
+    const c = planChests(this.records()).find((x) => x.key === key);
+    const out = { moved: new Map<string, number>(), to: key.replace(/,/g, ' '), requests: 0 };
+    if (!c) return out;
+    const v = await this.visit(c.pos, c.kind, cancelled);
+    if (!v.ok) {
+      if (v.reason === 'interrupted') return 'interrupted';
+      this.log.info(`chests sort: ${c.kind} ${fmtPos(c.pos)}: ${v.reason}`);
+      return out;
+    }
+    try {
+      const inv = this.d.inventory.slots;
+      const order = [...new Set([...prefer, ...Array.from({ length: 27 }, (_, i) => i + 9), ...Array.from({ length: 9 }, (_, i) => i)])];
+      const moves: { slot: number; count: number; name: string }[] = [];
+      for (const [name, want] of items) {
+        let left = want;
+        for (const slot of order) {
+          if (left <= 0) break;
+          const st = inv[slot];
+          if (st?.name !== name || st.count <= 0 || moves.some((m) => m.slot === slot)) continue;
+          const n = Math.min(left, st.count);
+          moves.push({ slot, count: n, name });
+          left -= n;
+        }
+      }
+      if (moves.length) {
+        const r = await this.d.skills.depositSlots(v.view, moves);
+        out.requests = r.requests;
+        for (const [name, count] of Object.entries(r.moved)) if (count > 0) out.moved.set(name, count);
+      }
+      out.to = chestName(this.remember(c.pos, v.record.kind, v.view));
+    } finally {
+      await this.d.skills.closeContainer(v.view);
+    }
+    return out;
   }
 
   /** Track K2/K3: the chests at home are in reach (home/reach.ts homeChestReach, or `atHome`); `why` says why not. */
@@ -2139,6 +2339,7 @@ export class HomeLogistics {
    * step's kind is not tidied again in this run; what it left in the inventory goes back into the chests.
    */
   private async tidySteps(rep: UnloadReport, cancelled: () => boolean, skip: Set<string>): Promise<string> {
+    if (this.d.building?.()) return 'ok'; // decision 0166: stored stock never moves by itself while a build runs
     for (let n = 0; n < MAX_TIDY_STEPS; n++) {
       if (cancelled()) return 'interrupted';
       const step = this.plan(false, undefined, { tidy: true, skip }).steps.find((x) => x.kind === 'box');
