@@ -229,9 +229,12 @@ Every job uses the items in the bot's carried shulker boxes, not only the loose 
 | rockets (`!rockets`, a long trip that may fly) | rockets, paper and gunpowder up to `fireworksKeep` (64), then from the home chests when at home; sugar cane when the paper is short and a crafting table is near |
 | `!build` | the blocks it ran out of, from a box set down beside the build; it stows the rest at the end |
 
-The bot sets a box down beside itself, takes out just what it needs and picks the box up again. A box it could not
-pick up is fetched later: `left a shulker box on the ground at x y z; I pick it up when I am near it again`; after 3
-tries or 30 minutes `gave up on the shulker box left at x y z (not found)`. `!get` never takes from the chests at home.
+The bot sets a box down beside itself, takes out just what it needs and picks the box up again. A box goes only where
+its drop stays in reach when it is dug: every cell round it a wall or a floor at most 3 down, no water or lava (never on
+a pillar top or a narrow ledge high up; decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md)). It
+counts as picked up only when the inventory gained it. A box it could not pick up is looked for where its item lies
+(within 8 blocks sideways, below it) and fetched later: `left a shulker box on the ground at x y z; I pick it up when I
+am near it again`; after 3 tries or 30 minutes `gave up on the shulker box left at x y z (not found)`. `!get` never takes from the chests at home.
 
 ## A full inventory is a trip home
 

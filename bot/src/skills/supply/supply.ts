@@ -24,6 +24,7 @@
 //   takeMany(want)         several kinds out of the carried boxes, a box at a time, each set down once (takeBack)
 //   stowMany(keep)         the loose surplus of several kinds into the boxes with room
 //   outstanding(), watch() the boxes out in the world now (standing, left on the ground) and one watcher of them
+//   onLost()               one listener of a box given up (decision 0167: the build's alert, with what it held)
 //   adopt(cells)           boxes a session before left (the build's progress file): the next recover picks them up
 //
 // The box work (recover, the carried-box rounds of ensure, stow) runs under the home logistics' serial lock (`serial`):
@@ -177,9 +178,13 @@ export class Supply {
     return this.serial(() => this.d.ops.recover(cancelled));
   }
 
-  /** BoxOps.takeBack under the serial lock (`!test inv restore` takes a preset's boxed items back). */
-  unbox(slot: number, want: Readonly<Record<string, number>>, cancelled: () => boolean = () => false): Promise<{ taken: Record<string, number>; slot?: number; why?: string }> {
-    return this.serial(() => this.d.ops.takeBack(slot, want, { requests: 0 }, cancelled));
+  /**
+   * BoxOps.takeBack under the serial lock (`!test inv restore` takes a preset's boxed items back; decision 0167: a
+   * build's round at home takes the stacks a full box holds for later out, for the home chests). `avoid`: cells the box
+   * is never set down on.
+   */
+  unbox(slot: number, want: Readonly<Record<string, number>>, cancelled: () => boolean = () => false, avoid?: (p: Vec3) => boolean): Promise<{ taken: Record<string, number>; slot?: number; why?: string }> {
+    return this.serial(() => this.d.ops.takeBack(slot, want, { requests: 0 }, cancelled, avoid));
   }
 
   /** Make `n` of `names` loose (see the file comment). */
@@ -489,6 +494,14 @@ export class Supply {
    */
   watch(fn: (() => void) | undefined): void {
     this.d.ops.state.onChange = fn;
+  }
+
+  /**
+   * decision 0167: hear of a box left on the ground and given up (not found where it fell: picked up by someone,
+   * despawned), with what it held as last seen. One listener; undefined clears it.
+   */
+  onLost(fn: ((at: Vec3, held: Readonly<Record<string, number>> | undefined) => void) | undefined): void {
+    this.d.ops.state.onLost = fn;
   }
 
   /**

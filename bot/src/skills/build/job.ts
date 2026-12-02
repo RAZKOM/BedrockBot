@@ -975,6 +975,22 @@ export class BuildJob implements BuildWork {
     return need;
   }
 
+  /**
+   * decision 0167: the kinds the next sections place (the running section's steps left and the section after it): what a
+   * round that makes room at home never puts away out of a carried box.
+   */
+  needNext(): Set<string> {
+    const out = new Set<string>(this.runner?.remainingNeed().items.keys() ?? []);
+    let n = 0;
+    for (let i = this.runner ? this.index + 1 : this.index; i < this.sections.length && n < 2; i++) {
+      const s = this.sections[i]!;
+      if (s.cleanup) continue;
+      for (const k of s.items.keys()) out.add(k);
+      if (++n >= (this.runner ? 1 : 2)) break;
+    }
+    return out;
+  }
+
   /** Track B13: the kind the running section's next cell places (undefined between sections). */
   nextItem(): string | undefined {
     return this.runner?.remainingNeed().seq[0]?.item;
@@ -1082,6 +1098,7 @@ export class BuildJob implements BuildWork {
             buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
             buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
+            down: async () => (await this.downFirst('box work', true)).came, // decision 0167: no box work up on the build
           });
           // Track B13: planned again on the way back from a trip: its first walk that finds no way asks at once too
           if (this.tripNext) this.runner.afterTrip();

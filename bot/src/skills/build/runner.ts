@@ -49,7 +49,8 @@ export const FOOT_MAX = 64;
 import { cardinalYaw, itemFor, itemsLeft, itemsUsed, layerFill, layeredOf, layerText, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
 import { comesBack, isSource, isWaterBlock } from './water.ts';
 import { MISSING_REASON } from './skip.ts'; // Track B6
-import { chooseLanding, landings, STEP_DROP, WATER_DROP_MAX, type DropResult } from './descent.ts'; // Track B22
+import { chooseLanding, DOWN_CELLS, DOWN_RADIUS, heightOver, landings, standsFrom, STEP_DROP, WATER_DROP_MAX, type DropResult } from './descent.ts'; // Track B22
+import { boxDropSafe } from '../supply/boxes.ts'; // decision 0167
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
@@ -152,6 +153,11 @@ export interface RunnerDeps {
    * a fall off the column (a hit, a push: 13 HP lost on a fall of 16 with the bucket in the main inventory).
    */
   bucketUp?: (() => Promise<void>) | undefined;
+  /**
+   * decision 0167: the bot up on the build with no walk down gets down (a job: descent.ts comeDown, forced): true when
+   * it came down. Box work with no cell beside the bot where a box's drop stays in reach asks it when no walk gets to one.
+   */
+  down?: (() => Promise<boolean>) | undefined;
   log?: Logger;
 }
 
@@ -175,6 +181,8 @@ export interface RunnerSupply {
   takeMany?(want: Record<string, number>, opts: { cancelled?: () => boolean; avoid?: (p: Cell) => boolean }): Promise<{ taken: Record<string, number>; boxes: number; reason?: string }>;
   /** Track B4: the loose items of these kinds beyond the count given into the carried boxes. */
   stowMany?(keep: Record<string, number>, opts: { cancelled?: () => boolean; avoid?: (p: Cell) => boolean; notInto?: (name: string) => boolean }): Promise<{ stowed: Record<string, number>; boxes: number; reason?: string }>;
+  /** decision 0167: the boxes out in the world now (standing, left on the ground). */
+  outstanding?(): { standing: Cell[]; left: Cell[] };
 }
 
 export interface RunnerStats {
@@ -242,7 +250,7 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox' | 'down'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
@@ -350,6 +358,8 @@ const BOX_STAND_RADIUS = 6;
 /** Track B9: with no stand within BOX_STAND_RADIUS, the nearest within this many blocks sideways (and BOX_STAND_FAR_DOWN below the feet). */
 export const BOX_STAND_FAR = 32;
 const BOX_STAND_FAR_DOWN = 12;
+/** decision 0167: a box left on the ground within this many blocks sideways is walked to right after the box work. */
+export const FALLEN_NEAR = 32;
 /** Track B10: the box stands nearest the bot whose way out is checked (wayOut, a walk search each). */
 const BOX_STAND_CHECKS = 12;
 /** Track B10 (decision 0135): pockets a runner digs itself out of at most (each digging at most sim.ts DIG_MAX cells). */
@@ -620,6 +630,7 @@ export class BuildRunner implements BuildWork {
         ...(s.freeSlots ? { freeSlots: () => s.freeSlots!() } : {}),
         ...(s.takeMany ? { takeMany: (w: Record<string, number>, o: { cancelled?: () => boolean; avoid?: (p: Cell) => boolean }) => count(() => 'refill', () => s.takeMany!(w, o)) } : {}),
         ...(s.stowMany ? { stowMany: (k: Record<string, number>, o: { cancelled?: () => boolean; avoid?: (p: Cell) => boolean; notInto?: (name: string) => boolean }) => count(() => 'refill', () => s.stowMany!(k, o)) } : {}),
+        ...(s.outstanding ? { outstanding: () => s.outstanding!() } : {}),
       };
     return {
       ...d,
@@ -1077,6 +1088,74 @@ export class BuildRunner implements BuildWork {
    * stands) the bot walks to a stand within BOX_STAND_RADIUS that has one and the job runs once more.
    */
   private async boxWork<T extends { reason?: string }>(job: (avoid: (p: Cell) => boolean) => Promise<T>, epoch: number): Promise<T> {
+    const r = await this.boxWorkAt(job, epoch);
+    if (epoch === this.epoch) await this.fallenBoxes(epoch);
+    return r;
+  }
+
+  /**
+   * decision 0167: a box dug and not picked up (its drop fell off the stand: down a column, off a strip) is walked to and
+   * picked up before anything else: down first when the bot stands where no walk picks it up (up on the build), then the
+   * Supply's recovery (boxes.ts fetchLeft: where the item lies). On the Realm a box of 26 stacks fell 81 blocks off an
+   * art strip, the pickups round its cell gained nothing and it despawned.
+   */
+  private async fallenBoxes(epoch: number): Promise<void> {
+    const s = this.d.supply;
+    const f = this.feet();
+    // (a box left far away before, a session's adopted one: the recovery at the next start, not every box step)
+    const left = (s?.outstanding?.().left ?? []).filter((c) => !f || Math.hypot(c.x - f.x, c.z - f.z) <= FALLEN_NEAR);
+    if (!s?.recover || left.length === 0) return;
+    this.log.info(`build: ${left.length} shulker box${left.length === 1 ? '' : 'es'} not picked up after the box work (${left.map(fmtCell).join(', ')}): walking to ${left.length === 1 ? 'it' : 'them'} first`);
+    if (f && (heightOver(this.d, f, this.highBuild) ?? 0) > STEP_DROP) {
+      const g = this.groundStand(false);
+      if (g) await this.walk({ type: 'block', p: g }, epoch);
+      else if (this.d.down) await this.d.down();
+      if (epoch !== this.epoch) return;
+    }
+    await s.recover(() => epoch !== this.epoch);
+    const still = s.outstanding?.().left ?? [];
+    if (still.length) this.log.warn(`build: ${still.length} shulker box${still.length === 1 ? '' : 'es'} still on the ground after the walk (${still.map(fmtCell).join(', ')}): tried again by the next box work`);
+  }
+
+  /** decision 0167: a block the build stands on that is no ground (a cell of the build, a scaffold block still out). */
+  private highBuild = (c: Cell): boolean => this.isBuildCell(c) || this.outstanding.has(key(c));
+
+  /**
+   * decision 0167: the nearest stand a walk gets to (steps up of 1, drops of 3, DOWN_RADIUS sideways) that has a cell
+   * beside it where a box may go and its drop stays in reach (`ground`: and that stands within STEP_DROP of the
+   * ground): off a column top or a strip at height, down the build's own steps.
+   */
+  private groundStand(needSpot = true, ground = true): Cell | undefined {
+    const me = this.feet();
+    if (!me) return undefined;
+    const flood = standsFrom(this.d, me, DOWN_RADIUS, DOWN_CELLS);
+    for (const f of flood.cells) {
+      if (key(f) === key(me)) continue;
+      if (ground && (heightOver(this.d, f, this.highBuild) ?? Infinity) > STEP_DROP) continue;
+      if (!needSpot || this.ring(f).some((p) => this.boxSpot(p))) return f;
+    }
+    return undefined;
+  }
+
+  /** The 8 cells round a stand. */
+  private ring(f: Cell): Cell[] {
+    return [add(f, 1, 0, 0), add(f, -1, 0, 0), add(f, 0, 0, 1), add(f, 0, 0, -1), add(f, 1, 0, 1), add(f, -1, 0, 1), add(f, 1, 0, -1), add(f, -1, 0, -1)];
+  }
+
+  /** Track B4: a cell a box may go on (empty, lid free, a full floor, off the build); decision 0167: its drop stays in reach. */
+  private boxSpot(p: Cell): boolean {
+    const empty = (q: Cell) => {
+      const b = this.d.blockAt(q);
+      return !!b && b.boxes.length === 0 && !/water|lava|fire/.test(b.name);
+    };
+    const full = (q: Cell) => {
+      const b = this.d.blockAt(q);
+      return !!b && b.boxes.some((x) => x[0] === 0 && x[1] === 0 && x[2] === 0 && x[3] === 1 && x[4] === 1 && x[5] === 1);
+    };
+    return !this.noBox(p) && !this.noBox(add(p, 0, 1, 0)) && empty(p) && empty(add(p, 0, 1, 0)) && full(add(p, 0, -1, 0)) && boxDropSafe((q) => this.d.blockAt(q), p);
+  }
+
+  private async boxWorkAt<T extends { reason?: string }>(job: (avoid: (p: Cell) => boolean) => Promise<T>, epoch: number): Promise<T> {
     const first = await job(this.noBox);
     if (epoch !== this.epoch || !first.reason?.includes('no free cell for the box')) return first;
     // Track B9 (decision 0134): deep inside a wide build (a house's ground floor of 46 x 51, every cell round the bot a
@@ -1090,6 +1169,30 @@ export class BuildRunner implements BuildWork {
       if (!r.ok) continue;
       last = await job(this.noBox);
       if (epoch !== this.epoch || !last.reason?.includes('no free cell for the box')) return last;
+    }
+    // decision 0167: none in reach of those and the bot up over a drop (a column top, a strip at height: every cell
+    // beside the stands round it over a drop): a stand any walk down gets to, on the ground; with none, the way down (the
+    // job's comeDown) and once more. Where the bot stands every side has a floor in reach (the ground, a wide floor of
+    // the build) the relaxed rule below as before.
+    const up = this.feet();
+    if (up && !boxDropSafe((q) => this.d.blockAt(q), up)) {
+      const g = this.groundStand();
+      const why = g ? `walking down to ${fmtCell(g)}` : this.d.down ? 'coming down first' : undefined;
+      if (why) {
+        const f = this.feet();
+        this.log.info(`build: no cell near ${f ? fmtCell(f) : 'me'} for a shulker box where its drop stays in reach: ${why}`);
+        const ok = g ? (await this.walk({ type: 'block', p: g }, epoch)).ok : await this.d.down!();
+        if (epoch !== this.epoch) return last;
+        if (ok) {
+          last = await job(this.noBox);
+          if (epoch !== this.epoch || !last.reason?.includes('no free cell for the box')) return last;
+          const to = this.boxStand(BOX_STAND_RADIUS, 2, 2);
+          if (to && (await this.walk({ type: 'block', p: to }, epoch)).ok && epoch === this.epoch) {
+            last = await job(this.noBox);
+            if (epoch !== this.epoch || !last.reason?.includes('no free cell for the box')) return last;
+          }
+        }
+      }
     }
     // Track B10 (decision 0135): no cell off the build within reach of a walk: a cell of the build not placed yet, on top
     // of a block (placed or there), does (the box is picked up again at once; a stop finds it in the progress file).
@@ -1107,15 +1210,7 @@ export class BuildRunner implements BuildWork {
   private boxStand(radius = BOX_STAND_RADIUS, down = 2, up = 2): Cell | undefined {
     const me = this.feet();
     if (!me) return undefined;
-    const empty = (p: Cell) => {
-      const b = this.d.blockAt(p);
-      return !!b && b.boxes.length === 0 && !/water|lava|fire/.test(b.name);
-    };
-    const full = (p: Cell) => {
-      const b = this.d.blockAt(p);
-      return !!b && b.boxes.some((x) => x[0] === 0 && x[1] === 0 && x[2] === 0 && x[3] === 1 && x[4] === 1 && x[5] === 1);
-    };
-    const spot = (p: Cell) => !this.noBox(p) && !this.noBox(add(p, 0, 1, 0)) && empty(p) && empty(add(p, 0, 1, 0)) && full(add(p, 0, -1, 0));
+    const spot = (p: Cell) => this.boxSpot(p); // (decision 0167: and its drop stays in reach)
     const rules = this.rules();
     const found: { f: Cell; d: number }[] = [];
     for (let dy = -down; dy <= up; dy++) {
@@ -1126,8 +1221,7 @@ export class BuildRunner implements BuildWork {
           // (not the cell the bot stands on: the box job just found no cell beside it)
           if (d < 1 || !canStand(this.d, f, rules)) continue;
           if (this.plan.safeEdge !== undefined && edgeDrop(this.d, f, this.plan.safeEdge + 1) > this.plan.safeEdge) continue;
-          const ring = [add(f, 1, 0, 0), add(f, -1, 0, 0), add(f, 0, 0, 1), add(f, 0, 0, -1), add(f, 1, 0, 1), add(f, -1, 0, 1), add(f, 1, 0, -1), add(f, -1, 0, -1)];
-          if (ring.some(spot)) found.push({ f, d });
+          if (this.ring(f).some(spot)) found.push({ f, d });
         }
       }
     }

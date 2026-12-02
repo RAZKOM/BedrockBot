@@ -308,6 +308,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     log,
     label: 'supply',
     notify: (line: string) => d.chat.say(line),
+    // decision 0167: a box dug and not picked up is looked for where its item lies (off a column, on the ground below)
+    boxDrops: () => [...world.entities.values()].filter((e) => e.type === 'minecraft:item' && (e.item?.name ?? '').endsWith('shulker_box')).map((e) => ({ ...e.pos })),
   });
   const supply = new Supply({ ops, inventory: world.inventory, keepName: () => logistics.keepName(), records: () => logistics.records(), withdraw: (c, req) => logistics.withdraw(c, req), owed: () => logistics.owedSlots(), serial: (fn) => logistics.exclusive(fn), log });
   setSupply(d.task, supply);

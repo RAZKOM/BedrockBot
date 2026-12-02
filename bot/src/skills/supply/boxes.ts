@@ -22,6 +22,12 @@
 //   cancel    after a pre-emption the clean-up is short (one break, one pickup within 4 blocks), the rest is left
 //             to `recover`: the process that pre-empted owns the bot
 //
+// decision 0167: a box is set down only where its drop stays in reach (boxDropSafe: every side a wall, a floor or a drop
+// of at most BOX_DROP_FALL; never a column top or a strip at height), "picked up" means the inventory holds one more box
+// than before (by count and by what the box holds), never that a collect ran, and a box left on the ground is looked
+// for where its drop lies (`boxDrops`, the item entities: down a column, on the ground below), with what it held kept
+// (`held`) for the alert when it is given up (`onLost`).
+//
 // The logistics' BoxOps and the Supply's share one `BoxState` (left boxes, standing cells), so either job clears
 // what the other left behind; the home chore ignores the block updates of a standing cell.
 //
@@ -70,7 +76,56 @@ export interface BoxOpsDeps {
   /** A line for the owner (chat): where a box was left, a box given up. */
   notify?(line: string): void;
   now?(): number;
+  /**
+   * decision 0167: where shulker box items lie in the world now (the item entities): a box dug and not picked up is looked
+   * for there, within DROP_LOOK sideways of its cell and anywhere below it. Without it only round the cell itself.
+   */
+  boxDrops?(): Vec3[];
 }
+
+/**
+ * decision 0167: how far below a box's floor its drop may come to rest beside it (a step down a walk takes, inside
+ * the pickup's reach). A box dug on a column top or a 1-wide strip at height drops its item off the edge: on the Realm a
+ * box of 26 stacks set down on an art strip 81 high fell to the ground, no pickup round the cell found it, and it despawned.
+ */
+export const BOX_DROP_FALL = 3;
+
+const LIQUID = /(^|:|_)(water|lava)$/;
+
+/**
+ * decision 0167: may a shulker box stand at `p` (its own cell, lid and floor checked by stash.ts boxSpots)? Its drop
+ * pops out a little sideways when it is dug: every one of the 8 cells round it must stop it (a block with a collision
+ * box) or have a floor at most BOX_DROP_FALL below the box's floor, with no liquid on the way (water carries an item off,
+ * lava burns it) and nothing unknown (not loaded).
+ */
+export function boxDropSafe(blockAt: (p: Vec3) => { readonly name: string; readonly boxes: readonly unknown[] } | undefined, p: Vec3): boolean {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      if (dx === 0 && dz === 0) continue;
+      const n = { x: p.x + dx, y: p.y, z: p.z + dz };
+      const b = blockAt(n);
+      if (!b || b.name === 'unknown' || LIQUID.test(b.name)) return false;
+      if (b.boxes.length > 0) continue; // a wall: the drop stays on the box's side
+      let floor = false;
+      for (let k = 1; k <= BOX_DROP_FALL + 1; k++) {
+        const c = blockAt({ x: n.x, y: p.y - k, z: n.z });
+        if (!c || c.name === 'unknown' || LIQUID.test(c.name)) return false;
+        if (c.boxes.length > 0) {
+          floor = true;
+          break;
+        }
+      }
+      if (!floor) return false;
+    }
+  }
+  return true;
+}
+
+/** decision 0167: a box's drop is looked for within this many blocks sideways of its cell (anywhere below it). */
+export const DROP_LOOK = 8;
+
+/** decision 0167: the note on `no free cell for the box` when every free cell beside the bot was over a drop. */
+export const BOX_HIGH = 'none where its drop stays in reach';
 
 /**
  * decision 0134: a shulker box is dug with the tool that digs it fastest only while that tool has more than
@@ -113,6 +168,10 @@ export interface BoxState {
    * synchronously, so a job can record a box out in the world before the place request goes (the build's progress file).
    */
   onChange?: (() => void) | undefined;
+  /** decision 0167: what each box out in the world holds (`x,y,z` -> item -> count), as last seen (its window, or carried). */
+  readonly held?: Map<string, Record<string, number>>;
+  /** decision 0167: a box left on the ground given up (not found: picked up by someone, despawned): where, and what it held. */
+  onLost?: ((at: Vec3, held: Readonly<Record<string, number>> | undefined) => void) | undefined;
 }
 
 /** Counts of what a step did (the callers' reports: UnloadReport, WithdrawReport). */
@@ -168,7 +227,7 @@ export class BoxOps {
       depositSlots: (v: ContainerView, m: readonly { slot: number; count: number; name?: string }[]) => late('a deposit', s.depositSlots(v, m), BOX_MOVE_MS, { ok: false, reason: 'timeout', moved: {}, total: 0, requests: 0, errors: 0 }),
     });
     this.d = { ...d, skills };
-    this.state = d.state ?? { leftBoxes: [], standing: new Set(), left: new Map() };
+    this.state = d.state ?? { leftBoxes: [], standing: new Set(), left: new Map(), held: new Map() };
   }
 
   private now(): number {
@@ -294,6 +353,56 @@ export class BoxOps {
     return new Set(this.boxSlots().keys());
   }
 
+  /** decision 0167: the shulker boxes carried (slots 0..35), by count. */
+  private boxCount(): number {
+    let n = 0;
+    for (const s of this.d.inventory.slots.slice(0, 36)) if (s && s.count > 0 && isShulkerBox(s.name)) n += s.count;
+    return n;
+  }
+
+  /** decision 0167: the carried boxes now, for `gained`. */
+  private snapshot(): { n: number; census: Map<string, number> } {
+    return { n: this.boxCount(), census: this.boxCensus() };
+  }
+
+  /**
+   * decision 0167: the slot of a box the inventory gained since `before`: one more box carried by count, and a box
+   * whose identity (name, custom name, contents) is carried more often than before (`named`: of that sort only). A box
+   * that only moved between slots (the keeper's hotbar move, a resync) is no gain: on the Realm a pickup that gained
+   * nothing was logged `picked up on the second try` (a slot not in the old list), and the box despawned on the ground.
+   */
+  private gained(before: { n: number; census: ReadonlyMap<string, number> }, named?: boolean): number | undefined {
+    if (this.boxCount() <= before.n) return undefined;
+    const now = this.boxCensus();
+    for (const i of this.boxKeys()) {
+      const id = this.identity(i);
+      if ((now.get(id) ?? 0) > (before.census.get(id) ?? 0) && (named === undefined || this.namedAt(i) === named)) return i;
+    }
+    return undefined;
+  }
+
+  /** decision 0167: what the box at `at` holds now (its open window's slots). */
+  private noteHeld(at: Vec3, view: ContainerView): void {
+    const c: Record<string, number> = {};
+    for (const st of view.slots) {
+      if (!st || st.count <= 0) continue;
+      const n = st.name.replace(/^minecraft:/, '');
+      c[n] = (c[n] ?? 0) + st.count;
+    }
+    this.state.held?.set(cellKey(at), c);
+  }
+
+  /**
+   * decision 0167: a shulker box item lying within DROP_LOOK sideways of the cell `at` and not above it (fallen off a
+   * column, off a strip, down a hole), the nearest sideways first; undefined without the item entities or none there.
+   */
+  private dropOf(at: Vec3): Vec3 | undefined {
+    const c = centre(at);
+    const near = (this.d.boxDrops?.() ?? []).filter((p) => Math.hypot(p.x - c.x, p.z - c.z) <= DROP_LOOK && p.y <= at.y + 2);
+    near.sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z) || b.y - a.y);
+    return near[0];
+  }
+
   /** Is the box in inventory slot `i` a named (bot_loot) one? */
   namedAt(i: number): boolean {
     return isKeptBox(this.d.inventory.slots[i]?.name ?? '', this.d.inventory.rawItem?.(0, i), this.d.keepName());
@@ -382,6 +491,7 @@ export class BoxOps {
           if (!t.ok && t.reason !== 'inventory_full') break;
         }
       } finally {
+        this.noteHeld(placed.at, o.view);
         await this.d.skills.closeContainer(o.view);
       }
     }
@@ -436,6 +546,7 @@ export class BoxOps {
           }
         }
       } finally {
+        this.noteHeld(placed.at, o.view);
         await this.d.skills.closeContainer(o.view);
       }
     } else why = `open: ${o.reason}`;
@@ -471,6 +582,7 @@ export class BoxOps {
           if (r.total === 0 || r.reason === 'container_full' || cancelled()) break;
         }
       } finally {
+        this.noteHeld(placed.at, o.view);
         await this.d.skills.closeContainer(o.view);
       }
     }
@@ -495,17 +607,23 @@ export class BoxOps {
         this.giveUp(at);
         continue;
       }
-      if (!this.inRange(at)) continue; // far away: kept (chat said where)
+      // decision 0167: where its drop lies (fallen off a column top, down to the ground below), else round its cell
+      const drop = this.dropOf(at);
+      const to = drop ?? centre(at);
+      if (!this.inRange(drop ? { x: Math.floor(to.x), y: Math.floor(to.y), z: Math.floor(to.z) } : at)) continue; // far away: kept (chat said where)
       m.tries++;
-      const before = this.boxKeys();
-      await this.d.skills.goto({ type: 'near', p: centre(at), r: 1.5 }, { timeoutTicks: 400 });
+      const before = this.snapshot();
+      await this.d.skills.goto({ type: 'near', p: to, r: 1.5 }, { timeoutTicks: 400 });
       if (cancelled()) break;
-      await this.d.skills.collect(6, 100, { origin: centre(at), filter: (i) => isShulkerBox(i.name) });
-      const ok = [...this.boxKeys()].some((i) => !before.has(i));
+      await this.d.skills.collect(6, 100, { origin: to, filter: (i) => isShulkerBox(i.name) });
+      // (only a box the inventory gained: a collect that ran and a box that moved between slots are no pickup)
+      const ok = this.gained(before) !== undefined;
       got ||= ok;
-      this.log.info(`${this.label}: the box left at ${fmtPos(at)}: ${ok ? 'picked up on the second try' : keep && m.tries < MAX_FETCH_TRIES ? 'not found yet (tried again by the next job)' : 'still not found (picked up by a player, or gone)'}`);
+      const where = drop && Math.floor(drop.y) < at.y - 1 ? ` (its drop ${at.y - Math.floor(drop.y)} below)` : '';
+      this.log.info(`${this.label}: the box left at ${fmtPos(at)}${where}: ${ok ? 'picked up on the second try' : keep && m.tries < MAX_FETCH_TRIES ? 'not found yet (tried again by the next job)' : 'still not found (picked up by a player, or gone)'}`);
       if (ok) {
         this.state.left?.delete(cellKey(at));
+        this.state.held?.delete(cellKey(at));
         this.forget(at);
       } else if (!(keep && m.tries < MAX_FETCH_TRIES)) this.giveUp(at);
     }
@@ -522,8 +640,15 @@ export class BoxOps {
 
   private giveUp(at: Vec3): void {
     this.state.left?.delete(cellKey(at));
+    const held = this.state.held?.get(cellKey(at));
+    this.state.held?.delete(cellKey(at));
     this.forget(at);
     this.d.notify?.(`gave up on the shulker box left at ${fmtPos(at)} (not found)`);
+    try {
+      this.state.onLost?.(at, held); // decision 0167: the job's alert, with what it held
+    } catch (e) {
+      this.log.warn(`${this.label}: box lost watcher: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /**
@@ -532,7 +657,7 @@ export class BoxOps {
    * not taken for it. A box not picked up is remembered (also on a cancel) and fetched later.
    */
   async breakAndPickUp(at: Vec3, cancelled: () => boolean, named?: boolean, quick = false): Promise<number | string> {
-    const before = this.boxKeys();
+    const before = this.snapshot();
     // a box broken meanwhile (a player, a mob, an explosion): no dig, straight to the pickup
     const b = this.d.blockAt(at);
     if (b && b.name !== 'unknown' && isShulkerBox(b.name)) {
@@ -544,15 +669,20 @@ export class BoxOps {
         return dg.reason === 'interrupted' ? 'interrupted' : `break: ${dg.reason ?? 'failed'}`;
       }
     }
-    const fresh = (): number | undefined => [...this.boxKeys()].find((i) => !before.has(i) && (named === undefined || this.namedAt(i) === named));
+    // decision 0167: a box the inventory gained, by count and by what it holds (never a slot that only changed)
+    const fresh = (): number | undefined => this.gained(before, named);
     // `quick` (after a cancel): one pickup close by, the rest is left to `recover`
     for (const radius of quick ? [4] : [4, 6, 10]) {
       await this.d.skills.collect(radius, 100, { origin: centre(at), filter: (i) => isShulkerBox(i.name) });
       if (fresh() !== undefined) break;
       if (cancelled()) break;
     }
+    // decision 0167: its drop fell out of those rounds (off an edge, down a hole): one pickup where it lies
+    const drop = !quick && fresh() === undefined && !cancelled() ? this.dropOf(at) : undefined;
+    if (drop && Math.hypot(drop.x - at.x - 0.5, drop.y - at.y, drop.z - at.z - 0.5) > 4) await this.d.skills.collect(4, 100, { origin: drop, filter: (i) => isShulkerBox(i.name) });
     // gone from the world (picked up, or an item on the ground; left first, so a watcher never sees it nowhere)
     if (fresh() === undefined) this.leave(at);
+    else this.state.held?.delete(cellKey(at));
     this.unmarkStanding(at);
     if (fresh() === undefined && cancelled()) return 'interrupted';
     return fresh() ?? `the box was not picked up again (left at ${fmtPos(at)})`;
@@ -569,11 +699,11 @@ export class BoxOps {
 
   /** breakAndPickUp, then (not picked up) a walk to it at once: its slot, or why not. */
   async pickUpOrFetch(at: Vec3, cancelled: () => boolean, named?: boolean): Promise<number | string> {
-    const keys = this.boxKeys();
+    const keys = this.snapshot();
     const back = await this.breakAndPickUp(at, cancelled, named);
     if (typeof back !== 'string' || back === 'interrupted') return back;
     await this.fetchLeft(cancelled, true);
-    const got = [...this.boxKeys()].find((i) => !keys.has(i) && (named === undefined || this.namedAt(i) === named));
+    const got = this.gained(keys, named);
     if (got === undefined) this.sayLeft(at);
     return got ?? back;
   }
@@ -608,8 +738,11 @@ export class BoxOps {
     // move or a resync may move another box meanwhile (the Realm 2026-11-16 judged the right box placed the wrong one)
     const want = this.identity(slot);
     const before = this.boxCensus();
+    const held = shulkerContents(this.d.inventory.rawItem?.(0, slot));
     const feet = this.d.position();
-    const spots = (feet ? boxSpots((q) => this.d.blockAt(q), feet) : []).filter((p) => !avoid || (!avoid(p) && !avoid({ ...p, y: p.y + 1 })));
+    const free = (feet ? boxSpots((q) => this.d.blockAt(q), feet) : []).filter((p) => !avoid || (!avoid(p) && !avoid({ ...p, y: p.y + 1 })));
+    // decision 0167: never where its drop can fall out of reach (a column top, a strip at height)
+    const spots = free.filter((p) => boxDropSafe((q) => this.d.blockAt(q), p));
     let at: Vec3 | undefined;
     for (const p of spots.slice(0, 3)) {
       // standing before the place: its own block update is never read as a new container (and a watcher has
@@ -618,12 +751,13 @@ export class BoxOps {
       const r = await this.d.skills.place(p, { face: 'up', item: name });
       if (r.ok) {
         at = p;
+        this.state.held?.set(cellKey(p), held);
         break;
       }
       if (!isShulkerBox(this.d.blockAt(p)?.name ?? '')) this.unmarkStanding(p);
       if (cancelled()) return { reason: 'interrupted', slot };
     }
-    if (!at) return { reason: 'no free cell for the box next to the bot', slot };
+    if (!at) return { reason: `no free cell for the box next to the bot${spots.length === 0 && free.length > 0 ? ` (${BOX_HIGH})` : ''}`, slot };
     // a pre-emption right after the place: the box is broken and picked up again rather than left standing
     if (cancelled()) {
       const back = await this.breakAndPickUp(at, cancelled, undefined, true);
