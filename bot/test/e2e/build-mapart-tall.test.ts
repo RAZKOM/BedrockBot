@@ -13,6 +13,12 @@
 //   BUILD_MAPART_TALL_ROWS       rows of the art (15: every strip 22 high once re-heighted)
 //   BUILD_MAPART_TALL_OUT        a file the summary lines are appended to
 //   BUILD_MAPART_TALL_END_MS     how long the build may take (default 4 h)
+//   BUILD_MAPART_TALL_WATER      1: the bot carries a water bucket (Track B22: the way down off a kept column by water)
+//   BUILD_MAPART_TALL_PUSH       seconds at least between pushes off (0: none; Track B22's pushed-off case): the bot, when more than
+//                                8 over the ground, is put 1 block sideways at its height by the server (as a hit or a
+//                                lag teleport puts it off its column) and falls; at most BUILD_MAPART_TALL_PUSHES (6)
+//   BUILD_MAPART_TALL_EXTRA      stacks of cobblestone in the barrels over the art's need (default 1; Track B22: the
+//                                scaffold blocks the art hides stay, so the rounds bring more of them)
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { randomInt } from 'node:crypto';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,13 +29,17 @@ import { homeControlOf } from '../../src/chat/commands-home.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { mapLayout } from '../../src/skills/build/mapart.ts';
 import { parseSpec } from '../../src/skills/build/spec.ts';
-import { buildCmd, clearArea, E2E, FEET_Y, hdist, prepareServer, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
+import { buildCmd, clearArea, E2E, FEET_Y, hdist, prepareServer, sleep, startBuildBot, teleport, truthLoaded, until, watchFalls, type BuildBot } from './build-truth.ts';
 
 const F = FEET_Y;
 const RUN = E2E && process.env.BUILD_MAPART_TALL === '1';
 const ROWS = Number(process.env.BUILD_MAPART_TALL_ROWS ?? 15);
 const OUT = process.env.BUILD_MAPART_TALL_OUT;
 const END_MS = Number(process.env.BUILD_MAPART_TALL_END_MS ?? 4 * 3_600_000);
+const WATER = process.env.BUILD_MAPART_TALL_WATER === '1';
+const EXTRA = Number(process.env.BUILD_MAPART_TALL_EXTRA ?? 1);
+const PUSH_S = Number(process.env.BUILD_MAPART_TALL_PUSH ?? 0);
+const PUSHES = Number(process.env.BUILD_MAPART_TALL_PUSHES ?? 6);
 const KINDS = ['white_wool', 'stone', 'oak_planks', 'light_blue_terracotta'];
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 
@@ -164,7 +174,8 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     // a stack of planks and of cobblestone over the art's need: once the 8 are worn the rounds craft more of what is
     // carried (6 planks and 6 cobblestone for 2), and with the exact need the art ended 12 planks short on a flat world
     // with no tree for `!get oak_log`
-    stacks.push(['oak_planks', 64], ['cobblestone', 64]);
+    stacks.push(['oak_planks', 64]);
+    for (let i = 0; i < EXTRA; i++) stacks.push(['cobblestone', 64]);
     stacks.push(['cooked_beef', 32]);
     expect(stacks.length).toBeLessThanOrEqual(27 * barrels.length);
     for (const [i, [k, n]] of stacks.entries()) {
@@ -175,6 +186,7 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     await teleport(b, centre({ x: home.x, y: F, z: home.z - 2 }));
     await b.truth.ok('clear', [b.name]);
     await b.truth.ok('give', [b.name, 'netherrack', 64 * 4]);
+    if (WATER) await b.truth.ok('give', [b.name, 'water_bucket', 1]);
     await b.truth.ok('setslot', [b.name, 0, 'netherite_pickaxe', 1, 2031 - 150]);
     await until(() => (b.built.mobility!.world.inventory.slots[0]?.name === 'netherite_pickaxe' ? true : undefined), 5000, 'the pickaxe in hotbar slot 0');
     b.task.pve!.hotbar.select(0);
@@ -198,6 +210,21 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     const placedNow = (): number => Number(/(\d+) \/ (\d+) placed/.exec(b.build.status())?.[1] ?? 0);
     const trace: string[] = [];
     const poll = setInterval(() => trace.push(`${((Date.now() - t0) / 60_000).toFixed(0)} min ${placedNow()}`), 600_000);
+    const falls = watchFalls(b);
+    // Track B22: the pushed-off case
+    // (looked at every second: the first time up there after PUSH_S since the last push)
+    const pushed: string[] = [];
+    let lastPush = Date.now();
+    const push = PUSH_S > 0
+      ? setInterval(() => {
+          const p = b.task.position();
+          if (!p || pushed.length >= PUSHES || Date.now() - lastPush < PUSH_S * 1000 || p.y < F + 8 || !b.built.mobility!.loop.state.onGround) return;
+          lastPush = Date.now();
+          const to = { x: Math.floor(p.x) + 1.5, y: p.y, z: Math.floor(p.z) + 0.5 };
+          pushed.push(`${((Date.now() - t0) / 60_000).toFixed(1)} min from ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}`);
+          void b.truth.tp(b.name, to, 0, 0).catch(() => undefined);
+        }, 1000)
+      : undefined;
     let end: string;
     try {
       end = await until(() => b.said.slice(from).find((x) => /^build file tallart.*: (done|stopped)/.test(x)), END_MS, 'the end line', 2000);
@@ -207,31 +234,45 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
       throw e;
     } finally {
       clearInterval(poll);
+      if (push) clearInterval(push);
+      if (PUSH_S > 0) say(`pushed off ${pushed.length} times: ${pushed.join('; ')}`);
+      const f = falls.stop();
+      say(`falls ${f.falls} (deepest ${f.deepest.toFixed(1)}), health lost ${f.hpLost} in ${f.hits} hits, deaths ${f.deaths}${f.list.length ? `: ${f.list.join('; ')}` : ''}`);
     }
     const ms = Date.now() - t0;
     say(`end line after ${(ms / 60_000).toFixed(1)} min: ${end}`);
     await until(() => (b.processes.userProcesses().length === 0 ? true : undefined), 300_000, 'the build over').catch(() => undefined);
     // blocksdiff over the art's box: the art and its supports, air elsewhere (every column reached, no scaffold left); in
-    // parts 32 wide with the bot beside each, as the site is cleared (the whole width from one place timed out twice)
+    // parts 32 wide with the bot beside each, as the site is cleared (the whole width from one place timed out twice).
+    // Track B22: a cell under its column's art block and no cell of the build is hidden (a scaffold block may stay there:
+    // buildScaffoldKeep); it is compared apart (`*` in the first diff, air in the second: the blocks left), so a pixel
+    // the map sees is exactly the file's
     const want = new Map(places.map((p) => [`${p.pos.x},${p.pos.y},${p.pos.z}`, p.name] as const));
+    const artTop = new Map<string, number>();
+    for (const p of places) artTop.set(`${p.pos.x},${p.pos.z}`, Math.max(artTop.get(`${p.pos.x},${p.pos.z}`) ?? -Infinity, p.pos.y));
+    const hidden = (p: Vec3): boolean => !want.has(`${p.x},${p.y},${p.z}`) && p.y < (artTop.get(`${p.x},${p.z}`) ?? -Infinity);
     const xs = places.map((p) => p.pos.x);
     const zs = places.map((p) => p.pos.z);
     const box = { min: { x: Math.min(...xs), z: Math.min(...zs) }, max: { x: Math.max(...xs), z: Math.max(...zs) } };
     let diffs = 0;
     let compared = 0;
+    let left = 0;
     const first: unknown[] = [];
     for (let x0 = box.min.x; x0 <= box.max.x; x0 += 32) {
       const x1 = Math.min(box.max.x, x0 + 31);
       await teleport(b, centre({ x: x0 + 16, y: F, z: box.min.z - 4 }));
       await sleep(1500);
       for (let y = F; y < F + high + 2; y++) {
-        const diff = () => b.truth.blocksDiff({ x: x0, y, z: box.min.z }, { x: x1, y, z: box.max.z }, (p) => want.get(`${p.x},${p.y},${p.z}`) ?? 'air');
+        const diff = () => b.truth.blocksDiff({ x: x0, y, z: box.min.z }, { x: x1, y, z: box.max.z }, (p) => (hidden(p) ? '*' : (want.get(`${p.x},${p.y},${p.z}`) ?? 'air')));
         const d = await diff().catch(async () => (await sleep(3000), diff()));
         diffs += d.diffs;
         compared += d.count;
         first.push(...d.first.slice(0, 5));
+        const kept = () => b.truth.blocksDiff({ x: x0, y, z: box.min.z }, { x: x1, y, z: box.max.z }, (p) => (hidden(p) ? 'air' : '*'));
+        left += (await kept().catch(async () => (await sleep(3000), kept()))).diffs;
       }
     }
+    say(`scaffold blocks left (hidden under the art): ${left}`);
     const logs = b.logs.slice(logFrom);
     const placed = Number(/(\d+) \/ \d+ placed/.exec(end)?.[1] ?? 0);
     const times = logs.filter((l) => l.includes('build: time '));
@@ -242,6 +283,21 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     say(`notes: ${logs.filter((l) => /build: (food for|no other tool|not on the column|no tool I carry)|dug by hand|kept for mending/.test(l)).slice(0, 12).join(' || ')}`);
     const hand = logs.filter((l) => /dig .*(cobblestone|netherrack) -> air .*slot \d+ hand\)/.test(l)).length;
     say(`scaffold digs by hand: ${hand}`);
+    // Track B22: the scaffold digs by tool (each one use of it: the pickaxe durability the build wore) and their ticks
+    const byTool = new Map<string, { n: number; ticks: number }>();
+    for (const l of logs) {
+      const m = /dig \(-?\d+, -?\d+, -?\d+\): (?:minecraft:)?(cobblestone|netherrack) -> \S*air after (\d+) ticks \(expected \d+, slot \d+ (\S+)\)/.exec(l);
+      if (!m) continue;
+      const t = byTool.get(m[3]!) ?? { n: 0, ticks: 0 };
+      t.n++;
+      t.ticks += Number(m[2]);
+      byTool.set(m[3]!, t);
+    }
+    const uses = [...byTool].filter(([k]) => k !== 'hand').reduce((a, [, v]) => a + v.n, 0);
+    say(`scaffold digs: ${[...byTool].map(([k, v]) => `${v.n} ${k} (${(v.ticks / 20).toFixed(0)} s)`).join(', ') || 'none'}; pickaxe uses ${uses}`);
+    say(`water drops: ${logs.filter((l) => l.includes('build: water drop')).length}, came down: ${logs.filter((l) => /build: (came down|down before)/.test(l)).length}, kept: ${logs.filter((l) => l.includes('build: down by a step')).length} steps; ${logs.filter((l) => l.includes('build: water drop')).slice(0, 6).join(' || ')}`);
+    say(`map pixels: ${logs.filter((l) => l.includes('build: map pixels')).join(' || ')}`);
+    say(`descents: ${logs.filter((l) => /build: (down by|glide|water drop|came down)/.test(l)).length} (${logs.filter((l) => /build: (down by|glide|water drop|came down)/.test(l)).slice(0, 4).join(' || ')})`);
     expect(end).toMatch(/: done, \d+ \/ \d+ placed, 0 skipped/);
     expect(diffs).toBe(0);
   }, 6 * 3_600_000);

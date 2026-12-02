@@ -132,6 +132,11 @@ export class FallGuard {
   inCombat: () => boolean = () => false;
   /** a fall the flight means (an elytra flight runs: the ledge takeoff steps off an edge): never armed. */
   intended: () => boolean = () => false;
+  /**
+   * Track B22 (decision 0160): a fall someone means to be clutched (the builder's water descent off a column): any
+   * damage it would cost is clutched, not only one over the margin's rule (shouldClutch).
+   */
+  wanted: () => boolean = () => false;
   /** The last clutch tried or refused (tests, status). */
   last: ClutchRecord | undefined;
   readonly stats = { clutches: 0, placed: 0, recovered: 0, refused: 0, waterLeft: 0 };
@@ -496,15 +501,17 @@ export class FallGuard {
     const slot = this.bucketSlot();
     const t0 = clutchTarget(land.block.x, land.block.y, land.block.z, land.floor, land.above);
     // review B4: only a clutch that matters (the margin, a life), never in creative, in the base or in a fight unless it kills
-    const verdict = shouldClutch({
-      damage,
-      health: self.health,
-      absorption: self.absorption ?? 0,
-      margin: st.fallMargin,
-      noDamage: this.noDamage(),
-      inBase: t0.ok && this.inBase(t0),
-      inCombat: this.fighting(),
-    });
+    const verdict = this.wanted() && !this.noDamage()
+      ? ({ yes: true } as { yes: boolean; reason?: string })
+      : shouldClutch({
+          damage,
+          health: self.health,
+          absorption: self.absorption ?? 0,
+          margin: st.fallMargin,
+          noDamage: this.noDamage(),
+          inBase: t0.ok && this.inBase(t0),
+          inCombat: this.fighting(),
+        });
     const why = !verdict.yes ? verdict.reason : slot < 0 ? 'no water bucket in the hotbar' : !waterWorks(this.dimension()) ? 'water evaporates here' : undefined;
     const target = why ? ({ ok: false, reason: why } as const) : t0;
     const rec: ClutchRecord = { tick: Number(tick), predicted: damage, counted: land.counted, landing: land.name, target, placed: false, recovered: false, pickups: 0, healthBefore: self.health };

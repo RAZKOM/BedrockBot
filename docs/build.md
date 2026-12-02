@@ -49,7 +49,8 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
-| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on) |
+| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on); Track B22: `buildScaffoldKeep` (map) |
+| `bot/src/skills/build/descent.ts`, `bot/test/unit/skills/build-b22.test.ts` | Track B22: the scaffold the build hides (`Keeper`, `keepRuleOf`), the way off a column (`landings`, `chooseLanding`, `waterDrop`), up on the build with no walk down (`stranded`, `comeDown`) |
 | `packs/truth/src/build.ts` | `truth:blocksdiff` (with states), `truth:blockstates` |
 | `bot/test/unit/skills/build-plan.test.ts`, `build-states.test.ts`, `build-formats.test.ts`, `build-fakes.ts`, `bot/test/unit/build-commands.test.ts`, `bot/test/unit/fixtures/build/gate.mcstructure` | unit tests on fakes, the hand-built fixture |
 | `bot/test/unit/skills/build-java.test.ts`, `build-bill.test.ts`, `bot/test/unit/fixtures/crafting-data-build-1.26.60.json` | Track B2: the Java readers (hand-built files and round trips), the mapping's guard, rotation, the bill on the server's own building recipes |
@@ -830,6 +831,149 @@ track's:
 - A round with no free slot cannot craft its pickaxe.
 - No Realm run of the new rules. A `!build resume` of a build that ran on older code goes on with these rules: the
   progress file holds the cells done and the scaffolds standing, not an order, and every section left is planned again.
+
+### Scaffold the build hides (Track B22, decision [0160](decisions/0160-scaffold-the-build-hides.md))
+
+A tall valley map art spends about two thirds of its time on scaffold columns, put up and dug down block by block,
+though most of each column stands under the art's own blocks where no map shows it. Its live run also stopped twice on
+a strip top: a walk planned from there, with only drops down, failed in 0 s and was tried again. The rules:
+
+- **A scaffold cell the finished build hides stays** (`buildScaffoldKeep`: `map` by default, `on`, `off`). For a map art
+  that is any cell below its column's highest art block; with `on`, in any build also a cell below a build cell and
+  walled in at its height by build cells on all four sides (within `KEEP_SIDE_LOOK`, 64). A scaffold cell that would
+  show, or that is a cell of the build, is dug as before. The rule is plain data (`KeepRule`) so the plan worker gets
+  it; the job builds it for each section from the whole build's columns (descent.ts `keepRuleOf`).
+- **The bot comes off a kept column without digging it.** When a column ends, the planner keeps the most of its lowest
+  hidden cells that it has a way down from: a step to a side of at most `STEP_DROP` (3) always, or, with a water bucket
+  carried when the section is planned, a water drop of up to `WATER_DROP_MAX` (48) onto a block that takes the water
+  (a full block, not waterloggable, nothing to use). A landing must be no higher over the ground than the column's base
+  (the first block below that is neither a build cell nor a kept block): landing on a neighbour strip left the next
+  walks out of reach (97 walks to a column's base in the offline measure before this rule), and a walk from it must get
+  out of a small pocket (`landingOpen`: past 10 blocks sideways or more than 1 500 stands; a pit between taller strips
+  closed by the kept block itself left 4 to 8 walks to a column's base out of reach). The kept cells count as
+  used blocks in the plan's peak, so the bill and the fetch rounds bring them. At run time the runner digs down to the
+  kept part, looks for the way again (the plan's landing, or any harmless step) and takes it: `build: down by a step of
+  3 off the column at X Y Z (3 blocks left under the build)` or `build: water drop of 21 off the column at X Y Z onto X Y
+  Z: down, 0 HP lost, 46 ticks (...)`. The water drop walks off the top towards the landing, lets go in the air and
+  asks the fall guard for its clutch whatever the fall would cost (`FallGuard.wanted`); it is taken only with the
+  clutch on, a water bucket, health of 12 or more (`WATER_DROP_HEALTH`), no hostile within 16, outside the home and
+  never in the Nether. With no way, or a failed drop, the rest of the column is dug as before (`the column at X Y Z dug
+  down after all (...)`). A column whose cells wait for their item is dug whole: it is climbed again. A climb over 3
+  starts with a water bucket carried put into the hotbar, so the fall guard can clutch a fall off the column (pushed
+  off with the bucket in the main inventory, a fall of 16 cost 13 HP). The elytra glide is not used here: it needs 16
+  blocks and more of run and landing checks of its own.
+- **A kept block never costs a cell.** A section's plan with kept scaffold that leaves a cell the plan without it
+  places is planned again with the columns those cells stood on in the plan without (their bases) dug as before
+  (`KeepRule.noKeep`), the other columns keeping theirs; when that still leaves one, the plan without kept scaffold is
+  taken. A base used again for a higher column is the case: under the highest point of an art the plan without kept
+  blocks grew one base six times (to 93 high), and a block kept on it after its first use left the 4 highest cells
+  with no column. Only a plan that leaves a cell pays the second plan (the whole art planned in 150 s against 134 s
+  with every column dug).
+- **Kept blocks are remembered.** They leave the progress's scaffold list (so no cleanup and no resume digs them) and
+  go in as column runs (`kept`, `x,y,z,n`), so a resume knows they are part of the build. Scaffold blocks a run before
+  left that the build hides stay too, at a resume (`N scaffold blocks left from before (M dug first, K hidden under the
+  build: left)`) and at the end's cleanup. The end line says `/ N left hidden`.
+- **A walk the build starts from up on the build comes down first** (before a section's walk, a walk in, the way back
+  and a fetch round, and when the job starts). The bot is up on the build when it stands on build or kept blocks more
+  than 3 over the ground and no walk (steps up of 1, drops of 3, within 24 sideways) gets to a stand on anything else
+  (a ground floor or a room shut in by the build never counts). With the water descent allowed, it walks to the stand
+  with the least drop onto the ground and drops (`build: water drop of N from X Y Z (stranded on the build) ...`).
+  Otherwise, on a map art (or on any build after a walk from there failed), it digs the block under its feet, one at a
+  time, never into a liquid or over a drop of more than 3, until a walk gets off (`build: came down by digging N blocks
+  under me`); a build cell dug so is placed again by the section check. A walk that fails within 1.5 s from the same
+  cell to the same goal twice comes down (forced) and tries once more; with no way down the job stops: `the walk ... fails
+  at once from X Y Z (...): get me down (a water bucket in my inventory lets me drop) and !build resume`.
+- **A map art ends with a check of its pixels.** After the last section (and on `!build resume` of a done map art),
+  each column's top block, the highest cell of the file there, is read from the world; a tile not loaded is walked
+  near first. A block above a top (up to 64 over the art) is dug, a missing or wrong top is dug if needed and placed
+  again; then the check runs once more (`PIXEL_ROUNDS`, 2). The end line says `map pixels: N checked, N fixed` and,
+  when any, how many are still wrong or could not be read.
+- **Small faults.** A section with nothing left to place (all marked, or all in place) is passed without the walk to it
+  (a resume walked about 6 s to each of 5 sections to plan `0 to do`). A stand whose walk touched unloaded world is
+  given up after one try (`the walk to the stand at X Y Z touched unloaded world: not tried again`). The eta waits for
+  200 cells (or a tenth of the build) and a minute of work since the job started or resumed (a resume's first tiny
+  rounds said `eta 50434 min`). A fetch line names each kind once. A trip that moved the bot faster than 30 blocks a
+  second without a flight says `moved by the server (a teleport or a respawn: 203 blocks in 1 s)`.
+- **Why the total moved, and what holds it now.** The status total is the cells done before plus the cells of each
+  section: before a section is planned its cells, after it its plan's work. A plan does not count the cells it finds
+  holding their block already (`already`), cells another block fills (`occupied`) or cells out of reach (skipped), so
+  the total fell as each section was planned, and a resume started from another count again: the progress marks only
+  the cells it saw placed, so a placement a stop cut short, or a cell whose chunk was not loaded at the resume (`5660
+  not loaded yet (kept done)` counts those as done), moved cells between `done` and the sections. The number of
+  sections moved too: a resume puts a cleanup section first for each scaffold column a run before left. Now the cells
+  in place when the job starts are out of the total from the start, and the cells a section's plan finds in place
+  later count as done (`found`), so the total stays the cells to place; a cell skipped as its section ran and tried
+  again in a section of its own counts once (it counted in both: `4484 / 4485 placed` for an art of 4 484); skipped
+  and occupied cells still leave it, and the status says how many were skipped. A column's own step skipped (its pillar
+  or its descend, the bot pushed off it) is no skip at the end when every cell its plan placed from that column's top
+  holds its block and the column's scaffold is gone (a cleanup dug it) or hidden; else it stays one (the end line said
+  `2 skipped; missing: 2 block` for an art placed whole).
+
+#### Measured (Track B22, 2026-12-01)
+
+Offline (bot/test/unit/skills/build-b22.test.ts, `B22_MAPART_FILE`, build-measure.ts): every section planned as the job
+plans it, each step applied to a flat world, each walk checked by a flood from where the bot really stands. A kept
+block costs 0.75 s (the jump up of the column, no dig down) instead of 1.47 s, a water drop 3 s.
+
+| What | Every column dug (B21) | Kept, no bucket | Kept, a water bucket |
+|---|---|---|---|
+| 2 x 2 valley art (118 732 cells): placed, skipped | 118 732, 0 | 118 732, 0 | 118 732, 0 |
+| column blocks put up, left standing | 67 474, 0 | 68 826, 7 237 | 68 915, 40 480 (1 919 water drops) |
+| walks no flood gets to (to a column's base) | 5 (0) | 5 (0) | 6 (0) |
+| hours (cells an hour) at the live rates | about 40 (2 999) | about 39 (3 068) | about 34 (3 521) |
+| generated art 64 x 33, 61 high (4 035 cells): placed, skipped | 4 035, 0 | 4 035, 0 | 4 035, 0 |
+| column blocks put up, left standing | 2 989, 0 | 3 025, 397 | 3 025, 2 074 (102 water drops) |
+| walks no flood gets to | 0 | 0 | 0 |
+| cells an hour at the live rates | 2 405 | 2 501 | 2 962 |
+
+With a bucket about 59 % of the column blocks stay and the art takes about 15 % less time; without one about 11 %
+stay and the gain is small. Before the two rules above that keep this free (a landing that walks out of a pocket, a
+kept block that costs a cell), the same measure left the art's 4 highest cells (96 to 98 over the ground) with keeping
+on, and 4 (bucket) or 8 (no bucket) walks to a column's base out of reach: the open landing took the bases to 0, the
+second plan the cells. The generated art and the e2e art below
+plan the same with and without the two rules (the same counts in every row of the measure).
+
+E2E (bot/test/e2e/build-mapart-tall.test.ts, `BUILD_MAPART_TALL=1`, BDS on bds-build, flat, peaceful): the art of
+"Tall valley builds" above (1 920 cells, 2 564 supports, 22 high, home 121 blocks away).
+
+| What | B21 (every column dug) | B22 (kept, a water bucket) |
+|---|---|---|
+| result | done, 4 484 of 4 484, 1 skipped (a descend timed out) | done, 4 484 of 4 484, 0 skipped |
+| time, cells an hour | 86.7 min, 3 103 | 76.8 min, 3 501 |
+| time lines | pillar 1 917 s, place 1 519 s, walk 857 s | pillar 1 673 s, place 997 s, walk 928 s |
+| scaffold blocks placed, dug, left hidden | 1 955, 1 953, 0 | 1 955, 725, 1 230 |
+| scaffold digs with the pickaxe (its wear) | 1 955 (netherrack, 273 s) | 725 (cobblestone, 533 s) |
+| water drops, health lost, deaths | 0, 0, 0 | 125 (5 to 17 deep), 0, 0 |
+| blocksdiff over the box, map pixels | 0 of 46 080, not checked | 0 of 46 080, 1 920 checked, 0 fixed |
+
+The after run carried a water bucket and had 20 more stacks of cobblestone at home (the kept blocks use them up;
+the base run dug its netherrack back up and placed it again, so its digs were fast ones). Every kept block is under an
+art block (the e2e's hidden-cell diff).
+
+Pushed off (`BUILD_MAPART_TALL_PUSH`: the server moves the bot 1 block sideways when it stands more than 8 up, at most
+once in 5 minutes, 6 times a run; the same art with a bucket): before the bucket went into the hotbar for a climb, 4
+pushes cost 33 HP in 3 hits (a fall of 16 not clutched: 13 HP); after it, 6 pushes cost 10 HP in 2 hits (falls the
+fall guard did not see coming: 4 and 6 HP), the rest clutched or landed on a strip; 0 deaths in both. The cells a push
+left (11 placements and the 414 that waited on them in one run) were placed by the section's try after; blocksdiff
+0, map pixels 1 920 checked, 0 fixed; 87.2 min, 3 085 cells an hour; the end line counted the column's pillar step a
+push cut short as a skip (fixed since: a column step is no skip once its cells are placed and its scaffold is gone).
+On the final tree: 6 pushes, 11 HP in 3 hits (1, 4 and 6), 0 deaths; done, 4 484 of 4 484, 0 skipped, blocksdiff 0,
+pixels 1 920 checked, 0 fixed; 87.4 min, 3 079 cells an hour; 2 279 scaffold blocks placed, 822 dug, 1 445 left
+hidden; 139 water drops, 0 HP lost in them. The pushes cost about 10 minutes against the run without them.
+
+#### Still missing (Track B22)
+
+- Walkways: standing on the build at height instead of a column (planned against columns by cost, placed outward
+  under the edge guard, the navigator walking them, with resume, pre-emption and pushed-off cases) are not built.
+- The elytra glide as a way off a column or down from the build.
+- A kept column uses up its scaffold blocks: the rounds bring more of them, so a build far from home makes more trips.
+- The water drop is the fall guard's clutch: it was measured on flat ground only; a landing near lava, a slope or a
+  mob was not tried. Without a bucket only the lowest 3 blocks of a column stay.
+- A done map art gets its pixel check only when resumed; the check reads the world model, not the map item.
+- Pushed off a column, the places left from its top are skipped at once (`not on the scaffold column`) and placed by
+  the section's try after, with every cell that waited on them (414 in one run): the column is not climbed again then
+  and there. Some falls off a push are not seen coming by the fall guard (1 to 6 HP).
+- No Realm run.
 
 ### Still missing
 

@@ -38,6 +38,8 @@ export interface BuildSpec {
    * MAP_COLUMN_MAX), over the `buildColumnMax` setting when that is lower: every block of the art is reachable.
    */
   column?: number;
+  /** Track B22 (decision 0160): a map art (the map shows each column's top block only: what is under it is hidden). */
+  map?: boolean;
   /** Track B8: what was chosen, said with the plan line (`valley 77 high, was 145; y -60 over ground -61; ...`). */
   note?: string;
 }

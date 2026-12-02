@@ -308,7 +308,9 @@ describe('a build trip says why it walked (Track B15)', () => {
 
   it('the trip line reads FlyControl.walkWhy since the trip began (no list of possible reasons)', () => {
     const src = readFileSync(new URL('../../../src/chat/commands-build.ts', import.meta.url), 'utf8');
-    expect(src).toContain('tripWalkWhy(flyControlOf(d.task)?.walkWhy?.(t0))');
+    // (Track B22: through tripHow, which names a move by the server first)
+    expect(src).toContain('tripHow(flew, moved, secs, flyControlOf(d.task)?.walkWhy?.(t0))');
+    expect(src).toContain('walked (${tripWalkWhy(walkWhy)})');
     expect(src).not.toContain('no elytra or rockets at hand, a trip the elytra does not cover, a closed sky');
     const fly = readFileSync(new URL('../../../src/chat/commands-fly.ts', import.meta.url), 'utf8');
     expect(fly).toMatch(/if \(why\) lastWalk = \{ why, at: Date\.now\(\) \}/);

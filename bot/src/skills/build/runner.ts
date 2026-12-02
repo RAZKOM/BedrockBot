@@ -49,6 +49,7 @@ export const FOOT_MAX = 64;
 import { cardinalYaw, itemFor, itemsLeft, itemsUsed, layerFill, layeredOf, layerText, OPPOSITE, remaining, sameBlock, stateDiff, statesMatch, stateText, type Cardinal, type Placement } from './states.ts';
 import { comesBack, isSource, isWaterBlock } from './water.ts';
 import { MISSING_REASON } from './skip.ts'; // Track B6
+import { chooseLanding, landings, STEP_DROP, WATER_DROP_MAX, type DropResult } from './descent.ts'; // Track B22
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
@@ -93,6 +94,8 @@ export interface RunnerDeps {
   cellUndone?: ((c: Cell) => void) | undefined;
   /** Track B3: a scaffold block of the build placed (`up`) or dug (the job's progress: a restart digs what was left). */
   scaffoldAt?: ((c: Cell, up: boolean) => void) | undefined;
+  /** Track B22 (decision 0160): `n` scaffold blocks from `base` up left hidden under the build (the job's progress). */
+  keptAt?: ((base: Cell, n: number) => void) | undefined;
   /**
    * Track B4 (decision 0129): cells a shulker box is never set down on besides this plan's own (a job: every cell of the
    * whole build, the sections not planned yet too).
@@ -137,6 +140,18 @@ export interface RunnerDeps {
    * or why not (no water seen, not reached). Asked when no source of the build comes back yet (water.ts comesBack).
    */
   fetchWater?: ((cancelled: () => boolean, skip: (p: Cell) => boolean) => Promise<true | string>) | undefined;
+  /**
+   * Track B22 (decision 0160): step off the top the bot stands on towards `land` and let the fall guard clutch the fall
+   * with the water bucket (descent.ts waterDrop); `canWaterDrop`: undefined when one can be made now, else why not (no
+   * water bucket, low health, a hostile near, inside the base). Without them a kept column is dug as before.
+   */
+  waterDrop?: ((land: Cell, cancelled: () => boolean) => Promise<DropResult>) | undefined;
+  canWaterDrop?: (() => string | undefined) | undefined;
+  /**
+   * Track B22: a water bucket carried goes into the hotbar before a climb over STEP_DROP, so the fall guard can clutch
+   * a fall off the column (a hit, a push: 13 HP lost on a fall of 16 with the bucket in the main inventory).
+   */
+  bucketUp?: (() => Promise<void>) | undefined;
   log?: Logger;
 }
 
@@ -204,6 +219,9 @@ export interface RunnerStats {
   wrong?: { pos: Cell; name: string; diff: string[] }[];
   /** Track B3: where the time went, ms (TIME_KINDS). */
   time: Record<TimeKind, number>;
+  /** Track B22 (decision 0160): scaffold blocks left standing (the finished build hides them), and the water drops. */
+  scaffoldsKept?: number;
+  waterDrops?: number;
 }
 
 /**
@@ -224,7 +242,7 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
 }
 
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'planAgain' | 'buildBox'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
@@ -252,6 +270,8 @@ export interface BuildWork {
   perched?(): boolean;
   /** Scaffold blocks of the build out in the world now. */
   scaffoldsOut?(): number;
+  /** Track B22: cells found holding their block already when planned (done: counted in `total`). */
+  readonly found?: number;
   /** A work that only takes those down (after `!build stop`: a process of its own). */
   cleaner?(reason: string): BuildWork;
 }
@@ -551,6 +571,8 @@ export class BuildRunner implements BuildWork {
   /** Track B11: walks in a row that found no way (nothing done between), and the stands they were for. */
   private cutWalks = 0;
   private readonly cutGoals: Cell[] = [];
+  /** Track B22: stands a walk to touched unloaded world (given up after one try). */
+  private readonly unloadedStands = new Set<string>();
   /** Track B11: the feet cell the bot is cut off at (every walk from it waits), and whether the caller was asked. */
   private cut: string | undefined;
   private cutAsked = false;
@@ -819,7 +841,11 @@ export class BuildRunner implements BuildWork {
         digs += Math.max(0, s.height - out);
         out = Math.max(out, s.height);
       } else if (s.op === 'unscaffold') out = Math.max(0, out - 1);
-      else if (s.op === 'descend') out = Math.max(0, out - s.height);
+      else if (s.op === 'descend') {
+        // Track B22: the blocks a column leaves standing are used up (still held: the round brings them)
+        out = Math.max(0, out - s.height + (s.keep ?? 0));
+        digs = Math.max(0, digs - (s.keep ?? 0));
+      }
       peak = Math.max(peak, out);
     }
     if (digs === 0 || !this.toolAsked) return { items, scaffolds: peak, seq };
@@ -1518,6 +1544,7 @@ export class BuildRunner implements BuildWork {
         for (let dz = -r; dz <= r; dz++) {
           const f = { x: t.x + dx, y: t.y + dy, z: t.z + dz };
           if (!canStand(this.d, f, rules) || !ok(f)) continue;
+          if (this.unloadedStands.has(key(f))) continue; // Track B22: a walk to it touched unloaded world once
           if (lim !== undefined && edgeDrop(this.d, f, lim + 1) > lim) continue;
           const d = me ? Math.hypot(f.x + 0.5 - me.x, f.y - me.y, f.z + 0.5 - me.z) : 0;
           out.push({ f, d: prefer && key(prefer) === key(f) ? -1 : d });
@@ -1564,6 +1591,12 @@ export class BuildRunner implements BuildWork {
     if (epoch !== this.epoch) return 'interrupted';
     // (a walk the goto found no way for is not tried twice more from the same cell)
     if (!r.ok) {
+      // Track B22: a walk that touched unloaded world gives its stands up after one try (at the art's edge a stand past
+      // the loaded chunks cost 24 plans a walk, then a cut off and the same walk again)
+      if ((r.reason ?? '').includes('unloaded')) {
+        for (const c of list) this.unloadedStands.add(key(c));
+        this.log.info(`build: the walk to ${list.length === 1 ? `the stand at ${list[0]!.x} ${list[0]!.y} ${list[0]!.z}` : `${list.length} stands`} touched unloaded world: not tried again`);
+      }
       if (!(NO_WAY.test(r.reason ?? '') && this.feet() && f && key(this.feet()!) === key(f))) return `walk: ${r.reason}`;
       const c = await this.cutOff(f, list, epoch);
       if (epoch !== this.epoch) return 'interrupted';
@@ -1998,7 +2031,7 @@ export class BuildRunner implements BuildWork {
       case 'descend':
         this.clickKind = 'pillar';
         try {
-          return step.op === 'pillar' ? await this.pillar(step.base, step.height, epoch) : await this.descend(step.base, step.height, epoch);
+          return step.op === 'pillar' ? await this.pillar(step.base, step.height, epoch) : await this.descend(step.base, step.height, epoch, step.keep ?? 0, step.land);
         } finally {
           this.clickKind = 'place';
         }
@@ -2624,6 +2657,8 @@ export class BuildRunner implements BuildWork {
       }
       await this.prepareColumn(height, epoch); // Track BJ: on the ground at the base
       if (epoch !== this.epoch) return 'interrupted';
+      if (height > STEP_DROP) await this.d.bucketUp?.(); // Track B22
+      if (epoch !== this.epoch) return 'interrupted';
       const short = this.columnShort(height); // Track B3: what the column needs that is not carried: a restock first
       if (short.length) {
         const rs = this.askRestock(short);
@@ -2661,9 +2696,88 @@ export class BuildRunner implements BuildWork {
     return this.atTop(top) ? true : 'pillar ended below the top';
   }
 
-  /** Standing on the column: dig it under the feet, top first, landing on each block. */
-  private async descend(base: Cell, height: number, epoch: number): Promise<true | string> {
-    for (let k = height - 1; k >= 0; k--) {
+  /**
+   * Standing on the column: dig it under the feet, top first, landing on each block. Track B22 (decision 0160): the
+   * lowest `keep` blocks stay (the finished build hides them) and the bot comes off their top without digging
+   * (`comeOff`); when it cannot (no water bucket now, the landing changed, a column climbed again for its waiting
+   * cells), they are dug as before.
+   */
+  private async descend(base: Cell, height: number, epoch: number, keep = 0, land?: Cell): Promise<true | string> {
+    // (a column climbed again for cells that wait for their item needs its base free: dug whole)
+    const k0 = keep > 0 && this.itemWaitsOnColumn() ? 0 : Math.min(keep, height);
+    const upper = await this.digDown(base, height, k0, epoch);
+    if (upper !== true) return upper;
+    if (k0 > 0) {
+      const off = await this.comeOff(base, k0, land, epoch);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (off === true) {
+        for (let k = 0; k < k0; k++) this.out(add(base, 0, k, 0), false);
+        this.lent = Math.max(0, this.lent - k0);
+        this.stats.scaffoldsKept = (this.stats.scaffoldsKept ?? 0) + k0;
+        this.d.keptAt?.(base, k0);
+      } else {
+        this.log.info(`build: the column at ${fmtCell(base)} dug down after all (${off})`);
+        const rest = await this.digDown(base, k0, 0, epoch);
+        if (rest !== true) return rest;
+      }
+    }
+    this.digsSinceCollect++;
+    await this.collectNow(4, 120);
+    return true;
+  }
+
+  /** Track B22: a cell of the column the bot stands on waits for its item (it is climbed again: columnAgain). */
+  private itemWaitsOnColumn(): boolean {
+    let p0 = -1;
+    for (let j = this.index - 1; j >= 0; j--) {
+      const s = this.plan.steps[j]!;
+      if (s.op === 'descend') break;
+      if (s.op === 'pillar') p0 = j;
+    }
+    if (p0 < 0) return false;
+    for (const [j, why] of this.waiting) if (j > p0 && j < this.index && ITEM_WAIT.test(why)) return true;
+    return false;
+  }
+
+  /**
+   * Track B22 (decision 0160): off the top of the column's kept part (feet at base + keep) without digging: a harmless
+   * step to a side cell's landing, or the water drop onto one (descent.ts). The landing is looked for again now (the
+   * plan's `land` when it still is one). True, or why not (the caller digs the rest).
+   */
+  private async comeOff(base: Cell, keep: number, land: Cell | undefined, epoch: number): Promise<true | string> {
+    const top = add(base, 0, keep, 0);
+    for (let i = 0; i < 20 && !this.d.onGround(); i++) await this.d.waitTicks(1);
+    const f = this.feet();
+    // (pushed off the column, below its top: the kept blocks stay, the walks go on from where the bot is)
+    if (f && (f.x !== base.x || f.z !== base.z) && f.y < top.y) return true;
+    if (f?.x !== base.x || f.z !== base.z || f.y !== top.y) return 'not on the column top';
+    const why = this.d.waterDrop ? this.d.canWaterDrop?.() : 'no water descent';
+    const cands = landings(this.d, top, WATER_DROP_MAX);
+    const planned = land ? cands.find((c) => key(c.land) === key(land)) : undefined;
+    // (the plan's landing, or a harmless step: another water landing may be up on the build, where no walk goes on)
+    const l = chooseLanding(planned && (planned.drop <= STEP_DROP || (!why && planned.water)) ? [planned] : cands.filter((c) => c.drop <= STEP_DROP), !why, land);
+    if (!l) return `no way down off ${keep} kept block${keep === 1 ? '' : 's'}${why ? ` (no water drop: ${why})` : ''}`;
+    if (l.way === 'step') {
+      const r = await this.d.goto({ type: 'block', p: l.land }, { timeoutTicks: 200, allowBreak: false, allowPlace: false, digWay: false });
+      if (epoch !== this.epoch) return 'interrupted';
+      const g = this.feet();
+      if (!r.ok && !(g && g.y < top.y)) return `the step down failed (${r.reason ?? '?'})`;
+      this.log.info(`build: down by a step of ${l.drop} off the column at ${fmtCell(base)} (${keep} block${keep === 1 ? '' : 's'} left under the build)`);
+      return true;
+    }
+    const r = await this.d.waterDrop!(l.land, () => epoch !== this.epoch);
+    if (epoch !== this.epoch) return 'interrupted';
+    this.stats.waterDrops = (this.stats.waterDrops ?? 0) + 1;
+    this.log.info(`build: water drop of ${l.drop} off the column at ${fmtCell(base)} onto ${fmtCell(l.land)}: ${r.ok ? 'down' : `failed (${r.why ?? '?'})`}, ${r.hpLost} HP lost, ${r.ticks} ticks (${keep} block${keep === 1 ? '' : 's'} left under the build)`);
+    if (r.ok) return true;
+    // (down somewhere below the top all the same: the kept blocks stay, the walks go on from where the bot is)
+    const g = this.feet();
+    return g && g.y < top.y && this.d.onGround() ? true : `water drop: ${r.why ?? '?'}`;
+  }
+
+  /** Dig the column's cells from `height - 1` down to `from`, under the feet (landing on each) or from where they are reached. */
+  private async digDown(base: Cell, height: number, from: number, epoch: number): Promise<true | string> {
+    for (let k = height - 1; k >= from; k--) {
       const c = add(base, 0, k, 0);
       const b = this.d.blockAt(c);
       if (!b || b.boxes.length === 0) continue;
@@ -2696,8 +2810,6 @@ export class BuildRunner implements BuildWork {
       await this.d.waitTicks(2);
       for (let i = 0; i < 30 && !this.d.onGround(); i++) await this.d.waitTicks(1);
     }
-    this.digsSinceCollect++;
-    await this.collectNow(4, 120);
     return true;
   }
 
@@ -2727,7 +2839,8 @@ export function progressLine(r: BuildWork): string {
   const s = r.stats;
   const kind = r.plan.spec.kind;
   const verb = kind === 'clear' ? 'dug' : kind === 'replace' ? 'replaced' : 'placed';
-  const done = kind === 'clear' ? s.dug : kind === 'replace' ? s.replaced : s.placed;
+  // Track B22: with the cells a job's sections found in place already (its total counts them: it stays)
+  const done = (kind === 'clear' ? s.dug : kind === 'replace' ? s.replaced : s.placed) + (r.found ?? 0);
   // Track B6: the cells `skip missing` left out count as skipped
   const missing = r.plan.refused?.filter((x) => x.reason === MISSING_REASON).length ?? 0;
   return `${done} / ${r.total} ${verb}, ${s.skipped.length + missing} skipped`;

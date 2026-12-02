@@ -308,6 +308,7 @@ One line each, by number; the file holds the context, the decision and its conse
 - [0156](decisions/0156-panel-by-the-owners-questions.md): The panel is laid out by the owner's questions, with one strip, one alert slot and one preview
 - [0157](decisions/0157-operator-mode.md): Operator mode: the owner's box changes with the game's commands, previewed first and undone from saves
 - [0158](decisions/0158-discord-people-links-and-roles.md): Discord people by command, linking a gamertag by a whispered code, and Discord roles in step
+- [0160](decisions/0160-scaffold-the-build-hides.md): The scaffold a finished build hides stays, and the bot never stays up on the build
 - [0161](decisions/0161-live-map-positions-and-faces.md): The live map: the bot, the players and the mobs about 10 times a second, players as their faces
 - [0162](decisions/0162-villager-trading.md): Villager trading: offers read from the trade window and remembered, the best offer chosen, villagers never hit
 - [0163](decisions/0163-enchanting-and-brewing.md): Enchanting and brewing at the world's own table and stand, never an enchanted item by name
