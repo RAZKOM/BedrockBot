@@ -8,29 +8,25 @@
 //              item the keeper never drops (neverDrop: bones make bone meal, gunpowder makes rockets), never an item a
 //              running job wants (`protect`: a build's bill, a `!get`'s item)
 //   mob gear   bows, crossbows, and swords and armour of the tiers mobs wear (wooden, stone, golden, iron swords;
-//              leather, chainmail, golden, iron armour), unless the piece carries an enchantment the kit or the tool
-//              rules use (VALUED_ENCHANTS: Mending, Unbreaking, Protection, Feather Falling) or it is better than what
-//              the bot has: per class (an armour slot, the sword, the bow, the crossbow) the one plain piece with the
-//              best rank (the unloader's gearRank: armourScore, the tool tier), then the most uses left, is kept when it
-//              ranks above every piece worn and every other piece carried of that class; the other plain pieces are junk.
-//              A bow and a crossbow rank by their uses only: the one best is kept when no other is carried or in
-//              the home chests (the unload stores bows: UNUSED_GEAR).
-//              `keepMobGear` (setting, default off) turns this part off
+//              leather, chainmail, golden, iron armour) that the spare judgement (decision 0166, spareGear) finds
+//              spare: the bot owns a better or equal piece for the same use (an armour slot, the sword, the bow, the
+//              crossbow), worn, carried, in its carried boxes or in the home chests; ranked by the unloader's gearRank
+//              (armourScore, the tool tier), then the uses left. Never a piece with any enchantment (neverSpare), nor
+//              the slots the caller keeps (`keep`: a tool kept for mending, what a running build carries). A bow and a
+//              crossbow rank by their uses only: the one best is kept when no other is carried, boxed or at home (the
+//              unload stores bows: UNUSED_GEAR). `keepMobGear` (setting, default off) turns this part off
 //   surplus    arrows beyond ARROW_KEEP when a bow or crossbow is kept (none kept: every arrow), phantom membranes beyond
 //              MEMBRANE_KEEP (the elytra renewal's material, `!repair`), what the home chests hold counted first
 //
 // Pure: slots in, picks out. Nothing here drops anything.
 import { armourScore, armourSlotOf } from '../survival/armour.ts';
 import { DEFAULT_JUNK, neverDrop } from '../survival/keeper.ts';
-import { durabilityLeft, ENCH_MENDING, ENCH_UNBREAKING, maxDurability } from '../survival/tools.ts';
-import { ENCH_FEATHER_FALLING, ENCH_PROTECTION } from '../fall/damage.ts';
+import { durabilityLeft, maxDurability } from '../survival/tools.ts';
 
 /** Arrows kept when a bow or crossbow is kept (a stack: the owner's kit carries one with its bow). */
 export const ARROW_KEEP = 64;
 /** Phantom membranes kept, carried and in the home chests together: two renewals of a fully worn elytra (4 each). */
 export const MEMBRANE_KEEP = 8;
-/** Enchantments that keep a piece of mob gear: the ones the tool rules (Mending, Unbreaking) and the kit's fall model (Protection, Feather Falling) read. */
-export const VALUED_ENCHANTS: ReadonlySet<number> = new Set([ENCH_MENDING, ENCH_UNBREAKING, ENCH_PROTECTION, ENCH_FEATHER_FALLING]);
 /** Capped items: kept up to their cap, the rest is junk. */
 export const CAPPED: readonly string[] = ['arrow', 'phantom_membrane'];
 
@@ -75,11 +71,6 @@ export function isMobGear(name: string): boolean {
   return armourSlotOf(n) !== undefined && ARMOUR_TIERS.has(tier);
 }
 
-/** The piece carries an enchantment the kit or the tool rules use. */
-export function valuedEnchant(item: { enchants?: readonly { id: number }[] | undefined }): boolean {
-  return (item.enchants ?? []).some((e) => VALUED_ENCHANTS.has(e.id));
-}
-
 /** One stack as the junk rule sees it (an inventory slot 0..35, or any other number for a chest slot or an item on the ground). */
 export interface JunkItem {
   slot: number;
@@ -104,6 +95,10 @@ export interface JunkOptions {
   membraneKeep?: number;
   /** Items that count as what the bot has but are never junk themselves (the inventory, when a chest's stacks are judged). */
   own?: readonly JunkItem[];
+  /** decision 0166: slots never junk (a tool kept for mending, what a running build carries for itself): they count as what the bot has. */
+  keep?: ReadonlySet<number>;
+  /** decision 0166: what the bot's carried shulker boxes hold, by name (gear there is gear the bot has). */
+  boxed?: Readonly<Record<string, number>>;
 }
 
 export type JunkWhy = 'junk' | 'mob_gear' | 'surplus';
@@ -116,64 +111,90 @@ export interface JunkPick {
   why: JunkWhy;
 }
 
-/** The class a piece of mob gear competes in: its armour slot, `sword`, or the bow / crossbow itself. */
-function mobClass(n: string): string {
-  if (RANGED.has(n)) return n;
-  return gearClass(n) ?? n;
+/** decision 0166: a piece no other piece can make spare: it carries an enchantment (any, Mending among them). */
+export function neverSpare(item: { enchants?: readonly { id: number }[] | undefined }): boolean {
+  return (item.enchants?.length ?? 0) > 0;
 }
 
-/** The rank a piece holds in its class (bows and crossbows: all equal, their uses decide). */
-function mobRank(n: string): number {
-  return RANGED.has(n) ? 0 : gearRank(n);
+/** A piece of gear the bot owns that counts against a candidate (worn, carried, in a carried box, at home); never judged itself. */
+export interface CoverPiece {
+  name: string;
+  /** Unknown (a piece known by its name only: in a chest, in a box): counted as unworn. */
+  damage?: number | undefined;
+}
+
+/** One piece in the spare judgement's ranking (slot -1: a cover piece known by name). */
+interface P {
+  name: string;
+  rank: number;
+  left: number;
+  cover: boolean;
+  slot: number;
+}
+
+/** The use a piece serves (its armour slot, its tool kind, the bow and the crossbow each their own); undefined for no gear. */
+function useOf(n: string): string | undefined {
+  if (RANGED.has(n)) return n;
+  if (maxDurability(n) === undefined && armourSlotOf(n) === undefined) return undefined;
+  return gearClass(n);
 }
 
 /**
- * The mob gear among `items` that is junk (see the file comment): per class, the plain pieces all but the best one,
- * and that one too unless it ranks above every worn piece and every other carried piece of the class. `own` are the
- * items that count as what the bot has but are never junk themselves (the inventory, for a chest's pieces: their slot
- * numbers must differ from the items').
+ * decision 0166, the one spare judgement: of the `candidates` (pieces that may be spare), those the bot does not need
+ * because it owns a better or equal piece for the same use: per use, every piece it owns (the `cover` pieces, then the
+ * candidates) is ranked by its rank (gearRank: the armour score, the tool tier; bows and crossbows all equal), then its
+ * uses left (a piece known by name only counts as unworn), then the cover before a candidate, then a carried candidate
+ * (slots 0 to 35) before a chest's or the ground's; the first of a use is never spare, every candidate after it is (the one
+ * before it ranks higher, or as high with as many uses left). The caller leaves out what is never spare (neverSpare, the
+ * kit's kept items, a tool kept for mending, a player's things, what a running build carries): those count as cover.
  */
-export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 'worn' | 'keepMobGear' | 'protect' | 'own' | 'stored'> = {}): Set<number> {
-  const out = new Set<number>();
-  if (opts.keepMobGear) return out;
-  const protect = new Set([...(opts.protect ?? [])].map(bare));
-  const best = new Map<string, number>(); // the best rank the bot has per class (worn, carried not mob gear or enchanted)
-  const has = (name: string): void => {
+export function spareGear(candidates: readonly JunkItem[], cover: readonly CoverPiece[]): Set<number> {
+  const byUse = new Map<string, P[]>();
+  const add = (name: string, damage: number | undefined, isCover: boolean, slot: number): void => {
     const n = bare(name);
-    if (maxDurability(n) === undefined && armourSlotOf(n) === undefined) return;
-    const c = isMobGear(n) ? mobClass(n) : gearClass(n);
-    if (c === undefined) return;
-    best.set(c, Math.max(best.get(c) ?? -Infinity, isMobGear(n) ? mobRank(n) : gearRank(n)));
+    const u = useOf(n);
+    if (u === undefined) return;
+    const left = durabilityLeft({ name: n, damage: damage ?? 0 }) ?? 0;
+    const g = byUse.get(u) ?? [];
+    g.push({ name: n, rank: RANGED.has(n) ? 0 : gearRank(n), left, cover: isCover, slot });
+    byUse.set(u, g);
   };
-  for (const w of opts.worn ?? []) has(typeof w === 'string' ? w : w.name);
-  // a bow or crossbow the home chests hold is one the bot has (the unload stores them: they would pile up there)
-  for (const r of RANGED) if ((opts.stored?.[r] ?? 0) > 0) has(r);
-  const plain = new Map<string, JunkItem[]>();
-  for (const it of [...(opts.own ?? []), ...items]) {
-    const n = bare(it.name);
-    if (it.count <= 0) continue;
-    if (!isMobGear(n) || valuedEnchant(it) || protect.has(n)) {
-      has(n);
-      continue;
-    }
-    const c = mobClass(n);
-    const g = plain.get(c) ?? [];
-    g.push(it);
-    plain.set(c, g);
-  }
-  const mine = new Set(items.map((i) => i.slot));
-  for (const [c, g] of plain) {
-    // the best rank, then the most uses left, then what the bot has before a chest's or the ground's piece (a tie keeps
-    // the one carried: no pickup and drop for nothing)
-    const theirs = (x: JunkItem): number => Number(x.slot < 0 || x.slot >= 36);
-    const order = [...g].sort((a, b) => mobRank(bare(b.name)) - mobRank(bare(a.name)) || (durabilityLeft({ name: bare(b.name), damage: b.damage }) ?? 0) - (durabilityLeft({ name: bare(a.name), damage: a.damage }) ?? 0) || theirs(a) - theirs(b) || a.slot - b.slot);
-    const top = order[0]!;
-    const keepTop = mobRank(bare(top.name)) > (best.get(c) ?? -Infinity);
-    order.forEach((it, i) => {
-      if ((i > 0 || !keepTop) && mine.has(it.slot)) out.add(it.slot);
+  for (const c of cover) add(c.name, c.damage, true, -1);
+  for (const it of candidates) if (it.count > 0) add(it.name, it.damage, false, it.slot);
+  const out = new Set<number>();
+  const away = (p: P): number => Number(p.slot < 0 || p.slot >= 36);
+  for (const g of byUse.values()) {
+    const order = [...g].sort((a, b) => b.rank - a.rank || b.left - a.left || Number(b.cover) - Number(a.cover) || away(a) - away(b) || a.slot - b.slot);
+    order.forEach((p, i) => {
+      if (i > 0 && !p.cover) out.add(p.slot);
     });
   }
   return out;
+}
+
+/**
+ * The mob gear among `items` that is junk (see the file comment): the plain mob gear (never one with an enchantment,
+ * never `protect`ed, never a `keep` slot) that the spare judgement (spareGear) finds spare against everything else the bot
+ * has: the armour worn, the other items, `own` (items that count as what the bot has but are never junk themselves: the
+ * inventory, for a chest's pieces: their slot numbers must differ from the items'), `boxed` (what its carried boxes hold)
+ * and `stored` (what the home chests hold).
+ */
+export function mobGearJunk(items: readonly JunkItem[], opts: Pick<JunkOptions, 'worn' | 'keepMobGear' | 'protect' | 'own' | 'stored' | 'keep' | 'boxed'> = {}): Set<number> {
+  if (opts.keepMobGear) return new Set();
+  const protect = new Set([...(opts.protect ?? [])].map(bare));
+  const cover: CoverPiece[] = [];
+  for (const w of opts.worn ?? []) cover.push(typeof w === 'string' ? { name: w } : { name: w.name, damage: w.damage });
+  // the home chests and the carried boxes: known by name only (a bow there is one the bot has: the unload stores them)
+  for (const src of [opts.stored ?? {}, opts.boxed ?? {}]) for (const [k, v] of Object.entries(src)) if (v > 0) cover.push({ name: k });
+  const candidates: JunkItem[] = [];
+  const mine = new Set(items.map((i) => i.slot));
+  for (const it of [...(opts.own ?? []), ...items]) {
+    const n = bare(it.name);
+    if (it.count <= 0) continue;
+    if (!mine.has(it.slot) || !isMobGear(n) || neverSpare(it) || protect.has(n) || opts.keep?.has(it.slot)) cover.push({ name: n, damage: it.damage });
+    else candidates.push(it);
+  }
+  return spareGear(candidates, cover);
 }
 
 /** A bow or crossbow the junk rule keeps is among `items` (or the home chests hold one). */

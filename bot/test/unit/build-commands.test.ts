@@ -9,6 +9,7 @@ import { currentTag, type TagLike } from '../../src/chat/levels.ts';
 import { inScope, newScope } from '../../src/chat/scope.ts';
 import type { Logger } from '../../src/log.ts';
 import { connectAndSpawn, setup } from './connection-fakes.ts';
+import { buildRuns } from '../../src/chat/commands-home.ts';
 import { BUILD_ALERT, BUILD_START, BuildController, FetchProcess, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, REFUSED_KEEP_MS, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
 import { billOf, inventoryFullWhy, nextFetchStep, type Bill } from '../../src/skills/build/bill.ts';
 import { withoutMissing } from '../../src/skills/build/skip.ts';
@@ -664,8 +665,18 @@ describe('large builds (Track B3)', () => {
     expect(t2.pm.userProcesses()).toEqual([]);
     t2.said.length = 0;
     t2.bot.feet = home;
+    // decision 0166: the auto-resumed build, which no command started, counts as a build running for the home chests
+    // (no tidy step, `!chests sort` refused); once it is done it does not
+    expect(buildRuns(t2.pm, t2.h)).toBe(false);
+    let running = false;
+    t2.bot.onStep = () => {
+      running ||= buildRuns(t2.pm, t2.h);
+    };
     c2.autoResume();
     await until(() => t2.said.length >= 2 && t2.pm.userProcesses().length === 0);
+    t2.bot.onStep = undefined;
+    expect(running).toBe(true);
+    expect(buildRuns(t2.pm, t2.h)).toBe(false);
     expect(t2.said[0]).toMatch(/^resuming build wall 10x2 stone: \d+ of 20 done$/);
     // a block placed as the task stopped is not marked: found there, not counted
     expect(t2.said[1]).toMatch(/^build wall 10x2 stone: done, (19 \/ 19|20 \/ 20) placed/);

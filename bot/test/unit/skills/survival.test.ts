@@ -559,6 +559,20 @@ describe('inventory keeper', () => {
     expect(planKeeper(slots36(noJunk), keepSettings).filter((p) => p.kind === 'drop')).toEqual([]);
   });
 
+  it("a player's fetched things (decision 0165 addendum) are no junk: not dropped when full, not swapped over, not stocked from", () => {
+    const full: Record<number, ItemStack> = {};
+    for (let i = 0; i < 36; i++) full[i] = item('iron_ingot', 64);
+    full[3] = item('rotten_flesh', 20); // the player's
+    full[20] = item('rotten_flesh', 5); // the bot's
+    full[30] = item('cobblestone', 64); // the player's
+    const steps = planKeeper(slots36(full), { ...keepSettings, freeTarget: 2 }, new Set([3, 30]));
+    expect(steps.filter((x) => x.kind === 'drop').map((x) => x.from)).toEqual([20]);
+    expect(steps.some((x) => x.kind === 'stock' && x.from === 30)).toBe(false);
+    expect(steps.some((x) => x.kind === 'stock' && x.to === 3)).toBe(false);
+    // unmarked, the player's stacks are the keeper's as before
+    expect(planKeeper(slots36(full), { ...keepSettings, freeTarget: 2 })[0]).toMatchObject({ kind: 'stock', from: 30, to: 3, mode: 'swap' });
+  });
+
   it('pickHotbarVictim: junk first, then the last plain slot; the flight kit and shulker boxes only when nothing else is left; never a tool or the selected slot', () => {
     const hotbar = (fill: Record<number, ItemStack>) => slots36(fill).slice(0, 9);
     const tools = { 0: item('netherite_pickaxe'), 1: item('netherite_axe'), 2: item('netherite_sword'), 3: item('netherite_shovel') };

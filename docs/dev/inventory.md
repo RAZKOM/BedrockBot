@@ -242,7 +242,7 @@ arrows, phantom membranes), so the chests filled and the build's crafts found no
 | Kind | Junk | Kept |
 |---|---|---|
 | name | the keeper's junk list (the survival kit's `junk` setting, `DEFAULT_JUNK` in survival/keeper.ts: rotten flesh, poisonous potatoes, string, spider eyes) | bones (bone meal) and gunpowder (rockets): the keeper never drops them; anything a running job wants (a build's bill, a `!get`'s item, a farm's produce) |
-| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, golden and iron swords; leather, chainmail, golden and iron armour), damaged or not | a piece with Mending, Unbreaking, Protection or Feather Falling (the enchantments the tool rules and the fall model read; any other enchantment keeps nothing); per class (an armour slot, the sword, the bow, the crossbow) the one plain piece that ranks above every piece worn and every other piece carried of that class (the unloader's rank: the armour score, the tool tier; ties go to the most uses left, then to the piece the bot already has); a bow or crossbow when none is carried or in the home chests |
+| mob gear | bows, crossbows, and swords and armour of the tiers mobs wear or hold (wooden, stone, golden and iron swords; leather, chainmail, golden and iron armour), damaged or not | a piece with any enchantment (decision 0166, junk.ts neverSpare); a piece the spare judgement keeps (junk.ts spareGear, decision 0166): per use (an armour slot, the sword, the bow, the crossbow) every piece the bot owns is ranked (the unloader's rank: the armour score, the tool tier; then the uses left, a piece known by name only counting as unworn; then what the bot already has before a candidate), and the first is never spare; what it owns is the armour worn, what it carries, what its carried boxes hold and what the home chests hold; the slots a caller keeps (`keep`: a tool kept for mending, what a running build carries) count as owned and are never judged; a bow or crossbow when none is carried, boxed or at home |
 | arrows | every arrow when no bow or crossbow is kept; beyond `ARROW_KEEP` (64) when one is | up to 64, counted with what the home chests hold |
 | phantom membranes | beyond `MEMBRANE_KEEP` (8), carried and in the home chests together | 8: two renewals of a fully worn elytra (`!repair` takes 4) |
 
@@ -394,8 +394,8 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e test-inv --silent=fals
 - `inventory-room`: the plan over made-up slots: the late-game inventory (36 of 36 with three split stacks; without
   them, 33), an early-game inventory, every rule on its own (keys, boxes, junk, stone, compaction, the home case), the
   lines, the home chore's trigger.
-- `inventory-junk`: which mob gear is junk and which is kept (worn and carried tiers, the least worn, the valued
-  enchantments, bows with one stored, `keepMobGear`, a job's items), the name junk (never bones or gunpowder), the
+- `inventory-junk`: which mob gear is junk and which is kept (worn and carried tiers, the least worn, any
+  enchantment, bows with one stored, `keepMobGear`, a job's items), the name junk (never bones or gunpowder), the
   arrow and membrane caps with the chests counted, the collect's filter and `collectAfterFight` (only this collect's
   junk thrown), the unload's plan (junk never moved, filled or boxed; the chore trigger), an unload that throws its
   junk away, the room step's slots, `chestJunk` and `!unload junk` through the home fakes.

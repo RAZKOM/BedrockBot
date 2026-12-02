@@ -53,7 +53,7 @@ Junk is what the bot throws away instead of carrying or storing it:
 | What | Junk | Kept |
 |---|---|---|
 | drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants |
-| mob gear | bows, crossbows, and wooden, stone, golden and iron swords and leather, chainmail, golden and iron armour, worn or not | a piece with Mending, Unbreaking, Protection or Feather Falling; a piece better than what the bot wears and carries; one bow when none is carried or stored |
+| mob gear | bows, crossbows, and wooden, stone, golden and iron swords and leather, chainmail, golden and iron armour, worn or not | a piece with any enchantment; a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored |
 | arrows | all of them with no bow; beyond 64 with one | up to 64, counting the home chests |
 | phantom membranes | beyond 8 | 8, counting the home chests (two elytra repairs) |
 

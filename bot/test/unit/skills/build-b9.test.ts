@@ -153,7 +153,7 @@ describe('the round: the running section only (Track B9)', () => {
 });
 
 describe('home logistics: park (Track B9)', () => {
-  it('the slots given, whole, into the nearest chest with room, then the next; the memory read again; the free slots known', async () => {
+  it('the slots given, whole, each where an unload puts it (decision 0166: the tuff to the stone chest, the quartz to the empty one, the rest to any with room), the nearest chest first; the memory read again; the free slots known', async () => {
     const h = fakeHome({
       containers: {
         '3,0,0': { kind: 'chest', items: Array.from({ length: 25 }, () => item('stone')) }, // 2 free, nearest
@@ -169,10 +169,10 @@ describe('home logistics: park (Track B9)', () => {
     expect(r.reason).toBeUndefined();
     expect(r.left).toBe(0);
     expect(r.chests).toBe(2);
-    expect(r.moved.map((m) => `${m.count} ${m.name} -> ${m.to}`)).toEqual(['16 tuff -> chest 3 0 0', '16 quartz -> chest 3 0 0', '1 red_shulker_box -> chest -5 0 0', '9 copper_ore -> chest -5 0 0']);
+    expect(r.moved.map((m) => `${m.count} ${m.name} -> ${m.to}`)).toEqual(['16 tuff -> chest 3 0 0', '16 quartz -> chest -5 0 0', '1 red_shulker_box -> chest -5 0 0', '9 copper_ore -> chest -5 0 0']);
     expect(h.inv[0]?.name).toBe('iron_pickaxe');
     expect(h.inv.slice(1, 5).every((x) => !x)).toBe(true);
-    expect(h.memory.get({ x: -5, y: 0, z: 0 })).toMatchObject({ contents: { red_shulker_box: 1, copper_ore: 9 }, free: 25 });
+    expect(h.memory.get({ x: -5, y: 0, z: 0 })).toMatchObject({ contents: { quartz: 16, red_shulker_box: 1, copper_ore: 9 }, free: 24 });
     expect(h.boxes.get('0,0,4')!.slots.every((x) => !x)).toBe(true);
     expect(h.logistics.parkRoom()).toBe(25);
   });

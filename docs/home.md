@@ -21,15 +21,16 @@ All these commands are for the owner and need a bot that can walk.
 | `!unload all` | the same, and empty the full shulker boxes it carries first |
 | `!unload junk` | take the junk out of the chests at home and throw it away ("Junk out of the chests") |
 | `!stock [item]` | what the chests hold, from memory: `!stock coal`, `!stock shulker`; no item: the totals |
-| `!chests` | the containers the bot knows, nearest first |
+| `!chests` | the containers the bot knows, by family ("What goes where") |
 | `!chests scan` | walk to every container and look inside again |
+| `!chests sort` | move stored stacks so each chest holds one family, where there is room; not while a build runs |
 | `!chests unreachable` | the containers the bot cannot walk to, and why |
 | `!chests clear` | forget every container; they are read again the next time the bot is near home |
-| `!chests label x y z <text>` / `none` | give a container a label (up to 32 characters) that says what goes in it |
+| `!chests label x y z <text>` / `none` | give a container a label (up to 32 characters); a family word in it says which family goes in it |
 | `!boxes` | the spare empty shulker boxes the bot knows and its own `bot_loot` boxes |
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
 
-`!unload`, `!unload junk`, `!chests scan` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
+`!unload`, `!unload junk`, `!chests scan`, `!chests sort` and `!bring` are jobs: `!stop` ends them, and a fight, the flight from danger
 or the night interrupts them; they go on from where they were afterwards. The panel's **Storage** view searches the
 same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md](storage.md)).
 
@@ -45,7 +46,8 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 | `!unload`, a long list | more than one chat message holds (256 characters) becomes `unloaded: 14 stacks into 3 containers` |
 | `!stock iron_ingot` | `iron_ingot: 128 in chest 100 63 -48 (ores), 64 in barrel 90 63 -48 (192 in all)`; none: `stock: no diamond in the 5 containers I know` |
 | `!stock shulker` | `shulker_box: 3 in chest 1 2 3 (3 empty)` |
-| `!chests` | `chests: 6 remembered (3 reachable, 3 unreachable: !chests unreachable): 6 chests \| chest 3 -60 2: 26/27 free, 5 coal (0 min ago) \| ...`: the counts by kind with their labels (`3 chests (ores, wood), 1 barrel, 1 double chest`), then each container the bot can reach, nearest first |
+| `!chests` | `chests: 6 remembered (5 reachable, 1 unreachable: !chests unreachable): 4 chests (ores, wood), 1 barrel, 1 double chest \| 3 families, 1 mixed, 1 empty`, then one line per family with its containers, nearest first, and how full they are: `ores and ingots: 2 containers, 12 of 54 slots used: chest 3 -60 2 (ores) 4/27, barrel 0 -60 -4 8/27 (mixed)`; then `empty: ...`, `shulker boxes: ...` (the chest of spares) and, when a container holds more than one family, `1 container holds more than one family: !chests sort moves the stacks to their family's chest` |
+| `!chests sort` | `chests sort: moving stored stacks so each chest holds one family`, then `chests sort: moved 128 oak_log -> chest 3 -60 2 (wood and logs), 10 bread -> chest 5 -60 2 (food)`; with no room: `...; 1 kind stay where they are (no chest of their family and no empty chest has room: add a chest; 10 bread in barrel 0 -60 -4)`; while a build runs: `chests sort: not while a build runs (it takes its blocks from these chests); after the build ends` |
 | `!chests scan` | `chests: reading the containers within 16 blocks of home (walks of up to 64 blocks)`, then `chests: 181 within 16 blocks, 140 reachable within 64 path blocks, read 64 (76 pending), 41 unreachable, in 95 s` |
 | `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear forgets them, !chests scan tries again)`; none: `chests: none unreachable` |
 | `!chests clear` | `chests: forgot 181 containers (41 unreachable); I read them again the next time I stand near home (or !chests scan)` |
@@ -58,34 +60,56 @@ In the scan line a double chest counts as two blocks, and it may add `2 read les
 
 ## What goes where
 
-For each stack it carries, the bot picks the first of these that has room:
+Every item belongs to one **family**, and the bot keeps one family to a chest. For each stack it carries, it picks the
+first of these that has room:
 
 1. a container that already holds that item (the one with the most of it);
-2. a container whose label names the item or its kind (the one with the most free slots);
-3. an unlabelled container (the emptiest);
-4. a spare shulker box, when every container is full ("Boxing at the chests").
+2. a container of the item's family (one whose label, own name or sign names the family first, then the one holding
+   the most of it);
+3. an empty container, which is then that family's;
+4. any other container with room, so a stack is never left carried while there is room at home;
+5. a spare shulker box, when every container is full ("Boxing at the chests").
 
-A labelled container that does not match only takes items it already holds. Ties go to the container nearest the bot.
+Ties go to the container nearest the bot. The chest of spare shulker boxes takes loose stacks only when nothing else
+has room. A build's fetch puts what it does not need back by the same rules.
 
-**Labels.** A label is a word on a container: `!chests label 3 -60 2 ores`. These words name a kind of item:
+**Which family a container is.** A container holding something belongs to the family it holds the most stacks of. A
+family word on it decides instead: its label (`!chests label 3 -60 2 ores`), its own name (renamed on an anvil) or a
+sign on it or right above it. The bot reads the name and the sign each time it opens the container.
 
-| Kind | Label words | What belongs to it |
+| Family | Words on a chest | What belongs to it |
 |---|---|---|
-| ores | `ores`, `ore`, `metals`, `minerals`, `ingots`, `gems`, a metal's name | ores, raw metals, ingots, gems, coal, redstone, lapis, quartz and their blocks |
-| wood | `wood`, `logs`, `planks`, `timber` | logs, wood, planks, stems, saplings, sticks |
-| food | `food`, `meat`, `crops`, `farm` | food, crops, seeds, eggs |
-| blocks | `blocks`, `stone`, `cobble`, `building`, `dirt` | stone-like and building blocks |
-| junk | `junk`, `trash`, `misc`, `drops` | everything else (junk itself is never stored: "Junk out of the chests") |
-| tools | `tools`, `gear`, `weapons`, `armour` | tools, weapons, armour |
+| ores and ingots | `ores`, `metals`, `ingots`, `gems`, a metal's name | ores, raw metals, ingots, nuggets, gems, coal, lapis, quartz and their blocks |
+| wood and logs | `wood`, `logs`, `planks` | logs, wood, planks, stems, saplings, sticks, wooden slabs, stairs and fences |
+| stone and building blocks | `stone`, `blocks`, `cobble`, `bricks`, `building` | stone of every kind, bricks, glass, concrete, terracotta |
+| dirt and sand | `dirt`, `sand`, `gravel`, `clay`, `mud` | dirt, grass, sand, gravel, clay, mud |
+| food | `food`, `meat`, `cooked` | what can be eaten |
+| farming and seeds | `farm`, `crops`, `seeds`, `plants` | seeds, crops, bone meal, saplings of crops |
+| redstone | `redstone`, `mechanism` | redstone, its parts and machines |
+| tools | `tools`, `utility` | tools, torches, crafting and work blocks |
+| weapons and armour | `weapons`, `armour`, `gear`, `combat` | swords, bows, arrows, armour, shields, totems |
+| mob drops | `drops`, `mobs`, `loot` | bones, string, gunpowder, rotten flesh, pearls, membranes |
+| potions and brewing | `potions`, `brewing` | potions, bottles, blaze rods and powder, brewing ingredients |
+| enchanting and books | `enchanting`, `books` | books, enchanted books, the enchanting table |
+| decoration | `decoration`, `flowers`, `dyes`, `wool` | flowers, dyes, wool, carpets, banners, pots, paintings |
+| transport | `transport`, `rails`, `boats` | rails, minecarts, boats, saddles, the elytra and rockets |
+| nether | `nether` | netherrack, nether blocks and plants |
+| end | `end`, `ender` | end stone, purpur, chorus |
+| misc | `misc`, `other`, `stuff` | the rest: shulker boxes and chests, creative-only items |
 
-An item's own name works as a label too (`coal`, `oak_log`).
+`!chests sort` tidies chests that were filled before, or by hand: it takes the stacks out of a container that are not
+its family and puts them into their family's container, or an empty one, as far as there is room. What has no room
+stays where it is and the reply says so. It never fills another family's container, never touches shulker boxes (placed
+or inside a chest) or the chest of spares, and is refused while a build runs, since the build takes its blocks from
+these chests. Nothing is ever sorted by itself.
 
 **What the bot keeps.** Never put away: its best tool of each kind and its best armour, food (up to `foodReserve`, 64
 items; the crops beyond it go), 32 of each seed it replants (`seedReserve`), totems, ender chests, the rockets and
 their fireworks box, 2 milk buckets (`milkKeep`), the paper, gunpowder and sugar cane for one batch of rockets, its
 best elytra, 16 throwaway blocks for pillaring (`throwawayMin`), one empty shulker box for when its inventory fills
 away from home, and its `bot_loot` boxes. Worse gear and gear it has no use for (bows, crossbows, tridents, fishing
-rods) are put away, unless they are junk. Worn elytra without Mending are put away; a spare in good shape stays.
+rods) are put away, unless they are junk. A piece with Mending is never put away (it mends while carried), nor what a
+running build carries for itself (its pickaxes). Worn elytra without Mending are put away; a spare in good shape stays.
 
 While a build is under way, the bot also keeps the build's own boxes and items it carries loose (banners, the water
 buckets of a water build).

@@ -19,6 +19,7 @@ import { inventorySlot, isOk, slotInfo, type StackRequests } from './screen.ts';
 import { maxDurability } from './tools.ts';
 import { isFlightKitItem } from '../fly/kit.ts'; // the flight kit is never dropped
 import { isShulkerBox } from '../container/chest.ts';
+import { recoveredSlots } from '../items/recovered.ts'; // a player's things fetched by !recover are never junk (decision 0165 addendum)
 
 export const DEFAULT_THROWAWAY_MIN = 16;
 export const THROWAWAY_BLOCKS: readonly string[] = ['cobblestone', 'dirt', 'cobbled_deepslate', 'netherrack'];
@@ -127,8 +128,8 @@ export function pickHotbarToolVictim(slots: readonly (ItemStack | null | undefin
   return -1;
 }
 
-/** What the keeper would do now (at most one stocking move and the drops for a full inventory). */
-export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: KeeperSettings): KeeperStep[] {
+/** What the keeper would do now (at most one stocking move and the drops for a full inventory); `theirs`: slots holding a player's things, left alone. */
+export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: KeeperSettings, theirs: ReadonlySet<number> = new Set()): KeeperStep[] {
   const out: KeeperStep[] = [];
   const isJunk = (it: ItemStack): boolean => s.junk.includes(it.name) && !neverDrop(it.name);
   // stocking
@@ -136,7 +137,7 @@ export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: 
     let from = -1;
     for (let i = 9; i < INVENTORY_SIZE; i++) {
       const it = slots[i];
-      if (it && s.throwaway.includes(it.name) && (from < 0 || it.count > slots[from]!.count)) from = i;
+      if (it && !theirs.has(i) && s.throwaway.includes(it.name) && (from < 0 || it.count > slots[from]!.count)) from = i;
     }
     if (from >= 0) {
       const item = slots[from]!;
@@ -149,7 +150,7 @@ export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: 
       for (let i = 0; i < 9 && to < 0; i++) if (!slots[i]) to = i;
       for (let i = 8; i >= 0 && to < 0; i--) {
         const h = slots[i];
-        if (h && isJunk(h)) {
+        if (h && isJunk(h) && !theirs.has(i)) {
           to = i;
           mode = 'swap';
         }
@@ -167,7 +168,7 @@ export function planKeeper(slots: readonly (ItemStack | null | undefined)[], s: 
     const junk: number[] = [];
     for (let i = 0; i < Math.min(slots.length, INVENTORY_SIZE); i++) {
       const it = slots[i];
-      if (it && isJunk(it)) junk.push(i);
+      if (it && isJunk(it) && !theirs.has(i)) junk.push(i);
     }
     // the biggest stacks of the least useful junk first (list order = least useful first)
     junk.sort((a, b) => s.junk.indexOf(slots[a]!.name) - s.junk.indexOf(slots[b]!.name) || slots[b]!.count - slots[a]!.count);
@@ -225,7 +226,7 @@ export class InventoryKeeper {
 
   plan(): KeeperStep[] {
     // a junk kind picked back up after a throw near here is not thrown again here (skills/inventory/thrown.ts)
-    return planKeeper(this.d.inventory.slots, this.d.settings()).filter((st) => st.kind !== 'drop' || !this.d.thrown?.()?.cameBack?.(st.item));
+    return planKeeper(this.d.inventory.slots, this.d.settings(), recoveredSlots(this.d.inventory)).filter((st) => st.kind !== 'drop' || !this.d.thrown?.()?.cameBack?.(st.item));
   }
 
   /** One keeper pass (nothing to do: no packet). */
@@ -256,6 +257,8 @@ export class InventoryKeeper {
   /** Drop up to `n` (default all) of `name` from the inventory; never from the slots in `skip` (the named boxes, the flight kit). */
   async drop(name: string, n = Infinity, skip?: ReadonlySet<number>): Promise<DropResult> {
     const item = bare(name);
+    const theirs = recoveredSlots(this.d.inventory); // the hand-back releases the marks first
+    if (theirs.size > 0) skip = new Set([...(skip ?? []), ...theirs]);
     const have = this.d.inventory.slots.reduce((a, s, i) => a + (s?.name === item && !skip?.has(i) ? s.count : 0), 0);
     if (have === 0) return { ok: false, item, dropped: 0, reason: 'none' };
     if (this.running) return { ok: false, item, dropped: 0, reason: 'busy' };

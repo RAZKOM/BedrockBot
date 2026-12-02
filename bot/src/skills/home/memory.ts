@@ -1,11 +1,13 @@
 // docs/dev/home.md "Chest memory": turning what the bot saw inside a container into a
 // ChestRecord (world/cache/chests.ts), the records into the unloader's PlanChests, and the replies of
 // `!chests` and `!stock`.
+import { stripFormatting } from '../../chat/text.ts';
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, type ContainerSnapshot } from '../container/chest.ts';
-import type { PlanChest } from './unloader.ts';
+import { isSpareChest, type PlanChest } from './unloader.ts';
 import { itemQuery, partnerKeys, stockHits, stockRecords, stockTotals } from './stock.ts'; // decision 0065: shared with the storage index
+import { chestFamily, declaredFamily, FAMILIES, FAMILY_NAMES, familyStacks, familyOfWords, type Family } from './families.ts';
 
 export { chestKey };
 export { itemMatches, itemQuery, partnerKeys } from './stock.ts';
@@ -30,6 +32,38 @@ export function recordFrom(p: Vec3, kind: string, snap: ContainerSnapshot, prev:
   };
 }
 
+/** The text of a sign block entity (both faces; the older single `Text` too), colour codes left out; undefined for anything else. */
+function signTextOf(be: Record<string, unknown> | undefined): string | undefined {
+  if (!be || typeof be.id !== 'string' || !/sign/i.test(be.id)) return undefined;
+  const face = (x: unknown): unknown => (x && typeof x === 'object' ? (x as Record<string, unknown>).Text : undefined);
+  const t = [face(be.FrontText), face(be.BackText), be.Text]
+    .filter((x): x is string => typeof x === 'string')
+    .map((x) => stripFormatting(x).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ');
+  return t ? t.slice(0, 64) : undefined;
+}
+
+/**
+ * decision 0166: the words on a container: its own name (an anvil name: the block entity's CustomName), else a sign on
+ * it (a wall sign beside it or a sign on top of it, also beside the other half of a double chest), the one naming a
+ * family first. Undefined when the bot sees neither (no block entity data for the cells).
+ */
+export function signOf(entityAt: (p: Vec3) => Record<string, unknown> | undefined, p: Vec3, partner?: Vec3): string | undefined {
+  const cells = partner ? [p, partner] : [p];
+  for (const q of cells) {
+    const n = entityAt(q)?.CustomName;
+    if (typeof n === 'string' && stripFormatting(n).trim()) return stripFormatting(n).trim().slice(0, 64);
+  }
+  const texts: string[] = [];
+  for (const q of cells)
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]] as const) {
+      const t = signTextOf(entityAt({ x: q.x + dx, y: q.y + dy, z: q.z + dz }));
+      if (t) texts.push(t);
+    }
+  return texts.find((t) => familyOfWords(t) !== undefined) ?? texts[0];
+}
+
 /** A record for a container found but not opened yet. */
 export function unreadRecord(p: Vec3, kind: string): ChestRecord {
   return { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), kind, size: 0, free: 0, stacks: 0, contents: {}, room: {}, boxes: { empty: 0, full: 0 }, double: false, readAt: 0 };
@@ -40,7 +74,7 @@ export function planChests(records: readonly ChestRecord[]): PlanChest[] {
   const partners = partnerKeys(records);
   return records
     .filter((r) => r.readAt > 0 && r.size > 0 && !r.unreachable && !partners.has(chestKey(r))) // not the unreachable ones
-    .map((r) => ({ key: chestKey(r), pos: { x: r.x, y: r.y, z: r.z }, kind: r.kind, label: r.label, free: r.free, contents: r.contents, room: r.room, boxes: r.boxes, inBoxes: r.inBoxes, ...(r.fullStacks ? { fullStacks: r.fullStacks } : {}) })); // inBoxes (rule 1)
+    .map((r) => ({ key: chestKey(r), pos: { x: r.x, y: r.y, z: r.z }, kind: r.kind, label: r.label, ...(r.sign ? { sign: r.sign } : {}), free: r.free, contents: r.contents, room: r.room, boxes: r.boxes, inBoxes: r.inBoxes, ...(r.fullStacks ? { fullStacks: r.fullStacks } : {}) })); // inBoxes (rule 1)
 }
 
 export const fmtPos = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
@@ -83,25 +117,71 @@ export function kindsLine(records: readonly ChestRecord[]): string {
     .join(', ');
 }
 
+/** decision 0166: what one reachable, read container is to `!chests`: its family (undefined: empty), whether it holds more than one, the chest of spares. */
+function familyView(r: ChestRecord): { family: Family | undefined; mixed: boolean; spares: boolean } {
+  const spares = !isShulkerBox(r.kind) && isSpareChest(r);
+  const by = familyStacks(r.contents, r.inBoxes);
+  return { family: chestFamily(r), mixed: [...by.keys()].length > 1 || (declaredFamily(r) !== undefined && [...by.keys()].some((f) => f !== declaredFamily(r))), spares };
+}
+
 /**
- * `!chests`: the counts (reachable, unreachable), the containers by kind with their labels, then one
- * part per reachable container, nearest first (chat cuts the line at 256 characters).
+ * `!chests`, the first line: the counts (reachable, unreachable), the containers by kind with their labels, then how
+ * they sort by family (decision 0166: `3 families, 1 mixed, 2 empty`); the lines per family follow (familyLines).
  */
-export function chestsLine(records: readonly ChestRecord[], now: number, origin?: Vec3): string {
+export function chestsLine(records: readonly ChestRecord[]): string {
   if (records.length === 0) return 'chests: none remembered (try !chests scan near home)';
   const partners = partnerKeys(records);
   const list = records.filter((r) => !partners.has(chestKey(r)));
   const bad = list.filter((r) => r.unreachable).length;
   const head = `chests: ${list.length} remembered (${list.length - bad} reachable${bad ? `, ${bad} unreachable: !chests unreachable` : ''}): ${kindsLine(list)}`;
-  const ok = list.filter((r) => !r.unreachable);
-  const sorted = origin ? [...ok].sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y, a.z - origin.z) - Math.hypot(b.x - origin.x, b.y - origin.y, b.z - origin.z)) : ok;
-  const parts = sorted.map((r) => {
-    if (r.readAt <= 0) return `${chestName(r)}: not read yet`;
-    const age = Math.max(0, Math.round((now - r.readAt) / 60_000));
-    const what = top(r.contents, 3);
-    return `${chestName(r)}: ${r.free}/${r.size} free${what ? `, ${what}` : ', empty'}${r.boxes.empty ? `, ${r.boxes.empty} empty shulker box${r.boxes.empty === 1 ? '' : 'es'}` : ''} (${age} min ago)`;
-  });
-  return parts.length ? `${head} | ${parts.join(' | ')}` : head;
+  const read = list.filter((r) => !r.unreachable && r.readAt > 0);
+  const unread = list.filter((r) => !r.unreachable && r.readAt <= 0).length;
+  const views = read.map(familyView);
+  const fams = new Set(views.filter((v) => !v.spares && v.family).map((v) => v.family));
+  const mixed = views.filter((v) => !v.spares && v.mixed).length;
+  const empty = views.filter((v) => !v.spares && !v.family).length;
+  const parts = [`${fams.size} famil${fams.size === 1 ? 'y' : 'ies'}`, ...(mixed ? [`${mixed} mixed`] : []), ...(empty ? [`${empty} empty`] : []), ...(unread ? [`${unread} not read yet`] : [])];
+  return `${head} | ${parts.join(', ')}`;
+}
+
+/**
+ * decision 0166, `!chests` after its first line: one line per family the reachable containers hold (FAMILIES order):
+ * which containers, nearest first, and how full (`ores and ingots: 2 chests, 30 of 54 slots used: chest 1 2 3 12/27,
+ * barrel 4 5 6 18/27 (mixed)`), then the empty ones, the chest of spares, and a hint when one holds more than one family.
+ * Each line at most `max` characters (`... and 3 more`).
+ */
+export function familyLines(records: readonly ChestRecord[], origin?: Vec3, max = 256): string[] {
+  const partners = partnerKeys(records);
+  const read = records.filter((r) => !partners.has(chestKey(r)) && !r.unreachable && r.readAt > 0 && r.size > 0);
+  const d = (r: ChestRecord): number => (origin ? Math.hypot(r.x - origin.x, r.y - origin.y, r.z - origin.z) : 0);
+  const sorted = [...read].sort((a, b) => d(a) - d(b));
+  const fit = (head: string, parts: string[]): string => {
+    let line = head;
+    for (let i = 0; i < parts.length; i++) {
+      const sep = i === 0 ? ': ' : ', ';
+      const more = ` ... and ${parts.length - i} more`;
+      if ((line + sep + parts[i]!).length + (i < parts.length - 1 ? more.length : 0) > max) return `${line}${more}`;
+      line += sep + parts[i]!;
+    }
+    return line;
+  };
+  const count = (n: number, w: string): string => `${n} ${n === 1 ? w : w.endsWith('x') ? `${w}es` : `${w}s`}`;
+  const lines: string[] = [];
+  const views = new Map(sorted.map((r) => [chestKey(r), familyView(r)] as const));
+  for (const f of FAMILIES) {
+    const of = sorted.filter((r) => !views.get(chestKey(r))!.spares && views.get(chestKey(r))!.family === f);
+    if (of.length === 0) continue;
+    const used = of.reduce((a, r) => a + (r.size - r.free), 0);
+    const size = of.reduce((a, r) => a + r.size, 0);
+    lines.push(fit(`${FAMILY_NAMES[f]}: ${count(of.length, 'container')}, ${used} of ${size} slots used`, of.map((r) => `${chestName(r)} ${r.size - r.free}/${r.size}${views.get(chestKey(r))!.mixed ? ' (mixed)' : ''}`)));
+  }
+  const empty = sorted.filter((r) => !views.get(chestKey(r))!.spares && !views.get(chestKey(r))!.family);
+  if (empty.length) lines.push(fit(`empty: ${count(empty.length, 'container')}`, empty.map((r) => chestName(r))));
+  const spares = sorted.filter((r) => views.get(chestKey(r))!.spares);
+  if (spares.length) lines.push(fit(`shulker boxes: ${count(spares.length, 'container')}`, spares.map((r) => `${chestName(r)} ${r.size - r.free}/${r.size} (${count(r.boxes.empty, 'empty box')})`)));
+  const mixed = sorted.filter((r) => !views.get(chestKey(r))!.spares && views.get(chestKey(r))!.mixed).length;
+  if (mixed) lines.push(`${count(mixed, 'container')} ${mixed === 1 ? 'holds' : 'hold'} more than one family: !chests sort moves the stacks to their family's chest`);
+  return lines;
 }
 
 /**

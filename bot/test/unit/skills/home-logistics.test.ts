@@ -526,7 +526,7 @@ describe('home logistics: boxing at the chests and named boxes (Track AV)', () =
   describe('fill steps: full boxes out of what the bot carries', () => {
     const deep = 'cobbled_deepslate';
     const tenStacks = () => Array.from({ length: 10 }, () => ({ name: deep, count: 64 }));
-    /** 4 bot_loot boxes of 10 stacks, 2 loose stacks, `filler` stacks of stone (a small inventory); a chest with 5 stacks of deepslate, a chest of 3 spares, an empty chest. */
+    /** 4 bot_loot boxes of 10 stacks, 2 loose stacks, `filler` stacks of oak logs (a small inventory; another family than the deepslate's, so they go to the empty chest); a chest with 5 stacks of deepslate, a chest of 3 spares, an empty chest. */
     const owner = (filler = 20) => {
       const h = fakeHome({
         containers: {
@@ -534,7 +534,7 @@ describe('home logistics: boxing at the chests and named boxes (Track AV)', () =
           '-3,0,0': { kind: 'chest', items: [box(), box(), box()] },
           '0,0,4': { kind: 'chest' },
         },
-        inv: [box(), box(), box(), box(), item(deep), item(deep), ...Array.from({ length: filler }, () => item('stone'))],
+        inv: [box(), box(), box(), box(), item(deep), item(deep), ...Array.from({ length: filler }, () => item('oak_log'))],
         invRaws: [namedBox('bot_loot', tenStacks()), namedBox('bot_loot', tenStacks()), namedBox('bot_loot', tenStacks()), namedBox('bot_loot', tenStacks())],
       });
       h.settings.set('throwawayMin', '0');
@@ -664,14 +664,14 @@ describe('home logistics: boxing at the chests and named boxes (Track AV)', () =
     });
 
     it('M2: too little room for the rounds: the fill is put off until the other items are away, then done; no partly filled box anywhere', async () => {
-      const h = owner(26); // 4 bot_loot boxes, 2 loose stacks, 26 stacks of stone: 4 free slots (3 with the spare)
+      const h = owner(26); // 4 bot_loot boxes, 2 loose stacks, 26 stacks of oak logs: 4 free slots (3 with the spare)
       await h.logistics.scan(never);
       const before = total(h);
       const r = await h.logistics.unload(never);
       expect(r.filled).toEqual([expect.objectContaining({ item: deep, chest: 'chest 3 0 0' })]);
       expect(total(h)).toBe(before);
       expect(onGround(h)).toEqual([]);
-      expect(h.inv.some((x) => x?.name === 'stone')).toBe(false);
+      expect(h.inv.some((x) => x?.name === 'oak_log')).toBe(false);
       const partly = [...h.boxes.values()].flatMap((b) => b.slots.map((x, i) => (x && isShulkerBox(x.name) ? (shulkerContents(b.raws[i])[deep] ?? 0) : -1))).filter((n) => n > 0 && n < 1728);
       expect(partly).toEqual([]);
     });

@@ -23,6 +23,7 @@
 //                                             none of the jobs that move items while a `!test inv`
 //                                             save waits for its restore (`held`; scans still run)
 import type { ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
+import type { SortReport } from '../../skills/home/unloader.ts';
 import { ROOM_FLOOR } from '../../skills/inventory/room.ts';
 import type { AreaLook } from '../../world/seen.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
@@ -31,6 +32,14 @@ import { done, failed, partial, reasonWords, type JobResult } from './result.ts'
 /** Decision 0150: how `!unload` or `!chests scan` ended: what stayed carried, the containers it could not read. */
 export function homeJobResult(r: HomeJobResult | undefined): JobResult {
   if (!r) return failed('the walk home or a chest failed: run it again from near home');
+  if (r.kind === 'sort') {
+    // decision 0166: `!chests sort`: what stays where it is for want of room is a partial end
+    const s = r.report;
+    if (!s.ok && s.reason !== 'no_room') return failed(reasonWords(s.reason, 'the sort failed'));
+    const moved = s.moved.reduce((a, m) => a + m.count, 0);
+    const left = s.left.reduce((a, l) => a + l.count, 0) + (s.carried ?? []).reduce((a, l) => a + l.count, 0);
+    return left > 0 ? (moved > 0 ? partial : failed)(`${left} item${left === 1 ? '' : 's'} stayed where they were: no chest of their family and no empty chest has room: add a chest`) : done();
+  }
   if (r.kind === 'scan') {
     const s = r.report;
     if (!s.ok) return failed(reasonWords(s.reason, 'the scan failed'));
@@ -91,8 +100,8 @@ export const SCAN_BACKOFF_MS = 2 * 60_000;
 /** The chore looks at its triggers at most this often (ms). */
 const CHECK_MS = 1000;
 
-export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' }; // retry; spares
-export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport };
+export type HomeJob = { kind: 'unload'; all?: boolean; junk?: boolean } | { kind: 'scan'; force?: boolean; retry?: boolean; only?: { x: number; y: number; z: number }[] } | { kind: 'tidy' } | { kind: 'spares' } | { kind: 'sort' }; // retry; spares; sort (decision 0166)
+export type HomeJobResult = { kind: 'unload'; report: UnloadReport } | { kind: 'scan'; report: ScanReport } | { kind: 'tidy'; report: UnloadReport } | { kind: 'spares'; report: UnloadReport } | { kind: 'sort'; report: SortReport };
 
 /** What the processes drive (HomeLogistics satisfies it; unit tests fake it). */
 export interface HomeRunner {
@@ -102,6 +111,8 @@ export interface HomeRunner {
   tidy?(cancelled: () => boolean): Promise<UnloadReport>;
   /** the spare empty boxes beyond the stash step's one into the chest of spares, nothing else. */
   returnSpares?(cancelled: () => boolean): Promise<UnloadReport>;
+  /** decision 0166, `!chests sort`: stored stacks moved so each chest holds one family. */
+  sort?(cancelled: () => boolean): Promise<SortReport>;
   /** Cancel the running skill (goto, dig, ...). */
   cancel(): void;
 }
@@ -109,6 +120,7 @@ export interface HomeRunner {
 function runJob(r: HomeRunner, job: HomeJob, cancelled: () => boolean): Promise<HomeJobResult> {
   if (job.kind === 'unload') return r.unload(cancelled, { all: job.all ?? false, ...(job.junk ? { junk: true } : {}) }).then((report) => ({ kind: 'unload', report }));
   if (job.kind === 'tidy') return (r.tidy ? r.tidy(cancelled) : Promise.reject(new Error('no tidy'))).then((report) => ({ kind: 'tidy', report }));
+  if (job.kind === 'sort') return (r.sort ? r.sort(cancelled) : Promise.reject(new Error('no sort job'))).then((report) => ({ kind: 'sort', report }));
   if (job.kind === 'spares') return (r.returnSpares ? r.returnSpares(cancelled) : Promise.reject(new Error('no spares job'))).then((report) => ({ kind: 'spares', report }));
   return r.scan(cancelled, { ...(job.force ? { force: true } : {}), ...(job.retry ? { retry: true } : {}), ...(job.only ? { only: job.only } : {}) }).then((report) => ({ kind: 'scan', report }));
 }
@@ -164,12 +176,12 @@ export class HomeJobProcess extends BaseProcess {
   }
 
   behaviour(): string {
-    return this.job.kind === 'unload' ? 'unloading at home' : 'reading the chests at home';
+    return this.job.kind === 'unload' ? 'unloading at home' : this.job.kind === 'sort' ? 'sorting the chests at home by family' : 'reading the chests at home';
   }
 
   status(): ProcessStatus {
     const state = this.controlled ? 'running' : this.runs > 0 ? 'paused' : 'waiting';
-    return { line: `${this.job.kind === 'unload' ? `unload${this.job.kind === 'unload' && this.job.all ? ' all' : ''}` : 'chests scan'} (${state})` };
+    return { line: `${this.job.kind === 'unload' ? `unload${this.job.kind === 'unload' && this.job.all ? ' all' : ''}` : this.job.kind === 'sort' ? 'chests sort' : 'chests scan'} (${state})` };
   }
 }
 
@@ -400,7 +412,7 @@ export class HomeChore extends BaseProcess {
 
   status(): ProcessStatus {
     const j = this.job;
-    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : `reading ${j.only ? j.only.length : 'all'} containers`;
+    const what = !j ? 'idle' : j.kind === 'unload' ? 'unloading' : j.kind === 'tidy' ? 'boxing full stacks in the chests' : j.kind === 'spares' ? 'putting the spare shulker boxes away' : j.kind === 'sort' ? 'sorting the chests by family' : `reading ${j.only ? j.only.length : 'all'} containers`;
     return { line: `home chore: ${what}` };
   }
 }
