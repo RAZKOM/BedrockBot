@@ -8,7 +8,9 @@
 // and transport from env.ts (BOT_VERSION, BDS_TRANSPORT); BUILD_VERBOSE=1 logs the bot's lines; BUILD_LIVE_NAV=1 walks
 // with the owner's live settings (allowBreak, allowPlace, digPenalty 500) where the test sets none of them.
 import { randomInt } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Chat, parseOwners } from '../../src/chat/chat.ts';
 import { registerBuiltinCommands } from '../../src/chat/commands.ts';
 import { buildControllerOf, type BuildController } from '../../src/chat/commands-build.ts';
@@ -17,10 +19,13 @@ import { Connection } from '../../src/connection/connection.ts';
 import { Metrics } from '../../src/connection/metrics.ts';
 import type { ConnectTarget, Vec3 } from '../../src/connection/types.ts';
 import { createLogger, silentLogger } from '../../src/log.ts';
+import { attachCoarseLayer } from '../../src/skills/coarse/index.ts';
+import type { Corridor, PlanRequest } from '../../src/skills/coarse/types.ts';
 import type { CommonTaskOptions } from '../../src/tasks/base.ts';
 import { buildTaskContext, type BuiltContext } from '../../src/tasks/context.ts';
 import type { ProcessManager } from '../../src/tasks/process/manager.ts';
 import { afkTask, type WalkingTask } from '../../src/tasks/registry.ts';
+import { openWorldCache } from '../../src/world/cache/index.ts';
 import { bdsTarget, E2E_VERSION } from './env.ts';
 import { PveTruth } from './pve-truth.ts';
 import { consoleCommand } from './skills-truth.ts';
@@ -214,6 +219,30 @@ export async function startBuildBot(prefix: string, builds: string, options: Par
   conn.on('text', (p) => {
     if ((p.source_name ?? '').startsWith(name)) said.push(p.message);
   });
+  // BUILD_COARSE=1: a world cache in a temp folder and the coarse layer, as src/index.ts wires them on the live bot, so
+  // walks over coarseMin ask for a corridor (docs/coarse.md); off by default (the build e2e walked without one)
+  const coarse = process.env.BUILD_COARSE === '1' && built.mobility ? (() => {
+    const w = built.mobility.world;
+    const dir = mkdtempSync(join(tmpdir(), 'build-cache-'));
+    const cache = openWorldCache(w, { root: dir, server: `build-${name}`, logger: capture(`${name}:cache`, logs) });
+    const clog = capture(`${name}:coarse`, logs);
+    const layer = attachCoarseLayer(w, { logger: clog });
+    if (layer) {
+      // each corridor's kind, status and waypoints in the log (the test reads where the walks were routed)
+      // planGround is TV1's (coarse/ground.ts): absent on a tree before it, then only the volume graph's corridors
+      const l = layer.layer as typeof layer.layer & { planGround?: (req: PlanRequest) => Promise<Corridor> };
+      const routed = (kind: string, c: Corridor): Corridor => {
+        clog.info(`corridor ${kind} ${c.status}: ${c.legs.flatMap((g) => g.waypoints).map((q) => `${Math.floor(q.x)} ${Math.floor(q.y)} ${Math.floor(q.z)}`).join(' | ')}`);
+        return c;
+      };
+      const plan = l.plan.bind(l);
+      l.plan = async (req) => routed('volume', await plan(req));
+      const ground = l.planGround?.bind(l);
+      if (ground) l.planGround = async (req) => routed('ground', await ground(req));
+      built.mobility.skills.nav.attachCoarse(l, { minBlocks: () => Number(settings.get('coarseMin')) });
+    }
+    return { cache, layer, dir };
+  })() : undefined;
   await t.start();
   chat.start();
   extra.attach?.(built);
@@ -243,6 +272,9 @@ export async function startBuildBot(prefix: string, builds: string, options: Par
     stop: async () => {
       t.stop();
       built.stop();
+      coarse?.layer?.detach();
+      coarse?.cache.close();
+      if (coarse) rmSync(coarse.dir, { recursive: true, force: true, maxRetries: 3 });
       chat.stop();
       await conn.disconnectAndFlush('test done');
     },

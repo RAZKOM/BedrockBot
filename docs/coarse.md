@@ -38,13 +38,14 @@ already in the cache (a 2-bit class per cell, underground included); the coarse 
 
 | File | What |
 |---|---|
-| `types.ts` | The contract: `Volume`, `Portal`, `CoarseCost`, `Corridor`, `CorridorLeg`, `PlanRequest`, `CoarseLayer`. Shared with the flight; two optional additions documented below (`Portal.dug`, `CoarseCost.ticksPerBlock`) |
+| `types.ts` | The contract: `Volume`, `Portal`, `CoarseCost`, `Corridor`, `CorridorLeg`, `PlanRequest`, `CoarseLayer`. Shared with the flight; three optional additions documented below (`Portal.dug`, `CoarseCost.ticksPerBlock`, `CoarseLayer.planGround`) |
 | `source.ts` | What the graph reads: `CoarseSource` (one `ChunkCells` per chunk: the cache's 2-bit classes), `cacheSource` (the WorldCache: live summaries first, then decoded records; other dimensions unknown), `terrainSource` (any `TerrainSource`, classified with the cache's own `cellClassOf(classify(block))`: generated test worlds see what the bot sees) |
 | `chunk.ts` | One chunk column's graph: the sky scan, the per-section flood fill into volumes with their stats, the faces inside the chunk, the border faces with a neighbour, the largest clear rectangle, the floor rule, dig portals |
 | `graph.ts` | `CoarseGraph`: chunk graphs built lazily on demand, kept in an LRU (`maxChunks`, default 1024), border portals cached against both sides' build numbers, `invalidate`, `volumeAt`, `portalsOf`, `digPortalsOf`, `portal(id)` |
 | `costs.ts` | `walkCost`, `mineCost` (the shipped prices), `walkable` (the opening rule), `PortalMarks` (markPortal feedback, failures decay after 30 minutes) |
 | `search.ts` | `planCorridor`: weighted A* over (portal, volume, mode) states in 6 ms slices, the unknown-space ellipse, the corridor assembly into legs |
-| `layer.ts` | `CoarseLayerImpl` (the `CoarseLayer`), `attachCoarseLayer(world)` (the chunk store's events keep it current) |
+| `ground.ts` | `planGround`: a walk's corridor along the ground over the same cells ("The ground corridor" below) |
+| `layer.ts` | `CoarseLayerImpl` (the `CoarseLayer`, `planGround` with the failed ground waypoints), `attachCoarseLayer(world)` (the chunk store's events keep it current) |
 | `bot/src/skills/nav/corridor.ts` | Following a corridor on foot: the waypoint window, passing and re-aiming, change detection |
 | `bot/src/skills/nav/navigator.ts` | `attachCoarse`, the corridor requests, the intermediate goals, the feedback |
 | `bot/src/config/settings.ts`, `bot/src/chat/help.ts` | `coarseMin` (default 96 blocks; 0 = off), in the `walking` group |
@@ -203,6 +204,45 @@ waypoints / ms, waypoints passed, waypoints failed; the goto's log line ends wit
 
 The navigator follows walk and mine legs only. The flight (`bot/src/skills/fly/**`, `commands-fly.ts`) registers its
 cost on `skills.nav.coarseLayer` and follows fly legs itself ([flight.md](flight.md)).
+
+## The ground corridor (`ground.ts`)
+
+The volume graph prices travel inside a volume by the straight line between its portals, so over hills and mountains
+its walk corridor runs down cliff faces and up rock walls no walk takes: a portal 20 blocks below the body and 10
+across is one cheap step there. The fine planner then finds no way to the waypoint, the portal is marked failed, and
+after 3 such failures the goto walks towards its raw goal with no corridor at all. The ground corridor is searched
+over the same cells (the cache's 2-bit classes) at the walk's own scale:
+
+- a node is a feet cell: two passable cells with a solid one under them, or the surface of water (swum);
+- a move goes to one of the 8 columns round it: level, one up (the head room over the start free), or 1 to 3 down
+  (the cells the body falls through free: the drop limit of the walk); a diagonal is level only, with both corners
+  free at the feet and the head;
+- the prices are the fine planner's own (`nav/costs.ts` `DEFAULT_COSTS`) in level blocks at its walking rate: a
+  step up 2.5 (the jump), a drop of 1 3.0, of 2 or 3 11.9 and 12.5 (walk off, fall, land, and the price of a drop no
+  jump climbs back), a block swum 2.4; a cell beside lava, fire or a cactus (the avoid class) 3 more. The corridor and
+  the windows' plans so agree on what a climb or a drop costs;
+- a column of a chunk never seen is crossed at the unknown price (`UNKNOWN_TICKS / WALK_TICKS` a block) at the
+  height the walk entered it, inside the volume search's ellipse; out of it onto the standable cell nearest that
+  height (within 24). The heuristic prices the straight line's stretch through never-seen chunks at that price too,
+  so the search does not flood the known ground before it crosses any;
+- known ground inside the ellipse `d(start) + d(goal) <= 2 x |start - goal| + 96` (`GROUND_REACH_FACTOR`,
+  `GROUND_REACH_MARGIN`); a `none` that left known cells out at that edge is searched once more in an ellipse twice
+  as wide (`GROUND_WIDE_SCALE`) with what is left of the limits (close to the goal the ellipse is narrow, and the
+  way round a mountain from there is often longer); weighted A* (1.25); 400 000 nodes and 400 ms of search in the same 6 ms slices, the clock read once every 16
+  cells (a cell is 3 to 5 microseconds of search: the corridors of the travel bench's 200 to 500-block pairs over
+  its whole known ground took 13 to 405 ms and 4 600 to 160 000 cells).
+
+The answer is a `Corridor` of one walk leg: a waypoint on the way every 12 blocks (`WAYPOINT_SPACING`), each with a
+synthetic portal `dim:g:x:y:z` (a 2 x 1 opening whose floor is the feet cell), the goal last. `CoarseLayer.planGround`
+(optional in the contract) runs it; a `markPortal(id, mode, 'failed')` of such a portal keeps its cell, and the next
+ground searches leave out the feet cells within 2 of it until the marks' decay (30 minutes).
+
+The navigator asks for the ground corridor first (`Navigator.groundCorridors`, true; false is the behaviour before)
+and takes it when it is `found`; otherwise (no way on the ground within its bounds, its limits hit) the volume graph's
+corridor as before, so a goal only a dug way, a ladder or a pillar reaches, or a goal with no way at all, is answered
+as it was. A goto that may dig follows the ground corridor too when there is one. Everything after the request (the
+window, passing, the failures, the re-plans on change) is the same for both; `GOAL_DIRECT` (48 blocks of corridor
+left) now measures the way on the ground, not the line through the air.
 
 ## Budget
 
