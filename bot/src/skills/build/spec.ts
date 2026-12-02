@@ -320,7 +320,7 @@ function mapSpec(argsIn: readonly string[], ctx: SpecContext, o: { fetch: boolea
   const label = `file ${s.name} map${v ? ' valley' : ''} at ${at.x} ${at.y} ${at.z} (${mapText(layout)})${skipped && o.skipUnknown ? `, ${skipped} unknown skipped` : ''}`;
   const resolved = ['file', name, 'map', String(layout.corner.x), String(y), String(layout.corner.z), ...(v ? ['valley'] : []), ...(o.skipUnknown ? ['skip', 'unknown'] : []), ...(o.fetch ? ['fetch'] : [])];
   const note = v ? `${valleyText(v)}${groundNote}; ${supports.length} ${MAP_SUPPORT} supports under blocks with nothing to click` : undefined;
-  const spec: BuildSpec = { kind: 'file', label, places: [...places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT }))], ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}) };
+  const spec: BuildSpec = { kind: 'file', label, places: [...places, ...supports.map((c) => ({ pos: c, name: MAP_SUPPORT }))], map: true, ...(v ? { free: true, column: Math.min(MAP_COLUMN_MAX, Math.max(1, high - 3)) } : {}), ...(note ? { note } : {}) };
   return { ok: true, fetch: o.fetch, spec, args: resolved, ...(unknown.length ? { unknown } : {}) };
 }
 

@@ -22,6 +22,7 @@ import { hung } from './hang.ts';
 import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resolveBlocks, sameBlock, statesMatch, supportFits, unsupportedBlock, DIR_VEC, type Cardinal, type Placement } from './states.ts';
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
+import { chooseLanding, heightOver, Keeper, landings, landingOpen, STEP_DROP, WATER_DROP_MAX, type KeepRule } from './descent.ts';
 
 /** Track B3 (decision 0128): a scaffold column is kept for the next cells while it reaches them, grown by at most this much. */
 export const COLUMN_GROW = 3;
@@ -78,8 +79,12 @@ export type Step =
    * second pillar step on the same base grows the column the bot stands on (it pillars on from its top).
    */
   | { op: 'pillar'; base: Cell; height: number }
-  /** Standing on the column top: dig the column cells top-down under the feet, landing on each. */
-  | { op: 'descend'; base: Cell; height: number }
+  /**
+   * Standing on the column top: dig the column cells top-down under the feet, landing on each. Track B22 (decision
+   * 0160): the lowest `keep` cells stay (the finished build hides them, PlanOptions.keep) and the bot comes down off the
+   * kept part to `land` by `way` (a harmless step, or a drop onto the water it pours: descent.ts).
+   */
+  | { op: 'descend'; base: Cell; height: number; keep?: number; land?: Cell; way?: 'step' | 'water' }
   /** Dig a support scaffold; Track B7: `top` = from the scaffold column top the bot stands on. */
   | { op: 'unscaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /** Dig a target (clear); Track B3: `top` = from the scaffold column top the bot stands on. */
@@ -134,6 +139,8 @@ export interface Plan {
    * (any free stand in reach, walked to or not). A job walks there by the navigator and plans again (BuildJob).
    */
   unreached?: { pos: Cell; stand: Cell }[];
+  /** Track B22 (decision 0160): scaffold blocks the plan leaves standing (the finished build hides them). */
+  kept?: number;
 }
 
 /** A turned view costs this much more than walking a block further (Planner.standFor `penalty`). */
@@ -197,6 +204,11 @@ export interface PlanOptions {
    * beside each other), and a new stand is chosen by all the ready cells it reaches.
    */
   free?: boolean | undefined;
+  /**
+   * Track B22 (decision 0160): the scaffold cells the finished build hides may stay (`buildScaffoldKeep`): a column's
+   * lowest such cells are not dug when the bot can come down off them without digging (descent.ts).
+   */
+  keep?: KeepRule | undefined;
 }
 
 export class PlanError extends Error {
@@ -301,7 +313,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -427,6 +439,65 @@ class Planner {
   removeScaffold(p: Cell): void {
     this.sim.setAir(p);
     this.live--;
+  }
+
+  /** Track B22: scaffold blocks left standing (hidden by the build): a block of the world from now on, used up. */
+  kept = 0;
+  private keeper: Keeper | undefined;
+
+  /**
+   * Track B22 (decision 0160): how a column comes down. Its lowest cells the finished build hides (PlanOptions.keep)
+   * stay, as many as leave a way down off their top without digging (a harmless step, or a drop onto water with a
+   * bucket, WATER_DROP_MAX deep at most); the cells over them are dug as before. `toward`: the next work (a tie of
+   * landings). The kept cells become blocks of the world (no longer scaffold to dig); the bot is at the landing.
+   */
+  endColumn(col: Column, toward?: Cell): { keep: number; land?: Cell; way?: 'step' | 'water' } {
+    const rule = this.o.keep;
+    let n = 0;
+    if (rule) {
+      this.keeper ??= new Keeper(rule);
+      while (n < col.height && this.keeper.may(add(col.base, 0, n, 0))) n++;
+    }
+    const blocked = (c: Cell) => this.sim.isBlocked(c);
+    // a landing no higher over the ground than the column's base (where the bot was left before): never up on a strip
+    // where no walk goes on (the offline measure of a valley art: 97 walks to a column's base out of reach without it)
+    const kp = this.keeper;
+    const onB = (c: Cell) => kp?.onBuild(c) === true;
+    const baseH = n > 0 ? Math.max(STEP_DROP, heightOver(this.sim, col.base, onB) ?? 0) : 0;
+    const low = (land: Cell) => (heightOver(this.sim, land, onB) ?? Infinity) <= baseH;
+    for (let k = n; k > 0; k--) {
+      const l = chooseLanding(landings(this.sim, add(col.base, 0, k, 0), WATER_DROP_MAX, blocked, low), rule?.water === true, toward);
+      if (!l || !this.safe(l.land)) continue;
+      // (a landing a walk leaves for the base again: never one the build walls in)
+      if (!this.landingOpenAfter(col, k, l.land)) continue;
+      for (let j = col.height - 1; j >= k; j--) this.removeScaffold(add(col.base, 0, j, 0));
+      for (let j = 0; j < k; j++) {
+        const c = add(col.base, 0, j, 0);
+        this.sim.setSolid(c, 'cobblestone');
+        this.kept++;
+      }
+      this.keeper!.keptRun(col.base, k);
+      this.cur = l.land;
+      return { keep: k, land: l.land, way: l.way };
+    }
+    for (let j = col.height - 1; j >= 0; j--) this.removeScaffold(add(col.base, 0, j, 0));
+    this.cur = col.base;
+    return { keep: 0 };
+  }
+
+  /** Track B22: with the column's cells from `k` up dug and those under it kept, `land` is open (landingOpen). */
+  private landingOpenAfter(col: Column, k: number, land: Cell): boolean {
+    const dug: Cell[] = [];
+    for (let j = col.height - 1; j >= k; j--) {
+      const c = add(col.base, 0, j, 0);
+      if (this.sim.isBlocked(c)) {
+        this.sim.setAir(c);
+        dug.push(c);
+      }
+    }
+    const ok = landingOpen(this.sim, land);
+    for (const c of dug) this.sim.setSolid(c);
+    return ok;
   }
 
   /**
@@ -734,6 +805,15 @@ export function planDrain(world: BlockReader, spec: BuildSpec, cells: readonly C
   return plan;
 }
 
+/** Track B22: planBuild without its kept-scaffold check (planSteps): what a plan with o.keep alone would do (tests). */
+export function planBuildOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions): Plan {
+  const gen = planOnce(world, spec, o);
+  for (;;) {
+    const r = gen.next();
+    if (r.done) return r.value;
+  }
+}
+
 /** planBuild, yielding to the event loop every `chunk` cells. */
 export async function planBuildAsync(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 64): Promise<Plan> {
   const gen = planSteps(world, spec, o, chunk);
@@ -744,7 +824,40 @@ export async function planBuildAsync(world: BlockReader, spec: BuildSpec, o: Pla
   }
 }
 
+/**
+ * Track B22 (decision 0160): kept scaffold never costs a cell. A plan with o.keep that leaves cells the plan without it
+ * places is planned again with the columns those cells stood on in the plan without (their bases' x, z) dug as before
+ * (KeepRule.noKeep); when that still leaves one of them, the plan without kept scaffold is taken. Only a plan that
+ * leaves a cell pays the second plan.
+ */
 function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 64): Generator<void, Plan, void> {
+  const plan = yield* planOnce(world, spec, o, chunk);
+  if (!o.keep || !plan.skipped.length) return plan;
+  const { keep, ...bare } = o;
+  const without = yield* planOnce(world, spec, bare, chunk);
+  const placed = new Map<string, string>(); // cell -> the column (base x, z) it stood on, or '' (no column)
+  let col = '';
+  for (const s of without.steps) {
+    if (s.op === 'pillar') col = `${s.base.x},${s.base.z}`;
+    else if (s.op === 'descend') col = '';
+    else if (s.op === 'place') placed.set(key(s.pos), s.top ? col : '');
+  }
+  const lost = plan.skipped.filter((k) => placed.has(key(k.pos)));
+  if (!lost.length) return plan;
+  const cols = new Set<string>();
+  for (const k of lost) {
+    const c = placed.get(key(k.pos));
+    if (c) cols.add(c);
+  }
+  const spent = plan.ms + without.ms;
+  const noKeep = [...cols, ...(keep.noKeep ?? []).map((c) => `${c[0]},${c[1]}`)].map((c) => c.split(',').map(Number));
+  const again = cols.size ? yield* planOnce(world, spec, { ...o, keep: { ...keep, noKeep } }, chunk) : undefined;
+  const pick = again && !again.skipped.some((k) => placed.has(key(k.pos))) ? again : without;
+  pick.ms += spent;
+  return pick;
+}
+
+function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 64): Generator<void, Plan, void> {
   const t0 = performance.now();
   const start = { x: Math.floor(o.start.x), y: Math.floor(o.start.y), z: Math.floor(o.start.z) };
   const plan: Plan = { spec, steps: [], work: 0, already: 0, occupied: 0, skipped: [], scaffolds: 0, scaffoldPeak: 0, materials: {}, ms: 0 };
@@ -992,9 +1105,9 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
   let supports: Cell[] = [];
   const descend = () => {
     if (!column) return;
-    p.steps.push({ op: 'descend', base: column.base, height: column.height });
-    for (let k = column.height - 1; k >= 0; k--) p.removeScaffold(add(column.base, 0, k, 0));
-    p.cur = column.base;
+    // Track B22 (decision 0160): the cells the finished build hides stay when the bot can come down off them
+    const end = p.endColumn(column, start);
+    p.steps.push({ op: 'descend', base: column.base, height: column.height, ...(end.keep ? { keep: end.keep, land: end.land!, way: end.way! } : {}) });
     column = undefined;
   };
   /** Track B3: the bot on the column grows it (it pillars on from the top). */
@@ -1811,6 +1924,7 @@ function* planSteps(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk =
   plan.steps = p.steps;
   plan.scaffolds = p.scaffolds;
   plan.scaffoldPeak = p.peak;
+  if (p.kept) plan.kept = p.kept; // Track B22
   plan.ms = performance.now() - t0;
   return plan;
 }

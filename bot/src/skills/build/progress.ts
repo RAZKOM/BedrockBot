@@ -59,6 +59,11 @@ export interface ProgressData {
   /** Scaffold blocks of the build out in the world (`x,y,z`): a resume digs those still there first. */
   scaffolds?: string[];
   /**
+   * Track B22 (decision 0160): scaffold blocks left hidden under the build, as column runs `x,y,z,n` (n blocks up from
+   * x y z): never dug, and up on them is up on the build (the way down reads them).
+   */
+  kept?: string[];
+  /**
    * Track B4 (decision 0129): shulker boxes the build set down and has not picked up again (`x,y,z`): standing (an
    * interrupted break) or broken and lying on the ground. Saved as soon as it changes; a resume picks them up first.
    */
@@ -99,6 +104,7 @@ export function fileHash(file: string | undefined, fallback: () => string): stri
 }
 
 const CELL_KEY = /^-?\d+,-?\d+,-?\d+$/;
+const KEPT_KEY = /^-?\d+,-?\d+,-?\d+,\d+$/;
 
 const volume = (b: { min: Cell; max: Cell }) => (b.max.x - b.min.x + 1) * (b.max.y - b.min.y + 1) * (b.max.z - b.min.z + 1);
 
@@ -127,6 +133,8 @@ export class BuildProgress {
   private readonly now: () => number;
   private readonly warn: (m: string) => void;
   private readonly scaff = new Set<string>();
+  /** Track B22: the kept scaffold runs (`x,y,z,n`). */
+  private readonly keptRuns = new Set<string>();
   /** Track B4: the boxes out (`x,y,z`). */
   private boxesOut: { standing: string[]; left: string[] } = { standing: [], left: [] };
 
@@ -145,11 +153,13 @@ export class BuildProgress {
       this.bits.set(b.subarray(0, this.bits.length));
     }
     for (const k of data.scaffolds ?? []) if (CELL_KEY.test(k)) this.scaff.add(k);
+    for (const k of data.kept ?? []) if (KEPT_KEY.test(k)) this.keptRuns.add(k);
     const b = data.boxes;
     if (b) this.boxesOut = { standing: (b.standing ?? []).filter((k) => CELL_KEY.test(k)), left: (b.left ?? []).filter((k) => CELL_KEY.test(k)) };
     this.data = { v: 1, ...data, done: '', count: 0, state: data.state ?? 'running', at: new Date(this.now()).toISOString() };
     delete this.data.z;
     delete this.data.scaffolds;
+    delete this.data.kept;
     delete this.data.boxes;
     let c = 0;
     for (const byte of this.bits) for (let k = byte; k; k &= k - 1) c++;
@@ -198,6 +208,18 @@ export class BuildProgress {
     else this.scaff.delete(k);
     this.dirty = true;
     if (up && this.now() - this.savedAt >= SCAFFOLD_SAVE_MS) this.save();
+  }
+
+  /** Track B22: `n` scaffold blocks from `base` up left hidden under the build (saved with the next save). */
+  keep(base: Cell, n: number): void {
+    if (n <= 0) return;
+    this.keptRuns.add(`${base.x},${base.y},${base.z},${n}`);
+    this.dirty = true;
+  }
+
+  /** Track B22: the scaffold runs left hidden, `[x, y, z, n]`. */
+  keptRunsOf(): number[][] {
+    return [...this.keptRuns].map((k) => k.split(',').map(Number));
   }
 
   /** The scaffold blocks out, as cells. */
@@ -262,6 +284,7 @@ export class BuildProgress {
     this.data.done = (big ? deflateRawSync(this.bits) : Buffer.from(this.bits)).toString('base64');
     if (big) this.data.z = 1;
     if (this.scaff.size) this.data.scaffolds = [...this.scaff];
+    if (this.keptRuns.size) this.data.kept = [...this.keptRuns];
     if (this.boxesOut.standing.length || this.boxesOut.left.length) this.data.boxes = this.boxesOut;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
@@ -274,6 +297,7 @@ export class BuildProgress {
       this.data.done = '';
       delete this.data.z;
       delete this.data.scaffolds;
+      delete this.data.kept;
       delete this.data.boxes;
     }
   }

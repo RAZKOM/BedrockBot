@@ -7,7 +7,15 @@
 import { placeSections, sectionsOf, tiles } from '../../../src/skills/build/job.ts';
 import { planBuild, type Plan, type PlanOptions } from '../../../src/skills/build/plan.ts';
 import { add, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from '../../../src/skills/build/types.ts';
+import { columnsOf, keepRuleOf } from '../../../src/skills/build/descent.ts';
 import { FLOOR_Y, FlatWorld } from './build-fakes.ts';
+import type { Structure } from '../../../src/skills/build/formats/mcstructure.ts';
+import { MAP_COLOURS } from '../../../src/skills/build/mapart.ts';
+import { parseSpec } from '../../../src/skills/build/spec.ts';
+
+const F = FLOOR_Y + 1;
+// (Track B22: the generated art and its spec, moved here from build-b21.test.ts so the B22 tests use them too)
+
 
 /** Seconds a column block costs, up and down (Track B3/B8, measured on BDS). */
 export const PILLAR_S = 1.47;
@@ -15,6 +23,13 @@ export const PILLAR_S = 1.47;
 export const PLACE_S = 0.16;
 /** Seconds a walk to a new stand costs (the Realm's time line: walk 5 026 s for 2 124 walks). */
 export const WALK_S = 2.4;
+/**
+ * Track B22: of PILLAR_S, the part a block left standing still costs (the jump up; the dig down is saved), and a
+ * way down off a kept column by water (the step off, the fall, the pickup). From the e2e (docs/build.md "Scaffold the
+ * build hides").
+ */
+export const PILLAR_UP_S = 0.75;
+export const DROP_S = 3;
 
 export interface Measure {
   sections: number;
@@ -26,6 +41,11 @@ export interface Measure {
   columns: number;
   columnBlocks: number;
   highest: number;
+  /** Track B22: column blocks left standing (hidden by the build), and the ways down off them by water. */
+  kept: number;
+  drops: number;
+  /** Track B22: the first cells left skipped, with their reason. */
+  firstSkipped?: string[];
   /** Support scaffold blocks (placed and dug). */
   supports: number;
   /** Walks to a new stand or a column's base, and the blocks they walked. */
@@ -168,6 +188,8 @@ export function walkLength(g: Grid, a: Cell, b: Cell): number | undefined {
 interface State {
   at: Cell;
   m: Measure;
+  /** Track B22: the scaffold runs left standing, `[x, y, z, n]` (the job's progress). */
+  kept: number[][];
 }
 
 /** Apply a plan's steps to the world (the planner's own view of each), checking and counting each walk. */
@@ -213,8 +235,12 @@ function apply(w: FlatWorld, g: Grid, plan: Plan, st: State): void {
       m.highest = Math.max(m.highest, s.height);
       st.at = add(s.base, 0, s.height, 0);
     } else if (s.op === 'descend') {
-      for (let k = 0; k < s.height; k++) set(add(s.base, 0, k, 0), 'air');
-      st.at = s.base;
+      const keep = s.keep ?? 0;
+      for (let k = keep; k < s.height; k++) set(add(s.base, 0, k, 0), 'air');
+      m.kept += keep;
+      if (keep) st.kept.push([s.base.x, s.base.y, s.base.z, keep]);
+      if (s.way === 'water') m.drops++;
+      st.at = keep && s.land ? s.land : s.base;
     } else if (s.op === 'dig') {
       if (s.stand) go(s.stand, false);
       set(s.pos, 'air');
@@ -226,19 +252,23 @@ function apply(w: FlatWorld, g: Grid, plan: Plan, st: State): void {
  * The job of `spec` (a sparse build: tiles) measured offline from `start`: every section planned with `o` as the job
  * plans it (free, the spec's column), applied, the skipped cells tried once more in a sweep at the end.
  */
-export function measureJob(spec: BuildSpec, start: Cell, o: Omit<PlanOptions, 'start' | 'area'> = {}): Measure {
+export function measureJob(spec: BuildSpec, start: Cell, o: Omit<PlanOptions, 'start' | 'area' | 'keep'> & { keep?: { water: boolean } } = {}): Measure {
   const w = new FlatWorld();
   const sec = placeSections(spec, start);
   const box = sec.box;
   const g = new Grid({ min: { x: box.min.x - 10, y: FLOOR_Y - 2, z: box.min.z - 10 }, max: { x: box.max.x + 10, y: box.max.y + 8, z: box.max.z + 10 } });
-  const m: Measure = { sections: 0, cells: sec.cells, placed: 0, skipped: 0, reasons: {}, columns: 0, columnBlocks: 0, highest: 0, supports: 0, moves: 0, walked: 0, unreachable: 0, unreachableBases: 0, firstUnreachable: [], planMs: 0, seconds: 0, perHour: 0 };
-  const st: State = { at: { ...start }, m };
-  const opts: Omit<PlanOptions, 'start' | 'area'> = { scaffold: true, safeEdge: 3, maxColumn: 6, ...(spec.free ? { free: true } : {}), ...o };
+  const m: Measure = { sections: 0, cells: sec.cells, placed: 0, skipped: 0, reasons: {}, columns: 0, columnBlocks: 0, highest: 0, kept: 0, drops: 0, supports: 0, moves: 0, walked: 0, unreachable: 0, unreachableBases: 0, firstUnreachable: [], planMs: 0, seconds: 0, perHour: 0 };
+  const st: State = { at: { ...start }, m, kept: [] };
+  const { keep: keepAs, ...rest } = o;
+  const opts: Omit<PlanOptions, 'start' | 'area'> = { scaffold: true, safeEdge: 3, maxColumn: 6, ...(spec.free ? { free: true } : {}), ...rest };
+  // Track B22: the job's keep rule over each section's area (the whole build's columns)
+  const cols = keepAs ? columnsOf(spec) : undefined;
   if (spec.column && spec.column > (opts.maxColumn ?? 6)) opts.maxColumn = spec.column;
   const skipped = new Map<string, string>();
   const run = (s: BuildSpec, area: PlanOptions['area']): void => {
     const t0 = performance.now();
-    const plan = planBuild(w, s, { ...opts, start: st.at, ...(area ? { area } : {}) });
+    const keep = cols && area ? keepRuleOf(spec, area, keepAs!.water, cols, st.kept) : undefined;
+    const plan = planBuild(w, s, { ...opts, start: st.at, ...(area ? { area } : {}), ...(keep ? { keep } : {}) });
     m.planMs += performance.now() - t0;
     m.sections++;
     for (const k of plan.skipped) skipped.set(key(k.pos), k.reason);
@@ -255,8 +285,9 @@ export function measureJob(spec: BuildSpec, start: Cell, o: Omit<PlanOptions, 's
     }
   }
   m.skipped = skipped.size;
+  m.firstSkipped = [...skipped].slice(0, 6).map(([k, r]) => `${k.replaceAll(',', ' ')} ${r}`);
   for (const r of skipped.values()) m.reasons[r] = (m.reasons[r] ?? 0) + 1;
-  m.seconds = m.columnBlocks * PILLAR_S + m.placed * PLACE_S + m.moves * WALK_S;
+  m.seconds = (m.columnBlocks - m.kept) * PILLAR_S + m.kept * PILLAR_UP_S + m.drops * DROP_S + m.placed * PLACE_S + m.moves * WALK_S;
   m.perHour = m.seconds > 0 ? Math.round((m.placed / m.seconds) * 3600) : 0;
   return m;
 }
@@ -266,7 +297,55 @@ export function measureLine(name: string, m: Measure): string {
   const r = Object.entries(m.reasons)
     .map(([k, v]) => `${v} ${k}`)
     .join(', ');
-  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}; ${m.sections} sections; ${m.columns} columns of ${m.columnBlocks} blocks (${(m.columnBlocks / Math.max(1, m.placed)).toFixed(2)} a cell, highest ${m.highest}), ${m.supports} support scaffolds; ${m.moves} walks of ${m.walked} blocks (${(m.placed / Math.max(1, m.moves)).toFixed(1)} cells a walk), ${m.unreachable} unreachable (${m.unreachableBases} to a column's base)${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}; about ${Math.round(m.seconds / 3600)} h at the Realm's rates (${m.perHour} cells an hour); planned in ${Math.round(m.planMs / 1000)} s`;
+  return `${name}: ${m.placed} placed of ${m.cells}, ${m.skipped} skipped${r ? ` (${r})` : ''}${m.firstSkipped?.length ? ` [${m.firstSkipped.join('; ')}]` : ''}; ${m.sections} sections; ${m.columns} columns of ${m.columnBlocks} blocks (${(m.columnBlocks / Math.max(1, m.placed)).toFixed(2)} a cell, highest ${m.highest}${m.kept ? `; ${m.kept} left standing, ${m.drops} water drops` : ''}), ${m.supports} support scaffolds; ${m.moves} walks of ${m.walked} blocks (${(m.placed / Math.max(1, m.moves)).toFixed(1)} cells a walk), ${m.unreachable} unreachable (${m.unreachableBases} to a column's base)${m.firstUnreachable.length ? ` [${m.firstUnreachable.join('; ')}]` : ''}; about ${Math.round(m.seconds / 3600)} h at the Realm's rates (${m.perHour} cells an hour); planned in ${Math.round(m.planMs / 1000)} s`;
+}
+
+const KINDS = Object.keys(MAP_COLOURS).filter((k) => !/grass|leaves|purple_concrete|mycelium|amethyst/.test(k)).slice(0, 27);
+
+/** A small deterministic random (mulberry32). */
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+/**
+ * A tall staircase map art (a dark picture: long descents north to south, short climbs and levels between), `sx` strips
+ * of `sz` columns (z 0 the noob line): re-heighted by valley its strips stand 20 and more high.
+ */
+export function tallArt(sx: number, sz: number, seed: number): Structure {
+  const r = rng(seed);
+  const blocks: BuildBlock[] = [];
+  let maxY = 0;
+  for (let x = 0; x < sx; x++) {
+    const ys: number[] = [0];
+    let z = 1;
+    while (z < sz) {
+      const kind = r();
+      const len = kind < 0.6 ? 8 + Math.floor(r() * 18) : 1 + Math.floor(r() * 6);
+      const dir = kind < 0.6 ? -1 : kind < 0.8 ? 0 : 1;
+      for (let i = 0; i < len && z < sz; i++, z++) ys.push(ys[z - 1]! + dir);
+    }
+    const lo = Math.min(...ys);
+    for (let k = 0; k < sz; k++) {
+      const y = ys[k]! - lo;
+      maxY = Math.max(maxY, y);
+      blocks.push({ pos: { x, y, z: k }, name: KINDS[Math.floor(r() * KINDS.length)]! });
+    }
+  }
+  return { name: 'tall', size: { x: sx, y: maxY + 1, z: sz }, blocks };
+}
+
+/** The `!build file <art> map 0 F 0 valley` spec of a structure on the flat test world (the bot north of the art). */
+export function valleySpec(s: Structure) {
+  const r = parseSpec(['file', 'art', 'map', '0', String(F), '0', 'valley'], { load: () => s, solid: (_x, y) => y < F, allowUnknown: true });
+  if (!r.ok) throw new Error(r.error);
+  return r.spec;
 }
 
 export type { BuildBlock };

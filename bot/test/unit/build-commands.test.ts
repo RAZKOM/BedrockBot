@@ -61,8 +61,17 @@ async function cmd(c: BuildController, text: string): Promise<string[]> {
   return out;
 }
 
-const until = async (fn: () => boolean) => {
-  for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 5));
+/**
+ * A condition wait that fails loudly: polled every 5 ms up to a 60 s hang guard (Track B22: a loaded machine ran past the
+ * old 200 x 5 ms, which returned silently, and the large build's own 400 x 20 ms loop on top).
+ */
+const until = async (fn: () => boolean): Promise<void> => {
+  await vi.waitFor(
+    () => {
+      if (!fn()) throw new Error('the condition did not hold in 60 s');
+    },
+    { timeout: 60_000, interval: 5 },
+  );
 };
 
 describe('!build', () => {
@@ -542,7 +551,6 @@ describe('large builds (Track B3)', () => {
     expect(r).toEqual(['building floor 70x60 stone: 4200 to place in 2 sections']);
     expect(c.status()).toMatch(/^build: \d+ \/ 4200 placed, \d+ skipped, section [12] of 2/);
     await until(() => t.said.length > 0);
-    for (let i = 0; i < 400 && t.said.length === 0; i++) await new Promise((res) => setTimeout(res, 20));
     expect(t.said[0]).toMatch(/^build floor 70x60 stone: done, 4200 \/ 4200 placed, 0 skipped .*\(2 sections\)/);
   });
 
@@ -837,9 +845,7 @@ describe('carried shulker boxes (Track B4)', () => {
     // 32 slots of other things: the build goes in rounds; its stone all in the boxes, the runner with no supply of its
     // own (as one whose take found no cell for a box)
     const junk = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`junk_${i}`, 1]));
-    const longer = async (fn: () => boolean) => {
-      for (let i = 0; i < 3000 && !fn(); i++) await new Promise((r) => setTimeout(r, 10));
-    };
+    const longer = until;
     const logged = (t: ReturnType<typeof boxHost>): string[] => {
       const lines: string[] = [];
       t.h.log = { ...silentLogger, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
@@ -957,9 +963,7 @@ describe('carried shulker boxes (Track B4)', () => {
 
   // ---- decision 0138: rounds for a furnished part
   describe('Track B13', () => {
-    const longer = async (fn: () => boolean) => {
-      for (let i = 0; i < 3000 && !fn(); i++) await new Promise((r) => setTimeout(r, 10));
-    };
+    const longer = until;
     const SMALL = ['flower_pot', 'lantern', 'candle', 'ladder', 'rail', 'lever', 'torch', 'loom', 'bell', 'anvil', 'barrel', 'cauldron', 'grindstone', 'lectern', 'composter', 'smoker', 'jukebox', 'note_block', 'target', 'dropper', 'observer', 'piston', 'hopper', 'beacon', 'conduit', 'lodestone', 'bookshelf', 'glowstone', 'sea_lantern', 'shroomlight'];
     /** A furnished room: `kinds` kinds of 4 blocks each, a kind a row; the kit and 13 boxes with `room` free slots; the kinds loose at home. */
     function furnished(kinds: readonly string[], room: number, o: { perTake?: number } = {}) {
@@ -1085,7 +1089,7 @@ describe('carried shulker boxes (Track B4)', () => {
     t.h.slots = () => [...items.items.entries()].filter(([, c]) => c > 0).flatMap(([name, count]) => Array.from({ length: Math.ceil(count / 64) }, (_, i) => ({ name, count: Math.min(64, count - i * 64), networkId: 0, metadata: 0 })));
     const c = new BuildController(t.h);
     const out = await cmd(c, 'file row 0 -60 10 fetch');
-    for (let i = 0; i < 300 && !t.said.some((l) => l.startsWith('building ')) && !out.some((l) => l.startsWith('building ')); i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => t.said.some((l) => l.startsWith('building ')) || out.some((l) => l.startsWith('building ')));
     const said = [...out, ...t.said].find((l) => l.startsWith('building '));
     expect(said).toMatch(/ in 1 section/);
     c.stop();

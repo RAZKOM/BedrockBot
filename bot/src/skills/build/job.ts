@@ -22,7 +22,8 @@ import { melts, meltsAt, MELT_LIGHT, MELT_ROUNDS } from './melt.ts';
 import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
-import { blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
+import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
+import { columnsOf, Keeper, keepRuleOf, type DownWay } from './descent.ts'; // Track B22
 
 
 /** A section's area around its cells, sideways (the stands' room). */
@@ -38,6 +39,15 @@ export const AWAY_MAX = 48;
 export const AGAIN_CELLS = 3;
 /** Track B20 (decision 0149): walks to the stands of cells a section's plan could not reach, at most, before it runs. */
 export const WALK_IN_TRIES = 3;
+/** Track B22 (decision 0160): a map art's pixel check rounds at most (find and fix, then the count), and how far over the art it looks. */
+export const PIXEL_ROUNDS = 2;
+export const PIXEL_ABOVE = 64;
+/**
+ * Track B22: a job's eta only after this many cells (or a tenth of the build, less) and this much active time since it
+ * started or resumed.
+ */
+export const ETA_MIN_CELLS = 200;
+export const ETA_MIN_MS = 60_000;
 /** Track B10: [again] sections a job makes for cells dug to get out (one after each section that dug some), at most. */
 export const UNDONE_ROUNDS = 4;
 /**
@@ -75,6 +85,8 @@ export interface JobSection {
    * placed again by this section (counted again as they go in; not in the total twice).
    */
   undone?: boolean;
+  /** Track B22: its cells holding their block when the job began, unmarked (out of `cells`: not the build's work). */
+  there?: number;
   /** Once planned: its work steps; run: its runner's end. */
   work?: number;
   ran?: boolean;
@@ -107,6 +119,17 @@ export interface JobDeps {
   /** Track B4: cancel the running skill (a pause while no runner runs: the walk to a box). */
   cancel?(): void;
   progress?: BuildProgress;
+  /**
+   * Track B22 (decision 0160): `buildScaffoldKeep` (map: a map art's hidden scaffold stays; on: any build's; off), and
+   * whether the bot can make a water drop now (a water bucket carried: a kept column may stand higher than a step).
+   */
+  keepMode?(): 'map' | 'on' | 'off';
+  waterReady?(): boolean;
+  /**
+   * Track B22: before a walk the build starts, the bot up on the build with no walk down gets down (descent.ts comeDown:
+   * a water drop, else digging under its feet when that is sure or `force`d after a walk found no way).
+   */
+  comeDown?(o: { onBuild: (c: Cell) => boolean; force?: boolean; digFirst?: boolean; cancelled: () => boolean }): Promise<{ way: DownWay; why?: string }>;
   log?: Logger;
 }
 
@@ -153,7 +176,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -168,6 +191,9 @@ function workOf(sec: JobSection | undefined, st: RunnerStats): RunnerStats {
   if (sec?.redo) return { ...st, placed: 0 };
   return st;
 }
+
+/** Track B22: a skip of a scaffold column's own step (its pillar or its descend), not of a cell of the build. */
+const columnStep = (reason: string): boolean => reason.startsWith('descend') || reason.startsWith('pillar');
 
 /** Track B19 (decision 0148): at the build's end the done cells are read again for ones gone, this many rounds at most. */
 export const UNDONE_END_ROUNDS = 2;
@@ -537,6 +563,9 @@ export function layersNote(r: BuildWork): string {
 export function changedNote(r: BuildWork): string {
   if (!(r instanceof BuildJob)) return '';
   const parts: string[] = [];
+  // Track B22 (decision 0160): a map art's end check of its pixels (each column's top block against the file)
+  const px = r.pixels;
+  if (px) parts.push(`map pixels: ${px.checked} checked, ${px.fixed} fixed${px.wrong ? `, ${px.wrong} still wrong` : ''}${px.unread ? `, ${px.unread} could not be read (not loaded)` : ''}`);
   const u = r.undoneCount;
   if (u) parts.push(`${u} cell${u === 1 ? '' : 's'} undone since placed, ${r.placedAgain} placed again${r.goneAgain ? `, ${r.goneAgain} gone again (left after ${UNDONE_END_ROUNDS} rounds)` : ''}`);
   const d = r.drained;
@@ -564,6 +593,11 @@ export class BuildJob implements BuildWork {
   private readonly agg = emptyStats();
   /** Done before this job started (a resume). */
   readonly base: number;
+  /**
+   * Track B22: cells a section's plan found holding their block already (no mark: a placement a stop cut short, a
+   * build begun over blocks standing): done for the status, so its total stays the cells of the build.
+   */
+  found = 0;
   /** Track B19: cells of `base` found gone since (undone since placed): not placed now. */
   private baseGone = 0;
   private running = false;
@@ -599,11 +633,30 @@ export class BuildJob implements BuildWork {
     this.sections = s.sections;
     this.allItems = Object.keys(s.materials); // Track B11: every item of the build, the ones placed before a resume too
     // scaffold blocks a stopped run left: their columns dug first (each a clear of its own), the one under the feet by run()
-    const cleanup = cleanupSections(o.leftovers ?? [], spec.label, s.box.min.y, sparseBuild(s.cells, s.box) ? undefined : s.box);
+    // (Track B22, decision 0160: not those the build hides, when its keep rule holds: left and forgotten)
+    let leftovers = o.leftovers ?? [];
+    const mode = d.keepMode?.() ?? 'off';
+    if (leftovers.length && mode !== 'off' && (mode !== 'map' || spec.map) && spec.kind !== 'clear' && spec.kind !== 'replace') {
+      this.columns = columnsOf(spec);
+      const k = (this.keeper = new Keeper({ map: spec.map === true, cols: [...this.columns].map(([c, ys]) => [...c.split(',').map(Number), ...ys]), water: false }));
+      const hidden = leftovers.filter((c) => k.may(c));
+      if (hidden.length) {
+        for (const c of hidden) {
+          d.progress?.scaffold(c, false);
+          this.keptRun(c, 1);
+        }
+        leftovers = leftovers.filter((c) => !k.may(c));
+        this.keptBefore = hidden.length;
+        this.agg.scaffoldsKept = (this.agg.scaffoldsKept ?? 0) + hidden.length;
+        this.log.info(`build: ${hidden.length} scaffold block${hidden.length === 1 ? '' : 's'} left by the run before hidden under the build: left`);
+      }
+    }
+    const cleanup = cleanupSections(leftovers, spec.label, s.box.min.y, sparseBuild(s.cells, s.box) ? undefined : s.box);
     this.leftovers = cleanup;
     this.sections.unshift(...cleanup);
     this.box = s.box;
     this.base = o.survey?.done ?? 0;
+    for (const r of d.progress?.keptRunsOf() ?? []) this.keptRun({ x: r[0]!, y: r[1]!, z: r[2]! }, r[3]!, false); // Track B22
     for (const c of o.left ?? []) this.left.add(key(c));
     const done = (c: Cell) => d.progress?.has(c) === true;
     if (spec.kind === 'clear' || spec.kind === 'replace') {
@@ -640,7 +693,20 @@ export class BuildJob implements BuildWork {
       // Track B13 (decision 0138): nor what stands in its cell already with nothing marking it (a build begun again over
       // a house mostly built: its sections count those cells `already`, but the bill before them asked for the whole
       // file and refused: `cannot get 2040 smooth_quartz`)
-      placed.push(...BuildJob.inPlace(spec.places.filter((p) => !done(p.pos)), d.world));
+      const there = BuildJob.inPlace(spec.places.filter((p) => !done(p.pos)), d.world);
+      placed.push(...there);
+      // Track B22: and not in the sections' cells (the total): a section's plan counts them `already`, and the total fell
+      // by them as each section was planned
+      if (there.length) {
+        const at = new Set(there.map((b) => key(b.pos)));
+        for (const sec of this.sections) {
+          if (sec.cleanup) continue;
+          const n = sec.spec.places.filter((p) => at.has(key(p.pos))).length;
+          if (!n) continue;
+          sec.cells -= n;
+          sec.there = n;
+        }
+      }
       // Track B17 (decision 0146): nor in the sections' items (a round before a section is planned asks its items: on a
       // resume it asked again for the cells done before)
       if (placed.length) {
@@ -729,7 +795,7 @@ export class BuildJob implements BuildWork {
 
   /** Work in all: what is done before, the planned sections' work, the cells of the sections not planned yet. */
   get total(): number {
-    let n = this.base;
+    let n = this.base + this.found;
     for (const s of this.sections) if (!s.sweep && !s.cleanup && !s.drain && !s.redo && !s.undone) n += s.work ?? s.cells;
     return n;
   }
@@ -747,7 +813,8 @@ export class BuildJob implements BuildWork {
 
   etaS(): number | undefined {
     const s = this.stats;
-    if (s.processed === 0 || s.activeMs <= 0) return undefined;
+    // Track B22: from a long enough stretch only (a resume's first tiny rounds said `eta 50434 min`)
+    if (s.processed < Math.min(ETA_MIN_CELLS, Math.ceil(this.total / 10)) || s.activeMs < ETA_MIN_MS) return undefined;
     return (this.remainingCells() * s.activeMs) / s.processed / 1000;
   }
 
@@ -935,6 +1002,9 @@ export class BuildJob implements BuildWork {
         if (end.state !== 'done') return end;
         this.down = true;
       }
+      // Track B22: up on the build with no walk down (a resume on a strip top): down first
+      await this.downFirst('the build goes on');
+      if (epoch !== this.epoch) return { state: 'paused' };
       // Track B4: the boxes left in the world first (off the column: no box is picked up from up there)
       if (this.d.boxesFirst) {
         await this.d.boxesFirst(() => epoch !== this.epoch);
@@ -955,16 +1025,33 @@ export class BuildJob implements BuildWork {
           // Track B19 (decision 0148): before the build's own water (or the end), the liquid in the cells the file leaves
           // empty is drained, once; at the end the cells placed before are read again for ones gone (undone since placed)
           if (this.index >= this.sections.length || this.sections[this.index]!.water) this.addDrain();
-          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addUndone(true) && !this.addSweep() && !this.addCleanup() && !this.addMelted()) break;
+          if (this.index >= this.sections.length && !this.addLeftOut() && !this.addUndone(true) && !this.addSweep() && !this.addCleanup() && !this.addMelted()) {
+            this.dropCleanedDescends(); // Track B22
+            // Track B22 (decision 0160): a map art's pixels checked last (each column's top block against the file)
+            if (!(await this.addPixels())) break;
+            if (epoch !== this.epoch) return { state: 'paused' };
+            if (this.index >= this.sections.length) break;
+          }
           const s = this.sections[this.index]!;
+          // Track B22: a section with nothing left to place is passed without the walk to it (a resume walked about 6 s
+          // to each of 5 sections only to plan `0 to do`)
+          if (this.nothingLeft(s)) {
+            this.log.info(`build: section ${this.index + 1} of ${this.sections.length}: nothing left to place (passed)`);
+            s.ran = true;
+            s.work = 0;
+            this.index++;
+            continue;
+          }
           await this.nearSection(s);
           if (epoch !== this.epoch) return { state: 'paused' };
+          if (this.stuck) return this.stuckEnd(); // Track B22
           // (a section is never planned from far away: its plan would skip every cell and the job end `done`)
           const far = await this.comeBack();
           if (epoch !== this.epoch) return { state: 'paused' };
           if (far > AWAY_MAX) return this.away(far);
           const plan = await this.planSection(s);
           if (plan === 'paused') return { state: 'paused' }; // (Track B20: paused on a walk to cells the plan did not reach)
+          if (this.stuck) return this.stuckEnd(); // Track B22 (the walk in to cells the plan did not reach)
           if (!plan) {
             this.index++;
             continue;
@@ -990,6 +1077,7 @@ export class BuildJob implements BuildWork {
               this.undone.set(key(c), c);
             },
             scaffoldAt: (c, up) => p?.scaffold(c, up),
+            keptAt: (base, n) => this.keptRun(base, n), // Track B22
             avoid: (c) => this.isBuildCell(c), // Track B4: no box on any cell of the build
             buildItems: () => this.itemsAll(), // Track B11: what of them is loose and not this section's makes room
             planAgain: () => this.mayPlanAgain(), // Track B11: cut off from the plan's stands
@@ -1005,6 +1093,8 @@ export class BuildJob implements BuildWork {
           const short = this.shortAtStart(this.runner.plan);
           if (short.length && this.d.canFetch?.(short)) {
             this.leftAt = this.feetCell(); // Track B11: the plan holds from here
+            await this.downFirst('a fetch round'); // Track B22
+            if (epoch !== this.epoch) return { state: 'paused' };
             return { state: 'restock', items: short };
           }
         }
@@ -1012,6 +1102,7 @@ export class BuildJob implements BuildWork {
           this.back = false;
           await this.walkBack();
           if (epoch !== this.epoch) return { state: 'paused' };
+          if (this.stuck) return this.stuckEnd(); // Track B22
           // Track B13: no way back: stopped where it stands (a resume goes on), never run from there
           const far = await this.comeBack();
           if (epoch !== this.epoch) return { state: 'paused' };
@@ -1050,6 +1141,9 @@ export class BuildJob implements BuildWork {
         }
         if (end.state === 'restock') {
           this.leftAt = this.feetCell();
+          // Track B22: the round's walk home starts on the ground (never from a top of the build with only drops down)
+          if (!this.runner.perched()) await this.downFirst('a fetch round');
+          if (epoch !== this.epoch) return { state: 'paused' };
           return end;
         }
         if (end.state === 'again') {
@@ -1064,6 +1158,7 @@ export class BuildJob implements BuildWork {
         // (and the cells such a section's plan gave up on: a cell placed in it is the support or the stand they lacked;
         // a first section's own plan skips wait for the sweep as before)
         const skippedNow = again ? [...this.runner.stats.skipped, ...(retried ? this.runner.plan.skipped : [])] : [];
+        const ranSkips = new Set(this.runner.stats.skipped.map((k) => key(k.pos))); // Track B22: in its work
         const depth = retried ? (ran.depth ?? 0) + 1 : 0;
         this.close();
         if (end.state === 'stopped') {
@@ -1076,7 +1171,7 @@ export class BuildJob implements BuildWork {
         this.undone.clear();
         if (undone.length) this.undoneRounds++;
         const retry = [...skippedNow, ...undone.map((pos) => ({ pos, reason: 'dug to get out' }))];
-        if (retry.length) this.tryAgain(retry, depth);
+        if (retry.length) this.tryAgain(retry, depth, ran && { sec: ran, skips: ranSkips });
         // Track B19: the section check: cells placed before and gone since, placed again next (not after a section that
         // placed such cells again: a cell broken again each time is checked by the end's bounded rounds, never in a loop)
         if (!ran?.redo && !ran?.undone) this.addUndone(false);
@@ -1121,8 +1216,17 @@ export class BuildJob implements BuildWork {
     if (!this.d.approach || this.awayBy() <= AWAY_MAX) return 0;
     const p = this.d.position()!;
     const b = this.box;
-    await this.d.approach({ x: Math.max(b.min.x, Math.min(b.max.x, Math.floor(p.x))), y: b.min.y, z: Math.max(b.min.z, Math.min(b.max.z, Math.floor(p.z))) });
+    await this.go({ x: Math.max(b.min.x, Math.min(b.max.x, Math.floor(p.x))), y: b.min.y, z: Math.max(b.min.z, Math.min(b.max.z, Math.floor(p.z))) }, 'back to the build');
     return this.awayBy() > AWAY_MAX ? this.awayBy() : 0;
+  }
+
+  /** Track B22: a walk that fails at once from where the bot stands and no way down: stopped with why (a resume goes on). */
+  private stuckEnd(): RunnerEnd {
+    const why = this.stuck ?? 'stuck';
+    this.stuck = undefined;
+    this.instantFails.clear();
+    this.d.progress?.flush();
+    return { state: 'stopped', reason: `${why}: get me down (a water bucket in my inventory lets me drop) and !build resume` };
   }
 
   /** Track B13: the walk back did not get near the build: the job stops (its cells are not skipped), a resume goes on. */
@@ -1310,6 +1414,7 @@ export class BuildJob implements BuildWork {
     const kept = new Set([...r.stats.skipped, ...(r.stats.wrong ?? [])].map((x) => key(x.pos)));
     for (const st of r.plan.steps) if (st.op === 'place' && !kept.has(key(st.pos))) redone.add(key(st.pos));
     if (redone.size && this.agg.wrong?.length) this.agg.wrong = this.agg.wrong.filter((w) => !redone.has(key(w.pos)));
+    this.noteServed(r); // Track B22
     // a left scaffold dug is not the build's work: its time counts, its digs do not (nor a drain's, nor a redo's places)
     addStats(this.agg, workOf(sec0, r.stats));
     if (sec0?.undone) this.placedAgain += r.stats.placed; // Track B19
@@ -1323,6 +1428,262 @@ export class BuildJob implements BuildWork {
     const sec = this.sections[this.index];
     if (sec) sec.ran = true;
     this.runner = undefined;
+  }
+
+  /** Track B22: a place section whose every cell is marked done or holds its block already (read now; unknown: not). */
+  private nothingLeft(s: JobSection): boolean {
+    const k = this.plan.spec.kind;
+    if (k === 'clear' || k === 'replace' || s.cleanup || s.drain || s.water || !s.spec.places.length) return false;
+    const pr = this.d.progress;
+    const open = s.spec.places.filter((p) => !pr?.has(p.pos));
+    if (open.length && BuildJob.inPlace(open, this.d.world).length !== open.length) return false;
+    // (in place with no mark: done, marked, and counted as found so the total stays; those in place when the job began
+    // are out of the total already)
+    for (const p of open) pr?.mark(p.pos);
+    if (!s.sweep && !s.again && !s.undone && !s.redo) this.found += Math.max(0, open.length - (s.there ?? 0));
+    return true;
+  }
+
+  /** Track B22 (decision 0160): a map art's end check: columns checked, fixed, still wrong, not read. */
+  pixels: { checked: number; fixed: number; wrong: number; unread: number } | undefined;
+  private pixelRounds = 0;
+  private pixelFix = new Set<string>();
+
+  /**
+   * Track B22 (decision 0160): the end check of a map art. Each column's top block (the highest cell of the file there) is
+   * read from the world model, its tile walked near when not loaded; a block above it (a scaffold left, anything) is dug
+   * (a cleanup of its own), a missing or wrong top is placed again (unmarked, a section of its own after the digs). At
+   * most PIXEL_ROUNDS rounds; the last one's count is the end line's. False when nothing is to fix (or not a map art).
+   */
+  /**
+   * Track B22: a column's own step skipped (the bot pushed off it: `descend: waited: no stand in reach`, `pillar: column:
+   * wait:no stand in reach`) is no cell of the build: the cells it served are skipped on their own. One whose scaffold a
+   * cleanup section dug since, or that the build hides, misses no block: it leaves the skipped list (the end line said
+   * `2 skipped; missing: 2 block` for an art placed whole, blocksdiff 0).
+   */
+  private dropCleanedDescends(): void {
+    this.agg.skipped = this.agg.skipped.filter((k) => {
+      if (!columnStep(k.reason)) return true;
+      // every cell the column was put up for placed (or no cell of the build): else it stays a skip
+      if ((this.served.get(key(k.pos)) ?? []).some((c) => !this.placedNow(c))) return true;
+      if (this.keptCells.has(key(k.pos))) return false;
+      const b = this.d.world.blockAt(k.pos);
+      return b === undefined || THROWAWAY_BLOCKS.includes(blockId(b.name));
+    });
+  }
+
+  /** Track B22: the build cells each skipped column step was for (its plan's places from that column's top). */
+  private readonly served = new Map<string, Cell[]>();
+  private wantedOf: Map<string, string> | undefined;
+
+  private noteServed(r: BuildRunner): void {
+    for (const k of r.stats.skipped) {
+      if (!columnStep(k.reason)) continue;
+      const cells = this.served.get(key(k.pos)) ?? [];
+      for (const st of r.plan.steps) if (st.op === 'place' && st.top?.x === k.pos.x && st.top.z === k.pos.z) cells.push(st.pos);
+      this.served.set(key(k.pos), cells);
+    }
+  }
+
+  /** Track B22: a build cell holds its block now (the progress saw it placed, or the world has the file's block there). */
+  private placedNow(c: Cell): boolean {
+    if (this.d.progress?.has(c)) return true;
+    this.wantedOf ??= new Map(this.plan.spec.places.map((p) => [key(p.pos), blockId(p.name)]));
+    const want = this.wantedOf.get(key(c));
+    if (want === undefined) return true; // (no cell of the build now)
+    const b = this.d.world.blockAt(c);
+    return b !== undefined && blockId(b.name) === want;
+  }
+
+  private async addPixels(): Promise<boolean> {
+    const spec = this.plan.spec;
+    if (!spec.map || this.pixelRounds >= PIXEL_ROUNDS) return false;
+    this.pixelRounds++;
+    const tops = new Map<string, BuildBlock>();
+    for (const b of spec.places) {
+      const k = `${b.pos.x},${b.pos.z}`;
+      const t = tops.get(k);
+      if (!t || b.pos.y > t.pos.y) tops.set(k, b);
+    }
+    // the tiles not loaded: walked near (the bot's view loads them), then read
+    const byTile = new Map<string, BuildBlock[]>();
+    for (const b of tops.values()) {
+      const k = `${Math.floor(b.pos.x / TILE_SIDE)},${Math.floor(b.pos.z / TILE_SIDE)}`;
+      let l = byTile.get(k);
+      if (!l) byTile.set(k, (l = []));
+      l.push(b);
+    }
+    const epoch = this.epoch;
+    for (const l of byTile.values()) {
+      if (l.every((b) => this.d.world.blockAt(b.pos) !== undefined)) continue;
+      const c = l[Math.floor(l.length / 2)]!;
+      await this.go({ x: c.pos.x, y: this.box.min.y, z: c.pos.z }, 'to read the map pixels');
+      if (epoch !== this.epoch) return false;
+    }
+    const above: Cell[] = [];
+    const wrong: BuildBlock[] = [];
+    let unread = 0;
+    const highest = this.box.max.y + PIXEL_ABOVE;
+    const pl = this.resolved();
+    let n = 0;
+    for (const t of tops.values()) {
+      // (a 2 x 2 map art is 65 536 columns: the event loop gets its turn)
+      if (++n % 1024 === 0) {
+        await new Promise<void>((r) => setImmediate(r));
+        if (epoch !== this.epoch) return false;
+      }
+      const b = this.d.world.blockAt(t.pos);
+      if (!b || b.name === 'unknown') {
+        unread++;
+        continue;
+      }
+      for (let y = t.pos.y + 1; y <= highest; y++) {
+        const c = { x: t.pos.x, y, z: t.pos.z };
+        const a = this.d.world.blockAt(c);
+        if (a && a.boxes.length > 0 && !isLiquid(a)) above.push(c);
+      }
+      const want = pl.get(key(t.pos))?.placement;
+      if (!want || !(sameBlock(want.name, b.name) || sameBlock(want.placed, b.name))) {
+        wrong.push(t);
+        if (!isAirName(b.name) && b.boxes.length > 0) above.push(t.pos); // dug first, then placed
+      }
+    }
+    const checked = tops.size - unread;
+    if (!above.length && !wrong.length) {
+      this.pixels = { checked, fixed: this.pixelFix.size, wrong: 0, unread };
+      this.log.info(`build: map pixels: ${checked} checked, ${this.pixelFix.size} fixed, ${unread} not read (not loaded)`);
+      return false;
+    }
+    if (this.pixelRounds >= PIXEL_ROUNDS) {
+      this.pixels = { checked, fixed: this.pixelFix.size, wrong: new Set([...above.map((c) => `${c.x},${c.z}`), ...wrong.map((b) => `${b.pos.x},${b.pos.z}`)]).size, unread };
+      this.log.info(`build: map pixels: ${checked} checked, ${this.pixelFix.size} fixed, ${this.pixels.wrong} still wrong after ${PIXEL_ROUNDS} rounds, ${unread} not read`);
+      return false;
+    }
+    for (const c of above) this.pixelFix.add(`${c.x},${c.z}`);
+    for (const b of wrong) this.pixelFix.add(`${b.pos.x},${b.pos.z}`);
+    this.log.info(`build: map pixels: ${checked} checked: ${above.length} block${above.length === 1 ? '' : 's'} over or in an art top to dig, ${wrong.length} top${wrong.length === 1 ? '' : 's'} to place again (first at ${[...above, ...wrong.map((b) => b.pos)].slice(0, 3).map((c) => `${c.x} ${c.y} ${c.z}`).join(', ')})`);
+    const added: JobSection[] = cleanupSections(above, spec.label, this.box.min.y);
+    for (const sec of added) sec.spec = { ...sec.spec, label: `${spec.label} [pixels]` };
+    if (wrong.length) {
+      for (const b of wrong) this.d.progress?.unmark(b.pos);
+      const fromRun = Math.min(this.agg.placed, wrong.length);
+      this.agg.placed -= fromRun;
+      this.agg.processed = Math.max(0, this.agg.processed - fromRun);
+      this.baseGone = Math.min(this.base, this.baseGone + wrong.length - fromRun);
+      const items = new Map<string, number>();
+      for (const b of wrong) {
+        const r = pl.get(key(b.pos));
+        if (r) for (const [k, n] of itemsUsed(r.placement)) items.set(k, (items.get(k) ?? 0) + n);
+      }
+      const box = boxOf(wrong.map((b) => b.pos))!;
+      added.push({ spec: { kind: spec.kind, label: `${spec.label} [pixels]`, places: wrong }, area: insideArea(box, this.wholeBox(), this.box.min.y), cells: wrong.length, items, undone: true });
+    }
+    this.sections.push(...added);
+    return true;
+  }
+
+  /** Track B22: the whole build's cells by column (the keep rule and the way down read them). */
+  private columns: Map<string, number[]> | undefined;
+  private keeper: Keeper | undefined;
+  /** Track B22: scaffold blocks a run before left hidden under the build (left at the resume). */
+  keptBefore = 0;
+
+  /** Track B22 (decision 0160): the keep rule for a section's area (undefined: off, a clear, a cleanup). */
+  private keepRule(area: Area): PlanOptions['keep'] {
+    const mode = this.d.keepMode?.() ?? 'off';
+    const spec = this.plan.spec;
+    if (mode === 'off' || (mode === 'map' && !spec.map)) return undefined;
+    this.columns ??= columnsOf(spec);
+    return keepRuleOf(spec, area, this.d.waterReady?.() ?? false, this.columns, this.keptList);
+  }
+
+  /** Track B22: a block of the build, or a scaffold cell it may leave (hidden), under a stand: the bot is up on the build. */
+  private onBuildOf(): (c: Cell) => boolean {
+    const spec = this.plan.spec;
+    const sc = new Set((this.d.progress?.scaffoldCells() ?? []).map(key));
+    return (c: Cell): boolean => {
+      if (this.isBuildCell(c)) return true;
+      if (spec.kind === 'clear' || spec.kind === 'replace') return false;
+      return this.keptCells.has(key(c)) || sc.has(key(c));
+    };
+  }
+
+  /** Track B22: scaffold cells left hidden under the build (the progress's runs and this run's). */
+  private readonly keptCells = new Set<string>();
+  private readonly keptList: number[][] = [];
+
+  /** Track B22: `n` scaffold blocks from `base` up left hidden: remembered (and in the progress). */
+  private keptRun(base: Cell, n: number, save = true): void {
+    if (n <= 0) return;
+    if (save) this.d.progress?.keep(base, n);
+    this.keptList.push([base.x, base.y, base.z, n]);
+    for (let k = 0; k < n; k++) this.keptCells.add(key(add(base, 0, k, 0)));
+  }
+
+  /** Track B22: the whole build's keep rule (any build: what it hides), for the way down and the leftovers. */
+  private hiddenKeeper(): Keeper {
+    const spec = this.plan.spec;
+    this.columns ??= columnsOf(spec);
+    this.keeper ??= new Keeper({ map: spec.map === true, cols: [...this.columns].map(([k, ys]) => [...k.split(',').map(Number), ...ys]), water: false });
+    return this.keeper;
+  }
+
+  /** Track B22: scaffold cells left from before that the build hides, when its keep rule holds: left, forgotten. */
+  private keptLeftovers(cells: readonly Cell[]): Cell[] {
+    const mode = this.d.keepMode?.() ?? 'off';
+    const spec = this.plan.spec;
+    if (mode === 'off' || (mode === 'map' && !spec.map) || spec.kind === 'clear' || spec.kind === 'replace') return [];
+    return cells.filter((c) => this.hiddenKeeper().may(c));
+  }
+
+  /**
+   * Track B22: before a walk the job starts (to a section, back from a round, a fetch round's way home), the bot up on
+   * the build with no walk down comes down first (the Realm: a round began on a strip 57 over the ground, the walk home
+   * failed in 0 s and the build sat for hours). `force`: a walk from here already found no way (the dig is allowed then
+   * even when the flood was cut). The reason when it could not, for the stop line.
+   */
+  private async downFirst(why: string, force = false): Promise<{ came: boolean; stuck?: string }> {
+    if (!this.d.comeDown) return { came: false };
+    const epoch = this.epoch;
+    const r = await this.d.comeDown({ onBuild: this.onBuildOf(), force, digFirst: this.plan.spec.map === true, cancelled: () => epoch !== this.epoch });
+    if (r.way !== 'none') {
+      this.log.info(`build: down before ${why} (${r.way})`);
+      return { came: true };
+    }
+    if (r.why && force) this.log.info(`build: not down before ${why}: ${r.why}`);
+    return r.why && force ? { came: false, stuck: r.why } : { came: false };
+  }
+
+  /** Track B22: walks to the same goal that failed at once from the same cell (a stand in the air over the art). */
+  private readonly instantFails = new Map<string, number>();
+  /** Track B22: why the job stops (a walk that keeps failing at once from where the bot stands, no way down). */
+  private stuck: string | undefined;
+
+  /**
+   * Track B22: the job's walks (approach): down first when up on the build; a walk that fails within a second without
+   * moving the bot, twice from the same cell, comes down by force (dig) once more, then stops the job with the reason
+   * instead of trying again in a loop (the Realm: `walking to section ... unreachable after 2 ticks` for every section).
+   */
+  private async go(to: Cell, why: string, o?: { r?: number }): Promise<boolean> {
+    if (!this.d.approach) return false;
+    await this.downFirst(why);
+    const before = this.feetCell();
+    const t0 = Date.now();
+    const ok = await this.d.approach(to, o).catch(() => false);
+    if (ok) return true;
+    const after = this.feetCell();
+    if (!before || !after || key(before) !== key(after) || Date.now() - t0 > 1500) return false;
+    const k = `${key(before)}>${key(to)}`;
+    const n = (this.instantFails.get(k) ?? 0) + 1;
+    this.instantFails.set(k, n);
+    if (n < 2) return false;
+    const down = await this.downFirst(why, true);
+    if (down.came) {
+      this.instantFails.delete(k);
+      return this.d.approach(to, o).catch(() => false);
+    }
+    if (down.stuck) this.stuck = `the walk ${why} fails at once from ${before.x} ${before.y} ${before.z} (${down.stuck})`;
+    return false;
   }
 
   private async planSection(s: JobSection): Promise<Plan | 'paused' | undefined> {
@@ -1350,7 +1711,9 @@ export class BuildJob implements BuildWork {
       // Track B13: a plan is made from this cell: cut off at it, the same plan is not made again (mayPlanAgain)
       if (!s.cleanup) this.planFrom = { cell: key({ x: Math.floor(start.x), y: Math.floor(start.y + 1e-3), z: Math.floor(start.z) }), done: this.doneOf(this.agg) };
       const ours = left.length ? { ours: new Set(left.map(key)) } : {};
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours });
+      // Track B22 (decision 0160): the scaffold cells the finished build hides may stay
+      const keep = this.keepRule(s.area);
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}) });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);
@@ -1364,6 +1727,15 @@ export class BuildJob implements BuildWork {
         return plan;
       }
       this.plan.already += before ? 0 : plan.already;
+      // Track B22: cells a section's plan finds in place already (not marked: a placement a stop cut, a chunk not loaded
+      // at the resume) are done: counted with the cells done before, so the total stays (it fell by them as each section
+      // was planned)
+      // (the cells the progress marks are in `base` already: only the unmarked ones)
+      if (!before && !s.sweep && !s.again && !s.undone && !s.redo && plan.already) {
+        const pr = this.d.progress;
+        const marked = pr ? s.spec.places.filter((p) => pr.has(p.pos)).length : 0;
+        this.found += Math.max(0, plan.already - marked - (s.there ?? 0));
+      }
       this.plan.occupied += before ? 0 : plan.occupied;
       if (plan.higher && !before) this.plan.higher = (this.plan.higher ?? 0) + plan.higher; // Track B17
       this.plan.left = (this.plan.left ?? 0) + (plan.left ?? 0);
@@ -1389,7 +1761,7 @@ export class BuildJob implements BuildWork {
    * (`no stand in reach`, the scaffold for them unreachable) left a hole beside the stairs' top, and the section over
    * that ceiling planned 413 of its 3 222 cells skipped instead of 122.
    */
-  private tryAgain(skipped: readonly { pos: Cell; reason: string }[], depth = 0): void {
+  private tryAgain(skipped: readonly { pos: Cell; reason: string }[], depth = 0, owner?: { sec: JobSection; skips: ReadonlySet<string> }): void {
     const spec = this.plan.spec;
     if (spec.kind === 'clear' || spec.kind === 'replace') return;
     const keys = new Set(skipped.map((s) => key(s.pos)));
@@ -1398,6 +1770,12 @@ export class BuildJob implements BuildWork {
     if (!b) return;
     const done = new Set(blocks.map((p) => key(p.pos)));
     this.agg.skipped = this.agg.skipped.filter((s) => !done.has(key(s.pos)));
+    // Track B22: the cells its runner skipped leave the section's work for the new one's (the total counted them twice:
+    // `4484 / 4485 placed` for an art of 4 484 cells placed whole)
+    if (owner) {
+      const n = blocks.filter((p) => owner.skips.has(key(p.pos))).length;
+      if (n) owner.sec.work = Math.max(0, (owner.sec.work ?? owner.sec.cells) - n);
+    }
     this.log.info(`build: one more try for the ${blocks.length} cell${blocks.length === 1 ? '' : 's'} section ${this.index} skipped, before the next`);
     this.sections.splice(this.index, 0, { spec: { kind: spec.kind, label: `${spec.label} [again]`, places: blocks }, area: insideArea(b, this.wholeBox(), this.box.min.y), cells: blocks.length, items: new Map(), again: true, ...(depth ? { depth } : {}) });
   }
@@ -1464,10 +1842,22 @@ export class BuildJob implements BuildWork {
   private addCleanup(): boolean {
     if (!this.plan.spec.free || this.cleaned || !this.d.progress) return false;
     this.cleaned = true;
-    const out = this.d.progress.scaffoldCells().filter((c) => {
+    let out = this.d.progress.scaffoldCells().filter((c) => {
       const b = this.d.world.blockAt(c);
       return b !== undefined && THROWAWAY_BLOCKS.includes(blockId(b.name));
     });
+    // Track B22 (decision 0160): those the build hides stay
+    const kept = new Set(this.keptLeftovers(out).map(key));
+    if (kept.size) {
+      for (const c of out)
+        if (kept.has(key(c))) {
+          this.d.progress.scaffold(c, false);
+          this.keptRun(c, 1);
+        }
+      out = out.filter((c) => !kept.has(key(c)));
+      this.agg.scaffoldsKept = (this.agg.scaffoldsKept ?? 0) + kept.size;
+      this.log.info(`build: ${kept.size} scaffold block${kept.size === 1 ? '' : 's'} left in the world hidden under the build: left`);
+    }
     if (!out.length) return false;
     this.log.info(`build: ${out.length} scaffold block${out.length === 1 ? '' : 's'} left in the world: dug at the end`);
     this.sections.push(...cleanupSections(out, this.plan.spec.label, this.box.min.y));
@@ -1522,7 +1912,7 @@ export class BuildJob implements BuildWork {
       const n = cur.unreached.length;
       const first = cur.unreached[0]!.pos;
       this.log.info(`build: section ${this.index + 1} of ${this.sections.length}: ${n} cell${n === 1 ? '' : 's'} no walk from ${me.x} ${me.y} ${me.z} gets to (first at ${first.x} ${first.y} ${first.z}): walking to ${to.x} ${to.y} ${to.z} and planning again`);
-      await this.d.approach(to, { r: 1 }).catch(() => false);
+      await this.go(to, `to the stand at ${to.x} ${to.y} ${to.z}`, { r: 1 });
       if (epoch !== this.epoch) break; // (paused on the way: the caller says so)
       const at = this.feetCell();
       if (!at || key(at) === key(me)) {
@@ -1548,7 +1938,7 @@ export class BuildJob implements BuildWork {
     const to = { x: Math.max(b.min.x, Math.min(b.max.x, Math.floor(me.x))), y: b.min.y, z: Math.max(b.min.z, Math.min(b.max.z, Math.floor(me.z))) };
     if (Math.hypot(me.x - to.x, me.z - to.z) <= BACK_FAR) return;
     this.log.info(`build: walking to section ${this.index + 1} of ${this.sections.length} (${Math.round(Math.hypot(me.x - to.x, me.z - to.z))} blocks away)`);
-    await this.d.approach(to);
+    await this.go(to, `to section ${this.index + 1}`);
   }
 
   private async walkBack(): Promise<void> {
@@ -1557,7 +1947,7 @@ export class BuildJob implements BuildWork {
     const to = this.runner.nextPlace() ?? this.sections[this.index]?.area.min;
     if (!me || !to || Math.hypot(me.x - to.x, me.z - to.z) <= BACK_FAR) return;
     this.log.info(`build: back to the build (section ${this.index + 1} of ${this.sections.length})`);
-    await this.d.approach(to);
+    await this.go(to, 'back to the build');
   }
 
   /**

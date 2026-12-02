@@ -286,6 +286,51 @@ export async function settled(bot: BuildBot): Promise<Vec3> {
   return { ...mob.loop.state.pos };
 }
 
+/**
+ * Track B22: falls and health lost while a build runs, read every 50 ms from the bot's own state: a drop is a landing
+ * more than 3 below where the bot last stood on the ground (a fall that costs health), `hp` the health lost by drops of
+ * the health (peaceful: falls, a hit), `deaths` the respawns. `stop()` ends the watch and gives the counts.
+ */
+export function watchFalls(bot: BuildBot): { stop(): { falls: number; deepest: number; hpLost: number; hits: number; deaths: number; list: string[] } } {
+  const mob = bot.built.mobility!;
+  const pve = bot.task.pve!;
+  let lastGround: number | undefined;
+  let lastHp = pve.health();
+  let falls = 0;
+  let deepest = 0;
+  let hpLost = 0;
+  let hits = 0;
+  const deaths0 = bot.built.respawn?.deaths ?? 0;
+  const list: string[] = [];
+  const t = setInterval(() => {
+    const s = mob.loop.state;
+    const hp = pve.health();
+    if (hp < lastHp && hp > 0) {
+      hpLost += lastHp - hp;
+      hits++;
+      if (list.length < 20) list.push(`hp ${lastHp}->${hp} at ${s.pos.x.toFixed(1)} ${s.pos.y.toFixed(1)} ${s.pos.z.toFixed(1)}`);
+    }
+    lastHp = hp;
+    if (s.onGround) {
+      if (lastGround !== undefined) {
+        const d = lastGround - s.pos.y;
+        if (d > 3.2) {
+          falls++;
+          deepest = Math.max(deepest, d);
+          if (list.length < 20) list.push(`drop ${d.toFixed(1)} to ${s.pos.x.toFixed(1)} ${s.pos.y.toFixed(1)} ${s.pos.z.toFixed(1)}`);
+        }
+      }
+      lastGround = s.pos.y;
+    }
+  }, 50);
+  return {
+    stop: () => {
+      clearInterval(t);
+      return { falls, deepest, hpLost, hits, deaths: (bot.built.respawn?.deaths ?? 0) - deaths0, list };
+    },
+  };
+}
+
 /** Poll `fn` until it returns a value or `timeoutMs` passes. */
 export async function until<T>(fn: () => T | undefined | Promise<T | undefined>, timeoutMs: number, what: string, everyMs = 250): Promise<T> {
   const t0 = Date.now();

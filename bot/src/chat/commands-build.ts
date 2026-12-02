@@ -42,6 +42,8 @@ import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
 import { BuildJob, buildCells, changedNote, layersNote, sectionsOf, type JobDeps, type Survey } from '../skills/build/job.ts';
+import { columnsOf, comeDown, Keeper, waterDrop, WATER_DROP_HEALTH } from '../skills/build/descent.ts'; // Track B22
+import { waterWorks } from '../world/dimension.ts'; // Track B22
 import { melts } from '../skills/build/melt.ts'; // Track B17
 import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } from '../skills/build/materials.ts';
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
@@ -164,6 +166,10 @@ export interface BuildHost {
   files?(): { files: StructureFile[]; more: number };
   throwawayMin(): number;
   scaffold(): boolean;
+  /** Track B22 (decision 0160): JobDeps.keepMode, waterReady and comeDown (the `buildScaffoldKeep` setting, the water descent). */
+  keepMode?(): 'map' | 'on' | 'off';
+  waterReady?(): boolean;
+  comeDown?: JobDeps['comeDown'];
   /** Track B1: a block's collision boxes by name and states (the world registry), for the planner's stands. */
   shapeOf?: (name: string, states: Readonly<Record<string, unknown>> | undefined) => readonly (readonly number[])[] | undefined;
   processes: Pick<ProcessManager, 'add' | 'stop' | 'find' | 'userProcesses'>;
@@ -311,6 +317,26 @@ function stepWords_(f: Pick<Fetching, 'command' | 'boxCommand'>): string {
  */
 export function tripWalkWhy(why: string | undefined): string {
   return why ? `not flying: ${why}` : 'no flight refusal recorded: the flight was not asked for this trip';
+}
+
+/** Track B22 (decision 0160): of the scaffold cells a run before left, those the build hides under its keep rule. */
+export function hiddenLeftovers(spec: BuildSpec, cells: readonly Cell[], mode: 'map' | 'on' | 'off'): number {
+  if (mode === 'off' || (mode === 'map' && !spec.map) || spec.kind === 'clear' || spec.kind === 'replace' || !cells.length) return 0;
+  const k = new Keeper({ map: spec.map === true, cols: [...columnsOf(spec)].map(([c, ys]) => [...c.split(',').map(Number), ...ys]), water: false });
+  return cells.filter((c) => k.may(c)).length;
+}
+
+/** Track B22: faster than this over a trip not flown (a sprint is under 6), the body was moved by the server. */
+export const TRIP_JUMP_SPEED = 30;
+
+/**
+ * Track B22 (decision 0160): what moved the bot on a build trip: `flew`, `walked (...)`, or, `moved` blocks in `secs`
+ * faster than any walk or flight, `moved by the server (a teleport or a respawn: 203 blocks in 1 s)` (a trip line said
+ * `203 blocks: walked ... in 1 s`).
+ */
+export function tripHow(flew: boolean, moved: number, secs: number, walkWhy: string | undefined): string {
+  if (!flew && moved > 16 && moved / Math.max(secs, 0.5) > TRIP_JUMP_SPEED) return `moved by the server (a teleport or a respawn: ${Math.round(moved)} blocks in ${Math.max(0, Math.round(secs))} s)`;
+  return flew ? 'flew' : `walked (${tripWalkWhy(walkWhy)})`;
 }
 
 /** Track B15 (decision 0144): a build's shulker box kinds and its other items, from its materials. */
@@ -1280,7 +1306,8 @@ export class BuildController {
     // Track B5: the first 3 of a list and `+N more` (`!build more` has them all)
     const skips = s.skipped.map((x) => `${x.pos.x} ${x.pos.y} ${x.pos.z} (${x.reason})`);
     const skipped = s.skipped.length ? `; skipped: ${skips.slice(0, 3).join(', ')}${s.skipped.length > 3 ? `, +${s.skipped.length - 3} more` : ''}` : '';
-    const scaff = s.scaffoldsPlaced ? `, ${s.scaffoldsPlaced} scaffold${s.scaffoldsPlaced === 1 ? '' : 's'} placed / ${s.scaffoldsRemoved} removed` : '';
+    // (Track B22, decision 0160: and the ones left standing where the finished build hides them)
+    const scaff = s.scaffoldsPlaced ? `, ${s.scaffoldsPlaced} scaffold${s.scaffoldsPlaced === 1 ? '' : 's'} placed / ${s.scaffoldsRemoved} removed${s.scaffoldsKept ? ` / ${s.scaffoldsKept} left hidden` : ''}` : '';
     // Track B1: blocks left with states other than the build's, and the refused ones
     const wrongs = (s.wrong ?? []).map((w) => `${w.name} ${w.pos.x} ${w.pos.y} ${w.pos.z} (${w.diff.slice(0, 2).join(', ')})`);
     const wrong = wrongs.length ? `; ${wrongs.length} with other states: ${wrongs.slice(0, 3).join(', ')}${wrongs.length > 3 ? `, +${wrongs.length - 3} more` : ''}` : '';
@@ -1315,7 +1342,7 @@ export class BuildController {
       line = e.line;
       endCut = e.cut;
     } else if (end.state === 'stopped' || end.state === 'paused') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: ${end.state === 'stopped' ? end.reason : 'paused'}${scaff}`;
-    else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${end.items.join(', ')}${scaff}`;
+    else if (end.state === 'restock') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: out of ${[...new Set(end.items)].join(', ')}${scaff}`;
     // (Track B11: `again` ends a section's runner inside a job, which plans the section again: never a build's end)
     else if (end.state === 'again') line = `build ${r.plan.spec.label}: stopped at ${progressLine(r)}: cut off from the build's stands${scaff}`;
     else line = `build ${r.plan.spec.label}: ${end.reason} at ${progressLine(r)}`;
@@ -2228,6 +2255,10 @@ export class BuildController {
       // Track B4: the boxes a stop, a death or a restart left out, picked up before anything is built
       ...(this.h.boxes ? { boxesFirst: (cancelled: () => boolean) => this.boxesFirst(cancelled) } : {}),
       ...(this.h.cancel ? { cancel: () => this.h.cancel!() } : {}),
+      // Track B22 (decision 0160): the scaffold the build hides stays; the way down before a walk
+      ...(this.h.keepMode ? { keepMode: () => this.h.keepMode!() } : {}),
+      ...(this.h.waterReady ? { waterReady: () => this.h.waterReady!() } : {}),
+      ...(this.h.comeDown ? { comeDown: this.h.comeDown } : {}),
       log: this.h.log,
     };
   }
@@ -2378,7 +2409,7 @@ export class BuildController {
         // spare box the rounds ended at 1 free slot and the house stopped at 5 955 of 9 573. The ones the round does not
         // name are parked by deadWeight and give their slots to the next round.)
         const need = job.roundNeed(this.freeSlots([]) + this.parkable([...Object.keys(job.plan.materials), ...this.looseOnly()]) + boxShare, (it) => this.stackOf(it));
-        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${end.items.join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots`);
+        this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label} (out of ${[...new Set(end.items)].join(', ')}${end.room ? ', for room' : ''}): ${Object.entries(need.materials).map(([k, v]) => `${v} ${k}`).join(', ')}, scaffolds ${need.scaffoldPeak}${boxRoom ? ` (with ${boxRoom} free slots in my boxes)` : ''}; ${free0} free slots`);
         let stopped = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
         // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
@@ -2463,7 +2494,9 @@ export class BuildController {
     if (!d) return reply('build: nothing to resume');
     // Track B13 (decision 0138): a build that ended `done` with cells left (skipped: out of reach from where the bot
     // stood, a block in the way) goes on: its skips are tried again
-    if (d.state === 'done' && d.count >= d.total) return reply(`build: ${d.label} is done (nothing to resume)`);
+    const isDone = d.state === 'done' && d.count >= d.total;
+    // Track B22 (decision 0160): a done map art is resumed for its pixel check (each column's top against the file)
+    if (isDone && !/(^|\s)map(\s|$)/.test(d.args.join(' '))) return reply(`build: ${d.label} is done (nothing to resume)`);
     let loaded: (Structure & { file?: string }) | undefined;
     const parsed = parseSpec(d.args, {
       feet: d.feet,
@@ -2474,6 +2507,7 @@ export class BuildController {
       ...this.mapContext(false), // Track B8: the supports of a valley map art against the world as it is now
     });
     if (!parsed.ok) return reply(`build: cannot resume ${d.label}: ${parsed.error}`);
+    if (isDone && !parsed.spec.map) return reply(`build: ${d.label} is done (nothing to resume)`);
     if (d.file && loaded && structureHash(loaded) !== d.file.sha256) return reply(`build: cannot resume ${d.label}: ${d.file.name} changed since it started`);
     const by = line ?? lineOf(d.owner);
     if (!by) return reply(`build: cannot resume ${d.label}: no owner to run it as`);
@@ -2495,11 +2529,14 @@ export class BuildController {
     const verb = parsed.spec.kind === 'clear' ? 'dug' : parsed.spec.kind === 'replace' ? 'replaced' : 'placed';
     // Track B19 (decision 0148): each count with its own examples (the other block's list named an air cell placed again)
     const what = changed ? `; ${changed} changed since${resumeChanges(survey, parsed.spec.kind === 'clear' ? 'left' : `${verb} again`)}` : '';
-    const scaff = survey.leftovers ? `; ${survey.leftovers} scaffold block${survey.leftovers === 1 ? '' : 's'} left from before (dug first)` : '';
+    // (Track B22: those the build hides stay when its keep rule holds: the job leaves them)
+    const hidden = survey.leftovers ? hiddenLeftovers(parsed.spec, leftovers, this.h.keepMode?.() ?? 'off') : 0;
+    const dug = survey.leftovers - hidden;
+    const scaff = survey.leftovers ? `; ${survey.leftovers} scaffold block${survey.leftovers === 1 ? '' : 's'} left from before (${hidden ? `${dug ? `${dug} dug first, ` : ''}${hidden} hidden under the build: left` : 'dug first'})` : '';
     const boxes = bx && nBoxes ? `; ${nBoxes} shulker box${nBoxes === 1 ? '' : 'es'} left out (picked up first)` : '';
     // (Track B15: cells whose chunk is not loaded yet are kept done, not read as air)
     const unseen = survey.unknown ? `; ${survey.unknown} not loaded yet (kept done)` : '';
-    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${d.total} done${what}${scaff}${boxes}${unseen}`])) reply(l);
+    for (const l of this.fit('resume', `resuming build ${d.label}`, [`resuming build ${d.label}: ${survey.done} of ${d.total} done${what}${scaff}${boxes}${unseen}${isDone ? '; done before: its map pixels are checked' : ''}`])) reply(l);
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it
@@ -2669,6 +2706,44 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   };
   const buildInventory = keptCounts(world.inventory, () => keptNow().set);
   const skipKept = (slot: number): boolean => keptNow().set.has(slot);
+  // Track B22 (decision 0160): the water descent off a column top (descent.ts waterDrop): the fall guard clutches the drop
+  const falls = skills.falls;
+  const bucketSlot = (): number => world.inventory.slots.findIndex((s, i) => i < 36 && s?.name === 'water_bucket' && s.count > 0);
+  const waterReady = (): boolean => bucketSlot() >= 0 && d.settings.get('clutch') && waterWorks(world.self.dimension ?? 0);
+  const canWaterDrop = (): string | undefined => {
+    if (!falls) return 'no fall guard';
+    if (!d.settings.get('clutch')) return 'clutch is off';
+    if (!waterWorks(world.self.dimension ?? 0)) return 'water evaporates here';
+    if (bucketSlot() < 0) return 'no water bucket';
+    if (world.self.health < WATER_DROP_HEALTH) return `health ${world.self.health} (under ${WATER_DROP_HEALTH})`;
+    if (skills.hostileNear(16)) return 'a hostile near';
+    const home = falls.protect();
+    const me = mob.position();
+    if (home && me && Math.hypot(me.x - home.x, me.y - home.y, me.z - home.z) <= home.r + 2) return 'inside the base';
+    return undefined;
+  };
+  const dropWater = (land: Cell, cancelled: () => boolean) =>
+    waterDrop(
+      {
+        position: () => mob.position(),
+        onGround: () => mob.loop.state.onGround,
+        inWater: () => mob.loop.state.inWater === true,
+        waitTicks: (n) => mob.loop.waitTicks(n),
+        move: (c) => mob.loop.setCommand(c),
+        bucketReady: async () => {
+          const i = bucketSlot();
+          if (i < 0) return 'no water bucket';
+          if (i >= 9 && (await survivalKitOf(d.task)?.hotbar(i)) === undefined) return 'the water bucket did not go into the hotbar';
+          return falls.bucketSlot() >= 0 ? true : 'no water bucket in the hotbar';
+        },
+        want: (on) => (falls.wanted = on ? () => true : () => false),
+        clutching: () => falls.busy,
+        health: () => world.self.health,
+        log,
+      },
+      land,
+      cancelled,
+    );
   const runnerDeps: RunnerDeps = {
     blockAt: (p) => world.blockAt(p),
     position: () => mob.position(),
@@ -2713,6 +2788,12 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     keptTool: (block) => {
       const s = survivalKitOf(d.task)?.settings();
       return s ? keptForMending(world.inventory.slots, block, s.toolWearLimit, s.mendAt) : undefined;
+    },
+    waterDrop: dropWater, // Track B22
+    canWaterDrop,
+    bucketUp: async () => {
+      const i = bucketSlot();
+      if (i >= 9 && waterReady()) await survivalKitOf(d.task)?.hotbar(i);
     },
     log,
   };
@@ -2803,6 +2884,24 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     // Track B3
     planSection,
     columnMax: () => d.settings.get('buildColumnMax'),
+    // Track B22 (decision 0160): the scaffold the build hides stays (buildScaffoldKeep); the way down before a walk
+    keepMode: () => d.settings.get('buildScaffoldKeep') as 'map' | 'on' | 'off',
+    waterReady,
+    comeDown: (o) =>
+      comeDown(
+        {
+          blockAt: (p) => world.blockAt(p),
+          position: () => mob.position(),
+          onGround: () => mob.loop.state.onGround,
+          waitTicks: (n) => mob.loop.waitTicks(n),
+          goto: (g) => mover.goto(g, { timeoutTicks: 1200, allowBreak: false, allowPlace: false, digWay: false }),
+          dig: (p) => skills.dig(p),
+          waterDrop: dropWater,
+          canWater: canWaterDrop,
+          log,
+        },
+        o,
+      ),
     approach: async (p, o = {}) => {
       // Track B6 (decision 0131): a trip farther than flyMin goes the way `!goto` goes (commands-fly.ts wraps pve.walk:
       // flown when autoFly, the kit and the distance allow), aimed off the build; the log says whether it flew and why not
@@ -2827,7 +2926,9 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           }
           const at = mob.position();
           const left = at ? Math.round(Math.hypot(p.x + 0.5 - at.x, p.z + 0.5 - at.z)) : -1;
-          log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${flew ? 'flew' : `walked (${tripWalkWhy(flyControlOf(d.task)?.walkWhy?.(t0))})`} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
+          const secs = (Date.now() - t0) / 1000;
+          const moved = me && at ? Math.hypot(at.x - me.x, at.z - me.z) : 0;
+          log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${tripHow(flew, moved, secs, flyControlOf(d.task)?.walkWhy?.(t0))} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
         }
       }
       // (Track B11: never by the navigator's dig way: the build's own stone, dirt and leaves are terrain to it)

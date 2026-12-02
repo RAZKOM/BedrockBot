@@ -5,10 +5,8 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readStructure } from '../../../src/skills/build/formats/index.ts';
-import type { Structure } from '../../../src/skills/build/formats/mcstructure.ts';
-import { MAP_COLOURS } from '../../../src/skills/build/mapart.ts';
 import { parseSpec } from '../../../src/skills/build/spec.ts';
-import type { BuildBlock, BuildSpec, Cell } from '../../../src/skills/build/types.ts';
+import type { BuildSpec, Cell } from '../../../src/skills/build/types.ts';
 import { FakeBot, FakeInventory, FLOOR_Y, FlatWorld } from './build-fakes.ts';
 import { planBuild } from '../../../src/skills/build/plan.ts';
 import { BuildRunner, DESCEND_AGAIN_TICKS, ITEM_WAIT } from '../../../src/skills/build/runner.ts';
@@ -22,57 +20,11 @@ import type { ItemStack } from '../../../src/world/types.ts';
 import { nextFetchStep, type Bill, type FetchNow } from '../../../src/skills/build/bill.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import { DEFAULT_JUNK, pickHotbarToolVictim, pickHotbarVictim, THROWAWAY_BLOCKS } from '../../../src/skills/survival/keeper.ts';
-import { measureJob, measureLine } from './build-measure.ts';
+import { measureJob, measureLine, rng, tallArt, valleySpec } from './build-measure.ts';
+
+export { rng, tallArt, valleySpec };
 
 const F = FLOOR_Y + 1;
-const KINDS = Object.keys(MAP_COLOURS).filter((k) => !/grass|leaves|purple_concrete|mycelium|amethyst/.test(k)).slice(0, 27);
-
-/** A small deterministic random (mulberry32). */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/**
- * A tall staircase map art (a dark picture: long descents north to south, short climbs and levels between), `sx` strips
- * of `sz` columns (z 0 the noob line): re-heighted by valley its strips stand 20 and more high.
- */
-export function tallArt(sx: number, sz: number, seed: number): Structure {
-  const r = rng(seed);
-  const blocks: BuildBlock[] = [];
-  let maxY = 0;
-  for (let x = 0; x < sx; x++) {
-    const ys: number[] = [0];
-    let z = 1;
-    while (z < sz) {
-      const kind = r();
-      const len = kind < 0.6 ? 8 + Math.floor(r() * 18) : 1 + Math.floor(r() * 6);
-      const dir = kind < 0.6 ? -1 : kind < 0.8 ? 0 : 1;
-      for (let i = 0; i < len && z < sz; i++, z++) ys.push(ys[z - 1]! + dir);
-    }
-    const lo = Math.min(...ys);
-    for (let k = 0; k < sz; k++) {
-      const y = ys[k]! - lo;
-      maxY = Math.max(maxY, y);
-      blocks.push({ pos: { x, y, z: k }, name: KINDS[Math.floor(r() * KINDS.length)]! });
-    }
-  }
-  return { name: 'tall', size: { x: sx, y: maxY + 1, z: sz }, blocks };
-}
-
-/** The `!build file <art> map 0 F 0 valley` spec of a structure on the flat test world (the bot north of the art). */
-export function valleySpec(s: Structure) {
-  const r = parseSpec(['file', 'art', 'map', '0', String(F), '0', 'valley'], { load: () => s, solid: (_x, y) => y < F, allowUnknown: true });
-  if (!r.ok) throw new Error(r.error);
-  return r.spec;
-}
-
 const print = (line: string): void => {
   console.log(`[B21] ${line}`);
   if (process.env.B21_PRINT) appendFileSync(process.env.B21_PRINT, `${line}\n`);
