@@ -241,6 +241,34 @@ The causes named, in that order (the first two fixed, the third tried and droppe
   survival delay between two breaks (250 ms, `BREAK_COOLDOWN_TICKS`). Not a cause: a player waits it too, and the
   table above shows the pace with it.
 
+### Long walks on the ground corridor
+
+Two arms (2026-12-02) of goto-200 and goto-500 on the same pairs, each run on a freshly reset world with a fresh world
+cache (`BENCH_DEBUG=1`): **before** (the base) and **after** (the walk's corridor searched on the ground first,
+decision 0066 "Addendum: a walk's corridor on the ground"). The time was about 97 % walking at 4.0 to 4.5 blocks a
+second, so the gain had to come from the way: the volume graph's corridor put waypoints on cliff faces the fine planner
+could not reach, and after 3 such failures a goto walked on towards its raw goal with no corridor.
+
+| Job | Arm | Each run (s) | Sum (s) | Way / straight line | Walk speed (b/s) | Waypoints failed | Planning (s, all runs) | Corrections |
+|---|---|---|---|---|---|---|---|---|
+| goto-200 | before | 82, 72, 61, 113, 215 | 542 | 1.60, 1.50, 1.24, 2.31, 4.35 | 4.03 to 4.23 | 3, 0, 0, 0, 3 | 16.7 | 0, 0, 0, 0, 5 |
+| goto-200 | after | 79, 64, 54, 83, 235 | 514 | 1.57, 1.27, 1.16, 1.81, 4.80 | 4.04 to 4.40 | 0, 0, 0, 0, 3 | 8.0 | 0, 0, 1, 0, 0 |
+| goto-500 | before | 291, 154, 142, 226, 230 | 1 043 | 2.40, 1.33, 1.20, 1.77, 1.76 | 4.13 to 4.43 | 3, 1, 1, 3, 0 | 80.3 | 1, 0, 0, 0, 1 |
+| goto-500 | after | 206, 134, 130, 176, 181 | 827 | 1.71, 1.20, 1.15, 1.38, 1.48 | 4.05 to 4.54 | 0, 0, 0, 0, 0 | 1.2 | 0, 0, 0, 0, 0 |
+
+goto-500 21 % faster in all (the slowest pair 291 -> 206 s), goto-200 15 % on its first four pairs. The fifth goto-200
+pair ends on a summit the ground cells show no way up: every ground search from 130 blocks off ends 16 blocks short of
+it (`none`, or `partial` at its limits after the wider search), so that walk takes the volume corridor as before and
+was no faster (215 -> 236 s, and 235 s again with the wider search). The walk speed and the sprint share (14 to 35 %
+of the walk ticks) did not change; nothing in the follower or the fine planner did.
+
+Offline, in the reach-sim closed loop (the real planner and follower) over an extract of the same world (the cache
+of a survey walk, 720 x 1 040 blocks) and the same 10 pairs, off (`groundCorridors` false) against on: from an
+unknown world 1 404 -> 1 243 s, every pair faster, waypoints failed 12 -> 1; with the world known 1 459 -> 1 219 s.
+On a generated mountain world (18 pairs of 200 to 311 blocks, known) 1 618 -> 1 443 s. The ground prices matter: with
+the volume graph's cheap climbs (0.5 a step up, 0.3 a block of drop) in place of the fine planner's the corridor went
+over ridges the windows then climbed (the mountain world 1 482 s).
+
 ## The test host
 
 The test host of docs/dev/runbook.md "Tests on the Mac", measured 2026-11-08/09: Apple M4, 10 cores (4 performance,

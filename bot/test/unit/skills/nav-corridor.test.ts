@@ -4,7 +4,8 @@
 // generated world: a wall on a chunk border with one gap 40 blocks off the straight line (the fine
 // planner alone, on a small budget, walks into the wall; with the corridor it goes to the gap), the
 // corridor skipped for a near goal or coarseMin 0, and the feedback when waypoints cannot be reached
-// (portals marked failed, the raw goal as the fallback).
+// (portals marked failed, the raw goal as the fallback); the ground corridor first, the volume graph's when the ground
+// search does not reach the goal (docs/coarse.md "The ground corridor").
 import { describe, expect, it } from 'vitest';
 import { CoarseLayerImpl, terrainSource, type Corridor, type CorridorLeg, type Portal } from '../../../src/skills/coarse/index.ts';
 import { BotSkills } from '../../../src/skills/index.ts';
@@ -88,10 +89,11 @@ function wallWorld(): GenWorld {
   return gen;
 }
 
-async function walk(gen: GenWorld, goal: Vec3, opts: { minBlocks: number; maxNodes?: number; ticks?: number }) {
+async function walk(gen: GenWorld, goal: Vec3, opts: { minBlocks: number; maxNodes?: number; ticks?: number; layer?: (l: CoarseLayerImpl) => void }) {
   const { conn, loop } = harness({ x: 0.5, y: F, z: 0.5 });
   const skills = new BotSkills({ loop, world: fakeWorld(gen), ...(opts.maxNodes ? { path: { maxNodes: opts.maxNodes } } : {}) });
   const layer = new CoarseLayerImpl(terrainSource(gen));
+  opts.layer?.(layer);
   skills.nav.attachCoarse(layer, { minBlocks: () => opts.minBlocks });
   conn.tick(5);
   const p = skills.goto({ type: 'block', p: goal });
@@ -118,6 +120,39 @@ describe('corridor following: closed loop (Track CB)', () => {
     expect(Math.hypot(pos.x - 120.5, pos.z - 0.5)).toBeLessThan(2);
     const plain = await walk(wallWorld(), { x: 120, y: F, z: 0 }, { minBlocks: 0, maxNodes: 3000 });
     console.log(`corridor goto: ${rep.ticks} ticks, ${rep.plans.length} plans; without the corridor: ${JSON.stringify(plain.result)} after ${plain.rep.ticks} ticks, ${plain.rep.plans.length} plans`);
+  }, 60_000);
+
+  it('the ground corridor when it reaches the goal; the volume graph\'s when the ground search is partial or none', async () => {
+    let ground = 0;
+    let volume = 0;
+    const count = (l: CoarseLayerImpl, status?: Corridor['status']): void => {
+      const g = l.planGround.bind(l);
+      const v = l.plan.bind(l);
+      l.planGround = async (req) => {
+        ground++;
+        const c = await g(req);
+        return status ? { ...c, status, legs: status === 'none' ? [] : c.legs } : c;
+      };
+      l.plan = async (req) => {
+        volume++;
+        return v(req);
+      };
+    };
+    const found = await walk(wallWorld(), { x: 120, y: F, z: 0 }, { minBlocks: 96, maxNodes: 3000, layer: (l) => count(l) });
+    expect(found.result).toEqual({ ok: true });
+    expect(ground).toBe(1);
+    expect(volume).toBe(0);
+    expect(found.rep.corridor?.waypoints).toBeGreaterThanOrEqual(8); // a waypoint every 12 blocks of the way through the gap
+    expect(found.rep.corridor?.failed).toBe(0);
+    for (const status of ['partial', 'none'] as const) {
+      ground = 0;
+      volume = 0;
+      const r = await walk(wallWorld(), { x: 120, y: F, z: 0 }, { minBlocks: 96, maxNodes: 3000, layer: (l) => count(l, status) });
+      expect(r.result).toEqual({ ok: true });
+      expect(ground).toBe(1);
+      expect(volume).toBe(1);
+      expect(r.rep.corridor?.status).toBe('found'); // the volume graph's
+    }
   }, 60_000);
 
   it('no corridor for a goal nearer than coarseMin, or with coarseMin 0', async () => {

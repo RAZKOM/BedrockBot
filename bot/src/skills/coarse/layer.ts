@@ -8,7 +8,8 @@ import { silentLogger, type Logger } from '../../log.ts';
 import { cellClassOf } from '../../world/cache/classes.ts';
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import { classify } from '../terrain/classify.ts';
-import { mineCost, PortalMarks, walkCost } from './costs.ts';
+import { FAILED_DECAY_MS, mineCost, PortalMarks, walkCost } from './costs.ts';
+import { FAILED_RADIUS, groundCell, planGround } from './ground.ts';
 import { CoarseGraph, type CoarseGraphStats } from './graph.ts';
 import { planCorridor } from './search.ts';
 import { cacheSource, type CacheLike, type CoarseSource } from './source.ts';
@@ -48,9 +49,17 @@ export class CoarseLayerImpl implements CoarseLayer {
   private readonly log: Logger;
   /** Plans made and their total search time (status pages). */
   readonly stats: CoarsePlanStats = { plans: 0, planMs: 0, found: 0, partial: 0, none: 0, marks: 0 };
+  /** The ground waypoints a walk failed (ground.ts): the cells round them are left out until the marks' decay. */
+  private readonly groundFails = new Map<string, { x: number; y: number; z: number; at: number }>();
+  private readonly source: CoarseSource;
+  private readonly now: () => number;
+  private readonly decayMs: number;
 
   constructor(source: CoarseSource, opts: CoarseLayerOptions = {}) {
     this.graph = new CoarseGraph(source, { maxChunks: opts.maxChunks });
+    this.source = source;
+    this.now = opts.now ?? Date.now;
+    this.decayMs = opts.decayMs ?? FAILED_DECAY_MS;
     this.marks = new PortalMarks({ decayMs: opts.decayMs, now: opts.now });
     this.dim = opts.dim ?? (() => 0);
     this.log = opts.logger ?? silentLogger;
@@ -79,6 +88,30 @@ export class CoarseLayerImpl implements CoarseLayer {
     return c;
   }
 
+  /**
+   * docs/coarse.md "The ground corridor": a walk's corridor along the ground (ground.ts) over the same cells. The
+   * request's modes are not read (a ground corridor is one walk leg); `maxNodes` / `maxMs` are its limits.
+   */
+  async planGround(req: PlanRequest): Promise<Corridor> {
+    const dim = req.dim ?? this.dim();
+    const now = this.now();
+    const fails: { x: number; y: number; z: number }[] = [];
+    for (const [k, f] of this.groundFails) {
+      if (now - f.at >= this.decayMs) this.groundFails.delete(k);
+      else fails.push(f);
+    }
+    const r = FAILED_RADIUS;
+    const refused = fails.length ? (x: number, y: number, z: number): boolean => fails.some((f) => Math.abs(f.x - x) <= r && Math.abs(f.z - z) <= r && Math.abs(f.y - y) <= r) : undefined;
+    const c = await planGround(this.source, { start: req.start, goal: req.goal, dim, revision: this.revision, ...(req.maxNodes !== undefined ? { maxNodes: req.maxNodes } : {}), ...(req.maxMs !== undefined ? { maxMs: req.maxMs } : {}), ...(refused ? { refused } : {}) });
+    this.stats.plans++;
+    this.stats.planMs += c.ms;
+    this.stats[c.status]++;
+    this.log.debug(
+      `coarse: ground ${c.status} ${fmt(req.start)} -> ${fmt(req.goal)}: ${Math.round(c.blocks)} blocks, ${c.legs[0]?.waypoints.length ?? 0} waypoint(s), unknown ${(c.unknownFraction * 100).toFixed(0)} %, ${c.expanded} expanded, ${c.ms.toFixed(1)} ms${fails.length ? `, ${fails.length} failed waypoint(s) left out` : ''}${c.reason ? ` (${c.reason})` : ''}`,
+    );
+    return c;
+  }
+
   setCost(mode: CoarseMode, cost: CoarseCost): void {
     this.costs.set(mode, cost);
   }
@@ -86,6 +119,8 @@ export class CoarseLayerImpl implements CoarseLayer {
   markPortal(id: PortalId, mode: CoarseMode, outcome: PortalOutcome): void {
     this.stats.marks++;
     this.marks.set(id, mode, outcome);
+    const g = groundCell(id);
+    if (g && outcome === 'failed') this.groundFails.set(id, { ...g, at: this.now() });
   }
 
   volumeAt(p: Vec3, dim?: number): Volume | undefined {

@@ -218,6 +218,11 @@ export interface PlanRequest {
 export interface CoarseLayer {
   /** Plan a corridor. Never throws: a failure is a `none` / `partial` corridor with a reason. */
   plan(req: PlanRequest): Promise<Corridor>;
+  /**
+   * optional, docs/coarse.md "The ground corridor": a walk's corridor along the ground (one walk leg, its
+   * waypoints on feet cells with synthetic portals `dim:g:x:y:z` that markPortal accepts). Never throws.
+   */
+  planGround?(req: PlanRequest): Promise<Corridor>;
   /** Register or replace a mode's prices (flight registers 'fly'). */
   setCost(mode: CoarseMode, cost: CoarseCost): void;
   /** Executor feedback: this portal worked or failed for this mode. A failure decays (default 30 min) so a cleared tunnel is tried again. */

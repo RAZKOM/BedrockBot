@@ -92,3 +92,38 @@ to be one shared module with one query, not a walking-only fix.
 | walk + mine, warm (dig portals in every expansion) | 8.9 ms, 479 expanded |
 | plain A* (weight 1), cold, for comparison | 1 956 ms: 48 820 expanded, every chunk built (4 283) |
 | closed loop on a generated world (`nav-corridor.test.ts`): a wall on a chunk border, one gap 40 blocks off the line, goal 120 away | reached in 586 ticks following the corridor (14 plans); the fine planner alone (3 000 nodes per segment) also reached it in 576 ticks here: the wall is 15 blocks away, well inside one segment's sight. The corridor's value is at the owner's scale (hundreds of blocks), which a unit closed loop cannot afford |
+
+## Addendum: a walk's corridor on the ground (2026-12-02)
+
+What went wrong: on hilly ground a long goto walked 1.2 to 4.4 times the straight line (the travel bench on BDS,
+goto-200 and goto-500, 5 runs each). The volume graph prices travel inside a volume by the straight line, so a walk
+corridor runs down a cliff face or up a slope no walk takes (one sky volume per chunk sees no cliff inside it); the
+fine planner then finds no way to that waypoint, its portal is marked failed, and after 3 failures the goto walks on
+towards its raw goal with no corridor at all. On the bench's start corridors the volume search also ended `partial`
+at its 500 ms.
+
+7. **A walk's corridor is searched on the ground first** (`coarse/ground.ts`, `CoarseLayer.planGround`, optional in
+   the contract): A* over feet cells of the cache's 2-bit classes (level, one up, 1 to 3 down, diagonals level with
+   both corners free, water swum), at the fine planner's own prices (`nav/costs.ts` `DEFAULT_COSTS` in level blocks:
+   the jump, a drop's walk off, fall and landing, the irreversible-drop price, the swim), never-seen chunks at the
+   volume search's unknown price inside the ellipse `2 x |start - goal| + 96` (a `none` that met its edge searched
+   once more in one twice as wide), weighted 1.25, 400 000 cells and 400 ms in all. One walk leg, a waypoint every 12 blocks with a synthetic portal `dim:g:x:y:z`; a failed one keeps the
+   cells within 2 of it out of the next ground searches until the marks' decay.
+8. **The navigator takes it only when `found`** (`Navigator.groundCorridors`, true; false is the behaviour before);
+   otherwise the volume graph's corridor as before, so a goal only a dug way, a ladder or a pillar reaches, a goal
+   with no way, a fly or mixed corridor are answered as they were. Taking a `partial` ground corridor was tried and
+   dropped: with the goal unreachable on foot it was asked for again at each waypoint (hundreds of requests a goto).
+9. **Nothing in the fine planner or the follower changed**: the costs, the moves, the drop limit, the step-up rule,
+   the edge rules, the worker budgets and the words of an unreachable goal are the same; the corridor only chooses
+   the waypoints the windows aim at.
+
+Measured (docs/benchmarks.md "Long walks on the ground corridor"):
+
+| | before | after |
+|---|---|---|
+| goto-500 on BDS, 5 pairs (s) | 291, 154, 142, 226, 230 (1 043) | 206, 134, 130, 176, 181 (827) |
+| goto-200 on BDS, 5 pairs (s) | 82, 72, 61, 113, 215 (542) | 79, 64, 54, 83, 235 (514) |
+| corridor waypoints failed, all 10 runs | 14 | 3 (all on the goto-200 pair whose summit the ground cells give no way up) |
+| planning, all 10 runs | 97 s | 9.2 s |
+| closed loop on an extract of the same world, 10 pairs, unknown / known | 1 404 / 1 459 s | 1 243 / 1 219 s |
+| the ground search over the whole known extract, 10 pairs (the Mac) | | 13 to 405 ms, 4 600 to 160 000 cells |

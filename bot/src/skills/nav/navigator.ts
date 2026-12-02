@@ -816,6 +816,8 @@ export class Navigator {
   shortDigs = true;
   /** reach.ts goalSealed: a goto that digs anyway ends at its first no-way answer when its goal is sealed off (false: the behaviour before, for the tests). */
   sealedEnds = true;
+  /** docs/coarse.md "The ground corridor": a long walk's corridor follows the ground (false: the volume graph's alone, the behaviour before, for the tests). */
+  groundCorridors = true;
   private protect: NavigatorOptions['protect'];
   /** cells (cellKey) no goto may dig while a job holds them (a quarry's stair treads); every goto's noBreak starts with them. */
   readonly keptCells = new Set<number>();
@@ -3052,7 +3054,13 @@ export class Navigator {
     a.corridorPending = true;
     a.corridorAt = a.t;
     a.corridorDirty = false;
-    co.layer.plan({ start: { x: pos.x, y: Math.floor(pos.y + 1e-3), z: pos.z }, goal: { x: gp.x, y: gy, z: gp.z }, modes, goalStanding: true }).then(
+    const req = { start: { x: pos.x, y: Math.floor(pos.y + 1e-3), z: pos.z }, goal: { x: gp.x, y: gy, z: gp.z }, modes, goalStanding: true };
+    // docs/coarse.md "The ground corridor": along the ground when that search reaches the goal; else the volume graph's
+    // corridor as before (no way on the ground inside its bounds, or its limits hit: a goal only a dug way or a ladder
+    // reaches, a goal with no way at all)
+    const ground = this.groundCorridors ? co.layer.planGround?.bind(co.layer) : undefined;
+    const ask = ground ? ground(req).then((c) => (c.status === 'found' ? c : co.layer.plan(req))) : co.layer.plan(req);
+    ask.then(
       (c) => {
         if (this.active !== a) return;
         a.corridorPending = false;
