@@ -21,6 +21,7 @@ import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { EYE_HEIGHT } from '../skills/combat/combat.ts';
 import { SleepController, SLEEP_FROM, SLEEP_UNTIL } from '../skills/survival/sleep.ts';
 import { NightProcess, type NightBedEvent } from '../tasks/process/night.ts';
+import { gameRulesOf } from '../world/game-rules.ts';
 import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { flyControlOf, type FlyControl } from './commands-fly.ts'; // the elytra flee's entry point
@@ -102,6 +103,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
       night.yieldWhile = () => pm.userProcesses().some((u) => (u as { urgent?: boolean }).urgent === true && !u.done);
     }
     if (night && mob && d.conn && task) {
+      const rules = gameRulesOf(d.conn); // before the join: start_game carries the rules
       const sleeper = new SleepController({
         source: d.conn,
         loop: mob.loop,
@@ -121,6 +123,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
         stopDefend: () => {
           if (p.combat.busy) p.combat.cancel();
         },
+        insomnia: () => rules.bool('doInsomnia'),
         log: d.log,
       });
       // the saved setting: `!sleep on / off` and `!set autoSleep` both persist it
@@ -142,7 +145,7 @@ export function registerPveCommandsFor(d: CommandDeps): void {
         status: () => {
           const s = night.sleepStatus();
           const bed = night.beds()[0];
-          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (phantoms after 3)`;
+          return `sleep: auto ${night.autoSleep ? 'on' : 'off'}, ${s.sleeping ? 'sleeping' : `phase ${String(s.phase)}`}, bed ${bed ? fmtP(bed) : 'none known'}; slept ${String(s.slept)}, refused ${String(s.refusals)}; ${String(s.nightsAwake)} night(s) in a row without sleep (${rules.bool('doInsomnia') === false ? 'this world has no phantoms' : 'phantoms after 3'})`;
         },
         onEvent: (fn) => night.onBedEvent(fn),
       };

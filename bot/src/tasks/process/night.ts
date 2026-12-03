@@ -21,7 +21,8 @@
 // with home moved to a far build site and no bed there it never sleeps, and phantoms come from the fourth night on.
 // The process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep; a death resets the server's
 // count, not this one) and, from PHANTOM_WARN_NIGHTS on, says once a night at the start of the
-// sleep window that no bed is found where the rule looks (`!sleep status` shows the count).
+// sleep window that no bed is found where the rule looks (`!sleep status` shows the count); not in a world whose
+// `doInsomnia` game rule the server said is false (no phantoms there).
 import type { NightSafety } from '../night.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 import { etaFor, navRemaining, type ProcessMover } from './goto.ts';
@@ -54,6 +55,8 @@ export interface NightBed {
   /** Fight one hostile within reach without walking; resolves false when there was none. */
   defend?(): Promise<boolean>;
   stopDefend?(): void;
+  /** The world's `doInsomnia` game rule as the server said it (world/game-rules.ts); false: no phantoms come, no warning. */
+  insomnia?(): boolean | undefined;
   log?: Logger;
 }
 
@@ -222,6 +225,7 @@ export class NightProcess extends BaseProcess {
   /** the sleep window began: the phantom warning, once a night. */
   private nightStarts(): void {
     if (this.warnedTonight || this.nightsAwake < PHANTOM_WARN_NIGHTS) return;
+    if (this.bedDeps?.insomnia?.() === false) return; // the world spawns no phantoms; on or not said yet: the warning
     this.warnedTonight = true;
     const beds = this.beds().length;
     const why = beds === 0 ? 'no bed within 8 of the shelter or home, none at the bed waypoint' : !this.autoSleep ? 'autoSleep is off' : 'the beds were refused';

@@ -341,6 +341,132 @@ export function goalSealed(grid: NavGrid, goal: NavGoal, start: { x: number; y: 
   return seen.size;
 }
 
+/** Nodes `goalNeedsPlace` floods at most before it says it cannot tell. */
+export const PLACE_MAX_NODES = 4096;
+/** Cells `goalNeedsPlace` reads at most before it says it cannot tell. */
+export const PLACE_MAX_READS = 400_000;
+/** A jump's rise at most (astar.ts MAX_JUMP_RISE). */
+const RISE = 1.25 + 1e-6;
+/** The rise of a move longer than one column at most (parkour lands level or lower; a step's 0.5625 as margin). */
+const FAR_RISE = 0.6;
+/** Columns a move crosses at most (parkour over a 2-block gap lands 3 out). */
+const REACH = 3;
+/** Blocks under which the flood cannot tell (a bounce, a climb). */
+const NO_TELL: ReadonlySet<string> = new Set(['slime', 'slime_block', 'scaffolding', 'powder_snow']);
+
+/** The feet a body standing in a cell could have (with any block in it dug), none, or why the flood cannot tell. */
+type FeetRange = { lo: number; hi: number } | null | 'unknown';
+
+function feetIn(grid: NavGrid, x: number, y: number, z: number): FeetRange {
+  const o = grid.cls(x, y, z);
+  const u = grid.cls(x, y - 1, z);
+  if (!o || !u) return 'unknown';
+  // water lifts a body, a ladder or a vine climbs, a slime block bounces: no proof from here
+  for (const c of [o, u]) if (c.liquid === 'water' || c.climbable || NO_TELL.has(c.name)) return 'unknown';
+  if (o.liquid === 'lava') return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  const at = (f: number): void => {
+    lo = Math.min(lo, f);
+    hi = Math.max(hi, f);
+  };
+  if (o.openable) {
+    at(y);
+    at(y + 1 - 1e-6); // a door or a hatch opened or closed: anywhere in the cell
+  } else if (o.boxes.length > 0 && o.top > 0 && o.top < 1) at(y + o.top); // on a slab, a carpet, farmland in the cell
+  // the cell open (air, or its block dug): on the block under it
+  const solid = o.boxes.length > 0 && !o.openable && isUnbreakable(o);
+  if (!solid) {
+    if (u.openable) at(y);
+    else if (u.boxes.length > 0 && u.top >= 1) at(y - 1 + u.top);
+  }
+  return lo === Infinity ? null : { lo, hi };
+}
+
+/**
+ * decisions/0072-reachability.md "Addendum: a goal only a placed block reaches": no walk, jump, drop, parkour or dig
+ * gets the body onto the goal's cells from `start`; only a placed block does (a pillar). Without a placed block the
+ * body's feet never rise more than a jump's 1.25 above a floor that is there already: a dig only takes blocks away. So
+ * the flood goes back from the goal's cells (goalCells) through every cell a body could stand in with any block in it
+ * dug (the block under it, or a slab, a carpet, a hatch in it): the cells beside it (up to REACH columns out) from which
+ * a move could reach it (a jump's rise from the next column, level from farther, any drop from above) and the cells over
+ * it in its own column (a dig down). Every rule but `place` is lifted: any block but bedrock and barriers is dug, any fall
+ * is taken. When it reaches neither `start` nor an unloaded or cached cell, finds no water, ladder, vine, scaffolding,
+ * powder snow or slime block on the way (a swim, a climb or a bounce rises without a floor), and stays within
+ * PLACE_MAX_NODES nodes and PLACE_MAX_READS cells read, no plan of any level reaches the goal without placing a
+ * block: the number of nodes the flood found (0 when no goal cell can hold the feet). Undefined when it cannot tell.
+ */
+export function goalNeedsPlace(grid: NavGrid, goal: NavGoal, start: { x: number; y: number; z: number }, maxNodes = PLACE_MAX_NODES): number | undefined {
+  const seeds = goalCells(goal);
+  const src = grid.source;
+  if (!seeds) return undefined;
+  const minY = src.minY ?? -64;
+  const maxY = src.maxY ?? 320;
+  const startKey = cellKey(start.x, start.y, start.z);
+  const memo = new Map<number, FeetRange>();
+  const tops = new Map<number, number | undefined>();
+  let reads = 0;
+  const feet = (x: number, y: number, z: number): FeetRange => {
+    const k = cellKey(x, y, z);
+    const known = memo.get(k);
+    if (known !== undefined) return known;
+    reads++;
+    const f = y <= minY || y >= maxY ? null : feetIn(grid, x, y, z);
+    memo.set(k, f);
+    return f;
+  };
+  // the highest cell a node of the column can be in (over its highest block); undefined: not loaded, or the cache's
+  const topOf = (x: number, z: number): number | undefined => {
+    const k = cellKey(x, 0, z);
+    if (tops.has(k)) return tops.get(k);
+    const t = src.cached?.(x, z) ? undefined : src.columnTop ? src.columnTop(x, z) : maxY - 1;
+    const top = t === undefined ? undefined : Math.min(maxY - 1, t + 1);
+    tops.set(k, top);
+    return top;
+  };
+  const basin = new Set<number>();
+  const queue: number[] = [];
+  const lows: number[] = [];
+  const add = (x: number, y: number, z: number, lo: number): boolean => {
+    const k = cellKey(x, y, z);
+    if (basin.has(k)) return true;
+    if (k === startKey || basin.size >= maxNodes) return false;
+    basin.add(k);
+    queue.push(x, y, z);
+    lows.push(lo);
+    return true;
+  };
+  for (const p of seeds) {
+    const f = feet(p.x, p.y, p.z);
+    if (f === 'unknown') return undefined;
+    if (f && !add(p.x, p.y, p.z, f.lo)) return undefined;
+  }
+  for (let q = 0, n = 0; q < queue.length; q += 3, n++) {
+    const x = queue[q]!;
+    const y = queue[q + 1]!;
+    const z = queue[q + 2]!;
+    const lo = lows[n]!;
+    for (let dx = -REACH; dx <= REACH; dx++)
+      for (let dz = -REACH; dz <= REACH; dz++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dz));
+        const nx = x + dx;
+        const nz = z + dz;
+        const top = topOf(nx, nz);
+        if (top === undefined) return undefined;
+        // its own column: the cells over it (a dig down, a drop); the next column: a jump's rise; farther: level or lower
+        const rise = d === 1 ? RISE : FAR_RISE;
+        const from = d === 0 ? y + 1 : Math.max(minY + 1, Math.floor(lo - rise) - 1);
+        for (let ny = from; ny <= top; ny++) {
+          const f = feet(nx, ny, nz);
+          if (f === 'unknown') return undefined;
+          if (f && (d === 0 || f.hi + rise >= lo) && !add(nx, ny, nz, f.lo)) return undefined;
+        }
+        if (reads > PLACE_MAX_READS) return undefined;
+      }
+  }
+  return basin.size;
+}
+
 /** What each rule forbids, in a few words (the `!goto` reply names it). */
 export const RULE_WORDS: Readonly<Record<ReachRule, string>> = {
   protected_area: 'no digging in the base (protectRadius)',

@@ -180,7 +180,10 @@ quiet. A step kind that failed (no cell for the box, a refused drop) is not plan
 
 The lines: one `inventory: ...` log line a step and one a pass; one chat line a pass that boxed loot or dropped stone,
 at most every 10 minutes (`ROOM_SAY_MS`); merges, the junk and the rockets are not said. With the room short and no
-step left, `roomAskLine` asks at most once an hour for the same reason (`ROOM_ASK_MS`). The replies are quoted in
+step left, `roomAskLine` asks at most once an hour for the same reason (`ROOM_ASK_MS`; the line with its numbers taken
+out is the reason, so `3 slots free` after `2 slots free` is not a new one), and only `ROOM_ASK_QUIET_MS` (60 s) after a
+user process was last running, paused or held: the 3 s quiet (`ROOM_SETTLE_MS`) lets a pass start right after a goto,
+the ask waits, since the owner's next command often follows. The replies are quoted in
 [../inventory.md](../inventory.md) "What you see". The bot does not craft and place a chest of its own when it has a
 home and no chest: it cannot tell a build or a path from open ground, and it asks instead.
 

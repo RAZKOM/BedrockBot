@@ -15,6 +15,7 @@ import { surfaceFeet, type BenchWorld } from '../../../src/skills/nav/bench/worl
 import { MIN_Y, V, Vox } from '../../../src/skills/nav/bench/vox.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import { goalDistance } from '../../../src/skills/nav/navigator.ts';
+import { PLACE_MAX_NODES, PLACE_MAX_READS } from '../../../src/skills/nav/reach.ts';
 import type { Vec3 } from '../../../src/world/types.ts';
 import { runPair, type PairRun, type SimOptions } from './reach-sim.ts';
 
@@ -213,5 +214,100 @@ describe('a short walk that digs: the walk within the near bound, then the short
     const part = doc.slice(at, doc.indexOf('\n## ', at));
     for (const [k, v] of [['SHORT_DIG_GOAL', SHORT_DIG_GOAL], ['SHORT_DIG_WEIGHT', SHORT_DIG_WEIGHT], ['SHORT_DIG_SCALE', SHORT_DIG_SCALE], ['CLIMB_RISE_BLOCKS', CLIMB_RISE_BLOCKS]] as const) expect(part).toContain(`${k} = ${v}`);
     expect(adr).toContain('\n## Addendum: a short walk that digs');
+  });
+});
+
+// decisions/0072-reachability.md "Addendum: a goal only a placed block reaches". The Realm (2026-12-03): a `!goto` to a
+// treetop 4.6 to 7 blocks off searched 69 s (the levels, the 4 x search, the long dig search, the "why" search's pillar
+// in 44 nodes, then an open walk weighted that dug two logs and planned 8 s more) before it said the rest needs a
+// placed block. The scenes: a clearing in the rolling ground, the owner's live settings without throwaway blocks
+// (allowBreak, digPenalty 500, nothing to place), the `!goto` command's options (explain, beside).
+describe('a goal only a placed block reaches: the answer at the first no-way plan (decision 0072 addendum)', () => {
+  /** the ground flat at `top` from (x0, z0) to (x1, z1): grass, dirt, stone under it, air over it. */
+  const clear = (v: Vox, x0: number, z0: number, x1: number, z1: number, top: number): void => {
+    for (let x = x0; x <= x1; x++)
+      for (let z = z0; z <= z1; z++) {
+        for (let y = top - 30; y < top - 3; y++) if (v.get(x, y, z) === V.air) v.set(x, y, z, V.stone);
+        for (let y = top - 3; y < top; y++) v.set(x, y, z, V.dirt);
+        v.set(x, top, z, V.grass);
+        for (let y = top + 1; y <= top + 40; y++) v.set(x, y, z, V.air);
+      }
+  };
+  /** a tree (a trunk of 4 logs, leaves round its top) or a post of stone 2 high (one placed block over the ground) `off` blocks from the start; a block of stone 5 x 5 x 2 (a stair is dug into it). */
+  const lifted = (kind: 'tree' | 'post' | 'block', off = 4): Scene & { p: Vec3 } => {
+    const { bw, x, z, top } = ground(320, 128, 4, 10);
+    const v = bw.vox;
+    const tx = x + off;
+    const tz = z + 1;
+    clear(v, x - 8, z - 8, tx + 8, z + 9, top);
+    let p: Vec3;
+    if (kind === 'tree') {
+      v.fill({ x: tx, y: top + 1, z: tz }, { x: tx, y: top + 4, z: tz }, V.log);
+      for (const [y, r] of [[top + 3, 2], [top + 4, 2], [top + 5, 1]] as const)
+        for (let dx = -r; dx <= r; dx++)
+          for (let dz = -r; dz <= r; dz++) if (!(r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) && !(dx === 0 && dz === 0 && y <= top + 4)) v.set(tx + dx, y, tz + dz, V.leaves);
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) v.set(tx + dx, top + 6, tz + dz, V.leaves);
+      p = { x: tx, y: top + 7, z: tz };
+    } else if (kind === 'post') {
+      v.fill({ x: tx, y: top + 1, z: tz }, { x: tx, y: top + 2, z: tz }, V.stone);
+      p = { x: tx, y: top + 3, z: tz };
+    } else {
+      v.fill({ x: tx - 2, y: top + 1, z: tz - 2 }, { x: tx + 2, y: top + 2, z: tz + 2 }, V.stone);
+      p = { x: tx, y: top + 3, z: tz };
+    }
+    return { bw, start: { x, y: top + 1, z }, goal: { type: 'block', p }, p };
+  };
+  /** the `!goto` command with nothing to place. */
+  const GOTO: SimOptions = { allowPlace: false, blocks: [], gotoOpts: { explain: true, beside: true } };
+  const OPEN_WALK = 'planning on with them weighted';
+  const line = (tag: string, before: PairRun, after: PairRun): string =>
+    `${tag}: before ${expanded(before)} nodes, ${before.ticks} ticks, ${before.plans} plans, dug ${before.dug}, ${before.reason ?? 'ok'} (${before.note ?? ''}); after ${expanded(after)} nodes, ${after.ticks} ticks, ${after.plans} plans, dug ${after.dug}, ${after.placeOnly} cells, ${after.reason ?? 'ok'} (${after.note ?? ''})`;
+
+  for (const kind of ['tree', 'post'] as const) {
+    it(`a ${kind}: the same answer and words as before, without the ladder or an open walk`, async () => {
+      const before = await run(lifted(kind), { ...GOTO, noPlaceEnd: true });
+      const after = await run(lifted(kind), GOTO);
+      const words = (r: PairRun): string => (r.note ?? '').replace(/[\d.]+ blocks?/g, 'D blocks');
+      expect({ ok: after.ok, reason: after.reason, cause: after.cause, words: words(after) }, after.log.join('\n')).toEqual({ ok: before.ok, reason: before.reason, cause: before.cause, words: words(before) });
+      expect(after.note ?? '', after.log.join('\n')).toContain('the rest needs a block placed');
+      expect(after.placeOnly, after.log.join('\n')).toBeGreaterThan(0);
+      expect(after.log.some((l) => l.includes(OPEN_WALK))).toBe(false);
+      expect(after.dug).toBe(0);
+      expect(expanded(after)).toBeLessThan(expanded(before) / 10);
+      expect(after.ticks).toBeLessThan(before.ticks);
+      console.log(line(kind, before, after)); // decision 0072's "Measured: a goal only a placed block reaches"
+    });
+  }
+
+  it('a tree 24 blocks off: walked under it, then the answer from there (before: from where the first walk ended)', async () => {
+    // before: the partial walks ended farther than the near end (NEAR_END) from the cell, and every search
+    // after it found nothing nearer, so the answer was `unreachable`; the near walk now ends under the tree
+    const before = await run(lifted('tree', 24), { ...GOTO, noPlaceEnd: true });
+    const after = await run(lifted('tree', 24), GOTO);
+    expect({ ok: before.ok, reason: before.reason, cause: before.cause }, before.log.join('\n')).toEqual({ ok: false, reason: 'unreachable', cause: 'rule:place' });
+    expect({ ok: after.ok, reason: after.reason, cause: after.cause }, after.log.join('\n')).toEqual({ ok: false, reason: 'stopped short', cause: 'rule:place' });
+    expect(after.note).toMatch(/^[\d.]+ blocks from the goal's cell \S+ \(air\): the rest needs a block placed, and a goto places none$/);
+    expect(after.placeOnly, after.log.join('\n')).toBeGreaterThan(0);
+    expect(after.log.some((l) => l.includes(OPEN_WALK))).toBe(false);
+    expect(after.dug).toBe(0);
+    expect(expanded(after)).toBeLessThan(expanded(before) / 10);
+    expect(after.ticks).toBeLessThan(before.ticks);
+    console.log(line('tree 24 off', before, after));
+  });
+
+  it('the guide names the flood and its bounds; the decision has its addendum', () => {
+    const doc = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');
+    const adr = readFileSync(new URL('../../../../docs/decisions/0072-reachability.md', import.meta.url), 'utf8');
+    for (const [k, v] of [['PLACE_MAX_NODES', PLACE_MAX_NODES], ['PLACE_MAX_READS', PLACE_MAX_READS]] as const) expect(doc).toContain(`\`${k} = ${v}\``);
+    expect(doc).toContain('`goalNeedsPlace`');
+    expect(adr).toContain('\n## Addendum: a goal only a placed block reaches');
+    expect(adr).toContain('\n## Measured: a goal only a placed block reaches');
+  });
+
+  it('a block a stair is dug into: no proof, walked onto as before', async () => {
+    const r = await run(lifted('block'), GOTO);
+    expect(r.ok, r.log.join('\n')).toBe(true);
+    expect(r.note).toBeUndefined();
+    expect(r.placeOnly).toBeUndefined();
   });
 });

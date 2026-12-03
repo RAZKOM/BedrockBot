@@ -123,12 +123,12 @@ describe('every converted process ends with a result', () => {
     expect(skillResult({ ok: true })).toEqual({ state: 'done' });
     expect(skillResult({ ok: false, reason: 'unreachable', note: 'sealed in bedrock' })).toMatchObject({ state: 'failed', why: expect.stringMatching(/^no way there was found.*\(sealed in bedrock\)$/) as string });
     // next to a goal cell nobody stands in, within its reach (nextTo): arrived, done, the note kept as its why
-    const note = "the goal's cell 17812,-60,18299 (air) cannot be stood on (no head room: oak_planks over it): stopped 1.03 blocks from it";
+    const note = "the goal's cell 17812,-60,18299 (air) cannot be stood on: no head room: oak_planks over it; stopped 1.03 blocks from it";
     expect(skillResult({ ok: true, note, nextTo: 'no head room: oak_planks over it' })).toEqual({ state: 'done', why: note });
     // only near it (under a cell 4 over the floor, within reach of a cell it could not get onto): partly done
-    const under = "the goal's cell 5,68,5 (air, 4 over the floor) cannot be stood on (in the air: the walk ends under it): stopped 4 blocks from it";
+    const under = "the goal's cell 5,68,5 (air, 4 over the floor) cannot be stood on: in the air: the walk ends under it; stopped 4 blocks from it";
     expect(skillResult({ ok: true, note: under })).toEqual({ state: 'partial', why: under });
-    const short = "the goal's cell 4,66,9 (air, 3 over the floor) cannot be reached (the rest needs a block placed (a goto places no blocks)): stopped 3.35 blocks from it";
+    const short = "the goal's cell 4,66,9 (air, 3 over the floor) cannot be reached: the rest needs a block placed, and a goto places none; stopped 3.35 blocks from it";
     expect(skillResult({ ok: true, note: short })).toEqual({ state: 'partial', why: short });
     expect(skillResult({ ok: false, reason: 'stopped short', note: '6.0 blocks from the goal' }).state).toBe('failed');
     const long = `${note}; ${'and more words '.repeat(12)}`;

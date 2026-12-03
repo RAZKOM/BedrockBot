@@ -20,7 +20,8 @@ import { goalKey } from '../../../src/skills/nav/blacklist.ts';
 import { goalTest, type AnyGoal, type NavGoal } from '../../../src/skills/nav/goals.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { blockInfoOf } from '../../../src/skills/terrain/shapes.ts';
-import { MineProcess } from '../../../src/tasks/process/mine.ts';
+import { MineProcess, mineEnd } from '../../../src/tasks/process/mine.ts';
+import { ENCH_MENDING } from '../../../src/skills/survival/tools.ts';
 import { BaseProcess, PRIORITY, ProcessManager, type ProcessStatus } from '../../../src/tasks/process/manager.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../../src/world/types.ts';
 import { flatGen } from './genworld.ts';
@@ -731,6 +732,46 @@ describe('MineTask in mode baritone: one composite goal, the reached ore mined',
     w.load({ x: 9, y: 1, z: 0 }, 'iron_ore');
     expect(await t.start({ block: 'iron_ore', count: 1 })).toBe('done');
     expect(t.stats.minedAt).toEqual([{ x: 9, y: 1, z: 0 }]);
+  });
+
+  it('the pickaxes that mine the ore set aside to be mended: the refusal says so, in either mode (not "none is carried")', async () => {
+    // the Realm (2026-12-03): `!mine emerald_ore 1` with a stone pickaxe and 5 Mending netherite pickaxes set aside said
+    // `no pickaxe that can mine emerald_ore is carried: craft or bring one`
+    const mended = (damage: number) => ({ name: 'netherite_pickaxe', networkId: 2, count: 1, metadata: 0, damage, enchants: [{ id: ENCH_MENDING, lvl: 1 }] });
+    const stone = { name: 'stone_pickaxe', networkId: 1, count: 1, metadata: 0 };
+    const toolOk = (it: ItemStack): boolean => it.name !== 'netherite_pickaxe';
+    // baritone: a stone pickaxe (it does not harvest emerald) and two set aside
+    const w = wall();
+    w.load({ x: 9, y: 3, z: 0 }, 'emerald_ore');
+    const h = harness(w);
+    h.slots.splice(0, h.slots.length, stone, mended(1900), mended(1827));
+    const t = new MineTask({ ...h.deps, toolOk });
+    expect(await t.start({ block: 'emerald_ore', count: 1 })).toBe('no_pickaxe');
+    expect(t.lastError).toBe('the 2 pickaxes that mine emerald_ore are set aside to be mended (204 uses left at most; !mend)');
+    expect(mineEnd(t).why).toMatch(/set aside to be mended \(204 uses left at most; !mend\): bring another pickaxe, or mend them$/);
+    expect(h.calls.filter((c) => c.startsWith('dig'))).toEqual([]);
+    // one of them: its name and its uses
+    h.slots.splice(2, 1);
+    expect(await t.start({ block: 'emerald_ore', count: 1 })).toBe('no_pickaxe');
+    expect(mineEnd(t).why).toMatch(/the netherite_pickaxe is set aside to be mended \(131 uses left; !mend\): bring another pickaxe, or mend this one$/);
+    // none that mines it is carried (the stone pickaxe only): as before
+    h.slots.splice(1, 1);
+    expect(await t.start({ block: 'emerald_ore', count: 1 })).toBe('no_pickaxe');
+    expect(mineEnd(t).why).toMatch(/no pickaxe that can mine emerald_ore is carried: craft or bring one$/);
+    // v3: the one set aside only, an ore in view
+    const w3 = new World();
+    w3.set({ x: 3, y: 0, z: 0 }, 'emerald_ore');
+    const h3 = harness(w3);
+    h3.slots.splice(0, h3.slots.length, mended(1900));
+    const t3 = new MineTask({
+      ...h3.deps,
+      mode: () => 'v3',
+      toolOk,
+      walkProbe: () => Promise.resolve({ status: 'found' as const, path: [{ x: 0, z: 0, feet: 0 }] }),
+      plan: () => ({ status: 'found', path: [{}, {}] }),
+    });
+    expect(await t3.start({ block: 'emerald_ore', count: 1 })).toBe('no_pickaxe');
+    expect(mineEnd(t3).why).toMatch(/the netherite_pickaxe is set aside to be mended \(131 uses left; !mend\): bring another pickaxe, or mend this one$/);
   });
 
   it('the harvest rule counts a pickaxe in the main inventory (the Digger pulls it): diamond ore with the iron pickaxe in slot 20 is a candidate', async () => {

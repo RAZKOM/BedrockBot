@@ -620,7 +620,7 @@ export class MineTask {
         if (pr.candidates.length === 0 && this.noTool && [...this.active].every((n) => !this.harvestable(n))) {
           // no carried tool harvests any kind the job still wants (v3: the dig's no_tool);
           // with one harvestable kind left the job explores for it instead
-          this.lastError = `no tool in the inventory harvests ${this.noTool}`;
+          this.lastError = this.pickaxeWhy(this.noTool) ?? `no tool in the inventory harvests ${this.noTool}`;
           return this.end(gen, 'no_pickaxe');
         }
         if (pr.candidates.length === 0) {
@@ -662,7 +662,7 @@ export class MineTask {
       const target = this.directOn() ? cands[0] : this.pickReachable(cands); // the approach itself probes (walk or tunnel)
       if (!target) continue; // all probed candidates unreachable: the next scan takes the next ones
       if (needsPickaxe(target.name) && !hasPickaxe(this.d.inventory.slots, this.d.toolOk)) {
-        this.lastError = this.pickaxeWhy(target.name);
+        this.lastError = this.pickaxeWhy(target.name) ?? `no pickaxe for ${target.name}`;
         return this.end(gen, 'no_pickaxe');
       }
       this.stats.targeted.push({ ...target.p });
@@ -820,7 +820,7 @@ export class MineTask {
       if (!this.alive(gen)) return;
       if (!r.ok) {
         if (r.reason === 'no_tool') {
-          this.lastError = `no tool in the hotbar harvests ${t.name}`;
+          this.lastError = this.pickaxeWhy(t.name) ?? `no tool in the hotbar harvests ${t.name}`;
           this.blacklist(t.p);
         }
         return this.fail(t, `dig: ${r.reason}`);
@@ -951,12 +951,19 @@ export class MineTask {
   /** the last prune left out an ore of this name because no carried tool harvests it. */
   private noTool: string | undefined;
 
-  /** Why no pickaxe counts: none carried, or the ones carried are worn out or set aside to be mended. */
-  private pickaxeWhy(name: string): string {
-    const all = this.d.inventory.slots.slice(0, 36).filter((s): s is ItemStack => !!s && s.count > 0 && s.name.endsWith('_pickaxe'));
-    if (all.length === 0) return `no pickaxe for ${name}`;
-    const mending = all.find((s) => hasMending(s));
-    return mending ? `the ${mending.name} is set aside to be mended (${durabilityLeft(mending) ?? '?'} uses left; !mend)` : `the pickaxe is worn out (${all.map((s) => `${s.name} ${durabilityLeft(s) ?? '?'} left`).join(', ')})`;
+  /**
+   * Why no carried pickaxe mines `name` while one that harvests it is carried: the tool rule (SurvivalKit.toolOk)
+   * refuses each of those, set aside to be mended or worn out. Undefined when none carried harvests it.
+   */
+  private pickaxeWhy(name: string): string | undefined {
+    const b = blockMining(name);
+    const ok = this.d.toolOk;
+    const refused = this.d.inventory.slots.slice(0, 36).filter((s): s is ItemStack => !!s && s.count > 0 && s.name.endsWith('_pickaxe') && !(ok?.(s) ?? true) && (!b?.harvest || canHarvest(b, toolOf(s.name))));
+    if (refused.length === 0) return undefined;
+    const mending = refused.filter((s) => hasMending(s));
+    if (mending.length > 1) return `the ${mending.length} pickaxes that mine ${name} are set aside to be mended (${Math.max(...mending.map((s) => durabilityLeft(s) ?? 0))} uses left at most; !mend)`;
+    if (mending.length === 1) return `the ${mending[0]!.name} is set aside to be mended (${durabilityLeft(mending[0]!) ?? '?'} uses left; !mend)`;
+    return `the pickaxe is worn out (${refused.map((s) => `${s.name} ${durabilityLeft(s) ?? '?'} left`).join(', ')})`;
   }
 
   /** a carried tool (or the hand) harvests the block `name` (dig/breakTime.ts `canHarvest`, the Digger's rule; the Digger's pullTool brings a main-inventory tool into the hotbar). */
@@ -1049,7 +1056,7 @@ export class MineTask {
     const hi = headingMember(cands, feet);
     const head = cands[hi];
     if (head?.kind === 'ore' && needsPickaxe(head.name) && !hasPickaxe(this.d.inventory.slots, this.d.toolOk)) {
-      this.lastError = this.pickaxeWhy(head.name);
+      this.lastError = this.pickaxeWhy(head.name) ?? `no pickaxe for ${head.name}`;
       return 'no_pickaxe';
     }
     if (cands.some((c) => c.p.y < feet.y)) this.surface ??= { ...feet }; // the way back up at the end (returnUp)

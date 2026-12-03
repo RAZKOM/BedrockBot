@@ -893,7 +893,6 @@ export class FarmTask {
           await this.sleep(gen, o.waitTicks ?? 1200);
           continue;
         }
-        this.say(this.depositLine(chest));
         const ok = await this.depositTrip(gen, chest);
         if (!this.alive(gen)) break;
         if (this.paused) continue; // pre-empted on the way: not a failed trip
@@ -1277,7 +1276,6 @@ export class FarmTask {
       await this.sleep(gen, this.opts?.waitTicks ?? 1200);
       return 'none';
     }
-    this.say(this.depositLine(chest));
     const ok = await this.depositTrip(gen, chest);
     if (!this.alive(gen) || this.paused) return 'none';
     if (!ok) {
@@ -1553,15 +1551,15 @@ export class FarmTask {
     this.say(foundLine(scan, work ?? this.workOf(scan), `${radius} of ${Math.floor(c.x)} ${Math.floor(c.y)} ${Math.floor(c.z)}`));
   }
 
-  /** `farm: inventory full, storing 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`. */
-  private depositLine(chest: Vec3): string {
+  /**
+   * `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`: said after
+   * the deposit, from what the chest took (`moved`); the seeds still carried that were stored or are wanted, after it.
+   */
+  private depositLine(chest: Vec3, moved: Readonly<Record<string, number>>, first: boolean): string {
     const inv = this.d.world.inventory;
-    const stored = new Map<string, number>();
-    for (const s of this.depositables()) stored.set(s.name, (stored.get(s.name) ?? 0) + s.count);
-    const what = [...stored].map(([k, v]) => `${countText(v)} ${k}`).join(', ');
-    const kept = [...SEEDS].filter((s) => inv.count(s) - (stored.get(s) ?? 0) > 0 && (stored.has(s) || (this.wants.get(s) ?? 0) > 0)).map((s) => `${countText(inv.count(s) - (stored.get(s) ?? 0))} ${s}`);
-    const first = this.stats.planted + this.stats.harvested === 0 ? ' first' : '';
-    return `farm: inventory full, storing ${what} in the chest at ${fmt(chest)}${first}${kept.length ? ` (keeping ${kept.join(', ')} to plant)` : ''}`;
+    const what = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${countText(v)} ${k}`).join(', ');
+    const kept = [...SEEDS].filter((s) => inv.count(s) > 0 && ((moved[s] ?? 0) > 0 || (this.wants.get(s) ?? 0) > 0)).map((s) => `${countText(inv.count(s))} ${s}`);
+    return `farm: inventory full, stored ${what} in the chest at ${fmt(chest)}${first ? ' first' : ''}${kept.length ? ` (keeping ${kept.join(', ')} to plant)` : ''}`;
   }
 
   /**
@@ -2320,6 +2318,7 @@ export class FarmTask {
   }
 
   private async depositTrip(gen: number, chest: Vec3): Promise<boolean> {
+    const first = this.stats.planted + this.stats.harvested === 0;
     this.state = 'to_chest';
     this.stats.trips++;
     const bound = nearBlockBound(this.d.position(), chest); // a chest near the body: a near way only (nav/nearway.ts)
@@ -2338,11 +2337,16 @@ export class FarmTask {
       this.log.warn(`farm: ${this.lastError}`);
       return false;
     }
-    const chosen = new Set(this.depositables());
-    const r = await this.d.skills.deposit(o.view, (i) => chosen.has(i));
+    // the plan as the chest is reached, by slot and item: a stack the chest took part of (a partial stack there) is a
+    // new object in its slot, and its rest is stored too
+    const slots = this.d.world.inventory.slots;
+    const chosen = new Map<number, string>();
+    for (const st of this.depositables()) chosen.set(slots.indexOf(st), st.name);
+    const r = await this.d.skills.deposit(o.view, (i) => chosen.get(slots.indexOf(i)) === i.name);
     for (const [k, v] of Object.entries(r.moved)) this.stats.deposited[k] = (this.stats.deposited[k] ?? 0) + v;
     await this.d.skills.closeContainer(o.view);
     this.log.info(`farm: deposited ${JSON.stringify(r.moved)}${r.ok ? '' : ` (${r.reason})`}`);
+    if (r.total > 0) this.say(this.depositLine(chest, r.moved, first));
     if (!r.ok) this.lastError = `deposit: ${r.reason}`;
     return r.total > 0;
   }

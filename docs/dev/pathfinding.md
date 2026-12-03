@@ -734,6 +734,7 @@ counts none.
 | the dig way is on (`digWay`) and the goto does not dig anyway | the owner's setting decides whether a walk digs at all; a goto with `allowBreak` has no block budget to raise |
 | not in water (`res.digOut`) | from water only the dig-out of "Digging out of water" digs, with its own steps |
 | once a goto | a second exhaustive `none` is the answer |
+| no cost bound on the search (`maxCost`: a near walk's `maxWay`, a short walk's step) | a bounded search is exhaustive within its bound only: a body on open grass beside a walled-in table reads `none` there as well (the Realm, 2026-12-03: `!enchant` to a closed room 6 blocks off logged `shut in` after 2 170 nodes); a bounded walk ends with its own words (`no way of 35 blocks or less gets there`), and a body really shut in digs out on its next unbounded goto |
 
 **The timeout while digging out.** A goto's `timeoutTicks` is a budget of ticks without getting a block nearer the
 goal. A stair gains a block every two or three digs and may lead away from the goal first, so a caller's budget
@@ -1182,8 +1183,8 @@ the block is never done: a post in a deck had no end, and a walk switched to bes
 that block, with its face. It is not a radius round the top: a radius wide enough for a fence's corner (2.06 from its
 top) took a column two blocks from a cauldron. The walk then ends `ok` with a note that says the goal's cell cannot be
 stood on, why, and how far the body is from the top's centre (`GotoReport.perchGoal`: `on` or `beside` and the
-distance). The reply to `!goto` beside the goal reads `arrived next to ... (its cell cannot be stood on: no step or jump leads onto it; stopped 1.76 blocks from it)` within `NEXT_TO_REACH` (2.5, the result `nextTo`: done) and `stopped near ... (the goal's cell x,y,z (on spruce_fence) cannot
-be stood on (no step or jump leads onto it): stopped 1.76 blocks from it)`; for a low top the reason is `under 1.8 of
+distance). The reply to `!goto` beside the goal reads `arrived next to ... (its cell cannot be stood on: no step or jump leads onto it; stopped 1.76 blocks from it)` within `NEXT_TO_REACH` (2.5, the result `nextTo`: done) and `stopped near ...: the goal's cell x,y,z (on spruce_fence) cannot
+be stood on: no step or jump leads onto it; stopped 1.76 blocks from it`; for a low top the reason is `under 1.8 of
 head room: a body gets onto it only crouching`, for a rim or hazard `no move goes onto it`.
 
 **A column goal** (a waypoint with no height such as a world spawn, a walk-out leg of a flight; no chat command gives
@@ -1222,10 +1223,13 @@ the feet to the cell's floor centre). Kind by kind (`Navigator.lookBeside`, `Bes
 | lava | unreachable, as before | a walk is never sent up to lava to end there; how near lava a walk goes is the hazard rules' call, not the goal's |
 | a perch with nothing in reach (a fence on a tower) | the near end below: within reach with the note when the eye is within 3.9 | nothing next to it is a node |
 
-The notes read: `the goal's cell x,y,z (oak_planks) cannot be stood on (inside oak_planks): stopped 0.91 blocks from
+The notes read: `the goal's cell x,y,z (oak_planks) cannot be stood on: inside oak_planks; stopped 0.91 blocks from
 it`; a fence block's own cell `inside spruce_fence, no room for a body in it`; an air cell `in the air: the walk ends
-under it`; a portal `the goal's cell x,y,z (portal) cannot be stood on (portal: a cell the walk never enters): stopped
-0.9 blocks from it`.
+under it`; a portal `the goal's cell x,y,z (portal) cannot be stood on: portal: a cell the walk never enters; stopped
+0.9 blocks from it`. The distance is `blocksText` (`1 block`, `0.9 blocks`). A note carries the cell's own bracket only:
+`!goto`'s reply puts it after a colon (`stopped near X: <note>`) and the rules' words have none, so the line never nests
+brackets (before: `stopped near X (... cannot be reached (the rest needs a block placed (a goto places no blocks)): ...)`,
+three deep).
 
 **The node under an air cell is checked.** When the searches from where the body stands find no way onto the node
 under an air cell (`besideRing`), the goal becomes next to the cell instead (`getToBlock` on it, no face: one of the 8
@@ -1302,11 +1306,11 @@ it). A goal whose own chunks or the 8 round it are not loaded waits as before; u
 to wait for a goal 8 away. A corridor waypoint's search is never a near end.
 
 **The answer** (`Navigator.finishShort`, `GotoReport.short`). With the eye within 3.9 (`NEAR_REACH`, the reach for an
-air cell 5 over a floor) of the cell's centre: `stopped near X (the goal's cell x,y,z (what) cannot be reached (why):
-stopped D blocks from it)`. Farther: `goto: stopped short (D blocks from the goal's cell x,y,z (what): why)`, a failure
+air cell 5 over a floor) of the cell's centre: `stopped near X: the goal's cell x,y,z (what) cannot be reached: why;
+stopped D blocks from it`. Farther: `goto: stopped short (D blocks from the goal's cell x,y,z (what): why)`, a failure
 that is not `unreachable`, since the goal was not reached and a person or a caller must be able to tell. "Why" is what
-the rest of the way needs (`shortWhy`): `the rest needs a block placed (a goto places no blocks)`, a fall over the
-budget, a built block broken; or `no walk, swim or dig gets nearer`, `the world past here is not loaded`, `no way
+the rest of the way needs (`shortWhy`): `the rest needs a block placed, and a goto places none`, a fall over the
+budget, `a built block broken, and a goto breaks no built block`; or `no walk, swim or dig gets nearer`, `the world past here is not loaded`, `no way
 nearer found within the searches' budget`. `GotoReport.nearTicks` counts the ticks from the first near end.
 
 **On by default with no setting.** It only changes when a `!goto` answers and what it says. Every move, every safety
@@ -1321,7 +1325,8 @@ first)`, not `in the the_end`.
 
 `skills/test/series.ts`. A goto run is arrived only when its reply says so: `arrived at`, no failure line, and the
 feet within 2.5 of the goal cell's floor centre (the height included) or the reply's note says how far the walk
-stopped (the perch, beside and near-end notes end `stopped D blocks from it)`). A failure reply with the body within
+stopped (the perch, beside and near-end notes end `stopped D blocks from it`, or `block` for 1, and a closing bracket
+in `arrived next to`). A failure reply with the body within
 2.5, or `goto: stopped short`, is its own end, `short`, counted in the summary line (`0/1 arrived, 1 short`) and in the
 record's `end`. The record has `reply` (`ok`, `fail` or null) and `replyDistance` (the distance the reply states). (An
 earlier rule counted any end within 2.5 as arrived, the note not read: a run ending 1.1 from a portal's cell with
@@ -1768,6 +1773,37 @@ staircase of at most `DIG_WAY_MAX_BLOCKS` goes before the pillar, as that dig wa
 throwaway blocks a job mined where a short staircase would do. A longer staircase comes after the pillar. Measured on bds-dig (the mine e2e's
 `realm` case): the walk up out of the pit before the staircase 1.22 to 1.29 M nodes and 17 to 20 s, after 27 000
 nodes and 0.5 to 0.7 s, with the same answer.
+
+**A goal only a placed block reaches** (decision 0072 "Addendum: a goal only a placed block reaches"). A goto that may
+not place (`allowPlace` off, or no throwaway blocks) towards a cell on a treetop, a post or a ledge one block over any
+walk paid the whole ladder before it answered: the levels, the bigger search, the long dig search, then the "why"
+search found the pillar in a few dozen nodes, then the open walk dug into the tree (on the Realm 69 s for a goal 4.6 to
+7 blocks off). Each search proves "no way" only by expanding every node within its budget. `goalNeedsPlace`
+(nav/reach.ts) proves it in a few thousand cells: a flood back from the goal's cells (`goalCells`) through every cell a
+body could stand in with any block in it dug (on the block under it, or on a slab, a carpet, a hatch in it), from the
+cells a move could come from: the next column up to a jump's rise below (1.25), up to 3 columns out level or lower
+(a parkour lands level or lower), any height above (a drop), and the cells over it in its own column (a dig down). No
+block but bedrock and barriers walls it; any fall is taken. Without a placed block the feet never rise more than a jump
+above a floor that is there already (a dig only takes blocks away), so when the flood meets neither the start nor an
+unloaded or cached cell, and finds no water, ladder, vine, scaffolding, powder snow or slime block on its way (a swim, a
+climb or a bounce rises without a floor), no plan of any level reaches the goal. It stops at `PLACE_MAX_NODES = 4096`
+nodes or `PLACE_MAX_READS = 400000` cells read and then cannot tell. An island ringed by lava is such a goal too (only
+a block placed over the lava reaches it), proved even where the plain search touches the world's edge.
+
+The navigator (`placeEnd`, beside the sealed-goal check of point 73) asks it where a main plan found no way (the short
+walk step's `none`, an exhaustive `none`, no progress with the budget spent) and at the near end's `no way nearer`,
+once a start node, never towards a corridor waypoint or a goal that moves, never for a goto with `allowPlace`. Proved:
+no bigger search, long dig search, level or open walk (`stepExplain` skips an open walk whose way used a place); the
+goto gives up with the answer the ladder would give, the same result kind and words (`giveUp`: the "why" searches of a
+`!goto`, `rule place`). A goto that stands as near as it gets (`beside`, `nearEnds`) walks as near as a near walk gets
+first: its next plans look for the node nearest the goal (`nearEnd`) within the near walk's bound (`maxCost` from
+`nearWay`), exhaustive and small, once from each start node, and the near end then answers where that leaves the body
+(`stopped near X: ... cannot be reached: the rest needs a block placed, and a goto places none; ...` within reach,
+`goto: stopped short (...)` farther). The log says `goto: no way without a placed block (...): ... (N cells it could be
+reached from), and this goto places none`; the report counts the flood's nodes (`placeOnly`). `Navigator.placeEnds =
+false` is the behaviour before (tests). Far from the cell the answer is the near end's too where the near walk ends
+within NEAR_END (before, `unreachable` when the last walk had ended farther). What it gives up: a near end the old
+ladder reached by a walk longer than the near bound.
 
 ## Long trips: the coarse layer
 

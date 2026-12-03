@@ -129,7 +129,7 @@ const CASES: Case[] = [
     start: { x: GX, y: P_G, z: GZ + 15 },
     goal: { x: GX, y: P_G, z: GZ },
     after: /^arrived$/,
-    note: /^the goal's cell 20,-60,20 \(portal\) cannot be stood on \(portal: a cell the walk never enters\): stopped [\d.]+ blocks from it$/,
+    note: /^the goal's cell 20,-60,20 \(portal\) cannot be stood on: portal: a cell the walk never enters; stopped [\d.]+ blocks? from it$/,
     stillMax: 5,
   },
   {
@@ -137,7 +137,7 @@ const CASES: Case[] = [
     world: () => pitWorld(5),
     start: { x: GX + 15, y: T_G, z: GZ },
     goal: { x: GX, y: T_G, z: GZ },
-    after: /^goto: stopped short \([\d.]+ blocks from the goal's cell 20,-48,20 \(air, 3 over the floor\): the rest needs a block placed \(a goto places no blocks\)\)$/,
+    after: /^goto: stopped short \([\d.]+ blocks from the goal's cell 20,-48,20 \(air, 3 over the floor\): the rest needs a block placed, and a goto places none\)$/,
     stillMax: 200,
   },
 ];
@@ -212,7 +212,7 @@ describe('Track R8: the rules round the near end', () => {
     const r = await runPair(w, w.pairs[0]!, new Map(), { speed: 1.25, timeoutTicks: 2400, gotoOpts: { beside: true } });
     push('after', 'default', 'a goal cell holding a cobweb', 0, r, { x: GX, y: -60, z: GZ });
     expect(r.reply, r.log.slice(-12).join('\n')).toBe('arrived');
-    expect(r.note).toMatch(/^the goal's cell 20,-60,20 \(web\) cannot be stood on \(web: a cell the walk never enters\): stopped [\d.]+ blocks from it$/);
+    expect(r.note).toMatch(/^the goal's cell 20,-60,20 \(web\) cannot be stood on: web: a cell the walk never enters; stopped [\d.]+ blocks? from it$/);
     // next to it, within its reach: arrived (decision 0150 addendum: done, `!goto` says `arrived next to`)
     expect(r.nextTo).toBe('web: a cell the walk never enters');
     const end = { ...(r.note ? { note: r.note } : {}), ...(r.nextTo ? { nextTo: r.nextTo } : {}) };
@@ -228,17 +228,17 @@ describe('Track R8: the rules round the near end', () => {
     const r = await runPair(w, w.pairs[0]!, new Map(), { speed: 1.25, timeoutTicks: 2400, gotoOpts: { beside: true } });
     push('after', 'default', 'within reach: a fence on a tower 3 high', 0, r, goal);
     expect(r.reply, r.log.slice(-12).join('\n')).toBe('arrived');
-    expect(r.note).toMatch(/^the goal's cell 20,-56,20 \(on oak_fence\) cannot be reached \(the rest needs a block placed \(a goto places no blocks\)\): stopped [\d.]+ blocks from it$/);
+    expect(r.note).toMatch(/^the goal's cell 20,-56,20 \(on oak_fence\) cannot be reached: the rest needs a block placed, and a goto places none; stopped [\d.]+ blocks? from it$/);
     expect(r.short?.within).toBe(true);
     expect(r.short!.eye).toBeLessThanOrEqual(NEAR_REACH);
     // within reach of the cell but not onto it: only near it (partly done, `!goto` says `stopped near`)
     expect(r.nextTo).toBeUndefined();
     expect(skillResult({ ok: true, ...(r.note ? { note: r.note } : {}) }).state).toBe('partial');
-    expect(gotoReply('20 -56 20', { ...(r.note ? { note: r.note } : {}) })).toMatch(/^stopped near 20 -56 20 \(the goal's cell/);
+    expect(gotoReply('20 -56 20', { ...(r.note ? { note: r.note } : {}) })).toMatch(/^stopped near 20 -56 20: the goal's cell 20,-56,20 \(on oak_fence\) cannot be reached: [^()]*$/); // one bracket, not three deep
   }, 900_000);
   it('the words', () => {
-    expect(shortWhy({ cls: 'rule', rules: ['place'] })).toBe('the rest needs a block placed (a goto places no blocks)');
-    expect(shortWhy({ cls: 'rule', rules: ['built', 'gravity'] })).toBe('the rest needs a built block broken (no breaking built blocks) and digging under sand or gravel');
+    expect(shortWhy({ cls: 'rule', rules: ['place'] })).toBe('the rest needs a block placed, and a goto places none');
+    expect(shortWhy({ cls: 'rule', rules: ['built', 'gravity'] })).toBe('the rest needs a built block broken and digging under sand or gravel, and a goto breaks no built block');
     expect(shortWhy({ cls: 'rule', rules: ['falls'], fall: { blocks: 9, damage: 6, budget: 2 } })).toBe('the rest needs a 9-block fall (6 HP) over the fall budget of 2 HP');
     expect(shortWhy({ cls: 'world', rules: [] })).toBe('no walk, swim or dig gets nearer');
     expect(shortWhy({ cls: 'budget', rules: [] })).toBe("no way nearer found within the searches' budget");

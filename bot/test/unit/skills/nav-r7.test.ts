@@ -266,7 +266,7 @@ describe('Track R7: a walk to the cell over the fence under the eave (a low perc
           const row = push('after', config, `goal ${eave}`, k, r, topAt);
           const tail = r.log.slice(-14).join('\n');
           expect(r.reply, tail).toBe('arrived');
-          expect(r.note ?? '', tail).toMatch(/cannot be stood on \(under 1\.8 of head room/);
+          expect(r.note ?? '', tail).toMatch(/cannot be stood on: under 1\.8 of head room/);
           expect(r.damage, tail).toBe(0);
           expect(row.fromTop, tail).toBeLessThan(2.6);
         }

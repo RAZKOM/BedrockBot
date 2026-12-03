@@ -39,7 +39,7 @@ import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BAC
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { nearWay } from './nearway.ts';
-import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
+import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
@@ -81,23 +81,35 @@ function noEntry(c: TerrainClass): boolean {
   return c.boxes.length === 0 && !c.liquid && c.danger;
 }
 
-/** the rule a near end's way on would break, as what it needs (`a block placed (a goto places no blocks)`). */
+/** the rule a near end's way on would break, as what it needs (`a block placed`; no brackets: the reply wraps the note). */
 const NEED_WORDS: Readonly<Record<ReachRule, string>> = {
-  protected_area: 'digging in the base (protectRadius)',
-  built: 'a built block broken (no breaking built blocks)',
+  protected_area: 'digging in the base, within protectRadius',
+  built: 'a built block broken',
   liquid: 'digging beside water or lava',
   gravity: 'digging under sand or gravel',
   falls: 'a fall below fallMargin',
   dig_budget: `more than ${DIG_WAY_MAX_BLOCKS} dug blocks or a slow one`,
-  place: 'a block placed (a goto places no blocks)',
+  place: 'a block placed',
 };
+/** why a goto does not do what the rest needs, said after the needs (`, and a goto places none`). */
+const NEVER_WORDS: Partial<Readonly<Record<ReachRule, string>>> = {
+  built: 'a goto breaks no built block',
+  place: 'a goto places none',
+};
+
+/** `1 block`, `4.56 blocks`: the distance in a note. */
+export function blocksText(n: number): string {
+  return `${n} block${n === 1 ? '' : 's'}`;
+}
 
 /** why a near end stopped, in words: what the rest of the way needs, or that nothing gets nearer. */
 export function shortWhy(c: ReachCause | undefined, fallback?: string): string {
   if (!c) return fallback ?? 'no way nearer';
   switch (c.cls) {
-    case 'rule':
-      return `the rest needs ${c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : NEED_WORDS[r])).join(' and ')}`;
+    case 'rule': {
+      const never = c.rules.flatMap((r) => NEVER_WORDS[r] ?? []);
+      return `the rest needs ${c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : NEED_WORDS[r])).join(' and ')}${never.length ? `, and ${never.join(' and ')}` : ''}`;
+    }
     case 'world':
       return 'no walk, swim or dig gets nearer';
     case 'unloaded':
@@ -351,6 +363,8 @@ export interface GotoReport {
   shutIn?: boolean;
   /** the goal's cells lay in a pocket no goto digs into (reach.ts goalSealed): the cells flooded; the goto ended there (sealedEnd). */
   sealed?: number;
+  /** the goal's cells only a placed block reaches and the goto may not place (reach.ts goalNeedsPlace): the nodes flooded; the goto ended there (placeEnd). */
+  placeOnly?: number;
   /** why a failed goto failed (the planner's own words: `no path (exhaustive search, 1708 nodes expanded)`), for the glide-down line. */
   why?: string;
   /** doors / hatches that stayed open behind the body (two close clicks failed; not a goto failure). */
@@ -577,6 +591,11 @@ interface Active {
   shortDig?: { key: number; r: number };
   /** reach.ts goalSealed: the start nodes (cellKey) whose no-way answer had the goal's pocket flooded (sealedEnd). */
   sealedTried: Set<number>;
+  /** reach.ts goalNeedsPlace: the start nodes (cellKey) it was asked from; `placeOnly` its nodes once it said yes (placeEnd). */
+  placeTried: Set<number>;
+  placeOnly?: number;
+  /** placeEnd: the start nodes (cellKey) a walk as near as it gets was asked from (once each). */
+  placeNear: Set<number>;
   /** the next main plan walks no interim answer (two final answers in a row did not meet their interim paths). */
   noInterim: boolean;
   /** found final answers in a row that did not meet their interim path (from 2: `noInterim`). */
@@ -816,6 +835,8 @@ export class Navigator {
   shortDigs = true;
   /** reach.ts goalSealed: a goto that digs anyway ends at its first no-way answer when its goal is sealed off (false: the behaviour before, for the tests). */
   sealedEnds = true;
+  /** reach.ts goalNeedsPlace: a goto that may not place ends at its first no-way answer when only a placed block reaches its goal (false: the behaviour before, for the tests). */
+  placeEnds = true;
   /** docs/coarse.md "The ground corridor": a long walk's corridor follows the ground (false: the volume graph's alone, the behaviour before, for the tests). */
   groundCorridors = true;
   private protect: NavigatorOptions['protect'];
@@ -1247,6 +1268,8 @@ export class Navigator {
         longTried: new Set(),
         shortTried: new Set(),
       sealedTried: new Set(),
+        placeTried: new Set(),
+        placeNear: new Set(),
         noInterim: false,
         unmetFinals: 0,
         ownChunks: new Map(),
@@ -1646,7 +1669,7 @@ export class Navigator {
       return undefined;
     }
     const why = pg.low ? 'under 1.8 of head room: a body gets onto it only crouching' : pg.enter ? 'no step or jump leads onto it' : 'no move goes onto it';
-    const note = `the goal's cell ${pg.x},${pg.y},${pg.z} (on ${pg.on}) cannot be stood on (${why}): stopped ${dist} blocks from it`;
+    const note = `the goal's cell ${pg.x},${pg.y},${pg.z} (on ${pg.on}) cannot be stood on: ${why}; stopped ${blocksText(dist)} from it`;
     this.log.info(`goto: ${note}`);
     return { note, why, dist };
   }
@@ -1744,7 +1767,7 @@ export class Navigator {
     }
     a.beside = { x: gx, y: gy, z: gz, kind, what, why };
     a.planGoal = goal;
-    this.log.info(`goto: the goal's cell ${gx},${gy},${gz} (${what}) cannot be stood on (${why}): the walk ends ${kind === 'in the air' ? 'under' : 'next to'} it`);
+    this.log.info(`goto: the goal's cell ${gx},${gy},${gz} (${what}) cannot be stood on: ${why}; the walk ends ${kind === 'in the air' ? 'under' : 'next to'} it`);
   }
 
   /** the end of a walk next to a goal nobody stands in: the report's `beside` and the reply's note. */
@@ -1754,7 +1777,7 @@ export class Navigator {
     const p = this.loop.state.pos;
     const dist = +Math.hypot(p.x - (b.x + 0.5), p.y - b.y, p.z - (b.z + 0.5)).toFixed(2);
     a.report.beside = { kind: b.kind, what: b.what, dist };
-    const note = `the goal's cell ${b.x},${b.y},${b.z} (${b.what}) cannot be stood on (${b.why}): stopped ${dist} blocks from it`;
+    const note = `the goal's cell ${b.x},${b.y},${b.z} (${b.what}) cannot be stood on: ${b.why}; stopped ${blocksText(dist)} from it`;
     this.log.info(`goto: ${note}`);
     return { note, why: b.why, dist };
   }
@@ -1838,7 +1861,7 @@ export class Navigator {
    * "why" searches' bigger retries. The answer is giveUp (the "why" searches, then finishShort). True when it handled the
    * result; false when the ladder's own retry below (`retry`: the bigger or the long dig search) is to run.
    */
-  private nearNoWay(a: Active, why: string, limited = false, retry?: () => boolean): boolean {
+  private nearNoWay(a: Active, why: string, limited = false, retry?: () => boolean, s0?: { x: number; y: number; z: number }): boolean {
     const n = this.nearGoal(a);
     if (!n) return false;
     this.loop.release();
@@ -1848,6 +1871,7 @@ export class Navigator {
       a.waitUntil = a.t + 1;
       return true;
     }
+    if (this.placeEnd(a, undefined, s0, why)) return true; // only a placed block gets nearer: no level does
     a.near ??= a.t;
     const last = this.lastLevel(a);
     const next = limited ? this.nextLevel(a) : a.level !== last ? last : undefined;
@@ -1887,7 +1911,7 @@ export class Navigator {
     if (a.near !== undefined) a.report.nearTicks = a.t - a.near;
     const cell = `the goal's cell ${n.x},${n.y},${n.z} (${what})`;
     if (within) {
-      const note = `${cell} cannot be reached (${why}): stopped ${dist} blocks from it`;
+      const note = `${cell} cannot be reached: ${why}; stopped ${blocksText(dist)} from it`;
       this.log.info(`goto: ${note}`);
       a.finish({ ok: true, note });
       return true;
@@ -2066,7 +2090,8 @@ export class Navigator {
       // (at a near end too: from a node where every search was cut, the weighted open way is what found the
       // stair up the bench's pits:3:9 tower)
       const stuck = /^(move timeout|stuck)$/.test(a.why ?? '');
-      if (a.opts.allowBreak && a.openWalks === 0 && (stuck || /search limit hit|cut by its budget/.test(a.why ?? ''))) {
+      // (not when only a placed block reaches the goal: no dug twin exists, reach.ts goalNeedsPlace)
+      if (a.opts.allowBreak && a.openWalks === 0 && (stuck || /search limit hit|cut by its budget/.test(a.why ?? '')) && !(run.used.includes('place') && this.needsPlace(a, run.start) !== undefined)) {
         this.walkOpenWay(a, undefined, stuck);
         return;
       }
@@ -2448,7 +2473,9 @@ export class Navigator {
    * water, with its own steps: `res.digOut`). Returns true when it plans again.
    */
   private digOutShutIn(a: Active, res: PathResult, search: Search): boolean {
-    if (a.shutIn || a.opts.allowBreak || a.opts.digWay === false || search.wp !== undefined) return false;
+    // a search cut at a cost bound (a near walk's maxWay, a short walk's step) is exhaustive only within the bound: a
+    // body on open grass beside a closed room reads `none` there too, so it proves no shut-in
+    if (a.shutIn || a.opts.allowBreak || a.opts.digWay === false || search.wp !== undefined || a.pathOpts.maxCost !== undefined) return false;
     if (!this.digWay() || this.actions.dig === undefined || res.status !== 'none' || res.unknown || res.limited || res.digOut) return false;
     if (a.dug >= DIG_OUT_MAX_BLOCKS) return false;
     a.shutIn = true;
@@ -2560,6 +2587,56 @@ export class Navigator {
     this.log.info(`goto: no way at all (${why}): the goal is closed off by blocks no goto digs (bedrock, lava, blocks beside water or lava, under sand or gravel, built or in the base; ${n} cells inside): no bigger search`);
     this.giveUp(a);
     return true;
+  }
+
+  /**
+   * decisions/0072-reachability.md "Addendum: a goal only a placed block reaches": reach.ts goalNeedsPlace from `s0`
+   * for a goto that may not place, once a start node; its nodes when only a placed block reaches the goal (kept in
+   * `a.placeOnly`), else undefined.
+   */
+  private needsPlace(a: Active, s0: { x: number; y: number; z: number }): number | undefined {
+    if (a.placeOnly !== undefined) return a.placeOnly;
+    if (!this.placeEnds || a.pathOpts.allowPlace || movingGoal(a.planGoal)) return undefined;
+    const key = cellKey(s0.x, s0.y, s0.z);
+    if (a.placeTried.has(key)) return undefined;
+    a.placeTried.add(key);
+    const n = goalNeedsPlace(this.grid, a.planGoal, s0);
+    if (n !== undefined) a.placeOnly = n;
+    return n;
+  }
+
+  /**
+   * A main plan found no way to the goal from `s0` (`why`, the ladder's words for it) and only a placed block reaches
+   * the goal (needsPlace): no bigger search, long dig search, level or open way finds one, so the goto gives up now
+   * (giveUp: the "why" searches of a `!goto`, then its answer; a `beside` goto's end near its goal). A goto that stands
+   * as near as it gets (nearEndGoal) first walks as near as a near walk gets (its plans after the proof look for the
+   * node nearest the goal within the near walk's bound), once from each start node, and answers where that leaves it.
+   * Not towards a corridor waypoint. True when it acted.
+   */
+  private placeEnd(a: Active, search: Search | undefined, s0: { x: number; y: number; z: number } | undefined, why: string): boolean {
+    if (search?.wp !== undefined || !s0) return false;
+    const n = this.needsPlace(a, s0);
+    if (n === undefined) return false;
+    this.loop.release();
+    a.why = why;
+    a.report.placeOnly = n;
+    const key = cellKey(s0.x, s0.y, s0.z);
+    if (this.nearEndGoal(a) && !a.placeNear.has(key)) {
+      a.placeNear.add(key);
+      a.noProgress = undefined;
+      a.replan = 'retry';
+      a.waitUntil = a.t + 1;
+      this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${n} cells it could be reached from), and this goto places none: as near as a near walk gets, then the answer`);
+      return true;
+    }
+    this.log.info(`goto: no way without a placed block (${why}): no walk, jump, drop or dig from here gets to the goal (${n} cells it could be reached from), and this goto places none: no bigger search`);
+    this.giveUp(a);
+    return true;
+  }
+
+  /** a goto that stands as near as it gets (R8: nearEnds, `beside`, a block goal). */
+  private nearEndGoal(a: Active): boolean {
+    return this.nearEnds && a.opts.beside === true && a.goal.type === 'block';
   }
 
   /** the long dig search can run: the goto digs anyway and the dig action is wired. */
@@ -3345,9 +3422,13 @@ export class Navigator {
     // level does (they walk on where the dug way comes out, and dig no more than the level would)
     const levelOpts = a.pathOpts;
     if (a.long) a.pathOpts = longDigOptions(levelOpts);
-    const nearSearch = a.nearSearch === true; // a partial end at any distance (the node nearest the goal)
+    // only a placed block reaches the goal (placeEnd) of a goto that stands as near as it gets: the node nearest it
+    // within the near walk's bound (nearway.ts), an exhaustive search that small; never the ladder's bigger ones
+    const placeNear = a.placeOnly !== undefined && this.nearEndGoal(a) && a.goal.type === 'block';
+    const nearSearch = a.nearSearch === true || placeNear; // a partial end at any distance (the node nearest the goal)
     a.nearSearch = false;
     if (nearSearch && a.goal.type === 'block') a.pathOpts = { ...a.pathOpts, nearEnd: { x: Math.floor(a.goal.p.x) + 0.5, y: Math.floor(a.goal.p.y) + 0.5, z: Math.floor(a.goal.p.z) + 0.5 } };
+    if (placeNear && a.goal.type === 'block') a.pathOpts = { ...a.pathOpts, maxCost: nearWay(start, a.goal.p) * (a.pathOpts.costs?.walk ?? TICKS.sprint) };
     // a short walk that digs (digway.ts SHORT_DIG_GOAL): the walk within the near bound first, then the short dig search
     const short = a.long || nearSearch ? undefined : this.shortStep(a, start);
     if (short?.step === 'walk') a.pathOpts = { ...a.pathOpts, maxCost: short.r * (a.pathOpts.costs?.walk ?? TICKS.sprint) };
@@ -3419,7 +3500,10 @@ export class Navigator {
       if (res.status !== 'found') {
         this.loop.release();
         // a goal sealed off: no dig search, no ladder (the walk step's own words: it was exhaustive within its bound)
-        if (search.short === 'walk' && this.sealedEnd(a, search, s0, res.status === 'none' ? this.noPathWhy(res) : this.stuckWhy(res))) return false;
+        if (search.short === 'walk') {
+          const why = res.status === 'none' ? this.noPathWhy(res) : this.stuckWhy(res);
+          if (this.sealedEnd(a, search, s0, why) || this.placeEnd(a, search, s0, why)) return false; // (or only a placed block reaches it)
+        }
         if (search.short === 'walk') {
           a.shortDig = { key, r: nearWay(s0, { x: s0.x + d, y: s0.y, z: s0.z }) };
           this.log.info(`goto: no walk to the goal ${d.toFixed(1)} blocks off within ${a.shortDig.r} blocks (${res.expanded} expanded): the short dig search (digs at ${DIG_WAY_PRICE} a block at most, the heuristic x ${SHORT_DIG_WEIGHT}, within ${a.shortDig.r} blocks)`);
@@ -3485,7 +3569,7 @@ export class Navigator {
         a.waitUntil = a.t + 1;
         return false;
       }
-      if (this.sealedEnd(a, search, res.path[0], a.why)) return false; // no level opens a goal sealed off
+      if (this.sealedEnd(a, search, res.path[0], a.why) || this.placeEnd(a, search, res.path[0], a.why)) return false; // no level opens a goal sealed off, or one only a placed block reaches
       if (this.escalate(a, a.why)) {
         // the next level before giving up
         this.loop.release();
@@ -3516,9 +3600,9 @@ export class Navigator {
       // A search the budget cut is no proof: at the last level its bigger search and the long dig search still run, once
       // for the node (the bench's 2 x 2 towers: the stair up is found by one of them), then the answer
       const retry = (): boolean => res.limited && search.via === 'worker' && bigKey !== undefined && (!a.bigTried.has(bigKey) || (!search.long && this.longDigOn(a) && !a.longTried.has(bigKey) && !goalUnloaded(search.goal, this.grid)));
-      if (search.wp === undefined && full && !(res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks && !this.loadedRound(a)) && this.nearNoWay(a, why, res.limited, retry)) return false;
-      // a goal sealed off: no bigger search, long dig search or level finds a way in
-      if (full && this.sealedEnd(a, search, s0, why)) return false;
+      if (search.wp === undefined && full && !(res.unknown && !res.limited && a.unloadedTicks < this.unloadedWaitTicks && !this.loadedRound(a)) && this.nearNoWay(a, why, res.limited, retry, s0)) return false;
+      // a goal sealed off, or one only a placed block reaches: no bigger search, long dig search or level finds a way in
+      if (full && (this.sealedEnd(a, search, s0, why) || this.placeEnd(a, search, s0, why))) return false;
       if (res.limited && search.via === 'worker' && bigKey !== undefined && !a.bigTried.has(bigKey)) {
         a.bigTried.add(bigKey);
         a.big = true;
@@ -3613,7 +3697,7 @@ export class Navigator {
           a.waitUntil = a.t + 1;
           return false;
         }
-        if (this.nearNoWay(a, why)) return false;
+        if (this.nearNoWay(a, why, false, undefined, res.path[0])) return false;
         if (this.perchBeside(a, why)) {
           a.replan = 'retry';
           a.waitUntil = a.t + 1;

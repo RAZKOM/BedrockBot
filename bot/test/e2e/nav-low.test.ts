@@ -236,7 +236,7 @@ describe.skipIf(!E2E)('nav: Track R7 a fence under an eave', () => {
           continue;
         }
         expect(r.ok, String(r.note ?? r.reason)).toBe(true);
-        expect(r.note ?? '').toMatch(/cannot be stood on \(under 1\.8 of head room/);
+        expect(r.note ?? '').toMatch(/cannot be stood on: under 1\.8 of head room/);
       }
       nav.lowPerch = true;
     }, RUNS * 120_000);

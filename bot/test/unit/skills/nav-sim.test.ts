@@ -140,7 +140,7 @@ describe('goto on built terrain (closed loop)', () => {
     const lava = flatGen({ x: -16, y: -64, z: -16 }, { x: 32, y: 24, z: 32 });
     lava.fill({ x: 4, y: -61, z: 4 }, { x: 10, y: -61, z: 10 }, 'lava');
     lava.put(7, -61, 7, 'stone');
-    const behind = await runGoto(lava, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 7, y: -60, z: 7 } });
+    const behind = await runGoto(lava, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 7, y: -60, z: 7 } }, { skills: (s) => void (s.nav.placeEnds = false) });
     // the search also touches the edge of the (finite) generated world, so it cannot prove "no path":
     // it walks to the closest node, waits for the "unloaded" world (200 ticks, not a failure), then
     // gives up after 3 failed re-plans
@@ -148,6 +148,14 @@ describe('goto on built terrain (closed loop)', () => {
     expect(behind.ticks).toBeLessThan(400);
     expect(behind.skills.status().lastGoto!.unloadedWait).toBeGreaterThan(0);
     expect(behind.inWaterTicks).toBe(0);
+    // only a block placed over the lava reaches the island (reach.ts goalNeedsPlace: the flood back from the goal
+    // stays on the island, away from the world's edge): the same answer at the first no-way plan, no unloaded wait
+    const placed = await runGoto(lava, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 7, y: -60, z: 7 } });
+    expect(placed.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(placed.skills.status().lastGoto!.placeOnly).toBeGreaterThan(0);
+    expect(placed.skills.status().lastGoto!.unloadedWait).toBe(0);
+    expect(placed.ticks).toBeLessThan(behind.ticks);
+    expect(placed.inWaterTicks).toBe(0);
     // a fully known world proves it at once
     const closed = flatGen({ x: -16, y: -64, z: -16 }, { x: 32, y: 24, z: 32 });
     closed.fill({ x: -16, y: -60, z: -16 }, { x: 15, y: -58, z: -16 }, 'stone');

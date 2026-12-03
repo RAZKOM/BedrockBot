@@ -236,10 +236,64 @@ describe('the deposit keeps the seeds the field wants (depositPlan)', () => {
     expect(chestWalks).toHaveLength(1);
     expect(chestWalks[0]!.o).toMatchObject({ digWay: false, maxWay: expect.any(Number) as unknown });
     expect(chestWalks[0]!.o!.maxWay as number).toBeGreaterThanOrEqual(NEAR_WAY.min);
-    // it said what it found first, then the deposit, both at once
+    // it said what it found first, then what the chest took, before the planting
     expect(h.said[0]).toMatch(/^farm: 81 farmland: 81 empty, 0 ripe, 0 growing; planting 81 with carrot$/);
-    expect(h.said[1]).toMatch(/^farm: inventory full, storing 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);
+    expect(h.said[1]).toMatch(/^farm: inventory full, stored 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);
     expect(f.endLine()).toMatch(/^farm: done, nothing left to harvest or plant: 81 farmland, none empty; 0 harvested, 81 planted/);
+  });
+});
+
+describe('the deposit stores what it planned and says what the chest took', () => {
+  it('a planned stack the chest takes part of (onto a partial stack there) is stored whole; the line counts the chest', async () => {
+    // the Realm (2026-12-03): `storing 160 wheat, 26 wheat_seeds`, then `deposited {"wheat":148,...}` with 17 wheat
+    // still carried: the chest's move of part of a stack leaves a new stack object in the slot
+    const h = harness();
+    field(h.w, 0, 0, 9, 9, null);
+    h.w.set({ x: -4, y: FEET, z: 4 }, 'chest');
+    for (let i = 0; i < 36; i++) h.inv.add('carrot', 64);
+    let partial = 47; // the chest's partial carrot stack has room for 47
+    h.deps.skills.deposit = (_v, filter) => {
+      // the chest's loop (container/chest.ts deposit): a slot while its stack passes the filter, a move at a time
+      const moved: Record<string, number> = {};
+      let total = 0;
+      for (let s = 0; s < 36; s++)
+        for (;;) {
+          const i = h.inv.slots[s];
+          if (!i || !filter(i)) break;
+          const n = partial > 0 ? Math.min(i.count, partial) : i.count;
+          partial -= Math.min(partial, n);
+          moved[i.name] = (moved[i.name] ?? 0) + n;
+          h.chest.set(i.name, (h.chest.get(i.name) ?? 0) + n);
+          total += n;
+          h.inv.slots[s] = i.count > n ? { ...i, count: i.count - n } : null;
+        }
+      return Promise.resolve({ ok: true, moved, total, requests: 1, errors: 0 });
+    };
+    const { f, run } = start(h, { route: false });
+    expect(await run).toBe('done');
+    expect(h.chest.get('carrot')).toBe(4 * 64); // before: 4 x 64 - 17, the rest of the first stack kept
+    expect(f.stats.deposited.carrot).toBe(256);
+    expect(h.said[1]).toMatch(/^farm: inventory full, stored 256 carrot in the chest at -4 -60 4 first \(keeping 2 048 carrot to plant\)$/);
+  });
+
+  it('the stacks change on the way (more picked up): the line says what the chest took, not the plan before the walk', async () => {
+    const h = harness();
+    field(h.w, 0, 0, 9, 9, null);
+    h.w.set({ x: -4, y: FEET, z: 4 }, 'chest');
+    for (let i = 0; i < 33; i++) h.inv.add('carrot', 64);
+    h.inv.add('wheat', 160); // 64, 64, 32: no slot free
+    const skills = h.deps.skills;
+    const goto = skills.goto.bind(skills);
+    let walks = 0;
+    skills.goto = (g, o) => {
+      if (g.type === 'getToBlock' && walks++ === 0) h.inv.add('wheat', 5); // drops picked up on the way
+      return goto(g, o);
+    };
+    const { run } = start(h, { route: false });
+    expect(await run).toBe('done');
+    expect(h.chest.get('wheat')).toBe(165);
+    const line = h.said.find((x) => x.startsWith('farm: inventory full'));
+    expect(line).toMatch(/^farm: inventory full, stored (64 carrot, )?165 wheat(, 64 carrot)? in the chest at -4 -60 4 first/); // before: 160 wheat, the plan before the walk
   });
 });
 

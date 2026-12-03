@@ -27,7 +27,7 @@ function exploreAdvice(skip: string): string {
  */
 export function mineShort(s: MineState, block: string, err: string | undefined, explore?: string): string {
   if (s === 'none_left') return explore ? `no more ${block} known near, and ${explore}: ${exploreAdvice(explore)}` : `no more ${block} known near: explore further, or mine elsewhere`;
-  if (s === 'no_pickaxe') return err && !err.startsWith('no pickaxe') && !err.startsWith('no tool') ? `${err}: bring another pickaxe, or mend this one` : `no pickaxe that can mine ${block} is carried: craft or bring one`;
+  if (s === 'no_pickaxe') return err && !err.startsWith('no pickaxe') && !err.startsWith('no tool') ? `${err}: bring another pickaxe, or mend ${/^the \d+ pickaxes /.test(err) ? 'them' : 'this one'}` : `no pickaxe that can mine ${block} is carried: craft or bring one`;
   if (s === 'low_health') return reasonWords('low_health');
   if (err === 'inventory full') return reasonWords('inventory_full');
   return err ?? 'it stopped before the count';
