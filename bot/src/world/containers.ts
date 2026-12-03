@@ -306,7 +306,15 @@ export class Containers {
       if (ok) this.stats.ok++;
       else this.stats.error++;
       if (ok) this.apply(r);
-      else this.log.warn(`item_stack_response ${r.request_id}: ${String(r.status)}`);
+      else {
+        this.log.warn(`item_stack_response ${r.request_id}: ${String(r.status)}`);
+        // Track B25: a refused request says the model and the server differ (a stale stack id, a slot that holds something
+        // else): the server's whole inventory is asked for (world/resync.ts), and requests wait for it. On a test server a
+        // refused hotbar pull left the digger choosing a pickaxe the server did not hold: three digs of a column's block
+        // timed out (`1 restore`), the bot stayed shut in on the column, and scaffold placed in those minutes went out of
+        // a slot the model named wrongly. Only with a resyncer (without one a request would wait for nothing).
+        if (this.inventory.resyncer) this.inventory.requestResync(`the server refused item stack request ${r.request_id} (${String(r.status)})`);
+      }
       this.predicted.delete(r.request_id);
       const fn = this.pending.get(r.request_id);
       if (fn) {

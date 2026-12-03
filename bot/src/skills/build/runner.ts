@@ -34,6 +34,7 @@ import type { NavGoal } from '../nav/goals.ts';
 import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
+import { DEFAULT_THROWAWAY } from '../nav/actions.ts'; // Track B25: what a walk's pillar may place
 import { blockMining, toolOf } from '../../data/mining.ts';
 import { canHarvest } from '../dig/breakTime.ts';
 import { maxDurability } from '../survival/tools.ts';
@@ -500,6 +501,8 @@ export class BuildRunner implements BuildWork {
   }
   /** Track B3: a round was asked for SCAFFOLD_PICK and none harvests the scaffold kind yet (asked once until one does). */
   private toolAsked = false;
+  /** Track B25: the scaffold kind the tool was asked for (a tool the wear rule lets dig it ends the ask). */
+  private toolKind: string | undefined;
   /** Track B21: the scaffold blocks are dug with the tool kept back for mending (none other could be got: keptTool). */
   private keptDig = false;
 
@@ -870,7 +873,9 @@ export class BuildRunner implements BuildWork {
       }
       peak = Math.max(peak, out);
     }
-    if (digs === 0 || !this.toolAsked) return { items, scaffolds: peak, seq };
+    // (Track B25: nor once a tool the wear rule lets dig the kind is carried: the round brought one, a later toolRestock
+    // ends the ask; before, every round until then asked SCAFFOLD_PICKS more on top of the fresh ones carried)
+    if (digs === 0 || !this.toolAsked || (this.toolKind !== undefined && this.d.harvests?.(this.toolKind))) return { items, scaffolds: peak, seq };
     // the ones carried are worn (none harvests the kind) and the bill would count them as had: that many more
     const n = Math.min(SCAFFOLD_PICKS, Math.ceil(digs / (maxDurability(SCAFFOLD_PICK) ?? 131))) + this.d.inventory.count(SCAFFOLD_PICK);
     return { items, scaffolds: peak, tool: { item: SCAFFOLD_PICK, n }, seq };
@@ -1846,6 +1851,9 @@ export class BuildRunner implements BuildWork {
     const lo = { x: Math.min(...all.map((c) => c.x)) - 3, y: Math.min(...all.map((c) => c.y)) - 1, z: Math.min(...all.map((c) => c.z)) - 3 };
     const hi = { x: Math.max(...all.map((c) => c.x)) + 3, y: Math.max(...all.map((c) => c.y)) + 2, z: Math.max(...all.map((c) => c.z)) + 3 };
     const scan = (hi.x - lo.x + 1) * (hi.y - lo.y + 1) * (hi.z - lo.z + 1) <= CLIMB_SCAN_MAX;
+    // (Track B25: every kind a walk's pillar may place, not only the build's scaffold kinds: a pillar of the navigator's
+    // own throwaway kinds was left standing; the build's own blocks it no longer places, BotSkills.noPillar)
+    const kinds = new Set<string>([...THROWAWAY_BLOCKS, ...DEFAULT_THROWAWAY]);
     const throwaway = (): Cell[] => {
       const out: Cell[] = [];
       if (!scan) return out;
@@ -1853,7 +1861,7 @@ export class BuildRunner implements BuildWork {
         for (let x = lo.x; x <= hi.x; x++) {
           for (let z = lo.z; z <= hi.z; z++) {
             const b = this.d.blockAt({ x, y, z });
-            if (b && THROWAWAY_BLOCKS.includes(blockId(b.name))) out.push({ x, y, z });
+            if (b && kinds.has(blockId(b.name))) out.push({ x, y, z });
           }
         }
       }
@@ -2306,6 +2314,14 @@ export class BuildRunner implements BuildWork {
    * `restock:` for SCAFFOLD_PICK, once until a tool harvests the kind again (a round that brought none goes on by hand).
    */
   private toolRestock(kind: string): string | undefined {
+    // Track B25: a tool the wear rule lets the digger use harvests it: no more ask, and the kept tool rests (before, once
+    // the kept tool had dug, the ask stayed on for the whole section and every round brought SCAFFOLD_PICKS more: a live
+    // map art carried 9 stone pickaxes)
+    if (this.d.harvests?.(kind)) {
+      this.toolAsked = false;
+      this.keptDig = false;
+      return undefined;
+    }
     if (this.harvested(kind)) {
       if (!this.keptDig) this.toolAsked = false;
       return undefined;
@@ -2314,6 +2330,7 @@ export class BuildRunner implements BuildWork {
       const r = this.askRestock([SCAFFOLD_PICK]);
       if (r) {
         this.toolAsked = true;
+        this.toolKind = kind; // Track B25
         this.log.info(`build: no tool I carry digs ${kind} (the scaffold blocks): a fetch round for ${SCAFFOLD_PICK}`);
         return r;
       }

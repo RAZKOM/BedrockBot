@@ -748,6 +748,14 @@ function fullWhy(free: number, command: string, slots: number, now: FetchNow): s
   return `my inventory is full (${free} free slot${free === 1 ? '' : 's'}${boxes}) and the home chests are full: ${command} needs ${slots + FETCH_FREE_MIN - 1} (give me an empty shulker box, or room in a chest at home)`;
 }
 
+/**
+ * Track B25: a round's stop when the kind the runner is out of is loose in the home chests and no slot takes it (nothing
+ * to stow or park): the words `my inventory is full` make the round make room at home (decision 0167) and try again.
+ */
+export function noRoomFor(free: number, item: string, home: number): string {
+  return `my inventory is full (${free} free slot${free === 1 ? '' : 's'}): no slot for the ${item} the build is out of (the home chests hold ${home})`;
+}
+
 export function inventoryFullWhy(command: string, boxes: boolean): string {
   return `my inventory is full (0 free slots${boxes ? ', and nothing finished goes into my boxes' : ''}): !${command} needs room (give me an empty shulker box or take some items)`;
 }
@@ -1125,11 +1133,17 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
     // (on the Realm a round of 75 kinds with 4 free slots was 3 kinds a pair until its 40 commands ran out)
     const classSlots = b.bring.filter((x) => inputs.has(x.item) === forCraft && (homeLoose.get(x.item) ?? 0) > 0).reduce((a, x) => a + newSlots(x.item, Math.min(x.n, homeLoose.get(x.item) ?? 0)), 0);
     const stowAfter = !forCraft && boxes && !now.noStow && keepFree === HOME_TAKE_FREE && (now.boxRoom ?? 0) > 0 && (now.boxRoom ?? 0) >= free && classSlots > free - keepFree - making;
-    const keep = forCraft ? Math.max(FETCH_FREE_MIN, keepFree) : stowAfter ? 0 : keepFree;
+    let keep = forCraft ? Math.max(FETCH_FREE_MIN, keepFree) : stowAfter ? 0 : keepFree;
     let left = Math.max(0, free - keep - making);
     // (Track B15: the asked kind gets a slot before what the crafts will make: on the Realm kit a section's first round
     // with 3 free slots kept them for 1 jungle_slab, took no stone and ended stuck)
-    if (first && left <= 0 && free - keep > 0) left = 1;
+    // (Track B25: and before the slots kept for a box's stack (takeFree's UNBOX_FREE): the runner is out of the asked
+    // kind now, so it gets one slot while HOME_TAKE_FREE stay free. On the Realm a map art's rounds at the site with 2
+    // free slots and a boxed kind in the bill took nothing (`done in 0 commands`) 45 times in 2.5 h)
+    if (first && left <= 0 && free - Math.min(keep, HOME_TAKE_FREE) > 0) {
+      left = 1;
+      keep = Math.min(keep, HOME_TAKE_FREE);
+    }
     const want: Record<string, number> = {};
     const list = first ? [...b.bring.filter((x) => x.item === first), ...b.bring.filter((x) => x.item !== first)] : b.bring;
     for (const x of list) {
@@ -1155,7 +1169,21 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
       const fit = Math.max(1, free - keepFree);
       const atHome = Math.min(x.n, now.homeLoose?.get(it) ?? 0);
       // (the take of its class with it first: the other kinds ride along, no command of its own)
-      if (atHome > 0) return homeTake(inputs.has(it), it);
+      if (atHome > 0) {
+        const t = homeTake(inputs.has(it), it);
+        if (t) return t;
+        // Track B25: no slot for it (HOME_TAKE_FREE or fewer free): room first, by the boxes, the park of what the bill
+        // does not use (the build's own items too), else a stop that says the inventory is full, for the round to make
+        // room at home (decision 0167) and take it then. Before, the round fell through to `done` with nothing taken,
+        // the build `went on without` the kind home held and asked again a column later.
+        const s0 = roomStow(it);
+        if (s0) return s0;
+        if (now.park && !now.noPark) {
+          const items = deadWeight(b, { ...now, room: true }).items.filter((k) => k !== it);
+          if (items.length) return { kind: 'park', items };
+        }
+        return { kind: 'stuck', why: noRoomFor(free, it, now.homeLoose?.get(it) ?? 0) };
+      }
       return { kind: 'run', command: `bring ${it} ${held(now, it) + Math.min(x.n, fit * st)} home` };
     }
     const g = b.get.find((q) => q.item === it);

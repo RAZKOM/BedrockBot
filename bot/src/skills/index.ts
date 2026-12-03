@@ -225,7 +225,7 @@ export class BotSkills implements Skills {
             // a scaffold walk places the kinds that come back when dug again (scaffoldItems)
             {
               const hook = this.navHook;
-              const kinds = hook ? this.scaffoldItems() : [...(opts.actions?.throwawayItems ?? DEFAULT_THROWAWAY)];
+              const kinds = (hook ? this.scaffoldItems() : [...(opts.actions?.throwawayItems ?? DEFAULT_THROWAWAY)]).filter((k) => !this.noPillar?.(k)); // (Track B25)
               if (hook && kinds.length === 0) return Promise.resolve({ ok: false as const, reason: 'no_scaffold_item' });
               const before = this.world.blockAt?.(p);
               const wasFree = !!before && before.boxes.length === 0 && before.name !== 'unknown'; // only a cell free before the click is ever ours
@@ -672,6 +672,14 @@ export class BotSkills implements Skills {
   /** the builder's column (commands-build.ts): the bot stands on one of its scaffold blocks. */
   perch: (() => boolean) | undefined;
 
+  /**
+   * Track B25: kinds no walk's pillar or scaffold may place (commands-build.ts: a running build's own blocks that are no
+   * scaffold kind of the build). On a test server a build's climb out of a pocket pillared with 2 of a map art's stone (a
+   * default throwaway kind, held in the hand), which the build's scan for its scaffold kinds never found: the art ended
+   * 2 short.
+   */
+  noPillar: ((name: string) => boolean) | undefined;
+
   /** On pending scaffold, or digging down from it: combat strikes but does not move, flee comes down first. */
   onScaffold(): boolean {
     if (this.descent || this.perch?.()) return true;
@@ -764,7 +772,7 @@ export class BotSkills implements Skills {
   scaffoldItems(): string[] {
     const inv = this.world.inventory;
     if (!inv) return [];
-    const carried = this.throwawayItems.filter((n) => this.throwawayCount([n]) > 0);
+    const carried = this.throwawayItems.filter((n) => this.throwawayCount([n]) > 0 && !this.noPillar?.(n)); // (Track B25: never a build's own block)
     const ok = this._digger ? (it: ItemStack) => this._digger!.toolOk(it) : () => true; // worn tools count as an empty hand
     const tools = [null, ...inv.slots.slice(0, 9).map((s) => (s && ok(s) ? s.name : null))];
     const rank = (name: string): { harvest: boolean; ticks: number } => {

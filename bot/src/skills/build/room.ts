@@ -61,6 +61,21 @@ export function spareTools(slots: readonly (RoomSlot | null | undefined)[], kept
 }
 
 /**
+ * Track B25: the inventory slots of tools worn to the wear limit (`worn`: the survival kit's rule, the digger takes them
+ * for an empty hand) that have no Mending: no use left to the build, they only hold slots. Never armour, the elytra,
+ * buckets, a shulker box or the flight kit; `kept` slots are never named.
+ */
+export function wornTools(slots: readonly (RoomSlot | null | undefined)[], worn: (s: RoomSlot) => boolean, kept: ReadonlySet<number> = new Set()): number[] {
+  const out: number[] = [];
+  slots.slice(0, 36).forEach((s, i) => {
+    if (!s || s.count <= 0 || kept.has(i) || isShulkerBox(s.name) || isFlightKitItem(s.name) || !TOOL.test(s.name)) return;
+    if (durabilityLeft({ name: s.name, damage: s.damage ?? 0 }) === undefined || hasMending(s)) return;
+    if (worn(s)) out.push(i);
+  });
+  return out;
+}
+
+/**
  * decision 0167: the carried boxes a round may put away whole: holding something, nothing `soon` names (the next
  * sections' kinds), not named, not a kind `own` names (a box the build places); the fullest first.
  */

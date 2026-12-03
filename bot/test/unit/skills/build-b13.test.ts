@@ -428,6 +428,35 @@ describe('back into the build after a trip (Track B13)', () => {
     expect(r.scaffoldCells()).toHaveLength(2);
   });
 
+  it('Track B25: a climb that pillared with a kind of the navigator (andesite) finds those blocks too, and they are dug at the end', async () => {
+    const w = new FlatWorld();
+    platform(w);
+    const bot: FakeBot = new FakeBot(w, new FakeInventory({ stone: 8, dirt: 2, andesite: 16 }), { x: 0.5, y: F, z: 0.5 }, { unreachable: fromTheGround(() => bot) });
+    const base = bot.deps();
+    const out: string[] = [];
+    const r = new BuildRunner(placePlan(posts(6)), {
+      ...base,
+      goto: (g, o) => {
+        if (!o?.allowPlace) return base.goto(g, o);
+        for (const y of [F, F + 1]) {
+          w.set({ x: 3, y, z: 1 }, 'andesite');
+          bot.inv.add('andesite', -1);
+        }
+        const to = g.type === 'any' ? g.goals[0]! : g;
+        if (to.type === 'block') bot.feet = { x: to.p.x + 0.5, y: to.p.y, z: to.p.z + 0.5 };
+        return Promise.resolve({ ok: true });
+      },
+      scaffoldAt: (c, up) => void (up && out.push(`${c.x},${c.y},${c.z}`)),
+      planAgain: () => false,
+    });
+    r.afterTrip();
+    expect(await r.run()).toEqual({ state: 'done' });
+    expect(r.stats.placed).toBe(6);
+    // before: the scan knew the build's scaffold kinds only, and the two andesite stood for good
+    expect(out.sort()).toEqual([`3,${F + 1},1`, `3,${F},1`].sort());
+    expect(r.scaffoldCells()).toHaveLength(2);
+  });
+
   it('the job: back from a round with no walk to the cell it left: it climbs back with scaffold blocks, no plan from outside; the blocks are dug at the end', async () => {
     const w = new FlatWorld();
     platform(w);
