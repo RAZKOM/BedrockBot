@@ -1244,6 +1244,109 @@ build-height `scaffold`: a pillar of 8, 2 scaffolds placed and 2 removed, nothin
 - The shortage check counts the home chests by the memory of their last read; a chest not read since it changed is
   counted as it was.
 
+## A fetch round never runs empty (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md) addendum)
+
+### The round at the site
+
+The round's first take is the kind the runner ran out of (the asked kind). Before, that take kept as many slots free as
+the round's other steps (`UNBOX_FREE` 5 when a kind of the bill sits in a carried box and the boxes have no room, else
+`HOME_TAKE_FREE` 1): with fewer free slots it took nothing, no stow or park was planned, and the bill ended `done`
+by its round rule ("what fits came"). The round logged `done in 0 commands`, `went on without` the kind, and the build
+climbed the next column and ran out again. Now (skills/build/bill.ts `nextFetchStep`, chat/commands-build.ts):
+
+1. the asked kind gets one slot while `HOME_TAKE_FREE` stay free, whatever the other steps keep;
+2. with no slot for it the round stows, else parks what the round does not use, else stops for room:
+   `my inventory is full (1 free slot): no slot for the gray_terracotta the build is out of (the home chests hold 1463)`;
+3. a round about to start with fewer than `UNBOX_MIN` (3) free slots for a kind home holds makes room at home first
+   ("Room at home"), so the take keeps the reserve a stack out of a box needs;
+4. a round that stopped for room and made it goes round once more; one that made none stops with why, as an alert;
+5. a round that did nothing while short of room and out of a kind home holds is a stop for room, never `went on
+   without` it.
+
+### The loop guard
+
+Three fetch rounds in a row (`LOOP_ROUNDS`) with nothing placed after any of them (the done count unchanged when the
+next round starts) stop the build before the fourth, as an alert: `3 fetch rounds in a row and nothing placed after
+any of them (out of ...): stopped instead of going round again; !build resume tries again`. Food rounds do not count.
+
+### The tools a build carries
+
+- The scaffold tool ask (Track B9) ends once a tool the wear rule lets dig the scaffold kind is carried. Before, once
+  the tool kept for mending had dug, the ask stayed on for the rest of the section and every round asked
+  `SCAFFOLD_PICKS` more on top of the fresh ones carried (on the Realm 2, 4, 5 and 7 stone pickaxes, 9 carried).
+- At home, every round puts the tools worn to the wear limit with no Mending into the home chests
+  (`room.ts wornTools`): the digger no longer takes them, they only hold slots. Never armour, the elytra, buckets, a
+  box or the flight kit. In "Room at home" step 4 they go first, before a worse duplicate.
+
+### The trip back
+
+A trip back to the build that flies lands `LAND_MARGIN` outside the build's box (Track B6). The landing was the
+ring's point nearest the bot, so with home a few blocks off the build's edge every trip back landed by home, and the
+build then walked to its section. It is now on the bot's side only when that point is at most `LAND_SLACK` (12)
+blocks farther from the next stand than the ring's point nearest the stand; else it is the point nearest the stand.
+The landing is never up on the build: the ring lies outside the build's box, and its height is the ground's there (the
+highest cell with a solid floor and two free cells over it, looked for from the box's top + 2 down; a floor of leaves
+or a log is passed over, so a tree's crown is not the landing), or the box's bottom where that ground is not loaded.
+The walk from the landing to the stand up on the build is the runner's own, a few blocks.
+The trip's line says both distances: `build: trip back to the build: 115 blocks (115 to the landing off the build, 3
+from the goal): walked (...) in 22 s to ... (off the build), there; 3 blocks from the goal`.
+
+### A refused item stack request
+
+A refused request (an `item_stack_response` with an error status) rolled the model's prediction back and was only
+logged. The server refuses when the model and the world differ (a stale stack id, a slot that holds something else), so
+the model was still wrong after it: on a test server a refused hotbar pull left the digger choosing a pickaxe the
+server did not hold, three digs of a column timed out, the bot was shut in on the column, and placements in those
+minutes went out of slots the model named wrongly. Now every refusal asks the server for the whole inventory
+(world/resync.ts), and requests wait for it.
+
+A walk's pillar (the navigator's place action) never places a block the running build places that is no scaffold kind
+of the build (`BotSkills.noPillar`): the climb out of a pocket had pillared with 2 of the art's stone held in the hand
+(stone is a navigator throwaway kind) and left them. The runner's climb now looks for every kind a pillar may place,
+and the blocks it finds are dug at the end as scaffold.
+
+### Measured (decision 0167 addendum, 2026-12-03, BDS 1.26.60, flat, peaceful)
+
+- e2e build-room `farsite` (a strip 112 x 2 whose west end is 6 blocks from home, 200 gray_terracotta in the home
+  chest, 24 stone in a full carried box, 33 tools: 2 free slots; autoFly on with no elytra and flyMin 20, so every trip
+  goes the build's trip way and walks to its landing): before, the trips back landed 111, 32, 64 and 104 blocks from the
+  next stand (each `walked ... in 1 s ... (off the build)`, at home's end of the strip) and one round went on without
+  the gray_terracotta; done 224 of 224 in 339 s. After (2 of 2 runs): 4 rounds, none `done in 0 commands`, none
+  `went on without`, the trips back 115, 79 and 47 blocks long each ended 3 blocks from the next stand, done 224 of
+  224, blocksdiff 0, in 347 and 350 s (on foot the whole way is the same walk; the time saved is where the trip flies).
+- The same with 1 free slot and a worn second iron pickaxe (`FARSITE_FREE=1`): before, 1 of 6 rounds `done in 0
+  commands`, 1 `went on without`, trips back 111, 111, 32, 64 and 104 from the stand, 394 s; after, 4 rounds, 0 empty,
+  0 `went on without`, trips back 3, 3 and 3 from the stand, 355 s, blocksdiff 0.
+- e2e build-room `refused` (a move sent with a stale stack id): before, the server refused, no resync was asked and none
+  came in 15 s; after, the refusal asked once and the server's whole inventory came 77 to 92 ms later, the model equal
+  to the server's (2 of 2 runs).
+- e2e build-room `fullbox` (decision 0167's case) on this code: done 30 of 30 in 67 s, 0 stops, blocksdiff 0.
+- e2e build-mapart-tall (a water bucket, 21 stacks of cobblestone over the need): 13 fetch rounds, none `went on
+  without`; 4 refused requests, each resynced in about 90 ms, nothing lost, never shut in; the pillars placed 1 790
+  cobblestone and 192 netherrack and no art block; 9 worn stone pickaxes put away at home over 5 rounds (18 to 28 free
+  slots after them); 4 312 cells at 70 min (decision 0167's run, at its average rate, about 4 080). It stopped at 4 461 of 4 484 after
+  79 min, 16 skipped: one pillar under an overhang of the art was refused 3 times (`in_body`: the jump did not rise, its
+  column dug again each time with its drops 14 below the stand, 1 picked up), and home's cobblestone ran out at round 11
+  (decision 0167's run left 1 230 scaffold blocks hidden under the art, as this one did). Rounds 12 and 13 had 0
+  commands (home held none, the bill had nothing to fetch) and the loop guard stopped the build with its line.
+
+### Still missing (decision 0167 addendum)
+
+- No Realm run. The empty round of the Realm (a boxed kind in the bill, 2 free slots) is shown by the unit tests; the
+  e2e strip shows it with 1 free slot only (at 2 the base code's bill there named no boxed kind).
+- The loop guard counts the cells done; a round that brought the kind but placed nothing because the cells wait for
+  something else (a support, a box step) is counted as idle too.
+- The worn-tool park runs only within reach of home (`HOME_NEAR`); a tool that wears out far from home is carried until
+  the next round at home.
+- `LAND_SLACK` is a fixed 12 blocks; a build whose ring point by the stand has no flat ground lands where `landOff`'s
+  ground search puts it, as before.
+- A refused request asks for the whole inventory every time; a run of refusals is bounded by the resync's own wait
+  (one ask a `RESYNC_WAIT_MS`), not counted further.
+- A round for a kind home holds none of, with nothing for the bill to fetch, still runs with 0 commands; the loop guard
+  ends it after `LOOP_ROUNDS`, with its own line, not one that names the empty chests.
+- A pillar whose jump an overhang stops (`in_body` three times) is skipped and tried again by the sweeps; the column
+  it dug each time drops its blocks out of reach, so a retried pillar eats scaffold blocks.
+
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 
 A build of hours must never starve the bot. The food stock ([food.md](food.md) "What it does by itself") refills only

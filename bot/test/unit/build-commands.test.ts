@@ -11,7 +11,7 @@ import type { Logger } from '../../src/log.ts';
 import { connectAndSpawn, setup } from './connection-fakes.ts';
 import { buildRuns } from '../../src/chat/commands-home.ts';
 import { BUILD_ALERT, BUILD_START, BuildController, FetchProcess, filesLines, HANDED_PASSES, kitItem, LAND_MARGIN, landOff, pickUpPasses, REFUSED_KEEP_MS, stepCommand, unknownLines, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
-import { billOf, inventoryFullWhy, nextFetchStep, type Bill } from '../../src/skills/build/bill.ts';
+import { billOf, freeSlotsOf, inventoryFullWhy, nextFetchStep, type Bill } from '../../src/skills/build/bill.ts';
 import { withoutMissing } from '../../src/skills/build/skip.ts';
 import { resolveBringItem } from '../../src/skills/home/bring.ts';
 import type { Cell } from '../../src/skills/build/types.ts';
@@ -1598,6 +1598,98 @@ describe('carried shulker boxes (Track B4)', () => {
       // never the box of logs the build uses, never a tool of the kit (each is the only one of its item)
       expect(parkedSlots.every((n) => n.endsWith('_shulker_box') && n !== 'undyed_shulker_box')).toBe(true);
       expect(parkedSlots.length).toBeGreaterThanOrEqual(5);
+    });
+
+    // Track B25: on the Realm 45 rounds `done in 0 commands; 2 free slots after it` while home held the kind the runner
+    // was out of; each `went on without` it, and the build climbed, ran out again and asked again
+    describe('Track B25: a round never runs empty', () => {
+      const colours = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'black', 'undyed'];
+      const tools = ['diamond_sword', 'diamond_axe', 'diamond_shovel', 'diamond_hoe', 'iron_sword', 'iron_axe', 'iron_shovel', 'iron_hoe', 'golden_sword', 'golden_axe', 'golden_pickaxe', 'stone_sword', 'stone_axe', 'wooden_sword', 'wooden_axe', 'wooden_hoe', 'iron_pickaxe', 'golden_hoe'];
+      // a floor of 40 x 10 gray_terracotta (a job in rounds), home holding it; the inventory: dirt, 16 full boxes of
+      // gunpowder and 18 tools of the kit, 1 free slot
+      const setup = (rooms: boolean) => {
+        const t = parkHost(hut);
+        t.bot.inv.items.clear();
+        t.bot.inv.add('dirt', 16);
+        for (const c of colours) t.bot.inv.add(`${c}_shulker_box`, 1);
+        for (const k of tools) t.bot.inv.add(k, 1);
+        t.inBoxes.clear();
+        t.state.carried = 0;
+        t.homeLeft.set('gray_terracotta', 1000);
+        const slots = () => t.h.slots!();
+        // the home chests' take (the live bot's logistics take, not `!bring`): what fits in the free slots past keepFree
+        t.h.homeLoose = () => new Map([...t.homeLeft].filter(([, n]) => n > 0));
+        t.h.takeHome = (want, _c, keepFree) => {
+          const taken: Record<string, number> = {};
+          for (const [k, n] of Object.entries(want)) {
+            const room = Math.max(0, freeSlotsOf(slots()) - keepFree) * 64 + (t.bot.inv.count(k) > 0 ? 64 - (t.bot.inv.count(k) % 64 || 64) : 0);
+            const m = Math.min(n, t.homeLeft.get(k) ?? 0, room);
+            if (m <= 0) continue;
+            t.homeLeft.set(k, (t.homeLeft.get(k) ?? 0) - m);
+            t.bot.inv.add(k, m);
+            taken[k] = m;
+          }
+          return Promise.resolve({ taken, chests: 1 });
+        };
+        const lines: string[] = [];
+        t.h.log = { ...silentLogger, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
+        const bx = t.h.boxes!()!;
+        t.h.boxes = () => ({ ...bx, list: () => slots().flatMap((s, i) => (s?.name.endsWith('shulker_box') ? [{ slot: i, name: s.name, contents: { gunpowder: 1728 }, used: 27, named: false }] : [])) });
+        if (rooms)
+          t.h.parkSlots = (ix) => {
+            const parked: Record<string, number> = {};
+            for (const i of ix) {
+              const s = slots()[i];
+              if (!s) continue;
+              t.bot.inv.add(s.name, -s.count);
+              parked[s.name] = s.count;
+            }
+            return Promise.resolve({ parked });
+          };
+        return { t, lines, slots };
+      };
+
+      it('1 free slot: the round makes room at home and takes the kind; the build finishes (before: rounds of 0 commands)', async () => {
+        const { t, lines, slots } = setup(true);
+        expect(freeSlotsOf(slots())).toBe(1);
+        const c = new BuildController(t.h);
+        await cmd(c, `floor 0 ${F} 10 39 19 gray_terracotta fetch`);
+        await until(() => t.pm.userProcesses().length === 0 && t.said.some((l) => / done, | stopped|fetch round \d+:/.test(l)));
+        await until(() => t.pm.userProcesses().length === 0);
+        const all = t.said.join(' | ');
+        expect(lines.filter((l) => l.includes('done in 0 commands')).length).toBe(0);
+        expect(lines.filter((l) => l.includes('went on without gray_terracotta')).length).toBe(0);
+        expect(all).toMatch(/made room at home: put a full \w+_shulker_box/);
+        expect(all).toMatch(/build floor 40x10 gray_terracotta: done, 400 \/ 400 placed/);
+      });
+
+      it('a round at home puts a tool worn to the wear limit with no Mending into the chests (before: carried for good)', async () => {
+        const { t, lines } = setup(true);
+        t.bot.inv.add('golden_hoe', -1);
+        t.bot.inv.add('stone_pickaxe', 1); // (worn out by the predicate below: the survival kit's rule)
+        t.h.worn = (s) => s.name === 'stone_pickaxe';
+        t.h.home = () => ({ x: Math.floor(t.bot.feet.x), y: Math.floor(t.bot.feet.y), z: Math.floor(t.bot.feet.z) }); // (always at home)
+        const c = new BuildController(t.h);
+        await cmd(c, `floor 0 ${F} 10 39 19 gray_terracotta fetch`);
+        await until(() => t.pm.userProcesses().length === 0 && t.said.some((l) => / done, | stopped|fetch round \d+: (?!made room)/.test(l)));
+        await until(() => t.pm.userProcesses().length === 0);
+        expect(t.bot.inv.count('stone_pickaxe')).toBe(0);
+        expect(lines.some((l) => /put 1 worn stone_pickaxe \(no use left, no Mending\) into the chests at home|1 worn stone_pickaxe \(no use left, or a better one kept\)/.test(l))).toBe(true);
+        expect(t.said.join(' | ')).toMatch(/build floor 40x10 gray_terracotta: done, 400 \/ 400 placed/);
+      });
+
+      it('1 free slot and nothing to put away: one stop that says why (before: up to 100 rounds of 0 commands)', async () => {
+        const { t, lines } = setup(false);
+        const tags = tagged(t);
+        const c = new BuildController(t.h);
+        await cmd(c, `floor 0 ${F} 10 39 19 gray_terracotta fetch`);
+        await until(() => t.pm.userProcesses().length === 0 && t.said.length > 0);
+        expect(lines.filter((l) => l.includes('done in 0 commands')).length).toBe(0);
+        const stop = t.said.find((l) => /fetch round \d+: /.test(l));
+        expect(stop).toMatch(/fetch round 1: my inventory is full \(1 free slot\): no slot for the gray_terracotta the build is out of \(the home chests hold \d+\)/);
+        expect(tags.find(([l]) => l === stop)?.[1]).toEqual(BUILD_ALERT);
+        expect(lines.filter((l) => l.includes('done in 0 commands'))).toEqual([]);
+      });
     });
 
     it('a kind home and the bot hold too few of is said once as an alert when known; the build goes on; a box lost is an alert with what it held', async () => {

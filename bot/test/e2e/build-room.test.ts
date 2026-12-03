@@ -15,8 +15,14 @@
 //           loose: the home chore's unload leaves the build's boxes empty and its blocks out of every box
 //   mine    a build stopped after its stone floor, the stone it carried gone, resumed: its round's `!get cobblestone`
 //           mines a stone patch off the site, never the build's own floor
+//   farsite (Track B25) 2 free slots, the kind at home, a strip whose far end is over 100 blocks from home: no round
+//           ends with 0 commands or goes on without the kind, every trip back lands by its section, the build is done
+//           (autoFly on, flyMin 20: every trip goes the build's trip way; FARSITE_FREE=1: 1 free slot and a worn spare
+//           pickaxe, the round makes room at home first)
 //   BUILD_ROOM=1        run it (with BDS_E2E=1)
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|chore|mine)
+//   refused (Track B25) a refused item stack request (a move with a stale stack id) asks the server for the whole
+//           inventory, and the model matches the server after it
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,6 +34,7 @@ import { homeControlOf } from '../../src/chat/commands-home.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { writeSchem, type JavaCell } from '../../src/skills/build/formats/schem.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
+import { Containers } from '../../src/world/containers.ts';
 import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
 
 const F = FEET_Y;
@@ -265,6 +272,112 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
       await idle(b, 'the stop over').catch(() => undefined);
     }
   }, 900_000);
+
+  // Track B25: on the Realm's map art, 150 blocks from home with 1 or 2 free slots, 45 rounds ended `done in 0 commands`
+  // while home held the kind the runner was out of, and every trip back landed by home (a few blocks off the art's edge),
+  // the build then walking 130 blocks to its section. Here a strip 112 long whose west end is 6 blocks from home, the
+  // gray_terracotta at home, the strip's stone end in a full carried box, 33 tools: 2 free slots. autoFly on (no elytra:
+  // a trip walks to its landing, as the Realm's did in 0 s).
+  it.skipIf(!want('farsite'))('farsite: 2 free slots, the kind at home, the far end over 100 blocks out: no empty round, every trip back lands by its section, done', async () => {
+    const b = bot!;
+    const LEN = 112;
+    const site = { x: L.home.x + 6, y: F, z: L.home.z + 4 };
+    for (let x = 0; x < LEN + 28; x += 28) await clearArea(b.truth, { x: site.x + x, z: site.z }, 14, 6);
+    await freshSite(b); // (after: the strip's clearing takes the home chest away)
+    const cells: JavaCell[] = [];
+    for (let x = 0; x < LEN; x++) {
+      cells.push({ pos: { x, y: 0, z: 0 }, java: 'gray_terracotta' });
+      cells.push({ pos: { x, y: 0, z: 1 }, java: x >= LEN - 24 ? 'stone' : 'gray_terracotta' });
+    }
+    const gray = cells.filter((x) => x.java === 'gray_terracotta').length;
+    const size = { x: LEN, y: 1, z: 2 };
+    writeFileSync(join(builds, 'farstrip.schem'), writeSchem(size, cells, 3));
+    for (let left = gray + 16; left > 0; left -= 64) await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'gray_terracotta', Math.min(64, left), 1]);
+    await carryBox(b, { x: L.home.x + 4, y: F, z: L.home.z - 4 }, 'white', [['stone', 64], ...Array.from({ length: 26 }, (): [string, number] => ['gunpowder', 64])]);
+    for (const t of [...TOOLS, 'netherite_sword', 'netherite_axe', 'netherite_hoe']) await b.truth.ok('give', [b.name, t, 1]);
+    // (FARSITE_FREE=1: a worn second iron pickaxe without Mending too, 1 free slot: the round makes room at home first)
+    const free1 = process.env.FARSITE_FREE === '1';
+    if (free1) await b.truth.ok('givedamaged', [b.name, 'iron_pickaxe', 200, 1]);
+    const want0 = free1 ? 1 : 2;
+    await until(() => (free(b) === want0 ? true : undefined), 10_000, `${want0} free slots`);
+    await teleport(b, centre(L.home));
+    await sleep(1500);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+    say(`farsite: kit ${free(b)} free | ${slotsLine(b)}`);
+    const fly0 = b.settings.get('autoFly');
+    const flyMin0 = b.settings.get('flyMin');
+    b.settings.set('flyMin', 20); // (every trip past 20 blocks goes the build's trip way, with its landing and its line)
+    b.settings.set('autoFly', true);
+    const label = `file farstrip at ${site.x} ${site.y} ${site.z}`;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const fetchFrom = b.build.fetched.length;
+    const t0 = Date.now();
+    try {
+      await b.command(`!build file farstrip ${site.x} ${site.y} ${site.z} fetch`);
+      const end = await until(() => b.said.slice(from).find((x) => (x.startsWith(`build ${label}:`) && !/: (fetching|fetch round \d+: made room)/.test(x)) || /^build: (nothing fetched|fetch for .* stopped)/.test(x)), 1_500_000, 'the end line', 1000);
+      await idle(b, 'the build over');
+      const s = (Date.now() - t0) / 1000;
+      const cmp = await compare(b, size, cells, site);
+      const logs = b.logs.slice(logFrom);
+      const rounds = logs.filter((l) => /build: fetch round \d+ for .* done in \d+ commands/.test(l));
+      const empty = rounds.filter((l) => l.includes('done in 0 commands')).length;
+      const without = logs.filter((l) => l.includes('went on without')).length;
+      const backs = logs.filter((l) => l.includes('build: trip back to the build: '));
+      const leftOf = (l: string): number => Number(/; (-?\d+) blocks from the goal$/.exec(l)?.[1] ?? NaN);
+      const lefts = backs.map(leftOf);
+      say(`farsite: ${end} (${s.toFixed(0)} s); ${rounds.length} rounds, ${empty} of 0 commands, ${without} went on without; trips back ${backs.length}, blocks from the goal after each ${JSON.stringify(lefts)}; blocksdiff ${cmp.diffs} of ${cmp.compared}; ${free(b)} free at the end; fetch steps ${b.build.fetched.slice(fetchFrom).join(' | ')}`);
+      say(`farsite: trips ${backs.join(' || ')}`);
+      say(`farsite: rounds ${rounds.join(' || ')}`);
+      say(`farsite: replies ${b.said.slice(from).join(' || ')}`);
+      expect(empty).toBe(0);
+      expect(without).toBe(0);
+      expect(end).toMatch(/: done, /);
+      expect(placedOf(end)).toBe(2 * LEN);
+      expect(cmp.diffs).toBe(0);
+      for (const l of lefts) expect(l).toBeLessThanOrEqual(12);
+    } finally {
+      b.settings.set('autoFly', fly0);
+      b.settings.set('flyMin', flyMin0);
+      await b.command('!build stop').catch(() => undefined);
+      await idle(b, 'the stop over').catch(() => undefined);
+      for (let x = 0; x < LEN + 28; x += 28) await clearArea(b.truth, { x: site.x + x, z: site.z }, 14, 6).catch(() => undefined);
+    }
+  }, 1_800_000);
+
+  // Track B25: after a refused hotbar move (B24's tall art) the model was wrong: the digger chose a pickaxe the server did
+  // not hold, three digs timed out and the bot was shut in. A refusal forced here: a move of more than the slot holds.
+  it.skipIf(!want('refused'))('refused: a refused item stack request asks the server for the whole inventory; the model matches it after', async () => {
+    const b = bot!;
+    await freshSite(b);
+    const w = b.built.mobility!.world;
+    await b.truth.ok('give', [b.name, 'cobblestone', 10]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await until(() => (w.inventory.count('cobblestone') === 10 && w.inventory.count('stone_pickaxe') === 1 ? true : undefined), 10_000, 'the items');
+    const slot = w.inventory.slots.findIndex((s) => s?.name === 'cobblestone');
+    const to = w.inventory.slots.slice(9, 36).findIndex((s) => !s) + 9;
+    const ctr = new Containers(b.conn, w.inventory);
+    const asked0 = w.resync.stats.asked;
+    const resynced0 = w.resync.stats.resynced;
+    try {
+      // a stale stack id in the model (as after a move the model missed): the server refuses the move
+      const held = w.inventory.slots[slot] as { stackId?: number };
+      const id0 = held.stackId;
+      held.stackId = (id0 ?? 0) + 100_000;
+      const r = await ctr.move({ window: 0, slot }, { window: 0, slot: to }, 5);
+      say(`refused: move ok ${r.ok} (${r.ok ? "" : r.reason}), stack id ${id0} sent as ${(id0 ?? 0) + 100_000}; resync asked ${w.resync.stats.asked - asked0}`);
+      await until(() => (w.resync.stats.resynced > resynced0 && w.inventory.unsure === undefined ? true : undefined), 15_000, 'the resync');
+      const inv = await b.truth.ok<{ counts: Record<string, number> }>('inv', [b.name]);
+      const model: Record<string, number> = {};
+      for (const s of w.inventory.slots.slice(0, 36)) if (s) model[s.name] = (model[s.name] ?? 0) + s.count;
+      say(`refused: move ok ${r.ok} (${r.ok ? "" : r.reason}); resync asked ${w.resync.stats.asked - asked0}, resynced ${w.resync.stats.resynced - resynced0} in ${w.resync.stats.lastMs} ms; model ${JSON.stringify(model)}; server ${JSON.stringify(inv.counts)}`);
+      expect(r.ok).toBe(false);
+      expect(w.resync.stats.asked - asked0).toBeGreaterThanOrEqual(1);
+      expect(model).toEqual(Object.fromEntries(Object.entries(inv.counts).map(([k, n]) => [k.replace(/^minecraft:/, ''), n])));
+    } finally {
+      ctr.dispose();
+    }
+  }, 120_000);
 
   it.skipIf(!want('chore'))("chore: a stopped build, the home unload: the build's boxes stay empty, its blocks out of every box", async () => {
     const b = bot!;

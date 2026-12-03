@@ -37,7 +37,7 @@ import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildB
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
-import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, noRoomFor, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
@@ -64,7 +64,7 @@ import { sourceRecords } from '../skills/home/bring.ts';
 import { supplyOf } from '../skills/supply/supply.ts'; // Track BJ
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the scaffold tool
-import { keptForMending, usableSlots } from '../skills/items/wear.ts';
+import { isWorn, keptForMending, usableSlots } from '../skills/items/wear.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { junkPickup, type JunkItem, type JunkOptions } from '../skills/inventory/junk.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
@@ -83,7 +83,7 @@ import { smeltControlOf } from './commands-smelt.ts';
 import { groundTop, standsAbove } from '../skills/build/mapart.ts'; // Track B7, B8
 import { worldSource } from '../skills/terrain/query.ts'; // Track B7
 import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skills/build/kept.ts'; // Track F23
-import { boxStacks, spareTools, wholeBoxes, type RoomBox } from '../skills/build/room.ts'; // decision 0167
+import { boxStacks, spareTools, wholeBoxes, wornTools, type RoomBox } from '../skills/build/room.ts'; // decision 0167
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
 import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot's own named boxes
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
@@ -258,6 +258,8 @@ export interface BuildHost {
    * spare tool), as the caller stands; what moved by item.
    */
   parkSlots?(slots: readonly number[], cancelled: () => boolean): Promise<{ parked: Record<string, number>; reason?: string }>;
+  /** Track B25: a carried tool worn to the wear limit (the survival kit's rule: the digger takes it for an empty hand). */
+  worn?: (s: Pick<ItemStack, 'name' | 'count'> & { damage?: number | undefined }) => boolean;
   /**
    * Track F23 (decision 0143): the inventory slots that are no material (skills/build/kept.ts: the fireworks box, a named
    * box, a box that holds items, the flight kit, the tools). `inventory` counts without them; the bill says them.
@@ -421,6 +423,8 @@ export const SAFE_EDGE = 3;
 export const SLOT_MARGIN = 4;
 /** Track B3: fetch rounds a build runs at most. */
 export const MAX_ROUNDS = 100;
+/** Track B25: fetch rounds in a row with nothing placed after any of them that stop the build (a loop). */
+export const LOOP_ROUNDS = 3;
 /** Track B3: a job no taller than this needs no scaffold blocks in its whole bill; a taller one JOB_SCAFFOLDS at once. */
 export const JOB_LOW = 4;
 export const JOB_SCAFFOLDS = 24;
@@ -440,6 +444,11 @@ interface StartCtx {
 
 /** Track B6: a trip back to the build aims this many blocks outside its box (the flight lands off the build). */
 export const LAND_MARGIN = 4;
+/**
+ * Track B25: the landing on the side the bot comes from may lie this many blocks farther from the goal than the ring's
+ * point nearest the goal; past that the trip lands by the goal.
+ */
+export const LAND_SLACK = 12;
 
 /**
  * Track B6 (decision 0131): where a trip to `goal` aims its flight when the goal is at the build (within LAND_MARGIN + 8
@@ -452,17 +461,29 @@ export function landOff(box: { min: Cell; max: Cell }, goal: Cell, from: Cell, w
   if (gap > LAND_MARGIN + 8) return undefined;
   const lo = { x: box.min.x - LAND_MARGIN, z: box.min.z - LAND_MARGIN };
   const hi = { x: box.max.x + LAND_MARGIN, z: box.max.z + LAND_MARGIN };
-  let x = Math.min(hi.x, Math.max(lo.x, Math.floor(from.x)));
-  let z = Math.min(hi.z, Math.max(lo.z, Math.floor(from.z)));
-  // inside the ring (the bot stands by the build): out to its nearest side
-  if (x > lo.x && x < hi.x && z > lo.z && z < hi.z) {
-    const d = [x - lo.x, hi.x - x, z - lo.z, hi.z - z];
-    const k = d.indexOf(Math.min(...d));
-    if (k === 0) x = lo.x;
-    else if (k === 1) x = hi.x;
-    else if (k === 2) z = lo.z;
-    else z = hi.z;
-  }
+  // the ring's point nearest `p`: clamped to the ring, and from inside it out to its nearest side (of sides as near,
+  // the one nearer the bot)
+  const ringNear = (p: { x: number; z: number }): { x: number; z: number } => {
+    const x = Math.min(hi.x, Math.max(lo.x, Math.floor(p.x)));
+    const z = Math.min(hi.z, Math.max(lo.z, Math.floor(p.z)));
+    if (!(x > lo.x && x < hi.x && z > lo.z && z < hi.z)) return { x, z };
+    const sides = [
+      { x: lo.x, z, d: x - lo.x },
+      { x: hi.x, z, d: hi.x - x },
+      { x, z: lo.z, d: z - lo.z },
+      { x, z: hi.z, d: hi.z - z },
+    ];
+    const far = (s: { x: number; z: number }) => Math.hypot(s.x - from.x, s.z - from.z);
+    sides.sort((a, b) => a.d - b.d || far(a) - far(b));
+    return sides[0]!;
+  };
+  // on the side the bot comes from (Track B6), unless that is more than LAND_SLACK farther from the goal than the ring's
+  // point nearest the goal (Track B25: on a map art whose home lies a few blocks off its edge every trip back landed by
+  // home, and the build then walked 130 blocks to its section)
+  const fromSide = ringNear(from);
+  const goalSide = ringNear(goal);
+  const off = (s: { x: number; z: number }) => Math.hypot(s.x - goal.x, s.z - goal.z);
+  const { x, z } = off(fromSide) <= off(goalSide) + LAND_SLACK ? fromSide : goalSide;
   const at = (y: number) => {
     const b = world?.blockAt({ x, y, z });
     return !b || b.name === 'unknown' ? undefined : b;
@@ -471,10 +492,12 @@ export function landOff(box: { min: Cell; max: Cell }, goal: Cell, from: Cell, w
     const b = at(y);
     return !!b && b.boxes.length === 0 && !/water|lava/.test(b.name);
   };
+  // (Track B25: never on a tree's crown: a floor of leaves or a log is passed over, down to the ground under it; the
+  // ring is outside the box, so the build's cells and scaffold are never the floor)
   for (let y = box.max.y + 2; y >= box.min.y - 6; y--) {
     const below = at(y - 1);
     if (!below) break;
-    if (below.boxes.length > 0 && free(y) && free(y + 1)) return { x, y, z };
+    if (below.boxes.length > 0 && !/leaves|_log$|_wood$|_stem$|_hyphae$/.test(below.name) && free(y) && free(y + 1)) return { x, y, z };
   }
   return { x, y: box.min.y, z };
 }
@@ -552,6 +575,8 @@ interface JobRun {
   foodSaid?: boolean;
   /** decision 0154 addendum: the last food step and its reading (kept a second while the reading is the same: the runner asks between every two steps). */
   foodLast?: { at: number; key: string; step: BuildFoodStep | undefined };
+  /** Track B25: the cells done when the last fetch round started, the rounds since with nothing placed, what they were for. */
+  loop?: { count: number; idle: number; items: string[] };
 }
 
 /** decision 0154 addendum: what a run keeps of its food steps (a job's JobRun, a plain run's own). */
@@ -840,6 +865,16 @@ export class BuildController {
    * resumable (stopped, or running when the bot stopped: the progress in memory, else its file after a restart). Its box
    * kinds and its items, for the home chores (tasks/process/build.ts buildKindsOf); none without such a build.
    */
+  /**
+   * Track B25: a block a running build places that is no scaffold kind of the build (THROWAWAY_BLOCKS): no walk's pillar
+   * or scaffold places it (BotSkills.noPillar). The builder's scaffold kinds stay free to pillar with.
+   */
+  noPillar(name: string): boolean {
+    if (THROWAWAY_BLOCKS.includes(name)) return false;
+    const plan = this.jobRun?.job.plan ?? (this.proc && !this.proc.done ? this.proc.runner.plan : undefined);
+    return !!plan && (plan.materials[name] ?? 0) > 0;
+  }
+
   buildKinds(): BuildKinds {
     const k = this.storedKinds();
     // Track B16 (decision 0145): a fetch build refused after its plan (`nothing fetched`, a fetch that stopped) is still
@@ -2138,12 +2173,14 @@ export class BuildController {
       // 3. last: a tool carried twice that is worse than the best of its item and has no Mending, the most worn first
       if (free() < UNBOX_FREE && !cancelled()) {
         const slots = this.h.slots?.() ?? [];
-        const spare = spareTools(slots).slice(0, Math.max(0, UNBOX_FREE - free()));
+        // (Track B25: a tool worn to the wear limit with no Mending first, the one the digger no longer takes)
+        const worn = this.h.worn ? wornTools(slots, this.h.worn) : [];
+        const spare = [...new Set([...worn, ...spareTools(slots)])].slice(0, Math.max(0, UNBOX_FREE - free()));
         if (spare.length) {
           const names = spare.map((i) => slots[i]?.name ?? '?');
           const p = await this.h.parkSlots(spare, cancelled);
           const n = Object.values(p.parked).reduce((a, b) => a + b, 0);
-          if (n > 0) done.push(`${n} worn ${[...new Set(names)].join(', ')} (a better one kept)`);
+          if (n > 0) done.push(`${n} worn ${[...new Set(names)].join(', ')} (${spare.some((i) => worn.includes(i)) ? 'no use left, or a better one kept' : 'a better one kept'})`);
         }
       }
       if (free() <= f0) break;
@@ -2654,6 +2691,17 @@ export class BuildController {
           job.foodDone();
           continue;
         }
+        // Track B25: rounds in a row with nothing placed between them are a loop: the build stops with why, as an alert
+        const loop = this.roundLoop(run, progress.data.count, end.items);
+        if (loop) {
+          for (const l of this.fit('fetch', `build ${job.plan.spec.label}: fetch rounds`, [`build ${job.plan.spec.label}: ${loop}`])) this.h.say(l, BUILD_ALERT);
+          end = { state: 'stopped', reason: loop };
+          const clean = new BuildProcess(job.cleaner(loop));
+          this.proc = clean;
+          this.h.processes.add(clean);
+          await clean.result;
+          break;
+        }
         // a fetch round: started before any await (FetchProcess replaces the build process at once)
         const n = job.rounds + 1;
         const f = this.beginFetch(`${job.plan.spec.label} (round ${n})`, n);
@@ -2665,6 +2713,20 @@ export class BuildController {
         if (end.room) f.room = true; // Track B15: a round for room
         // Track B4: what a round brings fits in the free slots and the carried boxes' room (what it made goes there);
         // Track B10: the build items carried hold their slots (what is had costs no slot in roundNeed)
+        // Track B25: out of a kind the home chests hold with fewer than UNBOX_MIN free slots: the trip home for it makes room
+        // there first (decision 0167's order), so the take keeps the reserve a stack out of a box needs
+        if (freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN && this.emptyRoundKind(f.asked)) {
+          const made = await this.makeRoom(job, end.items, {}, () => run.cancelled || f.cancelled);
+          if (made && !run.cancelled) {
+            this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${made}`);
+            this.h.say(`build ${job.plan.spec.label}: fetch round ${n}: ${made}`);
+          }
+          if (run.cancelled || f.cancelled) {
+            if (this.fetching === f) this.fetching = undefined;
+            end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
+            break;
+          }
+        }
         const boxRoom = this.h.boxes?.()?.room((n) => this.ownBox(n)) ?? 0;
         // (Track B15, decision 0144: with no room in the carried boxes the build's own loose items are parked when short of
         // room too, so their slots are the round's; a round for room counts only what is no build item: it frees slots)
@@ -2684,7 +2746,41 @@ export class BuildController {
         // Track B10 (decision 0135): a round with nothing to do for items the boxes hold takes them out itself
         // (Track B15: not a round for room that made none: no box opens with too few free slots, its stop says why below)
         if (!stopped && f.step === 0 && !run.cancelled && !(end.room && freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN)) stopped = await this.boxedRestock(end.items, need.materials, f);
-        if (!run.cancelled && stopped !== 'cancelled') await this.takeFood(`fetch round ${n}`, () => run.cancelled);
+        // Track B25: a round that did nothing while the runner is out of a kind the home chests hold has no room for it (the
+        // bill's take found no slot, fewer than UNBOX_MIN free): a stop for room, never `went on without` it (on the Realm
+        // 45 such rounds in 2.5 h)
+        if (!stopped && f.step === 0 && !run.cancelled && freeSlotsOf(this.h.slots?.() ?? []) < UNBOX_MIN) {
+          const held = this.emptyRoundKind(f.asked ?? []);
+          if (held) stopped = noRoomFor(freeSlotsOf(this.h.slots?.() ?? []), held.item, held.home);
+        }
+        // decision 0167: at home and short of room after the park (a round for room, or a step that found the inventory
+        // full): full boxes' stacks, a whole box, then a worn spare tool go into the home chests before any stop. Track B25:
+        // a round that stopped for room goes on once more with the room made (before, the build went on without it)
+        let free1 = freeSlotsOf(this.h.slots?.() ?? []);
+        if (!run.cancelled && stopped !== 'cancelled' && free1 < UNBOX_MIN && ((!stopped && end.room) || stopped?.includes('inventory is full'))) {
+          // (the round's process stays: a stop or a death during it ends the round as during its steps)
+          if (!f.cancelled) this.fetching = f;
+          const made = await this.makeRoom(job, end.items, need.materials, () => run.cancelled || f.cancelled);
+          if (this.fetching === f) this.fetching = undefined;
+          const free2 = freeSlotsOf(this.h.slots?.() ?? []);
+          if (made && !run.cancelled) {
+            this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${made}`);
+            this.h.say(`build ${job.plan.spec.label}: fetch round ${n}: ${made}`);
+          }
+          if (made && free2 >= UNBOX_MIN && stopped && !run.cancelled && !f.cancelled) {
+            this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: once more after it made room (it had stopped: ${stopped})`);
+            this.fetching = f;
+            const steps0 = f.step;
+            stopped = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
+            const held = stopped || f.step > steps0 ? undefined : this.emptyRoundKind(f.asked ?? []);
+            if (held) stopped = noRoomFor(freeSlotsOf(this.h.slots?.() ?? []), held.item, held.home);
+          } else if (!made && stopped?.startsWith('my inventory is full') && stopped.includes('no slot for the')) stopped = `${stopped} and ${this.roomHome()}`;
+          free1 = freeSlotsOf(this.h.slots?.() ?? []);
+        }
+        if (!run.cancelled && stopped !== 'cancelled') {
+          await this.takeFood(`fetch round ${n}`, () => run.cancelled);
+          await this.parkWornTools(`fetch round ${n}`, () => run.cancelled); // Track B25
+        }
         if (stopped === 'cancelled' || run.cancelled) {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
@@ -2700,26 +2796,6 @@ export class BuildController {
           this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${stopped}: ${got ? `going on with the ${SCAFFOLD_PICK} it brought` : 'going on without it (the scaffold blocks dug with a tool kept for mending, else by hand)'}`);
           job.roundDone();
           continue;
-        }
-        // decision 0167: at home and short of room after the park (a round for room, or a step that found the inventory
-        // full): full boxes' stacks, a whole box, then a worn spare tool go into the home chests before any stop
-        let free1 = freeSlotsOf(this.h.slots?.() ?? []);
-        if (!run.cancelled && free1 < UNBOX_MIN && ((!stopped && end.room) || stopped?.includes('inventory is full'))) {
-          const made = await this.makeRoom(job, end.items, need.materials, () => run.cancelled);
-          if (run.cancelled) {
-            end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
-            break;
-          }
-          const free2 = freeSlotsOf(this.h.slots?.() ?? []);
-          if (made) {
-            this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: ${made}`);
-            this.h.say(`build ${job.plan.spec.label}: fetch round ${n}: ${made}`);
-          }
-          if (made && free2 >= UNBOX_MIN && stopped) {
-            this.h.log.info(`build: fetch round ${n} for ${job.plan.spec.label}: going on after it made room (it had stopped: ${stopped})`);
-            stopped = undefined;
-          }
-          free1 = free2;
         }
         // Track B15 (decision 0144): a round for room that left no room to take the next block out of a box stops here with
         // why (the runner would stop on `my inventory is full` right after it)
@@ -2766,8 +2842,68 @@ export class BuildController {
    */
   private noRoomWhy(items: readonly string[], free: number): string {
     const boxed = items.map((it) => `${this.h.boxed?.(it) ?? 0} ${it}`).join(', ');
-    const home = this.h.park && (this.h.parkRoom?.() ?? 0) <= 0 && (this.h.homeChests?.() ?? 0) > 0 ? 'the home chests are full' : 'nothing more to park at home (the kit, the blocks placed next, no box or worn spare tool to put away)';
-    return `my inventory is full (${free} free slot${free === 1 ? '' : 's'}, my shulker boxes full, they hold ${boxed}) and ${home}: ${UNBOX_MIN} free slots take a stack out of a box (give me an empty shulker box, or room in a chest at home)`;
+    return `my inventory is full (${free} free slot${free === 1 ? '' : 's'}, my shulker boxes full, they hold ${boxed}) and ${this.roomHome()}: ${UNBOX_MIN} free slots take a stack out of a box (give me an empty shulker box, or room in a chest at home)`;
+  }
+
+  /**
+   * Track B25: a fetch round about to start after LOOP_ROUNDS rounds in a row that each left the build placing nothing
+   * before it asked again: why the build stops (undefined: the round goes on). `count`: the cells done now.
+   */
+  private roundLoop(run: JobRun, count: number, items: readonly string[]): string | undefined {
+    const g = (run.loop ??= { count: -1, idle: 0, items: [] });
+    if (g.count === count) g.idle++;
+    else {
+      g.idle = 0;
+      g.items = [];
+    }
+    g.count = count;
+    for (const it of items) if (!g.items.includes(it)) g.items.push(it);
+    if (g.idle < LOOP_ROUNDS) return undefined;
+    return `${LOOP_ROUNDS} fetch rounds in a row and nothing placed after any of them (out of ${g.items.join(', ') || 'room'}): stopped instead of going round again; !build resume tries again`;
+  }
+
+  /** Track B15, B25: why no more room was made at home (the chests full, else nothing more to put away). */
+  private roomHome(): string {
+    return this.h.park && (this.h.parkRoom?.() ?? 0) <= 0 && (this.h.homeChests?.() ?? 0) > 0 ? 'the home chests are full' : 'nothing more to park at home (the kit, the blocks placed next, no box or worn spare tool to put away)';
+  }
+
+  /**
+   * Track B25: the first kind a round was asked for (the runner is out of it) that is neither carried nor boxed while the
+   * home chests hold it loose, with what they hold; undefined when there is none (the round did what it could).
+   */
+  private emptyRoundKind(asked: readonly string[]): { item: string; home: number } | undefined {
+    const home = this.h.takeHome && this.h.homeLoose ? this.h.homeLoose() : this.h.bill?.()?.home();
+    if (!home) return undefined;
+    for (const it of asked) {
+      const n = home.get(it) ?? 0;
+      if (n > 0 && this.h.inventory.count(it) + (this.h.boxed?.(it) ?? 0) <= 0) return { item: it, home: n };
+    }
+    return undefined;
+  }
+
+  /**
+   * Track B25: at home (within HOME_NEAR) a round puts the worn tools that are no use any more into the home chests: at or
+   * under the wear limit (the digger takes them for an empty hand), no Mending, a kind of which a usable one is carried or
+   * none is needed (skills/build/room.ts wornTools). On the Realm a map art carried 9 stone pickaxes, two worn to 0 and 10
+   * uses, beside 1 or 2 free slots. What it put away, or undefined.
+   */
+  private async parkWornTools(why: string, cancelled: () => boolean): Promise<string | undefined> {
+    const worn = this.h.worn;
+    if (!worn || !this.h.parkSlots || (this.h.parkRoom?.() ?? 0) <= 0) return undefined;
+    const h = this.h.home?.();
+    const me = this.h.position();
+    if (!h || !me || Math.hypot(me.x - (h.x + 0.5), me.y - h.y, me.z - (h.z + 0.5)) > HOME_NEAR + 2) return undefined;
+    const slots = this.h.slots?.() ?? [];
+    const pick = wornTools(slots, worn);
+    if (!pick.length) return undefined;
+    const names = pick.map((i) => slots[i]?.name ?? '?');
+    const free0 = freeSlotsOf(slots);
+    const p = await this.h.parkSlots(pick, cancelled);
+    const n = Object.values(p.parked).reduce((a, b) => a + b, 0);
+    if (n <= 0) return undefined;
+    const line = `build: ${why}: put ${n} worn ${[...new Set(names)].join(', ')} (no use left, no Mending) into the chests at home (${free0} -> ${freeSlotsOf(this.h.slots?.() ?? [])} free slots)`;
+    this.h.log.info(line);
+    return line;
   }
 
   /** Track B3: the progress kept in memory (no file: --no-config), the last build's. */
@@ -3238,7 +3374,10 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
           const left = at ? Math.round(Math.hypot(p.x + 0.5 - at.x, p.z + 0.5 - at.z)) : -1;
           const secs = (Date.now() - t0) / 1000;
           const moved = me && at ? Math.hypot(at.x - me.x, at.z - me.z) : 0;
-          log.info(`build: trip ${why}: ${Math.round(far)} blocks: ${tripHow(flew, moved, secs, flyControlOf(d.task)?.walkWhy?.(t0))} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
+          // (Track B25: with a landing off the build, its own distance and how far it lies from the goal)
+          const toLand = me && o.land ? Math.round(Math.hypot(o.land.x + 0.5 - me.x, o.land.z + 0.5 - me.z)) : undefined;
+          const landGoal = o.land ? Math.round(Math.hypot(o.land.x - p.x, o.land.z - p.z)) : undefined;
+          log.info(`build: trip ${why}: ${Math.round(far)} blocks${toLand !== undefined ? ` (${toLand} to the landing off the build, ${landGoal} from the goal)` : ''}: ${tripHow(flew, moved, secs, flyControlOf(d.task)?.walkWhy?.(t0))} in ${((Date.now() - t0) / 1000).toFixed(0)} s to ${goal.x} ${goal.y} ${goal.z}${o.land ? ' (off the build)' : ''}, ${r.ok ? 'there' : `ended: ${r.reason ?? '?'}`}; ${left} blocks from the goal`);
         }
       }
       // (Track B11: never by the navigator's dig way: the build's own stone, dirt and leaves are terrain to it)
@@ -3362,6 +3501,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
       return { points, stock, min: d.settings.get('autoFood') ? d.settings.get('foodMin') : 0, bar: self.food, ...(self.healthKnown !== false ? { health: self.health } : {}) };
     },
     kit: kitItem,
+    worn: (s) => isWorn(s as ItemStack, survivalKitOf(d.task)?.toolOk ?? (() => true)), // Track B25
   });
   controllers.set(d.task, c);
   setBuildKeeps(d.task, () => c.keeps()); // Track B6: never unloaded for a take's room while the build runs
@@ -3370,6 +3510,7 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
   setBuildNeed(d.task, () => c.needAhead()); // Track B15: a craft's planks are no planks the build still places
   skills.nav.setBuildKept(() => c.keptCells()); // Track B15: no walk, mine, farm or dig-out breaks a placed cell of the build
   skills.perch = () => c.perched(); // Track B3: on a build's column the guard strikes without a step (decision 0051's rule)
+  skills.noPillar = (n) => c.noPillar(n); // Track B25: no walk pillars with the build's own blocks
   // Track B3: a build that was running when the bot went away goes on once it is back (buildResume), once a session:
   // RESUME_DELAY_MS after the spawn, alive, and with no command of its own running (a `!chests scan`, a `!goto`: after it);
   // with buildResume off it waits for the setting (turned on later in the session, the build goes on then)

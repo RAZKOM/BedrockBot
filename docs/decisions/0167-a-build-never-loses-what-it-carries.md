@@ -53,3 +53,29 @@ of a terracotta only at a resume, after a flight home to read the chests again.
 
 A build at height spends a walk down and back for its box work where it set the box beside itself before. A round
 short of room puts boxes and worn tools away where it stopped before; they are in the home chests, not carried.
+
+## Addendum (2026-12-02): a fetch round never runs empty
+
+On a live map art 150 blocks from home with 1 or 2 free slots, 45 rounds in 2.5 h ended `done in 0 commands` and went
+on without the kind the runner was out of while home held over a thousand of it; the build placed 800 cells in that
+time and stopped after 100 rounds. The rounds also asked for 2 to 7 stone pickaxes each (9 carried at the stop, two
+worn out), and every trip back landed by home, a few blocks off the art's edge, 130 blocks from the section. The cause
+of the empty rounds: the round's first take, the kind the runner ran out of, kept as many slots free as the round's
+other steps (5 while a bill kind sits in a full carried box, else 1); with fewer it took nothing, no stow or park was
+planned, and the bill's round rule ("what fits came") ended it with nothing done. Point 5 is extended and four points
+are added; details in [../build.md](../build.md) "A fetch round never runs empty". No new setting.
+
+8. **The asked kind always gets a slot**, while one stays free. With none, the round stows, parks, or stops for room;
+   a round for a kind home holds with fewer than 3 free slots makes room at home (point 5) before its take, a round
+   that stopped for room and made it goes round once more, and a round that did nothing while short of room and out
+   of a kind home holds is a stop for room, never `went on without` it.
+9. **Three rounds in a row with nothing placed after any of them stop the build**, as an alert, before a fourth.
+10. **The tools a build carries are bounded.** The scaffold tool ask ends once a tool the wear rule lets dig the
+    scaffold kind is carried; at home every round puts the tools worn to the wear limit with no Mending into the home
+    chests (point 5's tool step takes them first).
+11. **The trip back lands by the next stand**: on the side the bot comes from only when that is at most 12 blocks
+    farther from the stand than the ring's point nearest it.
+
+Two changes outside the builder go with it: a refused item stack request asks the server for the whole inventory (the
+model was left wrong after a refused hotbar pull, and the digger chose a pickaxe the server did not hold), and no
+walk's pillar places a block the running build places that is no scaffold kind of the build.

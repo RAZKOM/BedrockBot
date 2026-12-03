@@ -397,6 +397,7 @@ describe('the enchanting table and the brewing stand: the responses find every s
     const out = await e.enchant(w.at, 0, { kind: 'best' });
     e.dispose();
     expect(out.left).toBe('3 lapis_lazuli');
-    expect(w.resyncs).toEqual(['the table']);
+    // (Track B25: the refusal itself asks first, in world/containers.ts; the enchanter's own ask after it)
+    expect(w.resyncs).toEqual([expect.stringMatching(/^the server refused item stack request -?\d+ \(error\)$/), 'the table']);
   });
 });
