@@ -225,6 +225,57 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    block in a batch does not pay it (docs/digging.md "Instant blocks several a tick"). The bot's rules held on every
    run: 80 harvested and 80 planted, no farmland trampled, no unripe crop broken.
 
+4. **Wood at a player's pace** (skills/tree/feller.ts `footSpots`, skills/collect/collect.ts `missed`; docs/dev/wood.md
+   "Beside the foot", "Collect"). Two arms (2026-12-03) on the same five spots, every run on a freshly reset world:
+   **before** (the tree before the change) and **after**.
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | Slow with the break delay | Walk speed (b/s) |
+   |---|---|---|---|---|---|---|---|---|---|
+   | wood | before | 5 of 5 | 145.9 | 189, 144, 131, 146, 156 | 65, 66, 64, 64, 64 | 1 579 | 1.77 | 1.44 | 3.57 |
+   | wood | after | 5 of 5 | 113.5 | 133, 114, 161, 103, 106 | 66, 65, 64, 65, 68 | 2 062 | 1.53 | 1.23 | 3.54 |
+
+   Where the time went before (the run's log, summed over the 5 runs, 766 s): picking up 340 s (44 %: the collect
+   after each of 58 trees 235 s, about 4 s a tree, and 28 sweeps of drops near 105 s), the log digs 240 s at the break
+   table's time (a stone axe: 15 ticks a log), the aim and the game's 5-tick break delay 73 s (4 ticks a log), the
+   walks to the trees 85 s and to another stand cell 27 s. A player stands beside the trunk and breaks it bottom up,
+   so every drop falls down the emptied column and is picked up as it lands; the bot felled from any cell in reach (up
+   to 4.75 blocks off) and then walked to each drop at the foot (165 of the 323 logs came in that walk). It also
+   searched twice for each drop no short way reached (88 such answers, `unreachable` again every time, 1.4 to 1.5 s
+   more an item) and again in every later sweep: saplings and logs lying on leaves.
+
+   The fixes: the walk to a cell beside the foot before the first log (decision 0006 addendum point 6), and an item no
+   way reaches given up at the first answer and not searched again while it lies there (point 7). After, summed over
+   the 5 runs (617 s): picking up 171 s (the collect after each of 59 trees 133 s, 2.2 s a tree; 11 sweeps 38 s), the
+   digs 243 s and the aim and delay 78 s as before, the walks to the trees with the step beside the foot 124 s and no
+   other stand cell. Gotos 270 -> 163, of them `unreachable` 101 -> 24 and `blacklisted` 26 -> 0; planning 4.0 -> 1.2 s;
+   the collect after a tree a median 51 -> 22 ticks, and 18 of the 59 needed no walk at all (the top log's drop lands
+   in the body's box after the fell ends); logs gained in it 165 of 323 -> 123 of 328 (a 4-log oak's leaves ring its
+   trunk at head height, so it is felled from outside them as before, and its drops are walked to). 4 spots of 5
+   were faster (189 -> 133, 144 -> 114, 146 -> 103, 156 -> 106 s); the third took 131 -> 161 s because the run went
+   another way among small oaks (13 trees, 286 blocks walked against 167): which tree is nearest depends on where the
+   body ends, and the distance walked varied 78 to 286 blocks over the after runs. 0 deaths, 0 damage, 0 corrections in
+   both arms. Saplings picked up 34 -> 23 and sticks 16 -> 11 (they are still picked up: the runs are shorter, so fewer
+   leaves decayed, and one lying on leaves waits there until they do).
+
+   The other candidates, measured and left: logs out of one stand's reach (the re-path walks were 27 s of 766 and 1
+   pillar in 5 runs; from the foot the trees of these spots are in reach, 4 to 14 logs); the tree order (nearest by
+   the straight line; the walks to the trees were 11 % of the time); leaf digs (18 in 5 runs in both arms: before all
+   in the walks that may dig to a drop, after 7 under log drops on the leaves at the end of a fell and 11 in such
+   walks, which went 8 -> 5); the break time and the break delay (the axe's time is the table's, and a player waits
+   the delay too: "Tried and dropped").
+
+   The collect is the miner's too, so one after arm each of two mining jobs, against the after rows of the table
+   above (2026-11-22, an older tree):
+
+   | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | Slow with the break delay | Walk speed (b/s) |
+   |---|---|---|---|---|---|---|---|---|---|
+   | get-cobble | after | 1 of 5 | 74.4 | 83, 79, 69, 74, 74 | 68, 61, 59, 60, 61 | 2 949 | 1.56 | 1.11 | 3.66 |
+   | mine-coal-live | after | 5 of 5 | 57 | 45, 61, 57, 52, 57 | 32, 32, 32, 33, 34 | 2 147 | 1.71 | 1.29 | 3.95 |
+
+   Their times are within the spread of the older rows (80.2 and 58.3 s), and no collect of the ten runs met an item
+   no way reaches. get-cobble's four short runs are the miner's walk back up to the start (`mine: back up to ...`):
+   after `mine stone: 64/64 done` it pillared with 3 to 5 of the cobblestone it had mined.
+
 ### Tried and dropped
 
 - **Sprinting through steps and turns** (the third cause; a setting `sprintMore`, off, while it was measured): a

@@ -84,7 +84,19 @@ export interface CollectOptions {
   hardWalks?: number;
   /** the walks plan round falls and jumps onto farmland (GotoOptions.avoidFarmlandDrops; the farmer). */
   avoidFarmlandDrops?: boolean;
+  /**
+   * Items given up on, with where each lay, kept by the caller across its calls (decision 0006 "Addendum: wood at a
+   * player's pace"): an item still lying there is not walked to again; one that moved (the leaves under it decayed) is.
+   * The calls fill it.
+   */
+  missed?: Map<bigint, Vec3>;
 }
+
+/** An item given up on is walked to again once it lies this far (blocks, on any axis) from where it lay. */
+export const MISSED_MOVE = 0.5;
+
+/** `missed` keeps at most this many items: past it, the items no longer in the world are dropped from it. */
+export const MISSED_KEEP = 256;
 
 /** Drops never worth a walk that digs or places: saplings, sticks, apples, seeds. */
 export function isMinorDrop(name: string): boolean {
@@ -132,6 +144,21 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
   let hardWalks = 0;
   let scaffoldPlaced = 0;
   let scaffoldLeft = 0;
+  const missed = opts.missed;
+  if (missed && missed.size > MISSED_KEEP) for (const id of [...missed.keys()]) if (!deps.entities().has(id)) missed.delete(id);
+  /** Items left lying as before (given up on in an earlier call and not moved since). */
+  const leftAsBefore = new Set<bigint>();
+  const stillMissed = (e: EntityInfo): boolean => {
+    const m = missed?.get(e.runtimeId);
+    if (!m) return false;
+    if (Math.abs(m.x - e.pos.x) < MISSED_MOVE && Math.abs(m.y - e.pos.y) < MISSED_MOVE && Math.abs(m.z - e.pos.z) < MISSED_MOVE) return true;
+    missed!.delete(e.runtimeId); // it moved: worth a walk again
+    return false;
+  };
+  const giveUp = (e: EntityInfo): void => {
+    skip.add(e.runtimeId);
+    missed?.set(e.runtimeId, { ...e.pos });
+  };
   const result = (r: SkillResult): CollectResult => {
     const after = totals(deps.inventory.slots);
     const gained: Record<string, number> = {};
@@ -142,19 +169,21 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const out: CollectResult = { ...r, gained, pickedUp, skipped: skip.size, ticks: elapsed(), corrections: deps.state().corrections - c0 };
     if (hardWalks) Object.assign(out, { hardWalks, scaffoldPlaced, scaffoldLeft });
     const hard = hardWalks ? `, ${hardWalks} hard walk(s) (${scaffoldPlaced} scaffold placed, ${scaffoldLeft} left)` : '';
-    log.info(`collect r=${radius}: ${r.ok ? 'ok' : r.reason}, gained ${JSON.stringify(gained)}, ${pickedUp} picked up, ${skip.size} skipped, ${ticks} ticks${hard}`);
+    const left = leftAsBefore.size ? `, ${leftAsBefore.size} left where it lay before` : '';
+    log.info(`collect r=${radius}: ${r.ok ? 'ok' : r.reason}, gained ${JSON.stringify(gained)}, ${pickedUp} picked up, ${skip.size} skipped${left}, ${ticks} ticks${hard}`);
     return out;
   };
   const candidates = (): EntityInfo[] =>
-    [...deps.entities().values()].filter(
-      (e) =>
-        e.type === ITEM &&
-        e.item !== undefined &&
-        !skip.has(e.runtimeId) &&
-        !deps.ignore?.(e.runtimeId) &&
-        (!opts.filter || opts.filter(e.item)) &&
-        Math.hypot(e.pos.x - origin.x, e.pos.y - origin.y, e.pos.z - origin.z) <= radius,
-    );
+    [...deps.entities().values()].filter((e) => {
+      if (e.type !== ITEM || e.item === undefined || skip.has(e.runtimeId) || deps.ignore?.(e.runtimeId)) return false;
+      if (opts.filter && !opts.filter(e.item)) return false;
+      if (Math.hypot(e.pos.x - origin.x, e.pos.y - origin.y, e.pos.z - origin.z) > radius) return false;
+      if (stillMissed(e)) {
+        leftAsBefore.add(e.runtimeId);
+        return false;
+      }
+      return true;
+    });
 
   let hardTicks = 0; // ticks spent in hard walks and their cleanup: on top of timeoutTicks
   while ((ticks = elapsed()) - hardTicks < timeoutTicks) {
@@ -180,7 +209,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const n = (attempts.get(e.runtimeId) ?? 0) + 1;
     attempts.set(e.runtimeId, n);
     if (n > (opts.attemptsPerItem ?? 2)) {
-      skip.add(e.runtimeId);
+      giveUp(e);
       log.info(`collect: giving up on ${e.item!.name} x${e.item!.count} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)}`);
       continue;
     }
@@ -208,6 +237,8 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
       (!opts.hardFilter || opts.hardFilter(e.item!)) &&
       hardWalks < (opts.hardWalks ?? 2) &&
       hardTicks + perWalk <= Math.max(timeoutTicks, perWalk);
+    // a goal the navigator blacklisted after earlier failures is no way there either (no walk that digs for it, as before)
+    const noWay = !g.ok && (g.reason === 'unreachable' || g.reason === 'blacklisted');
     if (!g.ok && g.reason === 'unreachable' && hardOk) {
       // on a ledge, in a hole: one walk that may dig and place, its scaffold dug again after the pickup
       hardTried.add(e.runtimeId);
@@ -232,10 +263,11 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
       if (deps.cancelled()) return result({ ok: false, reason: 'interrupted' });
       continue;
     }
-    if (!g.ok && g.reason === 'unreachable') {
-      // e.g. on top of leaves; try again later (leaves decay), then give up on it
-      log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} unreachable (attempt ${n})`);
-      await deps.waitTicks(10);
+    if (noWay) {
+      // e.g. on top of leaves: the next approach is the same search on the same ground, so it is given up at once (a
+      // caller that keeps `missed` walks to it again once it moved: the leaves under it decayed)
+      giveUp(e);
+      log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} unreachable: left where it lies`);
       continue;
     }
     // Pickup follows within a few ticks of touching it.

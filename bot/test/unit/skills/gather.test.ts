@@ -153,6 +153,32 @@ describe('GatherWoodTask', () => {
     expect(noTreesLine(48, { base: 1, baseRadius: 24 })).toMatch(/^no trees within 48 blocks outside the base: the 1 tree near stands within 24 blocks of home/);
   });
 
+  it('every pickup of a run shares one memory of drops given up on; the next run starts with none', async () => {
+    const w = world([tree(3, 5), tree(8, 6), tree(12, 4)]);
+    const deps = fakeDeps(w);
+    const seen: (Map<bigint, Vec3> | undefined)[] = [];
+    const collect = deps.skills.collect;
+    deps.skills = {
+      ...deps.skills,
+      collect: (r, t, o) => {
+        seen.push(o?.missed);
+        o?.missed?.set(BigInt(seen.length), { x: 0, y: 0, z: 0 }); // a sapling on the leaves
+        return collect(r, t, o);
+      },
+    };
+    const g = new GatherWoodTask(deps);
+    expect(await g.start({ target: 10 })).toBe('done');
+    expect(seen.length).toBe(2);
+    expect(seen[0]).toBeInstanceOf(Map);
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[0]!.size).toBe(2);
+    w.trees = [tree(14, 5)];
+    for (let s = 0; s < 36; s++) w.inv.handleInventorySlot({ window_id: 0, slot: s, item: v4(0, 0) });
+    expect(await g.start({ target: 3 })).toBe('done');
+    expect(seen[2]).toBe(seen[0]);
+    expect(seen[2]!.size).toBe(1); // cleared at the start, one added by this run's pickup
+  });
+
   it('without a chest it stops once it carries the target', async () => {
     const w = world([tree(3, 5), tree(6, 5)]);
     const g = new GatherWoodTask(fakeDeps(w));

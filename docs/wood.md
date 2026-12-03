@@ -15,8 +15,8 @@ too, from a pillar it builds and removes again.
 
 It looks for trees within 48 blocks of the chest (or of where it starts). With none there it walks to a forest it
 remembers or has seen from afar, up to 256 blocks away. Logs of any kind count. Saplings, apples and sticks are picked
-up but not counted or stored. Guard, flee and the night shelter take over when they must; the job goes on afterwards,
-also after a death.
+up but not counted or stored; one lying on leaves it cannot walk to is left there until the leaves decay and it falls.
+Guard, flee and the night shelter take over when they must; the job goes on afterwards, also after a death.
 
 ## What you see
 
@@ -31,14 +31,15 @@ Without a chest: `gathering 16 logs (no chest: keeping them)`. `!gather stop` an
 
 ## How it fells a tree
 
-- It fells from the bottom up and walks around the tree to reach the higher logs; a tree up to 7 logs high is felled
-  from the ground.
+- It steps next to the trunk first, so the logs fall at its feet and it picks them up as they drop. It fells from the
+  bottom up and walks around the tree to reach the higher logs; a tree up to 7 logs high is felled from the ground.
 - A taller tree (spruce, jungle, a 2 x 2 trunk up to about 30 high) is felled from a one-block pillar of dirt or
   cobblestone it builds beside the trunk, standing sneaking on top. It takes the pillar down afterwards, block by
   block, and picks up the blocks. Without such blocks, or with a hostile mob within 12 blocks, it builds no pillar and
   leaves the logs it cannot reach. If something else needs the bot while it is up (a fight, `!stop`, the night), it
   first comes down.
-- It digs only logs (and leaves in the way of its pillar). It never fells a "tree" that looks built (a log cabin, logs
+- It digs only logs, and leaves: those in the way of its pillar and a leaf a log fell onto (so the log drops to the
+  ground). It never fells a "tree" that looks built (a log cabin, logs
   touching planks, glass, a door or a chest) and no tree within `protectRadius` of home.
 - A log that falls onto a ledge or into a hole is fetched with a short walk that may dig natural ground and place a
   few blocks, which it removes again.

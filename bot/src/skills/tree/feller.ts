@@ -75,7 +75,91 @@ export interface FellOptions {
   maxScaffold?: number;
   /** Ticks for the whole fell at most once a pillar was needed (the rest is reported). Default 1200 + 60 per log. */
   maxTicks?: number;
+  /** Walk beside the trunk's foot first, where the logs' drops land (footSpots). Default true. */
+  foot?: boolean;
 }
+
+/**
+ * The server hands a player an item that lies in the body's box grown by 1 block sideways and 0.5 up and down
+ * (docs/dev/farming.md "Drops picked up on one walk"): from the body's centre 1.3 sideways, the item's own half
+ * width (0.125) on top.
+ */
+export const PICKUP_SIDE = 1.3;
+
+/** A cell beside the trunk's foot: the logs' drops land in the trunk's columns at the bottom log's height. */
+export interface FootSpot {
+  cell: Vec3;
+  feet: number;
+  /** Bottom trunk columns whose drops the body picks up from here. */
+  covers: number;
+  score: number;
+}
+
+/** The trunk's bottom columns (x, z) and the height the drops of its logs land at (the bottom log's y). */
+export function trunkFoot(tree: Pick<Tree, 'logs'>): { columns: { x: number; z: number }[]; y: number } {
+  const y = Math.min(...tree.logs.map((p) => p.y));
+  const seen = new Set<string>();
+  const columns: { x: number; z: number }[] = [];
+  for (const p of tree.logs) {
+    if (p.y !== y || seen.has(`${p.x},${p.z}`)) continue;
+    seen.add(`${p.x},${p.z}`);
+    columns.push({ x: p.x, z: p.z });
+  }
+  return { columns, y };
+}
+
+/** Bottom trunk columns a body with its feet at `feet` picks up the drops of (they lie on the floor at the foot's y). */
+export function footCovers(feet: Vec3, foot: ReturnType<typeof trunkFoot>): number {
+  // the drops rest about 0.1 above the foot's floor; the box reaches 0.5 below the feet and 0.5 above the head (1.8)
+  if (foot.y + 0.1 < feet.y - 0.5 || foot.y + 0.1 > feet.y + 2.3) return 0;
+  let n = 0;
+  for (const c of foot.columns) if (Math.abs(feet.x - (c.x + 0.5)) <= PICKUP_SIDE && Math.abs(feet.z - (c.z + 0.5)) <= PICKUP_SIDE) n++;
+  return n;
+}
+
+/**
+ * Cells beside the trunk's foot a body can stand in, from which the drops of the bottom columns are picked up as they
+ * land and `target` is in reach, best first: the most columns covered, the most remaining logs in reach, the shortest
+ * walk from `from`.
+ */
+export function footSpots(
+  tree: Pick<Tree, 'logs'>,
+  target: Vec3,
+  deps: Pick<FellDeps, 'stand'>,
+  opts: { reach: number; from: Vec3; others: readonly Vec3[] },
+): FootSpot[] {
+  const foot = trunkFoot(tree);
+  const trunk = new Set(foot.columns.map((c) => `${c.x},${c.z}`));
+  const out = new Map<string, FootSpot>();
+  for (const c of foot.columns) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const x = c.x + dx;
+        const z = c.z + dz;
+        if (trunk.has(`${x},${z}`)) continue;
+        // the feet at the foot's height, or one or two lower (a slope down from the trunk)
+        for (const y of [foot.y, foot.y - 1, foot.y - 2]) {
+          const k = `${x},${y},${z}`;
+          if (out.has(k)) break;
+          const feet = deps.stand(x, y, z);
+          if (feet === undefined || !Number.isFinite(feet)) continue;
+          const covers = footCovers({ x: x + 0.5, y: feet, z: z + 0.5 }, foot);
+          if (covers === 0) continue;
+          const eye = { x: x + 0.5, y: feet + EYE_HEIGHT, z: z + 0.5 };
+          if (!checkReach(eye, target, opts.reach).ok) continue;
+          const reachable = opts.others.filter((o) => checkReach(eye, o, opts.reach).ok).length;
+          const walk = Math.hypot(x + 0.5 - opts.from.x, feet - opts.from.y, z + 0.5 - opts.from.z);
+          out.set(k, { cell: { x, y, z }, feet, covers, score: -2 * covers - 3 * reachable + 0.3 * walk + 0.5 * Math.abs(feet - opts.from.y) });
+          break;
+        }
+      }
+    }
+  }
+  return [...out.values()].sort((a, b) => a.score - b.score);
+}
+
+/** Cells beside the foot tried (walks) before a fell goes on from where it can. */
+export const FOOT_TRIES = 2;
 
 export interface FellResult {
   ok: boolean;
@@ -285,17 +369,20 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
   /**
    * Before leaving the pillar: a log drop that bounced onto the canopy (it rests on leaves, out of any later walk's
    * reach) gets the leaf under it dug, so it falls to the ground (2026-10-30 e2e: 1 of 20 spruce logs stayed on the
-   * leaves for 90 s). At most 6 leaves, in reach of the sneaking eye, never inside the protected area.
+   * leaves for 90 s). At most 6 leaves, in reach of the sneaking eye, never inside the protected area. `ground`: the
+   * same at the end of a fell from the ground, in reach of the standing eye (a drop that drifted off the trunk's column
+   * onto the leaves beside it).
    */
-  const dropStuckLogs = async (): Promise<void> => {
-    if (!deps.drops || !onScaffold()) return;
+  const dropStuckLogs = async (ground = false): Promise<void> => {
+    const up = onScaffold();
+    if (!deps.drops || up === ground) return;
     let dug = 0;
     for (const p of deps.drops()) {
       if (dug >= 6 || deps.cancelled()) break;
       const leaf = { x: Math.floor(p.x), y: Math.floor(p.y - 0.5), z: Math.floor(p.z) };
       if (!isLeaves(deps.blockAt(leaf)?.name) || deps.protectedAt?.(leaf)) continue;
       const s = deps.state().pos;
-      if (!checkReach({ x: s.x, y: s.y + EYE_HEIGHT - sneakReach, z: s.z }, leaf, reach).ok) continue;
+      if (!checkReach({ x: s.x, y: s.y + EYE_HEIGHT - (up ? sneakReach : 0), z: s.z }, leaf, reach).ok) continue;
       const r = await deps.dig(leaf, { tool: 'best' });
       if (r.ok) {
         dug++;
@@ -366,6 +453,30 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     const d = await comeDown();
     if (d?.interrupted) return finish(false, 'interrupted');
   }
+  // beside the trunk's foot first (decision 0006 "Addendum: wood at a player's pace"): every log's drop falls down the
+  // trunk's column and lands there, so the body picks it up as it lands, as a player's does; felled from farther off,
+  // the drops lie there for a walk after the tree. No cell beside it is reached by a short way: fell from where it can.
+  const toFoot = async (): Promise<'interrupted' | undefined> => {
+    // only for logs the fell will dig (a blacklisted one is skipped without a walk)
+    const remaining = remainingLogs(deps.blockAt, tree).filter((p) => !deps.blacklist?.blocked(p));
+    const first = remaining[0];
+    const s = deps.state();
+    const foot = trunkFoot(tree);
+    const here = footCovers(s.pos, foot);
+    if (!first || here >= foot.columns.length) return undefined;
+    // a short tree whose lowest leaves hang at head height all round its trunk has no such cell: felled from outside
+    const spots = footSpots(tree, first, deps, { reach, from: s.pos, others: remaining }).filter((p) => p.covers > here);
+    for (const spot of spots.slice(0, FOOT_TRIES)) {
+      if (deps.cancelled()) return 'interrupted'; // a newer skill's walk is never replaced by this one
+      res.repaths++;
+      const g = await deps.goto({ type: 'block', p: spot.cell }, { timeoutTicks: opts.gotoTimeoutTicks ?? 600, maxWay: nearWay(s.pos, spot.cell) });
+      if (g.ok) return undefined;
+      if (g.reason === 'interrupted') return 'interrupted';
+      log.info(`fell: walk beside the foot to ${key(spot.cell)} failed (${g.reason})`);
+    }
+    return undefined;
+  };
+  if ((opts.foot ?? true) && (await toFoot()) === 'interrupted') return finish(false, 'interrupted');
   for (let iter = 0; iter < 8 * tree.logs.length + 16; iter++) {
     if (deps.cancelled()) return finish(false, 'interrupted');
     if (res.pillars && overTime()) {
@@ -494,6 +605,10 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     const d = await comeDown();
     if (d?.interrupted) return finish(false, 'interrupted');
   }
+  // felled from the ground: a drop that came to rest on the leaves beside the trunk falls once the leaf under it is
+  // dug (a walk to it would build a pillar)
+  if (!onScaffold()) await dropStuckLogs(true);
+  if (deps.cancelled()) return finish(false, 'interrupted');
   const left = remainingLogs(deps.blockAt, tree);
   return finish(left.length === 0, left.length ? 'logs_left' : undefined);
 }

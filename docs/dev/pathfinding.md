@@ -1699,8 +1699,8 @@ A player does not walk 200 blocks round for a sapling.
 
 **What it does.** Within the bound the search is exhaustive and touches no unloaded world, so a goal out of reach ends
 `none` and the goto `unreachable` within a few ticks (the closed-loop test: under 60 ticks, where the same goto without
-the bound walked about 100 blocks round a wall). The callers already handle `unreachable`: the collect tries the item
-once more after 10 ticks (leaves decay), then skips it; the feller tries its next stand cell, then the pillar. A goal a
+the bound walked about 100 blocks round a wall). The callers already handle `unreachable`: the collect skips the item
+(the gather walks to it again once it moved, when the leaves under it decayed: docs/dev/wood.md "Collect"); the feller tries its next stand cell, then the pillar. A goal a
 short way reaches is found as before (the same path: the bound is above its cost). A walk to anything far (a `!goto`, a
 tree 40 blocks off, the miner's walk to an ore) has no bound.
 

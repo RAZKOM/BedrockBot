@@ -2,6 +2,7 @@
 // detection, unreachable items, filter, cancel and timeout.
 import { describe, expect, it } from 'vitest';
 import { collectItems, type CollectDeps } from '../../../src/skills/collect/collect.ts';
+import { isWoodDrop, sweepItems } from '../../../src/skills/collect/sweep.ts';
 import { THROWN_KEEP_MS, ThrownItems } from '../../../src/skills/inventory/thrown.ts';
 import type { Goal, NavGoal } from '../../../src/skills/nav/goals.ts';
 import { Inventory } from '../../../src/world/inventory.ts';
@@ -182,5 +183,78 @@ describe('collectItems: late drops', () => {
     const r2 = await collectItems(8, 400, none.deps, { graceTicks: 6 });
     expect(r2).toMatchObject({ ok: true, pickedUp: 0 });
     expect(r2.ticks).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('collectItems: drops given up on (decision 0006 "Addendum: wood at a player\'s pace")', () => {
+  it('an item no way reaches is given up at the first answer: one search, no wait, no second approach', async () => {
+    const f = fake({ unreachable: new Set([1n]) });
+    f.entities.set(1n, item(1n, 'oak_sapling', 1, { x: 2, y: -59.875, z: 0 }));
+    f.deps.now = () => 1e6; // the drop lies still (no settle wait)
+    const r = await collectItems(8, 400, f.deps);
+    expect(r).toMatchObject({ ok: true, skipped: 1, pickedUp: 0 });
+    expect(f.gotos.length).toBe(1); // was 2: the same search again 10 ticks later
+    expect(r.ticks).toBeLessThan(30); // was 20 + 10 + 20 + 10 (two approaches and two waits)
+  });
+
+  it('a goal the navigator blacklisted is no way there either', async () => {
+    const f = fake();
+    f.entities.set(1n, item(1n, 'oak_sapling', 1, { x: 2, y: -59.875, z: 0 }));
+    const goto = f.deps.goto;
+    let calls = 0;
+    f.deps.goto = (g, o) => {
+      calls++;
+      return calls === 1 ? Promise.resolve({ ok: false, reason: 'blacklisted' }) : goto(g, o);
+    };
+    const r = await collectItems(8, 400, f.deps);
+    expect(r).toMatchObject({ ok: true, skipped: 1, pickedUp: 0 });
+    expect(calls).toBe(1);
+  });
+
+  it('with `missed` kept across calls, an item still lying where it was given up on is not walked to again; once it moved it is', async () => {
+    const f = fake({ unreachable: new Set([1n]) });
+    const on = item(1n, 'oak_sapling', 1, { x: 2.3, y: -56.875, z: 0.4 }); // on the leaves
+    f.entities.set(1n, on);
+    f.entities.set(2n, item(2n, 'oak_log', 1, { x: -3, y: -59.875, z: 0 }));
+    const missed = new Map<bigint, Vec3>();
+    const r1 = await collectItems(8, 400, f.deps, { missed });
+    expect(r1).toMatchObject({ gained: { oak_log: 1 }, skipped: 1 });
+    expect(missed.has(1n)).toBe(true);
+    const before = f.gotos.length;
+    // the next call (after the next tree, a sweep): nothing to walk to, no search
+    const r2 = await collectItems(8, 400, f.deps, { missed });
+    expect(f.gotos.length).toBe(before);
+    expect(r2).toMatchObject({ ok: true, skipped: 0 });
+    // the leaves decayed: the sapling fell to the ground and a walk reaches it
+    const g = fake();
+    on.pos = { x: 2.3, y: -59.875, z: 0.4 };
+    g.entities.set(1n, on);
+    const r3 = await collectItems(8, 400, g.deps, { missed });
+    expect(r3).toMatchObject({ ok: true, pickedUp: 1, gained: { oak_sapling: 1 } });
+    expect(missed.has(1n)).toBe(false);
+  });
+
+  it('without `missed` every call tries again (the callers that keep no memory are unchanged)', async () => {
+    const f = fake({ unreachable: new Set([1n]) });
+    f.entities.set(1n, item(1n, 'oak_sapling', 1, { x: 2, y: -56.875, z: 0 }));
+    await collectItems(8, 400, f.deps);
+    await collectItems(8, 400, f.deps);
+    expect(f.gotos.length).toBe(2);
+  });
+
+  it('sweepItems: no collect at all when the only drops near are ones given up on where they lie', async () => {
+    const entities = new Map<bigint, EntityInfo>([[1n, item(1n, 'oak_sapling', 1, { x: 2, y: -56.875, z: 0 })]]);
+    const missed = new Map<bigint, Vec3>([[1n, { x: 2, y: -56.875, z: 0 }]]);
+    let calls = 0;
+    const collect = () => {
+      calls++;
+      return Promise.resolve(undefined);
+    };
+    const at = () => ({ x: 0.5, y: -60, z: 0.5 });
+    expect(await sweepItems(collect, isWoodDrop, { entities: () => entities, position: at, missed })).toBeUndefined();
+    expect(calls).toBe(0);
+    entities.get(1n)!.pos = { x: 2, y: -59.875, z: 0 }; // it fell
+    await sweepItems(collect, isWoodDrop, { entities: () => entities, position: at, missed });
+    expect(calls).toBe(1);
   });
 });

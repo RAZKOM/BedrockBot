@@ -75,3 +75,27 @@ every run.
 **`wood-death`** (target 15): killed while carrying 3 to 6 logs, respawned 2.1 s later next to the chest, resumed 0.5 s
 after that, done in 76 to 92 s with 15 to 17 logs deposited; in two of four runs the logs dropped at the death were
 picked up again by a later collect.
+
+## Addendum (2026-12-03): wood at a player's pace
+
+`!get oak_log 64` on the wood bench spent 44 % of its time on pickups: the logs were dug from the farthest
+cell in reach, so their drops lay at the trunk's foot for a walk after the tree, and a sapling or stick resting on the
+leaves was searched for twice in every collect and sweep near it (each search ends `unreachable`), tree after tree.
+Point 2 gains a first walk; the collect skill gives up sooner.
+
+6. **The fell starts beside the foot** (`footSpots`): a cell beside a bottom trunk column, so every log's drop, which
+   falls down the emptied column, lands in the body's pickup box and is picked up as it lands, as a player's is. At
+   most 2 walks, each the re-path's (a short way only); no cell reached: felled from where the body stands, as
+   before; a short oak whose lowest leaves ring its trunk at head height has no such cell and is felled from outside
+   the ring, as before (digging into the ring first was tried: one leaf did not open it). At the end of a fell from
+   the ground a log drop resting on the leaves gets the leaf under it dug, as on the pillar: point 4 gains this leaf
+   dig, never in the protected area. The rest of the feller is unchanged: bottom up, the re-path, the pillar, the
+   safety rules.
+7. **An item no way reaches is given up at the first answer** (`collectItems`): the second approach was the same
+   search 10 ticks later and never found a way. A caller may keep the items it gave up on with where they lay
+   (`CollectOptions.missed`): its later calls skip one still lying there and walk to one that moved (the leaves under
+   it decayed). The gather keeps one for its run; every other caller keeps none, so each of its calls searches once.
+
+Kept: saplings, sticks and apples are still picked up where a walk reaches them; the counts and the end line come
+from the server's answers as before. Measured: docs/benchmarks.md "The fixes, before and after" point 4 (the wood
+job's median 145.9 -> 113.5 s, 1 579 -> 2 062 logs an hour, pickups 340 -> 171 s over 5 runs).
