@@ -46,6 +46,9 @@ export const V = {
   portal: 33,
   path: 34,
   web: 35,
+  /** a tree's trunk and its leaves (a goal on a treetop: decision 0072 "Addendum: a goal only a placed block reaches"). No generator uses them. */
+  log: 36,
+  leaves: 37,
 } as const;
 
 const door = (dir: string, upper: number, open: number): readonly [string, Record<string, unknown>] => ['wooden_door', { 'minecraft:cardinal_direction': dir, upper_block_bit: upper, open_bit: open, door_hinge_bit: 0 }];
@@ -91,6 +94,8 @@ export const VOX_BLOCKS: readonly (readonly [string, Record<string, unknown>])[]
   ['portal', { portal_axis: 'x' }],
   ['grass_path', {}],
   ['web', {}],
+  ['oak_log', { pillar_axis: 'y' }],
+  ['oak_leaves', { persistent_bit: 1, update_bit: 0 }],
 ];
 
 export const isDoor = (id: number): boolean => id >= V.doorXLo && id <= V.doorZHiOpen;

@@ -132,7 +132,7 @@ describe.skipIf(!E2E)('nav: Track R8 a !goto that stands as near as it gets', ()
         }
         if (shape === 'portal') {
           expect(r.ok, String(r.note ?? row.reason)).toBe(true);
-          expect(r.note ?? '').toMatch(/\(portal\) cannot be stood on \(portal: a cell the walk never enters\)/);
+          expect(r.note ?? '').toMatch(/\(portal\) cannot be stood on: portal: a cell the walk never enters; stopped [\d.]+ blocks? from it$/);
         } else {
           expect(r.ok, String(r.note ?? row.reason)).toBe(false);
           expect(row.reason).toBe('stopped short');

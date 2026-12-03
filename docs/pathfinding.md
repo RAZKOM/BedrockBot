@@ -58,23 +58,23 @@ bot walks as near as it can, never answering `arrived at`:
 - **Next to it** (its feet within 2.5 blocks of the spot: beside a chest, a tree, a fence, under a spot 1 or 2 over the
   floor): `arrived next to <spot> (its cell cannot be stood on: <why>; stopped <distance> blocks from it)`. The walk is
   **done**: people set waypoints on things, and a player would stand there too.
-- **Only near it** (under a spot high in the air, or within reach of a spot it could not get onto): `stopped near <spot>
-  (<note>)`. The walk is **partly done** in the queue, the panel's Activity and the Discord notes, with the note as
+- **Only near it** (under a spot high in the air, or within reach of a spot it could not get onto): `stopped near <spot>:
+  <note>`. The walk is **partly done** in the queue, the panel's Activity and the Discord notes, with the note as
   its why.
 
-The note always ends `stopped <distance> blocks from it`:
+The note always ends `stopped <distance> blocks from it` (`1 block` for one):
 
 | The note says | The spot is |
 |---|---|
-| `the goal's cell 4,65,9 (oak_planks) cannot be stood on (inside oak_planks): stopped 0.91 blocks from it` | inside a block, built or natural (stone, sand, an ore): the bot stops next to it and digs nothing out of the spot (`!mine` digs) |
-| `... (spruce_fence) cannot be stood on (inside spruce_fence, no room for a body in it) ...` | the fence block itself |
-| `... cannot be stood on (no head room: <block> over it) ...` | a spot with a block right over it |
-| `... cannot be stood on (in the air: the walk ends under it) ...` | in the air 1 to 5 blocks over a floor; the bot stops under it, within reach |
-| `... (on spruce_fence) cannot be stood on (no step or jump leads onto it) ...` | the top of a fence, wall or closed gate with nothing beside it to step or jump up from |
-| `... (on spruce_fence) cannot be stood on (under 1.8 of head room: a body gets onto it only crouching) ...` | a fence top under a low roof |
-| `... (on cauldron) cannot be stood on (no move goes onto it) ...` | inside a cauldron or composter, or on a dangerous top |
-| `... (nether_portal) cannot be stood on (nether_portal: a cell the walk never enters) ...` | a portal, fire, cobweb, berry bush, powder snow or wither rose: never walked into |
-| `... (air, 3 over the floor) cannot be reached (the rest needs a block placed (a goto places no blocks)): stopped 3.35 blocks from it` | the bot got within reach of the spot (its eyes within about 4 blocks) but not onto it |
+| `the goal's cell 4,65,9 (oak_planks) cannot be stood on: inside oak_planks; stopped 0.91 blocks from it` | inside a block, built or natural (stone, sand, an ore): the bot stops next to it and digs nothing out of the spot (`!mine` digs) |
+| `... (spruce_fence) cannot be stood on: inside spruce_fence, no room for a body in it; ...` | the fence block itself |
+| `... cannot be stood on: no head room: <block> over it; ...` | a spot with a block right over it |
+| `... cannot be stood on: in the air: the walk ends under it; ...` | in the air 1 to 5 blocks over a floor; the bot stops under it, within reach |
+| `... (on spruce_fence) cannot be stood on: no step or jump leads onto it; ...` | the top of a fence, wall or closed gate with nothing beside it to step or jump up from |
+| `... (on spruce_fence) cannot be stood on: under 1.8 of head room: a body gets onto it only crouching; ...` | a fence top under a low roof |
+| `... (on cauldron) cannot be stood on: no move goes onto it; ...` | inside a cauldron or composter, or on a dangerous top |
+| `... (nether_portal) cannot be stood on: nether_portal: a cell the walk never enters; ...` | a portal, fire, cobweb, berry bush, powder snow or wither rose: never walked into |
+| `... (air, 3 over the floor) cannot be reached: the rest needs a block placed, and a goto places none; stopped 3.35 blocks from it` | the bot got within reach of the spot (its eyes within about 4 blocks) but not onto it. A spot only a placed block reaches (a treetop, a post or ledge one block over any walk) gets this answer as soon as the first search finds no way: the bot does not search on |
 
 A fence top with a block beside it is stepped or jumped onto and is a plain `arrived at ...`. So is a spot just over a
 low block (a path block, farmland, soul sand, a chest). Only `!goto` (and `!test goto`) ends next to a spot like this;
@@ -144,11 +144,11 @@ and hostiles pass.
 
 ### `goto: stopped short`
 
-`goto: stopped short (6.1 blocks from the goal's cell 4,70,9 (air): the rest needs a block placed (a goto places no
-blocks))`: the bot is within 8 blocks of the spot, as near as it can get, and says what the rest of the way needs:
+`goto: stopped short (6.1 blocks from the goal's cell 4,70,9 (air): the rest needs a block placed, and a goto places
+none)`: the bot is within 8 blocks of the spot, as near as it can get, and says what the rest of the way needs:
 
-- `the rest needs a block placed (a goto places no blocks)`, `a built block broken (no breaking built blocks)`, `digging
-  in the base (protectRadius)`, `digging beside water or lava`, `digging under sand or gravel`, `a fall below
+- `the rest needs a block placed, and a goto places none`, `a built block broken, and a goto breaks no built block`,
+  `digging in the base, within protectRadius`, `digging beside water or lava`, `digging under sand or gravel`, `a fall below
   fallMargin` (or the fall itself), `more than 12 dug blocks or a slow one`: the same rules as above, and the same
   remedies;
 - `no walk, swim or dig gets nearer`: nothing more to do from here;

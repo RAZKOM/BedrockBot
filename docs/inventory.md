@@ -39,7 +39,8 @@ the least useful hotbar item in one move, so a build or the farm keeps working a
   (`inventory: 0 -> 8 slots free in 14.2 s: ...`).
 - In chat: one line a pass that boxed loot or dropped stone, at most every 10 minutes. Merges, junk and rockets are not
   said.
-- With fewer than 4 free and nothing left to do, it asks, at most once an hour: `inventory: 2 slots free and nothing I
+- With fewer than 4 free and nothing left to do, it asks, at most once an hour (a minute after your last command at the
+  soonest, and not again when only the count of free slots changed): `inventory: 2 slots free and nothing I
   may drop or box; I know no chest at home: a chest within 16 blocks of it (then !chests scan) would let me unload; or
   give me an empty shulker box`. With chests known it says `I unload when I am home (!unload there)` away from home,
   and at home `the chests at home take none of what is left (!unload says what stays)`.

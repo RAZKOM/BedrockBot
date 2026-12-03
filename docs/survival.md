@@ -132,7 +132,8 @@ it). Clicking a bed also moves the bot's respawn point there, even when the serv
 
 Phantoms come for a player who has not slept for 3 nights. A bot that sleeps every night meets none. If home is far
 from any bed the bot never sleeps and phantoms come every night from the fourth on: put a bed within 8 blocks of home or
-set the `bed` waypoint. `!sleep status` counts the nights without sleep.
+set the `bed` waypoint. `!sleep status` counts the nights without sleep. A world with the `doinsomnia` game rule off has
+no phantoms: the bot then warns of none.
 
 ## Fire
 

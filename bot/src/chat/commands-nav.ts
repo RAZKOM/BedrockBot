@@ -43,8 +43,8 @@ export const GOTO_TICKS = 72_000;
  */
 export function gotoReply(what: string, r: { note?: string; nextTo?: string }): string {
   if (!r.note) return `arrived at ${what}`;
-  if (!r.nextTo) return `stopped near ${what} (${r.note})`;
-  const at = /stopped [\d.]+ blocks from it$/.exec(r.note)?.[0];
+  if (!r.nextTo) return `stopped near ${what}: ${r.note}`;
+  const at = /stopped [\d.]+ blocks? from it$/.exec(r.note)?.[0];
   return `arrived next to ${what} (its cell cannot be stood on: ${r.nextTo}${at ? `; ${at}` : ''})`;
 }
 /** `!top`'s climb: 20 minutes (was 2), the watchdog likewise. */

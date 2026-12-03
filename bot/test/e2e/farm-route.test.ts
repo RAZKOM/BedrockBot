@@ -200,7 +200,7 @@ describe.skipIf(!ON)('@bds farm route: the field found whole, planned once, work
     const box = await b.truth.box(chest);
     const first = r.farm.route?.stands[0];
     note(`rim: ${statsLine(r)}; first stand ${first ? `${first.x - x0} ${first.feet} ${first.z - z0} (field 0..8)` : '-'}; soil ${JSON.stringify(c.soilCounts)} crops ${JSON.stringify(c.cropCounts)}; chest ${JSON.stringify(box.counts)}; ring ${before.every((h, i) => h === after[i]) ? 'unchanged' : 'CHANGED'}\n  ${r.said.join('\n  ')}`);
-    expect(r.said.some((s) => /^farm: inventory full, storing [\d ]+ carrot in the chest at .* first \(keeping [\d ]+ carrot to plant\)$/.test(s))).toBe(true);
+    expect(r.said.some((s) => /^farm: inventory full, stored [\d ]+ carrot in the chest at .* first \(keeping [\d ]+ carrot to plant\)$/.test(s))).toBe(true);
     expect(r.said.some((s) => s.startsWith('farm: field of 80 farmland (9 x 9)'))).toBe(true);
     // the field before the deposit, the route after it (not the field again)
     expect(r.said.some((s) => /^farm: route of \d+ stands?, about \d+ (s|min); needs 80 carrot/.test(s))).toBe(true);

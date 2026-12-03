@@ -625,6 +625,61 @@ portal; the other was open air over a lone block left in a dug-out pit.
     `no way of N blocks or less gets there: clear a way to it, or bring me closer` (`nearWalk`) where it said
     `unreachable` or nothing.
 
+## Addendum: a goal only a placed block reaches (2026-12-03)
+
+75. **A goal only a pillar reaches ends at the first no-way answer too.** Point 73 covers a goal walled off; a goal
+    over the ground still paid the whole ladder when a goto may not place. On the Realm a `!goto` to a treetop 4.6 to 7
+    blocks off searched for 69 s: the near end's levels, two searches of 458 896 nodes, the long dig search, the "why"
+    search (the pillar, in 44 nodes), then the open walk of point 63 planned on weighted for 8 s more and dug two logs,
+    then two searches of 417 424 nodes, and answered `the rest needs a block placed`. Without a placed block the feet
+    never rise more than a jump's 1.25 above a floor that is there already (a dig takes blocks away, it adds none), so
+    the answer can be proved: `goalNeedsPlace` (nav/reach.ts) floods back from the goal's cells through every cell a
+    body could stand in with any block dug, from the cells a move could come from (a jump's rise from the next column,
+    level or lower from up to 3 columns, any drop, a dig down), at most `PLACE_MAX_NODES` (4 096) nodes and
+    `PLACE_MAX_READS` (400 000) cells read. When it meets neither the start nor unloaded or cached world, and no water,
+    ladder, vine, scaffolding, powder snow or slime block (a swim, a climb, a bounce rises without a floor), no plan of
+    any level reaches the goal. It is asked where point 73's flood is (and at the near end's `no way nearer`), for a
+    goto that may not place, once a start node, not towards a corridor waypoint or a goal that moves; the goto then
+    gives up with the answer the ladder gives (the "why" searches of a `!goto`, `rule place`), and the open walk of a
+    "why" search whose way placed a block is not walked. A goto that stands as near as it gets (point 63) still does:
+    its next plans look for the node nearest the goal within the near walk's bound (decision 0127, `nearWay`), once
+    from each start node, and the near end answers there with the same result and words as before. One answer moves:
+    a goto that met no way farther than NEAR_END from the cell answered from where its last walk happened to end,
+    `unreachable` past NEAR_END and `stopped short` or an arrival with the note within it (a tree 24 blocks off: the
+    walks ended more than NEAR_END from the cell, so `unreachable`); the near walk now ends under the tree, and the
+    answer is the near end's (`stopped short`, 6.1 blocks). The price: a near end that only a walk longer than the near bound
+    reaches is not walked to. `Navigator.placeEnds = false` is the behaviour before (tests); the report counts the
+    flood's nodes (`placeOnly`).
+76. **The answer's words, one bracket deep.** `!goto`'s reply wrapped the note in a bracket and the note wrapped its
+    why, and the rules' words had a bracket of their own: `stopped near X (the goal's cell ... (air) cannot be reached
+    (the rest needs a block placed (a goto places no blocks)): stopped 4.56 blocks from it)`, and `stopped 1 blocks`.
+    Now `stopped near X: the goal's cell ... (air) cannot be reached: the rest needs a block placed, and a goto places
+    none; stopped 4.56 blocks from it`; the perch and beside notes read `cannot be stood on: why; stopped D blocks from
+    it`; `1 block` for one (`blocksText`); the needs say what a goto never does after them (`, and a goto breaks no
+    built block`). `arrived next to X (its cell cannot be stood on: why; stopped D blocks from it)` is unchanged.
+
+## Measured: a goal only a placed block reaches
+
+The unit fixture (`nav-short-dig.test.ts`: rolling ground loaded 10 chunks round the body, a clearing flattened round
+the goal), the owner's live settings with nothing to place (`allowBreak`, dig price 500, no throwaway blocks) and the
+`!goto` command's options (`explain`, `beside`). Nodes over all the plans of the goto, the walk's ticks, before
+(`Navigator.placeEnds = false`) and after.
+
+| scene | before | after |
+|---|---|---|
+| a tree 4 blocks off (a trunk of 4 logs, leaves round its top), the goal on its top leaf | 1 508 571 nodes, 420 ticks, 12 plans, `stopped short (6.1 blocks ...: the rest needs a block placed ...)` | 31 966 nodes, 26 ticks, 7 plans, the same answer at 6.1 blocks (57 cells flooded) |
+| a post of stone 2 high 4 off, the goal on it | 1 495 952 nodes, 420 ticks, 12 plans, `ok`, `... cannot be reached: ...; stopped 2.33 blocks from it` | 25 365 nodes, 24 ticks, 6 plans, the same note at 2.34 blocks (1 cell) |
+| the tree 24 off | 2 958 814 nodes, 888 ticks, 17 plans, `unreachable (rule place)`: the walks ended more than NEAR_END from the cell | 195 333 nodes, 113 ticks, 10 plans, `stopped short` 6.1 blocks off (the near walk ended under the tree) |
+| a block of stone 5 x 5 x 2 (a stair is dug into it) | walked onto | walked onto, no proof (the flood reaches the start) |
+
+Nothing was dug in any of them, before or after; no open walk after. The flood itself found 1 to 57 nodes on these
+scenes.
+
+On a server (BDS 1.26.60, the R8 e2e `nav-near`: the cell 3 over a lone post in a dug-out pit, 15 blocks off, 2 runs a
+case): `stopped short` 6.1 blocks from the cell with the same words, the answer 2.4 s after the last move with the
+default settings and 2.2 s with `allowBreak` (point 67 measured 5.1 to 5.8 s and 16.7 s, every search cut by its
+budget there), 4.5 to 4.8 s for the whole walk, 0 damage; the portal's cell as before (66 to 67 ticks, the note).
+
 ## Measured: a goal with no way at all
 
 The unit fixture (`nav-short-dig.test.ts`, rolling ground loaded 10 chunks round the body, the live settings and

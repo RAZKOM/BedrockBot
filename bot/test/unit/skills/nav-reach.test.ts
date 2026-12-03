@@ -12,7 +12,7 @@ import { benchWorld } from '../../../src/skills/nav/bench/worlds.ts';
 import { DIG_WAY_MAX_BLOCKS } from '../../../src/skills/nav/digway.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { BIG_SEARCH, EXPLAIN_MAX_SEARCHES, FRONTIER_MAX_LEGS, OFF_PATH_LOOP } from '../../../src/skills/nav/navigator.ts';
-import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, causeTag, causeWords, goalCells, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
+import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, causeTag, causeWords, goalCells, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
 import { fallPolicy } from '../../../src/skills/fall/policy.ts';
 import { wireSize } from '../../../src/chat/style.ts';
 import { GenWorld, flatGen } from './genworld.ts';
@@ -227,6 +227,56 @@ describe('Track R1: a path never stands on a cell it dug (nav/astar.ts dugOnTheW
       for (const d of n.act?.dig ?? []) dug.add(`${d.x},${d.y},${d.z}`);
     }
   }, 60_000);
+});
+
+describe('a goal only a placed block reaches (goalNeedsPlace, decision 0072 addendum)', () => {
+  // the flat world's grass at -61 (feet -60); the tree at 10 10, its top leaf at -55, the goal on it
+  const tree = (): GenWorld => {
+    const g = flatGen();
+    g.fill({ x: 10, y: -60, z: 10 }, { x: 10, y: -57, z: 10 }, 'oak_log', { pillar_axis: 'y' });
+    const leaf = (x: number, y: number, z: number): void => g.put(x, y, z, 'oak_leaves', { persistent_bit: 1, update_bit: 0 });
+    for (const [y, r] of [[-58, 2], [-57, 2], [-56, 1]] as const)
+      for (let dx = -r; dx <= r; dx++)
+        for (let dz = -r; dz <= r; dz++) if (!(r === 2 && Math.abs(dx) === 2 && Math.abs(dz) === 2) && !(dx === 0 && dz === 0 && y <= -57)) leaf(10 + dx, y, 10 + dz);
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) leaf(10 + dx, -55, 10 + dz);
+    return g;
+  };
+  const top = { type: 'block' as const, p: { x: 10, y: -54, z: 10 } };
+  const far = { x: 0, y: -60, z: 0 };
+
+  it('a treetop: only a pillar gets onto it, from anywhere on the ground', () => {
+    const n = goalNeedsPlace(new NavGrid(tree()), top, far);
+    expect(n).toBeGreaterThan(10); // the leaves' tops and the trunk's top cells
+    expect(goalNeedsPlace(new NavGrid(tree()), top, { x: 7, y: -60, z: 10 })).toBe(n); // under the leaves too
+    // from inside the leaves the goal is reached: no proof
+    expect(goalNeedsPlace(new NavGrid(tree()), top, { x: 10, y: -55, z: 9 })).toBeUndefined();
+  });
+
+  it('a post 2 high: one placed block; a block 5 wide is dug into (a stair), a post 1 high jumped onto', () => {
+    const post = flatGen();
+    post.fill({ x: 10, y: -60, z: 10 }, { x: 10, y: -59, z: 10 }, 'stone');
+    expect(goalNeedsPlace(new NavGrid(post), { type: 'block', p: { x: 10, y: -58, z: 10 } }, far)).toBe(1);
+    const block = flatGen();
+    block.fill({ x: 8, y: -60, z: 8 }, { x: 12, y: -59, z: 12 }, 'stone');
+    expect(goalNeedsPlace(new NavGrid(block), { type: 'block', p: { x: 10, y: -58, z: 10 } }, far)).toBeUndefined();
+    const low = flatGen();
+    low.put(10, -60, 10, 'stone');
+    expect(goalNeedsPlace(new NavGrid(low), { type: 'block', p: { x: 10, y: -59, z: 10 } }, far)).toBeUndefined();
+    // a cell in the air over nothing: no node at all (0)
+    expect(goalNeedsPlace(new NavGrid(flatGen()), { type: 'block', p: { x: 10, y: -55, z: 10 } }, far)).toBe(0);
+  });
+
+  it('a ladder, water or a slime block near the goal, or unloaded world in reach: it cannot tell', () => {
+    for (const [name, states] of [['ladder', { facing_direction: 2 }], ['water', { liquid_depth: 0 }], ['slime', {}]] as const) {
+      const g = flatGen();
+      g.fill({ x: 10, y: -60, z: 10 }, { x: 10, y: -59, z: 10 }, 'stone');
+      g.put(11, -60, 10, name, states);
+      expect(goalNeedsPlace(new NavGrid(g), { type: 'block', p: { x: 10, y: -58, z: 10 } }, far), name).toBeUndefined();
+    }
+    const edge = flatGen();
+    edge.fill({ x: 62, y: -60, z: 10 }, { x: 62, y: -59, z: 10 }, 'stone'); // the world's last column but one
+    expect(goalNeedsPlace(new NavGrid(edge), { type: 'block', p: { x: 62, y: -58, z: 10 } }, far)).toBeUndefined();
+  });
 });
 
 describe('Track R1: the guide (docs/dev/pathfinding.md "Reachability")', () => {

@@ -26,9 +26,9 @@ import { GenWorld } from './genworld.ts';
 const S = -30;
 
 /** Stone under 3 dirt and grass, 64 x 48 wide, from bedrock at -64 to 12 of air over the ground. */
-function ground(): GenWorld {
-  const from = { x: -24, y: -64, z: -24 };
-  const size = { x: 64, y: S + 13 - -64, z: 48 };
+function ground(half?: number): GenWorld {
+  const from = half ? { x: -half, y: -64, z: -half } : { x: -24, y: -64, z: -24 };
+  const size = half ? { x: 2 * half, y: S + 13 - -64, z: 2 * half } : { x: 64, y: S + 13 - -64, z: 48 };
   const w = new GenWorld(from, size);
   const x1 = from.x + size.x - 1;
   const z1 = from.z + size.z - 1;
@@ -240,6 +240,21 @@ describe('Track E9 navigator: shut in, closed loop', () => {
       expect(run.log, block).toEqual([]);
       expect(run.result?.ok, block).toBe(false);
     }
+  });
+
+  it('a near walk (maxWay) to a table in a closed room, on open grass: unreachable, never taken for shut in, nothing dug', async () => {
+    // the Realm (2026-12-03): `!enchant` to a table walled in by stone 6 blocks off logged `goto: shut in (no path
+    // (exhaustive search, 2170 nodes expanded))` with the body on grass: a search cut at its cost bound is exhaustive
+    // only within the bound, no proof of a shut-in body (the ground wider than the bound: no unloaded world touched)
+    const gen = ground(96);
+    gen.fill({ x: 4, y: S + 1, z: -2 }, { x: 8, y: S + 5, z: 2 }, 'stone_bricks');
+    gen.fill({ x: 5, y: S + 1, z: -1 }, { x: 7, y: S + 3, z: 1 }, 'air');
+    gen.put(6, S + 1, 0, 'enchanting_table');
+    const run = await drive(gen, { x: 0.5, y: S + 1, z: 0.5 }, { type: 'getToBlock', p: { x: 6, y: S + 1, z: 0 }, reach: 4 }, { goto: { maxWay: 35 }, maxTicks: 400 });
+    expect(run.result?.ok, run.info.join('\n')).toBe(false);
+    expect(run.info.some((l) => l.includes('goto: shut in')), run.info.join('\n')).toBe(false);
+    expect(run.log).toEqual([]);
+    expect(run.skills.status().lastGoto!.shutIn).toBeUndefined();
   });
 
   it('on a tower a fall that hurts is still taken before any digging out (the levels come first)', async () => {

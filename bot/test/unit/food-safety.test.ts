@@ -586,4 +586,37 @@ describe('Track K8: phantoms, the nights without sleep', () => {
     expect(lines.filter((l) => l.includes('nights without sleep'))).toEqual([`night: ${PHANTOM_WARN_NIGHTS} nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home, none at the bed waypoint`]);
     expect(np.sleepStatus().nightsAwake).toBe(PHANTOM_WARN_NIGHTS + 1);
   });
+
+  it('the doInsomnia game rule false: no phantoms come, no warning; true or not said: the warning as before', () => {
+    // the Realm (2026-12-03): `night: N nights without sleep (phantoms come after 3)` in a world with doinsomnia false
+    for (const insomnia of [false, true, undefined]) {
+      const clock = { time: 6000 as number | undefined, known: true };
+      const pos = { x: 0.5, y: -60, z: 0.5 };
+      const mover = new FakeMover();
+      const ref: { np?: NightProcess } = {};
+      const night = new NightSafety({ clock, mover, position: () => pos, canMove: (): boolean => ref.np?.hasControl ?? false });
+      const np = new NightProcess(night, { mover, position: () => pos });
+      ref.np = np;
+      const { log, lines } = captureLog();
+      np.attachBed({
+        sleeper: { sleeping: false, sleep: (): Promise<SleepResult> => Promise.resolve({ ok: false, reason: 'x' }), onEvent: () => () => undefined, cancel: () => undefined } as unknown as SleepController,
+        world: { blockAt: () => AIR },
+        mover,
+        position: () => pos,
+        centres: () => [{ x: 0, y: -60, z: 0 }],
+        waypoint: () => undefined,
+        insomnia: () => insomnia,
+        log,
+      });
+      for (let i = 0; i < PHANTOM_WARN_NIGHTS + 2; i++) {
+        clock.time = 18000;
+        vi.advanceTimersByTime(6000);
+        np.wants();
+        clock.time = 1000;
+        np.wants();
+      }
+      expect(np.nightsAwake, String(insomnia)).toBe(PHANTOM_WARN_NIGHTS + 2); // still counted (`!sleep status`)
+      expect(lines.filter((l) => l.includes('nights without sleep')).length, String(insomnia)).toBe(insomnia === false ? 0 : 2);
+    }
+  });
 });

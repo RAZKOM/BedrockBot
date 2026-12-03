@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomSlot } from '../../../src/skills/inventory/room.ts';
 import { PRIORITY, ProcessManager, BaseProcess, type ProcessKind } from '../../../src/tasks/process/manager.ts';
-import { ROOM_ASK_MS, ROOM_RETRY_MS, ROOM_SAY_MS, ROOM_SETTLE_MS, ROOM_STEP_BACKOFF_MS, RoomChore, type RoomChoreDeps } from '../../../src/tasks/process/room.ts';
+import { ROOM_ASK_MS, ROOM_ASK_QUIET_MS, ROOM_RETRY_MS, ROOM_SAY_MS, ROOM_SETTLE_MS, ROOM_STEP_BACKOFF_MS, RoomChore, type RoomChoreDeps } from '../../../src/tasks/process/room.ts';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -238,6 +238,36 @@ describe('RoomChore', () => {
     await drive(pm, w, 20);
     expect(w.calls).toEqual(['box 0: 5 diamond from 1', 'box 0: 5 diamond from 1']);
     expect(ROOM_ASK_MS).toBe(3_600_000);
+  });
+
+  it('the ask: not again when only the count of free slots changed; not within a minute of the owner\'s last job', async () => {
+    // the Realm (2026-12-03): `2 slots free ...` asked at 03:58, then `3 slots free ...` 3 s after a `!goto` ended at 04:11
+    const w = world([['diamond', 5], ...dummies(33)]); // 2 free, no step
+    const c = new RoomChore(w.deps);
+    const pm = new ProcessManager();
+    pm.add(c);
+    w.advance(ROOM_SETTLE_MS);
+    await drive(pm, w, 4);
+    expect(w.said).toEqual(['inventory: 2 slots free and nothing I may drop or box']);
+    // a goto of the owner's: 13 minutes later it ends with one more slot free
+    w.state.idle = false;
+    w.advance(13 * 60_000);
+    await drive(pm, w, 4);
+    w.slots.pop();
+    w.state.idle = true;
+    await drive(pm, w, 2 * (ROOM_ASK_QUIET_MS / 500) + 4);
+    expect(w.said).toEqual(['inventory: 2 slots free and nothing I may drop or box']); // before: `3 slots free ...` 3 s after the goto
+    // a new reason, a minute after the last job: said
+    const ask = w.deps.ask!.bind(w.deps);
+    w.deps.ask = (p) => ask(p)?.replace('nothing I may drop or box', 'nothing I may drop; or give me a box');
+    w.state.idle = false;
+    await drive(pm, w, 2);
+    w.state.idle = true;
+    await drive(pm, w, ROOM_ASK_QUIET_MS / 500 - 4);
+    expect(w.said.length).toBe(1);
+    await drive(pm, w, 8);
+    expect(w.said).toEqual(['inventory: 2 slots free and nothing I may drop or box', 'inventory: 3 slots free and nothing I may drop; or give me a box']);
+    expect(ROOM_ASK_QUIET_MS).toBe(60_000);
   });
 
   it('stone beyond dropStone: dropped and said in chat; the rockets beyond two stacks go into the fireworks box first', async () => {

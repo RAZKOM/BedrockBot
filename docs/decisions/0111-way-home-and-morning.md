@@ -231,6 +231,17 @@ Neither met the craft's walk home or the wait for health: on plains the crafter 
 morning took the health under 8. Those two rules rest on the unit tests and, for the craft, on the e2e case above. The
 plains run is the one whose walk home dug out of the mine and timed out once.
 
+## Addendum: a bounded walk is never shut in (2026-12-03)
+
+5. **Point 1 asks an unbounded search only.** A search with a cost bound (`maxCost`: a near walk's `maxWay` of decision
+   0127 and decision 0072 point 74, a short walk's step of point 71) is exhaustive within its bound only: on the Realm an
+   `!enchant` towards a table walled in 6 blocks off, the body on open grass, ended its 35-block near walk with an
+   exhaustive `none` after 2 170 nodes, and the rule logged `goto: shut in (...)` and planned a dig-out of 128 blocks
+   that found nothing either. `digOutShutIn` now leaves a bounded search alone: the near walk ends with its own words
+   (`no way of 35 blocks or less gets there: clear a way to it, or bring me closer`). A body really shut in digs out on
+   its next unbounded goto (the night rule's walk, `!home go`); a near walk from inside a pocket is refused meanwhile.
+   Unit test: `nav-shut-in.test.ts`, a closed room beside open grass.
+
 ## Open points
 
 From the iron kits, worst first:

@@ -132,13 +132,13 @@ export const PROGRESS_BLOCKS = 2;
 /** Feet within this distance (blocks) of the goal cell's centre: arrived. */
 export const ARRIVE_RADIUS = 2.5;
 /** an `arrived next to` or `stopped near` reply whose note says where the walk stopped (R6, R7, R8: next to, under or in reach of the goal's cell). */
-export const NOTED_ARRIVAL = /stopped [\d.]+ blocks from it\)$/;
+export const NOTED_ARRIVAL = /stopped [\d.]+ blocks? from it\)?$/;
 /** the navigator's reply for a walk that ended short of its goal (navigator.ts finishShort). */
 export const STOPPED_SHORT = /^goto: stopped short\b/;
 
 /** the distance a reply says the walk stopped from the goal's cell (`stopped 2.1 blocks from it`, `stopped short (6.1 blocks from`), else null. */
 export function replyDistance(line: string | undefined): number | null {
-  const m = line ? /stopped (?:short \()?([\d.]+) blocks from/.exec(line) : null;
+  const m = line ? /stopped (?:short \()?([\d.]+) blocks? from/.exec(line) : null;
   return m ? Number(m[1]) : null;
 }
 /** After stopping a trip, wait this long at most for it to land and end. */

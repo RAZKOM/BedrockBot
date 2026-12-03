@@ -245,7 +245,7 @@ describe('Track R6: the goals that are no node (the real navigator, the closed l
             expect(r.note).toBeUndefined();
           }
           if (c.want === 'beside') {
-            expect(r.note, tail).toMatch(/^the goal's cell .* cannot be stood on \(no (step or jump leads|move goes) onto it\): stopped [\d.]+ blocks from it$/);
+            expect(r.note, tail).toMatch(/^the goal's cell .* cannot be stood on: no (step or jump leads|move goes) onto it; stopped [\d.]+ blocks? from it$/);
             expect(Math.abs(r.endPos.x - (c.goal.x + 0.5)), tail).toBeLessThan(1.8); // in a column next to it
             expect(Math.abs(r.endPos.z - (c.goal.z + 0.5)), tail).toBeLessThan(1.8);
             expect(row.fromTop).toBeLessThan(2.3);

@@ -191,8 +191,8 @@ describe.skipIf(!E2E)('core: the lines a job ends with', () => {
     const off = Math.hypot(pos.x - (WOODS.x + 0.5), pos.z - (WOODS.z + 0.5));
     note(`goto: #${id} ${j.state} in ${((j.endedAt! - j.startedAt!) / 1000).toFixed(1)} s, ${off.toFixed(2)} from the cell; why "${j.why ?? ''}"; said "${said}"`);
     expect(j.state).toBe('done');
-    expect(j.why ?? '').toMatch(/cannot be stood on \(no head room: oak_planks over it\): stopped [\d.]+ blocks from it/);
-    expect(said).toMatch(/^arrived next to woods \(\S+ \S+ \S+\) \(its cell cannot be stood on: no head room: oak_planks over it; stopped [\d.]+ blocks from it\)$/);
+    expect(j.why ?? '').toMatch(/cannot be stood on: no head room: oak_planks over it; stopped [\d.]+ blocks? from it/);
+    expect(said).toMatch(/^arrived next to woods \(\S+ \S+ \S+\) \(its cell cannot be stood on: no head room: oak_planks over it; stopped [\d.]+ blocks? from it\)$/);
     expect(cutMidWord(j.why ?? '')).toBeUndefined();
   }, 150_000);
 

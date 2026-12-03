@@ -258,7 +258,7 @@ describe('a goto is arrived only when its reply says so (Track R8, the Realm 202
   });
 
   it('a noted arrival (next to, under or in reach of the cell) is arrived beyond ARRIVE_RADIUS; a plain one there is not', async () => {
-    const noted = await run(walk(17, "stopped near 20 64 0 (the goal's cell 20,64,0 (portal) cannot be reached (a cell the walk never enters): stopped 3.4 blocks from it)"));
+    const noted = await run(walk(17, "stopped near 20 64 0: the goal's cell 20,64,0 (portal) cannot be reached: a cell the walk never enters; stopped 3.4 blocks from it"));
     expect(noted.r).toMatchObject({ end: 'arrived', arrived: true, endDistance: 3, reply: 'ok', replyDistance: 3.4 });
     expect(summaryLine(noted.sum)).not.toContain('short');
     const plain = await run(walk(17, 'arrived at 20 64 0'));

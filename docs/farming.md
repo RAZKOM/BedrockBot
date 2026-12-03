@@ -30,7 +30,8 @@ farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harv
 
 Progress comes at most once a minute. Along the way it may say:
 
-- `farm: inventory full, storing 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`
+- `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`, said once
+  the chest took them: the counts are what it holds now
 - `farm: out of carrot with 1 128 empty farmland left: taking up to 1 088 from the chest at x y z`, then
   `farm: took 576 carrot; planting on`; with none in the chest it tries the home chests
 - `farm: moving on to another field: 81 farmland, 30 blocks away at x y z (...)`

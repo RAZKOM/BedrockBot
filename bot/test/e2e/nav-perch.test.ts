@@ -217,7 +217,7 @@ describe.skipIf(!E2E)('nav: Track R5 a walk that starts on a fence top', () => {
           expect(r.y).toBeCloseTo(1.5, 2); // on the top
           expect(r.fromTop).toBeLessThan(0.45);
         } else {
-          expect(r.note).toMatch(/cannot be stood on \(no step or jump leads onto it\): stopped/);
+          expect(r.note).toMatch(/cannot be stood on: no step or jump leads onto it; stopped/);
           expect(r.fromTop).toBeLessThan(2.3);
         }
       }

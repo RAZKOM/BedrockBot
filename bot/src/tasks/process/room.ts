@@ -14,7 +14,9 @@
 // fight picks up first) and the inventory unchanged for as long (a pile of drops picked up, items given), the survival kit, the stash step and the home logistics idle, no hostile within ROOM_MOB_RANGE;
 // at home the unload goes first (HomeChore.unloadDue). Every action is one `inventory: ...` line in the log; a pass that
 // boxed loot or dropped stone says one line in chat, at most every ROOM_SAY_MS; with the room short and no step left,
-// one line asks the owner (a chest at home, a box, `dropStone`), at most every ROOM_ASK_MS.
+// one line asks the owner (a chest at home, a box, `dropStone`), at most every ROOM_ASK_MS for the same reason (a count
+// of free slots that changed is the same reason), and only ROOM_ASK_QUIET_MS after the owner's last job ended (a goto
+// that just ended is often followed by the next command: no ask in between).
 import { boxPrint, countsLine, planRoom, ROOM_FLOOR, stepLine, type RoomOptions, type RoomPlan, type RoomSlot, type RoomStep } from '../../skills/inventory/room.ts';
 import { isShulkerBox } from '../../skills/container/chest.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus } from './manager.ts';
@@ -31,6 +33,8 @@ export const ROOM_STEP_BACKOFF_MS = 5 * 60_000;
 export const ROOM_SAY_MS = 10 * 60_000;
 /** The line that asks the owner for room, at most this often (ms); a new reason says it again sooner. */
 export const ROOM_ASK_MS = 60 * 60_000;
+/** The ask waits this long (ms) after a user process (the owner's job) was last running, paused or held. */
+export const ROOM_ASK_QUIET_MS = 60_000;
 /** Steps per pass at most. */
 export const MAX_ROOM_STEPS = 12;
 /** No pass with a hostile this near (blocks; the guard owns the fight, a placed box would stand in it). */
@@ -99,6 +103,8 @@ export class RoomChore extends BaseProcess {
   private lastSay = -Infinity;
   private lastAsk = -Infinity;
   private lastAskLine: string | undefined;
+  /** When a user process (or a test series) was last seen. */
+  private userAt = -Infinity;
   private readonly skipUntil = new Map<RoomStep['kind'], number>();
   /** Prints of the unnamed boxes this chore filled (they take more loot; at most 8 kept). */
   private readonly own = new Set<string>();
@@ -137,6 +143,7 @@ export class RoomChore extends BaseProcess {
     if (this.running) return true;
     const t = this.now();
     if (!this.d.idle() || this.d.busy()) {
+      if (!this.d.idle()) this.userAt = t;
       this.quietSince = t;
       this.due = false;
       return false;
@@ -160,13 +167,15 @@ export class RoomChore extends BaseProcess {
   }
 
   private maybeAsk(plan: RoomPlan, t: number): void {
+    if (t - this.userAt < ROOM_ASK_QUIET_MS) return; // the owner was busy a moment ago: no ask between two commands
     const line = this.d.ask?.(plan);
     if (!line) return;
-    if (line === this.lastAskLine && t - this.lastAsk < ROOM_ASK_MS) return;
+    const reason = line.replace(/\d+/g, '#'); // `3 slots free` after `2 slots free` is the same ask
+    if (reason === this.lastAskLine && t - this.lastAsk < ROOM_ASK_MS) return;
     if (t - this.lastSay < ROOM_SAY_MS) return; // a new reason (or a pass line a moment ago): not sooner than ROOM_SAY_MS
     this.lastAsk = t;
     this.lastSay = t;
-    this.lastAskLine = line;
+    this.lastAskLine = reason;
     this.stats.asked++;
     this.d.log?.info(`inventory: asked the owner: ${line}`);
     this.d.say?.(line);

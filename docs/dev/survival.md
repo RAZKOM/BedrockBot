@@ -260,7 +260,9 @@ it).
 - **What it says.** The night process counts the nights that ended without sleep (`nightsAwake`, reset by a sleep)
   and, from the second on, logs once at the start of each night's sleep window why there was no sleep (`night: 2
   nights without sleep (phantoms come after 3): no bed within 8 of the shelter or home, none at the bed waypoint`).
-  `!sleep status` ends with the count.
+  `!sleep status` ends with the count. A world whose `doInsomnia` game rule is false spawns no phantoms: the night
+  process asks the rule as the server said it (world/game-rules.ts, `NightBed.insomnia`) and logs no warning there,
+  and `!sleep status` ends `(this world has no phantoms)`; with the rule true or not said yet, the warning as above.
 - **Not built.** Setting a bed down by itself: `!bed` can place a carried bed (skills/survival/bed-place.ts), but an
   automatic one needs a free cell off any build's footprint near home, a carried bed (or the wool and planks to craft
   one) and a rule for when the owner wants no bed moved; it would ship off by default.
