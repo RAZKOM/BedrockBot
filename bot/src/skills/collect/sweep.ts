@@ -5,7 +5,7 @@
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import { foodInfo } from '../survival/eat.ts';
 import { isLog } from '../tree/tree.ts';
-import type { CollectOptions, CollectResult } from './collect.ts';
+import { MISSED_MOVE, type CollectOptions, type CollectResult } from './collect.ts';
 
 /** Items of the job's kind within this many blocks are picked up before the next target. */
 export const SWEEP_RADIUS = 8;
@@ -27,13 +27,17 @@ export interface SweepOptions {
    * walk that may dig and place (decision 0051); without it no such walk. Saplings, sticks, apples and seeds never do.
    */
   hard?: (name: string) => boolean;
+  /** Items given up on in earlier calls, kept by the caller (CollectOptions.missed): not walked to again while they lie there. */
+  missed?: Map<bigint, Vec3>;
 }
 
-/** Item entities of the kind within `radius` of `origin`. */
-export function itemsOfKind(entities: ReadonlyMap<bigint, EntityInfo>, origin: Vec3, radius: number, kind: (name: string) => boolean): number {
+/** Item entities of the kind within `radius` of `origin` (those `missed` holds where they lay are left out). */
+export function itemsOfKind(entities: ReadonlyMap<bigint, EntityInfo>, origin: Vec3, radius: number, kind: (name: string) => boolean, missed?: ReadonlyMap<bigint, Vec3>): number {
   let n = 0;
   for (const e of entities.values()) {
     if (e.type !== 'minecraft:item' || !e.item || !kind(e.item.name)) continue;
+    const m = missed?.get(e.runtimeId);
+    if (m && Math.abs(m.x - e.pos.x) < MISSED_MOVE && Math.abs(m.y - e.pos.y) < MISSED_MOVE && Math.abs(m.z - e.pos.z) < MISSED_MOVE) continue;
     if (Math.hypot(e.pos.x - origin.x, e.pos.y - origin.y, e.pos.z - origin.z) <= radius) n++;
   }
   return n;
@@ -46,10 +50,10 @@ export function itemsOfKind(entities: ReadonlyMap<bigint, EntityInfo>, origin: V
 export async function sweepItems(collect: CollectFn, kind: (name: string) => boolean, o: SweepOptions = {}): Promise<CollectResult | undefined> {
   const radius = o.radius ?? SWEEP_RADIUS;
   const at = o.origin ?? o.position?.();
-  if (o.entities && at && itemsOfKind(o.entities(), at, radius, kind) === 0) return undefined;
+  if (o.entities && at && itemsOfKind(o.entities(), at, radius, kind, o.missed) === 0) return undefined;
   const filter = (i: ItemStack) => kind(i.name);
   const hard = o.hard;
-  const r = await collect(radius, o.ticks ?? 200, { filter, graceTicks: 0, ...(hard ? { hard: true, hardFilter: (i: ItemStack) => hard(i.name) } : {}), ...(o.origin ? { origin: o.origin } : {}) });
+  const r = await collect(radius, o.ticks ?? 200, { filter, graceTicks: 0, ...(hard ? { hard: true, hardFilter: (i: ItemStack) => hard(i.name) } : {}), ...(o.origin ? { origin: o.origin } : {}), ...(o.missed ? { missed: o.missed } : {}) });
   return r as CollectResult | undefined;
 }
 

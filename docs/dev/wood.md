@@ -87,6 +87,36 @@ corner limit ([../digging.md](../digging.md) "Reach"). Standing next to a trunk,
 highest log within reach is the one at feet + 6 (distance 4.40); feet + 7 (5.40) is out. So trees up to 7 logs are
 felled from the ground.
 
+### Beside the foot
+
+Before the first log the feller walks to a cell beside the trunk's foot (`footSpots`), unless the body already stands
+where the drops land. Every log's drop falls down the trunk column, which is empty below it since the logs go bottom
+up, and lands at the bottom log's height; the server hands it to a body whose box grown by `PICKUP_SIDE` 1.3 sideways
+(and 0.5 up and down) holds it, so from a cell beside the column each drop is picked up as it lands, as a player's is.
+Felled from the farthest cell in reach (up to 4.75 blocks off), the drops lay at the foot for the collect after the
+tree to walk to (the wood bench: about 4 s a tree in that collect before this, a walk and up to 10 ticks of waiting a
+drop; 2.2 s after, docs/benchmarks.md "The fixes, before and after" point 4).
+
+The cells: the 8 neighbours of each bottom trunk column (never a trunk column), with the feet at the bottom log's height
+or 1 or 2 lower (a slope down from the trunk), standable (`NavGrid.stand`), the first log in reach (`checkReach`; a
+blacklisted log is not counted, and a tree whose logs are all blacklisted gets no walk).
+Scored `-2 x (bottom columns covered) - 3 x (remaining logs in reach) + 0.3 x the straight distance from the body + 0.5
+x the height difference`; a 2 x 2 trunk has cells beside two of its columns. Only cells that cover more columns than
+where the body stands are tried, at most `FOOT_TRIES` 2 walks, each the re-path's (`block` goal, `nearWay`, 600
+ticks); when none ends there the fell goes on from where the body is, as before. `FellOptions.foot` false leaves the
+walk out. Each walk counts as a re-path in the result.
+
+A short tree's lowest leaves hang at head height in a ring 2 wide round its trunk (an oak of 4 logs), so no cell beside
+its foot is standable or reached without digging 2 or 3 leaves: it is felled from outside the ring as before, and the
+walk after the tree digs its way to the drops (2.5 to 4.4 s on the bench). Digging the head leaf of one cell beside the
+trunk first was tried and dropped: the walk into it then ended `unreachable` every time (4 of 4 trees in one run, 3
+such oaks and a spruce), the ring still closed.
+
+At the end of a fell from the ground, a log drop that drifted off the trunk column and came to rest on the leaves
+beside it (a spruce's leaves reach the trunk) gets the leaf under it dug, at most 6, in reach, never in the protected
+area, as on the pillar (`dropStuckLogs`), and the fell waits 10 ticks for it to fall. Before this the walk after the
+tree built a pillar of throwaway blocks to such a drop and dug it again (about 8 s on the bench).
+
 ### Re-path
 
 When the next log is out of reach: every standable cell (NavGrid.stand) within 4 blocks horizontally and 6 below / 1
@@ -97,8 +127,8 @@ cell reaches is skipped and reported in `left` (`{ ok: false, reason: 'logs_left
 broken, 2 left, and the log line says `no throwaway blocks for a pillar`).
 
 **Only logs are dug** besides the pillar's way: `fellTree` refuses any other block unless `allowDig(name)` says yes
-(`--allow-dig`). Leaves are dug only where they are in the pillar's column (the head room of the next jump), its own
-scaffold blocks only when it digs them down.
+(`--allow-dig`). Leaves are dug only where they are in the pillar's column (the head room of the next jump) and under
+a log drop resting on them ("Beside the foot"); its own scaffold blocks only when it digs them down.
 
 Test trees (`packs/truth/src/woodShapes.ts`, placed by `truth:tree`): a log column 4..6 high, leaves radius 2 without
 corners at top - 1 and top, a plus shape at top + 1 and top + 2. The lowest leaves are at y + h - 2, so the cells next
@@ -207,9 +237,15 @@ are dug again after the pickup. `CollectResult` adds `hardWalks`, `scaffoldPlace
 `collect(radius, timeoutTicks, { origin, filter, near, attemptsPerItem })`: repeatedly picks the nearest item entity
 (EntityTracker, `minecraft:item`) within `radius` of the origin that fits into the inventory
 (`Inventory.room(name, maxStack)`), walks to it with `goto({ type: 'near', p, r: 0.8 })` and waits up to 10 ticks for the server's
-`take_item_entity`. Items it could not reach or that were not picked up after 2 approaches are skipped (an unreachable
-one is retried once after 10 ticks: drops on top of leaves fall when the leaves decay). Two timing rules came from
-failed e2e runs:
+`take_item_entity`. Items that were not picked up after 2 approaches are skipped. An item no way reaches (the walk ends
+`unreachable` or `blacklisted`, and no walk that may dig is due) is given up at the first answer: a second approach
+was the same search on the same ground 10 ticks later (`unreachable` again in every case of the wood bench; the second
+search and a wait of 10 ticks after each, 1.4 to 1.5 s more an item). A caller that keeps `missed` (a map runtime id
+-> where the item lay, `CollectOptions.missed`) gets each item it gave up on recorded there, and its later calls skip an item still lying where it was (within `MISSED_MOVE` 0.5
+on every axis); one that moved (the leaves under it decayed and it fell) is walked to again. The gather keeps one map
+for its run, used by its sweeps (`sweepItems` counts no such item, so a sweep with nothing else near makes no call) and
+by its collect after each tree; other callers keep none and try again in each call, as before. The map drops items no
+longer in the world once it holds more than `MISSED_KEEP` 256. Two timing rules came from failed e2e runs:
 
 - **Grace period** (`graceTicks`, 10): the drop of the block broken last arrives as `add_item_entity` a moment after
   the `update_block` that ends `dig()`. A `collect` started right after felling saw no item and returned at once; the
@@ -224,8 +260,8 @@ Result: `{ ok, reason?, gained (inventory delta by name), pickedUp, skipped, tic
 
 Logs broken next to the bot are picked up without walking (the server hands a drop to a player within about 1.3
 blocks, about 10 ticks after `add_item_entity`); logs from higher up fall down the empty trunk column and are picked up
-the same way, so `collect` after a tree usually walks only for drops that bounced away (0 to 92 ticks per tree in the
-fell test) and for saplings from leaf decay. Picked-up items arrive as `inventory_slot` / `inventory_content` /
+the same way, so `collect` after a tree felled from beside its foot ("Beside the foot") usually walks only for drops
+that bounced away and for saplings from leaf decay. Picked-up items arrive as `inventory_slot` / `inventory_content` /
 clientbound `inventory_transaction` for window 0; `truth:inv` agreed with the model in every run.
 
 ## Packet shapes of a chest
@@ -297,7 +333,9 @@ paused by a death.
   a remembered or far forest (`useCachedForests`, decision 0021: the log clusters within `forestRadius` 256, at most
   `maxForestWalks` 8 walks; a forest that yields no tree is blacklisted). 5 rounds without any tree (100 ticks apart)
   -> `failed` (`no trees within 48 blocks`).
-- **fell** (walks to the tree itself), then **collect** (radius 8 around the base, 300 ticks).
+- **fell** (walks to the tree itself, beside its foot first), then **collect** (radius 8 around the base, 300 ticks).
+  The sweep before each target and the collect after each tree share one `missed` map a run ("Collect"): a sapling or
+  stick on the leaves that no walk reaches is searched for once, not again before each tree.
 - **deposit** when the logs carried reach what is still missing, or when fewer than 2 inventory slots are free: goto
   `near` the chest (r 2), open, deposit every `*_log` stack, close. Logs of any kind count; saplings, apples and sticks
   are picked up but never counted or deposited.

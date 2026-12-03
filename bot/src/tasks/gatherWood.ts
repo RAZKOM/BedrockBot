@@ -152,6 +152,8 @@ export class GatherWoodTask {
   private paused = false;
   private resumeFns: (() => void)[] = [];
   private readonly treeFails = new Map<string, number>();
+  /** Drops given up on this run (on the leaves, no way there), where each lay: not walked to again until it moves. */
+  private readonly missed = new Map<bigint, Vec3>();
   private readonly doneFns = new Set<(s: GatherState) => void>();
   private c0 = 0;
   private origin: Vec3 | undefined;
@@ -194,6 +196,7 @@ export class GatherWoodTask {
     this.stats.startedAt = this.now();
     this.c0 = this.d.corrections();
     this.treeFails.clear();
+    this.missed.clear();
     this.lastError = undefined;
     this.forest = undefined;
     this.origin = opts.origin ?? opts.chest;
@@ -359,7 +362,7 @@ export class GatherWoodTask {
       }
 
       // collect/sweep.ts: logs lying within 8 blocks first (own drops left, the owner's dropped wood)
-      if (this.d.entities && (await sweepItems((r, t, c) => this.d.skills.collect(r, t, c), isWoodDrop, { entities: this.d.entities, position: this.d.position, hard: isLog }))?.pickedUp) continue;
+      if (this.d.entities && (await sweepItems((r, t, c) => this.d.skills.collect(r, t, c), isWoodDrop, { entities: this.d.entities, position: this.d.position, hard: isLog, missed: this.missed }))?.pickedUp) continue;
       if (!this.alive(gen)) break;
 
       // find-tree
@@ -416,6 +419,7 @@ export class GatherWoodTask {
         // a log on a ledge or caught in another canopy: one walk that may dig and place (decision 0051)
         hard: true,
         hardFilter: (i) => isLog(i.name),
+        missed: this.missed,
       });
       if (!this.alive(gen)) break;
       this.stats.saplings += Math.max(0, this.saplings() - saplingsBefore);
