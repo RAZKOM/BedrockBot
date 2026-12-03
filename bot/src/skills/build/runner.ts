@@ -67,6 +67,12 @@ export interface RunnerDeps {
   /** Track B21: `tool` a hotbar slot to dig with (a tool kept back only for mending: keptTool). */
   dig(p: Cell, o?: { tool?: number }): Promise<DigResult>;
   collect(radius: number, timeoutTicks: number): Promise<SkillResult>;
+  /**
+   * Track B26: the drops lying within `radius` of `origin` walked to and picked up (the collect round another point), and
+   * the item entities (drops) lying within `r` of the middle of `c` now. Without both, fallen drops are not walked to.
+   */
+  collectAt?: ((origin: Vec3, radius: number, timeoutTicks: number) => Promise<SkillResult & { gained?: Record<string, number> }>) | undefined;
+  dropsNear?: ((c: Cell, r: number) => number) | undefined;
   waitTicks(n: number): Promise<void>;
   inventory: InventoryCounts;
   /** The keeper's reserve, read live (`throwawayMin`). */
@@ -166,7 +172,48 @@ export interface RunnerDeps {
    * `stop`: the run stops with its reason, the scaffold taken down; `alert` and undefined: it goes on.
    */
   food?: (() => BuildFoodStep | undefined) | undefined;
+  /**
+   * Track B26: the body moved onto the middle of `cell` (the column it stands on), sneaking where it stands on a column
+   * (no step off its edge): true when it is within CENTRE_OK of the middle on both axes. A pillar under a block beside
+   * its column centres before the jump that would hit it (a body 0.6 wide off the middle stands under the neighbour's
+   * cells too). Without it such a jump is not tried.
+   */
+  centre?: ((cell: Cell) => Promise<boolean>) | undefined;
   log?: Logger;
+}
+
+/** Track B26: half the body's width (the player's box is 0.6 wide). */
+export const BODY_HALF = 0.3;
+/** Track B26: a body centred within this of the middle (both axes) stands under its own column only. */
+export const CENTRE_OK = 0.15;
+/** Track B26: a pillar step that failed this way is not tried again the same way (STEP_ATTEMPTS): the job plans another column. */
+export const ONCE = 'once:';
+/** Track B26: the reason of a column whose rise has no head room (a block over the body's jump). */
+export const NO_HEAD_ROOM = 'no head room';
+
+/**
+ * Track B26: the cell over the body's next jump on a pillar that stops it (`g` the feet cell, `pos` the feet): a block
+ * with a collision box in a cell the body's box rises into (2 and 3 over the feet) in any column its 0.6 wide box
+ * overlaps, its own first. Undefined when the jump has room.
+ */
+export function jumpBlocked(blockAt: (p: Cell) => BlockLike | undefined, g: Cell, pos: Vec3, half = BODY_HALF): Cell | undefined {
+  const xs = [g.x];
+  const zs = [g.z];
+  const e = 1e-3;
+  if (pos.x - half < g.x - e) xs.push(g.x - 1);
+  if (pos.x + half > g.x + 1 + e) xs.push(g.x + 1);
+  if (pos.z - half < g.z - e) zs.push(g.z - 1);
+  if (pos.z + half > g.z + 1 + e) zs.push(g.z + 1);
+  for (const x of xs) {
+    for (const z of zs) {
+      for (const dy of [2, 3]) {
+        const c = { x, y: g.y + dy, z };
+        const b = blockAt(c);
+        if (b && b.boxes.length > 0) return c;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Track B3: plain placements clicked at once at most (one burst). */
@@ -238,6 +285,10 @@ export interface RunnerStats {
   /** Track B22 (decision 0160): scaffold blocks left standing (the finished build hides them), and the water drops. */
   scaffoldsKept?: number;
   waterDrops?: number;
+  /** Track B26: pillar jumps centred first (a block beside the column over the body). */
+  centred?: number;
+  /** Track B26: walks to drops that fell out of the pickup's reach (collectFallen). */
+  fallenWalks?: number;
 }
 
 /**
@@ -368,6 +419,30 @@ export const BOX_STAND_FAR = 32;
 const BOX_STAND_FAR_DOWN = 12;
 /** decision 0167: a box left on the ground within this many blocks sideways is walked to right after the box work. */
 export const FALLEN_NEAR = 32;
+/**
+ * Track B26: a dig not under the feet (from a column top, a stand beside it, a column the bot is no longer on) whose
+ * drop falls this far or more below the dug cell is noted where it lands (dropLanding); its drops are walked to once
+ * the bot is on the ground, when the plain pickup round the bot left them (collectFallen).
+ */
+export const FALL_NOTE = 2;
+/** Track B26: walks to fallen drops a pickup makes at most (the rest wait for the next). */
+export const FALLEN_WALKS = 3;
+/** Track B26: a walk to fallen drops: the pickup's radius round where they landed and its ticks. */
+const FALLEN_RADIUS = 3;
+const FALLEN_TICKS = 200;
+
+/**
+ * Track B26: the cell a drop of the block dug at `c` comes to rest in: the first cell under it above a block with a
+ * collision box or a liquid (an item floats), within 64; undefined when a cell on the way is not loaded.
+ */
+export function dropLanding(blockAt: (p: Cell) => BlockLike | undefined, c: Cell): Cell | undefined {
+  for (let y = c.y - 1; y >= c.y - 64; y--) {
+    const b = blockAt({ x: c.x, y, z: c.z });
+    if (!b) return undefined;
+    if (b.boxes.length > 0 || /water|lava/.test(b.name)) return { x: c.x, y: y + 1, z: c.z };
+  }
+  return undefined;
+}
 /** Track B10: the box stands nearest the bot whose way out is checked (wayOut, a walk search each). */
 const BOX_STAND_CHECKS = 12;
 /** Track B10 (decision 0135): pockets a runner digs itself out of at most (each digging at most sim.ts DIG_MAX cells). */
@@ -462,6 +537,13 @@ export class BuildRunner implements BuildWork {
   /** Target cells not placed yet (never stood in). */
   private readonly pending = new Set<string>();
   private digsSinceCollect = 0;
+  /**
+   * Track B26: the bases of the columns given up for their head room (a block over the jump the body cannot get out
+   * from under): the job plans its later sections without a column there (PlanOptions.noBases).
+   */
+  readonly noBases = new Set<string>();
+  /** Track B26: where the drops of digs not under the feet landed (noteFall), by key: walked to by collectFallen. */
+  private readonly fallen = new Map<string, Cell>();
   /** Step indices already counted. */
   private readonly finished = new Set<number>();
   /** Scaffold blocks out in the world now (lent from the throwaway reserve until they are dug). */
@@ -747,6 +829,11 @@ export class BuildRunner implements BuildWork {
           // Track B11: a cell that cannot be done now waits (no second try): its item on a column top, a walk proved impossible
           if (r.startsWith('wait:')) {
             wait = r.slice(5);
+            break;
+          }
+          // Track B26: a failure the same way again cannot mend (a column with no head room): no second try
+          if (r.startsWith(ONCE)) {
+            last = r.slice(ONCE.length);
             break;
           }
           last = r;
@@ -1397,7 +1484,9 @@ export class BuildRunner implements BuildWork {
     }
     const pos = 'pos' in step ? step.pos : step.base;
     this.stats.skipped.push({ pos, reason: `${step.op}: ${why}` });
-    this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped${waited ? '' : ` after ${STEP_ATTEMPTS} attempts`}: ${why}`);
+    // (Track B26: a step given up at once says so: one attempt)
+    const tries = at === this.index ? this.attempt + 1 : STEP_ATTEMPTS;
+    this.log.warn(`build: ${step.op} ${fmtCell(pos)} skipped${waited ? '' : ` after ${tries} attempt${tries === 1 ? '' : 's'}`}: ${why}`);
     // Track B11: a cell left open that later cells may stand on or click
     if ((step.op === 'place' || step.op === 'scaffold') && placeInto(this.d.blockAt(step.pos))) this.missing.add(key(step.pos));
     if (step.op === 'pillar') {
@@ -2724,15 +2813,103 @@ export class BuildRunner implements BuildWork {
     await this.d.waitTicks(1);
     const now = this.d.blockAt(t);
     if (now && now.boxes.length > 0) return `still ${now.name}`;
+    this.noteFall(t); // Track B26
     if (++this.digsSinceCollect >= COLLECT_EVERY) await this.collectNow(6, 160);
     return true;
   }
 
+  /**
+   * Track B26: a dug cell the bot did not stand on: where its drop lands when that is FALL_NOTE or more below it (the
+   * drops of a column dug from its side, of a block dug from a column top, fall to the ground under them).
+   */
+  private noteFall(t: Cell): void {
+    if (!this.d.dropsNear || !this.d.collectAt) return; // (nothing walks to them: none noted)
+    const f = this.feet();
+    if (f?.x === t.x && f.z === t.z && f.y === t.y + 1) return; // under the feet: the body comes down with it
+    const land = dropLanding((p) => this.d.blockAt(p), t);
+    if (!land || t.y - land.y < FALL_NOTE) return;
+    this.fallen.set(key(land), land);
+  }
+
   private async collectNow(radius: number, ticks: number): Promise<void> {
-    if (this.digsSinceCollect === 0) return;
-    this.digsSinceCollect = 0;
-    const r = await this.d.collect(radius, ticks).catch(() => ({ ok: false as const, reason: 'error' }));
-    if (!r.ok && r.reason !== 'nothing' && r.reason !== 'none') this.log.debug(`build: collect ${r.reason}`);
+    if (this.digsSinceCollect > 0) {
+      this.digsSinceCollect = 0;
+      const r = await this.d.collect(radius, ticks).catch(() => ({ ok: false as const, reason: 'error' }));
+      if (!r.ok && r.reason !== 'nothing' && r.reason !== 'none') this.log.debug(`build: collect ${r.reason}`);
+    }
+    await this.collectFallen();
+  }
+
+  /**
+   * Track B26: the drops that fell where the pickup round the bot does not reach (noteFall), walked to and picked up
+   * once the bot stands on the ground (never from a column top), like a box that fell (decision 0167): at most
+   * FALLEN_WALKS walks a time, only to drops that lie there now and within FALLEN_NEAR. The B24 and B25 tall runs lost
+   * the cobblestone of columns dug from beside them this way, and home ran out of it.
+   */
+  private async collectFallen(): Promise<void> {
+    if (!this.fallen.size || !this.d.dropsNear || !this.d.collectAt || !this.d.onGround() || this.perched()) return;
+    const epoch = this.epoch;
+    let walks = 0;
+    for (const [k, land] of [...this.fallen]) {
+      if (epoch !== this.epoch) return;
+      const f = this.feet();
+      if (!f) return;
+      const n = this.d.dropsNear(land, FALLEN_RADIUS);
+      if (n <= 0) {
+        this.fallen.delete(k);
+        continue;
+      }
+      // (in the pickup's reach where the bot stands: the plain collect takes them)
+      if (Math.abs(land.y - f.y) <= 1 && Math.hypot(land.x - f.x, land.z - f.z) <= 1) continue;
+      if (Math.hypot(land.x - f.x, land.z - f.z) > FALLEN_NEAR) {
+        this.fallen.delete(k);
+        this.log.info(`build: ${n} drop${n === 1 ? '' : 's'} fell to ${fmtCell(land)}, more than ${FALLEN_NEAR} blocks off: left`);
+        continue;
+      }
+      if (walks >= FALLEN_WALKS) return;
+      walks++;
+      this.fallen.delete(k);
+      const r: SkillResult & { gained?: Record<string, number> } = await this.d.collectAt({ x: land.x + 0.5, y: land.y, z: land.z + 0.5 }, FALLEN_RADIUS, FALLEN_TICKS).catch(() => ({ ok: false as const, reason: 'error' }));
+      if (epoch !== this.epoch) return;
+      const got = Object.entries(r.gained ?? {}).map(([it, c]) => `${c} ${it}`).join(', ');
+      this.stats.fallenWalks = (this.stats.fallenWalks ?? 0) + 1;
+      this.log.info(`build: ${n} drop${n === 1 ? '' : 's'} fell to ${fmtCell(land)}: walked to ${n === 1 ? 'it' : 'them'}: ${r.ok ? `picked up ${got || 'nothing'}` : `${r.reason ?? 'not picked up'}${got ? ` (picked up ${got})` : ''}`}`);
+    }
+  }
+
+  /**
+   * Track B26: the next jump of a pillar (feet `g`) has room over the whole body: true, or the column is given up (ONCE).
+   * A block beside the column over a body off the middle (a walk ends up to 0.3 off it; the B24 and B25 tall runs: the
+   * neighbour strip's support 2 over the feet, `in_body` three times, the column dug three times) is first left by
+   * centring on the column (`centre`). A block over the column itself, or one the body cannot get out from under, gives
+   * the column up: its base is noted (noBases) and the job plans the cells from another column.
+   */
+  private async headRoom(base: Cell, g: Cell, epoch: number): Promise<true | string> {
+    const pos = this.d.position();
+    if (!pos) return 'no position';
+    const at = (p: Cell) => this.d.blockAt(p);
+    let hit = jumpBlocked(at, g, pos);
+    // (the column's own cells: the plan keeps them free and the place skill checks them, `no_headroom`; without a way to
+    // centre the jump is tried as before)
+    if (!hit || (hit.x === g.x && hit.z === g.z) || !this.d.centre) return true;
+    this.log.info(`build: pillar at ${fmtCell(base)}: ${at(hit)?.name ?? 'a block'} at ${fmtCell(hit)} over the body's jump at y ${g.y} (feet ${pos.x.toFixed(2)} ${pos.z.toFixed(2)}): centring first`);
+    await this.d.centre(g);
+    if (epoch !== this.epoch) return 'interrupted';
+    const p2 = this.d.position();
+    hit = p2 ? jumpBlocked(at, g, p2) : hit;
+    if (!hit) {
+      this.stats.centred = (this.stats.centred ?? 0) + 1;
+      return true;
+    }
+    // (a block 3 over the feet only clips the top of the jump, which still rises over the block placed: tried)
+    if ((hit.x === g.x && hit.z === g.z) || hit.y > g.y + 2) return true;
+    this.noBase(base);
+    return `${ONCE}pillar: ${NO_HEAD_ROOM} at y ${g.y} (${at(hit)?.name ?? 'a block'} at ${fmtCell(hit)} over the jump)`;
+  }
+
+  /** Track B26: a column base given up for its head room (the job plans no column there again). */
+  private noBase(base: Cell): void {
+    this.noBases.add(key(base));
   }
 
   /** Walk to the base (unless there) and pillar up `height` blocks. */
@@ -2807,8 +2984,25 @@ export class BuildRunner implements BuildWork {
       // Track B3: part-way up a column that grows: the column fails (its places are skipped for the sweep, the descend
       // digs it), the build goes on
       if (items.length === 0) return g.y > base.y ? 'out of throwaway blocks on the column' : 'fatal:out of throwaway blocks for scaffolding';
-      const r = await this.d.place(g, { item: items });
+      // Track B26: the jump's head room over the whole body, centred first when a block beside the column is over it
+      const room = await this.headRoom(base, g, epoch);
+      if (room !== true) return room;
+      let r = await this.d.place(g, { item: items });
       if (epoch !== this.epoch) return 'interrupted';
+      // Track B26: a jump that did not rise (`in_body`: the body hit something over it) or a head room refused: centred
+      // and tried once more, then given up for this column (never three tries the same way; the job plans another)
+      if (!r.ok && (r.reason === 'in_body' || r.reason === 'no_headroom') && this.d.centre) {
+        const p0 = this.d.position();
+        this.log.info(`build: pillar at ${fmtCell(base)}: the jump at y ${g.y} did not rise (${r.reason}${p0 ? `, feet ${p0.x.toFixed(2)} ${p0.z.toFixed(2)}` : ''}): centring and once more`);
+        await this.d.centre(g);
+        if (epoch !== this.epoch) return 'interrupted';
+        r = await this.d.place(g, { item: items });
+        if (epoch !== this.epoch) return 'interrupted';
+        if (!r.ok && (r.reason === 'in_body' || r.reason === 'no_headroom')) {
+          this.noBase(base);
+          return `${ONCE}pillar: ${r.reason} at y ${g.y} after centring`;
+        }
+      }
       if (!r.ok) return `pillar: ${r.reason}`;
       this.stats.scaffoldsPlaced++;
       this.lent++;

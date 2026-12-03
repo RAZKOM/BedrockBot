@@ -37,7 +37,7 @@ import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildB
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
-import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_TAKE_FREE, inventoryFullWhy, noRoomFor, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
+import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_OUT, HOME_TAKE_FREE, inventoryFullWhy, noRoomFor, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
 import { buildDirs, bytesText, listStructures, loadStructure, type Structure, type StructureFile, type UnknownBlock } from '../skills/build/formats/index.ts';
 import { hasDrain } from '../skills/build/drain.ts'; // Track B19
@@ -49,7 +49,7 @@ import { looseOnlyItems, materialsLine, materialsOf, usable, type Materials } fr
 import { planBuildAsync, planLine, PlanError, refusedLine, type Plan, type PlanOptions } from '../skills/build/plan.ts';
 import { cannotLine, endLine, fitEntries, fitLines, FULL_BYTES, FULL_MAX_LINES, materialsFullDense, materialsSummary, MISSING_KINDS, missingKinds, MORE, pageLines, REPLY_LINES, stepsLine, totalsLine, wrapAll, type EndPart } from '../skills/build/reply.ts'; // Track B5
 import { BuildProgress, buildProgressFile, fileHash, loadProgress, type ProgressData } from '../skills/build/progress.ts';
-import { BuildRunner, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
+import { BuildRunner, CENTRE_OK, etaText, progressLine, SCAFFOLD_PICK, timeLine, UNBOX_MIN, type RunnerDeps, type RunnerHooks } from '../skills/build/runner.ts';
 import { clickable, type BlockReader } from '../skills/build/sim.ts';
 import { BUILD_USAGE, parseSpec, type SpecContext } from '../skills/build/spec.ts';
 import { BuildPlannerClient, shapeKey, snapshotBox, snapshotWorld, SNAP_MAX } from '../skills/build/worker.ts';
@@ -502,6 +502,9 @@ export function landOff(box: { min: Cell; max: Cell }, goal: Cell, from: Cell, w
   return { x, y: box.min.y, z };
 }
 
+/** Track B26: ticks a pillar's centring sneaks at most (about 0.065 a tick: the 0.8 a body may stand off a column's middle). */
+export const CENTRE_TICKS = 30;
+
 /** Track B9: how far past landOff's point offBuild looks for a stand with a cell for a box. */
 export const BOX_OFF_MORE = 8;
 
@@ -569,6 +572,8 @@ interface JobRun {
   toolSaid?: boolean;
   /** Track B9: a fetch round for the scaffold tool got stuck: no round asks for it again in this job. */
   noTool?: boolean;
+  /** Track B26: the scaffold tool cannot be had (none at home, none made): said plainly in the chat, once. */
+  toolPlain?: boolean;
   /** decision 0154 addendum: when a food round last came back with less than foodMin (none is asked again for FOOD_ROUND_RETRY_MS). */
   foodEmptyAt?: number;
   /** decision 0154 addendum: the food alert said (once until the food carried is back over foodMin). */
@@ -716,6 +721,18 @@ export class BuildController {
   private readonly failedGets = new Set<string>();
   /** Track B3: a large build running (between its processes and rounds too). */
   private jobRun: JobRun | undefined;
+  /**
+   * Track B26: a build starting or resuming before its job, its fetch or its process runs (`!build status` says it and
+   * its step: the plan, the bill, the boxes left out, the home chests read, a trip home to read them). Before, the
+   * status said `idle` all through a resume's trip home.
+   */
+  private starting: { label: string; resumed: boolean; step: string; t0: number; stepAt: number } | undefined;
+  /**
+   * Track B26: worn tools (no use left, no Mending) the build put into the home chests, by name. The chest memory counts
+   * items, not their wear: a round for the scaffold pickaxe took back the worn ones it had parked and parked them again
+   * (the B25 tall run, rounds 10 to 13). The home counts of the bill and the takes leave these out, so the round crafts one.
+   */
+  private readonly wornHome = new Map<string, number>();
   /** Every build's end line, newest last (tests, status). */
   readonly ends: string[] = [];
   /** Track B2: every fetch command run, oldest first (tests, e2e evidence). */
@@ -755,9 +772,12 @@ export class BuildController {
     // Track B6: no home chore from here until the build is over (the planning, the fetch's gaps, the boxes after it)
     this.refusedBuild = undefined; // Track B16: another build: the one refused before is no longer kept
     this.acquire();
+    const st = { label: args.join(' '), resumed: false, step: 'reading the command', t0: this.now(), stepAt: this.now() };
+    this.starting = st; // Track B26
     try {
       await this.runBuild(line, args, reply, say);
     } finally {
+      if (this.starting === st) this.starting = undefined;
       this.release();
     }
   }
@@ -965,7 +985,9 @@ export class BuildController {
     this.lastUnknown = parsed.unknown ?? [];
     const ctx: StartCtx = { line, args: [...(parsed.args ?? args)], feet: feet ? { x: Math.floor(feet.x), y: Math.floor(feet.y), z: Math.floor(feet.z) } : { x: 0, y: 0, z: 0 }, fetch: parsed.fetch, ...(loaded ? { file: { name: loaded.name, sha256: structureHash(loaded) } } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}), ...(session !== undefined ? { session } : {}) };
     // Track B4: the shulker boxes handed over (dropped near the bot) first, so the bill counts what they hold
+    this.startStep('picking up the shulker boxes handed over', parsed.spec.label); // Track B26
     if (parsed.fetch && !(await this.pickUpHanded(reply))) return;
+    this.startStep('planning');
     // Track B3: over one section: a job, planned a section at a time
     if (buildCells(parsed.spec) > SECTION_CELLS) return this.startJob(ctx, parsed.spec, reply);
     // Track B17 (decision 0146): snow layers melt: a job, which reads them again before `done` (a plain run does not)
@@ -1110,7 +1132,8 @@ export class BuildController {
       need,
       loose,
       boxed,
-      home: ctx?.home() ?? new Map(),
+      home: this.lessWorn(ctx?.home() ?? new Map()), // (Track B26: not the worn tools the build parked there)
+      ...((this.h.homeChests?.() ?? 0) > 0 ? { homeRead: true } : {}), // Track B26: `the home chests are out of it`
       ...(ctx?.recipes ? { recipes: ctx.recipes } : {}),
       ...(ctx?.chain ? { chain: ctx.chain } : {}),
       furnaceNear: ctx?.furnaceNear() ?? false,
@@ -1493,9 +1516,61 @@ export class BuildController {
     const run = this.jobRun;
     const of = run ? `; ${progressLine(run.job)}, ${run.job.detail()}` : '';
     if (f) return f.step ? `build: fetching materials for ${f.label}: step ${f.step}, ${stepWords_(f)} (${Math.round((this.now() - f.stepAt) / 1000)} s; ${Math.round((this.now() - f.t0) / 1000)} s in all)${of}` : `build: fetching materials for ${f.label}${of}`;
+    // Track B26: a start or a resume before its job runs says so, with its step
+    const s = this.starting;
+    if (s && !run) return `build: ${s.resumed ? 'resuming' : 'starting'} ${s.label}: ${s.step} (${Math.round((this.now() - s.stepAt) / 1000)} s; ${Math.round((this.now() - s.t0) / 1000)} s in all)`;
     const p = this.proc;
     if (!p || p.done) return run ? `build: ${progressLine(run.job)}, ${run.job.detail()}` : `build: idle${this.ends.length ? ` (last: ${this.ends[this.ends.length - 1]})` : ''}`;
     return p.statusText();
+  }
+
+  /** Track B26: the home chests' counts less the worn tools the build put there (wornHome). */
+  private lessWorn(m: ReadonlyMap<string, number>): Map<string, number> {
+    const out = new Map(m);
+    for (const [k, n] of this.wornHome) {
+      const v = out.get(k);
+      if (v === undefined) continue;
+      if (v > n) out.set(k, v - n);
+      else out.delete(k);
+    }
+    return out;
+  }
+
+  /** Track B26: the read home chests' loose stacks by item, the worn tools the build parked left out. */
+  private homeLooseNow(): Map<string, number> {
+    return this.lessWorn(this.h.homeLoose?.() ?? new Map<string, number>());
+  }
+
+  /** Track B26: worn tools parked at home (their names, one a tool): wornHome. */
+  private noteWornHome(names: readonly string[]): void {
+    for (const n of names) this.wornHome.set(n, (this.wornHome.get(n) ?? 0) + 1);
+  }
+
+  /**
+   * Track B26: a round's stop when a kind it was asked for (the runner is out of it; not the scaffold tool, which has its
+   * own rule) is one the read home chests are out of and nothing makes: the cannot line with what the build's cells left
+   * still need of it beyond what is carried. Undefined when no asked kind is such a one.
+   */
+  private homeOutAsked(bill: Bill, f: Fetching): string | undefined {
+    const asked = new Set((f.asked ?? []).filter((it) => it !== SCAFFOLD_PICK));
+    const out = bill.cannot.filter((c) => asked.has(c.item) && c.why.startsWith(HOME_OUT));
+    if (!out.length) return undefined;
+    const ahead = this.jobRun?.job.needAhead();
+    const more = out.map((c) => {
+      const left = Math.max(c.n, (ahead?.get(c.item) ?? 0) - this.h.inventory.count(c.item) - (this.h.boxed?.(c.item) ?? 0));
+      return `${left} ${c.item}`;
+    });
+    return `cannot get ${cannotText(bill.cannot)}; the build still needs ${more.join(', ')}: put ${out.length === 1 ? 'it' : 'them'} in a home chest and !build resume`;
+  }
+
+  /** Track B26: the step a start or a resume is at (status), logged when it is a trip or a read. */
+  private startStep(step: string, label?: string): void {
+    const s = this.starting;
+    if (!s) return;
+    if (label) s.label = label;
+    if (s.step === step) return;
+    s.step = step;
+    s.stepAt = this.now();
   }
 
   private fetchNow(): FetchNow {
@@ -1510,7 +1585,7 @@ export class BuildController {
     // Track B10 (decision 0135): read home chests with no free slot are said, not `changed nothing`
     const homeFull = this.h.park && parkRoom === 0 && (this.h.homeChests?.() ?? 0) > 0 ? { homeFull: true } : {};
     // Track B13 (decision 0138): the home chests' loose stacks, for takes of several kinds; the whole build's items
-    const loose = this.h.takeHome && this.h.homeLoose ? { homeLoose: this.h.homeLoose() } : {};
+    const loose = this.h.takeHome && this.h.homeLoose ? { homeLoose: this.homeLooseNow() } : {}; // (Track B26: less the worn tools parked)
     const all = this.jobRun?.job.plan.materials;
     // (Track B14: and the items the build carries loose only, a banner by its colour, a full bucket: never dead weight)
     const looseOnly = new Set(this.looseOnly());
@@ -1644,6 +1719,14 @@ export class BuildController {
             bill = billNow();
             continue;
           }
+        }
+        // Track B26: a round for a kind the read home chests are out of (and nothing makes) stops at once and says so, with
+        // what the build still needs of it; before, it went on without it while it brought another kind, and the rounds
+        // after it ran empty until the loop guard
+        const out = f.round ? this.homeOutAsked(bill, f) : undefined;
+        if (out) {
+          stopped = out;
+          break;
         }
         // Track B15 (decision 0144): a round that brought what the coming cells place goes on with it, stuck or not
         // (only when this round brought something: one that brought nothing stops, as before)
@@ -2180,6 +2263,8 @@ export class BuildController {
           const names = spare.map((i) => slots[i]?.name ?? '?');
           const p = await this.h.parkSlots(spare, cancelled);
           const n = Object.values(p.parked).reduce((a, b) => a + b, 0);
+          // (Track B26: the worn ones are no tool a take may count; a better spare is)
+          if (n > 0) this.noteWornHome(spare.filter((i) => worn.includes(i)).map((i) => slots[i]?.name ?? '?'));
           if (n > 0) done.push(`${n} worn ${[...new Set(names)].join(', ')} (${spare.some((i) => worn.includes(i)) ? 'no use left, or a better one kept' : 'a better one kept'})`);
         }
       }
@@ -2308,7 +2393,9 @@ export class BuildController {
     const h = this.h.home?.();
     if (!h || !this.h.approach) return undefined;
     this.h.log.info(`build: ${why}: the home chests are out of reach to read again: going home to read them`);
+    this.startStep('a trip home to read the home chests again'); // Track B26
     await this.travel(h, 'home (to read the chests again)');
+    this.startStep('reading the home chests');
     return this.h.rescan();
   }
 
@@ -2429,6 +2516,7 @@ export class BuildController {
     // what it holds is counted and it stays out no longer (a refused build never reached the job's boxesFirst)
     const out = this.h.boxes?.()?.outstanding();
     if (out && out.standing.length + out.left.length > 0) {
+      this.startStep('picking up the shulker boxes left out'); // Track B26
       await this.boxesFirst(() => false);
       m = this.materialsFor(plan);
     }
@@ -2436,6 +2524,7 @@ export class BuildController {
     const bill = this.billFor(plan, m);
     if (!bill.cannot.length || !this.h.rescan) return bill;
     // (Track B20, decision 0149: a resume goes home to read them when they are out of reach)
+    this.startStep(`reading the home chests again (${cannotText(bill.cannot)})`); // Track B26
     const r = resumed ? await this.readHomeAgain(cannotText(bill.cannot)) : await this.h.rescan();
     // Track B16: dropped while the chests were read again: what the scan read after the close is no count
     if (this.lostSince(s0)) return (await this.backInWorld('while the home chests were read again')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
@@ -2539,7 +2628,7 @@ export class BuildController {
       options: this.planOptions(),
       ...(ctx.fetch ? { canFetch: (items: readonly string[]) => (this.jobRun?.job.rounds ?? 0) < MAX_ROUNDS && (!items.includes(SCAFFOLD_PICK) || this.toolGettable()) } : {}),
       have: (item) => usable(this.h.inventory, item, r()) + (this.h.boxed?.(item) ?? 0),
-      ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.h.homeLoose!() } : {}), // Track B21: rounds take ahead
+      ...(ctx.fetch && this.h.takeHome && this.h.homeLoose ? { homeLoose: () => this.homeLooseNow() } : {}), // Track B21: rounds take ahead
       scaffoldHave: () => Math.max(0, THROWAWAY_BLOCKS.reduce((a, k) => a + this.h.inventory.count(k) + (this.h.boxed?.(k) ?? 0), 0) - this.h.throwawayMin()),
       ...(this.h.approach ? { approach: (c: Cell, o?: { r?: number }) => this.travel(c, o?.r !== undefined ? 'to the cells a plan could not reach' : 'back to the build', o?.r) } : {}), // Track B6: flown when far (Track B20: `r`)
       // Track B4: the boxes a stop, a death or a restart left out, picked up before anything is built
@@ -2602,6 +2691,7 @@ export class BuildController {
         for (const l of this.refusedFor({ ...job.plan, ...whole }, m, 0, 'as it goes')) reply(l);
         return;
       }
+      this.startStep('counting the materials against the inventory, the boxes and the home chests'); // Track B26
       const b0 = await this.billChecked(whole, m, ctx.session, !!resumed); // Track B6: the home chests read again before a cannot
       if (b0 === 'lost') return reply(lostLine(label, 'reading the home chests for the bill', !!resumed)); // Track B16
       let bill = b0;
@@ -2781,6 +2871,18 @@ export class BuildController {
           await this.takeFood(`fetch round ${n}`, () => run.cancelled);
           await this.parkWornTools(`fetch round ${n}`, () => run.cancelled); // Track B25
         }
+        // Track B26: a round for the scaffold tool that ended with no usable one carried makes one (its own bill: a stone
+        // pickaxe of 3 cobblestone and 2 sticks), else says plainly that it cannot and how the scaffold is dug instead
+        if (!run.cancelled && stopped !== 'cancelled' && end.items.includes(SCAFFOLD_PICK) && !run.noTool && !this.freshPick()) {
+          const t = await this.toolStep(run, f, n);
+          if (t === 'cancelled') stopped = 'cancelled';
+          else if (t !== true) {
+            // (a round that stopped goes on below as before, toolRoundGoesOn, which keeps later rounds from asking again)
+            if (!stopped) run.noTool = true;
+            f.asked = (f.asked ?? []).filter((it) => it !== SCAFFOLD_PICK);
+            this.sayNoTool(job.plan.spec.label, t);
+          }
+        }
         if (stopped === 'cancelled' || run.cancelled) {
           end = { state: 'cancelled', reason: run.reason ?? 'stopped' };
           break;
@@ -2836,6 +2938,45 @@ export class BuildController {
     await after; // Track B6: the hold stays until the boxes are back
   }
 
+  /** Track B26: a usable scaffold pickaxe is carried (over the wear limit: freshTool). */
+  private freshPick(): boolean {
+    return (this.h.slots?.() ?? []).slice(0, 36).some((s) => freshTool(s, SCAFFOLD_PICK));
+  }
+
+  /**
+   * Track B26: after a round for the scaffold tool that brought no usable one (the home chests hold none, or only the worn
+   * ones the build parked there: wornHome), one is made on its own bill (a stone pickaxe: 3 cobblestone and 2 sticks, the
+   * table the crafter needs). True when one is carried after it, else why not (the bill's cannot, or the step's stop).
+   */
+  private async toolStep(run: JobRun, f: Fetching, n: number): Promise<true | string> {
+    const need = { materials: { [SCAFFOLD_PICK]: 1 }, scaffoldPeak: 0 };
+    const b = this.billFor(need);
+    if (b.cannot.length) return `cannot make one: ${cannotText(b.cannot)}`;
+    this.h.log.info(`build: fetch round ${n}: no usable ${SCAFFOLD_PICK} came (none in the home chests but worn ones): making one (${billSteps(b).join('; ') || 'nothing to do'})`);
+    if (f.cancelled) return 'cancelled';
+    this.fetching = f;
+    f.asked = [SCAFFOLD_PICK];
+    const s = await this.fetchLoop(run.ctx.line, f, () => this.billFor(need));
+    if (this.fetching === f) this.fetching = undefined;
+    if (s === 'cancelled' || run.cancelled || f.cancelled) return 'cancelled';
+    if (this.freshPick()) {
+      this.h.log.info(`build: fetch round ${n}: made a ${SCAFFOLD_PICK} for the scaffold blocks`);
+      return true;
+    }
+    return s ?? 'the craft brought none';
+  }
+
+  /** Track B26: the scaffold tool cannot be had: said plainly, once a job, with how the scaffold blocks are dug instead. */
+  private sayNoTool(label: string, why: string): void {
+    const run = this.jobRun;
+    if (run?.toolPlain) return;
+    if (run) run.toolPlain = true;
+    const made = why.startsWith('cannot make one') ? why : `making one stopped (${why})`;
+    const line = `build ${label}: no ${SCAFFOLD_PICK} for the scaffold: none usable at home, ${made}; digging it with a Mending tool while one lasts, else by hand. Put a ${SCAFFOLD_PICK} in a home chest`;
+    this.h.log.info(`build: ${line}`);
+    for (const l of this.fit('fetch', `build ${label}: the scaffold tool`, [line])) this.h.say(l, BUILD_ALERT);
+  }
+
   /**
    * Track B15 (decision 0144): why a round for room left too little (UNBOX_MIN free slots take one stack out of a box):
    * the home chests full, else nothing more to park (what is carried is the kit and the stretch ahead).
@@ -2872,7 +3013,8 @@ export class BuildController {
    * home chests hold it loose, with what they hold; undefined when there is none (the round did what it could).
    */
   private emptyRoundKind(asked: readonly string[]): { item: string; home: number } | undefined {
-    const home = this.h.takeHome && this.h.homeLoose ? this.h.homeLoose() : this.h.bill?.()?.home();
+    const home0 = this.h.takeHome && this.h.homeLoose ? this.h.homeLoose() : this.h.bill?.()?.home();
+    const home = home0 ? this.lessWorn(home0) : undefined; // (Track B26)
     if (!home) return undefined;
     for (const it of asked) {
       const n = home.get(it) ?? 0;
@@ -2901,6 +3043,7 @@ export class BuildController {
     const p = await this.h.parkSlots(pick, cancelled);
     const n = Object.values(p.parked).reduce((a, b) => a + b, 0);
     if (n <= 0) return undefined;
+    this.noteWornHome(Object.entries(p.parked).flatMap(([k, c]) => Array<string>(c).fill(k))); // Track B26
     const line = `build: ${why}: put ${n} worn ${[...new Set(names)].join(', ')} (no use left, no Mending) into the chests at home (${free0} -> ${freeSlotsOf(this.h.slots?.() ?? [])} free slots)`;
     this.h.log.info(line);
     return line;
@@ -2987,9 +3130,15 @@ export class BuildController {
     const ctx: StartCtx = { line: by, args: [...d.args], feet: d.feet, fetch: d.fetch, ...(d.file ? { file: d.file } : {}), ...(parsed.skipMissing ? { skipMissing: true } : {}) };
     // Track B6: held from here (a rescan before a cannot may wait) until the job's own hold has it
     this.acquire();
+    // Track B26: the status says the resume and its step until the job runs (it said `idle` through a trip home)
+    const st = { label: d.label, resumed: true, step: 'planning the sections', t0: this.now(), stepAt: this.now() };
+    this.starting = st;
     void this.startJob(ctx, parsed.spec, reply, { survey, left, leftovers, progress })
       .catch((e: unknown) => reply(`build: ${e instanceof Error ? e.message : String(e)}`))
-      .finally(() => this.release());
+      .finally(() => {
+        if (this.starting === st) this.starting = undefined;
+        this.release();
+      });
   }
 
   /** Track B3: a build that was running when the bot went away (the file says `running`): resumed, said in the chat. */
@@ -3199,6 +3348,13 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     dig: (p, o) => skills.dig(p, o?.tool !== undefined ? { tool: o.tool } : undefined), // Track B21: the kept tool's slot
     // Track B12 follow-up: junk lying with the drops stays on the ground (the build's own items are kept)
     collect: (r, t) => skills.collect(r, t, { filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
+    // Track B26: the drops that fell out of the pickup's reach, round where they lie, and how many lie round a cell now
+    collectAt: (origin, r, t) => skills.collect(r, t, { origin, filter: buildPickupFilter(world.inventory, { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: buildKeepsOf(d.task) }) }),
+    dropsNear: (c, r) => {
+      let n = 0;
+      for (const e of world.entities.values()) if (e.type === 'minecraft:item' && Math.hypot(e.pos.x - (c.x + 0.5), e.pos.z - (c.z + 0.5)) <= r && Math.abs(e.pos.y - c.y) <= 3) n += e.item?.count ?? 1;
+      return n;
+    },
     waitTicks: (n) => mob.loop.waitTicks(n),
     inventory: buildInventory, // Track F23: the kept slots never count
     reserve: () => ({ throwawayMin: d.settings.get('throwawayMin') }),
@@ -3240,6 +3396,21 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
     bucketUp: async () => {
       const i = bucketSlot();
       if (i >= 9 && waterReady()) await survivalKitOf(d.task)?.hotbar(i);
+    },
+    // Track B26: onto the middle of the column, sneaking (on a column top a step past its edge is a fall)
+    centre: async (cell) => {
+      const within = (p: { x: number; z: number } | undefined, m: number): boolean => !!p && Math.abs(cell.x + 0.5 - p.x) <= m && Math.abs(cell.z + 0.5 - p.z) <= m;
+      for (let i = 0; i < CENTRE_TICKS && !within(mob.position(), CENTRE_OK / 2); i++) {
+        const p = mob.position();
+        if (!p) break;
+        const ax = cell.x + 0.5 - p.x;
+        const az = cell.z + 0.5 - p.z;
+        mob.loop.setCommand({ yaw: (Math.atan2(-ax, az) * 180) / Math.PI, pitch: 0, forward: 1, strafe: 0, sprint: false, jump: false, sneak: true });
+        await mob.loop.waitTicks(1);
+      }
+      mob.loop.setCommand({ forward: 0, strafe: 0, sprint: false, jump: false, sneak: false });
+      await mob.loop.waitTicks(2);
+      return within(mob.position(), CENTRE_OK);
     },
     log,
   };

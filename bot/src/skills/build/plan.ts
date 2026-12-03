@@ -209,6 +209,11 @@ export interface PlanOptions {
    * lowest such cells are not dug when the bot can come down off them without digging (descent.ts).
    */
   keep?: KeepRule | undefined;
+  /**
+   * Track B26: column bases (keys) a run gave up for their head room (runner.ts headRoom: a block over the body's jump
+   * it could not get out from under): no column is planned on them again.
+   */
+  noBases?: ReadonlySet<string> | undefined;
 }
 
 export class PlanError extends Error {
@@ -313,7 +318,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -590,6 +595,7 @@ class Planner {
       for (let by = t.y; by >= t.y - maxH - 6; by--) {
         const base = { x: t.x + dx, y: by, z: t.z + dz };
         if (!set.has(key(base)) || !canStand(this.sim, base, rules) || !this.safe(base)) continue;
+        if (this.o.noBases?.has(key(base))) continue; // Track B26: given up by a run for its head room
         const lo = Math.max(1, t.y - 6 - by);
         const hi = Math.min(maxH, t.y + 1 - by);
         if (lo > hi || (!cover && best && lo > best.height)) continue;

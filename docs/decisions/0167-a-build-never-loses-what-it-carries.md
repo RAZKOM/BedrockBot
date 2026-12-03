@@ -79,3 +79,35 @@ are added; details in [../build.md](../build.md) "A fetch round never runs empty
 Two changes outside the builder go with it: a refused item stack request asks the server for the whole inventory (the
 model was left wrong after a refused hotbar pull, and the digger chose a pickaxe the server did not hold), and no
 walk's pillar places a block the running build places that is no scaffold kind of the build.
+
+## Addendum 2 (2026-12-03): a column under an overhang, drops out of reach, the status of a start
+
+Two runs of a tall map art on a test server stopped short on one column: the jump of its pillar was refused three times
+(`in_body`), the column was dug each time with its cobblestone falling 14 blocks below (1 of 14 came back), its cells
+were skipped and home ran out of cobblestone. The cause: a walk ends up to 0.3 off a cell's middle and the body is 0.6
+wide, so it stood partly under the art's strip beside the column, whose block 2 over the feet stopped the jump; the
+plan and the place skill check the head room in the column's own cells only, and the runner retried the step the same
+way. On the Realm a resume answered `!build status` with `build: idle` all through its trip home to read the chests,
+then stopped on `cannot get 63 light_gray_terracotta (no recipe and !get does not know it)` with the chests empty of
+it; a round asked for the scaffold pickaxe took back the worn ones the build had parked at home and went on without one.
+Details in [../build.md](../build.md) "A column under an overhang". No new setting.
+
+12. **A jump has room over the whole body.** Before each jump of a column the runner checks the cells 2 and 3 over the
+    feet in every column the body overlaps; a block beside the column there is first left by centring on the column,
+    and a refusal is centred and tried once more. A second refusal gives the column up at once: its base is kept out
+    of the job's later plans.
+13. **Drops that fall out of reach are walked to.** A cell the runner digs that the bot does not stand on is noted
+    where its drop lands when that is 2 or more below it; with the bot on the ground the pickup walks there (3 walks a
+    time, within 32 blocks), as for a box that fell (point 3).
+14. **A start and a resume say their step.** From the command until the job runs `!build status` names the start or
+    the resume and its step (the bill, a box pickup, the home chests read again, a trip home to read them).
+15. **A kind the home chests are out of stops its round at once**, with the count the build still needs and the words
+    `the home chests are out of it`. The worn tools the build parks at home are not counted as home's; a round for the
+    scaffold pickaxe with none fresh makes one, or says once that it cannot and how the scaffold is dug instead.
+
+One change outside the builder goes with it: the Mending pieces set aside at once (a spawn) are said in one line.
+
+Measured on the test server (details in the guide): the column under an overhang placed 1 of 1 where it skipped
+before; a resume's status read `idle` 0 of 202 times through its trip home (48 before); the tall map art was done, 4 484
+of 4 484 with 0 skipped in 77.3 min, where the base had stopped at 4 461, and round 10 crafted the scaffold pickaxes it
+had run out of.

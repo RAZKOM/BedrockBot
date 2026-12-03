@@ -200,7 +200,15 @@ export interface BillInput {
    * build places itself is still got (the fetch's own checks stop a get that brings none again).
    */
   failed?: ReadonlySet<string>;
+  /**
+   * Track B26: the home chests have been read (`home` is what they hold): a build item that cannot be got says first
+   * that the home chests are out of it (HOME_OUT), so the owner knows to put more there.
+   */
+  homeRead?: boolean;
 }
+
+/** Track B26: why a build item cannot be got, when the home chests were read and hold none of it (more than they had). */
+export const HOME_OUT = 'the home chests are out of it';
 
 const add = (m: Map<string, number>, k: string, n: number): void => {
   if (n) m.set(k, (m.get(k) ?? 0) + n);
@@ -410,7 +418,11 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     }
     // (Track B17: snow, snow layers and snowballs say why no snowball can be got)
     const snow = SNOW_ITEMS.has(item) && input.noSnow ? input.noSnow : undefined;
-    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: snow ?? notGot(input, item) ?? (input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet') });
+    const why = snow ?? notGot(input, item) ?? (input.recipes ? (input.get ? undefined : otherDrop(item)) ?? 'no recipe and !get does not know it' : 'no recipes yet');
+    // Track B26: a build item the read home chests hold no more of says so first (the Realm art's resume stopped on
+    // `cannot get 63 light_gray_terracotta (no recipe and !get does not know it)` with the barrels empty of it)
+    const out = depth === 0 && input.homeRead && input.need.has(item) ? `${HOME_OUT}; ` : '';
+    cannot.set(item, { n: (cannot.get(item)?.n ?? 0) + n, why: `${out}${why}` });
   };
   const addSmelt = (i: string, o: string, n: number, depth: number): void => {
     const k = `${i}>${o}`;

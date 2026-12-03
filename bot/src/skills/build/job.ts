@@ -179,7 +179,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -1444,6 +1444,7 @@ export class BuildJob implements BuildWork {
     for (const st of r.plan.steps) if (st.op === 'place' && !kept.has(key(st.pos))) redone.add(key(st.pos));
     if (redone.size && this.agg.wrong?.length) this.agg.wrong = this.agg.wrong.filter((w) => !redone.has(key(w.pos)));
     this.noteServed(r); // Track B22
+    for (const k of r.noBases) this.noBases.add(k); // Track B26
     // a left scaffold dug is not the build's work: its time counts, its digs do not (nor a drain's, nor a redo's places)
     addStats(this.agg, workOf(sec0, r.stats));
     if (sec0?.undone) this.placedAgain += r.stats.placed; // Track B19
@@ -1503,6 +1504,8 @@ export class BuildJob implements BuildWork {
 
   /** Track B22: the build cells each skipped column step was for (its plan's places from that column's top). */
   private readonly served = new Map<string, Cell[]>();
+  /** Track B26: column bases a run gave up for their head room (runner.ts noBases): no later plan puts a column there. */
+  private readonly noBases = new Set<string>();
   private wantedOf: Map<string, string> | undefined;
 
   private noteServed(r: BuildRunner): void {
@@ -1742,7 +1745,9 @@ export class BuildJob implements BuildWork {
       const ours = left.length ? { ours: new Set(left.map(key)) } : {};
       // Track B22 (decision 0160): the scaffold cells the finished build hides may stay
       const keep = this.keepRule(s.area);
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}) });
+      // Track B26: the column bases a run gave up for their head room are no column's again
+      const noBases = this.noBases.size ? { noBases: new Set(this.noBases) } : {};
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);

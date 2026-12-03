@@ -9,8 +9,11 @@
 //             it fell and picked up (or, not found, an alert says what it held)
 //   scaffold  a pillar of 8 built with scaffold: the runner still takes its own scaffold down (the cells no other walk
 //             digs are the build's, decision 0167)
+//   overhang  (Track B26) a cell that hangs 8 up, reached from a column whose base the bot stands in 0.28 off the middle
+//             towards a block 4 up in the column beside it: the runner centres before the jump; done, 0 skipped, the
+//             scaffold all back, nothing on the ground
 //   BUILD_HEIGHT=1        run it (with BDS_E2E=1)
-//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold)
+//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold|overhang)
 //   BUILD_HEIGHT_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -221,5 +224,56 @@ describe.skipIf(!RUN)('@bds build: no box lost at height (decision 0167)', () =>
     say(`scaffold: ${end}; blocksdiff ${diff.diffs} of ${diff.count} ${JSON.stringify(diff.first.slice(0, 5))} (only the pillar stands); ${scaffoldLines} scaffold log lines`);
     expect(end).toMatch(/: done, 8 \/ 8 placed/);
     expect(diff.diffs).toBe(0);
+  }, 600_000);
+
+  // Track B26: the tall map art's column (B24 and B25): the walk to its base ended up to 0.3 off the middle, the body
+  // over the neighbour column, whose block 2 over the feet stopped the jump (`in_body` three times, the cell skipped and
+  // the column dug each time). Here the bot stands in the column's base 0.28 off its middle towards a block 4 up in the
+  // column beside it; the one cell to place hangs under a block 8 up, so the column is the only way and its base the
+  // cell the bot stands in (no walk to centre it).
+  it.skipIf(!want('overhang'))('overhang: a column whose jump passes under a block beside it, the body off the middle: done, nothing skipped, no block lost', async () => {
+    const b = bot!;
+    await teleport(b, centre(home));
+    await clearArea(b.truth, home, 24, 24);
+    await b.truth.ok('clearmobs', [c.x + 0.5, F, c.z + 0.5, 60]);
+    await b.truth.ok('clear', [b.name]);
+    await b.truth.ok('give', [b.name, 'dirt', 16]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await b.truth.ok('give', [b.name, 'stone', 1]);
+    await b.truth.ok('give', [b.name, 'cobblestone', 32]);
+    const t = { x: c.x + 3, y: F + 8, z: c.z + 3 };
+    const base = { x: t.x - 1, y: F, z: t.z };
+    const hang = { x: base.x, y: F + 4, z: base.z + 1 }; // 2 over the feet when they are at F + 2 (the column is 3 or more high)
+    await truthLoaded(b.truth, 'set', [t.x, t.y + 1, t.z, 'stone']); // what the cell hangs under (its only face)
+    await truthLoaded(b.truth, 'set', [hang.x, hang.y, hang.z, 'stone']);
+    await teleport(b, { x: base.x + 0.5, y: F, z: base.z + 0.5 + 0.28 });
+    await sleep(1000);
+    const mob = b.built.mobility!;
+    const inv = mob.world.inventory;
+    const cobble0 = inv.count('cobblestone');
+    const p0 = b.task.position()!;
+    const from = b.said.length;
+    const logFrom = b.logs.length;
+    const t0 = Date.now();
+    await b.command(`!build fill ${t.x} ${t.y} ${t.z} ${t.x} ${t.y} ${t.z} stone`);
+    const end = await until(() => ended(b, 'fill', from) ?? b.said.slice(from).find((x) => x.startsWith('build fill') && / done, | stopped/.test(x)), 300_000, 'the end line', 500);
+    await idle(b, 'the build over');
+    await sleep(1500);
+    const s = (Date.now() - t0) / 1000;
+    const expected = (q: Vec3): string => (q.x === t.x && q.z === t.z && (q.y === t.y || q.y === t.y + 1) ? 'stone' : q.x === hang.x && q.y === hang.y && q.z === hang.z ? 'stone' : 'air');
+    const diff = await b.truth.blocksDiff({ x: t.x - 3, y: F, z: t.z - 3 }, { x: t.x + 3, y: t.y + 2, z: t.z + 3 }, expected);
+    const ground = await b.truth.ok<{ items?: unknown[] }>('items', [t.x, F, t.z, 16]).catch(() => ({ items: [] as unknown[] }));
+    const logs = b.logs.slice(logFrom);
+    const inBody = logs.filter((l) => l.includes('in_body')).length;
+    const centring = logs.filter((l) => l.includes('centring'));
+    const lines = logs.filter((l) => /pillar|centring|skipped|fell to/.test(l)).slice(-12);
+    say(`overhang: ${end} (${s.toFixed(0)} s); feet at the start ${p0.x.toFixed(2)} ${p0.z.toFixed(2)} (the base ${base.x} ${base.z}); ${centring.length} centring lines, ${inBody} in_body lines; cobblestone ${cobble0} -> ${inv.count('cobblestone')}; blocksdiff ${diff.diffs} of ${diff.count} ${JSON.stringify(diff.first.slice(0, 5))}; on the ground ${JSON.stringify(ground.items ?? [])}`);
+    say(`overhang: logs ${lines.join(' || ')}`);
+    expect(Math.abs(p0.z - (base.z + 0.5))).toBeGreaterThan(0.2); // (the start was off the middle)
+    expect(centring.length).toBeGreaterThanOrEqual(1); // (the column was this one, the body off its middle)
+    expect(end).toMatch(/: done, 1 \/ 1 placed, 0 skipped/);
+    expect(diff.diffs).toBe(0);
+    expect(inv.count('cobblestone')).toBe(cobble0);
+    expect(ground.items ?? []).toEqual([]);
   }, 600_000);
 });
