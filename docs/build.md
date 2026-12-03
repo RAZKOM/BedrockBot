@@ -1342,10 +1342,122 @@ and the blocks it finds are dug at the end as scaffold.
   ground search puts it, as before.
 - A refused request asks for the whole inventory every time; a run of refusals is bounded by the resync's own wait
   (one ask a `RESYNC_WAIT_MS`), not counted further.
-- A round for a kind home holds none of, with nothing for the bill to fetch, still runs with 0 commands; the loop guard
-  ends it after `LOOP_ROUNDS`, with its own line, not one that names the empty chests.
-- A pillar whose jump an overhang stops (`in_body` three times) is skipped and tried again by the sweeps; the column
-  it dug each time drops its blocks out of reach, so a retried pillar eats scaffold blocks.
+- (Done in "A column under an overhang" below: a round for a kind home holds none of stops at once with a line that
+  names the empty chests; a pillar whose jump a block beside it stops is centred, or given up after one more try, and
+  the drops of a column dug from beside it are walked to.)
+
+## A column under an overhang (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md) addendum 2)
+
+### The jump's head room over the whole body
+
+A scaffold column is climbed one jump at a time: the bot jumps and places a block in the cell its feet left. The
+plan keeps the column's own cells free up to the last jump's head room, and the place skill checks the two cells over
+the feet in that column (`no_headroom`). Neither looked at the columns beside it. A walk to the column's base ends
+within 0.3 of its middle (the follower's arrive radius), and the body is 0.6 wide: more than 0.2 off on an axis puts
+the body under the neighbour column too. Where that column holds a block 2 over the feet at some step of the climb (a
+strip of a map art already placed beside the column, a roof's edge), the jump hits it and does not rise: the place
+skill says `in_body`. The runner then tried the same step three times (`STEP_ATTEMPTS`), each time from the same feet,
+skipped the column's cells, dug the column, and the job's sweep planned the same column for them again.
+
+Now (skills/build/runner.ts `jumpBlocked`, `headRoom`; chat/commands-build.ts `centre`):
+
+1. before each jump the runner checks the cells 2 and 3 over the feet in every column the body overlaps;
+2. a block there in a column beside the column: the bot centres first (a sneaking step towards the middle, at most
+   `CENTRE_TICKS` 30 ticks, until it is within half of `CENTRE_OK` 0.15 of it on both axes) and checks again;
+3. a jump that still did not rise (`in_body`, `no_headroom`) is centred and tried once more;
+4. a second refusal, or a block that stays over the jump after centring, gives the column up at once, never three tries
+   the same way: its base is noted, and every plan of the job after it chooses another column for those cells
+   (`PlanOptions.noBases`); a plain build skips them as before.
+
+A runner without the `centre` dependency (the quarry's) climbs as before.
+
+### Drops that fall out of the pickup's reach
+
+The pickup after digs looks round the bot (`collect`, 4 to 6 blocks). A cell dug from beside it, over a drop, drops
+its item to the floor under it: a column dug from its side, a block dug from a column top. The tall map art's columns
+were dug that way and their cobblestone fell 14 blocks; 1 of 14 came back, and home ran out of cobblestone.
+
+Now each cell the runner digs that the bot does not stand on is noted with where its drop lands (`dropLanding`: the first
+cell over a block or a liquid straight under it, up to 64 down) when that is `FALL_NOTE` (2) or more below it. Each
+time the runner's pickup runs with the bot on the ground (never from a column top), it walks to each such landing where
+drops lie now (within 3 sideways and 3 up or down), at most 3 walks a time and only within `FALLEN_NEAR` (32) blocks,
+and picks them up there with the build's pickup filter, as for a box that fell (decision 0167). The log says
+`build: 14 drops fell to x y z: walked to them: picked up 14 cobblestone`. A landing farther off is left, with a line.
+
+### Status through a start and a resume
+
+Between the command and the job's first section (the bill, a box pickup, the home chests read again, a trip home to read
+them) `!build status` said `build: idle`; only a fetch round said `fetching`. A resume after a restart that went home
+to read the chests answered `idle` four times in 30 s. Now, from the command (and from a resume, by hand or by itself)
+until the job runs, the line says the start or the resume and its step, with the step's time and the time in all:
+`build: resuming <label>: a trip home to read the home chests again (12 s; 14 s in all)`. The steps: reading the
+command, picking up the shulker boxes handed over, planning (the sections, for a resume), counting the materials against
+the inventory, the boxes and the home chests, picking up the shulker boxes left out, reading the home chests again (with
+what cannot be got), a trip home to read the home chests again, reading the home chests. A fetch round says `fetching`
+as before, and the job its count. Something that waits for a build to be between steps (a deploy check) waits while the
+line says `starting`, `resuming` or `fetching`.
+
+### A kind the home chests are out of
+
+When the home chests have been read and a kind the build places is one nothing gets (no recipe, no `!get`), the bill's
+reason starts with `the home chests are out of it;` (skills/build/bill.ts `HOME_OUT`). A fetch round asked for such a
+kind stops at once, never `went on without` it and never empty until the loop guard: `cannot get 63
+light_gray_terracotta (the home chests are out of it; no recipe and !get does not know it); the build still needs 3520
+light_gray_terracotta: put it in a home chest and !build resume`. The count is what the build's cells left need of it
+beyond what is carried and boxed.
+
+The scaffold pickaxe is not such a stop. The tools the build parks at home as worn ("The tools a build carries") are
+left out of the home counts for the rest of the session: a round took them back before, the next round parked them
+again, and the round after said `went on without stone_pickaxe`. A round that asks for the scaffold tool while no fresh
+one is carried then makes one on its own bill (a stone pickaxe: 3 cobblestone and 2 sticks, and the crafting table the
+crafter needs; what it lacks of those is got as any bill gets it). When nothing makes one, the build says so once a
+job, as an alert, and goes on digging the scaffold with a tool kept for mending while one lasts, else by hand: `build
+<label>: no stone_pickaxe for the scaffold: none usable at home, making one stopped (!get cobblestone 3 changed nothing);
+digging it with a Mending tool while one lasts, else by hand. Put a stone_pickaxe in a home chest`.
+
+### Measured (decision 0167 addendum 2, BDS 1.26.60, flat, peaceful)
+
+On bds-build, before (the base source) -> after, one run each:
+
+- **A column under an overhang** (e2e build-height `overhang`: one block 8 over the floor, the column's base beside a
+  block 4 over the floor in the next column, the bot standing 0.28 off the base's middle towards it, as a walk leaves
+  it): `pillar ... skipped after 3 attempts: pillar: in_body`, then the top `the scaffold column failed`, 0 of 1
+  placed, 2 skipped, blocksdiff 1 -> `stone at ... over the body's jump at y ...: centring first`, 1 of 1 placed, 0
+  skipped in 6 s, 3 scaffolds placed and 3 removed, 0 `in_body`, blocksdiff 0 of 539. The cobblestone carried stayed
+  32 both times and nothing lay on the ground: a column 2 or 3 high drops into the pickup's reach, so the walk to fallen
+  drops is shown by unit tests only.
+- **The status through a resume** (e2e build-room `status`: a wall 16x4 of end stone with fetch, stopped at 16, the bot
+  56 blocks from home, its end stone put in the home chest after the chests' last read): the resume went home to read
+  them (1 trip) and ended done, 64 of 64, in 60 s both times. The controller's line read every 250 ms from the resume's
+  reply to the end line: 48 of 202 `build: idle` (the first 14 s) -> 0 of 202; `!build status` asked every 2 s: 6 of
+  26 answers `idle` -> 0 of 26, the first 6 now `build: resuming wall 16x4 end_stone: a trip home to read the home
+  chests again (N s; N s in all)`, then `reading the home chests`, then the job's line and the fetch round's.
+- The scaffold pickaxe made or said, the stop for a kind the home chests are out of, the fallen drops' walk and the
+  Mending lines in one: unit tests (test/unit/skills/build-b26.test.ts, 14 tests, 12 of them fail on the base source).
+- The builder's e2e on the changed source, one file at a time, each passed: build-room 8 cases, build-food 4,
+  build-height 4, build-box 3, build-craft 2 (its get case 20 of 20 mined, at the first try), build-kit 1.
+- **build-mapart-tall** (a water bucket, 21 stacks of cobblestone over the art's need): on the base source it
+  stopped at 4 461 of 4 484 after 79.0 min, its column under the overhang refused 3 times -> done, 4 484 of 4 484, 0
+  skipped, in 77.3 min (3 483 cells an hour; decision 0167's run 76.9 min), blocksdiff 0 of 46 080, map pixels 1 920
+  checked and 0 fixed, 10 fetch rounds, 125 water drops for 0 HP. A column under an overhang centred once (a block 3
+  over the jump's feet in the next column, the feet 0.25 and 0.2 off the column's middle) and rose, 0 `in_body`. The
+  8 stone pickaxes at home wore out over the rounds and were parked as worn (rounds 7 to 10); round 10 crafted 2
+  (`!craft stone_pickaxe 2`), 0 `went on without`, the scaffold dug with a stone pickaxe 725 times and 0 by hand. The
+  walk to fallen drops made 0 walks here (no drops lay where a noted drop landed).
+
+### Still missing (decision 0167 addendum 2)
+
+- No Realm run.
+- The head room is checked from the model's blocks; a block the model has not seen (an unloaded neighbour) is not over
+  the jump for it.
+- A column given up is planned elsewhere only by a job's later plans; a plain build skips its cells, as before.
+- Drops are looked for straight under the dug cell; a drop that bounced off a slope or was carried by water lands
+  elsewhere and is left. The walks are bounded (3 a time, 32 blocks).
+- The status steps are said from the start's and the resume's own steps; a wait inside one (the boxes' pickup walking)
+  shows as that step for its whole time.
+- The walk to fallen drops is shown by unit tests only: no e2e run had drops lying where one landed.
+- A stone pickaxe is the only scaffold tool made; a build whose scaffold is another kind (netherrack, deepslate) asks for
+  the pickaxe the same way.
 
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 

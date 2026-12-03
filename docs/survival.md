@@ -149,7 +149,10 @@ or held, so the bot takes care of it:
 
 - **Set aside, not broken**: at `mendAt` (10 %) of its uses a Mending piece is no longer used (a pickaxe stops
   digging, a sword is used only when there is no other weapon). The bot tells you once: `diamond_pickaxe has Mending and
-  is down to 156 uses: set aside so it does not break; !mend diamond_pickaxe gathers experience to mend it`.
+  is down to 156 uses: set aside so it does not break; !mend diamond_pickaxe gathers experience to mend it`. Several
+  set aside at once (on a spawn, when the inventory is first read) are one line, each by name with its uses: `5 items
+  with Mending are down to their reserve, set aside so they do not break: 5 netherite_pickaxe (0, 12, 40, 98, 204
+  uses); !mend gathers experience to mend them, the worst first` (chat/commands-survival.ts `mendAsideLine`).
 - **On the way** (`mendOnTheWay`, on): whenever it takes the output of a furnace, and after a fight whose kill left
   experience orbs, it holds a carried damaged Mending piece in its hand while the orbs come, then gives the hand back.
   It walks a few blocks to orbs lying near when no mob can reach it. It never takes armour off and never does this

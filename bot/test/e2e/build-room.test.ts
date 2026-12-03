@@ -22,7 +22,9 @@
 //   BUILD_ROOM=1        run it (with BDS_E2E=1)
 //   refused (Track B25) a refused item stack request (a move with a stale stack id) asks the server for the whole
 //           inventory, and the model matches the server after it
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine)
+//   status  (Track B26) a build stopped 56 blocks from home, its blocks put in the home chest after the last read,
+//           resumed: `!build status` says the resume and its step (the trip home to read the chests), never idle
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -496,4 +498,93 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     expect(cmp.diffs).toBe(0);
     expect(patchLeft.diffs).toBeGreaterThan(0);
   }, 1_200_000);
+
+  // Track B26: after a deploy the build resumed by itself and went home to read the chests again; `!build status`
+  // answered `build: idle` all through it (a deploy check waits only while it says `fetching`)
+  it.skipIf(!want('status'))('status: `!build status` through a resume that walks home to read the chests: it says the resume and its step, never idle', async () => {
+    const b = bot!;
+    const site = { x: L.home.x + 56, y: F, z: L.home.z + 4 };
+    await clearArea(b.truth, site, 14, 6);
+    await freshSite(b);
+    await b.truth.ok('give', [b.name, 'end_stone', 64]);
+    await b.truth.ok('give', [b.name, 'dirt', 16]);
+    await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+    await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true }); // (the chest read empty)
+    await teleport(b, centre({ x: site.x - 2, y: F, z: site.z }));
+    await sleep(1500);
+    const label = `wall 16x4 end_stone`;
+    let from = b.said.length;
+    await b.command(`!build wall ${site.x} ${F} ${site.z} ${site.x + 15} ${site.z} 4 end_stone fetch`);
+    // (stopped at once by the controller: a wall of carried blocks goes up in seconds)
+    await until(() => ((!b.build.status().startsWith('build: idle') && placedOf(b.build.status()) >= 4) || ended(b, label, from) ? true : undefined), 300_000, '4 placed', 20);
+    expect(ended(b, label, from)).toBeUndefined();
+    const stopped = b.build.stop();
+    say(`status: ${stopped}`);
+    await idle(b, 'the stop over');
+    // the end stone it carries gone; a player puts it in the home chest after the last read (the memory: none at home)
+    await buildCmd('clear', b.name, 'end_stone');
+    await until(() => (b.built.mobility!.world.inventory.count('end_stone') === 0 ? true : undefined), 10_000, 'no end stone carried');
+    await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'end_stone', 64, 1]);
+    from = b.said.length;
+    const logFrom = b.logs.length;
+    // the status as the owner asks it (the chat command) every 2 s, and the controller's line every 250 ms, from the
+    // resume's reply to the build's end line
+    const asked: { t: number; line: string }[] = [];
+    const seen: { t: number; line: string }[] = [];
+    const resumedAt = (): number | undefined => (b.said.slice(from).some((x) => x.startsWith('resuming build ')) ? Date.now() : undefined);
+    let polling = true;
+    let res: number | undefined;
+    let t0 = Date.now();
+    let endAt: number | undefined;
+    const poll = (async () => {
+      let k = 0;
+      while (polling) {
+        res ??= resumedAt();
+        if (res !== undefined && endAt === undefined) {
+          if (ended(b, label, from)) endAt = Date.now();
+          else {
+            const line = b.build.status();
+            // (each new line in the notes as it comes: a resume that hangs shows its step)
+            if (!seen.length || seen[seen.length - 1]!.line.replace(/ \(\d+ s.*\)$/, '') !== line.replace(/ \(\d+ s.*\)$/, '')) say(`status: ${((Date.now() - t0) / 1000).toFixed(1)} s: ${line}`);
+            seen.push({ t: Date.now(), line });
+            if (k++ % 8 === 0) {
+              const n = b.said.length;
+              const t = Date.now();
+              await b.command('!build status').catch(() => undefined);
+              const r = await b.reply((x) => x.startsWith('build: '), n, 5_000).catch(() => undefined);
+              if (r && !ended(b, label, from)) asked.push({ t, line: r });
+            }
+          }
+        }
+        await sleep(250);
+      }
+    })();
+    t0 = Date.now();
+    await b.command('!build resume');
+    const end = await until(() => ended(b, label, from), 300_000, 'the end line', 1000).catch((e: unknown) => {
+      say(`status: no end line; said since the resume: ${b.said.slice(from).join(' | ')}; processes: ${b.processes.userProcesses().map((p) => p.name).join(', ')}`);
+      polling = false;
+      throw e;
+    });
+    await idle(b, 'the build over');
+    polling = false;
+    await poll;
+    const s = (Date.now() - t0) / 1000;
+    const trips = b.logs.slice(logFrom).filter((l) => l.includes('going home to read them'));
+    const plain = (x: string): string => x.replace(/ \(\d+ s; \d+ s in all\)$/, '').replace(/ \(\d+ s\)/g, '');
+    const turns = seen.map((x) => plain(x.line)).filter((x, i, a) => i === 0 || a[i - 1] !== x);
+    // (an idle line whose last end is this build's done line came after the end, before the poll saw the end line)
+    const before = (x: { line: string }): boolean => x.line.startsWith('build: idle') && !x.line.includes(`(last: build ${label}: done`);
+    const idleSeen = seen.filter(before).length;
+    const idleAsked = asked.filter(before);
+    say(`status: ${end} (${s.toFixed(0)} s); ${trips.length} trips home to read the chests; ${seen.length} lines read from the resume's reply to the end line, ${idleSeen} idle; in turn: ${turns.join(' | ')}`);
+    say(`status: asked ${asked.length} times: ${asked.map((x) => `${((x.t - t0) / 1000).toFixed(0)} s ${x.line}`).join(' | ')}`);
+    expect(res).toBeDefined();
+    expect(trips.length).toBe(1);
+    expect(end).toMatch(/: done, /);
+    expect(turns.some((x) => x.startsWith('build: resuming wall 16x4 end_stone: a trip home to read the home chests again'))).toBe(true);
+    expect(asked.some((x) => x.line.startsWith('build: resuming wall 16x4 end_stone: '))).toBe(true);
+    expect(idleSeen).toBe(0);
+    expect(idleAsked).toEqual([]);
+  }, 900_000);
 });

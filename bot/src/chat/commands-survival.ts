@@ -52,6 +52,21 @@ export interface SurvivalCommandDeps {
 
 const kits = new WeakMap<object, SurvivalKit>();
 
+/**
+ * Track B26: the Mending items that went under their reserve since the last look, in one alert (one line each made 5 at
+ * once at a spawn with 5 worn pickaxes): one item as before, several by name with their uses left.
+ */
+export function mendAsideLine(items: readonly { name: string; left: number | undefined }[]): string {
+  if (items.length === 1) {
+    const m = items[0]!;
+    return `${m.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.name} gathers experience to mend it`;
+  }
+  const by = new Map<string, (number | undefined)[]>();
+  for (const m of items) by.set(m.name, [...(by.get(m.name) ?? []), m.left]);
+  const parts = [...by].map(([name, ls]) => `${ls.length > 1 ? `${ls.length} ` : ''}${name} (${[...ls].sort((a, b) => (a ?? -1) - (b ?? -1)).map((l) => l ?? '?').join(', ')} uses)`);
+  return `${items.length} items with Mending are down to their reserve, set aside so they do not break: ${parts.join(', ')}; !mend gathers experience to mend them, the worst first`;
+}
+
 /** The kit built for a task (tests, status). */
 export function survivalKitOf(task: object): SurvivalKit | undefined {
   return kits.get(task);
@@ -147,6 +162,8 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
   let tick = 0;
   mob.loop.onBeforeStep(() => {
     if (++tick % 200 !== 0) return;
+    // (Track B26: the items that went under their reserve since the last look, in one line: 5 lines at once at a spawn)
+    const fresh: { name: string; left: number | undefined }[] = [];
     for (const m of mendItems()) {
       const k = `${m.item.name}:${m.where}`;
       if (!m.aside) {
@@ -155,8 +172,9 @@ export function registerSurvivalCommands(deps: SurvivalCommandDeps): SurvivalKit
       }
       if (told.has(k)) continue;
       told.add(k);
-      chat.say(`${m.item.name} has Mending and is down to ${m.left ?? '?'} uses: set aside so it does not break; !mend ${m.item.name} gathers experience to mend it`, { level: 'quiet', priority: 'alert' }); // an alert; chat/commands-mend.ts
+      fresh.push({ name: m.item.name, left: m.left });
     }
+    if (fresh.length) chat.say(mendAsideLine(fresh), { level: 'quiet', priority: 'alert' }); // an alert; chat/commands-mend.ts
   });
   chat.register({
     name: 'equip',
