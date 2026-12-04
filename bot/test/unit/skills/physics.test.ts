@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IDLE_COMMAND, flatWorld, initialBody, moveVectorOf, stepBody, withBoxes, type BlockQuery, type BodyState, type MoveCommand } from '../../../src/skills/input/index.ts';
+import { IDLE_COMMAND, flatWorld, initialBody, moveVectorOf, playerBox, stepBody, withBoxes, type BlockQuery, type BodyState, type MoveCommand } from '../../../src/skills/input/index.ts';
 
 const FEET = { x: 0.5, y: -60, z: 0.5 };
 const flat = flatWorld();
@@ -156,5 +156,103 @@ describe('moveVectorOf', () => {
     expect(diag.x).toBeCloseTo(Math.SQRT1_2, 6);
     expect(diag.z).toBeCloseTo(Math.SQRT1_2, 6);
     expect(moveVectorOf({ forward: 1, strafe: 0, sneak: true }).z).toBeCloseTo(0.3, 6);
+  });
+});
+
+describe('a face the body only touches: the box across is float32 (decision 0003 "Addendum: a face the body only touches")', () => {
+  const f32 = Math.fround;
+  // a live drop beside a pillar of placed blocks at x 9571 (y 63..80, the ground top at 62): the server held the feet at
+  // x 9572.2998046875, the float32 nearest 9572.3 (the float32 step there is 1/1024); the box reaches 0.0002 into the
+  // pillar in doubles and only touches it in float32
+  const PILLAR = withBoxes(flatWorld(62, 50), [{ from: { x: 9571, y: 63, z: -610 }, to: { x: 9571, y: 80, z: -610 }, solid: true }]);
+  const X = 9572.2998046875;
+  const Z = f32(-609.499);
+  const grounds = (states: BodyState[]) => [...new Set(states.filter((s) => s.onGround).map((s) => s.pos.y))];
+
+  it("the box's edges across are the feet -/+ 0.3 in float32; its height is not rounded", () => {
+    expect(X).toBe(f32(9572.3));
+    expect(X - 0.3).toBeLessThan(9572);
+    const b = playerBox({ x: X, y: 79, z: Z });
+    expect(b[0]).toBe(9572);
+    expect(b[3]).toBe(f32(X + f32(0.3)));
+    expect(b[2]).toBe(f32(Z - f32(0.3)));
+    expect(b[5]).toBe(f32(Z + f32(0.3)));
+    expect(b[1]).toBe(79);
+    expect(b[4]).toBe(79 + 1.8);
+  });
+
+  it('the live drop: a fall from y 79 beside the pillar goes past its cell tops to the ground', () => {
+    for (const y of [79, 79.5, 75.25]) {
+      const { states } = run(PILLAR, initialBody({ x: X, y, z: Z }, false), repeat(40, cmd({})));
+      // (the box in doubles stood on the pillar's cell under the feet: 79, 79 and 75)
+      expect(grounds(states), `from ${y}`).toEqual([63]);
+      expect(states.at(-1)!.pos.x).toBe(X);
+    }
+  });
+
+  it('a fall with the key held into the pillar: the move stops at its face, the feet round to 9572.2998 and the fall goes on', () => {
+    const { states } = run(PILLAR, initialBody({ x: f32(9572.5), y: 79.5, z: Z }, false), repeat(40, cmd({ forward: 1, yaw: 90 })));
+    expect(states.some((s) => s.pos.x === X && s.collidedHorizontally)).toBe(true);
+    expect(grounds(states)).toEqual([63]);
+    expect(states.at(-1)!.pos.x).toBe(X);
+  });
+
+  it('a jump beside the pillar rises its whole height (a pillar climbed beside another)', () => {
+    const { states } = run(PILLAR, initialBody({ x: X, y: 63, z: Z }, true), repeat(14, cmd({ jump: true })));
+    // (the box in doubles hit the bottom of the pillar's cell over its head: a rise of 0.2)
+    expect(Math.max(...states.map((s) => s.pos.y))).toBeCloseTo(63 + 1.2522, 3);
+    expect(states.every((s) => s.pos.x === X)).toBe(true);
+  });
+
+  it('a walk along a wall the box only touches goes on along it', () => {
+    const wall = withBoxes(flatWorld(62, 50), [{ from: { x: 9571, y: 63, z: -620 }, to: { x: 9571, y: 65, z: -600 }, solid: true }]);
+    const { states } = run(wall, initialBody({ x: X, y: 63, z: -609.5 }, true), repeat(25, cmd({ forward: 1 })));
+    // (the box in doubles stopped at the wall's next cell, 0.2 on)
+    expect(states.at(-1)!.pos.z).toBeGreaterThan(-605);
+    expect(states.at(-1)!.pos.x).toBe(X);
+    expect(states.every((s) => !s.collidedHorizontally)).toBe(true);
+  });
+
+  it('a box one float32 step or more into a block across the move is stopped at its face: no slip past a corner', () => {
+    // x 9600: a step of 1/1024; 4 steps (0.0039) is still under the move axis' tolerance there (2^-21 x 9601 = 0.0046)
+    const block = withBoxes(flatWorld(62, 50), [{ from: { x: 9601, y: 63, z: -606 }, to: { x: 9601, y: 64, z: -606 }, solid: true }]);
+    const touching = f32(9601 - 0.3);
+    for (const k of [1, 2, 3, 4]) {
+      const x = f32(touching + k / 1024);
+      const { states } = run(block, initialBody({ x, y: 63, z: -607.5 }, true), repeat(25, cmd({ forward: 1 })));
+      expect(states.at(-1)!.pos.z, `${k} steps in`).toBeCloseTo(-606.3, 4);
+      expect(states.at(-1)!.pos.x).toBe(x);
+    }
+    // touching (its box 0.0002 into the block in doubles) it walks on past the block
+    const { states } = run(block, initialBody({ x: touching, y: 63, z: -607.5 }, true), repeat(25, cmd({ forward: 1 })));
+    expect(states.at(-1)!.pos.z).toBeGreaterThan(-604);
+  });
+
+  it("a sneaking body stops at a pillar top's edge where BDS stopped it, near the origin and at x 9600 (four ways and a diagonal)", () => {
+    // the server's end positions (BDS 1.26.60, test/e2e/move-face.test.ts `sneak`): a 1 x 1 pillar 3 high, the feet on its
+    // top at the middle, 10 ticks still, 40 ticks sneaking forward, 5 sneaking still
+    const cases: { at: [number, number]; yaw: number; end: [number, number] }[] = [
+      { at: [76, 82], yaw: -90, end: [77.264007568359375, 82.5] },
+      { at: [80, 82], yaw: 90, end: [79.735992431640625, 82.5] },
+      { at: [84, 82], yaw: 0, end: [84.5, 83.264007568359375] },
+      { at: [88, 82], yaw: 180, end: [88.5, 81.735992431640625] },
+      { at: [92, 82], yaw: -45, end: [93.26917266845703125, 83.26917266845703125] },
+      { at: [9568, -578], yaw: -90, end: [9569.263671875, -577.5] },
+      { at: [9572, -578], yaw: 90, end: [9571.736328125, -577.5] },
+      { at: [9576, -578], yaw: 0, end: [9576.5, -576.73590087890625] },
+      { at: [9580, -578], yaw: 180, end: [9580.5, -578.26409912109375] },
+      { at: [9584, -578], yaw: -45, end: [9585.271484375, -576.73089599609375] },
+    ];
+    for (const c of cases) {
+      const [x, z] = c.at;
+      const top = withBoxes(flat, [{ from: { x, y: -60, z }, to: { x, y: -58, z }, solid: true }]);
+      const { states } = run(top, grounded({ x: x + 0.5, y: -57, z: z + 0.5 }), [
+        ...repeat(10, cmd({ yaw: c.yaw })),
+        ...repeat(40, cmd({ yaw: c.yaw, forward: 1, sneak: true })),
+        ...repeat(5, cmd({ yaw: c.yaw, sneak: true })),
+      ]);
+      const end = states.at(-1)!;
+      expect([end.pos.x, end.pos.y, end.pos.z], `${x} ${z} yaw ${c.yaw}`).toEqual([c.end[0], -57, c.end[1]]);
+    }
   });
 });

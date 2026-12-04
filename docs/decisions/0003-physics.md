@@ -183,3 +183,52 @@ anything but these effects were not measured and keep the plain rules; the fligh
 burns, routes) and the planner's fall policy still assume plain gravity (the bot never takes Slow Falling itself; the
 live glide is right, its plan is not); the effects a reconnect finds already on are not known until the server sends
 them again.
+
+## Addendum: a face the body only touches (2026-12-04)
+
+Far from the origin a body stopped by a face stands with its feet rounded past it: at x 9 570 the float32 step is
+1/1024, and a stop at a pillar's face at x 9572 put the feet at 9572.2998046875, 0.0002 closer than 0.3. The model built
+the box in doubles, so its box was 0.0002 into the pillar's column, more than the 1e-4 tolerance across a move: a water
+drop beside the pillar was predicted to land on the column's cell tops, the server let the body fall past (2
+corrections, `replayed 0`, the drop ended early, 2.4 HP lost). The same box cut a pillar jump at 0.2 (the cell over the
+head in the column beside it) and stopped a walk along a wall at each of its joints. In the bot's logs of the Realm, 76
+of 23 794 corrections had this shape (x the same on both sides, against a face): 38 falls stopped on a column's top, 35
+rises cut short, 3 others; in one map-art session of about 5 hours, 29 of 103 corrections.
+
+Measured on BDS 1.26.60.6 (bds-hard, test/e2e/move-face.test.ts): a body set by `truth:tp` with exact numbers, its box 0
+to 0.01 into a block across, near the origin (x about 60) and at x about 9 600; each case's server end position and the
+corrections it cost:
+
+- The server's box across is float32: the feet -/+ 0.3f rounded to float32. At x 9561.2998046875 beside a face at 9561
+  (0.000195 into it in doubles, 0 in float32) the body falls past the column and walks along it; near the origin a box
+  7.6e-7 into a lone block's side in doubles (0 in float32) walks past the block.
+- A move is stopped at the face of a block its float32 box overlaps across by any amount measured: 7.6e-6, 5.0e-5,
+  9.9e-5 and more near the origin, one float32 step (1/1024) and more at x 9 600.
+- A box that starts inside a block (5e-6 to 0.005 into it) is moved out to the face before it falls or walks on; at
+  0.01 near the origin it was moved 0.46 and 0.34.
+- The sneak stop on a 1 x 1 top (four ways and a diagonal): the box keeps 0.03599 over the top near the origin (0.03083
+  diagonally), 0.03633 and 0.03590 at x 9 600 (0.02852 and 0.03090 diagonally); the model's stops were the same.
+
+**Decision: the player's box has float32 edges across, as the server's.** `playerBox` (skills/input/physics.ts) returns
+x and z edges f32(feet -/+ 0.3f); the height edges stay as they were. The model's own stop at a face rounds its feet as
+the server's do, and its float32 box then touches the face exactly, at any distance from the origin, so it falls past,
+jumps beside and walks along the face. The tolerance across a move stays 1e-4 (a scaled one let the body slip past a
+block the server stops it at), the move axis keeps its scaled one. Every rule that reads the box reads the same one:
+the collisions and the step-up, the sneak edge (its stops are the same bit for bit, near the origin, at x 6 200, 9 573,
+9 600 and -24 600), resting, the liquid contact and the climb out of water.
+
+Measured, corrections before -> after on the same cases (one run each): a fall beside a face it only touches at x 9 600
+2 -> 0, a fall pressed against the face 4 -> 0, walks along a wall at x 9 600 20 -> 4 (each of the four that started
+inside the wall 4 -> 1: the move out, then no stop at the joints; the one that only touched 4 -> 0), a walk past a lone
+block it only touches at x 9 600 1 -> 0, the far corners 0 -> 0 (stopped at the face both times), the sneak stops 0 ->
+0; every other case the same (falls 40 -> 40 and walls 7 -> 7, every one in a case that started inside a block). In all
+74 -> 51 corrections (the near corners aside, below). Unit cases (bot/test/unit/skills/physics.test.ts, the Realm's
+pillar and the server's sneak ends): falls from 79, 79.5 and 75.25 beside the pillar reach the ground, a fall pressed
+against it stops at the face and reaches the ground, a jump beside it rises its full 1.2522, a walk along a wall goes
+on, the corner 1 to 4 float32 steps in is stopped and the one only touching walks past; 6 of the 7 fail on the box in
+doubles (the sneak case holds on both).
+
+Still missing: a box that starts inside a block is not moved out (only a teleport made one in these tests; 1 correction
+a case); near the origin a box that overlaps a block's side by less than 1e-4 is let past by the model and stopped by
+the server (3 corrections each at 7.6e-6, 5.0e-5 and 9.9e-5; only a teleport made one in these tests); the box's height
+edges are not rounded (not measured); the rises cut short in the logs are shown by the unit case only; no Realm run.

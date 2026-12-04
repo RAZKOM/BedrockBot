@@ -114,9 +114,11 @@ One tick, in this order (vanilla order; bedboo's recorded BDS traces confirm it 
 4. Move impulse: move vector x 0.98 x acceleration, rotated by the yaw (float32 degrees, precise
    sin/cos). Walking: `v += 0.098` per tick, terminal speed `0.098 / (1 - 0.546) = 0.2159` blocks/tick.
 5. Jump: `vy = max(vy, 0.42)`; sprint-jump adds 0.2 along the yaw; cooldown 10.
-6. Collide the 0.6 x 1.8 box (1.49 sneaking) with the solid cubes: Y, then X, then Z; contact
-   tolerance 1e-4. If a horizontal axis was blocked while on the ground (or landing this tick),
-   retry stepped up by at most 0.5625 and keep the move that went further horizontally.
+6. Collide the 0.6 x 1.8 box (1.49 sneaking) with the solid cubes: Y, then X, then Z; contact tolerance 1e-4. The box's
+   edges across are float32, the feet -/+ 0.3f rounded as the server's box is: far from the origin a stop at a face
+   rounds the feet past it, and the box still only touches the face (decision 0003 "Addendum: a face the body only
+   touches"). If a horizontal axis was blocked while on the ground (or landing this tick), retry stepped up by at most
+   0.5625 and keep the move that went further horizontally.
 7. Blocked axes lose their velocity; `onGround` = blocked while moving down (or resting with no
    vertical motion).
 8. Gravity and drag: `vy = (vy - 0.08) * 0.98`; friction: `vx, vz *= inertia`. (Slow Falling, Levitation, Jump
@@ -159,7 +161,8 @@ Decision 0032 (docs/dev/pathfinding.md "Movement variety"): climbables (ladder, 
 fall clamped to 0.2, sneak holds, jump sets vy 0.2, a wall hit sets vy 0.2 after gravity, no horizontal clamp;
 scaffolding does not climb), surface swimming (8.55 ticks per block) and climbing out, 1- and 2-block gap jumps with
 a sprint run-up, sneaking along deep edges (0.05 back-off steps, 0.025 inset; BDS keeps the sneak speed one tick
-after release), and a float32 contact tolerance far from the origin (2^-21 x max(|x|, |z|) on the move axis).
+after release), and a float32 contact tolerance far from the origin (2^-21 x max(|x|, |z|) on the move axis; across the
+move 1e-4 on the float32 box).
 
 ### What the model does not cover
 
@@ -353,6 +356,10 @@ writes the traces).
   described in pathfinding.md.
   The test sets the world peaceful at noon first: mobs hit and push the player, and the server-side
   knockback shows up as corrections.
+- e2e `move-face.test.ts` (bds-hard, `HARD_BDS_*`): a body set by a teleport with its box 0 to 0.01 into a block's
+  face, near the origin and at x 9600: falls beside a column, a fall pressed into it, walks along a wall, a walk at a
+  lone block's side, the sneak stop on a pillar's top; each case's server end position and the corrections it cost
+  (`FACE_OUT=<file>` writes them as JSON, `FACE_CASES=fall,corner` runs some of them).
 
 The physics server (flat world, truth pack, port 19144):
 
