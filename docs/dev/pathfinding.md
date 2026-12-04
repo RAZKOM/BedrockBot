@@ -434,7 +434,10 @@ off per search (forwarded to the planner worker).
   the server lifted it out: 1 correction of 0.77 per exit in the first nav-swim runs). The
   horizontal tolerance is 1e-4 or 2^-21 x the larger of |x| and |z| (`contactEpsilon`); a box within it
   stops a move but never pushes the body back by more than 1e-4 (a push-back of up to 0.003 cost a
-  correction of 0.006 in nav-compute).
+  correction of 0.006 in nav-compute). Across the move the tolerance stays 1e-4, and the box's edges are float32
+  (`playerBox`, as the server's box): a face the body only touches is exactly on the box's edge, while BDS stops a
+  box one float32 step into a block across the move at that block's face, so the move axis' larger tolerance there
+  would let the body slip past a corner (decision 0003 "Addendum: a face the body only touches").
 
 ### Swim and climb cells
 

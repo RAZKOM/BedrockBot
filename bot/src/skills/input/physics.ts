@@ -86,10 +86,17 @@ export function airVertical(vy: number, fx?: MoveEffects): number {
 
 export type Box = [minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number];
 
-/** The player's box at feet position `p`. */
+/** Half the body's width in float32 (0.6f / 2), as the server holds it. */
+const HALF_WIDTH = f32(PHYSICS.width / 2);
+
+/**
+ * The player's box at feet position `p`. Its edges across (x and z) are float32, the feet -/+ 0.3f rounded the way the
+ * server's box is (measured on BDS 1.26.60: decision 0003 "Addendum: a face the body only touches"): far from the origin
+ * a stop at a face rounds the feet past it (x 9572.2998046875 beside a block at 9571: 0.0002 into it in doubles) and the
+ * float32 box still only touches the face, as the server's does. Its height edges are not rounded.
+ */
 export function playerBox(p: Vec3, height: number = PHYSICS.height): Box {
-  const w = PHYSICS.width / 2;
-  return [p.x - w, p.y, p.z - w, p.x + w, p.y + height, p.z + w];
+  return [f32(p.x - HALF_WIDTH), p.y, f32(p.z - HALF_WIDTH), f32(p.x + HALF_WIDTH), p.y + height, f32(p.z + HALF_WIDTH)];
 }
 
 function offsetBox(b: Box, dx: number, dy: number, dz: number): Box {
@@ -205,7 +212,10 @@ export function contactEpsilon(p: Vec3): number {
 export function clipAxis(obstacle: Box, b: Box, axis: Axis, d: number, e: number = E): number {
   const a1: Axis = axis === 0 ? 1 : 0;
   const a2: Axis = axis === 2 ? 1 : 2;
-  const e1 = E; // (the overlap on the other axes keeps E: a larger tolerance there let the body slip past corners)
+  // the overlap on the other axes keeps E: the box's edges are float32 (playerBox), so a face the body only touches is
+  // no overlap at all, while BDS stops a box one float32 step (1/1024 at x 9600) into a block across the move at that
+  // block's face; the move axis' larger tolerance there would let the body slip past the block's corner
+  const e1 = E;
   const e2 = E;
   const ea = axis === 1 ? E : e;
   // the boxes must overlap on the two other axes
