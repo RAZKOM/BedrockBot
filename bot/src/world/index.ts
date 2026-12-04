@@ -26,6 +26,7 @@ import type { CachedTerrain, FoundPos } from './cache/types.ts';
 import { DimensionWatcher } from './dimension.ts';
 import { CreditsWatcher } from './credits.ts';
 import { InventoryResync } from './resync.ts';
+import { BlockRepair } from './repair.ts';
 
 export const EYE_HEIGHT = 1.62;
 
@@ -94,8 +95,14 @@ export class World implements WorldView {
     this.dimensions = new DimensionWatcher(source, { selfRuntimeId: () => this.self.runtimeId, dimension: () => this.self.dimension, loadedColumns: () => this.chunks.loadedCount, logger: this.log });
     // the End exit portal's credits: answered at once, else the server parks the bot in the portal (world/credits.ts)
     this.credits = new CreditsWatcher(source, { selfRuntimeId: () => this.self.runtimeId, logger: this.log });
+    // a run of corrections at one spot asks the server for the blocks round the body again (world/repair.ts)
+    this.repair = new BlockRepair({ chunks: this.chunks, logger: this.log, ...(opts.now ? { now: opts.now } : {}) });
+    this.correctionFns.add((c) => this.repair.noteCorrection(c));
     this.subscribe();
   }
+
+  /** the blocks round the body asked for again when the server's corrections say they are wrong (world/repair.ts). */
+  readonly repair: BlockRepair;
 
   /** dimension changes (world/dimension.ts). */
   readonly dimensions: DimensionWatcher;
@@ -191,6 +198,7 @@ export class World implements WorldView {
     this.dimensions.dispose();
     this.resync.dispose();
     this.credits.dispose();
+    this.repair.dispose();
   }
 
   // ---- wiring ----------------------------------------------------------------------------------
@@ -265,6 +273,10 @@ export class World implements WorldView {
     });
     this.on<P.UpdateBlock>('update_block', (p) => {
       updates.handleUpdateBlock(p);
+    });
+    // falling gravel and sand: the cell it leaves and the cell it lands in (world/updates.ts)
+    this.on<P.UpdateBlockSynced>('update_block_synced', (p) => {
+      updates.handleUpdateBlockSynced(p);
     });
     this.on<P.UpdateSubchunkBlocks>('update_subchunk_blocks', (p) => {
       updates.handleUpdateSubchunkBlocks(p);

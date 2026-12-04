@@ -1483,6 +1483,8 @@ Block updates at cells the running goto's actions change never trigger re-plans.
 | the retry after a `no_progress` plan (all loaded) would start from the same node, by the same planner (worker / in-thread), with no block change the planner reads since (`worldGen`: block updates, re-sent sections) | `unreachable` at once, no search (without this rule the same 2-second search ran 3 times per goto, every 8 s for 15 minutes). Not after the 40 ms in-thread stand-in while the worker starts (its retry runs in the worker), not for a `runAway` from a moving threat, and not once a plan with a path came back in between. Changes outside `worldGen` do not count: mob avoidance costs, a new tool or more throwaway blocks (the next goto plans with them) |
 | 3 failures | `unreachable` |
 | the main search says `none`, or a `block` goal is a cell nobody can stand in | `unreachable` at once |
+| `HELD_CORRECTIONS` (20) corrections in a row at about one spot, none while a dig or a placement runs ("A walk the server holds in place") | `corrected` at once |
+| the last `HELD_GOTOS` (3) gotos from where the body stands all ended held there ("A walk the server holds in place") | the same result at once, no plan |
 
 ### Partial-path end
 
@@ -1588,6 +1590,43 @@ goto, no failure counted while it digs, the goto then plans from the freed cell 
 ... (no node to start from): digging it out`). A built block or the dig way off: no dig, the goto fails as above. Unit:
 `nav-shut-in.test.ts` (the ore filled into the feet cell, a built block, the dig way off); e2e: `early-mine.test.ts`
 `witchlive`.
+
+### A walk the server holds in place
+
+Decision [0072](../decisions/0072-reachability.md) "Addendum: a walk the server holds in place (2026-12-04)";
+`nav/held.ts`. A model with air where the server has a block (a falling gravel it never saw land:
+[../world-model.md](../world-model.md) "Blocks the server says are wrong") lets the prediction fall into that cell or
+walk through it, and the server puts the body back every few ticks. Before, the goto planned again after every
+correction until its budget without progress ran out (`timeout`), and the callers' loops sent the next goto from the
+same spot: on the Realm one goto ran 6 000 ticks with 526 corrections, 74 container walks of a park at home timed out
+after 802 ticks each, and the build's walks failed `no standable node` 1 276 times, for 68 minutes in all. Three rules,
+each counted against what the server did, never a clock a long honest walk could hit:
+
+1. **Ask for the blocks.** A goto with no standable node where the body stands (not in water or lava, after the
+   settle wait of an airborne body) asks the world model for the blocks round it again (`NavWorld.repair`), once a
+   goto, and plans again 10 ticks later with no failure counted. An answer that changed blocks (`NavWorld.onRepaired`)
+   makes the goto plan again on them and forgets the held spot (3).
+2. **Held in a goto** (`HeldRun`): `HELD_CORRECTIONS` (20) corrections in a row, each within `HELD_GAP_TICKS` (60) of
+   the one before and within `HELD_NEAR_XZ` (1) / `HELD_NEAR_Y` (1.5) blocks of the run's first, end the goto
+   `corrected` (`the server kept moving the bot back`) with `the server held me at X,Y,Z: N corrections in a row over S
+   s with no step forward`. The server's positions are the progress: whatever the prediction walked between two
+   corrections the next one undid. Corrections while a dig or a placement runs are not counted (the work is progress
+   where the body stands); a correction elsewhere, or 3 s without one, starts a new run.
+3. **Held across gotos** (`HeldSpots`, `Navigator.heldSpots`): a goto that ended `corrected`, or `unreachable` after a
+   `no standable node` failure, with the body ending under `HELD_MOVE` (2) blocks from where it started, counts for that
+   spot (where it ends, not the farthest it got: the prediction runs ahead between two corrections).
+   After `HELD_GOTOS` (3) in a row the next goto that starts there ends at its first tick with the last one's reason
+   and `every walk from X,Y,Z has failed the same way: N in a row over S s (why); the next real try in T s, or at once
+   when a block near me changes` (`GotoReport.heldRefused`; no goal is blacklisted for it). One real try is let through
+   `HELD_RETRY_TICKS` (1 200) after the last; a block change the planner reads within `HELD_BLOCK_NEAR` (4) of the
+   spot, an answer that changed blocks, a goto from there that arrives or ends 2 blocks away, or a goto that
+   starts elsewhere forgets the spot. A goal within 1.5 blocks of the body is never refused. The first refusal after a
+   real try is logged; the next ones (a caller's loop may send many) only at debug.
+
+The callers get a plain end at once instead of a walk that never ends: the miner, collect, the build's fetch round
+and the park at home see `corrected` (not retried as a `timeout` is) or the refusal, and their own bounds take it from
+there. `Navigator.heldEnds = false` is the behaviour before (tests). Unit: `nav-held.test.ts`; e2e:
+`nav-falling.test.ts`.
 
 ### A walk keeps to its way
 
@@ -2018,6 +2057,8 @@ the start (`no_progress`); n expanded[, search limit hit][, touched unloaded wor
 | `test/e2e/nav-digmoves.test.ts` | the moves that dig, bds-bari, planner worker attached: a tunnel through a roofed dirt hill, a shaft down to a cave beside a lava pocket, a cliff under a lintel, a goal 8 blocks inside stone, a gravel-topped barrier (refused, then dug with `allowGravityAbove`), a 1.5-high passage under top slabs crossed sneaking; each with the "before" plan (dig-through only) |
 | `test/unit/skills/nav-offpath.test.ts` | off the path: the ported executor rules (constants, distance from the path, states, overrun, nodeAt / skipAhead); closed loops: a 3.2-block shove re-plans within 2 ticks, 1.5 and a 2.5 that comes back do not, a body held 2.5 off re-plans after the grace, a push forward along a zigzag skips ahead, a teleport onto a later node snaps (without the checks it re-plans), a teleport off the path re-plans, knocks on / off the leg, in a parkour run-up and into water (no later than without the checks), an overrun between two digs, a dig timeout cancelling the digger, 20 hilly goals with no off-path re-plans |
 | `test/e2e/nav-offpath.test.ts` | truth tp 3 blocks sideways off a 30-block lane, and forward onto a later node of a zigzag, checks off and on |
+| `test/unit/skills/nav-held.test.ts` | a walk the server holds in place: 20 corrections at one spot end a goto `corrected`, a walk corrected along its way arrives, 3 held gotos from one spot make the next end at once (a block changed near it, the retry time, a free walk), failures for another reason never count; a body in a gravel the model kept in its cell asks for the blocks once and arrives |
+| `test/e2e/nav-falling.test.ts` | a body on a gravel that fell into a hole under it, a walk through a gravel column that falls across its way, each `before` / `repair` / `after`; the column with the model left wrong and the held bounds on: `corrected`, then the gotos after it from that spot |
 | `test/unit/skills/nav-heuristic.test.ts` | heuristic weights 1 / 1.5 / 3.563 on 20 dig-heavy queries (measurement; `NAV_HEURISTIC_BENCH=1`) |
 | `test/unit/skills/nav-way.test.ts` | a walk keeps to its way: the helpers (blocks, a node on the way and its window, the nearest node, a broken node, "clearly shorter", the found ways' lookup); closed loops through a wall with gaps: a handed way walked with no search and kept against a fresh plan that is not clearly shorter, replaced by one that is, not walked from a far start or with a node built over, rejoined after a teleport 4 to 6 off, the own way after a teleport planned afresh, beyond `REJOIN_MAX` planned afresh, a resume after a cancel (on or rejoined, through the same gap); the plan INFO line; the dive off a pool's rim (no sneak, in the water within 20 ticks) and in water (still sneaks); the creep into a drop beside lava; guards (the guide and the decision name the constants with their values, no place of the owner's world) |
 | `test/e2e/nav-way.test.ts` (any server with the truth pack's `cave` command, `FLY_BDS_PORT` / `FLY_BDS_CONTAINER`) | a walk keeps to its way: a private world-cache extract of a cave rebuilt (skipped without it), the landing probe from the cave's mouth, then the goto to each goal before (no kept way) and after (the probe's way handed), `NAV_WAY_GUARD=1` with the walk interrupted at 0.3 of the way and resumed; blocks walked against the probe, turns back, plans, seconds, damage |

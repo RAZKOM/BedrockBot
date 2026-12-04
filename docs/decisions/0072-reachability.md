@@ -658,6 +658,34 @@ portal; the other was open air over a lone block left in a dug-out pit.
     it`; `1 block` for one (`blocksText`); the needs say what a goto never does after them (`, and a goto breaks no
     built block`). `arrived next to X (its cell cannot be stood on: why; stopped D blocks from it)` is unchanged.
 
+## Addendum: a walk the server holds in place (2026-12-04)
+
+77. **A goto the server holds in place ends.** A model with air where the server has a block (decision 0092,
+    "Addendum (2026-12-04)") lets the prediction fall into that cell or walk through it; the server puts the body back
+    every few ticks and the goto planned again after each correction until its budget without progress ran out. On
+    the Realm one goto ran 6 000 ticks with 526 corrections and the park at home sent 74 walks that each timed out
+    after 802 ticks. Now `HELD_CORRECTIONS` (20) corrections in a row at about one spot (within 1 block, 1.5 up or
+    down, at most 3 s apart; none counted while a dig or a placement runs) end the goto `corrected` (`the server kept
+    moving the bot back`), its note naming the spot and the count. The server's positions are the progress, not the
+    prediction's: what the body walked between two corrections the next one undid. A goto with no standable node
+    where the body stands first asks the world model to fetch the blocks round it again (once a goto, no failure
+    counted) and plans on the answer.
+78. **Gotos from a held spot end at once.** The callers' loops (the build's fetch walks, the park at home, the miner,
+    collect) sent the next goto from the same spot: 1 276 `no standable node` failures, 68 minutes in all. A goto that
+    ended `corrected`, or `unreachable` after a `no standable node` failure, less than 2 blocks from where it started
+    counts for that spot; after 3 in a row the next goto from there ends at its first tick with the same
+    reason and `every walk from X,Y,Z has failed the same way: ...`, no plan, no goal blacklisted. One real try a
+    minute, and at once after a block change near the spot, an answer that changed the blocks round it, or a move
+    away. Bounded by attempts against what the server did, never by a clock a long honest walk could hit.
+    `Navigator.heldEnds = false` is the behaviour before (tests).
+
+Measured (e2e `nav-falling`, BDS 1.26.60.6, a gravel column that fell across the way with the model left wrong and
+the repair off): the walk into it ended `corrected` after 153 ticks and 20 corrections (before: `timeout` after 643
+ticks, 94 plans, 101 corrections); the next three gotos from where it was held after 120 ticks each, the fifth and
+sixth at their first tick with 0 corrections. With the repair on, the same walk arrived in 123 ticks after 5
+corrections. The unit closed loop (`nav-held.test.ts`): a goto held at one spot before ran until the harness stopped
+it, 3 000 ticks and 500 corrections.
+
 ## Measured: a goal only a placed block reaches
 
 The unit fixture (`nav-short-dig.test.ts`: rolling ground loaded 10 chunks round the body, a clearing flattened round

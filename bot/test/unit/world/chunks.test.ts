@@ -300,6 +300,29 @@ describe('BlockUpdates', () => {
     expect(events).toEqual(['3,-60,4 air->oak_log', '3,-61,4 grass_block->stone', '0,-40,0 air->stone']);
   });
 
+  it('applies update_block_synced: a gravel that falls leaves air in its cell and is gravel where it lands', () => {
+    const h = loaded();
+    const reg = h.world.registry;
+    const GRAVEL = reg.runtimeIdOf(reg.stateIdOf('gravel')!);
+    const events: string[] = [];
+    h.world.onBlockUpdate((p, before, after) => events.push(`${p.x},${p.y},${p.z} ${before?.name}->${after.name}`));
+    // a column of gravel two high over a dug cell (BDS: the gravel turns into an entity, then lands one lower)
+    h.src.emit('update_block', { position: { x: 5, y: -59, z: 5 }, block_runtime_id: GRAVEL, flags: {}, layer: 0 });
+    h.src.emit('update_block', { position: { x: 5, y: -58, z: 5 }, block_runtime_id: GRAVEL, flags: {}, layer: 0 });
+    const synced = (y: number, rid: number, transition: string) =>
+      h.src.emit('update_block_synced', { position: { x: 5, y, z: 5 }, block_runtime_id: rid, flags: { neighbors: true, network: true }, layer: 0, entity_unique_id: -42n, transition_type: transition });
+    // as BDS 1.26.65 sends them: `create` for the cells left, `destroy` for the landings
+    synced(-59, AIR, 'create');
+    synced(-58, AIR, 'create');
+    synced(-60, GRAVEL, 'destroy');
+    synced(-59, GRAVEL, 'destroy');
+    expect(h.world.blockAt({ x: 5, y: -60, z: 5 })?.name).toBe('gravel');
+    expect(h.world.blockAt({ x: 5, y: -59, z: 5 })?.name).toBe('gravel');
+    expect(h.world.blockAt({ x: 5, y: -58, z: 5 })?.name).toBe('air');
+    expect(h.world.updates.stats.synced).toBe(4);
+    expect(events.slice(2)).toEqual(['5,-59,5 gravel->air', '5,-58,5 gravel->air', '5,-60,5 air->gravel', '5,-59,5 air->gravel']);
+  });
+
   it('applies update_subchunk_blocks (layer 0 and the extra layer)', () => {
     const h = loaded();
     let n = 0;

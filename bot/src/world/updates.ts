@@ -1,7 +1,7 @@
-// Block updates: `update_block`, `update_subchunk_blocks` and `block_entity_data`
+// Block updates: `update_block`, `update_block_synced`, `update_subchunk_blocks` and `block_entity_data`
 // applied to the chunk store, with `onBlockUpdate` callbacks for layer 0.
 import type { ChunkStore } from './chunks.ts';
-import type { BlockEntityData, BlockUpdateEntry, UpdateBlock, UpdateSubchunkBlocks } from './packets.ts';
+import type { BlockEntityData, BlockUpdateEntry, UpdateBlock, UpdateBlockSynced, UpdateSubchunkBlocks } from './packets.ts';
 import type { BlockInfo, Vec3 } from './types.ts';
 import nbt from 'prismarine-nbt';
 
@@ -10,7 +10,9 @@ export type BlockUpdateListener = (p: Vec3, before: BlockInfo | undefined, after
 export class BlockUpdates {
   private readonly store: ChunkStore;
   private readonly listeners = new Set<BlockUpdateListener>();
-  readonly stats = { updates: 0, ignored: 0, blockEntities: 0 };
+  readonly stats = { updates: 0, ignored: 0, blockEntities: 0, synced: 0 };
+  /** Off: update_block_synced is counted and not applied (the e2e's before case; no setting, the rule is always on). */
+  applySynced = true;
 
   constructor(store: ChunkStore) {
     this.store = store;
@@ -29,6 +31,16 @@ export class BlockUpdates {
 
   handleUpdateBlock(p: UpdateBlock): void {
     this.apply(p.position, p.block_runtime_id, p.layer ?? 0);
+  }
+
+  /**
+   * a falling block leaving its cell or landing (measured on BDS: gravel over a dug cell comes only as this packet,
+   * once for the cell it left and once for the cell it landed in). Without it the model kept the gravel where it had
+   * been and air where it lay (the Realm, 2026-12-03: the body fell into a cell the server held full, 13 115 corrections).
+   */
+  handleUpdateBlockSynced(p: UpdateBlockSynced): void {
+    this.stats.synced++;
+    if (this.applySynced) this.apply(p.position, p.block_runtime_id, p.layer ?? 0);
   }
 
   handleUpdateSubchunkBlocks(p: UpdateSubchunkBlocks): void {

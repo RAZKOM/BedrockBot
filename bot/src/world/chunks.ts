@@ -124,6 +124,8 @@ export class ChunkStore {
     decodeErrors: 0,
     unloaded: 0,
     retries: 0,
+    /** sections of loaded columns asked for again (refresh). */
+    refreshes: 0,
   };
 
   constructor(registry: BlockRegistry, send: (name: string, params: Record<string, unknown>) => void, opts: ChunkStoreOptions = {}) {
@@ -436,6 +438,20 @@ export class ChunkStore {
     col.requestedAt = undefined;
     this.inFlight.delete(key(col.cx, col.cz));
     this.emitLoaded(col);
+  }
+
+  /**
+   * asks the server again for sections `rels` (relative indices) of a column it has sent (world/repair.ts: blocks the
+   * server's corrections say the model has wrong); the answer replaces them as any answer does. False when the column
+   * is not loaded.
+   */
+  refresh(cx: number, cz: number, rels: readonly number[]): boolean {
+    const col = this.columns.get(key(cx, cz));
+    if (!col?.loaded || rels.length === 0 || !this.registry.ready) return false;
+    this.stats.refreshes++;
+    this.stats.subchunksRequested += rels.length;
+    this.send('subchunk_request', { dimension: this._dimension, origin: { x: cx, y: col.minCY, z: cz }, requests: rels.map((rel) => ({ x: 0, y: rel, z: 0 })) });
+    return true;
   }
 
   // ---- request scheduling ------------------------------------------------------------------

@@ -39,6 +39,7 @@ import { RESUME_KEEP_MS, REJOIN_MAX, REJOIN_MS, REJOIN_NODES, WAY_AHEAD, WAY_BAC
 import { DIG_OUT_MAX_BLOCKS, DIG_WAY_MAX_BLOCKS, DIG_WAY_PRICE, LONG_DIG_PRICE, LONG_DIG_WEIGHT, SHORT_DIG_GOAL, SHORT_DIG_SCALE, SHORT_DIG_WEIGHT, fallsHurt, harmlessFalls, lastResortFalls, longDigOptions, shortDigOptions, type DigWayLevel } from './digway.ts'; // the long and the short dig searches
 import { isNaturalTerrain } from '../place/scaffold.ts';
 import { nearWay } from './nearway.ts';
+import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
 import { REACH_RULES, causeTag, causeWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
@@ -131,6 +132,13 @@ export interface NavWorld {
    * its next tick. A first load has nothing cached. Optional (fakes).
    */
   onSection?(fn: (reloaded: boolean) => void): () => void;
+  /**
+   * asks the server for the blocks round `p` again (world/repair.ts: a body with no standable node where the server
+   * holds it); false when not asked. Optional (fakes).
+   */
+  repair?(p: Vec3, why: string): boolean;
+  /** told when such an answer came (or a run of corrections asked one): `changed` blocks were not what the model had. */
+  onRepaired?(fn: (changed: number) => void): () => void;
 }
 
 /** The inventory as the navigator reads it (break times with the best tool, throwaway blocks). */
@@ -371,6 +379,8 @@ export interface GotoReport {
   closeFailed?: number;
   /** the coarse corridor followed, when the goal was far enough to ask for one. */
   corridor?: CorridorReport;
+  /** the goto ended at once: the last gotos from where the body stands all ended held (nav/held.ts). */
+  heldRefused?: boolean;
 }
 
 interface Search {
@@ -512,6 +522,13 @@ interface Active {
   retreat: { until: number } | undefined;
   /** ticks waited with no start node while the body was in the air (SETTLE_TICKS at most a goto). */
   settled: number;
+  /** the body's feet at the goto's first tick (nav/held.ts). */
+  start: Vec3 | undefined;
+  /** the corrections in a row at about one spot (nav/held.ts). */
+  heldRun: HeldRun;
+  /** the blocks round a body with no standable node were asked again (once a goto), and the failures counted there. */
+  repairAsked: boolean;
+  startFails: number;
   /**
    * the `block` goal's cell is a perch (a fence's top: astar `perchGoal`), looked at once at the first plan
    * (null: it is not). `ring`: the walk ends next to it (`perchRing`), no step or jump onto it being there or found.
@@ -658,6 +675,8 @@ const BODY_HEIGHT = 1.8;
 const CORRIDOR_WAIT_TICKS = 12;
 /** a corridor is re-planned after a change near it at most this often (ticks). */
 const CORRIDOR_REPLAN_TICKS = 60;
+/** a plan waits this long for the blocks asked again round a body with no standable node (the answer takes 1 to 3 ticks). */
+const REPAIR_WAIT_TICKS = 10;
 /**
  * ticks a drop into a node beside lava adds to its move's estimate for the move timeout: the follower creeps
  * off that edge at 0.05 a tick with one forward press every 8 ticks (follower.ts creepsInto), up to 1.2 blocks, about 60
@@ -781,6 +800,8 @@ export class Navigator {
   private readonly toolOk: NavigatorOptions['toolOk'];
   private active: Active | undefined;
   private readonly unsubs: (() => void)[] = [];
+  /** NavWorld.repair: the blocks round the body asked again. */
+  private repairAsk: ((p: Vec3, why: string) => boolean) | undefined;
   /** the coarse layer (attachCoarse) and the distance from which a goto asks it for a corridor. */
   private coarse: { layer: CoarseLayer; minBlocks: () => number; off: () => void } | undefined;
   /** Report of the last goto (also while it runs). */
@@ -847,6 +868,10 @@ export class Navigator {
   readonly blacklist: NavBlacklist;
   /** ticks seen by this navigator (the blacklist's clock). */
   private clock = 0;
+  /** gotos that ended held from one spot (nav/held.ts): the next from there ends at once for a while. */
+  readonly heldSpots = new HeldSpots();
+  /** nav/held.ts: a goto the server holds in place ends, and so do gotos from a spot the last ones were held at (false: the behaviour before, for the tests). */
+  heldEnds = true;
   /** the planner worker (attachPlanner), its thread count setting and budgets. */
   planner: PlannerClient | undefined;
   plannerThreads: () => number = () => 0;
@@ -907,6 +932,20 @@ export class Navigator {
           this.worldGen++; // a re-sent section can carry changes that never came as block updates (the no-progress retry skip)
         }),
       );
+    // the blocks round the body asked again and changed: the spot may be walked from again, a goto plans on them
+    if (world.onRepaired)
+      this.unsubs.push(
+        world.onRepaired((changed) => {
+          if (changed === 0) return;
+          this.heldSpots.clear();
+          const a = this.active;
+          if (!a) return;
+          a.heldRun.reset();
+          a.noProgress = undefined;
+          a.replan ??= 'correction';
+        }),
+      );
+    this.repairAsk = world.repair ? (p, why) => world.repair!(p, why) : undefined;
     this.unsubs.push(
       world.onBlockUpdate((p, before, after) => {
         this.onBlock(p, before, after);
@@ -917,6 +956,7 @@ export class Navigator {
         // while a leg is walked, a correction / knock / teleport first checks whether the body still stands on the path
         if (e.kind === 'correction') {
           a.report.corrections++;
+          if (!a.action) a.heldRun.note(e.server, a.t); // (a dig or a placement is progress where the body stands)
           if (a.opts.replanOnCorrection && !this.deferToPathCheck(a)) a.replan ??= 'correction';
         } else if (e.kind === 'motion') {
           a.report.motions++;
@@ -1246,6 +1286,10 @@ export class Navigator {
         lastSafe: undefined,
         retreat: undefined,
         settled: 0,
+        start: undefined,
+        heldRun: new HeldRun(),
+        repairAsked: false,
+        startFails: 0,
         noBreak,
         noAction: new Set(),
         placeFailures: 0,
@@ -1301,18 +1345,25 @@ export class Navigator {
           if (!r.ok && a.why) report.why = a.why;
           a.explain = undefined;
           this.loop.release();
-          if (!r.ok && r.reason === 'unreachable' && report.segments === 0) this.log.warn(this.noSegmentLine(a));
-          this.settleBlacklist(a, r);
+          if (!r.ok && r.reason === 'unreachable' && report.segments === 0 && !report.heldRefused) this.log.warn(this.noSegmentLine(a));
+          if (!report.heldRefused) this.settleBlacklist(a, r); // (a goto that never tried blames no goal)
           this.rememberWay(a, r);
+          // a goto that ended held where it started counts towards that spot's (nav/held.ts): how far the body ends from
+          // there (the prediction runs ahead between two corrections, so not the farthest it got)
+          const end = this.loop.state.pos;
+          if (a.start) this.heldSpots.ended(a.start, Math.hypot(end.x - a.start.x, end.y - a.start.y, end.z - a.start.z), r, !r.ok && (r.reason === 'corrected' || (a.startFails > 0 && r.reason === 'unreachable')), a.why ?? (r.ok ? '' : r.reason), this.clock);
           this.addTotals(report, r);
-          this.log.info(
+          // (a refused goto after the first from its spot: the caller's loop may send many, one line said why)
+          const quiet = !!report.heldRefused && (this.heldSpots.current?.refusals ?? 0) > 1;
+          const line =
             `goto ${JSON.stringify(goal)}: ${r.ok ? 'ok' : r.reason} after ${report.ticks} ticks, ${report.distance.toFixed(1)} blocks, ` +
               `${report.plans.length} plan(s)${report.plans.some((p) => p.via === 'worker') ? ' (worker)' : ''}, ${report.segments} segment(s), ${report.corrections} correction(s), ${report.stuck} stuck, max tick ${report.maxTickMs} ms` +
               `${report.held ? `, held ${report.held} ticks for a fall` : ''}` +
               `${report.perchStarts ? `, ${report.perchStarts} plan(s) from a perch` : ''}${report.settleTicks ? `, ${report.settleTicks} ticks settling` : ''}` +
               `${report.reached ? `, reached member ${report.reached.index}` : ''}${skipped.length ? `, skipped ${skipped.join(' ')}` : ''}${report.blacklisted?.length ? `, blacklisted ${report.blacklisted.join(' ')}` : ''}` +
-              `${report.corridor ? `, corridor ${report.corridor.status ?? 'pending'} (${report.corridor.requests} request(s), ${report.corridor.passed} waypoint(s) passed, ${report.corridor.failed} failed)` : ''}`,
-          );
+              `${report.corridor ? `, corridor ${report.corridor.status ?? 'pending'} (${report.corridor.requests} request(s), ${report.corridor.passed} waypoint(s) passed, ${report.corridor.failed} failed)` : ''}`;
+          if (quiet) this.log.debug(line);
+          else this.log.info(line);
           resolve(r);
         },
       };
@@ -1391,10 +1442,11 @@ export class Navigator {
 
   private onBlock(p: Vec3, before: BlockInfo | undefined, after: BlockInfo): void {
     this.grid.invalidate(p.x, p.y, p.z);
-    const a = this.active;
-    if (!a) return;
     // dirt -> grass, leaves decaying states, crops growing ...: nothing the planner sees changed
     if (before && movementSignature(classify(before)) === movementSignature(classify(after))) return;
+    if (this.heldSpots.current) this.heldSpots.blockChanged(p);
+    const a = this.active;
+    if (!a) return;
     this.noteChange(p);
     if (a.search?.kind === 'ahead') dropSearch(a); // restarted on the next tick, on the new blocks
     if (a.ownCells.has(cellKey(p.x, p.y, p.z))) {
@@ -2732,6 +2784,23 @@ export class Navigator {
     if (!a || !s.ready) return;
     a.t++;
     a.report.ticks = a.t;
+    if (!a.start) {
+      a.start = { ...s.pos };
+      // the last gotos from this spot all ended held: this one ends at once, saying so (nav/held.ts)
+      // (not for a goal where the body stands: nothing to walk)
+      const gp0 = goalPoint(a.goal);
+      const here = !!gp0 && Math.hypot(s.pos.x - gp0.x, gp0.y === undefined ? 0 : s.pos.y - gp0.y, s.pos.z - gp0.z) <= 1.5;
+      const refused = this.heldEnds && !here ? this.heldSpots.refuse(s.pos, this.clock) : undefined;
+      if (refused) {
+        const line = `goto: not walking: ${refused.ok ? '' : refused.note}`;
+        if ((this.heldSpots.current?.refusals ?? 0) > 1) this.log.debug(line);
+        else this.log.info(line);
+        a.start = undefined; // not a try of its own
+        a.report.heldRefused = true;
+        a.finish(refused);
+        return;
+      }
+    }
     if (a.lastPos) a.report.distance += Math.hypot(s.pos.x - a.lastPos.x, s.pos.y - a.lastPos.y, s.pos.z - a.lastPos.z);
     a.lastPos = { ...s.pos };
     if (this.loop.command.sprint && s.onGround) a.report.sprintTicks++;
@@ -2759,6 +2828,13 @@ export class Navigator {
     }
     if ((gp ? a.t - a.goalProgressTick : a.t) > a.opts.timeoutTicks || a.t > a.opts.timeoutTicks * 20) {
       a.finish({ ok: false, reason: 'timeout' });
+      return;
+    }
+    // the server put the body back at one spot again and again with no step towards the goal (nav/held.ts)
+    if (this.heldEnds && a.heldRun.held()) {
+      a.why = a.heldRun.words(a.t);
+      this.log.info(`goto: ${a.why}; giving up this walk`);
+      a.finish({ ok: false, reason: 'corrected', note: a.why });
       return;
     }
     if (s.onGround && !s.inWater && !s.inLava && !a.action) {
@@ -3339,8 +3415,19 @@ export class Navigator {
         a.waitUntil = a.t + SETTLE_STEP;
         return false;
       }
+      // no node where the server holds the body (on a floor the model does not have, in a block the server has moved
+      // out of its cell): the blocks round it are asked again first, once a goto, and the plan waits for the answer
+      // (world/repair.ts); no failure counted
+      if (!a.repairAsked && !s.inWater && !s.inLava && this.repairAsk?.(s.pos, `a walk found no place to stand at ${spotWords(s.pos)}`)) {
+        a.repairAsked = true;
+        this.log.info(`goto: no standable node at ${fmt(s.pos)}: asked the server for the blocks round me again`);
+        a.replan = reason;
+        a.waitUntil = a.t + REPAIR_WAIT_TICKS;
+        return false;
+      }
       // the body inside a block (one filled or placed into its cell): dig it out, no failure counted
       if (this.digInside(a, s)) return false;
+      a.startFails++;
       if (this.fail(a, `no standable node at ${fmt(s.pos)}`)) return false;
       a.replan = 'retry';
       a.waitUntil = a.t + 20;
