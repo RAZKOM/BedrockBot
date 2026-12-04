@@ -54,6 +54,7 @@ import { MISSING_REASON } from './skip.ts'; // Track B6
 import { chooseLanding, DOWN_CELLS, DOWN_RADIUS, heightOver, landings, standsFrom, STEP_DROP, WATER_DROP_MAX, type DropResult } from './descent.ts'; // Track B22
 import { boxDropSafe } from '../supply/boxes.ts'; // decision 0167
 import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
+import { deepEdge, holdEdge, stepDown, walkPath, walkwayFlood, walkwayPath, WALKWAY_S, type WalkDeps, type WalkwayNode, type WalkwayRule } from './walkway.ts'; // Track B28
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
@@ -177,6 +178,11 @@ export interface RunnerDeps {
    */
   bucketUp?: (() => Promise<void>) | undefined;
   /**
+   * Track B28 (decision 0169 addendum 3): the fall guard's clutch wanted for any fall (on) or by its own rule again (off):
+   * on while the body stands on a walkway (a knock off one).
+   */
+  clutchWanted?: ((on: boolean) => void) | undefined;
+  /**
    * decision 0167: the bot up on the build with no walk down gets down (a job: descent.ts comeDown, forced): true when
    * it came down. Box work with no cell beside the bot where a box's drop stays in reach asks it when no walk gets to one.
    */
@@ -194,6 +200,13 @@ export interface RunnerDeps {
    * cells too). Without it such a jump is not tried.
    */
   centre?: ((cell: Cell) => Promise<boolean>) | undefined;
+  /**
+   * Track B28 (decision 0169): a block of the build under a stand (a job: any cell of the whole build, and the scaffold
+   * it left hidden); a scaffold block this runner still has out never is. Without it, this plan's cells.
+   */
+  onBuild?: ((c: Cell) => boolean) | undefined;
+  /** Track B28: the body's keys on a walkway (walkway.ts, the input loop). Without it no walkway step is walked. */
+  walkMove?: WalkDeps | undefined;
   log?: Logger;
 }
 
@@ -312,6 +325,14 @@ export interface RunnerStats {
   centred?: number;
   /** Track B26: walks to drops that fell out of the pickup's reach (collectFallen). */
   fallenWalks?: number;
+  /** Track B28 (decision 0169): walks along the build to a walkway stand, their steps (of them down), the ways off a walkway (of them by water), the walks along it that failed, and its time (ms, also in `walk`). */
+  walkways?: number;
+  walkwaySteps?: number;
+  walkwayDowns?: number;
+  walkwayOffs?: number;
+  walkwayOffWater?: number;
+  walkwayFails?: number;
+  walkwayMs?: number;
 }
 
 /**
@@ -331,8 +352,14 @@ export function timeLine(t: Readonly<Record<string, number>>): string {
     .join(', ');
 }
 
+/** Track B28 (decision 0169): the walkways' part of the time line (`` when the build walked none). */
+export function walkwayLine(s: Pick<RunnerStats, 'walkways' | 'walkwaySteps' | 'walkwayDowns' | 'walkwayOffs' | 'walkwayOffWater' | 'walkwayFails' | 'walkwayMs'>): string {
+  if (!s.walkways && !s.walkwayOffs) return '';
+  return `; walkways: ${s.walkways ?? 0} walks of ${s.walkwaySteps ?? 0} steps (${s.walkwayDowns ?? 0} down, ${s.walkwayFails ?? 0} failed), ${s.walkwayOffs ?? 0} ways off (${s.walkwayOffWater ?? 0} by water), ${Math.round((s.walkwayMs ?? 0) / 1000)} s`;
+}
+
 /** Track B3: what a large build (job.ts) and a build's progress hook into a runner (Track B4: and the cells no box goes on). */
-export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'scaffoldSurplus' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food'>;
+export type RunnerHooks = Pick<RunnerDeps, 'fetchMore' | 'cellDone' | 'cellUndone' | 'scaffoldAt' | 'keptAt' | 'avoid' | 'buildItems' | 'scaffoldSurplus' | 'planAgain' | 'leftDug' | 'noWay' | 'buildBox' | 'down' | 'food' | 'onBuild'>;
 
 /** Track B3: `restock` only with RunnerDeps.fetchMore (the job fetches, then runs the runner again). */
 // (Track B15, decision 0144: `room`: the round is asked for room, not for items: the next block is in a carried box,
@@ -481,6 +508,13 @@ export const DIG_COST = { scaffold: 1, world: 4, build: 6, lost: 30 } as const;
 export const COLUMN_CLIMBS = 4;
 /** Track B21: a wait for the cell's item on a column top (`out of <item> on the column`): a climb again can place it. */
 export const ITEM_WAIT = /^out of .+ on the column$/;
+
+/** Track B28 (decision 0169 addendum): after a fill of the gear bucket found no water, the next try waits this long (ms). */
+export const GEAR_RETRY_MS = 10 * 60_000;
+/** Track B28 (decision 0169 addendum 3): ticks the clutch stays wanted for a body still in the air off a walkway (a fall of 48 takes about 60). */
+export const CLUTCH_SETTLE = 100;
+/** Track B28: when a fill of the gear bucket last found no water, by inventory (the runners of a job share it). */
+const gearFailed = new WeakMap<object, number>();
 /**
  * Track B27: the rank a scaffold kind gets on a column whose own cells still place it (scaffoldItems): after the other
  * kinds a carried tool harvests, before the kinds none harvests (UNHARVESTED_RANK: dug again by hand, they are lost).
@@ -782,15 +816,29 @@ export class BuildRunner implements BuildWork {
         ...(s.stowMany ? { stowMany: (k: Record<string, number>, o: { cancelled?: () => boolean; avoid?: (p: Cell) => boolean; notInto?: (name: string) => boolean }) => count(() => 'refill', () => s.stowMany!(k, o)) } : {}),
         ...(s.outstanding ? { outstanding: () => s.outstanding!() } : {}),
       };
+    // Track B28 (decision 0169): the navigator never walks a walkway (no sneak, a sprint, a jump): off it first; a click
+    // there holds the sneak again after it (the place skill lets the key go after a sneak click)
+    const off = async (): Promise<void> => {
+      if (this.plan.walkways && this.onWalkway()) await this.offWalkway(this.epoch, 'a walk');
+    };
+    const hold = <T>(r: T): T => {
+      if (this.plan.walkways && d.walkMove && this.onWalkway()) holdEdge(d.walkMove);
+      return r;
+    };
     return {
       ...d,
-      goto: (g, o) => count(() => 'walk', () => d.goto(g, o)),
-      place: (p, o) => count(() => this.clickKind, () => d.place(p, o)),
-      dig: (p) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p, this.keptOpts(p))),
-      collect: (r, n) => count(() => 'collect', () => d.collect(r, n)),
+      goto: async (g, o) => {
+        await off();
+        return count(() => 'walk', () => d.goto(g, o));
+      },
+      place: (p, o) => count(() => this.clickKind, () => d.place(p, o)).then(hold),
+      dig: (p) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'dig'), () => d.dig(p, this.keptOpts(p))).then(hold),
+      // (Track B28: the pickup walks to the drops: never up on a walkway)
+      collect: (r, n) => (this.plan.walkways && this.onWalkway() ? Promise.resolve({ ok: false, reason: 'up on a walkway' }) : count(() => 'collect', () => d.collect(r, n))),
       waitTicks: (n) => count(() => (this.clickKind === 'pillar' ? 'pillar' : 'wait'), () => d.waitTicks(n)),
       ...(d.tap ? { tap: (p: Cell, v?: { yaw: number; pitch: number }) => count(() => 'place', () => d.tap!(p, v)) } : {}),
-      ...(d.placeMany ? { placeMany: (c: readonly Cell[], o: ManyOptions) => count(() => this.clickKind, () => d.placeMany!(c, o)) } : {}),
+      ...(d.placeMany ? { placeMany: (c: readonly Cell[], o: ManyOptions) => count(() => this.clickKind, () => d.placeMany!(c, o)).then(hold) } : {}),
+      ...(d.walkMove ? { walkMove: this.walkMover(d.walkMove, (n) => count(() => 'walk', () => d.walkMove!.waitTicks(n))) } : {}),
       get supply() {
         return supply(d.supply);
       },
@@ -847,12 +895,18 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return { state: 'paused' };
       }
       if (this.index === 0 && this.plan.scaffoldPeak > 0) await this.topUpScaffold(this.plan.scaffoldPeak, epoch); // Track BJ
+      // Track B28 (decision 0169 addendum): the water bucket is build gear: an empty one filled before the columns
+      if (!this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) {
+        await this.fillGear(epoch);
+        if (epoch !== this.epoch) return { state: 'paused' };
+      }
       while (this.index < this.plan.steps.length) {
         if (epoch !== this.epoch) return { state: 'paused' };
         // decision 0154 addendum: food before the next step (a food round off a column, or a stop before starving to death)
         const food = this.d.food?.();
         if (food?.kind === 'stop') return await this.stopCleaning(food.why, epoch);
-        if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround()) return { state: 'restock', items: [], food: true };
+        if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) return { state: 'restock', items: [], food: true };
+        if (this.plan.walkways) await this.walkwayClutch(this.onWalkway()); // Track B28
         const step = this.plan.steps[this.index]!;
         // Track B11: a column climbed again for its waiting cells passes what it did the first time
         if (this.finished.has(this.index) && this.doneBefore(step)) {
@@ -936,14 +990,34 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return { state: 'paused' };
         this.checked = true;
       }
+      // Track B28 (decision 0169): the section ends on the ground (the job's walks start there)
+      await this.offWalkway(epoch, "the section's end");
+      if (epoch !== this.epoch) return { state: 'paused' };
       await this.collectNow(6, 200);
       await this.stowRest(epoch); // Track BJ
       return { state: 'done' };
     } finally {
       this.running = false;
+      if (this.clutchOn) await this.walkwayClutch(false); // (Track B28: the guard's own rule again)
       if (epoch === this.epoch) this.tickClock();
     }
   }
+
+  /**
+   * Track B28 (decision 0169 addendum 3): while the body stands on a walkway any fall is the fall guard's to clutch. Its own
+   * rule lets a fall go by that leaves fallMargin (the probe's husk knocked the bot off a strip 13 up: 10 HP, no clutch;
+   * the sneak's edge rule does not hold against a knock). The water bucket goes into the hotbar first.
+   */
+  private async walkwayClutch(on: boolean): Promise<void> {
+    if (!this.d.clutchWanted) return;
+    if (on && !this.clutchOn) await this.d.bucketUp?.();
+    // (a fall under way stays the clutch's until the body is down: the wish is let go on the ground only)
+    if (!on && this.clutchOn) for (let i = 0; i < CLUTCH_SETTLE && !this.d.onGround(); i++) await this.d.waitTicks(1);
+    this.clutchOn = on;
+    this.d.clutchWanted(on);
+  }
+
+  private clutchOn = false;
 
   /** Track B3: the job's restock round failed: the scaffold blocks down as for a stop (stopCleaning). */
   async cleanup(reason: string): Promise<RunnerEnd> {
@@ -974,6 +1048,7 @@ export class BuildRunner implements BuildWork {
         this.out(s.pos, false);
       }
     }
+    await this.offWalkway(epoch, 'the stop'); // Track B28
     await this.collectNow(6, 200);
     await this.stowRest(epoch); // Track BJ
     return { state: 'stopped', reason };
@@ -1796,8 +1871,166 @@ export class BuildRunner implements BuildWork {
   /** Track B3: the bot stands on a scaffold block this runner put up (a column top, or a block of it on the way down). */
   perched(): boolean {
     const f = this.feet();
-    return !!f && this.outstanding.has(key(add(f, 0, -1, 0)));
+    return !!f && (this.outstanding.has(key(add(f, 0, -1, 0))) || this.onWalkway()); // Track B28: a walkway as a column
   }
+
+  // ---- Track B28 (decision 0169, walkway.ts): walkways, the build's own blocks at height as stands
+
+  /** A block of the build under a stand; never a scaffold block this runner still has out (a column is no walkway). */
+  private buildFloor(c: Cell): boolean {
+    if (this.outstanding.has(key(c))) return false;
+    return this.d.onBuild ? this.d.onBuild(c) : this.targets.has(key(c));
+  }
+
+  private walkRule(o: Partial<WalkwayRule> = {}): WalkwayRule {
+    // (beside a deep drop only with a water descent possible now: the bucket, the health, no hostile near)
+    const water = !!this.d.waterDrop && !!this.d.canWaterDrop && this.d.canWaterDrop() === undefined;
+    return { floor: (c) => this.buildFloor(c), safeEdge: this.plan.safeEdge ?? STEP_DROP, water, rules: this.rules(), ...o };
+  }
+
+  /** The bot stands on a walkway cell: up on the build, beside a drop deeper than the safe edge (the sneak held). */
+  onWalkway(): boolean {
+    if (!this.plan.walkways) return false;
+    const f = this.feet();
+    return !!f && this.buildFloor(add(f, 0, -1, 0)) && deepEdge(this.d, f, this.plan.safeEdge ?? STEP_DROP);
+  }
+
+  /**
+   * Track B28 (decision 0169 addendum): the water bucket is build gear. A plan with columns a fall off hurts (the water
+   * descent, the fall guard's clutch) and no water bucket carried fills a carried empty one at the world's water first
+   * (bucket.ts fillAtWorldWater); not for a build that pours water (its own steps fill), once a runner, and after a fill
+   * that found none only after GEAR_RETRY_MS.
+   */
+  private gearTried = false;
+
+  private async fillGear(epoch: number): Promise<void> {
+    if (this.gearTried || !this.d.fetchWater || this.d.inventory.count('water_bucket') > 0 || this.d.inventory.count('bucket') <= 0) return;
+    if (!this.plan.steps.some((s) => s.op === 'pillar' && s.height > STEP_DROP) || this.plan.steps.some((s) => s.op === 'place' && s.pl?.water)) return;
+    this.gearTried = true;
+    const failed = gearFailed.get(this.d.inventory);
+    if (failed !== undefined && Date.now() - failed < GEAR_RETRY_MS) return;
+    const r = await this.d.fetchWater(() => epoch !== this.epoch, (p) => this.targets.has(key(p)));
+    if (epoch !== this.epoch) return;
+    if (r === true) {
+      gearFailed.delete(this.d.inventory);
+      this.stats.bucketFills = (this.stats.bucketFills ?? 0) + 1;
+      this.log.info("build: filled an empty bucket for the water descent off the columns (the build's gear)");
+    } else {
+      gearFailed.set(this.d.inventory, Date.now());
+      this.log.info(`build: no water bucket for the water descent off the columns: the empty one not filled (${r}); the columns are dug down`);
+    }
+  }
+
+  /** The walkway mover with its waits timed (its methods called on it: a class instance keeps them on its prototype). */
+  private walkMover(m: WalkDeps, waitTicks: (n: number) => Promise<void>): WalkDeps {
+    return { position: () => m.position(), onGround: () => m.onGround(), waitTicks, move: (c) => m.move(c), ...(m.log ? { log: m.log } : {}) };
+  }
+
+  /** Off the walkway before a walk of the job's (a fetch round): true when down or not on one. */
+  async leaveWalkway(why: string): Promise<boolean> {
+    return (await this.offWalkway(this.epoch, why)) === true;
+  }
+
+  /** The time of a walkway mover's call (ms, also counted as `walk` by its waits). */
+  private async walkwayTimed<T>(p: () => Promise<T>): Promise<T> {
+    const t0 = performance.now();
+    try {
+      return await p();
+    } finally {
+      this.stats.walkwayMs = (this.stats.walkwayMs ?? 0) + performance.now() - t0;
+    }
+  }
+
+  /**
+   * Be on a stand up on the build where `ok` holds: stay (the sneak held), or walk along the build to the one its walk
+   * gets to soonest (walkway.ts walkwayFlood, walkPath). `none` when no walk along the build gets to one.
+   */
+  private async walkwayTo(ok: (f: Cell) => boolean, epoch: number): Promise<true | string> {
+    for (let i = 0; i < 20 && !this.d.onGround(); i++) await this.d.waitTicks(1);
+    const f = this.feet();
+    if (!f) return 'none';
+    const mv = this.d.walkMove;
+    if (this.d.onGround() && canStand(this.d, f, this.rules()) && ok(f)) {
+      if (mv && this.onWalkway()) holdEdge(mv);
+      return true;
+    }
+    if (!mv) return 'none';
+    const rule = this.walkRule();
+    const fl = walkwayFlood(this.d, f, rule);
+    let best: WalkwayNode | undefined;
+    for (const n of fl.values()) {
+      if ((n.kind !== 'walkway' && n.kind !== 'build') || (best && n.s >= best.s) || !ok(n.f)) continue;
+      best = n;
+    }
+    if (!best) return 'none';
+    const path = walkwayPath(fl, best.f);
+    if (!path) return 'none';
+    await this.walkwayClutch(true);
+    const r = await this.walkwayTimed(() => walkPath(mv, path, () => epoch !== this.epoch));
+    if (epoch !== this.epoch) return 'interrupted';
+    this.stats.walkways = (this.stats.walkways ?? 0) + 1;
+    this.stats.walkwaySteps = (this.stats.walkwaySteps ?? 0) + r.steps;
+    this.stats.walkwayDowns = (this.stats.walkwayDowns ?? 0) + r.down;
+    if (!r.ok) {
+      this.stats.walkwayFails = (this.stats.walkwayFails ?? 0) + 1;
+      return `walkway: ${r.why ?? '?'}`;
+    }
+    const g = this.feet();
+    return g && ok(g) ? true : 'walkway: ended out of reach';
+  }
+
+  /**
+   * Off the walkway the bot stands on by the build's own ways: a walk along the build to the ground, a step down onto a
+   * landing no fall hurts, or the water drop (descent.ts waterDrop), from here or a walkway cell near; the cheapest by
+   * WALKWAY_S. True when down (or not on a walkway), else why not.
+   */
+  async offWalkway(epoch: number, why: string): Promise<true | string> {
+    if (!this.onWalkway()) return true;
+    const mv = this.d.walkMove;
+    const f = this.feet()!;
+    const waterWhy = this.d.waterDrop ? this.d.canWaterDrop?.() : 'no water descent';
+    const rule = this.walkRule({ radius: 12, maxNodes: 600 });
+    const fl = mv ? walkwayFlood(this.d, f, rule) : new Map<string, WalkwayNode>([[key(f), { f, s: 0, kind: 'walkway', dy: 0 }]]);
+    const low = (land: Cell): boolean => (heightOver(this.d, land, (c) => this.buildFloor(c)) ?? Infinity) <= STEP_DROP;
+    let best: { n: WalkwayNode; land?: Cell; way: 'ground' | 'step' | 'water'; cost: number; drop: number } | undefined;
+    for (const n of fl.values()) {
+      if (n.kind === 'ground') {
+        if (mv && (!best || n.s < best.cost)) best = { n, way: 'ground', cost: n.s, drop: 0 };
+        continue;
+      }
+      if (n.kind !== 'walkway' && n.kind !== 'build' && key(n.f) !== key(f)) continue;
+      if (best && n.s >= best.cost) continue;
+      const l = chooseLanding(landings(this.d, n.f, WATER_DROP_MAX, undefined, low), !waterWhy, undefined);
+      if (!l || (!mv && l.way !== 'water')) continue;
+      const cost = n.s + (l.way === 'water' ? WALKWAY_S.waterDrop : WALKWAY_S.stepDown) + 0.01 * l.drop;
+      if (!best || cost < best.cost) best = { n, land: l.land, way: l.way, cost, drop: l.drop };
+    }
+    if (!best) {
+      this.log.info(`build: no way off the walkway at ${fmtCell(f)} before ${why}${waterWhy ? ` (no water drop: ${waterWhy})` : ''}`);
+      return `no way off the walkway at ${fmtCell(f)}`;
+    }
+    const b = best;
+    const path = walkwayPath(fl, b.n.f) ?? [f];
+    const r = await this.walkwayTimed(async () => {
+      if (path.length > 1) {
+        const w = await walkPath(mv!, path, () => epoch !== this.epoch);
+        if (!w.ok) return { ok: false, why: w.why };
+      }
+      if (b.way === 'ground') return { ok: true };
+      if (b.way === 'step') return stepDown(mv!, b.n.f, b.land!, () => epoch !== this.epoch);
+      const d = await this.d.waterDrop!(b.land!, () => epoch !== this.epoch);
+      this.stats.waterDrops = (this.stats.waterDrops ?? 0) + 1;
+      return d;
+    });
+    if (epoch !== this.epoch) return 'interrupted';
+    this.stats.walkwayOffs = (this.stats.walkwayOffs ?? 0) + 1;
+    if (b.way === 'water') this.stats.walkwayOffWater = (this.stats.walkwayOffWater ?? 0) + 1;
+    const g = this.feet();
+    const down = !!g && this.d.onGround() && !this.onWalkway();
+    this.log.info(`build: off the walkway at ${fmtCell(f)} before ${why}: ${b.way === 'ground' ? `a walk of ${path.length - 1} along the build` : `${path.length > 1 ? `${path.length - 1} steps along it, then ` : ''}${b.way === 'water' ? 'the water drop' : 'a step down'} of ${b.drop} onto ${fmtCell(b.land!)}`}: ${r.ok ? 'down' : `failed (${r.why ?? '?'})`}${g ? ` at ${fmtCell(g)}` : ''}`);
+    return down ? true : `off the walkway: ${r.why ?? 'still on it'}`;
+  }
+
 
   private atTop(top: Cell): boolean {
     const f = this.feet();
@@ -2451,18 +2684,24 @@ export class BuildRunner implements BuildWork {
       if (r !== true) return r;
       this.rebuild = undefined;
     }
+    // Track B28 (decision 0169): a step that is no walkway step starts off the walkway (on the ground, as before)
+    if (this.plan.walkways && !(step.op === 'place' && step.walkway) && this.onWalkway()) {
+      const off = await this.offWalkway(epoch, `the next step (${step.op})`);
+      if (epoch !== this.epoch) return 'interrupted';
+      if (off !== true) return `wait:${off}`;
+    }
     switch (step.op) {
       case 'place':
         if (step.pl?.water) return this.waterStep(step.pos, step.pl, step.stand, step.top, epoch, step.self === true); // Track B14
         if (step.pl && !plainPlacement(step.pl)) return this.placeStateful(step.pos, step.pl, step.stand, step.top, epoch, step.over, step.far === true);
-        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false, step.over, step.far === true);
+        return this.placeStep(step.pos, step.name, step.item, step.stand, step.top, epoch, false, step.over, step.far === true, step.walkway === true);
       case 'scaffold':
         return this.placeStep(step.pos, undefined, undefined, step.stand, step.top, epoch, true);
       case 'pillar':
       case 'descend':
         this.clickKind = 'pillar';
         try {
-          return step.op === 'pillar' ? await this.pillar(step.base, step.height, epoch) : await this.descend(step.base, step.height, epoch, step.keep ?? 0, step.land);
+          return step.op === 'pillar' ? await this.pillar(step.base, step.height, epoch) : await this.descend(step.base, step.height, epoch, step.keep ?? 0, step.land, step.stay === true);
         } finally {
           this.clickKind = 'place';
         }
@@ -2567,7 +2806,7 @@ export class BuildRunner implements BuildWork {
     return !m || canHarvest(m, null) || SCAFFOLD_TOOLS.some((t) => this.d.inventory.count(t) > 0 && canHarvest(m, toolOf(t)));
   }
 
-  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean, over = false, far = false): Promise<true | string> {
+  private async placeStep(t: Cell, name: string | undefined, item: string | undefined, prefer: Cell | undefined, top: Cell | undefined, epoch: number, scaffold: boolean, over = false, far = false, walkway = false): Promise<true | string> {
     const here = this.d.blockAt(t);
     if (!here) return 'unloaded';
     if (name && blockId(here.name) === name) return true;
@@ -2595,7 +2834,8 @@ export class BuildRunner implements BuildWork {
       if (rt) return rt;
     } else {
       const it = item ?? name!;
-      const has = await this.haveItem(it, top, epoch);
+      // (Track B28: up on a walkway the bot never walks off to fetch: the cell waits, as on a column top)
+      const has = await this.haveItem(it, top ?? (walkway && this.onWalkway() ? this.feet() : undefined), epoch);
       if (has !== true) return has;
       items = [it];
     }
@@ -2604,11 +2844,18 @@ export class BuildRunner implements BuildWork {
       // Track B10: nor from a column top whose foot the block shuts in (the bot comes down there)
       if (!this.baseOut(t, top)) return 'it would shut in the foot of the column';
     } else {
-      // Track B9: never from a stand the block shuts in (sim.ts wayOut)
-      // Track B11 (decision 0136): a step planned from a stand in cells the build fills in a later layer (plan.ts `over`:
-      // they are air until then) stands there too
-      const s = await this.standFor(t, (f) => (far ? canPlaceFar(this.d, f, t) : canPlaceFrom(this.d, f, t)), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
-      if (s !== true) return s;
+      // Track B28 (decision 0169): a walkway step: on a stand up on the build, walked to along it (no walk along the build
+      // gets to one: the plain stand search, off the walkway first)
+      const w = walkway && this.plan.walkways ? await this.walkwayTo((f) => canPlaceFrom(this.d, f, t), epoch) : 'none';
+      if (epoch !== this.epoch) return 'interrupted';
+      if (w !== true && w !== 'none') return w;
+      if (w !== true) {
+        // Track B9: never from a stand the block shuts in (sim.ts wayOut)
+        // Track B11 (decision 0136): a step planned from a stand in cells the build fills in a later layer (plan.ts `over`:
+        // they are air until then) stands there too
+        const s = await this.standFor(t, (f) => (far ? canPlaceFar(this.d, f, t) : canPlaceFrom(this.d, f, t)), prefer, epoch, (f) => wayOut(this.d, f, t, this.wayFoot()), this.rulesFor(t, over));
+        if (s !== true) return s;
+      }
     }
     if (!scaffold && name && this.attempt === 0 && !far) {
       // Track B3: this block and the next ones the stand reaches, clicked without waiting between them
@@ -3312,13 +3559,14 @@ export class BuildRunner implements BuildWork {
    * (`comeOff`); when it cannot (no water bucket now, the landing changed, a column climbed again for its waiting
    * cells), they are dug as before.
    */
-  private async descend(base: Cell, height: number, epoch: number, keep = 0, land?: Cell): Promise<true | string> {
+  private async descend(base: Cell, height: number, epoch: number, keep = 0, land?: Cell, stay = false): Promise<true | string> {
     // (a column climbed again for cells that wait for their item needs its base free: dug whole)
     const k0 = keep > 0 && this.itemWaitsOnColumn() ? 0 : Math.min(keep, height);
     const upper = await this.digDown(base, height, k0, epoch);
     if (upper !== true) return upper;
     if (k0 > 0) {
-      const off = await this.comeOff(base, k0, land, epoch);
+      // (Track B28 (decision 0169): `stay`: up on the kept top, a block of the build now: the sneak held, no way down yet)
+      const off = stay && this.plan.walkways && this.onTop(base, k0) ? this.stayUp() : await this.comeOff(base, k0, land, epoch);
       if (epoch !== this.epoch) return 'interrupted';
       if (off === true) {
         for (let k = 0; k < k0; k++) this.out(add(base, 0, k, 0), false);
@@ -3347,6 +3595,19 @@ export class BuildRunner implements BuildWork {
     if (p0 < 0) return false;
     for (const [j, why] of this.waiting) if (j > p0 && j < this.index && ITEM_WAIT.test(why)) return true;
     return false;
+  }
+
+  /** Track B28: the bot stands on the top of the column's `keep` kept cells. */
+  private onTop(base: Cell, keep: number): boolean {
+    const f = this.feet();
+    return !!f && this.d.onGround() && f.x === base.x && f.z === base.z && f.y === base.y + keep;
+  }
+
+  /** Track B28 (decision 0169): up on the kept top the plan stays on (`stay`): the sneak held, the walkway goes on from it. */
+  private stayUp(): true {
+    if (this.d.walkMove) holdEdge(this.d.walkMove);
+    this.log.debug('build: up on the kept top (a walkway goes on from it)');
+    return true;
   }
 
   /**

@@ -23,7 +23,8 @@ import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
 import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
-import { columnsOf, Keeper, keepRuleOf, type DownWay } from './descent.ts'; // Track B22
+import { columnsOf, Keeper, keepRuleOf, STEP_DROP, type DownWay } from './descent.ts'; // Track B22
+import { walkwayKind } from './walkway.ts'; // Track B28
 import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum
 
 
@@ -173,6 +174,8 @@ export interface JobDeps {
    */
   keepMode?(): 'map' | 'on' | 'off';
   waterReady?(): boolean;
+  /** Track B28 (decision 0169): the `buildWalkways` setting: the build's own blocks at height are stands (walkway.ts). */
+  walkways?(): boolean;
   /**
    * Track B22: before a walk the build starts, the bot up on the build with no walk down gets down (descent.ts comeDown:
    * a water drop, else digging under its feet when that is sure or `force`d after a walk found no way).
@@ -226,7 +229,7 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   a.retries += b.retries;
   a.walks += b.walks;
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
-  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'detourClimbs', 'stuckStops'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
+  for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'fallenWalks', 'idleColumns', 'boundedFails', 'detourClimbs', 'stuckStops', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
 }
 
@@ -1270,8 +1273,9 @@ export class BuildJob implements BuildWork {
         if (end.state !== 'done') return end;
         this.down = true;
       }
-      // Track B22: up on the build with no walk down (a resume on a strip top): down first
-      await this.downFirst('the build goes on');
+      // Track B22: up on the build with no walk down (a resume on a strip top): down first (Track B28, decision 0169: not
+      // from a walkway cell with walkways on and the bucket carried: the plan goes on from it)
+      if (!this.onWalkwayNow()) await this.downFirst('the build goes on');
       if (epoch !== this.epoch) return { state: 'paused' };
       // Track B4: the boxes left in the world first (off the column: no box is picked up from up there)
       if (this.d.boxesFirst) {
@@ -1354,6 +1358,7 @@ export class BuildJob implements BuildWork {
             noWay: this.noWay, // Track B27: walks that found no way from one spot, over every runner of the job
             buildBox: () => this.wholeBox(), // Track B11: the reach proof looks over the whole build
             down: async () => (await this.downFirst('box work', true)).came, // decision 0167: no box work up on the build
+            onBuild: (c) => this.isBuildCell(c) || this.keptCells.has(key(c)), // Track B28: a walkway's floor
             ...(this.d.food ? { food: () => this.d.food!() } : {}), // decision 0154 addendum: food between two steps
           });
           // Track B13: planned again on the way back from a trip: its first walk that finds no way asks at once too
@@ -1415,6 +1420,8 @@ export class BuildJob implements BuildWork {
         if (end.state === 'restock') {
           this.leftAt = this.feetCell();
           // Track B22: the round's walk home starts on the ground (never from a top of the build with only drops down)
+          // (Track B28: off a walkway by the runner's own ways first)
+          if (this.runner.onWalkway()) await this.runner.leaveWalkway('a fetch round');
           if (!this.runner.perched()) await this.downFirst('a fetch round');
           if (epoch !== this.epoch) return { state: 'paused' };
           return end;
@@ -1519,6 +1526,14 @@ export class BuildJob implements BuildWork {
   private tripNext = false;
   /** Track B13: where the bot stood when the running section was last paused (pre-empted: a flee, a fight). */
   private pausedAt: Cell | undefined;
+
+  /** Track B28 (decision 0169): the bot stands on a walkway cell (a full block of the build beside a deep drop), walkways on, the bucket carried. */
+  private onWalkwayNow(): boolean {
+    if (!this.d.walkways?.() || !this.d.waterReady?.()) return false;
+    const f = this.feetCell();
+    const floor = (c: Cell): boolean => this.isBuildCell(c) || this.keptCells.has(key(c));
+    return !!f && walkwayKind(this.d.world, f, { floor, safeEdge: this.d.options.safeEdge ?? STEP_DROP, water: true }) === 'walkway';
+  }
 
   private feetCell(): Cell | undefined {
     const p = this.d.position();
@@ -2003,7 +2018,9 @@ export class BuildJob implements BuildWork {
       const keep = this.keepRule(s.area);
       // Track B26: the column bases a run gave up for their head room are no column's again
       const noBases = this.noBases.size ? { noBases: new Set(this.noBases) } : {};
-      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases });
+      // Track B28 (decision 0169): walkways (the setting), with the bucket carried or not
+      const walkways = this.d.walkways?.() ? { walkways: { water: this.d.waterReady?.() ?? false } } : {};
+      const planAt = (from: Cell): Promise<Plan> => this.d.plan(s.spec, { ...this.d.options, ...free, ...column, start: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) }, area: s.area, ...(skip ? { skip } : {}), ...ours, ...(keep ? { keep } : {}), ...noBases, ...walkways });
       // Track B20 (decision 0149): cells no walk of the plan reaches from here: walked to by the navigator, planned again
       const epoch = this.epoch;
       const plan = s.cleanup ? await planAt(start) : await this.walkIn(await planAt(start), planAt);

@@ -6,6 +6,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { isWaterloggable } from '../fall/waterlog.ts';
+import { PHYSICS } from '../input/physics.ts';
 import { isInteractive } from '../place/place.ts';
 import { canStand, isLiquid, passable, type BlockLike, type BlockReader } from './sim.ts';
 import { add, fmtCell, key, type BuildSpec, type Cell } from './types.ts';
@@ -212,8 +213,16 @@ export interface DropDeps {
   move(c: { forward?: number; yaw?: number; sneak?: boolean; sprint?: boolean; jump?: boolean }): void;
   /** The water bucket into the hotbar (the fall guard clicks from there): true, or why not. */
   bucketReady(): Promise<true | string>;
-  /** The fall guard clutches this fall whatever it costs (FallGuard.wanted). */
-  want(on: boolean): void;
+  /**
+   * The fall guard clutches this fall whatever it costs (FallGuard.wanted). Track B28: `from`, the feet height the fall
+   * starts at (FallGuard.wantedFrom: the fall it counts is at least the way down from there).
+   */
+  want(on: boolean, from?: number): void;
+  /**
+   * Track B28: the server's last correction of the body (its feet height, whether it stands, the corrections so far);
+   * undefined before any. The drop does not end on a stand the server does not agree with.
+   */
+  fix?(): { y: number; onGround: boolean; count: number } | undefined;
   /** The fall guard's clutch is still running (armed, its water out, being picked up). */
   clutching(): boolean;
   health(): number;
@@ -236,11 +245,47 @@ export interface DropResult {
  * past the landing's middle, over the next cell's edge (a drop of 8, 14 and 30 from a 1-wide top: x 2.48, 2.60 and 2.73
  * for a landing cell from 1 to 2). On the Realm's valley art 26 of 114 water drops came down on the art beside the
  * landing (a strip higher than it), stranded there (`shut in`, walks `unreachable`). So once in the air the body holds
- * the back key while it still moves away from the top or is past the landing's middle (DROP_BRAKE_TICKS at most), and
- * lets go: it drifts back a little, the top's side stopping it, and comes down in the landing cell. Whole keys only: BDS corrects a fractional move (a step off at 0.2 of the
- * forward key came down 1.5 to 1.7 past the middle on bds-build, 67 of 125 drops, as the server and the bot disagreed).
+ * the back key (B27: while it still moved away from the top or was past the landing's middle, 20 ticks at most, then
+ * let go and drifted back to the top's side; Track B28: airKey). Whole keys only: BDS corrects a fractional move (a step
+ * off at 0.2 of the forward key came down 1.5 to 1.7 past the middle on bds-build, 67 of 125 drops, as the server and
+ * the bot disagreed).
+ *
+ * Track B28 (decision 0169 addendum 2): the box held this far off the top's face in the air. A Realm drop of 15 (B27's
+ * brake, its drift stopped by the column's side) came to rest with the box 0.0002 inside the column's cells: the
+ * prediction stood on each cell top of the column (`onGround` at 7 above the landing), the drop ended there and the rest
+ * of the fall, which the server kept, was not clutched (2.4 HP). So the air keys aim the body's rest point, its place
+ * once its speed is spent (inertia 0.91 a tick), at the landing's middle within DROP_BAND, and push away from the face
+ * whenever it would come nearer than this (the offline model: the body's middle 0.91 to 1.11 from the top's middle).
  */
-export const DROP_BRAKE_TICKS = 20;
+export const FACE_GAP = 0.08;
+/** Track B28: how far from the landing's middle the rest point may lie before a key moves it (blocks; a tick's key moves it about 0.2). */
+export const DROP_BAND = 0.06;
+/** Track B28: a stand more than this over the landing is no landing (the prediction on a face, a block in the way). */
+export const LAND_NEAR = 1.2;
+/** Track B28: a server correction this recent (ticks) that has the body falling over the landing holds the drop's end. */
+export const FIX_FRESH = 5;
+/** Track B28: ticks the body may stand over the landing, keys towards the landing's middle, before it counts as landed elsewhere. */
+export const HIGH_GROUND_TICKS = 40;
+
+/** The body's half width (the box is 0.6 wide). */
+const HALF = 0.3;
+/** Where the rest of the air's speed carries the body: this many times the last tick's move. */
+const AIR_REST = PHYSICS.airInertia / (1 - PHYSICS.airInertia);
+
+/**
+ * Track B28: the whole key held in the air on the way down: `past` how far the body's middle is from the top's middle
+ * along the drop's axis, `v` its move along it the last tick, `dl` the landing's middle (the top's face at 0.5). Forward
+ * when its rest point would come within FACE_GAP of the face or lie short of the landing's middle by more than
+ * DROP_BAND, back when past it by more, else none.
+ */
+export function airKey(past: number, v: number, dl: number): -1 | 0 | 1 {
+  const near = 0.5 + HALF + FACE_GAP;
+  const rest = past + v * AIR_REST;
+  if (rest < near || (past < near && v <= 0)) return 1;
+  if (rest > dl + DROP_BAND) return -1;
+  if (rest < dl - DROP_BAND) return 1;
+  return 0;
+}
 
 /** Bedrock yaw towards (dx, dz): 0 = +z (south), 90 = -x, -90 = +x, 180 = -z. */
 export function yawTowards(dx: number, dz: number): number {
@@ -260,7 +305,7 @@ export async function waterDrop(d: DropDeps, land: Cell, cancelled: () => boolea
   if (!p0) return { ok: false, why: 'no position', hpLost: 0, ticks: 0 };
   const h0 = d.health();
   let ticks = 0;
-  d.want(true);
+  d.want(true, p0.y);
   try {
     const yaw = yawTowards(land.x + 0.5 - p0.x, land.z + 0.5 - p0.z);
     // (Track B27: how far the body is from the top's middle towards the landing)
@@ -291,28 +336,55 @@ export async function waterDrop(d: DropDeps, land: Cell, cancelled: () => boolea
       d.move({ forward: 0 });
       return { ok: false, why: 'did not step off', hpLost: 0, ticks };
     }
-    // (Track B27: the back key while the body still moves away from the top or is past the landing's middle; let go,
-    // it drifts back towards the top a little, and the top's side stops it in the landing cell)
-    d.move({ forward: -1, yaw, sneak: false, sprint: false, jump: false });
+    // (Track B27: a back key in the air, or the fall lands a cell past the landing. Track B28: whole keys that aim the
+    // body's rest point at the landing's middle and keep the box FACE_GAP off the top's face, airKey)
+    let key: number | undefined;
+    const hold = (k: number): void => {
+      if (k === key) return;
+      key = k;
+      d.move({ forward: k, yaw, sneak: false, sprint: false, jump: false });
+    };
+    hold(-1);
     let last = past();
-    let braking = 0;
-    // the fall (about 50 blocks in 50 ticks at most)
-    while (!d.onGround() && !d.inWater() && ticks < 200 && !cancelled()) {
+    let fixN = d.fix?.()?.count ?? 0;
+    let fix: { y: number; onGround: boolean; at: number } | undefined;
+    const serverFalls = (): boolean => !!fix && ticks - fix.at <= FIX_FRESH && !fix.onGround && fix.y > land.y + LAND_NEAR;
+    let high = 0;
+    // the fall (about 50 blocks in 50 ticks at most): it ends in water (the clutch's), or on a stand by the landing the
+    // server does not contradict; never on a stand the prediction reports higher up (Track B28)
+    while (ticks < 200 && !cancelled()) {
       await d.waitTicks(1);
       ticks++;
-      if (braking < 0) continue;
-      const now = past();
-      if ((now <= dl && now - last <= 0) || ++braking >= DROP_BRAKE_TICKS) {
-        d.move({ forward: 0 });
-        braking = -1;
+      const f = d.fix?.();
+      if (f && f.count !== fixN) {
+        fixN = f.count;
+        fix = { y: f.y, onGround: f.onGround, at: ticks };
       }
+      if (d.inWater()) break;
+      const p = d.position();
+      if (!p) break;
+      const now = past();
+      if (d.onGround()) {
+        if (p.y <= land.y + LAND_NEAR && !serverFalls()) break;
+        // standing over the landing (the prediction on the top's face, a block in the way) or the server has the body
+        // falling: towards the landing's middle, off whatever it stands on, and the drop goes on
+        if (high++ === 0) log.info(`build: water drop towards ${fmtCell(land)}: standing at ${p.x.toFixed(4)} ${p.y.toFixed(2)} ${p.z.toFixed(4)}, ${(p.y - land.y).toFixed(1)} over the landing${fix ? `, the server's last ${fix.onGround ? 'standing' : 'falling'} at ${fix.y.toFixed(2)}` : ''}: on towards its middle`);
+        if (high >= HIGH_GROUND_TICKS && !serverFalls()) break;
+        hold(now < dl - 0.02 ? 1 : now > dl + 0.02 ? -1 : 0);
+      } else hold(airKey(now, now - last, dl));
       last = now;
     }
     d.move({ forward: 0 });
     // the clutch picks its water up (the fall guard holds the follower meanwhile)
-    for (let i = 0; i < 140 && d.clutching() && !cancelled(); i++) {
+    // (Track B28: and while the server still has the body falling: the fall guard keeps wanting the clutch)
+    for (let i = 0; i < 140 && (d.clutching() || serverFalls()) && !cancelled(); i++) {
       await d.waitTicks(1);
       ticks++;
+      const f = d.fix?.();
+      if (f && f.count !== fixN) {
+        fixN = f.count;
+        fix = { y: f.y, onGround: f.onGround, at: ticks };
+      }
     }
     await d.waitTicks(2);
   } finally {

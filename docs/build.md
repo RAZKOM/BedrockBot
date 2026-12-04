@@ -49,8 +49,9 @@ the PlaceSkill and the Digger ([interaction.md](interaction.md), [digging.md](di
 | `bot/src/skills/build/reply.ts` | Track B5: the reply budget (`REPLY_LINES`, `LINE_BYTES`, `FULL_BYTES`), the summaries (`materialsSummary`, `stepsLine`, `cannotLine`, `fitEntries`: `+N more`), the full materials text (`materialsFullDense`), the pages (`pageLines`) |
 | `bot/src/tasks/process/build.ts` | `BuildProcess` (a user process) |
 | `bot/src/chat/commands-build.ts` | `!build`, `BuildController` (plan, materials, fetch, status, stop), registration |
-| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on); Track B22: `buildScaffoldKeep` (map) |
-| `bot/src/skills/build/descent.ts`, `bot/test/unit/skills/build-b22.test.ts` | Track B22: the scaffold the build hides (`Keeper`, `keepRuleOf`), the way off a column (`landings`, `chooseLanding`, `waterDrop`), up on the build with no walk down (`stranded`, `comeDown`) |
+| `bot/src/config/settings.ts` | `buildScaffold` (on); Track B3: `buildColumnMax` (6), `buildBurst` (4), `buildResume` (on); Track B22: `buildScaffoldKeep` (map); Track B28: `buildWalkways` (off) |
+| `bot/src/skills/build/descent.ts`, `bot/test/unit/skills/build-b22.test.ts` | Track B22: the scaffold the build hides (`Keeper`, `keepRuleOf`), the way off a column (`landings`, `chooseLanding`, `waterDrop`), up on the build with no walk down (`stranded`, `comeDown`); Track B28: the drop's air keys (`airKey`) and its end |
+| `bot/src/skills/build/walkway.ts`, `bot/test/unit/skills/build-b28.test.ts`, `bot/test/e2e/build-walkway.test.ts` | Track B28: walkways, the build's own blocks at height as stands (`walkwayKind`, `walkwayFlood`, `walkPath`, `stepDown`, `stepUp`, the time model `WALKWAY_S`); the probe of the sneak's edge rule and the water drop on BDS |
 | `packs/truth/src/build.ts` | `truth:blocksdiff` (with states), `truth:blockstates` |
 | `bot/test/unit/skills/build-plan.test.ts`, `build-states.test.ts`, `build-formats.test.ts`, `build-fakes.ts`, `bot/test/unit/build-commands.test.ts`, `bot/test/unit/fixtures/build/gate.mcstructure` | unit tests on fakes, the hand-built fixture |
 | `bot/test/unit/skills/build-java.test.ts`, `build-bill.test.ts`, `bot/test/unit/fixtures/crafting-data-build-1.26.60.json` | Track B2: the Java readers (hand-built files and round trips), the mapping's guard, rotation, the bill on the server's own building recipes |
@@ -1562,14 +1563,36 @@ The water drop off a kept column (decision 0154 addendum) walked off the top at 
 The body leaves the top's edge fast and keeps most of that speed through the fall (air inertia 0.91 a tick): by the
 movement model it comes down 1.0 to 1.2 blocks past the landing's middle, over the next cell (a drop of 8, 14 and 30
 from a 1-wide top: x 2.48, 2.60 and 2.73 for a landing cell from 1 to 2). The live failures had come down 0.9 to 1.4
-blocks past it. Now (skills/build/descent.ts `waterDrop`, `DROP_BRAKE_TICKS`) the body walks to the edge sneaking, whose
-edge rule holds it on the top, then steps off with the sneak let go (the first tick after it still moves as a sneak's,
-so it leaves slowly), and once in the air holds the back key while it still moves away from the top or is past the
-landing's middle (20 ticks at most); let go, it drifts back a little and the top's side stops it. By the model it comes
-down 0.2 from the landing's middle on the top's side for any drop of 5 or more beside a strip 4 high, never on the
-strip. Only whole keys are used: BDS corrects a fraction of a key, and a step off at 0.2 of the forward key, which the
-model brought down by the middle, came down 1.5 to 1.7 past it on the test server (67 of 125 drops). The log line of
-each drop says how far from the landing's middle it came down (`, 0.2 from its middle`).
+blocks past it. Now (skills/build/descent.ts `waterDrop`) the body walks to the edge sneaking, whose edge rule holds it
+on the top, then steps off with the sneak let go (the first tick after it still moves as a sneak's, so it leaves
+slowly), and in the air whole keys aim it (below, "The drop's air keys and its end"). Only whole keys are used: BDS
+corrects a fraction of a key, and a step off at 0.2 of the forward key, which the model brought down by the middle, came
+down 1.5 to 1.7 past it on the test server (67 of 125 drops). The log line of each drop says how far from the landing's
+middle it came down (`, 0.2 from its middle`).
+
+### The drop's air keys and its end (decision 0169 addendum 2)
+
+Track B27's air keys held the back key while the body still moved away from the top or was past the landing's middle,
+at most 20 ticks, then let go: the body drifted back and the top's side stopped it. On a live server a drop of 15 beside
+the column the bot had come up came to rest against that column's face, the box 0.0002 into it (the server's positions
+there are float32, in steps of 1/1024). The bot's movement model then stood the body on the column's side 7 blocks over
+the landing, on the ground by its own reckoning, and the drop ended `landed elsewhere` while the server still had the
+body falling: the fall guard no longer wanted the clutch, and the landing cost 2.4 HP unclutched. The drop does not rely
+on what the model does at a face; it keeps away from it and lets the server say where the fall ends:
+
+- **The air keys aim** (descent.ts `airKey`): each tick in the air the body's rest point (where it would stop with no
+  key: its place plus its speed times 0.91 / 0.09) is held at the landing's middle within `DROP_BAND` (0.06) with whole
+  keys, back while it lies past, forward while short; and the forward key while the rest point or the body comes nearer
+  the top's face than half the body plus `FACE_GAP` (0.08). The box never rests against the face it fell beside. The
+  walkway's step down (walkway.ts `stepDown`) uses the same keys.
+- **The end of the fall is the server's**: the drop ends in the water, or on the ground no more than `LAND_NEAR` (1.2)
+  over the landing while the server's last correction (within `FIX_FRESH`, 5 ticks) does not have the body falling
+  higher than that. A stand higher up says one line (`build: water drop towards X Y Z: standing at ..., 7.0 over the
+  landing, the server's last falling at ...: on towards its middle`), the keys go on towards the landing's middle, and
+  the drop goes on while the server falls (at most `HIGH_GROUND_TICKS`, 40, once the server stops saying so).
+- **The clutch counts the whole fall**: the fall guard is told where the wanted fall started
+  (skills/fall/clutch.ts `FallGuard.wantedFrom`), so its clutch counts the fall from there whatever the prediction did
+  on the way, and the drop waits for the clutch while the server's corrections still have the body falling.
 
 ### A shulker box is dug by the digger's tool rule
 
@@ -1897,6 +1920,166 @@ them), `stopchore` nothing thrown.
   needs).
 - The stop on a full inventory and the park that ends it are shown by unit tests: the e2e case on the old rules did
   not fill its inventory.
+
+## Walkways (Track B28, decision [0169](decisions/0169-walkways.md))
+
+A player builds a staircase map art standing on what is already placed: the strip just built is the floor for the next
+cells. Without walkways the bot stands on the build's own blocks only where no drop deeper than the safe edge (3) is
+beside the stand (Track B3), and a map art's strip has such a drop at both sides, so every high cell is reached from a
+column that is climbed, used and dug down (or kept and dropped off, Track B22). With the setting `buildWalkways` on (off
+by default) the build's own blocks at height are stands and steps where the body can be held on them, and the planner
+takes them where they reach a cell in less time than a column does.
+
+Where they help: a build whose next cell at height is within a step (level, or down 1 or 2) of a placed block the bot
+can walk to, such as a strip placed beside a strip already up (the build-height case: 127 s with columns, 27 s along
+the strip). Where they do not: a staircase map art on the valley rule (decision 0133). Its strips step 1 or 2 by the
+column's parity and are built uphill from their low end, while a walk along one goes downhill only; the offline plans of
+the tall e2e art took a column for each of the 173 cells a walkway was priced for (Measured, Still missing).
+
+### The rule
+
+- **A walkway cell** (skills/build/walkway.ts `walkwayKind`) is a stand on a full block of the build (a placed cell, or
+  a scaffold cell the finished build hides and the build keeps, decision 0160; a full cube, the floor the edge rule was
+  measured on) beside a drop deeper than the safe edge.
+  The body holds the sneak key there: the sneak's edge rule keeps it from stepping off, but not from a knock (a husk's
+  hit knocked the bot off a strip 12 up). A walkway is used only with a water bucket carried, and while the body stands
+  on one the runner wants the fall guard's clutch for any fall (runner.ts `walkwayClutch`, decision 0169 addendum 3; the
+  guard's own rule let that fall of 13 cost 10 HP), the bucket in the hotbar first; the wish is let go once the body
+  is down off the walkway, a fall under way keeping it until the ground. Without a bucket the build's blocks are stands
+  only where no fall off them costs health, as before. A scaffold block still to dig is never a walkway floor: a
+  column's top is never walked off; the top of the cells a column keeps (hidden under the build) is a block of the
+  build.
+- **The moves** (walkway.ts `walkPath`): a level step is the forward key whole, sneaking, to the next cell's middle
+  (within 0.1 of it); a step down of 1 or 2 (`stepDown`) is the water drop's step without the water: centred, to the
+  edge sneaking, off it with the sneak let go, in the air the drop's aiming keys (descent.ts `airKey`), the sneak held
+  again on the landing and the body centred; a step up of 1 (`stepUp`, a jump) only where neither end is beside a deep
+  drop. Never a sprint, never a jump beside a deep drop; whole keys only (BDS corrects a fraction of a key, Track B27).
+  The walk along the build is the cheapest by the time model below (`walkwayFlood`), within 32 blocks and 4 000 cells.
+- **The navigator never walks a walkway** (it sprints and jumps): before any of its walks (a place stand off the
+  walkway, a column's base, a pickup, the job's fetch round, a stop) the runner comes off the walkway by the build's own
+  ways (runner.ts `offWalkway`): a walk along the build to the ground, a step down onto a landing no fall hurts, or the
+  water drop (decision 0154), from where it stands or from a walkway cell on the way; the cheapest by the time model.
+  Placing and digging from a walkway keep the sneak key: the runner holds it again after each click (the place skill
+  lets the key go after a click on a support a plain click would use); the probe below placed and dug on both sides
+  and at the end of a strip with the key held all through. The pickup does not walk off a walkway; the drops are
+  picked up when the bot is down.
+- **Planned by time** (plan.ts `walkwayFor`, `columnSeconds`; walkway.ts `WALKWAY_S`, one table with where each
+  value was measured): a cell whose stand only a column reaches is placed from a stand up on the build when the walk
+  there (0.86 s a level step, sneaking and centred; 1.55 s a step down; 0.65 s a step up) takes less time than the
+  column (the walk to its base, off the walkway first when on one, 0.75 s a block up, 0.72 s a block dug down or the
+  water drop when it is kept). Up on a walkway the next cell is placed from a stand along it while that walk is shorter
+  than the way down and a walk (`walkwayServes`); otherwise the plan comes off it first. Up on a walkway the plan takes
+  the nearest cell next, as the walk goes (a far cell taken first sent the plan off the walkway at once); a plan that
+  comes off one looks for its columns from where it lands, the ground put in its area (a plan started up on the build
+  had its area round the cells only and skipped every cell `out of reach`). A kept column's top stays the bot's stand
+  (no water drop) when a walk along the build goes on from it to a stand that reaches a cell the top does not
+  (`stayOn`). The order of the cells is the plan's as before (layer by layer, the nearest ready cell), not strip by
+  strip: where the next cell is reached from a block the bot can walk to (level, or down 1 or 2), it walks there as it
+  builds; a step up beside a deep drop is a jump and is not taken, so a strip built uphill beside a drop is not walked.
+- **The rules that stay**: no stand with the head in a block; a column's top is never walked off; a walkway counts as a
+  column for `onScaffold()` (combat does not step, the flee comes down first), for the job's stop, resume, pre-emption
+  by a user command and a death; the cells, the bill and the fetch rounds are unchanged (the time line adds
+  `; walkways: N walks of M steps (D down, F failed), O ways off (W by water), S s`). With the setting off every plan
+  is the plan before it (a unit test holds it).
+
+### The water bucket is build gear (decision 0169 addendum 1)
+
+While a build runs or can be resumed and comes down by water (`buildScaffoldKeep` on, or `map` for a map art, or
+walkways on), its water bucket is build gear: the home unload and the build's park never store it (`BuildKinds.loose`,
+materials.ts `BUILD_GEAR`), and a fetch round, a start or a resume with none carried takes one from the home chests, or
+an empty bucket when no full one is there (materials.ts `bucketGear`); the runner fills an empty one at water near the
+site (skill bucket.ts) before columns a fall off would hurt (runner.ts `fillGear`; a fill that found no water is not
+tried again for 10 minutes). On a live server an unload at home stored the bucket in a chest, and the build's columns
+then came down by walks and digs for 9 hours, with no water drop at all.
+
+### Measured (Track B28, BDS 1.26.60, flat, peaceful but for the knock)
+
+- **The sneak's edge rule on a 1-wide strip** (e2e build-walkway, one skills-level bot, each case at the e2e area, where
+  the server's positions are float32 in steps of 1/256, and at x 9 600, steps of 1/1024): 11 blocks of a strip 15 up
+  walked sneaking and centred on each cell in 190 and 192 ticks (0.86 and 0.87 s a block), back the same after the turn
+  at its end, 0 corrections; the forward key held 40 ticks against the strip's end and against each side, sneaking: the
+  body's middle stopped 0.263 to 0.273 past the block's face (the bot's and the server's within 0.001), on the strip,
+  0 corrections; steps down of 1 and 2 in 26 to 31 ticks (1.3 to 1.55 s), in the landing cell, 0 HP, 0 corrections; a
+  step up of 1 at the strip's end beside the drop (a jump, the sneak let go) 6 of 6 in 13 ticks; a block placed on each
+  side and at the end of the strip and dug again: the sneak key held after each click, the body not moved.
+- **A knock** (the same e2e, difficulty easy for the case, a strip 12 up, the sneak held, a water bucket in the
+  hotbar): a husk caged on a stub beside the strip hit the bot once and knocked it off (its middle 1.97 from the cell's
+  middle; the edge rule does not hold against a knock). With the fall guard's own rule the fall of 13 cost 10 HP, 20 ->
+  7.5 (it left `fallMargin`, so no clutch); with the clutch wanted, as the runner wants it on a walkway, 1.5 HP, 20 ->
+  18.5 (the hit only), the clutch's water under the body. A skeleton on the ground 7 off shot nothing in 40 s both
+  times.
+- **The water drop beside its own column** (the same e2e, a column of 16 and of 36, the landing in the next cell, a
+  strip 4 high past it, a water bucket): 10 of 10 down in the landing cell by the server's feet, 0 HP, 0 corrections,
+  the clutch's water each time; a drop of 16 in 48 and 49 ticks, of 36 in 60 and 61; the body's middle 0 to 0.04 from
+  the landing's middle; the box's least gap to the column's face 0.118 at the e2e area and 0.159 to 0.182 at x 9 600
+  (FACE_GAP 0.08), never on it.
+- **A strip of 24 placed beside a strip 22 up** (e2e build-height `walkway`, a job, a water bucket carried, the stone
+  strip there already; the same in two runs): walkways off, the bot at the strip's foot (a start up on the strip without
+  walkways plans nothing there): done 24 of 24 in 127 s, 4 columns, 74 scaffold blocks placed and dug, 113 to 114 s of
+  it pillaring, 4 walks of 40 blocks, 0 HP lost; walkways on, the bot up on the strip: done 24 of 24 in 27 s, 20 walks
+  of one step along the strip (20 s with the way off), 0 scaffold blocks, 0 pillars, 1 water drop of 23 at the end, 0
+  HP lost; 0 deaths and 0 cells wrong both ways.
+- **The offline measure of the tall e2e art** (build-b28, the job's plans on a flat world, the time model): walkways off
+  4 092 cells an hour, 176 columns; on 4 095, 173 columns, 14 kept tops stayed on, 9 walks along the build.
+- **build-mapart-tall** (a 1 x 1 staircase art on the valley rule, 22 high, 4 484 blocks with its supports, home
+  about 128 blocks off, a water bucket carried, the e2e's `WATER` and `EXTRA` 21; the physics change of the same day in,
+  the body's box across in float32): walkways on: done 4 484 of 4 484, 0 skipped, 0 cells wrong of 46 080, map pixels
+  1 920 checked and 0 fixed, 80.8 min, 11 fetch rounds; pillar 1 751 s for 1 969 pillar jumps (0.89 s a jump), 1 969
+  scaffold blocks placed, 701 dug (508 s with a stone pickaxe, 11 by hand in 110 s), 1 268 left hidden; 10 walks along
+  the build (8 steps down, 39 s), 12 ways off by water, 127 of 127 water drops in their landing cell by the server's
+  feet (the deepest 16), 0 HP lost, 0 deaths. Walkways off on the same tree: done 4 484 of 4 484, 0 cells wrong,
+  77.0 min, 9 fetch rounds; pillar 1 668 s for 1 955 jumps (0.85 s a jump), 1 955 placed, 725 dug (532 s, all with a
+  pickaxe), 1 230 left hidden; 125 of 125 water drops in their landing cell, 0 HP lost. So walkways on cost 3.8 min on
+  this art: 14 more pillar jumps and about 4 % more time a jump, 11 digs by hand (a pickaxe worn out in the middle of a
+  column), 2 more fetch rounds (38 more cobblestone left hidden, the bucket's slot, one more pickaxe), 39 s along the
+  build. Track B27's two runs before (no walkways, the physics before):
+  76.5 and 76.9 min, pillar 1 671 s for 1 955 jumps (0.85 s a jump), 1 955 scaffold blocks placed, 725 dug (535 s),
+  1 230 left hidden, 9 fetch rounds.
+- **Where a column won** (the job's plans of the same art replayed offline with walkways on; the e2e log does not
+  record the pricing): the first section priced a walkway against a column 135 times, the second 38; the column won all
+  173, each time with no walkway stand in reach of the cell: 113 with the bot on the ground (no walk leads up onto the
+  build there), 60 with it on the build (55 on a build cell, 5 on a walkway cell); none by cost, none for want of a
+  bucket, and with a step up beside a deep drop allowed a walk reached none of the 173 either. Walkway stands placed 43
+  cells, all after a kept top stayed on (14 tops); 2 978 cells were placed from column tops and 1 290 from stands on
+  the ground or a low part of the build. The art's strips rise 21 over 15 rows in steps of 2, 1, 2, 1, each block on 1
+  or 2 cobblestone supports; a column top serves about 26 cells, 0.53 s of pillar and dig a cell.
+
+### Still missing (Track B28)
+
+- No live run: walkways ship off (`buildWalkways`), as every body behaviour that can kill does until tried on real
+  terrain.
+- A walkway comes into a plan only when the bot is up on the build already: from a kept column's top, or a build
+  started or resumed up there. A staircase map art does not use its strips: the valley rule (decision 0133) makes each
+  step of a strip 1 or 2 by the column's parity, and every block hangs on the strip's chain from its low end, so a
+  strip is built uphill while a walk takes it downhill only (no step up 2, and no jump beside a deep drop). On the tall
+  e2e art the offline plans priced a walkway against a column 173 times and the column won each time, every time with
+  no walkway stand in reach of the cell (113 from the ground, 60 from a stand on the build), none by cost; with a step
+  up beside a deep drop allowed none of the 173 is reached either. The walkway's cells there come after a kept top
+  stayed on (43 cells from 14 tops). Not built: a strip placed from the top down while walking down it (a kept column
+  at its high end, each next block clicked onto the side face of the block the bot stands on, from the sneak's edge
+  stop 0.27 past the face, then a step down of 1 or 2). It needs a stand at the edge in the reach check and a strip
+  order for valley arts. By the time model it loses where a column top serves about 26 cells (0.53 s of pillar and dig
+  a cell against 1.55 s a step down, the tall e2e art) and may pay on a taller art, whose columns are about 3 times
+  higher for the same cells a top serves.
+- A stone pickaxe can wear out in the middle of a column: the rest of that column is dug by hand (10 s a block of
+  cobblestone) until the next fetch round brings a pickaxe. In the tall e2e with walkways on this came 3 times, 11
+  blocks by hand, 110 s. A round does not yet count the pickaxe uses the columns ahead need.
+- The edge rule was measured on stone only; the walk takes any floor whose collision is one full cube (the sneak reads
+  the collision box, not the kind). Slabs, carpets, stairs and other part blocks beside a deep drop are no walkway.
+- A step up beside a deep drop (a jump, the sneak let go) came up 6 of 6 in the probe but is not taken: three tries at
+  two places are too few to rely on a jump beside a fall.
+- A knock off a walkway was measured once a side, from a husk's hit on a strip 12 up; an arrow's knock was not (the
+  skeleton shot nothing in 40 s), nor a knock with no water bucket in the hotbar (a walkway needs one carried; the
+  runner puts it in the hotbar before it wants the clutch).
+- The walk along the build stops on each cell's middle (0.86 s a block against about 0.77 s for an unbroken sneak);
+  a straight run walked in one go was not tried.
+- The time model's column values (walk start, pillar, dig) come from earlier e2e runs and the live time lines, not from
+  this probe.
+- A build started up on the build with walkways off plans nothing there when no walk leads down (`nothing to do`, every
+  cell skipped `out of reach`), as before: the plan without walkways knows no water drop. A job of more than 4 096 cells
+  comes down first; a smaller build needs a start on the ground.
+- Up on a walkway a cell is placed from a stand along it within the time of a way down and a walk (`walkwayServes`, 5.4
+  s); a cell farther along comes off the walkway even when its column would take longer than the walk.
 
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 

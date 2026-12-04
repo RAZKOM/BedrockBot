@@ -19,6 +19,9 @@
 //                                lag teleport puts it off its column) and falls; at most BUILD_MAPART_TALL_PUSHES (6)
 //   BUILD_MAPART_TALL_EXTRA      stacks of cobblestone in the barrels over the art's need (default 1; Track B22: the
 //                                scaffold blocks the art hides stay, so the rounds bring more of them)
+//   BUILD_MAPART_TALL_WALKWAYS   1: buildWalkways on (Track B28, decision 0169: the art's own blocks at height as stands)
+// Track B28: after each water drop the server's feet are read (truth:pos) and must stand in the landing cell (a drop
+// the bot took for down while the server still fell is a failure: a drop of 15 beside its own column seen live).
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { randomInt } from 'node:crypto';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,6 +33,7 @@ import type { Vec3 } from '../../src/connection/types.ts';
 import { mapLayout } from '../../src/skills/build/mapart.ts';
 import { parseSpec } from '../../src/skills/build/spec.ts';
 import { buildCmd, clearArea, E2E, FEET_Y, hdist, prepareServer, sleep, startBuildBot, teleport, truthLoaded, until, watchFalls, type BuildBot } from './build-truth.ts';
+import type { TruthPos } from './act-truth.ts';
 
 const F = FEET_Y;
 const RUN = E2E && process.env.BUILD_MAPART_TALL === '1';
@@ -40,6 +44,7 @@ const WATER = process.env.BUILD_MAPART_TALL_WATER === '1';
 const EXTRA = Number(process.env.BUILD_MAPART_TALL_EXTRA ?? 1);
 const PUSH_S = Number(process.env.BUILD_MAPART_TALL_PUSH ?? 0);
 const PUSHES = Number(process.env.BUILD_MAPART_TALL_PUSHES ?? 6);
+const WALKWAYS = process.env.BUILD_MAPART_TALL_WALKWAYS === '1';
 const KINDS = ['white_wool', 'stone', 'oak_planks', 'light_blue_terracotta'];
 const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 
@@ -119,7 +124,7 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
 
   beforeAll(async () => {
     await prepareServer();
-    bot = await startBuildBot('Tall', builds, { home }, { settings: { autoUnload: false, autoMend: false, autoFly: false }, at: centre(home) });
+    bot = await startBuildBot('Tall', builds, { home }, { settings: { autoUnload: false, autoMend: false, autoFly: false, ...(WALKWAYS ? { buildWalkways: true } : {}) }, at: centre(home) });
   }, 180_000);
 
   afterAll(async () => {
@@ -211,6 +216,31 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     const trace: string[] = [];
     const poll = setInterval(() => trace.push(`${((Date.now() - t0) / 60_000).toFixed(0)} min ${placedNow()}`), 600_000);
     const falls = watchFalls(b);
+    // Track B28: each water drop's end against the server's feet (read at once: the build goes on after it, so the feet
+    // may have taken a step on: `ok` is down at the landing's height within 2.5 blocks of it, `cell` in the cell itself)
+    const dropChecks: { drop: number; ok: boolean; cell: boolean; line: string }[] = [];
+    let dropSeen = b.logs.length;
+    let dropBusy = false;
+    const dropWatch = setInterval(() => {
+      if (dropBusy) return;
+      const fresh = b.logs.slice(dropSeen);
+      dropSeen = b.logs.length;
+      // (off a column, stranded on the build, or off a walkway: `... the water drop of N onto X Y Z: down at ...`)
+      const m = fresh.map((l) => /water drop of (\d+) .*?onto (-?\d+) (-?\d+) (-?\d+): (down|failed[^,]*)/.exec(l)).find((x) => x);
+      if (!m) return;
+      dropBusy = true;
+      const land = { x: Number(m[2]), y: Number(m[3]), z: Number(m[4]) };
+      void b.truth
+        .ok<TruthPos>('pos', [b.name])
+        .then((tp) => {
+          const q = tp.location;
+          const cell = Math.floor(q.x) === land.x && Math.floor(q.z) === land.z && Math.abs(q.y - land.y) < 0.05;
+          const ok = Math.abs(q.y - land.y) < 1.05 && Math.hypot(q.x - land.x - 0.5, q.z - land.z - 0.5) < 2.5;
+          dropChecks.push({ drop: Number(m[1]), ok, cell, line: `${m[1]} onto ${land.x} ${land.y} ${land.z} ${m[5]}: the server's feet ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)}${tp.isOnGround ? '' : ' (in the air)'}` });
+        })
+        .catch(() => undefined)
+        .finally(() => (dropBusy = false));
+    }, 50);
     // Track B22: the pushed-off case
     // (looked at every second: the first time up there after PUSH_S since the last push)
     const pushed: string[] = [];
@@ -234,6 +264,7 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
       throw e;
     } finally {
       clearInterval(poll);
+      clearInterval(dropWatch);
       if (push) clearInterval(push);
       if (PUSH_S > 0) say(`pushed off ${pushed.length} times: ${pushed.join('; ')}`);
       const f = falls.stop();
@@ -297,8 +328,12 @@ describe.skipIf(!RUN)('@bds build: a tall valley map art one map square wide, fe
     say(`scaffold digs: ${[...byTool].map(([k, v]) => `${v.n} ${k} (${(v.ticks / 20).toFixed(0)} s)`).join(', ') || 'none'}; pickaxe uses ${uses}`);
     say(`water drops: ${logs.filter((l) => l.includes('build: water drop')).length}, came down: ${logs.filter((l) => /build: (came down|down before)/.test(l)).length}, kept: ${logs.filter((l) => l.includes('build: down by a step')).length} steps; ${logs.filter((l) => l.includes('build: water drop')).slice(0, 6).join(' || ')}`);
     say(`map pixels: ${logs.filter((l) => l.includes('build: map pixels')).join(' || ')}`);
+    const dropsOff = dropChecks.filter((d) => !d.ok);
+    say(`water drops against the server (Track B28${WALKWAYS ? ', walkways on' : ''}): ${dropChecks.length} read, ${dropChecks.length - dropsOff.length} down at the landing, ${dropChecks.filter((d) => d.cell).length} in its cell, the deepest ${Math.max(0, ...dropChecks.map((d) => d.drop))}; not in it: ${dropsOff.map((d) => d.line).join(' || ') || 'none'}`);
+    say(`walkways: ${logs.filter((l) => l.includes('walkway')).length} lines; ${logs.filter((l) => /off the walkway|walkway step/.test(l)).slice(0, 6).join(' || ')}`);
     say(`descents: ${logs.filter((l) => /build: (down by|glide|water drop|came down)/.test(l)).length} (${logs.filter((l) => /build: (down by|glide|water drop|came down)/.test(l)).slice(0, 4).join(' || ')})`);
     expect(end).toMatch(/: done, \d+ \/ \d+ placed, 0 skipped/);
     expect(diffs).toBe(0);
+    expect(dropsOff).toEqual([]);
   }, 6 * 3_600_000);
 });

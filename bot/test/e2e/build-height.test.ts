@@ -20,8 +20,13 @@
 //             it whose only stair is on its far side: no walk of the near bound gets to a stand, so the bot climbs
 //             with scaffold blocks (dug at the end) instead of the walk round; done, the area as built (B27_BEFORE=1:
 //             the measure on the old code)
+//   walkway   (Track B28) a 1-wide strip of the build 22 up, a strip of 24 to place beside it, a water bucket carried:
+//             buildWalkways off (walkway-off: the bot starts on the ground at the strip's foot; a start up on the strip
+//             with no walk down plans nothing there, `nothing to do`) and on (walkway-on: the bot starts up on the
+//             strip, as after a kept top or a resume up there: the strip walked as it builds, then the water drop);
+//             done both ways, the area as built, no death; the times, walks and falls of each
 //   BUILD_HEIGHT=1        run it (with BDS_E2E=1)
-//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold|overhang|cobble|detour)
+//   BUILD_HEIGHT_ONLY     a regular expression of the cases to run (strip|drop|scaffold|overhang|cobble|detour|walkway-off|walkway-on)
 //   BUILD_HEIGHT_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,7 +36,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { writeSchem } from '../../src/skills/build/formats/schem.ts';
 import { isShulkerBox, shulkerContents } from '../../src/skills/container/chest.ts';
-import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
+import { buildCmd, clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, watchFalls, type BuildBot } from './build-truth.ts';
 
 const F = FEET_Y;
 const RUN = E2E && process.env.BUILD_HEIGHT === '1';
@@ -391,4 +396,73 @@ describe.skipIf(!RUN)('@bds build: no box lost at height (decision 0167)', () =>
     expect(climbs.length).toBeGreaterThanOrEqual(1);
     expect(diff.diffs).toBe(0);
   }, 900_000);
+
+  // Track B28 (decision 0169): a 1-wide strip of the build 22 up (its first strip, there already), the second strip
+  // beside it to place, a water bucket carried; buildWalkways off (before: from the ground, columns) and on (up on the
+  // strip: walked sneaking as it builds, then the water drop)
+  for (const on of [false, true]) {
+    it.skipIf(!want(on ? 'walkway-on' : 'walkway-off'))(`walkway (buildWalkways ${on ? 'on' : 'off'}): a strip of 24 placed beside the strip the bot stands on 22 up`, async () => {
+      const b = bot!;
+      const o = { x: home.x - 64, y: F, z: home.z };
+      const up = 22;
+      const L = 24;
+      await teleport(b, centre({ x: o.x - 6, y: F, z: o.z }));
+      await clearArea(b.truth, o, 20, up + 8);
+      await b.truth.ok('clearmobs', [o.x + 0.5, F, o.z + 0.5, 60]);
+      await b.truth.ok('clear', [b.name]);
+      await b.truth.ok('give', [b.name, 'water_bucket', 1]);
+      await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+      await b.truth.ok('give', [b.name, 'white_wool', L]);
+      await b.truth.ok('give', [b.name, 'cobblestone', 64]);
+      await b.truth.ok('give', [b.name, 'dirt', 16]);
+      const z0 = o.z - L / 2;
+      await truthLoaded(b.truth, 'fill', [o.x, F + up, z0, o.x, F + up, z0 + L - 1, 'stone']);
+      const corner = { x: o.x, y: F + up, z: z0 };
+      const cells: { pos: Vec3; java: string }[] = [];
+      for (let k = 0; k < L; k++) {
+        cells.push({ pos: { x: 0, y: 0, z: k }, java: 'stone' });
+        cells.push({ pos: { x: 1, y: 0, z: k }, java: 'white_wool' });
+      }
+      writeFileSync(join(builds, 'walkstrip.schem'), writeSchem({ x: 2, y: 1, z: L }, cells, 3));
+      const colMax0 = b.settings.get('buildColumnMax');
+      b.settings.set('buildColumnMax', 30); // (a column of 22 and more: the before's way up)
+      b.settings.set('buildWalkways', on);
+      // (off: at the strip's foot; up on it the plan without walkways has no way down: `nothing to do`, 24 skipped)
+      await teleport(b, on ? { x: o.x + 0.5, y: F + up + 1, z: z0 + 0.5 } : { x: o.x - 2.5, y: F, z: z0 + 0.5 });
+      await sleep(1000);
+      const from = b.said.length;
+      const logFrom = b.logs.length;
+      const falls = watchFalls(b);
+      const t0 = Date.now();
+      const label = `file walkstrip at ${corner.x} ${corner.y} ${corner.z}`;
+      await b.command(`!build file walkstrip ${corner.x} ${corner.y} ${corner.z} fetch`); // (a job, as a map art is)
+      const end = await until(() => ended(b, label, from) ?? b.said.slice(from).find((x) => /^build( file walkstrip|: nothing to do)/.test(x) && / done, | stopped|nothing to do/.test(x)), 900_000, 'the end line', 500).catch(async (e: unknown) => {
+        say(`walkway (${on ? 'on' : 'off'}): no end line; said ${b.said.slice(from).slice(-8).join(' || ')}; logs ${b.logs.slice(logFrom).slice(-40).map((l) => l.slice(0, 240)).join(' || ')}`);
+        await b.command('!build stop').catch(() => undefined);
+        throw e;
+      });
+      await idle(b, 'the build over');
+      await sleep(1500);
+      const s = (Date.now() - t0) / 1000;
+      const f = falls.stop();
+      b.settings.set('buildWalkways', false);
+      b.settings.set('buildColumnMax', colMax0);
+      const expected = (q: Vec3): string => (q.y === F + up && q.z >= z0 && q.z < z0 + L ? (q.x === o.x ? 'stone' : q.x === o.x + 1 ? 'white_wool' : 'air') : 'air');
+      const diff = await b.truth.blocksDiff({ x: o.x - 4, y: F, z: z0 - 4 }, { x: o.x + 5, y: F + up + 3, z: z0 + L + 3 }, expected);
+      const logs = b.logs.slice(logFrom);
+      const times = logs.filter((l) => l.includes('build: time ')).map((l) => l.replace(/^.*build: time /, ''));
+      const walked = logs.reduce((a, l) => a + Number(/ info goto .*: ok after \d+ ticks, ([0-9.]+) blocks/.exec(l)?.[1] ?? 0), 0);
+      const gotos = logs.filter((l) => / info goto .*: (ok|unreachable|timeout|corrected)/.test(l)).length;
+      const walkways = logs.filter((l) => l.includes('walkway'));
+      const drops = logs.filter((l) => l.includes('water drop')).length;
+      const pillars = logs.filter((l) => /pillar|column/.test(l) && l.includes('info')).length;
+      say(`walkway (${on ? 'on' : 'off'}): ${end} (${s.toFixed(0)} s); time ${times.join(' | ') || '?'}; ${gotos} gotos, ${walked.toFixed(1)} blocks walked; ${walkways.length} walkway lines, ${drops} water drop lines, ${pillars} pillar/column lines; falls ${f.falls} (deepest ${f.deepest.toFixed(1)}), HP lost ${f.hpLost}, deaths ${f.deaths}; blocksdiff ${diff.diffs} of ${diff.count} ${JSON.stringify(diff.first.slice(0, 5))}`);
+      say(`walkway (${on ? 'on' : 'off'}): logs ${walkways.slice(0, 6).concat(logs.filter((l) => /water drop|skipped|stuck|stopped/.test(l)).slice(-6)).map((l) => l.slice(0, 220)).join(' || ')}`);
+      await clearArea(b.truth, o, 20, up + 8);
+      expect(end).toMatch(/: done, /);
+      expect(diff.diffs).toBe(0);
+      expect(f.deaths).toBe(0);
+      if (on) expect(walkways.length).toBeGreaterThan(0);
+    }, 1_200_000);
+  }
 });

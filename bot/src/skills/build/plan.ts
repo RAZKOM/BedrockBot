@@ -23,6 +23,7 @@ import { doorHinge, hingeCells, hingeSolid, itemFor, itemsLeft, layerFill, resol
 import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 import { chooseLanding, heightOver, Keeper, landings, landingOpen, STEP_DROP, WATER_DROP_MAX, type KeepRule } from './descent.ts';
+import { walkwayFlood, walkwayKind, WALKWAY_S, type WalkwayNode, type WalkwayRule } from './walkway.ts';
 
 /** Track B3 (decision 0128): a scaffold column is kept for the next cells while it reaches them, grown by at most this much. */
 export const COLUMN_GROW = 3;
@@ -71,7 +72,7 @@ export type Step =
    * (the click its states need, the states to verify, merges, taps, the cells it fills besides its own). Track B11:
    * `over`: its stand is in cells the build fills in a later layer (the runner stands there too for this step).
    */
-  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean; /** Track B14: a water cell that fills by itself once the steps before it are done: the runner waits for it. */ self?: boolean; /** Track B14: a last try from farther off (sim.ts LAST_REACH): the runner looks for its stand with that reach. */ far?: boolean }
+  | { op: 'place'; pos: Cell; name: string; item: string; stand?: Cell; top?: Cell; pl?: Placement; over?: boolean; /** Track B14: a water cell that fills by itself once the steps before it are done: the runner waits for it. */ self?: boolean; /** Track B14: a last try from farther off (sim.ts LAST_REACH): the runner looks for its stand with that reach. */ far?: boolean; /** Track B28 (decision 0169): the stand is a walkway cell (a block of the build at height): the runner walks there along the build, sneaking (walkway.ts). */ walkway?: boolean }
   /** Place a support scaffold (a throwaway block). */
   | { op: 'scaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /**
@@ -84,7 +85,7 @@ export type Step =
    * 0160): the lowest `keep` cells stay (the finished build hides them, PlanOptions.keep) and the bot comes down off the
    * kept part to `land` by `way` (a harmless step, or a drop onto the water it pours: descent.ts).
    */
-  | { op: 'descend'; base: Cell; height: number; keep?: number; land?: Cell; way?: 'step' | 'water' }
+  | { op: 'descend'; base: Cell; height: number; keep?: number; land?: Cell; way?: 'step' | 'water'; /** Track B28 (decision 0169): the bot stays on the kept top, up on the build (a walkway goes on from it). */ stay?: boolean }
   /** Dig a support scaffold; Track B7: `top` = from the scaffold column top the bot stands on. */
   | { op: 'unscaffold'; pos: Cell; stand?: Cell; top?: Cell }
   /** Dig a target (clear); Track B3: `top` = from the scaffold column top the bot stands on. */
@@ -126,6 +127,8 @@ export interface Plan {
   unmade?: Skip[];
   /** Track B3: the plan's stands keep off drops deeper than this (PlanOptions.safeEdge): the runner's stands too. */
   safeEdge?: number;
+  /** Track B28 (decision 0169): planned with walkways (PlanOptions.walkways): the runner walks its walkway steps. */
+  walkways?: boolean;
   /** Track B3: cells left as they are (PlanOptions.skip: changed by someone since a resumed build did them). */
   left?: number;
   /**
@@ -214,6 +217,12 @@ export interface PlanOptions {
    * it could not get out from under): no column is planned on them again.
    */
   noBases?: ReadonlySet<string> | undefined;
+  /**
+   * Track B28 (decision 0169, the `buildWalkways` setting): the build's own blocks at height are stands and steps
+   * (walkway.ts) where they reach a cell in less time than a column does (WALKWAY_S); `water`: a bucket is carried (a
+   * walkway beside a drop a fall off costs health needs it). Plain data (it crosses to the plan worker). Unset: none.
+   */
+  walkways?: { water: boolean } | undefined;
 }
 
 export class PlanError extends Error {
@@ -318,7 +327,7 @@ export interface Column {
 
 class Planner {
   readonly sim: SimWorld;
-  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases'>;
+  readonly o: Required<Omit<PlanOptions, 'shapeOf' | 'area' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways'>> & Pick<PlanOptions, 'shapeOf' | 'safeEdge' | 'skip' | 'free' | 'ours' | 'keep' | 'noBases' | 'walkways'>;
   readonly steps: Step[] = [];
   readonly skipped: Skip[] = [];
   /** Where the simulated bot stands. */
@@ -434,6 +443,137 @@ class Planner {
     return this.standFor(t, (f) => canDigFrom(f, t, this.o.reach), low);
   }
 
+  // ---- Track B28 (decision 0169): walkways, the build's own blocks at height as stands (walkway.ts)
+
+  /** The cells of this plan's build (planBuild fills it when walkways are on). */
+  readonly buildKeys = new Set<string>();
+  readonly buildCells: Cell[] = [];
+
+  /** A block of the build under a stand: a cell of this plan or of the whole build (the keep rule's), a scaffold cell left hidden; never a scaffold block still out. */
+  onBuildCell(c: Cell): boolean {
+    if (this.sim.isScaffold(c)) return false;
+    if (this.buildKeys.has(key(c))) return true;
+    if (!this.o.keep) return false;
+    this.keeper ??= new Keeper(this.o.keep);
+    return this.keeper.onBuild(c);
+  }
+
+  walkwayRule(): WalkwayRule {
+    return { floor: (c) => this.onBuildCell(c), safeEdge: this.o.safeEdge ?? STEP_DROP, water: this.o.walkways?.water === true, rules: { isBlocked: (p) => this.sim.isBlocked(p) }, area: this.area };
+  }
+
+  private wcache: { version: number; from: string; map: Map<string, WalkwayNode> } | undefined;
+
+  /** The walks along the build from where the bot stands (kept while the world and the stand stay). */
+  walkways(): Map<string, WalkwayNode> {
+    const from = key(this.cur);
+    if (this.wcache?.version !== this.sim.version || this.wcache.from !== from) this.wcache = { version: this.sim.version, from, map: walkwayFlood(this.sim, this.cur, this.walkwayRule()) };
+    return this.wcache.map;
+  }
+
+  /** The bot stands on a walkway cell now (up on the build, beside a deep drop: sneaking). */
+  onWalkway(): boolean {
+    return this.o.walkways !== undefined && walkwayKind(this.sim, this.cur, this.walkwayRule()) === 'walkway';
+  }
+
+  /** The stand up on the build that a walk along it gets to soonest where `ok` holds, with that walk's time (s). */
+  walkwayFor(t: Cell, ok: (f: Cell) => boolean): { f: Cell; s: number } | undefined {
+    if (!this.o.walkways) return undefined;
+    let best: { f: Cell; s: number; d: number } | undefined;
+    for (const n of this.walkways().values()) {
+      // (up on the build only: a stand on the ground is the plain search's; `start`: where the bot is is no stand)
+      if (n.kind !== 'walkway' && n.kind !== 'build') continue;
+      if (best && n.s > best.s + 1e-9) continue;
+      if (!ok(n.f)) continue;
+      const d = centreDistance(n.f, t);
+      if (!best || n.s < best.s - 1e-9 || d < best.d) best = { f: n.f, s: n.s, d };
+    }
+    return best ? { f: best.f, s: best.s } : undefined;
+  }
+
+  /** The walk along the build that reaches `t` within a place step's budget (WALKWAY_S.waterDrop + walkStart): where the bot stands first. */
+  walkwayServes(t: Cell): { f: Cell; s: number } | undefined {
+    const reach = (f: Cell): boolean => canPlaceFrom(this.sim, f, t, this.o.reach);
+    const w = reach(this.cur) ? { f: this.cur, s: 0 } : this.walkwayFor(t, reach);
+    return w && w.s <= WALKWAY_S.waterDrop + WALKWAY_S.walkStart ? w : undefined;
+  }
+
+  /**
+   * Off a walkway onto the ground, as the runner comes off before a walk or a column (runner.ts offWalkway): a landing
+   * a step or the water drop reaches (descent.ts chooseLanding) whose stand is on no block of the build, toward `t`.
+   * False with none (the bot stays where it is; the plain search goes on from there).
+   */
+  offWalkway(t: Cell): boolean {
+    const low = (land: Cell): boolean => (heightOver(this.sim, land, (c) => this.onBuildCell(c)) ?? Infinity) <= STEP_DROP;
+    const l = chooseLanding(
+      landings(this.sim, this.cur, WATER_DROP_MAX, (c) => this.sim.isBlocked(c), low),
+      this.o.walkways?.water === true,
+      t,
+    );
+    if (!l) return false;
+    this.cur = l.land;
+    // (the stands a walk reaches were the walkway's: from the ground they are found again, or no column has a base; a
+    // plan started up on the build has its area round the cells only, so the ground it lands on is put in it)
+    const a = this.area;
+    const m = 4;
+    this.setArea({
+      min: { x: Math.min(a.min.x, l.land.x - m), y: Math.min(a.min.y, l.land.y - m), z: Math.min(a.min.z, l.land.z - m) },
+      max: { x: Math.max(a.max.x, l.land.x + m), y: Math.max(a.max.y, l.land.y + m), z: Math.max(a.max.z, l.land.z + m) },
+    });
+    this.offs++;
+    return true;
+  }
+
+  /** The ways off a walkway the plan took (offWalkway). */
+  offs = 0;
+
+  /** A column's time by WALKWAY_S: the walk to its base (off a walkway first), up, and dug down or kept and dropped off. */
+  columnSeconds(col: Column): number {
+    let kept = 0;
+    if (this.o.keep) {
+      this.keeper ??= new Keeper(this.o.keep);
+      while (kept < col.height && this.keeper.may(add(col.base, 0, kept, 0))) kept++;
+    }
+    return (this.onWalkway() ? WALKWAY_S.waterDrop : 0) + WALKWAY_S.walkStart + col.height * WALKWAY_S.pillarUp + (col.height - kept) * WALKWAY_S.digDown + (kept > 0 ? WALKWAY_S.waterDrop : 0);
+  }
+
+  /**
+   * With the column dug down to its `k` kept cells, a walk along the build goes on from their top to another stand on it
+   * that reaches a cell still to place their top does not (within the walk a place step takes: WALKWAY_S.waterDrop +
+   * walkStart). A stay with no such stand gains nothing: the bot comes down as before.
+   */
+  private stayOn(col: Column, k: number): boolean {
+    const dug: Cell[] = [];
+    for (let j = col.height - 1; j >= k; j--) {
+      const c = add(col.base, 0, j, 0);
+      if (this.sim.isScaffold(c)) {
+        this.sim.setAir(c);
+        dug.push(c);
+      }
+    }
+    const kept = (c: Cell): boolean => c.x === col.base.x && c.z === col.base.z && c.y >= col.base.y && c.y < col.base.y + k;
+    const rule: WalkwayRule = { ...this.walkwayRule(), floor: (c) => kept(c) || this.onBuildCell(c), maxNodes: 64 };
+    const top = add(col.base, 0, k, 0);
+    let ok = false;
+    if (walkwayKind(this.sim, top, rule)) {
+      const budget = WALKWAY_S.waterDrop + WALKWAY_S.walkStart;
+      const stands = [...walkwayFlood(this.sim, top, rule).values()].filter((n) => (n.kind === 'walkway' || n.kind === 'build') && key(n.f) !== key(top) && n.s <= budget);
+      if (stands.length) {
+        const far = this.o.reach + 12;
+        for (const u of this.buildCells) {
+          if (Math.abs(u.x - top.x) > far || Math.abs(u.z - top.z) > far || Math.abs(u.y - top.y) > far) continue;
+          if (!passable(this.sim.blockAt(u)) || canPlaceFrom(this.sim, top, u, this.o.reach)) continue;
+          if (stands.some((n) => canPlaceFrom(this.sim, n.f, u, this.o.reach))) {
+            ok = true;
+            break;
+          }
+        }
+      }
+    }
+    for (const c of dug) this.sim.setSolid(c);
+    return ok;
+  }
+
   addScaffold(p: Cell): void {
     this.sim.setSolid(p);
     this.scaffolds++;
@@ -456,12 +596,27 @@ class Planner {
    * bucket, WATER_DROP_MAX deep at most); the cells over them are dug as before. `toward`: the next work (a tie of
    * landings). The kept cells become blocks of the world (no longer scaffold to dig); the bot is at the landing.
    */
-  endColumn(col: Column, toward?: Cell): { keep: number; land?: Cell; way?: 'step' | 'water' } {
+  endColumn(col: Column, toward?: Cell): { keep: number; land?: Cell; way?: 'step' | 'water'; stay?: boolean } {
     const rule = this.o.keep;
     let n = 0;
     if (rule) {
       this.keeper ??= new Keeper(rule);
       while (n < col.height && this.keeper.may(add(col.base, 0, n, 0))) n++;
+    }
+    // Track B28 (decision 0169): with walkways (and the bucket) the bot stays up on the kept top when a walk along the
+    // build goes on from it: the next cells may be reached from there; the way down comes when a walk leaves the build
+    if (this.o.walkways?.water && n > 0) {
+      for (let k = n; k > 0; k--) {
+        if (!this.stayOn(col, k)) continue;
+        for (let j = col.height - 1; j >= k; j--) this.removeScaffold(add(col.base, 0, j, 0));
+        for (let j = 0; j < k; j++) {
+          this.sim.setSolid(add(col.base, 0, j, 0), 'cobblestone');
+          this.kept++;
+        }
+        this.keeper!.keptRun(col.base, k);
+        this.cur = add(col.base, 0, k, 0);
+        return { keep: k, stay: true };
+      }
     }
     const blocked = (c: Cell) => this.sim.isBlocked(c);
     // a landing no higher over the ground than the column's base (where the bot was left before): never up on a strip
@@ -1018,6 +1173,14 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     { ...o, start },
   );
   if (o.safeEdge !== undefined) plan.safeEdge = o.safeEdge;
+  // Track B28 (decision 0169): the build's cells are walkway floors once placed (with the keep rule's whole build)
+  if (o.walkways) {
+    plan.walkways = true;
+    for (const b of unique) {
+      p.buildKeys.add(key(b.pos));
+      p.buildCells.push(b.pos);
+    }
+  }
   const cellsOf = (t: Cell, pl: Placement): Cell[] => pl.extra.map((e) => add(t, e.offset.x, e.offset.y, e.offset.z));
   const todo: Item[] = [];
   for (const { block: b, placement: pl } of resolved.cells) {
@@ -1094,7 +1257,9 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
    * ring (a curtain wall round the start) next to each other, and the cells a stand left were walked to across it.
    */
   const pickIndex = (layer: Item[]): number => {
-    if (!p.o.cluster || clusterFrom === undefined) return layer.findIndex(ready);
+    // (Track B28: up on a walkway the nearest cell first, as the walk along it goes: a far cell first came off it)
+    const nearest = (p.o.cluster && clusterFrom !== undefined) || (p.o.walkways !== undefined && p.onWalkway());
+    if (!nearest) return layer.findIndex(ready);
     let bi = -1;
     let bd = Infinity;
     for (let i = 0; i < layer.length; i++) {
@@ -1113,7 +1278,7 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
     if (!column) return;
     // Track B22 (decision 0160): the cells the finished build hides stay when the bot can come down off them
     const end = p.endColumn(column, start);
-    p.steps.push({ op: 'descend', base: column.base, height: column.height, ...(end.keep ? { keep: end.keep, land: end.land!, way: end.way! } : {}) });
+    p.steps.push({ op: 'descend', base: column.base, height: column.height, ...(end.keep ? { keep: end.keep, ...(end.stay ? { stay: true } : { land: end.land!, way: end.way! }) } : {}) });
     column = undefined;
   };
   /** Track B3: the bot on the column grows it (it pillars on from the top). */
@@ -1474,6 +1639,8 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
   function placeOne(it: Item): void {
     const { b, pl } = it;
     taken(it);
+    // Track B28 (decision 0169): up on a walkway, the way off first unless a walk along it reaches this cell (below)
+    if (p.o.walkways && p.onWalkway() && (!plainPlacement(pl) || !p.walkwayServes(b.pos))) p.offWalkway(b.pos);
     if (!plainPlacement(pl)) return placeStateful(it);
     const t = b.pos;
     const item = pl.item;
@@ -1558,12 +1725,34 @@ function* planOnce(world: BlockReader, spec: BuildSpec, o: PlanOptions, chunk = 
         supports.push(c);
       });
     }
+    // Track B28 (decision 0169): up on a walkway, a stand along it while that walk is shorter than the way down and a walk
+    const reachT = (f: Cell): boolean => canPlaceFrom(p.sim, f, t, p.o.reach);
+    if (p.o.walkways && p.onWalkway()) {
+      const w = p.walkwayServes(t);
+      if (w) {
+        p.steps.push({ op: 'place', pos: t, name, item, stand: w.f, walkway: true, ...stepPl });
+        p.cur = w.f;
+        done();
+        return;
+      }
+    }
     const stand = p.placeStand(t, p.o.cluster ? cover : undefined);
     if (stand) {
       p.steps.push({ op: 'place', pos: t, name, item, stand, ...stepPl });
       p.cur = stand;
       done();
       return;
+    }
+    // Track B28: a stand along the build against a column, by time (WALKWAY_S)
+    const way = p.o.scaffold ? p.walkwayFor(t, reachT) : undefined;
+    if (way) {
+      const c0 = p.column(t, undefined, p.o.cluster ? coverTop : undefined);
+      if (!c0 || way.s < p.columnSeconds(c0)) {
+        p.steps.push({ op: 'place', pos: t, name, item, stand: way.f, walkway: true, ...stepPl });
+        p.cur = way.f;
+        done();
+        return;
+      }
     }
     if (!p.o.scaffold) {
       // (Track B14: without scaffolding the last try's longer reach is all that is left: sim.ts LAST_REACH)

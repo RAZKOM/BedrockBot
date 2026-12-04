@@ -42,7 +42,9 @@
 //           after it carry 6 stacks more (autoRepair is set on once the
 //           build holds the body, so the renewal chore, idle at home, does not renew it first);
 //           K9_BEFORE=1 autoRepair off, as before: every trip walked, the pickaxes and 256 loose rockets carried
-//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk|nextkinds|stopchore|elytra)
+//   bucket  (Track B28) buildScaffoldKeep on, a build stopped with a water bucket carried: the home unload keeps it; the
+//           bucket and the blocks then in the home chest, none carried: the resume's take brings the bucket back
+//   BUILD_ROOM_ONLY     a regular expression of the cases to run (probe|room|fullbox|farsite|refused|chore|mine|status|chestwalk|nextkinds|stopchore|elytra|bucket)
 //   BUILD_ROOM_OUT      a file the summary lines are appended to
 // Env: BUILD_BDS_HOST / BUILD_BDS_PORT / BUILD_BDS_CONTAINER (build-truth.ts), BUILD_VERBOSE=1, BUILD_LOG_FILE.
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -622,6 +624,62 @@ describe.skipIf(!RUN)('@bds build: no stop for room near home (Track B15)', () =
     expect(asked.some((x) => x.line.startsWith('build: resuming wall 16x4 end_stone: '))).toBe(true);
     expect(idleSeen).toBe(0);
     expect(idleAsked).toEqual([]);
+  }, 900_000);
+
+  // Track B28 (decision 0169 addendum): a build that comes down by water keeps its water bucket as build gear. On the Realm
+  // an unload at home stored the bucket in a chest, and the build's water drops stopped for 9 hours (every way down a
+  // walk). Here buildScaffoldKeep is `on` (every build keeps its hidden scaffold, so its way down is the water's): a
+  // build stopped, the home unload keeps the bucket; then the bucket and the blocks are in the home chest (as the old
+  // unload left them) and the resume's take brings the bucket back with the blocks.
+  it.skipIf(!want('bucket'))('bucket: the home unload keeps the build’s water bucket, and a take with none carried brings it back', async () => {
+    const b = bot!;
+    const keep0 = b.settings.get('buildScaffoldKeep');
+    await freshSite(b);
+    b.settings.set('buildScaffoldKeep', 'on');
+    try {
+      await b.truth.ok('give', [b.name, 'end_stone', 64]);
+      await b.truth.ok('give', [b.name, 'stone_pickaxe', 1]);
+      await b.truth.ok('give', [b.name, 'water_bucket', 1]);
+      await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true });
+      const site = { x: L.home.x + 4, y: F, z: L.home.z + 4 };
+      await teleport(b, centre({ x: site.x - 2, y: F, z: site.z }));
+      await sleep(1500);
+      const label = `wall 16x4 end_stone`;
+      let from = b.said.length;
+      await b.command(`!build wall ${site.x} ${F} ${site.z} ${site.x + 15} ${site.z} 4 end_stone fetch`);
+      await until(() => ((!b.build.status().startsWith('build: idle') && placedOf(b.build.status()) >= 4) || ended(b, label, from) ? true : undefined), 300_000, '4 placed', 20);
+      expect(ended(b, label, from)).toBeUndefined();
+      say(`bucket: ${b.build.stop()}`);
+      await idle(b, 'the stop over');
+      await teleport(b, centre(L.home));
+      await sleep(1500);
+      const r = await homeControlOf(b.task)!.start({ kind: 'unload', all: true }).result;
+      await idle(b, 'the unload over');
+      const kept = b.built.mobility!.world.inventory.count('water_bucket');
+      const chest0 = await chestAt(b, L.chest);
+      say(`bucket: the unload ${JSON.stringify(r)}; water buckets carried after it ${kept}; chest ${JSON.stringify(chest0)}`);
+      expect(kept).toBe(1);
+      // the old unload's result: the bucket and the blocks in the home chest, none carried (the memory: none at home)
+      await buildCmd('clear', b.name, 'water_bucket');
+      await buildCmd('clear', b.name, 'end_stone');
+      await until(() => (b.built.mobility!.world.inventory.count('water_bucket') + b.built.mobility!.world.inventory.count('end_stone') === 0 ? true : undefined), 10_000, 'no bucket or end stone carried');
+      await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'end_stone', 64, 1]);
+      await truthLoaded(b.truth, 'chestput', [L.chest.x, L.chest.y, L.chest.z, 'water_bucket', 1, 1]);
+      await homeControlOf(b.task)!.logistics.scan(() => false, { force: true, retry: true }); // (the memory: what the chest holds)
+      from = b.said.length;
+      const logFrom = b.logs.length;
+      await b.command('!build resume');
+      const end = await until(() => ended(b, label, from), 300_000, 'the end line', 1000);
+      await idle(b, 'the build over');
+      const after = b.built.mobility!.world.inventory.count('water_bucket');
+      const chest1 = await chestAt(b, L.chest);
+      const takes = b.logs.slice(logFrom).filter((l) => l.includes('water_bucket')).slice(-4);
+      say(`bucket: resumed ${end}; water buckets carried ${after}; chest ${JSON.stringify(chest1)}; logs ${takes.map((l) => l.slice(0, 200)).join(' || ')}`);
+      expect(end).toMatch(/: done, /);
+      expect(after).toBe(1);
+    } finally {
+      b.settings.set('buildScaffoldKeep', keep0);
+    }
   }, 900_000);
 
   // Track B27: on the Realm every fetch round's trip home ended at the home point, and the take then walked 43 blocks
