@@ -38,7 +38,7 @@ import { stashFor } from '../skills/container/stash.ts';
 import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
-import { buildBoxesOf, buildKeepsOf, buildKindsOf } from '../tasks/process/build.ts';
+import { buildBoxesOf, buildKeepsOf, buildKindsOf, buildStockOf } from '../tasks/process/build.ts';
 import { HomeChore, HomeJobProcess, type HomeJob, type HomeRunner } from '../tasks/process/unload.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts'; // no home chore while a test series runs
 import { heldBySave } from '../skills/test/guard.ts'; // no unload while a !test inv save waits
@@ -131,7 +131,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   // decision 0137: the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
   // build's bill, a `!get`'s item: never junk)
   const junkSettings = (): { junk: readonly string[]; keepMobGear: boolean; protect: string[] } => {
-    return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...buildKeepsOf(d.task), ...getProduce()] };
+    // (Track B29: and what a build that can still go on keeps, stopped too: buildStockOf; the room chore's stone step too)
+    return { junk: survivalKitOf(d.task)?.settings().junk ?? DEFAULT_JUNK, keepMobGear: d.settings.get('keepMobGear'), protect: [...new Set([...buildKeepsOf(d.task), ...buildStockOf(d.task), ...getProduce()])] };
   };
   // throw junk away (each order: `slots` limits a piece of mob gear to its own stacks), towards a free
   // direction, then walk out of its reach (skills/inventory/thrown.ts); one throw for all orders

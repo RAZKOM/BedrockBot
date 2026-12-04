@@ -171,3 +171,47 @@ columns), done 4 484 of 4 484 with 0 skipped as before, 77.3 -> 76.9 min, 10 -> 
 in their landing cell (0.02 to 0.21 from the middle, 0 HP lost). The stuck stop, the gets in and out of the base and the
 box walk are shown by unit tests only. No Realm run. Details and what is still missing: [../build.md](../build.md)
 "Where a map art's hours went".
+
+## Addendum 4 (2026-12-04): room for what runs out next
+
+A live map art with a fixed load of 13 slots stopped three times in 20 minutes on `my inventory is full (1 free slot):
+no slot for the dirt the build is out of`, each after about 60 cells. Its pillars went up on the dirt the art places
+(the column's own kind, cobblestone, ranked last by point 17, while 5 454 cobblestone at home lay beyond the art's
+need), so every round after one was `out of dirt`; each round asked as much as filled the inventory (the throwaway
+kinds it places counted free and had at once, the scaffold's stacks not counted, the take down to one free slot); and
+a round with no slot stopped, though the inventory held the art's own blocks placed much later. While the build was
+stopped the idle room chore threw 473 of the art's cobblestone. Details in [../build.md](../build.md) "Room for what
+runs out next". No new setting.
+
+28. **The scaffold never eats the build's own blocks.** In a job that takes from the home chests, a throwaway kind the
+    rest of the build places is no scaffold (pillar, support, climb, refill) while what is had of it and at home does
+    not cover the build's need of it and the scaffold's use. A kind the build does not place comes first, then the
+    build's kinds by the largest surplus; point 17 holds only while the column's own kind carried is fewer than its
+    cells and the column's height. A round asks its scaffold as cobblestone, or, when the build is short of
+    cobblestone, as the kind the home chests hold most of beyond the build's need, and counts none of a short kind's
+    blocks as scaffold. The keeper's throwaway reserve is held by the kinds the build is not short of too, so a short
+    kind's carried blocks count whole for the build. When nothing but a short kind can be had, as before.
+29. **A round leaves room for what runs out next.** Its slots are the free slots as they are; its asks, in build order,
+    grow only while the inventory after the take keeps a slot for each kind the next sections need that the asks leave
+    short and the take's slot (at least 4, at most half the round's slots: with more kinds open the asks, the kinds
+    that run out soonest, keep the other half), and the scaffold's new stacks. A kind carried in plenty for the next
+    sections is not topped up for the ones after them. The round's line says once what it left out.
+30. **No dead end on a full inventory.** A round with fewer than 3 free slots and no box that takes anything parks the
+    build's own blocks placed latest (never the round's kinds, the next cell's, the kit or a box; a throwaway kind only
+    beyond the reserve and the scaffold) as far as 3 slots free, and asks for those kinds that much less. It stops only
+    when nothing of the build's own can go.
+31. **A resumable build keeps its blocks.** While a build runs or is stopped with cells left, its items and its scaffold
+    kinds are kept by the home chores and the room chore's `dropStone` does not throw them; once it is done or replaced,
+    as before.
+
+Changes outside the builder that go with it: skills/inventory/room.ts (`dropStone` skips the kinds the chore keeps),
+chat/commands-home.ts (the build's stock among the kept kinds), tasks/process/build.ts (`setBuildStock`,
+`buildStockOf`).
+
+Measured on BDS 1.26.60 (bds-reg), before -> after: an art of 6 kinds and 1 568 cells with 13 slots of fixed load and
+the art's dirt exactly at hand: done both, 4 -> 3 fetch rounds, free slots after each round 1, 3, 20, 20 -> 8, 9, 17,
+an empty round and a `!get dirt` for the dirt the pillar and the reserve kept -> none, scaffold 39 cobblestone and 1
+dirt -> 34 cobblestone, 1 273 -> 1 253 s; the old rules did not fill the inventory in this case (0 stops both), the
+stop on a full inventory and the park that ends it are shown by unit tests. A stopped build with 574 cobblestone
+carried and `dropStone` 64: 510 dropped -> none. No Realm run. Details and what is still missing:
+[../build.md](../build.md) "Room for what runs out next".

@@ -1542,7 +1542,9 @@ scaffold block put up before it, is climbed as before.
 The pillar's block is the first of the throwaway kinds carried, ranked (`scaffoldItems`): kinds the hand or a carried
 tool harvests first, then kinds the build does not place. Now, on a column, a throwaway kind that the column's own
 cells still place ranks after every other harvested kind (`columnHold`, `HELD_RANK`), so the pillar climbs on the other
-kind and keeps that one for its cells. With only that kind carried the pillar still takes it.
+kind and keeps that one for its cells. With only that kind carried the pillar still takes it. In a job that knows the
+home chests' counts the kind with the surplus comes first and a kind the build is short of is none ("The scaffold never
+eats the build's own blocks").
 
 ### Walks to a box stand are bounded
 
@@ -1744,6 +1746,157 @@ Before (the base source) -> after, on bds-build:
 - Out of the base only the scaffold's get and the get of an asked kind none of which is carried, boxed or at home run
   before the trip home; a get for what makes an asked kind (a smelt's input, a craft's) keeps its turn in the round,
   and in the base it stops the round like a material.
+
+## Room for what runs out next (decision [0167](decisions/0167-a-build-never-loses-what-it-carries.md) addendum 4)
+
+A live map art (a fixed load of 13 slots: Mending pickaxes set aside and loose rockets) stopped three times in 20
+minutes with `my inventory is full (1 free slot): no slot for the dirt the build is out of (the home chests hold 244)
+and nothing more to park at home`, each time after about 60 cells. Three faults together: its pillars went up on the
+dirt the art places (15 dirt and 3 cobblestone in one pillar, with 5 454 cobblestone at home beyond the art's need), so
+every round after one was `out of dirt`; each round asked as much as filled the inventory, so the next kind to run out
+had no slot; and with no slot the round stopped, though the art's own blocks placed much later filled the inventory.
+With the build stopped, the idle room chore then threw 473 of the cobblestone the art places (`dropStone`).
+
+### The scaffold never eats the build's own blocks
+
+In a job whose rounds take from the home chests, a throwaway kind the rest of the build places has a surplus
+(`BuildJob.scaffoldSurplus`): what is had of it (carried beyond the reserve, and in carried boxes) and what the home
+chests hold loose, less the build's need of it (the running section's steps left and every section after it) and less
+the scaffold's use (the running section's scaffold blocks still to place and the kept columns of the next two
+sections, as a round asks them). The runner's scaffold kinds (`scaffoldItems`, for a pillar, a support, a climb and the
+refill from a box) follow it:
+
+- a kind with a surplus under 0 is no scaffold at all: carried and home do not cover the build's need of it and the
+  scaffold's use;
+- a kind the build does not place comes first, then the build's kinds by the largest surplus (the harvested kinds
+  first, as before);
+- the column's own kind ("The pillar keeps its column's own kind") ranks last only while what is carried of it is fewer
+  than the column's own cells and its height: with plenty carried it is the kind with the surplus like any other;
+- with no other kind carried, the runner asks a round for one: a kind with a surplus known before one that may be
+  nowhere.
+
+The round's scaffold follows the same rule (`BuildJob.scaffoldKinds`, `RoundAsk.scaffoldKind` and `scaffoldOff`): the
+scaffold blocks are asked as cobblestone unless the build is short of cobblestone, then as the kind the home chests
+hold most of beyond the build's need; the carried blocks of a kind the build is short of count as none of the scaffold
+(`materialsOf` `off`), and a runner's ask for such a kind is the build's own material, not the scaffold's. The
+keeper's throwaway reserve (`throwawayMin`, never built with) is held the same way (`reserveWithout`): by the throwaway
+kinds the build is not short of, so the carried blocks of a short kind count whole for the build, and a round that
+brings the scaffold's kind brings the reserve's share with it (before, with 4 cobblestone and 10 of the art's dirt
+carried, the reserve kept the dirt, and the rounds after asked for dirt the home chests no longer held). When no kind
+but one the build is short of can be had, the rule is off and the scaffold is as before. A plain build (one section that
+fits) and a build without the home chests' counts keep the ranking before.
+
+### A round leaves room for what runs out next
+
+A job's round (`roundAsks`, `BuildJob.roundNeed` with `RoundRoom`) counts its slots from the free slots as they are
+(`freeSlotsOf`: a throwaway kind's stacks were counted free before while the asks also counted them had, so they were
+counted twice), the parkable slots and the carried boxes' share. Its asks, taken in build order, grow only while the
+inventory after the take keeps free:
+
+- a slot for each kind the next sections need (the running section's steps left and the section after it) that the
+  asks leave short, plus the take's own slot (`HOME_TAKE_FREE`), at most half the round's slots and never fewer than
+  `SLOT_MARGIN` (4): with more kinds open than that no reserve gives each its slot, and the asks (the kinds that run out
+  soonest, in build order) keep the other half (a slot for each of 25 kinds open left a round of 20 slots one stack, and
+  the inventory filled a slot a round with the stacks still placed later);
+- and the stacks the round's scaffold adds (the scaffold blocks less the throwaway blocks had beyond the build's own).
+
+What is had of a kind always fits (it takes no slot more), and the amount that finishes a kind for the next sections
+closes its slot. A kind carried in plenty for the next sections is not topped up for the sections after them, and the
+kept columns ahead are asked only as far as the free slots allow. The round's line says once what it left out: `fetch
+round 3 for ...: 19 free slots; left 6 slots free for the kinds the next sections run out of (dirt, white_wool) and a
+take: 192 cobblestone, 40 scaffold blocks wait for a later round`.
+
+### No dead end on a full inventory
+
+A round that still has fewer than 3 free slots (`UNBOX_MIN`) and no carried box that takes anything parks the build's
+own blocks placed latest (`laterSlots`, `BuildJob.nextUse`): those placed no more before any, then the latest first use,
+the smaller stacks first; never a kind the round is for, the next cell's kind, an item that counts only loose, a kept
+slot, a box or the kit; a throwaway kind last and only what is carried beyond the reserve and the running section's
+scaffold. As few slots as leave 3 free; the round's asks for those kinds drop by what went (`made room at home: put 192
+white_wool (placed later; a later round brings them back) into the chests (0 -> 3 free slots)`). The stop stays only when
+nothing of the build's own can go.
+
+### A resumable build keeps its blocks
+
+While a build exists (it runs, or it is stopped with cells left and a resume goes on), its items and, with the scaffold
+on, the throwaway kinds are its stock (`stockKinds`, tasks/process/build.ts `buildStockOf`): the home chores keep them
+(chat/commands-home.ts `junkSettings`) and the room chore's `dropStone` step never throws them
+(skills/inventory/room.ts: a kind in `wanted` is no stone to drop). Once the build is done, or another build takes its
+place, they are not kept and `dropStone` applies as before.
+
+### Measured (decision 0167 addendum 4, BDS 1.26.60, flat, peaceful)
+
+Unit (test/unit/skills/build-b29.test.ts, 18 tests; 16 of them fail on the source before, the other 2 hold what
+stays as before):
+
+- the live numbers (dirt 222 on the bill, 9 carried and 244 at home; cobblestone 5 502, 357 and 5 454): cobblestone's
+  surplus 285, dirt's 7, and with the kept columns of the next two sections at the mean so far (40 a section) dirt's
+  is -73, so dirt is no scaffold; a column whose own cell is cobblestone with that dirt carried: its pillar went up on
+  8 dirt before, on 8 cobblestone after;
+- the round's scaffold: 30 dirt and 20 cobblestone carried, 9 dirt the build's own, 40 scaffold blocks: 0 short before
+  (the dirt counted), 20 short after, asked as cobblestone;
+- the reserve: 10 dirt and 4 cobblestone carried, a reserve of 16, 7 dirt asked: before the dirt counted 0 and the
+  round asked `!get dirt`; after it counts 10 and the round brings 24 cobblestone (the scaffold's 12, the reserve's 12);
+- the live asks with 13 slots of fixed load: before 2 free slots after the take with 4 kinds short; after a slot for
+  each kind short and the take's; 25 kinds open in a round of 20 slots: the asks keep half the slots;
+- 0 free slots: before the round stopped; after the kind placed latest went home and the round went on; with only the
+  kit and the next cell's kind carried the stop is as before;
+- a stopped build with cobblestone carried and `dropStone` 64: before 512 dropped, after none; once done, as before.
+
+e2e (test/e2e/build-room.test.ts `nextkinds` and `stopchore`, one run a side on the old rules, `B29_BEFORE=1`, and on
+the new). `nextkinds`: an art of 6 kinds on the ground (48 x 32 in 3 bands) and two rows of 16 cells 8 and 10 up
+(1 568 cells, 1 section), 13 slots of a fixed load (12 tools and a stone pickaxe), 3 stacks of cobblestone and 1 of
+dirt carried (19 free slots), the home chests holding each kind's count with the dirt 64 fewer (carried and home cover
+the art's dirt and no more). Before -> after:
+
+| | before | after |
+| --- | --- | --- |
+| end | done, 1 568 of 1 568 | done, 1 568 of 1 568 |
+| stops | 0 | 0 |
+| fetch rounds | 4 | 3 |
+| free slots after each round | 1, 3, 20, 20 | 8, 9, 17 |
+| rounds that took nothing | 1 (`done in 0 commands`) | 0 |
+| `!get dirt` (the art's dirt short) | 1 (it mined the ground by the site) | 0 |
+| scaffold blocks placed | 39 cobblestone, 1 dirt | 34 cobblestone |
+| the build | 1 273 s | 1 253 s |
+
+On the old rules this case did not fill the inventory: its floor's kinds are placed before the next one runs out, so
+round 2 still ended at 3 free slots. Its dirt went short by what the pillar and the reserve kept, so the last round got
+dirt with `!get`; in a base whose `protectRadius` covers the miner's scan that get does not run (addendum 3) and the
+build stops there. A run of the new rules without the reserve's part (and with no pickaxe in the kit, so one round was
+for a stone pickaxe) took 7 rounds: the last three `out of dirt` for 10, 7 and 4 while the reserve kept the art's dirt,
+the last a `!get dirt 4`.
+
+`stopchore`: a floor of 36 cells of cobblestone and dirt stopped after 5, 9 stacks of cobblestone and 5 of dirt carried,
+2 free slots, `dropStone` 64. Before: the room chore's plan `stone cobblestone 510` and one pass dropped 510 cobblestone
+(2 -> 9 free slots). After: no stone step and nothing thrown in 20 s (2 runs).
+
+Again with the other build-room cases on the new rules: `nextkinds` the same (3 rounds, 8, 9 and 17 free slots, 0
+stops, 34 cobblestone of scaffold, 1 255 s) with 0 of 21 648 blocks wrong (the cells, the two bars and the air round
+them), `stopchore` nothing thrown.
+
+### Still missing (decision 0167 addendum 4)
+
+- No Realm run.
+- The surplus rule runs in a job that takes from the home chests only. A plain build (one section that fits) and a
+  build with no fetch rank the scaffold as before: the bill brings each kind's own count and the scaffold under
+  cobblestone, but the runner may still climb on a kind the build places.
+- The scaffold's use in the surplus is a guess: the running section's scaffold still to place and the kept columns of
+  the next two sections at the mean of the sections so far. A section with far taller kept columns than those before it
+  can still use a kind's surplus up; the kind is then no scaffold from the moment its surplus falls under 0.
+- Part-way up a column whose kind runs out, a kind the build is short of is still none: the column fails as before
+  (`out of throwaway blocks on the column`) and its cells wait for the sweep, and the next round brings the other kind.
+- The home counts are the loose stacks the chest memory last read; blocks in boxes at home are not counted.
+- The room kept is for the next sections only (the running section's steps left and the one after it); a kind that runs
+  out two sections ahead gets no slot kept and comes in its own round.
+- The park for room puts whole slots away; a stack partly used goes whole and comes back in a later round.
+- No command ends a stopped build without starting another: until another build takes its place, a stopped build's
+  blocks stay kept from `dropStone`.
+- The job's own count of what is had still holds the reserve back from every throwaway kind, so a round may ask up to
+  the reserve's count more of a short kind than its bill then takes (the slots it keeps are then a little more than it
+  needs).
+- The stop on a full inventory and the park that ends it are shown by unit tests: the e2e case on the old rules did
+  not fill its inventory.
 
 ## Food through a build (decision [0154](decisions/0154-tall-valley-builds.md) addendum, decision [0168](decisions/0168-no-takeoff-a-knock-kills.md))
 
