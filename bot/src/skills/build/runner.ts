@@ -2141,6 +2141,17 @@ export class BuildRunner implements BuildWork {
         return c === 'again' ? 'again:' : 'wait:no walk gets to a stand in reach';
       }
     }
+    // Track B30: a plan made again that is the one cut off (BuildJob): its first stand is climbed to at once (the walk
+    // to it found no way from here a moment ago, and the plan from here holds the same stands)
+    if (this.climbNow && f && this.d.onGround() && !this.inColumnPhase()) {
+      this.climbNow = false;
+      if (await this.climb(f, list, epoch)) {
+        this.joined();
+        const g = this.feet();
+        return g && ok(g) ? true : 'walk: climbed to the build, not in reach yet';
+      }
+      if (epoch !== this.epoch) return 'interrupted';
+    }
     this.stats.walks++;
     const r = await this.standWalk(list, epoch);
     if (epoch !== this.epoch) return 'interrupted';
@@ -2237,6 +2248,13 @@ export class BuildRunner implements BuildWork {
   afterTrip(): void {
     this.tripBack = true;
   }
+
+  /** Track B30: the first stand a walk is needed for is climbed to at once (BuildJob: the plan cut off, made again the same). */
+  climbFirst(): void {
+    this.climbNow = true;
+  }
+
+  private climbNow = false;
 
   /**
    * Track B13 (decision 0138): the reach proof says no walk from the feet gets to the stand of any of the next

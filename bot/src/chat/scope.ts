@@ -52,6 +52,14 @@ export function newScope(via: ScopeVia, command: string, at = Date.now(), asker?
   return { id: nextId++, via, command: cutWords(command, 120), at, ...(asker ? { asker } : {}), ...(role ? { role } : {}), ...(person ? { person } : {}) };
 }
 
+/**
+ * The id the next scope gets (none is made). Track B30: two marks around a call bound the scopes that call made (a build's
+ * dispatched step, when the build runs in no command's scope): a process in a later scope is another command's.
+ */
+export function scopeMark(): number {
+  return nextId;
+}
+
 /** `player:steve`: the person key of a player (chat/scope.ts CommandScope.person). */
 export const playerPerson = (name: string): string => `player:${name.toLowerCase()}`;
 

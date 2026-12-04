@@ -54,6 +54,11 @@ export interface ProgressData {
   done: string;
   /** Track B7: `done` is deflated (raw deflate, then base64). */
   z?: 1;
+  /**
+   * Track B30 (decision 0160 addendum): a valley map art's supports, a bitset over the box as `done` is (always deflated,
+   * base64), kept when the build starts: a resume builds the same supports (BuildProgress.supportCells).
+   */
+  supports?: string;
   state: ProgressState;
   fetch: boolean;
   /** Scaffold blocks of the build out in the world (`x,y,z`): a resume digs those still there first. */
@@ -137,6 +142,8 @@ export class BuildProgress {
   private readonly keptRuns = new Set<string>();
   /** Track B4: the boxes out (`x,y,z`). */
   private boxesOut: { standing: string[]; left: string[] } = { standing: [], left: [] };
+  /** Track B30: a valley art's supports over the box (undefined: none kept, a progress from before). */
+  private sup: Uint8Array | undefined;
 
   constructor(file: string | undefined, data: Omit<ProgressData, 'v' | 'done' | 'count' | 'at' | 'state'> & Partial<Pick<ProgressData, 'done' | 'count' | 'state'>>, o: { now?: () => number; warn?: (m: string) => void } = {}) {
     const n = volume(data.box);
@@ -152,6 +159,15 @@ export class BuildProgress {
       if (data.z === 1) b = inflateRawSync(b, { maxOutputLength: this.bits.length + 1 });
       this.bits.set(b.subarray(0, this.bits.length));
     }
+    if (typeof data.supports === 'string') {
+      try {
+        const sb = inflateRawSync(Buffer.from(data.supports, 'base64'), { maxOutputLength: this.bits.length + 1 });
+        this.sup = new Uint8Array(this.bits.length);
+        this.sup.set(sb.subarray(0, this.sup.length));
+      } catch (e) {
+        this.warn(`build: the supports kept in the progress could not be read (${e instanceof Error ? e.message : String(e)}): found again`);
+      }
+    }
     for (const k of data.scaffolds ?? []) if (CELL_KEY.test(k)) this.scaff.add(k);
     for (const k of data.kept ?? []) if (KEPT_KEY.test(k)) this.keptRuns.add(k);
     const b = data.boxes;
@@ -161,6 +177,7 @@ export class BuildProgress {
     delete this.data.scaffolds;
     delete this.data.kept;
     delete this.data.boxes;
+    delete this.data.supports;
     let c = 0;
     for (const byte of this.bits) for (let k = byte; k; k &= k - 1) c++;
     this.data.count = c;
@@ -198,6 +215,44 @@ export class BuildProgress {
 
   get count(): number {
     return this.data.count;
+  }
+
+  /**
+   * Track B30: the build's cells in all, as a resume counts them (its spec's: a total that held cells no longer in the
+   * build said `118934 of 118730 done`). Saved with the next save.
+   */
+  setTotal(n: number): void {
+    if (n === this.data.total) return;
+    this.data.total = n;
+    this.dirty = true;
+  }
+
+  /** Track B30 (decision 0160 addendum): a valley art's supports, kept for its resumes (saved with the next save). */
+  setSupports(cells: readonly Cell[]): void {
+    const sup = new Uint8Array(this.bits.length);
+    for (const c of cells) {
+      const i = this.index(c);
+      if (i >= 0) sup[i >> 3]! |= 1 << (i & 7);
+    }
+    this.sup = sup;
+    this.dirty = true;
+  }
+
+  /** Track B30: the supports kept (undefined: none kept, a progress from before; a build with none: empty). */
+  supportCells(): Cell[] | undefined {
+    if (!this.sup) return undefined;
+    const out: Cell[] = [];
+    const { min } = this.data.box;
+    for (let i = 0; i < this.sup.length; i++) {
+      const byte = this.sup[i]!;
+      if (!byte) continue;
+      for (let k = 0; k < 8; k++) {
+        if (!(byte & (1 << k))) continue;
+        const n = i * 8 + k;
+        out.push({ x: min.x + (n % this.sx), y: min.y + Math.floor(n / (this.sx * this.sz)), z: min.z + (Math.floor(n / this.sx) % this.sz) });
+      }
+    }
+    return out;
   }
 
   /** A scaffold block of the build placed (`up`) or dug. */
@@ -295,6 +350,7 @@ export class BuildProgress {
     if (this.scaff.size) this.data.scaffolds = [...this.scaff];
     if (this.keptRuns.size) this.data.kept = [...this.keptRuns];
     if (this.boxesOut.standing.length || this.boxesOut.left.length) this.data.boxes = this.boxesOut;
+    if (this.sup) this.data.supports = deflateRawSync(this.sup).toString('base64'); // Track B30
     try {
       mkdirSync(dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
@@ -308,6 +364,7 @@ export class BuildProgress {
       delete this.data.scaffolds;
       delete this.data.kept;
       delete this.data.boxes;
+      delete this.data.supports;
     }
   }
 

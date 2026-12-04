@@ -584,3 +584,38 @@ export function mapSupports(art: readonly { pos: Cell }[], o: { side: number; or
   return out;
 }
 
+/**
+ * Track B30 (decision 0160 addendum): a resumed valley art's supports. The ones its progress kept when it started
+ * (`kept`) are the supports. A progress from before they were kept (undefined) gets them once from what it shows: the
+ * cells it marks done that are no art cell (supports placed before), and of the supports from the world now
+ * (`computed`) those under an art block not done yet (a support under a block placed is no use any more). Before, the
+ * supports were computed again at every resume from what the bot had loaded then (where nothing is loaded the ground is
+ * taken just under the art), so each resume had other supports: on a live 2 x 2 art each one found a few to a few
+ * hundred `new` supports in sections done long before, and counted marked cells that were no longer in the build
+ * (`118934 of 118730 done`).
+ */
+export function resumeSupports(art: readonly { pos: Cell }[], kept: readonly Cell[] | undefined, computed: () => readonly Cell[], marked: () => Iterable<Cell>, done: (c: Cell) => boolean): Cell[] {
+  if (kept) return [...kept];
+  const ck = (c: Cell): string => `${c.x},${c.y},${c.z}`;
+  const top = new Map<string, Cell>();
+  const cells = new Set<string>();
+  for (const a of art) {
+    top.set(`${a.pos.x},${a.pos.z}`, a.pos);
+    cells.add(ck(a.pos));
+  }
+  const out: Cell[] = [];
+  const seen = new Set<string>();
+  for (const c of marked()) {
+    if (cells.has(ck(c)) || seen.has(ck(c))) continue;
+    seen.add(ck(c));
+    out.push({ ...c });
+  }
+  for (const c of computed()) {
+    if (seen.has(ck(c))) continue;
+    const a = top.get(`${c.x},${c.z}`);
+    if (a && done(a)) continue;
+    seen.add(ck(c));
+    out.push({ ...c });
+  }
+  return out;
+}

@@ -223,7 +223,8 @@ describe('cells undone since placed (Track B19)', () => {
     expect(n).toBe(2 + UNDONE_END_ROUNDS);
     expect(job.undoneSince.get('stone')).toBe(1 + UNDONE_END_ROUNDS);
     expect(job.goneAgain).toBe(1);
-    expect(changedNote(job)).toBe(`; 3 cells undone since placed, 3 placed again, 1 gone again (left after ${UNDONE_END_ROUNDS} rounds)`);
+    // (Track B30: the end check reads the dirt in the second cell and says it)
+    expect(changedNote(job)).toBe(`; end check: 2 cells read, 1 hold another block (left); 3 cells undone since placed, 3 placed again, 1 gone again (left after ${UNDONE_END_ROUNDS} rounds)`);
   });
 
   it('one read of each done cell: 100 000 cells checked in well under a second a check', () => {
