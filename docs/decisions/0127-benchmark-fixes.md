@@ -134,7 +134,7 @@ to 340 blocks; its first plans were cut by their budget in 4 of 5 runs and the l
    median 74.1 -> 81.5 s, the climb where a staircase replaced the pillar 5.4 -> 11.5 s and 6.2 -> 13.1 s (12 and 15
    blocks dug). The 2 still short: the staircase plan (`planTunnel`, greedy, a step at a time) found no step up in
    the hollow the job had dug round the body (`no floor at ...`, `more than 64 steps`), and the pillar is the last
-   resort.
+   resort. Replaced by the addendum "a kind whose drops a pillar places ends with its count" below.
 
 The miner's safety rules, the planner's costs and moves, the drop limit, the step-up rule, the near-walk bounds of
 decision 0072 points 71 to 74 and the `unreachable ... why` words are unchanged.
@@ -147,3 +147,53 @@ runs; each way back 74 to 152 cells in 4 to 9 legs, 1 to 3 of them climbed. `!mi
 was 0.8 to 2.5 s slower than the one goto it replaced. Point 3's bounds come from the miner's e2e on bds-dig
 (mine-baritone, 12 ores in a stone block, each run climbing back up a few blocks): with the way taken for any goal the
 baritone mode took 133.8 s against v3's 100.0 s (the test allows 10 % more); with the bounds 13 of 13 passed.
+## Addendum: a kind whose drops a pillar places ends with its count (2026-12-04)
+
+Point 5 of the addendum above still left `!get cobblestone 64` short at times: the staircase plan is greedy, and in a
+hollow the job had dug round the body it found no step up, so the pillar, the last resort, placed the job's own
+cobblestone. Measured before (the same five spots, a fresh world each, docs/benchmarks.md "The fixes, before and after"
+point 6): 60, 66, 67, 65, 66 cobblestone, 1 run of 5 short, the median 80.7 s; 4 runs climbed by a staircase (11 to 14
+blocks dug, 9.6 to 10.8 s), 1 found no step (`no floor at ...`) and pillared with 4 of its cobblestone in 4.8 s while it
+carried a dirt block. The four ways the brief named, each weighed:
+
+- *a searching staircase planner*: rejected. Where the staircase was found it took 9.6 to 10.8 s against the pillar's
+  4.8 s (point 5: 11.5 to 13.1 s against 5.4 to 6.2 s); a planner that always finds one buys the slower climb, and
+  with the blocks mined first (below) the pillar keeps the count anyway.
+- *the pillar with other throwaway blocks first*, *the climb's cost asked for up front* and *a top-up after the climb*:
+  taken, together:
+
+1. **The climb's blocks first** (skills/mine/miner.ts `climbReserve`). A kind whose drops include a throwaway block
+   (`jobOwnBlocks`: stone and its cobblestone, dirt, cobbled deepslate, netherrack ...), right before its climb back
+   up, asks the probe for the plan to the top with placing and counts its placements (the height when it finds none);
+   that and one more, beyond the other throwaway blocks carried and its own carried over the count, is mined first
+   from where the body is, measured again where that ends, at most 3 rounds a climb. Measured where the climb starts,
+   not where the count was met: a first version asked at the count, before the drops were picked up and before the
+   blocks it mined for the climb moved the body (on BDS its plan said 3 and the climb placed 4).
+2. **The job's own blocks are placed last** (skills/index.ts `BotSkills.pillarLast`, `pillarOrder`): while such a job
+   runs, any walk's pillar places the other throwaway kinds carried first, the job's own only when none is. A running
+   build's blocks (`BotSkills.buildPlaces`, chat/commands-build.ts: its plan's materials, a map art's dirt among them)
+   come after the job's own, and only when nothing else is carried: a fetch round's `!get cobblestone` never climbs
+   out on the art's dirt. The placer takes a held item first when it is listed, so each tier leaves the later ones out
+   rather than ranking them; the last tier is every kind, so a walk can always climb.
+3. **The pillar before the staircase** (skills/mine/tunnel.ts `climbTo`'s `pillarFirst`, replacing point 5's
+   `pillarLast`): such a job pillars right after the plain walk; a staircase of any length only when the pillar does
+   not get there. Other jobs keep point 72's order.
+4. **The count is the inventory's** (`MineQuota.held`, `minedCount`): such a kind counts the items of its own kinds
+   gained while the job ran (what a pause, a stash step or another job moved left out), not the blocks it broke; the
+   end line, the job's result, its status and the count a resumed job goes on from say it.
+5. **A rest from where it ends** (`topUp`, `TOP_UP_ROUNDS` 2): short after the climb, the rest is mined from there,
+   each round with its own reserve and climb; still short, the job ends `failed` (`partly done: got N of M stone: the
+   climbs back up placed P of them and mining more here did not make up for it: run it again for the rest`, or `some of
+   their drops were never picked up`). Never `done` with fewer than asked.
+
+Ore jobs count the blocks they broke, ask no reserve and keep point 72's climb order; the miner's safety rules, the
+planner's costs and moves, the trail walk back and the held and repair bounds of decision 0072 are unchanged.
+
+Measured (docs/benchmarks.md "The fixes, before and after" point 6; bds-world, the seed-7 world reset before every run,
+the same five spots): `!get cobblestone 64` 4 of 5 -> 5 of 5 runs with 64 or more carried (60, 66, 67, 65, 66 -> 65,
+65, 64, 64, 64), the median 80.7 -> 78.9 s, the climb back up 4.8 to 10.8 -> 4.6 to 5.7 s with 0 blocks dug, every
+climb a pillar of 3 or 4 dirt the job had picked up; no run mined its climb's blocks first or a rest (11 to 21 other
+throwaway blocks carried at the climb). With nothing else to place (test/e2e/mine-tunnel.test.ts `stone`: a shaft in
+bedrock up from a pocket of stone, `!mine stone 6`): `6/6 done` with 4 fewer cobblestone than at the start -> `7/6
+done` with 7 more, 11 mined first for the pillar (26.3 s against 16.7 s); with 16 dirt carried too, the pillar of
+dirt, 18.6 s against 18.8 s. Coal and iron (one after arm each): 53.4 and 75.3 s, within point 5's spread.

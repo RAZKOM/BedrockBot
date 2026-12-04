@@ -13,6 +13,11 @@ import { oreKind, veinFrom, VEIN_NEIGHBOURS } from '../../../src/skills/mine/vei
 import { isWoodDrop, itemsOfKind, sweepItems } from '../../../src/skills/collect/sweep.ts';
 import { minerTunnelWorld } from '../../../src/skills/mine/wire.ts';
 import { NavGrid, cellKey as gridCellKey } from '../../../src/skills/nav/grid.ts';
+import { DEFAULT_THROWAWAY } from '../../../src/skills/nav/actions.ts';
+import { BotSkills } from '../../../src/skills/index.ts';
+import { Inventory } from '../../../src/world/inventory.ts';
+import type { ItemV4 } from '../../../src/world/packets.ts';
+import { fakeWorld, harness } from './fakes.ts';
 import { flatGen } from './genworld.ts';
 
 const k = (p: Vec3) => `${p.x},${p.y},${p.z}`;
@@ -540,34 +545,89 @@ describe('climbTo: the walks that dig nothing are bounded (docs/dev/pathfinding.
     expect(pillar.maxWay).toBe(climbWay({ x: 0.5, y: -3, z: 0.5 }, top));
   });
 
-  it("pillarLast (the job's own drops are throwaway blocks): the long staircase before the pillar, none spent; the pillar only when no staircase gets there", async () => {
-    const pit = { x: 0, y: -10, z: 0 };
-    const top = { x: 0, y: 0, z: 0 };
+  it("pillarFirst (a job whose own drops are throwaway blocks mined the pillar's blocks first): the pillar before a short staircase; a staircase of any length only when the pillar does not get there", async () => {
+    // a pit 3 deep: a staircase of at most 12 blocks would go first in any other job (the test above)
+    const pit = { x: 0, y: -3, z: 0 };
+    const top = { x: 8, y: 0, z: 0 };
     const v = new Voxels(0);
     v.box(pit, { x: 0, y: -1, z: 0 }, 'air');
     const io = Object.assign(
       climbIo(v, pit, (o) => o.allowBreak === true || o.allowPlace === true),
-      { pillarLast: true },
+      { pillarFirst: true },
     );
     const r = await climbTo(io as never, tw(v), top);
     expect(r.ok).toBe(true);
-    expect(r.dug).toBeGreaterThan(DIG_WAY_MAX_BLOCKS);
-    expect(r.placed).toBe(0);
-    expect(io.throwaway).toBe(16);
-    expect(io.asked.some((o) => o.allowPlace)).toBe(false);
-    // no staircase (a protected block in every way up): the pillar after all
+    expect(r.dug).toBe(0);
+    expect(r.placed).toBe(1);
+    expect(io.dug).toEqual([]);
+    expect(io.asked.map((o) => (o.allowPlace ? 'pillar' : 'walk'))).toEqual(['walk', 'pillar']);
+    // the pillar not getting there (a 10-deep shaft): the staircase of any length after it
+    const deep = { x: 0, y: -10, z: 0 };
     const v2 = new Voxels(0);
-    v2.box({ x: -12, y: -13, z: -12 }, { x: 12, y: -1, z: 12 }, 'stone_bricks');
-    v2.box(pit, { x: 0, y: -1, z: 0 }, 'air');
+    v2.box(deep, { x: 0, y: -1, z: 0 }, 'air');
     const io2 = Object.assign(
-      climbIo(v2, pit, (o) => o.allowPlace === true),
-      { pillarLast: true },
+      climbIo(v2, deep, (o) => o.allowBreak === true),
+      { pillarFirst: true },
     );
-    const r2 = await climbTo(io2 as never, tw(v2), top);
+    const r2 = await climbTo(io2 as never, tw(v2), { x: 0, y: 0, z: 0 });
     expect(r2.ok).toBe(true);
-    expect(r2.dug).toBe(0);
-    expect(r2.placed).toBe(1);
-    expect(io2.asked.map((o) => (o.allowPlace ? 'pillar' : 'walk'))).toEqual(['walk', 'pillar']);
+    expect(r2.dug).toBeGreaterThan(DIG_WAY_MAX_BLOCKS);
+    const kinds = io2.asked.map((o) => (o.allowBreak ? 'after' : o.allowPlace ? 'pillar' : 'walk'));
+    expect(kinds.slice(0, 2)).toEqual(['walk', 'pillar']);
+    expect(kinds.at(-1)).toBe('after');
+  });
+
+  it("a walk's pillar places a mining job's own blocks last (BotSkills.pillarLast): the other throwaway kinds carried first, the job's own only when none is", async () => {
+    const h = harness({ x: 0.5, y: -60, z: 0.5 });
+    const names = ['', 'stone_pickaxe', 'cobblestone', 'dirt'];
+    const inv = new Inventory((i: ItemV4) => (i.network_id === 0 ? null : { name: names[i.network_id]!, networkId: i.network_id, count: i.count, metadata: 0 }), () => 1n);
+    const w = (id: number, count: number): ItemV4 => ({ network_id: id, count, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: { has_nbt: 0, can_place_on: [], can_destroy: [] } }) as ItemV4;
+    const fill = (dirt: number) => inv.handleInventoryContent({ window_id: 'inventory', input: Array.from({ length: 36 }, (_, i) => (i === 0 ? w(1, 1) : i === 1 ? w(2, 64) : i === 2 && dirt > 0 ? w(3, dirt) : w(0, 0))) });
+    fill(5);
+    const skills = new BotSkills({ loop: h.loop, world: { ...fakeWorld(flatGen()), inventory: inv } });
+    const asked: unknown[] = [];
+    (skills as unknown as { _placer: unknown })._placer = { busy: false, cancel: () => undefined, place: (_p: Vec3, o: { item?: unknown }) => (asked.push(o.item), Promise.resolve({ ok: true })) };
+    const place = (p: Vec3, face: 'down') => skills.nav.actions.place!(p, face);
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[0]).toEqual([...DEFAULT_THROWAWAY]); // no job: the default order, cobblestone first
+    skills.pillarLast = (n) => n === 'cobblestone' || n === 'stone';
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[1]).toEqual(['dirt']);
+    fill(0); // no dirt left: the job's own blocks after all
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[2]).toEqual([...DEFAULT_THROWAWAY]);
+    skills.dispose();
+  });
+
+  it("a fetch round's `!get cobblestone` with dirt carried and a build whose plan has dirt: the walk's pillar places the cobblestone, the art's dirt only when nothing else is carried (BotSkills.buildPlaces)", async () => {
+    const h = harness({ x: 0.5, y: -60, z: 0.5 });
+    const names = ['', 'stone_pickaxe', 'cobblestone', 'dirt', 'andesite'];
+    const inv = new Inventory((i: ItemV4) => (i.network_id === 0 ? null : { name: names[i.network_id]!, networkId: i.network_id, count: i.count, metadata: 0 }), () => 1n);
+    const w = (id: number, count: number): ItemV4 => ({ network_id: id, count, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: { has_nbt: 0, can_place_on: [], can_destroy: [] } }) as ItemV4;
+    // the dirt held in the hand: the placer takes a held item first when it is listed
+    const fill = (cobble: number, andesite: number) =>
+      inv.handleInventoryContent({ window_id: 'inventory', input: Array.from({ length: 36 }, (_, i) => (i === 0 ? w(3, 20) : i === 1 ? w(1, 1) : i === 2 && cobble > 0 ? w(2, cobble) : i === 3 && andesite > 0 ? w(4, andesite) : w(0, 0))) });
+    fill(64, 0);
+    const skills = new BotSkills({ loop: h.loop, world: { ...fakeWorld(flatGen()), inventory: inv } });
+    const asked: unknown[] = [];
+    (skills as unknown as { _placer: unknown })._placer = { busy: false, cancel: () => undefined, place: (_p: Vec3, o: { item?: unknown }) => (asked.push(o.item), Promise.resolve({ ok: true })) };
+    const place = (p: Vec3, face: 'down') => skills.nav.actions.place!(p, face);
+    skills.pillarLast = (n) => n === 'cobblestone' || n === 'stone';
+    skills.buildPlaces = (n) => n === 'dirt' || n === 'cobblestone'; // the art's bill: dirt, and the job's own kind too
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[0]).not.toContain('dirt'); // before the hook: ['dirt'], the art's dirt first
+    expect(asked[0]).toContain('cobblestone');
+    fill(64, 8); // a kind neither the job's nor the build's: first
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[1]).toEqual(['andesite']);
+    fill(0, 0); // only the art's dirt: the walk can still climb
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[2]).toEqual([...DEFAULT_THROWAWAY]);
+    skills.buildPlaces = undefined; // no build: the order before the hook
+    fill(64, 0);
+    await place({ x: 0, y: -60, z: 0 }, 'down');
+    expect(asked[3]).toEqual(['dirt']);
+    skills.dispose();
   });
 });
 

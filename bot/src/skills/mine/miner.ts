@@ -83,8 +83,15 @@ export interface MineQuota {
   /** `iron`, `coal`, `ores` */
   label: string;
   names: Set<string>;
+  /** blocks to mine: the count asked for, plus the climb's reserve and a top-up's rest (jobOwnBlocks kinds). */
   want: number;
   got: number;
+  /** the count asked for (`want` before any reserve or top-up). */
+  asked?: number;
+  /** the kind's drops a pillar places (jobOwnBlocks: stone's cobblestone, dirt); empty for an ore. */
+  own?: ReadonlySet<string>;
+  /** at the job's end, for a kind with `own` drops: those items gained while the job ran (the inventory's count). */
+  held?: number;
 }
 
 /** a direct tunnel (or the climb back) of a run. */
@@ -157,6 +164,10 @@ export interface MineStats {
   replans: number;
   walkDug: number;
   calcFailed: number;
+  /** a job whose own drops are throwaway blocks: blocks asked for the climb back up before it (climbReserve), its own blocks the climbs placed (the inventory's count), the rounds that mined a rest after a climb (TOP_UP_ROUNDS). */
+  reserve: number;
+  climbOwn: number;
+  topUps: number;
 }
 
 /** a target as the loop handles it (a memory record, or a composite member). */
@@ -164,7 +175,7 @@ export type MineTarget = Pick<SeenOre, 'p' | 'name'>;
 
 export interface MinePlan {
   status: 'found' | 'partial' | 'none';
-  path: readonly { act?: { dig?: readonly Vec3[] }; x?: number; z?: number; feet?: number }[];
+  path: readonly { act?: { dig?: readonly Vec3[]; place?: unknown }; x?: number; z?: number; feet?: number }[];
   /** The search stopped at its node / time budget (a partial plan that may still lead there). */
   limited?: boolean;
 }
@@ -179,6 +190,12 @@ export function noProgress(plan: MinePlan | undefined): boolean {
 
 /** candidates probed with a cheap bounded plan before one is chosen. */
 export const PROBE_CANDIDATES = 3;
+/** rounds after the climb back up that mine the rest of a kind whose drops a pillar places (MineTask topUp). */
+export const TOP_UP_ROUNDS = 2;
+/** rounds before a climb back up that mine its blocks first (MineTask climbReserve), each measured where the last ended. */
+export const RESERVE_ROUNDS = 3;
+/** blocks over the climb's planned placements (a walk may place one more than its plan: 3 planned, 4 placed on BDS). */
+export const CLIMB_SPARE = 1;
 /** decision 0147: examples a scan's skip line names (flushSkips). */
 export const SKIP_EXAMPLES = 3;
 
@@ -189,6 +206,8 @@ export interface MineSkills {
   cancel(): void;
   /** The navigator's report of the last goto (actions.dig counts its tunnel digs; segments 0 = it never moved; `reached` = the member of an `any` goal the walk ended in). */
   status?(): { lastGoto?: { actions: { dig: number; place?: number }; segments?: number; reached?: { index: number } | undefined; plans?: readonly { status: string; noProgress?: boolean; unknown?: boolean }[] } | undefined };
+  /** BotSkills.pillarLast: the kinds a walk's pillar places only when no other throwaway kind is carried (set while the job runs). */
+  pillarLast?: ((name: string) => boolean) | undefined;
 }
 
 export interface MineDeps {
@@ -389,6 +408,18 @@ export class MineTask {
   exploring: { round: number } | undefined;
   /** the cells the run's feet stood in (fed each tick while it runs: wire.ts), the way back (trail.ts). */
   readonly trail = new Trail();
+  /**
+   * The job's own blocks (jobOwnBlocks of its quotas: what a pillar would place of what it was asked for), counted from
+   * the inventory while the job runs: per kind, the items gained up to its last pause, and those carried when it went on.
+   */
+  private ownKinds: ReadonlySet<string> = new Set();
+  private readonly ownGain = new Map<string, number>();
+  private ownBase = new Map<string, number>();
+  private ownOpen = false;
+  /** the rounds that mined a climb's blocks before it (climbReserve: at most RESERVE_ROUNDS a climb). */
+  private reserveRounds = 0;
+  /** BotSkills.pillarLast while the job runs: its own kinds only when no other throwaway kind is carried. */
+  private readonly ownLast = (name: string): boolean => this.ownKinds.has(name);
 
   constructor(deps: MineDeps) {
     this.d = deps;
@@ -406,6 +437,7 @@ export class MineTask {
     this.paused = true;
     this.state = 'paused';
     this.d.skills.cancel();
+    this.ownStop(); // what the stash step or another job does with the blocks is not the job's
     this.log.info('mine: paused');
   }
 
@@ -413,7 +445,44 @@ export class MineTask {
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    this.ownGo();
     this.log.info('mine: resumed');
+  }
+
+  /** the own blocks carried now, by kind (main inventory and hotbar). */
+  private ownCounts(): Map<string, number> {
+    const m = new Map<string, number>();
+    if (this.ownKinds.size === 0) return m;
+    for (const s of this.d.inventory.slots.slice(0, 36)) if (s && s.count > 0 && this.ownKinds.has(s.name)) m.set(s.name, (m.get(s.name) ?? 0) + s.count);
+    return m;
+  }
+
+  /** the job runs again: its own blocks counted from here, and a walk's pillar places them last. */
+  private ownGo(): void {
+    this.ownBase = this.ownCounts();
+    this.ownOpen = true;
+    const sk = this.d.skills;
+    if (this.ownKinds.size === 0) {
+      if (sk.pillarLast === this.ownLast) sk.pillarLast = undefined;
+    } else sk.pillarLast ??= this.ownLast;
+  }
+
+  /** the job stops running (a pause, its end): what it gained of its own blocks so far is kept. */
+  private ownStop(): void {
+    if (this.d.skills.pillarLast === this.ownLast) this.d.skills.pillarLast = undefined;
+    if (!this.ownOpen) return;
+    const now = this.ownCounts();
+    for (const k of this.ownKinds) this.ownGain.set(k, (this.ownGain.get(k) ?? 0) + (now.get(k) ?? 0) - (this.ownBase.get(k) ?? 0));
+    this.ownOpen = false;
+  }
+
+  /** the items of these own kinds gained while the job ran (the server's inventory; a pause's moves left out). */
+  heldOf(kinds: ReadonlySet<string> | undefined): number {
+    if (!kinds) return 0;
+    const now = this.ownOpen ? this.ownCounts() : undefined;
+    let n = 0;
+    for (const k of kinds) n += (this.ownGain.get(k) ?? 0) + (now ? (now.get(k) ?? 0) - (this.ownBase.get(k) ?? 0) : 0);
+    return n;
   }
 
   get isPaused(): boolean {
@@ -434,11 +503,20 @@ export class MineTask {
     this.opts = { ...opts, count };
     // kinds and quotas (one for a plain `!mine <block> n`)
     const kinds = opts.kinds?.length ? opts.kinds : [{ block: opts.block, count }];
-    this.quotas = kinds.map((k) => ({ label: kindLabel(k.block), names: kindNames(k.block), want: k.count, got: 0 }));
+    this.quotas = kinds.map((k) => {
+      const names = kindNames(k.block);
+      return { label: kindLabel(k.block), names, want: k.count, got: 0, asked: k.count, own: jobOwnBlocks(names) };
+    });
     if (opts.kinds?.length) this.opts.count = this.quotas.reduce((a, q) => a + q.want, 0);
     this.names = new Set(this.quotas.flatMap((q) => [...q.names]));
     this.drops = jobDropNames(this.names); // the sweeps pick up these too (sand, cobblestone, dirt ...), not only ore drops
     this.refreshActive();
+    // its own blocks (a pillar would place them) are counted from the inventory from here
+    this.ownKinds = new Set(this.quotas.flatMap((q) => [...(q.own ?? [])]));
+    this.ownGain.clear();
+    this.ownOpen = false;
+    this.reserveRounds = 0;
+    this.ownGo();
     this.vein = undefined;
     this.surface = undefined;
     this.shaftDepth = 0;
@@ -486,7 +564,7 @@ export class MineTask {
 
   /** `iron 5/8, coal 16/16, diamond 0/4` (the quotas). */
   quotaLine(): string {
-    return this.quotas.map((q) => `${q.label} ${q.got}/${q.want}`).join(', ');
+    return this.quotas.map((q) => `${q.label} ${q.held ?? (q.own?.size ? Math.max(0, this.heldOf(q.own)) : q.got)}/${q.asked ?? q.want}`).join(', ');
   }
 
   private refreshActive(): void {
@@ -554,6 +632,9 @@ export class MineTask {
 
   private end(gen: number, state: MineState): MineState {
     if (gen !== this.gen && state !== 'stopped') return this.state;
+    this.ownStop();
+    // a kind whose drops a pillar places counts what the job holds of them, not the blocks it broke
+    for (const q of this.quotas) if (q.own?.size) q.held = Math.max(0, this.heldOf(q.own));
     this.state = state;
     this.stats.finishedAt = this.now();
     this.exploredBlocks(); // the end line's count
@@ -599,12 +680,16 @@ export class MineTask {
       // (Realm 2026-10-30: the bot walked past one of its own diamonds on the way to the next ore)
       await this.sweepDrops(gen, SWEEP_RADIUS, 200); // the job's kind within 8 blocks, one entity scan when none
       if (!this.alive(gen)) continue; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
-      if (this.stats.mined >= o.count!) {
+      if (this.quotas.every((q) => q.got >= q.want)) {
         await this.sweepDrops(gen, 12, 200); // the job ends with every nearby drop picked up
         await this.pickupLeft(gen); // drops still lying in the holes of this run
+        if (this.alive(gen) && this.climbReserve()) continue; // the climb's blocks first, from here
         await this.returnUp(gen);
         if (!this.alive(gen)) continue; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
-        return this.end(gen, 'done');
+        if (this.topUp()) continue; // short of its own blocks after the climb: the rest from here
+        const short = this.ownShort();
+        if (short) this.lastError = short;
+        return this.end(gen, short ? 'failed' : 'done');
       }
       if (this.d.health() < (o.minHealth ?? 8)) {
         this.lastError = `health ${this.d.health()}`;
@@ -888,6 +973,42 @@ export class MineTask {
     }
   }
 
+  /**
+   * Right before the climb back up (the body more than 1.5 below where the run went down), a kind whose drops a pillar
+   * places (`own`): the blocks the climb's pillar would place (the probe's plan to the top with placing, its
+   * placements; the height when it finds none) and CLIMB_SPARE, beyond the other throwaway blocks carried (a walk's
+   * pillar places those first: BotSkills.pillarLast) and the job's own carried over its count, are mined first, from
+   * where the body is. Measured again where each round ends, at most RESERVE_ROUNDS rounds a climb. True when a round
+   * goes on.
+   */
+  private climbReserve(): boolean {
+    const q = this.quotas.find((x) => x.own?.size);
+    if (!q || this.reserveRounds >= RESERVE_ROUNDS) return false;
+    const top = this.surface;
+    const pos = this.d.position();
+    if (!top || !pos || pos.y >= top.y - 1.5 || branchRunOf(this)) return false;
+    this.reserveRounds++;
+    const probe = this.d.probe ?? this.d.plan;
+    const plan = probe?.({ type: 'block', p: top }, { allowBreak: false, allowPlace: true });
+    const planned = !!plan && plan.status === 'found';
+    const need = plan && planned ? plan.path.reduce((a, n) => a + (n.act?.place ? 1 : 0), 0) : Math.max(0, top.y - Math.floor(pos.y + 1e-6));
+    if (need === 0) return false;
+    const own = [...this.ownCounts().values()].reduce((a, n) => a + n, 0);
+    const others = Math.max(0, (this.d.throwaways?.() ?? own) - own);
+    const over = Math.max(0, this.heldOf(q.own) - (q.asked ?? q.want));
+    const extra = Math.max(0, need + CLIMB_SPARE - others - over);
+    const what = `mine: the climb back up to ${fmt(top)} places ${need} block${need === 1 ? '' : 's'} (${planned ? 'planned' : 'its height'}); ${others} other throwaway block${others === 1 ? '' : 's'} carried, ${over} ${q.label} over the count`;
+    if (extra === 0) {
+      this.log.info(`${what}: none more`);
+      return false;
+    }
+    q.want = q.got + extra;
+    this.stats.reserve += extra;
+    this.log.info(`${what}: ${extra} more ${q.label} first`);
+    this.refreshActive();
+    return true;
+  }
+
   private skip(t: MineTarget, why: string): void {
     this.stats.skipped.push({ p: { ...t.p }, why });
     this.lastError = `${t.name} at ${fmt(t.p)}: ${why}`;
@@ -913,6 +1034,8 @@ export class MineTask {
     await this.pickupLeft(gen);
     await this.returnUp(gen);
     if (!this.alive(gen)) return 'continue'; // paused: the loop waits for resume() (Realm 2026-10-30: returning here ended the job); stopped: the loop ends
+    // a round for a climb's blocks or a rest found nothing more, and the job holds what was asked: done
+    if (this.quotas.some((q) => q.own?.size) && this.quotas.every((q) => (q.own?.size ? this.heldOf(q.own) >= (q.asked ?? q.want) : q.got >= q.want))) return this.end(gen, 'done');
     return this.end(gen, 'none_left');
   }
 
@@ -1530,8 +1653,10 @@ export class MineTask {
     this.log.info(`mine: back up to ${fmt(top)}`);
     // the walk / pillar / staircase sequence lives in tunnel.ts climbTo (shared with !quarry)
     let placed = 0;
-    // a job whose own drops are throwaway blocks (stone's cobblestone, dirt) digs its way up before it pillars with them
-    const pillarLast = pillarSpendsJob(this.drops);
+    // a job whose own drops are throwaway blocks (stone's cobblestone, dirt) mined the pillar's blocks before the climb
+    // (climbReserve): the pillar first, a staircase only when it does not get there
+    const pillarFirst = this.ownKinds.size > 0;
+    const own0 = [...this.ownCounts().values()].reduce((a, n) => a + n, 0);
     const climb = async (to: Vec3) => {
       const g = await climbTo(
         {
@@ -1543,7 +1668,7 @@ export class MineTask {
           waitTicks: (n) => this.d.waitTicks(n),
           alive: () => this.alive(gen),
           ...(this.d.throwaways ? { throwaways: this.d.throwaways } : {}),
-          pillarLast,
+          pillarFirst,
         },
         w,
         to,
@@ -1584,16 +1709,54 @@ export class MineTask {
       top,
       { allowBreak: false, allowPlace: false },
     );
+    // its own blocks the climb placed (the inventory before and after; the staircase's drops picked up count against them)
+    const spent = (): void => {
+      const n = Math.max(0, own0 - [...this.ownCounts().values()].reduce((a, k) => a + k, 0));
+      this.stats.climbOwn += n;
+      if (n > 0) this.log.info(`mine: the climb back up placed ${n} of the job's own blocks`);
+    };
     if (back?.interrupted || !this.alive(gen)) return;
     if (back?.ok) {
+      spent();
       this.stats.tunnels.push({ mode: 'climb', target: { ...top }, planned: 0, dug: back.dug, placed, ms: this.now() - t0, ok: true, legs: back.walked });
       this.surface = undefined;
       return;
     }
     const g = await climb(top);
     if (g.interrupted) return;
+    spent();
     this.stats.tunnels.push({ mode: 'climb', target: { ...top }, planned: 0, dug: g.dug + (back?.dug ?? 0), placed, ms: this.now() - t0, ok: g.ok, ...(g.ok ? {} : { why: g.reason ?? 'failed' }) });
     if (g.ok) this.surface = undefined;
+  }
+
+  /**
+   * After the climb back up: a kind whose drops a pillar places counts the items the job holds (heldOf, the server's
+   * inventory while the job ran), not the blocks it broke. Short of the count asked (the climb placed more than its
+   * reserve, a drop never picked up): the rest is mined from where the body is, at most TOP_UP_ROUNDS times, each with
+   * its own climb reserve. True when a round goes on.
+   */
+  private topUp(): boolean {
+    const short = this.quotas.filter((q) => q.own?.size && this.heldOf(q.own) < (q.asked ?? q.want));
+    if (short.length === 0 || this.stats.topUps >= TOP_UP_ROUNDS) return false;
+    this.stats.topUps++;
+    this.reserveRounds = 0;
+    for (const q of short) {
+      const held = this.heldOf(q.own);
+      const rest = (q.asked ?? q.want) - held;
+      q.want = q.got + rest;
+      this.log.info(`mine: ${held} of the ${q.asked ?? q.want} ${q.label} asked for are carried${this.stats.climbOwn ? ` (the climbs back up placed ${this.stats.climbOwn})` : ''}: ${rest} more from here (round ${this.stats.topUps} of ${TOP_UP_ROUNDS})`);
+    }
+    this.refreshActive();
+    return true;
+  }
+
+  /** Why the job holds fewer of its own blocks than asked after its top-up rounds (the end line's why); undefined when it holds them. */
+  private ownShort(): string | undefined {
+    if (!this.quotas.some((q) => q.own?.size && this.heldOf(q.own) < (q.asked ?? q.want))) return undefined;
+    const placed = this.stats.climbOwn;
+    return placed > 0
+      ? `the climbs back up placed ${placed} of them and mining more here did not make up for it: run it again for the rest`
+      : 'some of their drops were never picked up: run it again for the rest';
   }
   private addCollected(gained: Record<string, number>): void {
     for (const [k, v] of Object.entries(gained)) if (v > 0) this.stats.collected[k] = (this.stats.collected[k] ?? 0) + v;
@@ -1655,6 +1818,9 @@ function newStats(): MineStats {
     replans: 0,
     walkDug: 0,
     calcFailed: 0,
+    reserve: 0,
+    climbOwn: 0,
+    topUps: 0,
   };
 }
 
@@ -1689,9 +1855,22 @@ export function jobDropNames(blockNames: Iterable<string>): Set<string> {
   }
   return out;
 }
-/** The job's drops (jobDropNames) hold a throwaway block kind: a pillar would place what the job was asked for. */
-export function pillarSpendsJob(jobDrops: ReadonlySet<string>): boolean {
-  return DEFAULT_THROWAWAY.some((n) => jobDrops.has(n));
+/** A kind's own blocks: its drops (jobDropNames) that are throwaway blocks, which a walk's pillar places (stone: stone, cobblestone). */
+export function jobOwnBlocks(blockNames: Iterable<string>): Set<string> {
+  return new Set([...jobDropNames(blockNames)].filter((n) => DEFAULT_THROWAWAY.includes(n)));
+}
+/**
+ * What a job counts of a kind: the blocks it broke, or for a kind whose drops a pillar places the items it holds of them
+ * (the inventory's count: MineQuota.held at its end, heldOf while it runs). The end line, the job's result, its status
+ * and the count a resumed job goes on from say this count.
+ */
+export function minedCount(task: Pick<MineTask, 'stats' | 'quotas'> & { heldOf?: MineTask['heldOf'] }): number {
+  let n = task.stats.mined;
+  for (const q of task.quotas ?? []) {
+    const held = q.held ?? (q.own?.size && task.heldOf ? task.heldOf(q.own) : undefined);
+    if (held !== undefined) n += held - q.got;
+  }
+  return Math.max(0, n);
 }
 export function isJobDrop(jobDrops: ReadonlySet<string>, name: string): boolean {
   const n = name.startsWith('minecraft:') ? name.slice(10) : name;

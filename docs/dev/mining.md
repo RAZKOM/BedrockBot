@@ -239,19 +239,46 @@ ms in the cave).
   a pillar with throwaway blocks (the navigator's pillar-up moves). A staircase of at most 12 dug blocks (the dig
   way's `DIG_WAY_MAX_BLOCKS`) goes before the pillar: it adds the blocks it digs, where a pillar spends blocks the job
   may have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
-  one goes after it (out of a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s), except in a job
-  whose own drops are throwaway blocks (`pillarSpendsJob`: stone, cobblestone, dirt, deepslate ...): there a staircase
-  of any length goes first and the pillar only when none gets there (`climbTo`'s `pillarLast`; a `!get cobblestone 64`
-  said done with 59 to 61 when the climb after its last block pillared). The staircase plan is greedy, a step at a
-  time: in a hollow the job dug round the body it may find no step up (`no floor at ...`), and then the pillar still
-  spends the job's blocks (2 of 5 benchmark runs ended 60 and 61). Every cell it
+  one goes after it (out of a 10-deep shaft the pillar took 6.1 s, a staircase of 24 blocks 21.6 s). Every cell it
   digs is under the same rules as a walk's: the base, a build's placed and kept cells, and the navigator's kept cells
-  (a quarry's treads). This is `returnUp`.
+  (a quarry's treads). This is `returnUp`. A kind whose drops a pillar places climbs the other way round (below).
 - **One primitive**: `clearStep` digs the direct tunnels and branch mining's staircase and tunnels
   (`BranchRun.doStep`); `stairStep` / `flatStep` live in tunnel.ts (branch.ts re-exports them).
 
 The direct tunnel's pace (73 to 74 blocks per minute with iron, 90 with netherite on stone) includes the walk into each
 new cell; the Digger's break time alone is 8 / 5 ticks per stone block.
+
+### A kind whose drops a pillar places
+
+Stone (its drop is cobblestone, so `!get cobblestone` is `!mine stone`), dirt, deepslate, netherrack: the kind's drops
+that are throwaway blocks (`jobOwnBlocks`). The climb back up would pillar with what the job was asked for (a `!get
+cobblestone 64` said done with 59 to 61 when its climb after the last block pillared), so such a job ends with the
+count asked for carried, or says what it holds and why:
+
+- **The climb's blocks first** (`climbReserve`): right before the climb back up (the count met, the drops picked up,
+  the body more than 1.5 below where the run went down, not a branch run), the miner asks its probe for the plan to
+  the top with placing and counts its placements (the height when the probe finds none). That and `CLIMB_SPARE` 1
+  (a walk may place one more than its plan), beyond the other throwaway blocks carried and the job's own carried over
+  its count (a tunnel's drops), are mined first, from where the body is; then it measures again, at most
+  `RESERVE_ROUNDS` 3 rounds a climb (`mine: the climb back up to X places N blocks (planned); M other throwaway blocks
+  carried, K stone over the count: E more stone first`, or `none more`). A round that finds no more of the kind
+  climbs out and ends done when the job holds what was asked.
+- **The pillar places the job's own blocks last** (`BotSkills.pillarLast`, set while the job runs, cleared when it
+  pauses or ends): any walk's pillar places the other throwaway kinds carried first, the job's own only when none is,
+  and a running build's blocks (`BotSkills.buildPlaces`: a map art's dirt) only when nothing else is carried.
+- **The pillar before the staircase** (`climbTo`'s `pillarFirst`): with its blocks mined first the pillar is the
+  quickest way up; a staircase of any length only when the pillar does not get there. A staircase took 11.5 to 13.1 s
+  where the pillar took 5.4 to 6.2 s, and the greedy staircase plan finds no step up in a hollow the job dug round the
+  body.
+- **The count is the inventory's** (`MineQuota.held`, `minedCount`): the items of its own kinds gained while the job
+  ran (what a pause, a stash step or another job moved left out), not the blocks it broke. The end line, the job's
+  result, its status and the count a resumed job goes on from say that count.
+- **A rest from where it ends** (`topUp`): short of the count after the climb (the climb placed more than its reserve,
+  a drop was never picked up), the rest is mined from there, at most `TOP_UP_ROUNDS` 2 rounds, each with its own
+  reserve and climb. Still short, the job ends with `got N of M stone: the climbs back up placed P of them and mining
+  more here did not make up for it: run it again for the rest` (or `some of their drops were never picked up`).
+
+Ore jobs (no throwaway block among their drops) count the blocks they broke and keep the climb order above.
 
 ### Veins (`vein.ts`)
 

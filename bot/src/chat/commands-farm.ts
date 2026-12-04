@@ -14,7 +14,7 @@ import { createFarmer } from '../skills/farm/index.ts';
 import type { FarmDeps, FarmOptions, FarmTask } from '../skills/farm/farmer.ts';
 import { homeControlOf } from './commands-home.ts';
 import { homeTripFor, tooFarToUnload } from '../skills/home/trip.ts';
-import { kindNames, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
+import { kindNames, minedCount, resolveTargets, type MineTask } from '../skills/mine/miner.ts';
 import { itemCountPairs, resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { blockMining } from '../data/mining.ts';
 import type { OreMemory } from '../skills/mine/seen.ts';
@@ -181,11 +181,12 @@ export function mineEndLine(m: MineTask): string {
   }
   const name = m.quotas[0]?.label === 'ores' ? 'ores' : ([...m.names][0] ?? m.opts?.block ?? '?'); // `ores`
   const want = m.opts?.count ?? 0;
-  if (m.state === 'done') return `mine ${name}: ${s.mined}/${want} done`;
-  if (m.state === 'stopped') return `mine ${name}: stopped after ${s.mined}/${want}`;
+  const got = minedCount(m); // a kind whose drops a pillar places: the items the job holds (the inventory)
+  if (m.state === 'done') return `mine ${name}: ${got}/${want} done`;
+  if (m.state === 'stopped') return `mine ${name}: stopped after ${got}/${want}`;
   // the why of the job's result (tasks/process/mine.ts mineEnd): the note, the queue and the panel say the same words
   const r = mineEnd(m, m.state, want);
-  return `mine ${name}: ${stateWord(r.state)}: ${r.why ?? `${s.mined}/${want}`}`;
+  return `mine ${name}: ${stateWord(r.state)}: ${r.why ?? `${got}/${want}`}`;
 }
 
 /** `, explored 3 rounds (420 blocks dug)` when the job ran the explore fallback, else empty. */

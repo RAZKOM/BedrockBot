@@ -43,6 +43,11 @@ function: `mineEnd` in tasks/process/mine.ts):
 - `mine coal_ore: stopped after 3/8`: the answer to `!mine stop`.
 - Several kinds: `mining in one trip: 8 iron_ore, 16 coal_ore, 4 diamond_ore`, then
   `mine iron+coal+diamond: iron 8/8, coal 16/16, diamond 4/4 done`.
+- Stone, dirt, deepslate and netherrack (what `!get cobblestone 64` mines) are blocks the bot also places to climb
+  out of its holes. Such a job mines the blocks its climb back up will place on top of the count, places its other
+  spare blocks first, and counts what it carries, so `64/64 done` means 64 more in the inventory. When the climb took
+  more, it mines the rest where it came up. Still short: `mine stone: partly done: got 60 of 64 stone: the climbs back up
+  placed 6 of them and mining more here did not make up for it: run it again for the rest`.
 - After branch mining the end line says how far it dug:
   `mine iron_ore: partly done: got 212 of 1000 iron_ore: no more iron_ore known near: explore further, or mine
   elsewhere; explored 3 rounds (420 blocks dug)`.

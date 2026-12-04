@@ -10,6 +10,9 @@
 //   shaft    an ore 10 blocks straight down in a stone tower (solid all the way): a 1x1 shaft, the bot back
 //            on the top (cobblestone carried: pillar up); then the same with a lava pocket 2 blocks under
 //            the ore (stops with the reason) and with a dripstone cave below it (stops with the reason)
+//   stone    `!mine stone 6` from a cell in bedrock down a column of calcite to a pocket of stone (no staircase out: the
+//            climb is a pillar), cobblestone carried, then dirt too: back in the cell with 6 or more cobblestone gained,
+//            the end line's count the inventory's, the dirt placed before the cobblestone
 //   rules    stone bricks in the tunnel's line stop it with the reason (`protected`); water above and lava
 //            under the tunnel line stop the straight tunnel (`next_to_liquid`; the dig-through walk may go
 //            around) and no opened cell has a liquid next to it (truth:find over the opened cells)
@@ -26,6 +29,7 @@ import { randomInt } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MineTask } from '../../src/skills/mine/miner.ts';
 import { createMinerFor } from '../../src/skills/mine/wire.ts';
+import { mineEndLine } from '../../src/chat/commands-farm.ts';
 import { goalDistance } from '../../src/skills/nav/navigator.ts';
 import type { Vec3 } from '../../src/world/types.ts';
 import { DIG_CONTAINER, DIG_TARGET } from './dig-truth.ts';
@@ -292,6 +296,44 @@ describe.skipIf(!E2E)('@bds mine: direct tunnels and shafts (Track AQ)', () => {
     expect(await blockName(ore)).toBe('coal_ore');
     expect(`${m.lastError ?? ''} ${JSON.stringify(st(m).skipped)} ${JSON.stringify(st(m).unsafe)}`).toMatch(/dripstone/);
   }, 300_000);
+
+  // docs/dev/mining.md "A kind whose drops a pillar places": a column of calcite in bedrock (no staircase
+  // out) over a pocket of stone; the climb back up is a pillar, and the job's drops are what it places
+  for (const carried of [[], [['dirt', 16]]] as [string, number][][]) {
+    const label = carried.length ? 'dirt carried too' : 'nothing else to place';
+    it(`a stone job whose only way back up is a pillar ends with the count carried (${label})`, async () => {
+      const s = await newSite();
+      // the bot in a cell of bedrock on top, 3 high (a pillar's last jump needs it; no walk off the top: a drop that hurts
+      // was taken), the only way down the column
+      await fill({ x: s.x - 2, y: F - 1, z: s.z - 2 }, { x: s.x + 2, y: F + 15, z: s.z + 2 }, 'bedrock');
+      await fill({ x: s.x, y: F + 12, z: s.z }, { x: s.x, y: F + 14, z: s.z }, 'air');
+      await fill({ x: s.x, y: F + 3, z: s.z }, { x: s.x, y: F + 11, z: s.z }, 'calcite'); // natural, no throwaway block
+      await fill({ x: s.x - 1, y: F, z: s.z - 1 }, { x: s.x + 1, y: F + 2, z: s.z + 1 }, 'stone');
+      const top = F + 12;
+      await bot.teleport({ x: s.x + 0.5, y: top, z: s.z + 0.5 }, -90);
+      await bot.loadout([['iron_pickaxe', 1], ['cobblestone', 16], ...carried]);
+      expect(await waitName({ x: s.x, y: F + 1, z: s.z }, 'stone')).toBe(true);
+      const i0 = (await bot.truth.ok<TruthInv>('inv', [bot.name])).counts;
+      const places0 = bot.places.length;
+      const m = miner();
+      const r = await run(m, 'stone', 6, 240_000);
+      const i1 = (await bot.truth.ok<TruthInv>('inv', [bot.name])).counts;
+      const gain = (i1['minecraft:cobblestone'] ?? 0) - (i0['minecraft:cobblestone'] ?? 0);
+      const dirt = (i0['minecraft:dirt'] ?? 0) - (i1['minecraft:dirt'] ?? 0);
+      const p = bot.loop.state.pos;
+      const s2 = st(m);
+      notes.push(
+        `stone in bedrock (${label}): ${r.end} after ${r.s.toFixed(1)} s; mined ${s2.mined}, cobblestone ${gain >= 0 ? '+' : ''}${gain}, dirt placed ${dirt}; ` +
+          `reserve ${s2.reserve ?? '-'}, top-ups ${s2.topUps ?? '-'}, own placed ${s2.climbOwn ?? '-'}; placed ${bot.places.length - places0}; end line \`${mineEndLine(m)}\`; bot at ${fmtPos()}`,
+      );
+      if (!STRICT) return;
+      expect(p.y).toBeGreaterThanOrEqual(top - 0.1);
+      expect(r.end).toBe('done');
+      expect(gain).toBeGreaterThanOrEqual(6); // what it was asked for, carried
+      expect(mineEndLine(m)).toBe(`mine stone: ${gain}/6 done`); // the end line says what it carries
+      if (carried.length) expect(dirt).toBeGreaterThan(0); // the other blocks before the job's own
+    }, 300_000);
+  }
 
   it('dig rules: stone bricks in the line stop the tunnel with the reason', async () => {
     const s = await newSite();

@@ -475,10 +475,11 @@ export async function runTunnel(io: TunnelIO, w: TunnelWorld, plan: TunnelPlan, 
 export interface ClimbIO extends TunnelIO {
   throwaways?(): number;
   /**
-   * The pillar only when no staircase got there: the job's own drops are throwaway blocks (stone's cobblestone, dirt),
-   * which a pillar would spend from what the job was asked for.
+   * The pillar before any staircase: the job's own drops are throwaway blocks (stone's cobblestone, dirt) and it mined
+   * what the pillar places on top of its count before the climb (the miner's climb reserve), so the quickest way up is
+   * the one taken; a staircase of any length only when the pillar does not get there.
    */
-  pillarLast?: boolean;
+  pillarFirst?: boolean;
 }
 
 export interface ClimbResult {
@@ -514,10 +515,11 @@ export function climbWay(from: Vec3, top: Vec3): number {
  * walked one), which before dug a shallow pit's few steps. So a staircase of at most DIG_WAY_MAX_BLOCKS goes before
  * the pillar, as that walk's dig way did: it adds the blocks it digs, where a pillar spends throwaway blocks a job may
  * have mined for (a `!get cobblestone 20` ended with 19 when its climb out of a 3-deep pit pillared once). A longer
- * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s), unless
- * `io.pillarLast` (the job's own drops are throwaway blocks): then the pillar only when no staircase got there (a
- * `!get cobblestone 64` ended with 59 to 61 when its climb pillared after the job was done; a hollow the job dug round
- * the body may still have no planned staircase, and then the pillar spends them).
+ * one goes after the pillar (a 10-deep shaft: the pillar 6.1 s, a staircase of 24 blocks 21.6 s). With
+ * `io.pillarFirst` (a job whose own drops are throwaway blocks and that mined the pillar's blocks before the climb:
+ * miner.ts `climbReserve`) the pillar comes right after the walk and a staircase of any length only when it does not
+ * get there (a staircase took 11.5 to 13.1 s where the pillar took 5.4 to 6.2 s, and in a hollow the job dug round the
+ * body the greedy staircase plan finds no step up).
  * `hooks.phase` hears the walk / dig phases (the miner's state).
  */
 export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3, hooks: { phase?(p: 'walk' | 'dig'): void; onDug?(p: Vec3): void; log?(m: string): void } = {}): Promise<ClimbResult> {
@@ -548,10 +550,10 @@ export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3
     if (r.ok) g = await io.goto({ type: 'block', p: top }, { allowBreak: true, allowPlace: false, timeoutTicks: 1200 });
     return io.alive();
   };
-  // a short staircase first (what the first walk's dig way dug before its bound)
+  // a short staircase first (what the first walk's dig way dug before its bound); none before a pillar first
   let short: TunnelPlan | undefined;
   const pos = io.position();
-  if (!g.ok && w && pos) {
+  if (!g.ok && w && pos && !io.pillarFirst) {
     const plan = planTunnel(w, { x: Math.floor(pos.x), y: Math.floor(pos.y + 1e-6), z: Math.floor(pos.z) }, { kind: 'feet', p: top }, { mode: 'stairs' });
     if (plan.ok && plan.dug <= DIG_WAY_MAX_BLOCKS) short = plan;
   }
@@ -562,8 +564,7 @@ export async function climbTo(io: ClimbIO, w: TunnelWorld | undefined, top: Vec3
     g = await io.goto({ type: 'block', p: top }, { allowBreak: false, allowPlace: true, timeoutTicks: 2400, ...(at ? { maxWay: climbWay(at, top) } : bound) });
     return io.alive();
   };
-  if (!g.ok && have0 > 0 && !io.pillarLast && !(await pillar())) return cut();
+  if (!g.ok && have0 > 0 && !(await pillar())) return cut();
   if (!g.ok && !short && !(await staircase(undefined))) return cut();
-  if (!g.ok && have0 > 0 && io.pillarLast && !(await pillar())) return cut();
   return { ok: g.ok, ...(g.ok ? {} : { reason: g.reason ?? 'failed' }), dug, placed: Math.max(0, have0 - (io.throwaways?.() ?? 0)) };
 }
