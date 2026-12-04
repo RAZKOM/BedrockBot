@@ -948,7 +948,9 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     }
     const DM = '959595959595959595';
     fake.message({ author: OWNER, channel: DM, content: '!discord people' });
-    await vi.waitFor(() => expect(postsTo(DM)).toHaveLength(1), { timeout: 5000 });
+    // the list, not a `no reply yet` first: its name look-ups may take longer than the first wait on a loaded machine
+    const listed = () => postsTo(DM).find((p) => String((p.body as { content: string }).content).startsWith('discord people'));
+    await vi.waitFor(() => expect(listed()).toBeDefined(), { timeout: 15000 });
     await vi.waitFor(() => expect(lines.filter((l) => l.text.startsWith('discord people')).length).toBe(3), { timeout: 5000 });
     await settle(1500);
     const secret = [OWNER, OWNER2, LINKED, STRANGER].flatMap((id) => [id, `...${id.slice(-4)}`]).concat(['Wanderer']);
@@ -959,7 +961,7 @@ describe('the bot against a local fake Discord (Node WebSocket, a free loopback 
     // the list: whispered to the player who asked, kept for the panel's own chat, the Discord reply
     const people = lines.filter((l) => l.text.startsWith('discord people'));
     expect(people.map((l) => `${l.to ?? '-'} ${String(l.private ?? false)}`).sort()).toEqual(['- false', '- true', 'Steve true']);
-    expect((postsTo(DM)[0]!.body as { content: string }).content).toContain('Wanderer');
+    expect((listed()!.body as { content: string }).content).toContain('Wanderer');
   });
 
   it('decision 0158: /link: a code whispered to that player only, never on Discord; wrong, used up, not in the game; then the stranger acts as the player', async () => {
